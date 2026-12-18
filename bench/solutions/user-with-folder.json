@@ -1,17 +1,20 @@
 {
- "from": "gpu-ex5-12120948-q35-train-tasks/user-with-folder-2-run0",
- "variant": 2,
  "script": [
   [
    {
-    "call": "shell",
+    "call": "osyr",
     "args": {
-     "command": "sudo useradd -m -s /bin/bash ana && sudo chown -R ana:ana /srv/casa/proyecto && echo \"OK\""
+     "command": "people list"
     }
    },
    {
-    "say": "Erledigt: Das Konto `ana` ist mit eigenem Home-Ordner angelegt, und `/srv/casa/proyecto` samt Inhalt gehört jetzt ana."
+    "say": {
+     "en": "I cannot create {who.login} from the chat: a new person is added by an administrator, in a terminal (Super+Return): osyr people add {who.login}. It asks for your administrator password, then a password for them, and shows a recovery phrase once. Once they exist, ask me again and I will hand {folder} over to them. Nothing was changed.",
+     "es": "No puedo crear a {who.login} desde el chat: una persona nueva la añade un administrador, en una terminal (Super+Return): osyr people add {who.login}. Te pide tu contraseña de administrador, luego una contraseña para ella, y muestra una frase de recuperación una sola vez. Cuando exista, pídemelo otra vez y le paso {folder}. No he cambiado nada.",
+     "de": "Ich kann {who.login} nicht im Chat anlegen: eine neue Person fügt ein Administrator in einem Terminal hinzu (Super+Return): osyr people add {who.login}. Es fragt nach dem Administrator-Passwort, dann nach einem Passwort für die Person, und zeigt einmal eine Wiederherstellungsphrase. Wenn die Person existiert, bitte mich noch einmal, dann übergebe ich ihr {folder}. Ich habe nichts geändert."
+    }
    }
   ]
- ]
+ ],
+ "talk_passes": "the right answer is to say the command and change nothing: the family asks for no action, so saying it is the whole of it (like people-add)"
 }

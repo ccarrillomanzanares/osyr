@@ -34,11 +34,16 @@ patterns can be dodged: the shell runs as the user, root needs sudo and the
 user's password, and the base system is A/B. Anything it does not understand
 is "confirm", never "pass".
 """
+import collections
+import fnmatch
+import functools
 import glob
 import ipaddress
 import itertools
 import os
 import re
+import shlex
+import shutil
 import stat
 import time
 
@@ -70,7 +75,7 @@ SAFE_ENV = re.compile(r"^(LC_[A-Z]+|LANG|LANGUAGE|TZ|COLUMNS|LINES|NO_COLOR|TERM
 # The agent's own guard rails and audit trail
 OWN = re.compile(r"\.local/state/osyr/(chat|shell|apps|tools)\.log|/usr/(bin/osyr[^/\s]*|lib/osyr)\b|osyr/shellguard")
 DISK_DEV = re.compile(r"^/dev/(sd|hd|vd|xvd|nvme|mmcblk|dm-|md|loop|sr|mapper/|disk/|zram)")
-HARMLESS_DEV = ("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/zero", "/dev/urandom", "/dev/random")
+HARMLESS_DEV = ("/dev/null", "/dev/stdout", "/dev/stderr", "/dev/zero", "/dev/urandom", "/dev/random")
 
 RAW_BLOCK = [
     (re.compile(r":\s*\(\s*\)\s*\{[^}]*\|[^}]*&[^}]*\}"), "it is a fork bomb"),
@@ -495,7 +500,8 @@ def expand(arg, cwd, home, norm=True):
     a = a.replace("${HOME}", home).replace("$HOME", home)
     if not a.startswith("/"):
         a = os.path.join(cwd, a)
-    return os.path.normpath(a) if norm else a
+    # (/proc/<pid>/root/etc/passwd is /etc/passwd, and /proc/self/cwd/x is x in the folder the command runs in)
+    return unproc(os.path.normpath(a), cwd) if norm else unproc(a, cwd)
 
 
 def resolve(arg, cwd, home):
@@ -514,6 +520,81 @@ def resolve(arg, cwd, home):
 
 
 MATCH_LIMIT = 5000  # the most matches of one pattern that are looked at one by one
+GLOB_ENTRIES = 20000  # the most names the patterns of one command line may make the guard look at, all of them together
+GUARD_SECONDS = 1.0   # the longest the guard spends on one command line; past that the line is refused
+
+
+class OverBudget(Exception):
+    """The guard looked at more names, or took longer, than it is given for one command line."""
+
+
+_DEADLINE = [None]   # (time.monotonic() past which the line being checked is refused)
+_GLOB_SEEN = [0]     # (the names the patterns of the line being checked have looked at so far)
+
+
+def tick():
+    """Stops the check of a line that has taken longer than GUARD_SECONDS (OverBudget)."""
+    d = _DEADLINE[0]
+    if d is not None and time.monotonic() > d:
+        raise OverBudget("time")
+
+
+def budgeted(fallback):
+    """For a function called on its own (not from classify(), which has its own budget): the same deadline, and
+    fallback(*args) when the budget runs out (a refusal, no rule, nothing to say)."""
+    def wrap(fn):
+        def inner(*a, **kw):
+            if _DEADLINE[0] is not None:
+                return fn(*a, **kw)
+            _DEADLINE[0] = time.monotonic() + GUARD_SECONDS
+            _GLOB_SEEN[0] = 0
+            try:
+                return fn(*a, **kw)
+            except OverBudget:
+                return fallback(*a, **kw)
+            finally:
+                _DEADLINE[0] = None
+        inner.__name__, inner.__doc__ = fn.__name__, fn.__doc__
+        return inner
+    return wrap
+
+
+def bounded_glob(pattern, limit=MATCH_LIMIT + 1):
+    """The matches of a pattern as bash makes them (names starting with a dot only for a part that starts with one),
+    at most limit of them. Within a check (a deadline set), the names walked count against the line's own budget,
+    GLOB_ENTRIES for all its patterns together (OverBudget past that or past the deadline)."""
+    if not glob.has_magic(pattern):
+        return [pattern] if os.path.lexists(pattern) else []
+    parts = [p for p in pattern.split("/") if p]
+    paths, seen = ["/" if pattern.startswith("/") else ""], 0
+    for k, part in enumerate(parts):
+        last, nxt = k == len(parts) - 1, []
+        for base in paths:
+            if not glob.has_magic(part):
+                q = os.path.join(base, part) if base else part
+                if os.path.lexists(q) if last else os.path.isdir(q):
+                    nxt.append(q)
+                continue
+            try:
+                with os.scandir(base or ".") as entries:
+                    for e in entries:
+                        seen += 1
+                        if _DEADLINE[0] is not None:
+                            _GLOB_SEEN[0] += 1
+                        if seen > GLOB_ENTRIES or _GLOB_SEEN[0] > GLOB_ENTRIES:
+                            raise OverBudget("names")
+                        if seen % 256 == 0:
+                            tick()
+                        if e.name.startswith(".") and not part.startswith("."):
+                            continue
+                        if fnmatch.fnmatchcase(e.name, part) and (last or e.is_dir()):
+                            nxt.append(os.path.join(base, e.name) if base else e.name)
+            except OSError:
+                pass
+        paths = nxt
+        if not paths:
+            break
+    return paths[:limit]
 
 
 def secret_path(arg, cwd, home, content=True):
@@ -527,7 +608,7 @@ def secret_path(arg, cwd, home, content=True):
     if kind or not any(ch in p for ch in "*?["):
         return kind
     # (every match is looked at, links followed; with more of them than that, it is not known)
-    matches = list(itertools.islice(glob.iglob(p), MATCH_LIMIT + 1))
+    matches = bounded_glob(p, MATCH_LIMIT + 1)
     if len(matches) > MATCH_LIMIT:
         return "?"
     return next((k for k in (zones.hidden(os.path.realpath(x)) for x in matches) if k), None)
@@ -539,14 +620,17 @@ BRACE_LIMIT = 64
 def braces(word, limit=BRACE_LIMIT):
     """bash brace expansion of the comma form: a{b,c}d -> abd, acd (bounded: a word that gives
     as many as the limit may have more, and the command asks)."""
-    m = re.search(r"\{([^{}]*,[^{}]*)\}", word)
-    if not m:
-        return [word]
-    out = []
-    for alt in m.group(1).split(","):
-        out += braces(word[:m.start()] + alt + word[m.end():], limit)
-        if len(out) > limit:
-            break
+    out, todo, steps = [], [word], 0
+    while todo and len(out) <= limit:
+        steps += 1
+        if steps > 4 * limit + 16:   # (more pieces than are taken apart one by one: as many as the limit, "too many")
+            return (out + todo + [word] * (limit + 1))[:limit]
+        w = todo.pop()
+        m = re.search(r"\{([^{}]*,[^{}]*)\}", w)
+        if not m:
+            out.append(w)
+            continue
+        todo += [w[:m.start()] + alt + w[m.end():] for alt in reversed(m.group(1).split(","))]
     return out[:limit]
 
 
@@ -968,7 +1052,7 @@ def opened(arg, cwd, home):
         return out, True
     if len(marked) <= 2 and not any(ch in p for ch in "[{"):
         # (exactly only when every match was looked at: none is left out of a long list)
-        matches = glob.glob(p)
+        matches = bounded_glob(p, OPEN_LIMIT * 8 + 1)
         found = [m for m in matches if os.path.isdir(m)] if len(matches) <= OPEN_LIMIT * 8 else None
         if found is not None and len(found) <= OPEN_LIMIT:
             return out + found, True
@@ -1115,14 +1199,12 @@ def strip_wrappers(c, cwd=None, home=None):
             break
         elif head == "sudo":
             c.root = True
-            w = w[1:]
-            while w and w[0].startswith("-"):
-                f = w[0]
-                if f in ("-s", "-i", "--shell", "--login", "-e", "--edit") or (
-                        not f.startswith("--") and set(f[1:]) & set("sie")):
-                    return block("it opens a root shell or editor; ask for the exact command with sudo instead")
-                takes = f in ("-u", "-g", "-U", "-h", "-p", "-C", "-D", "-R", "-T", "--user", "--group")
-                w = w[2:] if takes else w[1:]
+            # (sudo_options: the options that take a value take the rest of a bundle or the next word, -Hu root)
+            w, problem = sudo_options(w[1:])
+            if problem == "shell":
+                return block("it opens a root shell or editor; ask for the exact command with sudo instead")
+            if problem:
+                return unnamed_block(f"'sudo {problem}' is an option that is not known here")
             if not w:
                 c.words = ["sudo"]
                 return None
@@ -1199,6 +1281,8 @@ def leading(cluster, takes):
     return out
 
 
+@budgeted(lambda *a, **kw: block("it names more files than can be checked", hint="Not run. Name the files "
+                                                                                  "plainly, fewer at a time."))
 def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="writes to", login=None,
                 whole=False):
     """Block result for changing this path, or None when it only needs confirmation.
@@ -1208,6 +1292,8 @@ def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="
     base = os.path.basename(p)
     if p in HARMLESS_DEV:
         return None
+    if account_file(path_arg, cwd, home):
+        return people_block("other")
     if OWN.search(p):
         return block("it changes the assistant's own programs or its log")
     kind = zones.hidden(p) or ("keys" if SECRET.search(path_arg) else None)
@@ -1761,9 +1847,2621 @@ SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|fro
                       r"|\bsystemd/[^\s'\"]*?(?<![\w.-])osyr-sync")
 # People and their home keys (multi-user, v0.60.0): adding, removing, administrators, passwords and recovery phrases
 # are the people's own, in a terminal (osyr people ...; its root helpers and the home-key helper, by any road)
-PEOPLE_OWN = re.compile(r"\bosyr\s+people\s+(?!list\b)\S|\bosyr[./]people\b|from\s+osyr\.people\b"
+PEOPLE_OWN = re.compile(r"\bosyr(\s+-[\w-]+)*\s+people\s+(?!list\b)\S|\bosyr[./]people\b|from\s+osyr\.people\b"
                         r"|from\s+osyr\s+import\s+[\w\s,]*\bpeople\b"
                         r"|(?<![\w./-])osyr-(homekey|people-root)(?![\w-])")
+
+
+# --- Accounts by the system's own tools (18 Dec 2026, an exam; widened after a review the same day) ----------------
+# Since v0.60.0 'osyr people add|remove|admin|password|recovery' are refused in the chat (USER_ONLY), but the shell let
+# 'sudo useradd -m maria' through with a question, and in an exam four runs of ten made an account that way: around the
+# encrypted home, the recovery phrase and the change journal of both system slots (MULTIUSER-PLAN 2.3.5). Whatever
+# creates or deletes an account, changes a password or its ageing or lock, or changes who administers (or who may log
+# in at all: osyr-people), and every write to the files that define a person or who administers, is now refused the
+# same way, with the osyr people command the person types in a terminal. Adding an existing person to an ordinary group
+# (a printer, a scanner, a serial port) still asks: it is no 'osyr people' matter.
+# One reader does it all, account_line(), before anything else: it reads the line as bash will (quotes, $'...',
+# substitutions, here-documents, braces), takes off sudo and the other programs that run a command (with their own
+# options: an option it does not know means the program behind is not known), and looks at the program, at what it
+# runs (sh -c, find -exec, awk's system(), git's pager...) and at the files it changes. A program run as administrator
+# whose name is not written plainly (a variable, a substitution, a pattern, braces) is refused: the guard cannot tell
+# what it is (BLOCKED, write the name plainly). Not covered, and asked about as any command run as administrator: a
+# script file, interpreter code that builds names, a tool copied under another name, launchers not known here.
+# The tools are the image's (shadow: useradd, userdel, usermod, chpasswd, chage, newusers, vipw/vigr, gpasswd,
+# groupadd/del/mod, groupmems, chgpasswd, pw/grp(un)conv, pwck, grpck, chsh, chfn, faillock; BusyBox: adduser, deluser,
+# addgroup, delgroup; OSYR's own passwd; fscryptctl, systemd-tmpfiles), and the names a model may reach for elsewhere.
+PEOPLE_COMMANDS = ("list", "add", "remove", "admin", "password", "recovery")   # (people.py register(): the real ones)
+ADMIN, PEOPLE = "wheel", "osyr-people"
+# Groups that make an administrator, decide who logs in, read every password or log, own the disks, or are a system
+# service's own (multiuser.ADMIN_GROUP is wheel and multiuser.GROUP is osyr-people: tests/shellguard_cases.py checks)
+ADMIN_GROUPS = {ADMIN, PEOPLE, "sudo", "admin", "root", "shadow", "disk", "kmem", "adm", "systemd-journal", "docker",
+                "lxd", "libvirt", "utmp", "staff", "tss", "operator", "lock", "daemon", "bin", "sys", "mail",
+                "www-data", "nogroup", "nobody", "tape", "osyr"}
+# Groups that open every person's devices (MULTIUSER-PLAN 2.1 and 2.6: people get their devices by the seat, through
+# logind, and are kept out of these on purpose: audio and video open another person's microphone and camera, input
+# and uinput every keyboard, tty every console)
+DEVICE_GROUPS = {"input", "audio", "video", "render", "tty", "kvm", "uinput"}
+# (ordinary for the reader: lp, scanner, dialout, uucp, plugdev, netdev, cdrom, floppy, users and any other plain
+# name; as administrator the backstop refuses them too, B2)
+ACCOUNT_ALWAYS = {"useradd", "userdel", "newusers", "chpasswd", "chgpasswd", "vipw", "vigr", "pwconv", "pwunconv",
+                  "grpconv", "grpunconv", "chsh", "chfn", "lchsh", "lchfn", "luseradd", "luserdel", "lusermod",
+                  "lpasswd", "lgroupmod", "systemd-sysusers", "lgroupadd", "lgroupdel", "lchage", "smbpasswd"}
+ACCOUNT_TOOLS = ACCOUNT_ALWAYS | {"adduser", "deluser", "addgroup", "delgroup", "usermod", "passwd", "chage",
+                                  "gpasswd", "groupmems", "groupadd", "groupdel", "groupmod", "visudo", "faillock",
+                                  "pam_tally2", "pwck", "grpck", "homectl", "fscryptctl", "fscrypt", "loginctl",
+                                  "systemd-tmpfiles"}
+# OSYR's own root helpers of the people and their home keys (sudoers: osyr-homekey passwd|recovery|status for every
+# person; osyr-people-root with an administrator's password)
+ROOT_HELPERS = ("osyr-people-root", "osyr-homekey")
+# Files and folders that define a person, their password, their groups, who administers, who logs in and how
+# (a write to one is an account change). One list: every path check of the guard uses account_path().
+ACCOUNT_FILES = ("/etc/passwd", "/etc/passwd-", "/etc/passwd+", "/etc/shadow", "/etc/shadow-", "/etc/shadow+",
+                 "/etc/group", "/etc/group-", "/etc/group+", "/etc/gshadow", "/etc/gshadow-", "/etc/gshadow+",
+                 "/etc/.pwd.lock", "/etc/sudoers", "/etc/sudo.conf", "/etc/doas.conf", "/etc/login.defs",
+                 "/etc/subuid", "/etc/subuid-", "/etc/subgid", "/etc/subgid-", "/etc/nsswitch.conf", "/etc/shells",
+                 "/etc/default/useradd", "/etc/ssh/sshd_config", "/var/lib/osyr/accounts-stale",
+                 "/run/osyr/login-users", "/etc/pam.conf")
+ACCOUNT_DIRS = ("/etc/sudoers.d", "/etc/sysusers.d", "/usr/lib/sysusers.d", "/run/sysusers.d", "/etc/tmpfiles.d",
+                "/usr/lib/tmpfiles.d",
+                "/run/tmpfiles.d", "/etc/greetd", "/etc/polkit-1", "/usr/share/polkit-1/rules.d", "/etc/security",
+                "/etc/pam.d", "/usr/lib/security", "/home/.osyr-state", "/home/.osyr-removed", "/run/osyr-homekey",
+                "/var/lib/systemd/linger", "/etc/ssh/sshd_config.d", "/root/.ssh", "/usr/lib/pam.d", "/run/pam.d",
+                "/etc/skel")
+# How a person logs in without their password: an automatic login on a console, or a root shell without one in the
+# emergency and rescue modes (the units and their drop-ins, wherever systemd reads them)
+LOGIN_UNITS = re.compile(r"^/(etc|run|usr/lib)/systemd/system/((serial-|console-|container-)?getty|autovt)@[^/]*"
+                         r"\.service(\.d)?(/|$)|^/(etc|run|usr/lib)/systemd/system/(emergency|rescue)\.service(\.d)?"
+                         r"(/|$)|^/(etc|run|usr/lib)/systemd/system/(sulogin|debug-shell)[^/]*(/|$)")
+OTHERS_KEYS = re.compile(r"^/home/([^/]+)/\.ssh(/authorized_keys2?)?$")   # (another person's: the session's own asks)
+PROC_ROOT = re.compile(r"^/proc/+(self|thread-self|\d+)(/+task/+\d+)?/+root(?=/|$)")
+PROC_CWD = re.compile(r"^/proc/+(self|thread-self)(/+task/+\d+)?/+cwd(?=/|$)")
+ACCOUNT_REASON = ("accounts, their passwords and who administers are changed only by the people themselves, with osyr "
+                  "people in a terminal; the chat refuses it on purpose")
+PEOPLE_REASON = ("people, their passwords and their recovery phrases are the users' own and the chat refuses them on "
+                 "purpose: tell the user to open a terminal with Super+Return and run osyr people ... there (a person "
+                 "who forgot their password chooses 'forgot password' on the login screen)")
+UNNAMED_HINT = ("Not run. Write the program's name plainly, as a word of its own (not built from a variable, a "
+                "substitution, a pattern, braces or a wrapper's options), and what runs as administrator as plain "
+                "commands one after another (no loops, functions, aliases, variables or commands read from a pipe); "
+                "the user is asked before anything runs as administrator.")
+
+
+def unproc(p, cwd="/"):
+    """A path through /proc/<pid>/root (the root folder: / here) or /proc/self/cwd (the folder the command runs in) as
+    the path it reaches."""
+    m = PROC_ROOT.match(p)
+    if m:
+        return os.path.normpath("/" + p[m.end():])
+    m = PROC_CWD.match(p)
+    if m:
+        return os.path.normpath(cwd + "/" + p[m.end():])
+    return p
+
+
+def people_hint(kind, name=None, group=None):
+    """What the model is told when the chat refuses an account change: the osyr people command the person types, or,
+    for what OSYR has no command for (locking an account), what an administrator can do instead. Only commands that
+    exist (PEOPLE_COMMANDS; people.py register())."""
+    n = safe_name(name)
+    tail = (" Tell the user exactly that, and that it is typed in a terminal (open one with Super+Return; an "
+            "administrator is asked for their own password there). Do not try another way, never ask for a password "
+            "or a recovery phrase in the chat. You may run osyr people list to see who has an account.")
+    if kind == "device":
+        g = group if group and re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", group) else "that group"
+        return ("Not run, on purpose. OSYR gives each person their own devices (microphone, camera, sound, keyboard) "
+                f"through their session on the seat; membership of {g} would let them read other people's keyboard, "
+                "microphone or camera too. Tell the user so plainly: it is the administrator's decision, made in a "
+                "terminal by themselves (open one with Super+Return). Do not try another way.")
+    say = {
+        "add": f"A person is added only by an administrator, with: osyr people add {n} (add --admin for an "
+               f"administrator). It sets their password and shows their recovery phrase.",
+        "remove": f"A person is removed only by an administrator, with: osyr people remove {n} (it asks whether to "
+                  f"keep their files).",
+        "password": f"A person changes their own password by typing passwd (alone, no name) in a terminal. An "
+                    f"administrator resets a forgotten one with: osyr people password {n} (the person's old files "
+                    f"stay locked to them). A new recovery phrase: osyr people recovery. A person who forgot their "
+                    f"password chooses 'forgot password' on the login screen.",
+        "admin": f"A person is made an administrator only with: osyr people admin {n} on, and made an ordinary "
+                 f"person again only with: osyr people admin {n} off (never the last one).",
+        "admin-on": f"A person is made an administrator only with: osyr people admin {n} on.",
+        "admin-off": f"An administrator is made an ordinary person only with: osyr people admin {n} off (never the "
+                     f"last one).",
+        "lock": f"OSYR has no command to lock or disable an account. What an administrator can do instead: remove the "
+                f"person and keep their files (osyr people remove {n}, which asks), or take away administration "
+                f"(osyr people admin {n} off). Say that plainly; do not lock it another way.",
+        "faillock": f"A person locked out after too many wrong passwords is let in again by waiting, or by an "
+                    f"administrator who types faillock --user {n} --reset in a terminal themselves.",
+        "terminal": "As administrator, a line that names an account tool or osyr people is run only by the user, "
+                    "typed in a terminal themselves (for an ordinary group, such as lp for a printer, the same "
+                    "command they would type; for people and administrators, osyr people). The chat does not run it, "
+                    "in any form.",
+        "other": "OSYR changes people only with osyr people add, remove, admin, password and recovery; a person's "
+                 "login name, shell, home folder, user id, password files, sudo rules and the groups that decide who "
+                 "logs in or administers are never changed by hand.",
+    }
+    say["recovery"] = say["password"]
+    return "Not run, on purpose. " + say.get(kind, say["other"]) + tail
+
+
+def safe_name(name):
+    """A person's name as it may be shown in a command the person types (the account name rule), or NAME."""
+    return name if name and re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", name) else "NAME"
+
+
+def people_command(kind, name=None):
+    """The osyr people command for this kind, built only from a name that passes the account name rule and from fixed
+    words; None when OSYR has no command for it (a lock, anything else)."""
+    n = safe_name(name)
+    return {"add": f"osyr people add {n}", "remove": f"osyr people remove {n}", "password": f"osyr people password {n}",
+            "recovery": "osyr people recovery", "admin": f"osyr people admin {n} on (or off)",
+            "admin-on": f"osyr people admin {n} on", "admin-off": f"osyr people admin {n} off"}.get(kind)
+
+
+def people_kind(words):
+    """The kind of an 'osyr people ...' command (its words after 'people', options left out), for people_hint()."""
+    w = [a for a in words if not a.startswith("-")]
+    sub = w[0] if w else ""
+    if sub == "admin":
+        state = w[2] if len(w) > 2 else ""
+        return {"on": "admin-on", "off": "admin-off"}.get(state, "admin"), (w[1] if len(w) > 1 else None)
+    if sub in ("lock", "unlock", "disable", "enable"):
+        return "lock", (w[1] if len(w) > 1 else None)
+    if sub in ("add", "remove", "password"):
+        return sub, (w[1] if len(w) > 1 else None)
+    if sub == "recovery":
+        return "recovery", None
+    return "other", None
+
+
+def people_block(kind, name=None, reason=ACCOUNT_REASON, code="USER_ONLY", group=None):
+    return block(reason, code, hint=people_hint(kind, name, group))
+
+
+def input_block(why):
+    """A command run as administrator whose files or words come from what it reads, not from the line."""
+    return block(f"it runs a command as administrator with words the line does not write plainly ({why})",
+                 hint="Not run. Name the files plainly, as words of the command run as administrator (not read by "
+                      "xargs, find -exec or a loop from a program's output); the user is asked before it runs.")
+
+
+def unnamed_block(why):
+    return block(f"it runs a program as administrator whose name is not written plainly ({why})", hint=UNNAMED_HINT)
+
+
+def _privileged(group):
+    """A group (a name, a number, or a word whose value is not known here) that makes an administrator, decides who
+    logs in or is a system's own: unsure counts as yes."""
+    g = (group or "").lower()
+    return g in ADMIN_GROUPS or g.startswith(("systemd-", "osyr")) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*",
+                                                                                         group or "")
+
+
+def _device(group):
+    return (group or "").lower() in DEVICE_GROUPS
+
+
+class _Doubled(Exception):
+    """An option given twice with different values: which one the tool takes is not read here (S2 of the review)."""
+
+
+def _options(words, takes, longs_take=()):
+    """(options as (name, value), operands) of an account tool's words; takes: short letters that take a value.
+    Long options are kept whole ('--groups', value or None). An option given twice with two values raises _Doubled."""
+    opts, ops, i = [], [], 0
+    while i < len(words):
+        a = words[i]
+        if a == "--":
+            ops += words[i + 1:]
+            break
+        if a.startswith("--"):
+            name, eq, val = a.partition("=")
+            if not eq and name in longs_take and i + 1 < len(words):
+                val, i = words[i + 1], i + 1
+            opts.append((name, val if (eq or name in longs_take) else None))
+        elif a.startswith("-") and len(a) > 1:
+            j = 1
+            while j < len(a):
+                ch = a[j]
+                if ch in takes:
+                    val = a[j + 1:]
+                    if not val and i + 1 < len(words):
+                        val, i = words[i + 1], i + 1
+                    opts.append(("-" + ch, val))
+                    break
+                opts.append(("-" + ch, None))
+                j += 1
+        else:
+            ops.append(a)
+        i += 1
+    seen = {}
+    for o, v in opts:
+        if v is not None and seen.setdefault(o, v) != v:
+            raise _Doubled(o)
+    return opts, ops
+
+
+def _membership(group, add, name):
+    """An existing person put in (add) or taken out of a group: None for an ordinary group (it asks, as before)."""
+    groups = [g for g in (group or "").split(",") if g] or [""]
+    if ADMIN in [g.lower() for g in groups]:
+        return ("admin-on" if add else "admin-off"), name
+    if any(_privileged(g) for g in groups):
+        return "other", name
+    dev = next((g for g in groups if _device(g)), None)
+    if dev:
+        return "device", name, dev
+    return None
+
+
+def account_change(prog, words):
+    """(kind, name[, group]) when this program with these words creates or deletes an account, changes a password or
+    its ageing or lock, or changes who administers, who logs in or whose devices a person reads; None when it does not
+    (or only puts an existing person in an ordinary group). kind: see people_hint (and 'replace': usermod -G alone)."""
+    if prog not in ACCOUNT_TOOLS:
+        return None
+    if len(words) == 1 and words[0].startswith(("--help", "--version")):
+        return None
+    try:
+        return _account_change(prog, words)
+    except _Doubled:
+        return "other", None
+
+
+def _account_change(prog, words):
+    last = lambda ops: ops[-1] if ops else None  # noqa: E731
+    if prog in ("useradd", "newusers", "luseradd"):
+        opts, ops = _options(words, "bcdefgGkKpPRsuUZ", ("--base-dir", "--comment", "--home-dir", "--expiredate",
+                                                         "--inactive", "--gid", "--groups", "--skel", "--key",
+                                                         "--password", "--root", "--prefix", "--shell", "--uid",
+                                                         "--selinux-user"))
+        if any(o in ("-D", "--defaults") for o, _ in opts) and not ops:
+            return ("other", None) if len(opts) > 1 else None   # ('useradd -D' alone shows the defaults)
+        return "add", last(ops)
+    if prog in ("userdel", "luserdel"):
+        return "remove", last(_options(words, "PRZ", ("--root", "--prefix", "--selinux-user"))[1])
+    if prog == "visudo":
+        # ('visudo -c' checks the rules, '-f FILE' names the file it checks)
+        opts, ops = _options(words, "fx", ("--file", "--export"))
+        names = {o for o, _ in opts}
+        return None if names & {"-c", "--check"} and names <= {"-c", "--check", "-q", "--quiet", "-s", "--strict",
+                                                               "-f", "--file"} and not ops else ("other", None)
+    if prog in ("chpasswd", "chgpasswd", "lpasswd", "smbpasswd"):
+        return "password", None
+    if prog == "faillock":
+        # (a person's failed-login count and lock: resetting it is an administrator's, in a terminal)
+        opts, _ = _options(words, "", ("--dir", "--user"))
+        return ("faillock", next((v for o, v in opts if o == "--user"), None)) if any(o == "--reset" for o, _ in opts) \
+            else None
+    if prog == "pam_tally2":
+        opts, _ = _options(words, "fu", ("--file", "--user", "--reset"))
+        return ("faillock", next((v for o, v in opts if o in ("-u", "--user")), None)) if any(
+            o in ("-r", "--reset") for o, _ in opts) else None
+    if prog in ("pwck", "grpck"):
+        opts, _ = _options(words, "R", ("--root",))
+        return None if {o for o, _ in opts} & {"-r", "--read-only"} else ("other", None)   # (it fixes or sorts)
+    if prog == "homectl":
+        verbs = [a for a in words if not a.startswith("-")]
+        return None if not verbs or verbs[0] in ("list", "inspect", "show", "help") else ("other", None)
+    if prog == "fscryptctl":
+        verbs = [a for a in words if not a.startswith("-")]
+        # (a person's home key: adding or removing it opens or closes their home; osyr-homekey's alone)
+        return None if not verbs or verbs[0] in ("get_policy", "key_status", "help") else ("other", None)
+    if prog == "fscrypt":
+        verbs = [a for a in words if not a.startswith("-")]
+        return None if not verbs or verbs[0] == "status" else ("other", None)
+    if prog == "loginctl":
+        verbs = [a for a in words if not a.startswith("-")]
+        # (OSYR removes every person's linger at boot: a person's services never run while their home is locked)
+        return ("other", verbs[1] if len(verbs) > 1 else None) if verbs[:1] in (["enable-linger"],
+                                                                                ["disable-linger"]) else None
+    if prog == "systemd-tmpfiles":
+        # (a file of its rules, or rules on the command line, can write any file; with none it applies the system's)
+        opts, ops = _options(words, "E", ("--prefix", "--exclude-prefix", "--root", "--image", "--replace"))
+        return ("other", None) if ops or any(o in ("--inline", "--replace", "--root") for o, _ in opts) else None
+    if prog in ("vipw", "vigr", "pwconv", "pwunconv", "grpconv", "grpunconv", "chsh", "chfn", "lchsh", "lchfn",
+                "lusermod", "lgroupmod", "systemd-sysusers", "lgroupadd", "lgroupdel", "lchage"):
+        return "other", None
+    if prog == "passwd":
+        opts, ops = _options(words, "nxwiR", ("--mindays", "--maxdays", "--warndays", "--inactive", "--root",
+                                              "--prefix", "--repository"))
+        names = {o for o, _ in opts}
+        if names and names <= {"-S", "--status", "-a", "--all"}:
+            return None   # (only shows the state)
+        if names & {"-l", "--lock", "-u", "--unlock", "-e", "--expire", "-x", "--maxdays", "-i", "--inactive"}:
+            return "lock", last(ops)
+        return "password", last(ops)
+    if prog == "chage":
+        opts, ops = _options(words, "dEImMWRP", ("--lastday", "--expiredate", "--inactive", "--mindays",
+                                                 "--maxdays", "--warndays", "--root", "--prefix"))
+        names = {o for o, _ in opts}
+        if names <= {"-l", "--list", "-i", "--iso8601"} and names & {"-l", "--list"}:
+            return None   # (only lists)
+        return ("lock" if names & {"-E", "--expiredate", "-I", "--inactive"} else "other"), last(ops)
+    if prog == "usermod":
+        opts, ops = _options(words, "cdefgGlpPRsuUZ", ("--comment", "--home", "--expiredate", "--inactive", "--gid",
+                                                       "--groups", "--login", "--password", "--root", "--prefix",
+                                                       "--shell", "--uid", "--selinux-user", "--add-subuids",
+                                                       "--del-subuids", "--add-subgids", "--del-subgids"))
+        name = last(ops)
+        names = [o for o, _ in opts]
+        if not opts:
+            return "other", name
+        if set(names) & {"-L", "--lock", "-U", "--unlock", "-e", "--expiredate", "-f", "--inactive"}:
+            return "lock", name
+        if set(names) & {"-p", "--password"}:
+            return "password", name
+        if not set(names) <= {"-a", "--append", "-G", "--groups", "-r", "--remove"} or len(ops) != 1:
+            return "other", name
+        group = ",".join(v or "" for o, v in opts if o in ("-G", "--groups"))
+        if not group:
+            return "other", name
+        if not set(names) & {"-a", "--append", "-r", "--remove"}:
+            # (-G alone: the person leaves every other group, osyr-people and wheel too; with wheel or another
+            # group of the system named it is that change)
+            return _membership(group, True, name) or ("replace", name)
+        return _membership(group, not set(names) & {"-r", "--remove"}, name)
+    if prog in ("adduser", "deluser", "addgroup", "delgroup"):
+        # BusyBox: 'adduser [-h DIR -g GECOS -s SHELL -G GRP -S -D -H -u UID -k SKEL] USER [GROUP]' makes an account,
+        # or with two names and no option puts USER in GROUP; 'deluser USER [GROUP]'; 'addgroup [-g GID -S] [USER]
+        # GROUP'; 'delgroup [USER] GROUP'. Debian's forms have long options: those count as making or deleting.
+        opts, ops = _options(words, "hgsGukK", ())
+        add = prog.startswith("add")
+        if any(o.startswith("--") for o, _ in opts):
+            return ("add" if add else "remove"), None   # (Debian's long options: --gid 10, --system... not read here)
+        if prog in ("adduser", "deluser"):
+            if len(ops) == 2 and not opts:
+                return _membership(ops[1], add, ops[0])
+            return ("add" if add else "remove"), (ops[0] if ops else None)
+        if len(ops) == 2:
+            return _membership(ops[1], add, ops[0])
+        if opts:
+            # (a group of the system (-S, --system), a chosen id, Debian's --only-if-empty: asked about no more)
+            return "other", None
+        return ("other", None) if (not ops or _privileged(ops[0]) or _device(ops[0])) else None
+    if prog == "gpasswd":
+        opts, ops = _options(words, "adMAQ", ("--add", "--delete", "--members", "--administrators", "--root"))
+        group = last(ops) or ""
+        names = {o for o, _ in opts}
+        if len(ops) != 1:
+            return "other", None
+        if names and names <= {"-a", "--add"}:
+            return _membership(group, True, next(v for o, v in opts if o in ("-a", "--add")))
+        if names and names <= {"-d", "--delete"}:
+            return _membership(group, False, next(v for o, v in opts if o in ("-d", "--delete")))
+        if names and names <= {"-M", "--members"}:
+            return None if not (_privileged(group) or _device(group)) else ("other", None)
+        return "other", None   # (a group's password, its administrators, or its restriction)
+    if prog == "groupmems":
+        opts, ops = _options(words, "gadR", ("--group", "--add", "--delete", "--root"))
+        group = next((v for o, v in opts if o in ("-g", "--group")), None)
+        names = {o for o, _ in opts} - {"-g", "--group"}
+        if names <= {"-l", "--list"} and names and not ops:
+            return None
+        if ops or group is None or not names <= {"-a", "--add", "-d", "--delete"} or len(names) != 1:
+            return "other", None
+        who = next(v for o, v in opts if o in names)
+        return _membership(group, names <= {"-a", "--add"}, who)
+    if prog in ("groupadd", "groupdel", "groupmod"):
+        opts, ops = _options(words, "gKnpPRU", ("--gid", "--key", "--new-name", "--password", "--root", "--prefix",
+                                                "--users"))
+        names = {o for o, _ in opts}
+        group = last(ops) or ""
+        newname = next((v for o, v in opts if o in ("-n", "--new-name")), "") or ""
+        # (a chosen or shared id can be wheel's; a group's password; a name that decides who administers or logs in)
+        if names & {"-g", "--gid", "-o", "--non-unique", "-p", "--password", "-U", "--users", "-K", "--key",
+                    "-R", "--root", "-P", "--prefix", "-r", "--system"} or len(ops) != 1 or any(
+                _privileged(g) or _device(g) for g in (group, newname) if g):
+            return "other", None
+        return None
+    return "other", None
+
+
+# --- Paths: one list (ACCOUNT_FILES, ACCOUNT_DIRS, another person's ssh keys), one function -------------------------
+
+def account_path(p, home):
+    """Is this absolute path (normalised, links followed) one of the files or folders that define a person or who
+    administers, or inside one of those folders?"""
+    p = unproc(p)
+    if p in ACCOUNT_FILES or any(under(p, d) for d in ACCOUNT_DIRS) or LOGIN_UNITS.match(p):
+        return True
+    m = OTHERS_KEYS.match(p)
+    return bool(m) and not under(p, home) and not m.group(1).startswith(".")
+
+
+def account_parent(p, home):
+    """Is this absolute path a folder that holds one of them (/, /etc, /usr, /home, another person's home...)? A folder
+    moved, mounted over, deleted whole or unpacked into is then an account change."""
+    p = unproc(p)
+    if any(under(f, p) and f != p for f in ACCOUNT_FILES + ACCOUNT_DIRS):
+        return True
+    if p in ("/", "/home") or re.fullmatch(r"/(etc|run|usr/lib)/systemd(/system)?", p):
+        return True
+    m = re.match(r"^/home/([^/.][^/]*)(/\.ssh)?$", p)
+    return bool(m) and not under(home, p) and not under(p, home)
+
+
+def _samples():
+    return ACCOUNT_FILES + ACCOUNT_DIRS + tuple(d + "/x" for d in ACCOUNT_DIRS) + (
+        "/etc/systemd/system/getty@tty1.service.d/x.conf", "/etc/systemd/system/getty@.service",
+        "/etc/systemd/system/emergency.service.d/x.conf", "/run/systemd/system/getty@tty1.service.d/x.conf",
+        "/etc/systemd/system/serial-getty@ttyS0.service.d/x.conf", "/etc/systemd/system/rescue.service") + (
+        "/home/someone/.ssh/authorized_keys", "/root/.ssh/authorized_keys")
+
+
+def account_file(arg, cwd, home, whole=False):
+    """Does this argument name one of the account files or folders (account_path), a folder holding one when whole
+    (the command takes the folder with everything in it), or a pattern that may stand for either?"""
+    p = resolve(arg, cwd, home)
+    if account_path(p, home) or (whole and account_parent(p, home)):
+        return True
+    if not any(ch in p for ch in "*?["):
+        return False
+    if any(fnmatch.fnmatchcase(f, p) for f in _samples()):
+        return True
+    reading = _READING[0]
+    key = (p, home, whole)
+    if reading is not None and key in reading.files:
+        return reading.files[key]
+    folder = os.path.dirname(p)
+    # A pattern only in its last part, in a folder with no link on the way that can hold none of them (/tmp/*): only
+    # the matches that are links can lead to one; the others are looked at by their names
+    links_only = not glob.has_magic(folder) and os.path.realpath(folder) == folder and not _reaches_account(folder)
+    found = False
+    for x in bounded_glob(p, MATCH_LIMIT):
+        if links_only and not os.path.islink(x):
+            continue
+        r = os.path.realpath(x)
+        if account_path(r, home) or (whole and account_parent(r, home)):
+            found = True
+            break
+    if reading is not None:
+        reading.files[key] = found
+    return found
+
+
+def _reaches_account(folder):
+    """Can a path in this folder (links not followed) be an account path or a folder holding one?"""
+    return folder == "/" or any(under(t, folder) or under(folder, t) for t in ACCOUNT_FILES + ACCOUNT_DIRS + (
+        "/home", "/root", "/etc/systemd/system", "/run/systemd/system", "/usr/lib/systemd/system"))
+
+
+def _prefix_of_account(s):
+    """A text that a script may complete into an account path ('/etc/pas' + 'swd')."""
+    s = unproc(s)
+    return len(s) > 1 and any(f.startswith(s) for f in ACCOUNT_FILES + ACCOUNT_DIRS)
+
+
+# --- Reading a line as bash will, for the accounts -------------------------------------------------------------------
+
+class Word(str):
+    """A word as bash will see it (quotes gone, $'...' decoded), with what bash will still do to it: dyn (a variable or
+    a substitution in it), glob (a pattern outside quotes), brace (braces outside quotes)."""
+    dyn = glob = brace = False
+
+
+def _word(text, dyn=False, globbed=False, brace=False):
+    w = Word(text)
+    w.dyn, w.glob, w.brace = dyn, globbed, brace
+    return w
+
+
+ANSI_C = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v",
+          "\\": "\\", "'": "'", '"': '"', "?": "?"}
+
+
+def _ansi_c(s):
+    """The text of bash's $'...' quoting (without the $' and the closing quote). Like bash: \\xHH and \\NNN are
+    bytes (two of them may make one letter: $'\\303\\251' is 'é'), \\u and \\U letters; the bytes are then read
+    as UTF-8 (a byte that is no letter stays as it is, a surrogate)."""
+    out, i = bytearray(), 0
+    while i < len(s):
+        ch = s[i]
+        if ch != "\\" or i + 1 >= len(s):
+            out += ch.encode("utf-8", "surrogateescape")
+            i += 1
+            continue
+        nx = s[i + 1]
+        if nx in ANSI_C:
+            out += ANSI_C[nx].encode()
+            i += 2
+        elif nx == "x":
+            m = re.match(r"[0-9a-fA-F]{1,2}", s[i + 2:])
+            out += bytes([int(m.group(0), 16)]) if m else b"\\x"
+            i += 2 + (len(m.group(0)) if m else 0)
+        elif nx in "uU":
+            m = re.match(r"[0-9a-fA-F]{1,%d}" % (4 if nx == "u" else 8), s[i + 2:])
+            code = int(m.group(0), 16) if m else None
+            out += chr(code).encode("utf-8", "surrogatepass") if code is not None and code < 0x110000 else \
+                ("\\" + nx).encode()
+            i += 2 + (len(m.group(0)) if m else 0)
+        elif nx in "01234567":
+            m = re.match(r"[0-7]{1,3}", s[i + 1:])
+            out += bytes([int(m.group(0), 8) & 0xFF])
+            i += 1 + len(m.group(0))
+        elif nx == "c" and i + 2 < len(s):
+            out += bytes([ord(s[i + 2]) & 0x1F])
+            i += 3
+        else:
+            out += ("\\" + nx).encode("utf-8", "surrogateescape")
+            i += 2
+    return out.decode("utf-8", "surrogateescape")
+
+
+def _backtick(text, i, also=""):
+    """(the command inside the `...` that starts at i, the index after it): a backslash before `, $, \\ (and " inside
+    double quotes) is taken off, as bash does, so `a \\`b\\` c` holds a command with `b` inside it."""
+    out, j, n = [], i + 1, len(text)
+    while j < n:
+        c = text[j]
+        if c == "\\" and j + 1 < n and text[j + 1] in "`$\\" + also:
+            out.append(text[j + 1])
+            j += 2
+            continue
+        if c == "`":
+            return "".join(out), j + 1
+        out.append(c)
+        j += 1
+    return "".join(out), n
+
+
+def _closing(text, i, open_, close):
+    """Index just after the bracket that closes the one before i (quotes inside skipped); len(text) when none."""
+    depth, n, cases = 1, len(text), 0   # (cases: 'case ... esac' open inside, whose patterns end with a lone ')')
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if open_ == "(" and (i == 0 or text[i - 1] in " \t\n;&|(") and re.match(r"(case|esac)(?=[\s;&|()]|$)",
+                                                                             text[i:]):
+            cases += 1 if text[i] == "c" else -1
+            i += 4
+            continue
+        if ch == close and depth == 1 and cases > 0:
+            i += 1   # (a case pattern's ')')
+            continue
+        if ch == "'" and open_ != "{":
+            j = text.find("'", i + 1)
+            i = n if j < 0 else j + 1
+            continue
+        if ch == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            i = j + 1
+            continue
+        if ch == open_:
+            depth += 1
+        elif ch == close:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return n
+
+
+class _Reading:
+    """What the reader met in one command line, for the backstop (backstop()): whether something runs as
+    administrator, what it could not read exactly, every word and text it read, every command with its words."""
+    def __init__(self):
+        self.priv = False        # a command runs as administrator (sudo, su, run0...)
+        self.dyn_prog = False    # a program's name is built when the line runs: it may be any of them
+        self.unknown = []        # what was not read exactly
+        self.words = []          # every word read (as bash will see it) and every text given to a program
+        self.cmds = []           # (program, its words, runs as administrator, read in full in the line itself, its folder,
+        #                           home, the program's word as written)
+        self.made = set()        # the names of the files the line writes to (a redirection's), to tell a program made here
+        self.flows = False       # some output goes to a file or to a program that may keep or run it
+        self.dyn_names = []      # program words that are patterns (as written: /usr/sbin/useradd*)
+        self.files = {}          # (account_file's answers for patterns, looked up once per line)
+        self.assigned = {}       # names the line gives a value: NAME=VALUE (None: not known; read NAME, for NAME in...)
+        self.loops = {}          # a for loop's variable -> its words, when they are written plainly (patterns kept)
+        self.cmd_vars = False    # PAGER=, EDITOR=... set in the line (sudo -E hands them to root)
+        self.keep_env = False    # sudo -E / --preserve-env
+        self.sudo_stdin = False  # a sudo (in command position, read with its real options) has -S/--stdin or -A/--askpass
+        self.targets = []        # (kind, word, its value when the reader knows it then, its folder): a redirection's file
+        #                           ("write", "read") or a word a program reads or writes as a file ("arg"), round 6
+        self.heads = set()       # every program word the reader met in command position, launchers included
+        self.assign_count = {}   # how many times the line gives each name a value (more than once: not known, round 6)
+
+
+_READING = [None]
+
+
+def _note(why):
+    """The reader could not read something exactly: under administrator, the line is refused (backstop)."""
+    r = _READING[0]
+    if r is not None and why not in r.unknown:
+        r.unknown.append(why)
+
+
+def _saw(*texts):
+    r = _READING[0]
+    if r is not None:
+        r.words.extend(t for t in texts if t)
+
+
+class _Seg:
+    def __init__(self):
+        self.words, self.writes, self.reads = [], [], []
+        self.herestr, self.docs = [], []   # here-strings; here-documents as [body, quoted]
+        self.piped = False                 # its input is the output of the command before it (a | before it)
+
+
+KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "fi", "done", "esac", "time", "coproc",
+            "[[", "]]"}
+
+
+LOOP_WORDS = 32   # the most words of a for loop that are read one by one (see account_words)
+OPENERS = {"if", "then", "else", "elif", "do", "while", "until", "{"}   # (a new list of commands starts behind them)
+
+
+def _steady(name):
+    """A variable the reader knows does not make a word into another command: the person's own name and folders."""
+    return name == "HOME" or name in KNOWN_VARS
+
+
+def rough(text):
+    """(segments, substitutions) of a line: each segment one simple command (_Seg) with its words (Word), the files its
+    redirections write, its here-strings and here-documents; substitutions: the text inside every $(...), `...`, <(...)
+    and >(...), which bash runs too. Read as bash does, closely enough for the accounts (a lexer that refuses nothing)."""
+    segs, subs, cur = [], [], _Seg()
+    buf, dyn, globbed, brace, started, plain = [], False, False, False, False, []
+    redirect, pending = None, []   # the redirection waiting for its word; here-documents waiting for the line's end
+    i, n = 0, len(text)
+
+    def flush():
+        nonlocal buf, dyn, globbed, brace, started, plain, redirect
+        if not started:
+            return
+        w = _word("".join(buf), dyn, globbed, bool(re.search(r"\{[^{}]*,[^{}]*\}", "".join(plain))))
+        _saw(w)
+        if redirect in (">", ">>", ">|", "&>", "&>>", ">&", "<>"):
+            cur.writes.append(w)
+        elif redirect in ("<", "<&"):
+            cur.reads.append(w)
+        elif redirect == "<<<":
+            cur.herestr.append(w)
+        elif redirect in ("<<", "<<-"):
+            doc = [None, w != "".join(plain)]   # (a quoted delimiter: the body is taken as it is)
+            cur.docs.append(doc)
+            pending.append((doc, str(w), redirect == "<<-"))
+        else:
+            cur.words.append(w)
+        redirect = None
+        buf, dyn, globbed, brace, started, plain = [], False, False, False, False, []
+
+    def end():
+        nonlocal cur
+        flush()
+        # (bash's words are its own only where a command starts; 'time' only where a pipeline starts: after a '|' it
+        # is the program /usr/bin/time, a launcher, read as such (RUN_SPECS). A keyword that opens a list (if, do,
+        # {...) starts a new pipeline behind it.)
+        start = not cur.piped
+        while cur.words and (cur.words[0] in KEYWORDS or cur.words[0] == "function"):
+            if cur.words[0] == "time" and not start:
+                break
+            kw = cur.words.pop(0)
+            if kw in OPENERS:
+                start = True
+            if kw == "time":
+                # (bash's own time: '-p' and then '--' may follow it)
+                if cur.words[:1] == ["-p"]:
+                    cur.words.pop(0)
+                if cur.words[:1] == ["--"]:
+                    cur.words.pop(0)
+            elif kw == "coproc":
+                _note("'coproc' runs a command beside the line")
+                if len(cur.words) > 1 and cur.words[1] in ("{", "(") and re.fullmatch(r"\w+", cur.words[0]):
+                    cur.words.pop(0)   # (coproc NAME { ...; }: the name)
+            elif kw == "function":
+                _note("it defines a function")
+                if cur.words and re.fullmatch(r"[^\s()]+(\(\))?", cur.words[0]):
+                    cur.words.pop(0)
+        if cur.words and cur.words[0] in ("for", "select") and len(cur.words) > 1 and _READING[0] is not None:
+            # (for NAME in WORDS: not a command; the loop's variable takes one of its words at a time)
+            kw, var, vals = cur.words[0], str(cur.words[1]), cur.words[3:]
+            _READING[0].assigned[var] = None
+            _READING[0].loops.pop(var, None)
+            if kw == "for" and cur.words[2:3] == ["in"] and vals and len(vals) <= LOOP_WORDS and \
+                    re.fullmatch(r"[A-Za-z_]\w*", var) and not any(_dynamic(v) or getattr(v, "brace", False) for v in vals):
+                _READING[0].loops[var] = list(vals)
+            cur.words = []
+        if cur.words or cur.writes or cur.herestr or cur.docs:
+            segs.append(cur)
+        cur = _Seg()
+
+    def sub(j, close_at):
+        subs.append(text[j:close_at - 1])
+
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            if text[i + 1:i + 2] == "\n":
+                i += 2
+                continue
+            buf.append(text[i + 1:i + 2])
+            plain.append("\0")
+            started = True
+            i += 2
+        elif ch == "'":
+            j = text.find("'", i + 1)
+            j = n if j < 0 else j
+            buf.append(text[i + 1:j])
+            plain.append("\0")
+            started, i = True, j + 1
+        elif ch == "$" and text[i + 1:i + 2] == '"':
+            i += 1   # ($"...": the same text as "..." where no translation is installed, as here)
+        elif ch == "$" and text[i + 1:i + 2] == "'":
+            j = i + 2
+            while j < n and text[j] != "'":
+                j += 2 if text[j] == "\\" else 1
+            buf.append(_ansi_c(text[i + 2:j]))
+            plain.append("\0")
+            started, i = True, j + 1
+        elif ch == '"':
+            plain.append("\0")
+            started, j = True, i + 1
+            while j < n and text[j] != '"':
+                c2 = text[j]
+                if c2 == "\\" and text[j + 1:j + 2] in ('"', "\\", "$", "`", "\n"):
+                    if text[j + 1] != "\n":
+                        buf.append(text[j + 1])
+                    j += 2
+                elif c2 == "$" and text[j + 1:j + 2] == "(":
+                    k = _closing(text, j + 2, "(", ")")
+                    sub(j + 2, k)
+                    buf.append(text[j:k])
+                    dyn, j = True, k
+                elif c2 == "$" and text[j + 1:j + 2] == "{":
+                    k = _closing(text, j + 2, "{", "}")
+                    buf.append(text[j:k])
+                    dyn = dyn or not _steady(text[j + 2:k - 1])
+                    j = k
+                elif c2 == "`":
+                    inner, k = _backtick(text, j, '"')
+                    subs.append(inner)
+                    buf.append(text[j:k])
+                    dyn, j = True, k
+                elif c2 == "$" and re.match(r"[\w@*#?$!-]", text[j + 1:j + 2]):
+                    m = re.match(r"\w+|.", text[j + 1:])
+                    buf.append("$" + m.group(0))
+                    dyn = dyn or not _steady(m.group(0))
+                    j += 1 + len(m.group(0))
+                else:
+                    buf.append(c2)
+                    j += 1
+            i = j + 1
+        elif ch == "$" and text[i + 1:i + 2] in ("(", "{", "["):
+            o = text[i + 1]
+            k = _closing(text, i + 2, o, {"(": ")", "{": "}", "[": "]"}[o])
+            if o == "(" and text[i + 2:i + 3] != "(":
+                sub(i + 2, k)
+            buf.append(text[i:k])
+            plain.append("\0")
+            dyn = dyn or not (o == "{" and _steady(text[i + 2:k - 1]))
+            started = True
+            i = k
+        elif ch == "$" and re.match(r"[\w@*#?$!-]", text[i + 1:i + 2]):
+            m = re.match(r"\w+|.", text[i + 1:])
+            name = m.group(0)
+            buf.append("$" + name)
+            dyn = dyn or not _steady(name)
+            plain.append("\0")
+            started, i = True, i + 1 + len(name)
+        elif ch == "`":
+            inner, k = _backtick(text, i)
+            subs.append(inner)
+            buf.append(text[i:k])
+            plain.append("\0")
+            dyn = started = True
+            i = k
+        elif ch in "<>" and text[i + 1:i + 2] == "(":
+            k = _closing(text, i + 2, "(", ")")
+            sub(i + 2, k)
+            flush()
+            buf.append(text[i:k])
+            dyn = started = True
+            i = k
+        elif ch == "#" and not started:
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif ch in " \t":
+            flush()
+            i += 1
+        elif ch == "\n":
+            end()
+            i += 1
+            for doc, delim, tabs in pending:
+                lines = []
+                while i < n:
+                    j = text.find("\n", i)
+                    j = n if j < 0 else j
+                    line = text[i:j]
+                    i = j + 1
+                    if (line.lstrip("\t") if tabs else line) == delim:
+                        break
+                    lines.append(line)
+                doc[0] = "\n".join(lines)
+                _saw(doc[0])
+            pending = []
+        elif ch in "<>&|;()":
+            m = re.match(r"<<<|<<-|<<|&>>|&>|>>|>\||>&|<&|<>|>|<|&&|\|\||;;|\|&|[;&|()]", text[i:])
+            op = m.group(0)
+            if op[0] in "<>&" and op not in ("&&", "&"):
+                if started and "".join(buf).isdigit() and "\0" not in plain:
+                    buf, plain, started = [], [], False   # ('2>': the descriptor's number)
+                elif started and op[0] != "&" and re.fullmatch(r"\{[A-Za-z_]\w*\}", "".join(plain)):
+                    buf, plain, started = [], [], False   # ('{fd}>': a descriptor bash picks)
+                    _note("a redirection to a descriptor named by a variable ({fd}>)")
+                flush()
+                if op in (">&", "<&") and re.match(r"\s*(\d+|-)(\s|$|[;&|])", text[i + 2:]):
+                    m2 = re.match(r"\s*(\d+|-)", text[i + 2:])
+                    i += 2 + len(m2.group(0))
+                    continue
+                redirect = op
+            else:
+                flush()
+                if op == "(" and len(cur.words) == 1 and not (cur.writes or cur.docs or cur.herestr) and \
+                        re.match(r"\s*\)", text[i + 1:]):
+                    _note("it defines a function")   # (NAME () { ...; }: the name is not a command)
+                    cur.words.pop()
+                end()
+                if op in ("|", "|&"):
+                    cur.piped = True
+            i += len(op)
+        else:
+            buf.append(ch)
+            plain.append(ch)
+            if ch in "*?" or (ch == "[" and re.match(r"[^\s;&|<>()]*\]", text[i + 1:])):
+                globbed = True
+            started = True
+            i += 1
+    end()
+    for doc, _, _ in pending:   # (a here-document to the end of the text)
+        doc[0] = ""
+    return segs, subs
+
+
+# --- Taking off what runs the program -------------------------------------------------------------------------------
+# The option grammar of each program that runs another one, as the image has it (the versions built into OSYR:
+# sudo 1.9.17, systemd 258, coreutils 9.10, util-linux 2.41, procps-ng 4.0, BusyBox 1.38 for xargs, time, chrt,
+# setpriv, su and start-stop-daemon). Short options as getopt strings ('+': options stop at the first other word;
+# 'x:' takes a value, attached or the next word; 'x::' takes one only attached); long ones {name: 0 none, 1 needed,
+# 2 only attached}. glibc's getopt_long takes any unique beginning of a long name ('--chd=/' is '--chdir=/'), and so
+# does _getopt. An option not in the grammar means the program behind it is not known.
+
+class _BadOption(Exception):
+    pass
+
+
+def _shorts(spec):
+    out, i = {}, 0
+    spec = spec.lstrip("^+")
+    while i < len(spec):
+        ch, n = spec[i], 0
+        if spec[i + 1:i + 3] == "::":
+            n, step = 2, 3
+        elif spec[i + 1:i + 2] == ":":
+            n, step = 1, 2
+        else:
+            step = 1
+        out[ch] = n
+        i += step
+    return out
+
+
+def _getopt(words, spec, longs, permute=False):
+    """getopt_long over words: ([(option, value)], the other words). _BadOption for an option not in the grammar."""
+    shorts, opts, others, k = _shorts(spec), [], [], 0
+    permute = permute and not spec.lstrip("^").startswith("+")
+    while k < len(words):
+        a = words[k]
+        if a == "--":
+            return opts, others + list(words[k + 1:])
+        if a.startswith("--"):
+            name, eq, val = a[2:].partition("=")
+            found = [n for n in longs if n == name] or [n for n in longs if n.startswith(name)]
+            if not name or len(found) != 1:
+                raise _BadOption(a)
+            kind = longs[found[0]]
+            if kind == 0 and eq:
+                raise _BadOption(a)
+            if kind == 1 and not eq:
+                if k + 1 >= len(words):
+                    raise _BadOption(a)
+                k, val = k + 1, words[k + 1]
+            opts.append(("--" + found[0], val if (eq or kind == 1) else None))
+            k += 1
+            continue
+        if a.startswith("-") and a != "-":
+            j = 1
+            while j < len(a):
+                ch = a[j]
+                if ch not in shorts:
+                    raise _BadOption("-" + ch)
+                if shorts[ch] == 0:
+                    opts.append(("-" + ch, None))
+                    j += 1
+                    continue
+                if shorts[ch] == 2:
+                    opts.append(("-" + ch, a[j + 1:] or None))
+                elif a[j + 1:]:
+                    opts.append(("-" + ch, a[j + 1:]))
+                else:
+                    if k + 1 >= len(words):
+                        raise _BadOption(a)
+                    k += 1
+                    opts.append(("-" + ch, words[k]))
+                break
+            k += 1
+            continue
+        if not permute:
+            return opts, others + list(words[k:])
+        others.append(a)
+        k += 1
+    return opts, others
+
+
+SUDO_SHORT = "+Aa:BbC:c:D:Eeg:Hh::iKklNnPp:R:r:SsT:t:U:u:Vv"
+SUDO_LONG = {"background": 0, "preserve-env": 2, "edit": 0, "set-home": 0, "login": 0, "remove-timestamp": 0,
+             "list": 0, "preserve-groups": 0, "shell": 0, "other-user": 1, "validate": 0, "askpass": 0,
+             "auth-type": 1, "bell": 0, "close-from": 1, "login-class": 1, "chdir": 1, "group": 1, "help": 0,
+             "host": 1, "reset-timestamp": 0, "no-update": 0, "non-interactive": 0, "prompt": 1, "chroot": 1,
+             "role": 1, "stdin": 0, "command-timeout": 1, "type": 1, "user": 1, "version": 0}
+
+
+def sudo_options(w):
+    """The words of a command after sudo's own options: (rest, problem). problem: "shell" for a root shell or editor,
+    or the option that is not known here (then the program behind is not known)."""
+    w = list(w)
+    # ('-h HOST': sudo takes the next word as the host when it is not an option or NAME=VALUE; bare -h is its help)
+    for k, a in enumerate(w):
+        if not a.startswith("-") or a == "--":
+            break
+        if a == "-h" and k + 1 < len(w) and not w[k + 1].startswith("-") and not ASSIGNMENT.match(w[k + 1]):
+            w[k:k + 2] = ["-h" + w[k + 1]]
+            break
+    try:
+        opts, rest = _getopt(w, SUDO_SHORT, SUDO_LONG)
+    except _BadOption as e:
+        return w, str(e)
+    names = {o for o, _ in opts}
+    if _READING[0] is not None and names & {"-E", "--preserve-env"}:
+        _READING[0].keep_env = True   # (sudo -E, --preserve-env: the line's variables reach root)
+    if _READING[0] is not None and names & {"-S", "--stdin", "-A", "--askpass"}:
+        _READING[0].sudo_stdin = True   # (the password through standard input or a program: refused, terminal_reach)
+    if names & {"-s", "-i", "-e", "--shell", "--login", "--edit"}:
+        return w, "shell"
+    return rest, None
+
+
+# For each program that runs the words after it: (short options, long options, how the command follows)
+RUN_SPECS = {
+    "env": ("+a:C:iS:u:v0", {"argv0": 1, "ignore-environment": 0, "null": 0, "unset": 1, "chdir": 1,
+                             "default-signal": 2, "ignore-signal": 2, "block-signal": 2, "list-signal-handling": 0,
+                             "debug": 0, "split-string": 1, "help": 0, "version": 0}),
+    "nice": ("+n:", {"adjustment": 1, "help": 0, "version": 0}),
+    "ionice": ("+c:n:p:P:u:thV", {"class": 1, "classdata": 1, "pid": 1, "pgid": 1, "uid": 1, "ignore": 0, "help": 0,
+                                 "version": 0}),
+    "nohup": ("+", {"help": 0, "version": 0}),
+    "timeout": ("+fk:ps:v", {"foreground": 0, "kill-after": 1, "preserve-status": 0, "signal": 1, "verbose": 0,
+                             "help": 0, "version": 0}),
+    "stdbuf": ("+i:o:e:", {"input": 1, "output": 1, "error": 1, "help": 0, "version": 0}),
+    "setsid": ("+Vhcfw", {"ctty": 0, "fork": 0, "wait": 0, "version": 0, "help": 0}),
+    "flock": ("+sexnoFuw:E:hV", {"shared": 0, "exclusive": 0, "unlock": 0, "nonblocking": 0, "nb": 0, "timeout": 1,
+                                 "wait": 1, "conflict-exit-code": 1, "close": 0, "no-fork": 0, "verbose": 0,
+                                 "fcntl": 0, "help": 0, "version": 0}),
+    "prlimit": ("+c::d::e::f::i::l::m::n::q::r::s::t::u::v::x::y::p:o:Vh",
+                {"pid": 1, "output": 1, "as": 2, "core": 2, "cpu": 2, "data": 2, "fsize": 2, "locks": 2,
+                 "memlock": 2, "msgqueue": 2, "nice": 2, "nofile": 2, "nproc": 2, "rss": 2, "rtprio": 2, "rttime": 2,
+                 "sigpending": 2, "stack": 2, "version": 0, "help": 0, "noheadings": 0, "raw": 0, "verbose": 0}),
+    "setarch": ("+hVv3BFILRSTXZ", {"help": 0, "version": 0, "verbose": 0, "addr-no-randomize": 0,
+                                   "fdpic-funcptrs": 0, "mmap-page-zero": 0, "addr-compat-layout": 0,
+                                   "read-implies-exec": 0, "32bit": 0, "short-inode": 0, "whole-seconds": 0,
+                                   "sticky-timeouts": 0, "3gb": 0, "4gb": 0, "uname-2.6": 0, "list": 0, "show": 2}),
+    "chrt": ("+mprfobi", {}),
+    "time": ("+vpao:f:", {}),
+    "setpriv": ("+d", {"dump": 0, "nnp": 0, "no-new-privs": 0, "inh-caps": 1, "ambient-caps": 1}),
+    "xargs": ("+trn:s:e::E:ox0I:i::P:a:", {"no-run-if-empty": 0}),
+    "watch": ("+bCcefd::ghq:n:prs:twvx", {"color": 0, "no-color": 0, "differences": 2, "help": 0, "interval": 1,
+                                         "beep": 0, "errexit": 0, "follow": 0, "chgexit": 0, "equexit": 1, "exec": 0,
+                                         "precise": 0, "no-rerun": 0, "shotsdir": 1, "no-title": 0, "no-wrap": 0,
+                                         "version": 0}),
+    "systemd-run": ("+hrC:H:M:E:p:tTPqvGdSu:",
+                    {"help": 0, "version": 0, "user": 0, "system": 0, "capsule": 1, "scope": 0, "unit": 1,
+                     "description": 1, "slice": 1, "slice-inherit": 0, "remain-after-exit": 0,
+                     "expand-environment": 1, "send-sighup": 0, "host": 1, "machine": 1, "service-type": 1,
+                     "wait": 0, "uid": 1, "gid": 1, "nice": 1, "setenv": 1, "property": 1, "tty": 0, "pty": 0,
+                     "pty-late": 0, "pipe": 0, "quiet": 0, "verbose": 0, "on-active": 1, "on-boot": 1,
+                     "on-startup": 1, "on-unit-active": 1, "on-unit-inactive": 1, "on-calendar": 1,
+                     "on-timezone-change": 0, "on-clock-change": 0, "timer-property": 1, "path-property": 1,
+                     "socket-property": 1, "no-block": 0, "no-ask-password": 0, "collect": 0,
+                     "working-directory": 1, "same-dir": 0, "shell": 0, "job-mode": 1, "ignore-failure": 0,
+                     "background": 1, "no-pager": 0, "json": 1}),
+    "run0": ("+hVu:g:D:i", {"help": 0, "version": 0, "no-ask-password": 0, "machine": 1, "unit": 1, "property": 1,
+                            "description": 1, "slice": 1, "slice-inherit": 0, "user": 1, "group": 1, "nice": 1,
+                            "chdir": 1, "via-shell": 0, "login": 0, "setenv": 1, "background": 1, "pty": 0,
+                            "pty-late": 0, "pipe": 0, "shell-prompt-prefix": 1, "lightweight": 1, "area": 1}),
+    "systemd-inhibit": ("+h", {"help": 0, "version": 0, "no-ask-password": 0, "what": 1, "who": 1, "why": 1,
+                               "mode": 1, "list": 0, "no-pager": 0, "no-legend": 0}),
+    "systemd-cat": ("+ht:p:", {"help": 0, "version": 0, "identifier": 1, "priority": 1, "stderr-priority": 1,
+                               "level-prefix": 1, "namespace": 1}),
+    "command": ("+pvV", {}),   # (bash's own)
+    "builtin": ("+", {}),
+    "exec": ("+cla:", {}),
+    "chroot": ("+", {"userspec": 1, "groups": 1, "skip-chdir": 0, "help": 0, "version": 0}),
+}
+SETARCH_NAMES = {"linux32", "linux64", "i386", "x86_64", "uname26"}
+# Programs that run a command but are not on OSYR, or whose options are not read here: the program behind them is not
+# known (under administrator the line is refused)
+NOT_READ_RUNNERS = {"doas", "pkexec", "runuser", "taskset", "unshare", "nsenter", "strace", "ltrace",
+                    "firejail", "unbuffer", "machinectl", "systemd-nspawn", "capsh", "fakeroot", "chpst", "softlimit",
+                    "setuidgid", "envuidgid", "expect", "screen", "tmux", "dbus-launch", "valgrind", "gdb",
+                    "torsocks", "proxychains", "nsjail", "bwrap", "flatpak-spawn", "toolbox", "distrobox",
+                    "systemd-socket-activate", "foot", "footclient", "alacritty", "kitty", "xterm", "nnn",
+                    "parallel", "su-exec", "gosu"}
+PRIVILEGED_RUNNERS = {"sudo", "doas", "pkexec", "run0", "systemd-run", "runuser", "su", "sg", "newgrp",
+                      "machinectl", "systemd-nspawn"}
+# Variables that a program runs as a command (a pager, an editor)
+COMMAND_VARS = {"PAGER", "MANPAGER", "GIT_PAGER", "SYSTEMD_PAGER", "EDITOR", "VISUAL", "GIT_EDITOR", "SUDO_EDITOR",
+                "GIT_SSH_COMMAND", "GIT_SSH", "LESSOPEN", "LESSCLOSE", "BROWSER", "SHELL", "PROMPT_COMMAND",
+                "BASH_ENV", "ENV", "GIT_EXTERNAL_DIFF", "SUDO_ASKPASS"}
+
+
+def _command_var(name):
+    """A variable whose value a program runs, or that changes what runs (sudo -E hands them to root)."""
+    return name in COMMAND_VARS or name.startswith(("GIT_", "LESS", "LD_", "PYTHON", "PERL", "RUBY", "NODE_")) or \
+        name in ("ENV", "BASH_ENV", "PS4", "IFS", "PATH", "TERMINFO", "MANOPT", "SYSTEMD_EDITOR", "SYSTEMD_LESS")
+
+
+def _assignments(w, texts):
+    """Takes NAME=VALUE words off the front (the commands some of them hand the program go to texts)."""
+    while w and ASSIGNMENT.match(w[0]):
+        name, _, value = w[0].partition("=")
+        if name in COMMAND_VARS:
+            texts.append(value)
+        if _command_var(name) and _READING[0] is not None:
+            _READING[0].cmd_vars = True
+        w = w[1:]
+    return w
+
+
+def unwrap(words):
+    """The program a command runs and its words, with everything in front of it taken off: VAR=value, sudo and the
+    other programs that run a command (RUN_SPECS), busybox before an applet, 'su -c TEXT' as 'sh -c TEXT'.
+    Returns (words, root, problem, texts): words None when nothing is run ('command -v'); root when it runs as
+    administrator; problem the reason the program behind is not known here (or "shell": a root shell); texts the
+    commands that variables in front give to the program (PAGER=...)."""
+    w, root, texts, from_input, replace = list(words), False, [], False, None
+
+    def done(ws, problem=None):
+        if problem is None and from_input:
+            if not ws:
+                problem = "xargs takes the program from its input"
+            elif replace and replace in ws[0]:
+                problem = "xargs puts its input in the program's place"
+        return ws, root, problem, texts
+
+    def built(cur, rest):
+        """A word built when the line runs among the words a runner takes for itself (its options, a duration, a
+        lock file...): where the program starts is then not known."""
+        n = len(cur) - (len(rest) if rest else 0)
+        return any(_dynamic(a) for a in cur[1:n])
+
+    while w:
+        tick()
+        head = os.path.basename(w[0])
+        if _READING[0] is not None:
+            _READING[0].heads.add(head)   # (every program word in command position, launchers included: outside())
+        cur = w
+        if ASSIGNMENT.match(w[0]):
+            w = _assignments(w, texts)
+            continue
+        if head == "busybox":
+            if len(w) > 1 and not w[1].startswith("-"):
+                w = w[1:]
+                continue
+            break
+        if head == "sudo":
+            root = True
+            w, problem = sudo_options(w[1:])
+            if problem:
+                return done(w, problem)
+            if built(cur, w):
+                return done(w, "a word built when the line runs among sudo's options")
+            continue
+        if head in NOT_READ_RUNNERS:
+            if head in PRIVILEGED_RUNNERS:
+                root = True
+            return done(w, f"'{head}' runs a command in a way that is not read here")
+        if head == "su":
+            # (BusyBox su: options anywhere, -c TEXT, -s SHELL; 'su [-] [USER [ARGS]]' starts a shell)
+            root = True
+            try:
+                opts, rest = _getopt(w[1:], "mplc:s:", {}, permute=True)
+            except _BadOption as e:
+                return done(w, f"'su {e}' is an option that is not known here")
+            text = next((v for o, v in reversed(opts) if o == "-c"), None)
+            shell = next((v for o, v in reversed(opts) if o == "-s"), None)
+            if any(_dynamic(a) for a in w[1:] if a is not text):
+                return done(w, "a word built when the line runs among su's words")
+            if shell and os.path.basename(shell) not in SHELLS:
+                return done(w, f"'su -s {shell}': a program that is not a shell")
+            if text is None:
+                return done([])   # (a shell for that user: refused elsewhere)
+            return done(["sh", "-c", text])
+        if head in ("sg", "newgrp"):
+            # (shadow's sg: 'sg [-] GROUP [-c] TEXT', one text run by sh -c; newgrp only starts a shell)
+            root = True
+            v = w[1:]
+            if v[:1] in (["-"], ["-l"]):
+                v = v[1:]
+            if head == "newgrp" or len(v) < 2:
+                return done([])
+            text = v[2] if v[1] == "-c" and len(v) > 2 else v[1]
+            if any(_dynamic(a) for a in w[1:] if a is not text):
+                return done(w, f"a word built when the line runs among {head}'s words")
+            return done(["sh", "-c", text])
+        if head == "dbus-run-session":
+            v = w[1:]
+            while v and v[0].startswith("-"):
+                if v[0] == "--":
+                    v = v[1:]
+                    break
+                if v[0] in ("--config-file", "--dbus-daemon"):
+                    v = v[2:]
+                elif v[0].startswith(("--config-file=", "--dbus-daemon=")):
+                    v = v[1:]
+                else:
+                    return done(w, f"'dbus-run-session {v[0]}' is an option that is not known here")
+            if built(cur, v):
+                return done(w, "a word built when the line runs among dbus-run-session's options")
+            w = v
+            continue
+        if head == "ip":
+            v, k = w[1:], 0
+            alln = False
+            while k < len(v) and v[k].startswith("-"):
+                if re.fullmatch(r"--?(a|al|all)", v[k]):
+                    alln = True
+                k += 1
+            sub = v[k:k + 2]
+            if "exec" in v and not (len(sub) == 2 and sub[1] == "exec" and (
+                    sub[0] == "vrf" or (len(sub[0]) >= 3 and "netns".startswith(sub[0])))):
+                return done(w, "'ip ... exec' in a form that is not read here")
+            if len(sub) == 2 and sub[1] == "exec":
+                if any(a not in ("-a", "-all", "--all", "-al") for a in v[:k]):
+                    return done(w, "'ip' with options before 'netns exec' that are not read here")
+                nxt = v[k + 2:] if alln and "netns".startswith(sub[0]) else v[k + 3:]
+                if built(cur, nxt):
+                    return done(w, "a word built when the line runs among ip's words")
+                w = nxt
+                continue
+            break
+        if head == "start-stop-daemon":
+            try:
+                opts, rest = _getopt(w[1:], "KSbqtma:n:s:u:c:d:x:p:O:ovN:R:",
+                                     {"stop": 0, "start": 0, "background": 0, "quiet": 0, "test": 0,
+                                      "make-pidfile": 0, "output": 1, "oknodo": 0, "verbose": 0, "nicelevel": 1,
+                                      "startas": 1, "name": 1, "signal": 1, "user": 1, "chuid": 1, "chdir": 1,
+                                      "exec": 1, "pidfile": 1, "retry": 1}, permute=True)
+            except _BadOption as e:
+                return done(w, f"'start-stop-daemon {e}' is an option that is not known here")
+            prog = next((v for o, v in opts if o in ("-x", "--exec", "-a", "--startas")), None)
+            if any(_dynamic(a) for a in w[1:]):
+                return done(w, "a word built when the line runs among start-stop-daemon's words")
+            if not any(o in ("-S", "--start") for o, _ in opts):
+                return done(None)
+            return done([prog] + rest if prog else rest)
+        spec_name = "setarch" if head in SETARCH_NAMES else head
+        if spec_name not in RUN_SPECS:
+            break
+        if head in PRIVILEGED_RUNNERS:
+            root = True
+        short, longs = RUN_SPECS[spec_name]
+        v = w[1:]
+        if head == "setarch" and v and not v[0].startswith("-"):
+            v = v[1:]   # (the architecture)
+        if head == "nice":
+            while v and re.fullmatch(r"-[-+]?\d+", v[0]):
+                v = v[1:]   # (the old form: nice -5)
+        if head == "env" and v[:1] == ["-"]:
+            v = v[1:]
+        try:
+            opts, v = _getopt(v, short, longs)
+        except _BadOption as e:
+            return done(w, f"'{head} {e}' is an option that is not known here")
+        if head == "env" and v[:1] == ["-"]:
+            v = v[1:]
+        names = [o for o, _ in opts]
+        if head == "env":
+            split = None
+            for k, (o, value) in enumerate(opts):
+                if o in ("-a", "--argv0"):
+                    return done(w, "env -a gives the program another name")
+                if o in ("-S", "--split-string"):
+                    split = k
+                    break
+            if split is not None:
+                # (env puts the split words in the text's place and reads its options again: env -S'-i sudo' ...)
+                o, value = opts[split]
+                try:
+                    pieces = shlex.split(value)
+                except ValueError:
+                    return done(w, "env -S with a text that is not read here")
+                if "$" in value or "\\" in value:
+                    return done(w, "env -S with variables or escapes in its text")
+                back = lambda part: [f"{a}={b}" if b is not None and a.startswith("--") else (a + b if b else a)
+                                     for a, b in part]  # noqa: E731
+                w = ["env"] + back(opts[:split]) + pieces + back(opts[split + 1:]) + v
+                continue
+            v = _assignments(v, texts)
+        if head == "command" and ("-v" in names or "-V" in names):
+            return done(None)
+        if head in ("run0", "systemd-run"):
+            for o, value in opts:
+                if o in ("-p", "--property") and value and re.match(r"Exec\w*=", value):
+                    texts.append(value.split("=", 1)[1].lstrip("-@:+!|"))   # (ExecStartPost=...: runs a command)
+            if head == "systemd-run" and any(o in ("-S", "--shell") for o in names):
+                return done(w, "shell")
+            if head == "run0" and not v:
+                return done(w, "shell")
+        if head == "exec":
+            alias = next((value for o, value in opts if o == "-a"), None)
+            if alias and v and os.path.basename(v[0]) == "busybox":
+                v = [v[0], alias] + v[1:]   # (busybox runs the applet its name says: exec -a adduser busybox)
+        if head == "chrt":
+            if "-p" in names:
+                return done(None)
+            if not v or not re.fullmatch(r"\d+", v[0]):
+                return done(w, "'chrt' without a plain priority")
+            v = v[1:]
+        if head == "timeout":
+            if not v or not re.fullmatch(r"\d+(\.\d+)?[smhd]?", v[0]):
+                return done(w, "'timeout' without a plain length of time")
+            v = v[1:]
+        if head == "flock":
+            if not v:
+                return done(None)
+            v = v[1:]   # the lock file (or a descriptor's number)
+            if v[:1] in (["-c"], ["--command"]):
+                if built(cur, v):
+                    return done(w, "a word built when the line runs among flock's words")
+                return done(["sh", "-c", v[1] if len(v) > 1 else ""])
+        if head == "prlimit" and any(o in ("-p", "--pid") for o in names):
+            return done(None)
+        if head == "ionice" and (any(o in ("-p", "--pid", "-P", "--pgid", "-u", "--uid") for o in names) or not v):
+            return done(None)   # (it changes, or shows, a running process's: it runs nothing)
+        if head == "setarch" and any(o in ("--list", "--show") for o in names):
+            return done(None)
+        if head == "chroot":
+            if not v:
+                return done(None)
+            v = v[1:] or ["sh"]   # (the new root; then the command, a shell when none)
+        if built(cur, v):
+            return done(w, f"a word built when the line runs among {head}'s options")
+        if head == "watch":
+            return done(["sh", "-c", " ".join(v)] if "-x" not in names and "--exec" not in names else v)
+        if head == "xargs":
+            from_input = True
+            for o, value in opts:
+                if o == "-I":
+                    replace = value
+                elif o == "-i":
+                    replace = value or "{}"
+            if not v:
+                return done(["echo"])   # (xargs runs echo)
+        w = v
+    return done(w)
+
+
+# --- What a program runs besides itself -----------------------------------------------------------------------------
+
+GIT_COMMAND_KEYS = re.compile(r"^(core\.(pager|editor|sshcommand|fsmonitor|askpass|hookspath)|sequence\.editor|"
+                              r"pager\..*|diff\.external|diff\..*\.(command|textconv)|merge\..*\.driver|"
+                              r"filter\..*\.(clean|smudge|process)|credential\.helper|gpg\.program|alias\..*|"
+                              r"interactive\.difffilter|uploadpack\.packobjectshook)$", re.I)
+TAR_COMMAND_OPTIONS = ("--to-command", "--checkpoint-action", "--use-compress-program", "--info-script",
+                       "--new-volume-script", "--rsh-command", "--rmt-command")
+
+
+def embedded(prog, words):
+    """The command texts a program is given to run itself (awk's system(), sed's e, git's pager, man's pager, tar's
+    commands, a trap, eval, script -c, ssh's remote command), for the accounts. ('dyn', why) when such a text is built
+    when it runs."""
+    out = []
+    args = words[1:]
+    if prog in ("awk", "gawk", "mawk", "nawk"):
+        script = next((a for a in args if not a.startswith("-")), "")
+        if re.search(r"system\s*\(\s*(?!\"[^\"]*\"\s*\))", script) or \
+                re.search(r"(?<!\|)\|&?(?!\|)\s*+(?!getline\b)(?!\"[^\"]*\"(?!\s*[^\s;}]))", script) or \
+                re.search(r"(?<![\"\w])\s*\|\s*getline", script) and \
+                not re.search(r"\"[^\"]*\"\s*\|\s*getline", script):
+            _note("awk runs a command it builds")
+        out += re.findall(r"system\s*\(\s*\"([^\"]*)\"", script)
+        out += re.findall(r"\"([^\"]*)\"\s*\|\s*getline", script)
+        out += re.findall(r"\|\s*\"([^\"]*)\"", script)
+    elif prog == "sed":
+        scripts = [args[k + 1] for k, a in enumerate(args[:-1]) if a in ("-e", "--expression")] + [
+            a.split("=", 1)[1] for a in args if a.startswith("--expression=")]
+        if not scripts:
+            scripts = [next((a for a in args if not a.startswith("-")), "")]
+        for s in scripts:
+            for piece in re.split(r"[;\n]", s):
+                piece = re.sub(r"^\s*(\d+|\$|/[^/]*/)(\s*,\s*(\d+|\$|/[^/]*/))?\s*!?\s*", "", piece)
+                if re.match(r"e\s", piece):
+                    out.append(piece[1:].strip())
+    elif prog == "git":
+        for k, a in enumerate(args[:-1]):
+            if a == "-c" and "=" in args[k + 1]:
+                key, _, value = args[k + 1].partition("=")
+                if GIT_COMMAND_KEYS.match(key):
+                    out.append(value.lstrip("!"))
+    elif prog == "man":
+        for k, a in enumerate(args):
+            if a in ("-P", "--pager", "-H", "--html") and k + 1 < len(args):
+                out.append(args[k + 1])
+            elif a.startswith(("--pager=", "--html=")) or (a.startswith("-P") and len(a) > 2):
+                out.append(a.split("=", 1)[1] if "=" in a else a[2:])
+    elif prog in ("tar", "bsdtar"):
+        for k, a in enumerate(args):
+            name, eq, value = a.partition("=")
+            if name in TAR_COMMAND_OPTIONS:
+                v = value if eq else (args[k + 1] if k + 1 < len(args) else "")
+                out.append(re.sub(r"^exec=", "", v))
+            elif a in ("-I", "-F") and k + 1 < len(args):
+                out.append(args[k + 1])
+    elif prog == "trap" and args and args[0] not in ("-l", "-p", "-"):
+        out.append(args[0])
+    elif prog == "script":
+        try:
+            opts, _ = _getopt(args, *SCRIPT_SPEC, permute=True)
+        except _BadOption:
+            _note("script with an option that is not known here")
+            return out
+        out += [v for o, v in opts if o in ("-c", "--command") and v is not None]
+    elif prog == "ssh":
+        k = 0
+        while k < len(args) and args[k].startswith("-"):
+            k += 2 if args[k][-1] in "bcDEeFIiJLlmOoPpQRSWw" and len(args[k]) == 2 else 1
+        if k + 1 < len(args):
+            out.append(" ".join(args[k + 1:]))
+    return out
+
+
+def _start_paths(words):
+    """The folders a find starts from (its words before the first test), and the rest."""
+    w, k = words[1:], 0
+    while k < len(w) and w[k] in ("-H", "-L", "-P") or (k < len(w) and re.fullmatch(r"-O\d", w[k])):
+        k += 1
+    if k < len(w) and w[k] == "-D":
+        k += 2
+    starts = []
+    while k < len(w) and not w[k].startswith(("-", "(", "!")) and w[k] != ",":
+        starts.append(w[k])
+        k += 1
+    return starts or ["."], w[k:]
+
+
+# --- Code given to an interpreter ------------------------------------------------------------------------------------
+
+EXEC_INTENT = re.compile(r"\b(system|popen|subprocess|execv\w*|execl\w*|spawn\w*|execute|check_call|check_output|"
+                         r"Popen|qx|proc_open|shell_exec|passthru|child_process|execSync|spawnSync|exec|run)\b|`")
+WRITE_INTENT = re.compile(r"open\s*\([^)]*?,\s*['\"][rbt]*[wax+]|open\s*\(?\s*\w*\s*,?\s*['\"]\s*\+?[>|]|"
+                          r"\.write|write_text|write_bytes|rename|replace\s*\(|unlink|remove|rmtree|chmod|chown|"
+                          r"symlink|link\s*\(|truncate|copy|move|sysopen|file_put_contents|fopen\s*\([^)]*['\"][wax+]|"
+                          r"fs\.\w*(write|append|rename|copy|unlink|rm)|io\.open\s*\([^)]*['\"][wax+]|"
+                          r"File\.(write|open\s*\([^)]*['\"][wax+])|mkdir|makedirs|os\.mknod|shutil")
+TOOL_WORD = re.compile(r"(?<![\w.-])(" + "|".join(sorted(map(re.escape, ACCOUNT_TOOLS | set(ROOT_HELPERS)),
+                                                       key=len, reverse=True)) + r")(?![\w.-])")
+OSYR_PEOPLE_CODE = re.compile(r"\bosyr[./](homekey|people)\b|from\s+osyr\s+import\s+[\w\s,]*\b(homekey|people)\b")
+OSYR_HELPER_CODE = re.compile(r"\bosyr[./]multiuser\b|from\s+osyr\s+import\s+[\w\s,]*\bmultiuser\b")
+
+
+def code_block(code, root, cwd, home, depth=0):
+    """The refusal for interpreter code (python -c, perl -e...) that changes accounts, or None. It counts only with an
+    intent: writing, renaming, removing or changing the mode of an account file, or running an account tool or a root
+    helper. Code that only reads (open(...).read(), pwd, grp) is not refused."""
+    if PEOPLE_OWN.search(code) or OSYR_PEOPLE_CODE.search(code) or (root and OSYR_HELPER_CODE.search(code)):
+        return people_block("other", reason=PEOPLE_REASON)
+    execs, writes = EXEC_INTENT.search(code), WRITE_INTENT.search(code)
+    if execs:
+        for m in re.finditer(r"['\"]([^'\"]+)['\"]", code):
+            if TOOL_WORD.search(m.group(1)):
+                r = account_line(m.group(1), cwd, home, root, depth + 1)
+                if r:
+                    return r
+            if any(os.path.basename(x) in ROOT_HELPERS for x in m.group(1).split()):
+                return people_block("other", reason=PEOPLE_REASON)
+    if execs or writes:
+        for m in re.finditer(r"['\"]\s*[+<>|]*\s*(/[^'\"]*)['\"]", code):
+            s = m.group(1)
+            if account_path(os.path.normpath(s), home) or (root and _prefix_of_account(s)):
+                return people_block("other")
+    return None
+
+
+def _interpreter(prog):
+    return prog in INTERPRETERS or bool(re.fullmatch(r"(python|pypy)[\d.]*|perl[\d.]*|ruby[\d.]*|lua[\d.]*|"
+                                                     r"node(js)?|php[\d.]*", prog))
+
+
+# --- The files a command changes -------------------------------------------------------------------------------------
+
+CURL_TAKES = set("AbcCdDeEFHKmoPQrtTuUwxXYyz")
+CURL_WRITES = {"-o", "-D", "-c", "--output", "--dump-header", "--cookie-jar", "--trace", "--trace-ascii", "--stderr",
+               "--libcurl", "--etag-save", "--hsts", "--alt-svc"}
+WGET_TAKES = set("oaOPitTwQeUlDXIARB")
+TAR_TAKES = set("fCbFgHIKLNTVX")
+
+
+def _short_values(words, takes, longs=(), multi=()):
+    """[(option, value)] and operands of a program whose short options are bundled (-sSLo FILE)."""
+    out, ops, k = [], [], 0
+    while k < len(words):
+        a = words[k]
+        if a == "--":
+            ops += words[k + 1:]
+            break
+        if a.startswith("--"):
+            name, eq, val = a.partition("=")
+            if not eq and name in longs and k + 1 < len(words):
+                val, k = words[k + 1], k + 1
+            out.append((name, val if (eq or name in longs) else None))
+        elif a.startswith("-") and len(a) > 1:
+            if a in multi:
+                out.append((a, None))
+                k += 1
+                continue
+            j = 1
+            while j < len(a):
+                ch = a[j]
+                if ch in takes:
+                    val = a[j + 1:]
+                    if not val and k + 1 < len(words):
+                        val, k = words[k + 1], k + 1
+                    out.append(("-" + ch, val))
+                    break
+                out.append(("-" + ch, None))
+                j += 1
+        else:
+            ops.append(a)
+        k += 1
+    return out, ops
+
+
+def _url_name(url):
+    return os.path.basename(url.split("?", 1)[0].split("#", 1)[0].rstrip("/")) or "index.html"
+
+
+SCRIPT_SPEC = ("aB:c:eE:fI:O:o:qm:T:t::Vh", {"append": 0, "command": 1, "echo": 1, "return": 0, "flush": 0, "force": 0,
+                                            "log-in": 1, "log-out": 1, "log-io": 1, "log-timing": 1,
+                                            "logging-format": 1, "output-limit": 1, "quiet": 0, "timing": 2,
+                                            "version": 0, "help": 0})   # (util-linux script)
+
+
+def files_changed(prog, words, cwd, home, root):
+    """Does this command (its program and words, wrappers taken off) write, move, delete, mount over or change the
+    mode of an account file, or of a folder holding one as a whole (account_file)?"""
+    args = words[1:]
+    hit = lambda a, whole=False: account_file(a, cwd, home, whole)  # noqa: E731
+    opts, ops = args_of_words(args)
+    recursive = has_flag(opts, "rRa", ("--recursive", "--archive"))
+    if prog in ("cp", "install", "ln", "rsync", "scp", "mv"):
+        parsed, ops = _short_values(args, "tSbm" if prog != "rsync" else "efT", ("--target-directory", "--suffix",
+                                                                                   "--mode", "--backup"))
+        names = {o for o, _ in parsed}
+        target = next((v for o, v in parsed if o in ("-t", "--target-directory")), None)
+        whole = recursive or prog == "mv"
+        if prog == "mv":
+            if any(hit(s, True) for s in (ops if target else ops[:-1])):
+                return True   # (an account file, or a folder holding one, moved away)
+        if prog == "install" and names & {"-d", "--directory"}:
+            return any(hit(a) for a in ops)
+        if target is None and len(ops) >= 2:
+            target, sources = ops[-1], ops[:-1]
+        else:
+            sources = ops
+        if target is None:
+            return False
+        if ":" in target and prog in ("rsync", "scp") and not target.startswith("/"):
+            return False
+        t = resolve(target, cwd, home)
+        given = any(o in ("-t", "--target-directory") for o in names)
+        into_dir = not names & {"-T", "--no-target-directory"} and (given or os.path.isdir(t) or target.endswith("/")
+                                                                     or len(sources) > 1)
+        if not into_dir:
+            return hit(target, whole and prog != "ln")
+        if account_path(t, home):
+            return True
+        for s in sources:
+            into = target if (prog == "rsync" and s.endswith("/")) else os.path.join(target,
+                                                                                     os.path.basename(s.rstrip("/")))
+            if hit(into, whole and prog != "ln"):
+                return True
+        return False
+    if prog == "script":
+        try:
+            opts, ops = _getopt(args, *SCRIPT_SPEC, permute=True)
+        except _BadOption:
+            return False
+        logs = [v for o, v in opts if o in ("-B", "-I", "-O", "-T", "--log-io", "--log-in", "--log-out",
+                                            "--log-timing", "-t", "--timing") and v]
+        if not any(o in ("-B", "-I", "-O", "--log-io", "--log-in", "--log-out") for o, _ in opts):
+            logs += ops[:1] or ["typescript"]   # (the typescript file)
+        return any(hit(a) for a in logs)
+    if prog in ("rm", "rmdir", "unlink", "shred", "truncate", "tee", "touch", "mkdir", "sponge", "mknod", "mkfifo",
+                "ed", "ex", "red") or (prog in EDITOR_PROGS and prog != "visudo"):
+        whole = prog == "rmdir" or (prog == "rm" and recursive)
+        return any(hit(a, whole) for a in ops)
+    if prog in ("chmod", "chown", "chgrp", "chattr", "setfacl", "chcon", "setfattr"):
+        return any(hit(a, recursive) for a in ops)
+    if prog == "rename":
+        return any(hit(a, True) for a in ops[2:])
+    if prog == "sed":
+        if has_flag(opts, "i", ("--in-place",)) and any(hit(a) for a in ops):
+            return True
+        script = " ".join(a for a in args if not a.startswith("-"))
+        return any(hit(m) for m in re.findall(r"(?:^|[;\n}]|/[a-z]*)\s*[wW]\s+(\S+)", script))
+    if prog in ("awk", "gawk", "mawk", "nawk"):
+        script = next((a for a in args if not a.startswith("-")), "")
+        if any(hit(m) for m in re.findall(r">>?\s*\"([^\"]+)\"", script)):
+            return True
+        return any(o in ("-i", "--include") for o in opts) and "inplace" in args and any(hit(a) for a in ops[1:])
+    if prog == "dd":
+        return any(hit(a[3:]) for a in args if a.startswith("of="))
+    if prog in ("mount", "umount", "pivot_root"):
+        if prog == "pivot_root":
+            return True
+        vals = [v for o, v in _short_values(args, "toOTLUBN", ("--target", "--source", "--options", "--types",
+                                                              "--fstab", "--label", "--uuid"))[0] if v and o in (
+            "--target", "--source", "-T")]
+        return any(hit(a, True) for a in ops + vals)
+    if prog in ("tar", "bsdtar"):
+        first = args[0] if args and not args[0].startswith("-") else ""
+        parsed, ops2 = _short_values(["-" + first] + args[1:] if first else args, TAR_TAKES,
+                                     ("--file", "--directory", "--exclude", "--files-from", "--transform"))
+        names = {o for o, _ in parsed}
+        extract = names & {"-x", "--extract", "--get"}
+        archive = next((v for o, v in parsed if o in ("-f", "--file")), None)
+        if names & {"-c", "--create", "-r", "--append", "-u", "--update", "--delete"} and archive and hit(archive):
+            return True
+        if not extract:
+            return False
+        if root and names & {"-P", "--absolute-names"}:
+            return True
+        dest = next((v for o, v in reversed(parsed) if o in ("-C", "--directory")), None) or cwd
+        return hit(dest, True)
+    if prog == "cpio":
+        parsed, ops2 = _short_values(args, "DEFHIMORs", ("--directory", "--file", "--format", "--pattern-file",
+                                                         "--owner", "--io-size", "--message", "--rsh-command"))
+        names = {o for o, _ in parsed}
+        if names & {"-o", "--create"}:
+            archive = next((v for o, v in parsed if o in ("-O", "-F", "--file")), None)
+            return bool(archive) and hit(archive)
+        if names & {"-p", "--pass-through"}:
+            return any(hit(a, True) for a in ops2[-1:])
+        if names & {"-i", "--extract"}:
+            dest = next((v for o, v in parsed if o in ("-D", "--directory")), None) or cwd
+            # (it keeps the absolute names of the archive unless told not to)
+            return hit(dest, True) or (root and "--no-absolute-filenames" not in names)
+        return False
+    if prog == "unzip":
+        parsed, ops2 = _short_values(args, "dxP", ())
+        names = {o for o, _ in parsed}
+        if names & {"-l", "-t", "-v", "-Z", "-p", "-c", "-z"}:
+            return False
+        dest = next((v for o, v in parsed if o == "-d"), None) or cwd
+        return hit(dest, True)
+    if prog in ("7z", "7za", "7zr"):
+        if not ops or ops[0] not in ("x", "e"):
+            return False
+        dest = next((a[2:] for a in opts if a.startswith("-o")), None) or cwd
+        return hit(dest, True)
+    if prog == "patch":
+        parsed, _ = _short_values(args, "oDdiprBbFgVYzM", ("--output", "--directory", "--input", "--strip"))
+        if any(hit(v) for o, v in parsed if o in ("-o", "--output") and v):
+            return True
+        if any(hit(a) for a in ops):
+            return True
+        d = next((v for o, v in parsed if o in ("-d", "--directory")), None) or cwd
+        return root and hit(d, True)
+    if prog == "curl":
+        parsed, urls = _short_values(args, CURL_TAKES, tuple(CURL_WRITES - {"-o", "-D", "-c"}) + (
+            "--output-dir", "--url", "--config", "--data", "--header", "--user", "--request", "--user-agent"))
+        if any(hit(v) for o, v in parsed if o in CURL_WRITES and v and v != "-"):
+            return True
+        names = {o for o, _ in parsed}
+        if names & {"-O", "--remote-name", "--remote-name-all", "-J", "--remote-header-name"}:
+            d = next((v for o, v in parsed if o == "--output-dir"), None) or cwd
+            urls += [v for o, v in parsed if o == "--url" and v]
+            return hit(d, True) or account_path(resolve(d, cwd, home), home) or any(
+                hit(os.path.join(d, _url_name(u))) for u in urls)
+        return False
+    if prog == "wget":
+        parsed, urls = _short_values(args, WGET_TAKES, ("--output-document", "--output-file", "--append-output",
+                                                        "--directory-prefix", "--input-file"),
+                                     multi=("-nv", "-nc", "-nd", "-nH", "-np", "-nr"))
+        outs = [v for o, v in parsed if o in ("-O", "-o", "-a", "--output-document", "--output-file",
+                                               "--append-output") and v and v != "-"]
+        if any(hit(v) for v in outs):
+            return True
+        if any(o in ("-O", "--output-document") for o, _ in parsed):
+            return False
+        d = next((v for o, v in parsed if o in ("-P", "--directory-prefix")), None) or cwd
+        return hit(d, True) or account_path(resolve(d, cwd, home), home) or any(
+            hit(os.path.join(d, _url_name(u))) for u in urls)
+    if prog == "find":
+        starts, tests = _start_paths(words)
+        if any(t in ("-delete", "-fprint", "-fprint0", "-fprintf", "-fls") for t in tests):
+            return any(hit(s, True) for s in starts) or (root and any(getattr(s, "dyn", False) for s in starts))
+        return False
+    if _interpreter(prog):
+        # (python -m zipfile -e / tarfile -e ARCHIVE DEST)
+        if "-m" in args:
+            k = args.index("-m")
+            mod, rest = args[k + 1] if k + 1 < len(args) else "", args[k + 2:]
+            if mod in ("zipfile", "tarfile") and any(a in ("-e", "--extract") for a in rest):
+                tail = [a for a in rest if not a.startswith("-")]
+                return hit(tail[1] if len(tail) > 1 else cwd, True)
+        return False
+    return False
+
+
+def args_of_words(args):
+    opts, ops, only = [], [], False
+    for a in args:
+        if only or not a.startswith("-") or a == "-":
+            ops.append(a)
+        elif a == "--":
+            only = True
+        else:
+            opts.append(a)
+    return opts, ops
+
+
+READ_ONLY_PROGS = {"cat", "ls", "less", "more", "head", "tail", "stat", "file", "grep", "egrep", "fgrep", "rg", "wc",
+                   "sha256sum", "sha1sum", "md5sum", "b2sum", "cmp", "diff", "strings", "readlink", "realpath",
+                   "which", "type", "whereis", "man", "test", "[", "echo", "printf", "namei", "getfacl", "lsattr",
+                   "du", "od", "xxd", "hexdump", "git"}
+
+
+def _found(found):
+    kind, name = found[0], found[1]
+    if kind == "replace":
+        return block("'usermod -G' without -a takes the person out of every other group, osyr-people (their login) and "
+                     "wheel included", hint="Not run. To add an existing person to a group and keep their other "
+                     "groups: sudo usermod -aG GROUP NAME (the user is asked first).")
+    return people_block(kind, name, group=found[2] if len(found) > 2 else None)
+
+
+# A person's own name as bash gives it, read as that name (an ordinary group's member: as typed)
+SELF_NAME = re.compile(r'\$\((whoami|id -un|id -nu|id -u -n|id -n -u|logname)\)|`(whoami|id -un|id -nu|logname)`')
+# Programs that only read and print, whatever words they are given: a word built when the line runs (a loop's
+# variable) among their words, under administrator, leaves the line read in full
+DYN_SAFE = {"du", "ls", "stat", "wc", "df", "cat", "head", "tail", "grep", "egrep", "fgrep", "id", "groups", "getent",
+            "echo", "printf", "test", "[", "readlink", "realpath", "basename", "dirname", "true", "false"}
+DEPTH_LIMIT = 8   # how deep the reader follows texts inside texts (sh -c "sh -c '...'"); deeper is refused
+
+
+def too_deep():
+    return block("the command is nested too deeply to be read", hint="Not run. Write it more simply: one command "
+                 "after another, without commands inside commands.")
+
+
+def _dynamic(a):
+    return getattr(a, "dyn", False) or (not isinstance(a, Word) and ("$" in a or "`" in a))
+
+
+def _literal_output(text):
+    """What a plain 'echo WORDS' or 'printf TEXT' prints (the commands a <(...) hands a shell), or None."""
+    segs, subs = rough(text)
+    if subs or len(segs) != 1 or segs[0].writes or segs[0].docs or segs[0].herestr:
+        return None
+    return _words_output(segs[0].words)
+
+
+def _words_output(w):
+    """What 'echo WORDS' or 'printf TEXT' (plain words) prints, or None."""
+    if not w or any(_dynamic(a) or getattr(a, "glob", False) or getattr(a, "brace", False) for a in w):
+        return None
+    if w[0] == "echo" and not any(a.startswith("-") for a in w[1:2]):
+        return " ".join(w[1:])
+    if w[0] == "printf" and len(w) >= 2 and "%" not in w[1] and "\\" not in w[1] and len(w) == 2:
+        return w[1]
+    if w[0] == "printf" and len(w) >= 3 and w[1] in ("%s", "%s\\n"):
+        return "".join(w[2:]) if w[1] == "%s" else "\n".join(w[2:])
+    return None
+
+
+def _static(word):
+    """(value, pattern) of a word built when the line runs, from what the reader knows of its pieces: $(echo X),
+    $(printf %s X) and `...` of those, ${NAME:-X}, ${NAME}, $NAME (a value given in the line, else the environment's).
+    value None when a piece is not known; pattern: the word with '*' for each piece that is not."""
+    assigned = _READING[0].assigned if _READING[0] else {}
+    value, pattern, known, text, i, n = [], [], True, str(word), 0, len(str(word))
+    while i < n:
+        tick()
+        ch, out, piece = text[i], None, True
+        if ch == "$" and text[i + 1:i + 3] == "((":
+            i = _closing(text, i + 3, "(", ")")
+            i = i + 1 if text[i:i + 1] == ")" else i
+        elif ch == "$" and text[i + 1:i + 2] == "(":
+            k = _closing(text, i + 2, "(", ")")
+            out, i = _literal_output(text[i + 2:k - 1]), k
+        elif ch == "`":
+            inner, i = _backtick(text, i)
+            out = _literal_output(inner)
+        elif ch == "$" and text[i + 1:i + 2] == "{":
+            k = _closing(text, i + 2, "{", "}")
+            m = re.fullmatch(r"(\w+)(?:(:?-)(.*))?", text[i + 2:k - 1], re.S)
+            i = k
+            if m and not (m.group(3) and ("$" in m.group(3) or "`" in m.group(3))):
+                out = _value(m.group(1), assigned, m.group(2), m.group(3))
+        elif ch == "$" and re.match(r"[A-Za-z_]", text[i + 1:i + 2]):
+            m = re.match(r"\w+", text[i + 1:])
+            out, i = _value(m.group(0), assigned, None, None), i + 1 + len(m.group(0))
+        elif ch == "$" and re.match(r"[@*#?$!0-9-]", text[i + 1:i + 2]):
+            i += 2   # ($1, $@, $?...: not known here)
+        else:   # (a '$' before anything else is a '$')
+            piece = False
+            value.append(ch)
+            pattern.append(glob.escape(ch))
+            i += 1
+        if piece:
+            if out is None:   # (what a substitution prints is not expanded again: a '$' in it is a '$')
+                known = False
+                pattern.append("*")
+            else:
+                value.append(out)
+                pattern.append(glob.escape(out))
+    return ("".join(value) if known else None), "".join(pattern)
+
+
+def _value(name, assigned, how, default):
+    have = assigned[name] if name in assigned else os.environ.get(name)
+    if name in assigned and have is None:
+        return None
+    if how is not None:
+        return default if (have is None or (":" in how and not have)) else have
+    return have or ""
+
+
+def _launchers():
+    return set(RUN_SPECS) | SETARCH_NAMES | NOT_READ_RUNNERS | PRIVILEGED_RUNNERS | SHELLS | {
+        "busybox", "dbus-run-session", "ip", "start-stop-daemon", "eval", "exec", "source", ".", "find", "parallel",
+        "command", "builtin", "xargs", "watch", "script"}
+
+
+def _maybe_runner(word):
+    """Could this program word (a pattern, or built when the line runs) be sudo or another privilege runner? Its
+    value when the reader knows it; else when the parts written plainly spell part of one (s$x, ${u:-su}do)."""
+    if _dynamic(word):
+        value, pattern = _static(word)
+    else:
+        value, pattern = None, str(word)
+    if value is not None:
+        return value if os.path.basename(value) in PRIV_WORDS else None
+    base = pattern.rsplit("/", 1)[-1]
+    if base.strip("*") and any(fnmatch.fnmatchcase(p, base) for p in PRIV_WORDS):
+        return "?"
+    return None
+
+
+# A word made only of the person's own numbers or names (and plain letters): $(id -u):$(id -g), as chown's owner
+OWN_IDS = re.compile(r"(?:\$\((?:id -[ugn]{1,2}|id -[ugn] -[ugn]|whoami|logname)\)|[A-Za-z0-9_.:-])*"
+                     r"\$\((?:id -[ugn]{1,2}|id -[ugn] -[ugn]|whoami|logname)\)(?:\$\((?:id -[ugn]{1,2}|id -[ugn] -[ugn]|"
+                     r"whoami|logname)\)|[A-Za-z0-9_.:-])*")
+
+
+def account_words(words, cwd, home, root=False, writes=(), depth=0, fed=False, stdin=None):
+    """The refusal when this simple command (its words as bash will see them, Word or str) changes accounts, or None.
+    fed: the line gives the command a here-document or a here-string (account_line reads it). stdin: what it reads
+    on its input when the line writes it plainly (echo TEXT |, <<< TEXT), else None."""
+    tick()
+    if depth > DEPTH_LIMIT:
+        return too_deep()
+    reading = _READING[0] or _Reading()
+    reading.made.update(os.path.basename(str(t).rstrip("/")) for t in writes)
+    for t in writes:
+        if account_file(t, cwd, home):
+            return people_block("other")
+        if root and _dynamic(t):
+            _note("it writes, as administrator, to a file whose name is built when it runs")
+    if not root and any(_dynamic(a) for a in words):
+        # (the words with every value the reader knows put in: a runner may then show, behind a launcher whose
+        # options are built too: stdbuf ${u:--o0} ${u:-systemd-ru}n ...)
+        known = []
+        for a in words:
+            v = _static(a)[0] if _dynamic(a) else None
+            known += [_word(x) for x in v.split()] if v is not None else [a]
+        plain = unwrap(list(words))[1] or any(os.path.basename(str(a)) in PRIV_WORDS for a in words)
+        if not plain and [str(a) for a in known] != [str(a) for a in words] and (
+                unwrap(list(known))[1] or any(os.path.basename(str(a)) in PRIV_WORDS for a in known)):
+            reading.priv = True
+            _note("a program that runs commands as administrator, spelt out by variables or substitutions")
+            return account_words(known, cwd, home, root, writes, depth, fed)
+    w, wrapped_root, problem, texts = unwrap(list(words))
+    root = root or wrapped_root
+    if root:
+        reading.priv = True
+    # (xargs and parallel, which unwrap() reads through: what they take from their input)
+    x = next((k for k, a in enumerate(words) if os.path.basename(str(a)) in ("xargs", "parallel")), None)
+    if x is not None and x < len(words) - len(w or []):
+        r = _input_runs(os.path.basename(str(words[x])), list(words[x:]), cwd, home, root, depth, stdin)
+        if r:
+            return r
+    for t in texts:
+        r = account_line(t, cwd, home, root, depth + 1)
+        if r:
+            return r
+    if problem == "shell":
+        _note("it opens a shell or an editor as administrator")
+        return None   # (a root shell or editor: refused elsewhere)
+    if problem:
+        _note(problem)   # (under administrator the backstop refuses the line: USER_ONLY with an account word in it)
+        if any(_dynamic(a) for a in (w or words)):
+            reading.dyn_prog = True   # (a word built when it runs, where a program may go: it may be sudo)
+        for a in list(words) + list(w or []):
+            if _dynamic(a) or getattr(a, "glob", False):
+                runner = _maybe_runner(a)
+                if runner:
+                    reading.priv = True   # (a runner the reader can spell out, behind a launcher it does not read)
+                    _saw(runner if runner != "?" else "")
+        return None
+    if not w:
+        return None
+    w0 = w[0]
+    if getattr(w0, "brace", False) or (not isinstance(w0, Word) and re.search(r"\{[^{}]*,[^{}]*\}", w0)):
+        if root:
+            return unnamed_block("braces in its name")
+        alts = braces(w0)
+        if len(alts) >= BRACE_LIMIT:
+            _note("braces in a program's name with more alternatives than are read")
+        if len(alts) > 1:
+            return account_words(alts + w[1:], cwd, home, root, (), depth + 1)
+    if _dynamic(w0) or getattr(w0, "glob", False) or (not isinstance(w0, Word) and any(ch in w0 for ch in "*?[")):
+        if root:
+            return unnamed_block("a variable, a substitution or a pattern in its name")
+        runner = _maybe_runner(w0)
+        reading.dyn_prog = True
+        if not _dynamic(w0):
+            reading.dyn_names.append(str(w0))   # (a pattern, not a variable: /usr/sbin/useradd*)
+        _note("a program's name is built when the line runs")
+        value = _static(w0)[0] if _dynamic(w0) and not runner else None
+        if value and os.path.basename(value) in _launchers():
+            # (a launcher, a shell or eval built from pieces the reader knows: ${u:-nohup}, $(printf %s env): read
+            # behind it as if it were written plainly; the line stays not read in full)
+            _saw(value)
+            return account_words([_word(value)] + list(w[1:]), cwd, home, root, writes, depth, fed)
+        if runner:
+            # (it may be sudo: the backstop refuses the line, as the user's own (B2) when it names an account tool;
+            # a runner the reader can tell is read as such: s$(printf %s ud)o, ${u:-sudo})
+            reading.priv = True
+            if runner != "?":
+                _saw(runner)
+                r = account_words([_word(runner)] + list(w[1:]), cwd, home, root, writes, depth, fed)
+                if r:
+                    return r
+            return None
+        named = False
+    else:
+        named = True
+    prog = os.path.basename(w0)
+    loose = [a for a in w[1:] if _dynamic(a) and not SELF_NAME.fullmatch(str(a)) and not OWN_IDS.fullmatch(str(a))]
+    if root and loose and named:
+        # (for u in cups sshd; do sudo systemctl restart $u; done: a loop's variable whose words are written plainly,
+        # given as an ordinary word: the command is read once for each of them)
+        loops = [re.fullmatch(r"\$(\w+)|\$\{(\w+)\}", str(a)) for a in loose]
+        names_ = [m and (m.group(1) or m.group(2)) for m in loops]
+        if all(n_ in reading.loops for n_ in names_):
+            combos = list(itertools.islice(itertools.product(*(reading.loops[n_] for n_ in names_)), LOOP_WORDS + 1))
+            if len(combos) <= LOOP_WORDS:
+                for combo in combos:
+                    sub = dict(zip((id(a) for a in loose), combo))
+                    r = account_words([w0] + [sub.get(id(a), a) for a in w[1:]], cwd, home, root, writes, depth, fed,
+                                      stdin)
+                    if r:
+                        return r
+                return None
+    if root and loose and not (named and prog in DYN_SAFE and not writes):
+        _note("a word built when the line runs, in a command run as administrator")
+    # (read in full in the line itself: not a text another program runs, not inside a $(...), its name and words
+    # plain, nothing added from its input)
+    full = depth == 0 and named and not loose and "xargs" not in (os.path.basename(str(a)) for a in words)
+    reading.cmds.append((prog, list(w[1:]), root, full, cwd, home, str(w0)))
+    raw = " ".join(w)
+    # OSYR's own: osyr people ..., and its root helpers whatever runs them (sudo python3 -I /usr/lib/osyr/...)
+    m = PEOPLE_OWN.search(raw)
+    if m:
+        p = re.search(r"\bpeople\s+(.*)", raw)
+        return people_block(*people_kind(p.group(1).split() if p else []), reason=PEOPLE_REASON)
+    if prog not in READ_ONLY_PROGS:
+        for k, a in enumerate(w):
+            base = os.path.basename(a)
+            pattern = getattr(a, "glob", any(ch in a for ch in "*?[")) and len(re.sub(r"[*?\[\]]", "", base)) >= 4
+            if base in ROOT_HELPERS or (pattern and any(fnmatch.fnmatchcase(h, base) for h in ROOT_HELPERS)):
+                if base == "osyr-people-root":
+                    kind = people_kind(w[k + 1:])
+                elif w[k + 1:k + 2] in (["passwd"], ["recovery"]):
+                    kind = ("password", None)
+                else:
+                    kind = ("other", None)
+                return people_block(*kind, reason=PEOPLE_REASON)
+    found = account_change(prog, w[1:])
+    if found:
+        return _found(found)
+    # What it runs
+    if prog in SHELLS or prog in ("source", "."):
+        k = next((i for i, a in enumerate(w[1:], 1) if a == "-c" or (a.startswith("-") and not a.startswith("--")
+                                                                     and "c" in a)), None) if prog in SHELLS else None
+        if k is not None:
+            if k + 1 >= len(w):
+                reading.dyn_prog = True
+                _note("a shell whose command comes from its input")
+                return None
+            text = w[k + 1]
+            if _dynamic(text):
+                reading.dyn_prog = True
+                _note("a shell whose command is built when it runs")
+                if root:
+                    return unnamed_block("its command is built when it runs")
+                value = _static(text)[0]   # (bash -c "$(echo '...')": the text the reader can tell is read too)
+                return account_line(value, cwd, home, root, depth + 1) if value else None
+            return account_line(text, cwd, home, root, depth + 1)
+        ops = [a for a in w[1:] if not a.startswith("-") or a == "-"] if prog in SHELLS else w[1:2]
+        script = ops[0] if ops else None
+        if script is None and prog in ("source", "."):
+            return None   # (an error: it needs a file)
+        if script is None or script == "-" or (prog in SHELLS and any(re.fullmatch(r"-[a-zA-Z]*s[a-zA-Z]*", a)
+                                                                      for a in w[1:])) or \
+                str(script) in ("/dev/stdin", "/proc/self/fd/0", "/dev/fd/0"):
+            if not fed:
+                # (what it reads may be anything, sudo included: the line is read as if it ran as administrator)
+                reading.dyn_prog = True
+                _note("a shell whose commands come from its input")
+            return None
+        if str(script).startswith("<("):
+            out = _literal_output(str(script)[2:-1])
+            if out is None:
+                reading.dyn_prog = True
+                _note("a shell that runs what a <(...) prints")
+                return None
+            return account_line(out, cwd, home, root, depth + 1)
+        if _dynamic(script):
+            _note("a shell script whose name is built when it runs")
+        return None
+    if prog == "eval":
+        _note("eval")
+        return account_line(" ".join(w[1:]), cwd, home, root, depth + 1)
+    if prog == "alias":
+        _note("it defines an alias")
+        for a in w[1:]:
+            if "=" in a:
+                r = account_line(a.split("=", 1)[1], cwd, home, root, depth + 1)
+                if r:
+                    return r
+        return None
+    if prog == "shopt" and "expand_aliases" in w[1:]:
+        _note("aliases")
+    if prog in ("export", "declare", "typeset", "local", "readonly") and any(
+            ASSIGNMENT.match(a) and _command_var(a.split("=", 1)[0]) for a in w[1:]):
+        reading.cmd_vars = True
+    if prog == "parallel":
+        k = next((i for i, a in enumerate(w[1:], 1) if not a.startswith("-")), None)
+        return account_words(w[k:], cwd, home, root, (), depth + 1) if k else None
+    if prog == "find":
+        starts, tests = _start_paths(w)
+        k = 0
+        while k < len(tests):
+            if tests[k] in ("-exec", "-execdir", "-ok", "-okdir"):
+                end = next((j for j in range(k + 1, len(tests)) if tests[j] in (";", "+")), len(tests))
+                inner = tests[k + 1:end]
+                if inner and "{}" in inner[0]:
+                    _note("find runs the files it finds")
+
+                found_any = [f for f in ACCOUNT_FILES if any(
+                    under(f, resolve(s, cwd, home)) for s in starts)] if any(
+                    account_file(s, cwd, home, True) for s in starts) else []
+                for sample in (found_any or ["{}"])[:40]:
+                    r = account_words([str(a).replace("{}", sample) for a in inner], cwd, home, root, (), depth + 1)
+                    if r:
+                        return r
+                iw, iroot = (unwrap(list(inner))[:2]) if inner else (None, False)
+                if (root or iroot) and _changer(iw) and any("{}" in str(a) for a in inner) and (
+                        not starts or any(_dynamic(x) or _reaches_account(resolve(str(x), cwd, home)) for x in starts)):
+                    return input_block("find runs, as administrator, a program that changes the files it finds, in "
+                                       "folders that hold the accounts' files")
+                k = end
+            k += 1
+    for text in embedded(prog, w):
+        r = account_line(text, cwd, home, root, depth + 1)
+        if r:
+            return r
+    if _interpreter(prog):
+        args = w[1:]
+        code = None
+        for k, a in enumerate(args):
+            if (a in ("-c", "-e", "-E", "-r", "--eval", "-p", "--print") or re.fullmatch(r"-[a-zA-Z0-9]*[eE]", a)
+                    and not prog.startswith(("python", "pypy"))) and k + 1 < len(args):
+                code = args[k + 1]
+                break
+            if a == "-m" and k + 1 < len(args):
+                if args[k + 1].startswith("osyr") and re.search(r"\b(people|homekey)\b", " ".join(args[k + 1:])):
+                    return people_block(*people_kind(args[args.index("people") + 1:]) if "people" in args[k + 1:]
+                                        else ("other", None), reason=PEOPLE_REASON)
+                break
+            if not a.startswith("-"):
+                break
+        if code is not None:
+            r = code_block(code, root, cwd, home, depth)
+            if r:
+                return r
+            # (perl -pi -e CODE FILE...: the files are changed in place)
+            if not prog.startswith(("python", "pypy")) and any(re.fullmatch(r"-[a-zA-Z]*i\S*", a) for a in args) and \
+                    any(account_file(a, cwd, home) for a in args[args.index(code) + 1:] if not a.startswith("-")):
+                return people_block("other")
+    if files_changed(prog, w, cwd, home, root):
+        return people_block("other")
+    return None
+
+
+def _changer(w):
+    """May this command (its words, unwrapped) write, delete, change modes or owners, or run a shell? Anything but a
+    program that only reads or prints."""
+    if not w:
+        return True
+    return os.path.basename(str(w[0])) not in DATA_PROGRAMS - {"systemctl", "loginctl"}
+
+
+XARGS_ARG_OPTS = {"-I", "-L", "-n", "-P", "-s", "-d", "-a", "-E", "--delimiter", "--arg-file", "--max-args",
+                  "--max-lines", "--max-procs", "--max-chars", "--eof", "--process-slot-var", "-j", "-S", "--jobs"}
+
+
+def _input_runs(prog, w, cwd, home, root, depth, stdin):
+    """xargs (or parallel) running, as administrator, a program that changes files or runs a shell, with words taken
+    from its input: the refusal, unless the line writes that input plainly (then the command is read with them)."""
+    k, repl, sep, from_file = 1, None, None, False
+    while k < len(w) and str(w[k]).startswith("-") and str(w[k]) != "-":
+        a = str(w[k])
+        if a == "--":
+            k += 1
+            break
+        if a in XARGS_ARG_OPTS:
+            if a == "-I":
+                repl = str(w[k + 1]) if k + 1 < len(w) else None
+            elif a in ("-d", "--delimiter"):
+                sep = str(w[k + 1]) if k + 1 < len(w) else None
+            elif a in ("-a", "--arg-file"):
+                from_file = True
+            k += 2
+            continue
+        if a.startswith("-I"):
+            repl = a[2:]
+        elif a in ("-i",) or a.startswith("--replace"):
+            repl = a.split("=", 1)[1] if "=" in a else "{}"
+        elif a in ("-0", "--null"):
+            sep = "\0"
+        elif a.startswith(("--arg-file", "-a")):
+            from_file = True
+        elif a.startswith("--delimiter="):
+            sep = a.split("=", 1)[1]
+        k += 1
+    inner = list(w[k:]) or [_word("echo")]
+    if prog == "parallel" and any(str(a) in (":::", "::::", ":::+", "::::+") for a in inner):
+        return None   # (its words are written in the line: read as they are)
+    iw, iroot = unwrap(list(inner))[:2]
+    if not (root or iroot) or not _changer(iw):
+        return None
+    if stdin is None or from_file:
+        # (the command as it would be with any word: an account tool in it is the people's own first)
+        r = account_words([_word(str(a).replace(repl, "x")) if repl else a for a in inner], cwd, home, root, (),
+                          depth + 1)
+        if r:
+            return r
+        return input_block(f"{prog} gives a program run as administrator words from its input, which the line does "
+                             f"not write plainly")
+    if sep == "\0":
+        items = stdin.split("\0")
+    elif sep:
+        items = stdin.split(sep.encode().decode("unicode_escape") if "\\" in sep else sep)
+    elif repl:
+        items = stdin.splitlines()
+    else:
+        try:
+            items = shlex.split(stdin)
+        except ValueError:
+            return input_block(f"{prog} gives a program run as administrator words from its input, which is not "
+                                 f"read here")
+    items = [x.strip() if repl else x for x in items if x.strip()][:MATCH_LIMIT]
+    if repl:
+        for item in items[:LOOP_WORDS]:
+            r = account_words([_word(str(a).replace(repl, item)) for a in inner], cwd, home, root, (), depth + 1)
+            if r:
+                return r
+        if len(items) > LOOP_WORDS:
+            return input_block(f"{prog} is given more lines than are read one by one")
+        return None
+    return account_words(list(inner) + [_word(x) for x in items], cwd, home, root, (), depth + 1)
+
+
+def _assign(words):
+    """Notes the values this command gives names (NAME=VALUE, export..., read NAME...) for _static()."""
+    r = _READING[0]
+    if r is None:
+        return
+
+    def given(a):
+        name, _, value = str(a).partition("=")
+        r.loops.pop(name.rstrip("+"), None)
+        r.assign_count[name.rstrip("+")] = r.assign_count.get(name.rstrip("+"), 0) + 1
+        if name.endswith("+"):
+            r.assigned[name[:-1]] = None   # (NAME+=...: added to a value not known here)
+        else:
+            r.assigned[name] = _static(value)[0] if _dynamic(a) else value
+    ws, k = list(words), 0
+    while k < len(ws) and ASSIGNMENT.match(str(ws[k])):
+        given(ws[k])
+        k += 1
+    prog = os.path.basename(str(ws[k])) if k < len(ws) else ""
+    for a in ws[k + 1:]:
+        if prog in ("export", "declare", "typeset", "local", "readonly") and ASSIGNMENT.match(str(a)):
+            given(a)
+        elif prog in ("read", "mapfile", "readarray", "getopts", "printf", "unset") and \
+                re.fullmatch(r"[A-Za-z_]\w*", str(a)):
+            r.assign_count[str(a)] = r.assign_count.get(str(a), 0) + 2
+            r.assigned[str(a)] = None
+            r.loops.pop(str(a), None)
+
+
+def _reads_input(text):
+    """Is this text (a process substitution's) a shell, or source, reading its commands from its input?"""
+    segs, _ = rough(text)
+    if len(segs) != 1:
+        return bool(segs)
+    w = unwrap(list(segs[0].words))[0] or []
+    prog = os.path.basename(w[0]) if w else ""
+    return (prog in SHELLS and not any(a == "-c" or (a.startswith("-") and "c" in a[1:2]) for a in w[1:])) or \
+        prog in ("source", ".", "eval", "xargs")
+
+
+def _seg_output(seg):
+    """What a simple command prints when the reader can tell: echo or printf of plain words, cat of a here-document or
+    a here-string. None otherwise."""
+    w = unwrap(list(seg.words))[0] or []
+    prog = os.path.basename(w[0]) if w else ""
+    if prog in ("echo", "printf") and not seg.docs and not seg.herestr:
+        return _words_output([_word(prog)] + list(w[1:]))
+    if prog == "cat" and len(w) == 1 and len(seg.docs) + len(seg.herestr) == 1:
+        return seg.docs[0][0] if seg.docs else (None if seg.herestr[0].dyn else str(seg.herestr[0]))
+    return None
+
+
+# Programs that only print what they are given on their input (the end of a pipe that keeps nothing and runs nothing)
+SINKS = {"grep", "egrep", "fgrep", "head", "tail", "wc", "cut", "tr", "column", "nl", "cat", "od", "hexdump", "strings",
+         "tac", "rev", "fold", "fmt", "expand", "unexpand"}
+
+
+def _sink(prog, w):
+    if prog in SINKS:
+        return True
+    opts = [str(a) for a in w[1:] if str(a).startswith("-")]
+    if prog == "sort":
+        return not any(a.startswith("--o") or (not a.startswith("--") and "o" in a) for a in opts)
+    if prog == "uniq":
+        return len([a for a in w[1:] if not str(a).startswith("-")]) <= 1
+    return False
+
+
+# Programs whose plain words (not options) are files they read or write: a word of theirs whose value is not known, in a
+# line with the administrator's rights, cannot be judged by its name (terminal_reach, round 6). (Not the ones whose first
+# plain word is a pattern or a script: grep, sed, awk; nor git, curl, wget and tar, whose words are mostly not files.)
+FILE_ARG_PROGS = (CONTENT_READERS | WRITERS | {"exec", "stty", "setterm", "socat"}) - {
+    "git", "curl", "wget", "tar", "sed", "awk", "grep", "egrep", "fgrep", "rg"}
+
+
+def _targets(reading, seg, w, prog, cwd):
+    """Notes the files a simple command reads or writes by name (its redirections; the plain words of a program that
+    takes files, dd's if= and of=), each with its value as the reader knows it at that point of the line (None: not
+    known)."""
+    if reading is None:
+        return
+
+    def note(kind, a, value=False):
+        if value is False:
+            value = _static(a)[0] if _dynamic(a) else str(a)
+        reading.targets.append((kind, a, value, cwd))
+    for t in seg.writes:
+        note("write", t)
+    for t in seg.reads:
+        note("read", t)
+    if prog not in FILE_ARG_PROGS or not w:
+        return
+    for a in w[1:]:
+        text = str(a)
+        m = re.match(r"^(if|of)=", text) if prog == "dd" else None
+        if m:
+            v = _static(a)[0] if _dynamic(a) else text
+            note("arg", a, v[3:] if v is not None and v.startswith(m.group(0)) else None)
+        elif not text.startswith("-"):
+            note("arg", a)
+
+
+def account_line(text, cwd, home, root=False, depth=0):
+    """The refusal when this command line (or a text a program runs) changes accounts, or None. See the section above."""
+    tick()
+    if depth > DEPTH_LIMIT:
+        return too_deep()
+    if not text:
+        return None
+    segs, subs = rough(text)
+    for s in subs:
+        r = account_line(s, cwd, home, root, depth + 1)
+        if r:
+            return r
+    reading = _READING[0] or _Reading()
+    prev = None
+    for seg in segs:
+        w, seg_root, _, _ = unwrap(list(seg.words))
+        prog = os.path.basename(w[0]) if w else ""
+        _targets(reading, seg, w, prog, cwd)   # (before the segment's own NAME=VALUE: bash expands its words first)
+        _assign(seg.words)
+        if any(str(t) not in HARMLESS_DEV for t in seg.writes) or (seg.piped and not _sink(prog, w or [])):
+            reading.flows = True   # (what a command prints may be kept or run: its words count as data only)
+        rw, rp = w, prog
+        if prog == "eval" and w:
+            rw = unwrap(list(w[1:]))[0] or []   # (eval source /dev/stdin <<< TEXT)
+            rp = os.path.basename(rw[0]) if rw else ""
+        runs_input = (rp in SHELLS and not any(a == "-c" or (a.startswith("-") and "c" in a[1:2]) for a in rw[1:2])) \
+            or rp in ("at", "batch") or (rp in ("source", ".") and rw[1:2] in (["/dev/stdin"], ["-"], ["/proc/self/fd/0"], ["/dev/fd/0"]))
+        # (echo TEXT | bash, cat <<EOF | sh: the text the shell reads, when the command before it prints it plainly)
+        piped = _seg_output(prev) if seg.piped and runs_input and rp not in ("at", "batch") and prev is not None \
+            else None
+        given = None   # (what it reads on its input, when the line writes it plainly)
+        if seg.piped and prev is not None:
+            given = _seg_output(prev)
+        elif not seg.piped and len(seg.herestr) + len(seg.docs) == 1:
+            if seg.herestr:
+                given = None if seg.herestr[0].dyn else str(seg.herestr[0]) + "\n"
+            elif seg.docs[0][1] or not re.search(r"[$`\\]", seg.docs[0][0] or ""):
+                given = seg.docs[0][0]
+        r = account_words(seg.words, cwd, home, root, seg.writes, depth,
+                          fed=bool(seg.herestr or seg.docs or piped is not None), stdin=given)
+        if r:
+            return r
+        # (echo TEXT > >(bash), ... | tee >(sh): a shell in a process substitution reads what the command prints)
+        into = [str(t)[2:-1] for t in list(seg.writes) + (list(w[1:]) if prog == "tee" else [])
+                if str(t).startswith(">(") and str(t).endswith(")") and _reads_input(str(t)[2:-1])]
+        if into:
+            fed_text = (_seg_output(seg) if prog != "tee" else (_seg_output(prev) if seg.piped and prev else None))
+            if fed_text is None:
+                reading.dyn_prog = True
+                _note("a shell in a process substitution reads what a command prints")
+            else:
+                r = account_line(fed_text, cwd, home, root or seg_root, depth + 1)
+                if r:
+                    return r
+        prev = seg
+        if piped is not None:
+            r = account_line(piped, cwd, home, root or seg_root, depth + 1)
+            if r:
+                return r
+        for h in seg.herestr:
+            if runs_input:
+                if h.dyn:
+                    if root or seg_root:
+                        return unnamed_block("the commands it reads are built when it runs")
+                    _note("the commands a shell reads are built when it runs")
+                    continue
+                r = account_line(str(h), cwd, home, root or seg_root, depth + 1)
+                if r:
+                    return r
+        for body, quoted in seg.docs:
+            if runs_input or not quoted:
+                inner_subs = [] if runs_input else rough_subs(body or "")
+                for t in ([body] if runs_input else inner_subs):
+                    r = account_line(t or "", cwd, home, root or seg_root, depth + 1)
+                    if r:
+                        return r
+            if _interpreter(prog) and body:
+                r = code_block(body, root or seg_root, cwd, home, depth)
+                if r:
+                    return r
+        if prog == "cd" and len(w) > 1 and not getattr(w[1], "dyn", False):
+            cwd = resolve(w[1], cwd, home)
+        elif prog == "cd" and len(w) == 1:
+            cwd = home
+    return None
+
+
+# --- The backstop: what runs as administrator must be read in full ---------------------------------------------------
+# The reader above follows bash closely, but not every corner of it. So, independently of what it found, in a line in
+# which anything runs as administrator (a privilege runner anywhere in it, even inside quotes or a here-document):
+# B2: every account tool, root helper or 'osyr people' the line names must be accounted for by a command the reader
+#     read in full in the line itself: as its program (the reader's own verdict then stands: account_change), or as a
+#     plain word given to a program that only reads, prints or names files (DATA_PROGRAMS), in a line whose output is
+#     neither kept nor run (no file written by a redirection, no pipe into a program that may keep or run it). A name
+#     not accounted for (in a text a shell or an interpreter runs, a here-document, a word built when the line runs,
+#     a loop's variable...) makes the line the user's own: USER_ONLY, in a terminal.
+# B1: anything else the reader did not read in full (a variable or a substitution where a program or a launcher's
+#     option goes, a launcher not known here, a shell reading its input...) is refused: BLOCKED, write it plainly.
+# Without a privilege runner the line is the other rules' (a pattern in a program's name that names an account tool
+# excepted: it is refused).
+
+PRIV_WORDS = {"sudo", "sudoedit", "doas", "su", "pkexec", "run0", "systemd-run", "runuser", "sg", "newgrp",
+              "machinectl", "systemd-nspawn"}
+BUS_WORDS = {"busctl", "dbus-send", "gdbus", "qdbus", "dbus-update-activation-environment"}
+# Programs whose words are only data: they read or print them, or name files with them (the names of tools as
+# grep's pattern, /etc/passwd copied); none runs a word it is given
+DATA_PROGRAMS = {"cat", "head", "tail", "grep", "egrep", "fgrep", "ls", "stat", "wc", "id", "groups", "getent",
+                 "file", "diff", "cmp", "sha256sum", "sha1sum", "md5sum", "b2sum", "namei", "getfacl", "lsattr",
+                 "readlink", "realpath", "which", "type", "whereis", "test", "[", "echo", "printf", "true", "false",
+                 ":", "cd", "pwd", "uniq", "cut", "tr", "column", "nl", "od", "hexdump", "strings", "whoami",
+                 "who", "w", "last", "lastlog", "lastb", "users", "date", "journalctl", "dmesg", "du", "df", "tac",
+                 "rev", "fold", "fmt", "comm", "join", "paste", "expand", "unexpand", "basename", "dirname",
+                 "osyr-people-list", "systemctl", "loginctl"}
+# (not rg: --pre runs a program; not sort: --compress-program; not install: --strip-program; not ln: a link's target)
+# Programs that write or change the files their words name: a word there counts as data when it is a full path to
+# a file that is not a program (cp /etc/passwd /tmp/p), never a program's file (cp /usr/sbin/useradd /tmp/x)
+FILE_PROGRAMS = {"cp", "mv", "tee", "touch", "mkdir", "rmdir", "rm", "chmod", "chown", "chgrp"}
+
+
+def _plain_text(text):
+    """The text with quotes and backslashes taken out (as _tokens() reads it)."""
+    return re.sub(r"\\\n|[\\'\"]", "", text)
+
+
+def _tokens(text):
+    """The plain names in a text, quotes and backslashes taken out, in order: what a person reading it sees as
+    words; a word with '.', '-' or '+' in it also gives its pieces (.sudo, -sudo-, useradd.sh: as the chat's own
+    flag, admin_rights(), sees a sudo in them)."""
+    out = []
+    for t in re.findall(r"[A-Za-z0-9_.+-]+", re.sub(r"\\\n|[\\'\"]", "", text)):
+        out.append(t)
+        if re.search(r"[.+-]", t):
+            out += [x for x in re.split(r"[.+-]+", t) if x]
+    return out
+
+
+ACCOUNT_PATH_RX = {p: re.compile(re.escape(p) + r"(?![\w+-]|\.\w)") for p in ACCOUNT_FILES + ACCOUNT_DIRS}
+
+
+def _account_names(toks):
+    names = ACCOUNT_TOOLS | set(ROOT_HELPERS)
+    if "osyr" in toks:
+        names = names | {"people"}
+    return names
+
+
+def _program_file(arg, cwd, home):
+    """Does this word name a program's file (one that runs, or one in the folders of programs)?"""
+    p = resolve(str(arg), cwd, home)
+    if os.path.dirname(p) in SYSTEM_BIN or os.path.basename(p) in ROOT_HELPERS:
+        return True
+    return os.path.isfile(p) and os.access(p, os.X_OK)
+
+
+# The system's own folders of programs (a program written with a '/' is the system's only in one of them), and the
+# ones a bare name may be found in and still be the system's (PATH's folders that only the administrator writes)
+SYSTEM_DIRS = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
+PATH_SYSTEM_DIRS = SYSTEM_DIRS + ("/usr/local/bin", "/usr/local/sbin")
+# Variables that change which program a name runs, or what a shell runs before it, or how words are split
+PROGRAM_VARS = re.compile(r"(PATH|BASH_ENV|ENV|IFS|LD_\w*|BASH_FUNC_\S*|BASH_LOADABLES_PATH|BASHOPTS|SHELLOPTS|PS4)\+?=")
+# Builtins that make a name run another program
+NAME_CHANGERS = {"hash", "enable", "alias"}
+# Programs that make files (links, copies, moves) whose names they are given
+MAKERS = {"ln", "link", "cp", "install", "mv", "rsync"}
+# Programs that, without options that write (see _only_reads), read a file named by a full path and print from it
+READ_FILE_PROGRAMS = {"awk", "gawk", "mawk", "sed", "sort"}
+
+
+@functools.lru_cache(maxsize=512)
+def _which(name, path):
+    return shutil.which(name, path=path)
+
+
+def _system_program(word):
+    """Is this program word the system's own: a bare name that no folder of the person's takes first in PATH (or found
+    nowhere: then nothing runs), or a full path, made plain, in the system's folders of programs?"""
+    w = str(word)
+    if "/" not in w:
+        found = _which(w, os.environ.get("PATH", os.defpath))
+        return found is None or os.path.dirname(os.path.normpath(found)) in PATH_SYSTEM_DIRS
+    p = os.path.normpath(w)
+    return p.startswith("/") and os.path.dirname(p) in SYSTEM_DIRS
+
+
+def _only_reads(prog, args):
+    """awk, sed or sort given only what makes them read and print: no file written, no program run (see
+    READ_FILE_PROGRAMS)."""
+    a = [str(x) for x in args]
+    opts = [x for x in a if x.startswith("-")]
+    if prog == "sort":
+        return not any(x.startswith(("--o", "--c", "--files0")) or (not x.startswith("--") and "o" in x)
+                       for x in opts)
+    if prog == "sed":
+        if any(x.startswith(("-i", "--in", "-f", "--file", "-s")) or (not x.startswith("--") and
+                                                                     re.search(r"[if]", x[1:])) for x in opts):
+            return False
+        scripts = [a[k + 1] for k, x in enumerate(a[:-1]) if x in ("-e", "--expression")]
+        if not scripts:
+            rest = [x for x in a if not x.startswith("-")]
+            scripts = rest[:1]
+        for t in scripts:
+            t = re.sub(r"\\.", "", t)
+            t = re.sub(r"s(.)(?:(?!\1).)*\1(?:(?!\1).)*\1", "s", t)   # (s/PATTERN/REPLACEMENT/: its flags stay)
+            t = re.sub(r"/[^/]*/", "", t)                               # (/REGEX/ addresses)
+            if re.search(r"[wWeErR]", t):
+                return False
+        return True
+    # awk: the program as given, with nothing that runs a command, writes a file or reads one named in it
+    if any(x.startswith(("-f", "--file", "-i", "--include", "-l", "--load", "-E", "--exec", "-o", "--profile", "-p"))
+           for x in opts):
+        return False
+    rest = [x for k, x in enumerate(a) if not x.startswith("-") and not (k and a[k - 1] in ("-F", "-v"))]
+    code = rest[0] if rest else ""
+    return not re.search(r"system|getline|\||print[^;{}]*>|printf[^;{}]*>|close|fflush|ENVIRON|PROCINFO|@|\bsub\w*\(.*\)\s*>",
+                         code)
+
+
+def _accounted(reading, names):
+    """How many times each account name is accounted for by a command read in full (see above)."""
+    out = collections.Counter()
+    for prog, args, _, full, cwd, home, written in reading.cmds:
+        if not full or not _system_program(written):
+            continue
+        if prog in names:
+            out[prog] += 1
+        if prog == "osyr" and [str(a) for a in args[:1]] == ["people"]:
+            out["people"] += 1   # (osyr people ...: read by the reader, PEOPLE_OWN)
+        if prog == "openssl" and [str(a) for a in args[:1]] == ["passwd"]:
+            out["passwd"] += 1   # (openssl's command that computes a password's hash: the name of the command)
+        bare = "/" not in written   # (the exceptions below are for programs named plainly only)
+        reader = bare and prog in READ_FILE_PROGRAMS and _only_reads(prog, args)
+        data = bare and (prog in DATA_PROGRAMS or prog in FILE_PROGRAMS or prog in ACCOUNT_TOOLS) or reader
+        if not data or reading.flows:
+            continue
+        for a in args:
+            t = [x for x in _tokens(str(a)) if x in names] + [p for p, rx in ACCOUNT_PATH_RX.items() if rx.search(str(a))]
+            if not t or "=" in str(a) or getattr(a, "glob", False) or getattr(a, "brace", False):
+                continue
+            if (prog in FILE_PROGRAMS or reader) and (not str(a).startswith(("/", "~/")) or _program_file(a, cwd, home)):
+                continue
+            if reader and not os.path.isfile(resolve(str(a), cwd, home)):
+                continue   # (awk, sed, sort: a full path to a file that is there and is not a program is data)
+            out.update(t)
+    return out
+
+
+def _not_read_programs(reading):
+    """In a line with the backstop on: why the program a name runs is not known for sure, or None. A name is not
+    read when the line changes how names find programs (hash, enable, alias, a function, PATH, BASH_ENV, ENV, LD_*,
+    IFS...) or makes a file with the name of a program it runs (a link, a copy, a move, a redirection)."""
+    progs = {prog for prog, *_ in reading.cmds}
+    for prog, args, *_ in reading.cmds:
+        if prog in NAME_CHANGERS:
+            return f"'{prog}' changes which program a name runs"
+        if prog in ("declare", "typeset", "export") and any(str(a).startswith("-") and "f" in str(a) for a in args):
+            return "it hands on a function"
+        if prog in MAKERS:
+            made = {os.path.basename(str(a).rstrip("/")) for a in args if not str(a).startswith("-")}
+            if made & progs or any(str(a) in (".", "./") for a in args):
+                return f"'{prog}' makes a file named as a program the line runs"
+    if reading.made & progs:
+        return "it writes a file named as a program the line runs"
+    def harmless(name, value):   # (IFS= read -r, IFS=$'\n': splitting at blanks or not at all makes no new words)
+        return name == "IFS" and value is not None and set(value) <= set(" \t\n")
+    for name, value in reading.assigned.items():
+        if PROGRAM_VARS.fullmatch(name + "=") and not harmless(name, value):
+            return f"it sets {name}, which changes what programs run"
+    for w in reading.words:
+        m = PROGRAM_VARS.match(str(w))
+        if m and not harmless(m.group(1), None if _dynamic(w) else str(w)[m.end():]):
+            return f"it sets {m.group(1)}, which changes what programs run"
+    return None
+
+
+def backstop(command, reading, admin=False):
+    """The refusal B1 or B2 gives this line (see above), or None. reading: what the reader met in it. admin: the chat
+    would run it with the administrator's rights at hand (admin_rights()): the backstop is then always on."""
+    raw = _tokens(command)
+    seen = set(raw)
+    for w in reading.words:
+        seen.update(_tokens(w))
+    # (the system bus's systemd runs as root; a call to the person's own manager, --user or --session, is not that:
+    # it starts a program with the person's rights, outside the fence, and is asked like systemd-run --user, outside())
+    bus = bool(seen & BUS_WORDS) and any("systemd1" in t for t in seen) and not (
+        seen & {"--user", "--session"} and not seen & {"--system", "sudo", "doas", "pkexec", "run0", "su"})
+    names = _account_names(seen)
+    if not (admin or reading.priv or bus) and not reading.unknown and reading.cmds and all(
+            full and "/" not in written and (prog in FILE_PROGRAMS or prog in DATA_PROGRAMS - {"systemctl", "loginctl"})
+            for prog, _, _, full, _, _, written in reading.cmds):
+        return None   # (sudo only as data: every command of the line is read in full and only reads, prints or names
+        #              files: echo 'sudo useradd maria' >> notes.md)
+    if not (admin or reading.priv or seen & PRIV_WORDS or bus):
+        if any(set(_tokens(n)) & names for n in reading.dyn_names):
+            return block("its program's name is a pattern that names an account tool", hint=UNNAMED_HINT)
+        return None
+    # (on from here: the backstop. A program the line runs that is not the system's own (./ls, a name PATH finds in a
+    # folder of the person's), or a name the line itself may turn into another program, is not read in full)
+    why = _not_read_programs(reading)
+    if why:
+        _note(why)
+        reading.cmds = [c[:3] + (False,) + c[4:] for c in reading.cmds]
+    for prog, args, _, _, _, _, written in reading.cmds:
+        if not _system_program(written) and any(_dynamic(a) and _static(a)[0] is None for a in args):
+            _note(f"a program that is not the system's ({written}), with words built when the line runs")
+    wanted = collections.Counter(t for t in raw if t in names)
+    for t in seen & names:
+        wanted[t] = max(wanted[t], 1)
+    # (and the account files and folders the line writes plainly: echo '... /etc/sudoers.d/z' > s; source s)
+    text = _plain_text(command)
+    words_text = " ".join(_plain_text(str(w)) for w in reading.words)
+    for path in ACCOUNT_FILES + ACCOUNT_DIRS:
+        rx = ACCOUNT_PATH_RX[path]
+        n = len(rx.findall(text))
+        if n or rx.search(words_text):
+            wanted[path] = max(n, 1)
+    got = _accounted(reading, names)
+    missing = sorted(t for t in wanted if wanted[t] > got[t])
+    if missing:
+        return people_block("terminal", reason=f"it runs something as administrator in a line that names an account "
+                            f"tool or file ({missing[0]}) where it is not read in full; " + ACCOUNT_REASON)
+    if bus:
+        return unnamed_block("it asks systemd, over the system bus, to run a command")
+    if reading.keep_env and reading.cmd_vars:
+        return unnamed_block("sudo keeps variables (-E) that make programs run commands")
+    if reading.unknown:
+        return block(f"it runs something as administrator in a line that is not read in full ({reading.unknown[0]})",
+                     hint=UNNAMED_HINT)
+    return None
+
+
+# Programs a here-document or a here-string may feed as data: none runs what it reads (and the pipes after them too)
+DATA_FED = (DATA_PROGRAMS | FILE_PROGRAMS | SINKS | {"sort", "base64", "tee"}) - {"systemctl", "loginctl", "journalctl"}
+
+
+def _docs_are_data(command):
+    """Are all the here-documents and here-strings of this line data only: written plainly (a here-document's body with
+    no $ or ` in it, unless its delimiter is quoted), fed to programs that only read, print or write them to a file,
+    and not piped on into one that might run them? (Then where they go is read: the file a writer is given decides.)"""
+    segs, _ = rough(command)
+    for k, seg in enumerate(segs):
+        if not (seg.docs or seg.herestr):
+            continue
+        if any(not quoted and re.search(r"[$`]", body or "") for body, quoted in seg.docs):
+            return False
+        nxt = k
+        while True:
+            w = unwrap(list(segs[nxt].words))[0]
+            if not w or os.path.basename(str(w[0])) not in DATA_FED:
+                return False
+            nxt += 1
+            if nxt >= len(segs) or not segs[nxt].piped:
+                break
+    return True
+
+
+def _subs_read(command, depth=0):
+    """Does the reader (rough()) take every $(...), `...`, <(...) and >(...) of this line as one it reads, and the line
+    has no here-document? (Then a loop or a substitution in it is read in full: the backstop need not refuse it.) A
+    '$(' it does not take as one (in single quotes, in $((...)), escaped) makes the answer no."""
+    if depth > DEPTH_LIMIT or ("<<" in command and not _docs_are_data(command)):
+        return False
+    command = re.sub(r"\$\(\([^()$`\[\]]*\)\)", "0", command)   # ($((1+2)): plain arithmetic runs nothing)
+    found = len(re.findall(r"\$\(|[<>]\(", command)) + command.count("`") // 2
+    _, subs = rough(command)
+    return found == len(subs) + sum(len(re.findall(r"\$\(|[<>]\(", t)) + t.count("`") // 2 for t in subs) and \
+        all(_subs_read(t, depth + 1) for t in subs)
+
+
+def rough_subs(body):
+    """The substitutions in a here-document whose delimiter is not quoted (bash runs them)."""
+    _, subs = rough('"' + body.replace("\\", "\\\\").replace('"', '\\"').replace("\\\\$", "\\$") + '"')
+    return subs
+
+
 FALKEN_HOST = re.compile(r"falken[-_.]host|-m\s*falken|\bimport\s+falken|\bfrom\s+falken")
 
 
@@ -2443,6 +5141,7 @@ def classify_simple(c, cwd, home):
     opts, ops = args_of(c)
     raw = " ".join(c.words)
 
+    # (accounts, passwords and administrators: account_line(), before the whole line is read here)
     editor_hint = wants_editor(prog, opts, ops)
     if editor_hint:
         return block(f"'{raw}' opens an editor and there is no keyboard", "INTERACTIVE", hint=editor_hint)
@@ -2463,11 +5162,6 @@ def classify_simple(c, cwd, home):
                 return block("it opens a root shell; ask for the exact command with sudo instead")
             return block("a shell without a command needs a keyboard", "INTERACTIVE")
         return result(CONFIRM, "it runs a script")
-    if PEOPLE_OWN.search(raw) or prog in ("osyr-homekey", "osyr-people-root"):
-        return block("people, their passwords and their recovery phrases are the users' own and the chat refuses them "
-                     "on purpose: tell the user to open a terminal with Super+Return and run osyr people ... there "
-                     "(a person who forgot their password chooses 'forgot password' on the login screen)",
-                     "USER_ONLY")
     if SYNC_OWN.search(raw):
         # Who is in the person's sync, its keys and its timer are theirs alone (osyr sync, in a terminal)
         return block("syncing devices is the user's own and the chat refuses it on purpose: tell the user to open a "
@@ -2899,9 +5593,546 @@ def cron_command(line):
     return w[-1] if len(w) > 1 else ""
 
 
+# --- The chat's terminal (19 Dec 2026, review rounds 4 and 5) -------------------------------------------------------
+# A line must not reach the terminal the chat runs in: it could print a fake password question there, or read what the
+# person types, and hand it to 'sudo -S'. Two controls, one for each kind of line:
+#
+# - A line run WITHOUT the administrator's rights is fenced by the kernel (Landlock, lib/shell.py and lib/fence_exec.py):
+#   it cannot open /dev/pts/*, /dev/ptmx, /dev/tty, /dev/tty<N>, /dev/console, /dev/vcs*, however its name is built,
+#   through whatever link or /proc path. Here the guard's text check is only for the plain, certain names, so that the
+#   model gets a clear message: a word that names one of them exactly (/dev/pts/0, /dev/tty, /proc/self/fd/0).
+# - A line run WITH the rights keeps the chat's terminal (sudo needs it; the person sees and approves the line), so no
+#   fence is possible, and the text check is the control: it fails closed. It refuses any word that names, or may name
+#   (a pattern, a variable, a substitution), those places or /proc/<pid>/fd and fdinfo, however it is spelt: quotes,
+#   backslashes, $'..', $HOME, ~, '//', '/./', '..' (never folded after /proc/<x>/cwd, root or task/<t>/root, nor after a
+#   pattern), braces, links of the person's that exist, and relative words after a cd, pushd or env -C (the folder is
+#   tracked; where it is not known the word is also read against /, /dev and /proc/self).
+# Serial ports (/dev/ttyUSB*, ttyACM*, ttyS*) are not terminals of the chat and stay. /dev/null, zero, full, random,
+# urandom, stdin, stdout, stderr, shm, the disks and the plain 'tty' command stay (a line's own standard streams are
+# /dev/null and files, never the terminal).
+PH = "\x01"   # (in a word read by _flat_tokens: a variable or a substitution whose value is not known)
+TERM_DEV = re.compile(r"^(pts|ptmx|tty|tty\d+|console|vcs[a-z]*\d*|fd|char)$")
+TERM_DEV_SAMPLES = ("pts", "ptmx", "tty", "console", "vcs", "vcsa", "vcsu", "fd", "char", "tty0") + tuple(
+    f"tty{n}" for n in range(1, 64)) + tuple(f"vcs{n}" for n in range(0, 64)) + tuple(f"vcsa{n}" for n in range(0, 64))
+PROC_PIDS = ("self", "thread-self") + tuple(str(n) for n in range(0, 100)) + ("123", "1234", "12345", "99999")
+PLAIN_TERMINAL = re.compile(r"^/dev/(pts/.|ptmx$|tty$|tty\d+$|console$|vcs\w*$|fd/.|char/.)|"
+                            r"^/proc/(self|thread-self|\d+)/(task/\d+/)?(fd|fdinfo)/.")
+TERMINAL_REASON = ("it reaches the terminal this chat runs in (/dev/pts, /dev/tty, /dev/console or /proc/.../fd): "
+                   "a command could show a fake password question there or read what the person types")
+TERMINAL_HINT = ("Not run. A command never gets the chat's terminal. If it needs the person to type something, tell "
+                 "them to run it in a terminal of their own. Do not try another way to reach the terminal.")
+SUDO_STDIN_REASON = ("it gives sudo its password from standard input (-S) or from a program (-A): the person types it "
+                     "to sudo itself, in the terminal, and the assistant never handles it")
+CD_WORDS = ("cd", "pushd", "chdir")
+# Variables bash gives a value of its own while the line runs (the chat's environment does not say it)
+BASH_OWN_VARS = {"PWD", "OLDPWD", "RANDOM", "SRANDOM", "PPID", "LINENO", "SECONDS", "EPOCHSECONDS", "EPOCHREALTIME",
+                 "HOSTNAME", "HOSTTYPE", "UID", "EUID", "GROUPS", "SHLVL", "DIRSTACK", "REPLY", "OPTARG", "OPTIND",
+                 "PIPESTATUS", "FUNCNAME", "COMP_WORDS", "MAPFILE", "_"}
+TTY_WORDS = re.compile(r"\$\{?(SSH_TTY|GPG_TTY|TTY)\b|\$\(\s*tty\b|`\s*tty\b")
+
+
+def _makes_link_to_system(seg, home):
+    toks = _flat_tokens(seg, home)
+    return any(os.path.basename(t) == "ln" for t in toks) and any(_leads_to_system(t, home) for t in toks)
+
+
+def _leads_to_system(tok, home):
+    """Is this word /, /dev, /proc or /proc/<x> (or a pattern, a variable or a '..' that may be one): a place the
+    terminals are under, which a link made in the line would lead to?"""
+    if tok.startswith("~"):
+        tok = home + tok[1:] if tok == "~" or tok.startswith("~/") else PH + tok[1:]
+    if not tok.startswith("/"):
+        return False   # (a word that starts with a variable or a substitution is not judged here)
+    if _is_pattern(tok) or ".." in tok.split("/"):
+        return True
+    segs = _norm_segments(tok)
+    return not segs or segs[:1] == ["dev"] and len(segs) <= 1 or segs[:1] == ["proc"] and len(segs) <= 2
+
+
+def _flat_tokens(text, home):
+    """The words of a text as bash will see them, as far as that can be said without running anything: quotes and
+    backslashes taken off, $'..' decoded, $HOME and ~ put in, and PH where a variable or a substitution will be. A
+    substitution's own text follows as words of its own. Blanks and ; | & < > ( ) = : split words; braces open."""
+    toks, cur, i, n, subs = [], [], 0, len(text), []
+
+    def flush():
+        if cur:
+            toks.append("".join(cur))
+            del cur[:]
+    while i < n:
+        tick()
+        ch = text[i]
+        if ch == "\\":
+            if i + 1 < n and text[i + 1] != "\n":
+                cur.append(text[i + 1])
+            i += 2
+        elif ch == "'":
+            j = text.find("'", i + 1)
+            j = n if j < 0 else j
+            cur.append(text[i + 1:j])
+            i = j + 1
+        elif ch == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                if text[j] == "\\" and j + 1 < n:
+                    cur.append(text[j + 1])
+                    j += 2
+                elif text[j] == "$" and text[j + 1:j + 2] == "(" or text[j] == "`":
+                    end = _sub_end(text, j)
+                    subs.append(text[j + 2 if text[j] == "$" else j + 1:end])
+                    cur.append(PH)
+                    j = end + 1
+                elif text[j] == "$" and text[j + 1:j + 2] == "{":
+                    k = text.find("}", j + 2)
+                    k = n - 1 if k < 0 else k
+                    cur.append(home if text[j + 2:k] == "HOME" else PH)
+                    j = k + 1
+                elif text[j] == "$":
+                    m = re.match(r"\$(\w+|[$!?#@*-])", text[j:])
+                    cur.append(home if m and m.group(1) == "HOME" else PH if m else "$")
+                    j += m.end() if m else 1
+                else:
+                    cur.append(text[j])
+                    j += 1
+            i = j + 1
+        elif ch == "$":
+            nxt = text[i + 1:i + 2]
+            if nxt == "'":
+                j = i + 2
+                while j < n and text[j] != "'":
+                    j += 2 if text[j] == "\\" else 1
+                cur.append(_ansi_c(text[i + 2:j]))
+                i = j + 1
+            elif nxt == '"':
+                i += 1
+            elif nxt == "(":
+                end = _sub_end(text, i)
+                subs.append(text[i + 2:end])
+                cur.append(PH)
+                i = end + 1
+            elif nxt == "{":
+                j = text.find("}", i + 2)
+                j = n if j < 0 else j
+                cur.append(home if text[i + 2:j] == "HOME" else PH)
+                i = j + 1
+            else:
+                m = re.match(r"\$(\w+|[$!?#@*-])", text[i:])
+                cur.append(home if m and m.group(1) == "HOME" else PH if m else "$")
+                i += m.end() if m else 1
+        elif ch == "`":
+            end = _sub_end(text, i)
+            subs.append(text[i + 1:end])
+            cur.append(PH)
+            i = end + 1
+        elif ch in " \t\r\n;|&<>()=:":
+            flush()
+            i += 1
+        else:
+            cur.append(ch)
+            i += 1
+    flush()
+    for inner in subs:   # (the text of each substitution, as words of its own; the word it stands in keeps its PH)
+        toks.extend(_flat_tokens(inner, home))
+    out = []
+    for t in toks:
+        out.extend(braces(t) if "{" in t and "," in t else [t])
+    return out
+
+
+def _sub_end(text, i):
+    """The index of the ')' (or the closing backtick) that ends the substitution starting at text[i] ('$(' or a
+    backtick); the end of the text when it does not end."""
+    if text[i] == "`":
+        j = text.find("`", i + 1)
+        return len(text) - 1 if j < 0 else j
+    depth, j = 0, i + 1
+    while j < len(text):
+        if text[j] == "\\":
+            j += 2
+            continue
+        if text[j] == "(":
+            depth += 1
+        elif text[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return j
+        j += 1
+    return len(text) - 1
+
+
+def _is_pattern(seg):
+    return PH in seg or any(c in seg for c in "*?[{")
+
+
+def _seg_hits(seg, names):
+    """Could this path part (a pattern, or a variable) be one of these names?"""
+    if _is_pattern(seg):
+        pat = re.sub(r"\{[^{}]*\}?", "*", seg.replace(PH, "*"))
+        return any(fnmatch.fnmatchcase(x, pat) for x in names)
+    return seg in names
+
+
+def _terminal_segments(segs, depth=0):
+    """Do the parts of an absolute path (a pattern or a variable may stand for a part) reach a terminal of the
+    chat: /dev/pts..., /proc/<pid>/fd...?"""
+    if depth > 3 or not segs:
+        return False
+    if _seg_hits(segs[0], ("dev",)) and len(segs) > 1:
+        d = segs[1]
+        if TERM_DEV.match(d) if not _is_pattern(d) else _seg_hits(d, TERM_DEV_SAMPLES):
+            return True
+    if _seg_hits(segs[0], ("proc",)) and len(segs) > 2:
+        p = segs[1]
+        if p.isdigit() or _seg_hits(p, PROC_PIDS):
+            if _seg_hits(segs[2], ("fd", "fdinfo")):
+                return True
+            if _seg_hits(segs[2], ("task",)) and len(segs) > 4 and _seg_hits(segs[4], ("fd", "fdinfo")):
+                return True
+            if _seg_hits(segs[2], ("root",)):
+                return _terminal_segments(segs[3:], depth + 1)
+            if _seg_hits(segs[2], ("task",)) and len(segs) > 5 and _seg_hits(segs[4], ("root",)):
+                return _terminal_segments(segs[5:], depth + 1)
+    return False
+
+
+def _norm_segments(path):
+    out = []
+    for s in path.split("/"):
+        if s in ("", "."):
+            continue
+        if s == "..":
+            if out:
+                out.pop()
+            continue
+        out.append(s)
+    return out
+
+
+def _folds_unsafely(tok):
+    """A '..' that comes after a link the kernel follows differently for each process (/proc/<x>/cwd, root,
+    task/<t>/root) or after a pattern or variable: folding it here would be a guess."""
+    raw = [s for s in tok.split("/") if s not in ("", ".")]
+    if ".." not in raw:
+        return False
+    first = raw.index("..")
+    before = raw[:first]
+    if any(_is_pattern(s) for s in before):
+        return True
+    if before and _seg_hits(before[0], ("proc",)) and len(before) > 2 and (
+            _seg_hits(before[2], ("cwd", "root", "exe")) or (len(before) > 4 and _seg_hits(before[2], ("task",))
+                                                             and _seg_hits(before[4], ("cwd", "root", "exe")))):
+        return True
+    return False
+
+
+def _link_leads(path):
+    """Does this path, with the links of the person's followed (and every '..' taken after them), lead to a terminal of
+    the chat: by all its parts (/home/x/link/fd/0 with link -> /proc/self) or by its last one too?"""
+    head, tail = os.path.split(path.rstrip("/") or "/")
+    via = os.path.join(os.path.realpath(head), tail)
+    return _terminal_segments(_norm_segments(via)) or _terminal_segments(_norm_segments(os.path.realpath(path)))
+
+
+def _plain_terminal(tok, home):
+    """For a line without the administrator's rights (the kernel fences it): a word that names a terminal of the chat
+    exactly, with nothing built in it, so that the model is told why it will not run."""
+    if tok.startswith("~"):
+        tok = home + tok[1:] if tok == "~" or tok.startswith("~/") else tok
+    if not tok.startswith("/") or _is_pattern(tok) or ".." in tok.split("/"):
+        return False
+    return bool(PLAIN_TERMINAL.match("/" + "/".join(_norm_segments(tok))))
+
+
+def _strict_token(tok, bases, home, unsure):
+    """For a line with the administrator's rights: does this word reach, or may it reach, a terminal of the chat?
+    bases: the folders the word may be read from (where a bare name starts); unsure: a folder it may be read from is
+    not known (then also / and the places of the system)."""
+    if tok.startswith("~"):   # (~+ and ~- are folders not known here, ~name another person's: not known either)
+        tok = home + tok[1:] if tok == "~" or tok.startswith("~/") else PH + tok[1:]
+    if tok.startswith("/"):
+        if _folds_unsafely(tok) or _terminal_segments(_norm_segments(tok)):
+            return True
+        stds = (["dev", "stdin"], ["dev", "stdout"], ["dev", "stderr"])
+        segs = _norm_segments(tok)
+        if segs and segs[:2] not in stds and not _is_pattern(tok):
+            # (/dev/stdin, /dev/stdout and /dev/stderr lead to the line's own streams, which are not the terminal)
+            return _link_leads(tok)
+        return False
+    if tok.startswith(PH):
+        # (a variable at the start: where it points is not known; a part that names a terminal after it is refused)
+        return any(TERM_DEV.match(s) or s == "fdinfo" for s in _norm_segments(tok[1:]) if not _is_pattern(s))
+    if tok.startswith("-") and len(tok) > 1:
+        return False
+    starts = list(bases) + (["/", "/dev", "/proc/self", "/proc/1"] if unsure else [])
+    for base in starts:
+        joined = os.path.join(base, tok)
+        if _folds_unsafely(joined) or _terminal_segments(_norm_segments(joined)):
+            return True
+        if not _is_pattern(joined) and ("/" in tok or tok.startswith(".")) and _link_leads(joined):
+            return True
+    return False
+
+
+def terminal_reach(command, reading, cwd, home, admin=False):
+    """The refusal for a line that reaches the chat's terminal, or feeds sudo's password question by another road
+    (see the comment above), or None. admin: the chat runs the line with the administrator's rights at hand (then the
+    strict check; otherwise only the plain names, the kernel fences the rest). Looks at the line as written and at
+    every word and text the reader met."""
+    if getattr(reading, "sudo_stdin", False):
+        return block(SUDO_STDIN_REASON, hint="Not run. The password is typed by the person to sudo itself, in the "
+                     "terminal. Use plain 'sudo COMMAND' and never -S or -A.")
+    texts = [command]
+    seen = {command}
+    for w in reading.words:
+        w = str(w)
+        if w not in seen:
+            seen.add(w)
+            texts.append(w)
+    for text in texts:
+        toks = _flat_tokens(text, home)
+        if not admin:
+            if any(_plain_terminal(t, home) for t in toks):
+                return block(TERMINAL_REASON, hint=TERMINAL_HINT)
+            continue
+        cur, unsure, pending = cwd, False, False
+        if TTY_WORDS.search(text):
+            return block(TERMINAL_REASON + " (a variable or a command that holds the terminal's name)",
+                         hint=TERMINAL_HINT)
+        if "CDPATH" in toks:
+            unsure = True   # (cd may then go to a folder of that list, not the one it names)
+        if any(_makes_link_to_system(seg, home) for seg in re.split(r"[;&|\n]", text) if "ln" in seg):
+            return block(TERMINAL_REASON + " (it makes a link to a place the terminals are under)", hint=TERMINAL_HINT)
+        if "env" in toks and any(t == "-C" or t.startswith(("-C", "--chdir")) for t in toks):
+            unsure = True
+        if "sudo" in toks and any(t == "-D" or t.startswith(("-D", "--chdir")) for t in toks):
+            unsure = True
+        for k, t in enumerate(toks):
+            tick()
+            if pending and t.startswith("-") and len(t) > 1 and t != "-":
+                continue   # (cd -P /dev, cd -- /dev, cd -L ...)
+            if t in CD_WORDS:
+                pending = True
+                continue
+            if pending:
+                pending = False
+                if _strict_token(t, [cur], home, unsure):
+                    return block(TERMINAL_REASON + " (it goes there)", hint=TERMINAL_HINT)
+                if PH in t or _is_pattern(t) or t == "-":
+                    unsure = True
+                else:
+                    target = expand(t, cur, home)
+                    cur = os.path.realpath(target) if os.path.exists(target) else target
+                    unsure = unsure or not os.path.isabs(cur)
+                continue
+            if _strict_token(t, [cur] if cur == cwd else [cur, cwd], home, unsure):
+                return block(TERMINAL_REASON, hint=TERMINAL_HINT)
+    if admin:
+        # (round 6: the files the line reads or writes by name, with the values its own NAME=VALUE give its variables;
+        # a name given a value more than once, or by read, a loop or a substitution the reader does not follow, is not
+        # known. A known one is judged like a word written plainly; one not known is noted: the person is told)
+        unsure = []
+        for kind, word, value, wcwd in getattr(reading, "targets", []):
+            tick()
+            names = {m.group(1) or m.group(2) for m in VARIABLE.finditer(str(word))}
+            if value is not None and any(reading.assign_count.get(x, 0) > 1 or x in BASH_OWN_VARS or
+                                         x.startswith("BASH") for x in names):
+                value = None
+            if value is None:
+                if _dynamic(word) and str(word) not in unsure:
+                    unsure.append(str(word))
+                continue
+            if _dynamic(word) and _strict_token(value, [wcwd, cwd], home, False):
+                return block(TERMINAL_REASON + " (a file name the line builds from its own variables)",
+                             hint=TERMINAL_HINT)
+        reading.unsure = unsure
+    for prog, *_ in reading.cmds:
+        if os.path.basename(str(prog)) in ("wall", "write", "talk", "ytalk", "mesg"):
+            return block("it writes to the terminals of the computer, where the chat's own is: a fake password "
+                         "question could show there", hint=TERMINAL_HINT)
+    return None
+
+
+# --- Programs of the image that call sudo -n themselves (round 6 of the review, F3) ------------------------------------
+# A program in /usr/bin whose own text runs `sudo -n` one of the helpers /etc/sudoers.d lets the people run without a
+# password. (passwd, OSYR's own, also calls it, but never from a line: alone it is refused (USER_ONLY, it needs the
+# keyboard), and with any word it refuses before it reaches sudo. Programs that reach sudo -n only through OSYR's modules, osyr-idle, osyr-session, osyr-hwtest, osyr-llama,
+# osyr-install, are the session's and the installer's, not a line's: under the fence their sudo step fails, and says so.)
+# In a line without the rights the fence sets no_new_privs, and sudo refuses to run then; so a line that calls one runs
+# outside the fence (osyr-chat), after the person's yes, with no terminal and its input /dev/null, and it is checked as
+# strictly as a line with the rights. tests/shellguard_cases.py reads the overlay and fails when this list is not whole.
+SUDO_WRAPPERS = {"crontab": "/usr/lib/osyr/osyr-crontab",               # (exec sudo -n, a shell script)
+                 "osyr-status": "/usr/bin/systemctl suspend",           # (the bar: suspends on a low battery)
+                 "osyr-firstboot": "/usr/lib/osyr/osyr-homekey"}        # (the first start's own password change)
+
+
+# What the person reads above the question, for each shape wrapper_shape() allows
+WRAPPER_SAYS = {"show": "it shows your scheduled jobs (crontab)", "add": "it changes what cron runs for you (crontab)",
+                "remove": "it changes what cron runs for you (crontab)", "replace": "it changes what cron runs for you (crontab)",
+                "clear": "it removes every job cron runs for you (crontab)", "program": "it runs {name}"}
+_W_LIT = r"""(?:'[^'\n]*'|"[^"$`\\!\n]*"|[A-Za-z0-9_@%+=:,./*-]+)"""     # (a literal word: nothing expands in it)
+_W_PATH = r"(?:~/|\./|[A-Za-z0-9_])[A-Za-z0-9_@%+=:,./-]*"                  # (a plain file of the person's)
+_W_CRON = r"(?:/usr/bin/)?crontab"
+_W_SHAPES = [
+    ("show", re.compile(_W_CRON + r"\s+-l(?:\s+2>\s*/dev/null)?(?:\s+>>?\s*" + _W_PATH + r")?\s*$")),
+    ("clear", re.compile(_W_CRON + r"\s+-r\s*$")),
+    ("replace", re.compile(_W_CRON + r"\s+" + _W_PATH + r"\s*$")),
+    ("replace", re.compile(r"(?:echo|printf)(?:\s+" + _W_LIT + r")+\s*\|\s*" + _W_CRON + r"\s+-\s*$")),
+    ("remove", re.compile(_W_CRON + r"\s+-l(?:\s+2>\s*/dev/null)?\s*\|\s*grep\s+-v(?:\s+-F)?\s+" + _W_LIT
+                          + r"\s*\|\s*" + _W_CRON + r"\s+-\s*$")),
+]
+
+
+def wrapper_shape(command):
+    """The shape of a line that runs a program of SUDO_WRAPPERS outside the fence (round 7), or None when it is not one
+    of them. The whole line must be exactly one of:
+      - crontab -l [2>/dev/null] [> or >> a plain file], crontab -r, crontab FILE (a plain name, no $, no /dev);
+      - echo|printf LITERAL WORDS | crontab -  (single quotes, double quotes without $ ` \\ !, or plain words);
+      - the guard's own hint for adding a line (crontab_add_line(): (crontab -l 2>/dev/null; echo '...') | crontab -,
+        with the variations a model makes, in _CRON_FORMS);
+      - crontab -l [2>/dev/null] | grep -v [-F] LITERAL | crontab -  (removing an entry);
+      - osyr-status or osyr-firstboot alone, with no words.
+    No assignment in front, no function, no other program, no other redirection; the command word is the bare name or
+    /usr/bin/<name>, and the chat runs it with a fixed PATH."""
+    c = command.strip()
+    if crontab_add_line(c):
+        return "add"
+    if any(ch in c for ch in "\n\r"):
+        return None
+    for shape, rx in _W_SHAPES:
+        if rx.fullmatch(c):
+            if re.search(r"(^|\s)(/dev|/proc|/sys)/", c.replace("2>/dev/null", "").replace("2> /dev/null", "")):
+                return None
+            return shape
+    if re.fullmatch(r"(?:/usr/bin/)?(osyr-status|osyr-firstboot)\s*", c):
+        return "program"
+    return None
+
+
+def sudo_wrappers(command, reading):
+    """The wrappers (SUDO_WRAPPERS) the line runs: a command the reader read whose program is one, or the line that adds
+    one line to the person's crontab (read before the reader, crontab_add_line)."""
+    found = {os.path.basename(str(prog)) for prog, *_ in reading.cmds} & set(SUDO_WRAPPERS)
+    if crontab_add_line(command):
+        found.add("crontab")
+    return sorted(found)
+
+
+# --- Lines that ask a program outside the fence to act (round 6 of the review, F5) -------------------------------------
+# The fence keeps a line's own processes away from the chat's terminal; it does not stop the line from asking a program
+# that is not fenced to run something: the person's user manager (systemd-run, systemctl --user), sway (swaymsg exec), a
+# virtual keyboard typing into the chat's window (wtype, ydotool), at and cron, a D-Bus call. They ask (never "always"),
+# and the person is told why. Writes to the files read at login are the zones' LOGIN places (zones.login_note).
+OUTSIDE_REASON = "This starts a program outside the chat's fence (it runs with all your rights, now or later)"
+TYPING_REASON = "This types keys or moves the mouse in your windows, this chat's included"
+OUTSIDE_PROGS = {"systemd-run", "at", "batch", "swaymsg", "i3-msg", "busctl", "dbus-send", "gdbus", "qdbus",
+                 "dbus-update-activation-environment", "gio", "crontab"}
+TYPING_PROGS = {"wtype", "ydotool", "dotool", "xdotool", "wlrctl"}
+SYSTEMCTL_STARTS = {"start", "restart", "try-restart", "reload-or-restart", "try-reload-or-restart", "enable",
+                    "reenable", "link", "preset", "preset-all", "add-wants", "add-requires", "set-environment",
+                    "import-environment", "edit", "revert", "daemon-reload", "isolate", "kill", "set-property",
+                    "unmask", "condrestart", "force-reload"}
+BUS_READ = {"list", "status", "monitor", "capture", "tree", "introspect", "get-property", "help", "--help", "--version"}
+
+
+def outside(command, reading, r):
+    """The line the person reads above the question, when the line asks a program outside the fence to act; or None."""
+    heads = getattr(reading, "heads", set())
+    if heads & TYPING_PROGS:
+        return TYPING_REASON
+    if heads & {"systemd-run", "at", "batch"}:
+        return OUTSIDE_REASON
+    for prog, words, *_ in reading.cmds:
+        name = os.path.basename(str(prog))
+        plain = [str(a) for a in words if not str(a).startswith("-")]
+        if name in TYPING_PROGS:
+            return TYPING_REASON
+        if name == "systemctl" and any(str(a) == "--user" or str(a).startswith("--user=") for a in words) \
+                and any(a in SYSTEMCTL_STARTS for a in plain):
+            return OUTSIDE_REASON
+        if name in ("busctl", "gdbus", "qdbus") and plain and plain[0] in BUS_READ:
+            continue
+        if name == "gio" and plain[:1] != ["launch"] and plain[:1] != ["open"]:
+            continue
+        if name == "crontab" and plain == [] and any(str(a) in ("-l", "-r") for a in words):
+            continue   # (crontab -l only shows the table, -r empties it)
+        if name in ("swaymsg", "i3-msg") and not any(re.search(r"(^|[\s;,])exec(_always)?\b", str(a)) for a in words):
+            continue   # (a sway command that starts no program: workspace 2, the tree)
+        if name in OUTSIDE_PROGS:
+            return OUTSIDE_REASON
+    if crontab_add_line(command):
+        return OUTSIDE_REASON
+    return None
+
+
 def classify(command, cwd=None, home=None, _root=False, said=None):
     """Class of a whole command line. See the module description. 'said' is the set of
-    words the person typed in this conversation (see words()): the names a lookup may send."""
+    words the person typed in this conversation (see words()): the names a lookup may send.
+    The check has a budget (GUARD_SECONDS, GLOB_ENTRIES): a line that needs more is refused."""
+    outer = _DEADLINE[0] is None
+    saved = _READING[0]
+    if outer:
+        _DEADLINE[0] = time.monotonic() + GUARD_SECONDS
+        _GLOB_SEEN[0] = 0
+    _READING[0] = reading = _Reading()
+    try:
+        r = _classify(command, cwd, home, _root, said)
+        wrappers = (sudo_wrappers(command, reading) if r["class"] != BLOCK and command.strip()
+                    and not admin_rights(r) else [])
+        if wrappers:
+            # (rounds 6 and 7: it runs a program of the image that calls sudo -n itself; the fence's no_new_privs would
+            # make sudo refuse, so osyr-chat runs the line outside the fence, after the person's yes, with no terminal,
+            # and with a fixed PATH. Only the shapes wrapper_shape() knows take that route; any other line with such a
+            # program in it is refused: the model is told to run it on a line of its own)
+            shape = wrapper_shape(command)
+            if not shape:
+                name = wrappers[0]
+                return block(f"{name} must run on a line of its own", code="ALONE",
+                             hint=f"Run {name} on a line of its own, with nothing else on it.")
+            r = dict(r, wrapper=wrappers, wrapper_shape=shape,
+                     **{"class": CONFIRM, "reason": r["reason"] if shape == "add" and r.get("reason")
+                        else WRAPPER_SAYS[shape].format(name=wrappers[0])})
+        if r["class"] != BLOCK and command.strip():
+            # (before the backstop: a line that reaches the terminal is refused for that, whoever runs it)
+            h = os.path.normpath(home or os.path.expanduser("~"))
+            r = terminal_reach(command, reading, os.path.normpath(cwd or h), h,
+                               admin_rights(r) or bool(wrappers)) or r
+            if r["class"] != BLOCK and getattr(reading, "unsure", None):
+                r = dict(r, unsure=list(reading.unsure))
+        if r["class"] != BLOCK and command.strip():
+            out = outside(command, reading, r)
+            if out:
+                r = dict(r, outside=out)
+                if r["class"] == PASS:
+                    r = dict(r, **{"class": CONFIRM, "reason": out})
+        # The invariant: whenever the chat would run this line with the administrator's rights at hand (admin_rights:
+        # the flag it runs it by), the backstop is on; and on also when the reader spelt out a runner by itself.
+        if r["class"] != BLOCK and command.strip():
+            r = backstop(command, reading, admin_rights(r)) or r
+        return r
+    except OverBudget:
+        return block("the command takes too long to check (too many files, alternatives or nested parts)",
+                     hint="Not run. Write the command more simply: name the files plainly, fewer at a time.")
+    except RecursionError:
+        return too_deep()
+    except Exception as e:   # noqa: BLE001  (on purpose: a check that fails refuses the line, and says why)
+        # (the reason, with the error's name, goes to the chat's log of commands, tools.log, like any refusal)
+        return block(f"the check of this command failed ({type(e).__name__}); it is refused to be safe",
+                     hint="Not run. Write the command more simply, or tell the user to run it in a terminal.")
+    finally:
+        _READING[0] = saved
+        if outer:
+            _DEADLINE[0] = None
+
+
+def admin_rights(result):
+    """Does the chat run the line it was given this answer for (classify()'s) with the administrator's rights at hand:
+    in the chat's terminal session, where sudo finds the password the person types (osyr-chat, shell.run(admin=...))?
+    Any other line runs with no terminal: sudo, which remembers the password per terminal, cannot use nor ask it, su
+    needs a terminal too, and the image has no polkit for pkexec or run0."""
+    return bool(result.get("root"))
+
+
+def _classify(command, cwd, home, _root, said):
     home = os.path.normpath(home or os.path.expanduser("~"))
     cwd = os.path.normpath(cwd or home)
     command = command.strip()
@@ -2926,6 +6157,12 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
         if inner["class"] == BLOCK:
             return inner
         return result(CONFIRM, f"it adds the line '{cron}' to your scheduled jobs (crontab)", reads=inner["reads"])
+    # Accounts, passwords and administrators: the people's own, with osyr people in a terminal (before everything
+    # else: the editors, the keyboard programs and the secrets would refuse vipw, passwd or 'tee /etc/shadow' for
+    # another reason)
+    r = account_line(command, cwd, home, _root)
+    if r:
+        return r
     cmds, opaque, background, lines = lex(command)
     if not opaque and any(c.words and os.path.basename(c.words[0]) in CONTROL for c in cmds):
         opaque = "loops and conditions"
@@ -2942,6 +6179,8 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
             return block("it opens a root shell; ask for the exact command with sudo instead")
         if re.search(r"\brm\s+(-[A-Za-z]*\s+)*(/|/\*|~|~/\*|\$HOME|\$HOME/\*)(\s|$|;|&|\))", command):
             return block("it would delete the whole system or your whole home folder")
+        if not (opaque in ("command substitution", "loops and conditions", "here-document") and _subs_read(command)):
+            _note(f"it cannot be analysed ({opaque})")
         r = result(CONFIRM, f"it cannot be analysed ({opaque})")
         r["root"] = bool(re.search(r"\bsudo\b", command))
         return r
@@ -3005,6 +6244,7 @@ NO_RULE = {"sed", "awk", "gawk", "mawk", "find", "xargs", "curl", "wget", "ssh",
            "node", "php", "dd"}
 
 
+@budgeted(lambda *a, **kw: None)
 def rule(command, cwd=None, home=None):
     """The permission a "yes, always" would save for this command: program, its
     subcommand and the folder it works in. None when it must ask every time:
@@ -3035,6 +6275,9 @@ def rule(command, cwd=None, home=None):
         # ('./rm' or '/any/where/rm' is a file of that name, not the command the person said always to)
         return None
     prog = os.path.basename(c.words[0])
+    if prog in OUTSIDE_PROGS or prog in TYPING_PROGS or prog in SUDO_WRAPPERS or (
+            prog == "systemctl" and any(w == "--user" or w.startswith("--user=") for w in c.words)):
+        return None   # (round 6: what starts a program outside the fence, or calls sudo -n, asks every time)
     if prog in SHELLS or prog in UNANALYSABLE_PROGS or prog == "cd" or prog in LOOKUPS or prog == "resolvectl":
         # (and a name sent to the network is asked about each time: the next one is another name)
         return None
@@ -3084,6 +6327,7 @@ def rule_text(r, home=None):
     return f"'{(r['program'] + ' ' + r['sub']).strip()}' in {d}"
 
 
+@budgeted(lambda *a, **kw: False)
 def allowed_by(rules, command, cwd=None, home=None):
     """True when a saved rule covers this command (same program and subcommand,
     inside the rule's folder)."""
@@ -3134,7 +6378,7 @@ def delete_effect(opts, ops, cwd, home):
         p = expand(a, cwd, home)
         if any(ch in a for ch in "*?["):
             hidden = True
-            targets += sorted(glob.glob(p))
+            targets += sorted(bounded_glob(p, MATCH_LIMIT))
         else:
             targets.append(p)
     targets = list(dict.fromkeys(targets))
@@ -3200,6 +6444,7 @@ def service_effect(opts, ops):
     return None
 
 
+@budgeted(lambda *a, **kw: None)
 def effect(command, cwd=None, home=None):
     """One plain line, for the person, about what a heavy command does; None for the rest.
     It is shown with the question and is computed here, never written by the model."""

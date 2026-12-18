@@ -53,6 +53,7 @@ FOREIGN_EXTS = (".odt", ".docx", ".docm", ".doc", ".pdf", ".txt", ".md", ".rtf")
 MAX_LIST = 20         # documents in one answer
 MAX_READ = 3000       # characters of a document's parts in one answer
 MAX_FOUND = 3         # parts shown of each document a search finds
+FORM_LOOKS = 3        # PDFs of one answer looked at for a form (each look may run qpdf)
 MAX_SCAN = 400        # files looked at in one search
 NAME_SHOWN = 80
 MAX_VERSIONS = 30
@@ -355,6 +356,64 @@ def load(d):
     raise Refused("documents of this kind are not read")
 
 
+# A PDF with boxes to fill in is not a text to copy into a new document: the form's own route is osyr pdf form (the
+# application of the PDF forms, osyr/pdfform.py). 18 Dec 2026: a model read such a form here, followed the hint that
+# 'documents.new with from makes a copy', wrote a new .odt and said the form was filled.
+FORM_HINT = ("It is a PDF form with boxes to fill in: do not write a new document for it. osyr pdf form fields {id} "
+             "shows its boxes, and osyr pdf form fill {id} fills them into a new PDF beside it (the user checks "
+             "every value).")
+
+
+def osyr_files():
+    """The osyr library's files module (the detection of a PDF form lives there, once), or None when this process
+    cannot import it. It is next to the Falken library in the image; PYTHONPATH may name it too."""
+    try:
+        from osyr import files
+        return files
+    except ImportError:
+        pass
+    lib = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
+                       "osyr")
+    if os.path.isdir(os.path.join(lib, "osyr")) and lib not in sys.path:
+        sys.path.append(lib)
+        try:
+            from osyr import files
+            return files
+        except ImportError:
+            pass
+    return None
+
+
+FORM_SECONDS = 20     # the most the form looks of one request spend in qpdf, all together (a request has 30 s)
+
+
+def pdf_is_form(d, until=None):
+    """A PDF that holds a form (an AcroForm, or an XFA one): the same look as osyr files, a byte scan and, for packed
+    objects or a file over 8 MB, qpdf under a time limit (osyr.files.pdf_is_form). Without the osyr library, only
+    the byte scan of the file's first 8 MB."""
+    if d.get("ext") != ".pdf":
+        return False
+    path = d["path"]
+    try:
+        if os.path.islink(path) or not stat.S_ISREG(os.stat(path).st_mode):
+            return False
+    except OSError:
+        return False
+    files = osyr_files()
+    if files is not None:
+        try:
+            return bool(files.pdf_is_form(path, until if until is not None else time.monotonic() + FORM_SECONDS))
+        except Exception:   # noqa: BLE001 (a look at a file must never break reading it; no hint then)
+            return False
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as fh:
+            raw = fh.read(8 << 20)
+    except OSError:
+        return False
+    return b"/AcroForm" in raw or b"/XFA" in raw
+
+
 def pdf_text(path):
     exe = shutil.which("pdftotext")
     if not exe:
@@ -436,7 +495,9 @@ def read_parts(d, r, start=1):
     extra = notice(r)
     if extra:
         data["notice"] = extra
-    if not r.own:
+    if not r.own and pdf_is_form(d):
+        hint = (hint + " " if hint else "") + "It was not written here, so it is only read. " + FORM_HINT.format(id=d["id"])
+    elif not r.own:
         hint = (hint + " " if hint else "") + ("It was not written here, so it is only read; to work on it, "
                                                f"documents.new with from {d['id']} makes a copy.")
     return data, hint
@@ -500,6 +561,10 @@ def own_doc(document):
         r = load(d)
     except (Refused, OSError) as e:
         return None, None, fail("CANNOT_READ", f"'{d['id']}' cannot be read: {e}.", {"id": d["id"]})
+    if (not r.own or os.path.dirname(d["path"]) != docs_dir()) and pdf_is_form(d):
+        return None, None, fail("FROM_ELSEWHERE", f"'{d['id']}' was not written by this application, so it is only "
+                                                  f"read, never changed. " + FORM_HINT.format(id=d["id"]),
+                                {"id": d["id"]})
     if not r.own or os.path.dirname(d["path"]) != docs_dir():
         return None, None, fail("FROM_ELSEWHERE", f"'{d['id']}' was not written by this application, so it is only "
                                                   f"read, never changed. To work on it: documents.new with from "
@@ -644,6 +709,17 @@ def find(words="", offset=0):
         hint = ((hint + ". ") if hint else "") + WHAT_NEXT
         if any("found" in e for e in page):
             hint += " " + DATA_HINT
+        looked, until = 0, time.monotonic() + FORM_SECONDS
+        for e in page:     # (a form among the first few PDFs of the page: it is no text to copy into a new document)
+            p = path_of_id(e["id"]) if e.get("from_elsewhere") == "pdf" else None
+            if not p:
+                continue
+            if looked >= FORM_LOOKS:
+                break
+            looked += 1
+            if pdf_is_form({"ext": ".pdf", "path": p}, until):
+                hint += f" {e['id']} is a form with boxes. " + FORM_HINT.format(id=e["id"])
+                break
     elif want:
         hint = ("No document says those words. A note is in notes (notes.find); to write a new document: "
                 "documents.new.")

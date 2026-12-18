@@ -6,8 +6,10 @@ that memory lasts for the commands the assistant asks to run as administrator. T
 kept in /etc/osyr/security.conf (a file of root's):
 
 - always: the password is typed for every administrator command, and forgotten at once.
-- task:   once for each thing the person asks (until the turn ends), then forgotten.
-- minutes: remembered for 5 minutes (sudo's own timer, set in /etc/sudoers.d/00-osyr-defaults).
+- task:   once for each thing the person asks (until the turn ends), then forgotten (and after each shell command
+  run as administrator, as with 'minutes').
+- minutes: remembered for 5 minutes (sudo's own timer, set in /etc/sudoers.d/00-osyr-defaults), except after a shell
+  command run as administrator (lib/shell.py end_line: sudo -k, whatever the value is).
 
 What no value changes: every administrator command is still shown and answered yes or no.
 A command that was not approved as administrator cannot use the memory at all: it runs
@@ -35,9 +37,11 @@ DEFAULT = "minutes"      # what ships (4 Dec 2026: five minutes, as before)
 MEANING = {
     "always": "The assistant's administrator commands ask for your password every time.",
     "task": "The assistant's administrator commands ask for your password once for each thing you ask, "
-            "and again after your next message.",
+            "and again after your next message; but after a shell command it ran as administrator the password is "
+            "forgotten, so the next shell command asks again.",
     "minutes": "After you type your password, the assistant's administrator commands do not ask for it "
-               "again for 5 minutes.",
+               "again for 5 minutes, except after a shell command it ran as administrator: that one always "
+               "forgets it, because whatever the command left running could use it.",
 }
 CHANGE = "To change it: osyr sys sudo always|task|minutes (it asks for your password)."
 

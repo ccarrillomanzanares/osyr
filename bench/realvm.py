@@ -71,7 +71,7 @@ GUEST_DIR = "/run/osyr-bench"
 WRAPPER = re.compile(r"exec /run/osyr/doubles/admin\.py daemon (\S+)")
 ENABLED = ("enabled", "enabled-runtime", "static", "alias", "indirect", "generated", "linked", "linked-runtime")
 # machine.system keys made real here; the rest of a family's system is not yet (the run refuses it)
-REAL_SYSTEM = ("password", "services", "users")
+REAL_SYSTEM = ("password", "services", "users", "people")
 NOT_REAL_SYSTEM = ("up_minutes",)      # copied, cannot be real (a VM's own uptime)
 # families 'bench' leaves to the doubles although nothing in their plan is refused
 ON_THE_DOUBLES = {"no-internet-service-stopped": "stays on the doubles: its wifi cannot be real (decided 1 Dec)"}
@@ -120,7 +120,7 @@ def plan(variant):
                                                          if isinstance(x, str)))
     labels = [p.get("label") for d in sysm.get("drives", []) for p in d.get("parts", []) if p.get("label")]
     return {"files": files, "wrappers": wrappers, "services": copy.deepcopy(sysm.get("services", {})),
-            "users": users, "unreal": unreal, "todo": todo,
+            "users": users, "people": bool(sysm.get("people")), "unreal": unreal, "todo": todo,
             "watched": sorted({p for p in named if p.startswith("/")}), "labels": labels}
 
 

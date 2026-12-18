@@ -1385,6 +1385,7 @@ def run_shell(command, sess, timeout=None):
     cwd = getattr(sess, "cwd", None) or home
     print(f"{DIM}[shell: {command}]{RESET}")
     g = shellguard.classify(command, cwd, home, said=getattr(sess, "said", None))
+    admin = shellguard.admin_rights(g)   # (the same flag that turns the guard's backstop on: shellguard.classify)
     log = {"command": command, "cwd": cwd, "class": g["class"]}
     if g["class"] == shellguard.BLOCK:
         code = g["code"] or "BLOCKED"
@@ -1415,11 +1416,13 @@ def run_shell(command, sess, timeout=None):
                 oshell.audit(**log, answer="no-send")
                 return declined("sending this file", said)
     answer = "pass"
+    # (round 6: a line that starts a program outside the fence, or calls a helper through sudo -n, asks every time)
+    special = bool(g.get("outside") or g.get("wrapper"))
     if g["class"] == shellguard.CONFIRM:
-        if shellguard.allowed_by(rules, command, cwd, home):
+        if not special and shellguard.allowed_by(rules, command, cwd, home):
             answer = "rule"
         else:
-            if g["root"]:
+            if admin:
                 print(f"{DIM}  as administrator: your password may be asked{RESET}")
             heavy = shellguard.effect(command, cwd, home)
             if heavy:
@@ -1429,11 +1432,36 @@ def run_shell(command, sess, timeout=None):
             if g["sends"]:
                 # (a name the assistant wrote can carry something it has read)
                 print("  This sends a name you did not type to the network: " + ", ".join(g["sends"]))
-            answer, said = ask(f"Run '{command}'?", shellguard.rule(command, cwd, home))
+            if g.get("outside"):
+                print(f"  {g['outside']}.")   # (shown to the person only, like the lines above; never to the model)
+            if g.get("wrapper") and not admin:
+                print(f"  {g['reason'][:1].upper()}{g['reason'][1:]}. It runs outside the chat's fence, without your "
+                      f"terminal.")
+            if g.get("unsure"):
+                print("  A file name in it could not be read from the line (it is only known when it runs: "
+                      + ", ".join(g["unsure"][:3]) + "). Check what it opens before you say yes.")
+            answer, said = ask(f"Run '{command}'?", None if special else shellguard.rule(command, cwd, home))
             if answer == "no":
                 oshell.audit(**log, answer="no")
                 return declined("this command", said)
-    if g["root"]:
+    left = oshell.check_session() if admin else []
+    if left:
+        # (a program an earlier administrator line left could not be killed: no password is asked for while it runs;
+        # checked again each time, shell.end_line)
+        print(f"{DIM}[not run: a program left by the previous administrator command is still running (pid "
+              f"{', '.join(str(x) for x in left)}). Close it, or restart the computer.]{RESET}")
+        oshell.audit(**log, answer=answer, code="ADMIN_LEFTOVER", pids=left)
+        return {"ok": False, "code": "ADMIN_LEFTOVER", "data": {"pids": left}, "hint": oshell.leftover_hint(left)}
+    if admin and oshell.CGROUP_MODE == "require" and not oshell.cgroup_possible():
+        # (on the OSYR image an administrator line runs only in a control group of its own: shell.end_line. Said before
+        # the password is asked for)
+        print(f"{DIM}[not run: this computer could not give the command a control group of its own, so what it leaves "
+              f"running could not be ended for sure. Run it in a terminal of your own.]{RESET}")
+        oshell.audit(**log, answer=answer, code="CGROUP_UNAVAILABLE")
+        return {"ok": False, "code": "CGROUP_UNAVAILABLE", "data": {},
+                "hint": "Not run: the chat could not give the administrator command a control group of its own. Tell "
+                        "the user to run it in a terminal."}
+    if admin:
         # The password is typed here, in the terminal, to sudo itself: neither the model
         # nor this program sees it. sudo remembers it for a few minutes, in this window.
         if not sudo_ready():
@@ -1441,21 +1469,47 @@ def run_shell(command, sess, timeout=None):
             return {"ok": False, "code": "SUDO_FAILED", "data": {},
                     "hint": "The user did not give the administrator password. Do not ask for it in the chat."
                             + (" " + shellguard.UPDATE_HINT if shellguard.is_update_command(command) else "")}
+    unfenced = False
+    if not admin and g.get("wrapper"):
+        # (round 6, F3: crontab and the like run sudo -n, which refuses under the fence's no_new_privs. The person said
+        # yes above; the line still runs in a session of its own, with no terminal and /dev/null as its input, and the
+        # guard checked it as strictly as a line with the rights)
+        unfenced = True
+    elif not admin and not oshell.fence_available():
+        # A line without the administrator's rights is kept away from this terminal by the kernel (Landlock). Where the
+        # kernel cannot, no line runs without the person's answer about this very line, and "always" is not offered.
+        unfenced = True
+        if answer in ("pass", "rule"):
+            answer, said = ask(f"Run '{command}'? This computer cannot keep a command away from your terminal.", None)
+            if answer == "no":
+                oshell.audit(**log, answer="no-fence")
+                return declined("this command", said)
     try:
         saved = termios.tcgetattr(sys.stdin.fileno())
     except (termios.error, OSError, ValueError):
         saved = None
     try:
         with keyboard():  # (a command may read the terminal: its password, a question)
-            res, sess.cwd = oshell.run(command, cwd, timeout, admin=g["root"])
+            res, sess.cwd = oshell.run(command, cwd, timeout, admin=admin, **({"unfenced": True} if unfenced else {}),
+                                       **({"wrapper": True} if not admin and g.get("wrapper") else {}))
     finally:
         if saved is not None:
             try:
                 termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, saved)
             except (termios.error, OSError):
                 pass
+    cleanup = res.pop("cleanup", None)   # (how an administrator line was ended: the logs only, not the model)
+    if cleanup:
+        dbg("admin-line-end", **{k: v for k, v in cleanup.items() if k in ("cleanup", "strays", "cgroup_failed",
+                                                                            "cgroup_error", "leftovers")})
+    if res.get("code") in ("CGROUP_UNAVAILABLE", "CGROUP_FAILED"):
+        print(f"{DIM}[not run: this computer could not give the command a control group of its own, so what it leaves "
+              f"running could not be ended for sure. Run it in a terminal of your own.]{RESET}")
+    elif cleanup and cleanup.get("leftovers"):
+        print(f"{DIM}[the command left a program running that could not be stopped (pid "
+              f"{', '.join(str(x) for x in cleanup['leftovers'])}): no administrator command runs until it is gone.]{RESET}")
     oshell.audit(**log, answer=answer, code=res.get("code"), exit=res.get("data", {}).get("exit"),
-                 seconds=res.get("data", {}).get("seconds"))
+                 seconds=res.get("data", {}).get("seconds"), **({"cleanup": cleanup} if cleanup else {}))
     return oshell.after_start(command, res, sess.cwd)
 
 
@@ -1845,16 +1899,17 @@ def _run_osyr_args(args, sess=None, text=None):
     if words[:1] == ["people"] and words[1:2] != ["list"]:
         # Who has an account here, who administers it, passwords and recovery phrases: the people's own, in a terminal
         # (the assistant may only list; multi-user, v0.60.0)
-        what = "osyr " + " ".join(words[:3])
+        # (only a command that exists is named, built from fixed words and a name that passes the account name rule:
+        # never the model's own words; 'osyr people lock' does not exist)
+        kind, name = shellguard.people_kind(words[1:])
+        what = shellguard.people_command(kind, name) or "osyr people add|remove|admin|password|recovery"
         print(f"{DIM}[not run, on purpose: people and their passwords are changed by the people themselves, in a "
               f"terminal. Open one with Super+Return and type: {what}]{RESET}")
         return {"ok": False, "code": "USER_ONLY", "data": {},
-                "hint": f"The chat refuses this on purpose: adding, removing or locking a person, making an "
-                        f"administrator, and passwords and recovery phrases are never run by the assistant, and you "
-                        f"never ask for a password or a recovery phrase in the chat. You may run osyr people list. "
-                        f"Tell the user exactly: open a terminal with Super+Return and run {what} there (an "
-                        f"administrator is asked for their password). A person who forgot their password chooses "
-                        f"'forgot password' on the login screen."}
+                "hint": "The chat refuses this on purpose: adding or removing a person, making or unmaking an "
+                        "administrator, and passwords and recovery phrases are never run by the assistant, and you "
+                        "never ask for a password or a recovery phrase in the chat. " + shellguard.people_hint(kind,
+                                                                                                            name)}
     if words[:2] == ["backup", "key"]:
         # The recovery phrase opens every backup: shown and typed by the person alone, in a terminal
         print(f"{DIM}[not run: the user's own command]{RESET}")
@@ -2301,7 +2356,10 @@ def _run_clipboard(args, sess):
         text = str(args.get("text") or "")
         print(f"{DIM}[clipboard: copy {len(text)} characters]{RESET}")
         clipboard_history.mark_agent_copy(text)     # (osyr call group join refuses a link the assistant copied)
-        p = subprocess.run(["wl-copy"], input=text, capture_output=True, text=True, env=env, timeout=10)   # (stdin, never argv)
+        # (stdin, never argv; a session of its own: wl-copy stays as the clipboard's owner, outside this terminal's
+        # session, where an administrator line's cleanup looks)
+        p = subprocess.run(["wl-copy"], input=text, capture_output=True, text=True, env=env, timeout=10,
+                           start_new_session=True)
         return ({"ok": True, "data": {"copied": len(text)}} if p.returncode == 0 else
                 {"ok": False, "code": "CLIPBOARD_FAILED", "data": {"error": p.stderr.strip()}})
     # A copy marked as a password (osyr passwords copy, or another password manager: the type
@@ -3193,6 +3251,10 @@ def read_summary(lang):
 
 
 def main():
+    # The lines the assistant runs are programs of this person: they must not be able to open /proc/<this pid>/fd/0 (the
+    # terminal) to show a fake password question or read what is typed. A failure is not fatal; it is written down.
+    safe, why = oshell.protect_self()
+    dbg("proc-peek-off", ok=safe, **({"error": why} if why else {}))
     # --continue [conversation]: relaunched after an update (no intro)
     cont = "--continue" in sys.argv
     rest = sys.argv[sys.argv.index("--continue") + 1:] if cont else []

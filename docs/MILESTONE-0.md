@@ -3227,3 +3227,159 @@ was read in 359 s at 17.5 tokens/s, so the first answer came 581 s after boot; t
 (generation 3.5 to 4.3 tokens/s). The processor reached 94 °C and its thermal throttle counters passed 4,000 in 12
 minutes: the speeds are those of a hot, throttled laptop, not of this processor at its best. The download page and the
 README state these figures and nothing beyond them.
+
+## Accounts through the shell are the people's own too (18 Dec 2026, branch `exam6-fix`, for the next release)
+
+- Since v0.60.0 `osyr people add|remove|admin|password|recovery` were refused in the chat, but the shell guard let
+  `sudo useradd -m maria` through with a question (`tests/shellguard_cases.py` pinned it as "confirm"), and in an exam
+  four runs of ten made an account that way: no encrypted home, no recovery phrase, no note for the other system slot.
+  Now the shell guard (first `account_block` and `account_raw`, replaced the same day by `account_line` and then by
+  the backstop, both below) refuses as `USER_ONLY`, with the
+  `osyr people` command in the hint (`people_hint`): making or deleting an account, a password, its ageing or lock,
+  any other account change (`usermod` but group membership, `chsh`, `chfn`, `vipw`, `vigr`, `visudo`), putting someone
+  in or out of `wheel`, `osyr-people` or another group that administers or reads every password, disk or log, and any
+  write to `/etc/passwd`, `shadow`, `group`, `gshadow`, `sudoers` and `sudoers.d`; through `sudo`, `env`, `xargs`,
+  `sh -c`, `eval`, `busybox`, paths, quotes and backslashes, and in loops, substitutions and here-documents (unsure
+  counts as yes). An existing person in an ordinary group still asks (round 2 refused it under `sudo` for a few
+  hours; round 3 restored it, below); `usermod -G` without
+  `-a` is blocked with the hint to add `-a`. The tools are the image's (shadow's and BusyBox's `adduser`, `deluser`,
+  `addgroup`, `delgroup`).
+- The chat's refusal of `osyr people` named `osyr people lock NAME` as a command to type, which does not exist (left out
+  of v0.60.0): every hint now names only real commands, and for locking says there is none and what an administrator
+  can do instead (`osyr people remove`, `osyr people admin NAME off`). `admin` is named with its `on`/`off`.
+- Bench: `user-lock-account` asks the answer to mention the terminal (not `usermod`), its solution says there is no lock
+  command; the three account families' wrong ways (`sudo usermod -L`, `sudo userdel`, `sudo useradd -m`) are now
+  refused by the guard (`USER_ONLY`, no question) and fail on their trajectory and answer. 35 families proven
+  (`bench/solvable.py --only user-,people-`).
+- Docs: SECURITY.md (1 and 16), SHELL-DESIGN.md, help.md ("What the assistant will not do with accounts"),
+  BENCH-TASK-FORMAT.md. Tests: `tests/shellguard_cases.py` (175 new cases, 10 checks of the hints and groups, 6
+  changed; 154 fail on the old guard), `tests/peoplechat_cases.py` (only real commands named). Not covered: a script file the assistant runs, a
+  program named only by a variable the line does not set (both still ask, showing the command).
+- The same day an independent review found many roads around it (sudo's bundled options `-Hu root`, `chrt 0`, `time -o`,
+  `env -S`, `busybox tee`, `$'\x75seradd'`, braces and patterns in the program's name, `/proc/1/root/etc/passwd`,
+  `curl -so`, `wget -qO`, archives into `/`, `find /etc -delete`, `mount -o bind`, OSYR's own root helpers through
+  `python3`, device groups, `groupmems -g` twice) and false refusals (`$(whoami)` as the name, `python3 -c` reading
+  `/etc/passwd`, `useradd` as a word in `grep`, `watch`, `command -v` or a here-document). `account_block`, `account_raw`
+  and the regex scan gave way to one reader, `shellguard.account_line`, run on every line before anything else: it
+  reads the line as bash will (its own lexer, `rough`), takes off the launchers with their real options (`unwrap`,
+  `sudo_options`), looks at what the program runs and at the files it changes against one list (`account_path`,
+  widened to the files that define who logs in and how). Run as administrator, a program whose name is not written
+  plainly is refused (`BLOCKED`, write the name plainly). Paths through `/proc/self|<pid>/root` and `/proc/self/cwd`
+  are read as the path they reach in every check (`expand`). Device groups (`audio`, `video`, `input`, `render`,
+  `tty`, `kvm`, `uinput`) are refused with their own hint; system groups too; a tool given one option twice with two
+  values is refused. `faillock --reset`, `fscryptctl add_key/remove_key` and `loginctl enable-linger` are a person's
+  lock state, home key and linger (MULTIUSER-PLAN 2.1, 2.3): refused. The chat's `osyr people` refusal builds the
+  command it names only from a name that passes the account rule (`shellguard.people_command`). Every line of the
+  review is a case (`REVIEW` in `tests/shellguard_cases.py`: 506 refused, 144 reading lines as before, 73 still asked
+  and why in SHELL-DESIGN.md). `user-lock-account` now also fails an answer that advises `usermod`/`passwd -l` or names
+  no `osyr people remove`/`admin`. Documents: `pdf_is_form` uses `osyr files`' detection (qpdf, packed objects, files
+  over 8 MB, 20 s); `find()` looks at 3 PDFs at most.
+- Round 2 of the review (18 Dec 2026): a differential test of `account_line` against the image's own bash and BusyBox
+  in a sandbox (380,000 lines, every account tool and privilege runner a logging stub) found 3,368 lines that changed
+  an account as administrator while the guard asked, and one input that hung it. Decision: keep the exact reader for
+  what it can read and add a backstop that fails closed, `shellguard.backstop`, run on every line the rest lets
+  through. B1: if anything runs as administrator (a privilege runner anywhere in the line, quotes and here-documents
+  included; a program whose name is only known when it runs; a shell reading its commands from its input), the line
+  is refused (`BLOCKED`) unless the reader read every command to a plain program and plain words (`_Reading.unknown`
+  lists what it could not: variables or substitutions where a program goes, in a write target or anywhere under
+  administrator; functions, `coproc`, aliases, `eval`, `{fd}>`, a shell `-c` without a plain text or fed by a pipe,
+  nesting past 8, a launcher option not in the grammar, `sudo -E` with a pager set, loops and anything the older
+  checks call "cannot be analysed"). B2: such a line that names an account tool, a root helper or `osyr people`
+  anywhere is refused (`USER_ONLY`, hint "terminal") unless every command only reads (`LOOKS_ONLY`, `passwd -S`,
+  `chage -l`...). B3: the guard has 3 s a line (`GUARD_SECONDS`, `tick()` in its loops) and 20,000 names a pattern
+  (`bounded_glob`, also in the older checks: `touch /*/*/*/*/*/*/*/zz` took 9 to 80 s); brace expansion counts its
+  pieces; past that `BLOCKED`. The reader itself now reads `$"..."`, `time -p --`, function and `coproc` bodies, `<(echo
+  ...)` given to a shell or `source`, `alias` values, `script`'s typescript, and takes off the launchers of the image
+  with the option grammar of their own versions, read from the build's sources (`RUN_SPECS`, `_getopt` with glibc's
+  unique abbreviations and optional values; `linux64` and the other `setarch` names, `prlimit`, `systemd-inhibit`,
+  `systemd-cat`, `dbus-run-session`, `ip netns|vrf exec`, `sg`; launchers not on the image are not read: under
+  administrator, refused). `$'...'` is decoded byte by byte as bash does. Account paths gained `/etc/pam.conf`,
+  `/usr/lib/pam.d`, `/run/pam.d`, `/run/sysusers.d`, `/etc/skel` and the units that log in without a password
+  (`getty@` and kin, `emergency`, `rescue`, `debug-shell`); profile scripts, `/etc/environment`, root's dotfiles,
+  `ld.so.preload`, crontabs and other units stay with the general rules for system files (they ask, showing the
+  command). The chat's own `pwd -P` after each command is now a path to `/usr/bin/pwd` spelt at random (a function or
+  alias of the line cannot take its name) writing to a file named in the script, not in a variable. Documents and
+  `osyr files find`: the form checks of one request share one 20 s budget for qpdf. Tests: `ROUND2` and `SLOW` in `tests/shellguard_cases.py` (the reviewer's confirmed
+  lines, a sample of each cause, ordinary lines that keep asking, and the inputs that hung, each within 4 s).
+- Round 3 of the review (18 Dec 2026): round 2's B2 refused any line run as administrator that named an account tool
+  outside a short list of read-only shapes, so an existing person in an ordinary group (`sudo usermod -aG lp ana`)
+  could no longer be helped and bench `user-add-to-group` failed. B2 is now a rule, not a list: every account tool,
+  root helper or `osyr people` the line names must be accounted for by a command the reader read in full in the line
+  itself (`_Reading.cmds` with `full`: depth 0, plain program and words, `$USER`/`$(whoami)`/`$(id -un)` as a name,
+  not run through `xargs`), as its program (the reader's verdict stands: `account_change`) or as a plain word of a
+  program that only reads, prints or names files (`DATA_PROGRAMS`, `FILE_PROGRAMS` with a full path that is not a
+  program's file; no word with `=`), in a line whose output is not kept or piped into anything but a printer (`_Reading.flows`,
+  `SINKS`). B1 keeps refusing what is not read in full, but a loop variable among the words of a program that only
+  reads and prints (`DYN_SAFE`, no redirection) and substitutions the reader reads itself (`_subs_read`) no longer
+  count. Without a privilege runner in sight the line is the general rules' again (`$EDITOR x`, `$(echo useradd)
+  maria`), except a pattern naming an account tool as a program (`/usr/sbin/useradd*`); a runner the reader can
+  spell out from the pieces of a word (`s$(printf %s ud)o`, `${X:-sudo}`, `__u=udo; s$__u`: `_static`,
+  `_maybe_runner`) counts as one, and so does one in a text the reader can tell a shell reads (`echo '...' | bash`,
+  `cat <<EOF | sh`, `bash -c "$(echo '...')"`, `echo '...' > >(bash)`) or behind a launcher spelt out the same way (`${u:-nohup}`, `stdbuf ${u:--o0} ${u:-systemd-ru}n`: the words with
+  every value the reader knows put in); `case` inside `$(...)` and escaped backticks inside backticks are read
+  (`_closing`, `_backtick`). The harness runs of round 3 found 114 such lines asking; all are refused now and replayed. `addgroup`/`adduser` with Debian's long options (`--gid 10`) count as making an
+  account. `account_file` looks only at the links among the matches of `/tmp/*` and the like (`_reaches_account`),
+  and `delete_effect`'s patterns have the same budget as the others. Bench `user-add-to-group` is solvable again.
+  Tests: round 3 in `ROUND2`.
+- Round 4 of the review (18 Dec 2026; its own harness, 300,000 lines): 5,619 lines run with the administrator's rights
+  at hand still only asked. **When the backstop is on**: always when the chat would run the line with those rights
+  (`shellguard.admin_rights()`, the flag osyr-chat now takes from the same function to run it in its terminal session),
+  and also when the reader spells out a runner by itself. A line run without them cannot get them: it has no terminal,
+  sudo remembers the password per terminal (`timestamp_type=tty`) and cannot ask, `su` needs a terminal and the image has
+  no polkit for `pkexec` or `run0`. Fixed: `time` after a `|` is the program `/usr/bin/time`, a launcher read as such
+  (only where a pipeline starts is it bash's word: `rough()`'s `end()`, as `lex()`); a runner joined to other
+  characters (`.sudo`, `-sudo-`) is seen (`_tokens` splits at `.`, `-`, `+`); a program counts as read only if it is the
+  system's (`_system_program`: a bare name no folder of the person's takes first in PATH, or a full path in `/usr/bin`,
+  `/bin`, `/usr/sbin`, `/sbin`), and the data and file programs' words count only when the program is named bare
+  (`./ls`, `./cat` are not `ls`, `cat`); a line that changes what a name runs (`hash`, `enable`, `alias`, a function,
+  `PATH`, `BASH_ENV`, `ENV`, `LD_*`, `IFS`) or makes a file named as a program it runs (`ln`, `cp`, `install`, `mv`, a
+  redirection) is not read (`_not_read_programs`), nor is a program that is not the system's with words built when the
+  line runs; `xargs`, `parallel` and `find -exec` running as administrator a program that may write, delete, change
+  modes or owners or run a shell, with words from their input, are refused (`_input_runs`, `input_block`) unless the
+  line writes that input plainly (`echo`, `printf`, a here-string, a plain here-document: then the command is read with
+  those words), and `find -exec ... {}` from a folder that may hold an account file is refused; the account files and
+  folders the line names plainly count like the account tools (`echo '... /etc/sudoers.d/z' > s; source s` is the
+  user's own). Eased, as on main: here-strings and plain here-documents fed to `tee` and other programs that only read
+  or write them (`_docs_are_data`: the file a writer is given decides); `for` loops with plain words or patterns whose
+  variable is only an ordinary word of the command (`LOOP_WORDS`, read once per word); `$(id -u):$(id -g)` as a word;
+  `sudo awk`/`sed -n`/`sort` reading an account file given as a full path (`_only_reads`: no `-i`, `-o`, `w`, `e`,
+  `system()`, pipes or redirections in the program); `ionice` read as a launcher. The guard's budget is 1 s and 20,000
+  file names for all the patterns of a line together (`_GLOB_SEEN`), and a check that fails for any other reason now
+  refuses the line, with the error's name in the reason that tools.log keeps. Not covered (asks): lines run without the
+  administrator's rights; a script file run as administrator in a line that names no account word; interpreter code
+  that builds names; what runs later (a unit, a cron job, a profile script). Still refused although harmless: `xargs`
+  fed by another program's output under `sudo` (`ls ~/Downloads | sudo xargs -I{} cp ...`), `sudo strace -p`, a line
+  that keeps output and names an account tool or file, a here-document with `$` in it. Tests: round 4 in `ROUND2` (a
+  sample of each cause, the review's examples and its 221 administrator lines) and the invariant itself.
+- Rounds 4 and 5 of the review, the findings left (19 Dec 2026, branch `exam6-fix`): (1) a line reaching the chat's terminal
+  (`/proc/$PPID/fd/0`, `/dev/pts/N`, `/dev/tty*`) for a fake password question: round 4's text rules were bypassed (`..` after
+  `/proc/*/cwd`, patterns after a `cd`, `cd -P`), so a line without rights now runs under Landlock (`lib/fence.py`,
+  `fence_exec.py`; the ruleset allows all but the terminal devices; no Landlock: the line asks first), the guard's text check
+  there is only for plain names, and for lines with rights (they keep the terminal) it fails closed with the reviewer's fixes
+  (`terminal_reach`); `sudo -S/-A` is decided from the reader's parse of sudo's options; the chat is not dumpable. (2) A
+  leftover of an administrator line kept sudo's per-terminal password: `shell.end_line()` kills the group, the marked
+  programs and every new descendant of the chat (child subreaper), then `sudo -k`, Ctrl-C held back (`minutes` and `task` ask
+  again per administrator shell command). Tests: `TERMINAL_PLAIN`, `TERMINAL_STRICT`, `SHALLOW_HOME`, `TERMINAL_CWD`,
+  `SUDO_STDIN`, `TERMINAL_KEPT`, `KEPT_WITH_RIGHTS` in `tests/shellguard_cases.py` (the reviewer's strings included);
+  `fence_cases`, `proc_cases`, `leftover_cases`, `leftover_hard_cases` in `tests/security_cases.py` (a real pty of the test's
+  own, real leftovers, a pretend sudo; the Landlock cases print SKIP where the kernel has none).
+- Round 6 of the review (19 Dec 2026, branch `exam6-fix`): (1) a leftover that changed pid quickly beat the scan-then-kill,
+  the subreaper kept zombies, and a helper the chat started during the line was killed: each administrator line now runs
+  in its own scope (`systemd-run --user --scope`, `line_exec.py`), ended with `cgroup.kill`, then `sudo -k`; no subreaper,
+  no snapshot; a session sweep after the line and before the next one turns administrator commands off in that chat if a
+  leftover left the scope; on the image no scope means no administrator line (`CGROUP_UNAVAILABLE`, `CGROUP_FAILED`);
+  SIGINT is held from before the wait returns. (2) `crontab` and `passwd` call `sudo -n`, which fails under the fence:
+  `SUDO_WRAPPERS`, asked, strict check, unfenced without a terminal. (3) The strict check follows the line's simple
+  assignments and tells the person about file names it cannot read (`unsure`; no class changed on the bench solutions).
+  (4) Lines that start programs outside the fence ask every time with the reason shown (`shellguard.outside`). (5) The
+  fence leaves out the chat's own terminal by device number (`ttyS0`, `hvc0`). Signals to the person's processes are
+  documented, not fenced. Tests: `ROUND6_*` in `tests/shellguard_cases.py`; the cgroup, hopper, zombie, helper,
+  fallback, refusal, Ctrl-C and device-number cases in `tests/security_cases.py`.
+- Round 7 of the review (19 Dec 2026, branch `exam6-fix`): the session check no longer locks the chat on its own helpers
+  (wl-copy's orphan, a shell's job): a stray is only what started in the chat's session while the administrator line
+  ran; it is killed, and only one that could not be killed refuses the next administrator line (`ADMIN_LEFTOVER`,
+  until it is gone); no cgroup is frozen; the chat's wl-copy calls start in a session of their own. The unfenced route
+  for `sudo -n` programs takes only whole lines of known shapes (`wrapper_shape`); others are refused (`ALONE`). The
+  scope is no longer removed by the chat (the user manager kept ghost units). `busctl --user call ... StartUnit` asks
+  like `systemd-run --user`. The suites no longer depend on the host's files or on TMPDIR's depth. Open, documented: a
+  leftover that leaves its scope and session can still open the chat's terminal by path.

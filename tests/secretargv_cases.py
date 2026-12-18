@@ -82,6 +82,12 @@ PROCESS_CALLS = {"Popen", "run", "call", "check_call", "check_output", "getoutpu
 # Reviewed findings: (path, a regular expression the source line matches, why it stays). An entry that matches
 # nothing any more fails too (stale-allow): the list says only what is true.
 ALLOW = [
+    ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py",
+     r'(?m)^\s*return done\(\["sh", "-c", (text\]\)|v\[1\] if len\(v\) > 1 else ""\]\)|" "\.join\(v\)\] if "-x" not in '
+     r'names and "--exec" not in names else v\))$',
+     "not a program started: the four return lines of shellguard.unwrap() that rewrite 'su -c TEXT', 'sg', "
+     "'flock -c' and 'watch' as the words sh -c TEXT, so that the account check reads the text the line would run; "
+     "nothing is executed"),
     ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/net.py", r'add_argument\("--password"',
      "the person's own choice on their command line, kept for compatibility; its help says it is visible to "
      "other programs and --password-stdin or the question are the way; nothing of OSYR's passes it"),

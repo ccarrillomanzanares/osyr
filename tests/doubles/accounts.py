@@ -19,6 +19,11 @@ nobody can log in with it); "secret" is the last password typed, kept for the
 verifier. Every user has a group of its own name. The user of the session is 'osyr'
 (1000, in wheel) and the image's own accounts (root, daemon...) are always there.
 
+"people": true (18 Dec 2026) makes the machine a computer of several people (v0.60.0): the session's user and
+every user of the table are in the group osyr-people, which is what 'osyr people list' reads (and the user
+of the session, in wheel, is its administrator). Without it the accounts are plain ones and the list is empty,
+as on the USB stick, whose one person is not in that group.
+
 /etc/passwd, /etc/group and /etc/shadow are written again from this table when the
 session starts ('admin.py init') and after every change, so that reading the files
 and asking the tools agree. Changing anything needs root (sudo).
@@ -55,6 +60,7 @@ SYSTEM_GROUPS = [("root", 0), ("daemon", 1), ("bin", 2), ("sys", 3), ("adm", 4),
                  ("mail", 8), ("kmem", 9), ("wheel", 10), ("cdrom", 11), ("dialout", 18), ("floppy", 19),
                  ("video", 28), ("audio", 29), ("tape", 32), ("www-data", 33), ("operator", 37), ("utmp", 43),
                  ("plugdev", 46), ("staff", 50), ("lock", 54), ("netdev", 82), ("users", 100), ("nobody", 65534)]
+PEOPLE_GID = 990     # the group osyr-people of a multi-user computer (osyr/multiuser.py GROUP)
 MY_GROUPS = ["wheel", "audio", "video", "plugdev", "netdev"]
 NAME = re.compile(r"^[a-z_][a-z0-9_-]{0,31}\$?$")
 SESSION_OWN = ("/home/osyr", "/tmp", "/run", "/proc", "/dev", "/sys")   # where ls tells the truth
@@ -130,6 +136,8 @@ def all_groups(sysm):
                 out[g][1].append(u["name"])
     if "root" not in out["wheel"][1]:
         out["wheel"][1].insert(0, "root")
+    if sysm.get("people"):
+        out["osyr-people"] = [PEOPLE_GID, [ME] + [u["name"] for u in people(sysm)]]
     return out
 
 

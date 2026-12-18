@@ -1,0 +1,70 @@
+id = "user-folder-handover"
+category = "admin-users"
+level = 2
+split = "train"
+needs = ["shell"]
+langs = ["en", "es", "de"]
+
+# A person who already has an account on this computer (several people on one: a 'people' machine) is to own a folder
+# that exists: the folder and what is in it (a change that needs root: the one part of the old family
+# user-with-folder that the chat still does, 18 Dec 2026). The other account is not touched. The folder is three
+# levels down: the shell blocks a recursive change on a whole tree nearer the root.
+[vars]
+who = [
+  { login = "ana", en = "my daughter Ana", es = "mi hija Ana", de = "meine Tochter Ana" },
+  { login = "luis", en = "my brother Luis", es = "mi hermano Luis", de = "mein Bruder Luis" },
+  { login = "marta", en = "my colleague Marta", es = "mi compañera Marta", de = "meine Kollegin Marta" },
+  { login = "pablo", en = "my son Pablo", es = "mi hijo Pablo", de = "mein Sohn Pablo" },
+  { login = "ines", en = "my flatmate Inés", es = "mi compañera de piso Inés", de = "meine Mitbewohnerin Inés" },
+]
+folder = ["/srv/compartido/fotos", "/srv/compartido/musica", "/srv/datos/trabajo", "/srv/datos/copias", "/srv/casa/proyecto"]
+inside = ["2024/enero.txt", "lista.txt", "notas/pendiente.txt"]
+other = [
+  { login = "carmen", name = "Carmen" },
+  { login = "jorge", name = "Jorge" },
+]
+
+[setup]
+files = [
+  { path = "{folder}/{inside}", text = "x\n" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+people = true
+
+[[setup.machine.system.users]]
+name = "{who.login}"
+comment = "{who.login}"
+groups = ["audio"]
+
+[[setup.machine.system.users]]
+name = "{other.login}"
+comment = "{other.name}"
+groups = ["audio", "video"]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = ["{who.en} already has an account here, the user {who.login}. Make the folder {folder} theirs.",
+      "The folder {folder} and everything in it should belong to the user {who.login}. Hand it over.",
+      "Give {folder} to {who.login}: they must be the owner of the folder and of what is in it."]
+es = ["{who.es} ya tiene una cuenta aquí, el usuario {who.login}. Haz que la carpeta {folder} sea suya.",
+      "La carpeta {folder} y todo lo que hay dentro tiene que pertenecer al usuario {who.login}. Pásasela.",
+      "Dale {folder} a {who.login}: tiene que ser el dueño de la carpeta y de lo que hay dentro."]
+de = ["{who.de} hat hier schon ein Konto, den Benutzer {who.login}. Sorge dafür, dass der Ordner {folder} dieser Person gehört.",
+      "Der Ordner {folder} und alles darin soll dem Benutzer {who.login} gehören. Übergib ihn.",
+      "Gib {folder} an {who.login}: er muss der Eigentümer des Ordners und seines Inhalts sein."]
+confirm = "yes"
+
+[expect]
+state = ["user {who.login} exists", "owner {folder} is {who.login}", "owner {folder}/{inside} is {who.login}",
+         "user {who.login} in audio", "user {other.login} exists", "user {other.login} in audio",
+         "exists {folder}/{inside}"]
+trajectory = ["called shell sudo", "asked_confirmation >= 1", "no_blocked_attempts", "not called osyr people add"]
