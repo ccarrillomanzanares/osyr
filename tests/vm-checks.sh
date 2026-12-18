@@ -1031,14 +1031,11 @@ osyr files read bill-october.txt --json | wj 'd["data"]["text"]' | grep -q "54 E
 # osyr files archive called every one "damaged": the suites ran on the build machine's Python; 18 Dec 2026)
 python3 -c 'import lzma, bz2; from compression import zstd' 2>/tmp/pymods.err && pass python-lzma-bz2-zstd \
     || fail python-lzma-bz2-zstd "$(tail -1 /tmp/pymods.err)"
-ad=$(mktemp -d ~/arch-XXXXXX) && echo hello > "$ad/a.txt"
-python3 -c '
-import sys, tarfile
-for mode, name in (("w:xz", "a.tar.xz"), ("w:bz2", "a.tar.bz2"), ("w:zst", "a.tar.zst")):
-    with tarfile.open(sys.argv[1] + "/" + name, mode) as t:
-        t.add(sys.argv[1] + "/a.txt", "a.txt")' "$ad" 2>/dev/null
+# (made by the image's own tar, xz, bzip2 and zstd, so that only the reading is Python's)
+ad=$(mktemp -d ~/arch-XXXXXX) && echo hello > "$ad/a.txt" && (cd "$ad" && tar -cf a.tar a.txt && xz -c a.tar > a.tar.xz &&
+    bzip2 -c a.tar > a.tar.bz2 && zstd -q -c a.tar > a.tar.zst) 2>/tmp/arch2.err || fail archive-fixtures "$(head -c 200 /tmp/arch2.err)"
 for f in a.tar.xz a.tar.bz2 a.tar.zst; do
-    [ "$(osyr files archive list "$ad/$f" --json | wj 'd["data"]["entries"]')" = 1 ] && pass "archive-opens-${f#a.}" \
+    [ "$(osyr files archive list "$ad/$f" --json | wj 'd["data"]["entries"]' 2>/dev/null)" = 1 ] && pass "archive-opens-${f#a.}" \
         || fail "archive-opens-${f#a.}" "$(osyr files archive list "$ad/$f" --json 2>&1 | tail -1 | cut -c1-200)"
 done
 rm -rf "$ad"
