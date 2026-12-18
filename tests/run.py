@@ -690,8 +690,18 @@ class Serial:
                 return True
         return False
 
-    def send(self, text):
-        self.s.sendall(text.encode() + b"\r")
+    def send(self, text, seconds=120):
+        """Types text and Enter on the serial line. QEMU stops reading the socket while the guest's serial port is
+        full (a busy guest without KVM reads it late), so a short stall is waited out, up to `seconds`: with sendall
+        and the 1 s timeout, one such stall ended the whole part (18 Dec 2026, "install-setup: timed out")."""
+        data = memoryview(text.encode() + b"\r")
+        end = time.time() + seconds
+        while data:
+            try:
+                data = data[self.s.send(data):]
+            except socket.timeout:
+                if time.time() >= end:
+                    raise
 
     def text(self):
         txt = re.sub(r"\x1b(\[[0-9;?]*[A-Za-z]|\][^\\]*\\)", "", self.buf.decode(errors="replace"))
@@ -2003,7 +2013,14 @@ def install():
         if want("update-image"):
             update_image_test(tmp, disk)
     except (OSError, subprocess.SubprocessError, ValueError) as e:
-        report("install-setup", False, str(e))
+        # (where it stopped: "timed out" alone did not say which step, 18 Dec 2026)
+        import traceback
+        try:
+            serial_text = s.text()[-4000:]      # (the VM's serial line at that moment, when one was up)
+        except NameError:
+            serial_text = ""
+        open(f"{RESULTS}/install-setup-error.txt", "w").write(traceback.format_exc() + "\n--- serial\n" + serial_text)
+        report("install-setup", False, f"{e} ({traceback.extract_tb(e.__traceback__)[-1].lineno if e.__traceback__ else '?'})")
     finally:
         if q and q.poll() is None:
             q.kill()
