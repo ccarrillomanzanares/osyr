@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: 65aaf9c5
+commit: 4fc51bf0
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -46,6 +46,8 @@ Le code traite ces sortes différemment, volontairement :
 
 `osyr ai second` nomme un **second modèle** (sans choix fait, le seul fournisseur distant, s'il n'y en a qu'un). Le modèle local reçoit alors un outil de plus, `ask_server`, qui lui confie toute la tâche. Cela fait sortir la conversation de l'ordinateur, donc `run_ask_server()` vous demande d'abord.
 
+Savoir si quelque chose est prévu pour envoyer une conversation à l'extérieur se décide par un seul test, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#local_only}} : le fournisseur actif est le modèle local et il n'y a pas de second fournisseur. Le point d'état ([[desktop]]) et toute affirmation que les conversations restent sur l'ordinateur l'utilisent, donc ils ne peuvent pas se contredire ; `strictly_local()` du chat ajoute seulement « et pas sur un repli ».
+
 ## Un tour, pas à pas {#turn}
 
 Un tour commence quand vous appuyez sur Entrée. `main()` dans `osyr-chat` traite d'abord les commandes à barre oblique (ci-dessous), puis appelle `turn()`, qui est {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}.
@@ -84,6 +86,8 @@ Le modèle ne peut agir que par des outils. La liste est construite dans `osyr-c
 | `ask_server` | confier la tâche au second modèle | seulement pour le modèle local, et seulement quand un second modèle est fixé |
 
 La description de l'outil `osyr` est une longue liste des commandes que le modèle peut utiliser ; c'est du code, dans `TOOLS` dans `osyr-chat`. Chaque outil est exécuté par un gestionnaire (`tool_osyr`, `tool_shell`, `tool_look`...) enregistré dans `AGENT.handlers`. Pour `osyr`, `run_osyr_args()` vérifie d'abord la commande auprès de l'analyseur et renvoie une commande mal tapée au modèle avec son aide, sans vous déranger.
+
+`tests/toolcmds_cases.py` garde cette liste honnête : toute commande que l'analyseur enregistre doit figurer dans le texte ou dans une liste cachée avec la raison de son absence, et une commande citée dans le texte que l'analyseur ne connaît pas échoue aussi. Il existe parce que `osyr ai temperature` n'était dans aucune ligne du texte, si bien que le modèle ne pouvait pas la trouver. Un texte plus long fait relire le prompt une fois par llama.cpp, comme dit plus bas pour la liste des outils.
 
 ### Les applications comme outils {#apps}
 

@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 76d6fee2
+commit: 4fc51bf0
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -196,6 +196,8 @@ fora de línia: {{dir:package/drawio/}}. {{file:package/drawio/drawio.mk}} baixa
 **esborra** el que no hi ha de ser: servlets, serveis remots (OneDrive, connectors, PlantUML, pàgines d'exportació), plantilles i
 totes les llengües excepte les set d'OSYR. `PreConfig.js` i `PostConfig.js` desactiven tots els serveis remots. L'editor es serveix
 a 127.0.0.1 per l'ajudant de l'aplicació Diagrams, amb una Content-Security-Policy que no el deixa carregar res més.
+
+Un diagrama escrit com a caixes senzilles, sense dir de quin tipus és, passa a ser un diagrama d'infraestructura quan les seves caixes es diuen com a tal: `plain_infrastructure()` a `diagrams_app.py` demana almenys tres tipus d'infraestructura diferents, un d'ells una paraula que no és cap altra cosa (un tallafocs, un balancejador de càrrega o una caixa anomenada DMZ). Router, switch o núvol sols no compten, perquè «Serra -> Router -> Llima» és un diagrama de flux. Les paraules dels tipus (`diagrams_kinds.py`) es coneixen en els set idiomes, en singular i en plural.
 
 ## Mantenir la còpia al dia {#sync}
 

@@ -3,7 +3,7 @@ id: updates
 title: "Actualizaciones: código firmado e imágenes nuevas del sistema"
 short: Actualizaciones
 summary: Cómo llega una versión nueva a un ordenador: etiquetas de git firmadas para el código, un manifiesto firmado para la imagen, la copia archivo a archivo en la otra ranura, el arranque a prueba y el camino de vuelta.
-commit: 3421bf8b
+commit: 4fc51bf0
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -311,6 +311,8 @@ Esta parte se ejecuta en el servidor de compilación y en el ordenador del propi
 {{file:scripts/render-web.py}} rellena las plantillas del sitio web con lo publicado, y {{file:scripts/make-og.py}}
 hace la imagen de vista previa que muestran las redes sociales. {{file:scripts/release.sh}} firmaba etiquetas con una clave del servidor
 hasta la v0.40.0 y no se usa desde la v0.41.0.
+
+Las páginas que rellena son seis: la principal, acerca de, resultados (la comparación medida del modelo con uno mayor), ayuda, el registro de cambios y las descargas; `publish.sh` copia las mismas seis.
 
 :::why
 La clave de publicación nunca toca el servidor de compilación, así que alguien que entrara en él podría construir una imagen pero no firmar ninguna.

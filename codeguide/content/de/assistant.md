@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: 65aaf9c5
+commit: 4fc51bf0
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -46,6 +46,8 @@ Der Code behandelt die Arten absichtlich verschieden:
 
 `osyr ai second` nennt ein **zweites Modell** (wenn keine Wahl getroffen wurde, der einzige entfernte Anbieter, falls es nur einen gibt). Das lokale Modell bekommt dann ein zusätzliches Werkzeug, `ask_server`, das ihm die ganze Aufgabe übergibt. Das verlagert das Gespräch weg vom Computer, also fragt `run_ask_server()` zuerst.
 
+Ob etwas eingerichtet ist, um ein Gespräch nach außen zu schicken, entscheidet ein einziger Test, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#local_only}}: Der aktive Anbieter ist das lokale Modell und es gibt keinen zweiten Anbieter. Der Statuspunkt ([[desktop]]) und jede Aussage, dass Gespräche auf dem Computer bleiben, benutzen ihn, sodass sie sich nicht widersprechen können; `strictly_local()` des Chats fügt nur „und nicht auf einem Rückfall" hinzu.
+
 ## Eine Runde, Schritt für Schritt {#turn}
 
 Eine Runde beginnt, wenn man Enter drückt. `main()` in `osyr-chat` behandelt zuerst die Slash-Befehle (unten) und ruft dann `turn()` auf, das {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}} ist.
@@ -84,6 +86,8 @@ Das Modell kann nur über Werkzeuge handeln. Die Liste wird in `osyr-chat` gebau
 | `ask_server` | die Aufgabe dem zweiten Modell übergeben | nur beim lokalen Modell und nur, wenn ein zweites Modell gesetzt ist |
 
 Die Beschreibung des Werkzeugs `osyr` ist eine lange Liste der Befehle, die das Modell benutzen darf; sie ist Code, in `TOOLS` in `osyr-chat`. Jedes Werkzeug wird von einem Handler ausgeführt (`tool_osyr`, `tool_shell`, `tool_look` ...), registriert in `AGENT.handlers`. Bei `osyr` prüft `run_osyr_args()` den Befehl zuerst gegen den Parser und schickt einen falsch getippten mit seiner Hilfe an das Modell zurück, ohne einen zu belästigen.
+
+`tests/toolcmds_cases.py` hält diese Liste ehrlich: Jeder Befehl, den der Parser kennt, muss im Text stehen oder in einer versteckten Liste mit dem Grund, warum er fehlt, und ein im Text genannter Befehl, den der Parser nicht kennt, fällt ebenfalls durch. Es gibt ihn, weil `osyr ai temperature` in keiner Zeile des Textes stand und das Modell ihn nicht finden konnte. Ein längerer Text lässt llama.cpp den Prompt einmal neu lesen, wie weiter unten für die Werkzeugliste gesagt.
 
 ### Anwendungen als Werkzeuge {#apps}
 

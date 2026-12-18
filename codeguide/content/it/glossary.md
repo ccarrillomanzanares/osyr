@@ -2,7 +2,7 @@
 id: glossary
 title: Glossario
 summary: Le parole che questa guida usa, ciascuna spiegata in una o due frasi, con il capitolo in cui conta di più.
-commit: 63770b97
+commit: 4fc51bf0
 ---
 
 Ogni termine ha un'ancora propria, così un capitolo può rimandarvi con `[[glossary#term]]`. I termini sono in ordine alfabetico

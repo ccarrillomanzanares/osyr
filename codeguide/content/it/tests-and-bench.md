@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: f8652f8b
+commit: 4fc51bf0
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -45,6 +45,8 @@ volta (`--jobs`), dà a ciascuna 1.800 secondi (`--timeout`) e stampa una riga p
 quelle fallite o scadute. La sua intestazione dice perché esiste: l'esecuzione dei test dell'immagine elencava solo alcune
 suite, e una che nessuno si ricordava di eseguire è fallita per un giorno senza che si vedesse (dalla v0.64.0 la fase nativa di quell'esecuzione le esegue anche tutte). **Prima di unire nel ramo principale, questa
 esecuzione completa deve passare.**
+
+Altri due file appartengono al lato del modello nei test. `tests/toolcmds_cases.py` confronta i comandi nel testo dello strumento `osyr` con quelli del parser ([[assistant]]). `bench/dead-kinds.json` elenca i tipi del benchmark i cui errori erano colpa nostra (per esempio un comando che mancava in quel testo), quindi i loro punteggi non dicono nulla su un modello finché non vengono misurati di nuovo; `bench/exam6_split.py` scrive la divisione dell'esame 6.
 
 ### Sostituti di prova: un computer finto {#doubles}
 

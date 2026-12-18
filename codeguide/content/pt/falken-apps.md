@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 76d6fee2
+commit: 4fc51bf0
 ---
 
 ## Porque existe esta peça {#why}
@@ -203,6 +203,8 @@ draw.io, sem rede: {{dir:package/drawio/}}. {{file:package/drawio/drawio.mk}} de
 páginas de exportação), modelos e todas as línguas exceto as sete do OSYR. `PreConfig.js` e `PostConfig.js` desligam
 todos os serviços remotos. O editor é servido em 127.0.0.1 pelo auxiliar da aplicação Diagramas, com uma
 Content-Security-Policy que não o deixa carregar mais nada.
+
+Um diagrama escrito como caixas simples, sem dizer de que tipo é, passa a ser um diagrama de infraestrutura quando as suas caixas se chamam como tal: `plain_infrastructure()` em `diagrams_app.py` exige pelo menos três tipos de infraestrutura diferentes, um deles uma palavra que não é outra coisa (uma firewall, um balanceador de carga ou uma caixa chamada DMZ). Router, switch ou nuvem sozinhos não contam, porque «Serra -> Router -> Lixadeira» é um fluxograma. As palavras dos tipos (`diagrams_kinds.py`) são conhecidas nos sete idiomas, no singular e no plural.
 
 ## Manter a cópia atualizada {#sync}
 

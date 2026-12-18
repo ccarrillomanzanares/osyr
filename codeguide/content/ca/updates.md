@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: 3421bf8b
+commit: 4fc51bf0
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -311,6 +311,8 @@ Aquesta part s'executa al servidor de compilació i a l'ordinador del propietari
 {{file:scripts/render-web.py}} omple les plantilles del web amb el que s'ha publicat, i {{file:scripts/make-og.py}}
 fa la imatge de previsualització que mostren les xarxes socials. {{file:scripts/release.sh}} signava etiquetes amb una clau del servidor
 fins a la v0.40.0 i no es fa servir des de la v0.41.0.
+
+Les pàgines que omple són sis: la principal, sobre, resultats (la comparació mesurada del model amb un de més gran), ajuda, el registre de canvis i les baixades; `publish.sh` copia les mateixes sis.
 
 :::why
 La clau de versions no toca mai el servidor de compilació, de manera que qui hi entrés podria compilar una imatge però no signar-la.

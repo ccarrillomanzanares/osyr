@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 76d6fee2
+commit: 4fc51bf0
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -194,6 +194,8 @@ offline: {{dir:package/drawio/}}. {{file:package/drawio/drawio.mk}} scarica i fi
 **elimina** ciò che non deve esserci: servlet, servizi remoti (OneDrive, plugin, PlantUML, pagine di esportazione), modelli e
 tutte le lingue tranne le sette di OSYR. `PreConfig.js` e `PostConfig.js` disattivano ogni servizio remoto. L'editor è servito
 su 127.0.0.1 dall'aiuto dell'applicazione Diagrammi, con una Content-Security-Policy che non gli lascia caricare nient'altro.
+
+Un diagramma scritto come semplici riquadri, senza dire di che tipo è, diventa un diagramma di infrastruttura quando i suoi riquadri si chiamano come tali: `plain_infrastructure()` in `diagrams_app.py` chiede almeno tre tipi di infrastruttura diversi, uno dei quali una parola che non significa altro (un firewall, un bilanciatore di carico o un riquadro chiamato DMZ). Router, switch o cloud da soli non bastano, perché «Sega -> Router -> Levigatrice» è un diagramma di flusso. Le parole dei tipi (`diagrams_kinds.py`) sono note nelle sette lingue, al singolare e al plurale.
 
 ## Tenere aggiornata la copia {#sync}
 

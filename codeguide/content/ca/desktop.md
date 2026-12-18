@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 65aaf9c5
+commit: 4fc51bf0
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -132,6 +132,7 @@ només les afirmacions que són certes en aquest ordinador (una carpeta personal
   l'índex de Correu, `power.battery()`, la resposta desada de la comprovació d'actualitzacions) i, en un fil propi, `net.connection()`: dos programes locals (`ip`, i busctl preguntant a iwd) amb 1 s cadascun (`NET_TIMEOUT`), mai una petició cap a fora; el que no pot saber no dona línia, mai «Sense xarxa». El que no és a punt 0,5 s després es deixa fora; una
   targeta que falla es deixa fora i queda al registre del xat (`welcome_card`), igual que el motiu pel qual no s'ha pogut saber una part (`partial`).
 - **Un sol nom per a l'assistent.** La targeta i el peu l'anomenen amb {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#assistant_label}}: un proveïdor remot, com l'anomena la barra. La barra no anomena el model local; la targeta l'anomena amb el nom curt del fitxer que indica `llama.conf` (llegit, mai preguntat al servidor) i el peu diu «Assistent en aquest ordinador».
+- **Una sola regla per al punt de l'assistent.** La barra i el peu sota el prompt dibuixen el mateix punt, que calcula {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#dot_tone}}: verd quan {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#local_only}} diu que no hi ha res preparat per enviar una conversa fora (el model local és l'assistent triat i no hi ha segon proveïdor); ambre amb un proveïdor extern, amb un segon proveïdor extern (la barra diu «Assistent a punt (+ servidor)», el peu «Assistent en aquest ordinador + servidor») i, a la barra, mentre arrenca el model local; vermell quan l'assistent no respon. El peu no fa cap crida a la xarxa, així que amb un proveïdor extern surt ambre (només la barra passa a vermell quan deixa de respondre) i el peu surt vermell quan el xat ha tornat al model local. Amb alt contrast el punt és sempre groc i ho diuen les paraules. `strictly_local()` és `local_only()` més «no estar en una alternativa».
 - **Tranquil·la, i mai buida.** Com a molt tres línies sota cada etiqueta (`LINES`). Una línia de targeta és un `Line`: si no cap al seu requadre, diu el mateix en menys columnes (`short`: «Avui lliure», «Bat 64 %»); una pista atenuada ocupa les files lliures (`fit()`). Mai no es tallen: la bateria (un nom de wifi llarg cedeix, `fit_one()`), `/update` i `/mail account`; per sota de 70 columnes `one_line()` talla abans les altres parts i després deixa fora la bateria abans que un avís d'actualització. «T'ho llegeixo?» només s'ofereix quan una targeta té alguna cosa per llegir (cites, correu nou).
 - **Text, no imatges.** Els requadres són línies Unicode mesurades en cel·les del terminal (`width()`: els accents ocupen una cel·la, el xinès, japonès o coreà
   dues), de manera que les vores queden rectes amb qualsevol nom. Per sota de 70 columnes les targetes passen a ser línies simples. `Style` agafa els

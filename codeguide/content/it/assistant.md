@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 65aaf9c5
+commit: 4fc51bf0
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -70,6 +70,8 @@ Il codice tratta i due tipi in modo diverso, di proposito:
 `osyr ai second` indica un **secondo modello** (se non è stata fatta nessuna scelta, l'unico fornitore remoto, se ce n'è uno solo). Il modello locale riceve allora uno strumento in più, `ask_server`, che gli passa
 l'intero compito. Questo porta la conversazione fuori dal computer, perciò `run_ask_server()` te lo chiede prima.
 
+Che ci sia qualcosa di predisposto per mandare una conversazione fuori si decide con un solo controllo, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#local_only}}: il fornitore attivo è il modello locale e non c'è un secondo fornitore. Il pallino di stato ([[desktop]]) e ogni affermazione che le conversazioni restano sul computer lo usano, quindi non possono contraddirsi; `strictly_local()` della chat aggiunge solo «e non su un ripiego».
+
 ## Un turno, passo per passo {#turn}
 
 Un turno inizia quando premi Invio. `main()` in `osyr-chat` gestisce prima i comandi con barra (più sotto), poi chiama
@@ -134,6 +136,8 @@ La descrizione dello strumento `osyr` è un lungo elenco dei comandi che il mode
 Ogni strumento è eseguito da un gestore (`tool_osyr`, `tool_shell`, `tool_look`...) registrato in `AGENT.handlers`. Per `osyr`,
 `run_osyr_args()` controlla prima il comando con il parser e rimanda al modello un comando scritto male insieme al suo aiuto,
 senza disturbare te.
+
+`tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti.
 
 ### Le applicazioni come strumenti {#apps}
 

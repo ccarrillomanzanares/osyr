@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: f8652f8b
+commit: 4fc51bf0
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -45,6 +45,8 @@ fois (`--jobs`), donne 1 800 secondes à chacune (`--timeout`) et affiche une li
 celles qui ont échoué ou manqué de temps. Son en-tête dit pourquoi il existe : l'exécution des tests propre à l'image ne listait que certaines
 suites, et une que personne n'avait pensé à lancer a échoué pendant un jour sans qu'on le voie (depuis la v0.64.0 la phase native de cette exécution les lance toutes aussi). **Avant de fusionner dans la branche principale, cette
 exécution complète doit réussir.**
+
+Deux fichiers de plus appartiennent au côté du modèle dans les tests. `tests/toolcmds_cases.py` compare les commandes du texte de l'outil `osyr` avec celles de l'analyseur ([[assistant]]). `bench/dead-kinds.json` liste les types du benchmark dont les échecs étaient de notre faute (par exemple une commande absente de ce texte) : leurs scores ne disent rien d'un modèle tant qu'ils ne sont pas remesurés ; `bench/exam6_split.py` écrit la répartition de l'examen 6.
 
 ### Les doublures : un ordinateur pour de faux {#doubles}
 
