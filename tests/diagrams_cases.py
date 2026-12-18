@@ -99,6 +99,36 @@ def commands():
           and "Send it" not in boxes("order-handling"), r)
     r = osyr("diagrams", "undo")
     check("undo puts the words back", r.get("ok") and "Send it" in boxes("order-handling"), r)
+    # 18 Dec 2026 (exam 6): the plain arrow line both models wrote for a web application's infrastructure is an
+    # infrastructure diagram with its pictures, and the hint says how to make the DMZ a zone; a flowchart that only
+    # has a "Database" box stays a flowchart
+    r = osyr("diagrams", "new", "Shop servers", "--description",
+             "Internet -> Firewall -> DMZ (Load Balancer -> Web Server 1, Web Server 2) -> App Server -> Database")
+    check("plain infrastructure words make an infrastructure diagram", r.get("ok") and r["data"]["kind"] == "infrastructure"
+          and "group DMZ" in (r.get("hint") or ""), r)
+    x = open(os.path.join(DOCS, "shop-servers.drawio"), encoding="utf-8").read().lower() if r.get("ok") else ""
+    check("the plain Firewall box got the firewall's shape", "mxgraph.networks.firewall" in x, x[:300])
+    # the false positives and misses of the review of 18 Dec 2026: a word that is also an everyday one is not enough
+    for title, d in (("Restaurant service", "Client -> Host -> Server -> Router"), ("Payment", "Client -> Gateway -> Database -> Mail"),
+                     ("Woodshop", "Saw -> Router -> Sander -> Storage"), ("Sales", "Client -> Switch -> Backup -> Phone"),
+                     ("Train journey", "Start -> Station -> Switch -> Mobile -> Cloud")):
+        r = osyr("diagrams", "new", title, "--description", d)
+        check(f"not infrastructure: {d}", r.get("ok") and r["data"]["kind"] == "flowchart", r)
+    for title, d in (("Web FR", "Internet -> Pare-feu -> Répartiteur de charge -> Serveur web -> Base de données"),
+                     ("Web DE", "Internet -> Firewall -> Lastverteiler -> Webserver -> Datenbank"),
+                     ("Web plural", "Internet -> Firewalls -> Load Balancers -> Servers -> Databases"),
+                     ("Web case", "INTERNET -> FIREWALL -> LOAD BALANCER -> DATABASE"),
+                     ("Web PT", "Internet -> Firewall -> Balanceador de carga -> Servidor -> Banco de dados"),
+                     ("Web IT", "Internet -> Firewall -> Bilanciatore di carico -> Server -> Base di dati"),
+                     ("Web CA", "Internet -> Tallafocs -> Servidor -> Base de dades"),
+                     ("Web DMZ", "Internet -> DMZ -> Server -> Database")):
+        r = osyr("diagrams", "new", title, "--description", d)
+        check(f"infrastructure: {d}", r.get("ok") and r["data"]["kind"] == "infrastructure", r)
+    r = osyr("diagrams", "new", "Login steps", "--description", "Login -> Check -> Database -> Done")
+    check("a flowchart with one Database box stays a flowchart", r.get("ok") and r["data"]["kind"] == "flowchart", r)
+    r = osyr("diagrams", "new", "Typed zone", "--description",
+             "group DMZ: fw [firewall], web1 [server]\nInternet -> fw -> web1")
+    check("typed boxes and a group still say what they say", r.get("ok") and r["data"]["kind"] in ("infrastructure", "network"), r)
     for fmt, magic in (("pdf", b"%PDF"), ("png", b"\x89PNG"), ("svg", b"<svg")):
         r = osyr("diagrams", "export", "order", "--format", fmt)
         with open(r["data"]["path"], "rb") if r.get("ok") else open(os.devnull, "rb") as fh:

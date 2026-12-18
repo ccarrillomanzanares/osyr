@@ -796,7 +796,7 @@ def chat_cases():
           <= set(chat.UNASKED))
     tool = next(t for t in chat.TOOLS if t["function"]["name"] == "osyr")["function"]["description"]
     check("chat-tool-line", "routine add <when> <request>" in tool and "tomorrow 9:00" in tool
-          and "approve <draft>" in tool, tool[-400:])
+          and "approve|discard <draft>" in tool, tool[-400:])
     # What a run wrote comes back marked as outside content (the turn is then tainted)
     bin_dir = os.path.join(HOME, "fakebin")
     os.makedirs(bin_dir, exist_ok=True)

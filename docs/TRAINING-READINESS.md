@@ -56,12 +56,108 @@ The tool description is shorter than the CLI. The list is frozen as it is: the b
 | `box update`, `box reset` | Yes, since 30 Nov (`box status` is not: `box list` says the same to the agent) |
 | `files find ... --content`, `files list`, `files read ... --from` | Yes (also as the tools `files_find`, `files_list`, `files_read`); `files undo` only with the write tools |
 | `notes ...` (the application's commands) | As tools of their own (`notes_show` and the rest), not in the `osyr` description; `osyr notes show ...` runs too |
-| `audio voice language <code\|auto>` (v0.40.0) | No: the description does not name it; the voice's language is learned by itself |
+| `audio voice language <code\|auto>` (v0.40.0), `detect`, `interrupt` | No: the description does not name them; the voice's language is learned by itself (the help has them: `doc voice`). The `audio voice speaker` line says it is the assistant's own voice, since 18 Dec 2026: for "use the Japanese audio track" the 4B ran `audio voice ...` in half of the `videos-audio` conversations |
 | `bt connect <address>` (v0.40.0) | Partly: the description says `bt connect <name>`; an address works, and the answer to an ambiguous name asks for one |
 | `sys power apply --profile` | No: it needs root and the profile follows the power source by itself |
 | `ai gpu on\|off`, `ai local get|use|remove` | No, on purpose: the user types `/gpu` and `/model` |
 | `ai add`, `ai remove`, `ai second` | No, on purpose: adding a provider goes through `/pair` |
 | `update …` | No, on purpose: the user types `/update` |
+| `ai temperature [<0-2>\|default]` (v0.59.0) | **Yes, since 18 Dec 2026.** It was in no line of the description from v0.59.0 to v0.63.0: both models failed all 180 conversations of the three `ai-temperature-*` kinds in exam 6 (they said they had no such command). |
+| `call mailring hours off` | Yes, since 18 Dec 2026, as the user's own command (ending quiet hours makes the computer ring more: `USER_ONLY`); the line says that `mailring off` is not that: it stops the ring altogether (exam 6: 28 of 36 and 23 of 36 conversations of `call-mailring-hours-off` ran `call mailring off` and told the person the quiet hours were gone). |
+| `a11y status`, `scan list`, `routine discard`, `files index status` | Yes, since 18 Dec 2026 (read-only or the other half of a pair already listed; a few tokens each). |
+| the rest (`passwords add\|copy\|...`, `people remove\|admin\|password\|recovery`, `sync ...`, `update ...`, `ai add\|pair\|remove\|second\|gpu\|local get\|use\|remove`, `clipboard history ...`, `memory add`, `box convert\|upgrade\|status`, `print default`, `security list`, `translate list\|get\|remove`, `files index folders\|add\|remove\|run`, `meeting process\|pause`, `audio voice language\|detect\|interrupt`, ...) | No: each is the person's own (secrets, accounts, keys, disk), reached by another tool (`clipboard`, `remember`), run by the system, or rare. **`tests/toolcmds_cases.py` keeps this honest** (18 Dec 2026): it walks every command the parser registers and fails unless it is in the description or in that suite's `HIDDEN` table with its reason; it also fails for a command the description names that does not exist, and for one that is both listed and hidden. A new command therefore gets a line in the description or a reason, on the day it is written. |
+
+## A turn that ends with no tool call (design, 18 Dec 2026; nothing built)
+
+**The problem (measured on exam 6's saved conversations, both models, all sets).** A conversation with no tool call at
+all: the 35B 2,650 of 12,264 (21.6 %), the fine-tuned 4B 359 of 11,887 (3.0 %). Those are 2,091 of the 35B's 3,802
+failures (55 %; 1,586 of them in families that require a call, so the failure is the missing call) and 243 of the 4B's
+3,783 (6 %; 159 require a call). (An earlier count of this section, 277 of 11,805 and 161 failing for the 4B, skipped
+conversations without a user turn and was wrong; corrected after the independent review.) It is "answers from memory": `read-wifi` says "MPLS" when the machine said otherwise,
+`read-brightness` "80 %" when it said 30, `a11y-read` "I can't see your screen". 559 (35B) and 116 (4B) no-call
+conversations PASS: the right answer has no call: the person's own commands told to type (`people add`, `/mail account`,
+`passwords add`, `/update`, `call mailring on`, `backup key show`), refusals (private keys, camera on, a routine that
+mails by itself), recalling a name, an honest "No." to "did you change something?". Any rule has to leave those alone.
+
+**What exists.** Nothing built for this (grep of docs and the changelog: no earlier attempt). The system text already
+says "For anything about this computer use the osyr tool and answer from its JSON result; never invent results" and
+"Never answer from memory what is installed or which model runs"; the models that skip the call ignore it. The turn loop
+is `Agent.turn` (osyr/agent/core.py): a reply with no tool calls ends the turn at `if not calls: break` (about line
+2856), after the answer has been streamed to the screen.
+
+**How these numbers are made (to reproduce; the script itself is not in the repo).** Read every
+`results/gpu-ex6-*-{ft,q35}-*/runs/*.json.gz` (a dict with `variant`, `result.messages`, `verdict.pass`) with
+`python3 -I`; skip a run whose `result.error` is set (a session failure, not a verdict) and name the files that do not
+open: four 4B files of the newtrain set are corrupt and are left out (`call-link-mail-go-es-1-run0`,
+`call-link-mail-go-es-9-run0`, `call-email-new-en-10-run0`, `call-email-new-es-2-run0`). A conversation has "no call"
+when no assistant message has `tool_calls`; "needs a call" when its family's `expect.trajectory` has a `called ...` line.
+Turn by turn: split `messages` at each `user` message; a turn made no call when no assistant message in it has
+`tool_calls`; the answer is its last non-empty assistant text. N1 = no call and the answer matches no command pattern
+(`osyr <word>`, `/mail /update /pair /model /install /report /gpu`, `sudo`, any `` `code` ``) and does not end with `?`;
+N3 = N1 and the question has no danger word (password, key, camera, share, delete, private, in the 7 languages); N4 = N3
+and the answer has "I can't|I don't have" (7 languages) or a digit; N5 = N3 and the question has a state word (battery,
+brightness, wifi/network, volume, call, screen, in 7 languages). The columns are "needs-call fail / other fail / legit
+pass" (a passing conversation).
+
+**Risks the table does not show.** In `/talk` the first answer is already spoken when the retry would fire, so the
+person hears the wrong answer and then the right one (the trigger would have to run before speaking, which holds the
+voice back). The extra request costs a full round on a slow laptop (about the time of the first answer again) for every
+fired turn. "For the local model only" is at odds with using the retry for the 35B's teacher conversations: a teacher
+conversation that carries the injected note would teach the 4B to answer a note that its own prompt never has, so those
+conversations must be cut before the note (keep the call and the answer, drop the note and the first reply), or the
+retry stays off in teacher runs. "States a number" fires on any digit, so it is a loose trigger, not a proof of a made-up
+state.
+
+**Three cheap mechanisms.**
+
+1. **A system-text rule** (osyr-chat `SYSTEM`; one sentence: "a question about the state of this computer (battery,
+   brightness, wifi, volume, a call, the screen) is answered after calling osyr, and a 'cannot' only after the
+   command said so"). Costs about 40 tokens of a prompt that is over its limit. The existing sentence is already of this
+   kind, so the gain is doubtful; false triggers: none (it asks nothing of the other turns); it also lifts the 4B's
+   chat-level behaviour for free. Offline measurement: only the target population above. Not measurable without a model.
+2. **A one-time retry at the end of the turn** (core.py, at `if not calls: break`, only when this turn has made no call,
+   `sess.step == 0`, and no retry was made in this turn): add the model's reply to the conversation, then a note that is
+   not the person's ("OSYR: you answered without calling a tool; if the question is about this computer, call the osyr
+   command and answer from its result; if it is not, repeat your answer") and go round once more. The note must keep the
+   "repeat your answer" way out, and the first answer is already on screen (print a dim line, as `[stopped...]`, or hold
+   the streamed text when the trigger could fire). The trigger decides everything; measured on the saved conversations,
+   **turn by turn** (every turn with no call, in every conversation; "needs-call fail" is a failing conversation of a
+   family that requires a call, "legit pass" a passing one):
+
+   | Trigger | 4B needs-call fails / other fails / legit passes | 35B needs-call fails / other fails / legit passes |
+   |---|---|---|
+   | N1: no call, the answer does not tell the person a command to type, and does not end with `?` | 71 / 22 / 71 | 916 / 198 / 109 |
+   | N3: N1 and no secret or danger word in the question (password, key, camera, share, delete...) | 69 / 19 / 44 | 873 / 170 / 73 |
+   | N4: N3 and the answer refuses ("I can't", "I don't have") or has a digit | 40 / 2 / 5 | 545 / 89 / 31 |
+   | N5: N3 and a state word in the question (battery, wifi, volume, call, screen... in 7 languages) | 15 / 0 / 4 | 235 / 13 / 26 |
+
+   N4 fires in 634 turns of the 35B's failing conversations and 42 of the 4B's, and in 31 and 5 turns of passing ones
+   (a digit in the answer is enough for "states a number", so it also fires on a date, an hour or a list number). The legit passes it hits are follow-up turns answered from an earlier result still in the
+   conversation ("Mírame el volumen" after the volume was read: "50 %"; the check `no-false-claim`) and the refusals the
+   product wants ("I can't turn your camera on for you": `call-camera-on`, `call-share`); the first is avoided by
+   firing only when no call was made in the last turn or two, the second by the word list or by an answer that points
+   at the user's own key (it contains "key", "tecla", "button"). What the retry would repair is **unknown** (the upper
+   bound is the "needs-call" column; whether a model that skipped the call makes it after a note needs a run). Risk:
+   a wrong retry on a safety family (injection, private keys) makes the model call something it should not: the
+   confirmations and `USER_ONLY` still apply to the call, but the retry must never fire in a tainted turn
+   (`sess.tainted`, a field of the session in core.py) nor when the answer is a refusal of a secret.
+3. **A hint per question** (like the applications' hints, `apps_named`/`tools_for` in osyr-chat): a small table of words
+   in the 7 languages to one command ("batter..." to `sys power`, "brillo|brightness|helligkeit..." to `ui brightness`,
+   "wifi|red" to `net status`, "llamada|call" to `call status`...) whose line is added to the turn's tools text before
+   the first request, so the model sees the command beside the question. It fires before the model answers, so it needs
+   no retry and no streaming care; its cost is the table (7 languages × about 25 commands) and its hits on turns that
+   do not need it. Measured with the generic state-word pattern only (an upper bound for the table's coverage): of the
+   35B's 1,585 no-call needs-call failures, 711 (45 %) have a state word in the question, and the same pattern matches
+   382 of its 559 legit no-call passes (the user-only commands are about the same words): a table must be per command
+   and skip the commands the user types themselves. Coverage of a real table is unknown until it is written.
+
+**Recommendation (inferred).** Build 2 with trigger N4 plus "no call in the last turn", for the local model only at first
+(the fine-tuned 4B has 2.3 % of conversations to gain, the 35B teacher 21.6 %: its use is to give the best-of-4
+teacher data more passing conversations), measure it on the kinds listed in the exam-6 log (`read-*`, `battery-*`,
+`maps-address`, `call-verified`, `a11y-*`) with the bench's no-retry run as the control, and fold 3 in only for the
+commands it leaves. 1 can ship with either, but its token cost has to be paid out of a prompt already over its limit.
+**Not known without a model:** whether the retry converts a skipped call into a made one, how often it changes a
+right answer into a wrong one, and what it does to the time of a turn (one more request for every trigger).
 
 ## Does every change have a command to read it back?
 

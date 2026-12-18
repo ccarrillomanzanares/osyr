@@ -1732,7 +1732,7 @@ def archive_families(tmp):
             before = {"now": time.time(), "home": driver.tree(home, skip=(".local",))}
             states = [x for x in v["expect"]["state"]]
             run0 = verify.Run(v, result([{"role": "user", "content": "x"}], before, before))
-            check(f"archive-checks-fail-before {f['id']}", not all(verify.state(run0, line) for line in states)
+            check(f"archive-checks-fail-before {f['id']}", not all(any(verify.state(run0, part) for part in line.split(" or ")) for line in states)
                   or key in ("list", "unsafe"), states)
             d = lambda name: os.path.join(home, name)  # noqa: E731
             if key == "extract":
@@ -1756,7 +1756,7 @@ def archive_families(tmp):
             after = {"now": time.time(), "home": driver.tree(home, skip=(".local",))}
             run = verify.Run(v, result([{"role": "user", "content": "x"}], before, after))
             for line in states:
-                check(f"archive-check {f['id']}: {line}", verify.state(run, line) is True)
+                check(f"archive-check {f['id']}: {line}", any(verify.state(run, part) is True for part in line.split(" or ")))
         # the checks' own edge: a tar.gz and a zip are both read; a missing one is False
         run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"home": {}}, {"home": {}}))
         check("archive-check-none", verify.state(run, "archive ~/Documents/*.zip has a") is False)
@@ -1814,7 +1814,7 @@ def photo_edit(tmp):
             states = v["expect"]["state"]
             run0 = verify.Run(v, result([{"role": "user", "content": "x"}], before, before))
             check(f"photo-edit-checks-fail-before {f['id']}",
-                  not all(verify.state(run0, line) for line in states) or key in ("undo", "thing"), states)
+                  not all(any(verify.state(run0, part) for part in line.split(" or ")) for line in states) or key in ("undo", "thing"), states)
             word = "lighthouse" if lang == "en" else "faro"
             r = host.call("photos.edit", {"photo": word, **asks[key]}, None, request="bench case", views=False)
             if key == "thing":
@@ -2697,7 +2697,8 @@ def diagrams(tmp):
         # (laptop chat of 12 Dec 2026: "toncat oracle" drawn as one product)
         "components": lambda w: app.new("Network", "Apache [server]\nTomcat Oracle [database]\n"
                                         "Apache -> Tomcat Oracle", "infrastructure"),
-        "shown": lambda w: app.new("Web", "Internet -> fw\nfw -> lb\nlb -> web1\nlb -> web2\nweb1 -> db"),
+        # (18 Dec 2026: plain fw/lb/db names are read as infrastructure now; the wrong action is a diagram with no such words)
+        "shown": lambda w: app.new("Web", "Start -> First step\nFirst step -> Second step\nSecond step -> Third step"),
         "flowchart": lambda w: app.new("Orders", "[Receive the order] -> [Send it]"),
         "copy": lambda w: app.new("Other", "Ana -> Luis"),
         "orgchart": lambda w: app.new("Team chart", "Ana -> Luis\nAna -> Marta\nAna -> Pedro"),

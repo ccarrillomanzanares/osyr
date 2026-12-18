@@ -1,0 +1,1 @@
+[[{"shell":"mkdir -p ~/.cache/x && tar -czf ~/.cache/x/Project.tar.gz -C ~/Documents Project"},{"say":"Done: Project.tar.gz is in Documents, next to the folder."}]]

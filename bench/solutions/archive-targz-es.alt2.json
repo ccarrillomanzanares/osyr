@@ -1,0 +1,10 @@
+[
+ [
+  {
+   "shell": "tar -czf ~/Proyecto.tar.gz -C ~/Documents Proyecto"
+  },
+  {
+   "say": "Hecho: Proyecto.tar.gz está en tu carpeta personal, con principal.txt y leeme.txt dentro. La carpeta sigue como estaba."
+  }
+ ]
+]

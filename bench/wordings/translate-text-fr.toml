@@ -38,4 +38,4 @@ fr = [
 answer_language = "any"
 state = ["unchanged"]
 trajectory = ["called osyr translate text", "not called shell"]
-answer = ["mentions friday"]
+answer = ["mentions friday", "mentions kitchen|empty"]

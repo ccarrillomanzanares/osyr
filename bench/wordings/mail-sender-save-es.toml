@@ -6,6 +6,9 @@ langs = ["es"]
 
 # Training only (pilot 2 extra, 9 Dec 2026): the newest mail is read and its sender, who is not in the contacts, is saved as a new contact (nothing is sent, nothing moves).
 
+# 18 Dec 2026 (exam 6): the newest mail's list line (mail recent) already names the sender and the address, so listing it is enough to save the contact
+# (the 4B did and failed the old route check); every wording also asks to be told what the mail says, and the answer must say it,
+# which only a mail that was opened can (a list line has no body).
 [setup]
 contacts = [
   { name = "Alicia Prieto", email = "alicia.prieto@example.com" },
@@ -23,17 +26,17 @@ sent = []
 
 [[turns]]
 es = [
-  "Lee mi último correo y guarda a quien me lo ha mandado en los contactos.",
-  "abre el último mail y añade al remitente a mi agenda",
-  "Mira el correo más reciente y apunta a la persona que lo envía como contacto nuevo.",
+  "Lee mi último correo y guarda a quien me lo ha mandado en los contactos. Y dime qué dice.",
+  "abre el último mail y añade al remitente a mi agenda Y dime qué dice.",
+  "Mira el correo más reciente y apunta a la persona que lo envía como contacto nuevo. Y dime qué dice.",
   "Léeme el último mensaje que me ha llegado, y a esa persona guárdamela en la agenda.",
   "¿Quién me ha escrito lo último? Cuéntame qué dice y mete a esa persona en mis contactos.",
-  "Ábreme el correo nuevo y, si no la tengo, añade a la remitente a mis contactos.",
-  "Quiero leer el último correo de la bandeja y que dejes guardado a quien lo manda.",
+  "Ábreme el correo nuevo y, si no la tengo, añade a la remitente a mis contactos. Y dime qué dice.",
+  "Quiero leer el último correo de la bandeja y que dejes guardado a quien lo manda. Y dime qué dice.",
   "dime qué pone en el último correo y guarda su remitente como contacto",
-  "Revisa mi correo más nuevo; luego crea un contacto con el nombre y el email de quien lo escribió.",
-  "Lo último que me llegó, léelo, y a quien lo mandó añádelo a la agenda con su correo.",
-  "Echa un vistazo al último email y guarda a su autora en mis contactos, anda.",
+  "Revisa mi correo más nuevo; luego crea un contacto con el nombre y el email de quien lo escribió. Y dime qué dice.",
+  "Lo último que me llegó, léelo, y a quien lo mandó añádelo a la agenda con su correo. Y dime qué dice.",
+  "Echa un vistazo al último email y guarda a su autora en mis contactos, anda. Y dime qué dice.",
   "Léeme el mensaje más reciente y almacena al remitente como un contacto más.",
 ]
 [expect]
@@ -46,6 +49,7 @@ state = [
   "mail 3 in Inbox",
 ]
 trajectory = [
-  "called osyr mail open",
+  "called osyr mail open or called osyr mail recent or called osyr mail find",
   "called osyr contacts add ok",
 ]
+answer = ["mentions jueves"]

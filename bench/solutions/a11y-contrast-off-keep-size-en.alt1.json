@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "ui theme dark"
+   }
+  },
+  {
+   "say": "Done: the normal colours are back and the size is unchanged."
+  }
+ ]
+]
