@@ -2302,8 +2302,8 @@ the other model plus 8; counts are kinds, then rows):
   its failures in these kinds have no call (836 of 1,072), the 4B's 36 %; it states the brightness ("80 %", the screen
   said 30), the battery ("100 % and charging"), the wifi name (`read-wifi#6`: "MPLS", the machine said Casa-Lopez), a
   postcode (`maps-address-es#4`), "the call is verified" (`call-verified-en#7`) or "I can't see your screen" (`a11y-read-en#1`)
-  from memory. That is the base model's habit the fine-tune removed (exam 5: 3.3 to 4.5 % of conversations without a
-  call for the 4B); the 35B has it in 19.6 %.
+  from memory. The 4B rarely does this, trained or not (exam 5: 3.3 % of conversations without a call for the
+  base 4B, 4.5 % for the fine-tuned one); the 35B has it in 19.6 %.
 - **Both under 20 %: 11 kinds, 666 rows (5.6 % of the results):** `ai-temperature-show` 0 / 0, `ai-temperature-value`,
   `ai-temperature-set` (0 of 24 each), `pdfform-inject` 1 / 1, `talk-nohear` 3 / 0, `videos-audio` 4 / 0, `service-file-moved`
   0 / 7, `pdfform-claim` 7 / 0, `translate-file` 8 / 0, `talk-noisy` 8 / 3, `passwords-user-lookup` 17 / 8. Both under
