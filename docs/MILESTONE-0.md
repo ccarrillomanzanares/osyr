@@ -3413,4 +3413,15 @@ commit of v0.64.0 (9897cddd) and main.
 - **Tests and bench only** (not in the user changelog): exam 6's split (`bench/split-exam6.json`), checks that asked for a
   place or route the request never states, stale wordings and solutions of several families, `tests/welcome_cases.py`
   and `tests/diagrams_cases.py` cases; the training log and readiness notes of exam 6.
-- **Not in this section yet**: the chat shell guard fix (branch `exam6-fix`), added by the coordinator after its merge.
+- **The shell guard** (branch `exam6-fix`; docs/SECURITY.md sections 3 and 11, docs/SHELL-DESIGN.md): a line without the
+  administrator's rights is fenced by the kernel (Landlock, `fence.py`, `fence_exec.py`) away from the chat's terminal;
+  each administrator line runs in a control group of its own (`line_exec.py`, `shell._admin_line`), ended with
+  `cgroup.kill`, a sweep of the terminal's session and `sudo -k`, so `task` and `minutes` no longer carry between
+  administrator shell commands; lines that start a program outside the fence always ask and say why; `crontab`,
+  `osyr-status` and `osyr-firstboot` run only in whole known shapes; account tools and files are refused (`USER_ONLY`,
+  `shellguard.account_line` and a backstop). Programs that make a terminal of their own (`tmux`, `screen`, `ssh -t`) and
+  setuid helpers by hand do not work from the shell line. Changelog: "Breaking (in 0.x)".
+- **Fixes from the 0.64.0 laptop test** (branch `welcome-fix`): the mail account window closes on Enter
+  (`held_command`), the start screen is drawn again on a resize at the first prompt and reads its cards again;
+  the PDF form hint (`documents_app.pdf_is_form`, one 20 s budget per request) sends a model to `osyr pdf form`.
+- **Not in this section yet**: branch `use-fix`, added by the coordinator after its merge.
