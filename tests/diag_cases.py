@@ -798,6 +798,14 @@ def store_cases():
         check("pair-policy-closed", "default-src 'none'" in csp and "connect-src 'self'" in csp
               and "base-uri 'none'" in csp and "frame-ancestors 'none'" in csp, csp)
         check("pair-page-nothing-inline", not re.search(r"\sstyle=|\son[a-z]+=", page), "style attribute or event handler")
+        # a body nested past the recursion limit or not in UTF-8 is a plain 400 (review of 18 Dec 2026)
+        for label, body in (("deep", b"[" * 8000), ("utf16", json.dumps({"code": "x"}).encode("utf-16")),
+                            ("not-utf8", b'{"code": "\xff"}')):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            c.request("POST", "/osyr-diag/pair/submit", body=body, headers={"Content-Type": "application/json"})
+            st = c.getresponse().status
+            c.close()
+            check(f"pair-body-{label}-400", st == 400, st)
         check("pair-headers", resp.getheader("X-Content-Type-Options") == "nosniff"
               and resp.getheader("Referrer-Policy") == "no-referrer", dict(resp.getheaders()))
 

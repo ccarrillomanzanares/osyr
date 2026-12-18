@@ -140,6 +140,12 @@ def run_cases(app, srv, url):
     check("names with direction or invisible characters are refused",
           raw(url, "POST", "/v1/enroll", {"Content-Type": "application/json"},
               json.dumps({"code": "ABCDEFGH", "name": "phone\u202egpj"}).encode())[0] == 400)
+    # a body nested past the recursion limit, or not UTF-8 (json.loads(bytes) guessed UTF-16): 400, not a dropped
+    # connection or a parse of another encoding (review of 18 Dec 2026)
+    for label, body in (("4,000 [", b"[" * 4000), ("UTF-16", json.dumps({"code": "ABCDEFGH", "name": "x"}).encode("utf-16")),
+                        ("not UTF-8", b'{"code": "\xff", "name": "x"}')):
+        st, _ = raw(url, "POST", "/v1/enroll", {"Content-Type": "application/json"}, body)
+        check(f"enroll body {label} -> 400", st == 400, st)
     check("invite is one-time", isinstance(raises(C.Refused, anon.enroll, inv, "x"), C.Refused))
     T[0] += 10
     inv2, _ = a.invite()

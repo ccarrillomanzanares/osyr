@@ -215,8 +215,8 @@ class Handler(BaseHTTPRequestHandler):
         if n <= 0 or n > maxlen:
             return None
         try:
-            d = json.loads(self.rfile.read(n))
-        except ValueError:
+            d = json.loads(self.rfile.read(n).decode("utf-8"))   # strict UTF-8, not json.loads(bytes)'s guess
+        except (ValueError, RecursionError):                      # (8 KB of "[" is past the recursion limit)
             return None
         return d if isinstance(d, dict) else None
 
