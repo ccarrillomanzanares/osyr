@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -261,7 +261,7 @@ segons el codi:
 - els informes més antics de `KEEP_DAYS` (30) s'esborren cada hora (`expire_reports`).
 
 El mateix servidor també fa l'aparellament de proveïdors d'IA (`osyr ai pair`); això no són diagnòstics i no s'explica
-aquí. La unitat de servei {{file:scripts/osyr-diag-receiver.service}} l'executa com a compte propi, `osyr-diag`, sense
+aquí, tret que les seves petites peticions JSON (`read_json`) han de ser UTF-8 estricte i no niar més endins del que Python pot analitzar; si no, són una petició incorrecta. La unitat de servei {{file:scripts/osyr-diag-receiver.service}} l'executa com a compte propi, `osyr-diag`, sense
 veure `/home`, només amb la xarxa de loopback, sense capacitats, i amb un límit de memòria de 256 MB; la seva capçalera enumera els passos
 d'instal·lació.
 

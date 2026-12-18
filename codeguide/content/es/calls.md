@@ -3,7 +3,7 @@ id: calls
 title: "Llamadas: SIP, llamadas privadas, grupos y vídeo"
 short: Llamadas
 summary: Llamadas SIP con baresip, y llamadas privadas cifradas de extremo a extremo mediante un enlace: las claves en Python, el ayudante de medios en C++, el servidor de llamadas, el repetidor y el reenviador de grupos en Go.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -142,7 +142,7 @@ proveedor de correo está en el texto de consentimiento, `MAILRING_WORDS` en {{f
 | `link.set`, `link.get`, `link.ring`, `link.off` | el enlace personal |
 | `group.*` | salas de grupo: llamar a la puerta, admitir, enviar, recibir, ticket de sfu |
 
-Todo vive en memoria y no se escribe nada en disco. Los límites de bytes y de tiempo (`MAX_BYTES`, límites por dirección) rechazan antes de que se acabe la memoria. Una prueba incorrecta recibe `gone`, la misma respuesta que una sala que falta, para que la respuesta no le diga a nadie qué salas existen. Cómo se instala en ccmai.org lo describen {{file:scripts/osyr-call.service}} (su propia cuenta, sin `/home`, límite de memoria) y {{file:scripts/osyr-call-apache.conf}} (Apache pasa `/api/` y `/sfu/`); queda fuera de este capítulo.
+Todo vive en memoria y no se escribe nada en disco. Los límites de bytes y de tiempo (`MAX_BYTES`, límites por dirección) rechazan antes de que se acabe la memoria. El cuerpo debe ser UTF-8 estricto, y `json_depth` ({{file:scripts/call-server.py#json_depth}}) rechaza el JSON anidado a más de `MAX_DEPTH` (32) niveles antes de analizarlo: toda petición es un objeto plano, y con Python 3.12 un anidamiento profundo tumbaba el servidor entero en la pila pequeña de un hilo de petición. Una prueba incorrecta recibe `gone`, la misma respuesta que una sala que falta, para que la respuesta no le diga a nadie qué salas existen. Cómo se instala en ccmai.org lo describen {{file:scripts/osyr-call.service}} (su propia cuenta, sin `/home`, límite de memoria) y {{file:scripts/osyr-call-apache.conf}} (Apache pasa `/api/` y `/sfu/`); queda fuera de este capítulo.
 
 ## La página {#page}
 

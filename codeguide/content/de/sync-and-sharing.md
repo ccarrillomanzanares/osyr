@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Sync zwischen Geräten und Dateien teilen
 short: Sync & Teilen
 summary: Der verschlüsselte Sync der Geräte einer Person über den Sync-Server und das Senden von Dateien an ein Handy im Heimnetz.
-commit: 76d6fee2
+commit: f8652f8b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -120,6 +120,7 @@ hinter Apache unter `/osyr-sync/v1/`. Seine Ressourcen, in `route`: `enroll`, `i
 - Tokens, Einrichtungscodes und Einladungscodes werden nur als SHA-256-Hashes gespeichert. Einrichtungscodes gelten 7 Tage (`SETUP_TTL`), Einladungscodes 10 Minuten (`INVITE_TTL`).
 - Falsche Codes werden pro Adresse (`WRONG_PER_ADDRESS`) und insgesamt (`WRONG_ALL`) begrenzt. Ein Eintrag ist höchstens 64 MiB groß (`MAX_ITEM`).
 - Der Kopplungscode reist in einem Header (`X-Pair-Code`), nicht in der URL, weil URLs in den Logs des Webservers landen. Namen, Tokens und Adressen werden nicht protokolliert.
+- Ein JSON-Body wird als striktes UTF-8 dekodiert; einer, der das nicht ist oder tiefer verschachtelt ist, als Python parsen kann, bekommt `400`.
 
 ## `filekey.py`: Geheimnisse im Ruhezustand auf dem Handy {#filekey}
 

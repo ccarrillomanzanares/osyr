@@ -3,7 +3,7 @@ id: calls
 title: "Anrufe: SIP, private Anrufe, Gruppen und Video"
 short: Anrufe
 summary: SIP-Anrufe mit baresip und private, Ende-zu-Ende-verschlüsselte Anrufe per Link: die Schlüssel in Python, der Medienhelfer in C++, der Anrufserver, das Relay und der Gruppen-Weiterleiter in Go.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -142,7 +142,7 @@ Mail-Anbieter sehen kann, steht im Einwilligungstext, `MAILRING_WORDS` in {{file
 | `link.set`, `link.get`, `link.ring`, `link.off` | der persönliche Link |
 | `group.*` | Gruppenräume: anklopfen, zulassen, senden, empfangen, SFU-Ticket |
 
-Alles lebt im Speicher, und nichts wird auf die Festplatte geschrieben. Byte- und Zeitlimits (`MAX_BYTES`, Limits pro Adresse) lehnen ab, bevor der Speicher ausgeht. Ein falscher Beweis bekommt `gone`, dieselbe Antwort wie ein fehlender Raum, sodass die Antwort niemandem sagt, welche Räume existieren. Wie er auf ccmai.org installiert ist, beschreiben {{file:scripts/osyr-call.service}} (eigenes Konto, kein `/home`, Speicherlimit) und {{file:scripts/osyr-call-apache.conf}} (Apache gibt `/api/` und `/sfu/` weiter); das liegt außerhalb dieses Kapitels.
+Alles lebt im Speicher, und nichts wird auf die Festplatte geschrieben. Byte- und Zeitlimits (`MAX_BYTES`, Limits pro Adresse) lehnen ab, bevor der Speicher ausgeht. Der Body muss striktes UTF-8 sein, und `json_depth` ({{file:scripts/call-server.py#json_depth}}) lehnt JSON, das tiefer als `MAX_DEPTH` (32) verschachtelt ist, vor dem Parsen ab: Jede Anfrage ist ein flaches Objekt, und unter Python 3.12 brachte tiefe Verschachtelung den ganzen Server im kleinen Stack eines Anfrage-Threads zum Absturz. Ein falscher Beweis bekommt `gone`, dieselbe Antwort wie ein fehlender Raum, sodass die Antwort niemandem sagt, welche Räume existieren. Wie er auf ccmai.org installiert ist, beschreiben {{file:scripts/osyr-call.service}} (eigenes Konto, kein `/home`, Speicherlimit) und {{file:scripts/osyr-call-apache.conf}} (Apache gibt `/api/` und `/sfu/` weiter); das liegt außerhalb dieses Kapitels.
 
 ## Die Seite {#page}
 

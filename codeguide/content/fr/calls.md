@@ -3,7 +3,7 @@ id: calls
 title: Les appels : SIP, appels privés, groupes et vidéo
 short: Appels
 summary: Les appels SIP avec baresip, et les appels privés chiffrés de bout en bout par lien : les clés en Python, l'aide multimédia en C++, le serveur d'appels, le relais et le relais de groupe en Go.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -142,7 +142,7 @@ fournisseur de mail peut voir est dans le texte de consentement, `MAILRING_WORDS
 | `link.set`, `link.get`, `link.ring`, `link.off` | le lien personnel |
 | `group.*` | les salles de groupe : frapper, admettre, envoyer, recevoir, ticket sfu |
 
-Tout vit en mémoire et rien n'est écrit sur le disque. Des limites d'octets et de temps (`MAX_BYTES`, des limites par adresse) refusent avant que la mémoire s'épuise. Une mauvaise preuve reçoit `gone`, la même réponse qu'une salle absente, si bien que la réponse ne dit à personne quelles salles existent. Comment il est installé sur ccmai.org est décrit par {{file:scripts/osyr-call.service}} (son propre compte, pas de `/home`, limite de mémoire) et {{file:scripts/osyr-call-apache.conf}} (Apache fait passer `/api/` et `/sfu/`) ; cela est hors de ce chapitre.
+Tout vit en mémoire et rien n'est écrit sur le disque. Des limites d'octets et de temps (`MAX_BYTES`, des limites par adresse) refusent avant que la mémoire s'épuise. Le corps doit être en UTF-8 strict, et `json_depth` ({{file:scripts/call-server.py#json_depth}}) refuse un JSON imbriqué sur plus de `MAX_DEPTH` (32) niveaux avant de l'analyser : chaque requête est un objet plat, et avec Python 3.12 une imbrication profonde faisait tomber tout le serveur dans la petite pile d'un fil de requête. Une mauvaise preuve reçoit `gone`, la même réponse qu'une salle absente, si bien que la réponse ne dit à personne quelles salles existent. Comment il est installé sur ccmai.org est décrit par {{file:scripts/osyr-call.service}} (son propre compte, pas de `/home`, limite de mémoire) et {{file:scripts/osyr-call-apache.conf}} (Apache fait passer `/api/` et `/sfu/`) ; cela est hors de ce chapitre.
 
 ## La page {#page}
 

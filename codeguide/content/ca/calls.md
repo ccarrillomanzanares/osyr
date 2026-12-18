@@ -3,7 +3,7 @@ id: calls
 title: Trucades: SIP, trucades privades, grups i vídeo
 short: Trucades
 summary: Trucades SIP amb baresip, i trucades privades xifrades d'extrem a extrem mitjançant un enllaç: les claus en Python, l'ajudant de mitjans en C++, el servidor de trucades, el repetidor i el reenviador de grups en Go.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -223,7 +223,7 @@ proveïdor de correu és al text de consentiment, `MAILRING_WORDS` a {{file:boar
 | `group.*` | sales de grup: trucar, admetre, enviar, rebre, bitllet de reenviador |
 
 Tot viu a la memòria i no s'escriu res al disc. Els límits de bytes i de temps (`MAX_BYTES`, límits per adreça) rebutgen abans que la memòria
-s'acabi. Una prova errònia rep `gone`, la mateixa resposta que una sala que falta, de manera que la resposta no diu a ningú quines sales existeixen. Com s'instal·la a ccmai.org es
+s'acabi. El cos ha de ser UTF-8 estricte, i `json_depth` ({{file:scripts/call-server.py#json_depth}}) rebutja el JSON niat a més de `MAX_DEPTH` (32) nivells abans d'analitzar-lo: tota petició és un objecte pla, i amb Python 3.12 un niament profund feia caure el servidor sencer a la pila petita d'un fil de petició. Una prova errònia rep `gone`, la mateixa resposta que una sala que falta, de manera que la resposta no diu a ningú quines sales existeixen. Com s'instal·la a ccmai.org es
 descriu a {{file:scripts/osyr-call.service}} (el seu propi compte, sense `/home`, límit de memòria) i {{file:scripts/osyr-call-apache.conf}}
 (Apache passa `/api/` i `/sfu/`); és fora d'aquest capítol.
 

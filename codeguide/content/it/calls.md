@@ -3,7 +3,7 @@ id: calls
 title: Chiamate: SIP, chiamate private, gruppi e video
 short: Chiamate
 summary: Chiamate SIP con baresip, e chiamate private cifrate end-to-end tramite link: le chiavi in Python, l'aiuto multimediale in C++, il server delle chiamate, il relay e l'inoltratore di gruppo in Go.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -224,7 +224,7 @@ fornitore di posta può vedere è nel testo del consenso, `MAILRING_WORDS` in {{
 | `group.*` | stanze di gruppo: bussare, ammettere, inviare, ricevere, biglietto sfu |
 
 Tutto vive in memoria e nulla viene scritto su disco. I limiti di byte e di tempo (`MAX_BYTES`, limiti per indirizzo) rifiutano prima che la memoria
-finisca. Una prova sbagliata riceve `gone`, la stessa risposta di una stanza mancante, così la risposta non dice a nessuno quali stanze esistano. Come viene installato su ccmai.org è
+finisca. Il corpo deve essere UTF-8 rigoroso, e `json_depth` ({{file:scripts/call-server.py#json_depth}}) rifiuta un JSON annidato oltre `MAX_DEPTH` (32) livelli prima di analizzarlo: ogni richiesta è un oggetto piatto, e con Python 3.12 un annidamento profondo faceva cadere l'intero server nello stack piccolo di un thread di richiesta. Una prova sbagliata riceve `gone`, la stessa risposta di una stanza mancante, così la risposta non dice a nessuno quali stanze esistano. Come viene installato su ccmai.org è
 descritto da {{file:scripts/osyr-call.service}} (account proprio, niente `/home`, limite di memoria) e {{file:scripts/osyr-call-apache.conf}}
 (Apache passa `/api/` e `/sfu/`); è fuori da questo capitolo.
 

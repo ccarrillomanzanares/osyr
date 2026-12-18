@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -262,7 +262,7 @@ aus dem Code:
   und einem zufälligen Suffix benannt;
 - Berichte, die älter als `KEEP_DAYS` (30) sind, werden jede Stunde gelöscht (`expire_reports`).
 
-Derselbe Server erledigt auch das Koppeln von KI-Anbietern (`osyr ai pair`); das ist keine Diagnose und wird hier nicht erklärt.
+Derselbe Server erledigt auch das Koppeln von KI-Anbietern (`osyr ai pair`); das ist keine Diagnose und wird hier nicht erklärt, außer dass seine kleinen JSON-Anfragen (`read_json`) striktes UTF-8 sein müssen und nicht tiefer verschachtelt, als Python parsen kann; sonst sind sie eine fehlerhafte Anfrage.
 Die Dienst-Einheit {{file:scripts/osyr-diag-receiver.service}} führt ihn unter einem eigenen Konto, `osyr-diag`, aus, ohne
 Sicht auf `/home`, nur mit dem Loopback-Netz, ohne Capabilities und mit einem Speicherlimit von 256 MB; ihr Kopf listet die Installations-
 schritte.

@@ -2,7 +2,7 @@
 id: when-you-call
 title: Cosa succede quando fai una chiamata privata
 summary: Da "chiama Ana" alla sua voce: la stanza sul server delle chiamate, il link per email, le chiavi e il codice di controllo, l'aiutante dei media e il ripetitore.
-commit: b6e87a63
+commit: f8652f8b
 ---
 
 Questo percorso è una **chiamata privata 1:1** avviata con `osyr call private`, nel modo in cui lo fa l'assistente quando dici "chiama Ana". Una chiamata telefonica ([[glossary#sip|SIP]]) è un altro percorso ([[calls]]). I numeri qui sotto sono

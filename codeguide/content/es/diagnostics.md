@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: 63770b97
+commit: f8652f8b
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -261,7 +261,7 @@ según el código:
 - los informes de más de `KEEP_DAYS` (30) se borran cada hora (`expire_reports`).
 
 El mismo servidor también hace el emparejamiento de proveedores de IA (`osyr ai pair`); eso no es diagnóstico y no se explica
-aquí. La unidad de servicio {{file:scripts/osyr-diag-receiver.service}} lo ejecuta con su propia cuenta, `osyr-diag`, sin
+aquí, salvo que sus pequeñas peticiones JSON (`read_json`) deben ser UTF-8 estricto y no anidar más hondo de lo que Python puede analizar; si no, son una petición incorrecta. La unidad de servicio {{file:scripts/osyr-diag-receiver.service}} lo ejecuta con su propia cuenta, `osyr-diag`, sin
 ver `/home`, con solo la red de loopback, sin capacidades y con un límite de memoria de 256 MB; su cabecera enumera los pasos
 de instalación.
 

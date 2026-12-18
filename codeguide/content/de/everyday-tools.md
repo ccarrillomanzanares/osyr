@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 65aaf9c5
+commit: f8652f8b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -139,7 +139,17 @@ das Passwort noch zeigen könnte.
 - Es entpackt in einen **neuen Ordner** neben dem Archiv, zuerst in einen versteckten Arbeitsordner, und verschiebt ihn erst
   nach einer zweiten Prüfung an seinen Platz. Es schreibt nie ohne Ja über eine vorhandene Datei.
 - Zip und tar nutzen die eigenen Leser von Python; 7z und rar nutzen `bsdtar` (libarchive), das verschlüsselte nicht öffnen kann.
-  Ein Passwort tippt die Person; es ist nie ein Argument und nie in einem Ergebnis.
+  Ein Passwort tippt die Person; es ist nie ein Argument und nie in einem Ergebnis. Das Python des Images hat die Module `lzma`, `bz2` und `zstd` für die komprimierten tar-Dateien (im defconfig gesetzt; vor v0.64.0 hatte es keines davon, und jedes `.tar.xz`, `.tar.bz2` und `.tar.zst` galt als beschädigt).
+- Pythons `tarfile` vertraut den Größen und Zählern in den Headern eines Archivs. `GuardedInfo`
+  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py#GuardedInfo}}) setzt seinen Header-Lesern Grenzen: ein langer Name
+  oder ein pax-Header über `HEADER_READ_MAX` (2 MB), mehr als `HEADER_CHAIN_MAX` (4) Header oder `HEADER_BYTES_MAX`
+  (4 MB) vor einer Datei, ein pax-Header mit mehr als `PAX_RECORDS_MAX` Einträgen oder eine Sparse-Datei in mehr als
+  `SPARSE_MAX` Stücken wird als absurd abgelehnt. Ein `.tar.zst` mit einem Fenster über `ZSTD_WINDOW_MB` (128) wird ebenfalls abgelehnt.
+- `list`, `test` und `extract` lesen in einem **Kindprozess** (`in_child`): ein Fork desselben Programms mit denselben
+  Rechten, dessen Speicher auf `AS_LIMIT` (1 GiB) und dessen CPU-Zeit auf `CPU_LIMIT` (600 s für `list`, 3.600 s für
+  die anderen) begrenzt ist; `bsdtar` erbt die Grenzen. Die Antwort kommt als JSON über eine Pipe zurück. Ein Kind, dem
+  die Mittel ausgehen oder das stirbt, antwortet `ARCHIVE_UNREADABLE` („zu groß, um es sicher zu lesen“), und der
+  Elternprozess löscht seinen versteckten Arbeitsordner.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py}} ist `osyr pdf form fields` (die Felder eines Formulars: Nummer, Beschriftung, Art, Optionen) und
 `osyr pdf form fill FILE --values JSON`. Es füllt echte **AcroForm**-Felder (Text, Kontrollkästchen, Optionsfelder, Listen)
