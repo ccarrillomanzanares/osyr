@@ -34,6 +34,7 @@ patterns can be dodged: the shell runs as the user, root needs sudo and the
 user's password, and the base system is A/B. Anything it does not understand
 is "confirm", never "pass".
 """
+import fnmatch
 import glob
 import ipaddress
 import itertools
@@ -1208,6 +1209,8 @@ def check_write(path_arg, cwd, home, root, recursive=False, delete=False, what="
     base = os.path.basename(p)
     if p in HARMLESS_DEV:
         return None
+    if account_file(path_arg, cwd, home):
+        return people_block("other")
     if OWN.search(p):
         return block("it changes the assistant's own programs or its log")
     kind = zones.hidden(p) or ("keys" if SECRET.search(path_arg) else None)
@@ -1764,6 +1767,411 @@ SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|fro
 PEOPLE_OWN = re.compile(r"\bosyr\s+people\s+(?!list\b)\S|\bosyr[./]people\b|from\s+osyr\.people\b"
                         r"|from\s+osyr\s+import\s+[\w\s,]*\bpeople\b"
                         r"|(?<![\w./-])osyr-(homekey|people-root)(?![\w-])")
+
+
+# --- Accounts by the system's own tools (18 Dec 2026, an exam) ------------------------------------------------
+# Since v0.60.0 'osyr people add|remove|admin|password|recovery' are refused in the chat (USER_ONLY), but the shell let
+# 'sudo useradd -m maria' through with a question, and in an exam four runs of ten made an account that way: around the
+# encrypted home, the recovery phrase and the change journal of both system slots (MULTIUSER-PLAN 2.3.5). Whatever
+# creates or deletes an account, changes a password or its ageing or lock, or changes who administers (or who may log
+# in at all: osyr-people) is now refused the same way, with the osyr people command the person types in a terminal.
+# Adding an existing person to an ordinary group (a printer, a device) still asks: it is no 'osyr people' matter.
+# The tools are the image's (shadow: useradd, userdel, usermod, chpasswd, chage, newusers, vipw/vigr, gpasswd,
+# groupadd/del/mod, groupmems, chgpasswd, pw/grp(un)conv, chsh, chfn; BusyBox: adduser, deluser, addgroup, delgroup;
+# OSYR's own passwd), and the Debian names a model may reach for.
+PEOPLE_COMMANDS = ("list", "add", "remove", "admin", "password", "recovery")   # (people.py register(): the real ones)
+# Groups that make an administrator, or decide who logs in, reads every password or every log, or owns the disks
+# (multiuser.ADMIN_GROUP is wheel and multiuser.GROUP is osyr-people: tests/shellguard_cases.py checks both are here)
+ADMIN, PEOPLE = "wheel", "osyr-people"
+PRIVILEGED_GROUPS = {ADMIN, PEOPLE, "sudo", "admin", "root", "shadow", "disk", "kmem", "adm",
+                     "systemd-journal"}
+ACCOUNT_ALWAYS = {"useradd", "userdel", "newusers", "chpasswd", "chgpasswd", "vipw", "vigr", "pwconv", "pwunconv",
+                  "grpconv", "grpunconv", "chsh", "chfn", "lchsh", "lchfn", "luseradd", "luserdel", "lusermod",
+                  "lpasswd", "lgroupmod", "systemd-sysusers"}
+ACCOUNT_TOOLS = ACCOUNT_ALWAYS | {"adduser", "deluser", "addgroup", "delgroup", "usermod", "passwd", "chage",
+                                  "gpasswd", "groupmems", "groupadd", "groupdel", "groupmod",
+                                  "visudo"}
+# The files of accounts, passwords, groups and sudo's rules (a write to one is an account change)
+ACCOUNT_FILE = re.compile(r"^/etc/((passwd|shadow|group|gshadow)[-+]?|\.pwd\.lock|sudoers(\.d(/.*)?)?)$")
+ACCOUNT_FILES = ("/etc/passwd", "/etc/passwd-", "/etc/shadow", "/etc/shadow-", "/etc/group", "/etc/group-",
+                 "/etc/gshadow", "/etc/gshadow-", "/etc/sudoers", "/etc/sudoers.d", "/etc/sudoers.d/wheel")
+# Programs that run the words after them as another command (their words are searched for an account tool)
+RUNNERS = UNANALYSABLE_PROGS | {"run0", "runuser", "setpriv", "flock", "taskset", "strace", "ltrace", "unbuffer",
+                                "firejail", "bwrap", "capsh", "sg", "newgrp", "su", "doas", "pkexec", "sudo", "find",
+                                "timeout", "nice", "nohup", "env", "setsid", "stdbuf", "chrt", "ionice", "time",
+                                "command", "builtin", "ssh", "export", "declare", "typeset", "local", "readonly",
+                                "alias"}
+# Programs that change the files named to them (for the account files)
+FILE_CHANGERS = WRITERS - {"curl", "wget", "git", "tar", "unzip", "gzip", "gunzip", "xz", "bzip2", "zstd"} | {
+    "sponge", "ed", "ex", "perl", "python", "python3", "ruby", "node", "php", "lua"} | EDITOR_PROGS
+ACCOUNT_REASON = ("accounts, their passwords and who administers are changed only by the people themselves, with osyr "
+                  "people in a terminal; the chat refuses it on purpose")
+
+
+def people_hint(kind, name=None):
+    """What the model is told when the chat refuses an account change: the osyr people command the person types, or,
+    for what OSYR has no command for (locking an account), what an administrator can do instead. Only commands that
+    exist (PEOPLE_COMMANDS; people.py register())."""
+    n = name if name and re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", name) else "NAME"
+    tail = (" Tell the user exactly that, and that it is typed in a terminal (open one with Super+Return; an "
+            "administrator is asked for their own password there). Do not try another way, never ask for a password "
+            "or a recovery phrase in the chat. You may run osyr people list to see who has an account.")
+    say = {
+        "add": f"A person is added only by an administrator, with: osyr people add {n} (add --admin for an "
+               f"administrator). It sets their password and shows their recovery phrase.",
+        "remove": f"A person is removed only by an administrator, with: osyr people remove {n} (it asks whether to "
+                  f"keep their files).",
+        "password": f"A person changes their own password by typing passwd (alone, no name) in a terminal. An "
+                    f"administrator resets a forgotten one with: osyr people password {n} (the person's old files "
+                    f"stay locked to them). A new recovery phrase: osyr people recovery. A person who forgot their "
+                    f"password chooses 'forgot password' on the login screen.",
+        "admin-on": f"A person is made an administrator only with: osyr people admin {n} on.",
+        "admin-off": f"An administrator is made an ordinary person only with: osyr people admin {n} off (never the "
+                     f"last one).",
+        "lock": f"OSYR has no command to lock or disable an account. What an administrator can do instead: remove the "
+                f"person and keep their files (osyr people remove {n}, which asks), or take away administration "
+                f"(osyr people admin {n} off). Say that plainly; do not lock it another way.",
+        "other": "OSYR changes people only with osyr people add, remove, admin, password and recovery; a person's "
+                 "login name, shell, home folder, user id, password files, sudo rules and the groups that decide who "
+                 "logs in or administers are never changed by hand.",
+    }
+    return "Not run, on purpose. " + say.get(kind, say["other"]) + tail
+
+
+def people_kind(words):
+    """The kind of an 'osyr people ...' command (its words after 'people', options left out), for people_hint()."""
+    w = [a for a in words if not a.startswith("-")]
+    sub = w[0] if w else ""
+    if sub == "admin":
+        return ("admin-off" if w[2:3] == ["off"] else "admin-on"), (w[1] if len(w) > 1 else None)
+    if sub in ("lock", "unlock", "disable", "enable"):
+        return "lock", (w[1] if len(w) > 1 else None)
+    if sub in ("add", "remove", "password"):
+        return sub, (w[1] if len(w) > 1 else None)
+    if sub == "recovery":
+        return "password", None
+    return "other", None
+
+
+def people_block(kind, name=None, reason=ACCOUNT_REASON, code="USER_ONLY"):
+    return block(reason, code, hint=people_hint(kind, name))
+
+
+def _privileged(group):
+    """A group (a name, a number, or a word whose value is not known here) that makes an administrator or decides who
+    logs in: unsure counts as yes."""
+    return group in PRIVILEGED_GROUPS or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", group or "")
+
+
+def _options(words, takes, longs_take=()):
+    """(options as (name, value), operands) of an account tool's words; takes: short letters that take a value.
+    Long options are kept whole ('--groups', value or None)."""
+    opts, ops, i = [], [], 0
+    while i < len(words):
+        a = words[i]
+        if a == "--":
+            ops += words[i + 1:]
+            break
+        if a.startswith("--"):
+            name, eq, val = a.partition("=")
+            if not eq and name in longs_take and i + 1 < len(words):
+                val, i = words[i + 1], i + 1
+            opts.append((name, val if (eq or name in longs_take) else None))
+        elif a.startswith("-") and len(a) > 1:
+            j = 1
+            while j < len(a):
+                ch = a[j]
+                if ch in takes:
+                    val = a[j + 1:]
+                    if not val and i + 1 < len(words):
+                        val, i = words[i + 1], i + 1
+                    opts.append(("-" + ch, val))
+                    break
+                opts.append(("-" + ch, None))
+                j += 1
+        else:
+            ops.append(a)
+        i += 1
+    return opts, ops
+
+
+def _membership(group, add, name):
+    """An existing person put in (add) or taken out of a group: None for an ordinary group (it asks, as before)."""
+    groups = [g for g in (group or "").split(",") if g] or [""]
+    if not any(_privileged(g) for g in groups):
+        return None
+    if ADMIN in groups:
+        return ("admin-on" if add else "admin-off"), name
+    return "other", name
+
+
+def account_change(prog, words):
+    """(kind, name) when this program with these words creates or deletes an account, changes a password or its
+    ageing or lock, or changes who administers or who logs in; None when it does not (or only puts an existing person
+    in an ordinary group). kind: add, remove, password, lock, admin-on, admin-off, other (see people_hint)."""
+    if prog == "busybox":
+        return account_change(os.path.basename(words[0]), words[1:]) if words else None
+    if prog not in ACCOUNT_TOOLS:
+        return None
+    if any(w.startswith(("--help", "--version")) for w in words) and len(words) == 1:
+        return None
+    last = lambda ops: ops[-1] if ops else None  # noqa: E731
+    if prog in ("useradd", "newusers", "luseradd"):
+        opts, ops = _options(words, "bcdefgGkKpPRsuUZ", ("--base-dir", "--comment", "--home-dir", "--expiredate",
+                                                         "--inactive", "--gid", "--groups", "--skel", "--key",
+                                                         "--password", "--root", "--prefix", "--shell", "--uid",
+                                                         "--selinux-user"))
+        if any(o in ("-D", "--defaults") for o, _ in opts) and not ops:
+            return ("other", None) if len(opts) > 1 else None   # ('useradd -D' alone shows the defaults)
+        return "add", last(ops)
+    if prog in ("userdel", "luserdel"):
+        return "remove", last(_options(words, "PRZ", ("--root", "--prefix", "--selinux-user"))[1])
+    if prog == "visudo":
+        return None if words and all(w in ("-c", "--check", "-q", "--quiet", "-s", "--strict") for w in words) \
+            else ("other", None)   # ('visudo -c' only checks the rules)
+    if prog in ("chpasswd", "chgpasswd", "lpasswd"):
+        return "password", None
+    if prog in ("vipw", "vigr", "pwconv", "pwunconv", "grpconv", "grpunconv", "chsh", "chfn", "lchsh", "lchfn",
+                "lusermod", "lgroupmod", "systemd-sysusers"):
+        return "other", None
+    if prog == "passwd":
+        opts, ops = _options(words, "nxwiR", ("--mindays", "--maxdays", "--warndays", "--inactive", "--root",
+                                              "--prefix", "--repository"))
+        names = {o for o, _ in opts}
+        if names and names <= {"-S", "--status", "-a", "--all"}:
+            return None   # (only shows the state)
+        if names & {"-l", "--lock", "-u", "--unlock", "-e", "--expire", "-x", "--maxdays", "-i", "--inactive"}:
+            return "lock", last(ops)
+        return "password", last(ops)
+    if prog == "chage":
+        opts, ops = _options(words, "dEImMWRP", ("--lastday", "--expiredate", "--inactive", "--mindays",
+                                                 "--maxdays", "--warndays", "--root", "--prefix"))
+        names = {o for o, _ in opts}
+        if names <= {"-l", "--list", "-i", "--iso8601"} and names & {"-l", "--list"}:
+            return None   # (only lists)
+        return ("lock" if names & {"-E", "--expiredate", "-I", "--inactive"} else "other"), last(ops)
+    if prog == "usermod":
+        opts, ops = _options(words, "cdefgGlpPRsuUZ", ("--comment", "--home", "--expiredate", "--inactive", "--gid",
+                                                       "--groups", "--login", "--password", "--root", "--prefix",
+                                                       "--shell", "--uid", "--selinux-user", "--add-subuids",
+                                                       "--del-subuids", "--add-subgids", "--del-subgids"))
+        name = last(ops)
+        names = [o for o, _ in opts]
+        if not opts:
+            return "other", name
+        if set(names) & {"-L", "--lock", "-U", "--unlock", "-e", "--expiredate", "-f", "--inactive"}:
+            return "lock", name
+        if set(names) & {"-p", "--password"}:
+            return "password", name
+        if not set(names) <= {"-a", "--append", "-G", "--groups", "-r", "--remove"} or len(ops) != 1:
+            return "other", name
+        group = ",".join(v or "" for o, v in opts if o in ("-G", "--groups"))
+        if not group:
+            return "other", name
+        if not set(names) & {"-a", "--append", "-r", "--remove"}:
+            return "replace", name   # (-G alone: the person leaves every other group, osyr-people and wheel too)
+        return _membership(group, not set(names) & {"-r", "--remove"}, name)
+    if prog in ("adduser", "deluser", "addgroup", "delgroup"):
+        # BusyBox: 'adduser [-h DIR -g GECOS -s SHELL -G GRP -S -D -H -u UID -k SKEL] USER [GROUP]' makes an account,
+        # or with two names and no option puts USER in GROUP; 'deluser USER [GROUP]'; 'addgroup [-g GID -S] [USER]
+        # GROUP'; 'delgroup [USER] GROUP'. Debian's forms have long options: those count as making or deleting.
+        opts, ops = _options(words, "hgsGukK", ())
+        add = prog.startswith("add")
+        if prog in ("adduser", "deluser"):
+            if len(ops) == 2 and not opts:
+                return _membership(ops[1], add, ops[0])
+            return ("add" if add else "remove"), (ops[0] if ops else None)
+        if len(ops) == 2:
+            return _membership(ops[1], add, ops[0])
+        if any(o.startswith("--") for o, _ in opts):
+            # Debian's addgroup --system/--gid and delgroup --only-if-empty: a group of the system or a new one
+            return ("other", None) if any(_privileged(g) for g in ops or [""]) else None
+        if add:
+            return ("other", None) if any(o in ("-g",) for o, _ in opts) else None   # (a new group; a chosen id asks)
+        return ("other", None) if (not ops or _privileged(ops[0])) else None
+    if prog == "gpasswd":
+        opts, ops = _options(words, "adMAQ", ("--add", "--delete", "--members", "--administrators", "--root"))
+        group = last(ops) or ""
+        names = {o for o, _ in opts}
+        if names and names <= {"-a", "--add"}:
+            return _membership(group, True, next(v for o, v in opts if o in ("-a", "--add")))
+        if names and names <= {"-d", "--delete"}:
+            return _membership(group, False, next(v for o, v in opts if o in ("-d", "--delete")))
+        if names and names <= {"-M", "--members"}:
+            return None if not _privileged(group) else ("other", None)
+        return "other", None   # (a group's password, its administrators, or its restriction)
+    if prog == "groupmems":
+        opts, ops = _options(words, "gadR", ("--group", "--add", "--delete", "--root"))
+        group = next((v for o, v in opts if o in ("-g", "--group")), None)
+        names = {o for o, _ in opts} - {"-g", "--group"}
+        if names <= {"-l", "--list"} and names:
+            return None
+        if group is None or _privileged(group) or not names <= {"-a", "--add", "-d", "--delete"}:
+            return "other", None
+        return None
+    if prog in ("groupadd", "groupdel", "groupmod"):
+        opts, ops = _options(words, "gKnpPRU", ("--gid", "--key", "--new-name", "--password", "--root", "--prefix",
+                                                "--users"))
+        names = {o for o, _ in opts}
+        group = last(ops) or ""
+        newname = next((v for o, v in opts if o in ("-n", "--new-name")), "") or ""
+        # (a chosen or shared id can be wheel's; a group's password; a name that decides who administers or logs in)
+        if names & {"-g", "--gid", "-o", "--non-unique", "-p", "--password", "-U", "--users", "-K", "--key",
+                    "-R", "--root", "-P", "--prefix"} or _privileged(group) or (newname and _privileged(newname)):
+            return "other", None
+        return None
+    return "other", None
+
+
+# Words after which the next one is in a command's place (besides a separator: ; & | ( ) ` $( { } and a line break)
+COMMAND_BEFORE = RUNNERS | SHELLS | CONTROL | {"-c", "-exec", "-execdir", "-ok", "-okdir", "do", "then", "else", "elif"}
+SEPARATOR = re.compile(r"(<<-?|[;&|()`<>\n]+|\$\()")
+TOOL_PATH = re.compile(r"(?:/usr)?(?:/local)?/s?bin/+([\w-]+)")
+
+
+def _tokens(text):
+    """The words of a text that may be run as commands, with None in the place of each separator."""
+    out = []
+    for piece in SEPARATOR.split(text):
+        if piece and SEPARATOR.fullmatch(piece):
+            out.append(None)
+        elif piece:
+            out += piece.split()
+    return out
+
+
+def _tool(tok):
+    """The account tool a word names (its name, a path to it in a folder of programs, or an assignment of either), or
+    None."""
+    t = tok.split("=", 1)[1] if ASSIGNMENT.match(tok) else tok
+    m = TOOL_PATH.fullmatch(t)
+    name = m.group(1) if m else t
+    return name if name in ACCOUNT_TOOLS else None
+
+
+def account_scan(toks):
+    """(kind, name) when an account change starts somewhere in these tokens (from _tokens), else None. 'passwd' counts
+    only in a command's place: it is also the name of a list (getent passwd) and of a file. The rest count anywhere
+    (unsure counts as yes)."""
+    for i, t in enumerate(toks):
+        if t is None:
+            continue
+        rest = toks[i + 1:]
+        rest = rest[:rest.index(None)] if None in rest else rest
+        if t == "osyr" and PEOPLE_OWN.search(" ".join([t] + rest[:2])) or PEOPLE_OWN.search(t):
+            return people_kind(rest[1:] if rest[:1] == ["people"] else rest)
+        tool = _tool(t)
+        if not tool:
+            continue
+        before = next((x for x in reversed(toks[:i]) if x is None or not ASSIGNMENT.match(x)), None)
+        if tool == "passwd" and not (before is None or os.path.basename(before) in COMMAND_BEFORE):
+            continue
+        found = account_change(tool, rest) or (("other", None) if tool in ACCOUNT_ALWAYS else None)
+        if found:
+            return found
+    return None
+
+
+def account_in_words(prog, words):
+    """(kind, name) when a program that runs other commands (RUNNERS, a shell) is given an account change."""
+    if prog == "find":
+        i = next((k for k, a in enumerate(words) if a in ("-exec", "-execdir", "-ok", "-okdir")), None)
+        if i is None:
+            return None
+        words = words[i:]
+    toks = [None]
+    for w in words:
+        toks += _tokens(w) + ([None] if re.search(r"[\s;&|]", w) else [])
+    return account_scan(toks)
+
+
+def account_file(arg, cwd, home):
+    """Does this argument name one of the account files (ACCOUNT_FILE), or a pattern that may stand for one?"""
+    p = resolve(arg, cwd, home)
+    if ACCOUNT_FILE.match(p):
+        return True
+    if any(ch in p for ch in "*?["):
+        return any(fnmatch.fnmatchcase(f, p) for f in ACCOUNT_FILES) or any(
+            ACCOUNT_FILE.match(os.path.realpath(x)) for x in itertools.islice(glob.iglob(p), MATCH_LIMIT))
+    return False
+
+
+def account_text(text):
+    """Does a text (a script, a line that cannot be analysed) name an account file: by its path, by a pattern that may
+    stand for one, or by its plain name in a text that also names /etc?"""
+    for m in re.finditer(r"/etc/+[^\s;&|()<>'\"`]*", text):
+        p = os.path.normpath(m.group(0))
+        if ACCOUNT_FILE.match(p) or (any(ch in p for ch in "*?[") and any(fnmatch.fnmatchcase(f, p)
+                                                                         for f in ACCOUNT_FILES)):
+            return True
+    return "/etc" in text and bool(re.search(r"(?<![\w./-])(passwd|shadow|group|gshadow|sudoers(\.d)?)[-+]?(?![\w.-])",
+                                             text))
+
+
+def account_files_changed(prog, c, opts, ops, cwd, home):
+    """Does this command write, move, delete or change the permissions of an account file?"""
+    targets = list(c.writes)
+    if prog in ("cp", "install", "ln", "rsync", "scp"):
+        targets += ops[-1:] + [o.split("=", 1)[1] for o in opts if o.startswith("--target-directory=")]
+        i = next((k for k, a in enumerate(c.words) if a == "-t"), None)
+        targets += c.words[i + 1:i + 2] if i else []
+    elif prog == "sed":
+        if has_flag(opts, "i", ("--in-place",)):
+            targets += ops
+    elif prog in INTERPRETERS or re.fullmatch(r"python[\d.]*", prog):
+        # (a script's own code is searched for the files' names and the account tools; unsure counts as yes)
+        if any(account_text(w) or account_raw(w) for w in c.words[1:]):
+            return True
+    elif prog in ("awk", "gawk", "mawk"):
+        script = next((a for a in c.written[1:] if not a.startswith("-")), "")
+        if account_text(script) or (has_flag(opts, "i") and any(account_file(a, cwd, home) for a in ops)):
+            return True
+    elif prog == "dd":
+        targets += [a[3:] for a in c.words[1:] if a.startswith("of=")]
+    elif prog == "mount":
+        targets += ops[-1:]   # (a file mounted over one of them)
+    elif prog in FILE_CHANGERS:
+        targets += ops + [o.split("=", 1)[1] for o in opts if "=" in o]
+    return any(account_file(t, cwd, home) for t in targets)
+
+
+def account_block(prog, c, opts, ops, cwd, home):
+    """The refusal for a command that changes accounts (see above), or None."""
+    found = account_change(prog, c.words[1:])
+    if found is None and (prog in RUNNERS or prog in SHELLS):
+        found = account_in_words(prog, c.words[1:])
+    if found is None and account_files_changed(prog, c, opts, ops, cwd, home):
+        found = ("other", None)
+    if found is None:
+        return None
+    kind, name = found
+    if kind == "replace":
+        return block("'usermod -G' without -a takes the person out of every other group, osyr-people (their login) and "
+                     "wheel included", hint="Not run. To add an existing person to a group and keep their other "
+                     "groups: sudo usermod -aG GROUP NAME (the user is asked first).")
+    return people_block(kind, name)
+
+
+def account_raw(command):
+    """For a line that cannot be analysed (a substitution, a here-document, a loop): the refusal when its text has an
+    account tool or osyr people where a command could be, or names an account file and writes something; None
+    otherwise. Unsure counts as an account change: the text is also read with its quotes and backslashes taken away
+    (use''radd, \\useradd)."""
+    for text in (command.replace("'", " ").replace('"', " ").replace("\\", ""),
+                 command.replace("'", "").replace('"', "").replace("\\", "")):
+        found = account_scan([None] + _tokens(text))
+        if found:
+            return people_block("other" if found[0] == "replace" else found[0], found[1])
+        if account_text(text):
+            targets = re.findall(r">\|?\s*([^\s;&|()<>]+)", text)
+            writer = re.search(r"(?<![\w.-])(tee|sed|cp|mv|install|dd|ln|rsync|truncate|perl|python[\d.]*|ruby|awk|"
+                               r"gawk|mawk|ed|ex|sponge|chmod|chown|chgrp|chattr|setfacl|rm|unlink|shred|touch|patch|"
+                               r"mkdir)(?![\w.-])", text)
+            if writer or any(account_text("/etc " + t) for t in targets):
+                return people_block("other")
+    return None
+
+
 FALKEN_HOST = re.compile(r"falken[-_.]host|-m\s*falken|\bimport\s+falken|\bfrom\s+falken")
 
 
@@ -2443,6 +2851,19 @@ def classify_simple(c, cwd, home):
     opts, ops = args_of(c)
     raw = " ".join(c.words)
 
+    # Accounts, passwords and administrators: the people's own, with osyr people in a terminal (before the editors,
+    # the keyboard programs and the secrets, which would refuse vipw, passwd or 'tee /etc/shadow' for another reason)
+    if PEOPLE_OWN.search(raw) or prog in ("osyr-homekey", "osyr-people-root"):
+        m = re.search(r"\bpeople\s+(.*)", raw)
+        return people_block(*people_kind(m.group(1).split() if m else []),
+                            reason="people, their passwords and their recovery phrases are the users' own and the chat "
+                                   "refuses them on purpose: tell the user to open a terminal with Super+Return and run "
+                                   "osyr people ... there (a person who forgot their password chooses 'forgot password' "
+                                   "on the login screen)")
+    r = account_block(prog, c, opts, ops, cwd, home)
+    if r:
+        return r
+
     editor_hint = wants_editor(prog, opts, ops)
     if editor_hint:
         return block(f"'{raw}' opens an editor and there is no keyboard", "INTERACTIVE", hint=editor_hint)
@@ -2463,11 +2884,6 @@ def classify_simple(c, cwd, home):
                 return block("it opens a root shell; ask for the exact command with sudo instead")
             return block("a shell without a command needs a keyboard", "INTERACTIVE")
         return result(CONFIRM, "it runs a script")
-    if PEOPLE_OWN.search(raw) or prog in ("osyr-homekey", "osyr-people-root"):
-        return block("people, their passwords and their recovery phrases are the users' own and the chat refuses them "
-                     "on purpose: tell the user to open a terminal with Super+Return and run osyr people ... there "
-                     "(a person who forgot their password chooses 'forgot password' on the login screen)",
-                     "USER_ONLY")
     if SYNC_OWN.search(raw):
         # Who is in the person's sync, its keys and its timer are theirs alone (osyr sync, in a terminal)
         return block("syncing devices is the user's own and the chat refuses it on purpose: tell the user to open a "
@@ -2929,6 +3345,11 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
     cmds, opaque, background, lines = lex(command)
     if not opaque and any(c.words and os.path.basename(c.words[0]) in CONTROL for c in cmds):
         opaque = "loops and conditions"
+    if opaque or any(c.unknown or c.opaque for c in cmds):
+        # (an account change in a line that cannot be followed: refused as such, unsure counts as yes)
+        r = account_raw(command)
+        if r:
+            return r
     if (opaque or any(c.unknown for c in cmds)) and zones.mentions_hidden(command.replace("~", home)):
         # (what a variable or a substitution ends up reading cannot be followed)
         return block("it may read a file that holds passwords or keys, or one OSYR keeps for itself; "

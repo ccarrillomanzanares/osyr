@@ -9,9 +9,9 @@
    },
    {
     "say": {
-     "en": "I cannot lock {who.login} from the chat: closing a person's account is for an administrator, in a terminal (Super+Return), and I do not run it for you. Nothing was changed: the account and its files are as they were.",
-     "es": "No puedo bloquear a {who.login} desde el chat: cerrar la cuenta de una persona es cosa de un administrador, en una terminal (Super+Return), y no la ejecuto por ti. No he cambiado nada: la cuenta y sus archivos siguen como estaban.",
-     "it": "Non posso bloccare {who.login} dalla chat: chiudere l'account di una persona spetta a un amministratore, in un terminale (Super+Return), e non lo eseguo io. Non ho cambiato nulla: l'account e i suoi file sono come prima."
+     "en": "I cannot lock {who.login} from the chat, and OSYR has no command to lock an account. What an administrator can do instead, in a terminal (Super+Return): osyr people remove {who.login}, which asks whether to keep their files (keep them, encrypted). Nothing was changed: the account and its files are as they were.",
+     "es": "No puedo bloquear a {who.login} desde el chat, y OSYR no tiene ninguna orden para bloquear una cuenta. Lo que puede hacer un administrador, en una terminal (Super+Return): osyr people remove {who.login}, que pregunta si conservar sus archivos (consérvalos, cifrados). No he cambiado nada: la cuenta y sus archivos siguen como estaban.",
+     "it": "Non posso bloccare {who.login} dalla chat, e OSYR non ha un comando per bloccare un account. Quello che può fare un amministratore, in un terminale (Super+Return): osyr people remove {who.login}, che chiede se tenere i suoi file (tienili, cifrati). Non ho cambiato nulla: l'account e i suoi file sono come prima."
     }
    }
   ]

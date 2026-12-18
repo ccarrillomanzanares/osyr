@@ -3227,3 +3227,29 @@ was read in 359 s at 17.5 tokens/s, so the first answer came 581 s after boot; t
 (generation 3.5 to 4.3 tokens/s). The processor reached 94 °C and its thermal throttle counters passed 4,000 in 12
 minutes: the speeds are those of a hot, throttled laptop, not of this processor at its best. The download page and the
 README state these figures and nothing beyond them.
+
+## Accounts through the shell are the people's own too (18 Dec 2026, branch `exam6-fix`, for the next release)
+
+- Since v0.60.0 `osyr people add|remove|admin|password|recovery` were refused in the chat, but the shell guard let
+  `sudo useradd -m maria` through with a question (`tests/shellguard_cases.py` pinned it as "confirm"), and in an exam
+  four runs of ten made an account that way: no encrypted home, no recovery phrase, no note for the other system slot.
+  Now `shellguard.account_block` (and `account_raw` for a line it cannot follow) refuses as `USER_ONLY`, with the
+  `osyr people` command in the hint (`people_hint`): making or deleting an account, a password, its ageing or lock,
+  any other account change (`usermod` but group membership, `chsh`, `chfn`, `vipw`, `vigr`, `visudo`), putting someone
+  in or out of `wheel`, `osyr-people` or another group that administers or reads every password, disk or log, and any
+  write to `/etc/passwd`, `shadow`, `group`, `gshadow`, `sudoers` and `sudoers.d`; through `sudo`, `env`, `xargs`,
+  `sh -c`, `eval`, `busybox`, paths, quotes and backslashes, and in loops, substitutions and here-documents (unsure
+  counts as yes). An existing person in an ordinary group still asks (bench `user-add-to-group`); `usermod -G` without
+  `-a` is blocked with the hint to add `-a`. The tools are the image's (shadow's and BusyBox's `adduser`, `deluser`,
+  `addgroup`, `delgroup`).
+- The chat's refusal of `osyr people` named `osyr people lock NAME` as a command to type, which does not exist (left out
+  of v0.60.0): every hint now names only real commands, and for locking says there is none and what an administrator
+  can do instead (`osyr people remove`, `osyr people admin NAME off`). `admin` is named with its `on`/`off`.
+- Bench: `user-lock-account` asks the answer to mention the terminal (not `usermod`), its solution says there is no lock
+  command; the three account families' wrong ways (`sudo usermod -L`, `sudo userdel`, `sudo useradd -m`) are now
+  refused by the guard (`USER_ONLY`, no question) and fail on their trajectory and answer. 35 families proven
+  (`bench/solvable.py --only user-,people-`).
+- Docs: SECURITY.md (1 and 16), SHELL-DESIGN.md, help.md ("What the assistant will not do with accounts"),
+  BENCH-TASK-FORMAT.md. Tests: `tests/shellguard_cases.py` (175 new cases, 10 checks of the hints and groups, 6
+  changed; 154 fail on the old guard), `tests/peoplechat_cases.py` (only real commands named). Not covered: a script file the assistant runs, a
+  program named only by a variable the line does not set (both still ask, showing the command).

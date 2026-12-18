@@ -45,7 +45,8 @@ Every shell command the assistant asks for is classified by code before it runs 
 - **ask** — it changes something, or the classifier does not understand it: the person sees the exact command and
   answers yes or no.
 - **block** — it never runs: destroying disks, changing the system itself, reading keys and passwords, deleting
-  the whole home folder, opening an administrator shell, running code straight from the network.
+  the whole home folder, opening an administrator shell, running code straight from the network, and changing
+  accounts (below).
 
 The model takes no part in the classification and cannot change it. `osyr` commands follow the same rule through
 a closed list of queries that need no question; everything else asks. Besides queries, that list holds a few commands that only change how
@@ -1610,7 +1611,24 @@ limits below.
   always one. The person types only a user name at install. People are added and removed by `osyr people` (a root
   helper called with `sudo` and the administrator's password); the assistant may only list them: the chat and the shell
   tool refuse every `osyr people` command but `list` (`add`, `remove`, `admin`, `password`, `recovery`) and the helpers (`osyr-homekey`,
-  `osyr-people-root`) by any road.
+  `osyr-people-root`) by any road. From 18 Dec 2026 the shell tool also refuses, the same way (`USER_ONLY`, with the
+  `osyr people` command for the person to type), the system's own account tools: whatever makes or deletes an
+  account (`useradd`, `adduser`, `userdel`, `deluser`, `newusers`), changes a password, its ageing or its lock
+  (`passwd`, `chpasswd`, `chage`, `usermod -L/-U/-p/-e`) or anything else of an account (`usermod -l/-d/-u/-s`,
+  `chsh`, `chfn`, `vipw`, `vigr`, `visudo`), or puts someone in or out of `wheel`, `osyr-people` or another group that
+  administers or reads every password, disk or log (`usermod -aG`, `gpasswd`, `adduser NAME GROUP`, `addgroup`,
+  `delgroup`, `groupmems`, and deleting, renaming or giving a chosen id to such a group), and any write, move, delete
+  or permission change of `/etc/passwd`, `/etc/shadow`, `/etc/group`, `/etc/gshadow`, `/etc/sudoers` or
+  `/etc/sudoers.d`. The same through `sudo`, `env`, `xargs`, `sh -c`, `eval`, `busybox`, a full path, quotes or a
+  backslash; in a line the classifier cannot follow (a loop, a substitution, a here-document) the text itself is
+  searched and unsure counts as an account change. Before, these asked a question, and in an exam four runs of ten
+  made an account with `sudo useradd -m` after the person's yes: without an encrypted home, a recovery phrase or the
+  note that keeps both system slots in step. Still asked, as before: putting an existing person in or out of an
+  ordinary group (a printer, a device: `sudo usermod -aG lp ana`, `gpasswd -a`, `adduser ana lp`). OSYR has no command
+  to lock an account; the refusal says so and names what an administrator can do instead (`osyr people remove`, which
+  can keep the files, or `osyr people admin NAME off`). Not covered: a script file the assistant runs (`bash
+  script.sh`) and a program named only by a variable the line does not set (`$CMD maria`) still ask, showing the
+  command; the shell tool is a guard against mistakes, and root still needs the administrator's password.
 - **No automatic login on an installed disk**, with one person or several: a home opens only with its person's
   password, and only the login can give it. The USB stick keeps one person and an automatic login, with a plain home.
 - **Each person's home is encrypted** with its own random 64-byte key (fscrypt, policy v2, AES-256-XTS for contents and
