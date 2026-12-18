@@ -178,6 +178,7 @@ def chat_cases(srv):
             os.environ.pop("WAYLAND_DISPLAY", None)
     check("with a screen, a window of its own runs it", out.get("code") == "WINDOW_OPEN"
           and opened and opened[0][0] == "foot" and opened[0][-3:] == ["osyr", "mail", "account"], (out, opened))
+    check("the window is not a dead --hold one", opened and "--hold" not in opened[0], opened)
     # /mail account: the same window, opened by the person's own command; /mail alone says how
     import io
     import contextlib
@@ -201,7 +202,20 @@ def chat_cases(srv):
             os.environ.pop("WAYLAND_DISPLAY", None)
     check("/mail account opens osyr mail account in a window", len(opened) == 1
           and opened[0][0] == "foot" and opened[0][-3:] == ["osyr", "mail", "account"], (opened, shown))
-    check("/mail account window stays open (--hold)", opened and "--hold" in opened[0], opened)
+    check("/mail account window stays open until Enter (not --hold: a line says how to close it)",
+          opened and "--hold" not in opened[0] and "-e" in opened[0] and opened[0][opened[0].index("-e") + 1] == "sh"
+          and ("Press Enter to close this window." in opened[0] or "Pulsa Intro para cerrar esta ventana." in opened[0]),
+          opened)
+    # the wrapper itself: the program's last message stays, the line says how to close, Enter (or EOF) ends it, in 7 languages
+    import subprocess as sp
+    for lang, word in (("en", "Press Enter"), ("es", "Pulsa Intro"), ("fr", "Entr"), ("ca", "Retorn"), ("de", "Eingabetaste"),
+                       ("it", "Invio"), ("pt", "Enter")):
+        for prog, rc in (("echo Done: saved", 0), ("echo failed; exit 1", 1)):
+            r = sp.run(chat.held_command(["sh", "-c", prog], lang), input="\n", capture_output=True, text=True, timeout=10)
+            check(f"held window {lang} rc{rc}: last message, then the close line, Enter closes",
+                  r.returncode == 0 and word in r.stdout and r.stdout.index(prog.split(";")[0][5:]) < r.stdout.index(word), r)
+    r = sp.run(chat.held_command(["sh", "-c", "exit 3"], "es"), stdin=sp.DEVNULL, capture_output=True, text=True, timeout=10)
+    check("held window: no input at all (EOF) closes too", r.returncode == 0 and "Pulsa Intro" in r.stdout, r)
     check("/mail alone only says how (no window)", len(opened) == 1 and "/mail account" in usage, (opened, usage))
     chat_source = open(chat.__file__).read()
     check("the model's prompt names /mail account and forbids webmail",
