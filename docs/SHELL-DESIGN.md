@@ -339,7 +339,7 @@ what is enforced, with the costs and what is open, is docs/SECURITY.md section 3
   `systemd-run --user --scope` puts it in `osyr-line-<random>.scope`; when it returns the chat writes `cgroup.kill`, waits
   until the scope is empty (the user manager removes it) and runs `sudo -k`, with Ctrl-C held back from before the wait
   returns. A sweep of the chat's terminal session then kills what started there during the line and is not the chat's
-  own (a leftover that moved itself out of the scope); one that cannot be killed blocks the next administrator line until
+  own nor the child of something that was in the session before (a leftover that moved itself out of the scope); one that cannot be killed blocks the next administrator line until
   it is gone. Nothing that started outside the line is touched. No scope on the image: the line is refused; elsewhere the
   older group-and-mark cleanup is used and the trace says so. Open: a leftover that leaves the scope and the session
   (`setsid`) survives without sudo's ticket but can still open the chat's terminal by path; for lines with the rights the

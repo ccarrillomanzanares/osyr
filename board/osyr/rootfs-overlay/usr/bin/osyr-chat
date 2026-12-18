@@ -1435,6 +1435,11 @@ def run_shell(command, sess, timeout=None):
             if g.get("wrapper") and not admin:
                 print(f"  {g['reason'][:1].upper()}{g['reason'][1:]}. It runs outside the chat's fence, without your "
                       f"terminal.")
+                if g.get("file_head") is not None:
+                    # (crontab FILE: what would be installed, first lines, control characters made visible)
+                    print("  The file begins:" if g["file_head"] else "  The file is empty.")
+                    for row in g["file_head"]:
+                        print(f"    {row}")
             if g.get("unsure"):
                 print("  A file name in it could not be read from the line (it is only known when it runs: "
                       + ", ".join(g["unsure"][:3]) + "). Check what it opens before you say yes.")

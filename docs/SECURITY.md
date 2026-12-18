@@ -386,16 +386,20 @@ From v0.37.0:
      (`shell.sweep`, `shell.strays`, round 7): a process is taken for a leftover only if it is in the chat's session,
      **started while the line ran** (its start time in `/proc/<pid>/stat`, from just before the line until the sweep ends),
      and is not the chat, an ancestor of it (osyr-console, the person's shell) or something the chat itself started
-     outside the line's process tree. Nothing that started at any other time is touched: a clipboard owner (`wl-copy`)
-     or a job of the shell the chat was started from stays. Leftovers are killed by pidfd and by process group; no
-     control group is frozen. One that could not be killed is remembered: **the next administrator line is refused**
-     (`ADMIN_LEFTOVER`, its pid named), and checked again each time; it clears by itself when the process is gone
-     (`shell.check_session`). The chat's own background helpers that outlive their call (`wl-copy` in the chat, in
+     outside the line's process tree, nor the child of a process that was in the session before the line (round 8: a
+     job of the person's shell that starts a child meanwhile keeps it; an orphan adopted by init shows no such parent
+     and counts). Nothing that started at any other time is touched: a clipboard owner (`wl-copy`) or a job of the
+     shell the chat was started from stays. Leftovers are killed by pidfd, and by process group only when every member
+     of the group is a leftover; no control group is frozen. One that could not be killed is remembered: **the next
+     administrator line is refused** (`ADMIN_LEFTOVER`, with its name and pid, and the model told not to stop it itself
+     but to tell the person to run `sudo kill <pid>` in a terminal of their own or restart), and checked again each
+     time; it clears by itself when the process is gone (`shell.check_session`). The chat's own background helpers that outlive their call (`wl-copy` in the chat, in
      `osyr clipboard` and in `osyr call`) start in a session of their own, so they are never in the terminal session.
      **Where no scope can be made**: on the OSYR image (`/etc/osyr/build-info`) the line is refused, before the password
      is asked (`CGROUP_UNAVAILABLE`) or, if `systemd-run` fails, after (`CGROUP_FAILED`), shown and logged; elsewhere (a
      developer's machine) it falls back to the rounds 4-5 way (group kill and the random `OSYR_LINE_ID` mark, plus the
-     same session sweep; the user manager is looked for at `$XDG_RUNTIME_DIR`, else `/run/user/<uid>`) and the trace says `cleanup: fallback`. Consequence: the settings `minutes` and `task` no longer
+     same session sweep; the user manager is looked for at `/run/user/<uid>`, else `$XDG_RUNTIME_DIR`, and only in a
+     folder the person owns that nobody else can write to) and the trace says `cleanup: fallback`. Consequence: the settings `minutes` and `task` no longer
      spare the password between two administrator shell commands (each asks again; the write and edit tools still use the
      memory); a job an administrator line leaves in the background is stopped when the line returns.
   6. **The chat is not dumpable** (`PR_SET_DUMPABLE` 0, `shell.protect_self()`, logged as `proc-peek-off`; failure is logged,
@@ -405,20 +409,25 @@ From v0.37.0:
      `shellguard.SUDO_WRAPPERS`, kept whole by `tests/shellguard_cases.py`, which reads the overlay; OSYR's `passwd`
      also calls it but never from a line: alone it is refused, `USER_ONLY`, and with any word it refuses before sudo):
      under the fence's `no_new_privs` their sudo step would fail. Since round 7 only these whole lines run without the
-     fence (`shellguard.wrapper_shape`): `crontab -l [2>/dev/null] [> or >> a plain file]`, `crontab -r`, `crontab FILE`,
-     `echo|printf LITERAL WORDS | crontab -`, the guard's own hint for adding an entry, `(crontab -l 2>/dev/null; echo
-     '...') | crontab -` (with the quoting variations of `crontab_add_line`), `crontab -l | grep -v LITERAL | crontab -`,
-     and `osyr-status` or `osyr-firstboot` alone; the command word is the bare name or `/usr/bin/<name>`, with no
-     assignment, function, alias or other program. They always ask (never "always"), saying what they do ("it shows your
-     scheduled jobs", "it changes what cron runs for you"), get the strict check of item 3, and run in a session of
-     their own, with no terminal, `/dev/null` as input and a fixed `PATH` (`shell.WRAPPER_PATH`, `BASH_FUNC_*`
-     removed). Any other line with one of these programs in command position is refused (`ALONE`); the model reads
-     "Run crontab on a line of its own, with nothing else on it."
+     fence (`shellguard.wrapper_shape`): `crontab -l [2>/dev/null|2>&1] [> or >> a plain file]`, `crontab -r`,
+     `crontab FILE`, `crontab -l | crontab -`, `echo|printf LITERAL WORDS | crontab -`, the guard's own hint for adding
+     an entry, `(crontab -l 2>/dev/null; echo '...') | crontab -` (with the quoting variations of `crontab_add_line`,
+     `@daily CMD ARGS` included), `crontab -l | grep -v|-vF|-Fv LITERAL | crontab -`, and `osyr-status` or
+     `osyr-firstboot` alone. Literals are quoted or plain words with no pattern character, and none starts with `-`; the
+     command word is the bare name or `/usr/bin/<name>`, with no assignment, function, alias or other program. They
+     always ask (never "always"), saying what they do ("it shows your scheduled jobs", "it changes what cron runs for
+     you", "it writes your scheduled jobs to FILE", "it replaces your scheduled jobs with the content of FILE", with the
+     file's first 10 lines shown, control characters made visible; a file the chat cannot read is refused), get the
+     strict check of item 3, and run in a session of their own, with no terminal, `/dev/null` as input and a fixed
+     `PATH` (`shell.WRAPPER_PATH`, `BASH_FUNC_*` removed). Any other line with one of these programs is refused
+     (`ALONE`): combined with other commands, the model reads "Run crontab on a line of its own, with nothing else on
+     it."; alone in another form (`crontab -l -u USER`), it reads the forms the chat runs (`shellguard.WRAPPER_FORMS`).
   8. **Lines that ask a program outside the fence to act** always ask, never "always", and the person reads why above the
      question (`shellguard.outside`; printed only, never sent to the model): "This starts a program outside the chat's
      fence" for `systemd-run`, `systemctl --user start|enable|...`, `swaymsg exec`, `at`, `batch`, a crontab entry,
      `gio launch`, `dbus-send`, `busctl|gdbus|qdbus call` (also `busctl --user call ... StartUnit`: the person's own
-     manager; the same call on the system bus is refused, as before); "This types keys or moves the mouse in your windows" for
+     manager; the same call on the system bus, or with `--address`, `-M`/`--machine` or `-H`/`--host`, is refused, as
+     before); "This types keys or moves the mouse in your windows" for
      `wtype`, `ydotool`, `dotool`, `xdotool`. Writes to the files read at login (`~/.bashrc`, `~/.profile`,
      `~/.config/autostart`, `~/.config/systemd/user`, sway's config...) already asked that way (`zones.login_note`).
      These reasons, like the guard's other lines shown only to the person, are in English (the chat's interface

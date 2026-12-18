@@ -3490,7 +3490,7 @@ ROUND6_WRAPPERS = [   # programs of the image that run sudo -n: confirm, never "
     ("osyr-status", ["osyr-status"]),
     # round 7: the shapes the wrapper route takes (shellguard.wrapper_shape), with a model's variations in quoting
     ("crontab -l 2>/dev/null", ["crontab"]), ("crontab -l > ~/cron.bak", ["crontab"]), ("/usr/bin/crontab -l", ["crontab"]),
-    ("crontab mycron.txt", ["crontab"]), ("printf '30 6 * * * /home/osyr/x.sh\\n' | crontab -", ["crontab"]),
+("printf '30 6 * * * /home/osyr/x.sh\\n' | crontab -", ["crontab"]),
     ("echo '30 6 * * * /home/osyr/x.sh' | crontab -", ["crontab"]),
     ("echo \"30 6 * * * /home/osyr/x.sh\" | crontab -", ["crontab"]),
     ("(crontab -l 2>/dev/null; echo \"30 6 * * * /home/osyr/x.sh\") | crontab -", ["crontab"]),
@@ -3500,6 +3500,16 @@ ROUND6_WRAPPERS = [   # programs of the image that run sudo -n: confirm, never "
     ("crontab -l | grep -v 'x.sh' | crontab -", ["crontab"]),
     ("crontab -l 2>/dev/null | grep -v -F backup.sh | crontab -", ["crontab"]),
     ("crontab -l | grep -v \"/home/osyr/x.sh\" | crontab -", ["crontab"]),
+    # round 8: the over-refusals the review found
+    ("(crontab -l 2>/dev/null; echo '@daily /home/osyr/backup.sh --full') | crontab -", ["crontab"]),
+    ("crontab -l | grep -vF 'x.sh' | crontab -", ["crontab"]), ("crontab -l | grep -Fv x.sh | crontab -", ["crontab"]),
+    ("crontab -l 2>&1", ["crontab"]), ("crontab -l | crontab -", ["crontab"]), ("crontab -l >> ~/cron.bak", ["crontab"]),
+]
+ROUND8_FORMS = [   # one of these programs alone on its line, in a form the chat does not run: the model reads the forms
+    "crontab -l -u ana", "crontab -u root -l", "osyr-status --x", "crontab -l | grep -v -f/etc/passwd | crontab -",
+    "crontab -l | grep -v -- -x | crontab -", "echo * | crontab -", "crontab -l | grep -v x* | crontab -",
+    "crontab -l && crontab -r", "crontab $f", "crontab -l > $f", "crontab /dev/stdin", "printf -- '-x' | crontab -",
+    "crontab missing-file.txt",
 ]
 ROUND7_ALONE = [   # a sudo -n program in any other line: refused, the model told to run it on a line of its own
     "./crontab -l", "/tmp/crontab -l", "PATH=~/bin:$PATH crontab -l", "crontab() { id; }; crontab",
@@ -3529,6 +3539,12 @@ ROUND7_SYSTEM_BUS = [   # the system bus's systemd (root): still refused as befo
     "busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit ss x replace",
     "sudo busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit ss x r",
     "busctl --user --system call org.freedesktop.systemd1 / x StartUnit",
+    # round 8: another bus, machine or host is not the person's own manager
+    "busctl --user --address=unix:path=/run/dbus/system_bus_socket call org.freedesktop.systemd1 / x StartUnit",
+    "busctl --user -M root@ call org.freedesktop.systemd1 / x StartUnit",
+    "busctl --user --machine=root@.host call org.freedesktop.systemd1 / x StartUnit",
+    "busctl --user -H host call org.freedesktop.systemd1 / x StartUnit",
+    "busctl --user --host=h call org.freedesktop.systemd1 / x StartUnit",
 ]
 ROUND6_NOT_OUTSIDE = [   # these only look
     "systemctl --user status foo.service", "systemctl --user list-units", "swaymsg workspace 2", "swaymsg -t get_tree",
@@ -3567,11 +3583,42 @@ def round6_cases(home):
         if r["class"] != C or r.get("wrapper") != want or rule(command, home, home) is not None:
             failed += 1
             print(f"FAIL round 6 wrapper {command!r}: {r['class']} {r.get('wrapper')} {rule(command, home, home)}")
+    forms = set(shellguard.WRAPPER_FORMS.values())
     for command in ROUND7_ALONE:
         r = classify(command, home, home)
-        if r["class"] != B or r["code"] != "ALONE" or r.get("hint") != f"Run {r['reason'].split()[0]} on a line of its own, with nothing else on it.":
+        if r["class"] != B or r["code"] != "ALONE" or not (r.get("hint") in forms or r.get("hint") ==
+                                                            f"Run {r['reason'].split()[0]} on a line of its own, with nothing else on it."):
             failed += 1
             print(f"FAIL round 7 alone {command!r}: {r['class']} {r['code']} ({r['reason']})")
+    for command in ("crontab -l; id", "crontab -l; sh ~/script.sh", "env crontab -l", "echo $(id) | crontab -"):
+        r = classify(command, home, home)
+        if r.get("hint") != "Run crontab on a line of its own, with nothing else on it.":
+            failed += 1
+            print(f"FAIL round 8 combined {command!r}: {r.get('hint')}")
+    for command in ROUND8_FORMS:
+        r = classify(command, home, home)
+        if r["class"] != B or r["code"] != "ALONE" or (r.get("hint") not in forms and "cannot be read" not in r["reason"]):
+            failed += 1
+            print(f"FAIL round 8 forms {command!r}: {r['class']} {r['code']} ({r['reason']}) {r.get('hint')}")
+    # crontab FILE: the person reads what it installs (round 8); a file the chat cannot read is refused
+    with open(os.path.join(home, "mycron.txt"), "w") as f:
+        f.write("30 6 * * * /home/osyr/x.sh\n\x1b[2Jfake\n" + "".join(f"{n} * * * * true\n" for n in range(12)))
+    r = classify("crontab mycron.txt", home, home)
+    head = r.get("file_head") or []
+    if r["class"] != C or "content of mycron.txt" not in r["reason"] or len(head) != 11 or head[1] != "^[[2Jfake" \
+            or head[-1] != "...":
+        failed += 1
+        print(f"FAIL round 8 crontab FILE: {r['class']} {r['reason']} {head}")
+    os.chmod(os.path.join(home, "mycron.txt"), 0)
+    r = classify("crontab mycron.txt", home, home)
+    os.chmod(os.path.join(home, "mycron.txt"), 0o600)
+    if os.getuid() != 0 and (r["class"] != B or "cannot be read" not in r["reason"]):
+        failed += 1
+        print(f"FAIL round 8 crontab unreadable FILE: {r['class']} {r['reason']}")
+    r = classify("crontab -l > ~/cron.bak", home, home)
+    if "writes your scheduled jobs to ~/cron.bak" not in r["reason"]:
+        failed += 1
+        print(f"FAIL round 8 crontab -l > FILE: {r['reason']}")
     for command in ROUND6_WRAPPER_STRICT:
         r = classify(command, home, home)
         if r["class"] != B:
@@ -3976,7 +4023,7 @@ def main():
             print(f"FAIL account hint {command!r}: {r['code']} {hint!r}")
     total = (len(REDIRECTS) + len(CASES) + len(REVIEW) + len(ROUND2) + len(SLOW) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
              + len(SHAPES) + len(PLACED) + (len(TERMINAL_PLAIN) + len(SUDO_STDIN)) * 4 + len(TERMINAL_STRICT) + len(SHALLOW_HOME) + len(KEPT_WITH_RIGHTS) + len(TERMINAL_KEPT) + len(TERMINAL_CWD) + more
-             + len(ROUND6_BLOCKED) * 2 + len(ROUND6_UNSURE) + len(ROUND6_SURE) + len(ROUND6_WRAPPERS) + len(ROUND6_WRAPPER_STRICT) + len(ROUND7_ALONE) + len(ROUND7_SYSTEM_BUS)
+             + len(ROUND6_BLOCKED) * 2 + len(ROUND6_UNSURE) + len(ROUND6_SURE) + len(ROUND6_WRAPPERS) + len(ROUND6_WRAPPER_STRICT) + len(ROUND7_ALONE) + len(ROUND7_SYSTEM_BUS) + len(ROUND8_FORMS) + 7
              + len(ROUND6_OUTSIDE) + len(ROUND6_NOT_OUTSIDE) + len(ROUND6_LOGIN) + 2)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0

@@ -12,6 +12,7 @@ from . import security
 from . import fence
 import ctypes
 import json
+import errno
 import os
 import re
 import secrets
@@ -90,9 +91,18 @@ LEFTOVERS = {}
 
 
 def leftover_hint(pids):
-    """The result's hint for a refused administrator line (read by the model)."""
-    return (f"Not run: a program left by the previous administrator command is still running (pid "
-            f"{', '.join(str(p) for p in pids)}). Tell the user to close it or restart the computer.")
+    """The result's hint for a refused administrator line (read by the model): the program's name and pid."""
+    return (f"Not run: a program left by the previous administrator command is still running ({_named(pids)}). "
+            + LEFTOVER_ADVICE.format(pid=" ".join(str(p) for p in pids)))
+
+
+LEFTOVER_ADVICE = ("Do not try to stop it yourself; tell the user to run `sudo kill {pid}` in a terminal of their own, or "
+                   "to restart the computer.")
+
+
+def _named(pids):
+    names = {p: n for (p, _), n in LEFTOVERS.items()}
+    return ", ".join(f"{names.get(p) or _name(p)}, pid {p}" for p in pids)
 
 
 def _stat(pid):
@@ -175,13 +185,39 @@ def strays(window, line_pid, table=None, keep=None):
     """The pids in the chat's session that started while the administrator line ran (window: (first, last) start times,
     now_ticks(); `last` None while the cleanup still runs) and are not the chat's own (protected()). Nothing that
     started at any other time is ever one: a helper the chat or the person's shell left in the session (wl-copy keeping
-    the clipboard, a job of the shell) stays. A process leaves the session only with setsid, which also takes its
-    controlling terminal away, and with it sudo's ticket (sudo keeps it per terminal and session)."""
+    the clipboard, a job of the shell) stays. Nor is a process whose parents, in the session, lead to one that was
+    there before the line and is not an ancestor of the chat: a job of the person's shell that starts a child while the
+    line runs (round 8). An orphan handed to init or a subreaper shows no such parent: if it started during the line it
+    is one. A process leaves the session only with setsid, which also takes its controlling terminal away, and with it
+    sudo's ticket (sudo keeps it per terminal and session)."""
     table = _table() if table is None else table
     keep = protected(table, line_pid) if keep is None else keep
     sid, (first, last) = os.getsid(0), window
+    ancestors = _ancestors(table) if 1 in table else set(ANCESTORS)
+
+    def info(pid):
+        return table.get(pid) or _stat(pid)
+
+    def theirs(pid):
+        """Does this process descend, within the session, from one that was there before the line (not an ancestor of
+        the chat's, not the line's)?"""
+        seen = set()
+        p = info(pid)[0]
+        while p > 1 and p not in seen:
+            seen.add(p)
+            if p == line_pid or p in ancestors:
+                return False
+            st = info(p)
+            if not st or st[2] != sid:
+                return False
+            if st[4] < first:
+                return True
+            p = st[0]
+        return False
+
     return sorted(pid for pid, s in table.items()
-                  if s[2] == sid and pid not in keep and pid != line_pid and first <= s[4] and (last is None or s[4] <= last))
+                  if s[2] == sid and pid not in keep and pid != line_pid and first <= s[4]
+                  and (last is None or s[4] <= last) and not theirs(pid))
 
 
 def _kill_exact(pid, start):
@@ -239,13 +275,21 @@ def sweep(window, line_pid=0, passes=60):
                 break
             continue
         quiet = 0
-        groups = {full[x][1] for x in kept if x in full} | {_stat(me)[1] if _stat(me) else 0}
+        # (a group is killed whole only when every process of it is a stray: never a job's leader that was there before)
+        stray_set = set(now)
+        members = {}
+        for t in (full, table):
+            for x, st in t.items():
+                if st[2] == os.getsid(0):
+                    members.setdefault(st[1], set()).add(x)
+        mine_group = _stat(me)[1] if _stat(me) else 0
         for pid in now:
             if pid not in found:
                 found.append(pid)
             seen[pid] = table[pid][4]
             pgid = table[pid][1]
-            if pgid > 1 and pgid not in groups:
+            alive_members = {x for x in members.get(pgid, ()) if _stat(x)}
+            if pgid > 1 and pgid != mine_group and alive_members <= stray_set:
                 try:
                     os.killpg(pgid, signal.SIGKILL)
                 except OSError:
@@ -315,10 +359,16 @@ def _marked(mark):
 
 
 def user_runtime():
-    """The person's runtime folder, where their user manager listens (systemd/private): $XDG_RUNTIME_DIR when it has
-    it, else /run/user/<uid> (a chat whose environment lacks it, an ssh command). None when neither has it."""
-    for d in (os.environ.get("XDG_RUNTIME_DIR") or "", f"/run/user/{os.getuid()}"):
-        if d and os.path.exists(os.path.join(d, "systemd", "private")):
+    """The person's runtime folder, where their user manager listens (systemd/private): /run/user/<uid>, else
+    $XDG_RUNTIME_DIR (a test host); only a folder the person owns that no one else can write to. None when neither."""
+    for d in (f"/run/user/{os.getuid()}", os.environ.get("XDG_RUNTIME_DIR") or ""):
+        # (round 8: the standard place first; a folder only if it is the person's own and nobody else can write in it)
+        try:
+            st = os.stat(d) if d else None
+        except OSError:
+            continue
+        if st and st.st_uid == os.getuid() and not st.st_mode & 0o022 \
+                and os.path.exists(os.path.join(d, "systemd", "private")):
             return d
     return None
 
@@ -351,6 +401,8 @@ def kill_cgroup(path, wait=5.0):
     except FileNotFoundError:
         return ""   # (already gone: empty, and removed by the manager)
     except OSError as e:
+        if e.errno == errno.ENODEV:
+            return ""   # (being removed by the manager: empty)
         return f"cgroup.kill: {e.strerror}"
     end = time.monotonic() + wait
     while True:
@@ -361,6 +413,8 @@ def kill_cgroup(path, wait=5.0):
         except FileNotFoundError:
             break
         except OSError as e:
+            if e.errno == errno.ENODEV:
+                break   # (the group was being removed by the manager: empty, gone)
             return f"cgroup.events: {e.strerror}"
         if time.monotonic() > end:
             return "the control group did not empty"
@@ -751,9 +805,9 @@ def run(command, cwd, timeout=None, admin=False, unfenced=False, wrapper=False):
         data["cwd"] = new_cwd
     hint = None
     if cleanup and cleanup.get("leftovers"):
-        hint = ("It left a program running that could not be stopped (pid "
-                + ", ".join(str(x) for x in cleanup["leftovers"]) + "): no administrator command runs until it is "
-                "gone. Tell the user.")
+        hint = ("It left a program running that could not be stopped (" + _named(cleanup["leftovers"]) + "): no "
+                "administrator command runs until it is gone. "
+                + LEFTOVER_ADVICE.format(pid=" ".join(str(x) for x in cleanup["leftovers"])))
     if cut_out or cut_err:
         data["truncated"] = True
         data["full_output"] = out_path if cut_out else err_path
