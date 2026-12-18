@@ -169,7 +169,7 @@ flowchart TB
 
 ## Requirements
 
-- To run it: a 64-bit PC with 16 GB of RAM recommended (it also runs on 8 GB, slower) and a 16 GB USB stick, or VirtualBox (or Hyper-V: experimental, not tested yet). Without AVX2 the local model is very slow: use a server model.
+- To run it: a 64-bit PC with 16 GB of RAM recommended (it also runs on 8 GB, slower) and a 16 GB USB stick, or VirtualBox (or Hyper-V: experimental, not tested yet). Without AVX2 the local model is very slow: use a server model. The first start from a USB stick is slow: on a 2019 laptop (Core i5, 16 GB) the first answer came about 10 minutes after turning it on (the screen can look idle meanwhile); later answers took 7 to 14 seconds. Other computers were not measured.
 - To build it: Linux, ~60 GB of disk, and patience (about 1 h 20 min from scratch with 16 cores; much less with ccache).
 
 ## Build and test
