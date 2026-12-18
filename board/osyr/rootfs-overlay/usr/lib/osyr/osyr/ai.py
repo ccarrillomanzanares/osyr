@@ -166,7 +166,7 @@ def local_only(p=None):
     only. The chat's strictly_local() adds that it is not on a fallback; the dot and every "stays on this computer"
     sentence need this, so they cannot disagree."""
     p = p or provider()
-    return bool(p.get("local", True)) and second() is None
+    return bool(p["local"]) and second() is None   # (no default: a provider without the key is not called local)
 
 
 def dot_tone(kind, up=True, local_only=True):
