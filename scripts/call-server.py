@@ -173,6 +173,35 @@ LIM_REQUESTS = (600, 60)
 HEX32, HEX64 = re.compile(r"[0-9a-f]{32}"), re.compile(r"[0-9a-f]{64}")
 POW_RE = re.compile(r"[\x21-\x7e]{1,32}")
 B64_RE = re.compile(r"[A-Za-z0-9+/_=-]{1,%d}" % MAX_BLOB)
+# How deep a request's JSON may nest. Python before 3.14 parses deep nesting in C and, in a request thread's 512 KiB
+# stack (make_server), "[" * 15000 crashed the whole process with a segmentation fault before any RecursionError
+# (Python 3.12 of the night test's machine, 18 Dec 2026; 3.14 raises the error). Every request is a flat object.
+MAX_DEPTH = 32
+_JSON_OPEN, _JSON_CLOSE = frozenset(b"[{"), frozenset(b"]}")
+
+
+def json_depth(raw):
+    """The deepest nesting of [ and { in a JSON text, outside its strings."""
+    depth = deepest = 0
+    in_str = esc = False
+    for c in raw:
+        if in_str:
+            if esc:
+                esc = False
+            elif c == 0x5c:      # backslash
+                esc = True
+            elif c == 0x22:      # "
+                in_str = False
+        elif c == 0x22:
+            in_str = True
+        elif c in _JSON_OPEN:
+            depth += 1
+            deepest = max(deepest, depth)
+            if deepest > MAX_DEPTH:
+                break
+        elif c in _JSON_CLOSE:
+            depth -= 1
+    return deepest
 
 
 def bucket(address):
@@ -1688,7 +1717,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(raw) != int(cl):
             return self.refuse(400, "body truncated")
         try:
-            d = json.loads(raw)
+            d = json.loads(raw) if json_depth(raw) <= MAX_DEPTH else None
         except (ValueError, RecursionError):
             d = None
         if not isinstance(d, dict):

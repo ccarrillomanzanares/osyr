@@ -306,6 +306,10 @@ def main():
     for name, kw in cases:
         st, r = post(srv, kw.get("body"), raw=kw.get("raw"))
         check("malformed: " + name, st == 400, (st, r))
+    # (deep nesting is refused before it is parsed: Python 3.12 crashed in a 512 KiB thread on "[" * 15000)
+    check("json depth", S.json_depth(b'{"a": "[[[[{{"}') == 1 and S.json_depth(b'{"a": [{"b": "\\"]"}]}') == 3
+          and S.json_depth(b"[" * 15000) == S.MAX_DEPTH + 1 and S.json_depth(b"{}") == 1 and S.json_depth(b"") == 0,
+          [S.json_depth(x) for x in (b'{"a": "[[[[{{"}', b'{"a": [{"b": "\\"]"}]}', b"[" * 15000)])
     st, r = post(srv, None, raw=json.dumps({"op": "room.send", "room": "a" * 32, "side": "a", "cap": "0" * 32,
                                             "seq": 0, "blob": "A" * 8192}))
     check("blob of exactly 8192 accepted shape", st == 200 and r == {"r": "gone"}, (st, r))
