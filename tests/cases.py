@@ -7,9 +7,10 @@ Runs each suite as its own process (a few at a time), and prints the ones that f
 said, the ones that took too long, and one line for the rest. NAME is a suite without its ending
 (`tests/cases.py agent turn bench`); without names, all of them. Exit 1 when one fails or runs out of time.
 
-tests/run.py (`make test`) runs the image's tests, and of these suites only the ones its native phase lists; the
-rest were run by hand, one by one, and a suite nobody thought of was not run: tests/sandbox_cases.py's help search
-failed for a day without anybody seeing it (12 Dec 2026). Before a merge into main: this, whole.
+tests/run.py (`make test`) runs the image's tests, and in its native phase all of these suites too, a few at a time,
+with the image's libcrypto (since 18 Dec 2026; before 12 Dec only the ones it listed, and a suite nobody thought of
+was not run: tests/sandbox_cases.py's help search failed for a day without anybody seeing it). Before a merge into
+main: this, whole.
 
 A work tree without a build of its own uses the image root of the main one for the suites that start a test
 session (OSYR_SANDBOX_ROOT, as bench/dryrun.py does); a suite that needs something this machine lacks says so

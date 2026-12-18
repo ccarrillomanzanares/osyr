@@ -203,6 +203,71 @@ def pty_run(argv, env, script, timeout=600):
     return ok, re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.decode(errors="replace"))
 
 
+# --- The *_cases.py suites ---------------------------------------------------------------
+
+SUITE_TIMEOUT = {"brief_cases": 600, "callprivate_cases": 300, "mailring_cases": 300, "callgroup_cases": 300}
+
+
+def image_libcrypto(tmp):
+    """A folder with the image's libcrypto and libssl only, for LD_LIBRARY_PATH: the suites' Python finds the
+    OpenSSL the image ships (3.6: ML-KEM-768 for the sync and the calls, Argon2 for the vault and the home key),
+    not this machine's (Ubuntu 24.04 has 3.0: 26 checks of the night test of 18 Dec 2026 failed for that alone).
+    None when the image has no libcrypto."""
+    d = os.path.join(tmp, "image-libcrypto")
+    os.makedirs(d, exist_ok=True)
+    for name in ("libcrypto.so.3", "libssl.so.3"):
+        src = os.path.join(TARGET, "usr", "lib", name)
+        if not os.path.exists(src):
+            return None
+        if not os.path.lexists(os.path.join(d, name)):
+            os.symlink(src, os.path.join(d, name))
+    return d
+
+
+def run_suite(path, env):
+    """(name, CompletedProcess or None when it ran out of time, seconds). Each in its own process group: the
+    sessions and servers a suite started go with it when it is stopped."""
+    suite = os.path.basename(path)[:-3]
+    start = time.time()
+    p = subprocess.Popen(["python3", "-B", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         stdin=subprocess.DEVNULL, text=True, errors="replace", env=env, start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=SUITE_TIMEOUT.get(suite, 1800))
+        return suite, subprocess.CompletedProcess(p.args, p.returncode, out, err), time.time() - start
+    except subprocess.TimeoutExpired:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(p.pid, sig)
+            except OSError:
+                pass
+            try:
+                p.communicate(timeout=20)
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        return suite, None, time.time() - start
+
+
+def suites(tmp):
+    from concurrent.futures import ThreadPoolExecutor
+    env = dict(os.environ)
+    libs = image_libcrypto(tmp)
+    if libs:
+        env["LD_LIBRARY_PATH"] = libs + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
+    paths = sorted(glob.glob(f"{ROOT}/tests/*_cases.py"))
+    jobs = int(os.environ.get("OSYR_TEST_JOBS") or max(2, min(6, (os.cpu_count() or 4) // 2)))
+    started = time.time()
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for suite, p, seconds in pool.map(lambda path: run_suite(path, env), paths):
+            name = suite.replace("_", "-")
+            if p is None:
+                report(name, False, f"no end after {SUITE_TIMEOUT.get(suite, 1800) // 60} minutes")
+            else:
+                report(name, p.returncode == 0, cases_detail(p) + f" ({seconds:.0f} s)")
+    say(f"({len(paths)} suites, {jobs} at a time: {time.time() - started:.0f} s)")
+
+
+
 # --- Native phase -----------------------------------------------------------------------
 
 def native():
@@ -287,148 +352,16 @@ def native():
         report("files-read-by-name", "4471" in got.get("data", {}).get("text", ""), str(got)[:200])
         report("files-read-several", osyr_json("files", "read", "twice.txt").get("code") == "FILES_SEVERAL")
 
-        # Shell tool: the classifier's table, then the agent with the real model: a read
-        # (no question), a change (asks; "a" saves the permission) and the saved rule
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/shellguard_cases.py"], capture_output=True, text=True)
-        report("shellguard-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/edits_cases.py"], capture_output=True, text=True)
-        report("edits-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/archive_cases.py"], capture_output=True, text=True)
-        report("archive-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/zones_cases.py"], capture_output=True, text=True)
-        report("zones-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/turn_cases.py"], capture_output=True, text=True)
-        report("turn-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/chat_input_cases.py"], capture_output=True, text=True)
-        report("chat-input-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/box_cases.py"], capture_output=True, text=True)
-        report("box-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/image_cases.py"], capture_output=True, text=True)
-        report("image-cases", p.returncode == 0, cases_detail(p))
-        # The build's own guards (post-build.sh's FTS5 and uaccess checks, per-package-stale.py) on fake trees
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/buildchecks_cases.py"], capture_output=True, text=True)
-        report("buildchecks-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/update_cases.py"], capture_output=True, text=True)
-        report("update-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/install_cases.py"], capture_output=True, text=True)
-        report("install-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/doc_cases.py"], capture_output=True, text=True)
-        report("doc-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/version_cases.py"], capture_output=True, text=True)
-        report("version-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/advise_cases.py"], capture_output=True, text=True)
-        report("advise-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/print_cases.py"], capture_output=True, text=True)
-        report("print-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/pdf_cases.py"], capture_output=True, text=True)
-        report("pdf-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/models_cases.py"], capture_output=True, text=True)
-        report("models-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/provider_cases.py"], capture_output=True, text=True)
-        report("provider-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sandbox_cases.py"], capture_output=True, text=True)
-        report("sandbox-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bench_cases.py"], capture_output=True, text=True)
-        report("bench-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/security_cases.py"], capture_output=True, text=True)
-        report("security-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/memory_cases.py"], capture_output=True, text=True)
-        report("memory-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/falken_cases.py"], capture_output=True, text=True)
-        report("falken-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/idle_cases.py"], capture_output=True, text=True)
-        report("idle-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sleeplock_cases.py"], capture_output=True, text=True)
-        report("sleeplock-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/wififind_cases.py"], capture_output=True, text=True)
-        report("wififind-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/settings_cases.py"], capture_output=True, text=True)
-        report("settings-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/diag_cases.py"], capture_output=True, text=True)
-        report("diag-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/trace_cases.py"], capture_output=True, text=True)
-        report("trace-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/privatenames_cases.py"], capture_output=True, text=True)
-        report("privatenames-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/clipboard_cases.py"], capture_output=True, text=True)
-        report("clipboard-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/inputrc_cases.py"], capture_output=True, text=True)
-        report("inputrc-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/factory_cases.py"], capture_output=True, text=True)
-        report("factory-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/growroot_cases.py"], capture_output=True, text=True)
-        report("growroot-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/notify_cases.py"], capture_output=True, text=True)
-        report("notify-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/routine_cases.py"], capture_output=True, text=True)
-        report("routine-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/brief_cases.py"], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=600)
-        report("brief-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/schedule_cases.py"], capture_output=True, text=True)
-        report("schedule-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/screenrec_cases.py"], capture_output=True, text=True)
-        report("screenrec-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/bt_cases.py"], capture_output=True, text=True)
-        report("bt-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/call_cases.py"], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL)
-        report("call-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/callprivate_cases.py"], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=300)
-        report("callprivate-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/mailring_cases.py"], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=300)
-        report("mailring-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/callgroup_cases.py"], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=300)
-        report("callgroup-cases", p.returncode == 0, cases_detail(p))
+        # Every tests/*_cases.py (the suites that need no model and no VM: tests/cases.py runs the same ones before a
+        # merge), a few at a time. One after another they had grown to 47 minutes of the night test's 75 and the
+        # vm phase never ran (18 Dec 2026); they run side by side before every merge already.
+        suites(tmp)
         # (against a real baresip when OSYR_TEST_BARESIP names a build; skipped, and passing, without one)
         p = subprocess.run(["python3", "-B", f"{ROOT}/tests/call_baresip_real.py"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, timeout=120)
         report("call-real", p.returncode == 0, (p.stdout + p.stderr).strip()[-300:])
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/display_cases.py"], capture_output=True, text=True)
-        report("display-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/a11y_cases.py"], capture_output=True, text=True)
-        report("a11y-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/backup_cases.py"], capture_output=True, text=True)
-        report("backup-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/share_cases.py"], capture_output=True, text=True)
-        report("share-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/boxchat_cases.py"], capture_output=True, text=True)
-        report("boxchat-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_crypto_cases.py"], capture_output=True, text=True)
-        report("sync-crypto-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_pq_cases.py"], capture_output=True, text=True)
-        report("sync-pq-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_server_cases.py"], capture_output=True, text=True)
-        report("sync-server-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_engine_cases.py"], capture_output=True, text=True)
-        report("sync-engine-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/sync_e2e_cases.py"], capture_output=True, text=True)
-        report("sync-e2e-cases", p.returncode == 0, cases_detail(p))
-        # The camera: photos asked every time, the bar's ● CAM from every open of a camera node, the browser's
-        # question per site (tests/camera_cases.py: a pretend /dev and /sys, no camera opened)
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/camera_cases.py"], capture_output=True, text=True)
-        report("camera-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/passwords_cases.py"], capture_output=True, text=True)
-        report("passwords-cases", p.returncode == 0, cases_detail(p))
-        p = subprocess.run(["python3", "-B", f"{ROOT}/tests/passwords_kdbx_cases.py"], capture_output=True, text=True)
-        report("passwords-kdbx-cases", p.returncode == 0, cases_detail(p))
-        # Every other tests/*_cases.py, so that a suite nobody wrote into this list still runs (12 Dec 2026: 51 of
-        # the 106 suites were in no list, and one had failed for days without a run saying so). tests/cases.py
-        # runs them all without the image, a few at a time.
-        with open(__file__) as f:
-            listed = set(re.findall(r"tests/(\w+_cases)\.py", f.read()))
-        for path in sorted(glob.glob(f"{ROOT}/tests/*_cases.py")):
-            suite = os.path.basename(path)[:-3]
-            if suite in listed:
-                continue
-            try:
-                p = subprocess.run(["python3", "-B", path], capture_output=True, text=True, timeout=1800)
-                report(suite.replace("_", "-"), p.returncode == 0, cases_detail(p))
-            except subprocess.TimeoutExpired:
-                report(suite.replace("_", "-"), False, "no end after 30 minutes")
+        # Then the shell tool with the real model: a read (no question), a change (asks; "a" saves the permission)
+        # and the saved rule
         os.makedirs(f"{tmp}/work")
         ok, out = pty_run(chat, chat_env, [
             (rb"> $", "How much free space is left on the disk? Use the shell tool."),
