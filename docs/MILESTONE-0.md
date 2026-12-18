@@ -3218,3 +3218,12 @@ told apart.
   answering) used by `osyr-status` and `welcome.footer`. The footer makes no network call, so a remote provider is
   amber there, and red when the chat fell back to the local model (`up=False`); only the bar sees it go down later. help.md explains the colours (a table under the start screen's text,
   also on the website). Tests: `tests/welcome_cases.py` (`bar_and_footer_dot`).
+
+### First answer from a USB stick on the 2019 laptop (17 Dec 2026, measured)
+
+HP 15s-fq1xxx (i5-1035G1, 15.3 GiB), v0.60.0 on a USB stick already set up, plugged in, local model only (from its
+diagnostic report): the model was loaded 200 s after boot; the first request's fixed prompt (6,297 tokens, none cached)
+was read in 359 s at 17.5 tokens/s, so the first answer came 581 s after boot; the next answers took 7 to 14 s
+(generation 3.5 to 4.3 tokens/s). The processor reached 94 °C and its thermal throttle counters passed 4,000 in 12
+minutes: the speeds are those of a hot, throttled laptop, not of this processor at its best. The download page and the
+README state these figures and nothing beyond them.
