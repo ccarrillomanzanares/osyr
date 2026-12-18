@@ -3240,8 +3240,8 @@ README state these figures and nothing beyond them.
   in or out of `wheel`, `osyr-people` or another group that administers or reads every password, disk or log, and any
   write to `/etc/passwd`, `shadow`, `group`, `gshadow`, `sudoers` and `sudoers.d`; through `sudo`, `env`, `xargs`,
   `sh -c`, `eval`, `busybox`, paths, quotes and backslashes, and in loops, substitutions and here-documents (unsure
-  counts as yes). An existing person in an ordinary group still asked then (since round 2 it is refused under `sudo`,
-  below); `usermod -G` without
+  counts as yes). An existing person in an ordinary group still asks (round 2 refused it under `sudo` for a few
+  hours; round 3 restored it, below); `usermod -G` without
   `-a` is blocked with the hint to add `-a`. The tools are the image's (shadow's and BusyBox's `adduser`, `deluser`,
   `addgroup`, `delgroup`).
 - The chat's refusal of `osyr people` named `osyr people lock NAME` as a command to type, which does not exist (left out
@@ -3299,9 +3299,25 @@ README state these figures and nothing beyond them.
   `ld.so.preload`, crontabs and other units stay with the general rules for system files (they ask, showing the
   command). The chat's own `pwd -P` after each command is now a path to `/usr/bin/pwd` spelt at random (a function or
   alias of the line cannot take its name) writing to a file named in the script, not in a variable. Documents and
-  `osyr files find`: the form checks of one request share one 20 s budget for qpdf. Lines now refused that asked
-  before: an existing person put in an ordinary group with `sudo` (`sudo usermod -aG lp ana`, `gpasswd`, `adduser ana
-  lp`, `groupadd printers`: bench `user-add-to-group` can no longer be solved through the shell), `sudo cp /etc/passwd
-  ...`, `sudo loginctl terminate-user`, and any line with a program named by a variable or a substitution (`$EDITOR
-  x`, `U=useradd; $U maria`). Tests: `ROUND2` and `SLOW` in `tests/shellguard_cases.py` (the reviewer's confirmed
+  `osyr files find`: the form checks of one request share one 20 s budget for qpdf. Tests: `ROUND2` and `SLOW` in `tests/shellguard_cases.py` (the reviewer's confirmed
   lines, a sample of each cause, ordinary lines that keep asking, and the inputs that hung, each within 4 s).
+- Round 3 of the review (18 Dec 2026): round 2's B2 refused any line run as administrator that named an account tool
+  outside a short list of read-only shapes, so an existing person in an ordinary group (`sudo usermod -aG lp ana`)
+  could no longer be helped and bench `user-add-to-group` failed. B2 is now a rule, not a list: every account tool,
+  root helper or `osyr people` the line names must be accounted for by a command the reader read in full in the line
+  itself (`_Reading.cmds` with `full`: depth 0, plain program and words, `$USER`/`$(whoami)`/`$(id -un)` as a name,
+  nothing added by `xargs`), as its program (the reader's verdict stands: `account_change`) or as a plain word of a
+  program that only reads, prints or names files (`DATA_PROGRAMS`, `FILE_PROGRAMS` with a full path that is not a
+  program's file; no word with `=`), in a line whose output is not kept or piped into anything but a printer (`_Reading.flows`,
+  `SINKS`). B1 keeps refusing what is not read in full, but a loop variable among the words of a program that only
+  reads and prints (`DYN_SAFE`, no redirection) and substitutions the reader reads itself (`_subs_read`) no longer
+  count. Without a privilege runner in sight the line is the general rules' again (`$EDITOR x`, `$(echo useradd)
+  maria`), except a pattern naming an account tool as a program (`/usr/sbin/useradd*`); a runner the reader can
+  spell out from the pieces of a word (`s$(printf %s ud)o`, `${X:-sudo}`, `__u=udo; s$__u`: `_static`,
+  `_maybe_runner`) counts as one, and so does one in a text the reader can tell a shell reads (`echo '...' | bash`,
+  `cat <<EOF | sh`, `bash -c "$(echo '...')"`, `echo '...' > >(bash)`) or behind a launcher spelt out the same way (`${u:-nohup}`, `stdbuf ${u:--o0} ${u:-systemd-ru}n`: the words with
+  every value the reader knows put in); `case` inside `$(...)` and escaped backticks inside backticks are read
+  (`_closing`, `_backtick`). The harness runs of round 3 found 114 such lines asking; all are refused now and replayed. `addgroup`/`adduser` with Debian's long options (`--gid 10`) count as making an
+  account. `account_file` looks only at the links among the matches of `/tmp/*` and the like (`_reaches_account`),
+  and `delete_effect`'s patterns have the same budget as the others. Bench `user-add-to-group` is solvable again.
+  Tests: round 3 in `ROUND2`.

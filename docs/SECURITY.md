@@ -903,7 +903,8 @@ account. What protects what:
   question names the person in their own words and only the person sees it), or the person's key in the call window.
   The assistant sees counts only: never the link, a ticket, the code, or the names people give. `join` asks its own
   question (the link comes from the clipboard), refuses a link passed in the chat or a copy the assistant made (the
-  chat's clipboard tool marks its copies; the shell guard refuses `wl-copy`), and starts with the microphone off. Always through the relay (`TransportPolicy::Relay`, no STUN server asked); a removed or leaving
+  chat's clipboard tool marks its copies; the shell guard refuses `wl-copy`), and starts with the microphone off.
+  Always through the relay (`TransportPolicy::Relay`, no STUN server asked); a removed or leaving
   member's key is never used again: nothing is sent until the new key, and 10 s without it ends the call. The browser
   page does the same: relay only (`iceTransportPolicy: 'relay'` with `turn.cred`; no relay on the server means no
   call, never a direct fallback), so a link guest never sees a member's address nor a member a guest's; the names
@@ -1507,7 +1508,8 @@ each with an id, a title, the value expected and the value found. The assistant 
 - **What it found, and what was done about it (13 Dec 2026).** `nullok` in `/etc/pam.d/sshd` (Buildroot's own file, from
   openssh's `contrib/sshd.pam.generic`: an account with an empty password could log in over ssh): the overlay has its own
   `etc/pam.d/sshd`, the same without `nullok`; the package's `/usr/lib/pam.d/login` also has it but `/etc/pam.d/login`
-  replaces it. OSYR's own folders in the home (`~/.config/osyr`, `~/.local/share/osyr`, `~/.local/state/osyr`, and Falken's `~/.local/share/falken` and `~/.local/state/falken`, which are only closed) are made 0700
+  replaces it. OSYR's own folders in the home (`~/.config/osyr`, `~/.local/share/osyr`, `~/.local/state/osyr`, and
+  Falken's `~/.local/share/falken` and `~/.local/state/falken`, which are only closed) are made 0700
   by the modules that write there (`osyr/ownfolders.py`) and closed again at each start by `osyr-getty`; the home was
   already 0700, so this is a second lock.
 - **It changes nothing and asks for nothing.** It runs as the person; `sudo osyr security status` reads a few places
@@ -1630,16 +1632,21 @@ limits below.
   here-documents, function and `coproc` bodies), takes off `sudo` and the other launchers on the image with the option
   grammar of their own versions (getopt's abbreviations and optional values included), and looks inside `sh -c`,
   `<(echo ...)`, `watch`, `find -exec`, `xargs`, aliases, awk's `system()` and pipes, git's and man's pager and
-  interpreter code that writes or runs. Then a backstop that fails closed (`shellguard.backstop`): in a line where
-  anything runs as administrator (a privilege runner anywhere in it, even in quotes or a here-document; a program
-  whose name is only known when the line runs; a shell reading its commands from its input), every command must have
-  been read to a plain program and plain words, or the line is refused (`BLOCKED`, write it plainly: a variable or a
-  substitution in a program's place, a write target or a command run as administrator, a loop, a function, an alias,
-  `eval`, a launcher option not in the grammar, `sudo -E` with a pager or editor set, nesting deeper than 8...); and
-  if it names an account tool, a root helper or `osyr people` anywhere, it is refused (`USER_ONLY`) unless every
-  command only reads (`cat /etc/passwd`, `passwd -S`, `chage -l`...). So an existing person put in an ordinary group
-  (`sudo usermod -aG lp ana`) is now typed by the person in a terminal too. The guard has a budget of its own (3 s and
-  20,000 file names a line; past that `BLOCKED`, write it more simply). Before 18 Dec all of these asked a question;
+  interpreter code that writes or runs. Then a backstop that fails closed (`shellguard.backstop`), in a line where
+  anything runs as administrator (a privilege runner anywhere in it, even in quotes or a here-document, or a program
+  word whose pieces spell one: `s$(printf %s ud)o`, `${X:-sudo}`, `s$x`, also in `echo '...' | bash` and
+  `bash -c "$(echo '...')"`). Every account tool, root helper or `osyr
+  people` the line names must be accounted for by a command the reader read in full in the line itself: as its
+  program, and then the reader's own verdict stands (an existing person put in an ordinary group, `sudo usermod -aG lp
+  ana`, still asks), or as a plain word of a program that only reads, prints or names files (`sudo grep useradd log`,
+  `sudo cp /etc/passwd /tmp/p`; a full path, not a program's own file, not a word with `=`), in a line whose output is neither kept
+  nor piped into a program that may keep or run it. Any other mention (in `sh -c`, a here-document, interpreter code,
+  a `$(...)`, a word built when the line runs, words `xargs` adds) is refused as the user's own (`USER_ONLY`).
+  Anything else not read in full under administrator is refused (`BLOCKED`, write it plainly): a variable or a
+  substitution in a program's place or a launcher's options, a word built when the line runs in a command that does
+  more than read and print, a function, an alias, `eval`, a launcher option not in the grammar, `sudo -E` with a pager
+  or editor set, arithmetic that may run a command, nesting deeper than 8... The guard has a budget of its own
+  (3 s and 20,000 file names a line; past that `BLOCKED`, write it more simply). Before 18 Dec all of these asked a question;
   in an exam four runs of ten made an account with `sudo useradd -m` after the person's yes, without an encrypted
   home, a recovery phrase or the note that keeps both system slots in step, and a differential test of the first
   version against the image's own bash and BusyBox found 3,368 account changes as administrator that only asked.
@@ -1647,7 +1654,10 @@ limits below.
   people remove`, which can keep the files, or `osyr people admin NAME off`). Not covered, and asked about with the
   command shown, as anything else run as administrator: a script file or a copied tool run as administrator in a line
   that names no account tool; code that builds names inside an interpreter the reader cannot follow, in a line with
-  no account word; and code run as root outside the list (a unit, a cron job or a profile script that runs later).
+  no account word; a privilege runner whose name comes from a file, a command's output or an encoding, in a line with no
+  runner in sight (such a line keeps the general rules' verdict); and code run as root outside the list (a unit, a cron
+  job or a profile script that runs later). Refused although harmless: under administrator, a line that keeps or pipes
+  output and names an account tool, names one in a comment, or has a substitution the reader does not take as one.
   The shell tool is a guard against mistakes, the person's question is the other layer, and root still needs the
   administrator's password.
 - **No automatic login on an installed disk**, with one person or several: a home opens only with its person's
@@ -1708,7 +1718,8 @@ limits below.
   made (useradd, userdel, gpasswd, chpasswd) and the note is deleted only once it was carried, so a power cut, a
   killed command or Ctrl-C in between is made good at the next start, before any login (Ctrl-C still carries it at
   once). If the note cannot be written (`/home` not mounted, read-only or full), removing a person and taking
-  away administration are refused; adding and password changes go on and are carried at once from memory. If both slots changed before they could agree, a merge gives a person only the rights both sides give them
+  away administration are refused; adding and password changes go on and are carried at once from memory. If both
+  slots changed before they could agree, a merge gives a person only the rights both sides give them
   (an administrator demoted on either stays demoted), but never leaves the computer without an administrator (then
   both sides' administrators stay), and keeps the password changed last (docs/MULTIUSER-PLAN.md 2.3.5).
 - **How it is checked.** `osyr security status` has checks per person (policy matches the key file, a recovery
