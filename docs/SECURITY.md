@@ -278,7 +278,20 @@ from outside that tells the program where to write, so it never decides that:
   archive (`BLOCKED`), also when the folder is new (checked before it is renamed into place). Directly in the home folder
   only names with no dot part are allowed, and a hidden folder of `~` is no destination. `zones.LOGIN` now also holds
   `.local/lib` (a `.pth` there runs on every plain python3), `.local/share/systemd`, `.local/share/dbus-1` and
-  `.config/dbus-1`. Reads over 2 MB under a tar (a huge long-name or pax header) are refused.
+  `.config/dbus-1`.
+- Tar headers are read with limits of their own (`GuardedInfo`, 18 Dec 2026, v0.64.0): a GNU long name or a pax
+  header over 2 MB is refused by its declared size before it is read, at most 4 extension headers (4 MB together) stand
+  in front of one member and a per-file pax header may not follow another, a pax header has at most 10,000 records and a
+  sparse file at most 131,072 regions. Python's `tarfile` trusted all of these: a 1 MB `.tar.gz` took 2 GB of memory to
+  list, 82 KB of chained pax headers 672 MB, a GNU sparse map 2.9 GB. Such an archive is refused with
+  `ARCHIVE_UNSAFE_NAME`. The limits are far above what GNU tar, bsdtar and Python write. A `.tar.zst` packed with a
+  window over 128 MB is refused (`ARCHIVE_UNREADABLE`, with how to repack it).
+- `list`, `test` and `extract` read in a forked child process (`in_child`: the same account and rights, no new
+  program) with an address space of 1 GiB, 600 seconds of CPU for `list` and 3,600 for `test` and `extract`, and no
+  core file; `bsdtar` inherits them. A child that runs out of memory, recurses too deep or is killed answers
+  `ARCHIVE_UNREADABLE` ("too large to read safely"), its hidden extraction folder is removed, and the trace says which
+  limit (`limit=`). Honest archives need at most about 170 MB there (a `.tar.zst` with the largest window taken).
+  Making an archive is not in a child (it reads the person's own files).
 - In the chat, listing and testing run at once; extracting and creating always ask (never "always"), and an overwrite
   asks again naming the files, with a token that covers the archive and those names. A password is never an argument or a tool
   parameter: the command answers `ARCHIVE_PASSWORD_REQUIRED`, the chat asks the person with a prompt that does not
@@ -287,7 +300,7 @@ from outside that tells the program where to write, so it never decides that:
   `ARCHIVE_ENCRYPTED_UNSUPPORTED`.
 - The trace (`tools.log`) of a run has the format, the number of entries, the bytes, the seconds, and the result
   code. Never a name, a path or a password.
-- Limits: the cap is about space, not time (a bomb that fills the cap is written and then deleted); `bsdtar` parses
+- Limits: the cap is about space; time is bounded only by the child's CPU limit (a bomb that fills the cap is written and then deleted); `bsdtar` parses
   the 7z and rar formats in C (a flaw in libarchive would be in a process of the person's own account, with no network
   needs; it is the same exposure as any file manager); extracting a very large archive on a nearly full RAM disk is refused
   rather than risked.
@@ -1233,6 +1246,13 @@ From the review of 5 Dec 2026, on the project's server:
 - The codes that pair a phone with a laptop have 8 letters.
 - A program that crashes no longer starts the system's crash reporter as administrator: it is turned off.
 - The web server's own status page is turned off, and the site is reached only through the CDN in front.
+
+Since 18 Dec 2026 (v0.64.0) the three servers in `scripts/` (`call-server.py`, `sync-server.py`, `diag-server.py`)
+decode a request body as strict UTF-8 before parsing it (`json.loads` of bytes would also take UTF-16 and UTF-32), and
+answer 400 to JSON nested too deep. The call server measures the nesting before parsing and refuses more than 32
+levels (`MAX_DEPTH`; every request is a flat object): on Python 3.12, thousands of `[` crashed the whole process
+in a request thread's small stack. The other two catch Python's `RecursionError`, which before ended the request
+without an answer.
 
 ### 12b. Sync between a person's devices ([SYNC-PROTOCOL.md](SYNC-PROTOCOL.md))
 

@@ -3185,3 +3185,26 @@ told apart.
   Memory 490 MB loaded (peak 680) against 277 MB (peak 378); load 1.4 s against 0.9 s.
 - **Tests and docs:** push to talk, meetings, problem reports, native and VM checks now run against asr-server; help.md,
   README, ARCHITECTURE, SECURITY, TRACES, MEETINGS-PLAN, MULTIUSER-PLAN and the web pages updated.
+
+## v0.64.0 (18 Dec 2026): the start screen's three cards, archives read under limits, the servers' request bodies
+
+- **Start screen** (branch `welcome-cards`, docs/LOOK-PLAN.md section 6 "The empty computer"): the `summary` screen
+  always draws its three cards, also on a new computer: TODAY ("Nothing today or tomorrow" and an example request),
+  MAIL ("Nothing new" with "Checked HH:MM", "Not checked yet", or "No mail account yet" and `/mail account`), THIS
+  COMPUTER (the assistant, `ai.assistant_label`, the same name as the bar's for a remote provider; the network,
+  `net.connection()` with a 1 s limit per question at the start screen; the battery; the version or an update). The
+  battery, `/update` and `/mail account` are never cut. Tests: `tests/welcome_cases.py`; help.md and the code guide
+  (desktop, assistant) updated.
+- **Archives** (branch `nightfix`): the image's Python gains `lzma`, `bz2` and `compression.zstd`
+  (`BR2_PACKAGE_PYTHON3_XZ`, `_BZIP2`, `_ZSTD`): since v0.47.0 every `.tar.xz`, `.tar.bz2` and `.tar.zst` was "damaged"
+  in the image and could not be made (the suites ran on the build machine's Python; `tests/vm-checks.sh` now checks the
+  modules and opens the three, made by the image's own tar, xz, bzip2 and zstd). Security: tar headers read with limits
+  (`GuardedInfo`), and `list`, `test` and `extract` in a forked child with 1 GiB of address space and a CPU limit
+  (`in_child`); details in docs/SECURITY.md section 1, "Archives". `tests/archive_cases.py` has the crafted archives.
+- **Servers** (`scripts/call-server.py`, `sync-server.py`, `diag-server.py`): request bodies decoded as strict UTF-8;
+  deep nesting refused with 400 (the call server: more than 32 levels, measured before parsing). docs/SECURITY.md
+  section 12. Only for whoever runs these servers.
+- **Tests only**: `tests/run.py` runs every `*_cases.py` suite in its native phase, several at a time (`OSYR_TEST_JOBS`,
+  else half the CPUs between 2 and 6), with the image's libcrypto through a throwaway venv when the machine's OpenSSL
+  is older than 3.5 (the product reads no variable for it; a buildcheck keeps `tests/imagecrypto` out of the image);
+  the install test primes sudo again and waits out a stalled serial line; tests that assumed the build machine fixed.

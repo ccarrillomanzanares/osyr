@@ -57,6 +57,21 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.64.0 — 2026-12-18</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>The chat's start screen now always shows its three cards, also on a new computer with nothing in it yet. <b>Today</b> shows your appointments of today and tomorrow, or "Nothing today or tomorrow" with an example of a request that adds one. <b>Mail</b> shows the new mails, or "Nothing new", and when the copy on this computer was last checked ("Checked 17:32", or "Not checked yet" if it never was); with no mail account yet it says so and shows <code>/mail account</code>, which sets one up. <b>This computer</b> names the assistant that answers, the network, the battery when there is one and the OSYR version, or an update waiting. A line that does not fit is said shorter; the battery, <code>/update</code> and <code>/mail account</code> are never cut. An outside assistant has one name on the top bar, under the prompt and on the card, its provider and model as the bar shows them (before, the line under the prompt gave only the provider's short name). "Shall I read it to you?" is asked only when there are appointments or new mail to read.</li>
+<li>The website and the README present OSYR for 16 GB computers; it also runs on 8 GB, slower.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li><code>.tar.xz</code>, <code>.tar.bz2</code> and <code>.tar.zst</code> archives can be opened and made. Since archives arrived in v0.47.0 they could not: OSYR called every one "damaged, or not an archive", and making one said "This OSYR cannot make .tar.xz files", because the image's Python lacked the xz, bzip2 and zstd modules (the tests ran on another Python). A file packed with a zstd window over 128 MB is refused with its own message; it can be packed again with a smaller one.</li>
+<li><b>Security</b>: a crafted archive could make the computer run out of memory just by being listed (a 1 MB <code>.tar.gz</code> took 2 GB), and the assistant lists and tests archives without asking. Now tar headers that no real archive needs (huge or chained long names and pax headers, sparse files in too many pieces) are refused: "The archive has headers far larger or more numerous than any real archive needs". And listing, testing and extracting, also of <code>.7z</code> and <code>.rar</code>, read the archive in a separate process limited to 1 GiB of memory and to 10 minutes (listing) or an hour (testing, extracting) of processor time; past that, the answer is "The archive is too large to read safely". Real archives need far less.</li>
+<li>For people who run OSYR's call, sync or problem-report server themselves (<code>scripts/</code>): a request must be UTF-8, and JSON nested too deep is refused with an error 400. A request of thousands of nested brackets could crash the whole call server on Python 3.12, and the other two dropped it without an answer. The computer's own OSYR is not affected.</li>
+<li>Tests only: the image tests run their suites several at a time (one by one they took 47 minutes in the night test), the install test no longer stops when the screen is slow or the test's own sudo runs out, and tests that assumed the build machine now pass on others.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.63.0 — 2026-12-17</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
