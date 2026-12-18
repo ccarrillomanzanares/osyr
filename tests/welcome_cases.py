@@ -1232,6 +1232,49 @@ def chat_run(env, script, cols=100, timeout=40):
     return ok, out.decode("utf-8", "replace")
 
 
+def chat_resize(env, first_cols, then_cols, typed=None):
+    """osyr-chat at its first prompt in `first_cols` columns, the window resized to `then_cols` (and, if `typed`, that
+    text typed before a second resize back). (the output before the resize, after it, after the second one)"""
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.environ.clear()
+        os.environ.update(env)
+        os.execvp(sys.executable, [sys.executable, "-B", CHAT])
+
+    def drain(secs, until=None):
+        got, end = b"", time.time() + secs
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], 0.1)
+            if r:
+                try:
+                    got += os.read(fd, 65536)
+                except OSError:
+                    break
+            if until and re.search(until, got):
+                break
+        return got
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, first_cols, 0, 0))
+    before = drain(30, rb"> $")
+    time.sleep(0.3)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, then_cols, 0, 0))
+    after = drain(3, rb"\x1b\[1A\r> $")
+    again = b""
+    if typed:
+        os.write(fd, typed.encode())
+        drain(1)
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, first_cols, 0, 0))
+        again = drain(2)
+    try:
+        os.kill(pid, signal.SIGKILL)   # (our own child only)
+    except OSError:
+        pass
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+    return before.decode("utf-8", "replace"), after.decode("utf-8", "replace"), again.decode("utf-8", "replace")
+
+
 def chat_cases():
     port = free_port()
     mock = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "tests", "mock_openai.py"), str(port)],
@@ -1274,6 +1317,16 @@ def chat_cases():
         # second start: the notice is not shown again (only in /help)
         ok, out = chat_run(env, [(rb"> $", "/exit")])
         check("chat-disclaimer-once", ok and "still in development" not in plain(out), plain(out)[:400])
+        # the window is made narrower while the first prompt waits (a second window opened beside it): the terminal
+        # re-wraps the long card lines drawn for the old width and they interleave, so the screen is drawn again for
+        # the new width: no line wider than the window, plain lines under SIDE_BY_SIDE, the prompt back, nothing lost
+        before, after, again = chat_resize(env, 120, 50, typed="ab")
+        check("chat-resize-before-has-boxes", "╭" in before and "HOY" in plain(before), plain(before)[-400:])
+        check("chat-resize-redraws-for-new-width", "\x1b[3J" in after and "HOY" in plain(after) and "╭" not in after
+              and all(welcome.width(x) <= 50 for x in plain(after.replace("\x1b[1A\r> ", "").replace("\x1b[H\x1b[2J\x1b[3J", "")).splitlines()),
+              plain(after)[-600:])
+        check("chat-resize-prompt-back", after.endswith("\x1b[1A\r> ") and "¿Te lo leo" in plain(after), repr(after[-120:]))
+        check("chat-resize-not-while-typing", "\x1b[3J" not in again, repr(again[-200:]))
         # 'yes' to "Shall I read it to you?": what the cards showed, in full, from the same data; no model (the
         # pretend provider's "Remote answer" never shows), always written (the voice's failure told, as answers tell it)
         for said in ("sí", "Sí, por favor, léemelo", "vale", "claro que sí"):
@@ -1401,10 +1454,40 @@ def provider_situations(cl, port):
                 p.wait()
 
 
+def every_width_every_language():
+    """Whatever the window's width at draw time, in every language and screen: nothing wider than the window (a line
+    wider is cut in pieces by the terminal's own wrapping, and the pieces of the cards interleave)."""
+    st = welcome.Style(False)
+    bad = []
+    for lang in welcome.LANGS:
+        for kind in ("summary", "greeting", "brand"):
+            for cols in range(20, 141):
+                for cards in (CARDS, {}):
+                    lines, foot, _ = welcome.screen(kind, lang, "Marta", NOW, cols, st, LOCAL, cards)
+                    if not all_fit(lines + [foot], cols):
+                        bad.append((lang, kind, cols))
+    check("every-width-every-language-fits", not bad, bad[:10])
+    # the cards stack: three side by side from SIDE_BY_SIDE, plain lines (one per card) under it
+    lines, _, _ = welcome.screen("summary", "es", "Ana", NOW, 60, st, LOCAL, CARDS)
+    check("narrow-cards-are-lines", not any("╭" in x for x in lines)
+          and sum(1 for x in lines if x.startswith(("HOY", "CORREO", "ESTE ORDENADOR"))) == 3, lines)
+    lines, _, _ = welcome.screen("summary", "es", "Ana", NOW, 120, st, LOCAL, CARDS)
+    check("wide-cards-are-boxes", sum(1 for x in lines if x.startswith("╭")) == 1 and lines.count(lines[0]) == 1)
+    # the greeting follows the local hour in every language (night is not morning)
+    for lang in welcome.LANGS:
+        night = welcome.said(welcome.part_of_day(NOW.replace(hour=22, minute=55)), lang)
+        morn = welcome.said(welcome.part_of_day(NOW.replace(hour=9)), lang)
+        check(f"greeting-{lang}-22h55-is-evening", night == welcome.TEXTS[lang]["evening"] and night != morn, night)
+    check("greeting-es-night", welcome.said(welcome.part_of_day(NOW.replace(hour=22, minute=55)), "es")
+          == "Buenas noches" and welcome.said(welcome.part_of_day(NOW.replace(hour=15)), "es") == "Buenas tardes"
+          and welcome.said(welcome.part_of_day(NOW.replace(hour=5)), "es") == "Buenos días")
+
+
 def main():
     settings()
     carried()
     widths()
+    every_width_every_language()
     summary_layouts()
     cards_present_absent()
     other_screens()

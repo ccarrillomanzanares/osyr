@@ -230,6 +230,11 @@ provider the chat may send a conversation out, so nothing is claimed; the footer
   combining marks none, an emoji with VS16 two, a ZWJ sequence one emoji; `cut` never splits them), so borders stay straight with any name or title; the block is at most 120 columns wide. From 70
   columns the cards are boxes side by side; narrower, one plain line each ("TODAY  19:30 Dinner · Tomorrow 9:00
   Dentist"). The chips wrap and become plain lines under 30 columns; the block letters become "O S Y R" under 30.
+  The layout is worked out for the width at draw time. If the window is resized while the first, empty prompt waits
+  (nothing typed, no message sent, nothing else written at the start), the chat clears the screen and draws the start
+  screen again for the new width (`on_resize` in osyr-chat, SIGWINCH): the terminal re-wraps the old long lines on a
+  resize and the pieces of the three cards interleave. Not done while typing, while an answer streams or after the
+  first message. The cards are not read again (a mail account saved meanwhile shows at the next chat).
 - **Colours** (`welcome.Style`): dark and light take the accent as a 24-bit colour (foot) for the labels and the
   letters, the terminal's grey (colour 8) for the borders, dim for secondary text, the terminal's green for the dot;
   high contrast uses no dim and no grey, only bold and the terminal's own colours; classic uses bold and dim of its green

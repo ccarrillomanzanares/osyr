@@ -1674,6 +1674,23 @@ def kept_for_later(parsed, text, sess):
                                 getattr(parsed, "when", None), sess)
 
 
+CLOSE_LINE = {
+    "en": "Press Enter to close this window.", "es": "Pulsa Intro para cerrar esta ventana.",
+    "fr": "Appuie sur Entrée pour fermer cette fenêtre.", "ca": "Prem Retorn per tancar aquesta finestra.",
+    "de": "Drücke die Eingabetaste, um dieses Fenster zu schließen.",
+    "it": "Premi Invio per chiudere questa finestra.", "pt": "Prime Enter para fechar esta janela.",
+}
+
+
+def held_command(argv, lang="en"):
+    """A program in a window of its own that does not vanish when it ends (foot closes the window at once) and does
+    not stay dead either (foot --hold: nothing says how to close it): when the program ends, whatever the way
+    (saved, cancelled, failed), the last message stays, a line says to press Enter, and Enter closes the window.
+    Ctrl-C there does not close it: only Enter (or Ctrl-D)."""
+    line = CLOSE_LINE.get(lang[:2], CLOSE_LINE["en"])
+    return ["sh", "-c", '"$@"; trap "" INT; printf "\\n%s " "$0"; read _; :', line, *argv]
+
+
 def mail_account_window():
     """`osyr mail account` is the person's alone: the password is typed in a terminal window of its
     own, which the model never reads; the chat only opens it (MAIL-PLAN 2)."""
@@ -1681,8 +1698,9 @@ def mail_account_window():
     if os.environ.get("WAYLAND_DISPLAY") and shutil.which("foot"):
         try:
             from osyr import a11y  # (the system's settings, and the person's contrast and font size)
-            subprocess.Popen([*a11y.foot_command(), "--hold", "--title", "Mail account", "-e",
-                              "osyr", "mail", "account"], start_new_session=True, stdin=subprocess.DEVNULL,
+            subprocess.Popen([*a11y.foot_command(), "--title", "Mail account", "-e", *held_command(
+                              ["osyr", "mail", "account"], typed_language())],
+                             start_new_session=True, stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
@@ -3083,6 +3101,41 @@ def voice_gone():
 # --- The start screen (osyr/welcome.py; docs/LOOK-PLAN.md "The chat's start screen") -----------------------------------
 
 FOOTER = []     # the start screen's last line, shown under the first prompt (then cleared)
+REDRAW = {}     # how to draw the start screen again if the window is resized at the first, empty prompt
+EXTRA = [False]  # something else was written to the screen at the start (a notice, the news): a redraw would lose it
+
+
+def start_extra():
+    EXTRA[0] = True
+    REDRAW["ok"] = False
+
+
+def welcome_draw(cols):
+    """The start screen's lines for `cols` columns now (from what show_welcome gathered), and its footer."""
+    kind, lang, provider, got, style = REDRAW["args"]
+    lines, foot, _offered = welcome.screen(kind, lang, welcome.display_name(), datetime.datetime.now(), cols, style,
+                                           provider, got, welcome.home_encrypted() if kind == "brand" else False,
+                                           strictly_local(),
+                                           up=False if LOCAL_FALLBACK[0] else (None if provider["local"] else True),
+                                           second=provider["local"] and not LOCAL_FALLBACK[0]
+                                           and not aiconf.local_only())
+    return style.keep("\n".join(lines) + "\n\n", clean), style.keep(foot, clean)
+
+
+def on_resize(signum=None, frame=None):
+    """The window changed size while the first, empty prompt waits (nothing typed, no message sent, nothing else
+    on the screen): the terminal has re-wrapped the lines drawn for the old width (long lines of the cards come
+    out cut in pieces that interleave), so the start screen is cleared and drawn again for the new width. Never
+    while a line is being typed, an answer streams or after the first message."""
+    try:
+        if not (REDRAW.get("ok") and REDRAW.get("live") and WAITING_INPUT and chatline.enabled()
+                and readline.get_line_buffer() == ""):
+            return
+        body, foot = welcome_draw(shutil.get_terminal_size((80, 24)).columns)
+        sys.stdout.write("\033[H\033[2J\033[3J" + body + "\n" + foot + "\033[1A\r> ")
+        sys.stdout.flush()
+    except Exception as e:  # noqa: BLE001 (a failed redraw leaves the screen as it is)
+        dbg("welcome_redraw", outcome="failed", error=f"{type(e).__name__}: {e}"[:200])
 OFFERED = [False]   # the summary asked "Shall I read it to you?": the first message may answer it
 READ = [""]     # what a yes reads: the cards shown, in full (welcome.Gather.read_text: no network, no model)
 TYPED = [""]    # the last line typed, as typed (footer_clear: the rows it took)
@@ -3137,6 +3190,8 @@ def show_welcome(kind, lang, provider, cards, style):
     sys.stdout.flush()
     FOOTER[:] = [style.keep(foot, clean)]
     OFFERED[0] = offered
+    REDRAW.clear()
+    REDRAW.update(args=(kind, lang, provider, got, style), live=False, ok=not EXTRA[0])
     dbg("welcome", kind=kind, lang=lang, cards=",".join(sorted(got)), columns=cols, offered=offered,
         colour=style.colour, look=style.theme, private=private)
 
@@ -3150,6 +3205,7 @@ def footer_show():
     if chatline.enabled():
         sys.stdout.write("\n" + foot + "\033[1A\r")
         sys.stdout.flush()
+        REDRAW["live"] = bool(REDRAW)
         return True
     sys.stdout.write(foot + "\n")   # (already cleaned, its marks kept: show_welcome)
     sys.stdout.flush()
@@ -3160,6 +3216,7 @@ def footer_clear(typed=None):
     """After the first message: the footer goes. A typed line that wrapped wrote over the footer's row and left the
     rest of it there: the cursor goes back up the rows the prompt and the line took (counted in the terminal's
     columns now), everything from there down is cleared and the line written again."""
+    REDRAW["live"] = False
     if typed is None:
         sys.stdout.write("\033[J")
     else:
@@ -3211,6 +3268,7 @@ def main():
             print()
             typewriter(random.choice(QUOTES).upper(), delay=0.05)
             print()
+            start_extra()
         provider = aiconf.provider()
         why = ""  # (said only when the chat does not use the active provider)
         voice_ready()
@@ -3227,6 +3285,7 @@ def main():
                     return 1
             elif not ok:   # (reached: the footer under the prompt names it; the error itself is in the log)
                 print(welcome.fallback_said(lang_ui, provider["name"], kind))
+                start_extra()
                 why = f'{provider["name"]} not reachable'
                 provider = aiconf.provider("local")
                 LOCAL_FALLBACK[0] = True  # (its fixed prompt is not read ahead: Chat.warmer)
@@ -3241,11 +3300,13 @@ def main():
     elif not cont:
         if welcome.disclaimer_due():   # (in full once per person: the first start shows it, else the first chat)
             print(f"{DIM}{DISCLAIMER}{RESET}\n")
+            start_extra()
             try:
                 welcome.disclaimer_seen()
             except OSError as e:
                 dbg("disclaimer_seen", error=f"{type(e).__name__}: {e}"[:200])
         show_welcome(kind_w, lang_ui, provider, cards, style)
+        signal.signal(signal.SIGWINCH, on_resize)
 
     # (osyr-voice's pidfile and SIGUSR1 are set before the wait for a remote provider: voice_ready)
     signal.signal(signal.SIGUSR2, on_talk_key)
@@ -3254,10 +3315,12 @@ def main():
     warning = factorypw.warning()  # (written at boot by osyr-factory-check)
     if warning:
         print(f"{DIM}{warning}{RESET}\n")
+        start_extra()
     if not cont:
         news = news_ready()
         if news:
             print("\n".join(news) + "\n")
+            start_extra()
     messages = [{"role": "system", "content": SYSTEM}]
     if cont_name:
         messages += load_chat(cont_name) or []
@@ -3273,6 +3336,7 @@ def main():
     if cont:
         n = sum(1 for m in messages if m["role"] == "user")
         print(f"{DIM}[OSYR chat updated; the conversation goes on ({n} earlier questions)]{RESET}\n")
+        start_extra()
     sess = Session(provider)
     SESS[:] = [sess]
     dbg("start", **pinfo(provider), n_ctx=sess.ctx.n_ctx, app_form=APP_FORM, app_form_from=APP_FORM_FROM)
