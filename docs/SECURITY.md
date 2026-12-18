@@ -323,43 +323,69 @@ From v0.37.0:
   terminal of its own for the command, a password remembered for one terminal and five minutes at most (the chat also forgets it after each administrator shell command, below). Programs
   that run as administrator start with a fixed interpreter path and isolated Python.
 - `sudo` refuses an empty password, like the login and the lock screen.
-- **The chat's terminal is not reachable from a line (19 Dec 2026, review round 4).** A line, with the administrator's
-  rights or without, could otherwise print a fake password question on the chat's terminal, or read what the person
-  types, and feed it to `sudo -S`. Four things stop that:
-  1. osyr-chat sets `PR_SET_DUMPABLE` to 0 at start (`shell.protect_self()`, logged as `proc-peek-off`; a failure is
-     logged, not fatal), so the other programs of the same person, which is what a line is, cannot open
-     `/proc/<chat pid>/fd/*`, `fdinfo` or `environ` (`/proc/$PPID/fd/0` was the terminal). Name, command line, state and
-     status stay readable for `ps` and `pgrep`. The line's own bash is dumpable again after its exec, but its own
-     descriptors are `/dev/null` and files (stdin is `/dev/null` for every line; a line without the administrator's
-     rights has no controlling terminal either, as before).
-  2. The guard refuses, for every line (`shellguard.terminal_reach`, `BLOCKED`), any word that names `/dev/pts/*`,
-     `/dev/ptmx`, `/dev/tty*` (so `/dev/tty` too), `/dev/console`, `/dev/vcs*`, `/dev/char/*`, `/dev/fd/*`,
-     `/proc/<pid|self|thread-self>/fd`, `fdinfo` (also under `task/<tid>/` and under `/proc/<pid>/root/`), as the
-     reader undoes the spelling: quotes, backslashes, `$'...'`, `$HOME`, `~`, `//`, `/./`, `..`, braces, patterns
-     (`/d?v/p*`, `/proc/self/f?`: refused if the pattern could match), links of the person's that lead there, a bare
-     `pts/0` or `fd/0` after a `cd` into `/dev` or `/proc` (that `cd` is refused too) or from a folder under them. A
-     variable or substitution where such a place could be named (`/dev/$x`, `$x/fd/0`, `cd $x` then `pts/0`) is
-     refused: it cannot be judged. The words and texts the reader meets are scanned as well as the line (`bash -c`,
-     `$(...)`, a here-document's body: a script that merely mentions `/dev/tty` cannot be written with the shell tool).
-     `wall`, `write`, `talk`, `ytalk` and `mesg` are refused (they write on the terminals). Not refused:
-     `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/random`, `/dev/urandom`, `/dev/stdin`, `/dev/stdout`,
-     `/dev/stderr` (a line's own streams are `/dev/null` and files, never the terminal), `/dev/shm`, the disks, `/proc`
-     files other than `fd` and `fdinfo`, and the `tty` command (it answers "not a tty").
-  3. `sudo -S`/`--stdin` and `-A`/`--askpass` (and their abbreviations, in a bundle or after other options) are refused
-     wherever a `sudo` word is followed by them, in the line or in a text a shell runs: the password is typed by the
-     person to `sudo` itself. (`grep sudo -A 2 file` is refused too: write `-A2` before the pattern.)
-  4. After every shell command run as administrator (also after a timeout or an interrupt) the chat ends what it left
-     behind and makes sudo forget (`shell.end_line()`): the line's process group is killed, and so is any program of the
-     same person carrying the line's random mark (`OSYR_LINE_ID` in its environment, so a `setsid` or a daemon
-     does not escape), and then `sudo -k` runs. sudo's memory is per terminal (`timestamp_type=tty`, five minutes,
-     `/etc/sudoers.d/00-osyr-defaults`), so a leftover that kept the chat's terminal could use it for those five
-     minutes; now there is nothing to use. Consequence: the setting `minutes` no longer spares the password between two
-     administrator shell commands (it still does for the write and edit tools); a job an administrator line leaves in the
-     background is stopped when the line returns. Root-owned processes the person cannot signal are left (sudo's
-     own; they are not the person's to use).
-  Open: a line the person approves that runs arbitrary code (`python3 -c`, a script) can still open `/dev/pts/N` or
-  another process's descriptors with a name the guard cannot see (built from a computation); the person's question and
-  the shown line are the control there. The same for a program that clears its environment and leaves the line's group.
+- **The chat's terminal and what a line leaves behind (19 Dec 2026, review rounds 4 and 5).** A line could otherwise print
+  a fake password question on the chat's terminal, or read what the person types, and hand it to `sudo -S`; and a job an
+  administrator line left running could use sudo's per-terminal memory (`timestamp_type=tty`, five minutes). What is
+  enforced, and by whom:
+  1. **Lines without the administrator's rights are fenced by the kernel** (Landlock, `lib/fence.py`, `lib/fence_exec.py`;
+     the OSYR kernel has it active). Each such line starts under a ruleset that handles every file right and allows
+     everything except the terminal devices: each entry of `/` other than `/dev`, each entry of `/dev` other than `pts`,
+     `ptmx`, `tty`, `tty<N>`, `console` and `vcs*`, and read_dir on `/` and `/dev` (so `ls /dev` and `ls /dev/pts` work).
+     Serial ports (`ttyUSB*`, `ttyACM*`, `ttyS*`) stay. The kernel judges the file a path ends at, so `/dev/pts/N`,
+     `/proc/<pid>/fd/N` of another program, `/proc/<pid>/root/dev/pts/N`, `/proc/self/cwd/../../dev/pts/N` and a link of
+     the person's are all refused with EACCES, however the name is built (`tests/security_cases.py` checks it with a pty of
+     its own). The ruleset is made in the chat and applied by a small launcher (`python3 -I fence_exec.py`) with
+     `no_new_privs` just before bash starts (the chat has threads: no Python runs between fork and exec for this). Where
+     Landlock is not available, or the launcher fails, the line does not run (`SANDBOX_UNAVAILABLE` / `SANDBOX_FAILED`);
+     only after osyr-chat asked the person about that very line, with "always" not offered, does it run unfenced.
+  2. **The guard's text check for those lines is only for clear messages**: a word that names a terminal exactly, with
+     nothing built in it (`/dev/pts/N`, `/dev/ptmx`, `/dev/tty`, `/dev/tty<N>`, `/dev/console`, `/dev/vcs*`, `/dev/fd/N`,
+     `/proc/<pid|self>/fd/N` and `fdinfo/N`, also in quotes, `$'..'`, with `//` and `/./`) is refused (`BLOCKED`), and so
+     are `wall`, `write`, `talk`, `ytalk`, `mesg`. Patterns, variables and `..` are left to the kernel.
+  3. **Lines with the administrator's rights keep the terminal** (sudo needs it; the person sees and approves the line), so
+     no fence is possible and the text check is the control; it fails closed (`shellguard.terminal_reach`). It refuses
+     any word that is, or may be, `/dev/pts*`, `ptmx`, `tty`, `tty<N>`, `console`, `vcs*`, `char`, `fd` under `/dev`, or
+     `fd`/`fdinfo` under `/proc/<pid|self|thread-self|pattern>` (also through `task/<t>/` and `root/`): spellings undone
+     are quotes, backslashes, `$'..'`, `$HOME`, `~` (`~+`, `~-`, `~name` count as unknown), `//`, `/./`, braces,
+     patterns matched against the names (`/d?v/p*`, `/proc/[2-9]*/f?`), links of the person's that exist, `$(...)` and
+     backticks (their text is read too, and the word they stand in is judged with them unknown). A `..` after
+     `/proc/<x>/cwd|root|exe` or after a pattern is never folded: the word is refused. The folder is tracked through `cd`,
+     `pushd`, `cd -P`, `cd --`; relative words are joined to it, and where it is not known (`cd $x`, `cd /d*`, `env -C`,
+     `sudo -D`, `CDPATH`) also to `/`, `/dev` and `/proc/self`. A link made in the line to `/`, `/dev`, `/proc` or a
+     pattern (`ln -s / r`) is refused. `$SSH_TTY`, `$GPG_TTY`, `$TTY`, `$(tty)` are refused. Not refused: `/dev/null`,
+     `zero`, `full`, `random`, `urandom`, `stdin`, `stdout`, `stderr`, `shm`, the disks, the serial ports, other `/proc`
+     files, and the `tty` command. The texts of `bash -c`, here-documents and substitutions are scanned too: a script that
+     merely mentions `/dev/tty` cannot be written with the shell tool.
+  4. **`sudo -S`/`--stdin` and `-A`/`--askpass`** are refused wherever the reader finds a `sudo` in command position and
+     parses its own options (abbreviations, bundles, options with values, `env sudo`, `sh -c '... sudo -S'`). The reader's
+     command list decides, not the words: `grep sudo -A2 f`, `journalctl -t sudo -S today`, `echo "use sudo -S"` pass.
+  5. **After every shell command run as administrator** (also after a timeout, an interrupt, a second interrupt) the chat
+     ends what it left behind and makes sudo forget (`shell.end_line()`, in a `finally`, Ctrl-C held back meanwhile): the
+     line's process group; every program of the person carrying the line's random `OSYR_LINE_ID`; and every descendant of
+     the chat that did not exist before the line (the chat is a child subreaper, `PR_SET_CHILD_SUBREAPER`, so an orphan that
+     left its group and session and cleared its environment is still its descendant; the snapshot is by pid, never by name,
+     so what the chat started before the line stays). Then `sudo -k`. Consequence: the settings `minutes` and `task` no
+     longer spare the password between two administrator shell commands (each asks again; the write and edit tools still
+     use the memory); a job an administrator line leaves in the background is stopped when the line returns. Orphans the
+     chat is given and never reaps stay as zombies until the chat exits (a few bytes of process table, no process).
+  6. **The chat is not dumpable** (`PR_SET_DUMPABLE` 0, `shell.protect_self()`, logged as `proc-peek-off`; failure is logged,
+     not fatal): another program of the person cannot open `/proc/<chat pid>/fd`, `fdinfo` or `environ`; name, command line,
+     state and status stay readable for `ps`.
+  What the fence costs: it sets `no_new_privs`, so a program a line without rights starts gains nothing from a setuid bit.
+  The image's setuid files are `sudo` (wanted), `unix_chkpwd`, `newuidmap`, `newgidmap` and the D-Bus launch helper
+  (`board/osyr/permissions.txt`, `tests/hardening_cases.py`; no file capabilities; `su`, `mount`, `umount`, `ping`,
+  `passwd`, BusyBox and `fusermount` are not setuid). So in a line without rights: `sudo` cannot work (by design);
+  `swaylock` started by hand cannot check a password (it needs `unix_chkpwd`; the lock is normally the `osyr` tool, which is
+  not fenced); `podman` started by hand in a line cannot map its user ids (it needs `newuidmap`; the box goes through the
+  `osyr box` tool, which is not fenced); and programs that make a terminal of their own cannot open `/dev/ptmx` and
+  `/dev/pts`: `foot`, `tmux`, `screen`, `script`, `ssh -t`, `expect`, a Python `pty`. Ordinary commands, `ping`, `ls`,
+  `git`, `curl`, `python3` are not affected.
+  **Not covered, open:** a fake password window opened on the desktop (a Wayland window) is outside this control; in a line
+  with the rights, a word built entirely by a variable or a substitution (`cat "$(echo L2Rl... | base64 -d)"`) or code an
+  interpreter computes (`python3 -c`) cannot be judged by text: the line is shown to the person, who approves it; a
+  leftover of an administrator line is found only among the chat's descendants (a program the chat itself starts at the
+  same moment on another thread, for example speech, would be taken for one); processes owned by root that sudo started
+  cannot be signalled by the person.
 
 Some small helpers need no password, for the group of the people (`osyr-people`; until v0.59.0, for the one
 account): the person's own crontab, ejecting a disk OSYR mounted for them, suspending, reading the active firewall

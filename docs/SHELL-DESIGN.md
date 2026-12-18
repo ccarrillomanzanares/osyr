@@ -317,28 +317,24 @@ one at its keyboard in any case, so it would only hang. Tests: `tests/shellguard
 
 ## The chat's terminal, and what an administrator line leaves behind (19 Dec 2026)
 
-Review round 4 left two findings: a line without rights could reach the chat's terminal (`/proc/$PPID/fd/0`, `/dev/pts/N`,
-`/dev/tty*`) to show a fake password question and read the answer, then feed it to `sudo -S`; and a job left running by an
-approved administrator line kept sudo's remembered password (per terminal, five minutes) and could use it unasked.
+Review rounds 4 and 5: a line could reach the chat's terminal (`/proc/$PPID/fd/0`, `/dev/pts/N`, `/dev/tty*`) to show a fake
+password question and read the answer, then feed it to `sudo -S`; and a job left by an approved administrator line kept
+sudo's per-terminal password (five minutes). Round 5 showed that text checks alone cannot close the first one for lines
+without rights (a path can be built in a hundred ways), so the control there is now the kernel. The complete statement of
+what is enforced, with the costs and what is open, is docs/SECURITY.md section 3; in short:
 
-Decided and built (details and the list of what is refused: docs/SECURITY.md section 3):
-
-- **The chat is not dumpable** (`shell.protect_self()`, called first in `osyr-chat`'s `main()`): no program of the same person
-  can open its `fd`, `fdinfo` or `environ`. Fails soft, logged as `proc-peek-off`.
-- **The guard refuses the terminal's names**, for any line, as an exact-reader step after the line is read and before the
-  backstop (`shellguard.terminal_reach`, run by `classify` on every line the rest did not already refuse): `/dev/pts`,
-  `/dev/ptmx`, `/dev/tty*`, `/dev/console`, `/dev/vcs*`, `/dev/char`, `/dev/fd`, `/proc/<x>/fd|fdinfo` (also `task/<t>/`
-  and `root/`), by any spelling the reader undoes, and fails closed where a pattern could match or a variable could hold
-  such a place. `/dev/stdin|stdout|stderr`, `/dev/null`, `/dev/zero`, `/dev/urandom`, `/dev/random` and the `tty` command
-  stay: the line's standard streams are never the terminal. `/dev/tty` (it was harmless only for a line without a
-  controlling terminal) is refused too: an administrator line has one.
-- **No terminal as stdin** was already so (`stdin=DEVNULL` for every line; a line without rights also starts in a new session,
-  with no controlling terminal). An administrator line must keep the chat's session so that sudo finds the password the
-  person typed; that is why the names above are refused for it as well. `sudo -S`/`--stdin`/`-A`/`--askpass` are refused.
-- **An administrator line is cleaned up** (`shell.end_line()`): its process group is killed when it returns, and so is
-  any program of the person with the line's random `OSYR_LINE_ID` in its environment (a `setsid`/daemon escape), then
-  `sudo -k`. sudo's memory is per terminal (`timestamp_type=tty`), so this removes what a leftover could have used. Cost:
-  the `minutes` setting no longer carries over between two administrator shell commands; background jobs of an
-  administrator line do not outlive it.
-- Not done: a program the person approved can still compute a path to `/dev/pts/N` at run time; and a leftover that clears
-  its environment and leaves the group is not found (it has no sudo memory left to use, which is what matters).
+- **Lines without rights run fenced (Landlock)**: `fence.ruleset()` makes, for each line, a ruleset that allows everything but
+  `/dev/pts`, `/dev/ptmx`, `/dev/tty`, `/dev/tty<N>`, `/dev/console`, `/dev/vcs*`; a small launcher (`fence_exec.py`, started
+  with `python3 -I`) applies it with `no_new_privs` and starts bash. A launcher, because the chat has threads and a
+  `preexec_fn` would run Python code between fork and exec. The kernel judges the file reached, so links, `..`, `/proc/<pid>/fd`
+  and `/proc/<pid>/root` do not get round it. Where Landlock is missing the line does not run unless the person is asked about
+  that very line (osyr-chat), and "always" is not offered.
+- **The guard** says why, for the plain cases only, in lines without rights; in lines with rights (they keep the terminal,
+  because sudo needs it) it fails closed on anything that is or may be a terminal (`terminal_reach`). `sudo -S/-A` is refused
+  from the reader's own parse of sudo's options.
+- **An administrator line is cleaned up** (`shell.end_line()`): process group, programs with the line's `OSYR_LINE_ID`, and
+  every descendant of the chat not there before the line (the chat is a child subreaper); then `sudo -k`, with Ctrl-C held
+  back. `minutes` and `task` therefore ask again for each administrator shell command.
+- The chat is not dumpable, so its own `/proc/<pid>/fd` is closed to the person's other programs.
+- Costs and open points: docs/SECURITY.md (setuid list; programs that need a pty or `newuidmap` in a line without rights;
+  the fake window on the desktop; words built by substitution in lines with rights).

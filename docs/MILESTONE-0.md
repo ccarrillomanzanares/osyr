@@ -3351,12 +3351,15 @@ README state these figures and nothing beyond them.
   fed by another program's output under `sudo` (`ls ~/Downloads | sudo xargs -I{} cp ...`), `sudo strace -p`, a line
   that keeps output and names an account tool or file, a here-document with `$` in it. Tests: round 4 in `ROUND2` (a
   sample of each cause, the review's examples and its 221 administrator lines) and the invariant itself.
-- Round 4 of the review, the two findings left (19 Dec 2026, branch `exam6-fix`): (1) a line could reach the chat's terminal
-  (`/proc/$PPID/fd/0`, `/dev/pts/N`, `/dev/tty*`) for a fake password question or to read the typing: osyr-chat now sets
-  `PR_SET_DUMPABLE` 0 (`shell.protect_self()`), and `shellguard.terminal_reach` refuses every spelling of those names (and
-  `wall`, `write`) for any line, failing closed on patterns and variables, with `/dev/null`, `/dev/zero`, `/dev/urandom`,
-  `/dev/std*` and `tty` kept; `sudo -S`/`--stdin`/`-A`/`--askpass` are refused. (2) A job left by an administrator line kept
-  sudo's per-terminal password (`timestamp_type=tty`, 5 min): `shell.end_line()` kills the line's group and every program
-  carrying its `OSYR_LINE_ID`, then runs `sudo -k` (so the `minutes` setting no longer spans two administrator shell
-  commands). Tests: `TERMINAL_REFUSED` (x3 prefixes), `TERMINAL_KEPT`, `TERMINAL_CWD` in `tests/shellguard_cases.py`;
-  `proc_cases` and `leftover_cases` in `tests/security_cases.py` (a real pty, real leftover sleeps, a pretend sudo).
+- Rounds 4 and 5 of the review, the findings left (19 Dec 2026, branch `exam6-fix`): (1) a line reaching the chat's terminal
+  (`/proc/$PPID/fd/0`, `/dev/pts/N`, `/dev/tty*`) for a fake password question: round 4's text rules were bypassed (`..` after
+  `/proc/*/cwd`, patterns after a `cd`, `cd -P`), so a line without rights now runs under Landlock (`lib/fence.py`,
+  `fence_exec.py`; the ruleset allows all but the terminal devices; no Landlock: the line asks first), the guard's text check
+  there is only for plain names, and for lines with rights (they keep the terminal) it fails closed with the reviewer's fixes
+  (`terminal_reach`); `sudo -S/-A` is decided from the reader's parse of sudo's options; the chat is not dumpable. (2) A
+  leftover of an administrator line kept sudo's per-terminal password: `shell.end_line()` kills the group, the marked
+  programs and every new descendant of the chat (child subreaper), then `sudo -k`, Ctrl-C held back (`minutes` and `task` ask
+  again per administrator shell command). Tests: `TERMINAL_PLAIN`, `TERMINAL_STRICT`, `SHALLOW_HOME`, `TERMINAL_CWD`,
+  `SUDO_STDIN`, `TERMINAL_KEPT`, `KEPT_WITH_RIGHTS` in `tests/shellguard_cases.py` (the reviewer's strings included);
+  `fence_cases`, `proc_cases`, `leftover_cases`, `leftover_hard_cases` in `tests/security_cases.py` (a real pty of the test's
+  own, real leftovers, a pretend sudo; the Landlock cases print SKIP where the kernel has none).
