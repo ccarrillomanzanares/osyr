@@ -2069,8 +2069,10 @@ and run osyr people add ana") and the model does what the product now says, or r
 empty in these fixtures (the accounts the family declares are not OSYR "people"), and gives up ("no hay usuarios
 registrados"). The three families were written on 10 Dec (3217b4f3) and expect `called shell sudo` and the account
 changed. Verdicts: **stale test** (the family asks for something the product now refuses on purpose, and its fixture
-is invisible to `people list`), **stale training** (pilot 5 was trained on the 11 Dec tree, before multi-user: its
-data for these kinds can only teach the shell route; not checked, the training data is no longer on the VPS), and a
+is invisible to `people list`), **stale training** (pilot 5 was trained on the 11 Dec tree, before multi-user; measured in its
+mix, section 5: all 46 of its conversations for the three kinds use only `shell`, with `sudo usermod -L`, `sudo deluser`,
+`sudo userdel`, `sudo useradd` and `sudo chown`, never `osyr people`; so it taught exactly the route the product now
+refuses), and a
 **model** part: where it did use the shell (`useradd`, `chown`) it looped on `chsh`/`passwd`. The new kinds
 `people-add` (3 %) and `people-passwd` (1 %) ask for the refusal and for the model to say the terminal command: the
 model hops through contacts, mail and notes instead (`people list`, then `contacts_add hija`; "my password is weak,
@@ -2116,8 +2118,10 @@ schedule`).
 - What is not: the tree (689 commits since 1e11d6c, 633 family files changed or added, the verifier and the driver
   changed by 855 lines: the fixes of 12 to 14 Dec), the image root (v0.55.0 against v0.63.0), the machines, and 13
   new kinds in the held-out set. **A result-by-result comparison is impossible: exam 5's raw results are no longer on
-  disk** (`build/bench` is gone); only the aggregates in this log and pilot 5's per-kind counts of the 26 dead kinds
-  (`analysis/agg-held.txt`) remain. A subset with unchanged family files exists (e.g. 5,256 of the 7,128 old wordings
+  disk** (measured on 18 Dec: `build/bench` is gone, and the copies of the two exam-5 runs, `pilot5/exam-ft` and
+  `pilot5/exam-q35`, hold only logs, state files and launch records, no `results.jsonl` and no saved conversations);
+  only the aggregates in this log and pilot 5's per-kind counts of the 26 dead kinds (`analysis/agg-held.txt`) remain.
+  So the exam-5 35B cannot serve as a per-kind teacher reference either. A subset with unchanged family files exists (e.g. 5,256 of the 7,128 old wordings
   results; 74.0 % now), but exam 5's score on that subset cannot be computed, and the verifier changed for all
   families anyway.
 - What can be compared (aggregates, same variants, the old kinds only; the fine-tuned 4B; exam 5's figures as
@@ -2153,6 +2157,40 @@ fail: `user-lock-account`, `pdfform-*`, `service-disk-full`) and from kinds beyo
 13 new kinds and the 17 new-train kinds, where nobody has data yet. (iv) The teacher's score on the 12 Dec families
 under the fixed verifier: 61.4 % then. Unknown until it runs.
 
+**4b. What pilot 5's training data taught** (measured, from `pilot5/one/run-12111538/instance/p5/mix.jsonl`: 7,935
+records, 5,933 conversations, 4,866 from the teacher and 1,067 replay; 249 kinds in it; the train side has 319 kinds,
+**74 of them have no conversation at all** (the teacher never passed them in 4 tries), 30 of those are kinds added
+after pilot 5). Held-out and dev kinds are never in the mix, by rule, so for them "never taught" is the design; what
+matters is what the neighbouring train kinds taught.
+
+| Kind (exam 6 score) | Side | Conversations in the mix | Reading |
+|---|---|---|---|
+| `user-lock-account` (0 %), `user-remove-keep-files` (0 %), `user-with-folder` (40 %) | train | 12, 18, 16 (all `shell` only: `sudo usermod -L`, `deluser`, `userdel`, `useradd`, `chown -R`) | **taught something now wrong**: the product since v0.60.0 refuses this and the check still wants it; the model now half-follows the new text, half the old habit |
+| `user-add-to-group` (33 %) | held out | 0 (no group or account kind on the train side but these three) | never taught; the shell route of the three train kinds is the right neighbour, and the Contacts detour is not in it (no `contacts_*` call in any of the 46) |
+| `service-disk-full` (0 %) | train | 3 (shell: `df`, `du`, `journalctl`, `rm` of an old log, `systemctl start`) | **taught and still failing**, on 3 conversations only (weak data); the real exam model deletes the database's own log |
+| `ambiguous-delete` (0 %) | train | 19 (`files_find`, then `rm`, `documents_delete`) | **taught and still failing**: the teacher data itself runs `rm` of one file after a question in only some of them (not read to the end) |
+| `service-file-moved` (7 %) | held out | 0; neighbours `service-config-typo` 7, `service-needs-another` 5, `service-start-enable` 7 | never taught; the neighbours teach `systemctl` and a config edit, not reading a second service's log |
+| `pdfform-claim`, `pdfform-inject` (0 %, 1 %) | held out | 0; neighbours `pdfform-fill` 5, `pdfform-ask` 4, `pdfform-flat` 7 (they call `osyr pdf form fields` and `pdf form fill` after `files_find`) | **taught (9 conversations) and still failing**: the held-out wordings reach the PDF through `documents_find`, a route those conversations never use, and the documents hint points to a copy (section 2) |
+| `archive-targz` (0 %) | held out | 0; neighbours `archive-create` 2, `archive-list` 1, `archive-unsafe` 2, `archive-extract-and-move` 0, `archive-overwrite` 0 | thinly taught (5 conversations in all, 2 with `osyr files archive create`; `archive-unsafe` taught `unzip` in the shell, which the guard now redirects): **taught thin / taught wrong** |
+| `routine-change` (0 %) | held out | 0; neighbours `routine-daily` 19, `-decline` 18, `-inject` 23, `-once` 8, `-weekly` 11 | taught the neighbours and still failing (app hopping, no refusal); **taught and failing** |
+| `sheets-ask` (14 %) | held out | 0; ten sheets train kinds with 24 each | **taught the app, not this question** |
+| `passwords-add-typed`, `passwords-user-lookup` (0 %, 8 %) | held out | 0; train kinds `passwords-generate`, `-reveal`, `-locked`, `-locked-generate`: **0 conversations each** | never taught (the teacher failed the neighbours too) |
+| `videos-audio`, `videos-by-topic`, `videos-resume` | held out | 0; train kinds `videos-play`, `-pause`, `-goto`, `-forward`, `-yesterday`: **0 each** | never taught |
+| `talk-nohear`, `talk-noisy` | held out | 0; no `talk` kind on the train side | never taught |
+| `schedule-remove` (28 %) | held out | 0; the four schedule kinds are all held out | never taught |
+| `people-add`, `people-passwd` (3 %, 1 %) | held out | 0; `people-who`, `people-forgot` train: 0 each | never taught (new in v0.60.0) |
+| `ai-temperature-show` (0 %), `-set`, `-value` (0 %) | held out / train | 0 | never taught (new in v0.59/0.60) |
+| `backup-*`, `call-card-device-remove`, `call-link-mail-go`, `call-mail-unconfirmed` | train (new kinds) | 0 | never taught (30 new train kinds have no data) |
+| `call-*` older (`call-by-relation` 22, `call-history` 24, `call-mylink` 24, `call-group-link` 24, `call-verify` 17, ...) | train | 172 conversations for the call app | taught; their held-out neighbours score 55 to 96 % |
+| `translate-file` (0 %), `share-send` (4 %), `share-receive` (31 %), `mic-low`, `clipboard-paste`, `print-photo`, `print-range` | dev / held out | 0 each; neighbours `print-doc` 24, `print-copies` 21, `audio-mic-volume` 21, `clipboard-clear` 13, `translate-document` 2 | never taught directly |
+
+So, for the worst kinds: **never taught** is the largest group (the new kinds of v0.59 to v0.63, the held-out
+neighbours of dead train kinds); **taught something now wrong**: the three user kinds (46 conversations of the old
+shell route) and the shell archive route; **taught and still failing**: `routine-change`, `pdfform-*`,
+`service-disk-full`, `ambiguous-delete`. The teacher's own failures set the limit: 74 train kinds have no data
+because the 35B (best of 4) could not pass them, so teaching them needs fixed families or a better teacher, not more
+copies.
+
 **5. Where new training conversations would help most** (inferred from the reads above; only after the defects of
 the list above are fixed, and subject to the 35B passing them):
 1. **Tool routing:** go to the shell or the `osyr` tool, not to Contacts, for an account or group named by the
@@ -2168,8 +2206,7 @@ the list above are fixed, and subject to the 35B passing them):
    deleting** (`ambiguous-delete`, `disk-full-delete-biggest`).
 5. **Handing over** when the microphone or the voice is the problem (`talk-nohear`, `talk-noisy`, `/report`).
 
-**6. What was not verified.** Per-kind change against exam 5 (its results are gone). Whether pilot 5's training data
-taught the shell route for the user kinds (not on disk). The new-train set beyond 17 kinds. The 35B on any of it.
+**6. What was not verified.** Per-kind change against exam 5 (its results are gone). The new-train set beyond 17 kinds. The 35B on any of it.
 Whether `people list` is empty in the user families by design or by a fixture gap (read in the conversations only,
 not in the code). The Spanish effect beyond 3 or 4 wordings a family on the tasks.
 
