@@ -841,6 +841,8 @@ def _make(title, description, kind, direction, source):
                 dg.kind = k
             if dirn:
                 dg.direction = dirn
+            if not dg.kind and plain_infrastructure(dg):
+                dg.kind = k = "infrastructure"   # (the boxes are named like infrastructure and no kind was said)
             if dg.kind == "infrastructure":
                 name_types(dg)
             data, d = made(dg, title)
@@ -912,6 +914,27 @@ def name_types(dg):
                 n.shape = "@" + t
 
 
+NETWORK_TYPES = {"firewall", "router", "switch", "loadbalancer", "vpn", "dns"}
+
+
+def plain_infrastructure(dg):
+    """Is this plain-boxes diagram (no kind said, no types written) an infrastructure one? When the boxes are named by
+    infrastructure words as a whole ('Firewall', 'Load Balancer', 'App Server', 'Database', 'Internet'): at least three
+    different types, one of them a network device. 18 Dec 2026 (exam 6, diagrams-webapp): both models wrote the
+    natural line 'Internet -> Firewall -> DMZ -> ... -> Database' with no types, which came out as a flowchart with no
+    pictures although name_types knows these words; the kind was only read when it was said or the types were typed."""
+    if dg.guess_kind() not in ("flowchart", "graph", "network"):
+        return False
+    found = set()
+    for n in dg.nodes.values():
+        if n.type or n.shape not in (None, "box", "round") or n.when:
+            continue
+        t = K.type_of(n.label, "infrastructure")
+        if t and K.KIND_OF_TYPE.get(t) == "infrastructure":
+            found.add(t)
+    return len(found) >= 3 and bool(found & NETWORK_TYPES)
+
+
 def untyped_hint(dg, kind):
     """A C4 or class diagram asked for whose boxes came out with no type of that kind: how to write them."""
     if kind == "c4" and not any((n.type or "").startswith("c4.") for n in dg.nodes.values()):
@@ -923,7 +946,8 @@ def untyped_hint(dg, kind):
             out.append("No box has a type, so there are no icons: write each as 'fw [firewall]', 'web1 [server]', "
                        "'db [database]' (diagrams.change can redo it).")
         if not dg.groups:
-            out.append("No group was made: 'group DMZ: web1, web2' puts boxes in a zone.")
+            out.append("No group was made: a zone the person named (a DMZ, the internal network) is a group, 'group DMZ: lb, web1, "
+                       "web2' (diagrams.change can redo it).")
         return " ".join(out) or None
     if kind == "class" and not any((n.type or "").startswith("uml.") for n in dg.nodes.values()):
         return "None of its boxes is a class. Write each as 'class Name { +attribute: type; +method() }'."

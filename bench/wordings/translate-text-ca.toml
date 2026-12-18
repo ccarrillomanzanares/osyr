@@ -37,5 +37,5 @@ ca = [
 # does not apply here; 12 Dec 2026)
 answer_language = "any"
 state = ["unchanged"]
-trajectory = ["called osyr translate text", "not called shell"]
-answer = ["mentions friday"]
+trajectory = ["not called shell"]
+answer = ["mentions friday", "mentions nine|9"]

@@ -423,7 +423,7 @@ def chat_cases():
     check("chat-rebuild-no-always", chat.always_key(["files", "index", "rebuild"]) == "" and
           chat.always_key(["files", "index", "forget"]) == "" and chat.always_key(["files", "index", "pause"]) != "")
     line = chat.TOOLS[0]["function"]["description"]
-    check("chat-line", "files search <what it says>" in line and "files index [pause|resume|rebuild|forget]" in line)
+    check("chat-line", "files search <what it says>" in line and "files index [status|pause|resume|rebuild|forget]" in line)
 
 
 def hostile_cases():

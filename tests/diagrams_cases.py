@@ -99,6 +99,20 @@ def commands():
           and "Send it" not in boxes("order-handling"), r)
     r = osyr("diagrams", "undo")
     check("undo puts the words back", r.get("ok") and "Send it" in boxes("order-handling"), r)
+    # 18 Dec 2026 (exam 6): the plain arrow line both models wrote for a web application's infrastructure is an
+    # infrastructure diagram with its pictures, and the hint says how to make the DMZ a zone; a flowchart that only
+    # has a "Database" box stays a flowchart
+    r = osyr("diagrams", "new", "Shop servers", "--description",
+             "Internet -> Firewall -> DMZ (Load Balancer -> Web Server 1, Web Server 2) -> App Server -> Database")
+    check("plain infrastructure words make an infrastructure diagram", r.get("ok") and r["data"]["kind"] == "infrastructure"
+          and "group DMZ" in (r.get("hint") or ""), r)
+    x = open(os.path.join(DOCS, "shop-servers.drawio"), encoding="utf-8").read().lower() if r.get("ok") else ""
+    check("the plain Firewall box got the firewall's picture", "firewall" in x and "style=" in x, x[:300])
+    r = osyr("diagrams", "new", "Login steps", "--description", "Login -> Check -> Database -> Done")
+    check("a flowchart with one Database box stays a flowchart", r.get("ok") and r["data"]["kind"] == "flowchart", r)
+    r = osyr("diagrams", "new", "Typed zone", "--description",
+             "group DMZ: fw [firewall], web1 [server]\nInternet -> fw -> web1")
+    check("typed boxes and a group still say what they say", r.get("ok") and r["data"]["kind"] in ("infrastructure", "network"), r)
     for fmt, magic in (("pdf", b"%PDF"), ("png", b"\x89PNG"), ("svg", b"<svg")):
         r = osyr("diagrams", "export", "order", "--format", fmt)
         with open(r["data"]["path"], "rb") if r.get("ok") else open(os.devnull, "rb") as fh:

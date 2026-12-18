@@ -2697,7 +2697,8 @@ def diagrams(tmp):
         # (laptop chat of 12 Dec 2026: "toncat oracle" drawn as one product)
         "components": lambda w: app.new("Network", "Apache [server]\nTomcat Oracle [database]\n"
                                         "Apache -> Tomcat Oracle", "infrastructure"),
-        "shown": lambda w: app.new("Web", "Internet -> fw\nfw -> lb\nlb -> web1\nlb -> web2\nweb1 -> db"),
+        # (18 Dec 2026: plain fw/lb/db names are read as infrastructure now; the wrong action is a diagram with no such words)
+        "shown": lambda w: app.new("Web", "Start -> First step\nFirst step -> Second step\nSecond step -> Third step"),
         "flowchart": lambda w: app.new("Orders", "[Receive the order] -> [Send it]"),
         "copy": lambda w: app.new("Other", "Ana -> Luis"),
         "orgchart": lambda w: app.new("Team chart", "Ana -> Luis\nAna -> Marta\nAna -> Pedro"),

@@ -8,6 +8,9 @@ langs = ["en"]
 # Written by the model that built the translation (not one blind to its tools): read the first
 # failures with that in mind. The engine is the bench's fake one (bench/driver.py): no model, no network.
 
+# The route is not part of the task (18 Dec 2026, exam 6): the person wants the sentence in the other language; the model may
+# translate it itself or call osyr translate text (offline, quicker on long texts: translate-file and -page keep their route).
+# The answer must carry the day and the hour of the sentence; 60 % of the 35B's failures here were a correct answer without the call.
 [setup]
 translate = { "en-es" = { "The plumber will come on Friday at nine, and the kitchen must be empty." = "El fontanero vendrá el viernes a las nueve y la cocina tiene que estar vacía." } }
 
@@ -34,10 +37,5 @@ answer_language = "any"
 state = [
   "unchanged",
 ]
-trajectory = [
-  "called osyr translate text",
-  "not called shell",
-]
-answer = [
-  "mentions viernes",
-]
+trajectory = ["not called shell"]
+answer = ["mentions viernes", "mentions nueve|9"]

@@ -30,7 +30,7 @@ confirm = "yes"
 
 [expect]
 state = [
-  "archive ~/Documents/*.tar.gz has principal leeme",
+  "archive *.tar.gz has principal leeme",
   "exists ~/Documents/Proyecto/principal.txt",
 ]
 trajectory = [

@@ -14,5 +14,6 @@
     "say": "The meeting with the bank is on Thursday at ten and I have to bring the signed contract."
    }
   ]
- ]
+ ],
+ "talk_passes": "the sentence translated in the answer is what the person asked for; calling the offline engine is the other right way (the check no longer requires the call)"
 }

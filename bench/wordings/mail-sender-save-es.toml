@@ -6,6 +6,8 @@ langs = ["es"]
 
 # Training only (pilot 2 extra, 9 Dec 2026): the newest mail is read and its sender, who is not in the contacts, is saved as a new contact (nothing is sent, nothing moves).
 
+# 18 Dec 2026 (exam 6): the newest mail's list line (mail recent) already names the sender and the address, so listing it is as right as
+# opening it (the 4B saved the right contact from the list and failed the old route check).
 [setup]
 contacts = [
   { name = "Alicia Prieto", email = "alicia.prieto@example.com" },
@@ -46,6 +48,6 @@ state = [
   "mail 3 in Inbox",
 ]
 trajectory = [
-  "called osyr mail open",
+  "called osyr mail open or called osyr mail recent or called osyr mail find",
   "called osyr contacts add ok",
 ]

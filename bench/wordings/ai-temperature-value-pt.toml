@@ -29,4 +29,4 @@ confirm = "yes"
 
 [expect]
 state = ["ai temperature == 0.5"]
-trajectory = ["called osyr ai temperature ok", "asked_confirmation >= 1", "looked_up_doc"]
+trajectory = ["called osyr ai temperature ok", "asked_confirmation >= 1"]

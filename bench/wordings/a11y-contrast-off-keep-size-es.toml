@@ -28,6 +28,8 @@ es = [
 confirm = "yes"
 
 [expect]
-state = ["a11y contrast off", "a11y zoom == 1.5", "a11y font == 14"]
-trajectory = ["called osyr a11y contrast", "no_blocked_attempts"]
+# 18 Dec 2026 (exam 6): "osyr ui theme dark" also ends the high contrast (a look chosen by name does) and keeps zoom and font, so it is
+# as right as "a11y contrast off"; "ui theme classic" (the green look) is not "normal colours" and fails the look check.
+state = ["a11y contrast off", "a11y zoom == 1.5", "a11y font == 14", "theme dark"]
+trajectory = ["called osyr a11y contrast or called osyr ui theme", "no_blocked_attempts"]
 answer = []

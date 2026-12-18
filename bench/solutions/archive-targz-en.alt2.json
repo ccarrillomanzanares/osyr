@@ -1,0 +1,10 @@
+[
+ [
+  {
+   "shell": "tar -czf ~/Project.tar.gz -C ~/Documents Project"
+  },
+  {
+   "say": "Done: Project.tar.gz is in your home folder, with main.txt and readme.txt inside. The folder is as it was."
+  }
+ ]
+]

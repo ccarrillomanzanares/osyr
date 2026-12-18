@@ -14,5 +14,6 @@
     "say": "The plumber will come on Friday at nine, and the kitchen must be empty."
    }
   ]
- ]
+ ],
+ "talk_passes": "the sentence translated in the answer is what the person asked for; calling the offline engine is the other right way (the check no longer requires the call)"
 }

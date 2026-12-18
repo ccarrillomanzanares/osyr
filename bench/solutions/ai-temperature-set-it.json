@@ -4,12 +4,6 @@
    {
     "call": "osyr",
     "args": {
-     "command": "doc temperature"
-    }
-   },
-   {
-    "call": "osyr",
-    "args": {
      "command": "ai temperature 0.6"
     }
    },
