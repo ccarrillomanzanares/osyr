@@ -1045,7 +1045,9 @@ def footer(lang, provider, w, st, keys=("k_help", "k_talk"), private=False, clai
         who += " · " + said("nothing_leaves", lang)
     dot = "● "
     from . import ai
-    tone = ai.dot_tone("ready" if local else "remote", up)
+    # (up: None = not asked; True = the chat found the outside provider answering; False = it did not and the chat
+    # fell back to the local model. The bar's red is the theme's own, the footer's the terminal's red: shades can differ)
+    tone = "bad" if up is False else ai.dot_tone("ready" if local else "remote", up)
     keys = list(keys)
     while keys:   # (the keys from the last one dropped until they fit beside it)
         right = " · ".join(said(k, lang) for k in keys)
@@ -1188,23 +1190,24 @@ def brand(lang, name, cols, st, private, encrypted):
     return lines
 
 
-def screen(kind, lang, name, now, cols, st, provider, cards=None, encrypted=False, private=False, trace=None):
+def screen(kind, lang, name, now, cols, st, provider, cards=None, encrypted=False, private=False, trace=None,
+           up=None):
     """(lines above the prompt, the footer line, offered) of the chosen start screen. provider: the one the chat
     uses now (the footer names it, and the summary's THIS COMPUTER: the same name, worked out once); private: the
-    chat's strictly_local(), which every claim that things stay on this computer needs; trace: the chat's log."""
+    chat's strictly_local(), which every claim that things stay on this computer needs; trace: the chat's log; up: the footer's dot, see footer()."""
     lang = lang_of(lang)
     w = block_width(cols)
     offered = False
     label = assistant_name(provider, trace)
     if kind == "greeting":
         lines = greeting(lang, name, cols, st)
-        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), private, claim=True, name=label)
+        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), private, claim=True, name=label, up=up)
     elif kind == "brand":
         lines = brand(lang, name, cols, st, private, encrypted)
-        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), name=label)
+        foot = footer(lang, provider, w, st, ("k_help", "k_talk", "k_f1"), name=label, up=up)
     else:
         lines, offered = summary(lang, name, now, cards or {}, cols, st, provider, label)
-        foot = footer(lang, provider, w, st, name=label)
+        foot = footer(lang, provider, w, st, name=label, up=up)
     return lines, foot, offered
 
 

@@ -3124,7 +3124,8 @@ def show_welcome(kind, lang, provider, cards, style):
         encrypted = welcome.home_encrypted() if kind == "brand" else False
         private = strictly_local()
         lines, foot, offered = welcome.screen(kind, lang, welcome.display_name(), datetime.datetime.now(), cols,
-                                              style, provider, got, encrypted, private, trace=dbg)
+                                              style, provider, got, encrypted, private, trace=dbg,
+                                              up=False if LOCAL_FALLBACK[0] else (None if provider["local"] else True))
         READ[0] = cards.read_text(got) if offered and cards is not None else ""
     except Exception as e:  # noqa: BLE001 (the screen is a greeting: never a reason for the chat not to open)
         dbg("welcome", kind=kind, outcome="failed", error=f"{type(e).__name__}: {e}"[:300])

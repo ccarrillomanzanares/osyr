@@ -541,10 +541,41 @@ def bar_and_footer_dot():
         check(f"dot-rule-{kind}-{up}", ai.dot_tone(kind, up) == tone and (
             up is None or bar_dot((kind, "X", up)) == bar_hex[tone]), (ai.dot_tone(kind, up), tone))
     con = welcome.Style(True, "contrast")
-    check("dot-contrast-one-yellow", {con.marks[k] for k in ("dot_good", "dot_warn", "dot_bad")} == {"\x1b[1;33m"})
     check("dot-plain-no-escape", "\x1b" not in welcome.footer("en", REMOTE_35B, 100, welcome.Style(False), up=False))
+    # the fallback: a configured provider that did not answer, the chat on the local model: red, as the bar's "(down)"
+    foot = welcome.footer("en", LOCAL, 100, dark, up=False)
+    check("dot-fallback-footer-red", foot.startswith(ansi["bad"] + "\u25cf") and "on this computer" in foot, foot)
+    lines, foot, _ = welcome.screen("summary", "en", "Marta", NOW, 148, dark, LOCAL, CARDS, up=False)
+    check("dot-fallback-screen-red", foot.startswith(ansi["bad"] + "\u25cf"), foot)
+    # the light look: the bar's light colours, the same tones
+    light_look = {"theme": "light", "base": "light", "accent": "blue", "contrast": False}
+    lt = welcome.Style(True, "light", "blue", True)
+    light_hex = {"good": "#1f7a4a", "warn": "#8a6400", "bad": "#" + theme.PALETTES["light"]["urgent"]}
+    for tone, state, up in (("good", ("ready", "", True), None), ("warn", ("remote", "X", True), None),
+                            ("bad", ("remote", "X", False), False)):
+        s2 = {"ai": state, "net": ("eth", ""), "heat": ("0%", 0, False, False), "clock": "10:00"}
+        bar = [b for b in status["blocks"](light_look, words, s2) if b["name"] == "dot"][0]["color"]
+        foot = welcome.footer("en", LOCAL if state[0] == "ready" else REMOTE_35B, 100, lt, up=up)
+        check(f"dot-light-{tone}", bar == light_hex[tone] and foot.startswith(ansi[tone] + "\u25cf"), (bar, foot))
+    # high contrast: one yellow dot in the bar and in the footer, whatever the state
+    con_look = {"theme": "contrast", "base": "dark", "accent": "blue", "contrast": True}
+    for state in (("ready", "", True), ("remote", "X", True), ("remote", "X", False), ("off", "", True)):
+        s2 = {"ai": state, "net": ("eth", ""), "heat": ("0%", 0, False, False), "clock": "10:00"}
+        bar = [b for b in status["blocks"](con_look, words, s2) if b["name"] == "dot"][0]["color"]
+        check(f"dot-contrast-bar-yellow-{state[0]}-{state[2]}", bar == "#ffff00", bar)
+    check("dot-contrast-one-yellow", {con.marks[k] for k in ("dot_good", "dot_warn", "dot_bad")} == {"\x1b[1;33m"})
+    cla = welcome.Style(True, "classic")
+    check("dot-classic-plain-bold", {cla.marks[k] for k in ("dot_good", "dot_warn", "dot_bad")} == {"\x1b[1m"})
+    # the help says what each row means, and the green row does not promise more than it holds
     helpmd = open(os.path.join(OVERLAY, "usr", "share", "osyr", "help.md")).read()
-    check("dot-help-explains", "| green |" in helpmd and "| amber (orange) |" in helpmd and "| red |" in helpmd)
+    rows = {r.split("|")[1].strip(): r.split("|")[2].strip().lower() for r in helpmd.splitlines()
+            if r.startswith(("| green |", "| amber (orange) |", "| red |"))}
+    check("dot-help-rows", set(rows) == {"green", "amber (orange)", "red"}, rows)
+    check("dot-help-green-honest", "ready" in rows["green"] and "second provider" in rows["green"]
+          and "osyr ai second" in rows["green"] and not rows["green"].startswith("the assistant on this computer is ready: "),
+          rows["green"])
+    check("dot-help-amber-red", "outside server" in rows["amber (orange)"] and "does not answer" in rows["red"])
+    check("dot-help-fallback-classic", "fell back" in helpmd and "classic look the top bar has no dot" in helpmd)
 
 
 def bar_and_footer_names():
