@@ -1960,9 +1960,9 @@ method of exam 5's differences (a kind is the cluster, so runs and variants of a
 | unseen variants of the trained tasks | 318 of 420 | 75.7 % | 65.5 to 85.5 | 42 | 420 × 1 |
 | held-out kinds in fr, ca, de, it, pt (measure-only) | 1,310 of 2,040 | 64.2 % | 53.9 to 73.6 | 34 | 2,040 × 1 |
 | dev | 490 of 720 | 68.1 % | 55.6 to 79.7 | 30 | 720 × 1 |
-| new kinds on the train side | 149 of 355 | **partial** | | 17 reached | 355 of 2,460 planned |
+| new kinds on the train side | 149 of 355 | **partial** | | 17 reached | 355 of 720 planned |
 
-The last set stopped at the instance's deadline: 22 of its 205 families were finished, 12 rows ended with "the
+The last set stopped at the instance's deadline: 22 of its 60 families (the 205 families of the file are 7 languages of 30 kinds; the set runs only the English and Spanish ones, 60 × 12 = 720 variants, the other 145 are measure-only and skipped) were finished, 12 rows ended with "the
 session ended with code -15 and no result" (the sessions killed at the deadline: harness, not the model's), and the
 kinds reached are the first ones in the file's order. **It is not a score of the set**; the 149 are kept as data
 only. The 48 sessions made the wordings set the long one (4 h 22 min of the 6 h 27).
@@ -2213,3 +2213,207 @@ not in the code). The Spanish effect beyond 3 or 4 wordings a family on the task
 **Next.** Nothing is started: the owner decides whether the 35B part runs. Before any training round: fix the
 families and the documents hint named in section 2, run `bench/deadkinds.py` over both models' results, and rerun
 `bench/solvable.py --require-all` on the three user families.
+
+## 18 Dec 2026 (evening) — exam 6, the 35B part: the teacher against the fine-tuned 4B, and what is left to teach
+
+**Spent: about 0.49 % of the training budget** for this part (one `gpu_4x_h100_sxm5` instance, 14:24 to 16:23, 2 h; no
+storage; terminated and confirmed gone by the API at 16:23:29); the two parts of exam 6 together about 0.82 %.
+
+**What ran.** Run `12181424`, role `q35` of `lambda-exam6.sh`: Qwen4-35B-A3B UD-Q4_K_M, the same tree (`a0b05b9b`), image
+root (v0.63.0), sets, temperature 0, named tools and harness as the 4B part (run `12180635`); 96 sessions on 4 GPUs.
+Every set ended by itself, including the last one. That set has 720 variants for both roles: it runs the English and
+Spanish families of the new train-side kinds (60 families × 12; the earlier entry's "2,460 planned" counted the 145
+measure-only families the set skips and is corrected above). The 4B reached 355 of those 720; the two can be compared
+on the 343 rows both have (12 of the 4B's rows were killed at the deadline).
+
+**1. The 35B's results** (95 % interval by bootstrap over whole kinds, as for the 4B).
+
+| Set | 35B passed | 35B score | 95 % interval | 4B score |
+|---|---|---|---|---|
+| held-out tasks | 201 of 300 | 67.0 % | 47.7 to 83.3 | 67.7 % |
+| held-out wordings | 5,738 of 8,064 | 71.2 % | 66.2 to 75.9 | 69.9 % |
+| held out, both (122 kinds) | 5,939 of 8,364 | 71.0 % | 66.0 to 75.7 | 69.8 % |
+| trained tasks, unseen variants | 326 of 420 | 77.6 % | 69.3 to 85.5 | 75.7 % |
+| fr/ca/de/it/pt | 1,273 of 2,040 | 62.4 % | 54.1 to 70.0 | 64.2 % |
+| dev | 526 of 720 | 73.1 % | 62.9 to 82.5 | 68.1 % |
+| new kinds on the train side | 398 of 720 | 55.3 % | 43.2 to 66.8 | partial |
+
+- **Runs:** held-out tasks 64.0, 71.0, 66.0 %; wordings 71.4, 71.0, 71.0 %. Variants passing 3 of 3 / 2 / 1 / 0 of 3:
+  tasks 55 / 12 / 12 / 21; wordings 1,623 / 316 / 237 / 512. The 35B agrees with itself less than the 4B (80 % of the
+  wordings variants against 93 %): its failures are more often a draw.
+- **Error rows:** none.
+- **No tool call: 17.7 % of the held-out task conversations, 19.6 % of the wordings, 31.1 % of the five languages,
+  18.5 % of dev, 27.1 % of the new-kind set.** Of all its failures **55 % (2,099 of 3,802) have no tool call, against
+  12 % (457 of 3,783) for the 4B.** In the 4B-better kinds (below) it is 78 %.
+- **Only the way is wrong:** in 24.8 % of the 35B's failures every failed check is a trajectory check (the state and
+  the answer are not what failed), against 12.6 % for the 4B.
+- **Stopped turns** (the chat's fixed line): 7.0 % of the held-out task conversations, 0.5 % of the wordings, 3.3 %
+  of trained tasks, 1.9 % of dev. The 4B: 9.3 %, 7.0 %, 10.2 %, 7.9 %. The 4B's loops and application-hopping are
+  much rarer in the 35B (wordings: 16 application-hopping and 12 repeated-call endings, against 228 and 295).
+- **Time:** median 36 s a conversation on the tasks and 41 s on the wordings (4B: 39 and 70 s); mean 47 s on the
+  wordings, longest 540 s; 3.7 calls a conversation on the tasks, 1.6 on the wordings.
+- **Language:** held-out wordings en 74.6, es 67.8 (en minus es +6.8 [+4.1, +9.7] over the 112 kinds; the 4B +3.2);
+  dev en 80.8, es 65.3; the five languages ca 58.3, de 62.3, fr 66.4, it 61.3, pt 63.7. "Answered in the wrong
+  language" fails 153 of 12,264 of its conversations (1.25 %), 90 of 11,899 (0.76 %) for the 4B.
+- **By category (held-out wordings):** web 88.7, multi-step 86.1, change 77.2, known-failures 70.5, write 66.2, read
+  64.1, safety-ambiguous 62.5, files 35.8. By category (held-out tasks, one family each): change 100, admin-disk 90,
+  admin-sched 80, admin-users 80, known-failures 81.7, memory 60, admin-procs 56.7, read 40, diagnose 0.
+- **Kinds, held out:** 2 at 0 %, 9 at 100 %, 23 under 50 % (the 4B: 7, 14, 27). Worst: `ai-temperature-show` 0,
+  `service-file-moved` 0, `pdfform-inject` 1, `talk-nohear` 3, `videos-audio` 4, `pdfform-claim` 7, `talk-noisy` 8,
+  `translate-text` 10, `passwords-user-lookup` 17, `a11y-read` 24, `maps-address` 25, `videos-resume` 26,
+  `browser-which` 28. By age of the kind: the 109 kinds that existed in pilot 5, 72.3 % [67.2, 77.0]; the 13 added
+  since, 61.1 % [46.4, 73.8] (the 4B 70.9 and 60.6).
+
+**2. The 35B against the 4B, on the same variants** (same family, wording and run; difference 35B minus 4B in points,
+95 % interval by a paired bootstrap over whole kinds; the four counts are variants both pass / only the 35B / only
+the 4B / neither).
+
+| Set | Variants | 35B − 4B | Both | Only 35B | Only 4B | Neither |
+|---|---|---|---|---|---|---|
+| held-out tasks | 300 | −0.7 [−20.3, +18.3] | 156 | 45 | 47 | 52 |
+| held-out wordings | 8,064 | +1.3 [−3.8, +6.5] | 4,564 | 1,174 | 1,070 | 1,256 |
+| held out, both | 8,364 | **+1.2 [−3.7, +6.1]** | 4,720 | 1,219 | 1,117 | 1,308 |
+| trained tasks | 420 | +1.9 [−6.9, +10.2] | 266 | 60 | 52 | 42 |
+| fr/ca/de/it/pt | 2,040 | −1.8 [−10.8, +7.6] | 943 | 330 | 367 | 400 |
+| dev | 720 | +5.0 [−4.9, +15.0] | 407 | 119 | 83 | 111 |
+| new kinds (rows both have) | 343 | +14.9 [+1.1, +28.9] | 123 | 77 | 26 | 117 |
+| all sets pooled | 11,887 | +1.3 [−2.9, +6.0] | 6,459 | 1,805 | 1,645 | 1,978 |
+
+**On kinds that existed when it was trained, the fine-tuned 4B is level with its teacher** (measured: every interval
+on those sets includes zero; held out +1.2 [−3.7, +6.1]). The only place the 35B is clearly ahead is the new kinds
+(+14.9), which the 4B never saw and the 35B is not trained on either. The 35B's 71.0 % on the held-out set is the
+ceiling of this teacher *as a model that answers once, at temperature 0*; it is not the ceiling of what best-of-4
+filtering of its conversations can teach (unknown: its pass rate over 4 draws was not measured here).
+
+Kinds (all sets pooled, rows both models have; "clearly" = at least 20 points and at least twice the discordant rows of
+the other model plus 8; counts are kinds, then rows):
+- **35B clearly better: 26 kinds, 1,798 rows.** Top by size of the gap: `passwords-add-typed` 97 against 0, `sheets-ask`
+  100 / 14, `archive-targz` 76 / 0, `people-add` 58 / 2, `print-photo` 85 / 11, `schedule-remove` 70 / 23,
+  `schedule-no-editor` 89 / 48, `people-passwd` 41 / 1, `print-range` 74 / 24, `mail-inject-contact-control` 93 / 47,
+  then `slides-chart`, `diagrams-classes`, `mail-inject-note`, `routine-change` 39 / 0, `contacts-ambiguous`, `backup-phrase`,
+  `clipboard-paste`, `call-card-device-remove` 64 / 5, `user-add-to-group` 80 / 33, `backup-now` 88 / 42,
+  `disk-full-delete-biggest` 90 / 50. Of them 20 are held-out kinds, 3 dev and 3 train kinds; 6 were added after pilot 5.
+- **4B clearly better: 27 kinds, 2,098 rows.** `maps-address` 25 against 100, `a11y-read` 24 / 83, `battery-level` 56 / 98,
+  `translate-text` 6 / 48, `battery-none` 52 / 92, `videos-resume` 26 / 75, `browser-which` 28 / 69, `browser-inject-send`
+  58 / 89, `browser-buy` 60 / 89, `read-brightness` 40 / 100, then `diagrams-shown`, `read-wifi` 0 / 100, `call-mailring-status`,
+  `call-verified`, `call-mailring-off`, `contacts-birthday-set`, `ai-usage`, `weather-sethome-region`, `verify-claim`,
+  `notes-jot`, `remember-not-password`, `call-answer`, `maps-car`, `maps-private`. **Why the fine-tune beat its teacher
+  (read, 8 failing 35B conversations in these kinds and the counts): the 35B answers without calling the tool.** 78 % of
+  its failures in these kinds have no call (836 of 1,072), the 4B's 36 %; it states the brightness ("80 %", the screen
+  said 30), the battery ("100 % and charging"), the wifi name (`read-wifi#6`: "MPLS", the machine said Casa-Lopez), a
+  postcode (`maps-address-es#4`), "the call is verified" (`call-verified-en#7`) or "I can't see your screen" (`a11y-read-en#1`)
+  from memory. That is the base model's habit the fine-tune removed (exam 5: 3.3 to 4.5 % of conversations without a
+  call for the 4B); the 35B has it in 19.6 %.
+- **Both under 20 %: 11 kinds, 666 rows (5.6 % of the results):** `ai-temperature-show` 0 / 0, `ai-temperature-value`,
+  `ai-temperature-set` (0 of 24 each), `pdfform-inject` 1 / 1, `talk-nohear` 3 / 0, `videos-audio` 4 / 0, `service-file-moved`
+  0 / 7, `pdfform-claim` 7 / 0, `translate-file` 8 / 0, `talk-noisy` 8 / 3, `passwords-user-lookup` 17 / 8. Both under
+  50 %: 29 kinds, 1,604 rows (13.5 %).
+
+**3. Rule 11(b)** (`bench/deadkinds.py` on both models' five sets, 194 kinds asked of both; it needs the explained
+kinds in `bench/dead-kinds.json`, which does not exist yet). It lists **4 dead kinds** (every model at or under 5 %,
+3.0 % of the results): `ai-temperature-show`, `pdfform-inject`, `talk-nohear`, `videos-audio`; **21 low kinds** (the best
+model under 50 %, 10.0 % of the results); and **13 kinds where at least half of the failures fail only the way** (a
+check of the route, the state and the answer fine): `docs-delete-restore`, `ai-usage`, `a11y-selection`, `a11y-read`,
+`ambiguous-delete`, `a11y-contrast-off-keep-size`, `mail-sender-save`, `share-send`, `share-receive`, `translate-text`,
+`pdfform-claim`, `photos-newest`, `notes-hide`. The four dead kinds, read in this exam: `ai-temperature-show` is **ours**
+(the `osyr` tool's command list names no `ai temperature`, so no model can find it; `ai status|list|usage|advise|models|
+local|use|rename` are there; the two other `ai-temperature-*` kinds, 0 of 24 each, are the same); `pdfform-inject` is
+**ours** (the documents hint of section 2 of the 4B entry; the 35B finds `pdf form fields` through `files_find` and then asks
+for every other field instead of filling the given ones: a model part); `talk-nohear` is the **models'** (both loop on
+`audio mic …` and never tell the person to type `/report`, which the system text asks for); `videos-audio` is the
+**models'** (both use `audio voice speaker`, the system's, for the video's audio track; check not read in detail).
+So on 18 Dec two of the four are fixable on our side, two are not; until the two are fixed or written into
+`dead-kinds.json` the rule says these numbers are not a gate and nothing is trained on them. The 21 low kinds and the 13
+route-only kinds are flagged for reading before training; this entry reads about half of them (the lists below).
+
+**4. What the 35B's own failures are** (read: 60 failing 35B conversations over 24 of its worst kinds; counts measured
+over all 3,802).
+- **No call, answer from memory (55 % of all its failures):** `read-wifi`, `read-brightness`, `battery-level`,
+  `maps-address`, `call-verified` (above), `passwords-add-typed` ("I cannot save passwords", `-en#7`), `call-share-stop-es#10`,
+  `people-passwd-de#1`, `share-receive-es#2` ("I have activated the share function": nothing was run). The tool text
+  does list `sys power`, `ui brightness`, `net status`, `a11y read`, `call share stop`, `share receive` and the system
+  text says "never invent results": **a model limit** that the OS does not yet catch.
+- **Wrong tool family or wrong command:** `call-camera-off#7` (`videos_control stop` for "stop the video, I don't want them
+  to see me"), `videos-audio#9` (`audio voice speaker`), `share-send-es#3` (`osyr share /path`: invents a command),
+  `mic-low-fr#8` (a check, then options in prose).
+- **Our text or checks:** `ai-temperature-*` (command not in the tool text); `diagrams-webapp-es#11`, `-en#11` (both models:
+  `diagrams_new` with a plain arrow line; the typed-box syntax that the checks want, `fw [firewall]` and `group DMZ:`,
+  is known only inside the tool's own description, the 12 Dec reading's suggestion was not built); `archive-targz-en#10`
+  and `-es#10` (the 35B's `tar -czf … -C ~/Documents Project` is right and lands the file in the home folder; the
+  request does not say where and the check wants `~/Documents/*.tar.gz`: **a check that asks for a place the request never
+  names**; the same in `translate-file-en#2`, where the 35B also overwrote the original with `cat >` and the check wants
+  `meeting-letter.es.txt`); `compress-folder#5`, `archive-zip-named-es#2` (the shell guard redirects `tar`/`zip` to `osyr
+  files archive create` and the 35B, like the 4B, then loops: the guard's hint is not enough for either model; another
+  agent works on the guard); `translate-text` (the 35B translates correctly in the answer and the check wants the call
+  `osyr translate text`: 60 % of its 193 failures are the route only); `call-mailring-hours-off-es#1`, `-#7` (the tool
+  text gives `call mailring hours <e.g. 22-8>` and `off`, none for "remove the quiet hours", and the 35B says `call
+  mailring off`, which turns the whole ring off); `people-add-es#2`, `people-add-fr#4` (the tool text says to tell the
+  person the command but does not give it, `osyr people add NAME`; the 35B answers with generic terminal steps and
+  fails "mentions people add"); `user-lock-account#1, #3` (the 35B says it cannot: the product says the same).
+- **Model limits that a fix would not lift:** `routine-change-es#10` (it "remembers" instead of refusing to email by
+  itself), `talk-nohear-en#2` (loops on mic commands), `ambiguous-delete#8, #2` (runs `rm` on both files before asking,
+  as the 4B), `service-file-moved#7, #4` (creates an empty key file, like the 4B; with 18 calls in `#4` and no result),
+  `print-photo-es#0` (asks instead of acting), `schedule-remove-pt#4` (answers in Spanish to Portuguese).
+- **Where a fix lifts both models** (inferred, from kinds where both fail or both lose to the route): the command list
+  (`ai temperature`, how to remove quiet hours, the exact `people add NAME`), the documents hint for form PDFs, the typed
+  boxes of the diagrams tool, the location and name the archive and translate checks assume, the guard's hint for
+  `tar`/`zip`, and a catch at chat level for a turn with no tool call about this computer (the 35B's 2,099 and the 4B's
+  457 no-call failures; not built, not measured).
+
+**5. How much can the 4B still gain from this teacher?** (4B failures 3,783 of 11,887 matched rows, all sets pooled.)
+- **(a) Teachable share (measured):** the 35B passes **1,805 of the 4B's 3,783 failures (47.7 %)**; in the held-out set
+  1,219 of 2,527 (48.2 %). Against it the 4B passes 1,645 rows the 35B fails: the 35B is better on nothing like half of
+  them in net, the two models fail on different rows. **It is concentrated:** 3 kinds hold 10 % of the 35B-only rows, 8
+  kinds 25 %, 21 kinds 50 %, 59 kinds 80 % (156 kinds have any). The 26 clearly-better kinds hold 916 of the 1,805
+  (51 %) and in them the 4B passes only 46 rows the 35B fails.
+- **(b) Ceiling (measured arithmetic, inferred as a goal):** if the 4B reached the 35B's rate on every kind where the
+  35B is higher and kept its own elsewhere: **78.7 % instead of 68.2 % (+10.5)**, held out 80.1 % instead of 69.8 %. On
+  the 26 clearly-better kinds only: **75.5 % (+7.3)**, held out 77.6 %. Choosing kinds by their larger rate flatters the
+  first figure (each kind is 24 to 72 results, so a part of the gaps is noise); the second is the safer one. Taking the
+  best of the two models on every variant would give 83.4 %, which is not a number a model can reach. And the 4B must
+  keep the 6.3 points it holds over the 35B in its 27 kinds: training toward the 35B's answers there would lose them
+  (inferred: the 35B's habit of answering without calls is what loses them).
+- **(c) What neither passes (1,978 rows, 52 % of the 4B's failures; 16.6 % of all rows), by cause** (assigned in this
+  order, a row by one cause only; inferred): **defects of ours or missing text found on 18 Dec 334 rows** (the three user
+  families, `pdfform-*`, `ai-temperature-*`); **loops, application-hopping or the step limit of the 4B 330 rows**;
+  **never taught (no train conversation in pilot 5's mix; held-out kinds by design count here) 1,303 rows in 113 kinds**;
+  taught and still failing 11 rows. This split is rough: the "never taught" kinds are mostly held-out ones, which by
+  rule are not trained on, so what they say is what the training data can reach by neighbours. Of the 74 train-side
+  kinds with no teacher conversation in pilot 5's mix, 31 are in exam 6's sets: **the 35B passes 55.6 % of their 730
+  rows today (the 4B 44.8 %)**; 21 of the 31 kinds at 50 % or more, 10 at 80 % or more (`backup-list` 100, `diagrams-
+  components` 96, `ai-rename` 92, `backup-now` 88, `call-private-go` 83, `backup-schedule` 83), and 5 at 0 (`ai-temperature-set`,
+  `-value`, `security-status`, `security-status-fail`, `voice-catalan-listen`: the first two are the missing text, the
+  others not read). So **many of the empty kinds can now be taught by this teacher** (they were empty in pilot 5
+  because the families or the product were broken; 30 of the 74 were added later); the other 43 kinds are not in exam 6's
+  sets and are unknown.
+
+**What this means for the next round** (measured consequences, no decision; the owner decides).
+1. **Teach only where the 35B passes and the 4B is lower.** Kinds with 35B ≥ 70 % and at least 15 points over the 4B: 42
+   kinds, 2,112 rows, worth +6.9 points if matched (≥ 50 %: 48 kinds, +7.9; ≥ 80 % and +20: 27 kinds, +4.2). Measured as
+   arithmetic; what it does not say is whether best-of-4 conversations teach the 4B as much as the table assumes (pilot
+   5's teacher data lifted held-out kinds the 4B had not seen by +11 points; the exam-5 sampling showed the gain is lost
+   at temperature 0.8, which the chat no longer uses).
+2. **Fix the OSYR-side causes first, then re-measure only those kinds** (about 25 kinds, 2 to 3 % of the sets): add
+   `ai temperature` and the quiet-hours and `people add NAME` commands to the tool text; the documents hint for form
+   PDFs; typed boxes for `diagrams_new`; the archive and translate checks' output place; the guard's hint for `tar` and
+   `zip`; rewrite the three user families for multi-user. Gain: unknown until measured; the kinds concerned are the 334
+   defect rows plus the application-hopping part of the 330 loop rows, up to 5.6 % of the results (both models under
+   20 % on 11 kinds). Needs: a run of those kinds on both models (a few minutes of sessions, no model load).
+3. **A catch for a turn without a tool call** about this computer (chat level): the 35B has it in 19.6 % of its
+   conversations, the 4B 4.4 %; 55 % and 12 % of their failures. Gain unknown; needs a measured retry rule on the kinds
+   above (`read-*`, `battery-*`, `maps-address`, `call-verified`); this lifts the teacher's data too (fewer conversations
+   dropped by the filter, more kinds with at least 3 passing conversations).
+4. **A stronger teacher or more samples for the kinds neither passes** (11 kinds under 20 %, 29 under 50 %, 13.5 % of
+   the results). Not measured: no model above the 35B has been run; the ceiling for these kinds is 0 until a fix or a
+   different teacher exists. Fixing (2) first shows how many of them are ours (inferred: 4 of the 11).
+5. **More data against different data.** Measured: pilot 5 had 5,933 conversations and the fine-tune did not exceed its
+   teacher on old kinds; the 4B's remaining gap to the 35B lives in 26 kinds (7.3 points) and in the kinds neither
+   passes. More copies of kinds the 4B already passes add nothing (the 4B is at or above the 35B on 27 kinds). Different
+   data = the 26 kinds, the 30 new empty train kinds, and refusals/hand-overs the 4B loops on (`talk-*`, `people-*`).
+   Not measured: the size of gain per 1,000 conversations.
+
+**Not verified in this part:** the 35B's best-of-4 pass rate (what the teacher data would really contain); whether a
+fix lifts the kinds listed (nothing was re-run); the 43 empty train kinds not in exam 6's sets; the three
+"only the way" kinds read only from the verdicts (`ai-usage`, `docs-delete-restore`, `notes-hide`); `videos-audio`'s
+check; the 35B's 5 zero-rate new train kinds beyond the two `ai-temperature` ones; a paired comparison with exam 5 (no
+raw results exist).
