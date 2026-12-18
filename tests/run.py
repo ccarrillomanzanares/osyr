@@ -208,20 +208,14 @@ def pty_run(argv, env, script, timeout=600):
 SUITE_TIMEOUT = {"brief_cases": 600, "callprivate_cases": 300, "mailring_cases": 300, "callgroup_cases": 300}
 
 
-def image_libcrypto(tmp):
-    """A folder with the image's libcrypto and libssl only, for LD_LIBRARY_PATH: the suites' Python finds the
-    OpenSSL the image ships (3.6: ML-KEM-768 for the sync and the calls, Argon2 for the vault and the home key),
+def image_libcrypto():
+    """The image's libcrypto, for OSYR_TEST_LIBCRYPTO (osyr/sync/crypto.py, osyr/passwords/ossl.py): the suites use
+    the OpenSSL the image ships (3.6: ML-KEM-768 for the sync and the calls, Argon2 for the vault and the home key),
     not this machine's (Ubuntu 24.04 has 3.0: 26 checks of the night test of 18 Dec 2026 failed for that alone).
-    None when the image has no libcrypto."""
-    d = os.path.join(tmp, "image-libcrypto")
-    os.makedirs(d, exist_ok=True)
-    for name in ("libcrypto.so.3", "libssl.so.3"):
-        src = os.path.join(TARGET, "usr", "lib", name)
-        if not os.path.exists(src):
-            return None
-        if not os.path.lexists(os.path.join(d, name)):
-            os.symlink(src, os.path.join(d, name))
-    return d
+    Only that library: through LD_LIBRARY_PATH every program got it, and the machine's ssh-keygen and openssl
+    stopped (the image's OpenSSL has no engines). None when the image has none."""
+    path = os.path.join(TARGET, "usr", "lib", "libcrypto.so.3")
+    return path if os.path.exists(path) else None
 
 
 def run_suite(path, env):
@@ -251,9 +245,9 @@ def run_suite(path, env):
 def suites(tmp):
     from concurrent.futures import ThreadPoolExecutor
     env = dict(os.environ)
-    libs = image_libcrypto(tmp)
-    if libs:
-        env["LD_LIBRARY_PATH"] = libs + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
+    lib = image_libcrypto()
+    if lib and not env.get("OSYR_TEST_LIBCRYPTO"):
+        env["OSYR_TEST_LIBCRYPTO"] = lib
     paths = sorted(glob.glob(f"{ROOT}/tests/*_cases.py"))
     jobs = int(os.environ.get("OSYR_TEST_JOBS") or max(2, min(6, (os.cpu_count() or 4) // 2)))
     started = time.time()
@@ -262,6 +256,10 @@ def suites(tmp):
             name = suite.replace("_", "-")
             if p is None:
                 report(name, False, f"no end after {SUITE_TIMEOUT.get(suite, 1800) // 60} minutes")
+            elif p.returncode == 77:
+                # (77: the suite cannot run on this machine and says why, e.g. call_view_fuzz without the Buildroot
+                # output's compiler on the night test's machine: said, not counted as a failure)
+                say(f"SKIP {name}: " + (p.stdout.strip().splitlines() or [""])[-1][:200])
             else:
                 report(name, p.returncode == 0, cases_detail(p) + f" ({seconds:.0f} s)")
     say(f"({len(paths)} suites, {jobs} at a time: {time.time() - started:.0f} s)")
