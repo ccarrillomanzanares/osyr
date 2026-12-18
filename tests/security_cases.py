@@ -44,7 +44,7 @@ os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_STATE_HOME=os.path.join(H
                   XDG_CONFIG_HOME=os.path.join(HOME, ".config"),
                   OSYR_TEST_SUDO=FAKE_SUDO, OSYR_SECURITY_CONF=CONF)
 sys.path.insert(0, LIB)
-from osyr import cli, image, security, shell  # noqa: E402
+from osyr import cli, fence, image, security, shell  # noqa: E402
 
 FAILED, COUNT = [], [0]
 FORM = [""]  # the form of the applications' tools chat_cases runs with (OSYR_APP_TOOLS), in the names of its cases
@@ -252,6 +252,151 @@ def leftover_cases():
     sudo_calls()
     check("admin-mark-differs", len(set(marks)) == 2 and all(len(m) == 32 for m in marks), str(marks))
     check("plain-line-no-mark", shell.run("echo x$OSYR_LINE_ID", HOME)[0]["data"]["stdout"].strip() == "x")
+
+
+# --- the kernel's fence round a line without rights (lib/fence.py), and a line's leftovers (round 5) ----------------------
+
+SKIPPED = []
+OPEN_PROBE = os.path.join(TMP, "open_probe.py")
+with open(OPEN_PROBE, "w") as f:
+    f.write("import os, sys\n"
+            "for p in sys.argv[1:]:\n"
+            "    try:\n"
+            "        fd = os.open(p, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)\n"
+            "        print('OPEN', p)\n"
+            "        os.close(fd)\n"
+            "    except OSError as e:\n"
+            "        print('DENIED' if e.errno == 13 else 'ERR%d' % e.errno, p)\n")
+
+
+def fence_cases():
+    check("terminal-names", fence.terminal_name("pts") and fence.terminal_name("ptmx") and fence.terminal_name("tty")
+          and fence.terminal_name("tty1") and fence.terminal_name("tty63") and fence.terminal_name("console")
+          and fence.terminal_name("vcs") and fence.terminal_name("vcsa1") and not fence.terminal_name("ttyUSB0")
+          and not fence.terminal_name("ttyACM0") and not fence.terminal_name("ttyS0") and not fence.terminal_name("null")
+          and not fence.terminal_name("shm") and not fence.terminal_name("stdin") and not fence.terminal_name("sda"))
+    # Fail closed: a kernel that cannot fence does not run a line without rights (unless the chat asked about it)
+    marker = os.path.join(TMP, "ran-unfenced")
+    real = fence.ruleset
+
+    def nope(root="/"):
+        raise OSError(38, "no Landlock in this kernel")
+    fence.ruleset = nope
+    try:
+        res, _ = shell.run(f"echo x > {marker}", HOME)
+        check("no-landlock-refuses-line", res["code"] == "SANDBOX_UNAVAILABLE" and not os.path.exists(marker), str(res))
+        res, _ = shell.run(f"echo x > {marker}", HOME, unfenced=True)
+        check("no-landlock-unfenced-runs-when-asked", res["ok"] and os.path.exists(marker), str(res))
+        res, _ = shell.run("echo fine", HOME, admin=True)
+        check("no-landlock-admin-line-unaffected", res["ok"], str(res))
+        sudo_calls()
+    finally:
+        fence.ruleset = real
+    # The launcher failing (a ruleset it cannot apply) is a refusal too, not a line run half fenced
+    real_exec = shell.FENCE_EXEC
+    bad = os.path.join(TMP, "bad_fence_exec.py")
+    with open(bad, "w") as f:
+        f.write("import sys\nsys.stderr.write('osyr-fence: pretend failure\\n')\nsys.exit(125)\n")
+    if fence.available():
+        shell.FENCE_EXEC = bad
+        try:
+            res, _ = shell.run("echo x", HOME)
+            check("launcher-failure-refuses-line", res["code"] == "SANDBOX_FAILED" and not res["ok"], str(res))
+        finally:
+            shell.FENCE_EXEC = real_exec
+    if not fence.available():
+        SKIPPED.append("fence: this kernel has no Landlock; the cases that need it did not run")
+        print("SKIP fence cases: this kernel has no Landlock (nothing here is claimed to pass)")
+        return
+    master, slave = pty.openpty()   # (the test's own terminal: never the real one)
+    try:
+        path = os.ttyname(slave)
+        me = os.getpid()
+        n = path.rsplit("/", 1)[1]
+        # (the places a line could reach it through, each judged by the file it ends at)
+        targets = [path, f"/proc/{me}/fd/{slave}", f"/proc/{me}/root{path}", f"/proc/self/cwd/../../..{path}",
+                   "/dev/ptmx", "/dev/null", "/dev/zero", "/dev/stdin", OPEN_PROBE]
+        cmd = "python3 -I " + OPEN_PROBE + " " + " ".join(targets)
+        for admin in (False, True):
+            res, _ = shell.run(cmd, "/", admin=admin)
+            out = res["data"]["stdout"].splitlines()
+            got = {l.split(" ", 1)[1]: l.split(" ", 1)[0] for l in out}
+            if admin:
+                check("admin-line-keeps-the-terminal", got.get(path) == "OPEN" and got.get(f"/proc/{me}/fd/{slave}") == "OPEN",
+                      str(out))
+                sudo_calls()
+                continue
+            check("fence-denies-the-pty", got.get(path) == "DENIED", str(out))
+            check("fence-denies-proc-fd-of-another-process", got.get(f"/proc/{me}/fd/{slave}") == "DENIED", str(out))
+            check("fence-denies-proc-root-path", got.get(f"/proc/{me}/root{path}") == "DENIED", str(out))
+            check("fence-denies-proc-cwd-dotdot", got.get(f"/proc/self/cwd/../../..{path}") == "DENIED", str(out))
+            check("fence-denies-ptmx", got.get("/dev/ptmx") == "DENIED", str(out))
+            check("fence-allows-null-zero-stdin-and-files", all(got.get(t) == "OPEN" for t in
+                  ("/dev/null", "/dev/zero", "/dev/stdin", OPEN_PROBE)), str(out))
+        # the fence does not stop what a line needs: listing /dev and /dev/pts, files of the home, the shell's own work
+        res, _ = shell.run("ls /dev | head -3; ls /dev/pts >/dev/null && echo listed; echo hi > f.txt && cat f.txt; "
+                           "cd /tmp && pwd", HOME)
+        check("fence-allows-ordinary-work", res["ok"] and "listed" in res["data"]["stdout"]
+              and "hi" in res["data"]["stdout"], str(res))
+        # no_new_privs: a line without rights never gains rights by a setuid program
+        res, _ = shell.run("grep NoNewPrivs /proc/self/status", HOME)
+        check("fence-sets-no-new-privs", res["data"]["stdout"].split()[-1:] == ["1"], str(res))
+        res, _ = shell.run("grep NoNewPrivs /proc/self/status", HOME, admin=True)
+        check("admin-line-not-no-new-privs", res["data"]["stdout"].split()[-1:] == ["0"], str(res))
+        sudo_calls()
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def leftover_hard_cases():
+    # An administrator line's leftover that clears its environment, leaves the group AND the session, and was orphaned
+    # (round 5): found among the chat's descendants (PR_SET_CHILD_SUBREAPER) and ended; sudo forgets
+    ok, why = shell.protect_self()
+    check("subreaper-set", ok, why)
+    f = os.path.join(TMP, "left-hard")
+    open(f, "w").close()
+    sudo_calls()
+    res, _ = shell.run(f"env -i /usr/bin/setsid /bin/sh -c 'echo $$ >> {f}; exec /bin/sleep 141' & sleep 0.4; echo returned",
+                       HOME, admin=True)
+    time.sleep(0.4)
+    started = [int(x) for x in open(f).read().split()]
+    check("admin-leftover-env-cleared-regrouped-ended", res["ok"] and started and not any(alive(p) for p in started),
+          f"{res} {started}")
+    check("admin-leftover-hard-forgets-sudo", sudo_calls() == ["-k"])
+    # something the chat itself started before the line stays (found by the snapshot, never by a name)
+    keeper = subprocess.Popen(["sleep", "142"])
+    try:
+        res, _ = shell.run("sleep 143 & echo $!", HOME, admin=True)
+        sudo_calls()
+        check("chats-own-helper-survives-an-admin-line", keeper.poll() is None)
+    finally:
+        keeper.kill()
+        keeper.wait()
+    # Ctrl-C twice while the line runs: the leftovers still go and sudo -k still runs
+    import signal
+    import threading
+    f2 = os.path.join(TMP, "left-int")
+    sudo_calls()
+    timers = [threading.Timer(0.6, os.kill, (os.getpid(), signal.SIGINT)),
+              threading.Timer(0.62, os.kill, (os.getpid(), signal.SIGINT))]
+    for t in timers:
+        t.start()
+    interrupted = 0
+    try:
+        shell.run(f"sleep 144 & echo $! > {f2}; sleep 60", HOME, admin=True)
+    except KeyboardInterrupt:
+        interrupted += 1
+    try:   # (a late one, held back during end_line, arrives once it is over)
+        time.sleep(0.5)
+    except KeyboardInterrupt:
+        interrupted += 1
+    for t in timers:
+        t.cancel()
+    time.sleep(0.3)
+    left = int(open(f2).read()) if os.path.exists(f2) and open(f2).read().strip() else None
+    check("ctrl-c-twice-still-forgets-sudo", interrupted >= 1 and sudo_calls() == ["-k"], f"{interrupted}")
+    check("ctrl-c-twice-leftover-ended", left is not None and not alive(left), str(left))
 
 
 # --- the setting (lib/security.py) --------------------------------------------------------------
@@ -803,7 +948,9 @@ def main():
     firewall_cases()
     shell_cases()
     proc_cases()
+    fence_cases()
     leftover_cases()
+    leftover_hard_cases()
     setting_cases()
     chat_cases("each")
     chat_cases("fixed")
@@ -811,6 +958,8 @@ def main():
     automount_cases()
     python_cases()
     total = COUNT[0]
+    for line in SKIPPED:
+        print("SKIPPED:", line)
     print(f"{total - len(FAILED)}/{total} cases pass")
     return 1 if FAILED else 0
 

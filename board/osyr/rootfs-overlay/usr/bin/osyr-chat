@@ -1440,13 +1440,23 @@ def run_shell(command, sess, timeout=None):
             return {"ok": False, "code": "SUDO_FAILED", "data": {},
                     "hint": "The user did not give the administrator password. Do not ask for it in the chat."
                             + (" " + shellguard.UPDATE_HINT if shellguard.is_update_command(command) else "")}
+    unfenced = False
+    if not admin and not oshell.fence_available():
+        # A line without the administrator's rights is kept away from this terminal by the kernel (Landlock). Where the
+        # kernel cannot, no line runs without the person's answer about this very line, and "always" is not offered.
+        unfenced = True
+        if answer in ("pass", "rule"):
+            answer, said = ask(f"Run '{command}'? This computer cannot keep a command away from your terminal.", None)
+            if answer == "no":
+                oshell.audit(**log, answer="no-fence")
+                return declined("this command", said)
     try:
         saved = termios.tcgetattr(sys.stdin.fileno())
     except (termios.error, OSError, ValueError):
         saved = None
     try:
         with keyboard():  # (a command may read the terminal: its password, a question)
-            res, sess.cwd = oshell.run(command, cwd, timeout, admin=admin)
+            res, sess.cwd = oshell.run(command, cwd, timeout, admin=admin, **({"unfenced": True} if unfenced else {}))
     finally:
         if saved is not None:
             try:

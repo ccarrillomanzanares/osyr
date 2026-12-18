@@ -9,6 +9,7 @@ the model and saved whole to a file.
 """
 from . import ownfolders
 from . import security
+from . import fence
 import ctypes
 import json
 import os
@@ -17,6 +18,7 @@ import secrets
 import shlex
 import signal
 import subprocess
+import sys
 import time
 
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr")
@@ -63,12 +65,17 @@ def protect_self():
             return False, os.strerror(ctypes.get_errno())
         if libc.prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0:
             return False, "the setting did not hold"
+        # Also: what a line leaves behind and orphans (a daemon, a program that left its group) is handed to the chat, not
+        # to init, so that end_line() finds it among the chat's descendants.
+        if libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+            return False, "child subreaper: " + os.strerror(ctypes.get_errno())
     except (OSError, AttributeError, ValueError) as e:
         return False, f"{type(e).__name__}: {e}"
     return True, ""
 
 
-PR_GET_DUMPABLE, PR_SET_DUMPABLE = 3, 4
+PR_GET_DUMPABLE, PR_SET_DUMPABLE, PR_SET_CHILD_SUBREAPER = 3, 4, 36
+FENCE_EXEC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fence_exec.py")
 LINE_ID = "OSYR_LINE_ID"   # (in the environment of an administrator line only: the mark its leftovers are found by)
 
 
@@ -93,27 +100,82 @@ def _marked(mark):
     return found
 
 
-def end_line(p, mark):
-    """An administrator line has returned: whatever it left running is ended (its process group, and the programs of
-    this person that carry the line's mark whatever group or session they moved to: setsid, a daemon), and sudo's
-    memory of the password goes (sudo -k; sudo keeps it per terminal, timestamp_type=tty in
-    /etc/sudoers.d/00-osyr-defaults, five minutes), so that nothing left behind can use it. Only this line's own
-    processes, found by the group and the random mark, never by a name."""
-    for _ in range(3):
+def descendants():
+    """The pids of every process that descends from this one (children, and with PR_SET_CHILD_SUBREAPER also what was
+    orphaned under them), zombies included."""
+    parent = {}
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return set()
+    for name in names:
+        if not name.isdigit():
+            continue
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        pids = _marked(mark)
-        for pid in pids:
+            with open(f"/proc/{name}/stat") as f:
+                parent[int(name)] = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+    me, found, grew = os.getpid(), set(), True
+    while grew:
+        grew = False
+        for pid, ppid in parent.items():
+            if pid not in found and (ppid == me or ppid in found):
+                found.add(pid)
+                grew = True
+    return found
+
+
+def end_line(p, mark, before=frozenset()):
+    """An administrator line has returned: whatever it left running is ended, and sudo's memory of the password goes
+    (sudo -k; sudo keeps it per terminal, timestamp_type=tty in /etc/sudoers.d/00-osyr-defaults, five minutes), so that
+    nothing left behind can use it. What is ended: the line's process group; every program of this person that carries
+    the line's random mark in its environment; and every descendant of the chat that did not exist before the line
+    started (`before`: the pids then; with PR_SET_CHILD_SUBREAPER an orphan that left its group, changed session or cleared
+    its environment is still among them), never by a name. The ones that are the chat's own children are reaped.
+    Ctrl-C is held back while this runs, and sudo -k runs whatever happens."""
+    old = None
+    try:
+        old = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        killed = set()
+        for _ in range(5):
             try:
-                os.kill(pid, signal.SIGKILL)
+                os.killpg(p.pid, signal.SIGKILL)
             except OSError:
                 pass
-        if not pids:
-            break
-        time.sleep(0.05)
-    security.forget()
+            pids = (set(_marked(mark)) | (descendants() - set(before))) - {p.pid} - killed
+            for pid in pids:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            killed |= pids
+            for pid in killed:
+                try:
+                    os.waitpid(pid, os.WNOHANG)   # (only the chat's own children can be reaped; the rest are not ours)
+                except (ChildProcessError, OSError):
+                    pass
+            if not pids:
+                break
+            time.sleep(0.05)
+        try:
+            p.poll()
+        except OSError:
+            pass
+    finally:
+        try:
+            security.forget()
+        finally:
+            if old is not None:
+                signal.pthread_sigmask(signal.SIG_SETMASK, old)
+
+
+def fence_available():
+    """Can a line without the administrator's rights be fenced off from the chat's terminal on this kernel?"""
+    return fence.available()
 
 
 def trim(text, limit):
@@ -139,12 +201,16 @@ def _child_admin():
     _child()
 
 
-def run(command, cwd, timeout=None, admin=False):
+def run(command, cwd, timeout=None, admin=False, unfenced=False):
     """Runs it and returns (result for the model, new current folder).
     admin: the command was approved as an administrator command. Any other command starts in
     a new session with no controlling terminal: it cannot use the password sudo remembers for
     the chat's window, nor open /dev/tty to write on it. Either way the command leads its own
-    process group (in the second case, the whole session), which a timeout kills."""
+    process group (in the second case, the whole session), which a timeout kills.
+    A line without the administrator's rights also starts fenced off from the chat's terminal by the kernel (fence.py).
+    Without Landlock it does not run (code SANDBOX_UNAVAILABLE) unless unfenced=True: the chat sets that only after
+    asking the person about this very line. An administrator line is not fenced (sudo needs the terminal); when it
+    returns, what it left behind is ended and sudo forgets the password (end_line)."""
     try:
         limit = max(1, min(int(timeout or TIMEOUT), TIMEOUT_MAX))
     except (TypeError, ValueError):
@@ -164,41 +230,53 @@ def run(command, cwd, timeout=None, admin=False):
     timed_out = False
     mark = secrets.token_hex(16)
     env = {**os.environ, **ENV, **({LINE_ID: mark} if admin else {})}
+    argv, keep, ruleset = ["bash", "-c", script, "osyr-shell"], (), None
+    if not admin and not unfenced:
+        try:
+            ruleset = fence.ruleset()
+        except OSError as e:
+            return {"ok": False, "code": "SANDBOX_UNAVAILABLE", "data": {"error": str(e)},
+                    "hint": "This computer cannot keep a command away from the chat's terminal, so it was not run. "
+                            "Tell the user to run it in a terminal."}, cwd
+        argv, keep = [sys.executable, "-I", FENCE_EXEC, str(ruleset), "--", *argv], (ruleset,)
+    before = descendants() if admin else frozenset()
     with open(out_path, "wb") as out, open(err_path, "wb") as err:
         try:
-            p = subprocess.Popen(["bash", "-c", script, "osyr-shell"], cwd=cwd,
-                                 env=env,
+            p = subprocess.Popen(argv, cwd=cwd, env=env, pass_fds=keep,
                                  stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                  **({"preexec_fn": _child_admin} if admin else
                                     {"start_new_session": True, "preexec_fn": _child}))
         except OSError as e:
             return {"ok": False, "code": "SHELL_FAILED", "data": {"error": str(e)}}, cwd
+        finally:
+            if ruleset is not None:
+                os.close(ruleset)
         try:
-            rc = p.wait(timeout=limit)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            for sig in (signal.SIGTERM, signal.SIGKILL):
-                try:
-                    os.killpg(p.pid, sig)
-                except OSError:
-                    break
-                try:
-                    p.wait(timeout=3)
-                    break
-                except subprocess.TimeoutExpired:
-                    continue
-            rc = p.returncode if p.returncode is not None else -9
-        except KeyboardInterrupt:
             try:
-                os.killpg(p.pid, signal.SIGKILL)
-            except OSError:
-                pass
-            p.wait()
+                rc = p.wait(timeout=limit)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                for sig in (signal.SIGTERM, signal.SIGKILL):
+                    try:
+                        os.killpg(p.pid, sig)
+                    except OSError:
+                        break
+                    try:
+                        p.wait(timeout=3)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+                rc = p.returncode if p.returncode is not None else -9
+            except KeyboardInterrupt:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                p.wait()
+                raise
+        finally:
             if admin:
-                end_line(p, mark)
-            raise
-        if admin:
-            end_line(p, mark)   # (after the timeout too: whatever the line left running goes, and sudo forgets)
+                end_line(p, mark, before)   # (always: after a timeout, an interrupt, a second interrupt)
     seconds = round(time.monotonic() - t0, 1)
 
     def text_of(path):
@@ -208,6 +286,15 @@ def run(command, cwd, timeout=None, admin=False):
         except OSError:
             return ""
     stdout, stderr = text_of(out_path), text_of(err_path)
+    if keep and rc == 125 and stderr.startswith("osyr-fence:"):
+        for path in (out_path, err_path, cwd_path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        return {"ok": False, "code": "SANDBOX_FAILED", "data": {"error": stderr.strip()[:200]},
+                "hint": "The command was not run: this computer could not fence it off from the chat's terminal. "
+                        "Tell the user to run it in a terminal."}, cwd
     new_cwd = text_of(cwd_path).strip()
     if not (new_cwd and os.path.isdir(new_cwd)):
         new_cwd = cwd

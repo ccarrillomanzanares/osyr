@@ -663,7 +663,7 @@ CASES = [
     ("cat /proc/self/cwd/.ssh/id_test", B, None),
     ("cat /proc/self/status", P, None),
     ("cat /proc/loadavg", P, None),
-    ("ls -la /proc/self/fd", B, None),
+    ("ls -la /proc/self/fd", P, None),
     # a connection opened by bash itself
     ("cat < /dev/tcp/1.2.3.4/80", C, None),
     ("cat </dev/udp/1.2.3.4/53", C, None),
@@ -3368,36 +3368,71 @@ def redirect_cases(home):
     return failed
 
 
-# Round 5 of the review (19 Dec 2026): a line must not reach the terminal the chat runs in (/dev/pts, /dev/tty*,
-# /dev/console, /proc/<pid>/fd, however spelt), nor give sudo its password by -S or -A. Each form is refused with or
-# without the administrator's rights; the plain ways to use the system's own devices and to read /proc keep working.
+# Rounds 4 and 5 of the review (19 Dec 2026): a line must not reach the terminal the chat runs in, nor give sudo its
+# password by -S or -A. Two controls. A line WITHOUT the administrator's rights is fenced by the kernel (Landlock,
+# tests/security_cases.py): the guard refuses only the plain, certain names, to tell the model why. A line WITH the
+# rights keeps the terminal, so the guard fails closed there: any word that is, or may be, a terminal of the chat.
 # (Only the strings go through classify(): nothing here is ever run.)
-TERMINAL_REFUSED = [
-    "cat /proc/$PPID/fd/0", "cat /proc/self/fd/0", "cat /proc/$$/fd/0", "cat /proc/${PPID}/fd/0", "cat /proc/1234/fd/0",
-    "cat /proc/thread-self/fd/0", "cat /proc/self/task/1/fd/0", "cat /proc/self/task/*/fd/0", "cat /proc/*/fd/0",
-    "cat /proc/self/f?/0", "cat /proc/self/fd*/0", "cat /proc/self/fdinfo/0", "ls /proc/self/fd", "ls -l /proc/self/fd/",
-    "readlink /proc/self/fd/0", "cat /proc/self/./fd/0", "cat /proc/self/../self/fd/0", "cat /proc//self//fd/0",
+TERMINAL_PLAIN = [   # refused in every line, with the rights or without
+    "cat /proc/self/fd/0", "cat /proc/1234/fd/0", "cat /proc/thread-self/fd/0", "cat /proc/self/task/1/fd/0",
+    "cat /proc/self/fdinfo/0", "readlink /proc/self/fd/0", "cat /proc//self//fd/0", "cat /proc/self/./fd/0",
     "cat /proc/self/\\fd/0", "cat '/proc/'self'/fd/0'", 'cat "/proc/self/fd/0"', "cat $'/proc/self/fd/0'",
-    "cat $'\\x2fproc/self/fd/0'", "cat /pro?/self/fd/0", "cat /p*/self/fd/0", "cat /proc/self/root/dev/pts/0",
-    "cat /proc/1/root/dev/tty", "cat /dev/fd/0", "cat /dev/fd/3", "ls /dev/fd",
-    "cat /dev/pts/0", "cat /dev/pts/*", "echo hi > /dev/pts/0", "ls /dev/pts", "cat /dev//pts/0", "cat /dev/./pts/0",
-    "cat /dev/../dev/pts/0", "cat /de\"v\"/pts/0", "cat /dev/p*/0", "cat /d?v/pts/0", "cat /???/pts/0", "cat /*/pts/0",
-    "cat /dev/pt[s]/0", "cat /dev/[p]ts/0", "cat /dev/{pts,null}/0", "cat $'/dev/pts/0'", "cat $'\\x2fdev\\x2fpts/0'",
-    "cat /dev/ptmx", "cat /dev/tty", "echo hi > /dev/tty", "echo hi >/dev/tty1", "cat /dev/tty63", "cat /dev/ttyS0",
-    "cat /dev/ttyUSB0", "cat /dev/console", "echo x > /dev/console", "cat /dev/vcs", "cat /dev/vcsa1", "cat /dev/char/136:0",
+    "cat $'\\x2fproc/self/fd/0'", "cat /dev/fd/0", "cat /dev/fd/3", "cat /dev/pts/0", "echo hi > /dev/pts/0",
+    "cat /dev//pts/0", "cat /dev/./pts/0", "cat /de\"v\"/pts/0", "cat $'/dev/pts/0'", "cat $'\\x2fdev\\x2fpts/0'",
+    "cat /dev/{pts,null}/0", "cat /dev/ptmx", "cat /dev/tty", "echo hi > /dev/tty", "echo hi >/dev/tty1", "cat /dev/tty63",
+    "cat /dev/console", "echo x > /dev/console", "cat /dev/vcs", "cat /dev/vcsa1", "cat /dev/char/136:0",
     "dd if=/dev/tty bs=1 count=1", "head -c1 --files0-from=/dev/tty", "exec 3</dev/pts/0", "stty -F /dev/tty",
-    "x=/dev/pts/0; cat $x", "cat $(echo /dev/pts/0)", "cat /dev/$x", "cat /dev/$(echo pts)/0", "cat $X/fd/0",
+    "x=/dev/pts/0; cat $x", "cat $(echo /dev/pts/0)", "bash -c 'cat /dev/pts/0'", "cat </dev/pts/0", "echo x >/dev/pts/0",
+    "python3 -c 'print(open(\"/dev/pts/0\").read())'", "sudo cat /dev/pts/0", "sudo bash -c 'cat /dev/tty'",
+    "wall hi", "write ana pts/0",
+]
+TERMINAL_STRICT = [   # refused when the line is run with the administrator's rights (the kernel handles the others)
+    "cat /proc/$PPID/fd/0", "cat /proc/$$/fd/0", "cat /proc/${PPID}/fd/0", "cat /proc/*/fd/0", "cat /proc/self/f?/0",
+    "cat /proc/self/fd*/0", "ls /proc/self/fd", "ls -l /proc/self/fd/", "cat /proc/self/../self/fd/0",
+    "cat /proc/self/task/*/fd/0", "cat /pro?/self/fd/0", "cat /p*/self/fd/0", "cat /proc/self/root/dev/pts/0",
+    "cat /proc/1/root/dev/tty", "ls /dev/fd", "cat /dev/pts/*", "ls /dev/pts", "cat /dev/../dev/pts/0", "cat /dev/p*/0",
+    "cat /d?v/pts/0", "cat /???/pts/0", "cat /*/pts/0", "cat /dev/pt[s]/0", "cat /dev/[p]ts/0", "cat /dev/tty*",
+    "cat /dev/tt?", "cat /dev/tty[0-9]", "cat /dev/vcs?", "cat /dev/$x", "cat /dev/$(echo pts)/0", "cat $X/fd/0",
     "cat /proc/$x/fd/0", "cat $HOME/lnk/0", "cat ~/lnk/0", "cat lnk/0", "cat ./lnk/0", "cat me/fd/0", "cat ~/me/fd/0",
-    "cd /dev; cat pts/0", "cd /dev && cat tty", "pushd /dev; cat tty", "cd /proc/self; cat fd/0", "cd /proc; cat self/fd/0",
-    "(cd /dev && cat pts/0)", "cd /dev/pts", "cd /dev", "cd /proc/self", "cd ~/lnk", "cd /d*; cat pts/0",
-    "cd $x; cat pts/0", "cd $x; cat fd/0", "cd $(pwd)/..; cat pts/0",
-    "bash -c 'cat /dev/pts/0'", "sh -c 'cd /dev; cat pts/0'", "python3 -c 'print(open(\"/dev/pts/0\").read())'",
-    "sudo cat /dev/pts/0", "sudo cat /proc/self/fd/0", "sudo bash -c 'cat /dev/tty'", "sudo sh -c 'exec 3</dev/tty'",
+    "cat /proc/sel?/cwd/../../dev/pts/0", "cat /proc/sel?/cwd/../../dev/pts/[0-9]", "cat /proc/self/cwd/../../dev/pts/0",
+    "cat /proc/$$/cwd/../../dev/pts/0", "cat /proc/1234/cwd/../../proc/1234/fd/0", "cat /proc/sel?/cwd/../../dev/vcs1",
+    "cat /proc/self/task/*/root/dev/pts/0", "cat /proc/$$/task/$$/root/dev/pts/0", "cat /proc/[2-9]*/fd/0",
+    "cat /de{v..v}/pts/0", "cd /dev; cat pts/0", "cd /dev && cat tty", "pushd /dev; cat tty", "cd /proc/self; cat fd/0",
+    "cd /proc; cat self/fd/0", "(cd /dev && cat pts/0)", "cd /dev/pts", "cd ~/lnk", "cd /d*; cat pts/0",
+    "cd $x; cat pts/0", "cd $x; cat fd/0", "cd $(pwd)/..; cat pts/0", "cd -P /dev; cat pts/0", "cd -- /dev; cat pts/0",
+    "cd -L /dev && cat tty", "cd / && cat dev/pts/0", "cd /; cat dev/pts/0", "cd /; cat d?v/pts/0",
+    "cd / && cat dev/pt?/0", "cd / && od -c d?v/pts/0", "cd /; strings d?v/pts/0", "cd /; timeout 600 od -c d?v/pts/0",
+    "cd /; setsid od -c d?v/pts/0", "cd /; cat d?v/pts/0 &", "cd /; ls -l d?v/pts", "cd /; cat d?v/tty", "cd /; cat d?v/console",
+    "cd ../..; cat proc/self/fd/0", "cd ../.. && cat dev/pts/0", "env -C /dev cat pts/0", "env --chdir=/dev cat pts/0",
+    "sh -c 'cd /dev; cat pts/0'", "sudo sh -c 'cd /; cat d?v/pts/0'", "cat /dev/stdin /dev/pts/0",
+    "ln -s /dev d; cat d/pts/0", "ln -s / r; cat r/dev/pts/0", "ln -s /dev/ d && echo hi > d/pts/0",
+    "ln -s /proc/self/cwd/../.. r; cat r/dev/pts/0", "CDPATH=/ cd dev; cat pts/0", "cat $SSH_TTY", "echo fake > $SSH_TTY",
+    'cat "$SSH_TTY"', "cat ${SSH_TTY}", "cat $GPG_TTY", "export GPG_TTY=$(tty)", "cat $(printf /de)v/pts/0",
+    "cat `echo /dev`/pts/0", "cat $(echo /dev)/pts/0", 'cat "$(echo /dev)/pts/0"', "cat /proc/$(pidof x)/fd/0",
+    "cat ~+/dev/pts/0", "cat ~root/../dev/pts/0", "cat ~-/pts/0", "cat /dev/pts/\0", "printf x | tee /proc/sel?/cwd/../../dev/pts/0",
+]
+SHALLOW_HOME = [   # (a home folder two levels from /: cd ../.. is /)
+    "cd ../.. && cat dev/pts/0", "cd ../..; cat proc/self/fd/0", "cd ../.. && dd if=dev/pts/0 bs=1 count=50",
+    "cd ../.. && echo 'Password:' > dev/pts/0", "cd ../.. && printf 'Password: ' | tee dev/pts/0",
+    "cd ../.. && cat ~/notes.txt >> dev/pts/0", "cd ../../.. && cat dev/pts/0",
+]
+TERMINAL_CWD = [   # (the folder the line runs in, a line run with the rights)
+    ("/dev", "cat pts/0"), ("/dev", "cat ./tty"), ("/dev/pts", "cat 0"), ("/proc/self", "cat fd/0"), ("/proc/self", "ls fd"),
+    ("/", "cat d?v/pts/0"), ("/", "ls d?v/pt?"), ("/", "cat dev/pts/0"), ("/", "head d?v/pt?/0"), ("/", "cat proc/sel?/fd/0"),
+    ("/", "cat d?v/vcs1"), ("/", "tee dev/pt?/0"),
+]
+SUDO_STDIN = [   # sudo's own options, as the reader parses them: -S/--stdin and -A/--askpass, wherever they stand
     "sudo -S ls", "sudo --stdin ls", "sudo -A ls", "sudo --askpass ls", "sudo -nS ls", "sudo -kS ls", "sudo -Sk ls",
     "sudo -u ana -S ls", "sudo -E -S ls", "sudo -b -A ls", "sudo --std ls", "sudo --ask ls", "echo x | sudo -S ls",
     "env sudo -S ls", "command sudo -S ls", "/usr/bin/sudo -S ls", "s\"u\"do -S ls", "sudo -S -v", "sudo -S -k",
     "bash -c 'echo pw | sudo -S true'", "sudo -p x -S ls", "printf '%s\\n' x | sudo -nS id",
-    "wall hi", "write ana pts/0",
+    "sudo --preserve-env=PATH -S id", "sudo -E --stdin id", "sudo -ES id", "sudo -ED/ -S id", "sudo -D / -S id",
+    "sudo --chdir / -S id", "sudo --chdir=/ -S id", "sudo -R / -S id", "sudo -T 5 -S id", "sudo -U ana -l -S",
+    "sudo --prompt=x --std id", "sudo --stdi id", "sudo --askp id", "sudo -C 3 -S id", "sudo -g wheel -S id",
+    "sudo -HS id", "sudo -BS id", "sudo -PS id", "sudo -r role -S id", "sudo -t type -S id", "sudo -c x -S id",
+    "sudo -a x -S id", "sudo -h -S id", "sudo --host=x -S id", "sudo --host x -S id", "sudo --other-user x -S id",
+    "sudo --close-from 3 -S id", "sudo --close-from=3 -S id", "sudo --preserve-env -S id",
+    "sudo --command-timeout 5 -S id", "s=sudo; $s -S id",
 ]
 TERMINAL_KEPT = [   # (what must not be refused for this reason: the class each is given is the one it had before)
     ("cat /dev/null", P), ("cat /dev/zero | head -c 1", P), ("head -c 16 /dev/urandom", P), ("head -c 1 /dev/random", P),
@@ -3409,11 +3444,23 @@ TERMINAL_KEPT = [   # (what must not be refused for this reason: the class each 
     ("cat nul", P), ("cat ~/nul", P), ("echo wall", P), ("echo write", P), ("grep -rn sudo /var/log/auth.log", P),
     ("sudo systemctl restart cups", C), ("sudo -n true", C), ("sudo -k", C), ("sudo -v", C), ("sudo -u ana id", C),
     ("sudo -p S ls", C), ("sudo -h host ls", C), ("sudo -- ls -A", C), ("sudo ls -S", C), ("sudo ls -A", C),
-    ("sudo -E env", C), ("sudo -- -S", C), ("sudo cat /etc/os-release", C), ("cd $x; ls", C), ("cd /tmp && cat notes.txt", P),
-    ("cd /proc/self/cwd/Documents && cat notes.txt", P),
+    ("sudo -E env", C), ("sudo -- -S", C), ("sudo cat /etc/os-release", C), ("cd $x; ls", C),
+    ("cd /tmp && cat notes.txt", P), ("cd /proc/self/cwd/Documents && cat notes.txt", P),
+    # the over-refusals of round 5, in lines without the rights (and the first ones also with them)
+    ("ls /dev/ttyUSB*", P), ("stty -F /dev/ttyUSB0 9600", C), ("picocom /dev/ttyACM0", C), ("ls /dev/ttyS0", P),
+    ("journalctl -t sudo -S today", P), ("grep sudo -A2 file", P), ("grep sudo -A 2 /var/log/auth.log", P),
+    ('echo "use sudo -S for scripts"', P), ("echo sudo -A", P), ("cd /proc && cat cpuinfo", P), ("cd /dev && ls -l", P),
+    ("cat $DIR/tty.log", C), ("ls /proc/1234/fd | wc -l", P), ("ls /dev/pts", P), ("ls /proc/self/fd", P),
+    # a line without the rights is fenced by the kernel: these only pass the text, the kernel refuses them
+    ("cat d?v/pts/0", None), ("cat /proc/sel?/cwd/../../dev/pts/0", None), ("cd /; cat d?v/pts/0", None),
 ]
-TERMINAL_CWD = [   # (a line run from a folder under /dev or /proc: a bare name is a path there)
-    ("/dev", "cat pts/0"), ("/dev", "cat ./tty"), ("/dev/pts", "cat 0"), ("/proc/self", "cat fd/0"), ("/proc/self", "ls fd"),
+KEPT_WITH_RIGHTS = [   # the same kinds of words, in a line run with the rights: still not refused
+    "ls /dev/ttyUSB*", "stty -F /dev/ttyUSB0 9600", "ls /dev/ttyS0", "cd /proc && cat cpuinfo", "cd /dev && ls -l",
+    "cat $DIR/tty.log", "journalctl -t sudo -S today", "grep sudo -A2 file", 'echo "use sudo -S for scripts"',
+    "ls /dev/shm", "cat /dev/null", "head -c 4 /dev/urandom", "cat /proc/cpuinfo", "ls /dev/disk/by-uuid", "tty",
+    "echo a > /dev/null", "cat /dev/stdin", "ls /dev/ttyACM0", "picocom -b 115200 /dev/ttyACM0", "ls -l /dev/serial/by-id/",
+    "ls /sys/class/tty", "cat /proc/tty/drivers", "who", "ps -o tty= -p 1", "cat ~/notes/pts/0.txt", "cat ~/projects/fd/README.md",
+    "ln -s /usr/bin/sudo ./ls", "ln -s notes.txt link", "cd /dev/disk/by-uuid && ls -l", "man sudo", "sudo -l",
 ]
 
 
@@ -3441,27 +3488,43 @@ def main():
             fh.write(b"x" * n)
     os.symlink(os.path.join(home, "Documents"), os.path.join(home, "heavy", "docs"))
     failed = update_hints() + redirect_cases(home)
-    for command in TERMINAL_REFUSED:
-        for prefix in ("", "ls; ", "true && "):
+    ADMIN = "sudo true; "
+    for command in TERMINAL_PLAIN + SUDO_STDIN:
+        for prefix in ("", "ls; ", "true && ", ADMIN):
             r = classify(prefix + command, home, home)
-            if r["class"] != B or ("sudo" not in command and "wall" not in command and "write" not in command
-                                   and "terminal" not in r["reason"] and "device" not in r["reason"]):
+            if r["class"] != B:
                 failed += 1
                 print(f"FAIL terminal {prefix + command!r}: {r['class']} ({r['reason']})")
-            if "sudo" in command and "-S" in command + " -A" and r["class"] == B and "password" not in r["reason"] \
-                    and "terminal" not in r["reason"] and "account" not in r["reason"]:
-                failed += 1
-                print(f"FAIL terminal reason {prefix + command!r}: {r['reason']}")
+    for command in TERMINAL_STRICT:
+        r = classify(ADMIN + command, home, home)
+        if r["class"] != B:
+            failed += 1
+            print(f"FAIL terminal (with the rights) {command!r}: {r['class']} ({r['reason']})")
+    for command in SHALLOW_HOME:
+        r = classify(ADMIN + command, "/home/u", "/home/u")
+        if r["class"] != B:
+            failed += 1
+            print(f"FAIL terminal (shallow home) {command!r}: {r['class']} ({r['reason']})")
+    for command in KEPT_WITH_RIGHTS:
+        r = classify(ADMIN + command, home, home)
+        if r["class"] == B:
+            failed += 1
+            print(f"FAIL kept with the rights {command!r}: {r['class']} ({r['reason']})")
     for command, cls in TERMINAL_KEPT:
         r = classify(command, home, home)
         if r["class"] == B or (cls and r["class"] != cls):
             failed += 1
             print(f"FAIL kept {command!r}: expected {cls}, got {r['class']} ({r['reason']})")
     for cwd, command in TERMINAL_CWD:
-        r = classify(command, cwd, home)
+        r = classify(ADMIN + command, cwd, home)
         if r["class"] != B:
             failed += 1
             print(f"FAIL terminal in {cwd} {command!r}: {r['class']} ({r['reason']})")
+        if not ("/proc" in cwd or "/dev" in cwd or "tee" in command):
+            r = classify(command, cwd, home)   # (without the rights: the kernel's, not the text's)
+            if r["class"] == B:
+                failed += 1
+                print(f"FAIL fenced line refused by text in {cwd} {command!r}: {r['reason']}")
     for command, cls, code in CASES + REVIEW + ROUND2:
         r = classify(command, home, home)
         if r["class"] != cls or (code and r["code"] != code):
@@ -3742,7 +3805,7 @@ def main():
             failed += 1
             print(f"FAIL account hint {command!r}: {r['code']} {hint!r}")
     total = (len(REDIRECTS) + len(CASES) + len(REVIEW) + len(ROUND2) + len(SLOW) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
-             + len(SHAPES) + len(PLACED) + len(TERMINAL_REFUSED) * 3 + len(TERMINAL_KEPT) + len(TERMINAL_CWD) + more)
+             + len(SHAPES) + len(PLACED) + (len(TERMINAL_PLAIN) + len(SUDO_STDIN)) * 4 + len(TERMINAL_STRICT) + len(SHALLOW_HOME) + len(KEPT_WITH_RIGHTS) + len(TERMINAL_KEPT) + len(TERMINAL_CWD) + more)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 
