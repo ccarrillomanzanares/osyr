@@ -169,6 +169,10 @@ def crypt_zip(name, member, data, password):
 
 def main():
     os.makedirs(os.path.join(HOME, ".ssh"))
+    # The image's Python has the modules for .tar.xz, .tar.bz2 and .tar.zst (this machine's Python had them, the
+    # image's did not: a .tar.xz was "damaged" on OSYR; 18 Dec 2026)
+    dc = open(os.path.join(ROOT, "configs", "osyr_x86_64_defconfig")).read().splitlines()
+    check("image python has xz, bz2, zstd", all(f"BR2_PACKAGE_PYTHON3_{m}=y" in dc for m in ("XZ", "BZIP2", "ZSTD")))
     # --- honest archives, both ways -----------------------------------------------------------
     fresh()
     os.makedirs(path("proj/sub"))
