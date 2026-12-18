@@ -32,9 +32,12 @@ LIB = os.path.join(OVERLAY, "lib", "osyr")
 TMP = tempfile.mkdtemp(prefix="osyr-translate-")
 HOME = os.path.join(TMP, "home")
 os.makedirs(os.path.join(HOME, "Documents"))
+# (Falken is in this tree, the image's usr/lib/falken; a checkout beside it only came first when it was not: the
+# night test's machine has no ~/falken, and the suite stopped at `import docodf`, 18 Dec 2026)
 FALKEN = os.environ.get("OSYR_FALKEN") or next(
-    (p for p in (os.path.join(os.path.dirname(ROOT), "falken-translate"), os.path.join(os.path.dirname(ROOT), "falken"),
-                 os.path.expanduser("~/falken")) if os.path.isdir(os.path.join(p, "apps", "documents"))), "")
+    (p for p in (os.path.join(OVERLAY, "lib", "falken"), os.path.join(os.path.dirname(ROOT), "falken-translate"),
+                 os.path.join(os.path.dirname(ROOT), "falken"), os.path.expanduser("~/falken"))
+     if os.path.isdir(os.path.join(p, "apps", "documents"))), "")
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=TMP, XDG_STATE_HOME=os.path.join(TMP, "state"),
                   XDG_DATA_HOME=os.path.join(HOME, ".local", "share"), OSYR_FALKEN=FALKEN)
 os.environ.pop("WAYLAND_DISPLAY", None)
