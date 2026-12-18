@@ -317,24 +317,36 @@ one at its keyboard in any case, so it would only hang. Tests: `tests/shellguard
 
 ## The chat's terminal, and what an administrator line leaves behind (19 Dec 2026)
 
-Review rounds 4 and 5: a line could reach the chat's terminal (`/proc/$PPID/fd/0`, `/dev/pts/N`, `/dev/tty*`) to show a fake
+Review rounds 4, 5 and 6: a line could reach the chat's terminal (`/proc/$PPID/fd/0`, `/dev/pts/N`, `/dev/tty*`) to show a fake
 password question and read the answer, then feed it to `sudo -S`; and a job left by an approved administrator line kept
 sudo's per-terminal password (five minutes). Round 5 showed that text checks alone cannot close the first one for lines
 without rights (a path can be built in a hundred ways), so the control there is now the kernel. The complete statement of
 what is enforced, with the costs and what is open, is docs/SECURITY.md section 3; in short:
 
 - **Lines without rights run fenced (Landlock)**: `fence.ruleset()` makes, for each line, a ruleset that allows everything but
-  `/dev/pts`, `/dev/ptmx`, `/dev/tty`, `/dev/tty<N>`, `/dev/console`, `/dev/vcs*`; a small launcher (`fence_exec.py`, started
+  `/dev/pts`, `/dev/ptmx`, `/dev/tty`, `/dev/tty<N>`, `/dev/console`, `/dev/vcs*` and the chat's own terminal by device
+  number, whatever its name; a small launcher (`fence_exec.py`, started
   with `python3 -I`) applies it with `no_new_privs` and starts bash. A launcher, because the chat has threads and a
   `preexec_fn` would run Python code between fork and exec. The kernel judges the file reached, so links, `..`, `/proc/<pid>/fd`
   and `/proc/<pid>/root` do not get round it. Where Landlock is missing the line does not run unless the person is asked about
   that very line (osyr-chat), and "always" is not offered.
 - **The guard** says why, for the plain cases only, in lines without rights; in lines with rights (they keep the terminal,
-  because sudo needs it) it fails closed on anything that is or may be a terminal (`terminal_reach`). `sudo -S/-A` is refused
-  from the reader's own parse of sudo's options.
-- **An administrator line is cleaned up** (`shell.end_line()`): process group, programs with the line's `OSYR_LINE_ID`, and
-  every descendant of the chat not there before the line (the chat is a child subreaper); then `sudo -k`, with Ctrl-C held
-  back. `minutes` and `task` therefore ask again for each administrator shell command.
+  because sudo needs it) it refuses what it can read as a terminal (`terminal_reach`), following the line's own simple
+  assignments; a file name it cannot read (built when the line runs) is told to the person above the question (`unsure`).
+  It is not complete: interpreter code cannot be judged, and the person's approval is the control there. `sudo -S/-A` is
+  refused from the reader's own parse of sudo's options.
+- **An administrator line runs in a control group of its own** (round 6, `shell._admin_line()`, `line_exec.py`):
+  `systemd-run --user --scope` puts it in `osyr-line-<random>.scope`; when it returns the chat writes `cgroup.kill`, waits
+  until the scope is empty, removes it and runs `sudo -k`, with Ctrl-C held back from before the wait returns. A sweep of
+  the chat's terminal session after it, and before every later administrator line, catches a leftover that moved itself
+  out of the scope; one found turns administrator commands off in that chat. No scope on the image: the line is refused;
+  elsewhere the older group-and-mark cleanup is used and the trace says so. `minutes` and `task` therefore ask again for
+  each administrator shell command.
+- **Programs that call `sudo -n` themselves** (`crontab`, `passwd`: `shellguard.SUDO_WRAPPERS`) cannot work under the fence's
+  `no_new_privs`: a line with one asks, is checked strictly, and runs unfenced with no terminal. **Lines that start a program
+  outside the fence** (`systemd-run`, `systemctl --user start`, `swaymsg exec`, `at`, crontab entries, D-Bus calls,
+  `wtype`/`ydotool`, start-up files) ask every time, never "always", with the reason shown to the person.
 - The chat is not dumpable, so its own `/proc/<pid>/fd` is closed to the person's other programs.
-- Costs and open points: docs/SECURITY.md (setuid list; programs that need a pty or `newuidmap` in a line without rights;
-  the fake window on the desktop; words built by substitution in lines with rights).
+- Costs and open points: docs/SECURITY.md (setuid list; programs that need a pty, `/dev/tty` or `newuidmap` in a line
+  without rights; the fake window on the desktop; words built by substitution and interpreter code in lines with rights;
+  programs started outside the fence; signals to the person's other processes).

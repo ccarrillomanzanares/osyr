@@ -40,6 +40,7 @@ case "$*" in *--elevated*) echo '{{"ok": true, "code": "OK", "data": {{}}, "hint
 exit 0
 """)
 os.chmod(FAKE_SUDO, 0o755)
+REAL_RUNTIME = os.environ.get("XDG_RUNTIME_DIR")   # (the person's user manager is reached through it: the cgroup cases)
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_STATE_HOME=os.path.join(HOME, ".state"),
                   XDG_CONFIG_HOME=os.path.join(HOME, ".config"),
                   OSYR_TEST_SUDO=FAKE_SUDO, OSYR_SECURITY_CONF=CONF)
@@ -275,6 +276,21 @@ def fence_cases():
           and fence.terminal_name("vcs") and fence.terminal_name("vcsa1") and not fence.terminal_name("ttyUSB0")
           and not fence.terminal_name("ttyACM0") and not fence.terminal_name("ttyS0") and not fence.terminal_name("null")
           and not fence.terminal_name("shm") and not fence.terminal_name("stdin") and not fence.terminal_name("sda"))
+    # The chat's own terminal is left out by its device number, whatever its name (round 6, F7: a chat on ttyS0, hvc0)
+    chr_ = stat.S_IFCHR | 0o620
+    own, other = os.makedev(4, 64), os.makedev(4, 65)
+    check("fence-denies-own-terminal-by-device",
+          not fence.dev_allowed("ttyS0", types.SimpleNamespace(st_mode=chr_, st_rdev=own), {own})
+          and not fence.dev_allowed("hvc0", types.SimpleNamespace(st_mode=chr_, st_rdev=own), {own})
+          and fence.dev_allowed("ttyS1", types.SimpleNamespace(st_mode=chr_, st_rdev=other), {own})
+          and fence.dev_allowed("ttyS0", types.SimpleNamespace(st_mode=chr_, st_rdev=own), set())
+          and not fence.dev_allowed("pts", None, set()) and fence.dev_allowed("null", None, {own}))
+    m, sl = pty.openpty()
+    try:
+        check("own-terminals-from-streams", os.fstat(sl).st_rdev in fence.own_terminals(fds=(sl,)))
+    finally:
+        os.close(m)
+        os.close(sl)
     # Fail closed: a kernel that cannot fence does not run a line without rights (unless the chat asked about it)
     marker = os.path.join(TMP, "ran-unfenced")
     real = fence.ruleset
@@ -349,22 +365,189 @@ def fence_cases():
         os.close(slave)
 
 
+# A benign leftover (review round 6, F1): it leaves its process group, then keeps changing its pid (fork, the parent
+# exits) every 2 ms for at most 4 s; the one alive at the end writes "SURVIVED" to a file. With a second argument, it first
+# moves itself into that control group (one of the person's own, the test's: a leftover getting out of its line's
+# group), then hops. Started only by these tests, with the pretend sudo.
+HOPPER = os.path.join(TMP, "hopper.py")
+with open(HOPPER, "w") as f:
+    f.write("import os, sys, time\n"
+            "out = sys.argv[1]\n"
+            "if len(sys.argv) > 2:\n"
+            "    with open(sys.argv[2] + '/cgroup.procs', 'w') as g:\n"
+            "        g.write(str(os.getpid()))\n"
+            "os.setpgid(0, 0)\n"
+            "end = time.monotonic() + 4.0\n"
+            "while time.monotonic() < end:\n"
+            "    if os.fork() != 0:\n"
+            "        os._exit(0)\n"
+            "    time.sleep(0.002)\n"
+            "with open(out, 'w') as f:\n"
+            "    f.write('SURVIVED %d sid=%d' % (os.getpid(), os.getsid(0)))\n")
+
+# Plays the chat in a terminal of its own (a pty: the session sweep only works for a chat that has one)
+HARD_CHILD = r"""
+import json, os, subprocess, sys, threading, time
+sys.path.insert(0, %(lib)r)
+from osyr import shell
+out = {"possible": shell.cgroup_possible()}
+from osyr import fence
+out["ctty_by_number"] = os.fstat(0).st_rdev in fence.own_terminals(fds=())   # (decoded from /proc/self/stat alone)
+home, tmp = %(home)r, %(tmp)r
+own = "/sys/fs/cgroup" + open("/proc/self/cgroup").read().split("::", 1)[1].strip()
+out["own_writable"] = os.access(own + "/cgroup.procs", os.W_OK)
+def line(name, cmd):
+    res, _ = shell.run(cmd, home, admin=True)
+    out[name] = {"code": res["code"], "cleanup": res.get("cleanup"), "stdout": res.get("data", {}).get("stdout", "")}
+# 1. the pid-hopping leftover, still in the line's control group
+flag = tmp + "/hop-survived"
+line("hop", "python3 -I %(hopper)s " + flag + " & sleep 0.5; echo returned")
+# 2. a helper the chat itself starts from a thread while an administrator line runs (a voice player)
+helper = {}
+def start_helper():
+    time.sleep(0.2)
+    helper["p"] = subprocess.Popen(["sleep", "30"])
+t = threading.Thread(target=start_helper)
+t.start()
+line("helper-line", "sleep 0.6; echo returned")
+t.join()
+out["helper_alive"] = helper["p"].poll() is None
+helper["p"].kill()
+helper["p"].wait()
+# 3. a leftover that gets out of its control group (into the chat's own) and then hops: found in the session, killed,
+#    and administrator lines are off from then on
+flag2 = tmp + "/escape-survived"
+if out["possible"] and out["own_writable"]:
+    line("escape", "python3 -I %(hopper)s " + flag2 + " " + own + " & sleep 0.5; echo returned")
+    line("after-escape", "echo should-not-run")
+# 4. before an administrator line: something new in the session that is not the chat's own (an orphan) locks
+shell.LOCKED["why"] = None
+shell.protect_self()
+out["clean_before"] = shell.check_session()
+r, w = os.pipe()
+pid = os.fork()
+if pid == 0:
+    if os.fork() == 0:
+        os.write(w, str(os.getpid()).encode())
+        time.sleep(30)
+        os._exit(0)
+    os._exit(0)
+os.close(w)
+os.waitpid(pid, 0)
+orphan = int(os.read(r, 32))
+time.sleep(0.1)
+out["check_after_orphan"] = shell.check_session()
+time.sleep(0.2)
+out["orphan_alive"] = os.path.exists("/proc/%%d" %% orphan)
+time.sleep(4.5)
+out["hop_survived"] = open(flag).read() if os.path.exists(flag) else ""
+out["escape_survived"] = open(flag2).read() if os.path.exists(flag2) else ""
+json.dump(out, open(%(result)r, "w"))
+"""
+
+
 def leftover_hard_cases():
-    # An administrator line's leftover that clears its environment, leaves the group AND the session, and was orphaned
-    # (round 5): found among the chat's descendants (PR_SET_CHILD_SUBREAPER) and ended; sudo forgets
+    saved = os.environ["XDG_RUNTIME_DIR"]
+    if REAL_RUNTIME:
+        os.environ["XDG_RUNTIME_DIR"] = REAL_RUNTIME
+    try:
+        _leftover_hard_cases()
+    finally:
+        os.environ["XDG_RUNTIME_DIR"] = saved
+
+
+def _leftover_hard_cases():
+    # Which processes of the chat's session are the chat's own (unit level, a made-up process table): the chat, its
+    # ancestors, its descendants (a helper and what the helper starts), the ones there before; not the line's first
+    # process and what is under it, and not an orphan handed to init or to a subreaper that is an ancestor of the chat
+    me, sid = os.getpid(), os.getsid(0)
+    t = {1: (0, 1, 1, 0, 1), 50: (1, 50, 50, 0, 2), me: (50, me, sid, 1, 3),
+         9001: (me, 9001, sid, 1, 4),            # the chat's helper (a voice player), started during the line
+         9002: (9001, 9001, sid, 1, 5),          # what the helper started
+         9003: (me, 9003, sid, 1, 6),            # the line's first process
+         9004: (9003, 9004, sid, 1, 7),          # a leftover still under it
+         9005: (1, 9005, sid, 1, 8),             # an orphan of the line, handed to init
+         9006: (50, 9006, sid, 1, 9),            # an orphan handed to a subreaper that is the chat's parent
+         9007: (1, 9007, sid, 1, 10),            # there before the line
+         9008: (1, 9008, sid + 1, 0, 11)}        # in another session (setsid): no terminal of the chat's
+    got = shell.strays({(9007, 10)}, 9003, t)
+    check("strays-are-the-lines-own-only", got == [9004, 9005, 9006], str(got))
+    shell.ANCESTORS.clear()
+    # The chat is no longer a child subreaper (round 6, F2): orphans of its lines go to init, not to it
+    import ctypes
+    import signal
+    import threading
     ok, why = shell.protect_self()
-    check("subreaper-set", ok, why)
-    f = os.path.join(TMP, "left-hard")
-    open(f, "w").close()
+    libc = ctypes.CDLL(None, use_errno=True)
+    flag = ctypes.c_int(-1)
+    libc.prctl(37, ctypes.byref(flag), 0, 0, 0)   # PR_GET_CHILD_SUBREAPER
+    check("not-a-subreaper", ok and flag.value == 0, f"{ok} {why} {flag.value}")
+    # Many lines that orphan programs leave no zombie behind with the chat (round 6 found 1144)
+    for k in range(30):
+        shell.run("( sleep 0.01 & ) ; ( ( true & ) & ) ; true", HOME, admin=bool(k % 2))
+    time.sleep(0.3)
+    me = os.getpid()
+    zombies = 0
+    for n in os.listdir("/proc"):
+        if n.isdigit():
+            try:
+                st = open(f"/proc/{n}/stat").read().rsplit(")", 1)[1].split()
+                zombies += st[0] == "Z" and int(st[1]) == me
+            except (OSError, IndexError, ValueError):
+                pass
+    check("no-zombies-after-orphaning-lines", zombies == 0, str(zombies))
     sudo_calls()
-    res, _ = shell.run(f"env -i /usr/bin/setsid /bin/sh -c 'echo $$ >> {f}; exec /bin/sleep 141' & sleep 0.4; echo returned",
-                       HOME, admin=True)
-    time.sleep(0.4)
-    started = [int(x) for x in open(f).read().split()]
-    check("admin-leftover-env-cleared-regrouped-ended", res["ok"] and started and not any(alive(p) for p in started),
-          f"{res} {started}")
-    check("admin-leftover-hard-forgets-sudo", sudo_calls() == ["-k"])
-    # something the chat itself started before the line stays (found by the snapshot, never by a name)
+    # The hopping leftover, the chat's own helper, a leftover that gets out of its control group: in a chat with a terminal
+    result = os.path.join(TMP, "hard-result.json")
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, [sys.executable, "-B", "-c", HARD_CHILD % {
+            "lib": LIB, "home": HOME, "tmp": TMP, "hopper": HOPPER, "result": result}])
+    try:
+        while os.read(fd, 4096):
+            pass
+    except OSError:
+        pass
+    os.waitpid(pid, 0)
+    try:
+        got = json.load(open(result))
+    except (OSError, ValueError):
+        got = None
+    check("hard-child-finished", got is not None)
+    if got:
+        check("chats-own-helper-started-during-the-line-survives", got["helper_alive"], str(got))
+        check("own-terminal-from-controlling-terminal-number", got["ctty_by_number"], str(got))
+        check("check-before-admin-line-finds-a-newcomer", got["clean_before"] is None and got["check_after_orphan"]
+              and not got["orphan_alive"], str(got))
+        if got["possible"]:
+            check("pid-hopping-leftover-ended-by-cgroup-kill", got["hop"]["code"] == "OK" and not got["hop_survived"]
+                  and got["hop"]["cleanup"] == {"cleanup": "cgroup"}, str(got))
+            if got["own_writable"]:
+                check("escaped-leftover-killed-and-admin-locked",
+                      not got["escape_survived"] and got["escape"]["code"] == "OK"
+                      and got["escape"]["cleanup"].get("strays", 0) >= 1 and got["escape"]["cleanup"].get("locked")
+                      and got["after-escape"]["code"] == "ADMIN_LOCKED"
+                      and "should-not-run" not in got["after-escape"]["stdout"], str(got))
+            else:
+                SKIPPED.append("escape: the test's own control group is not writable here; the escape case did not run")
+                print("SKIP escape case: the test's own control group is not writable")
+        else:
+            SKIPPED.append("cgroup: this host cannot give a line a control group (systemd-run --user, cgroup.kill); "
+                           "the pid-hopping case did not run")
+            print("SKIP cgroup cases: no control group for a line on this host (nothing here is claimed to pass)")
+    sudo_calls()
+    # A leftover that clears its environment and leaves its group and session: in the line's control group all the same
+    if shell.cgroup_possible():
+        f = os.path.join(TMP, "left-hard")
+        open(f, "w").close()
+        res, _ = shell.run(f"env -i /usr/bin/setsid /bin/sh -c 'echo $$ >> {f}; exec /bin/sleep 141' & sleep 0.4; "
+                           "echo returned", HOME, admin=True)
+        time.sleep(0.4)
+        started = [int(x) for x in open(f).read().split()]
+        check("admin-leftover-env-cleared-regrouped-ended", res["ok"] and started and not any(alive(p) for p in started),
+              f"{res} {started}")
+        check("admin-leftover-hard-forgets-sudo", sudo_calls() == ["-k"])
+    # something the chat itself started before the line stays
     keeper = subprocess.Popen(["sleep", "142"])
     try:
         res, _ = shell.run("sleep 143 & echo $!", HOME, admin=True)
@@ -373,6 +556,62 @@ def leftover_hard_cases():
     finally:
         keeper.kill()
         keeper.wait()
+    # The routes: the fallback says so; on the image no control group means the line is not run
+    saved_mode, saved_run = shell.CGROUP_MODE, shell.SYSTEMD_RUN
+    marker = os.path.join(TMP, "ran-admin")
+    try:
+        shell.CGROUP_MODE = "off"
+        f = os.path.join(TMP, "left-fallback")
+        res, _ = shell.run(f"sleep 145 & echo $! > {f}; echo $OSYR_LINE_ID", HOME, admin=True)
+        time.sleep(0.3)
+        check("fallback-route-says-so-and-ends-group", res.get("cleanup", {}).get("cleanup") == "fallback"
+              and len(res["data"]["stdout"].strip()) == 32 and not alive(int(open(f).read())), str(res))
+        check("fallback-forgets-sudo", sudo_calls() == ["-k"])
+        shell.CGROUP_MODE = "require"
+        real_possible = shell.cgroup_possible
+        shell.cgroup_possible = lambda: False
+        try:
+            res, _ = shell.run(f"echo x > {marker}", HOME, admin=True)
+        finally:
+            shell.cgroup_possible = real_possible
+        check("image-without-cgroup-refuses-admin-line", res["code"] == "CGROUP_UNAVAILABLE"
+              and not os.path.exists(marker) and sudo_calls() == ["-k"], str(res))
+        if shell.cgroup_possible():
+            bad = os.path.join(TMP, "systemd-run-fails")
+            with open(bad, "w") as g:
+                g.write("#!/bin/sh\necho 'Failed to start transient scope unit: pretend' >&2\nexit 1\n")
+            os.chmod(bad, 0o755)
+            shell.SYSTEMD_RUN = bad
+            res, _ = shell.run(f"echo x > {marker}", HOME, admin=True)
+            check("image-scope-failure-refuses-admin-line", res["code"] == "CGROUP_FAILED" and not os.path.exists(marker)
+                  and "pretend" in res["data"]["error"] and sudo_calls() == ["-k"], str(res))
+            shell.CGROUP_MODE = "auto"
+            res, _ = shell.run(f"echo x > {marker}", HOME, admin=True)
+            check("host-scope-failure-falls-back-and-says-so", res["ok"] and os.path.exists(marker)
+                  and res.get("cleanup", {}).get("cleanup") == "fallback" and res["cleanup"].get("cgroup_failed"), str(res))
+            check("host-scope-failure-forgets-sudo", sudo_calls() == ["-k"])
+    finally:
+        shell.CGROUP_MODE, shell.SYSTEMD_RUN = saved_mode, saved_run
+    # Ctrl-C held back from the moment the wait is over (F9): one that comes in the middle of the cleanup is noted, the
+    # cleanup and sudo -k finish, then it is raised
+    real_kill = shell.kill_cgroup
+    real_sweep = shell.sweep
+
+    def interrupting_sweep(before, line_pid):
+        os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(0.05)
+        return real_sweep(before, line_pid)
+    shell.sweep = interrupting_sweep
+    sudo_calls()
+    raised = False
+    try:
+        shell.run("echo fine", HOME, admin=True)
+    except KeyboardInterrupt:
+        raised = True
+    finally:
+        shell.sweep = real_sweep
+        shell.kill_cgroup = real_kill
+    check("ctrl-c-during-cleanup-noted-then-raised", raised and sudo_calls() == ["-k"], str(raised))
     # Ctrl-C twice while the line runs: the leftovers still go and sudo -k still runs
     import signal
     import threading

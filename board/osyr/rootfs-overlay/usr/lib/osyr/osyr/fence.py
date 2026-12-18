@@ -5,7 +5,7 @@ A line the assistant runs is a program of the person, and the person's own progr
 the chat's window and read what is typed. Text checks cannot close that (a path can be built in a hundred ways); the
 kernel can. Before the line starts, a Landlock ruleset is made that handles every file right and allows everything
 except the terminal devices: every entry of / other than /dev, every entry of /dev other than pts, ptmx, tty, tty<N>,
-console and vcs*. What the line reaches is judged by the file it ends at, so a link, '..', /proc/<pid>/fd/N,
+console and vcs*, nor the chat's own terminal by its device number whatever its name (a chat on ttyS0 or hvc0). What the line reaches is judged by the file it ends at, so a link, '..', /proc/<pid>/fd/N,
 /proc/<pid>/root/dev/pts/N or /dev/char/136:N is refused just like /dev/pts/N (tests/security_cases.py checks it with a
 pty of its own). Serial ports (ttyUSB*, ttyACM*, ttyS*) stay. Listing /dev and /dev/pts still works (read_dir only).
 
@@ -68,6 +68,36 @@ def terminal_name(name):
     return name in TERMINAL_NAMES or (name.startswith("tty") and name[3:].isdigit()) or name.startswith("vcs")
 
 
+def own_terminals(fds=(0, 1, 2)):
+    """The device numbers of the chat's own terminal, whatever its name (/dev/pts/N, /dev/ttyS0, /dev/hvc0...): each of
+    its standard streams that is a terminal, and its controlling terminal (/proc/self/stat). Round 6 of the review: a
+    chat on a serial console was not covered by the names alone."""
+    devs = set()
+    for fd in fds:
+        try:
+            if os.isatty(fd):
+                devs.add(os.fstat(fd).st_rdev)
+        except OSError:
+            pass
+    try:
+        with open("/proc/self/stat") as f:
+            nr = int(f.read().rsplit(")", 1)[1].split()[4])
+        if nr:
+            # (the kernel's own encoding of a device number: major in bits 8-19, minor in 0-7 and 20-31)
+            devs.add(os.makedev((nr >> 8) & 0xfff, (nr & 0xff) | ((nr >> 12) & 0xfff00)))
+    except (OSError, ValueError, IndexError):
+        pass
+    return devs
+
+
+def dev_allowed(name, st, deny):
+    """Is this entry of /dev (its lstat) left open to a line without rights? Not the terminal names, and not a character
+    device that is the chat's own terminal (deny: own_terminals())."""
+    if terminal_name(name):
+        return False
+    return not (st is not None and stat.S_ISCHR(st.st_mode) and st.st_rdev in deny)
+
+
 def _add(libc, fd, path, access):
     if os.path.islink(path):
         return
@@ -85,8 +115,9 @@ def _add(libc, fd, path, access):
         os.close(pfd)
 
 
-def ruleset(root="/"):
-    """The file descriptor of a ruleset that allows everything but the terminal devices. Raises OSError when the kernel
+def ruleset(root="/", deny=None):
+    """The file descriptor of a ruleset that allows everything but the terminal devices (by name, and the chat's own
+    terminal by its device number: deny, own_terminals() unless given). Raises OSError when the kernel
     cannot make one. Symbolic links are left out of the rules (a link in / or /dev is followed to the file it leads
     to when the line opens it, and that file is judged: /dev/stdin leads to the line's own descriptor 0, /dev/fd/0 too)."""
     libc = _libc()
@@ -105,8 +136,13 @@ def ruleset(root="/"):
             if name != "dev":
                 _add(libc, fd, os.path.join(root, name), full)
         _add(libc, fd, dev, READ_DIR)
+        deny = own_terminals() if deny is None else deny
         for name in os.listdir(dev):
-            if not terminal_name(name):
+            try:
+                st = os.lstat(os.path.join(dev, name))
+            except OSError:
+                st = None
+            if dev_allowed(name, st, deny):
                 _add(libc, fd, os.path.join(dev, name), full)
     except BaseException:
         os.close(fd)

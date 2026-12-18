@@ -3363,3 +3363,15 @@ README state these figures and nothing beyond them.
   `SUDO_STDIN`, `TERMINAL_KEPT`, `KEPT_WITH_RIGHTS` in `tests/shellguard_cases.py` (the reviewer's strings included);
   `fence_cases`, `proc_cases`, `leftover_cases`, `leftover_hard_cases` in `tests/security_cases.py` (a real pty of the test's
   own, real leftovers, a pretend sudo; the Landlock cases print SKIP where the kernel has none).
+- Round 6 of the review (19 Dec 2026, branch `exam6-fix`): (1) a leftover that changed pid quickly beat the scan-then-kill,
+  the subreaper kept zombies, and a helper the chat started during the line was killed: each administrator line now runs
+  in its own scope (`systemd-run --user --scope`, `line_exec.py`), ended with `cgroup.kill`, then `sudo -k`; no subreaper,
+  no snapshot; a session sweep after the line and before the next one turns administrator commands off in that chat if a
+  leftover left the scope; on the image no scope means no administrator line (`CGROUP_UNAVAILABLE`, `CGROUP_FAILED`);
+  SIGINT is held from before the wait returns. (2) `crontab` and `passwd` call `sudo -n`, which fails under the fence:
+  `SUDO_WRAPPERS`, asked, strict check, unfenced without a terminal. (3) The strict check follows the line's simple
+  assignments and tells the person about file names it cannot read (`unsure`; no class changed on the bench solutions).
+  (4) Lines that start programs outside the fence ask every time with the reason shown (`shellguard.outside`). (5) The
+  fence leaves out the chat's own terminal by device number (`ttyS0`, `hvc0`). Signals to the person's processes are
+  documented, not fenced. Tests: `ROUND6_*` in `tests/shellguard_cases.py`; the cgroup, hopper, zombie, helper,
+  fallback, refusal, Ctrl-C and device-number cases in `tests/security_cases.py`.

@@ -2459,6 +2459,10 @@ class _Reading:
         self.cmd_vars = False    # PAGER=, EDITOR=... set in the line (sudo -E hands them to root)
         self.keep_env = False    # sudo -E / --preserve-env
         self.sudo_stdin = False  # a sudo (in command position, read with its real options) has -S/--stdin or -A/--askpass
+        self.targets = []        # (kind, word, its value when the reader knows it then, its folder): a redirection's file
+        #                           ("write", "read") or a word a program reads or writes as a file ("arg"), round 6
+        self.heads = set()       # every program word the reader met in command position, launchers included
+        self.assign_count = {}   # how many times the line gives each name a value (more than once: not known, round 6)
 
 
 _READING = [None]
@@ -2948,6 +2952,8 @@ def unwrap(words):
     while w:
         tick()
         head = os.path.basename(w[0])
+        if _READING[0] is not None:
+            _READING[0].heads.add(head)   # (every program word in command position, launchers included: outside())
         cur = w
         if ASSIGNMENT.match(w[0]):
             w = _assignments(w, texts)
@@ -3989,6 +3995,7 @@ def _assign(words):
     def given(a):
         name, _, value = str(a).partition("=")
         r.loops.pop(name.rstrip("+"), None)
+        r.assign_count[name.rstrip("+")] = r.assign_count.get(name.rstrip("+"), 0) + 1
         if name.endswith("+"):
             r.assigned[name[:-1]] = None   # (NAME+=...: added to a value not known here)
         else:
@@ -4003,6 +4010,7 @@ def _assign(words):
             given(a)
         elif prog in ("read", "mapfile", "readarray", "getopts", "printf", "unset") and \
                 re.fullmatch(r"[A-Za-z_]\w*", str(a)):
+            r.assign_count[str(a)] = r.assign_count.get(str(a), 0) + 2
             r.assigned[str(a)] = None
             r.loops.pop(str(a), None)
 
@@ -4046,6 +4054,40 @@ def _sink(prog, w):
     return False
 
 
+# Programs whose plain words (not options) are files they read or write: a word of theirs whose value is not known, in a
+# line with the administrator's rights, cannot be judged by its name (terminal_reach, round 6). (Not the ones whose first
+# plain word is a pattern or a script: grep, sed, awk; nor git, curl, wget and tar, whose words are mostly not files.)
+FILE_ARG_PROGS = (CONTENT_READERS | WRITERS | {"exec", "stty", "setterm", "socat"}) - {
+    "git", "curl", "wget", "tar", "sed", "awk", "grep", "egrep", "fgrep", "rg"}
+
+
+def _targets(reading, seg, w, prog, cwd):
+    """Notes the files a simple command reads or writes by name (its redirections; the plain words of a program that
+    takes files, dd's if= and of=), each with its value as the reader knows it at that point of the line (None: not
+    known)."""
+    if reading is None:
+        return
+
+    def note(kind, a, value=False):
+        if value is False:
+            value = _static(a)[0] if _dynamic(a) else str(a)
+        reading.targets.append((kind, a, value, cwd))
+    for t in seg.writes:
+        note("write", t)
+    for t in seg.reads:
+        note("read", t)
+    if prog not in FILE_ARG_PROGS or not w:
+        return
+    for a in w[1:]:
+        text = str(a)
+        m = re.match(r"^(if|of)=", text) if prog == "dd" else None
+        if m:
+            v = _static(a)[0] if _dynamic(a) else text
+            note("arg", a, v[3:] if v is not None and v.startswith(m.group(0)) else None)
+        elif not text.startswith("-"):
+            note("arg", a)
+
+
 def account_line(text, cwd, home, root=False, depth=0):
     """The refusal when this command line (or a text a program runs) changes accounts, or None. See the section above."""
     tick()
@@ -4063,6 +4105,7 @@ def account_line(text, cwd, home, root=False, depth=0):
     for seg in segs:
         w, seg_root, _, _ = unwrap(list(seg.words))
         prog = os.path.basename(w[0]) if w else ""
+        _targets(reading, seg, w, prog, cwd)   # (before the segment's own NAME=VALUE: bash expands its words first)
         _assign(seg.words)
         if any(str(t) not in HARMLESS_DEV for t in seg.writes) or (seg.piped and not _sink(prog, w or [])):
             reading.flows = True   # (what a command prints may be kept or run: its words count as data only)
@@ -5578,6 +5621,10 @@ TERMINAL_HINT = ("Not run. A command never gets the chat's terminal. If it needs
 SUDO_STDIN_REASON = ("it gives sudo its password from standard input (-S) or from a program (-A): the person types it "
                      "to sudo itself, in the terminal, and the assistant never handles it")
 CD_WORDS = ("cd", "pushd", "chdir")
+# Variables bash gives a value of its own while the line runs (the chat's environment does not say it)
+BASH_OWN_VARS = {"PWD", "OLDPWD", "RANDOM", "SRANDOM", "PPID", "LINENO", "SECONDS", "EPOCHSECONDS", "EPOCHREALTIME",
+                 "HOSTNAME", "HOSTTYPE", "UID", "EUID", "GROUPS", "SHLVL", "DIRSTACK", "REPLY", "OPTARG", "OPTIND",
+                 "PIPESTATUS", "FUNCNAME", "COMP_WORDS", "MAPFILE", "_"}
 TTY_WORDS = re.compile(r"\$\{?(SSH_TTY|GPG_TTY|TTY)\b|\$\(\s*tty\b|`\s*tty\b")
 
 
@@ -5876,10 +5923,98 @@ def terminal_reach(command, reading, cwd, home, admin=False):
                 continue
             if _strict_token(t, [cur] if cur == cwd else [cur, cwd], home, unsure):
                 return block(TERMINAL_REASON, hint=TERMINAL_HINT)
+    if admin:
+        # (round 6: the files the line reads or writes by name, with the values its own NAME=VALUE give its variables;
+        # a name given a value more than once, or by read, a loop or a substitution the reader does not follow, is not
+        # known. A known one is judged like a word written plainly; one not known is noted: the person is told)
+        unsure = []
+        for kind, word, value, wcwd in getattr(reading, "targets", []):
+            tick()
+            names = {m.group(1) or m.group(2) for m in VARIABLE.finditer(str(word))}
+            if value is not None and any(reading.assign_count.get(x, 0) > 1 or x in BASH_OWN_VARS or
+                                         x.startswith("BASH") for x in names):
+                value = None
+            if value is None:
+                if _dynamic(word) and str(word) not in unsure:
+                    unsure.append(str(word))
+                continue
+            if _dynamic(word) and _strict_token(value, [wcwd, cwd], home, False):
+                return block(TERMINAL_REASON + " (a file name the line builds from its own variables)",
+                             hint=TERMINAL_HINT)
+        reading.unsure = unsure
     for prog, *_ in reading.cmds:
         if os.path.basename(str(prog)) in ("wall", "write", "talk", "ytalk", "mesg"):
             return block("it writes to the terminals of the computer, where the chat's own is: a fake password "
                          "question could show there", hint=TERMINAL_HINT)
+    return None
+
+
+# --- Programs of the image that call sudo -n themselves (round 6 of the review, F3) ------------------------------------
+# A program in /usr/bin whose own text runs `sudo -n` one of the helpers /etc/sudoers.d lets the people run without a
+# password. (Programs that reach sudo -n only through OSYR's modules, osyr-idle, osyr-session, osyr-hwtest, osyr-llama,
+# osyr-install, are the session's and the installer's, not a line's: under the fence their sudo step fails, and says so.)
+# In a line without the rights the fence sets no_new_privs, and sudo refuses to run then; so a line that calls one runs
+# outside the fence (osyr-chat), after the person's yes, with no terminal and its input /dev/null, and it is checked as
+# strictly as a line with the rights. tests/shellguard_cases.py reads the overlay and fails when this list is not whole.
+SUDO_WRAPPERS = {"crontab": "/usr/lib/osyr/osyr-crontab",               # (exec sudo -n, a shell script)
+                 "passwd": "/usr/lib/osyr/osyr-homekey",                # (multiuser.call_helper(sudo=True))
+                 "osyr-status": "/usr/bin/systemctl suspend",           # (the bar: suspends on a low battery)
+                 "osyr-firstboot": "/usr/lib/osyr/osyr-homekey"}        # (the first start's own password change)
+
+
+def sudo_wrappers(command, reading):
+    """The wrappers (SUDO_WRAPPERS) the line runs: a command the reader read whose program is one, or the line that adds
+    one line to the person's crontab (read before the reader, crontab_add_line)."""
+    found = {os.path.basename(str(prog)) for prog, *_ in reading.cmds} & set(SUDO_WRAPPERS)
+    if crontab_add_line(command):
+        found.add("crontab")
+    return sorted(found)
+
+
+# --- Lines that ask a program outside the fence to act (round 6 of the review, F5) -------------------------------------
+# The fence keeps a line's own processes away from the chat's terminal; it does not stop the line from asking a program
+# that is not fenced to run something: the person's user manager (systemd-run, systemctl --user), sway (swaymsg exec), a
+# virtual keyboard typing into the chat's window (wtype, ydotool), at and cron, a D-Bus call. They ask (never "always"),
+# and the person is told why. Writes to the files read at login are the zones' LOGIN places (zones.login_note).
+OUTSIDE_REASON = "This starts a program outside the chat's fence (it runs with all your rights, now or later)"
+TYPING_REASON = "This types keys or moves the mouse in your windows, this chat's included"
+OUTSIDE_PROGS = {"systemd-run", "at", "batch", "swaymsg", "i3-msg", "busctl", "dbus-send", "gdbus", "qdbus",
+                 "dbus-update-activation-environment", "gio", "crontab"}
+TYPING_PROGS = {"wtype", "ydotool", "dotool", "xdotool", "wlrctl"}
+SYSTEMCTL_STARTS = {"start", "restart", "try-restart", "reload-or-restart", "try-reload-or-restart", "enable",
+                    "reenable", "link", "preset", "preset-all", "add-wants", "add-requires", "set-environment",
+                    "import-environment", "edit", "revert", "daemon-reload", "isolate", "kill", "set-property",
+                    "unmask", "condrestart", "force-reload"}
+BUS_READ = {"list", "status", "monitor", "capture", "tree", "introspect", "get-property", "help", "--help", "--version"}
+
+
+def outside(command, reading, r):
+    """The line the person reads above the question, when the line asks a program outside the fence to act; or None."""
+    heads = getattr(reading, "heads", set())
+    if heads & TYPING_PROGS:
+        return TYPING_REASON
+    if heads & {"systemd-run", "at", "batch"}:
+        return OUTSIDE_REASON
+    for prog, words, *_ in reading.cmds:
+        name = os.path.basename(str(prog))
+        plain = [str(a) for a in words if not str(a).startswith("-")]
+        if name in TYPING_PROGS:
+            return TYPING_REASON
+        if name == "systemctl" and any(str(a) == "--user" or str(a).startswith("--user=") for a in words) \
+                and any(a in SYSTEMCTL_STARTS for a in plain):
+            return OUTSIDE_REASON
+        if name in ("busctl", "gdbus", "qdbus") and plain and plain[0] in BUS_READ:
+            continue
+        if name == "gio" and plain[:1] != ["launch"] and plain[:1] != ["open"]:
+            continue
+        if name == "crontab" and plain == [] and any(str(a) in ("-l", "-r") for a in words):
+            continue   # (crontab -l only shows the table, -r empties it)
+        if name in ("swaymsg", "i3-msg") and not any(re.search(r"(^|[\s;,])exec(_always)?\b", str(a)) for a in words):
+            continue   # (a sway command that starts no program: workspace 2, the tree)
+        if name in OUTSIDE_PROGS:
+            return OUTSIDE_REASON
+    if crontab_add_line(command):
+        return OUTSIDE_REASON
     return None
 
 
@@ -5895,10 +6030,33 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
     _READING[0] = reading = _Reading()
     try:
         r = _classify(command, cwd, home, _root, said)
+        wrappers = sudo_wrappers(command, reading) if r["class"] != BLOCK and command.strip() else []
+        if wrappers:
+            # (round 6, F3: it runs a program of the image that calls sudo -n itself; the fence's no_new_privs would make
+            # sudo refuse, so osyr-chat runs the line outside the fence, after the person's yes, with no terminal; the
+            # strict check below is the one for lines with the rights)
+            r = dict(r, wrapper=wrappers)
+            code = {h for h in reading.heads if h in INTERPRETERS or re.fullmatch(r"(python|perl|ruby|node|lua|php)[\d.]*", h)}
+            if code:
+                # (the code of an interpreter is not read, and this line runs without the fence: refused)
+                return block("it runs " + ", ".join(sorted(code)) + ", whose code is not read, in a line that runs without "
+                             "the chat's fence (" + ", ".join(wrappers) + " needs that); run them in two lines")
+            if r["class"] == PASS:
+                r = dict(r, **{"class": CONFIRM, "reason": "it uses " + ", ".join(wrappers) + ", which runs a helper "
+                                                           "with the administrator's rights"})
         if r["class"] != BLOCK and command.strip():
             # (before the backstop: a line that reaches the terminal is refused for that, whoever runs it)
             h = os.path.normpath(home or os.path.expanduser("~"))
-            r = terminal_reach(command, reading, os.path.normpath(cwd or h), h, admin_rights(r)) or r
+            r = terminal_reach(command, reading, os.path.normpath(cwd or h), h,
+                               admin_rights(r) or bool(wrappers)) or r
+            if r["class"] != BLOCK and getattr(reading, "unsure", None):
+                r = dict(r, unsure=list(reading.unsure))
+        if r["class"] != BLOCK and command.strip():
+            out = outside(command, reading, r)
+            if out:
+                r = dict(r, outside=out)
+                if r["class"] == PASS:
+                    r = dict(r, **{"class": CONFIRM, "reason": out})
         # The invariant: whenever the chat would run this line with the administrator's rights at hand (admin_rights:
         # the flag it runs it by), the backstop is on; and on also when the reader spelt out a runner by itself.
         if r["class"] != BLOCK and command.strip():
@@ -6070,6 +6228,9 @@ def rule(command, cwd=None, home=None):
         # ('./rm' or '/any/where/rm' is a file of that name, not the command the person said always to)
         return None
     prog = os.path.basename(c.words[0])
+    if prog in OUTSIDE_PROGS or prog in TYPING_PROGS or prog in SUDO_WRAPPERS or (
+            prog == "systemctl" and any(w == "--user" or w.startswith("--user=") for w in c.words)):
+        return None   # (round 6: what starts a program outside the fence, or calls sudo -n, asks every time)
     if prog in SHELLS or prog in UNANALYSABLE_PROGS or prog == "cd" or prog in LOOKUPS or prog == "resolvectl":
         # (and a name sent to the network is asked about each time: the next one is another name)
         return None

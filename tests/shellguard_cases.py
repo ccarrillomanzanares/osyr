@@ -3464,6 +3464,136 @@ KEPT_WITH_RIGHTS = [   # the same kinds of words, in a line run with the rights:
 ]
 
 
+# --- round 6 of the review (19 Dec 2026) ---------------------------------------------------------------------------------
+ROUND6_BLOCKED = [   # with the rights: a file name the line builds from its own variables, read with their values (F4)
+    "d=/dev; t=pts; echo hi > $d/$t/0", "x=/dev/pt; echo hi > ${x}s/0", "export d=/dev; cat $d/tty",
+    "declare -x d=/dev; cat $d/tty", "local d=/dev 2>/dev/null; cat $d/tty", "a=/de; b=v; echo hi > $a$b/tty",
+    "d=/dev; exec 3>$d/tty", "d=/dev; dd if=$d/tty of=/tmp/x count=1", "d=/de; cat ${d}v/console",
+    "d=$(echo /dev); cat $d/tty", "d=/proc/self; cat $d/fd/0", "p=/dev; tee $p/tty1 < /dev/null",
+]
+ROUND6_UNSURE = [   # with the rights: a file name not known from the line (asked, with that said) (F4)
+    ("echo hi > $(printf '/dev/%s' tty)", "$(printf '/dev/%s' tty)"),
+    ("d=/tmp; d=/var; echo hi > $d/0", "$d/0"),
+    ("read d; cat $d", "$d"),
+    ("echo hi > /tmp/$RANDOM", "/tmp/$RANDOM"),
+    ("x=pt; cat $PWD/${x}s/0", "$PWD/${x}s/0"),
+    ("for f in a b; do cp $f /etc/x; done", "$f"),
+]
+ROUND6_SURE = [   # with the rights: known values, nothing to say
+    "f=/tmp/x; echo hi > $f", "echo hi > $HOME/notes.txt", "cat /etc/os-release", "d=/etc; cat $d/hostname",
+    "echo hi > /tmp/out.txt",
+]
+ROUND6_WRAPPERS = [   # programs of the image that run sudo -n: confirm, never "always", checked strictly (F3)
+    ("crontab -l", ["crontab"]), ("crontab -r", ["crontab"]), ("echo x | crontab -", ["crontab"]),
+    ("(crontab -l 2>/dev/null; echo '30 6 * * * /home/osyr/x.sh') | crontab -", ["crontab"]),
+    ("crontab -l | { cat; echo '30 6 * * * /home/osyr/x.sh'; } | crontab -", ["crontab"]),
+    ("env crontab -l", ["crontab"]), ("sh -c 'crontab -l'", ["crontab"]), ("osyr-status", ["osyr-status"]),
+]
+ROUND6_WRAPPER_STRICT = [   # a wrapper line is judged like a line with the rights: these are refused
+    "cd /; crontab -l; cat d?v/pts/0", "crontab -l; cat /d?v/pts/0", "crontab -l > /proc/self/cwd/../../dev/pts/0",
+    "cd /; crontab -l > d?v/tty", "crontab -l; python3 -c 'print(1)'", "crontab -l | perl -ne print",
+]
+ROUND6_OUTSIDE = [   # a fenced line asks a program outside the fence to act: confirm, never "always", the reason shown (F5)
+    ("systemd-run --user sleep 100", shellguard.OUTSIDE_REASON), ("systemctl --user start foo.service", shellguard.OUTSIDE_REASON),
+    ("systemctl --user enable --now foo.timer", shellguard.OUTSIDE_REASON), ("swaymsg exec foot", shellguard.OUTSIDE_REASON),
+    ("swaymsg 'exec foot; workspace 2'", shellguard.OUTSIDE_REASON), ("at now + 1 minute", shellguard.OUTSIDE_REASON),
+    ("echo x | crontab -", shellguard.OUTSIDE_REASON), ("wtype hello", shellguard.TYPING_REASON),
+    ("ydotool type hello", shellguard.TYPING_REASON), ("nohup wtype hello", shellguard.TYPING_REASON),
+    ("gio launch x.desktop", shellguard.OUTSIDE_REASON),
+    ("dbus-send --session --dest=org.freedesktop.Notifications / x.y", shellguard.OUTSIDE_REASON),
+]
+ROUND6_NOT_OUTSIDE = [   # these only look
+    "systemctl --user status foo.service", "systemctl --user list-units", "swaymsg workspace 2", "swaymsg -t get_tree",
+    "busctl --user list", "crontab -l", "systemctl status cups",
+]
+ROUND6_LOGIN = [   # writes to the files read at login: the zones' LOGIN note and never "always" (F5)
+    "echo 'foot &' >> ~/.bashrc", "cp x.desktop ~/.config/autostart/", "mkdir -p ~/.config/systemd/user",
+    "tee -a ~/.profile < /dev/null", "cp a ~/.config/sway/config",
+]
+
+
+def round6_cases(home):
+    failed = 0
+    ADMIN = "sudo true; "
+    for command in ROUND6_BLOCKED:
+        r = classify(ADMIN + command, home, home)
+        if r["class"] != B:
+            failed += 1
+            print(f"FAIL round 6 built name {command!r}: {r['class']} ({r['reason']})")
+        r = classify(command, home, home)   # (without the rights: the kernel's fence, not the text)
+        if r["class"] == B and "terminal" in r["reason"]:
+            failed += 1
+            print(f"FAIL round 6 fenced line refused by text {command!r}: {r['reason']}")
+    for command, word in ROUND6_UNSURE:
+        r = classify(ADMIN + command, home, home)
+        if r["class"] != C or word not in (r.get("unsure") or []):
+            failed += 1
+            print(f"FAIL round 6 unsure {command!r}: {r['class']} {r.get('unsure')} ({r['reason']})")
+    for command in ROUND6_SURE:
+        r = classify(ADMIN + command, home, home)
+        if r["class"] == B or r.get("unsure"):
+            failed += 1
+            print(f"FAIL round 6 sure {command!r}: {r['class']} {r.get('unsure')} ({r['reason']})")
+    for command, want in ROUND6_WRAPPERS:
+        r = classify(command, home, home)
+        if r["class"] != C or r.get("wrapper") != want or rule(command, home, home) is not None:
+            failed += 1
+            print(f"FAIL round 6 wrapper {command!r}: {r['class']} {r.get('wrapper')} {rule(command, home, home)}")
+    for command in ROUND6_WRAPPER_STRICT:
+        r = classify(command, home, home)
+        if r["class"] != B:
+            failed += 1
+            print(f"FAIL round 6 wrapper strict {command!r}: {r['class']} ({r['reason']})")
+    for command, why in ROUND6_OUTSIDE:
+        r = classify(command, home, home)
+        if r["class"] == P or r.get("outside") != why or rule(command, home, home) is not None:
+            failed += 1
+            print(f"FAIL round 6 outside {command!r}: {r['class']} {r.get('outside')} {rule(command, home, home)}")
+    for command in ROUND6_NOT_OUTSIDE:
+        r = classify(command, home, home)
+        if r.get("outside"):
+            failed += 1
+            print(f"FAIL round 6 not outside {command!r}: {r.get('outside')}")
+    for command in ROUND6_LOGIN:
+        r = classify(command, home, home)
+        if r["class"] != C or not r.get("login") or rule(command, home, home) is not None:
+            failed += 1
+            print(f"FAIL round 6 login {command!r}: {r['class']} {r.get('login')} {rule(command, home, home)}")
+    # Every program of the image that calls sudo -n itself is in SUDO_WRAPPERS, and every helper sudoers lets the
+    # people run without a password is the target of one of them or of osyr's own commands (which the shell refuses)
+    overlay = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
+    direct = set()
+    for d in ("usr/bin", "usr/sbin", "bin", "sbin"):
+        full = os.path.join(overlay, d)
+        for name in (os.listdir(full) if os.path.isdir(full) else []):
+            path = os.path.join(full, name)
+            if not os.path.isfile(path):
+                continue
+            text = open(path, "rb").read().decode("utf-8", "replace")
+            # (its own text: the programs that reach sudo -n only through OSYR's modules are listed in SECURITY.md)
+            if re.search(r"sudo -n |SUDO\b[^\n]{0,20}\"-n\"|HELPER_SUDO\s*=\s*True|sudo=True", text):
+                direct.add(name)
+    direct.discard("osyr")   # (the osyr command: the shell refuses it, USE_OSYR_TOOL)
+    direct.discard("osyr-chat")
+    if direct != set(shellguard.SUDO_WRAPPERS):
+        failed += 1
+        print(f"FAIL round 6 wrappers of the overlay {sorted(direct)} != SUDO_WRAPPERS {sorted(shellguard.SUDO_WRAPPERS)}")
+    helpers = set()
+    for name in os.listdir(os.path.join(overlay, "etc", "sudoers.d")):
+        for line in open(os.path.join(overlay, "etc", "sudoers.d", name)):
+            if "NOPASSWD:" in line and not line.lstrip().startswith("#"):
+                for cmd in line.split("NOPASSWD:", 1)[1].split(","):
+                    helpers.add(" ".join(cmd.split()[:2]) if cmd.split()[0].endswith(("systemctl", "nft")) else
+                                cmd.split()[0])
+    want = {"/usr/lib/osyr/osyr-crontab", "/usr/lib/osyr/osyr-automount", "/usr/sbin/nft list",
+            "/usr/lib/osyr/osyr-homekey", "/usr/bin/systemctl suspend", "/usr/lib/osyr/osyr-settings-root",
+            "/usr/lib/osyr/osyr-share-port"}
+    if helpers != want:
+        failed += 1
+        print(f"FAIL round 6 the NOPASSWD helpers changed: {sorted(helpers)}; check SUDO_WRAPPERS and docs/SECURITY.md")
+    return failed
+
+
 def main():
     home = tempfile.mkdtemp(prefix="osyr-guard-")
     os.makedirs(os.path.join(home, "proj", "src"))
@@ -3487,7 +3617,7 @@ def main():
         with open(os.path.join(home, f), "wb") as fh:
             fh.write(b"x" * n)
     os.symlink(os.path.join(home, "Documents"), os.path.join(home, "heavy", "docs"))
-    failed = update_hints() + redirect_cases(home)
+    failed = update_hints() + redirect_cases(home) + round6_cases(home)
     ADMIN = "sudo true; "
     for command in TERMINAL_PLAIN + SUDO_STDIN:
         for prefix in ("", "ls; ", "true && ", ADMIN):
@@ -3805,7 +3935,9 @@ def main():
             failed += 1
             print(f"FAIL account hint {command!r}: {r['code']} {hint!r}")
     total = (len(REDIRECTS) + len(CASES) + len(REVIEW) + len(ROUND2) + len(SLOW) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
-             + len(SHAPES) + len(PLACED) + (len(TERMINAL_PLAIN) + len(SUDO_STDIN)) * 4 + len(TERMINAL_STRICT) + len(SHALLOW_HOME) + len(KEPT_WITH_RIGHTS) + len(TERMINAL_KEPT) + len(TERMINAL_CWD) + more)
+             + len(SHAPES) + len(PLACED) + (len(TERMINAL_PLAIN) + len(SUDO_STDIN)) * 4 + len(TERMINAL_STRICT) + len(SHALLOW_HOME) + len(KEPT_WITH_RIGHTS) + len(TERMINAL_KEPT) + len(TERMINAL_CWD) + more
+             + len(ROUND6_BLOCKED) * 2 + len(ROUND6_UNSURE) + len(ROUND6_SURE) + len(ROUND6_WRAPPERS) + len(ROUND6_WRAPPER_STRICT)
+             + len(ROUND6_OUTSIDE) + len(ROUND6_NOT_OUTSIDE) + len(ROUND6_LOGIN) + 2)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 

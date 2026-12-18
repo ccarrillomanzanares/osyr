@@ -1414,8 +1414,10 @@ def run_shell(command, sess, timeout=None):
                 oshell.audit(**log, answer="no-send")
                 return declined("sending this file", said)
     answer = "pass"
+    # (round 6: a line that starts a program outside the fence, or calls a helper through sudo -n, asks every time)
+    special = bool(g.get("outside") or g.get("wrapper"))
     if g["class"] == shellguard.CONFIRM:
-        if shellguard.allowed_by(rules, command, cwd, home):
+        if not special and shellguard.allowed_by(rules, command, cwd, home):
             answer = "rule"
         else:
             if admin:
@@ -1428,10 +1430,36 @@ def run_shell(command, sess, timeout=None):
             if g["sends"]:
                 # (a name the assistant wrote can carry something it has read)
                 print("  This sends a name you did not type to the network: " + ", ".join(g["sends"]))
-            answer, said = ask(f"Run '{command}'?", shellguard.rule(command, cwd, home))
+            if g.get("outside"):
+                print(f"  {g['outside']}.")   # (shown to the person only, like the lines above; never to the model)
+            if g.get("wrapper") and not admin:
+                print(f"  It uses {', '.join(g['wrapper'])}, which needs the administrator's helper: it runs without the "
+                      f"chat's fence, and without your terminal.")
+            if g.get("unsure"):
+                print("  A file name in it could not be read from the line (it is only known when it runs: "
+                      + ", ".join(g["unsure"][:3]) + "). Check what it opens before you say yes.")
+            answer, said = ask(f"Run '{command}'?", None if special else shellguard.rule(command, cwd, home))
             if answer == "no":
                 oshell.audit(**log, answer="no")
                 return declined("this command", said)
+    if admin:
+        oshell.check_session()   # (anything new in this window's session that is not the chat's own: locks, below)
+    if admin and oshell.LOCKED["why"]:
+        # (an earlier administrator line left something in this terminal's session outside its control group: no
+        # password is asked for in this window again; shell.end_line)
+        print(f"{DIM}[not run: administrator commands are off in this chat, because an earlier one left a program "
+              f"running in this window. Close this window and open a new chat.]{RESET}")
+        oshell.audit(**log, answer=answer, code="ADMIN_LOCKED", why=oshell.LOCKED["why"])
+        return {"ok": False, "code": "ADMIN_LOCKED", "data": {}, "hint": oshell.LOCKED_HINT}
+    if admin and oshell.CGROUP_MODE == "require" and not oshell.cgroup_possible():
+        # (on the OSYR image an administrator line runs only in a control group of its own: shell.end_line. Said before
+        # the password is asked for)
+        print(f"{DIM}[not run: this computer could not give the command a control group of its own, so what it leaves "
+              f"running could not be ended for sure. Run it in a terminal of your own.]{RESET}")
+        oshell.audit(**log, answer=answer, code="CGROUP_UNAVAILABLE")
+        return {"ok": False, "code": "CGROUP_UNAVAILABLE", "data": {},
+                "hint": "Not run: the chat could not give the administrator command a control group of its own. Tell "
+                        "the user to run it in a terminal."}
     if admin:
         # The password is typed here, in the terminal, to sudo itself: neither the model
         # nor this program sees it. sudo remembers it for a few minutes, in this window.
@@ -1441,7 +1469,12 @@ def run_shell(command, sess, timeout=None):
                     "hint": "The user did not give the administrator password. Do not ask for it in the chat."
                             + (" " + shellguard.UPDATE_HINT if shellguard.is_update_command(command) else "")}
     unfenced = False
-    if not admin and not oshell.fence_available():
+    if not admin and g.get("wrapper"):
+        # (round 6, F3: crontab and the like run sudo -n, which refuses under the fence's no_new_privs. The person said
+        # yes above; the line still runs in a session of its own, with no terminal and /dev/null as its input, and the
+        # guard checked it as strictly as a line with the rights)
+        unfenced = True
+    elif not admin and not oshell.fence_available():
         # A line without the administrator's rights is kept away from this terminal by the kernel (Landlock). Where the
         # kernel cannot, no line runs without the person's answer about this very line, and "always" is not offered.
         unfenced = True
@@ -1463,8 +1496,18 @@ def run_shell(command, sess, timeout=None):
                 termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, saved)
             except (termios.error, OSError):
                 pass
+    cleanup = res.pop("cleanup", None)   # (how an administrator line was ended: the logs only, not the model)
+    if cleanup:
+        dbg("admin-line-end", **{k: v for k, v in cleanup.items() if k in ("cleanup", "strays", "cgroup_failed",
+                                                                            "cgroup_error")})
+    if res.get("code") in ("CGROUP_UNAVAILABLE", "CGROUP_FAILED"):
+        print(f"{DIM}[not run: this computer could not give the command a control group of its own, so what it leaves "
+              f"running could not be ended for sure. Run it in a terminal of your own.]{RESET}")
+    elif cleanup and cleanup.get("locked"):
+        print(f"{DIM}[the command left a program running in this window outside its control: it was stopped, and "
+              f"administrator commands are now off in this chat. Close this window and open a new chat.]{RESET}")
     oshell.audit(**log, answer=answer, code=res.get("code"), exit=res.get("data", {}).get("exit"),
-                 seconds=res.get("data", {}).get("seconds"))
+                 seconds=res.get("data", {}).get("seconds"), **({"cleanup": cleanup} if cleanup else {}))
     return oshell.after_start(command, res, sess.cwd)
 
 
