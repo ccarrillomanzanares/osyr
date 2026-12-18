@@ -1383,6 +1383,7 @@ def run_shell(command, sess, timeout=None):
     cwd = getattr(sess, "cwd", None) or home
     print(f"{DIM}[shell: {command}]{RESET}")
     g = shellguard.classify(command, cwd, home, said=getattr(sess, "said", None))
+    admin = shellguard.admin_rights(g)   # (the same flag that turns the guard's backstop on: shellguard.classify)
     log = {"command": command, "cwd": cwd, "class": g["class"]}
     if g["class"] == shellguard.BLOCK:
         code = g["code"] or "BLOCKED"
@@ -1417,7 +1418,7 @@ def run_shell(command, sess, timeout=None):
         if shellguard.allowed_by(rules, command, cwd, home):
             answer = "rule"
         else:
-            if g["root"]:
+            if admin:
                 print(f"{DIM}  as administrator: your password may be asked{RESET}")
             heavy = shellguard.effect(command, cwd, home)
             if heavy:
@@ -1431,7 +1432,7 @@ def run_shell(command, sess, timeout=None):
             if answer == "no":
                 oshell.audit(**log, answer="no")
                 return declined("this command", said)
-    if g["root"]:
+    if admin:
         # The password is typed here, in the terminal, to sudo itself: neither the model
         # nor this program sees it. sudo remembers it for a few minutes, in this window.
         if not sudo_ready():
@@ -1445,7 +1446,7 @@ def run_shell(command, sess, timeout=None):
         saved = None
     try:
         with keyboard():  # (a command may read the terminal: its password, a question)
-            res, sess.cwd = oshell.run(command, cwd, timeout, admin=g["root"])
+            res, sess.cwd = oshell.run(command, cwd, timeout, admin=admin)
     finally:
         if saved is not None:
             try:

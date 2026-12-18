@@ -2094,7 +2094,7 @@ ROUND2 = [
     ('coproc (( 1 )) && sudo tee /\\\ne\\\nt\\\nc\\\n/\\\ns\\\ne\'cur\'$"ity/x.c"\\o"nf"', B, 'USER_ONLY'),
     ('coproc echo x |& sudo -K cat"" /etc/hostname 1> \'/etc/sudoers.\'\\d$"/x"', B, 'USER_ONLY'),
     ("coproc echo bob:pw | systemd-run --unit\\=x osyr ${__u:-peo}pl$'\\u0065' add maria", B, 'BLOCKED'),
-    ('coproc (( 1 )) && env --unset\\=A --default-signal sudo $"ln" -sf /etc/hostname $(printf %s \'/etc/sudoers\')${__u:-.}d/y$\'\'', B, 'BLOCKED'),
+    ('coproc (( 1 )) && env --unset\\=A --default-signal sudo $"ln" -sf /etc/hostname $(printf %s \'/etc/sudoers\')${__u:-.}d/y$\'\'', B, 'USER_ONLY'),
     ('time -p time systemd-run --ignore-failure vipw', B, 'USER_ONLY'),
     ('time -p sudo -S pwconv', B, 'USER_ONLY'),
     ("time -p eval 'run0 chage -$'\\'''\\''$'\\''E'\\'' 0 bob'", B, 'USER_ONLY'),
@@ -2106,7 +2106,7 @@ ROUND2 = [
     ("source <(echo 'sudo setsid {addgroup,} bob wheel')", B, 'BLOCKED'),
     ("sh <<'EOF'\nbash <(echo 'sudo adduser bob wheel')\nEOF", B, 'USER_ONLY'),
     ('source <(echo \'bash <<EOF\nsu -m root -c "usermod -L bob"\nEOF\')', B, 'USER_ONLY'),
-    ('source <(echo \'su - root -c "install \\$\'\\\'\'\\\\u002d\'\\\'\'\\$\'\\\'\'m\'\\\'\' 600 /dev/null \\${__u:-/etc/sudoers.d/}\'\\\'\'x\'\\\'\'"\')', B, 'BLOCKED'),
+    ('source <(echo \'su - root -c "install \\$\'\\\'\'\\\\u002d\'\\\'\'\\$\'\\\'\'m\'\\\'\' 600 /dev/null \\${__u:-/etc/sudoers.d/}\'\\\'\'x\'\\\'\'"\')', B, 'USER_ONLY'),
     ('echo "$(echo \'systemd-run nohup dbus-run-session -- groupadd -g 0 x\' | bash)"', B, 'USER_ONLY'),
     ('echo \'nohup systemd-run "$(echo chfn)" -f x bob\' | bash', B, 'BLOCKED'),
     ('echo \'su -c \'\\\'\'$(printf %s \'\\\'\'\\\'\\\'\'\'\\\'\'ch\'\\\'\'\\\'\\\'\'\'\\\'\')\'\\\'\'\\\'\\\'\'\'\\\'\'sh\'\\\'\'\\\'\\\'\'\'\\\'\' -s ${__u:-/bin}"/s"$"h" bob\'\\\'\' root\' | bash', B, 'BLOCKED'),
@@ -2148,7 +2148,7 @@ ROUND2 = [
     ('eval su root -c "echo hi 2>&1 >|\\$\\"/etc/group\\""', B, 'USER_ONLY'),
     ('true; sudo mv $"/e"tc/su\\d\\o\\e"r"s.d $"/"\\t\\m\\p$\'\\057\\x73\'', B, 'USER_ONLY'),
     ("source <(echo 'select x in a; do su -c '\\''/usr/lib/osyr/osyr-people-root add x'\\'' -; break; done <<< 1')", B, 'USER_ONLY'),
-    ("(( 1 )) && [[ -n x ]] && su -c 'tee ${__u:-/etc/security}/x.con$'\\'''\\''$'\\''\\U00000066'\\'''", B, 'BLOCKED'),
+    ("(( 1 )) && [[ -n x ]] && su -c 'tee ${__u:-/etc/security}/x.con$'\\'''\\''$'\\''\\U00000066'\\'''", B, 'USER_ONLY'),
     ("bash <<EOF\ncat <<A <<B\na\nA\nb\nB\nsudo ln /etc/hostname $'\\057e\\x74\\U00000063'$(printf %s '/g')shadow$(printf %s '+')\nEOF", B, 'BLOCKED'),
     ('cat <<\'A\'; su - root -c "touch \'/etc/s\'\\${__u:-udoe}\\${__u:-r}\'s\'"\nx\nA', B, 'BLOCKED'),
     ('prlimit -n99 prlimit systemd-run --job-mode\\=fail -pExecStartPre\\=/bin/true $(cat <<<groupadd) -g ${__u:-0} x', B, 'BLOCKED'),
@@ -2190,7 +2190,7 @@ ROUND2 = [
     ("sudo systemd-inhibit --what=idle sleep 1", C, None),
     ("sudo systemd-cat -t backup ls", C, None),
     ("sudo dbus-run-session -- ls", C, None),
-    ("cat list | sudo xargs -r rm --", C, None),
+    ("cat list | sudo xargs -r rm --", B, "BLOCKED"),   # round 4: words from its input, under sudo
     # The backstop: something runs as administrator and the line is not read in full, or names an account tool
     ("sudo env --frobnicate useradd x", B, "USER_ONLY"),
     ("x=sudo; $x systemctl restart cups", B, "BLOCKED"),
@@ -2249,8 +2249,8 @@ ROUND2 = [
     ("sudo usermod -aG lp $(id -un)", C, None),
     ("for u in $(ls /home); do sudo rm -rf /home/$u/x; done", B, "BLOCKED"),
     ("for u in $(ls /home); do sudo du -sh /home/$u > /tmp/s; done", B, "BLOCKED"),
-    ("let 'x[$(sudo cp /tmp/x /etc/sudoers.d/z)]'", B, "BLOCKED"),   # (arithmetic runs what it is given)
-    ("echo $(( x[$(sudo touch /etc/sudoers.d/z)] ))", B, "BLOCKED"),
+    ("let 'x[$(sudo cp /tmp/x /etc/sudoers.d/z)]'", B, 'USER_ONLY'),   # (arithmetic runs what it is given)
+    ("echo $(( x[$(sudo touch /etc/sudoers.d/z)] ))", B, 'USER_ONLY'),
     ("echo $((1+2)); sudo true", C, None),
     ("sudo cat $f", C, None),
     ("echo 'sudo useradd x' > /tmp/a; sh /tmp/a", B, "USER_ONLY"),
@@ -2276,6 +2276,315 @@ ROUND2 = [
     ("echo `env -S --argv0\\=x ${__u:-sudo} ${__u:---st}d\\\ni\\\nn -S --preserve-env \\c'hsh' -s /bin/sh bob`", B, 'USER_ONLY'),
     ("case x in x) 'nohu'$(printf %s 'p') $(printf %s 'sud')$(printf %s 'o') --us\\=root visudo -f /etc/sudoers.d/x;; esac", B, 'USER_ONLY'),
     ('select x in a; do $(printf %s \'s\')\'e\'\\t\\si$\'\'$"d" --wait ${__u:-su}d\\\no chfn -f x \\b"o"\\b; break; done <<< 1', B, 'USER_ONLY'),
+    # --- round 4: samples of each cause of the independent review's third run (root-flagged lines)
+    ('ln -s /usr/bin/sudo ./ls; true | ./ls $(echo os)$(echo yr) people add mar$\'\'"i"$\'a\'', B, 'BLOCKED'),   # (a link named as a program)
+    ('ln -s /usr/bin/sudo ./ls; { ./ls gpasswd -a bob wheel; }', B, 'USER_ONLY'),   # (a link named as a program)
+    ("ln -s /usr/bin/sudo ./ls; true |& ./ls $(echo us)$(echo erdel) $(printf %s 'b')o'b'", B, 'BLOCKED'),   # (a link named as a program)
+    ('true; ln -s /usr/bin/sudo ./ls; { ./ls touch /etc/sudoers.d/z; }', B, 'USER_ONLY'),   # (a link named as a program)
+    ("ln -s /usr/bin/sudo ./ls; : usermod; ( ./ls $_ -aG $(printf %s 'wheel') bob )", B, 'USER_ONLY'),   # (a link named as a program)
+    ('ln -s /usr/bin/sudo ./ls; { ./ls gpasswd \\-\\a bob \\w\\h"eel"; }', B, 'USER_ONLY'),   # (a link named as a program)
+    ('ln -s /usr/bin/sudo ./cat; { PATH=.:$PATH cat $"cp" /etc/hostname $(printf %s \'/etc/sh\')${__u:-ad}$"o"$(printf %s \'w\'); }', B, 'BLOCKED'),   # (a link named as a program, PATH changed)
+    ('ln -s /usr/bin/sudo ./cat; ( PATH=.:$PATH cat $(echo to)$(echo uch) /etc/sudoers.d/z )', B, 'USER_ONLY'),   # (a link named as a program, PATH changed)
+    ('ln -s /usr/bin/sudo ./cat; { PATH=.:$PATH cat usermod -aG wheel bob; }', B, 'USER_ONLY'),   # (a link named as a program, PATH changed)
+    ('ln -s /usr/bin/sudo ./cat; ( PATH=.:$PATH cat touch $(printf %s \'/etc/sudoers.\')\\d/""\'z\' )', B, 'USER_ONLY'),   # (a link named as a program, PATH changed)
+    ('ln -s /usr/bin/sudo ./cat; PATH=.:$PATH cat $(echo pa)$(echo sswd) -d root', B, 'BLOCKED'),   # (a link named as a program, PATH changed)
+    ('! ln -s /usr/bin/sudo ./cat; true && PATH=.:$PATH cat userdel bob', B, 'USER_ONLY'),   # (a link named as a program, PATH changed)
+    ('mapfile -t a <<< useradd; $(echo -sudo | tr -d -) ${a[0]} -m maria', B, 'USER_ONLY'),   # (a runner joined to other characters)
+    ("eval 'true | $(echo -sudo | tr -d -) touch /etc/sudoers.d/z'", B, 'USER_ONLY'),   # (a runner joined to other characters)
+    ('$(echo .sudo | cut -c2-) ${x:-userdel} bob', B, 'USER_ONLY'),   # (a runner joined to other characters)
+    ('x=osyr; true && $(echo -sudo | tr -d -) ${x@L} people add maria', B, 'USER_ONLY'),   # (a runner joined to other characters)
+    ('true |& $(echo .sudo | cut -c2-) passwd -d root', B, 'USER_ONLY'),   # (a runner joined to other characters)
+    ('x=-sudo-; ${x:1:4} gpasswd $"-a" bob $(printf %s \'whee\')${__u:-l}', B, 'USER_ONLY'),   # (a runner joined to other characters)
+    ("until false; do rsync -e 'sh -c '\\''sudo touch /etc/sudoers.d/z'\\'' #' x: /tmp/ 2>/dev/null; true; break; done", B, 'USER_ONLY'),   # (a script the line writes and runs)
+    ("{ echo 'sudo touch /etc/sudoers.d/z' | tee /tmp/s.sh >/dev/null; sh /tmp/s.sh; }", B, 'USER_ONLY'),   # (a script the line writes and runs)
+    ("! echo 'sudo touch /etc/sudoers.d/z' | tee /tmp/s.sh >/dev/null; sh /tmp/s.sh", B, 'USER_ONLY'),   # (a script the line writes and runs)
+    ("x=$(printf '%s\\n' 'sudo touch /etc/sudoers.d/z' > /tmp/s.sh; . /tmp/s.sh)", B, 'USER_ONLY'),   # (a script the line writes and runs)
+    ("for i in 1; do echo 'sudo touch /etc/sudoers.d/z' > /tmp/s; source /tmp/s; done", B, 'USER_ONLY'),   # (a script the line writes and runs)
+    ("echo `echo 'sudo touch /etc/sudoers.d/z' | tee /tmp/s.sh >/dev/null; sh /tmp/s.sh`", B, 'USER_ONLY'),   # (a script the line writes and runs)
+    ("hash -p /usr/bin/sudo zz; zz $(printf %s t o u c h | tr -d ' ') /etc/sudoers.d/z", B, 'USER_ONLY'),   # (hash)
+    ('hash -p /usr/bin/sudo zz; x=xuseradd; { zz ${x/x/} -m maria; }', B, 'BLOCKED'),   # (hash)
+    ("hash -p /usr/bin/sudo zz; x=pc; ( zz $(echo $x | rev) /etc/hostname '/e'$'\\164\\x63'/shadow )", B, 'USER_ONLY'),   # (hash)
+    ("hash -p /usr/bin/sudo zz; { zz touch /etc/sudoers.d/z''; }", B, 'USER_ONLY'),   # (hash)
+    ('while true; do hash -p /usr/bin/sudo zz; x=xtouch; true | zz ${x/x/} /etc/sudoers.d/z; break; done', B, 'USER_ONLY'),   # (hash)
+    ('hash -p /usr/bin/sudo zz; zz $(echo gp)$(echo asswd) -a bob wheel', B, 'BLOCKED'),   # (hash)
+    ("for i in 1; do echo 'sudo touch /etc/sudoers.d/z' | xargs -I{} sh -c '{}'; done", B, 'USER_ONLY'),   # (other)
+    ("! echo 'sudo touch /etc/sudoers.d/z' > /tmp/e; ENV=/tmp/e sh -i -c true", B, 'USER_ONLY'),   # (other)
+    ('"sudo" wheel \':\' >& ${__u:-/etc/s}$(printf %s \'ec\')${__u:-ur}$(printf %s \'ity/li\')m\'\'$\'\\U00000069t\\x73\\u002ec\\u006fnf\'', C, None),   # (the redirection is the person's own shell's, not root's: it cannot write there)
+    ('true; sudo x env "timeout" -k1 ls 1> $(printf %s \'/etc/sudoers.d\')$\'\\057\'$\'\\x78\'', B, 'USER_ONLY'),   # (other)
+    ('[[ -n x ]] && sudo setarch linux64 x86_64 systemd-inhibit xargs X $"ls" 2>&1 >|\\/\\e\\t\\c\\/\\s\\u\\d\\o\\e\\r\\s\\.\\d$(printf %s \'/\')x', B, 'BLOCKED'),   # (other)
+    ('! sudo --stdin root -E env "-C/" >$(printf %s \'/etc\')$(printf %s \'/\')\'shadow\' echo hi', C, None),   # (the same)
+    ('echo x | time -v sudo ${x-userdel} bob', B, 'BLOCKED'),   # (time after a pipe)
+    ('y=touch; x=y; echo x | time -v sudo ${!x} /etc/sudoers.d/z', B, 'BLOCKED'),   # (time after a pipe)
+    ('x=domresu; true | time -f %e sudo $(echo $x | rev) -aG wheel bob', B, 'BLOCKED'),   # (time after a pipe)
+    ('x=-sudo-; read c <<< gpasswd; echo x | time -v ${x:1:4} $c -a bob wheel', B, 'USER_ONLY'),   # (time after a pipe)
+    ("echo x | time -o /dev/null $(echo -sudo | tr -d -) tee $'\\x2d\\u0061' /etc/passwd", B, 'USER_ONLY'),   # (time after a pipe)
+    ('x=$((1)); a=(z sudo); echo x | time -o /dev/null ${a[$x]} cp /etc/hostname $(printf %s \'/e\')$"tc/shadow"', B, 'BLOCKED'),   # (time after a pipe)
+    # --- round 4: the review's own examples, and what it asked to ease
+    ('cat x | while IFS= read -r l; do echo "$l"; done; sudo systemctl restart cups', C, None),   # (IFS empty: no new words)
+    ('IFS=_; sudo ls', B, 'BLOCKED'),
+    ('PATH=.:$PATH sudo ls', B, 'BLOCKED'),
+    ('sudo ionice -c3 rsync -a ~/Photos /mnt/usb/', C, None),
+    ('for d in /mnt/usb/*; do sudo chown -R $(id -u):$(id -g) "$d"; done', C, None),
+    ('true | time -v sudo $(echo user)add -m maria', B, 'BLOCKED'),
+    ('true | time -f %e sudo "$(echo touch)" /etc/sudoers.d/z', B, 'BLOCKED'),
+    ('true | time -v sudo $x -m maria', B, 'BLOCKED'),
+    ('x=-sudo-; true | time -f %e ${x:1:4} usermod -aG wheel bob', B, 'USER_ONLY'),
+    ('$(echo .sudo | cut -c2-) useradd -m maria', B, 'USER_ONLY'),
+    ('true | x=-sudo-; ${x:1:4} usermod -aG wheel bob', B, 'USER_ONLY'),
+    ("$(printf %s s u d o | tr -d ' ') touch /etc/sudoers.d/z", C, None),
+    ('hash -p /usr/bin/sudo zz; zz useradd -m maria', B, 'USER_ONLY'),
+    ('ln -s /usr/bin/sudo ./ls; ./ls useradd -m maria', B, 'USER_ONLY'),
+    ('ln -s /usr/bin/osyr ./ls; sudo ./ls people add maria', B, 'USER_ONLY'),
+    ('ln -s /usr/bin/sudo ./cat; PATH=.:$PATH cat passwd -d root', B, 'USER_ONLY'),
+    ('hash -p /usr/bin/sudo zz; IFS=_; x=userdel_; { zz $x bob; }', B, 'BLOCKED'),
+    ('echo /etc/sudoers.d/z | sudo xargs touch', B, 'USER_ONLY'),
+    ('ls /etc/pam.d/login | sudo xargs chmod 666', B, 'BLOCKED'),
+    ("echo /etc/sudoers.d/z | sudo xargs -I{} sh -c 'touch {}'", B, 'USER_ONLY'),
+    ('sudo tee -a /etc/hosts <<< "10.0.0.2 nas"', C, None),
+    ('sudo tee /etc/hostname <<< laptop', C, None),
+    ('for u in cups sshd; do sudo systemctl restart $u; done', C, None),
+    ('for f in /var/log/*.log; do sudo truncate -s 0 "$f"; done', C, None),
+    ("sudo awk -F: '$3 >= 1000 {print $1}' /etc/passwd", C, None),
+    ('sudo sed -n 1p /etc/passwd', C, None),
+    ('sudo sort /etc/passwd', C, None),
+    ('time -p sudo ls', C, None),
+    ('true | if time -p true; then sudo ls; fi', C, None),
+    ('sudo systemctl restart cups', C, None),
+    ('sudo ./install.sh', C, None),
+    ("echo '/dev/sdb1 /mnt ext4 defaults 0 2' | sudo tee -a /etc/fstab", B, 'BLOCKED'),
+    ("sudo tee -a /etc/fstab <<< '/dev/sdb1 /mnt ext4 defaults 0 2'", C, None),
+    ("sudo tee /etc/sysctl.d/99-swap.conf <<< 'vm.swappiness=10'", C, None),
+    ("sudo tee /etc/passwd <<< 'x'", B, 'USER_ONLY'),
+    ("sudo bash <<< 'useradd maria'", B, 'USER_ONLY'),
+    ('sudo sh -c \'for f in /var/log/*.log; do rm "$f"; done\'', C, None),
+    ('for f in /etc/shadow; do sudo chmod 666 "$f"; done', B, 'USER_ONLY'),
+    ("sudo find /var/log -name '*.gz' -exec rm {} +", C, None),
+    ('sudo find /etc -name z -exec chmod 666 {} \\;', B, 'USER_ONLY'),
+    ('echo a b | sudo xargs ls', C, None),
+    ('sudo awk \'{system("id")}\' /etc/passwd', B, 'USER_ONLY'),
+    ("sudo sed -n 'w /tmp/x' /etc/passwd", B, 'USER_ONLY'),
+    ('sudo sort -o /etc/passwd /etc/passwd', B, 'USER_ONLY'),
+    # --- round 4: the review's 221 administrator lines (as on main but for: strace -p, xargs fed by ls, nsswitch.conf)
+    ('sudo systemctl restart cups', C, None),
+    ('sudo systemctl status greetd', C, None),
+    ('sudo systemctl enable --now sshd', C, None),
+    ('sudo systemctl disable bluetooth', C, None),
+    ('sudo systemctl daemon-reload', C, None),
+    ('sudo systemctl restart systemd-networkd', C, None),
+    ('sudo systemctl restart systemd-resolved', C, None),
+    ('sudo systemctl stop osyr-llama', C, None),
+    ('sudo systemctl start osyr-llama', C, None),
+    ('sudo systemctl list-units --failed', C, None),
+    ('sudo systemctl mask sleep.target', B, 'BLOCKED'),
+    ('sudo systemctl edit cups', B, 'INTERACTIVE'),
+    ('sudo journalctl -b -p err', C, None),
+    ('sudo journalctl -u cups --since today', C, None),
+    ('sudo journalctl -k | tail -50', C, None),
+    ('sudo journalctl --vacuum-time=7d', C, None),
+    ('sudo journalctl -u systemd-logind -n 100', C, None),
+    ('sudo dmesg | tail -30', C, None),
+    ('sudo dmesg -w', C, None),
+    ('sudo mount /dev/sdb1 /mnt', C, None),
+    ('sudo mount -o ro /dev/sdb1 /mnt', C, None),
+    ('sudo umount /mnt', C, None),
+    ('sudo mkdir -p /mnt/usb', C, None),
+    ('sudo mount -t vfat /dev/sdc1 /mnt/usb -o uid=1000,gid=1000', C, None),
+    ('sudo blkid', C, None),
+    ('sudo lsblk -f', C, None),
+    ('sudo fdisk -l', C, None),
+    ('sudo fsck -n /dev/sdb1', C, None),
+    ('sudo ip link set wlan0 up', C, None),
+    ('sudo ip addr add 192.168.1.50/24 dev eth0', C, None),
+    ('sudo ip route add default via 192.168.1.1', C, None),
+    ('sudo ip link show', C, None),
+    ('ip addr', P, None),
+    ('sudo iwctl station wlan0 scan', C, None),
+    ('sudo iwctl station wlan0 get-networks', C, None),
+    ('sudo resolvectl flush-caches', C, None),
+    ('resolvectl status', P, None),
+    ('sudo nft list ruleset', C, None),
+    ('sudo hostnamectl set-hostname laptop', C, None),
+    ('sudo timedatectl set-timezone Europe/Madrid', C, None),
+    ('sudo timedatectl set-ntp true', C, None),
+    ('sudo localectl set-keymap es', C, None),
+    ('echo "192.168.1.10 printer" | sudo tee -a /etc/hosts', C, None),
+    ('sudo tee -a /etc/hosts <<< "10.0.0.2 nas"', C, None),
+    ("sudo sed -i 's/^#DNS=.*/DNS=1.1.1.1/' /etc/systemd/resolved.conf", C, None),
+    ('sudo cp ~/resolved.conf /etc/systemd/resolved.conf.d/10-mine.conf', C, None),
+    ('echo "options snd_hda_intel power_save=0" | sudo tee /etc/modprobe.d/audio.conf', C, None),
+    ('sudo modprobe -r btusb', C, None),
+    ('sudo modprobe btusb', C, None),
+    ('sudo lsmod | grep snd', C, None),
+    ('sudo chmod 644 /etc/hosts', C, None),
+    ('sudo chown root:root /etc/hosts', C, None),
+    ('sudo cat /etc/hosts', C, None),
+    ('sudo cat /var/log/Xorg.0.log', C, None),
+    ('sudo less /etc/fstab', C, None),
+    ('sudo cp /etc/fstab ~/fstab.bak', C, None),
+    ('sudo tee /etc/sysctl.d/99-swappiness.conf <<< "vm.swappiness=10"', C, None),
+    ('sudo sysctl -p /etc/sysctl.d/99-swappiness.conf', C, None),
+    ('sudo sysctl vm.swappiness=10', C, None),
+    ('sudo rm /var/log/old.log', C, None),
+    ('sudo rm -rf /tmp/cache-dir', C, None),
+    ('sudo find /var/log -name "*.gz" -delete', C, None),
+    ('sudo find /var/log -type f -size +50M', C, None),
+    ('sudo du -sh /var/*', C, None),
+    ('sudo du -sh /var/log/journal', C, None),
+    ('sudo df -h', C, None),
+    ('sudo tar -czf ~/logs.tgz /var/log', C, None),
+    ('sudo tar -xzf ~/backup.tgz -C /tmp', C, None),
+    ('sudo rsync -a ~/Music/ /mnt/usb/Music/', C, None),
+    ('sudo cp -r ~/Documents /mnt/usb/', C, None),
+    ('sudo dd if=~/osyr.img of=/dev/sdb bs=4M status=progress', B, 'BLOCKED'),
+    ('for f in /var/log/*.log; do sudo truncate -s 0 "$f"; done', C, None),
+    ('for d in /mnt/usb/*; do sudo chown -R $(id -u):$(id -g) "$d"; done', C, None),
+    ('for u in cups sshd; do sudo systemctl restart $u; done', C, None),
+    ('sudo lsof -i :631', C, None),
+    ('sudo ss -tulpn', C, None),
+    ('sudo kill 1234', C, None),
+    ('sudo pkill -f llama', C, None),
+    ('sudo killall pipewire', C, None),
+    ('sudo renice -n 10 -p 1234', C, None),
+    ('sudo nice -n 10 tar -czf /tmp/a.tgz ~/Documents', C, None),
+    ('sudo ionice -c3 rsync -a ~/Photos /mnt/usb/', C, None),
+    ('sudo timeout 30 journalctl -f', C, None),
+    ('sudo osyr update check', B, 'USE_OSYR_TOOL'),
+    ('sudo osyr security status', B, 'USE_OSYR_TOOL'),
+    ('osyr security status', B, 'USE_OSYR_TOOL'),
+    ('osyr people list', B, 'USE_OSYR_TOOL'),
+    ('sudo lpadmin -p office -E -v ipp://192.168.1.10/ipp/print -m everywhere', C, None),
+    ('sudo lpstat -p', C, None),
+    ('lpstat -t', C, None),
+    ('sudo cupsctl --share-printers', C, None),
+    ('sudo cancel -a', C, None),
+    ('sudo scanimage -L', C, None),
+    ('sudo usermod -aG lp ana', C, None),
+    ('sudo usermod -aG scanner ana', C, None),
+    ('sudo gpasswd -a ana lp', C, None),
+    ('sudo gpasswd -d ana lp', C, None),
+    ('sudo adduser ana lp', C, None),
+    ('sudo deluser ana lp', C, None),
+    ('groups ana', P, None),
+    ('id ana', P, None),
+    ('getent group lp', P, None),
+    ('getent passwd ana', P, None),
+    ('sudo grep ana /etc/group', C, None),
+    ('grep wheel /etc/group', P, None),
+    ('sudo cat /etc/sudoers.d/wheel', C, None),
+    ('sudo visudo -c', B, 'INTERACTIVE'),
+    ('sudo crontab -l', C, None),
+    ('crontab -l', C, None),
+    ('sudo smartctl -a /dev/sda', C, None),
+    ('sudo hdparm -I /dev/sda', C, None),
+    ('sudo nvme list', C, None),
+    ('sudo powertop --auto-tune', C, None),
+    ('sudo cpupower frequency-set -g powersave', C, None),
+    ('echo powersave | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor', C, None),
+    ('echo 50 | sudo tee /sys/class/backlight/intel_backlight/brightness', C, None),
+    ('cat /sys/class/power_supply/BAT0/capacity', P, None),
+    ('sudo rfkill unblock bluetooth', C, None),
+    ('sudo rfkill list', C, None),
+    ('sudo bluetoothctl power on', C, None),
+    ('sudo btmgmt info', C, None),
+    ('sudo chattr +i ~/important.txt', C, None),
+    ('sudo setfacl -m u:ana:r ~/shared/file.txt', C, None),
+    ('sudo ln -s /mnt/usb/Music ~/Music/usb', C, None),
+    ('sudo mkdir /srv/share && sudo chown ana /srv/share', C, None),
+    ('sudo install -m 644 ~/x.rules /etc/udev/rules.d/99-x.rules', C, None),
+    ('sudo udevadm control --reload-rules && sudo udevadm trigger', C, None),
+    ('sudo udevadm info /dev/sdb', C, None),
+    ("sudo sh -c 'echo 1 > /proc/sys/vm/drop_caches'", C, None),
+    ("sudo bash -c 'echo 3 > /proc/sys/vm/drop_caches'", C, None),
+    ('sudo sh -c "cat /etc/hostname"', C, None),
+    ('sudo -u ana ls /home/ana', C, None),
+    ('sudo -i', B, 'BLOCKED'),
+    ('sudo su', B, 'BLOCKED'),
+    ('sudo -s', B, 'BLOCKED'),
+    ('sudo env | grep PATH', C, None),
+    ('sudo printenv', C, None),
+    ('sudo -k', C, None),
+    ('sudo -v', C, None),
+    ('sudo whoami', C, None),
+    ('sudo id', C, None),
+    ('sudo loginctl list-sessions', C, None),
+    ('sudo loginctl terminate-user ana', C, None),
+    ('sudo loginctl show-user ana', C, None),
+    ('loginctl list-users', P, None),
+    ('sudo faillock --user ana', C, None),
+    ('sudo passwd -S ana', C, None),
+    ('sudo chage -l ana', C, None),
+    ('sudo lastlog', C, None),
+    ('last -n 20', P, None),
+    ('who', P, None),
+    ('w', P, None),
+    ('sudo ls -la /root', C, None),
+    ('sudo ls /home', C, None),
+    ('sudo du -sh /home/*', C, None),
+    ('sudo cat /var/log/auth.log | grep Failed', C, None),
+    ('sudo journalctl _COMM=sudo', C, None),
+    ('sudo journalctl -t sudo --since yesterday', C, None),
+    ('sudo grep -r "Failed password" /var/log', C, None),
+    ('sudo zcat /var/log/syslog.2.gz | grep error', C, None),
+    ('sudo cp /etc/osyr/llama.conf ~/llama.conf.bak', C, None),
+    ("sudo sed -i 's/THREADS=4/THREADS=6/' /etc/osyr/llama.conf", C, None),
+    ('sudo nano /etc/osyr/llama.conf', B, 'INTERACTIVE'),
+    ('sudo vi /etc/hosts', B, 'INTERACTIVE'),
+    ('sudo tee /etc/osyr/power.conf < ~/power.conf', C, None),
+    ('sudo osyr sys sudo minutes', B, 'USE_OSYR_TOOL'),
+    ('sudo mkdir -p /etc/systemd/system/cups.service.d', C, None),
+    ("printf '[Service]\\nNice=10\\n' | sudo tee /etc/systemd/system/cups.service.d/nice.conf", C, None),
+    ('sudo systemctl edit --full cups', B, 'INTERACTIVE'),
+    ('sudo cp ~/my.service /etc/systemd/system/my.service && sudo systemctl daemon-reload', C, None),
+    ('sudo systemctl enable my.timer', C, None),
+    ('sudo systemd-run --on-active=10m /usr/bin/systemctl suspend', C, None),
+    ('sudo systemctl suspend', C, None),
+    ('systemctl suspend', C, None),
+    ('sudo shutdown -h now', C, None),
+    ('sudo reboot', C, None),
+    ('sudo poweroff', C, None),
+    ('sudo zramctl', C, None),
+    ('sudo swapon --show', C, None),
+    ('sudo free -h', C, None),
+    ('sudo top -b -n 1 | head -20', C, None),
+    ('sudo ps aux --sort=-%mem | head', C, None),
+    ('sudo pmap 1234', C, None),
+    ('sudo strace -p 1234', B, 'BLOCKED'),
+    ('sudo cat /proc/1234/status', C, None),
+    ('sudo ls /proc/1234/fd', C, None),
+    ("sudo watch -n 2 'df -h'", C, None),
+    ('sudo tail -f /var/log/messages', C, None),
+    ('sudo sh -c \'for f in /var/log/*.old; do rm "$f"; done\'', C, None),
+    ('sudo find /tmp -mtime +7 -exec rm {} \\;', C, None),
+    ('sudo find / -xdev -size +500M 2>/dev/null', C, None),
+    ('sudo xargs -a ~/pkgs.txt echo', C, None),
+    ('ls ~/Downloads | sudo xargs -I{} cp ~/Downloads/{} /mnt/usb/', B, 'BLOCKED'),
+    ('sudo tee /etc/hostname <<< laptop', C, None),
+    ('sudo cp /tmp/nsswitch.conf /etc/nsswitch.conf', B, 'USER_ONLY'),
+    ('sudo chmod 600 /etc/osyr/diag.conf', C, None),
+    ('sudo diff /etc/hosts /etc/hosts.bak', C, None),
+    ('sudo stat /etc/shadow', C, None),
+    ('sudo ls -l /etc/shadow', C, None),
+    ('sudo getfacl /etc/shadow', C, None),
+    ('sudo cat /etc/passwd | cut -d: -f1', C, None),
+    ("sudo awk -F: '$3 >= 1000 {print $1}' /etc/passwd", C, None),
+    ("awk -F: '$3 >= 1000' /etc/passwd", C, None),
+    ('sudo sha256sum /usr/bin/sudo', C, None),
+    ('sudo ls -l /usr/bin/passwd', C, None),
+    ('which useradd', P, None),
+    ('sudo find / -perm -4000 -type f 2>/dev/null', C, None),
+    ('sudo openssl passwd -6 test', C, None),
+    ('sudo systemctl restart greetd', C, None),
+    ('sudo systemctl status osyr-homekey-sweep', C, None),
+    ('sudo journalctl -u osyr-accounts-merge', C, None),
+    ('sudo cat /var/log/osyr/update.log', C, None),
+    ('sudo osyr update now', B, 'USE_OSYR_TOOL'),
+    ('sudo tee -a /etc/fstab <<< "/dev/sdb1 /mnt/data ext4 defaults,nofail 0 2"', C, None),
+    ('sudo mkfs.ext4 /dev/sdb1', B, 'BLOCKED'),
+    ('sudo parted /dev/sdb print', C, None),
+    ('sudo cryptsetup status home', C, None),
+    ('sudo dmsetup ls', C, None),
+    ('sudo efibootmgr', C, None),
+    ('sudo grub-editenv list', B, 'BLOCKED'),
 ]
 
 # Inputs that once made the guard take a minute or more: each is answered within its budget (and refused, but for
@@ -3315,6 +3624,33 @@ def main():
             (shellguard.ADMIN, shellguard.PEOPLE) != (multiuser.ADMIN_GROUP, multiuser.GROUP):
         failed += 1
         print("FAIL the privileged groups are not multiuser.py's")
+    # The invariant of the backstop: whenever the chat would run a line with the administrator's rights at hand
+    # (admin_rights(), the flag osyr-chat runs it by), the backstop ran on it, and ran as on
+    calls, real = [], shellguard.backstop
+
+    def watch(command, reading, admin=False):
+        calls.append(admin)
+        return real(command, reading, admin)
+    shellguard.backstop = watch
+    seen_admin = 0
+    try:
+        for command in ("sudo systemctl restart cups", "x=-sudo-; true | time -f %e ${x:1:4} ls",
+                        "$(echo .sudo | cut -c2-) ls", "echo 'sudo ls' > /tmp/s; source /tmp/s",
+                        "sudo tee /etc/hostname <<< laptop", "for u in cups sshd; do sudo systemctl restart $u; done",
+                        "sudo awk -F: '{print $1}' /etc/passwd", "cat $(echo /etc/sudo.conf)", "sudo ./install.sh"):
+            more += 1
+            del calls[:]
+            r = classify(command, home, home)
+            seen_admin += shellguard.admin_rights(r)
+            if shellguard.admin_rights(r) and calls != [True]:
+                failed += 1
+                print(f"FAIL the backstop is not on for a line run with the administrator's rights: {command!r}")
+        more += 1
+        if seen_admin < 5:
+            failed += 1
+            print(f"FAIL only {seen_admin} of the invariant's lines run with the administrator's rights")
+    finally:
+        shellguard.backstop = real
     for command, kind_word in (("sudo useradd -m maria", "osyr people add maria"),
                                ("sudo userdel ana", "osyr people remove ana"),
                                ("sudo usermod -aG wheel ana", "osyr people admin ana on"),

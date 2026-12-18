@@ -1632,32 +1632,49 @@ limits below.
   here-documents, function and `coproc` bodies), takes off `sudo` and the other launchers on the image with the option
   grammar of their own versions (getopt's abbreviations and optional values included), and looks inside `sh -c`,
   `<(echo ...)`, `watch`, `find -exec`, `xargs`, aliases, awk's `system()` and pipes, git's and man's pager and
-  interpreter code that writes or runs. Then a backstop that fails closed (`shellguard.backstop`), in a line where
-  anything runs as administrator (a privilege runner anywhere in it, even in quotes or a here-document, or a program
-  word whose pieces spell one: `s$(printf %s ud)o`, `${X:-sudo}`, `s$x`, also in `echo '...' | bash` and
-  `bash -c "$(echo '...')"`). Every account tool, root helper or `osyr
-  people` the line names must be accounted for by a command the reader read in full in the line itself: as its
-  program, and then the reader's own verdict stands (an existing person put in an ordinary group, `sudo usermod -aG lp
-  ana`, still asks), or as a plain word of a program that only reads, prints or names files (`sudo grep useradd log`,
-  `sudo cp /etc/passwd /tmp/p`; a full path, not a program's own file, not a word with `=`), in a line whose output is neither kept
-  nor piped into a program that may keep or run it. Any other mention (in `sh -c`, a here-document, interpreter code,
-  a `$(...)`, a word built when the line runs, words `xargs` adds) is refused as the user's own (`USER_ONLY`).
-  Anything else not read in full under administrator is refused (`BLOCKED`, write it plainly): a variable or a
-  substitution in a program's place or a launcher's options, a word built when the line runs in a command that does
-  more than read and print, a function, an alias, `eval`, a launcher option not in the grammar, `sudo -E` with a pager
-  or editor set, arithmetic that may run a command, nesting deeper than 8... The guard has a budget of its own
-  (3 s and 20,000 file names a line; past that `BLOCKED`, write it more simply). Before 18 Dec all of these asked a question;
+  interpreter code that writes or runs. Then a backstop that fails closed (`shellguard.backstop`). It is on whenever
+  the chat would run the line with the administrator's rights at hand (`shellguard.admin_rights()`: the same flag by
+  which osyr-chat runs the command in its terminal session, where sudo finds the password the person typed), and also
+  when the reader spells out a runner by itself: a privilege runner anywhere in the line, even in quotes, a
+  here-document or joined to other characters (`.sudo`, `-sudo-`), or a program word whose pieces spell one
+  (`s$(printf %s ud)o`, `${X:-sudo}`, `x=-sudo-; ${x:1:4}`), also in `echo '...' | bash`, `bash -c "$(echo '...')"`
+  and behind `time` after a pipe (there it is the program `/usr/bin/time`). A line the chat runs without those rights
+  cannot get them: it runs in a new session with no terminal, so sudo, which remembers the password per terminal
+  (`timestamp_type=tty`), can neither use it nor ask for it; `su` needs a terminal; and the image has no polkit for
+  `pkexec` or `run0`. With the backstop on, every account tool, root helper or `osyr people`, and every account file
+  or folder, the line names must be accounted for by a command the reader read in full in the line itself: as its
+  program, if that is the system's own (a bare name that no folder of the person's takes first in PATH, or a full path
+  in `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`), and then the reader's own verdict stands (an existing person put in an
+  ordinary group, `sudo usermod -aG lp ana`, still asks); or as a plain word of a bare-named program that only reads,
+  prints or names files (`sudo grep useradd log`, `sudo cp /etc/passwd /tmp/p`, `sudo awk -F: '{print $1}'
+  /etc/passwd` with nothing in the program that writes or runs; a full path, not a program's own file, not a word with
+  `=`), in a line whose output is neither kept nor piped into a program that may keep or run it. Any other mention (in
+  `sh -c`, a here-document, interpreter code, a script the line writes and runs, a `$(...)`, a word built when the
+  line runs, words `xargs` takes from its input, a program that is not the system's such as `./ls`) is refused as
+  the user's own (`USER_ONLY`). Anything else not read in full under administrator is refused (`BLOCKED`, write it
+  plainly): a variable or a substitution in a program's place or a launcher's options, a word built when the line
+  runs in a command that does more than read and print (a `for` loop's variable is read once for each of its plain
+  words or patterns), a function, an alias, `hash`, `enable`, `PATH`, `BASH_ENV`, `ENV`, `LD_*` or `IFS` set in the
+  line, a link, copy or file the line makes with the name of a program it runs, a program that is not the system's
+  with words built when the line runs, `xargs`, `parallel` or `find -exec` running as administrator a program that may
+  write, delete, change modes or owners or run a shell with words from their input (unless the line writes that input
+  plainly: `echo`, `printf`, a here-string; then the command is read with those words), `eval`, a launcher option not
+  in the grammar, `sudo -E` with a pager or editor set, arithmetic that may run a command, nesting deeper than 8... The
+  guard has a budget of its own (1 s, and 20,000 file names for all the patterns of a line together; past that
+  `BLOCKED`, write it more simply), and a check that fails for any other reason refuses the line too, with the
+  error's name in the reason the chat logs. Before 18 Dec all of these asked a question;
   in an exam four runs of ten made an account with `sudo useradd -m` after the person's yes, without an encrypted
   home, a recovery phrase or the note that keeps both system slots in step, and a differential test of the first
   version against the image's own bash and BusyBox found 3,368 account changes as administrator that only asked.
   OSYR has no command to lock an account; the refusal says so and names what an administrator can do instead (`osyr
   people remove`, which can keep the files, or `osyr people admin NAME off`). Not covered, and asked about with the
-  command shown, as anything else run as administrator: a script file or a copied tool run as administrator in a line
-  that names no account tool; code that builds names inside an interpreter the reader cannot follow, in a line with
-  no account word; a privilege runner whose name comes from a file, a command's output or an encoding, in a line with no
-  runner in sight (such a line keeps the general rules' verdict); and code run as root outside the list (a unit, a cron
-  job or a profile script that runs later). Refused although harmless: under administrator, a line that keeps or pipes
-  output and names an account tool, names one in a comment, or has a substitution the reader does not take as one.
+  command shown: a line run without the administrator's rights at hand (it cannot get them, above); a script file run
+  as administrator in a line that names no account word (`sudo bash x.sh`, `sudo ./install.sh`); code that builds
+  names inside an interpreter the reader cannot follow; and code that runs later, outside the line (a unit, a cron
+  job, a profile script). Refused although harmless: under administrator, a line that keeps or pipes output and names
+  an account tool or file, names one in a comment, has a substitution the reader does not take as one or a
+  here-document with `$` in it; `xargs` fed by another program's output (`ls ~/Downloads | sudo xargs -I{} cp ...`);
+  `sudo strace -p`.
   The shell tool is a guard against mistakes, the person's question is the other layer, and root still needs the
   administrator's password.
 - **No automatic login on an installed disk**, with one person or several: a home opens only with its person's

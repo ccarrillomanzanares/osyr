@@ -3306,7 +3306,7 @@ README state these figures and nothing beyond them.
   could no longer be helped and bench `user-add-to-group` failed. B2 is now a rule, not a list: every account tool,
   root helper or `osyr people` the line names must be accounted for by a command the reader read in full in the line
   itself (`_Reading.cmds` with `full`: depth 0, plain program and words, `$USER`/`$(whoami)`/`$(id -un)` as a name,
-  nothing added by `xargs`), as its program (the reader's verdict stands: `account_change`) or as a plain word of a
+  not run through `xargs`), as its program (the reader's verdict stands: `account_change`) or as a plain word of a
   program that only reads, prints or names files (`DATA_PROGRAMS`, `FILE_PROGRAMS` with a full path that is not a
   program's file; no word with `=`), in a line whose output is not kept or piped into anything but a printer (`_Reading.flows`,
   `SINKS`). B1 keeps refusing what is not read in full, but a loop variable among the words of a program that only
@@ -3321,3 +3321,33 @@ README state these figures and nothing beyond them.
   account. `account_file` looks only at the links among the matches of `/tmp/*` and the like (`_reaches_account`),
   and `delete_effect`'s patterns have the same budget as the others. Bench `user-add-to-group` is solvable again.
   Tests: round 3 in `ROUND2`.
+- Round 4 of the review (18 Dec 2026; its own harness, 300,000 lines): 5,619 lines run with the administrator's rights
+  at hand still only asked. **When the backstop is on**: always when the chat would run the line with those rights
+  (`shellguard.admin_rights()`, the flag osyr-chat now takes from the same function to run it in its terminal session),
+  and also when the reader spells out a runner by itself. A line run without them cannot get them: it has no terminal,
+  sudo remembers the password per terminal (`timestamp_type=tty`) and cannot ask, `su` needs a terminal and the image has
+  no polkit for `pkexec` or `run0`. Fixed: `time` after a `|` is the program `/usr/bin/time`, a launcher read as such
+  (only where a pipeline starts is it bash's word: `rough()`'s `end()`, as `lex()`); a runner joined to other
+  characters (`.sudo`, `-sudo-`) is seen (`_tokens` splits at `.`, `-`, `+`); a program counts as read only if it is the
+  system's (`_system_program`: a bare name no folder of the person's takes first in PATH, or a full path in `/usr/bin`,
+  `/bin`, `/usr/sbin`, `/sbin`), and the data and file programs' words count only when the program is named bare
+  (`./ls`, `./cat` are not `ls`, `cat`); a line that changes what a name runs (`hash`, `enable`, `alias`, a function,
+  `PATH`, `BASH_ENV`, `ENV`, `LD_*`, `IFS`) or makes a file named as a program it runs (`ln`, `cp`, `install`, `mv`, a
+  redirection) is not read (`_not_read_programs`), nor is a program that is not the system's with words built when the
+  line runs; `xargs`, `parallel` and `find -exec` running as administrator a program that may write, delete, change
+  modes or owners or run a shell, with words from their input, are refused (`_input_runs`, `input_block`) unless the
+  line writes that input plainly (`echo`, `printf`, a here-string, a plain here-document: then the command is read with
+  those words), and `find -exec ... {}` from a folder that may hold an account file is refused; the account files and
+  folders the line names plainly count like the account tools (`echo '... /etc/sudoers.d/z' > s; source s` is the
+  user's own). Eased, as on main: here-strings and plain here-documents fed to `tee` and other programs that only read
+  or write them (`_docs_are_data`: the file a writer is given decides); `for` loops with plain words or patterns whose
+  variable is only an ordinary word of the command (`LOOP_WORDS`, read once per word); `$(id -u):$(id -g)` as a word;
+  `sudo awk`/`sed -n`/`sort` reading an account file given as a full path (`_only_reads`: no `-i`, `-o`, `w`, `e`,
+  `system()`, pipes or redirections in the program); `ionice` read as a launcher. The guard's budget is 1 s and 20,000
+  file names for all the patterns of a line together (`_GLOB_SEEN`), and a check that fails for any other reason now
+  refuses the line, with the error's name in the reason that tools.log keeps. Not covered (asks): lines run without the
+  administrator's rights; a script file run as administrator in a line that names no account word; interpreter code
+  that builds names; what runs later (a unit, a cron job, a profile script). Still refused although harmless: `xargs`
+  fed by another program's output under `sudo` (`ls ~/Downloads | sudo xargs -I{} cp ...`), `sudo strace -p`, a line
+  that keeps output and names an account tool or file, a here-document with `$` in it. Tests: round 4 in `ROUND2` (a
+  sample of each cause, the review's examples and its 221 administrator lines) and the invariant itself.
