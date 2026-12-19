@@ -41,6 +41,7 @@ import socket
 import subprocess
 import threading
 import time
+import unicodedata
 import uuid
 import wave
 
@@ -712,23 +713,21 @@ SILENT_DB = -60.0   # dBFS: quieter than this is no sound at all (a muted microp
 WHISPER_S = 0.3     # seconds of sound over the room (and over SILENT_DB) that count without a pitch: a whisper
 
 
-# A long clip with little voice in it: the owner's 2014 laptop (19 Dec 2026, v0.66.0) sent 23 clips of 1.7-4.9 s with 0.2-0.4 s
-# of pitch to the recogniser (each 1.5-3.6 s there): nothing came back, or a word nobody said ("¡Porra!"). The
-# real short answers measured on Piper's voices (tests/data/voice, 0 and -10 dB) are clips of 0.5-1.2 s with
-# 0.12-0.72 s of voice; a clip of SPARSE_CLIP_S or more whose voice is under SPARSE_VOICE_S and under a quarter
-# of it is a long sound (breath, fan, a chair, speech far away) with a pitch blip in it, not a word.
-SPARSE_CLIP_S = 1.5    # clips shorter than this are never judged (the longest real short answer measured: 1.2 s)
-SPARSE_VOICE_S = 0.5   # less voice than this in such a clip...
-SPARSE_SHARE = 0.25    # ...and under this share of it: let go before the recogniser (the voice found by the pitch
-                       # is capped at UNCLEAR_VOICE_S in the detector's own count, so it is counted again to this)
+# A long clip with little voice in it: the owner's 2014 laptop (19 Dec 2026, v0.66.0) sent 23 clips of 1.7-4.9 s with
+# 0.2-0.4 s of pitch to the recogniser (each 1.5-3.6 s there): nothing came back, or a word nobody said ("¡Porra!").
+# The conservative rule: a clip of SPARSE_CLIP_S or more with under SPARSE_VOICE_S of voice is let go. A real short
+# answer (tests/data/voice, Piper, 0 and -10 dB, a quiet room) is a clip of 0.5-1.2 s with 0.12-0.72 s of voice; with
+# a breath or keys right after the word (within END_MS, the detector keeps listening) it is 1.5-2.3 s, so the limit
+# stays above that. Not caught: shorter clips (the laptop's 1.7 s ones) and clips with 0.5 s or more of voice.
+# Accepted risk: a word followed by 2 s or more of keys or noise is a long clip with little voice (traced, with its
+# voice_s and peak_over_floor_db on every utterance, to tune this from real use).
+SPARSE_CLIP_S = 2.5
+SPARSE_VOICE_S = 0.5   # (the voice is counted up to this once, by the listener: the same count UNCLEAR_VOICE_S uses)
 
 
-def sparse(pcm, seconds, floor_db=None):
-    """(is it a long clip with little voice, the voice seconds counted up to SPARSE_VOICE_S)."""
-    if seconds < SPARSE_CLIP_S:
-        return False, None
-    voiced = voice_seconds(pcm, floor_db, enough=SPARSE_VOICE_S)
-    return voiced < SPARSE_VOICE_S and voiced < SPARSE_SHARE * seconds, voiced
+def sparse(seconds, voiced):
+    """Is it a long clip with little voice (SPARSE_CLIP_S or more, under SPARSE_VOICE_S of voice)?"""
+    return seconds >= SPARSE_CLIP_S and voiced < SPARSE_VOICE_S
 
 
 def has_speech(pcm):
@@ -1251,11 +1250,24 @@ def invented(text, voiced):
     return len(_norm_words(text)) > WORDS_FREE + WORDS_PER_VOICED_S * voiced
 
 
-# Writing of no language OSYR listens to: the model's answer to a hum, "うん。" (17 Dec 2026); and Vietnamese, in Latin
-# letters, which none of the seven languages uses (ơ ư ă đ and U+1EA0-1EF9, the stacked marks): "Mày ơi" for a noise,
-# 19 Dec 2026
-OTHER_SCRIPT = re.compile(r"[\u0102\u0103\u0110\u0111\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0eff\u1100-\u11ff\u3040-\u30ff"
+# Writing of no language OSYR listens to: the model's answer to a hum, "うん。" (17 Dec 2026)
+OTHER_SCRIPT = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0eff\u1100-\u11ff\u3040-\u30ff"
                           r"\u3400-\u9fff\uac00-\ud7af]")
+
+
+# Conversation mode accepts a text only in the letters of the seven project languages (es, en, fr, de, it, pt, ca): an
+# allow-list, not a list of what is refused. "Mày ơi" came back for a noise (19 Dec 2026). Only letters decide (category
+# L*): digits, spaces, punctuation and symbols (¿ ¡ « » €) never refuse a text. Push to talk and meetings keep clean_text
+# alone (the refused scripts above).
+PROJECT_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzáàâãäçéèêëíìîïñóòôõöúùûüßœæÿŀªº")
+
+
+def foreign_letters(text):
+    """The first letter of `text` that no project language uses, or ''."""
+    for ch in unicodedata.normalize("NFC", text or ""):
+        if unicodedata.category(ch).startswith("L") and ch.lower() not in PROJECT_LETTERS:
+            return ch
+    return ""
 
 
 def clean_text(text):
@@ -2809,7 +2821,7 @@ class Talk:
                     self._echo_decide()
                     self._phase(None)
                     continue
-                voiced = voice_seconds(pcm, vad.floor, enough=UNCLEAR_VOICE_S)
+                voiced = voice_seconds(pcm, vad.floor, enough=SPARSE_VOICE_S)
                 if pending and voiced < VOICE_MIN_S:
                     # (over the answer, and no voice in it: a knock or keys never cut it. _heard drops it, silently)
                     pending = False
@@ -3006,7 +3018,13 @@ class Talk:
         level = round(frame_level(array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))[::7])[0], 1)
         extra = {k: v for k, v in (("cut", cut), ("floor_db", floor_db)) if v is not None}
         if voiced is None:
-            voiced = voice_seconds(pcm, floor_db, enough=UNCLEAR_VOICE_S)
+            voiced = voice_seconds(pcm, floor_db, enough=SPARSE_VOICE_S)
+        try:  # (how loud its loudest frame was over the room: on every utterance, to tune the limits from real use)
+            top = max(frame_level(pcm[i:i + FRAME_BYTES])[0] for i in range(0, len(pcm) - FRAME_BYTES + 1, FRAME_BYTES))
+            if floor_db is not None:
+                extra["peak_over_floor_db"] = round(top - floor_db, 1)
+        except ValueError:  # (less than one frame)
+            pass
         self.trace(step="utterance", seconds=round(seconds, 1), db=level, voice_s=round(voiced, 2), **extra)
         if voiced < VOICE_MIN_S:
             # no voice in it (no pitch that lasts a vowel): typing, a knock, a burp. Not even sent to the recogniser:
@@ -3017,17 +3035,10 @@ class Talk:
                 self.echo_signs += 1
                 self._echo_decide()
             return
-        thin, counted = sparse(pcm, seconds, floor_db)
-        if thin:
-            # a long clip with a blip of pitch in it (SPARSE_*): not sent to the recogniser, which took 1.5-3.6 s on
-            # a slow laptop to read nothing, or to invent a word. Traced with how loud it was over the room
-            frames_db = [frame_level(pcm[i:i + FRAME_BYTES])[0] for i in range(0, len(pcm) - FRAME_BYTES + 1, FRAME_BYTES)]
-            over = round(max(frames_db) - floor_db, 1) if frames_db and floor_db is not None else None
-            self.noise("sparse voice", seconds, counted, **({"peak_over_floor_db": over} if over is not None else {}))
-            if self.cut_by_voice:
-                self.cut_by_voice = False
-                self.echo_signs += 1
-                self._echo_decide()
+        if sparse(seconds, voiced) and not self.cut_by_voice:
+            # a long clip with a blip of pitch in it (SPARSE_*): not sent to the recogniser, which took 1.5-3.6 s on a
+            # slow laptop to read nothing, or to invent a word. (One that cut the assistant's speech is read as before)
+            self.noise("sparse voice", seconds, voiced)
             return
         try:  # (its loudest moment and clipped %: for the level, and to explain a transcription that runs long)
             measure = miclevel.analyze(pcm)
@@ -3088,6 +3099,11 @@ class Talk:
         self.trace(step="stt", ok=True, chars=len(text or ""), lang=lang, ms=int(took * 1000),
                    empty=not text, audio_s=round(seconds, 1), **({"silent": True} if getattr(self.stt, "silent", 0)
                                                                  else {}))
+        odd = foreign_letters(text)
+        if odd:
+            # letters of no project language (see PROJECT_LETTERS): not a person's words here; dropped whatever its length
+            self.noise("foreign letters", seconds, voiced, chars=len(text), letter=odd)
+            text = ""
         if took > SLOW_NOTE:
             self._slow(took)
         cut, self.cut_by_voice = self.cut_by_voice, False

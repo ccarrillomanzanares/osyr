@@ -4036,32 +4036,75 @@ def noise_cases():
                              ("pt_nao", "Não.", "pt"), ("pt_horas", "que são?", "pt")):
         delivered, said, events, asked, shown = heard(with_room(piper_speech(name)), text, lang)
         check(f"noise-answer-{name}-{text}-delivered", delivered == [text] and said == [], (delivered, said, events))
-    # (19 Dec 2026, the owner's 2014 laptop) a long clip with 0.2-0.4 s of pitch in it: not sent to the recogniser
-    def sparse_clip(seconds, voice_s):
-        hiss = [nrnd.gauss(0, db_amp(-38.0)) for _ in range(int(seconds * RATE))]
-        return at(hiss, speech(voice_s, db=-26, f0=130.0), 1.0)
-    for sec, vs in ((4.9, 0.38), (3.0, 0.3), (1.7, 0.2)):
-        clip = sparse_clip(sec, vs)
-        found = talk.voice_seconds(pcm(clip), -48.0)
-        thin = talk.sparse(pcm(clip), sec, -48.0)[0]
-        events, delivered, asked = [], [], []
+    # (19 Dec 2026, the owner's 2014 laptop) a long clip with 0.2-0.4 s of pitch in it is not sent to the recogniser.
+    # All through the real detector: a noise of several seconds with a blip of voice in it
+    def noisy_blip(noise_s, voice_s, db=-30.0):
+        # (bursts of rustle 0.5 s long with 0.1 s of room between, as a person moving about: one long utterance)
+        out = room(noise_s)
+        for k in range(int(noise_s / 0.6)):
+            out = at(out, [nrnd.gauss(0, db_amp(db)) for _ in range(int(0.5 * RATE))], 0.6 * k)
+        return with_room(at(out, speech(voice_s, db=-26, f0=130.0), 1.0), lead=0.6, tail=1.2)
+    for sec, vs in ((3.5, 0.3), (4.1, 0.38), (4.9, 0.3)):
+        cut = utterances(noisy_blip(sec, vs))
+        events, delivered = [], []
         stt = FakeStt(text="¡Porra!")
         t = talk.Talk(lambda tx, lg: delivered.append(tx), show=lambda x: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker(),
                       clock=Clock(), log=lambda **kw: events.append(kw))
         t.on, t.lang = True, "es"
-        t._heard(pcm(clip), cut="silence", floor_db=-48.0)
+        for pc, fl in cut:
+            t._heard(pc, cut="silence", floor_db=fl, voiced=talk.voice_seconds(pc, fl, enough=talk.SPARSE_VOICE_S))
         steps = [e for e in events if e.get("step") == "noise"]
-        check(f"noise-sparse-{sec}s-{vs}-dropped-before-stt", found >= talk.VOICE_MIN_S and thin and delivered == []
-              and stt.asked == [] and [e.get("reason") for e in steps] == ["sparse voice"]
-              and "peak_over_floor_db" in steps[0], (found, thin, delivered, stt.asked, events))
-    # the same words from a clip short enough to be a real answer, or with enough voice, are not judged
-    check("noise-sparse-rule", not talk.sparse(pcm(sparse_clip(1.4, 0.3)), 1.4, -48.0)[0]
-          and not talk.sparse(pcm(with_room(speech(0.8, db=-20))), 4.0, -55.0)[0]
-          and not talk.sparse(pcm(with_room(piper_speech("es_hora"))), 1.5, -55.0)[0]
-          and talk.SPARSE_CLIP_S == 1.5 and talk.SPARSE_VOICE_S == 0.5 and talk.SPARSE_SHARE == 0.25)
-    # Vietnamese in Latin letters is none of the seven languages; Spanish, French, German and Catalan marks stay
-    check("noise-foreign-latin-script", all(talk.clean_text(x) == "" for x in ("Mày ơi", "Xin chào bạn", "Được rồi", "Đây"))
-          and all(talk.clean_text(x) == x for x in ("¡Qué día más ágil!", "Où êtes-vous ?", "Größe", "Això és molt bé", "Não")), "")
+        utt = [e for e in events if e.get("step") == "utterance"]
+        check(f"noise-sparse-{sec}s-blip-dropped-before-stt",
+              len(cut) == 1 and len(cut[0][0]) / (2 * RATE) >= talk.SPARSE_CLIP_S and delivered == [] and stt.asked == []
+              and [e.get("reason") for e in steps] == ["sparse voice"]
+              and all("peak_over_floor_db" in e and "voice_s" in e for e in utt),
+              ([len(c[0]) / 32000 for c in cut], delivered, stt.asked, events))
+    # a clip that cut the assistant's speech is read as before
+    cut = utterances(noisy_blip(3.5, 0.3))
+    events, delivered = [], []
+    stt = FakeStt(text="Para")
+    t = talk.Talk(lambda tx, lg: delivered.append(tx), show=lambda x: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker(),
+                  clock=Clock(), log=lambda **kw: events.append(kw))
+    t.on, t.lang, t.cut_by_voice = True, "es", True
+    t._heard(cut[0][0], cut="silence", floor_db=cut[0][1])
+    check("noise-sparse-barge-in-read", stt.asked != [], events)
+    # real short answers followed by a breath, keys or a second answer are kept (the detector listens 0.7 s more)
+    def breath(db=-35.0):
+        return [nrnd.gauss(0, db_amp(db)) for _ in range(int(0.6 * RATE))]
+    for name, text, lang in (("es_si", "Sí.", "es"), ("es_no", "No.", "es"), ("es_vale", "Vale.", "es"),
+                             ("en_yes", "Yes.", "en"), ("fr_oui", "Oui.", "fr"), ("de_ja", "Ja.", "de")):
+        word = piper_speech(name)
+        base = with_room(word, tail=2.6)
+        after = 0.4 + len(word) / RATE + 0.3
+        for label, clip in (("breath", at(base, breath(), after)),
+                            ("typing", at(base, typing(1.0, 8)[:int(1.2 * RATE)], after)),
+                            ("twice", with_room(word + [0] * int(0.4 * RATE) + word))):
+            delivered, said, events, asked, shown = heard(clip, text, lang)
+            check(f"noise-answer-{name}-{label}-kept", delivered == [text] and asked
+                  and not any(e.get("reason") == "sparse voice" for e in events), (delivered, events))
+    # the rule itself
+    check("noise-sparse-rule", talk.sparse(2.5, 0.49) and not talk.sparse(2.4, 0.1) and not talk.sparse(5.0, 0.5)
+          and talk.SPARSE_CLIP_S == 2.5 and talk.SPARSE_VOICE_S == 0.5)
+    # Only the seven project languages' letters in conversation mode (an allow-list on letters; punctuation and digits never
+    # refuse). One sentence per language with its special letters is kept; others' letters are dropped, whatever the length.
+    sentences = {"es": "¿Cuántos años tiene? ¡Qué niño, mañana a las 5 por 3 €!", "en": "Nº 4: it's 100% what we wanted, isn't it?",
+                 "fr": "Où êtes-vous, mon cœur ? J'ai déjà vu l'œuvre, l'été, naïve, ça, Noël, ÀÉÈÊËÎÏÔÙÛÜŸÇ « oui »",
+                 "de": "Größe, Straße, Äpfel, Öl, Übung, ÄÖÜ: schön gemacht",
+                 "it": "Perché è già così, più o meno, però cos'è ormai l'ì, ò, ù?",
+                 "pt": "Não, são ações e coração, avó, ônibus, à, ã, õ, é, ê, ú, íntimo",
+                 "ca": "L'ànima col·lectiva, això és molt bé; paraula, més, així, ço, o, ü, ï, ÀÈÒ, l·l, ŀ"}
+    for lang, sentence in sentences.items():
+        check(f"noise-letters-{lang}-kept", talk.foreign_letters(sentence) == "", talk.foreign_letters(sentence))
+        delivered, said, events, asked, shown = heard(long_talk, sentence, lang)
+        check(f"noise-letters-{lang}-delivered", delivered == [sentence], (delivered, events))
+    for word in ("Mày ơi", "Băsescu", "Đoković", "Καλημέρα", "Привет", "Łódź", "Țară", "Nguyễn", "你好", "مرحبا",
+                 "Quiero escribir a Nguyễn sobre el informe de ayer"):
+        delivered, said, events, asked, shown = heard(long_talk, word, "es")
+        check(f"noise-letters-dropped-{word[:12]}", delivered == [] and said == [] and asked
+              and any(e.get("reason") == "foreign letters" or e.get("step") == "stt" for e in events), (delivered, events))
+        if word not in ("Привет", "你好", "مرحبا"):   # (what push to talk and meetings keep: clean_text, as on main)
+            check(f"noise-letters-clean-text-unchanged-{word[:12]}", talk.clean_text(word) == word, talk.clean_text(word))
     fill = ("Eh.", "Mmm", "Äh", "you", "Ah, vale", "oh no", "Mhm.", "Mm-hmm.", "Uh-huh.", "Hein ?")
     check("noise-meaningful-fillers", [talk.meaningful(x) for x in fill]
           == [False, False, False, False, True, True, True, True, True, True], [talk.meaningful(x) for x in fill])
