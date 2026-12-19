@@ -1257,32 +1257,34 @@ OTHER_SCRIPT = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0ef
 
 # Conversation mode accepts a text only in the letters of the seven project languages (es, en, fr, de, it, pt, ca): an
 # allow-list, not a list of what is refused. "Mày ơi" came back for a noise (19 Dec 2026). Only letters decide (category
-# L*): digits, spaces, punctuation and symbols (¿ ¡ « » €) never refuse a text. A text MOSTLY in letters of other languages
-# (more than half of its letters: Greek, Cyrillic, CJK, Arabic) is dropped; one foreign name in a sentence ("llama a Bjørn",
-# "Dvořák") is kept whole. Short Vietnamese in Latin letters mostly falls under half (most of its letters are a-z and
-# à ê ô), so it is NOT caught by this rule. Push to talk and meetings keep clean_text
+# L*): digits, spaces, punctuation and symbols (¿ ¡ « » €) never refuse a text. The unit is the WORD: a text is dropped when at least half
+# of its words (runs of letters, apostrophes and hyphens inside) have a letter outside those alphabets ("Mày ơi": 1 of 2,
+# dropped; "llama a Bjørn": 1 of 3 and "pon música de Dvořák": 1 of 4, kept whole). A foreign name said alone
+# ("Dvořák", "Đoković") is dropped too: accepted. Push to talk and meetings keep clean_text
 # alone (the refused scripts above).
 PROJECT_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzáàâãäçéèêëíìîïñóòôõöúùûüßœæÿŀªº")
+WORD = re.compile(r"[^\W\d_]+(?:['’ʼ\-·][^\W\d_]+)*")   # (a run of letters; apostrophes, hyphens and l·l inside it)
 
 
-def letter_counts(text):
-    """(letters no project language uses, all letters, the first foreign one) in `text`. Judged after NFKC (a ligature
-    "ﬁ" is "fi", "ª" is "a"); the micro sign µ, and the modifier letters (category Lm: the apostrophe ʼ of "lʼhome")
-    are not letters here."""
+def word_counts(text):
+    """(words with a letter no project language uses, all words, the first such letter) in `text`. Judged after NFKC
+    (a ligature "ﬁ" is "fi", "ª" is "a"); the micro sign µ and the modifier letters (category Lm: the apostrophe ʼ of
+    "lʼhome") are not letters here."""
     foreign = total = 0
     first = ""
-    for ch in unicodedata.normalize("NFKC", (text or "").replace("µ", "")):
-        if unicodedata.category(ch) in ("Lu", "Ll", "Lt", "Lo"):
-            total += 1
-            if ch.lower() not in PROJECT_LETTERS:
-                foreign += 1
-                first = first or ch
+    for word in WORD.findall(unicodedata.normalize("NFKC", (text or "").replace("µ", ""))):
+        odd = next((ch for ch in word if unicodedata.category(ch) in ("Lu", "Ll", "Lt", "Lo")
+                    and ch.lower() not in PROJECT_LETTERS), "")
+        total += 1
+        if odd:
+            foreign += 1
+            first = first or odd
     return foreign, total, first
 
 
 def foreign_letters(text):
     """The first letter of `text` that no project language uses, or ''."""
-    return letter_counts(text)[2]
+    return word_counts(text)[2]
 
 
 def clean_text(text):
@@ -3117,10 +3119,10 @@ class Talk:
         self.trace(step="stt", ok=True, chars=len(text or ""), lang=lang, ms=int(took * 1000),
                    empty=not text, audio_s=round(seconds, 1), **({"silent": True} if getattr(self.stt, "silent", 0)
                                                                  else {}))
-        foreign, total, odd = letter_counts(text)
-        if foreign * 2 > total:
-            # most of its letters are of no project language (see PROJECT_LETTERS): not a person's words here
-            self.noise("foreign letters", seconds, voiced, chars=len(text), foreign_letters=foreign, letters=total)
+        foreign, total, odd = word_counts(text)
+        if total and foreign * 2 >= total:
+            # half or more of its words have letters of no project language (see PROJECT_LETTERS): not a person's words here
+            self.noise("foreign letters", seconds, voiced, chars=len(text), foreign_words=foreign, words=total)
             text = ""
         if took > SLOW_NOTE:
             self._slow(took)

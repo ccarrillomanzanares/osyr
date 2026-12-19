@@ -4100,10 +4100,10 @@ def noise_cases():
         check(f"noise-letters-{lang}-delivered", delivered == [sentence], (delivered, events))
     # modifier letters, ligatures and the micro sign are not foreign letters; counts are traced, never the text
     for ok in ("lʼhome", "dʼaccord", "ﬁnal ﬂor", "5 µm", "Nº 3, 2ª vez, 1º", "l’home"):
-        check(f"noise-letters-kept-{ok}", talk.foreign_letters(ok) == "", talk.letter_counts(ok))
+        check(f"noise-letters-kept-{ok}", talk.foreign_letters(ok) == "", talk.word_counts(ok))
         delivered, said, events, asked, shown = heard(long_talk, "Καλημέρα", "es")
     step = [e for e in events if e.get("reason") == "foreign letters"]
-    check("noise-letters-trace-counts", step and step[0].get("foreign_letters") == 8 and step[0].get("letters") == 8
+    check("noise-letters-trace-counts", step and step[0].get("foreign_words") == 1 and step[0].get("words") == 1
           and "Καλημέρα" not in str(step), events)
     # the voice stopped while the server still reads (only the voice is cut): the clip is read, not dropped as sparse
     cut = utterances(noisy_blip(3.5, 0.3))
@@ -4116,21 +4116,20 @@ def noise_cases():
     t.barge_in("voice")
     t._heard(cut[0][0], cut="silence", floor_db=cut[0][1])
     check("noise-sparse-barge-in-while-reading-read", stt.asked != [] and not any(e.get("reason") == "sparse voice" for e in events), events)
-    # dropped only when MORE THAN HALF of the letters are of other languages (a count of letters, not of words)
-    for word in ("Καλημέρα", "Привет", "Được rồi", "你好", "مرحبا"):
+    # dropped when at least half of the WORDS have a letter of another language
+    for word in ("Καλημέρα", "Привет", "Mày ơi", "Được rồi", "Dvořák", "Đoković", "Băsescu", "你好", "مرحبا"):
         delivered, said, events, asked, shown = heard(long_talk, word, "es")
         check(f"noise-letters-dropped-{word[:12]}", delivered == [] and said == [] and asked
               and any(e.get("reason") == "foreign letters" or e.get("step") == "stt" for e in events), (delivered, events))
-    # a foreign name in a sentence is kept whole. A word alone with under half foreign letters (Băsescu 1 of 7, Đoković
-    # 2 of 7) is kept too: a person who says a name alone gets it as written. Short Vietnamese with mostly a-z and à ê ô
-    # ("Mày ơi" 1 of 5) is kept as well: this rule does not catch it (known; a Vietnamese-only-letter rule would)
-    for word in ("pon música de Dvořák", "llama a Bjørn", "Băsescu", "Đoković", "Łódź", "Mày ơi",
-                 "Quiero escribir a Nguyễn sobre el informe de ayer"):
+    # a foreign name in a sentence is kept whole (1 of 3, 1 of 4, 1 of 9); push to talk (clean_text) keeps every text
+    for word in ("pon música de Dvořák", "llama a Bjørn", "Quiero escribir a Nguyễn sobre el informe de ayer",
+                 "Mày ơi, dime qué hora es", "Xin chào bạn"):
         delivered, said, events, asked, shown = heard(long_talk, word, "es")
         check(f"noise-letters-kept-whole-{word[:12]}", delivered == [word], (delivered, events))
+    for word in ("Mày ơi", "Dvořák", "Băsescu", "llama a Bjørn"):
         check(f"noise-letters-clean-text-unchanged-{word[:12]}", talk.clean_text(word) == word, talk.clean_text(word))
-    check("noise-letters-half-rule", talk.letter_counts("Łódź")[:2] == (2, 4) and talk.letter_counts("Mày ơi")[:2] == (1, 5)
-          and talk.letter_counts("Được rồi")[:2] == (4, 7), "")
+    check("noise-letters-half-rule", talk.word_counts("Mày ơi")[:2] == (1, 2) and talk.word_counts("llama a Bjørn")[:2] == (1, 3)
+          and talk.word_counts("pon música de Dvořák")[:2] == (1, 4) and talk.word_counts("col·lectiva d'això")[:2] == (0, 2), "")
     fill = ("Eh.", "Mmm", "Äh", "you", "Ah, vale", "oh no", "Mhm.", "Mm-hmm.", "Uh-huh.", "Hein ?")
     check("noise-meaningful-fillers", [talk.meaningful(x) for x in fill]
           == [False, False, False, False, True, True, True, True, True, True], [talk.meaningful(x) for x in fill])
