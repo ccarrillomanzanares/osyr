@@ -1,6 +1,18 @@
 # OSYR: what each version brought
 
 
+## v0.67.0 — 2026-12-20
+### changes
+- Signing in with "Continue with Google" (and other sign-in windows a site opens) works in the browser: the sign-in window shows on top in the same tab, closes by itself when it is done, and you are back on the site, signed in. Before, the Google pages replaced the site's page and the sign-in ended on a blank page. Ctrl+W, or closing the window, closes such a window and shows the page under it. A site cannot open windows you did not click for, nor more than 3 at a time; a form that sends its answers to a new window (some banks and public offices) opens it the same way. The assistant uses the sign-in window while it is up.
+- The browser's window now says where you are: the title bar shows the site first and then the page's title, like "claude.ai | Sign in" ("(not secure)" after the site for a plain `http://` page), instead of "Cog". Ctrl+L shows the site and the whole address in a bar at the top and opens what you type there in that tab; Alt+Left, Alt+Right and F5 (back, forward, reload) are now in the help. What you do by hand is seen by the assistant at its next read.
+- The browser shows web fonts in WOFF2 (on some sites, such as claude.ai, every icon was an empty box), AVIF pictures and JPEG XL pictures. The image is about 7.5 MB bigger.
+- The browser can identify you to sites with your personal digital certificate (public administrations: tax office, social security, regional governments). Bring it in once from its `.p12` or `.pfx` file with `osyr passwords certificate import FILE` (its password is typed in the terminal and never kept); it is kept in your password vault. When a site asks for it, a window of the vault names the site and your certificate: press the letter shown to send it, Esc to send nothing. A yes counts for that site in that tab until the vault locks; a site whose own certificate this computer does not trust is never offered it. The assistant cannot import, list or send it. `osyr passwords certificate list` and `remove` manage them.
+- In a conversation by voice (`/talk`), a long noise with hardly any voice in it is no longer sent to be understood, and a text where half or more of the words have letters that none of the seven languages uses is dropped, so a noise stops coming back as words nobody said. More is recorded in the log for tuning this.
+- Not in the browser: video calls and the camera and microphone in pages, spell checking and reading pages aloud.
+### fixes
+- A site that asks for a certificate without requiring one now loads (it never did: the browser cancelled the page).
+- The address bar of the browser (Ctrl+L, Super+O) no longer fails to open when the keyboard that pressed the key is gone at that moment.
+
 ## v0.66.0 — 2026-12-19
 ### changes
 - The assistant answers in the language of your latest message (before, in the language the computer is set to). A message with no words in a language (a number, a name, "ok") keeps the language of the conversation.
@@ -61,11 +73,3 @@
 ### fixes
 - Services and timers you turned on yourself with `systemctl --user enable` (your `osyr schedule` tasks and scheduled backups, the sync every 5 minutes, waiting for private calls) start again by themselves when you log in. Since v0.60.0 they did not: the list of your services was read about 3 seconds before your encrypted home was opened. Now it is read again once the home is open and what was missing is started, once.
 - Waiting for private calls (`systemctl --user enable --now osyr-call-ring`) now really starts at every login as the help said; the service lacked the part that makes `enable` work.
-
-## v0.61.0 — 2026-12-17
-### changes
-- New: `osyr ui suspend now` puts the computer to sleep right away (the screen locks first), for every person of the computer and without a password; before, there was no command for it and `systemctl suspend` said "Access denied" on a computer without polkit. You can ask the assistant: "suspend the computer now".
-- New, experimental: OSYR can run under Microsoft Hyper-V (Windows 10 and 11 Pro, Enterprise and Server). The kernel now has the Hyper-V drivers (the VMBus bus, the disk, the network, the keyboard and mouse, the video, shutdown and time sync, memory ballooning), and there is a new download, `osyr.vhdx.zip`: a 32 GB disk that takes only what is written, for a Generation 2 (UEFI) virtual machine with Secure Boot turned off, or a Generation 1 one. The steps are on the download page. We have not tested it on Hyper-V yet: the disk boots in QEMU in BIOS and UEFI and the kernel has the drivers, nothing more. If it works for you, or it does not, tell us at contact@ccmai.org. The USB stick and the VirtualBox appliance are unchanged.
-### fixes
-- The login screen now reads the list of people again every 2 seconds while it is shown, so a person added or removed with `osyr people` appears or disappears without restarting the computer (before, the list was read once when the screen started). If the screen cannot read the list, it keeps the one it has.
-- The guided hardware test (`osyr-hwtest`) no longer reports a false failure of the browser's video and sound checks on a slow machine: it waits until the video is 1 second in (up to 30 seconds) and until the page reports the sound (up to 20 seconds after the press), and it keeps each detail of the report on one line, so none is lost.
