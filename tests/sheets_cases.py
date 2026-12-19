@@ -113,6 +113,13 @@ def commands():
     check("osyr sheets read", r.get("ok") and "6: Total |  | 124.50 €" in r["data"]["cells"], r)
     r = osyr("sheets", "undo")
     check("undo takes the chart out", r.get("ok") and not osyr("sheets", "read", "gastos")["data"].get("charts"), r)
+    r = osyr("sheets", "set", "gastos", "--cells", "F1: =1/0")
+    check("set tells which cells are errors", "Some cells are errors: F1" in str(r.get("hint")), r)
+    osyr("sheets", "set", "gastos", "--cells", "F2: 5")
+    r = osyr("sheets", "undo")
+    check("undo back to a sheet with an error cell tells it as set does",
+          r.get("ok") and "Some cells are errors: F1" in str(r.get("hint")), r)
+    osyr("sheets", "undo")
     r = osyr("sheets", "show", "gastos")
     check("osyr sheets show without a screen says so", r.get("code") == "NO_VIEW", r)
     r = osyr("sheets", "export", "gastos", "pdf")

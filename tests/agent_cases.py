@@ -964,6 +964,13 @@ def fixed_cases(check, agent):
         longer = me.repeated_hint({"ok": False, "code": "BAD_ARGS", "hint": "Call diagrams_new again with description, "
                                    "for example: " + "x" * 900})
         check("repeated-hint-cut", len(longer) < 700 and "description" in longer, len(longer))
+        other = me.repeated_hint({"ok": False, "code": "NOT_FOUND", "hint": "Try the name of the folder."})
+        check("repeated-keeps-any-failed-hint", "failed the same way: Try the name of the folder." in other, other)
+        fx = me.repeated_hint({"ok": True}, "notes", "fixed")
+        check("repeated-stub-fixed-says-app-call", "app_call" in fx and "use_notes again" in fx
+              and "answer the user" not in fx, fx)
+        nm = me.repeated_hint({"ok": True}, "notes", "named")
+        check("repeated-stub-named-says-call-one", "already in your tool list" in nm and "answer the user" not in nm, nm)
         none = {"id": "b", "name": "app_call", "arguments": json.dumps({"tool": "notes_delete", "args": None, "note": "x"})}
         check("fixed-null-args-refused", json.loads(me.run_tool(none, sess))["code"] == "USAGE" and sess.ran is None, "")
         # A hint that names other tools, after a long answer: the tools come first, whole, and the answer is cut

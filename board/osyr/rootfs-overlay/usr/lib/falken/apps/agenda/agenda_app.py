@@ -956,8 +956,31 @@ REPEATS = {"daily": "FREQ=DAILY", "weekdays": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
            "every two weeks": "FREQ=WEEKLY;INTERVAL=2", "monthly": "FREQ=MONTHLY", "yearly": "FREQ=YEARLY"}
 
 
+def month_end(text, start):
+    """The last day of a month given alone, with or without its year ("december", "diciembre de 2026"), or None.
+    Without a year: the first one that ends on or after the start."""
+    m = re.fullmatch(r"\s*(?:(?:de|d|di|du)\s+)?(" + MONTH_ALT + r")\.?(?:\s+(?:(?:de|d|di|du)\s+)?(\d{4}))?\s*",
+                     re.sub(r"[,;]", " ", fold(text)))
+    if not m:
+        return None
+    month = MONTH_WORDS[m.group(1)]
+    year = int(m.group(2)) if m.group(2) else start.year
+    while True:
+        last = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
+        if m.group(2) or last >= start.date():
+            return last
+        year += 1
+
+
 def until_value(until, start, all_day, t0):
-    w = read_when(until, t0)
+    try:
+        w = read_when(until, t0)
+    except ValueError:
+        w = {"day": month_end(until, start)}
+        if w["day"] is None:
+            raise
+    if w["day"] is None:
+        w["day"] = month_end(until, start)
     if w["day"] is None:
         raise ValueError(f"'{until}' is not a day: give it as 31 december or 2026-12-31")
     if w["day"] < start.date():
