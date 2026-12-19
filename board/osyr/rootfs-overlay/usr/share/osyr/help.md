@@ -150,7 +150,7 @@ The assistant keeps your appointments too. Say the day and the time as you would
 - "put the dentist on Tuesday at five", "dinner with Ana on the 15th at 9 pm, at La Tagliatella"
 - "what do I have tomorrow?", "when is the haircut?", "show me this week": a window with the days
 - "move the dentist to six", "the gym is every Monday at 7:30", "remind me an hour before"
-- "cancel Friday's dinner": it asks first. "Undo that" takes back the last change
+- "cancel Friday's dinner": it asks first. It acts on an appointment only when all the words you said are in its title; if none matches, it changes nothing and lists the closest ones. "Undo that" takes back the last change
 - For a repeating one, "not this Monday" takes out one day and keeps the others
 
 **Reminders.** An appointment with a reminder is told on screen and aloud when its time comes. One missed while the computer was off is told once when it starts again, if the appointment is still ahead.
@@ -258,7 +258,7 @@ The assistant reads and writes your mail: one account. Say what you want as you 
 
 **Where it is.** A copy of the last six months is kept in `Mail` in your home (one standard Maildir folder per mailbox: Inbox, Sent, Drafts, Archive, Spam, Trash), so reading works without network and any mail program (mutt, aerc) can open it. It is brought up to date when you ask about your mail. Without network, a mail you send stays in Drafts and is never sent later by itself. Mail does not forward mails as they are and never deletes for good: Trash is emptied by your provider.
 
-In a terminal, `osyr mail` lists its commands: `osyr mail recent`, `osyr mail find --sender <who> --when <when>`, `osyr mail open --number 2`.
+In a terminal, `osyr mail` lists its commands: `osyr mail recent`, `osyr mail find --sender <who> --when <when>`, `osyr mail open --number 2`. A search looks at the newest 3,000 mails of each folder and says when it stopped there; the list says how many mails of the whole folder are unread when that is more than the ones shown.
 <!-- search: email e-mail correo correos gmail icloud yahoo inbox bandeja enviar mandar responder contestar adjunto attachment spam -->
 
 

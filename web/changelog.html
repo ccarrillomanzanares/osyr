@@ -57,6 +57,20 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.66.0 — 2026-12-19</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>The assistant answers in the language of your latest message (before, in the language the computer is set to). A message with no words in a language (a number, a name, "ok") keeps the language of the conversation.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>Agenda no longer changes or deletes a different appointment when the one you asked for does not exist: it says so and lists the closest ones. An appointment is found only when all the words you said are in its title.</li>
+<li>A day said together with the title ("the dinner with Ana on Friday") is read as the day, not as part of the title.</li>
+<li>Mail search says when it stopped after the newest 3,000 mails of a folder, and which folders, instead of suggesting another date.</li>
+<li>The mail list says how many mails of the whole folder are unread when that differs from the ones listed. Since v0.65.0 it said ", none unread" when none of the listed mails was unread, even when an older mail in the folder was.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.65.0 — 2026-12-19</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

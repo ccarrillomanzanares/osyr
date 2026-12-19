@@ -3444,3 +3444,19 @@ commit of v0.64.0 (9897cddd) and main.
   repeats the first hint for any failed result and tells a repeated `use_<app>` how to go on (per tool form); the mail
   listing says ", none unread"; Sheets `revert` hints error cells (10 at most, tab names cleaned); Agenda `until_value`
   reads a bare month as its last day.
+
+## v0.66.0 (19 Dec 2026): the reply language, Agenda and Mail finds
+
+A MINOR release (the text the model reads changes). Branch `next-fix` (`use-fix3`, `reply-lang`, `use-families`).
+
+- **Reply language** (`osyr-chat` `SYSTEM`): the model answers in the language of the user's latest message and keeps the
+  conversation's language when the message shows none; before, "in the user's language" meant the configured one.
+- **Agenda** (`agenda_app.find_event`): an appointment is found only when all the words of the request are in its title;
+  day and time words are not title words and a day said with the title is read as the day; a partial match changes nothing
+  and answers `NOT_FOUND` with the closest appointments in `next`.
+- **Mail** (`mail_app`): `find` names the folders where it stopped after the newest 3,000 mails (`MAX_FIND_SCAN`) and
+  no longer suggests another date then; the list says how many mails of the whole folder are unread when that differs
+  from the listed ones (v0.65.0's ", none unread" could be false).
+- **Benchmark only** (no changelog entry): 21 families from the hands-on trial (`docs/USE-TRIAL-FAMILIES.md`), two
+  verifier checks (`document NAME last WORDS`, `sheet NAME total V from cells`) and the round plan in
+  `docs/TRAINING-PLAN.md`.
