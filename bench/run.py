@@ -307,7 +307,8 @@ def main():
     out = os.path.join(opts.out, label)
     os.makedirs(os.path.join(out, "runs"), exist_ok=True)
     opts.fam_by_id = {f["id"]: f for f in fams}
-    opts.wire_log = os.path.join(out, "chat-requests.jsonl") if (opts.hint or opts.osyr_list != "whole") else None
+    # (the requests as the chat sent them, for training data without the hint; not kept for the list alone)
+    opts.wire_log = os.path.join(out, "chat-requests.jsonl") if opts.hint else None
     if opts.hint:
         import m1
         bare = sorted(f["id"] for f in fams if m1.hint_text(f) is None)
