@@ -35,6 +35,14 @@ def main():
     check("changes-file-is-the-changelog", sync.returncode == 0, "run scripts/changes-md.py and commit the file")
     page = open(os.path.join(ROOT, "web", "changelog.html"), encoding="utf-8").read()
     newest, before = re.findall(r"<h2>(v[0-9.]+) ", page)[:2]
+    # The GitHub front page must name the release the notes end with (it said v0.60.0 while v0.66.0 was out, 19 Dec 2026)
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    status = re.search(r"## Status\s+(.*?)(?=\n### Recent versions)", readme, re.S)
+    first = re.search(r"### Recent versions\s+- \*\*(v[0-9.]+)\*\*", readme)
+    check("readme-status-names-the-newest-version", bool(status) and f"**{newest}**" in status.group(1)[:80],
+          f"README.md Status paragraph must start with the version {newest}")
+    check("readme-recent-versions-starts-with-the-newest", bool(first) and first.group(1) == newest,
+          f"README.md first Recent versions entry is {first.group(1) if first else None}, the release notes end with {newest}")
     r = ask("changes")
     check("says-the-installed-version", r.ok and r.data["installed"] == newest and r.data["version"] == newest
           and r.text.startswith(f"This is OSYR {newest}."), r.text[:80])
