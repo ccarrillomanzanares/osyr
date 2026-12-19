@@ -1509,8 +1509,10 @@ fbptext_has() { fbptext | grep -q "$1"; }
 fbpname_is() { fbpname "$(fbptab)" | grep -qx "$1"; }
 fbptab_gone() { ! kill -0 "$1" 2>/dev/null; }
 r=$(osyr browser open "http://127.0.0.1:8767/opener.html?stay=1500&wait=1" --json | jcode)
-[ "$r" = OK ] || fail popup-open-opener "$r"
-fbwait fbptext_has 'Sign in with the test popup'
+# (the first open of a cold engine can outlast the open's own wait in a VM without KVM: the page coming is the check)
+if [ "$r" = OK ] || [ "$r" = PAGE_NOT_READY ]; then
+    fbwait fbptext_has 'Sign in with the test popup' && pass popup-open-opener || fail popup-open-opener "$r $(fbwhy)"
+else fail popup-open-opener "$r"; fi
 fbpkey -k space
 fbwait fbpname_is 'localhost (not secure) | Test popup' && pass popup-shown-on-top || fail popup-shown-on-top "$(fbpname "$(fbptab)") $(fbwhy)"
 fbwait fbptext_has 'Talking to the page that opened this one' && pass popup-read-on-show || fail popup-read-on-show "$(fbptext | head -c 200)"
