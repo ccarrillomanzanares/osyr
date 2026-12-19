@@ -383,10 +383,52 @@ def days_in_words():
     check("an end that is no day is still refused", "could not read" in got or "is not a day" in got, got)
 
 
+def naming():
+    """Found by the words of the title, only when all of them match (19 Dec 2026: any one word used to be enough,
+    and 'dinner with Ana' changed 'dinner with the neighbours')."""
+    env = dict(os.environ, PYTHONPATH=LIB, AGENDA_NOW="2026-12-06 11:30")
+
+    def osyr(*args):
+        p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *args, "--json"], capture_output=True, text=True,
+                           timeout=60, env=env)
+        try:
+            return json.loads(p.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"ok": False, "code": "NO_JSON", "data": {"out": p.stdout[-300:], "err": p.stderr[-300:]}}
+
+    calendar(("n1", "Dentist appointment", "20261210T100000", None, None),
+             ("n2", "Dinner with the neighbours", "20261212T200000", None, None),
+             ("n3", "Cena con Mar\u00eda", "20261213T210000", None, None),
+             ("n4", "Gym class", "20261214T180000", None, None),
+             ("n5", "Gym morning", "20261215T070000", None, None))
+
+    def wants(*words):
+        return osyr("agenda", "delete", *words)
+
+    r = wants("Dentist appointment")
+    check("naming: the exact title", r.get("code") == "CONFIRM_REQUIRED", r)
+    r = wants("DENTIST")
+    check("naming: a partial title, any case", r.get("code") == "CONFIRM_REQUIRED", r)
+    r = wants("cena maria")
+    check("naming: accents and case", r.get("code") == "CONFIRM_REQUIRED", r)
+    r = wants("neighbours")
+    check("naming: one word that matches one appointment", r.get("code") == "CONFIRM_REQUIRED", r)
+    for cmd in (("delete", "dinner with Ana"), ("change", "dinner with Ana", "--title", "Dinner")):
+        r = osyr("agenda", *cmd)
+        names = [e.get("title") for e in r.get("data", {}).get("next", [])]
+        check(f"naming: {cmd[0]} with a loose match is refused, the near one listed",
+              r.get("code") == "NOT_FOUND" and any("neighbours" in str(n) for n in names), r)
+    r = wants("gym")
+    check("naming: two matches ask which", r.get("code") == "AMBIGUOUS" and len(r["data"]["candidates"]) == 2, r)
+    r = wants("Gym class")
+    check("naming: the full title picks one of two", r.get("code") == "CONFIRM_REQUIRED", r)
+
+
 def main():
     days_in_words()
     reminders()
     commands()
+    naming()
     tools()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0

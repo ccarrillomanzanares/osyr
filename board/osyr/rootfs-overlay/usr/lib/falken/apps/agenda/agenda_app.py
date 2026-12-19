@@ -1401,6 +1401,7 @@ def find_event(evs, event, day=None, t0=None):
         groups.setdefault(ev["uid"], []).append(ev)
     key = str(event or "").strip().lower()
     hit = [g for g in groups.values() if g[0]["id"] == key]
+    loose = []
     if not hit:
         ws = words_of(event)
         if not ws:
@@ -1412,6 +1413,8 @@ def find_event(evs, event, day=None, t0=None):
             scored.append((sum(any(f.startswith(w) or w.startswith(f) and len(f) > 2 for f in found) for w in ws), g))
         best = max((s for s, _ in scored), default=0)
         hit = [g for s, g in scored if s == best and s > 0]
+        if best < len(ws):  # only some of the words match: not a sure match, so none is acted on
+            loose, hit = hit, []
     if lo is not None:
         timed = []
         for g in hit:
@@ -1430,6 +1433,12 @@ def find_event(evs, event, day=None, t0=None):
         hit = [g for g, _ in timed]
     if not hit:
         ahead = occurrences_in(evs, datetime.combine(t0.date(), datetime.min.time()), t0 + 30 * DAY)
+        if loose:
+            near = [n for n in (next_time(g, t0) for g in loose[:5]) if n]
+            if near:
+                return None, None, fail("NOT_FOUND", "No appointment has all those words; the closest are in "
+                                                     "'next'. Ask the user which one they mean.",
+                                        {"next": [entry(e, s) for s, e in near]})
         return None, None, fail("NOT_FOUND", "No appointment has those words. agenda.find with other words, or "
                                              "agenda.list for a day.",
                                 {"next": [entry(e, s) for s, e in ahead[:5]]})
