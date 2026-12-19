@@ -44,7 +44,10 @@ def show_certificate(question):
     is another one, with a warning."""
     site = "".join(c for c in str(question.get("site") or "").lower() if c in HOST_SAFE)
     page = "".join(c for c in str(question.get("page") or "").lower() if c in HOST_SAFE)
-    host = site.rsplit(":", 1)[0] if site.count(":") == 1 else site
+    if site.startswith("[") and "]" in site:   # (an IPv6 address: [addr] or [addr]:port)
+        host = site[:site.index("]") + 1]
+    else:
+        host = site.rsplit(":", 1)[0] if ":" in site else site
     lines = ["", "  OSYR — your digital certificate", "", "  This site asks you to identify yourself with your digital certificate:"]
     lines += whole(site, "      ")
     if page == "-":   # (a page whose name is too long to show whole: the daemon never sends it cut)

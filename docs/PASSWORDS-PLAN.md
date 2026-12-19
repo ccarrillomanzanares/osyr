@@ -315,13 +315,14 @@ the application (cog) for a client certificate, and cog did not answer, so the l
   helper is not dumpable before the answer; a lock while the window is up ends the question). The marker
   `certificates.on` follows the list, written after the vault, and again at each unlock.
 - `osyr-vault-cert` (`certhelper.py`): the helper the engine starts. `NONE` (no window: no certificate, a host over
-  100 letters, a server the system does not trust, found by a connection of its own before any window), the vault's
+  100 letters, a server the system does not trust, found by a best-effort connection of its own before any window,
+  8 s at most, skipped behind the session's proxy), the vault's
   unlock window (`osyr passwords unlock --for-certificate`, one at a time for all tabs) when it is locked, then
   `OK <vault socket>` and the PEM, `NO` (Esc) or `SKIP` (a window shown, nothing chosen). SIGTERM closes its window.
 - cog's patch `0004-launcher-client-certificate.patch` (after 0001-0003): `--client-certificate-helper=PATH`, an
   emission hook on `authenticate` (every view, popups too); HTTP authentication is left as before. A yes is kept per
-  host and port while the vault's socket that gave it is the same and answers; a no for the tab's life; anything
-  else 10 minutes; at most 5 hosts get a window per tab; none with `--ignore-tls-errors`. The browser passes
+  host and port while the vault's socket that gave it is the same and answers; a no and anything else 10 minutes
+  (at most 64 entries); at most 5 windows per tab whatever the host or port; none with `--ignore-tls-errors`. The browser passes
   `/usr/lib/osyr/osyr-vault-cert` and the person's `XDG_DATA_HOME` and `XDG_CACHE_HOME` (cog runs with the profile's).
 - The vault's window: `show_certificate`: the site that asks, the page's site, what sending means, one random letter
   per valid certificate, expired ones listed but not offered, Esc sends nothing.

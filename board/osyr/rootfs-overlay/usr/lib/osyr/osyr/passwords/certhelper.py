@@ -12,19 +12,20 @@ and reads one answer on its standard output:
     OK <vault socket>\\n<PEM>
                     the person chose a certificate: the certificate, its authorities and its key. The engine keeps
                     the yes for that site while this vault socket is the same and answers (until the vault locks)
-    NO\\n           the person was asked and sent nothing (Esc): the tab sends none to this site again
+    NO\\n           the person was asked and sent nothing (Esc)
     SKIP\\n         a window was shown (the vault's question or its master password) but nothing was chosen
     NONE\\n         no window was shown: no certificate, the server not trusted, the vault locked with no marker...
 
-(SKIP and NONE: none this time; the engine waits 10 minutes before it asks for that site again, and counts SKIP as
-a site asked.)
+(NO, SKIP and NONE: none this time; the engine waits 10 minutes before it asks for that host and port again, and
+counts OK, NO and SKIP as windows shown: 5 at most per tab.)
 
 What it does, in order:
 1. The request is checked (a host of at most 100 letters, a port): else NONE.
 2. Nothing at all when the vault holds no certificate: NONE. The marker certificates.on says it without opening the
    vault; when the marker is missing but a vault exists (a restored one), the vault's process is asked if it is
    unlocked (no window), else NONE.
-3. The server that asks is checked first, with a connection of its own (probe_server): in TLS 1.3 the engine is
+3. Best effort: the server that asks is checked first, with a connection of its own (probe_server, at most 8 s in
+   all, name lookup included; skipped when the session's proxy would carry the engine's): in TLS 1.3 the engine is
    asked for a certificate before it has checked the server's certificate (it checks it before it sends anything).
    A server whose certificate the system does not trust (unknown authority, another name, expired) gets NONE, with
    no window, and the vault's log says certificate_refused UNTRUSTED_SERVER.
@@ -58,13 +59,39 @@ TRUST = "/etc/ssl/certs/ca-certificates.crt"   # (the bundle WebKit's TLS trusts
 _window = [None]   # the unlock window this started, closed on SIGTERM
 
 
+def proxied(host):
+    """Whether the engine reaches this host through a proxy (the session's https_proxy / all_proxy, as WebKit reads
+    them, and not in no_proxy): then the probe, which would connect directly, is skipped."""
+    import urllib.request
+    env = {k.lower(): v for k, v in os.environ.items() if k.lower() in ("https_proxy", "all_proxy") and v}
+    if not env:
+        return False
+    try:
+        return not urllib.request.proxy_bypass_environment(host.strip("[]"))
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def probe_server(host, port):
+    """probe_once in a thread of its own, at most PROBE_WAIT seconds in all (name lookup included): False only
+    when the server's certificate is not trusted. Best effort: see probe_once."""
+    import threading
+    if os.environ.get("OSYR_TEST_PASSWORDS_PROBE") == "off":   # (tests only: no connection to made-up sites)
+        return True
+    if proxied(host):
+        return True
+    out = [True]
+    t = threading.Thread(target=lambda: out.__setitem__(0, probe_once(host, port)), daemon=True)
+    t.start()
+    t.join(PROBE_WAIT)
+    return out[0] if not t.is_alive() else True
+
+
+def probe_once(host, port):
     """False only when the server's certificate is not trusted by the system (the check the engine makes before it
     sends a certificate): a connection of its own, with the system's authorities and the host's name. Anything
     else (the server ends the handshake because no certificate came, a timeout, a reset) is True: the check could
     not say no, and the engine still checks the server itself before anything is sent."""
-    if os.environ.get("OSYR_TEST_PASSWORDS_PROBE") == "off":   # (tests only: no connection to made-up sites)
-        return True
     trust = os.environ.get("OSYR_TEST_PASSWORDS_TRUST") or TRUST   # (tests only: their own authority)
     try:
         ctx = ssl.create_default_context(cafile=trust if os.path.exists(trust) else None)
@@ -136,6 +163,11 @@ def read_request():
         return None
     return {"op": "certificate", "host": lines[0].strip().lower(), "port": port,
             "page": lines[2] if len(lines) > 2 else ""}
+
+
+def cli_call(req):
+    from . import cli
+    return cli.call(req, timeout=5)
 
 
 def ask_vault(req):
@@ -255,8 +287,12 @@ def main():
         return answer("NONE")
     try:
         marked = vault.has_certificates()
-        if not marked and not vault.exists():
-            return answer("NONE")   # (no certificate: no window, nothing asked)
+        if not marked:
+            # No marker (a vault restored from a backup, say): an unlocked vault is asked whether it holds one, with
+            # no window; a locked one is left alone
+            have = cli_call({"op": "certificates"}) if vault.exists() else None
+            if not (have and have.get("ok") and have.get("certificates")):
+                return answer("NONE")   # (no certificate: no probe, no window, nothing asked)
         if not probe_server(req["host"], req["port"]):
             daemon.note("certificate_refused", "UNTRUSTED_SERVER")
             return answer("NONE")

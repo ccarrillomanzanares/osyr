@@ -524,6 +524,7 @@ class tls_server:
         self.sock.settimeout(0.5)
         self.port = self.sock.getsockname()[1]
         self.done = False
+        self.accepted = 0
 
         def serve():
             while not self.done:
@@ -531,6 +532,7 @@ class tls_server:
                     c, _ = self.sock.accept()
                 except OSError:
                     continue
+                self.accepted += 1
                 try:
                     c.settimeout(3)
                     with ctx.wrap_socket(c, server_side=True) as t:
@@ -568,6 +570,35 @@ def probe_cases():
     s.close()
     check("probe: nothing listening (the engine will fail by itself): go on, not refused",
           certhelper.probe_server("127.0.0.1", port) is True)
+    # A name lookup that hangs: the whole probe gives up after 8 s (and goes on)
+    real = socket.getaddrinfo
+    socket.getaddrinfo = lambda *a, **k: (time.sleep(30), real(*a, **k))[1]
+    t0 = time.monotonic()
+    try:
+        out = certhelper.probe_server("slow.example", 443)
+    finally:
+        socket.getaddrinfo = real
+    took = time.monotonic() - t0
+    check("probe: a name lookup that hangs: given up after 8 s in all (go on)", out is True and 7 < took < 10, took)
+    # A proxy carries the engine's connections: the probe (which would go direct) is skipped
+    srv = tls_server("selfsigned")
+    try:
+        os.environ["https_proxy"] = "http://127.0.0.1:9"
+        check("probe: with the session's https_proxy the probe is skipped (no connection)",
+              certhelper.probe_server("127.0.0.1", srv.port) is True and srv.accepted == 0, srv.accepted)
+        os.environ["no_proxy"] = "127.0.0.1"
+        check("... unless the host is in no_proxy (then it checks, and refuses this self-signed one)",
+              certhelper.probe_server("127.0.0.1", srv.port) is False)
+    finally:
+        os.environ.pop("https_proxy", None)
+        os.environ.pop("no_proxy", None)
+        srv.stop()
+    # IPv6 sites are shown [addr] and [addr]:port
+    check("an IPv6 site: [addr] for 443, [addr]:port otherwise; what is not an address is refused",
+          daemon.cert_site("::1", 443) == "[::1]" and daemon.cert_site("::1", 8443) == "[::1]:8443"
+          and daemon.cert_site("[::1]", 8443) == "[::1]:8443" and daemon.cert_site("1:2:zz", 443) is None
+          and daemon.page_site("https://[::1]:8443/x") == "[::1]",
+          (daemon.cert_site("::1", 443), daemon.cert_site("::1", 8443), daemon.page_site("https://[::1]:8443/x")))
 
 
 def unlock_vault():
@@ -657,7 +688,8 @@ def helper_cases():
     # ... and opening the vault puts the marker back
     pcli.call({"op": "lock"}, timeout=5)
     time.sleep(0.5)
-    check("(the marker is still missing)", not vault.has_certificates())
+    check("(asking an unlocked vault without the marker put the marker back)", vault.has_certificates())
+    os.unlink(vault.certificates_marker())
     os.environ["OSYR_TEST_PASSWORDS_UNLOCK"] = json.dumps(["true"])
     n = len(open(asked).read().splitlines())
     out = run_engine(request)
@@ -729,6 +761,15 @@ def helper_cases():
     s.change(lambda c: (c.pop("certificates", None), vault.note_certificates(c)))
     s.close()
     n = len(open(asked).read().splitlines())
+    srv = tls_server("selfsigned")
+    os.environ["OSYR_TEST_PASSWORDS_PROBE"] = "on"
+    try:
+        out0 = run_engine(f"127.0.0.1\n{srv.port}\n\n")
+        check("no certificate in the vault: no probe either (the server saw no connection)",
+              out0 == b"NONE\n" and srv.accepted == 0, (out0, srv.accepted))
+    finally:
+        os.environ["OSYR_TEST_PASSWORDS_PROBE"] = "off"
+        srv.stop()
     out = run_engine(request)
     check("no certificate in the vault: NONE at once, the person is not asked", out == b"NONE\n"
           and len(open(asked).read().splitlines()) == n and not vault.has_certificates(), out)
@@ -773,6 +814,9 @@ def prompt_cases():
     body = shown_for({"site": "sede.example.cat:8443", "page": "sede.example.cat"})
     check("... no page line nor warning when the page is the same site (another port)", "asked by a page" not in body
           and "Careful" not in body, body)
+    body = shown_for({"site": "[2001:db8::1]:8443", "page": "[2001:db8::1]"})
+    check("... an IPv6 site shown [addr]:port, and its own page is not 'another site'", "[2001:db8::1]:8443" in body
+          and "asked by a page" not in body, body)
     body = shown_for({"site": "sede.example\u0430.cat", "page": "p\u00e1gina.cat"})
     check("... names in ASCII only (no look-alike letters)", all(ord(c) < 128 for c in body.replace("—", "")), repr(body))
 
@@ -800,8 +844,12 @@ def patch_cases():
           and "s_options.ignore_tls_errors ||" in p and "g_signal_add_emission_hook" in p)
     check("... the helper's time limit: the source forgotten once it ran, SIGTERM first (the helper closes its window)",
           "run->timeout_id = 0;" in p and "if (run->timeout_id)" in p and "g_subprocess_send_signal(run->proc, SIGTERM)" in p)
-    check("... a no-answer is kept 10 minutes, at most 5 hosts get a window per tab",
-          "#define CERT_SKIP_SECONDS   600" in p and "#define CERT_HOSTS_MAX      5" in p)
+    check("... any answer but a yes (a no too) is kept 10 minutes, at most 5 windows per tab whatever the host or port",
+          "#define CERT_SKIP_SECONDS   600" in p and "#define CERT_WINDOWS_MAX    5" in p and "s_certs.windows++" in p
+          and "s_certs.refused" not in p and "s_certs.hosts" not in p)
+    check("... the 10-minute table bounded: expired entries dropped on insert, at most 64, the oldest out",
+          "#define CERT_SKIP_MAX       64" in p and "g_hash_table_foreach_remove(s_certs.skipped, cert_skip_expired" in p
+          and "g_hash_table_size(s_certs.skipped) >= CERT_SKIP_MAX" in p)
     check("... the answer buffer wiped, the credential for this process only, none means NULL (handshake goes on)",
           "cert_wipe(bytes, len)" in p and "WEBKIT_CREDENTIAL_PERSISTENCE_NONE" in p
           and "webkit_authentication_request_authenticate(request, NULL)" in p)

@@ -786,10 +786,11 @@ type in a terminal (Super+Return):
 locked, it first asks for the master password): it names the site that asks, and the site of the page you are on if
 that is another one, with a warning. Press the letter shown to send your certificate, or Esc to send nothing. Sending
 it tells that site who you are (the name and ID number in the certificate), so say yes only to sites you meant to
-use. In that tab a yes counts for that site until the vault locks or the tab closes; then it asks again. After Esc
-it does not ask again in that tab; if you close the window without answering, it waits 10 minutes before asking
-again. A tab asks about 5 sites at most. A site whose own certificate this computer does not trust never gets yours,
-and you are not asked. A certificate that has expired is never sent: the window says so, and you import the new
+use. In that tab a yes counts for that site until the vault locks or the tab closes; then it asks again. After Esc,
+or if you close the window without answering, it waits 10 minutes before asking about that site again. A tab shows
+this window 5 times at most; open a new tab to be asked again. A site whose own certificate this computer does not
+trust never gets yours, and OSYR checks it before asking you; that check is not perfect (someone on your network
+could still make the window appear), so say yes only when you are signing in on that site. A certificate that has expired is never sent: the window says so, and you import the new
 one. Only you can do any of this: the assistant cannot import, list or send a certificate, and never sees its key or
 its password.
 <!-- search: certificado digital certificat FNMT p12 pfx identify identificarse sede electrónica -->
