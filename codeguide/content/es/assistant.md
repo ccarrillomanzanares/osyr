@@ -3,7 +3,7 @@ id: assistant
 title: "El asistente: el bucle del chat, sus herramientas y sus proveedores"
 short: El asistente
 summary: osyr-chat y el núcleo del agente: un turno desde tus palabras hasta el modelo y vuelta, las herramientas fijas, las herramientas de las aplicaciones, la memoria, el modelo local y los proveedores remotos.
-commit: c75b3f70
+commit: 0c3dc644
 ---
 
 ## Por qué existe esta pieza {#why}

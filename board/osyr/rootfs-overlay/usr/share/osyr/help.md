@@ -16,7 +16,7 @@ The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and 
 
 ## The assistant
 
-The OSYR terminal opens when the session starts. Type a message and press Enter, or hold Super+Space and speak.
+The OSYR terminal opens when the session starts. Type a message and press Enter, or hold Super+Space and speak. It answers in the language of your latest message, whichever language the computer is set to; a message with no words in a language ("ok", a number) keeps the language of the conversation.
 
 When it opens it shows your day at a glance: a greeting, then three cards, **Today** (your next appointments today and
 tomorrow, or an example of how to add one), **Mail** (new mails in the copy on this computer, or "Nothing new", and

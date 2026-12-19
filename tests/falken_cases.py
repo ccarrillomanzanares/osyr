@@ -346,6 +346,10 @@ def main():
           and [n for n in order if n.startswith("notes_")][0] == "notes_find", order)
     check("tool-leaves-the-plumbing-out", not {"notes_revert", "notes_state", "notes_browse"} & set(tools))
     check("osyr-tool-says-nothing-of-the-applications", "notes" not in desc and "<text>" not in text_field, desc[-300:])
+    # The answer follows the language of the user's latest message, not the configured one (19 Dec 2026)
+    check("system-prompt-answers-in-the-latest-message-language",
+          "Answer briefly, in the language of the user's latest message; if that message shows no language (a number, a name, 'ok'), keep the language of the conversation;" in chat.SYSTEM,
+          chat.SYSTEM[:300])
     # The chat knows no application: the tools it names come from what the applications declare
     rest = chat.SYSTEM
     for c in ("(agenda_..., browser_..., contacts_..., diagrams_..., documents_..., mail_..., maps_..., music_..., news_..., notes_..., photos_..., sheets_..., slides_..., videos_..., weather_...)", "(agenda_find, contacts_find, diagrams_find, documents_find, music_find, notes_find, photos_find, sheets_find, slides_find, videos_find)",
