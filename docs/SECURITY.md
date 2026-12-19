@@ -1541,7 +1541,7 @@ autofill's JavaScript has not yet been run in a real WebKit (the plan lists what
 program in the box reaches the session's Wayland socket, so it too can capture the screen or read the clipboard;
 sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied yet (the plan says what it needs).
 
-### 13b. Personal digital certificates (19 Dec 2026, branch `browser-clientcert`)
+### 13b. Personal digital certificates (v0.67.0)
 
 Design in [`PASSWORDS-PLAN.md`](PASSWORDS-PLAN.md), section 6. Some sites (public administrations, mostly) identify a
 person by a certificate in the TLS handshake (client authentication). The person brings in their `.p12` / `.pfx`
