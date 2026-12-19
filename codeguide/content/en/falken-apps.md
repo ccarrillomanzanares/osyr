@@ -232,7 +232,8 @@ because a popup must live in its opener's process and each tab is one cog with o
 exportable; the frames of a view not on show go back at once, and an exportable is freed only when WebKit and the
 compositor are both done with it. `window.close()`, Ctrl+W or closing the window shows the opener again. No window
 opens without the person's click or key, at most 3 per tab, a popup denies every permission, and a `target=_blank`
-link or form still loads in place. Views are told when they are hidden, so `document.visibilityState` is true and
+link still loads in place (a `target=_blank` form opens a popup, so its POST arrives). A new view stays hidden until
+it is ready to show; one not ready in 5 seconds is closed. Views are told when they are hidden, so `document.visibilityState` is true and
 the reader's `hello` says `shown`: `browser_app.pages()` puts the page the engine shows first, and the assistant
 acts on the popup while it is up. The title, the keys, back, forward and reload follow the view on show; an address
 opened through cog's remote control closes the popups first. A view coming on show gets a plain buffer until it

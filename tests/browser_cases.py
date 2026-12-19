@@ -649,8 +649,13 @@ def cog_popup_patch(patch_path):
     check("each view's buffers go back to its own exportable, freed only when WebKit and the compositor let go",
           "bd->slot->exportable" in added and "buffer->slot->exportable" in added
           and "!slot->backend_gone || slot->buffers > 0" in added)
-    check("a link or a form with target=_blank loads in place", "WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED" in added
-          and "WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED" in added)
+    check("a link with target=_blank loads in place; a form with target=_blank takes the popup path (its POST "
+          "arrives)", "if (type == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED) {" in added
+          and "WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED" not in added)
+    check("a new view is hidden until it is put on show, and closed if it is not ready in a few seconds",
+          "wpe_view_backend_remove_activity_state(slot->backend,\n" in added
+          and "g_timeout_add_seconds(COG_WL_PAGE_VIEW_READY_SECONDS, on_page_view_ready_timeout" in added
+          and "g_clear_handle_id(&slot->ready_timeout, g_source_remove);" in added)
     check("the first view closing itself ends the tab: popups closed, every pointer to it cleared, cog's shell does "
           "not drop it under the window", '"close", G_CALLBACK(on_first_view_close)' in added
           and 'g_signal_stop_emission_by_name(view, "close")' in added and "s_views[0]->web_view = NULL;" in added

@@ -293,13 +293,15 @@ claude.ai view itself and the flow ended on `accounts.google.com/gsi/transform`,
   their activity state truthfully (libwpe starts with none, WebKit assumed visible): the reader's `hello` has `shown`
   (`document.visibilityState`, via the prototype) and `browser_app.pages()` prefers it. (5) `cogctl open` closes the
   popups and loads in the main view; previous, next and reload act on the view on show. (6) A view coming on show
-  gets a plain buffer of its background colour until it paints. (7) Forms with `target=_blank` load in place (their
-  data is not resent: GET of the address); DOM fullscreen only for the view on show; closing a popup shows the view
-  shown before it. (8) Tests: the sway key regex, the gesture check (an open 1.5 s after a click is refused by WebKit
+  gets a plain buffer of its background colour until it paints. (7) DOM fullscreen only for the view on show;
+  closing a popup shows the view shown before it. (8) Tests: the sway key regex, the gesture check (an open 1.5 s after a click is refused by WebKit
   2.50 itself, within 1 s it counts as the click's: cog's check is the second line, not reachable from a page), the
   cap by a chain of popups (one key, one popup). New vm checks `popup-on-show-after-opener-reload`,
   `popup-fill-goes-to-popup`, `popup-press-goes-to-popup`, `popup-open-closes-popups`, `popup-ctrl-w-back-to-page`,
   `popup-opener-closes-itself`, `popup-open-after-self-close`. The reader change rebuilds `falken-browser-ext`.
+  Second review: a form with `target=_blank` takes the popup path (WebKit does the real POST in the new view: banks,
+  3-D Secure, SAML, public offices need the body; same limits; vm check `popup-form-post`); a new view is hidden and
+  not "shown" until it is ready and put on show, and closed if not ready within 5 seconds.
 
 **Changelog draft** (under `### fixes` and `### changes`): Fix: signing in with "Continue with Google" (and other
 sign-in windows a site opens) works in the browser: the sign-in window shows on top in the same tab, closes by itself

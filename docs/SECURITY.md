@@ -1127,8 +1127,11 @@ other profile, no other sandbox, the same web extension and its rules), shown on
 same tab, the same cog process, the same application id); `window.close()`, Ctrl+W or closing the window takes it
 away and shows the opener again. Limits: no window opens without the person's click or key (WebKit's own popup
 blocker, and the patch checks the user gesture again), at most 3 at a time per tab, and a popup denies every
-permission request. A link or a form with `target=_blank` still loads in the page's own view (a form's data is not
-sent there: its address alone, as a GET). The title bar names the view on show (a popup shows its own site, from the
+permission request. A link with `target=_blank` still loads in the page's own view; a form with `target=_blank`
+takes the popup path (same limits), so WebKit sends its data (a POST) to the new view, as bank, 3-D Secure, SAML
+and public-administration redirects need. A new view is hidden (not visible, not "shown" to the assistant) until
+WebKit says it is ready to show and it is put on show; one not ready within 5 seconds is closed, and it counts
+against the limit of 3 until then. The title bar names the view on show (a popup shows its own site, from the
 engine's address); while a view comes on show a plain buffer of its background colour is shown until it paints, so
 one page's pixels never sit under another's title. Every view is told when it is hidden and shown (WPE's activity
 state), so a page under its popup is hidden (`document.visibilityState`), and the reader tells the assistant

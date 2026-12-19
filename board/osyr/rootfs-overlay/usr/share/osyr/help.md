@@ -692,8 +692,9 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   tab, with its own site in the title bar; when it finishes it closes by itself and you are back on the site, signed
   in. While it is up, the page under it is hidden, and the assistant reads and uses the sign-in window. Ctrl+W (or
   closing the window) closes it and shows the page under it; a second Ctrl+W closes the tab. A site cannot open
-  windows you did not click for, nor more than 3 at a time; a link or a form that opens a new window opens in the
-  same tab, as before (a form's answers are not sent again there: only its address opens). A page that closes its
+  windows you did not click for, nor more than 3 at a time; a link that opens a new window opens in the same
+  tab, as before; a form that sends its answers to a new window (some banks, card checks, public offices) opens it
+  on top, like a sign-in window. A page that closes its
   own window closes the tab.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
   microphone.

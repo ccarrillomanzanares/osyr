@@ -1248,7 +1248,25 @@ document.getElementById("open").addEventListener("click", () => {
 });
 </script></body></html>
 HTML
-python3 -m http.server 8767 --bind 127.0.0.1 -d /tmp/fbp >/dev/null 2>&1 & FBPSRV=$!
+# (a form sent to a new window: its POST must arrive in the popup)
+cat > /tmp/fbp/form.html <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Form test</title></head><body>
+<form method="post" action="http://localhost:8767/echo" target="_blank"><input type="hidden" name="word" value="kiwi-42">
+<button id="go" autofocus>Send</button></form></body></html>
+HTML
+cat > /tmp/fbp-server.py <<'PY'
+import http.server, html, sys, urllib.parse
+class H(http.server.SimpleHTTPRequestHandler):
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        f = urllib.parse.parse_qs(self.rfile.read(n).decode())
+        body = ("<!DOCTYPE html><title>Posted</title><p>Posted: %s</p>" % html.escape(",".join(f.get("word", [""])))).encode()
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", 8767), lambda *a: H(*a, directory="/tmp/fbp")).serve_forever()
+PY
+python3 /tmp/fbp-server.py >/dev/null 2>&1 & FBPSRV=$!
 sleep 1
 fbpname() { swaymsg -t get_tree | python3 -c 'import json,sys
 def walk(n):
@@ -1295,6 +1313,12 @@ for i in 1 2 3; do fbpkey -M ctrl -k w -m ctrl; sleep 2; done
 [ "$(fbpurl)" = "http://127.0.0.1:8767/chain.html" ] && pass popup-ctrl-w-back-to-page || fail popup-ctrl-w-back-to-page "$(fbpurl)"
 pgrep -f "gapplication-app-id=falken-browser.t$(fbptab)" >/dev/null && pass popup-ctrl-w-keeps-tab || fail popup-ctrl-w-keeps-tab "the tab closed"
 osyr browser tabs --close 1 --json >/dev/null; sleep 1
+# A form sent to a new window opens a popup with its POST (banks, card checks, public offices need the body)
+osyr browser open "http://127.0.0.1:8767/form.html" --json >/dev/null; sleep 2
+fbpkey -k space; sleep 4
+[ "$(fbpurl)" = "http://localhost:8767/echo" ] && fbptext | grep -q 'Posted: kiwi-42' && pass popup-form-post \
+    || fail popup-form-post "$(fbpurl) $(fbptext | head -c 200)"
+fbpkey -M ctrl -k w -m ctrl; sleep 2
 # A tab's own page that closes itself (one history entry) while its popup is up: the popup goes with it, the tab ends
 # cleanly (no crash), and the next address opens normally
 osyr browser open "http://127.0.0.1:8767/opener.html?stay=600000&selfclose=1" --new-tab --json >/dev/null; sleep 2
