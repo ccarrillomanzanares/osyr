@@ -519,6 +519,19 @@ def short(text, limit=60):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
+def lost_words(was, now, number, undo, reread):
+    """A short hint when a part's new text keeps at most a quarter of the old part's distinct words (numbers and
+    case do not count), so the model can notice and repair. None for any other rewrite."""
+    old = {w.lower() for w in re.findall(r"[^\W\d_]+", was)}
+    if len(old) < 3:
+        return None
+    left = {w.lower() for w in re.findall(r"[^\W\d_]+", now)}
+    if len(old & left) * 4 <= len(old):
+        return (f"Almost none of the old words of part {number} are left (see was). If the user asked for that, "
+                f"nothing to do; if that was not the part to change: {undo}, then {reread} for the part numbers.")
+    return None
+
+
 def no_part(total, title):
     return fail("NO_SUCH_PART", f"'{title}' has {total} parts. Read it (notes.get) to see their numbers.",
                 {"parts": total})
@@ -788,8 +801,10 @@ def change(note, part, text):
         return fail("NO_CHANGE", f"Part {part} already says that: nothing was changed. To take the part out: "
                                  "notes.remove.")
     parts, gaps = splice(parts, gaps, part - 1, part, new, new_gaps)
-    hint = None
-    if len(was) >= 20 and len(text) * 2 < len(was):  # much shorter: perhaps only the piece that changed was given
+    hint = lost_words(was, " ".join(new), part, "notes.undo", "notes.get")
+    if hint:
+        pass
+    elif len(was) >= 20 and len(text) * 2 < len(was):  # much shorter: perhaps only the piece that changed was given
         hint = ("The whole part was replaced. If only a piece of it was to change, write the whole part "
                 "again with the change (notes.change).")
     return saved(n, body=join_parts(parts, gaps), part=part, total=len(parts), was=short(was, 200),

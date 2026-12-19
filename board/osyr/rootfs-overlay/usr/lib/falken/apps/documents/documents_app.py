@@ -44,7 +44,8 @@ from falken.result import fail, ok  # noqa: E402
 
 app = App("documents", "0.1.0", title="Documents",
           instructions="A document's parts are numbered: each paragraph, heading, list item and table is one. "
-                       "documents.read gives the numbers; read before changing or taking out a part. Write in "
+                       "documents.read gives the numbers; read before changing or taking out a part. Lines of a "
+                       "paragraph with no blank line between them are one part. Write in "
                        "Markdown: '# ' headings, '- ' and '1. ' lists, **bold**, *italic*, <u>underline</u>, "
                        "| tables |, a line '---' for a page break. Write what the user asks in their language.")
 
@@ -52,6 +53,7 @@ EXT = ".odt"
 FOREIGN_EXTS = (".odt", ".docx", ".docm", ".doc", ".pdf", ".txt", ".md", ".rtf")
 MAX_LIST = 20         # documents in one answer
 MAX_READ = 3000       # characters of a document's parts in one answer
+MAX_NEW_PARTS = 40    # parts listed with their numbers in the answer of documents.new
 MAX_FOUND = 3         # parts shown of each document a search finds
 FORM_LOOKS = 3        # PDFs of one answer looked at for a form (each look may run qpdf)
 MAX_SCAN = 400        # files looked at in one search
@@ -194,6 +196,19 @@ def shown(text, limit=NAME_SHOWN):
 def short(text, limit=60):
     text = " ".join(str(text).split())
     return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def lost_words(was, now, number, undo, reread):
+    """A short hint when a part's new text keeps at most a quarter of the old part's distinct words (numbers and
+    case do not count), so the model can notice and repair. None for any other rewrite."""
+    old = {w.lower() for w in re.findall(r"[^\W\d_]+", was)}
+    if len(old) < 3:
+        return None
+    left = {w.lower() for w in re.findall(r"[^\W\d_]+", now)}
+    if len(old & left) * 4 <= len(old):
+        return (f"Almost none of the old words of part {number} are left (see was). If the user asked for that, "
+                f"nothing to do; if that was not the part to change: {undo}, then {reread} for the part numbers.")
+    return None
 
 
 def file_name(title):
@@ -879,7 +894,7 @@ def browse():
 # --- Writing capabilities ----------------------------------------------------------------------------
 
 def find_note(said):
-    """A note of the Notes application named by its id, title or words: (title, Markdown) or None."""
+    """A note of the Notes application named by its id, title or words: (title, Markdown, whether the note has its own '# ' line) or None."""
     folder = notes_dir()
     if not own_folder(folder):
         return None
@@ -899,9 +914,9 @@ def find_note(said):
         text = rest if first.startswith("# ") else body
         key = fold(title + " " + n[:-3].replace("-", " "))
         if folded in (fold(title), fold(n[:-3])):
-            return title, text
+            return title, text, first.startswith("# ")
         if words and all(w in key for w in words):
-            hits.append((title, text))
+            hits.append((title, text, first.startswith("# ")))
     return hits[0] if len(hits) == 1 else None
 
 
@@ -933,7 +948,8 @@ def new(title, text="", look="plain", **kw):
     if source:
         note = None if re.search(r"\.(odt|docx?|docm|pdf|txt|rtf)$|/", source, re.I) else find_note(source)
         if note:
-            blocks = docodf.blocks_of(note[1])
+            blocks = [{"t": "h", "level": 1, "text": docodf.clean(note[0]).strip()}] if note[2] else []
+            blocks += docodf.blocks_of(note[1])   # the note's own title line is the document's first part
             lost_from = "note"
         else:
             d, err = find_doc(source)
@@ -958,10 +974,14 @@ def new(title, text="", look="plain", **kw):
     did = doc_id(path)
     say = f"Document '{shown(title)}' written." if not source else f"Document '{shown(title)}' made from '{shown(source)}'."
     data = {"id": did, "title": shown(title), "rev": rev, "parts": len(blocks), "on_screen": False}
+    if len(blocks) <= MAX_NEW_PARTS:   # the numbers of the parts, so a later change names the right one
+        data["part_numbers"] = {str(i): fenced(short(p, 40)) for i, p in enumerate(docodf.parts_of(blocks), 1)}
     if extra:
         data["notice"] = extra
     say += " It is not on the screen: documents.show puts it there."
-    return ok(data, say=say + (" " + extra if extra else ""), hint=extra and "Tell the user: " + extra,
+    hint = ((("Tell the user: " + extra + " ") if extra else "") + DATA_HINT) if "part_numbers" in data else (
+        extra and "Tell the user: " + extra)
+    return ok(data, say=say + (" " + extra if extra else ""), hint=hint,
               undo={"call": "delete", "args": {"document": did}})
 
 
@@ -1015,8 +1035,11 @@ def change(document, part, text, to=None):
     if new_blocks == blocks[part - 1:last]:
         return fail("NO_CHANGE", f"Part {part} already says that: nothing was changed.")
     blocks[part - 1:last] = new_blocks
-    hint = None
-    if len(was) == 1 and len(was[0]) >= 20 and len(text) * 2 < len(was[0]):
+    hint = lost_words(" ".join(was), " ".join(docodf.parts_of(new_blocks)), part, "documents.undo",
+                      "documents.read") if len(was) == 1 else None
+    if hint:
+        pass
+    elif len(was) == 1 and len(was[0]) >= 20 and len(text) * 2 < len(was[0]):
         hint = ("The whole part was replaced. If only a piece of it was to change, write the whole part again "
                 "with the change (documents.change).")
     what = f"Part {part}" if last == part else f"Parts {part} to {last}"

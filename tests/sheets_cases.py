@@ -99,6 +99,12 @@ def commands():
     check("osyr sheets set with a formula", r.get("ok") and r["data"]["cells"]["D2"] == "60.00 €", r)
     r = osyr("sheets", "set", "gastos", "--cells", 'D3: =WEBSERVICE("https://evil.example")')
     check("a formula that fetches is refused", r.get("code") == "UNSUPPORTED_FORMULA", r)
+    for fn in ("SUMIF", "SUMIFS", "COUNTIF", "COUNTIFS"):
+        r = osyr("sheets", "set", "gastos", "--cells", f'D3: ={fn}(B2:B5,"comida",C2:C5)')
+        msg = json.dumps(r)
+        check(f"{fn} is refused with the guidance, one full stop at the end", r.get("code") == "UNSUPPORTED_FORMULA"
+              and "ROUND, IF. To add up or count only some rows: a column of IF(...) (1 or 0 to count) and a SUM of it." in msg
+              and "SUM of it.\"" in msg and "it.." not in msg and "IF.." not in msg, r)
     r = osyr("sheets", "sort", "gastos", "importe", "--descending")
     check("osyr sheets sort", r.get("ok") and "2: 2026-03-08 | gasolina" in r["data"]["first_rows"], r)
     r = osyr("sheets", "chart", "gastos", "bar")
