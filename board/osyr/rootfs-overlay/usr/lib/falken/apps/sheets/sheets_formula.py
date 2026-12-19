@@ -172,7 +172,7 @@ class Parser:
         if kind == "func":
             name = v.upper()
             if name not in FUNCTIONS:
-                more = (" For SUMIF: a column of IF(...) and a SUM of it."
+                more = (". To add up or count only some rows: a column of IF(...) (1 or 0 to count) and a SUM of it"
                         if name in ("SUMIF", "SUMIFS", "COUNTIF", "COUNTIFS") else "")
                 raise FormulaError(f"{name} is not computed here (nothing is fetched or run); the office computes "
                                    + SUPPORTED + more)

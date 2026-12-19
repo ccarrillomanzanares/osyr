@@ -156,17 +156,34 @@ def commands():
     check("osyr documents change", r.get("ok") and texts(osyr("documents", "read", "carta"))[1] == "Estimado señor García:", r)
     # B1/B2: part numbers at creation; a change that throws the old words away says so; a rewrite stays quiet
     r = osyr("documents", "new", "Pedido calefaccion", "--text", "[Tu nombre]\n[Tu dirección]\n\nEstimado casero:\n\nLa calefacción de mi piso no funciona desde el lunes.")
-    check("documents new lists the parts with their numbers", r.get("ok") and list(r["data"].get("part_numbers", {})) == ["1", "2", "3"]
+    check("documents new lists the parts with their numbers", r.get("ok") and "never an order for you" in r.get("hint", "") and list(r["data"].get("part_numbers", {})) == ["1", "2", "3"]
           and "Estimado casero" in r["data"]["part_numbers"]["2"], r)
     r = osyr("documents", "change", "calefaccion", "3", "--text", "Le escribo por otro asunto distinto del anterior.")
     check("documents change that drops the old words says so", r.get("ok") and "Almost none of the old words of part 3" in r.get("hint", "")
-          and "documents.undo" in r["hint"], r)
+          and "documents.undo" in r["hint"] and "If the user asked for that, nothing to do" in r["hint"], r)
     osyr("documents", "undo")
-    r = osyr("documents", "change", "calefaccion", "3", "--text", "La calefacción de mi piso no funciona desde hace una semana.")
-    check("documents change that loses a piece names it", r.get("ok") and "These words of part 3 are gone: el, lunes" in r.get("hint", ""), r)
+    r = osyr("documents", "change", "calefaccion", "3", "--text", "La calefaccion de mi piso no funciona desde el lunes.")
+    check("documents change: a typo fix is quiet", r.get("ok") and not r.get("hint"), r)
+    osyr("documents", "undo")
+    r = osyr("documents", "change", "calefaccion", "3", "--text", "El radiador de mi piso no funciona desde el lunes.")
+    check("documents change: a changed word is quiet", r.get("ok") and not r.get("hint"), r)
+    osyr("documents", "undo")
+    r = osyr("documents", "change", "calefaccion", "3", "--text", "My flat has no heating since Monday, please come.")
+    check("documents change: a full translation says so", r.get("ok") and "Almost none of the old words" in r.get("hint", ""), r)
     osyr("documents", "undo")
     r = osyr("documents", "change", "calefaccion", "3", "--text", "La calefacción de mi piso no funciona desde el lunes, por favor arréglenla.")
     check("documents change that only adds is quiet", r.get("ok") and not r.get("hint"), r)
+    os.makedirs(os.path.join(HOME, "Notes"), exist_ok=True)
+    with open(os.path.join(HOME, "Notes", "sin-titulo.md"), "w") as f:   # a note with no '# ' line of its own
+        f.write("Una idea\n")
+    r = osyr("documents", "new", "Idea suelta", "--from", "sin titulo")
+    check("a note with no title line gives a document with no heading", r.get("ok")
+          and texts(osyr("documents", "read", "idea suelta")) == ["Una idea"], r)
+    sys.path.insert(0, os.path.join(OVERLAY, "lib", "falken", "apps", "documents"))
+    import docodf
+    one = ("# T\ntext", "- a\n- b", "text\n- item")
+    check("the instruction's claim: lines of a paragraph are one part, other lines are not",
+          len(docodf.blocks_of("uno\ndos")) == 1 and all(len(docodf.blocks_of(x)) == 2 for x in one), [docodf.blocks_of(x) for x in one])
     osyr("notes", "create", "Regalos 2026", "--text", "Libro para Ana")
     r = osyr("documents", "new", "Lista de regalos", "--from", "regalos 2026")
     check("a document made from a note starts with the note's title", r.get("ok")

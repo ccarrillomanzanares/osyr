@@ -92,7 +92,7 @@ T = {
         "trying": "Tentative de connexion…",
         "refused": "Le serveur de messagerie a refusé le mot de passe. {help}",
         "unsaved": "Rien n'a été enregistré. Relancez osyr mail account (ou tapez /mail account dans le chat).",
-        "failed": "Cela n'a pas marché : {hint}",
+        "failed": "Cela n'a pas fonctionné : {hint}",
         "unsaved_fixed": "Rien n'a été enregistré. Relancez osyr mail account quand ce sera réglé.",
         "done": "Terminé : le compte est enregistré ({path}, vous seul pouvez le lire).",
     },
@@ -131,17 +131,17 @@ T = {
         "port": "Sein Port",
         "smtp": "Server zum Senden (SMTP)",
         "smtp_port": "Sein Port (465 verschlüsselt, 587 mit STARTTLS)",
-        "bad_port": "Ein Port ist eine Zahl (993, 465, 587): nichts wurde gespeichert.",
+        "bad_port": "Ein Port ist eine Zahl (993, 465, 587): Es wurde nichts gespeichert.",
         "security": "Von Anfang an verschlüsselt (ssl, üblich bei 465) oder mit STARTTLS (üblich bei 587)?",
         "bad_security": "Nur ssl oder starttls: es gibt keinen unverschlüsselten Weg.",
         "user": "Benutzername auf den Servern",
         "password": "Passwort (wird beim Tippen nicht angezeigt): ",
-        "no_password": "Kein Passwort: nichts wurde gespeichert.",
+        "no_password": "Kein Passwort: Es wurde nichts gespeichert.",
         "trying": "Anmeldung wird versucht…",
         "refused": "Der Mailserver hat das Passwort abgelehnt. {help}",
-        "unsaved": "Nichts wurde gespeichert. Starten Sie osyr mail account erneut (oder tippen Sie /mail account im Chat).",
+        "unsaved": "Es wurde nichts gespeichert. Starten Sie osyr mail account erneut (oder tippen Sie /mail account im Chat).",
         "failed": "Es hat nicht funktioniert: {hint}",
-        "unsaved_fixed": "Nichts wurde gespeichert. Starten Sie osyr mail account erneut, wenn es behoben ist.",
+        "unsaved_fixed": "Es wurde nichts gespeichert. Starten Sie osyr mail account erneut, wenn es behoben ist.",
         "done": "Fertig: Das Konto ist gespeichert ({path}, nur Sie können es lesen).",
     },
     "it": {
@@ -179,17 +179,17 @@ T = {
         "port": "A sua porta",
         "smtp": "Servidor para enviar (SMTP)",
         "smtp_port": "A sua porta (465 cifrado, 587 com STARTTLS)",
-        "bad_port": "Uma porta é um número (993, 465, 587): nada foi guardado.",
+        "bad_port": "Uma porta é um número (993, 465, 587): não foi guardado nada.",
         "security": "Cifrado desde o início (ssl, habitual na 465) ou com STARTTLS (habitual na 587)?",
-        "bad_security": "Só ssl ou starttls: não existe forma sem cifra.",
+        "bad_security": "Só ssl ou starttls: não existe forma sem cifragem.",
         "user": "Nome de utilizador nos servidores",
         "password": "Palavra-passe (não aparece enquanto escreve): ",
-        "no_password": "Sem palavra-passe: nada foi guardado.",
+        "no_password": "Sem palavra-passe: não foi guardado nada.",
         "trying": "A tentar entrar…",
         "refused": "O servidor de correio recusou a palavra-passe. {help}",
-        "unsaved": "Nada foi guardado. Execute osyr mail account outra vez (ou escreva /mail account no chat).",
+        "unsaved": "Não foi guardado nada. Execute osyr mail account outra vez (ou escreva /mail account no chat).",
         "failed": "Não funcionou: {hint}",
-        "unsaved_fixed": "Nada foi guardado. Execute osyr mail account outra vez quando estiver resolvido.",
+        "unsaved_fixed": "Não foi guardado nada. Execute osyr mail account outra vez quando estiver resolvido.",
         "done": "Feito: a conta está guardada ({path}, só você pode lê-la).",
     },
 }
@@ -236,7 +236,7 @@ def setup(read=input, secret=getpass.getpass, out=print, test=net.test_login):
     out(m["servers"].format(imap_host=imap_host, imap_port=imap_port, smtp_host=smtp_host,
                               smtp_port=smtp_port, note=note))
     yn = f"{YES[lang]}/N"
-    if ask(m["change"].format(yn=yn), "n", read=read).lower().startswith(("y", YES[lang])):
+    if ask(m["change"].format(yn=yn), "n", read=read).lower().startswith(("y", "s", YES[lang])):
         imap_host = ask(m["imap"], imap_host, read=read)
         imap_port = number(ask(m["port"], str(imap_port), read=read))
         smtp_host = ask(m["smtp"], smtp_host, read=read)
