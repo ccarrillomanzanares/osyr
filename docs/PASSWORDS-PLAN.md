@@ -22,7 +22,8 @@ This holds by construction, not by the model's good will:
 
 1. **No request to the vault's process ever answers a secret.** Its socket has no "get". `list` gives id, site,
    origin and user. `generate`, `add` and `import` answer what was added, never the password. The only path a
-   password takes out of the vault is the fill, to the page's extension (section 2).
+   password takes out of the vault is the fill, to the page's extension (section 2). The one answer that holds a
+   secret is a personal certificate's key, to the browser's engine only, after the person's key (section 6).
 2. **What shows a password needs the controlling terminal and the master password.** The assistant's commands
    run in a session of their own with no terminal, so `/dev/tty` does not open for them: the shell tool's
    commands (SECURITY.md layer 3), and the `osyr` tool's `passwords` commands (`start_new_session`; a test checks
@@ -280,6 +281,54 @@ assistant: browser.autofill          person: Super+P (osyr passwords fill --wind
 - **Other test files:** `tests/passwords_kdbx_cases.py` checks KeePass files. It uses an encoder and a decoder
   written apart with the `cryptography` package. `tests/passwords_cases.py` also checks the age file against an
   age reader and writer written apart the same way.
+
+## 6. Personal digital certificates (19 Dec 2026, branch `browser-clientcert`)
+
+The owner signs in to public administration sites (a regional government, the tax office, social security) with a
+personal certificate exported from Windows as a `.p12` / `.pfx` with a password. The browser could not: WebKit asks
+the application (cog) for a client certificate, and cog did not answer, so the load was cancelled.
+
+**What exists in this WPE WebKit (2.50.5), cog (0.18.5) and glib-networking (2.76, GnuTLS 3.8):**
+- WebKit emits `WebKitWebView::authenticate` with `WEBKIT_AUTHENTICATION_SCHEME_CLIENT_CERTIFICATE_REQUESTED` in the
+  UI process (cog), with the host and port; the answer is `webkit_credential_new_for_certificate(GTlsCertificate,
+  persistence)` (since 2.34; `PERMANENT` is not allowed for certificates), or `NULL` to go on without one.
+- WebKit's IPC carries the certificate with its private key (`private-key`, DER) to the network process, which gives
+  it to libsoup (`soup_message_set_tls_client_certificate`). The page's process is not in the path.
+- WPE's default handler returns FALSE: unanswered, the request is cancelled, and so is the load (also when the
+  server only allows a certificate: such sites never loaded).
+- GLib reads a certificate with its key and chain from PEM (`g_tls_certificate_new_from_pem`; GnuTLS reads the key).
+  A PKCS#11 token (path b) would need a soft token module and a PIN prompt; p11-kit is in the image only for the
+  trust store. Path (a), a `GTlsCertificate` from PEM handed over on request, needs nothing new.
+
+**Built.**
+- `osyr passwords certificate import FILE | list | remove ID`: the person's (USER_ONLY for the assistant, as every
+  passwords command outside `list|status|lock|generate|fill|delete`; osyr-chat's words are unchanged).
+  `pkcs12.py` reads the file with libcrypto (`PKCS12_parse`, the MAC checked first for a plain WRONG_PASSWORD,
+  OpenSSL's `legacy` provider for RC2-40), orders the issuers, checks the key is the certificate's, and writes the key
+  as PKCS#8 PEM from a secure-memory BIO into a bytearray. An expired or not-yet-valid certificate is refused with
+  its date; one that expires within 30 days is imported with a warning.
+- The vault: `certificates` beside `entries` (version stays 1: an older OSYR keeps the list when it rewrites the
+  file). Ops `certificate-add` (the facts are read again from the certificate, not taken from the request),
+  `certificates` (public facts), `certificate-remove`, and `certificate` (section above, SECURITY.md 13b). The
+  marker `certificates.on` follows the list.
+- `osyr-vault-cert` (`certhelper.py`): the helper the engine starts; `NO` at once without a marker; the vault's
+  unlock window (`osyr passwords unlock --for-certificate`, one at a time for all tabs) when it is locked; `OK` and the
+  PEM, `NO` (Esc, no certificate) or `SKIP` (locked, failed, expired).
+- cog's patch `0002-launcher-client-certificate.patch`: `--client-certificate-helper=PATH`, connected to every web
+  view's `authenticate`; HTTP authentication is left as before. The browser passes
+  `/usr/lib/osyr/osyr-vault-cert` and the person's `XDG_DATA_HOME` and `XDG_CACHE_HOME` (cog runs with the profile's).
+- The vault's window: `show_certificate`: the site that asks, the page's site, what sending means, one random letter
+  per valid certificate, expired ones listed but not offered, Esc sends nothing.
+
+**Tests.** `tests/clientcert_cases.py` (native: test certificates made with `cryptography` and `openssl`, the vault,
+the commands in a pty, the helper end to end with a stand-in engine, the window, leaks, the patch).
+`tests/clientcert_engine.py` (build machine: cog built with the patches, run in bubblewrap on the image's own root
+with the real vault, helper and WebKit, against TLS servers that require or allow a certificate). VM:
+`ONLY=browser-clientcert`.
+
+**Not done.** No PKCS#11 (smart cards, the Spanish DNIe): its reader, a PIN prompt and a token module would be a
+new piece. A certificate is chosen per site in each tab, not remembered across tabs. Firefox's "ask every time" for
+each new connection is not copied: one yes covers the visit to that host and port in that tab.
 
 ## Size
 

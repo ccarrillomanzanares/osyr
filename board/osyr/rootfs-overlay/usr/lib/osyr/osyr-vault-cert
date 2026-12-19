@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+"""OSYR — the browser's certificate helper: a site asks for the person's digital certificate
+(osyr/passwords/certhelper.py). Started only by the browser's engine (cog --client-certificate-helper)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+procname.own("osyr-vault-cert")
+from osyr.passwords import certhelper  # noqa: E402
+
+sys.exit(certhelper.main())

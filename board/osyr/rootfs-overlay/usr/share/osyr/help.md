@@ -745,6 +745,32 @@ copying a password is something you do yourself, in a terminal:
 Ask the assistant "what passwords do I have saved?", "make a new password for shop.example" or "fill in my
 password here". If you ask it to read a password to you, it tells you the command instead.
 
+## Digital certificates: sites that ask you to identify yourself
+
+Some sites, such as those of public administrations (tax office, social security, regional governments), let you
+sign in with your personal digital certificate instead of a password. OSYR keeps it in your password vault and
+sends it only when you say so, each time a site asks.
+
+**Bring it in, once.** Export it from the computer where you have it (on Windows: Certificate manager, your
+certificate, Export, "Yes, export the private key", choose a password), copy the `.p12` or `.pfx` file here, and
+type in a terminal (Super+Return):
+
+- `osyr passwords certificate import certificate.p12`: it asks for the file's password (typed, not shown, never
+  kept), then for the vault's master password. It tells you the name on the certificate, who issued it and until
+  when it is valid. A wrong password, an expired certificate or a file without its private key are told plainly,
+  and nothing is kept. The file stays where it was, protected by its password: keep it as your copy, or delete it.
+- `osyr passwords certificate list`: your certificates and their dates. `osyr passwords certificate remove <id>`
+  takes one out of the vault.
+
+**Using it.** Open the site and choose to sign in with a certificate. A window of the vault opens (if the vault is
+locked, it first asks for the master password): it names the site that asks and your certificate. Press the letter
+shown to send it, or Esc to send nothing. Sending it tells that site who you are (the name and ID number in the
+certificate), so say yes only to sites you meant to use. In that tab the answer counts for that site until the tab
+closes; a new tab asks again. A certificate that has expired is never sent: the window says so, and you import the
+new one. Only you can do any of this: the assistant cannot import, list or send a certificate, and never sees its
+key or its password.
+<!-- search: certificado digital certificat FNMT p12 pfx identify identificarse sede electrónica -->
+
 ## Installing programs and applications
 
 Ask the assistant: "install VLC", "is there a program to edit photos?", "open VLC", "close it". OSYR itself has no package manager: its system is replaced as a whole by updates and stays clean. What you install goes into **the box**, a small Debian system that lives in your folder, is created the first time you install something (it downloads about 50 MB) and survives OSYR updates. Each user of the computer has their own.

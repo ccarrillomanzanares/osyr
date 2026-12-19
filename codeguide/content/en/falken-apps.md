@@ -206,6 +206,12 @@ assistant reads and acts through a **web extension** that runs inside each page,
   this conversation.
 - A download goes to `~/Downloads` with rules in `browser_download.py`: http(s) only, a size cap, a new name, never an
   executable file.
+- cog is patched (`package/falken-browser-ext/cog/`, applied from `external.mk`): `0001` lets the sandboxed page
+  process read the link's folder; `0002` adds `--client-certificate-helper`. When a site asks for a TLS client
+  certificate, WebKit emits `authenticate` in cog's own process (the page's process is not involved); the patch asks
+  the helper the browser gives it (the password vault's, [[everyday-tools]]), one request at a time, and hands
+  WebKit the certificate it answers, or none (the handshake goes on without one). The answer is kept for that host
+  and port while the tab lives. Unpatched cog cancels such a load.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) is the Super+O key: a small menu where the person types an address
 or words, then runs `osyr browser open`, the same entry point as the assistant.

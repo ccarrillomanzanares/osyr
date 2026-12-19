@@ -1160,6 +1160,136 @@ osyr browser tabs --close 2 --json >/dev/null; osyr browser tabs --close 1 --jso
 pgrep -af 'falken-browser\.' >/dev/null && fail fbrowser-close "$(pgrep -af falken-browser | head -c 200)" || pass fbrowser-close
 kill $FBSRV 2>/dev/null; unset FALKEN_AUDIT
 
+# --- [browser-clientcert] A site asks for the person's digital certificate (TLS client authentication, 19 Dec) ----
+# docs/PASSWORDS-PLAN.md 6. Everything made here (a test authority, a test person): never a real certificate. A local
+# TLS server that requires a certificate and one that only allows it; the test authority is trusted only while this
+# runs (a bind mount over the system's bundle, undone at the end). The vault is a test one (XDG_DATA_HOME=$CC/share).
+# What only the image shows: OSYR's cog with --client-certificate-helper, WebKit's sandbox on, the real vault process,
+# its real window (floating, Esc), and that the pages' sandboxed process does not see the vault's folder.
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+CC=/tmp/bcc; rm -rf $CC; mkdir -p $CC/share; chmod 700 $CC
+ccssl() { (cd $CC && openssl "$@") >/dev/null 2>&1; }
+ccssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj "/CN=OSYR VM Test Authority"
+ccssl req -newkey rsa:2048 -nodes -keyout me.key -out me.csr -subj "/CN=VM TEST PERSON - 99999999R/serialNumber=IDCES-99999999R"
+printf 'extendedKeyUsage=clientAuth\nkeyUsage=digitalSignature\n' > $CC/me.ext
+ccssl x509 -req -in me.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out me.pem -days 1 -extfile me.ext
+(export P12PW=vm-p12-pw-41; ccssl pkcs12 -export -in me.pem -inkey me.key -certfile ca.pem -out me.p12 -passout env:P12PW)
+ccssl req -newkey rsa:2048 -nodes -keyout srv.key -out srv.csr -subj "/CN=127.0.0.1"
+printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > $CC/srv.ext
+ccssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out srv.pem -days 1 -extfile srv.ext
+cat > $CC/server.py <<'PY'
+import http.server, json, ssl, sys
+mode, port, log = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        c = self.connection.getpeercert()
+        cn = dict(x[0] for x in c["subject"]).get("commonName") if c else None
+        open(log, "a").write(json.dumps({"path": self.path, "cn": cn}) + "\n")
+        body = f"<html><head><title>hello {cn}</title></head><body>hello {cn}</body></html>".encode()
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(sys.argv[4] + "/srv.pem", sys.argv[4] + "/srv.key")
+ctx.verify_mode = ssl.CERT_REQUIRED if mode == "required" else ssl.CERT_OPTIONAL
+ctx.load_verify_locations(sys.argv[4] + "/ca.pem")
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
+srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+srv.serve_forever()
+PY
+cat > $CC/prompt_fake.py <<'PY'
+import json, os, socket, sys
+path, record, answer = sys.argv[1], sys.argv[2], sys.argv[3]
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(path); f = s.makefile("rwb")
+f.write(json.dumps({"token": os.environ["OSYR_VAULT_PROMPT_TOKEN"]}).encode() + b"\n"); f.flush()
+q = json.loads(f.readline()); open(record, "a").write(json.dumps(q) + "\n")
+key = q["choices"][0]["key"] if open(answer).read().strip() == "first" and q["choices"] else None
+f.write(json.dumps({"key": key}).encode() + b"\n"); f.flush()
+PY
+# (answers each prompt that shows, in a terminal: what the person types; the answers in CCPAIRS, never in argv)
+cctty() { python3 - "$@" <<'PYEOF'
+import json, os, pty, sys, time
+pairs, argv = json.loads(os.environ.pop("CCPAIRS")), sys.argv[1:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(argv[0], argv)
+out, end = b"", time.time() + 120
+while time.time() < end:
+    try:
+        b = os.read(fd, 1024)
+    except OSError:
+        break
+    if not b:
+        break
+    out += b
+    while pairs and pairs[0][0].encode() in out[-300:]:
+        time.sleep(0.1); os.write(fd, pairs.pop(0)[1].encode() + b"\n"); out += b"<<>>"
+os.waitpid(pid, 0)
+sys.stdout.write(out.decode(errors="replace"))
+PYEOF
+}
+cat /etc/ssl/certs/ca-certificates.crt $CC/ca.pem > $CC/bundle.crt && S mount --bind $CC/bundle.crt /etc/ssl/certs/ca-certificates.crt
+python3 $CC/server.py required 8771 $CC/required.jsonl $CC & CCS1=$!
+python3 $CC/server.py optional 8772 $CC/optional.jsonl $CC & CCS2=$!
+sleep 1
+export XDG_DATA_HOME=$CC/share
+CCM="vm master password 9"
+cog --help-all 2>&1 | grep -q -- --client-certificate-helper && pass bcc-cog-option || fail bcc-cog-option "cog without the patch 0002 (make cog-dirclean)"
+[ -x /usr/lib/osyr/osyr-vault-cert ] && pass bcc-helper-installed || fail bcc-helper-installed "no /usr/lib/osyr/osyr-vault-cert"
+[ "$(osyr passwords certificate import $CC/me.p12 --json | jcode)" = USER_ONLY ] && pass bcc-import-person-only || fail bcc-import-person-only "the assistant's way imported"
+r=$(CCPAIRS='[["file'"'"'s password", "not it"]]' cctty osyr passwords certificate import $CC/me.p12)
+echo "$r" | grep -q "not the certificate file's password" && pass bcc-wrong-password || fail bcc-wrong-password "$(echo "$r" | tail -c 200)"
+r=$(CCPAIRS="[[\"file's password\", \"vm-p12-pw-41\"], [\"New master password\", \"$CCM\"], [\"same again\", \"$CCM\"]]" cctty osyr passwords certificate import $CC/me.p12)
+echo "$r" | grep -q "Imported: VM TEST PERSON" && [ -f $CC/share/osyr/passwords/certificates.on ] && pass bcc-import || fail bcc-import "$(echo "$r" | tail -c 300)"
+! grep -rqs "vm-p12-pw-41" "$HOME/.local/state" "$HOME/.cache" $CC/share /run/user/$(id -u) && pass bcc-file-password-not-kept || fail bcc-file-password-not-kept "found"
+# Unlocked with a stand-in for the vault's window that presses the letter (the real window is checked below, with Esc)
+echo first > $CC/answer
+r=$(OSYR_TEST_PASSWORDS_PROMPT="[\"python3\", \"$CC/prompt_fake.py\", \"{sock}\", \"$CC/asked.jsonl\", \"$CC/answer\"]" \
+    CCPAIRS="[[\"Master password\", \"$CCM\"]]" cctty osyr passwords unlock)
+r=$(osyr browser open https://127.0.0.1:8771/yes --json 2>&1)
+[ "$(echo "$r" | wj 'd["data"]["title"]')" = "hello VM TEST PERSON - 99999999R" ] && grep -q '"/yes", "cn": "VM TEST PERSON' $CC/required.jsonl \
+    && pass bcc-yes-sends-certificate || fail bcc-yes-sends-certificate "$(echo "$r" | tail -c 300) $(cat $CC/required.jsonl 2>&1 | tail -2)"
+grep -q '"site": "127.0.0.1:8771"' $CC/asked.jsonl && ! grep -q PRIVATE $CC/asked.jsonl && pass bcc-window-names-site \
+    || fail bcc-window-names-site "$(tail -c 300 $CC/asked.jsonl 2>&1)"
+n=$(wc -l < $CC/asked.jsonl)
+osyr browser reload --json >/dev/null 2>&1; sleep 3
+[ "$(wc -l < $CC/asked.jsonl)" = "$n" ] && [ "$(grep -c '"cn": "VM TEST PERSON' $CC/required.jsonl)" -ge 2 ] && pass bcc-once-per-site-per-tab \
+    || fail bcc-once-per-site-per-tab "asked $(wc -l < $CC/asked.jsonl) times; $(tail -c 200 $CC/required.jsonl)"
+# Which process touches the key: the pages' process (in bubblewrap) does not see the vault's folder; the network
+# process (WebKit's, not sandboxed: it does the TLS) and cog do; nothing writes the key anywhere
+wp=$(pgrep -n WPEWebProcess)
+[ -n "$wp" ] && ls /proc/$wp/root/usr >/dev/null 2>&1 && ! ls /proc/$wp/root$CC/share/osyr >/dev/null 2>&1 \
+    && ! ls /proc/$wp/root$HOME/.local/share/osyr >/dev/null 2>&1 && pass bcc-page-process-no-vault \
+    || fail bcc-page-process-no-vault "pid=$wp $(ls /proc/$wp/root$CC/share 2>&1 | head -c 200)"
+pgrep -af 'bwrap.*WPEWebProcess' >/dev/null && pass bcc-page-process-sandboxed || echo "INFO bcc page process: $(pgrep -af WPEWebProcess | head -c 200)"
+kf=$(sed -n 5p $CC/me.key)
+ccwhere="$HOME/.local/state $HOME/.cache $HOME/.local/share/falken $CC/share /run/user/$(id -u)"
+! grep -rqsF -- "$kf" $ccwhere && pass bcc-key-never-written || fail bcc-key-never-written "$(grep -rlsF -- "$kf" $ccwhere | head -3)"
+pgrep -f osyr-vault-cert >/dev/null && fail bcc-helper-ends "$(pgrep -af osyr-vault-cert)" || pass bcc-helper-ends
+osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
+# The real window of the vault: floating, it names the site; Esc sends nothing and the page that only allows a
+# certificate loads without one
+osyr passwords lock >/dev/null 2>&1
+CCPAIRS="[[\"Master password\", \"$CCM\"]]" cctty osyr passwords unlock >/dev/null
+(osyr browser open https://127.0.0.1:8772/esc --json > $CC/esc.json 2>&1 &)
+i=0; while [ $i -lt 40 ] && ! swaymsg -t get_tree | grep -q '"app_id": "falken-passwords"'; do sleep 1; i=$((i+1)); done
+swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n, fl=False):
+    if n.get("app_id") == "falken-passwords": print("floating" if fl else "tiled")
+    for c in n.get("nodes", []): walk(c, fl)
+    for c in n.get("floating_nodes", []): walk(c, True)
+walk(json.load(sys.stdin))' | grep -qx floating && pass bcc-real-window-floats || fail bcc-real-window-floats "$(swaymsg -t get_tree | grep -o '"app_id": "[^"]*"' | tr '\n' ' ')"
+sleep 1; wtype -k Escape; sleep 4
+grep -q '"/esc", "cn": null' $CC/optional.jsonl && pass bcc-esc-sends-nothing || fail bcc-esc-sends-nothing "$(cat $CC/esc.json | tail -c 200) $(cat $CC/optional.jsonl 2>&1)"
+osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
+osyr passwords lock >/dev/null 2>&1
+grep -q '"event": "certificate"' "$HOME/.local/state/osyr/passwords.log" && ! grep -q "VM TEST PERSON\|127.0.0.1" "$HOME/.local/state/osyr/passwords.log" \
+    && pass bcc-log-fixed-words || fail bcc-log-fixed-words "$(tail -3 "$HOME/.local/state/osyr/passwords.log" 2>&1)"
+unset XDG_DATA_HOME
+kill $CCS1 $CCS2 2>/dev/null
+S umount /etc/ssl/certs/ca-certificates.crt
+grep -q "OSYR VM Test" /etc/ssl/certs/ca-certificates.crt 2>/dev/null && fail bcc-trust-restored "the test authority is still trusted" || pass bcc-trust-restored
+rm -rf $CC
+
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------
 idleargs() { tr '\0' ' ' < "/proc/$(pgrep -xn swayidle)/cmdline" 2>/dev/null; }
 echo "$(idleargs)" | grep -q 'timeout 1200 osyr-idle lock' && pass idle-default-20min || fail idle-default-20min "$(idleargs)"

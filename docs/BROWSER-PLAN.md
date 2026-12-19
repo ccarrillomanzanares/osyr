@@ -193,3 +193,28 @@ on addresses the person did not type (`shellguard.site_doubt`) stays: the Falken
   each cog's network process); iframes are not read (payment and captcha frames); what a page's own script does
   in its submit handler after the yes is not seen; the press heuristics (send, pay, delete words) are English,
   Spanish, French and German only.
+
+## 10. Digital certificates: sites that ask for one (19 Dec 2026, branch `browser-clientcert`)
+
+Asked by the owner on 19 Dec 2026: signing in with his personal certificate (a `.p12` from Windows) to public
+administration sites. Built as in [PASSWORDS-PLAN.md](PASSWORDS-PLAN.md) section 6, the security in
+[SECURITY.md](SECURITY.md) 13b: the certificate is kept in the password vault, cog asks the vault through a helper
+when a site asks (OSYR's patch `0002-launcher-client-certificate.patch`), and the person says yes in the vault's
+window, per site in each tab. Nothing the assistant reads changed: no browser tool, parameter, description or result;
+`osyr passwords certificate` is the person's (`USER_ONLY`). The one change the model can see is a new section of
+`help.md` ("Digital certificates"), which `osyr doc` lists as a topic.
+
+Needs cog rebuilt (`make cog-dirclean` before the image): the browser passes `--client-certificate-helper`, which an
+old cog refuses, so every tab would fail to start. WPE WebKit and glib-networking are not rebuilt; no package or
+option is added.
+
+**Changelog draft** (MINOR: a new command and a visible change of the browser):
+
+- changes: The browser can identify you to sites with your personal digital certificate (public administrations:
+  tax office, social security, regional governments). Bring it in once from its `.p12` or `.pfx` file with
+  `osyr passwords certificate import FILE` (its password is typed in the terminal and never kept); it is kept in your
+  password vault. When a site asks for it, a window of the vault names the site and your certificate: press the
+  letter shown to send it, Esc to send nothing. The assistant cannot import, list or send it. `osyr passwords
+  certificate list` and `remove` manage them.
+- fixes: A site that asks for a certificate without requiring one now loads (it never did: the browser cancelled
+  the page).

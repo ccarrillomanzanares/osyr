@@ -14,6 +14,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/net.py
@@ -164,6 +165,8 @@ The vault ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) is bu
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | terminal-only input, memory that cannot be dumped |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import and export (KeePass `.kdbx`, browser CSV) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | tells screenshot tools whether a password may be on screen now |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | reads a personal certificate's `.p12` / `.pfx` file (OpenSSL through `ctypes`) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | the browser's certificate helper, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
 
 The vault is an ordinary **age** file: on any computer, `age -d vault.age` with the master password opens it, so the
 person is never locked into OSYR. `osyr passwords unlock` (typed in a terminal) opens it and starts
@@ -183,6 +186,29 @@ The vault asks the page's web extension for the form, then opens its own window
 person pressing a letter fills; the password goes straight to the extension, and only on a page whose origin is
 exactly the entry's and only in the main frame. `onscreen.py` then makes screenshot tools refuse while a filled page
 may still show the password.
+
+**Personal certificates.** Some sites (public administrations, mostly) identify a person by a certificate during the
+TLS handshake instead of a password. The vault keeps those too, in a `certificates` list beside the passwords in the
+same encrypted file, and the browser asks for one only through the vault's window:
+
+1. `osyr passwords certificate import FILE` (the person's own: `USER_ONLY` for the assistant, like every passwords
+   command it may not run) reads the file with `pkcs12.py`. The file's password is typed in the terminal
+   (`secure.read_secret`) and never kept: what is kept is the certificate, the authorities that issued it (in
+   order) and the key as unencrypted PKCS#8 PEM, inside the age file. An expired certificate, a wrong password or a
+   file without its key is refused in plain words. Old Windows exports (RC2-40) need OpenSSL's `legacy` provider,
+   which `pkcs12.py` loads. `vault.py` keeps an empty marker, `certificates.on`, beside the vault while it holds one,
+   so that the browser knows whether to ask at all while the vault is locked.
+2. When a site asks for a certificate, the tab's engine (cog, with OSYR's patch; see [[falken-apps]]) starts
+   `osyr-vault-cert` and writes the host, port and page on its standard input. `certhelper.py` answers `NO` at once
+   when there is no marker; opens the window that asks for the master password when the vault is locked; then sends
+   `{"op": "certificate"}` to the vault.
+3. `daemon.py` answers that request only when the process asking is the system's Python whose parent is the
+   engine of one of the browser's tabs (`cert_helper_tab`: its pid and start time in `tabs.json`, its program cog).
+   It asks the person in its window (`prompt.py`'s `show_certificate`: the site, the page, each certificate with a
+   random letter; Esc sends nothing; expired ones are shown but not offered). After a letter, and only then, it
+   answers the PEM, which the helper writes to the engine and nothing else. `passwords.log` gets fixed words only.
+
+`list` and `status`, the two vault answers the assistant may read, are unchanged: they count and list passwords only.
 
 ## Archives and PDF forms {#archive-pdf}
 

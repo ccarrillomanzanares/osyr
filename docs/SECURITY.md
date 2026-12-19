@@ -1497,6 +1497,66 @@ autofill's JavaScript has not yet been run in a real WebKit (the plan lists what
 program in the box reaches the session's Wayland socket, so it too can capture the screen or read the clipboard;
 sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied yet (the plan says what it needs).
 
+### 13b. Personal digital certificates (19 Dec 2026, branch `browser-clientcert`)
+
+Design in [`PASSWORDS-PLAN.md`](PASSWORDS-PLAN.md), section 6. Some sites (public administrations, mostly) identify a
+person by a certificate in the TLS handshake (client authentication). The person brings in their `.p12` / `.pfx`
+once; the browser sends it to a site only after the person's yes in the vault's window.
+
+**Where the key is, at every moment.**
+- **The `.p12` file and its password.** The person types the password in a terminal (`osyr passwords certificate
+  import FILE`, `USER_ONLY` for the assistant, whose commands have no terminal); it is held in a bytearray, copied
+  into a NUL-terminated buffer for OpenSSL, and both are zeroed after the file is read. It is never kept, never on
+  a command line, never logged. The file itself is not changed or copied.
+- **At rest:** the certificate, its issuers and the private key (unencrypted PKCS#8 PEM) are a `certificates` list
+  inside the vault's age file (scrypt and ChaCha20-Poly1305 under the master password, 0600 in a 0700 folder the
+  assistant and the box never see), per person. The only thing outside it is an empty marker,
+  `certificates.on`, beside the vault (0600): it says the person has a certificate, nothing else. Sync never carries
+  the vault. The vault file is in the person's backups (`osyr backup`), encrypted twice (age, then the backup's own
+  key), as it always was; an `age` export copies it; KeePass and CSV exports leave the certificates out and say so.
+- **In memory, while used:** the vault's process (not dumpable) decrypts the vault for each request. After the
+  person's letter it hands the PEM to `osyr-vault-cert`, the helper the tab's engine started, which writes it to the
+  engine's pipe; the helper makes itself not dumpable once it has the answer, and ends. cog parses it
+  (`g_tls_certificate_new_from_pem`), wipes its own buffer, and hands WebKit the certificate; WebKit sends it to its
+  **network process**, which does the TLS. From then on the key is in the memory of that tab's cog and network
+  process until the tab closes. Python and GLib make copies that cannot be zeroed (a `str` of the PEM in the vault and
+  the helper; GLib's parsed copy of the key PEM, freed without wiping).
+- **Never:** on disk outside the vault, in a log (`passwords.log` has fixed words: `certificate`, or
+  `certificate_refused` and a code; never a site or a name), in a problem report (`passwords.log` is in
+  `NEVER_SENT_LOGS`; the vault's folder is not collected), in the chat or anything the assistant reads.
+
+**Who can ask for it.** Only the browser's engine, through the vault. The vault answers `certificate` only when the
+process asking is the system's Python, running `osyr-vault-cert`, whose parent is the cog of one of the browser's
+tabs (its pid and start time in `tabs.json`, its program `/usr/bin/cog`): cog starts no other Python program. Even
+then, only after the person presses the random letter in the vault's own window (a terminal window of its own,
+`falken-passwords`: a page cannot draw over it, the assistant's typing tool refuses while it is up, keys pressed in
+its first half second do not count). Esc, any other key, a closed window or 60 seconds send nothing. The window names
+the host that asks, as the engine connected to it, which a page cannot change, and the site of the page open. Never
+over `http://`: a client certificate exists only inside TLS. A proxy that asks gets none.
+
+**What the pages' process can and cannot do.** The web process runs in WebKit's bubblewrap sandbox, where the
+vault's folder and `$XDG_RUNTIME_DIR/osyr` are not mounted: it cannot read the vault, reach its socket or the helper,
+or see the key (WebKit asks for client certificates between its network process and cog; the page's process is not
+in that path). A page **can** make the tab ask: by loading anything from a server that asks for a certificate. Then
+the person sees the window, with that server's name; saying no costs nothing, and the tab does not ask again for that
+server. A hostile page can therefore show the window again only by naming other servers, one window at a time.
+
+**What a site learns.** Sending a certificate tells the site who the person is: the name and ID number in it, and that
+this browser holds it (the TLS handshake proves the key). That is why it is the person's yes, each time a tab meets a
+site; never automatic, never remembered across tabs or after the tab closes. A site that only asks, without the
+person's yes, learns nothing: the handshake goes on without a certificate.
+
+**Choices made.** Per site and port per tab: after a yes, the same tab sends it again to that host and port without
+asking (new connections of the same visit), and never to another host; after a no, it does not ask again in that
+tab. A new tab asks again. The vault locking later (10 minutes, the screen lock) does not take the certificate
+back from a tab that already has it, just as it does not sign the person out of a site; closing the tab does.
+
+**Limits.** A program running as the person outside the box can do what the person can (as for the vault: read the
+screen while the window shows, start its own cog under the person's session and wait for a yes); Yama
+(`ptrace_scope = 1`) keeps the person's other programs out of the memory of cog and of its network process. The
+network process is not sandboxed by WebKit (it never runs a page's code). The prompt's "page" is the tab's address
+when the request came; a request from a frame or a resource of another site names that other host as the one asking.
+
 ### 14. The running system's settings (13 Dec 2026, released in v0.59.0)
 
 Written from [SECURITY-PLAN.md](SECURITY-PLAN.md) 4.2 to 4.8. These are the cheap settings: no new program, no new
