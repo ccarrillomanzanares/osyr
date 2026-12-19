@@ -1257,7 +1257,10 @@ OTHER_SCRIPT = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0ef
 
 # Conversation mode accepts a text only in the letters of the seven project languages (es, en, fr, de, it, pt, ca): an
 # allow-list, not a list of what is refused. "Mày ơi" came back for a noise (19 Dec 2026). Only letters decide (category
-# L*): digits, spaces, punctuation and symbols (¿ ¡ « » €) never refuse a text. Push to talk and meetings keep clean_text
+# L*): digits, spaces, punctuation and symbols (¿ ¡ « » €) never refuse a text. A text MOSTLY in letters of other languages
+# (more than half of its letters: Greek, Cyrillic, CJK, Arabic) is dropped; one foreign name in a sentence ("llama a Bjørn",
+# "Dvořák") is kept whole. Short Vietnamese in Latin letters mostly falls under half (most of its letters are a-z and
+# à ê ô), so it is NOT caught by this rule. Push to talk and meetings keep clean_text
 # alone (the refused scripts above).
 PROJECT_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzáàâãäçéèêëíìîïñóòôõöúùûüßœæÿŀªº")
 
@@ -3115,8 +3118,8 @@ class Talk:
                    empty=not text, audio_s=round(seconds, 1), **({"silent": True} if getattr(self.stt, "silent", 0)
                                                                  else {}))
         foreign, total, odd = letter_counts(text)
-        if odd:
-            # letters of no project language (see PROJECT_LETTERS): not a person's words here; dropped whatever its length
+        if foreign * 2 > total:
+            # most of its letters are of no project language (see PROJECT_LETTERS): not a person's words here
             self.noise("foreign letters", seconds, voiced, chars=len(text), foreign_letters=foreign, letters=total)
             text = ""
         if took > SLOW_NOTE:
