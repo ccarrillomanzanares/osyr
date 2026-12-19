@@ -348,7 +348,7 @@ def main():
     check("osyr-tool-says-nothing-of-the-applications", "notes" not in desc and "<text>" not in text_field, desc[-300:])
     # The answer follows the language of the user's latest message, not the configured one (19 Dec 2026)
     check("system-prompt-answers-in-the-latest-message-language",
-          "Answer briefly, in the language of the user's latest message" in chat.SYSTEM,
+          "Answer briefly, in the language of the user's latest message; if that message shows no language (a number, a name, 'ok'), keep the language of the conversation;" in chat.SYSTEM,
           chat.SYSTEM[:300])
     # The chat knows no application: the tools it names come from what the applications declare
     rest = chat.SYSTEM
