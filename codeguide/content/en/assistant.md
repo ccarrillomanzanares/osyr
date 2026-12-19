@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: 7e7ea7d9
+commit: df828ce9
 ---
 
 ## Why this piece exists {#why}
@@ -197,6 +197,8 @@ the action needs a "yes". Who is asked and when is explained in [[guards]] and [
 - **Per-provider filtering.** `Agent.kept_here` replaces what an application answered with a short "stays on your
   computer" line, unless you allowed that provider to read that application in this conversation.
 - **Extras**: a note while a call rings (`RINGING_NOTE`), and after a handover the second model's view.
+
+The fixed text tells the model to answer in the language of the user's latest message, and to keep the conversation's language when that message shows none (a number, a name, "ok"); it no longer says "in the user's language" (the configured one).
 
 ### Memory {#memory}
 

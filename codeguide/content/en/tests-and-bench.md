@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 7e7ea7d9
+commit: df828ce9
 ---
 
 ## Why this piece exists {#why}
@@ -184,6 +184,8 @@ the families and their variants (`interval`). Comparing two runs goes variant by
 by language, and `--gate` exits with 3 when a language is worse for certain: the owner's rule for any training.
 Conversations are saved compressed ({{file:bench/runfiles.py}} reads both the old and new spelling;
 {{file:scripts/bench-gzip-runs.py}} compresses old folders and checks each copy before it deletes the original).
+
+After the hands-on trial of 18-19 December, 21 families for new kinds of task were added (design and reasons in `docs/USE-TRIAL-FAMILIES.md`), and `bench/verify.py` gained two checks: `document NAME last WORDS` (the last paragraph or heading with text has the words) and `sheet NAME total V from cells` (the total is a formula over cells, not typed); a number of digits alone matches with spaces, dots and dashes between the digits left out.
 
 ### Proving the benchmark itself {#proof}
 

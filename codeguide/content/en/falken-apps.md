@@ -14,7 +14,7 @@ files:
   - package/drawio/
   - package/falken-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
-commit: 9e5630e4
+commit: df828ce9
 ---
 
 ## Why this piece exists {#why}
@@ -181,6 +181,8 @@ Three commands are for the person alone: `osyr mail account` (it asks for a pass
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) asks its questions in the person's language, in all seven (`T`); the yes letter is the local one (`s`, `o`, `j`, `y`) and `y` always works. The mail server's own error messages stay in English. In Documents, `documents.new` from a note starts the document with the note's own title line when the note has one (`'# '`), and lists the numbered parts in its answer (`part_numbers`, up to 40 parts), so a later change names the right part. When a rewritten part of a document or a note keeps at most a quarter of the old part's words (`lost_words`), the answer adds one hint saying how to undo it. Sheets' advice for adding up only some rows (no `SUMIF`): a column of `IF(...)` and a `SUM` of it.
 
 Small answers were made plainer: listing mail says ", none unread" when nothing is unread; Sheets' undo names the cells that are errors in the restored sheet (up to 10, then "and N more"); and Agenda reads a bare month ("december", "diciembre de 2026") as the end of a repetition on that month's last day (`month_end`).
+
+Agenda's `find_event` (`agenda_app.py`) acts on an appointment only when **all** the words of the request are in its title; day and time words ("the dinner with Ana on Friday") are not title words, and a day said that way is read as the day. When only some words match, nothing is changed or deleted: the answer is `NOT_FOUND` with the closest appointments in `next`. Mail's `find` stops after the newest `MAX_FIND_SCAN` (3,000) mails of a folder and says so, naming the folders, without suggesting "another date"; the mail list says how many mails of the whole folder are unread when that differs from the ones listed (so ", none unread" can no longer hide an older unread mail).
 
 How these capabilities become the assistant's tools in a chat turn is in [[assistant]]; what the window's yes/no does is
 there too. This chapter stops at the host's answer.
