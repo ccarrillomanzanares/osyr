@@ -77,25 +77,25 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 <div class="row g"><span class="who">Pilot 5</span><span class="track z"><span class="bar b4" style="margin-left:33.3%;width:63.3%"></span></span><span class="val">+9.5<small> points</small></span></div></li>
 </ol>
 <div class="key"><span><span class="sw b4"></span>fine-tuned ahead of the base</span><span><span class="sw b35"></span>fine-tuned behind the base</span></div>
-<figcaption class="small" style="margin-top:.5rem">Gain of the fine-tuned 4B over the base 4B on held-out tasks, by pilot. The thin vertical line is zero; the scale runs from &minus;5 to +10 points, the gate. The values are in the table below. Pilots 1 and 2 were measured on smaller held-out sets than pilots 3 to 5, so they are not strictly comparable with them.</figcaption>
+<figcaption class="small" style="margin-top:.5rem">Gain of the fine-tuned 4B over the base 4B on held-out tasks, by pilot. The thin vertical line is zero; the scale runs from &minus;5 to +10 points, the gate. The values are in the table below. Pilots 1 and 2 count held-out tasks only; pilots 3 to 5 count all held-out kinds, and the task sets changed between pilots. The line shows a trend, not like-for-like steps. On the 300 tasks alone, pilot 3 gained +5.</figcaption>
 </figure>
 <div class="tw m"><table>
 <caption>Held-out tasks, base 4B against the fine-tuned 4B, by pilot (December 2026).</caption>
 <tr><th scope="col">Pilot</th><th scope="col">Held-out tasks passed, base &rarr; fine-tuned</th><th scope="col">Gain, in points</th><th scope="col">Gate (+10)</th></tr>
 <tr><th scope="row">1 (6 Dec)</th><td class="l">66.7 % &rarr; 66.0 % (100 tasks, 3 runs)</td><td>&minus;0.7 (&minus;9.0 to +8.0)</td><td class="l">not passed</td></tr>
-<tr><th scope="row">2 (10 Dec)</th><td class="l">202 &rarr; 187 of 300 (67 % &rarr; 62 %)</td><td>&minus;5</td><td class="l">not passed; stopped early. It had learned <code>crontab -e</code>, which opens an editor and hangs</td></tr>
+<tr><th scope="row">2 (10 Dec)</th><td class="l">202 &rarr; 187 of 300 (67 % &rarr; 62 %)</td><td>&minus;5</td><td class="l">not passed; stopped early. It ran <code>crontab -e</code> (opens an editor and hangs). This was the base model's habit, made stronger by the training (22 &rarr; 91 calls); the teacher data never used it</td></tr>
 <tr><th scope="row">3 (11 Dec)</th><td class="l">213 &rarr; 228 of 300</td><td>+2.2 (&minus;3.5 to +8.2)</td><td class="l">not passed</td></tr>
-<tr><th scope="row">4 (11 Dec)</th><td class="l">204 &rarr; 226 of 300</td><td>+7.2 (+2.3 to +12.3)</td><td class="l">not passed; first time above zero</td></tr>
+<tr><th scope="row">4 (11 Dec)</th><td class="l">204 &rarr; 226 of 300</td><td>+7.2 (+2.3 to +12.3)</td><td class="l">not passed; first time the whole interval is above zero</td></tr>
 <tr><th scope="row">5 (12 Dec)</th><td class="l">202 &rarr; 230 of 300</td><td>+9.5 (+6.2 to +13.2)</td><td class="l">not passed, by half a point</td></tr>
 </table></div>
-<p class="small" style="margin-top:.5rem">From pilot 3 the gain is over all held-out kinds of task (the 300 tasks are one part of them); the brackets are 95 % intervals. Pilot 1's tasks were few, so its interval is wide.</p>
+<p class="small" style="margin-top:.5rem">Pilots 1 and 2 count held-out tasks only; pilots 3 to 5 count all held-out kinds, and the task sets changed between pilots. The line shows a trend, not like-for-like steps. On the 300 tasks alone, pilot 3 gained +5. The brackets are 95 % intervals.</p>
 
 <h2>What we learned along the way</h2>
 <ul class="what">
 <li><b>Early rounds made easy tasks worse.</b> On tasks the base 4B nearly always solves (it passes 90 % or more), pilots 3 and 4 lost 11.1 and 10.3 points. In pilot 5 that loss was gone (+0.8).</li>
-<li><b>The gain is in the middle.</b> On tasks the base solves only sometimes (10 to 90 %), the gain went from +3.4 in pilot 3 to +11.1 in pilot 4 and +15.0 in pilot 5. About a quarter of the held-out tasks (in pilot 5) are failed by both models, so no training moves them.</li>
-<li><b>The gain exists only at temperature 0.</b> At temperature 0 (always the same answer) the fine-tuned 4B passed 58.7 % of a held-out sample; at 0.8, the default sampling of the engine OSYR runs on, 42.2 %, level with the base at 42.3 %. That is why OSYR ships with its assistant at temperature 0.</li>
-<li><b>It is level with its teacher.</b> On exam 6, held-out tasks, the 4B scored 69.8 % and the 35B it learned from 71.0 % (section below).</li>
+<li><b>The gain is in the middle.</b> On tasks the base solves only sometimes (10 to 90 %), the gain went from +3.4 in pilot 3 (within the margin of error, &minus;6.7 to +12.8) to +11.1 in pilot 4 and +15.0 in pilot 5. About a quarter of the held-out tasks (in pilot 5) are failed by both models; the log traces some of them to faults in OSYR's own command list or hints, not in the model.</li>
+<li><b>The gain was measured at temperature 0 and lost at 0.8.</b> At temperature 0 (always the same answer) the fine-tuned 4B passed 58.7 % of a held-out sample; at 0.8, the default sampling of the engine OSYR runs on, 42.2 %, level with the base at 42.3 % (pilot 5's model, one run, 892 tasks; temperatures in between not measured). Since v0.58.0 OSYR runs its assistant at temperature 0, the setting the gain was measured at.</li>
+<li><b>It is level with its teacher.</b> On exam 6, held-out tasks, the 4B scored 69.8 % and the 35B it learned from 71.0 % (section below); difference +1.2 (&minus;3.7 to +6.1). On kinds added after training the 35B was clearly ahead (+14.9).</li>
 <li><b>They fail differently.</b> The 35B fails more often by not calling a tool at all, answering from memory: 55 % of its failures, against 12 % for the 4B.</li>
 </ul>
 
@@ -161,7 +161,7 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 <h2>How the exam is run</h2>
 <p>Thousands of requests, written in seven languages, are given to the model as a person would write them. Each is run on a test machine, and a program then checks the state of that machine and the answer against what the task asks for. Both models ran at temperature 0 (always the same answer) on the same tasks. The full account, with every number, is in the <a href="https://github.com/ccarrillomanzanares/osyr/blob/main/docs/TRAINING-LOG.md">training log</a>; the <a href="/osyr/code/">code guide</a> explains how OSYR is built.</p>
 
-<h2>Used like a person would (19 December 2026)</h2>
+<h2>Used like a person would (18&ndash;19 December 2026)</h2>
 <p>Exams use made-up tasks. So we also used OSYR the way a person would, on a 2014 laptop, one application at a time, with the same set of everyday tasks for each application. Each task counts as worked, worked with effort, failed, or not tried.</p>
 <div class="tw m"><table>
 <caption>Tasks by outcome: worked / with effort / failed / not tried.</caption>
@@ -171,7 +171,7 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 <tr><th scope="row">Office (14)</th><td>5 / 3 / 2 / 3</td><td>4 / 1 / 5 / 4</td></tr>
 <tr><th scope="row">Mail (11, read only)</th><td>3 / 5 / 3 (none left untried)</td><td>not tried</td></tr>
 </table></div>
-<p class="small" style="margin-top:.5rem">The limits: a small sample; the 4B had at most 45 minutes for each application, so "not tried" means it ran out of time, not that it failed; and the 4B was served from a server for the trial, so its speed is not the laptop's. For Notes the 35B row has one task not judged.</p>
+<p class="small" style="margin-top:.5rem">The limits: a small sample; the 4B had at most 45 minutes for each application, so "not tried" means it ran out of time, not that it failed; and the 4B was served from a server for the trial, so its speed is not the laptop's. For Notes the 35B row has one task not judged, and one Office task is not in the 35B's counts (they add to 13 of 14). The 35B was allowed one rephrase; the 4B was not.</p>
 <p style="margin-top:.8rem">What the small model still does wrong:</p>
 <ul class="what">
 <li><b>It changes or overwrites what was there and says it is done.</b> Asked to remove one occurrence of a repeating event, it removed the whole series; asked to join two notes, it overwrote another.</li>
@@ -183,8 +183,8 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 <ul class="what">
 <li><b>The target stops moving.</b> The OS version, v0.65.0, is frozen, so the next training round learns against a fixed system.</li>
 <li><b>Each failure of the hands-on trial becomes exam tasks</b> of several steps, so that the exam sees what a person saw.</li>
-<li><b>One more training round, judged twice:</b> on the exam, and on the same hands-on trial again.</li>
-<li><b>A measurement of how much the model still needs the command list</b> it is given at the start of every conversation.</li>
+<li><b>Planned, not yet decided: one more training round, judged twice:</b> on the exam, and on the same hands-on trial again.</li>
+<li><b>Planned, not yet decided: a measurement of how much the model still needs the command list</b> it is given at the start of every conversation.</li>
 </ul>
 
 <a class="back" href="/osyr/">← back to OSYR</a> &nbsp; <a class="back" href="/osyr/about.html">What OSYR does →</a>
