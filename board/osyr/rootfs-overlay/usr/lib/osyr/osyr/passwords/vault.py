@@ -5,9 +5,18 @@
     ~/.local/share/osyr/passwords/vault.age.old  the version before the last change
     ~/.local/share/osyr/passwords/vault.lock     taken (flock) by whoever reads and writes the file
 
-Inside, JSON: {"version": 1, "entries": [entry, ...]}, each entry
+Inside, JSON: {"version": 1, "entries": [entry, ...], "certificates": [certificate, ...]}, each entry
     {"id", "site" (a name to show), "origin" ("https://host[:port]", the only page it is filled on; "" for none),
      "user", "password", "notes", "otp", "group", "created", "changed"}
+and each certificate (a personal digital certificate, from a .p12 file: docs/PASSWORDS-PLAN.md, section 6)
+    {"id", "name", "serial_number", "issuer", "issuer_organization", "not_before", "not_after", "sha256",
+     "client_auth", "certificate" (PEM), "chain" ([PEM, ...]: the authorities that issued it, in order), "key" (PEM,
+     unencrypted PKCS#8: the file around it is the encryption), "added"}
+"certificates" is left out until the first one is added (a vault without it reads as before, and an older OSYR
+keeps it as it is: it rewrites the whole content).
+
+    ~/.local/share/osyr/passwords/certificates.on   empty; there while the vault holds a certificate, so that the
+                                                  browser asks the person only then, with the vault locked or not
 
 Who holds the key: `Session` (the file key and the header of age's file; see agefile.py). The command line makes
 one from the master password typed in its terminal; the vault's own process (daemon.py) keeps one while unlocked.
@@ -31,6 +40,8 @@ GEN_MIN, GEN_MAX = 8, 128
 FIELD_MAX = 4096         # characters of a site, user, password or otp
 NOTES_MAX = 64 * 1024
 ENTRIES_MAX = 20000
+CERTIFICATES_MAX = 50
+PEM_MAX = 64 * 1024      # characters of a certificate's or a key's PEM
 
 
 class VaultError(Exception):
@@ -379,3 +390,96 @@ def generate(length=GEN_LENGTH, symbols=True):
         p = "".join(secrets.choice(alphabet) for _ in range(length))
         if all(any(c in cls for c in p) for cls in classes):
             return p
+
+
+# --- Personal certificates (docs/PASSWORDS-PLAN.md, section 6) ---------------------------------------------------
+
+def certificates(content):
+    """The vault's certificates (a list, [] when there are none)."""
+    found = content.get("certificates")
+    return [c for c in found if isinstance(c, dict) and c.get("id")] if isinstance(found, list) else []
+
+
+def new_certificate(cert_pem, chain, key_pem, facts):
+    """An entry from a certificate read from a .p12 (pkcs12.read): its PEMs and its public facts."""
+    if not isinstance(chain, list) or len(chain) > 10:
+        raise VaultError("BAD_ENTRY", "Too many authorities in the certificate's chain.")
+    for pem in [cert_pem, key_pem] + chain:
+        if not isinstance(pem, str) or not pem.startswith("-----BEGIN ") or len(pem) > PEM_MAX or "\x00" in pem:
+            raise VaultError("BAD_ENTRY", "The certificate cannot be read.")
+    if "PRIVATE KEY-----" not in key_pem or "ENCRYPTED" in key_pem.split("\n", 1)[0]:
+        raise VaultError("BAD_ENTRY", "The certificate's key cannot be read.")
+    f = facts if isinstance(facts, dict) else {}
+    sha = str(f.get("sha256") or "")
+    if len(sha) != 64:
+        raise VaultError("BAD_ENTRY", "The certificate cannot be read.")
+    return {"id": sha[:12], "name": clean(f.get("name"), 400), "serial_number": clean(f.get("serial_number"), 200),
+            "issuer": clean(f.get("issuer"), 400), "issuer_organization": clean(f.get("issuer_organization"), 400),
+            "not_before": clean(f.get("not_before"), 40), "not_after": clean(f.get("not_after"), 40), "sha256": sha,
+            "client_auth": bool(f.get("client_auth")), "certificate": cert_pem, "chain": list(chain), "key": key_pem,
+            "added": now()}
+
+
+def public_certificate(c, now_utc=None):
+    """What may be shown about a certificate: never its key (nor its PEMs)."""
+    state = "valid"
+    t = now_utc or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if c.get("not_after") and c["not_after"] < t:
+        state = "expired"
+    elif c.get("not_before") and c["not_before"] > t:
+        state = "not_yet"
+    return {"id": c["id"], "name": c.get("name", ""), "serial_number": c.get("serial_number", ""),
+            "issuer": c.get("issuer", ""), "not_before": c.get("not_before", ""), "not_after": c.get("not_after", ""),
+            "client_auth": bool(c.get("client_auth")), "state": state}
+
+
+def add_certificate(content, c):
+    have = certificates(content)
+    if any(x.get("sha256") == c["sha256"] for x in have):
+        raise VaultError("CERTIFICATE_EXISTS", "That certificate is in the vault already.")
+    if len(have) >= CERTIFICATES_MAX:
+        raise VaultError("BAD_ENTRY", "The vault has as many certificates as it keeps.")
+    content["certificates"] = have + [c]
+    return c
+
+
+def remove_certificate(content, cid):
+    have = certificates(content)
+    for i, c in enumerate(have):
+        if c["id"] == str(cid or ""):
+            gone = have.pop(i)
+            content["certificates"] = have
+            return gone
+    raise VaultError("NOT_FOUND", "No certificate has that id: osyr passwords certificate list.")
+
+
+def certificate_pem(c):
+    """What the browser's engine is given for a certificate the person allowed: the certificate, the authorities
+    that issued it (in order) and the key, PEM, in a bytearray the caller zeroes."""
+    return bytearray("".join([c["certificate"]] + list(c.get("chain") or []) + [c["key"]]).encode("ascii"))
+
+
+def certificates_marker():
+    return os.path.join(folder(), "certificates.on")
+
+
+def has_certificates():
+    """Whether the vault holds a certificate, without opening it (the marker certificates.on)."""
+    try:
+        st = os.lstat(certificates_marker())
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid()
+
+
+def note_certificates(content):
+    """The marker follows the vault: there while it holds a certificate, gone when it holds none. Never fails."""
+    try:
+        if certificates(content):
+            if not has_certificates():
+                fd = os.open(certificates_marker(), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                os.close(fd)
+        else:
+            os.unlink(certificates_marker())
+    except OSError:
+        pass

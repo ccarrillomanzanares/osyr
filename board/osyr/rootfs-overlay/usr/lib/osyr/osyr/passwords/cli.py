@@ -14,8 +14,12 @@
     osyr passwords import FILE             a browser's CSV, or a KeePass file (.kdbx)
     osyr passwords export FILE [--format kdbx|age|csv] [--plain]   encrypted unless --plain
     osyr passwords change-master
+    osyr passwords certificate import FILE  a personal digital certificate (.p12 / .pfx), its password typed here
+    osyr passwords certificate list         the certificates in the vault (never their keys)
+    osyr passwords certificate remove ID
 
-The assistant may run `list`, `generate`, `fill`, `lock`, `status` and `delete` (asked). Everything that shows or
+The assistant may run `list`, `generate`, `fill`, `lock`, `status` and `delete` (asked); `certificate` is the
+person's only (osyr-chat answers USER_ONLY for it, as for every other passwords command). Everything that shows or
 takes a password needs the terminal the person typed in: the assistant's commands have none (SECURITY.md layer 3),
 and osyr-chat refuses them before they start (USER_ONLY).
 """
@@ -210,7 +214,12 @@ def unlock(args):
         err = need_terminal("unlock")
         if err:
             return err
-        session, err = master_session(create=True)
+        if getattr(args, "for_certificate", False):
+            tty = secure.terminal()
+            secure.say(tty, "A website asks for your digital certificate. Type the vault's master password to choose "
+                            "whether to send it (Enter alone: not now).\n")
+            os.close(tty)
+        session, err = master_session(create=not getattr(args, "for_certificate", False))
         if err:
             return err
         try:
@@ -596,17 +605,22 @@ def export(args):
                     ossl.zero(pw)
             else:
                 return fail("USAGE", "The formats are kdbx, age and csv.")
+            certs = len(vault.certificates(content))
             content = None
         fd = os.open(args.file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
         if isinstance(data, bytearray):
             ossl.zero(data)
+        left_out = "" if fmt == "age" or not certs else (
+            f" Your {certs} digital certificate{'s are' if certs > 1 else ' is'} not in it: only an age export (a copy "
+            "of the vault) keeps them.")
         return Result(data={"file": args.file, "format": fmt},
                       text={"age": f"Written {args.file}: a copy of the vault (age; it opens with the master "
                                    "password).",
                             "kdbx": f"Written {args.file} (KeePass KDBX 4, with the password you chose).",
-                            "csv": f"Written {args.file} in plain text. Delete it as soon as it is used."}[fmt])
+                            "csv": f"Written {args.file} in plain text. Delete it as soon as it is used."}[fmt]
+                      + left_out)
     finally:
         session.close()
 
@@ -641,6 +655,98 @@ def change_master(args):
     return Result(data={"changed": True}, text="The master password is changed; the vault is locked.")
 
 
+# --- Personal certificates (docs/PASSWORDS-PLAN.md, section 6) ----------------------------------------------------
+
+EXPIRES_SOON_DAYS = 30
+
+
+def day(iso):
+    return str(iso or "")[:10] or "?"
+
+
+def cert_import(args):
+    """A .p12 / .pfx file into the vault: its password is typed here, once, and never kept; the certificate and its
+    key are kept in the vault (encrypted with the master password), as PEM."""
+    err = need_terminal("certificate import")
+    if err:
+        return err
+    data, err = read_input_file(args.file)
+    if err:
+        return err
+    from . import pkcs12
+    pw = secure.read_secret("The certificate file's password: ")
+    if pw is None:
+        return fail("USER_ONLY", TERMINAL_ONLY.format(what="certificate import"))
+    try:
+        cert = pkcs12.read(data, pw)
+    except pkcs12.Pkcs12Error as e:
+        return fail(e.code, e.hint)
+    except ossl.Unavailable:
+        return fail("NO_CRYPTO", "This system has no OpenSSL library to read the file.")
+    finally:
+        ossl.zero(pw)
+        data = None
+    try:
+        f = cert.facts
+        state = pkcs12.state(f)
+        if state == "expired":
+            return fail("CERTIFICATE_EXPIRED", f"This certificate expired on {day(f['not_after'])}: no site accepts it "
+                                               f"any more. Ask {f['issuer']} for a new one, and import that.",
+                        {"name": f["name"], "not_after": f["not_after"]})
+        if state == "not_yet":
+            return fail("CERTIFICATE_NOT_YET_VALID", f"This certificate is valid only from {day(f['not_before'])}: "
+                                                     "import it from that day.", {"not_before": f["not_before"]})
+        key = bytes(cert.key_pem).decode("ascii")
+        out = with_vault({"op": "certificate-add", "certificate": cert.cert_pem, "chain": cert.chain_pem,
+                          "key": key}, create=True)
+        key = None
+    finally:
+        cert.close()
+    if isinstance(out, Result):
+        return out
+    if not out.get("ok"):
+        return as_result(out)
+    c = out["certificate"]
+    notes = []
+    left = (time.mktime(time.strptime(day(c["not_after"]), "%Y-%m-%d")) - time.time()) / 86400 \
+        if c.get("not_after") else 999
+    if left < EXPIRES_SOON_DAYS:
+        notes.append(f"It expires in {max(0, int(left))} days: renew it soon.")
+    if not c.get("client_auth"):
+        notes.append("It does not say it is meant for identifying you to websites: some sites may refuse it.")
+    r = Result(data={"certificate": c},
+               text=f"Imported: {c['name']} (issued by {c['issuer']}), valid until {day(c['not_after'])}. When a "
+                    "site asks for it, OSYR asks you first, in a window of the vault: once for each site in each "
+                    "tab. " + " ".join(notes))
+    r.hint = f"{args.file} is still where it was (its password protects it). Keep it as your copy, or delete it."
+    return r
+
+
+def cert_list(args):
+    err = need_terminal("certificate list")
+    if err:
+        return err
+    out = with_vault({"op": "certificates"})
+    if isinstance(out, Result):
+        return out
+    certs = out.get("certificates") or []
+    lines = [f"{c['id']}  {c['name']}  (issued by {c['issuer']}; valid until {day(c['not_after'])}"
+             + (", EXPIRED" if c["state"] == "expired" else ", not valid yet" if c["state"] == "not_yet" else "")
+             + ")" for c in certs]
+    return as_result(out, lambda o: "\n".join(lines) if lines else "No certificates in the vault.")
+
+
+def cert_remove(args):
+    err = need_terminal("certificate remove")
+    if err:
+        return err
+    if not args.yes and not secure.confirm(f"Remove the certificate {args.id} from the vault?"):
+        return fail("CANCELLED", "Nothing removed.")
+    out = with_vault({"op": "certificate-remove", "id": args.id})
+    return as_result(out, lambda o: f"Removed: {o['certificate']['name']}. Tabs that already sent it keep it until "
+                                    "they close.")
+
+
 def hardened(fn):
     """Every passwords command runs with its memory not dumpable and not readable by the user's other programs:
     it may hold the master password, the file key or a password (secure.harden; no mlockall here)."""
@@ -656,6 +762,7 @@ def register(sub):
     s = p.add_subparsers(dest="action", required=True)
     u = s.add_parser("unlock", help="open the vault with its master password, typed here")
     u.add_argument("--fill", action="store_true", help="then fill the browser's sign-in form")
+    u.add_argument("--for-certificate", action="store_true", help=argparse_suppress())
     u.set_defaults(func=hardened(unlock))
     s.add_parser("lock", help="lock the vault now").set_defaults(func=hardened(lock))
     ff = s.add_parser("forget-fills", help="forget this session's fills (the browser is no longer marked)")
@@ -700,6 +807,16 @@ def register(sub):
     e.add_argument("--plain", action="store_true", help="write the passwords in plain text (CSV)")
     e.set_defaults(func=hardened(export))
     s.add_parser("change-master", help="change the master password").set_defaults(func=hardened(change_master))
+    ce = s.add_parser("certificate", help="your personal digital certificates (.p12), for sites that ask for one")
+    cs = ce.add_subparsers(dest="cert_action", required=True)
+    ci = cs.add_parser("import", help="import a .p12 / .pfx file; its password is typed here, once")
+    ci.add_argument("file")
+    ci.set_defaults(func=hardened(cert_import))
+    cs.add_parser("list", help="the certificates in the vault (never their keys)").set_defaults(func=hardened(cert_list))
+    cr = cs.add_parser("remove", help="remove a certificate by its id (see list)")
+    cr.add_argument("id")
+    cr.add_argument("--yes", action="store_true", help=argparse_suppress())
+    cr.set_defaults(func=hardened(cert_remove))
 
 
 def argparse_suppress():

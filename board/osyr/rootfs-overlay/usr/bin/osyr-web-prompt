@@ -3,7 +3,10 @@
 # Falken browser (osyr browser open: the same entry point as asking the assistant, or
 # a person running it in a terminal). Same look as the launcher (Super+D): osyr-menu, wmenu in the person's look.
 # From Ctrl+L, cog (its patch) gives this window's id (OSYR_WEB_TAB) and the page's real address, the engine's own
-# (OSYR_WEB_ADDRESS): the prompt shows that address, and what is typed opens in that tab. A page cannot reach this.
+# (OSYR_WEB_ADDRESS): the prompt's label says the site (and "(not secure)" for http), the whole address is the menu's
+# first item, given on its standard input, never on a command line (/proc/*/cmdline is readable by every process):
+# Enter opens the address again, Tab copies it into the input to edit, Shift+Enter opens exactly what was typed.
+# What is typed opens in that tab. A page cannot reach this.
 MENU="${OSYR_MENU:-/usr/lib/osyr/osyr-menu}"   # (the tests point it at a stand-in)
 label="Open or search:"
 case "${OSYR_WEB_TAB:-}" in
@@ -14,7 +17,7 @@ falken-browser.t[0-9]*)
 *) tab= ;;
 esac
 if [ -n "$tab" ]; then
-    # (the address as the engine has it, cleaned of anything that is not printable ASCII, cut in the middle past 150)
+    # (the address as the engine has it, cleaned of anything that is not printable ASCII)
     addr=$(printf '%s' "${OSYR_WEB_ADDRESS:-}" | LC_ALL=C tr -c '[:print:]' '?')
     case "$addr" in
     https://*) mark= ;;
@@ -22,12 +25,18 @@ if [ -n "$tab" ]; then
     "") mark= ;;
     *) mark="NOT A WEB PAGE " ;;
     esac
-    if [ "${#addr}" -gt 150 ]; then
-        addr="$(printf '%s' "$addr" | cut -c1-100)...$(printf '%s' "$addr" | tail -c 47)"
-    fi
-    [ -n "$addr" ] && label="$mark$addr   Open or search:"
+    # the site: the host of the address (no user name, no port, no path), cut from the left past 40 characters
+    site=${addr#*://}; site=${site%%/*}; site=${site%%\?*}; site=${site%%#*}; site=${site##*@}
+    case "$site" in \[*) site=${site%%]*}] ;; *) site=${site%%:*} ;; esac
+    [ "${#site}" -gt 40 ] && site="...$(printf '%s' "$site" | tail -c 37)"
+    case "$mark" in
+    "NOT SECURE ") label="$site (not secure)   Open or search:" ;;
+    "NOT A WEB PAGE ") label="NOT A WEB PAGE   Open or search:"; addr= ;;
+    *) [ -n "$site" ] && label="$site   Open or search:" ;;
+    esac
 fi
-q=$(printf '' | "$MENU" -p "$label") || exit 0
+q=$(printf '%s' "${addr:+$addr
+}" | "$MENU" -p "$label") || exit 0
 [ -n "$q" ] || exit 0
 # The window the person was in is the tab the page opens in (its number is not the assistant's to guess)
 [ -n "$tab" ] && python3 -I -c '
@@ -37,8 +46,10 @@ try:
     st = json.load(open(p))
     if any(isinstance(t, dict) and t.get("id") == sys.argv[1] for t in st["tabs"]):
         st["current"] = sys.argv[1]
-        tmp = p + ".prompt.tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        # (a name of its own, made here and nowhere else: the application writes tabs.json the same way, and
+        # has no lock to take)
+        tmp = "%s.%s.tmp" % (p, os.urandom(4).hex())
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "w") as fh:
             json.dump(st, fh)
         os.replace(tmp, p)

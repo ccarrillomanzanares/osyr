@@ -20,14 +20,27 @@ out of $XDG_RUNTIME_DIR/osyr) and answers only this user's programs (SO_PEERCRED
     {"op": "import", "entries": [...]}
     {"op": "fill", "tab": "t1"}                           autofill in the browser's tab, after the person's key
     {"op": "lock"}
+    {"op": "certificate-add", "certificate", "chain", "key"}   a personal certificate (osyr passwords certificate
+                                                          import, which read the .p12); answers its public facts
+    {"op": "certificates"}                                [{id, name, serial_number, issuer, dates, state}]: no key
+    {"op": "certificate-remove", "id"}
+    {"op": "certificate", "host", "port", "page"}         only from the browser's certificate helper (below)
 
 No answer ever carries a password, a one-time code, a note or a card number. Only `fill` sends a password
 anywhere: to the page's own web extension, through the browser's link, after the person pressed the key shown in
 a window of their own (prompt.py), and only into a page whose origin is exactly the entry's.
+
+The one answer that carries a secret is `certificate` (docs/PASSWORDS-PLAN.md, section 6): a site asked the
+browser for the person's certificate (TLS client authentication), the browser's engine (cog, OSYR's patch) started
+the certificate helper (osyr-vault-cert), and the helper asks here. It is answered only when the process asking is
+the system's Python whose parent is the engine of one of the browser's tabs (its pid and start time in tabs.json,
+its program cog), and only after the person pressed the key shown in the vault's window, which names the site that
+asks; it answers the certificate and its key as PEM, which the helper hands to that engine, and nothing else.
 """
 import json
 import os
 import secrets
+import shutil
 import signal
 import socket
 import stat
@@ -37,7 +50,7 @@ import sys
 import threading
 import time
 
-from . import secure, vault
+from . import ossl, secure, vault
 
 LOCK_MINUTES = 10
 LOCK_MINUTES_MAX = 240
@@ -46,7 +59,7 @@ PROMPT_WAIT = 60          # seconds the person has to press the key
 PAGE_WAIT = 5             # seconds for the page's answer
 DEPTH = 8                 # parents walked up from the prompt's process to the window it was started in
 KEYS = "ACDEFGHJKLMPRTUVWXZ"   # the letters a prompt asks for (not Y, N, Q, S, O, I, B: easy to press by habit)
-EVENTS = {"start", "lock", "fill", "fill_refused", "prompt_failed"}
+EVENTS = {"start", "lock", "fill", "fill_refused", "prompt_failed", "certificate", "certificate_refused"}
 LOG_MAX = 64 * 1024
 
 
@@ -232,6 +245,22 @@ class Browser:
         ids = [t.get("id") for t in st.get("tabs") or [] if isinstance(t, dict) and isinstance(t.get("id"), str)]
         return ids, st.get("current")
 
+    def tab_engines(self):
+        """[(tab, pid, start)] of the tabs' engines (cog), as the browser application wrote them in tabs.json."""
+        try:
+            with open(os.path.join(self.dir, "tabs.json"), encoding="utf-8") as fh:
+                st = json.load(fh)
+        except (OSError, ValueError):
+            return []
+        if not self.private() or not isinstance(st, dict):
+            return []
+        out = []
+        for t in st.get("tabs") or []:
+            if isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(t.get("pid"), int) \
+                    and not isinstance(t.get("pid"), bool) and isinstance(t.get("start"), int):
+                out.append((t["id"], t["pid"], t["start"]))
+        return out
+
     def link_ok(self, pid):
         """The process at the other end is the link: the system's Python (/proc/PID/exe), started exactly as the
         browser application starts it (python3 -I -B <the link's file>, which the system owns), and the one that
@@ -303,6 +332,89 @@ class Browser:
         return found[0][0]
 
 
+# --- Personal certificates: who may ask for one ------------------------------------------------------------------
+
+CERT_HELPER = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                           "osyr-vault-cert")
+COG_PROGRAM = "/usr/bin/cog"
+HOST_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789.-:[]")
+
+
+def cog_programs():
+    # (tests only: a stand-in engine, which is a Python program)
+    test = os.environ.get("OSYR_TEST_PASSWORDS_COG")
+    return {os.path.realpath(p) for p in ([test] if test else [COG_PROGRAM, shutil.which("cog") or COG_PROGRAM])}
+
+
+def cert_helper_tab(pid):
+    """The tab whose engine started the certificate helper at the other end of the socket (SO_PEERCRED), or None.
+    The helper is the system's Python (/proc/PID/exe), running osyr-vault-cert, and its parent is the engine of a
+    tab of the browser: that tab's pid and start time in tabs.json, and its program cog. The engine starts nothing
+    else that runs Python (its own children are WebKit's network process and, through bubblewrap, the pages')."""
+    if not pid or pid <= 1:
+        return None
+    try:
+        exe = os.path.realpath(f"/proc/{pid}/exe")
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            # (procname.own() pads the rewritten command line with zeros: the empty words at its end are not words)
+            argv = [a.decode("utf-8", "replace") for a in fh.read().rstrip(b"\0").split(b"\0")]
+    except OSError:
+        return None
+    pythons = {os.path.realpath(p) for p in ("/usr/bin/python3", sys.executable) if p}
+    helper = os.path.realpath(os.environ.get("OSYR_TEST_PASSWORDS_CERT_HELPER") or CERT_HELPER)
+    # (its command line: as the kernel started it from its #! line, or as procname.own() rewrote it)
+    named = [os.path.realpath(a) if a.startswith("/") else a for a in argv]
+    if exe not in pythons or not (named == [helper] or named[1:] in (["-I", helper], ["-I", "-B", helper])):
+        return None
+    ppid = parent(pid)
+    if not ppid or ppid <= 1:
+        return None
+    try:
+        engine = os.path.realpath(f"/proc/{ppid}/exe")
+    except OSError:
+        return None
+    if engine not in cog_programs():
+        return None
+    for tab, tpid, tstart in Browser().tab_engines():
+        if tpid == ppid and start_time(ppid) == tstart:
+            return tab
+    return None
+
+
+SITE_MAX = 100   # a longer name is refused, never shown cut (no window: nothing is sent)
+
+
+def cert_site(host, port):
+    """The site that asks, as shown to the person: the host (as the engine connected to it), and the port when it
+    is not 443. None when what came is not a host."""
+    h = str(host or "").strip().lower()
+    if not h or len(h) > SITE_MAX or any(c not in HOST_CHARS for c in h):
+        return None
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+        return None
+    return h if port == 443 else f"{h}:{port}"
+
+
+def page_site(page):
+    """The site of the page the tab shows (only its host), or "". A name over SITE_MAX letters is never shown cut:
+    "-" (the window then says "a page of another site")."""
+    try:
+        import urllib.parse
+        p = urllib.parse.urlsplit(str(page or "")[:4096])
+        host = (p.hostname or "").lower()
+    except ValueError:
+        return ""
+    if host and len(host) > SITE_MAX:
+        return "-"
+    return host if host and all(c in HOST_CHARS for c in host) else ""
+
+
+def cert_label(c):
+    until = str(c.get("not_after") or "")[:10]
+    who = c.get("name") or "(no name)"
+    return f"{who}  (issued by {c.get('issuer') or '?'}, valid until {until})"
+
+
 # --- The person's key: a window of the vault's own ------------------------------------------------------------
 
 PROMPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "osyr-vault-prompt")
@@ -311,7 +423,7 @@ PROMPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.ab
 PROMPT_TOKEN_ENV = "OSYR_VAULT_PROMPT_TOKEN"   # the window's token: in its environment, never its argv
 
 
-def prompt_command(sock):
+def prompt_command(sock, size="72x14"):
     """The window's command line: the socket's path only. Its token goes in its environment (PROMPT_TOKEN_ENV),
     which only this user can read: a command line is readable by every user of the computer (/proc/PID/cmdline)."""
     custom = os.environ.get("OSYR_TEST_PASSWORDS_PROMPT")
@@ -322,15 +434,17 @@ def prompt_command(sock):
         # falken- window), and a page cannot draw over another window
         from .. import a11y   # (the person's look and accessibility options, as every terminal of OSYR's)
         words = a11y.terminal("--log-level=error", "--app-id=falken-passwords", "--title", "OSYR passwords",
-                              "--window-size-chars=72x14", sys.executable, "-I", "-B", PROMPT, "{sock}")
+                              f"--window-size-chars={size}", sys.executable, "-I", "-B", PROMPT, "{sock}")
     else:
         raise Refused("NO_SCREEN", "The vault asks for the person's key in a window: there is no screen.")
     return [str(w).replace("{sock}", sock) for w in words]
 
 
-def ask_person(question):
+def ask_person(question, cancelled=lambda: False, said=None):
     """Shows the question in the vault's own window and waits for the person's key.
-    question: {"action": "fill", "site": ..., "choices": [user, ...]}. Returns the index chosen, or None."""
+    question: {"action": "fill", "site": ..., "choices": [user, ...]}, or {"action": "certificate", "site",
+    "page", "choices": [label, ...], "expired": [label, ...]}. Returns the index chosen, or None: also when
+    cancelled() turns true meanwhile (the vault locked), and then the window is closed."""
     d = runtime()
     token = secrets.token_hex(16)
     path = os.path.join(d, f"prompt-{secrets.token_hex(6)}.sock")
@@ -354,7 +468,8 @@ def ask_person(question):
         with open(marker, "w") as fh:
             fh.write(str(os.getpid()))
         try:
-            proc = subprocess.Popen(prompt_command(path), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            size = "104x22" if question["action"] == "certificate" else "72x14"
+            proc = subprocess.Popen(prompt_command(path, size), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     env=dict(os.environ, **{PROMPT_TOKEN_ENV: token}),
                                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
         except OSError:
@@ -362,6 +477,8 @@ def ask_person(question):
             raise Refused("NO_SCREEN", "The vault's window did not open.")
         deadline = time.monotonic() + PROMPT_WAIT
         while time.monotonic() < deadline:
+            if cancelled():
+                return None
             if proc.poll() is not None:
                 note("prompt_failed", "closed")
                 return None
@@ -380,20 +497,34 @@ def ask_person(question):
                     hello = json.loads(f.readline(4096).decode("utf-8"))
                     if not isinstance(hello, dict) or not secrets.compare_digest(str(hello.get("token")), token):
                         continue
-                    f.write(json.dumps({"action": question["action"], "site": question["site"],
-                                        "choices": [{"user": u, "key": k} for u, k in
-                                                    zip(question["choices"], letters)]}).encode("utf-8") + b"\n")
+                    shown = {"action": question["action"], "site": question["site"],
+                             "choices": [{"user": u, "key": k} for u, k in zip(question["choices"], letters)]}
+                    for extra in ("page", "expired"):
+                        if extra in question:
+                            shown[extra] = question[extra]
+                    f.write(json.dumps(shown).encode("utf-8") + b"\n")
                     f.flush()
+                    import select
+                    while not select.select([conn], [], [], 0.5)[0]:
+                        if cancelled() or time.monotonic() > deadline:
+                            return None
                     answer = json.loads(f.readline(4096).decode("utf-8"))
                 except (OSError, ValueError, UnicodeDecodeError):
                     note("prompt_failed", "talk")
                     return None
                 key = answer.get("key") if isinstance(answer, dict) else None
+                if said is not None:
+                    said.append("answered")   # (the person pressed a key in the window: a letter, or Esc)
                 return letters.index(key) if key in letters else None
         note("prompt_failed", "timeout")
         return None
     finally:
         srv.close()
+        if proc is not None and proc.poll() is None:   # (still open: the question is over, close it)
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                pass
         for p in (path, marker):
             try:
                 os.unlink(p)
@@ -429,7 +560,8 @@ class Vault:
         note("lock", why)
 
     # --- requests ---
-    def answer(self, req):
+    def answer(self, req, peer=None, early=None):
+        """The answer to one request; peer: the pid at the other end of the socket (only `certificate` uses it)."""
         op = req.get("op") if isinstance(req, dict) else None
         if self.closed:
             return {"ok": False, "code": "LOCKED"}
@@ -484,6 +616,36 @@ class Vault:
                 return {"ok": True, "added": added, "skipped": len(made) - added}
             if op == "fill":
                 return self.fill(req)
+            if op == "certificate-add":
+                from . import pkcs12
+                try:   # (checked here again, and the facts from the certificate itself, not from the request)
+                    cert, chain = pkcs12.check_entry(req.get("certificate"), req.get("chain") or [], req.get("key"))
+                    facts = pkcs12.info(cert)
+                except (pkcs12.Pkcs12Error, ossl.Unavailable) as e:
+                    raise vault.VaultError(getattr(e, "code", "BAD_ENTRY"), getattr(e, "hint", None))
+                c = vault.new_certificate(cert, chain, req.get("key"), facts)
+                req = None
+                with self.lock:
+                    content = self.session.change(lambda content: (vault.add_certificate(content, c), content)[1])
+                vault.note_certificates(content)   # (after the vault was written, never before)
+                return {"ok": True, "certificate": vault.public_certificate(c)}
+            if op == "certificates":
+                with self.lock:
+                    content = self.session.load()
+                vault.note_certificates(content)
+                return {"ok": True, "certificates": [vault.public_certificate(c) for c in
+                                                     vault.certificates(content)]}
+            if op == "certificate-remove":
+                def drop_cert(content):
+                    after[0] = content
+                    return vault.remove_certificate(content, req.get("id"))
+                after = [None]
+                with self.lock:
+                    gone = self.session.change(drop_cert)
+                vault.note_certificates(after[0])   # (after the vault was written)
+                return {"ok": True, "certificate": vault.public_certificate(gone)}
+            if op == "certificate":
+                return self.certificate(req, peer, early)
             if op == "lock":
                 return {"ok": True, "lock": True}
             return {"ok": False, "code": "BAD_REQUEST"}
@@ -491,6 +653,62 @@ class Vault:
             return {"ok": False, "code": e.code, "hint": e.hint}
         except Refused as e:
             return {"ok": False, "code": e.code, "hint": e.hint, "data": e.data}
+
+    def certificate(self, req, peer, early=None):
+        """A site asks the browser for the person's certificate: the person chooses in the vault's window."""
+        try:
+            out = self._certificate(req, peer, early)
+        except Refused as e:
+            note("certificate_refused", e.code)
+            raise
+        if not out.get("ok"):
+            note("certificate_refused", out.get("code"))
+        return out
+
+    def _certificate(self, req, peer, early=None):
+        tab = cert_helper_tab(peer)
+        if tab is None:
+            raise Refused("NOT_BROWSER", "Only the browser's engine asks for a certificate, when a site asks it.")
+        site = cert_site(req.get("host"), req.get("port"))
+        if site is None:
+            raise Refused("BAD_REQUEST", "That is not a site.")
+        if early is not None and req.get("early") is True:
+            # The helper has been checked (its program and its parent, through /proc/PID/exe, which a process that
+            # is not dumpable hides): it may now make itself not dumpable before anything secret is sent to it
+            early({"asking": True})
+        page = page_site(req.get("page"))
+        with self.lock:
+            content = self.session.load()
+        certs = vault.certificates(content)
+        content = None
+        if not certs:
+            return {"ok": False, "code": "NO_CERTIFICATE"}
+        shown = [vault.public_certificate(c) for c in certs]
+        usable = [c for c, p in zip(certs, shown) if p["state"] == "valid"][:len(KEYS)]
+        others = [f"{cert_label(c)}: " + ("EXPIRED" if p["state"] == "expired" else "not valid yet")
+                  for c, p in zip(certs, shown) if p["state"] != "valid"]
+        if not self.filling.acquire(timeout=PROMPT_WAIT + 10):
+            raise Refused("BUSY", "The vault is asking the person something else.")
+        said = []
+        try:
+            choice = ask_person({"action": "certificate", "site": site, "page": page,
+                                 "choices": [cert_label(c) for c in usable], "expired": others},
+                                cancelled=lambda: self.closed, said=said)
+        finally:
+            self.filling.release()
+        if self.closed:
+            return {"ok": False, "code": "CANCELLED"}   # (the vault locked while the person was asked: nothing)
+        if not usable:
+            return {"ok": False, "code": "CERTIFICATE_EXPIRED"}
+        if choice is None:   # (Esc: the person's no; the window closed or left unanswered: not a no)
+            return {"ok": False, "code": "DECLINED" if said else "UNANSWERED"}
+        chosen = usable[choice]
+        pem = vault.certificate_pem(chosen)
+        try:
+            note("certificate")
+            return {"ok": True, "pem": pem.decode("ascii"), "tab": tab}
+        finally:
+            ossl.zero(pem)
 
     def fill(self, req):
         if not self.filling.acquire(blocking=False):
@@ -598,7 +816,7 @@ def serve(v, srv):
     def handle(conn):
         with conn:
             try:
-                _, uid = peer(conn)
+                pid, uid = peer(conn)
                 if uid != os.getuid():
                     return
                 conn.settimeout(PROMPT_WAIT + 30)
@@ -610,7 +828,10 @@ def serve(v, srv):
                     req = json.loads(line.decode("utf-8"))
                 except (ValueError, UnicodeDecodeError):
                     req = None
-                out = v.answer(req) if isinstance(req, dict) else {"ok": False, "code": "BAD_REQUEST"}
+                def early(d):
+                    f.write(json.dumps(d).encode("utf-8") + b"\n")
+                    f.flush()
+                out = v.answer(req, peer=pid, early=early) if isinstance(req, dict) else {"ok": False, "code": "BAD_REQUEST"}
                 f.write(json.dumps(out, ensure_ascii=False).encode("utf-8") + b"\n")
                 f.flush()
                 if out.get("lock"):
@@ -662,7 +883,7 @@ def main():
     os.close(0)
     v = Vault(session)
     try:
-        session.load()
+        vault.note_certificates(session.load())   # (the marker follows the vault opened: a restored one too)
         d = runtime()
     except (vault.VaultError, OSError):
         session.close()
@@ -716,6 +937,10 @@ def main():
             except OSError:
                 v.close("gone")
     srv.close()
+    end = time.monotonic() + 3   # (a question open when it locked: it closes its window and answers "none")
+    while v.filling.locked() and time.monotonic() < end:
+        time.sleep(0.1)
+    time.sleep(0.3)
     try:
         if os.stat(path).st_ino == ino:
             os.unlink(path)

@@ -1,30 +1,36 @@
 From: OSYR <osyr@ccmai.org>
-Subject: [PATCH] wayland platform: the window title is the page's (title and site), Ctrl+L asks for an address
+Subject: [PATCH] wayland platform: the window title is the site and the page's title, Ctrl+L asks for an address
 
 cog keeps the window title "Cog" for good. In the Falken browser (application id falken-browser.*) the
-title bar is the one thing a page cannot paint over, so it carries what the person needs to know: the page's
-title (cleaned and cut) and the site of the view's real address, "(not secure)" for plain http. Ctrl+L starts
-OSYR's address prompt (osyr-web-prompt) with the real address and the window's id in its environment.
-Alt+Left, Alt+Right, F5 and Ctrl+R are cog's own. Other cog windows (another application id) are untouched.
+title bar is drawn by the compositor, so it carries what the person needs to know: the site of the
+view's real address first (a long host cut from the left), "(not secure)" for plain http, then the
+page's title normalised (NFKC) and reduced to letters, digits, spaces and plain ASCII punctuation, cut
+to 60 characters: "<site> | <title>". A view with no web address says "(no site)". A page in DOM
+fullscreen hides the title bar, as in any browser. Ctrl+L starts OSYR's address prompt (osyr-web-prompt)
+with the real address and the window's id in its environment. Alt+Left, Alt+Right, F5 and Ctrl+R are
+cog's own. Other cog windows (another application id) are untouched.
 
 Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 ---
 --- a/platform/wayland/cog-platform-wl.c
 +++ b/platform/wayland/cog-platform-wl.c
-@@ -1117,6 +1117,127 @@
+@@ -1117,6 +1117,140 @@
      wl_data.event_serial = serial;
  }
  
 +/*
 + * OSYR: the Falken browser's window shows where the person is. The title is built here, from what the engine says
-+ * (the view's real address and its title), never from a page's own words alone: "<page title> | <site> - Browser".
-+ * The site is the host of the real address, always last and never cut; the page's title is cleaned (no control
-+ * or direction characters, no "|" or dash that could pass for the separator) and cut to 60 characters, so a page
-+ * cannot write a site of its own into it. A plain http address says "(not secure)". The compositor draws the
-+ * title bar, so no page can paint over it. Ctrl+L asks OSYR's address prompt (osyr-web-prompt) to show the
-+ * address in full and open another one; it gets the real address and this window's id in its environment.
++ * (the view's real address and its title), never from a page's own words alone: "<site> | <page title>". The site
++ * comes first: the host of the real address, a long one cut from the left ("…" and its last 40 characters, the
++ * registrable end), then "(not secure)" for plain http. The page's title comes after it, normalised (NFKC) and
++ * reduced to letters, digits, spaces and . , : ; ! ? ' " ( ) - _ / & (anything else becomes a space), cut to 60
++ * characters: it cannot hold a "|", a dash or a site shape that passes for the head. A view with no web address
++ * (about:, data:, blob:, empty) says "(no site)". The compositor draws the title bar; a page in DOM fullscreen hides
++ * it, as in any browser. Ctrl+L asks OSYR's address prompt (osyr-web-prompt) to show the address in full and open
++ * another one; it gets the real address and this window's id in its environment.
 + */
 +#define OSYR_TITLE_MAX 60
++#define OSYR_SITE_MAX  40
 +
 +static bool
 +osyr_is_falken_browser(void)
@@ -39,22 +45,23 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +{
 +    if (!title || !g_utf8_validate(title, -1, NULL))
 +        return g_strdup("");
++    char *norm = g_utf8_normalize(title, -1, G_NORMALIZE_NFKC);
++    if (!norm)
++        return g_strdup("");
 +    GString *out = g_string_new(NULL);
 +    bool space = true;
 +    long n = 0;
-+    for (const char *c = title; *c && n < OSYR_TITLE_MAX; c = g_utf8_next_char(c)) {
++    for (const char *c = norm; *c && n < OSYR_TITLE_MAX; c = g_utf8_next_char(c)) {
 +        gunichar u = g_utf8_get_char(c);
 +        GUnicodeType t = g_unichar_type(u);
-+        if (u == '|' || u == 0x2014 || u == 0x2013 || u == 0x2015 || u == 0x2212)
-+            u = '-';
-+        if (t == G_UNICODE_CONTROL || t == G_UNICODE_FORMAT || t == G_UNICODE_SURROGATE ||
-+            t == G_UNICODE_PRIVATE_USE || t == G_UNICODE_UNASSIGNED || t == G_UNICODE_LINE_SEPARATOR ||
-+            t == G_UNICODE_PARAGRAPH_SEPARATOR)
-+            continue;
-+        if (g_unichar_isspace(u)) {
++        bool letter = t == G_UNICODE_LOWERCASE_LETTER || t == G_UNICODE_UPPERCASE_LETTER ||
++                      t == G_UNICODE_TITLECASE_LETTER || t == G_UNICODE_OTHER_LETTER ||
++                      t == G_UNICODE_MODIFIER_LETTER || t == G_UNICODE_DECIMAL_NUMBER;
++        if (!letter && !(u < 0x80 && strchr(".,:;!?'\"()-_/&", (int) u) && u))
++            u = ' ';
++        if (u == ' ') {
 +            if (space)
 +                continue;
-+            u = ' ';
 +            space = true;
 +        } else {
 +            space = false;
@@ -62,35 +69,44 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +        g_string_append_unichar(out, u);
 +        n++;
 +    }
++    g_free(norm);
 +    while (out->len && out->str[out->len - 1] == ' ')
 +        g_string_truncate(out, out->len - 1);
 +    return g_string_free(out, FALSE);
 +}
 +
++/* "<host>" of a web address, cut from the left past OSYR_SITE_MAX; NULL when the address has none */
++static char *
++osyr_site_of(const char *uri, bool *secure)
++{
++    char *site = NULL;
++    *secure = true;
++    GUri *g = uri ? g_uri_parse(uri, G_URI_FLAGS_PARSE_RELAXED, NULL) : NULL;
++    if (g) {
++        const char *scheme = g_uri_get_scheme(g), *host = g_uri_get_host(g);
++        if (host && *host && (!g_strcmp0(scheme, "http") || !g_strcmp0(scheme, "https"))) {
++            bool plain = strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:[]") ==
++                         strlen(host);
++            const char *h = plain ? host : "?";
++            size_t len = strlen(h);
++            site = len > OSYR_SITE_MAX ? g_strconcat("\342\200\246", h + len - (OSYR_SITE_MAX - 1), NULL)
++                                       : g_strdup(h);
++            *secure = !g_strcmp0(scheme, "https");
++        }
++        g_uri_unref(g);
++    }
++    return site;
++}
++
 +static char *
 +osyr_window_title(WebKitWebView *view)
 +{
-+    const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
-+    char *site = NULL;
-+    bool secure = true;
-+    if (uri) {
-+        GUri *g = g_uri_parse(uri, G_URI_FLAGS_PARSE_RELAXED, NULL);
-+        if (g) {
-+            const char *scheme = g_uri_get_scheme(g), *host = g_uri_get_host(g);
-+            if (host && *host && (!g_strcmp0(scheme, "http") || !g_strcmp0(scheme, "https"))) {
-+                bool plain = strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:[]") ==
-+                             strlen(host);
-+                site = g_strndup(plain ? host : "?", 255);
-+                secure = !g_strcmp0(scheme, "https");
-+            }
-+            g_uri_unref(g);
-+        }
-+    }
++    bool secure;
++    char *site = osyr_site_of(view ? webkit_web_view_get_uri(view) : NULL, &secure);
 +    if (!site)
-+        return g_strdup("Browser");
++        return g_strdup("(no site)");
 +    char *title = osyr_clean_title(webkit_web_view_get_title(view));
-+    char *out = g_strdup_printf("%s%s%s%s \342\200\224 Browser", *title ? title : "", *title ? " | " : "", site,
-+                                secure ? "" : " (not secure)");
++    char *out = g_strdup_printf("%s%s%s%s", site, secure ? "" : " (not secure)", *title ? " | " : "", title);
 +    g_free(title);
 +    g_free(site);
 +    return out;
@@ -139,7 +155,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
  static bool
  capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode, uint32_t state, uint8_t modifiers)
  {
-@@ -1177,6 +1298,12 @@
+@@ -1177,6 +1311,12 @@
          return true;
      }
  
@@ -152,16 +168,16 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
      /* Ctrl+R or F5, reload */
      if ((modifiers == wpe_input_keyboard_modifier_control && unicode == 0x12 && keysym == 0x72) ||
          (modifiers == 0 && unicode == 0 && keysym == XKB_KEY_F5)) {
-@@ -2246,7 +2373,7 @@
+@@ -2246,7 +2386,7 @@
  
          xdg_toplevel_add_listener (win_data.xdg_toplevel,
                                     &xdg_toplevel_listener, NULL);
 -        xdg_toplevel_set_title (win_data.xdg_toplevel, COG_DEFAULT_APPNAME);
-+        xdg_toplevel_set_title (win_data.xdg_toplevel, osyr_is_falken_browser() ? "Browser" : COG_DEFAULT_APPNAME);
++        xdg_toplevel_set_title (win_data.xdg_toplevel, osyr_is_falken_browser() ? "(no site)" : COG_DEFAULT_APPNAME);
  
          const char *app_id = NULL;
          GApplication *app = g_application_get_default ();
-@@ -2638,6 +2765,9 @@
+@@ -2638,6 +2778,9 @@
  {
      g_signal_connect (view, "show-option-menu", G_CALLBACK (on_show_option_menu), NULL);
      COG_WL_PLATFORM(platform)->web_view = view;

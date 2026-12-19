@@ -327,8 +327,9 @@ def page_keys(tab):
 
 def pages(tab):
     """The pages of a tab that answer: [(page, hello)], the one on show first. With process swapping a tab can
-    have several (a page kept for 'back' in another process); the one on show is the one not hidden that was shown
-    last."""
+    have several (a page kept for 'back' in another process), and a page's popup is a page of the same tab, on top
+    of its opener: the one on show is the one the engine says is visible (cog hides a page under its popup), then
+    the one not hidden since, then the one shown last."""
     found = []
     for p in page_keys(tab):
         try:
@@ -337,7 +338,8 @@ def pages(tab):
             continue
         if h.get("ok"):
             found.append((p, h))
-    found.sort(key=lambda ph: (not ph[1].get("hidden"), ph[1].get("stamp") or 0), reverse=True)
+    found.sort(key=lambda ph: (ph[1].get("shown") is not False, not ph[1].get("hidden"), ph[1].get("stamp") or 0),
+               reverse=True)
     return found
 
 
@@ -385,6 +387,9 @@ def save_tabs(st):
 
 def cog():
     return os.environ.get("FALKEN_BROWSER_COG") or "cog"
+
+
+CERT_HELPER = "/usr/lib/osyr/osyr-vault-cert"   # (OSYR's; the browser asks the vault through it)
 
 
 def cogctl():
@@ -465,13 +470,18 @@ def start_tab(url):
     if os.path.isdir(old) and not os.path.islink(old):
         shutil.rmtree(old, ignore_errors=True)
     env = dict(os.environ, FALKEN_BROWSER_TAB=tab, XDG_DATA_HOME=private_dir(os.path.join(profile, "data")),
-               XDG_CACHE_HOME=private_dir(cache_dir()))
+               XDG_CACHE_HOME=private_dir(cache_dir()),
+               # (the person's own, for the certificate helper the engine starts: it needs the vault's folder)
+               FALKEN_BROWSER_HOME_XDG_DATA_HOME=os.environ.get("XDG_DATA_HOME", ""),
+               FALKEN_BROWSER_HOME_XDG_CACHE_HOME=os.environ.get("XDG_CACHE_HOME", ""))
     ensure_link()
     # The web process runs in WebKit's sandbox, where the runtime folder is empty: --sandbox-ro-path (an option
-    # OSYR's cog adds) shows it the link's folder, read-only, and nothing else of it (one socket: link.sock)
+    # OSYR's cog adds) shows it the link's folder, read-only, and nothing else of it (one socket: link.sock).
+    # --client-certificate-helper (OSYR's cog too): when a site asks for a client certificate, the engine asks this
+    # program, which asks the person in the vault's window (docs/PASSWORDS-PLAN.md, section 6)
     cmd = [cog(), f"--gapplication-app-id={APP_ID.format(tab=tab)}",
            f"--web-extensions-dir={os.environ.get('FALKEN_BROWSER_EXT') or '/usr/lib/falken-browser/extensions'}",
-           f"--sandbox-ro-path={runtime_dir('browser-link')}",
+           f"--sandbox-ro-path={runtime_dir('browser-link')}", f"--client-certificate-helper={CERT_HELPER}",
            f"--cookie-jar=sqlite:{os.path.join(profile, 'cookies.sqlite')}", url]
     err = error_output("browser-engine")
     try:

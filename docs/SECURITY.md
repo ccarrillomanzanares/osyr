@@ -1098,17 +1098,26 @@ without a terminal or with `--json`, as every assistant command is (`USER_ONLY`)
 opens by hand in the window are not recorded yet, and whoever has the unlocked session can read both files.
 
 The browser's window title and address prompt (19 Dec 2026). The window's title (the title bar and the tab bar, drawn
-by the compositor) is built by cog's patch from the view's real address and its title: `<title> | <site> — Browser`.
-The site is the host of the engine's own URI, last and never cut; the page's title is cleaned (control, format and
-direction characters out, `|` and dashes turned into `-`) and cut to 60 characters, so a page can neither fake the
-site nor hide it; a plain http address says "(not secure)"; a host with unusual characters shows `?`; an IDN shows
-as punycode. Ctrl+L starts `osyr-web-prompt`, whose bar (a layer-shell surface of wmenu, above the page) shows the
-address given by cog in its environment (not as arguments), marked NOT SECURE for http and NOT A WEB PAGE for
-other schemes, with non-printing and non-ASCII characters as `?`. What is typed is only an address or words for
+by the compositor) is built by cog's patch from the view's real address and its title: `<site> | <title>`, the site
+**first**. The site is the host of the engine's own URI (http and https only); a host longer than 40 characters is
+cut from the **left** ("…" and its last 39, so the registrable end stays); a host with unusual characters shows `?`;
+an IDN shows as punycode; a plain http address says "(not secure)" right after the site. The page's title is
+normalised (NFKC) and reduced to letters, digits, spaces and `. , : ; ! ? ' " ( ) - _ / &` (any other character,
+`|`, dashes, box drawing and direction marks included, becomes a space), and cut to 60 characters; so the part a
+page writes always comes after the real site and cannot imitate the separator. A view with no web address (about:,
+blob:, data:, none) says "(no site)", a popup with none "<opener's site> (blank page)". Ctrl+L starts
+`osyr-web-prompt`, whose bar (a layer-shell surface of wmenu, above the page) has the site as its label ("(not
+secure)" for http, NOT A WEB PAGE for other schemes); the whole address, given by cog in the prompt's environment,
+is wmenu's first item, on its **standard input**: never on a command line, where any process could read it in
+`/proc/*/cmdline`. Non-printing and non-ASCII characters show as `?`. The prompt writes the tab list with a temporary
+file of a random name made with `O_EXCL`, as the application does (the application takes no lock: the last writer
+wins, as before). What is typed is only an address or words for
 `osyr browser open`, whose rules (0.6 and the rest) are unchanged; the window id is accepted only as
 `falken-browser.t<digits>` and only when it is one of the application's tabs. Not covered: the title is still a
 page's words (a convincing wording within 60 characters), and a page can show its own fake address inside its
-content; only the title bar and the prompt are the engine's.
+content; only the title bar and the prompt are the engine's. A page in DOM fullscreen (the Fullscreen API: a video,
+a game) hides the title bar, as in any browser, and can then paint a fake one; Esc leaves fullscreen, and only the
+view on show can enter it.
 
 The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
 in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to
@@ -1118,11 +1127,19 @@ other profile, no other sandbox, the same web extension and its rules), shown on
 same tab, the same cog process, the same application id); `window.close()`, Ctrl+W or closing the window takes it
 away and shows the opener again. Limits: no window opens without the person's click or key (WebKit's own popup
 blocker, and the patch checks the user gesture again), at most 3 at a time per tab, and a popup denies every
-permission request. A link with `target=_blank` still loads in the page's own view. The title bar names the view on
-show (a popup shows its own site, from the engine's address), the keys and cog's remote control act on it, and the
-assistant reads the page on show (the popup, then its opener again). Not covered: a page under its popup is not
-told it is hidden (its document stays "visible"), so the password vault's "is this site on show" check counts it as
-on show, which only makes the vault more careful.
+permission request. A link with `target=_blank` still loads in the page's own view; a form with `target=_blank`
+takes the popup path (same limits), so WebKit sends its data (a POST) to the new view, as bank, 3-D Secure, SAML
+and public-administration redirects need. A new view is hidden (not visible, not "shown" to the assistant) until
+WebKit says it is ready to show and it is put on show; one not ready within 5 seconds is closed, and it counts
+against the limit of 3 until then. The title bar names the view on show (a popup shows its own site, from the
+engine's address); while a view comes on show a plain buffer of its background colour is shown until it paints, so
+one page's pixels never sit under another's title. Every view is told when it is hidden and shown (WPE's activity
+state), so a page under its popup is hidden (`document.visibilityState`), and the reader tells the assistant
+which page the engine shows: the assistant reads, fills and presses the page on show (the popup, then its opener
+again), even when the opener reloads under the popup. The keys, back, forward and reload act on the view on show;
+an address opened (the person's Ctrl+L or Super+O, the assistant's `open`, all through cog's remote control) first
+closes the tab's popups and loads in the tab's own view. A tab's own page that closes itself (`window.close()` with
+one history entry) closes its popups and ends the tab, so no view is left pointing at a page that is gone.
 
 The browser's downloads (13 Dec 2026, the owner's decision; reviewed the same day). `browser.download` saves a
 file the person asked for into `~/Downloads`. Who asks: its risk is `create` with no undo, so in a turn that read
@@ -1523,6 +1540,103 @@ can, such as watch the screen while a password is shown, or read the page's fiel
 autofill's JavaScript has not yet been run in a real WebKit (the plan lists what to check on a laptop). A
 program in the box reaches the session's Wayland socket, so it too can capture the screen or read the clipboard;
 sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied yet (the plan says what it needs).
+
+### 13b. Personal digital certificates (19 Dec 2026, branch `browser-clientcert`)
+
+Design in [`PASSWORDS-PLAN.md`](PASSWORDS-PLAN.md), section 6. Some sites (public administrations, mostly) identify a
+person by a certificate in the TLS handshake (client authentication). The person brings in their `.p12` / `.pfx`
+once; the browser sends it to a site only after the person's yes in the vault's window.
+
+**Where the key is, at every moment.**
+- **The `.p12` file and its password.** The person types the password in a terminal (`osyr passwords certificate
+  import FILE`, `USER_ONLY` for the assistant, whose commands have no terminal); it is held in a bytearray, copied
+  into a NUL-terminated buffer for OpenSSL, and both are zeroed after the file is read. It is never kept, never on
+  a command line, never logged. The file itself is not changed or copied.
+- **At rest:** the certificate, its issuers and the private key (unencrypted PKCS#8 PEM) are a `certificates` list
+  inside the vault's age file (scrypt and ChaCha20-Poly1305 under the master password, 0600 in a 0700 folder the
+  assistant and the box never see), per person. The vault's process checks again what it is given before it keeps
+  it (`pkcs12.check_entry`): the key must be the certificate's, and any other certificate must be the authority that
+  issued the one before it. Outside the vault there is only an empty marker, `certificates.on` (0600), written after
+  the vault was, and set again each time the vault is unlocked: it tells the browser's helper that asking is worth
+  it while the vault is locked. Without it, the helper asks an unlocked vault anyway, and does nothing (no window)
+  when the vault is locked. Sync never carries the vault. The vault file is in the person's backups (`osyr backup`),
+  encrypted twice (age, then the backup's own key), as it always was; an `age` export copies it; KeePass and CSV
+  exports leave the certificates out and say so.
+- **In memory, while used:** the vault's process (not dumpable) decrypts the vault for each request. It first checks
+  who asks (below), then tells the helper `{"asking": true}`; the helper makes itself not dumpable at once, before
+  anything secret can come. After the person's letter the vault sends the PEM to `osyr-vault-cert`, which writes it
+  to the engine's pipe and ends. cog parses it (`g_tls_certificate_new_from_pem`), wipes its own buffer, and hands
+  WebKit the certificate; WebKit sends it to its **network process**, which does the TLS. From then on the key is in
+  the memory of that tab's cog and network process until the tab closes. Python and GLib make copies that cannot be
+  zeroed (a `str` of the PEM in the vault and the helper; GLib's parsed copy of the key PEM, freed without wiping).
+- **Never:** on disk outside the vault, in a log (`passwords.log` has fixed words: `certificate`, or
+  `certificate_refused` and a code; never a site or a name), in a problem report (`passwords.log` is in
+  `NEVER_SENT_LOGS`; the vault's folder is not collected), in the chat or anything the assistant reads.
+
+**The order of things when a site asks.**
+1. WebKit asks cog (`authenticate`, in cog's own process; the page's process is not in that path). With
+   `--ignore-tls-errors` (OSYR never passes it) cog sends none. A host name over 100 letters gets none, with no
+   window: a name is never shown cut.
+2. cog starts the helper. If the vault holds no certificate, it answers at once, with no window.
+3. **The helper checks the server first.** In TLS 1.3 WebKit is asked for a certificate *before* it has checked
+   the server's own certificate (GnuTLS reads the server's request before its certificate); it checks it before it
+   sends anything, so a certificate never leaves for a server WebKit does not trust, but the person could be asked
+   about one. So the helper makes a connection of its own to the same host and port, with the system's authorities
+   (`/etc/ssl/certs/ca-certificates.crt`, the bundle WebKit trusts) and the host's name, and looks only at that
+   check: a server the system does not trust (unknown authority, another name, expired) gets none, with no window,
+   and `passwords.log` says `certificate_refused UNTRUSTED_SERVER`. Any other outcome (the server ends the handshake
+   because no certificate came, a timeout, a reset) goes on to the question. Its limits: it is a second connection,
+   which the server sees; it can only refuse, never vouch (WebKit still checks the connection that matters); a server
+   that shows one certificate to the probe and another to the engine is still checked by WebKit before anything is
+   sent; through a proxy, the probe goes direct.
+4. The vault's process answers `certificate` only when the process asking is the system's Python, running
+   `osyr-vault-cert`, whose parent is the cog of one of the browser's tabs (its pid and start time in `tabs.json`,
+   its program `/usr/bin/cog`). If the vault is locked, the helper first opens the vault's window that asks for the
+   master password (one at a time for all tabs).
+5. The person is asked in the vault's own window (a terminal of its own, `falken-passwords`: a page cannot draw over
+   it, the assistant's typing tool refuses while it is up, keys pressed in its first half second do not count). In
+   this order, each name whole: the site that asks (the host WebKit connected to, which a page cannot change, with
+   its port when not 443); then, when the page open is on another site, "asked by a page of" that site and a plain
+   warning ("a page of another site" when its name is over 100 letters). The person's letter sends the certificate;
+   Esc sends nothing. If the vault locks while the window is up, the question ends with nothing sent.
+
+**What cog remembers, per tab (its own process).**
+- A **yes**: that host and port get the certificate again without asking, never another host, **only while the
+  vault that gave it stays unlocked**: cog keeps the path of the vault's socket and checks, before each reuse, that
+  the same socket is there and answers. Once the vault locks (10 minutes, the screen lock, `osyr passwords lock`),
+  every yes of that tab is forgotten and the next request asks again (and, the vault being locked, first for the
+  master password). Limit: a connection that is already open, or a TLS session the site lets the network process
+  resume, carries the earlier identity without a new handshake, as a sign-in cookie would, until the site ends it or
+  the tab closes.
+- A **no** (Esc): not asked again for that host and port while the tab lives.
+- Anything else (the window closed or left unanswered, the vault stayed locked, no certificate, an untrusted server):
+  none, and not asked again for that host and port for 10 minutes.
+- At most **5 different hosts** get a window in a tab's life; after that, any other host gets none without asking,
+  until a new tab. A page cannot flood the person with questions by naming servers.
+- A helper still running after 300 seconds gets SIGTERM (it closes the window it opened), then is killed.
+- These rules cover every view of the tab, the popups a page opens included (an emission hook on `authenticate`).
+
+**What the pages' process can and cannot do.** The web process runs in WebKit's bubblewrap sandbox, where the
+vault's folder and `$XDG_RUNTIME_DIR/osyr` are not mounted: it cannot read the vault, reach its socket or the helper,
+or see the key. A page **can** make the tab ask, by loading anything from a server that asks for a certificate: the
+person then sees the window naming that server, and the limits above apply.
+
+**What a site learns.** Sending a certificate tells the site who the person is: the name and ID number in it, and that
+this browser holds it (the TLS handshake proves the key). That is why it is the person's yes; never automatic, never
+remembered across tabs, after the tab closes, or after the vault locks. A site that only asks, without the person's
+yes, learns nothing: the handshake goes on without a certificate.
+
+**Accepted risks.**
+- The network process (WebKit's, not sandboxed by WebKit: it never runs a page's code) holds the key of the sites
+  the person approved, until the tab closes. Yama (`ptrace_scope = 1`) keeps the person's other programs out of its
+  memory and cog's.
+- Another child of cog that cog itself started and that then runs the helper's program would pass the vault's check
+  of who asks (its parent is a tab's cog). Accepted: anything able to make cog do that already controls the process
+  whose network process holds the approved keys.
+- A program running as the person outside the box can do what the person can (as for the vault: read the screen
+  while the window shows, start its own cog under the person's session and wait for a yes).
+- Any program of the person's can read the certificates' public facts (name, ID number) from an unlocked vault
+  (`certificates`), as it can its site names (`list`).
 
 ### 14. The running system's settings (13 Dec 2026, released in v0.59.0)
 

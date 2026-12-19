@@ -37,9 +37,11 @@ endif
 
 # cog for the Falken browser (docs/BROWSER-PLAN.md): --sandbox-ro-path shows the web process, always in
 # bubblewrap with the WPE 2.0 API, the folder of the browser's link, read-only ($XDG_RUNTIME_DIR/falken/
-# browser-link, one socket that the web extension connects to). 0002 (19 Dec 2026): a window a page's script
-# opens (a sign-in popup) is a view of its own, related to its opener, on top in the same window, instead of
-# loading in place (docs/BROWSER-PLAN.md). The patches live with the extension's package.
+# browser-link, one socket that the web extension connects to). 0002 and 0003 (19 Dec 2026): the window's title and
+# address; a window a page's script opens (a sign-in popup) is a view of its own, related to its opener, on top in
+# the same window, instead of loading in place (docs/BROWSER-PLAN.md). 0004: --client-certificate-helper asks OSYR's
+# vault when a site asks for a TLS client certificate (docs/PASSWORDS-PLAN.md, section 6). The patches live with the
+# extension's package, applied in order. (A cog built before a patch was added needs 'make cog-dirclean'.)
 define COG_FALKEN_SANDBOX_PATH
 	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/package/falken-browser-ext/cog \*.patch
 endef

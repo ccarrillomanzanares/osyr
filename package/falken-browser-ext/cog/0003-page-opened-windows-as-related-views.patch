@@ -9,18 +9,30 @@ result to window.opener, and there is no opener any more.
 With the Wayland platform now:
  - a window opened without a click or a key of the person is refused (a popup blocker; WebKit already
    refuses most of them itself);
- - a link with target=_blank still loads in the page's own view;
- - a window the page's script opens gets a WebKitWebView of its own, created with "related-view" (same
+ - a window the page's script opens, or a form sent to a new window (WebKit sends its data there: a
+   POST works), gets a WebKitWebView of its own, created with "related-view" (same
    web context, network session, settings, user content manager and website policies as its opener,
    so window.opener and postMessage work), shown on top in the same toplevel window; window.close()
    in it, Ctrl+W or closing the window takes it away and shows the page that opened it again;
- - at most 3 such views at a time; they deny every permission request.
+ - a link with target=_blank still loads in the page's own view;
+ - a new view is hidden until it is ready to show and put on show; one that is not ready within 5
+   seconds is closed (it counts against the limit until then);
+ - at most 3 such views at a time; they deny every permission request; DOM fullscreen only for the
+   view on show;
+ - an address opened through cog's remote control (cogctl open: the person's Ctrl+L or Super+O, the
+   assistant) closes the popups first and loads in the tab's own view; back, forward and reload act on
+   the view on show;
+ - when the first view closes itself (window.close() with one history entry) the popups close and the
+   tab ends, instead of keeping a window whose view is gone.
 
 Each view has its own FDO exportable; frames of a view not on show are given back at once, and a
-view's exportable is destroyed only when WebKit and the compositor have both let go of it. A view
-shown again is asked for one pixel less and then its size, so that it paints. The keys (zoom, back,
-Ctrl+L of 0002), the window title of 0002 and the launcher's remote control (open, previous, next,
-reload) follow the view on show; the launcher's own "create" handler only runs when the platform does
+view's exportable is destroyed only when WebKit and the compositor have both let go of it. Views are
+told when they are hidden and shown (activity state: document.visibilityState is right). While a view
+comes on show, a plain buffer of its background colour is shown until it paints; a view shown again is
+asked for one pixel less and then its size, so that it paints. Closing a popup shows the view that was
+on show before it. A popup with no web address yet is titled "<opener's site> (blank page)". The keys (zoom, back,
+Ctrl+L of 0002), the window title of 0002 and the launcher's previous, next and reload follow the view
+on show; the launcher's own "create" handler only runs when the platform does
 not handle the signal, and never without a user gesture.
 
 Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
@@ -43,7 +55,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  static void
  on_action_quit(G_GNUC_UNUSED GAction *action, G_GNUC_UNUSED GVariant *param, CogLauncher *launcher)
  {
-@@ -137,26 +146,26 @@
+@@ -137,26 +146,33 @@
  static void
  on_action_prev(G_GNUC_UNUSED GAction *action, G_GNUC_UNUSED GVariant *param, CogLauncher *launcher)
  {
@@ -70,11 +82,18 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  {
      g_return_if_fail(g_variant_is_of_type(param, G_VARIANT_TYPE_STRING));
 -    webkit_web_view_load_uri(cog_shell_get_web_view(launcher->shell), g_variant_get_string(param, NULL));
-+    webkit_web_view_load_uri(view_on_show(launcher), g_variant_get_string(param, NULL));
++    /* OSYR: an address the person or the assistant opens goes to the tab's own view: the popups close first */
++    WebKitWebView *view = cog_shell_get_web_view(launcher->shell);
++    void (*close_page_views)(void) = view ? (void (*)(void)) g_object_get_data(G_OBJECT(view), "cog-close-page-views")
++                                          : NULL;
++    if (close_page_views)
++        close_page_views();
++    if (view)
++        webkit_web_view_load_uri(view, g_variant_get_string(param, NULL));
  }
  
  static gboolean
-@@ -257,9 +266,13 @@
+@@ -257,9 +273,13 @@
      return s_once.retval;
  }
  
@@ -88,7 +107,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      webkit_web_view_load_request(web_view, webkit_navigation_action_get_request(action));
      return NULL;
  }
-@@ -313,7 +326,7 @@
+@@ -313,7 +333,7 @@
          g_clear_pointer(&s_options.filter, webkit_user_content_filter_unref);
      }
  
@@ -107,7 +126,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  
      struct wl_shm_pool *shm_pool;
      void *data;
-@@ -305,6 +306,39 @@
+@@ -305,6 +306,45 @@
      struct wpe_view_backend_exportable_fdo *exportable;
  } wpe_host_data;
  
@@ -128,8 +147,12 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +    bool                                    backend_gone;
 +    bool                                    shown;
 +    bool                                    size_nudged; /* a size one pixel short asked, to make it paint */
++    unsigned                                shown_seq;   /* when it was last put on show (the order to go back) */
++    char                                   *opener_site; /* a popup's: its opener's site, for a blank page */
++    guint                                   ready_timeout; /* a popup that never gets ready is closed */
 +};
 +
++#define COG_WL_PAGE_VIEW_READY_SECONDS 5
 +static struct view_slot *s_views[1 + COG_WL_MAX_PAGE_VIEWS];
 +static unsigned          s_n_views;
 +static struct view_slot *s_view_on_show;
@@ -141,13 +164,15 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +};
 +
 +static void view_slot_maybe_free(struct view_slot *slot);
++static int  view_slot_index_of(WebKitWebView *view);
++static unsigned s_shown_seq;
 +static void view_slot_show(struct view_slot *slot);
 +static bool close_top_page_view(void);
 +
  static struct {
      struct wpe_view_backend *backend;
      struct wpe_fdo_egl_exported_image *image;
-@@ -539,6 +573,9 @@
+@@ -539,6 +579,9 @@
  static void
  xdg_toplevel_on_close(void *data, struct xdg_toplevel *xdg_toplevel)
  {
@@ -157,7 +182,34 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      g_application_quit(g_application_get_default());
  }
  
-@@ -1213,6 +1250,9 @@
+@@ -723,6 +766,10 @@
+ static bool
+ cog_wl_handle_dom_fullscreen_request(void *unused, bool fullscreen)
+ {
++    /* OSYR: a view's own request (data: its slot), and only the view on show may take the window */
++    struct view_slot *slot = unused;
++    if (slot && slot != s_view_on_show)
++        return false;
+     win_data.was_fullscreen_requested_from_dom = true;
+     if (fullscreen != win_data.is_fullscreen)
+         return cog_wl_set_fullscreen(unused, fullscreen);
+@@ -1217,6 +1264,15 @@
+     if (!osyr_is_falken_browser() || !win_data.xdg_toplevel)
+         return;
+     char *title = osyr_window_title(view);
++    /* OSYR (0003): a popup with no web address yet (about:blank, data:, blob:) says whose it is */
++    int i = view_slot_index_of(view);
++    bool secure;
++    char *site = i > 0 ? osyr_site_of(webkit_web_view_get_uri(view), &secure) : NULL;
++    if (i > 0 && !site) {
++        g_free(title);
++        title = g_strdup_printf("%s (blank page)", s_views[i]->opener_site ? s_views[i]->opener_site : "(no site)");
++    }
++    g_free(site);
+     xdg_toplevel_set_title(win_data.xdg_toplevel, title);
+     g_free(title);
+     if (wl_data.display)
+@@ -1226,6 +1282,9 @@
  static void
  osyr_on_title_change(WebKitWebView *view, GParamSpec *pspec, gpointer data)
  {
@@ -167,7 +219,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      osyr_update_title(view);
  }
  
-@@ -1262,6 +1302,8 @@
+@@ -1275,6 +1334,8 @@
  
      /* Ctrl+W, exit the application */
      if (modifiers == wpe_input_keyboard_modifier_control && unicode == 0x17 && keysym == 0x77) {
@@ -176,7 +228,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
          g_application_quit(app);
          return true;
      }
-@@ -1718,8 +1760,9 @@
+@@ -1731,8 +1792,9 @@
          wpe_view_data.frame_callback = NULL;
      }
  
@@ -188,7 +240,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  }
  
  static const struct wl_callback_listener frame_listener = {
-@@ -1756,9 +1799,7 @@
+@@ -1769,9 +1831,7 @@
  {
      if (wpe_view_data.frame_callback == NULL) {
          wpe_view_data.frame_callback = wl_surface_frame (win_data.wl_surface);
@@ -199,7 +251,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      }
  
      if (wl_data.presentation != NULL) {
-@@ -1773,10 +1814,13 @@
+@@ -1786,10 +1846,13 @@
  static void
  on_buffer_release (void* data, struct wl_buffer* buffer)
  {
@@ -216,7 +268,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  }
  
  static const struct wl_buffer_listener buffer_listener = {
-@@ -1817,6 +1861,14 @@
+@@ -1830,6 +1893,14 @@
  static void
  on_export_wl_egl_image(void *data, struct wpe_fdo_egl_exported_image *image)
  {
@@ -231,7 +283,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      const uint32_t surface_pixel_width = wl_data.current_output->scale * win_data.width;
      const uint32_t surface_pixel_height = wl_data.current_output->scale * win_data.height;
  
-@@ -1828,6 +1880,10 @@
+@@ -1841,6 +1912,10 @@
                  surface_pixel_width, surface_pixel_width);
          wpe_view_backend_exportable_fdo_dispatch_frame_complete(wpe_host_data.exportable);
          wpe_view_backend_exportable_fdo_egl_dispatch_release_exported_image(wpe_host_data.exportable, image);
@@ -242,7 +294,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
          return;
      }
  
-@@ -1856,7 +1912,11 @@
+@@ -1869,7 +1944,11 @@
  
      wpe_view_data.buffer = s_eglCreateWaylandBufferFromImageWL (egl_data.display, wpe_fdo_egl_exported_image_get_egl_image (wpe_view_data.image));
      g_assert (wpe_view_data.buffer);
@@ -255,7 +307,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  
      wl_surface_attach (win_data.wl_surface, wpe_view_data.buffer, 0, 0);
      wl_surface_damage(win_data.wl_surface, 0, 0, surface_pixel_width, surface_pixel_height);
-@@ -1915,8 +1975,11 @@
+@@ -1928,8 +2007,11 @@
  shm_buffer_destroy(struct shm_buffer *buffer)
  {
      if (buffer->exported_buffer) {
@@ -268,7 +320,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      }
  
      wl_buffer_destroy(buffer->buffer);
-@@ -1940,9 +2003,11 @@
+@@ -1953,9 +2035,11 @@
  {
      struct shm_buffer *buffer = data;
      if (buffer->exported_buffer) {
@@ -282,7 +334,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      }
  }
  
-@@ -1972,6 +2037,14 @@
+@@ -1985,6 +2069,14 @@
      struct wl_resource *exported_resource = wpe_fdo_shm_exported_buffer_get_resource (exported_buffer);
      struct wl_shm_buffer *exported_shm_buffer = wpe_fdo_shm_exported_buffer_get_shm_buffer (exported_buffer);
  
@@ -297,7 +349,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      const uint32_t surface_pixel_width = wl_data.current_output->scale * win_data.width;
      const uint32_t surface_pixel_height = wl_data.current_output->scale * win_data.height;
  
-@@ -1984,6 +2057,10 @@
+@@ -1997,6 +2089,10 @@
          wpe_view_backend_exportable_fdo_dispatch_frame_complete(wpe_host_data.exportable);
          wpe_view_backend_exportable_fdo_egl_dispatch_release_shm_exported_buffer(wpe_host_data.exportable,
                                                                                   exported_buffer);
@@ -308,7 +360,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
          return;
      }
  
-@@ -2011,7 +2088,14 @@
+@@ -2024,7 +2120,14 @@
          wl_buffer_add_listener (buffer->buffer, &shm_buffer_listener, buffer);
      }
  
@@ -323,7 +375,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      shm_buffer_copy_contents (buffer, exported_shm_buffer);
  
      wl_surface_attach (win_data.wl_surface, buffer->buffer, 0, 0);
-@@ -2714,6 +2798,14 @@
+@@ -2727,6 +2830,14 @@
      G_OBJECT_CLASS(cog_wl_platform_parent_class)->finalize(object);
  }
  
@@ -338,7 +390,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  static WebKitWebViewBackend *
  cog_wl_platform_get_view_backend(CogPlatform *platform, WebKitWebView *related_view, GError **error)
  {
-@@ -2724,27 +2816,35 @@
+@@ -2737,27 +2848,43 @@
  #endif
      };
  
@@ -365,6 +417,14 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +    slot->backend = wpe_view_backend_exportable_fdo_get_view_backend(slot->exportable);
 +    g_assert(slot->backend);
 +    s_views[s_n_views++] = slot;
++    /* libwpe starts at no state while WebKit assumes visible: say it, so that hiding a view is a real change
++     * (document.visibilityState is "hidden" under a popup, "visible" again when it comes back). A page's view is
++     * only in the window: it is told it is visible when it is really put on show (on_page_create_view tells
++     * WebKit once the view exists) */
++    wpe_view_backend_add_activity_state(slot->backend, s_view_on_show ? wpe_view_activity_state_in_window
++                                                                      : wpe_view_activity_state_visible |
++                                                                            wpe_view_activity_state_focused |
++                                                                            wpe_view_activity_state_in_window);
  
      WebKitWebViewBackend *wk_view_backend =
 -        webkit_web_view_backend_new(wpe_view_data.backend,
@@ -375,7 +435,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  
  #if HAVE_FULLSCREEN_HANDLING
 -    wpe_view_backend_set_fullscreen_handler(wpe_view_data.backend, cog_wl_handle_dom_fullscreen_request, NULL);
-+    wpe_view_backend_set_fullscreen_handler(slot->backend, cog_wl_handle_dom_fullscreen_request, NULL);
++    wpe_view_backend_set_fullscreen_handler(slot->backend, cog_wl_handle_dom_fullscreen_request, slot);
  #endif
  
 +    if (!s_view_on_show) {
@@ -386,7 +446,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      if (!wl_data.event_src) {
          wl_data.event_src =
              setup_wayland_event_source (g_main_context_get_thread_default (),
-@@ -2760,16 +2860,6 @@
+@@ -2773,16 +2900,6 @@
      create_popup (g_object_ref (menu));
  }
  
@@ -403,7 +463,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  static WebKitInputMethodContext *
  cog_wl_platform_create_im_context(CogPlatform *platform)
  {
-@@ -2780,6 +2870,240 @@
+@@ -2793,6 +2910,352 @@
      return NULL;
  }
  
@@ -415,9 +475,10 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 + * "Sign in with Google" popups do. Now:
 + *  - a window the page opens without a click or a key of the person is refused (a popup blocker);
 + *  - a link with target=_blank loads in the page's own view, as before;
-+ *  - one the page's script opens (window.open) opens as a view of its own, related to its opener (same
-+ *    session, window.opener works), shown on top in this same window; window.close() in it, Ctrl+W or
-+ *    closing the window takes it away and shows the page that opened it again;
++ *  - one the page's script opens (window.open), or a form sent to a new window (WebKit sends its data there),
++ *    opens as a view of its own, related to its opener (same session, window.opener works), hidden until it is
++ *    ready, then shown on top in this same window; window.close() in it, Ctrl+W or closing the window takes it
++ *    away and shows the page that opened it again;
 + *  - at most COG_WL_MAX_PAGE_VIEWS such views at a time.
 + */
 +
@@ -440,7 +501,58 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +            return; /* still listed (the first view, as the program ends) */
 +    wpe_view_backend_exportable_fdo_destroy(slot->exportable);
 +    g_free(slot->request_uri);
++    g_free(slot->opener_site);
 +    g_free(slot);
++}
++
++static void
++on_blank_buffer_release(void *data, struct wl_buffer *buffer)
++{
++    wl_buffer_destroy(buffer);
++}
++
++static const struct wl_buffer_listener blank_buffer_listener = {
++    .release = on_blank_buffer_release,
++};
++
++/* A buffer of the view's background colour, the window's size, shown while the view comes on show */
++static void
++attach_blank_buffer(struct view_slot *slot)
++{
++    if (!wl_data.shm || !win_data.wl_surface || !wl_data.current_output)
++        return;
++    const int32_t scale = wl_data.current_output->scale;
++    const int32_t width = win_data.width * scale, height = win_data.height * scale, stride = width * 4;
++    if (width <= 0 || height <= 0)
++        return;
++    const size_t size = (size_t) stride * (size_t) height;
++    int fd = os_create_anonymous_file(size);
++    if (fd < 0)
++        return;
++    uint32_t *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++    if (pixels == MAP_FAILED) {
++        close(fd);
++        return;
++    }
++    uint32_t argb = 0xFFFFFFFF;
++    if (slot->web_view) {
++        WebKitColor c;
++        webkit_web_view_get_background_color(slot->web_view, &c);
++        if (c.alpha > 0)
++            argb = 0xFF000000 | ((uint32_t) (c.red * 255.0) << 16) | ((uint32_t) (c.green * 255.0) << 8) |
++                   (uint32_t) (c.blue * 255.0);
++    }
++    for (size_t k = 0; k < size / 4; k++)
++        pixels[k] = argb;
++    munmap(pixels, size);
++    struct wl_shm_pool *pool = wl_shm_create_pool(wl_data.shm, fd, (int32_t) size);
++    struct wl_buffer   *buffer = wl_shm_pool_create_buffer(pool, 0, width, height, stride, WL_SHM_FORMAT_XRGB8888);
++    wl_shm_pool_destroy(pool);
++    close(fd);
++    wl_buffer_add_listener(buffer, &blank_buffer_listener, NULL);
++    wl_surface_attach(win_data.wl_surface, buffer, 0, 0);
++    wl_surface_damage(win_data.wl_surface, 0, 0, INT32_MAX, INT32_MAX);
++    wl_surface_commit(win_data.wl_surface);
 +}
 +
 +static void
@@ -462,6 +574,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +
 +    g_debug("View on show: %p (was %p), %u views", slot, old, s_n_views);
 +    s_view_on_show = slot;
++    slot->shown_seq = ++s_shown_seq;
 +    wpe_host_data.exportable = slot->exportable;
 +    wpe_view_data.backend = slot->backend;
 +    wpe_view_data.image = NULL;
@@ -476,6 +589,8 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +                                                               wpe_view_activity_state_in_window);
 +        if (wl_data.current_output)
 +            resize_window();
++        /* Until the view paints, a plain buffer of its background: never one page's pixels under another's title */
++        attach_blank_buffer(slot);
 +        /* A view shown again does not paint by itself (its last frames were dropped while hidden): one
 +         * pixel less, then the right size again when that frame comes (see the size checks of the exports) */
 +        if (slot->shown || slot == s_views[0]) {
@@ -510,20 +625,50 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +    if (i <= 0)
 +        return;
 +    struct view_slot *slot = s_views[i];
++    g_clear_handle_id(&slot->ready_timeout, g_source_remove);
 +    for (unsigned j = (unsigned) i; j + 1 < s_n_views; j++)
 +        s_views[j] = s_views[j + 1];
 +    s_views[--s_n_views] = NULL;
 +    slot->web_view = NULL;
 +    if (slot == s_view_on_show) {
-+        struct view_slot *below = NULL;
-+        for (int j = (int) s_n_views - 1; j >= 0 && !below; j--)
-+            if (s_views[j]->shown || j == 0)
++        /* back to the view that was on show last (the first view is always there) */
++        struct view_slot *below = s_views[0];
++        for (unsigned j = 1; j < s_n_views; j++)
++            if (s_views[j]->shown && s_views[j]->shown_seq > below->shown_seq)
 +                below = s_views[j];
 +        view_slot_show(below);
 +    }
 +    g_signal_handlers_disconnect_by_data(view, s_platform);
 +    /* not inside one of its own signals: later */
 +    g_idle_add(page_view_unref_later, view);
++}
++
++/* Every view a page opened goes, at once (no beforeunload): the first view is shown */
++static void
++close_all_page_views(void)
++{
++    while (s_n_views > 1 && s_views[s_n_views - 1]->web_view)
++        page_view_remove(s_views[s_n_views - 1]->web_view);
++}
++
++/* The first view closes itself (window.close() of a page with one history entry): cog's shell would drop it and
++ * keep a window with no view, where any key or remote command reaches freed memory. The popups go, the pointers
++ * to the view are cleared, the shell's own handler does not run, and the tab ends. */
++static void
++on_first_view_close(WebKitWebView *view, gpointer platform)
++{
++    if (s_n_views == 0 || s_views[0]->web_view != view)
++        return;
++    g_message("The page closed its own window: the tab ends");
++    close_all_page_views();
++    g_object_set_data(G_OBJECT(view), "cog-view-on-show", NULL);
++    g_object_set_data(G_OBJECT(view), "cog-close-page-views", NULL);
++    g_signal_handlers_disconnect_by_data(view, platform);
++    s_views[0]->web_view = NULL;
++    if (s_platform)
++        COG_WL_PLATFORM(s_platform)->web_view = NULL;
++    g_signal_stop_emission_by_name(view, "close");
++    g_application_quit(g_application_get_default());
 +}
 +
 +static bool
@@ -557,6 +702,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +    if (i <= 0)
 +        return;
 +    struct view_slot *slot = s_views[i];
++    g_clear_handle_id(&slot->ready_timeout, g_source_remove);
 +    g_message("<%s> A window the page opened: shown on top (closing it shows the page again)",
 +              slot->request_uri ? slot->request_uri : "");
 +    slot->shown = true;
@@ -564,6 +710,21 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +}
 +
 +static WebKitWebView *on_page_create_view(WebKitWebView *view, WebKitNavigationAction *action, gpointer platform);
++
++/* A page's view that never got ready to show (the person never saw it): closed, its place freed */
++static gboolean
++on_page_view_ready_timeout(gpointer data)
++{
++    WebKitWebView *view = data;
++    int            i = view_slot_index_of(view);
++    if (i > 0) {
++        s_views[i]->ready_timeout = 0;
++        g_message("<%s> A window the page opened never got ready: closed",
++                  s_views[i]->request_uri ? s_views[i]->request_uri : "");
++        page_view_remove(view);
++    }
++    return G_SOURCE_REMOVE;
++}
 +
 +static void
 +cog_wl_platform_init_page_view(CogPlatform *platform, WebKitWebView *view)
@@ -585,8 +746,10 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +        g_signal_stop_emission_by_name(view, "create");
 +        return NULL;
 +    }
-+    if (webkit_navigation_action_get_navigation_type(action) == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED) {
-+        /* a link with target=_blank: in the page's own view, as before (nothing to say to its opener) */
++    WebKitNavigationType type = webkit_navigation_action_get_navigation_type(action);
++    if (type == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED) {
++        /* a link with target=_blank: in the page's own view, as before (nothing to say to its opener). A form with
++         * target=_blank takes the popup path: WebKit sends its data (a POST) to the new view */
 +        g_message("<%s> A link to a new window: opened in the page's own view", uri ? uri : "");
 +        webkit_web_view_load_request(view, request);
 +        g_signal_stop_emission_by_name(view, "create");
@@ -616,6 +779,12 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +                                            webkit_web_view_get_zoom_level(view), NULL);
 +    slot->web_view = page_view;
 +    slot->request_uri = g_strdup(uri);
++    /* hidden (WebKit took it as visible) until it is really put on show; closed if it never gets ready */
++    wpe_view_backend_remove_activity_state(slot->backend,
++                                           wpe_view_activity_state_visible | wpe_view_activity_state_focused);
++    slot->ready_timeout = g_timeout_add_seconds(COG_WL_PAGE_VIEW_READY_SECONDS, on_page_view_ready_timeout, page_view);
++    bool secure;
++    slot->opener_site = osyr_site_of(webkit_web_view_get_uri(view), &secure);
 +
 +    cog_wl_platform_init_page_view(COG_PLATFORM(platform), page_view);
 +    g_signal_connect(page_view, "ready-to-show", G_CALLBACK(on_page_view_ready_to_show), platform);
@@ -637,6 +806,9 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 +    if (s_n_views > 0 && !s_views[0]->web_view)
 +        s_views[0]->web_view = view;
 +    cog_wl_platform_init_page_view(platform, view);
++    g_signal_connect(view, "close", G_CALLBACK(on_first_view_close), platform);
++    /* the launcher's "open" (cogctl open: the person's Ctrl+L, the assistant) closes the popups first */
++    g_object_set_data(G_OBJECT(view), "cog-close-page-views", (gpointer) close_all_page_views);
 +    COG_WL_PLATFORM(platform)->web_view = view;
 +    osyr_update_title(view);
 +}
