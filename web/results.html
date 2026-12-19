@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OSYR — How it compares with a much larger model · CCMAI</title>
-<meta name="description" content="OSYR's own 4B model, which runs on the computer, against a 35B model on a server, on OSYR's own tasks: no measurable difference on the older tasks, the 35B ahead on newer kinds (exam of 18 December 2026).">
+<title>OSYR — How the small model is trained, and how it scores · CCMAI</title>
+<meta name="description" content="The progress of training OSYR's own small model, round by round, on tasks it never saw; how it compares with a 35B model on a server (exam of 18 December 2026); a hands-on trial on a 2014 laptop; and what comes next.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 116'%3E%3Cpolygon points='50,4 92,30 92,86 50,112 8,86 8,30' fill='%23001100' stroke='%2300ff00' stroke-width='8'/%3E%3Ccircle cx='50' cy='58' r='16' fill='%2300ff00' opacity='0.9'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#000;--ink:#33ff33;--bright:#00ff00;--dim:#008800;--dim2:#006600;--line:#006400;--panel:#001100;--mono:"Consolas","Menlo","DejaVu Sans Mono",monospace}
@@ -50,16 +50,57 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 .tw caption{text-align:left;color:var(--ink);font-size:.74rem;padding:.2rem 0}
 .tw th[scope=row]{border-bottom:1px solid #003300;text-transform:none;letter-spacing:0;font-size:.76rem;font-weight:normal}
 .tw td{padding:.5rem .5rem;text-align:right;white-space:nowrap}
-@media(max-width:600px){.row{grid-template-columns:2.4rem 1fr;gap:.2rem .5rem}.val{grid-column:2}}
+.row.g{grid-template-columns:4.4rem 1fr 11.5rem}
+.track.z{background:linear-gradient(90deg,transparent 33.2%,var(--dim) 33.2% 33.8%,transparent 33.8%),var(--bg)}
+.bar.neg{background:repeating-linear-gradient(135deg,var(--dim) 0 5px,var(--bg) 5px 8px)}
+.tw.m table{min-width:0}
+.tw.m td,.tw.m th[scope=row]{white-space:normal}
+.tw.m td.l{text-align:left}
+@media(max-width:600px){.row{grid-template-columns:2.4rem 1fr;gap:.2rem .5rem}.row.g{grid-template-columns:4.4rem 1fr}.val{grid-column:2}}
 </style>
 </head>
 <body>
 <div class="screen">
 <div class="term-bar"><span class="term-title">osyr@ccmai — /osyr/results</span></div>
 <div class="term-body">
-<h1>&gt; The small model against a much larger one</h1>
-<div class="sub">On OSYR's own tasks, the 4B model inside OSYR showed no measurable difference from a 35B model on a server on the tasks that existed when it was trained; the 35B was ahead on the kinds of task added since. Exam of 18 December 2026.</div>
+<h1>&gt; Training OSYR's small model: progress</h1>
+<div class="sub">OSYR's assistant is a small model, a 4B (4 billion parameters), that runs on the computer's own processor. We are teaching it OSYR's tasks, in rounds called pilots, and after each round we test it on tasks it has never seen. This page shows how that went, what we learned, how it compares with a much larger model, and what a hands-on trial on an old laptop found. The page is updated as the work goes on.</div>
+<p style="margin-top:.6rem">A <b>held-out</b> task is one the model never saw in training: it is only used for the exam, so a good score cannot come from having learned the answer. The <b>base</b> 4B is the same model before any OSYR training. The <b>gain</b> is the fine-tuned model's score minus the base model's, on the same held-out tasks, in percentage points. Each pilot had a gate: at least +10 points, with the margin of error above zero.</p>
 
+<h2>Round by round</h2>
+<figure>
+<ol class="chart">
+<li><div class="row g"><span class="who">Pilot 1</span><span class="track z"><span class="bar neg" style="margin-left:28.5%;width:4.7%"></span></span><span class="val">&minus;0.7<small> points</small></span></div>
+<div class="row g"><span class="who">Pilot 2</span><span class="track z"><span class="bar neg" style="margin-left:0;width:33.3%"></span></span><span class="val">&minus;5<small> points</small></span></div>
+<div class="row g"><span class="who">Pilot 3</span><span class="track z"><span class="bar b4" style="margin-left:33.3%;width:14.7%"></span></span><span class="val">+2.2<small> points</small></span></div>
+<div class="row g"><span class="who">Pilot 4</span><span class="track z"><span class="bar b4" style="margin-left:33.3%;width:48%"></span></span><span class="val">+7.2<small> points</small></span></div>
+<div class="row g"><span class="who">Pilot 5</span><span class="track z"><span class="bar b4" style="margin-left:33.3%;width:63.3%"></span></span><span class="val">+9.5<small> points</small></span></div></li>
+</ol>
+<div class="key"><span><span class="sw b4"></span>fine-tuned ahead of the base</span><span><span class="sw b35"></span>fine-tuned behind the base</span></div>
+<figcaption class="small" style="margin-top:.5rem">Gain of the fine-tuned 4B over the base 4B on held-out tasks, by pilot. The thin vertical line is zero; the scale runs from &minus;5 to +10 points, the gate. The values are in the table below. Pilots 1 and 2 were measured on smaller held-out sets than pilots 3 to 5, so they are not strictly comparable with them.</figcaption>
+</figure>
+<div class="tw m"><table>
+<caption>Held-out tasks, base 4B against the fine-tuned 4B, by pilot (December 2026).</caption>
+<tr><th scope="col">Pilot</th><th scope="col">Held-out tasks passed, base &rarr; fine-tuned</th><th scope="col">Gain, in points</th><th scope="col">Gate (+10)</th></tr>
+<tr><th scope="row">1 (6 Dec)</th><td class="l">66.7 % &rarr; 66.0 % (100 tasks, 3 runs)</td><td>&minus;0.7 (&minus;9.0 to +8.0)</td><td class="l">not passed</td></tr>
+<tr><th scope="row">2 (10 Dec)</th><td class="l">202 &rarr; 187 of 300 (67 % &rarr; 62 %)</td><td>&minus;5</td><td class="l">not passed; stopped early. It had learned <code>crontab -e</code>, which opens an editor and hangs</td></tr>
+<tr><th scope="row">3 (11 Dec)</th><td class="l">213 &rarr; 228 of 300</td><td>+2.2 (&minus;3.5 to +8.2)</td><td class="l">not passed</td></tr>
+<tr><th scope="row">4 (11 Dec)</th><td class="l">204 &rarr; 226 of 300</td><td>+7.2 (+2.3 to +12.3)</td><td class="l">not passed; first time above zero</td></tr>
+<tr><th scope="row">5 (12 Dec)</th><td class="l">202 &rarr; 230 of 300</td><td>+9.5 (+6.2 to +13.2)</td><td class="l">not passed, by half a point</td></tr>
+</table></div>
+<p class="small" style="margin-top:.5rem">From pilot 3 the gain is over all held-out kinds of task (the 300 tasks are one part of them); the brackets are 95 % intervals. Pilot 1's tasks were few, so its interval is wide.</p>
+
+<h2>What we learned along the way</h2>
+<ul class="what">
+<li><b>Early rounds made easy tasks worse.</b> On tasks the base 4B nearly always solves (it passes 90 % or more), pilots 3 and 4 lost 11.1 and 10.3 points. In pilot 5 that loss was gone (+0.8).</li>
+<li><b>The gain is in the middle.</b> On tasks the base solves only sometimes (10 to 90 %), the gain went from +3.4 in pilot 3 to +11.1 in pilot 4 and +15.0 in pilot 5. About a quarter of the held-out tasks (in pilot 5) are failed by both models, so no training moves them.</li>
+<li><b>The gain exists only at temperature 0.</b> At temperature 0 (always the same answer) the fine-tuned 4B passed 58.7 % of a held-out sample; at 0.8, the default sampling of the engine OSYR runs on, 42.2 %, level with the base at 42.3 %. That is why OSYR ships with its assistant at temperature 0.</li>
+<li><b>It is level with its teacher.</b> On exam 6, held-out tasks, the 4B scored 69.8 % and the 35B it learned from 71.0 % (section below).</li>
+<li><b>They fail differently.</b> The 35B fails more often by not calling a tool at all, answering from memory: 55 % of its failures, against 12 % for the 4B.</li>
+</ul>
+
+<h2>Exam 6 (18 December 2026): the small model against a much larger one</h2>
+<p class="small">On OSYR's own tasks, the 4B model inside OSYR showed no measurable difference from a 35B model on a server on the tasks that existed when it was trained; the 35B was ahead on the kinds of task added since.</p>
 <h2>The two models</h2>
 <ul class="what">
 <li><b>4B:</b> the model inside OSYR (Qwen3.5-4B, fine-tuned on OSYR's tasks). It runs on the computer's processor.</li>
@@ -119,6 +160,32 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 
 <h2>How the exam is run</h2>
 <p>Thousands of requests, written in seven languages, are given to the model as a person would write them. Each is run on a test machine, and a program then checks the state of that machine and the answer against what the task asks for. Both models ran at temperature 0 (always the same answer) on the same tasks. The full account, with every number, is in the <a href="https://github.com/ccarrillomanzanares/osyr/blob/main/docs/TRAINING-LOG.md">training log</a>; the <a href="/osyr/code/">code guide</a> explains how OSYR is built.</p>
+
+<h2>Used like a person would (19 December 2026)</h2>
+<p>Exams use made-up tasks. So we also used OSYR the way a person would, on a 2014 laptop, one application at a time, with the same set of everyday tasks for each application. Each task counts as worked, worked with effort, failed, or not tried.</p>
+<div class="tw m"><table>
+<caption>Tasks by outcome: worked / with effort / failed / not tried.</caption>
+<tr><th scope="col">Application (tasks)</th><th scope="col">35B</th><th scope="col">4B, as it runs on the laptop</th></tr>
+<tr><th scope="row">Agenda (13)</th><td>9 / 3 / 1 / 0</td><td>6 / 2 / 4 / 1</td></tr>
+<tr><th scope="row">Notes (13)</th><td>7 / 3 / 2 / 1</td><td>3 / 0 / 4 / 6</td></tr>
+<tr><th scope="row">Office (14)</th><td>5 / 3 / 2 / 3</td><td>4 / 1 / 5 / 4</td></tr>
+<tr><th scope="row">Mail (11, read only)</th><td>3 / 5 / 3 (none left untried)</td><td>not tried</td></tr>
+</table></div>
+<p class="small" style="margin-top:.5rem">The limits: a small sample; the 4B had at most 45 minutes for each application, so "not tried" means it ran out of time, not that it failed; and the 4B was served from a server for the trial, so its speed is not the laptop's. For Notes the 35B row has one task not judged.</p>
+<p style="margin-top:.8rem">What the small model still does wrong:</p>
+<ul class="what">
+<li><b>It changes or overwrites what was there and says it is done.</b> Asked to remove one occurrence of a repeating event, it removed the whole series; asked to join two notes, it overwrote another.</li>
+<li><b>It makes up a result or a total instead of looking.</b> It states a sum or a detail it never checked.</li>
+<li><b>It opens the wrong application first,</b> and loses minutes before reaching the right one.</li>
+</ul>
+
+<h2>What comes next</h2>
+<ul class="what">
+<li><b>The target stops moving.</b> The OS version, v0.65.0, is frozen, so the next training round learns against a fixed system.</li>
+<li><b>Each failure of the hands-on trial becomes exam tasks</b> of several steps, so that the exam sees what a person saw.</li>
+<li><b>One more training round, judged twice:</b> on the exam, and on the same hands-on trial again.</li>
+<li><b>A measurement of how much the model still needs the command list</b> it is given at the start of every conversation.</li>
+</ul>
 
 <a class="back" href="/osyr/">← back to OSYR</a> &nbsp; <a class="back" href="/osyr/about.html">What OSYR does →</a>
 </div>
