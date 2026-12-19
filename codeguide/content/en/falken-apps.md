@@ -210,6 +210,30 @@ assistant reads and acts through a **web extension** that runs inside each page,
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) is the Super+O key: a small menu where the person types an address
 or words, then runs `osyr browser open`, the same entry point as the assistant.
 
+**Where the person is.** The window has no bar of its own: cog's Wayland platform keeps the title "Cog" for good, so a
+second patch to cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applied from
+`external.mk` like the first) sets the title of each `falken-browser.*` window from the view itself:
+`<page title> | <site> — Browser`. The site is the host of the engine's own address, always last; the page's title is
+cleaned (no control or direction characters, `|` and dashes become `-`) and cut to 60 characters, so a page cannot
+write a site into it; plain http adds "(not secure)". Sway draws the title bar and the tab bar, so no page can paint
+over them. Back, forward and reload are cog's own keys (Alt+Left, Alt+Right, F5). The patch adds Ctrl+L, which starts
+`osyr-web-prompt` with the window's id and the engine's address in its environment: the prompt shows the whole address
+(NOT SECURE before http) and opens what is typed in that window's tab. The title code is compiled apart by
+`tests/browser_cases.py` (`tests/data/cog_title_test.c`).
+
+**Windows a page opens.** cog loaded every new window a page asked for in the page's own view, which breaks sign-in
+popups: Google's last page posts its answer to `window.opener`, and there was none. A third patch
+({{file:package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch}}) answers WebKit's `create`
+signal in cog's Wayland platform: a window opened by a page's script becomes a view of its own, made with
+`related-view` (the opener's session, settings, content filters and policies), shown on top in the same window,
+because a popup must live in its opener's process and each tab is one cog with one window. Each view has its own
+exportable; the frames of a view not on show go back at once, and an exportable is freed only when WebKit and the
+compositor are both done with it. `window.close()`, Ctrl+W or closing the window shows the opener again. No window
+opens without the person's click or key, at most 3 per tab, a popup denies every permission, and a `target=_blank`
+link still loads in place. The title, the keys and cog's remote control follow the view on show, so the assistant
+reads the popup while it is up. `tests/browser_cases.py` reads the patch; the `browser-popup` vm check runs a popup
+that talks to its opener.
+
 ## The editor for diagrams {#drawio}
 
 Diagrams keeps each diagram as a `.drawio` file. For "open it so I can edit it" OSYR ships the draw.io editor,

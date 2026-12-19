@@ -1154,11 +1154,129 @@ grep -rlq --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken
     && fail fbrowser-password-never-kept "$(grep -rl --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null | head -3 | tr '\n' ' ')" \
     || pass fbrowser-password-never-kept
 osyr browser back --json | wj 'd["data"]["title"]' | grep -q "Falken browser test\|pressed" && pass fbrowser-back || fail fbrowser-back "?"
+# The window shows where the person is (18-19 Dec 2026, cog's second patch): the title bar has the page's title and the
+# site of the engine's own address, the keys are cog's (Alt+Left, Alt+Right, F5) and Ctrl+L shows the address in full.
+# (the title as sway has it, the window of tab 1; empty when there is none)
+fbname() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if n.get("app_id") == "falken-browser.t%s" % sys.argv[1]: print(n.get("name")); return True
+    return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
+walk(json.load(sys.stdin))' "$1"; }
+fbkey() { swaymsg '[app_id="^falken-browser.t1$"] focus' >/dev/null; sleep 1; wtype "$@"; }
+i=0; while [ $i -lt 10 ] && ! fbname 1 | grep -q '127.0.0.1'; do sleep 1; i=$((i+1)); done
+fbname 1 | grep -qE '^(Falken browser test|pressed) \| 127\.0\.0\.1 \(not secure\) — Browser$' && pass fbrowser-title-page-and-site || fail fbrowser-title-page-and-site "$(fbname 1)"
+[ "$(fbname 1)" != Cog ] && ! fbname 1 | grep -qx Cog && pass fbrowser-title-not-cog || fail fbrowser-title-not-cog "Cog"
+fbkey -M alt -k Right -m alt; sleep 3
+[ "$(osyr browser read --json | wj 'd["data"]["url"]')" = http://127.0.0.1:8766/login.html ] && pass fbrowser-key-alt-right || fail fbrowser-key-alt-right "$(osyr browser read --json | tail -c 200)"
+fbname 1 | grep -qE '^Sign in \| 127\.0\.0\.1 \(not secure\) — Browser$' && pass fbrowser-title-follows || fail fbrowser-title-follows "$(fbname 1)"
+fbkey -M alt -k Left -m alt; sleep 3
+[ "$(osyr browser read --json | wj 'd["data"]["url"]')" = http://127.0.0.1:8766/ ] && pass fbrowser-key-alt-left || fail fbrowser-key-alt-left "$(osyr browser read --json | tail -c 200)"
+fbkey -k F5; sleep 3
+[ "$(osyr browser read --json | wj 'd["data"]["code"]')" = OK ] && pass fbrowser-key-f5 || fail fbrowser-key-f5 "?"
+fbkey -M ctrl -k l -m ctrl; sleep 2
+fbmenu=$(pgrep -a wmenu | head -1)
+echo "$fbmenu" | grep -q 'NOT SECURE http://127.0.0.1:8766/' && pass fbrowser-key-ctrl-l-address || fail fbrowser-key-ctrl-l-address "$fbmenu"
+# a typed address opens in this window's tab, and nobody else's
+wtype "http://127.0.0.1:8766/login.html"; wtype -k Return; sleep 4
+[ "$(osyr browser read --json | wj 'd["data"]["url"]')" = http://127.0.0.1:8766/login.html ] && pass fbrowser-key-ctrl-l-opens || fail fbrowser-key-ctrl-l-opens "$(osyr browser read --json | tail -c 200)"
+fbkey -M ctrl -k l -m ctrl; sleep 2; wtype -k Escape; sleep 1
+pgrep -x wmenu >/dev/null && fail fbrowser-ctrl-l-escape "the prompt stayed" || pass fbrowser-ctrl-l-escape
 r=$(osyr browser open http://127.0.0.1:8766/login.html --new-tab --json | jcode)
 [ "$r" = OK ] && [ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] && pass fbrowser-tabs || fail fbrowser-tabs "$r"
 osyr browser tabs --close 2 --json >/dev/null; osyr browser tabs --close 1 --json >/dev/null; sleep 1
 pgrep -af 'falken-browser\.' >/dev/null && fail fbrowser-close "$(pgrep -af falken-browser | head -c 200)" || pass fbrowser-close
 kill $FBSRV 2>/dev/null; unset FALKEN_AUDIT
+
+# --- [browser-popup] A page's popup keeps its opener; the engine's image and font formats (19 Dec 2026) ----
+# A window a page's script opens (a "Continue with Google" sign-in) is a view of its own, related to its opener, on
+# top in the same window (cog's third patch): window.opener.postMessage reaches the page, window.close() shows it
+# again. Without the person's click or key no window opens; at most 3 at a time; Ctrl+W closes the popup, not the tab.
+# Two sites (127.0.0.1 and localhost) so that the popup is cross-site, as Google's is.
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+mkdir -p /tmp/fbp
+cat > /tmp/fbp/opener.html <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Popup test</title></head><body>
+<p id="state">Waiting for the popup.</p>
+<button id="open" autofocus>Sign in with the test popup</button>
+<script>
+const params = new URLSearchParams(location.search);
+const popupURL = "http://localhost:8767/popup.html?stay=" + (params.get("stay") || "1500");
+document.getElementById("open").addEventListener("click", () => {
+  let opened = 0;
+  for (let i = 0; i < (Number(params.get("many")) || 1); i++)
+    if (window.open(popupURL, "testsignin" + i, "popup,width=420,height=520")) opened++;
+  document.getElementById("state").textContent = opened ? "Popups open: " + opened : "Popup blocked.";
+});
+window.addEventListener("message", (e) => {
+  if (!params.get("many")) document.getElementById("state").textContent = "Popup said: " + String(e.data);
+});
+if (params.get("auto")) setTimeout(() => {
+  document.getElementById("state").textContent = window.open(popupURL, "auto", "popup") ? "Popup opened alone." : "Popup blocked.";
+}, 500);
+</script></body></html>
+HTML
+cat > /tmp/fbp/popup.html <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Test popup</title></head><body>
+<p id="state">Talking to the page that opened this one.</p>
+<script>
+if (window.opener) {
+  window.opener.postMessage("signed-in-ok", "*");
+  setTimeout(() => window.close(), Number(new URLSearchParams(location.search).get("stay")) || 1500);
+} else document.getElementById("state").textContent = "No opener.";
+</script></body></html>
+HTML
+python3 -m http.server 8767 --bind 127.0.0.1 -d /tmp/fbp >/dev/null 2>&1 & FBPSRV=$!
+sleep 1
+fbpname() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if n.get("app_id") == "falken-browser.t%s" % sys.argv[1]: print(n.get("name")); return True
+    return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
+walk(json.load(sys.stdin))' "$1"; }
+fbptab() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["current"][1:])' "/run/user/$(id -u)/falken/browser/tabs.json" 2>/dev/null; }
+fbpkey() { swaymsg "[app_id=\"^falken-browser.t$(fbptab)$\"] focus" >/dev/null; sleep 1; wtype "$@"; }
+fbptext() { osyr browser read --json | wj 'd["data"]["text"]' 2>/dev/null; }
+r=$(osyr browser open "http://127.0.0.1:8767/opener.html?stay=4000" --json | jcode)
+[ "$r" = OK ] || fail popup-open-opener "$r"
+fbpkey -k space; sleep 2
+fbpname "$(fbptab)" | grep -q '^Test popup | localhost (not secure)' && pass popup-shown-on-top || fail popup-shown-on-top "$(fbpname "$(fbptab)")"
+fbptext | grep -q 'Talking to the page that opened this one' && pass popup-read-on-show || fail popup-read-on-show "$(fbptext | head -c 200)"
+sleep 5
+fbptext | grep -q 'Popup said: signed-in-ok' && pass popup-opener-gets-message || fail popup-opener-gets-message "$(fbptext | head -c 200)"
+fbpname "$(fbptab)" | grep -q '^Popup test | 127.0.0.1' && pass popup-closes-back-to-opener || fail popup-closes-back-to-opener "$(fbpname "$(fbptab)")"
+[ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 1 ] && pass popup-no-new-tab || fail popup-no-new-tab "$(osyr browser tabs --json | tail -c 200)"
+# Without the person's click or key: no window (and the page is not replaced by it)
+osyr browser open "http://127.0.0.1:8767/opener.html?auto=1" --json >/dev/null; sleep 3
+fbptext | grep -q 'Popup blocked' && pass popup-blocked-without-gesture || fail popup-blocked-without-gesture "$(fbptext | head -c 200)"
+# At most 3 at a time; Ctrl+W closes the one on top, not the tab
+osyr browser open "http://127.0.0.1:8767/opener.html?many=5&stay=600000" --json >/dev/null; sleep 2
+fbpkey -k space; sleep 3
+for i in 1 2 3; do fbpkey -M ctrl -k w -m ctrl; sleep 2; done
+fbptext | grep -q 'Popups open: 3' && pass popup-at-most-three || fail popup-at-most-three "$(fbptext | head -c 200)"
+pgrep -f "gapplication-app-id=falken-browser.t$(fbptab)" >/dev/null && pass popup-ctrl-w-keeps-tab || fail popup-ctrl-w-keeps-tab "the tab closed"
+osyr browser tabs --close 1 --json >/dev/null; sleep 1
+kill $FBPSRV 2>/dev/null
+# The engine reads WOFF2 fonts, AVIF and JPEG XL images (Buildroot turns each on when its library is in the image)
+for l in woff2dec avif jxl; do
+    ldd /usr/lib/libWPEWebKit-2.0.so* 2>/dev/null | grep -q "lib$l" && pass engine-has-$l || fail engine-has-$l "not linked"
+done
+mkdir -p /tmp/fbi
+echo 'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAbAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAAAIAAAACAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAjbWRhdAoFGAi/bAIyEhgAAABQAABAA1Lt5xf080WmIA==' | base64 -d > /tmp/fbi/t.avif
+echo '/wpBBgATiAIAwAC1nyAAABUqo4wbvJzr+fJDh8W0jesMbbVtYQljs70wSEg4g42LBN+cpIHpBiSikgQ=' | base64 -d > /tmp/fbi/t.jxl
+cat > /tmp/fbi/index.html <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Formats</title></head><body><p id="out">formats:</p>
+<script>
+for (const f of ["avif", "jxl"]) {
+  const i = new Image();
+  i.onload = () => { document.getElementById("out").textContent += " " + f + "=" + (i.naturalWidth === 8 ? "yes" : "size"); };
+  i.onerror = () => { document.getElementById("out").textContent += " " + f + "=no"; };
+  i.src = "t." + f;
+}
+</script></body></html>
+HTML
+python3 -m http.server 8768 --bind 127.0.0.1 -d /tmp/fbi >/dev/null 2>&1 & FBISRV=$!
+sleep 1; osyr browser open http://127.0.0.1:8768/ --json >/dev/null; sleep 3
+for f in avif jxl; do fbptext | grep -q "$f=yes" && pass engine-shows-$f || fail engine-shows-$f "$(fbptext | head -c 200)"; done
+osyr browser tabs --close 1 --json >/dev/null; kill $FBISRV 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------
 idleargs() { tr '\0' ' ' < "/proc/$(pgrep -xn swayidle)/cmdline" 2>/dev/null; }

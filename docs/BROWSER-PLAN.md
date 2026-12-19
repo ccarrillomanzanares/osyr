@@ -193,3 +193,99 @@ on addresses the person did not type (`shellguard.site_doubt`) stays: the Falken
   each cog's network process); iframes are not read (payment and captcha frames); what a page's own script does
   in its submit handler after the yes is not seen; the press heuristics (send, pay, delete words) are English,
   Spanish, French and German only.
+
+## 9. The window says where you are (19 Dec 2026, branch `browser-bar`)
+
+The owner, after a failed sign-in, was on a white page whose title bar said "Cog", with no way to know where he was.
+
+- **Design.** No bar of our own is drawn: the window's title bar (sway's, so no page can paint over it or fake it, and
+  already in the person's theme) carries the information, and the keys are cog's. cog's Wayland platform keeps the
+  title "Cog" for good, so `package/falken-browser-ext/cog/0002-window-title-and-address.patch` (applied by
+  `external.mk` with the first one) sets the title from the view: `<page title> | <site> — Browser`, `(not secure)`
+  after the site for http, `Browser` with no page. The site is the host of the view's real address (from the
+  engine, never from page content; an IDN shows as punycode; user names in the address are not the host; a host
+  with anything but letters, digits and `.-_:[]` shows as `?`); the page's title is cleaned (no control, format or
+  direction characters, `|` and dashes become `-`, white space is folded) and cut to 60 characters, so it cannot
+  carry a site of its own or push the real one out. Only windows with application id `falken-browser.*` change; any
+  other cog (the draw.io editor's, a hand-run one) keeps "Cog". With tabs (one window each) every tab is its own
+  title, so the tab bar and the focused window's title always say the tab's own page.
+- **Keys.** cog already binds Alt+Left, Alt+Right, F5 and Ctrl+R (back, forward, reload) and Ctrl+W (close the tab);
+  they are untouched. The patch adds **Ctrl+L**: cog starts `osyr-web-prompt` with the window's id (`OSYR_WEB_TAB`)
+  and the view's real address (`OSYR_WEB_ADDRESS`) in its environment. The prompt is wmenu (a layer-shell bar the page
+  cannot reach, in the person's look, the same as Super+O) with the address in its text: `NOT SECURE ` before plain
+  http, `NOT A WEB PAGE ` before anything else, non-ASCII or control characters shown as `?`, cut in the middle past
+  150 characters. What is typed goes to `osyr browser open`; before that the prompt makes the window's tab the
+  application's current one (`tabs.json`, only when the id is one of its tabs), so it opens there. Super+O, with no
+  window id, is as before.
+- **The assistant.** Nothing it reads changed (tools, parameters, descriptions, results and hints). What the person
+  does by hand is seen: every read asks the page on show, so after Alt+Left or a typed address the next `browser.read`
+  has that page (`tests/browser_cases.py`, `by_hand`). The application's "current" tab is the last one it opened or
+  switched to, or the one the person last typed an address in; clicking another tab with the mouse does not change it
+  (as before).
+- **Open.** The popup work (windows a page opens) must call `osyr_update_title` for the view that comes on show, and
+  keep `osyr_ask_address` on the view on show. Not done: bookmarks and history keys, a find-in-page key, a visible
+  reload button.
+- **Tests.** `tests/browser_cases.py` (the prompt with a stand-in menu; the patch's title code compiled apart in
+  `tests/data/cog_title_test.c` when GLib's headers are there; hand navigation); in QEMU `ONLY=falken-browser`
+  (`fbrowser-title-*`, `fbrowser-key-*`).
+
+**Changelog draft** (for the release that takes this branch, under `### changes`): The browser's window now says where you
+are: its title bar shows the page's title and its site, like "Sign in | claude.ai — Browser" ("(not secure)" after the
+site for a plain http page), instead of "Cog". Ctrl+L shows the whole address in a bar at the top, with NOT SECURE
+before plain http, and opens what you type there in that tab; Alt+Left, Alt+Right and F5 (back, forward, reload) work
+as before and are now in the help. What you do by hand is seen by the assistant at its next read. (Needs cog rebuilt:
+`make cog-dirclean` before the image.)
+
+## 10. Sign-in popups keep their opener; more image and font formats (19 Dec 2026, branch `browser-popup`)
+
+The owner, on v0.66.0, could not sign in to claude.ai with "Continue with Google": the Google pages loaded in the
+claude.ai view itself and the flow ended on `accounts.google.com/gsi/transform`, a blank page.
+
+- **Cause (verified).** cog 0.18's launcher answers WebKit's `create` signal by loading the address in the page's own
+  view (`on_web_view_create`: `webkit_web_view_load_request` and no view). A popup's page then has no
+  `window.opener`, and Google Identity Services' last page posts its answer to the opener. Reproduced with cog of the
+  image run on the build server (target root in bubblewrap, sway headless): a page's `window.open` replaced the page,
+  and the popup said "no opener".
+- **Design.** One cog process per tab with one Wayland window (cog 0.18's Wayland platform has one toplevel), and a
+  popup must live in its opener's process (same web context: `related-view`). So
+  `package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch` makes a window opened by a page's
+  script a view of its own, **on top in the same window**: its own FDO exportable; frames of a view not on show are
+  given back at once; `window.close()`, Ctrl+W or closing the window (sway's kill) takes it away and the opener is
+  shown again (asked for one pixel less, then its size, so that it paints). The opener keeps running underneath, so
+  `window.opener.postMessage` arrives. A link with `target=_blank` still loads in the page's own view (as before: a
+  new tab of the application would need a related view in another process, which WebKit cannot do).
+- **Limits.** No window without a user gesture (WebKit already refuses them: `javascript-can-open-windows-automatically`
+  is off; the patch checks `webkit_navigation_action_is_user_gesture` again); at most 3 popups per tab; a popup denies
+  every permission request; it shares the opener's settings, content filters and website policies, and the web
+  extension works in it as in any page.
+- **Follows the view on show.** The window title (0002's `osyr_update_title`), the keys (zoom, Alt+Left/Right, F5,
+  Ctrl+L) and cog's remote control (`cogctl open/previous/next/reload`, used by the application) act on the view on
+  show. The assistant's `browser.read` reads the popup while it is up (the page shown last) and the opener after.
+- **The assistant.** Nothing it reads changed: tools, parameters, descriptions, results and hints are the same; a
+  popup appears in `browser.tabs` only as what its tab shows (same format).
+- **Not established: the blank window after `accounts.google.es/SetSID`** (first try, the engine said "error in client
+  communication", "invalid object 12", `Failed to bind wl_compositor`). A web process started for a cross-site
+  navigation could not attach to cog's display. On the build server 14 cross-site process swaps in a row worked, but
+  only with WebKit's sandbox off (nested user namespaces are not allowed there), so the cause is not known. If it
+  comes back with this patch, the next step is the engine log with `WAYLAND_DEBUG=1` for cog on the laptop.
+- **Engine formats** (same day, the owner's decision). `BR2_PACKAGE_WOFF2` (web fonts in WOFF2: icon fonts were empty
+  boxes on claude.ai; brings brotli), `BR2_PACKAGE_LIBAVIF` (AVIF pictures; the dav1d decoder) and `BR2_PACKAGE_LIBJXL`
+  (JPEG XL; brings highway; lcms2 was there). Licences: woff2 MIT, brotli MIT, libavif BSD-2-Clause (and IJG,
+  Apache-2.0 parts), dav1d BSD-2-Clause, libjxl BSD-3-Clause, highway Apache-2.0 or BSD-3-Clause. Size, estimated from
+  the same versions on Ubuntu (not built here yet): brotli 0.9 MB, woff2 about 0.2 MB, dav1d 1.8 MB, libavif about
+  0.3 MB, libjxl 4.2 MB (with its cms and threads libraries; plus its small cjxl/djxl tools), highway 0.06 MB: about
+  7.5 MB more in the image. Not added: **spell checking** (WPE WebKit 2.50 builds its Enchant spell checker for the
+  GTK port only: `ENABLE_SPELLCHECK` would do nothing without patching WebKit) and **speech synthesis for pages**
+  (`flite` speaks English only; OSYR speaks 7 languages).
+- **Tests.** `tests/browser_cases.py` (`cog_popup_patch`: what the patch does, read from it); in QEMU
+  `ONLY=browser-popup` (`popup-*`: shown on top, read on show, the opener gets the message, back to the opener, no new
+  tab, blocked without a gesture, at most three, Ctrl+W keeps the tab; `engine-has-*` and `engine-shows-avif/jxl`).
+  WOFF2 is checked by its library (`engine-has-woff2dec`) and by eye on claude.ai (icons).
+
+**Changelog draft** (under `### fixes` and `### changes`): Fix: signing in with "Continue with Google" (and other
+sign-in windows a site opens) works in the browser: the sign-in window shows on top in the same tab, closes by itself
+when it is done and you are back on the site, signed in. Before, the Google pages replaced the site's page and the
+sign-in ended on a blank page. Ctrl+W, or closing the window, closes such a window and shows the page under it; a site
+cannot open windows you did not click for, nor more than 3 at a time. Change: the browser now shows web fonts in WOFF2
+(on some sites, such as claude.ai, every icon was an empty box), AVIF pictures and JPEG XL pictures; the image is about
+7.5 MB bigger. (Needs cog and WPE WebKit rebuilt: `make cog-dirclean wpewebkit-dirclean` before the image.)
