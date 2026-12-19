@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: c827630e
+commit: 9e5630e4
 ---
 
 ## Why this piece exists {#why}
@@ -100,6 +100,8 @@ folders removed, even when the test is interrupted.
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` in
 `run.py` cuts it at those headers, so `make test-vm ONLY=models,firstboot` runs only the sections named (with the
 script's opening part). Every check prints `PASS name` or `FAIL name: detail`.
+
+The chat-shell checks in the image (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) expect the guard of v0.65.0: a line that names the terminal is refused with no question; one that hides the name (`p=/dev/tt; cat ${p}y`) gets its question and is then refused by the kernel's fence; and after every administrator shell line the password is forgotten, so the next one asks again, whatever the setting.
 
 :::note
 On a machine whose OpenSSL is older than 3.5 (it lacks ML-KEM and Argon2, which the image's has), `run.py` gives the

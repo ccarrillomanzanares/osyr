@@ -14,7 +14,7 @@ files:
   - package/drawio/
   - package/falken-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
-commit: c827630e
+commit: 9e5630e4
 ---
 
 ## Why this piece exists {#why}
@@ -179,6 +179,8 @@ Three commands are for the person alone: `osyr mail account` (it asks for a pass
 (`PERSON_ONLY`). The assistant must never ask for the mail password in the chat.
 
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) asks its questions in the person's language, in all seven (`T`); the yes letter is the local one (`s`, `o`, `j`, `y`) and `y` always works. The mail server's own error messages stay in English. In Documents, `documents.new` from a note starts the document with the note's own title line when the note has one (`'# '`), and lists the numbered parts in its answer (`part_numbers`, up to 40 parts), so a later change names the right part. When a rewritten part of a document or a note keeps at most a quarter of the old part's words (`lost_words`), the answer adds one hint saying how to undo it. Sheets' advice for adding up only some rows (no `SUMIF`): a column of `IF(...)` and a `SUM` of it.
+
+Small answers were made plainer: listing mail says ", none unread" when nothing is unread; Sheets' undo names the cells that are errors in the restored sheet (up to 10, then "and N more"); and Agenda reads a bare month ("december", "diciembre de 2026") as the end of a repetition on that month's last day (`month_end`).
 
 How these capabilities become the assistant's tools in a chat turn is in [[assistant]]; what the window's yes/no does is
 there too. This chapter stops at the host's answer.

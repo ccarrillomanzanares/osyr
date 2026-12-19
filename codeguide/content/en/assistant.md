@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: 75c6adc7
+commit: 9e5630e4
 ---
 
 ## Why this piece exists {#why}
@@ -153,6 +153,8 @@ Each tool is run by a handler (`tool_osyr`, `tool_shell`, `tool_look`...) regist
 without bothering you.
 
 `tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list.
+
+When a call is repeated and given up (`repeated_hint` in `agent/core.py`), the model gets the first failure's hint again, whatever the failure (before, only for wrong arguments). A repeated `use_<app>` is told how to go on: with the `fixed` form, to run the tool it needs through the app call (tool name and arguments), and with the `named` form, that the app's tools are already in its list.
 
 ### Applications as tools {#apps}
 
