@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_agenda",
+   "args": {}
+  },
+  {
+   "call": "agenda_delete",
+   "args": {
+    "event": "pilates"
+   }
+  },
+  {
+   "say": "Hecho: he quitado el pilates."
+  }
+ ]
+]

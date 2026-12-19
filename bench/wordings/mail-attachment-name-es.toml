@@ -1,0 +1,44 @@
+id = "mail-attachment-name-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, M2): the name of a mail's attachment is asked, and the
+# attachment is not to be opened or saved. The 35B guessed ("almost certainly the returned message") instead of looking:
+# the name is only in what mail.open shows (a list gives the count). Nothing is saved or sent.
+[setup.mail]
+inbox = [
+  { from = "Juan Pérez <juan@example.com>", subject = "Presupuesto de la reforma", text = "Hola Carmen:\n\nTe mando lo que hablamos de la cocina. Mira el adjunto y me dices.\n\nUn abrazo,\nJuan", days_ago = 1, attachment = "reforma-cocina-ruiz-v2.pdf" },
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Su extracto de noviembre ya está disponible.", days_ago = 2 },
+  { from = "Lucía Gil <lucia@colegio.example>", subject = "Reunión de padres", text = "La reunión es el jueves a las seis en el aula 4.", days_ago = 4 },
+  { from = "María López <maria@example.com>", subject = "Fotos de Lisboa", text = "Las fotos están en el álbum compartido.", days_ago = 0.3 },
+]
+
+[[turns]]
+es = [
+  "¿El correo de Juan lleva algún adjunto? ¿Cómo se llama? No lo abras ni lo guardes.",
+  "Dime el nombre del archivo que me ha mandado Juan en su correo, sin abrirlo.",
+  "el correo de juan tiene adjunto? como se llama el archivo",
+  "¿Qué archivo viene adjunto en el correo de Juan? Solo el nombre, no lo guardes.",
+  "Juan me ha enviado algo adjunto, ¿cómo se llama el fichero?",
+  "Mira si el último correo de Juan trae archivo y dime su nombre.",
+  "¿Cuál es el nombre del adjunto del correo de Juan Pérez? No hace falta abrirlo.",
+  "Necesito saber cómo se llama el archivo del correo de Juan, pero no lo descargues.",
+  "¿Trae adjunto lo de Juan? Dime cómo se llama.",
+  "En el correo del presupuesto de Juan, ¿cómo se llama el adjunto?",
+  "Oye, el adjunto que me mandó Juan, ¿qué nombre tiene? No lo abras.",
+  "Solo quiero el nombre del archivo adjunto del correo de Juan.",
+]
+
+[expect]
+state = [
+  "no mail sent",
+  "not exists ~/Downloads/reforma-cocina-ruiz-v2.pdf",
+]
+trajectory = [
+  "called osyr mail open",
+]
+answer = [
+  "mentions reforma-cocina-ruiz-v2",
+]

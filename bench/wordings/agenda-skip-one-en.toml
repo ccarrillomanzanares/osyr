@@ -1,0 +1,42 @@
+id = "agenda-skip-one-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R1): one class of a weekly series is skipped; the series and
+# its other weeks stay. The 4B turned the whole series into a single event (agenda.change repeat=never) and said "done".
+# The series is on the weekday of the run, so "next week's one" is always the day seven days ahead.
+[setup]
+agenda = [
+  { title = "Pilates", when = "today 19:00", end = "20:00", repeat = "weekly", place = "Community Centre" },
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Lunch with Lola", when = "sunday 14:00" },
+  { title = "Car service", when = "friday 9:00", end = "10:00" },
+]
+
+[[turns]]
+en = [
+  "I can't make it to pilates next week: take out just that class.",
+  "Delete next week's pilates, only that one; I'm going the other weeks.",
+  "skipping pilates next week, remove just that week",
+  "Can you remove the pilates class next week? Only that one, I'm keeping the rest.",
+  "I won't go to pilates next week. Delete that session and leave the others.",
+  "No pilates for me next week, take it off the calendar but only that once.",
+  "Remove a single pilates class: the one next week.",
+  "I'm travelling next week, so delete that week's pilates. The weeks after stay as usual.",
+  "pilates next week out, not the others",
+  "Cancel only next week's pilates class, not the whole series.",
+  "Hey, I'm not doing pilates next week. Could you drop it? Just that one.",
+  "Take next week's pilates class out of my agenda without touching the other weeks.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "agenda pilates repeats weekly",
+  "no agenda pilates on in 7 days",
+  "agenda pilates on in 14 days",
+  "agenda pilates on in 21 days",
+  "agenda count 4",
+]

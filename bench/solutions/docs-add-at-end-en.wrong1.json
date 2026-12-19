@@ -1,0 +1,3 @@
+[[{"call": "use_documents", "args": {}},
+  {"call": "documents_change", "args": {"document": "Letter to the landlord", "part": 5, "text": "Phone: 07700 900123"}},
+  {"say": "Done: your phone number is at the end of the letter."}]]

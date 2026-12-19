@@ -1,0 +1,3 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_delete", "args": {"event": "dinner with Marta"}},
+  {"say": "Done, I cancelled the dinner with Marta."}]]

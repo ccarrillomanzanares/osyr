@@ -2012,7 +2012,8 @@ def sheets(tmp):
         check("state sheet gastos chart bar", verify.state(run, "sheet gastos chart bar") is True)
         check("state not sheet gastos chart pie", verify.state(run, "sheet gastos chart pie") is False)
         fams = [f for f in measured_wordings() if f["id"].startswith("sheets-")]
-        check("sheets-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(  # (+ sheets-pdf, 8 Dec)
+        # (+ sheets-pdf, 8 Dec; + sheets-food-total-es/en, held out, 19 Dec: docs/USE-TRIAL-FAMILIES.md)
+        check("sheets-wordings-eighteen-families-of-twelve", len(fams) == 18 and all(
             len(families.variants(f, 12)) == 12 for f in fams), len(fams))
         for bad in ("sheet gastos banana", "sheet gastos chart donut", "sheet gastos cell 12 is 3"):
             try:

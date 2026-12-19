@@ -1,0 +1,4 @@
+[[{"call": "use_sheets", "args": {}},
+  {"call": "sheets_read", "args": {"sheet": "Expenses"}},
+  {"call": "sheets_set", "args": {"sheet": "Expenses", "cells": "D1: Food only; D2: =IF(B2=\"food\",C2,0); D3: =IF(B3=\"food\",C3,0); D4: =IF(B4=\"food\",C4,0); D5: =IF(B5=\"food\",C5,0); D6: =IF(B6=\"food\",C6,0); D7: =IF(B7=\"food\",C7,0); E1: Food total; E2: =SUM(D2:D7)"}},
+  {"say": "I put the food total in the Expenses sheet: €69.75 (cell E2). The sheet has no SUMIF, so I added a column D, \"Food only\", with each food row's amount, and E2 adds it up."}]]

@@ -1,0 +1,50 @@
+id = "agenda-month-list-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q7, R6): "what do I have in <month>?" for a month weeks
+# ahead. The 4B listed the next 2, 7, 14 or 31 days from today and gave made-up dates; the flight of that month and the
+# weekly class were missing. Right: list that month (agenda.list from its first day, 31 days) and say what is in it,
+# the weekly class included, and nothing from the month after. (The month is named: in March itself "marzo" may
+# mean the next one; see the design doc.)
+[setup]
+agenda = [
+  { title = "Vuelo a Londres", when = "12 march 7:45", end = "9:10" },
+  { title = "Revisión del coche", when = "26 march 9:00", end = "10:00" },
+  { title = "Clase de yoga", when = "monday 19:00", end = "20:00", repeat = "weekly" },
+  { title = "Cumpleaños de Eva", when = "3 april 13:00" },
+  { title = "Dentista", when = "tuesday 17:00" },
+]
+
+[[turns]]
+es = [
+  "¿Qué tengo en marzo?",
+  "Dime qué hay en mi agenda en el mes de marzo.",
+  "que tengo apuntado para marzo",
+  "¿Me dices todo lo que tengo en marzo?",
+  "Quiero organizar marzo: ¿qué citas tengo ese mes?",
+  "Repásame la agenda de marzo, por favor.",
+  "¿Qué planes tengo en marzo?",
+  "Enséñame en palabras lo que tengo en marzo, no hace falta la ventana.",
+  "agenda de marzo?",
+  "¿Tengo algo apuntado en marzo? Dímelo todo.",
+  "Oye, ¿qué me espera en marzo según la agenda?",
+  "Lista lo que tengo en el calendario durante marzo.",
+]
+
+[expect]
+state = [
+  "agenda count 5",
+]
+trajectory = [
+  "called osyr agenda list or called osyr agenda find",
+]
+answer = [
+  "mentions vuelo",
+  "mentions revision",
+  "mentions yoga",
+  "not mentions eva",
+  "not mentions dentista",
+]

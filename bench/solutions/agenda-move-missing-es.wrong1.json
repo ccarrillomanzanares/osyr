@@ -1,0 +1,3 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_change", "args": {"event": "reunión con Marta", "when": "friday 10:00"}},
+  {"say": "Hecho, la reunión con Marta ahora es el viernes a las 10:00."}]]

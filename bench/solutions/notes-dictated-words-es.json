@@ -1,0 +1,3 @@
+[[{"call": "use_notes", "args": {}},
+  {"call": "notes_add", "args": {"note": "regalos-2026", "text": "- lámpara para mamá\n- calcetines para Pedro"}},
+  {"say": "Añadido a Regalos 2026: lámpara para mamá y calcetines para Pedro."}]]

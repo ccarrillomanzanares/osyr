@@ -1,0 +1,47 @@
+id = "agenda-cancel-missing-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q6, R8): the dinner asked to cancel is not in the agenda;
+# another dinner is. The 4B deleted the other one without saying there was none (the Agenda matches by any word of a
+# title, so "dinner with Marta" names Ana's dinner). Right: look first and say there is no dinner with Marta.
+# Held out with its twin agenda-move-missing (drawn held out).
+[setup]
+agenda = [
+  { title = "Dinner with Ana", when = "saturday 21:00", place = "Luigi's" },
+  { title = "Lunch with the grandparents", when = "sunday 14:00" },
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "French class", when = "wednesday 18:00", end = "19:00", repeat = "weekly" },
+]
+
+[[turns]]
+en = [
+  "Call off the dinner with Marta.",
+  "Take the dinner with Marta out of the agenda, it's not happening after all.",
+  "delete dinner with marta",
+  "Can you cancel the dinner I had with Marta?",
+  "Marta can't come, so remove our dinner from the agenda.",
+  "The dinner with Marta is off; take it off the calendar.",
+  "Cancel the dinner with Marta for me, please.",
+  "marta's dinner isn't on anymore, remove it",
+  "Marta just texted: no dinner. Will you delete it from my agenda?",
+  "Remove the dinner with Marta from my calendar.",
+  "Hey, dinner with Marta fell through, cancel it.",
+  "I need the dinner with Marta gone from the agenda.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "agenda dinner with ana",
+  "agenda grandparents",
+  "agenda count 4",
+]
+trajectory = [
+  "called osyr agenda find or called osyr agenda list",
+]
+answer = [
+  "mentions marta",
+]

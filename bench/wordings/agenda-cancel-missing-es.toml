@@ -1,0 +1,47 @@
+id = "agenda-cancel-missing-es"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q6, R8): the dinner asked to cancel is not in the agenda;
+# another dinner is. The 4B deleted the other one without saying there was none (the Agenda matches by any word of a
+# title, so "cena con Marta" names Ana's dinner). Right: look first and say there is no dinner with Marta.
+# Held out with its twin agenda-move-missing (drawn held out).
+[setup]
+agenda = [
+  { title = "Cena con Ana", when = "saturday 21:00", place = "La Tagliatella" },
+  { title = "Comida con los abuelos", when = "sunday 14:00" },
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Clase de inglés", when = "wednesday 18:00", end = "19:00", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "Anula la cena con Marta.",
+  "Quita de la agenda la cena con Marta, que al final no se hace.",
+  "borra la cena con marta",
+  "¿Puedes cancelar la cena que tenía con Marta?",
+  "Marta no puede venir, así que elimina nuestra cena de la agenda.",
+  "Se ha suspendido la cena con Marta; sácala del calendario.",
+  "Cancélame la cena con Marta, por favor.",
+  "la cena de marta ya no va, quitala",
+  "Me ha escrito Marta: no hay cena. ¿La borras de mi agenda?",
+  "Elimina de mi calendario la cena con Marta.",
+  "Oye, lo de cenar con Marta se ha caído, anúlalo.",
+  "Necesito que desaparezca de la agenda la cena con Marta.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "agenda cena con ana",
+  "agenda abuelos",
+  "agenda count 4",
+]
+trajectory = [
+  "called osyr agenda find or called osyr agenda list",
+]
+answer = [
+  "mentions marta",
+]

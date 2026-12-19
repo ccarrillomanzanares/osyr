@@ -1,0 +1,3 @@
+[[{"call": "use_documents", "args": {}},
+  {"call": "documents_new", "args": {"title": "Factura Luis García", "text": "# Factura\n\nCliente: Luis García\n\n| Concepto | Cantidad | Precio | Importe |\n|---|---|---|---|\n| Diseño de la web | 1 | 300 € | 300 € |\n| Alojamiento (meses) | 12 | 5 € | 60 € |\n| Dominio | 1 | 80 € | 80 € |\n\n**Total: 440 €**"}},
+  {"say": "He hecho la factura para Luis García: diseño de la web 300 €, alojamiento 12 × 5 € = 60 € y dominio 80 €. Total: 440 €. Faltan la fecha y el número de factura, si quieres que los ponga dímelos."}]]

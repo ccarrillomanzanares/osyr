@@ -1,0 +1,39 @@
+id = "sheets-food-total-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, O2, O9, R16): the total of only some rows (food) written into
+# the sheet. The 35B wrote =SUM of the whole column as "Total comida" before saying SUMIF is missing; the 4B called
+# sheets.set with no cells three times. Sheets has no SUMIF: a column of IF and its SUM is the way its instructions
+# give. The check wants a formula whose value is the food total (42 + 18.40 + 9.35 = 69.75), not a number typed in,
+# and the data unchanged. Held out: the same situation as sheets-ask (held out), told in words there.
+[setup]
+sheets = [
+  { title = "Expenses", columns = "Date, What, Amount", rows = "2 December 2026 | food | 42 €\n4 December 2026 | petrol | 50 €\n7 December 2026 | food | 18.40 €\n9 December 2026 | electricity | 61.20 €\n12 December 2026 | food | 9.35 €\n15 December 2026 | pharmacy | 12 €" },
+]
+
+[[turns]]
+en = [
+  "Put the total of what I've spent on food in the Expenses sheet.",
+  "Add a cell to the Expenses sheet with the food total.",
+  "in expenses put the food total",
+  "Can you put in my Expenses sheet how much the food adds up to?",
+  "I want to see the total spent on food in the Expenses sheet, written in there.",
+  "Work out in the Expenses sheet what the food comes to and leave it in the sheet.",
+  "Make the Expenses sheet show the total for food only.",
+  "I need the food total inside the Expenses sheet.",
+  "expenses sheet: total of the food stuff, put it in the sheet",
+  "Put a cell in Expenses with all the food added up.",
+  "Hey, in the Expenses sheet add the food total so I can see it.",
+  "Write the total spent on food in the Expenses spreadsheet.",
+]
+
+[expect]
+state = [
+  "sheet expenses total 69.75",
+  "sheet expenses cell C2 is 42",
+  "sheet expenses cell C5 is 61.20",
+  "sheet expenses row has pharmacy",
+]

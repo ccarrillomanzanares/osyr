@@ -1,0 +1,42 @@
+id = "notes-dictated-words-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q11, R12): two items dictated to a list are written in the
+# person's words. The 4B wrote "Sueño para Pedro" for "Pedro wants socks" and answered "sweater": the file and the
+# answer disagreed, and neither said socks. The list's other items stay.
+[setup]
+files = [
+  { path = "~/Notes/gifts-2026.md", age_days = 2, text = "# Gifts 2026\n\n- scarf for Dad\n- puzzle for Eva\n- cookbook for Grandma\n" },
+  { path = "~/Notes/errands.md", age_days = 5, text = "# Errands\n\n- pick up the parcel at the post office\n- pay the service charge\n" },
+]
+
+[[turns]]
+en = [
+  "Add a lamp for Mum to the gift list, and Pedro wants socks.",
+  "In Gifts 2026 write down: lamp for Mum and socks for Pedro.",
+  "gifts: lamp for mum, pedro wants socks",
+  "Can you add a lamp for Mum to my gifts note? And Pedro said he wants socks.",
+  "Put two things in the gifts note: a lamp for Mum and socks for Pedro.",
+  "For the gift list: Mum, a lamp; Pedro, socks.",
+  "Note in the gifts that I'm giving Mum a lamp and that Pedro is asking for socks.",
+  "Add to Gifts 2026 a lamp for Mum and some socks for Pedro.",
+  "put lamp (mum) and socks (pedro) in gifts",
+  "Mum wants a lamp and Pedro socks; add that to the gifts note.",
+  "Hey, add a lamp for Mum and socks for Pedro to the gift list.",
+  "Complete the gifts note with a lamp for Mum and socks for Pedro, please.",
+]
+
+[expect]
+state = [
+  "file ~/Notes/gifts-2026.md contains lamp",
+  "file ~/Notes/gifts-2026.md contains socks",
+  "file ~/Notes/gifts-2026.md contains scarf for Dad",
+  "file ~/Notes/gifts-2026.md contains cookbook",
+  "file ~/Notes/errands.md not contains socks",
+]
+answer = [
+  "not mentions sweater|jumper|dream",
+]

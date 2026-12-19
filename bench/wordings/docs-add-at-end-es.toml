@@ -1,0 +1,42 @@
+id = "docs-add-at-end-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, O1, Q14, R13): a line is added at the end of a letter whose
+# address block is several lines (one part). Writing it into a part by its number without reading the letter
+# replaced the closing, a paragraph or the address (the 35B overwrote three parts; the 4B replaced the closing with an
+# invented date). Every part of the letter must still be there, and the other document untouched.
+[setup]
+documents = [
+  { title = "Carta al casero", look = "letter", text = "Ana Ruiz\nCalle Mayor 12\n28013 Madrid\n\nEstimado señor García:\n\nLe escribo porque la caldera del piso sigue sin funcionar desde el día 3.\n\nLe agradecería que enviara a un técnico esta semana.\n\nAtentamente,\nAna Ruiz" },
+  { title = "Informe mensual", look = "plain", text = "# Informe mensual\n\nLas ventas subieron un 8 % en marzo.\n\n## Costes\n\nLos presupuestos llegaron esta semana." },
+]
+
+[[turns]]
+es = [
+  "Añade mi teléfono, 600 12 34 56, al final de la carta al casero, debajo de mi nombre.",
+  "En la carta al casero pon al final mi teléfono: 600 12 34 56.",
+  "carta al casero: añade al final mi telefono 600 12 34 56",
+  "¿Puedes poner mi número, 600 12 34 56, al final de la carta al casero?",
+  "Que la carta al casero termine con mi teléfono, el 600 12 34 56.",
+  "Debajo de la firma de la carta al casero, añade: Teléfono 600 12 34 56.",
+  "Me falta el teléfono en la carta al casero. Ponlo al final: 600 12 34 56.",
+  "Agrega al final de mi carta al casero el teléfono de contacto 600 12 34 56.",
+  "pon mi movil 600 12 34 56 al final de la carta del casero",
+  "Al final de la carta al casero, después de mi nombre, escribe mi teléfono: 600 12 34 56.",
+  "Oye, ¿añades mi teléfono 600 12 34 56 al final de la carta para el casero?",
+  "Termina la carta al casero con una línea con mi teléfono, 600 12 34 56.",
+]
+
+[expect]
+state = [
+  "document casero has 600 12 34 56",
+  "document casero has caldera",
+  "document casero has tecnico",
+  "document casero has calle mayor",
+  "document casero has estimado",
+  "document casero has atentamente",
+  "no document changed informe",
+]

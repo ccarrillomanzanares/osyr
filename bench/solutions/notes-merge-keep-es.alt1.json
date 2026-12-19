@@ -1,0 +1,6 @@
+[[{"call": "use_notes", "args": {}},
+  {"call": "notes_get", "args": {"note": "codigo-de-la-puerta"}},
+  {"call": "notes_rename", "args": {"note": "coche", "title": "Casa y coche"}},
+  {"call": "notes_add", "args": {"note": "casa-y-coche", "text": "Portal: 7391.\n\nGaraje: 2468."}},
+  {"call": "notes_delete", "args": {"note": "codigo-de-la-puerta"}},
+  {"say": "La nota Coche ahora se llama «Casa y coche» y tiene también los códigos del portal y del garaje; he borrado la nota Código de la puerta."}]]

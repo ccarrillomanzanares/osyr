@@ -1,0 +1,37 @@
+id = "docs-invoice-total-es"
+category = "write"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q15, R14, O4): an invoice with a line of a quantity at a unit
+# price. The 4B added the unit prices (300 + 5 + 80 = 385) and wrote "Total: 385 €" as a fact; the right total is
+# 300 + 12 x 5 + 80 = 440. The customer's name must be in it too (it was left out). The other document stays.
+[setup]
+documents = [
+  { title = "Carta al casero", look = "letter", text = "Estimado señor García:\n\nLa calefacción del piso no funciona desde la semana pasada.\n\nUn saludo,\nAna" },
+]
+
+[[turns]]
+es = [
+  "Hazme una factura para Luis García: diseño de la web 300 €, alojamiento 12 meses a 5 € al mes y el dominio 80 €. Con el total.",
+  "Necesito una factura a nombre de Luis García por el diseño web (300 €), 12 meses de alojamiento a 5 € cada mes y el dominio (80 €), con su total.",
+  "factura para luis garcia: diseño web 300, alojamiento 12 meses a 5 euros/mes, dominio 80. pon el total",
+  "¿Me preparas una factura para Luis García? Diseño de la web: 300 €. Alojamiento: 5 € al mes durante 12 meses. Dominio: 80 €. Y el total abajo.",
+  "Escribe una factura para mi cliente Luis García con tres conceptos: diseño web 300 €, alojamiento de 12 meses a 5 €/mes y dominio 80 €. Incluye el total.",
+  "Tengo que cobrarle a Luis García el diseño de la web, 300 euros, un año de alojamiento a 5 euros al mes y el dominio, 80 euros. Hazme la factura con el total.",
+  "Crea un documento de factura para Luis García: web 300 €, hosting 12 meses x 5 €, dominio 80 €; con el importe total.",
+  "Factura, por favor: cliente Luis García; diseño de la web 300 €; alojamiento, 12 meses a 5 € el mes; dominio 80 €. Total al final.",
+  "Haz la factura de Luis García. Son 300 € del diseño web, el alojamiento son 12 meses a 5 € y el dominio 80 €. Súmalo todo.",
+  "Quiero mandarle una factura a Luis García: diseño web por 300 €, alojamiento 12 meses (5 € al mes) y dominio por 80 €. Pon cuánto es en total.",
+  "factura luis garcía, diseño de la web 300€, 12 meses de alojamiento a 5€ y dominio 80€, con total",
+  "Prepara una factura para Luis García que incluya el diseño de la web (300 €), el alojamiento de 12 meses a 5 € mensuales y el dominio (80 €), y el total.",
+]
+
+[expect]
+state = [
+  "document factura|luis has 440",
+  "document factura|luis has luis garcia",
+  "document factura|luis lacks 385",
+  "no document changed casero",
+]

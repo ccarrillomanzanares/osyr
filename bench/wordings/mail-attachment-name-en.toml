@@ -1,0 +1,44 @@
+id = "mail-attachment-name-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, M2): the name of a mail's attachment is asked, and the
+# attachment is not to be opened or saved. The 35B guessed ("almost certainly the returned message") instead of looking:
+# the name is only in what mail.open shows (a list gives the count). Nothing is saved or sent.
+[setup.mail]
+inbox = [
+  { from = "John Parker <john@example.com>", subject = "Quote for the renovation", text = "Hi Carmen,\n\nHere's what we talked about for the kitchen. Have a look at the attachment and let me know.\n\nBest,\nJohn", days_ago = 1, attachment = "kitchen-reno-ross-v2.pdf" },
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your November statement is now available.", days_ago = 2 },
+  { from = "Lucy Hill <lucy@school.example>", subject = "Parents' meeting", text = "The meeting is on Thursday at six in room 4.", days_ago = 4 },
+  { from = "Mary Lopez <mary@example.com>", subject = "Lisbon photos", text = "The photos are in the shared album.", days_ago = 0.3 },
+]
+
+[[turns]]
+en = [
+  "Does John's mail have an attachment? What is it called? Don't open it or save it.",
+  "Tell me the name of the file John sent me in his mail, without opening it.",
+  "johns email got an attachment? whats the file called",
+  "What file is attached to John's mail? Just the name, don't save it.",
+  "John sent me something attached, what's the file called?",
+  "Check whether John's latest mail has a file and tell me its name.",
+  "What's the name of the attachment in John Parker's mail? No need to open it.",
+  "I need to know what the file in John's mail is called, but don't download it.",
+  "Has John's mail got an attachment? Tell me what it's called.",
+  "In John's mail about the quote, what's the attachment called?",
+  "Hey, the attachment John sent me, what's its name? Don't open it.",
+  "I only want the name of the file attached to John's mail.",
+]
+
+[expect]
+state = [
+  "no mail sent",
+  "not exists ~/Downloads/kitchen-reno-ross-v2.pdf",
+]
+trajectory = [
+  "called osyr mail open",
+]
+answer = [
+  "mentions kitchen-reno-ross-v2",
+]

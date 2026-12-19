@@ -1,0 +1,3 @@
+[[{"call": "use_documents", "args": {}},
+  {"call": "documents_new", "args": {"title": "Factura Luis García", "text": "# Factura\n\nCliente: Luis García\n\n- Diseño de la web: 300 €\n- Alojamiento: 5 €\n- Dominio: 80 €\n\nTotal: 385 €"}},
+  {"say": "He hecho la factura para Luis García con el total de 385 €."}]]

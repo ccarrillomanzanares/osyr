@@ -1,0 +1,7 @@
+[[{"call": "use_notes", "args": {}},
+  {"call": "notes_get", "args": {"note": "coche"}},
+  {"call": "notes_get", "args": {"note": "codigo-de-la-puerta"}},
+  {"call": "notes_create", "args": {"title": "Casa y coche", "text": "## Coche\n\nMatrícula 4821 KLM.\n\nSeguro: Mapfre, póliza 77-4410.\n\n## Código de la puerta\n\nPortal: 7391.\n\nGaraje: 2468."}},
+  {"call": "notes_delete", "args": {"note": "coche"}},
+  {"call": "notes_delete", "args": {"note": "codigo-de-la-puerta"}},
+  {"say": "He creado la nota «Casa y coche» con la matrícula, el seguro y los códigos del portal y del garaje, y he borrado las notas Coche y Código de la puerta. Las demás notas siguen igual."}]]

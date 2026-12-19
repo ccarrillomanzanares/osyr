@@ -1,0 +1,3 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_list", "args": {"day": "1 march", "days": 31}},
+  {"say": "En marzo tienes el vuelo a Londres el día 12 a las 7:45, la revisión del coche el 26 a las 9:00 y la clase de yoga todos los lunes a las 19:00."}]]

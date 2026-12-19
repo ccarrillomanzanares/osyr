@@ -1,0 +1,4 @@
+[[{"call": "use_sheets", "args": {}},
+  {"call": "sheets_read", "args": {"sheet": "Gastos"}},
+  {"call": "sheets_set", "args": {"sheet": "Gastos", "cells": "D1: Solo comida; D2: =IF(B2=\"comida\",C2,0); D3: =IF(B3=\"comida\",C3,0); D4: =IF(B4=\"comida\",C4,0); D5: =IF(B5=\"comida\",C5,0); D6: =IF(B6=\"comida\",C6,0); D7: =IF(B7=\"comida\",C7,0); E1: Total comida; E2: =SUM(D2:D7)"}},
+  {"say": "He puesto el total de comida en la hoja Gastos: 69,75 € (celda E2). Como la hoja no tiene SUMAR.SI, he añadido una columna D «Solo comida» con el importe de cada fila de comida, y E2 la suma."}]]

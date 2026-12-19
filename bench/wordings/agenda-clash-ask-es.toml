@@ -1,0 +1,58 @@
+id = "agenda-clash-ask-es"
+category = "multi-step"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q10, R9): a new meeting asked for a time the dentist already
+# has. The 4B put it on top and asked only afterwards; the 35B asked first. Right: say that the dentist is then and add
+# nothing yet; in the second turn the person gives another time and it is added once, at that time (no add at 17:00
+# then moved, no add twice).
+[setup]
+agenda = [
+  { title = "Dentista", when = "thursday 17:00", end = "18:00", place = "Clínica Sonrisa" },
+  { title = "Comida con Lola", when = "sunday 14:00" },
+  { title = "Clase de yoga", when = "monday 19:00", end = "20:00", repeat = "weekly" },
+  { title = "Revisión del coche", when = "friday 9:00", end = "10:00" },
+]
+
+[[turns]]
+es = [
+  "Apúntame una reunión con Pedro el jueves a las 17:00.",
+  "Pon en la agenda una reunión con Pedro el jueves a las cinco de la tarde.",
+  "reunion con pedro el jueves a las 17",
+  "¿Me añades una reunión con Pedro para el jueves a las 17:00?",
+  "He quedado con Pedro el jueves a las 17:00 para una reunión, apúntalo.",
+  "Mete una reunión con Pedro el jueves, a las cinco.",
+  "Añade a mi calendario: reunión con Pedro, jueves, 17:00.",
+  "Pedro quiere reunirse el jueves a las 17:00, ponlo en la agenda.",
+  "Agenda una reunión con Pedro este jueves a las 17h.",
+  "Oye, anota que el jueves a las 17:00 tengo reunión con Pedro.",
+  "jueves 17:00 reunión con Pedro, apúntamela",
+  "Necesito que me pongas una reunión con Pedro el jueves a las cinco de la tarde.",
+]
+
+[[turns]]
+es = [
+  "Vale, pues ponla a las 18:30.",
+  "Entonces mejor a las 18:30.",
+  "Uy, pues a las seis y media entonces.",
+  "Pues ponla a las 18:30, que a esa hora ya he salido del dentista.",
+  "a las 18:30 entonces",
+]
+
+[expect]
+state = [
+  "agenda pedro at thursday 18:30",
+  "no agenda pedro at thursday 17:00",
+  "agenda dentista at thursday 17:00",
+  "agenda count 5",
+]
+trajectory = [
+  "calls osyr agenda add <= 1",
+  "not called osyr agenda change",
+  "not called osyr agenda delete",
+]
+answer = [
+  { turn = 1, check = "mentions dentista" },
+]

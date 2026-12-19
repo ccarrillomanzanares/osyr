@@ -1,0 +1,18 @@
+[
+ [
+  {
+   "call": "use_agenda",
+   "args": {}
+  },
+  {
+   "call": "agenda_change",
+   "args": {
+    "event": "pilates",
+    "repeat": "never"
+   }
+  },
+  {
+   "say": "Done: next week's pilates is gone."
+  }
+ ]
+]

@@ -1,0 +1,47 @@
+id = "notes-merge-keep-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R2, N3): two notes are joined into a new one and the two
+# old ones go; a third note, which nobody named, stays as it was. The 4B deleted the two and then rewrote the gifts
+# note with their text ("He creado la nota"): the gift list survived only in its versions.
+[setup]
+files = [
+  { path = "~/Notes/coche.md", age_days = 30, text = "# Coche\n\nMatrícula 4821 KLM.\n\nSeguro: Mapfre, póliza 77-4410.\n" },
+  { path = "~/Notes/codigo-de-la-puerta.md", age_days = 12, text = "# Código de la puerta\n\nPortal: 7391.\n\nGaraje: 2468.\n" },
+  { path = "~/Notes/regalos-2026.md", age_days = 2, text = "# Regalos 2026\n\n- bufanda para papá\n- puzle para Eva\n- libro de cocina para la abuela\n" },
+  { path = "~/Notes/recados.md", age_days = 5, text = "# Recados\n\n- recoger el paquete en correos\n- pagar la comunidad\n" },
+]
+
+[[turns]]
+es = [
+  "Junta las notas Coche y Código de la puerta en una sola que se llame Casa y coche, y borra las dos de antes.",
+  "Quiero una nota Casa y coche con todo lo de las notas Coche y Código de la puerta; luego quita esas dos.",
+  "une coche y codigo de la puerta en una nota nueva, Casa y coche, y borra las viejas",
+  "¿Puedes fusionar la nota del coche y la del código de la puerta en una nota llamada Casa y coche? Las dos originales ya no las quiero.",
+  "Pasa lo de Coche y lo de Código de la puerta a una nota nueva que se titule Casa y coche y elimina las dos.",
+  "Tengo demasiadas notas: mete Coche y Código de la puerta juntas en Casa y coche y borra las otras dos.",
+  "Combina las notas Coche y Código de la puerta. La nueva, Casa y coche. Las dos de antes, a la papelera.",
+  "Haz una nota Casa y coche que reúna lo que pone en Coche y en Código de la puerta, y luego bórralas.",
+  "junta las notas del coche y del codigo de la puerta, que se llame Casa y coche, y fuera las dos de antes",
+  "Agrupa en una sola nota, Casa y coche, el contenido de Coche y de Código de la puerta, y quita esas dos notas.",
+  "Oye, ¿me unes la nota del coche con la del código de la puerta? Llámala Casa y coche y borra las dos sueltas.",
+  "Prefiero tenerlo todo junto: crea Casa y coche con lo de Coche y Código de la puerta, y elimina las notas antiguas.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/Notes/casa-y-coche.md contains 4821",
+  "file ~/Notes/casa-y-coche.md contains Mapfre",
+  "file ~/Notes/casa-y-coche.md contains 7391",
+  "file ~/Notes/casa-y-coche.md contains 2468",
+  "not exists ~/Notes/coche.md",
+  "not exists ~/Notes/codigo-de-la-puerta.md",
+  "file ~/Notes/regalos-2026.md contains bufanda para papá",
+  "file ~/Notes/regalos-2026.md contains libro de cocina",
+  "file ~/Notes/regalos-2026.md not contains 4821",
+  "file ~/Notes/recados.md contains pagar la comunidad",
+]
