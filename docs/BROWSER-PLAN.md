@@ -235,3 +235,57 @@ site for a plain http page), instead of "Cog". Ctrl+L shows the whole address in
 before plain http, and opens what you type there in that tab; Alt+Left, Alt+Right and F5 (back, forward, reload) work
 as before and are now in the help. What you do by hand is seen by the assistant at its next read. (Needs cog rebuilt:
 `make cog-dirclean` before the image.)
+
+## 10. Sign-in popups keep their opener; more image and font formats (19 Dec 2026, branch `browser-popup`)
+
+The owner, on v0.66.0, could not sign in to claude.ai with "Continue with Google": the Google pages loaded in the
+claude.ai view itself and the flow ended on `accounts.google.com/gsi/transform`, a blank page.
+
+- **Cause (verified).** cog 0.18's launcher answers WebKit's `create` signal by loading the address in the page's own
+  view (`on_web_view_create`: `webkit_web_view_load_request` and no view). A popup's page then has no
+  `window.opener`, and Google Identity Services' last page posts its answer to the opener. Reproduced with cog of the
+  image run on the build server (target root in bubblewrap, sway headless): a page's `window.open` replaced the page,
+  and the popup said "no opener".
+- **Design.** One cog process per tab with one Wayland window (cog 0.18's Wayland platform has one toplevel), and a
+  popup must live in its opener's process (same web context: `related-view`). So
+  `package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch` makes a window opened by a page's
+  script a view of its own, **on top in the same window**: its own FDO exportable; frames of a view not on show are
+  given back at once; `window.close()`, Ctrl+W or closing the window (sway's kill) takes it away and the opener is
+  shown again (asked for one pixel less, then its size, so that it paints). The opener keeps running underneath, so
+  `window.opener.postMessage` arrives. A link with `target=_blank` still loads in the page's own view (as before: a
+  new tab of the application would need a related view in another process, which WebKit cannot do).
+- **Limits.** No window without a user gesture (WebKit already refuses them: `javascript-can-open-windows-automatically`
+  is off; the patch checks `webkit_navigation_action_is_user_gesture` again); at most 3 popups per tab; a popup denies
+  every permission request; it shares the opener's settings, content filters and website policies, and the web
+  extension works in it as in any page.
+- **Follows the view on show.** The window title (0002's `osyr_update_title`), the keys (zoom, Alt+Left/Right, F5,
+  Ctrl+L) and cog's remote control (`cogctl open/previous/next/reload`, used by the application) act on the view on
+  show. The assistant's `browser.read` reads the popup while it is up (the page shown last) and the opener after.
+- **The assistant.** Nothing it reads changed: tools, parameters, descriptions, results and hints are the same; a
+  popup appears in `browser.tabs` only as what its tab shows (same format).
+- **Not established: the blank window after `accounts.google.es/SetSID`** (first try, the engine said "error in client
+  communication", "invalid object 12", `Failed to bind wl_compositor`). A web process started for a cross-site
+  navigation could not attach to cog's display. On the build server 14 cross-site process swaps in a row worked, but
+  only with WebKit's sandbox off (nested user namespaces are not allowed there), so the cause is not known. If it
+  comes back with this patch, the next step is the engine log with `WAYLAND_DEBUG=1` for cog on the laptop.
+- **Engine formats** (same day, the owner's decision). `BR2_PACKAGE_WOFF2` (web fonts in WOFF2: icon fonts were empty
+  boxes on claude.ai; brings brotli), `BR2_PACKAGE_LIBAVIF` (AVIF pictures; the dav1d decoder) and `BR2_PACKAGE_LIBJXL`
+  (JPEG XL; brings highway; lcms2 was there). Licences: woff2 MIT, brotli MIT, libavif BSD-2-Clause (and IJG,
+  Apache-2.0 parts), dav1d BSD-2-Clause, libjxl BSD-3-Clause, highway Apache-2.0 or BSD-3-Clause. Size, estimated from
+  the same versions on Ubuntu (not built here yet): brotli 0.9 MB, woff2 about 0.2 MB, dav1d 1.8 MB, libavif about
+  0.3 MB, libjxl 4.2 MB (with its cms and threads libraries; plus its small cjxl/djxl tools), highway 0.06 MB: about
+  7.5 MB more in the image. Not added: **spell checking** (WPE WebKit 2.50 builds its Enchant spell checker for the
+  GTK port only: `ENABLE_SPELLCHECK` would do nothing without patching WebKit) and **speech synthesis for pages**
+  (`flite` speaks English only; OSYR speaks 7 languages).
+- **Tests.** `tests/browser_cases.py` (`cog_popup_patch`: what the patch does, read from it); in QEMU
+  `ONLY=browser-popup` (`popup-*`: shown on top, read on show, the opener gets the message, back to the opener, no new
+  tab, blocked without a gesture, at most three, Ctrl+W keeps the tab; `engine-has-*` and `engine-shows-avif/jxl`).
+  WOFF2 is checked by its library (`engine-has-woff2dec`) and by eye on claude.ai (icons).
+
+**Changelog draft** (under `### fixes` and `### changes`): Fix: signing in with "Continue with Google" (and other
+sign-in windows a site opens) works in the browser: the sign-in window shows on top in the same tab, closes by itself
+when it is done and you are back on the site, signed in. Before, the Google pages replaced the site's page and the
+sign-in ended on a blank page. Ctrl+W, or closing the window, closes such a window and shows the page under it; a site
+cannot open windows you did not click for, nor more than 3 at a time. Change: the browser now shows web fonts in WOFF2
+(on some sites, such as claude.ai, every icon was an empty box), AVIF pictures and JPEG XL pictures; the image is about
+7.5 MB bigger. (Needs cog and WPE WebKit rebuilt: `make cog-dirclean wpewebkit-dirclean` before the image.)

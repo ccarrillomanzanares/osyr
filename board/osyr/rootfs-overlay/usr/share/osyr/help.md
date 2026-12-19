@@ -683,6 +683,11 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   (it opens in the browser's current tab). Ctrl+W closes the tab, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom. A page that
   cannot open shows a notice. Super+1 goes back to the chat. What you do by hand is seen by the assistant at its next
   read: it always reads the page now on show.
+- **Sign-in windows.** A window a site opens when you click, like "Continue with Google", shows on top in the same
+  tab, with its own site in the title bar; when it finishes it closes by itself and you are back on the site, signed
+  in. Ctrl+W (or closing the window) closes it and shows the page under it; a second Ctrl+W closes the tab. A site
+  cannot open windows you did not click for, nor more than 3 at a time; a link that opens a new window opens in the
+  same tab, as before.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
   microphone.
 

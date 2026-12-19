@@ -1110,6 +1110,20 @@ other schemes, with non-printing and non-ASCII characters as `?`. What is typed 
 page's words (a convincing wording within 60 characters), and a page can show its own fake address inside its
 content; only the title bar and the prompt are the engine's.
 
+The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
+in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to
+`window.opener`). cog's third patch: a window a page's **script** opens is a WebKitWebView of its own, created with
+`related-view` (the opener's web context, network session, settings, content filters and website policies: no
+other profile, no other sandbox, the same web extension and its rules), shown on top in the **same** window (the
+same tab, the same cog process, the same application id); `window.close()`, Ctrl+W or closing the window takes it
+away and shows the opener again. Limits: no window opens without the person's click or key (WebKit's own popup
+blocker, and the patch checks the user gesture again), at most 3 at a time per tab, and a popup denies every
+permission request. A link with `target=_blank` still loads in the page's own view. The title bar names the view on
+show (a popup shows its own site, from the engine's address), the keys and cog's remote control act on it, and the
+assistant reads the page on show (the popup, then its opener again). Not covered: a page under its popup is not
+told it is hidden (its document stays "visible"), so the password vault's "is this site on show" check counts it as
+on show, which only makes the vault more careful.
+
 The browser's downloads (13 Dec 2026, the owner's decision; reviewed the same day). `browser.download` saves a
 file the person asked for into `~/Downloads`. Who asks: its risk is `create` with no undo, so in a turn that read
 outside content (a page) the chat asks first, with the address, and a page's text cannot download anything by

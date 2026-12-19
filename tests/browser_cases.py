@@ -514,6 +514,7 @@ def image():
     check("the page-opened or typed keys of the browser are cog's own: no sway key takes Ctrl+L or the arrows",
           not __import__("re").search(r"(?m)^\\s*bindsym (--\\S+ )*(Ctrl|Mod1|Alt|F5)", sway_text))
     cog_title_patch(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
+    cog_popup_patch(patch_path=os.path.join(EXT, "cog", "0003-page-opened-windows-as-related-views.patch"))
     post = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
     check("post-build removes the old WebDriver from the target (an incremental build keeps it)",
           'rm -f "$TARGET_DIR/usr/bin/WPEWebDriver"' in post)
@@ -599,6 +600,43 @@ def cog_title_patch(patch_path):
         check("the title: the page's title cleaned and cut, then the real site last; http says so; no site, no word of the "
               "page's; a page cannot write the separator, a direction mark or a site into it", out[:len(want)] == want,
               [(a, b) for a, b in zip(out, want) if a != b])
+
+
+def cog_popup_patch(patch_path):
+    """cog's third patch: a window a page's script opens (a sign-in popup) is a view of its own, related to its opener,
+    on top in the same window. The engine is not here: what the patch says is read (the vm check browser-popup runs it
+    in the image)."""
+    patch = open(patch_path).read()
+    added = "\n".join(l[1:] for l in patch.split("\n") if l.startswith("+") and not l.startswith("+++"))
+    removed = "\n".join(l[1:] for l in patch.split("\n") if l.startswith("-") and not l.startswith("---"))
+    check("the popup patch touches cog's launcher and its Wayland platform only",
+          [l for l in patch.split("\n") if l.startswith("+++ ")]
+          == ["+++ b/launcher/cog-launcher.c", "+++ b/platform/wayland/cog-platform-wl.c"])
+    check("a popup is a view related to its opener (same session: window.opener works), with the opener's settings, "
+          "content filters and policies", '"related-view", view' in added and "webkit_web_view_get_settings(view)" in added
+          and "webkit_web_view_get_user_content_manager(view)" in added
+          and "webkit_web_view_get_website_policies(view)" in added)
+    check("no window without the person's click or key, at most 3, and a blocked one is not loaded in place either",
+          added.count("webkit_navigation_action_is_user_gesture(action)") == 2
+          and "#define COG_WL_MAX_PAGE_VIEWS 3" in added and "s_n_views >= G_N_ELEMENTS(s_views)" in added
+          and added.count('g_signal_stop_emission_by_name(view, "create")') == 4)
+    check("a link with target=_blank still loads in the page's own view",
+          "WEBKIT_NAVIGATION_TYPE_LINK_CLICKED" in added and "webkit_web_view_load_request(view, request)" in added)
+    check("a popup asks for nothing: every permission request of it is denied",
+          '"permission-request", G_CALLBACK(on_page_view_permission_request)' in added
+          and "webkit_permission_request_deny(request)" in added and "webkit_permission_request_allow" not in added)
+    check("window.close(), Ctrl+W or closing the window take the popup away and show its opener; the launcher's "
+          "fallback only runs after the platform", '"close", G_CALLBACK(on_page_view_close)' in added
+          and added.count("close_top_page_view()") >= 2
+          and 'g_signal_connect_after(web_view, "create"' in added
+          and 'g_signal_connect(web_view, "create", G_CALLBACK(on_web_view_create), NULL);' in removed)
+    check("keys, title and remote control follow the view on show",
+          "COG_WL_PLATFORM(s_platform)->web_view = slot->web_view" in added
+          and "osyr_update_title(slot->web_view)" in added and '"cog-view-on-show"' in added
+          and "view_on_show(launcher)" in added)
+    check("each view's buffers go back to its own exportable, freed only when WebKit and the compositor let go",
+          "bd->slot->exportable" in added and "buffer->slot->exportable" in added
+          and "!slot->backend_gone || slot->buffers > 0" in added)
 
 
 def hwtest_first_start():
