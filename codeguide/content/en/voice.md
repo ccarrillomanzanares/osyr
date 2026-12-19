@@ -177,8 +177,8 @@ The listener cuts the stream of 20 ms frames into utterances with `Vad`, a small
 "voiced" when it is 10 dB over a noise floor that follows the room, and speech starts when 6 of the last 10 frames
 are. An utterance ends after `END_MS` (700 ms) of silence, or is cut at a pause at `MAX_S` (20 s). Sounds with no voice in
 them (typing, knocks, a cough) are let go without calling the recogniser (`voice_seconds` looks for a pitch that lasts
-as long as a vowel; `has_speech` also lets a whisper through, but never digital silence, a hiss or a hum). Then `Talk._heard()` transcribes,
-drops hallucinations and loops (text in a script of no language OSYR listens to, such as `うん。`, is dropped by `OTHER_SCRIPT` in `clean_text`),
+as long as a vowel; `has_speech` also lets a whisper through, but never digital silence, a hiss or a hum). A clip of 1.5 s or more with under 0.5 s of voice, and under a quarter of its length, is let go too (`sparse`, `SPARSE_CLIP_S`, `SPARSE_VOICE_S`, `SPARSE_SHARE`): a pitch blip in a long noise, not a word; the real short answers measured are clips of 0.5-1.2 s. Then `Talk._heard()` transcribes,
+drops hallucinations and loops (text in a script of no language OSYR listens to, such as `うん。`, is dropped by `OTHER_SCRIPT` in `clean_text`, which also covers Vietnamese in Latin letters),
 drops a text with too many words for the little voice there was (`invented`: more than `WORDS_FREE`, 3, plus `WORDS_PER_VOICED_S`, 12, per second
 of voice: it replaced a guard that used the recogniser's own confidence, which this server does not give), drops what is the assistant's
 own voice coming back (`echo_of`), and holds back a sentence ending in a word such as "the" or "de" for `HOLD_S` (2.5 s)

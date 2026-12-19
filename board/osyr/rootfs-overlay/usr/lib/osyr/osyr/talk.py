@@ -712,6 +712,25 @@ SILENT_DB = -60.0   # dBFS: quieter than this is no sound at all (a muted microp
 WHISPER_S = 0.3     # seconds of sound over the room (and over SILENT_DB) that count without a pitch: a whisper
 
 
+# A long clip with little voice in it: the owner's 2014 laptop (19 Dec 2026, v0.66.0) sent 23 clips of 1.7-4.9 s with 0.2-0.4 s
+# of pitch to the recogniser (each 1.5-3.6 s there): nothing came back, or a word nobody said ("¡Porra!"). The
+# real short answers measured on Piper's voices (tests/data/voice, 0 and -10 dB) are clips of 0.5-1.2 s with
+# 0.12-0.72 s of voice; a clip of SPARSE_CLIP_S or more whose voice is under SPARSE_VOICE_S and under a quarter
+# of it is a long sound (breath, fan, a chair, speech far away) with a pitch blip in it, not a word.
+SPARSE_CLIP_S = 1.5    # clips shorter than this are never judged (the longest real short answer measured: 1.2 s)
+SPARSE_VOICE_S = 0.5   # less voice than this in such a clip...
+SPARSE_SHARE = 0.25    # ...and under this share of it: let go before the recogniser (the voice found by the pitch
+                       # is capped at UNCLEAR_VOICE_S in the detector's own count, so it is counted again to this)
+
+
+def sparse(pcm, seconds, floor_db=None):
+    """(is it a long clip with little voice, the voice seconds counted up to SPARSE_VOICE_S)."""
+    if seconds < SPARSE_CLIP_S:
+        return False, None
+    voiced = voice_seconds(pcm, floor_db, enough=SPARSE_VOICE_S)
+    return voiced < SPARSE_VOICE_S and voiced < SPARSE_SHARE * seconds, voiced
+
+
 def has_speech(pcm):
     """Might this audio hold words? A voice (VOICE_MIN_S of pitch), or WHISPER_S of sound over the room and over
     SILENT_DB. Never for digital silence, a steady hiss or a hum."""
@@ -1232,8 +1251,10 @@ def invented(text, voiced):
     return len(_norm_words(text)) > WORDS_FREE + WORDS_PER_VOICED_S * voiced
 
 
-# Writing of no language OSYR listens to: the model's answer to a hum, "うん。" (17 Dec 2026)
-OTHER_SCRIPT = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0eff\u1100-\u11ff\u3040-\u30ff"
+# Writing of no language OSYR listens to: the model's answer to a hum, "うん。" (17 Dec 2026); and Vietnamese, in Latin
+# letters, which none of the seven languages uses (ơ ư ă đ and U+1EA0-1EF9, the stacked marks): "Mày ơi" for a noise,
+# 19 Dec 2026
+OTHER_SCRIPT = re.compile(r"[\u0102\u0103\u0110\u0111\u01a0\u01a1\u01af\u01b0\u1ea0-\u1ef9\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0eff\u1100-\u11ff\u3040-\u30ff"
                           r"\u3400-\u9fff\uac00-\ud7af]")
 
 
@@ -2992,6 +3013,18 @@ class Talk:
             # whisper (before v0.63.0) read such sounds as one letter, "y", and "I didn't catch that" followed (10 Dec)
             self.noise("no voice", seconds, voiced)
             if self.cut_by_voice:  # (it cut its voice for nothing: as for an utterance with no words)
+                self.cut_by_voice = False
+                self.echo_signs += 1
+                self._echo_decide()
+            return
+        thin, counted = sparse(pcm, seconds, floor_db)
+        if thin:
+            # a long clip with a blip of pitch in it (SPARSE_*): not sent to the recogniser, which took 1.5-3.6 s on
+            # a slow laptop to read nothing, or to invent a word. Traced with how loud it was over the room
+            frames_db = [frame_level(pcm[i:i + FRAME_BYTES])[0] for i in range(0, len(pcm) - FRAME_BYTES + 1, FRAME_BYTES)]
+            over = round(max(frames_db) - floor_db, 1) if frames_db and floor_db is not None else None
+            self.noise("sparse voice", seconds, counted, **({"peak_over_floor_db": over} if over is not None else {}))
+            if self.cut_by_voice:
                 self.cut_by_voice = False
                 self.echo_signs += 1
                 self._echo_decide()

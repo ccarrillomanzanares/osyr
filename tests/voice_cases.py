@@ -4036,6 +4036,32 @@ def noise_cases():
                              ("pt_nao", "Não.", "pt"), ("pt_horas", "que são?", "pt")):
         delivered, said, events, asked, shown = heard(with_room(piper_speech(name)), text, lang)
         check(f"noise-answer-{name}-{text}-delivered", delivered == [text] and said == [], (delivered, said, events))
+    # (19 Dec 2026, the owner's 2014 laptop) a long clip with 0.2-0.4 s of pitch in it: not sent to the recogniser
+    def sparse_clip(seconds, voice_s):
+        hiss = [nrnd.gauss(0, db_amp(-38.0)) for _ in range(int(seconds * RATE))]
+        return at(hiss, speech(voice_s, db=-26, f0=130.0), 1.0)
+    for sec, vs in ((4.9, 0.38), (3.0, 0.3), (1.7, 0.2)):
+        clip = sparse_clip(sec, vs)
+        found = talk.voice_seconds(pcm(clip), -48.0)
+        thin = talk.sparse(pcm(clip), sec, -48.0)[0]
+        events, delivered, asked = [], [], []
+        stt = FakeStt(text="¡Porra!")
+        t = talk.Talk(lambda tx, lg: delivered.append(tx), show=lambda x: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker(),
+                      clock=Clock(), log=lambda **kw: events.append(kw))
+        t.on, t.lang = True, "es"
+        t._heard(pcm(clip), cut="silence", floor_db=-48.0)
+        steps = [e for e in events if e.get("step") == "noise"]
+        check(f"noise-sparse-{sec}s-{vs}-dropped-before-stt", found >= talk.VOICE_MIN_S and thin and delivered == []
+              and stt.asked == [] and [e.get("reason") for e in steps] == ["sparse voice"]
+              and "peak_over_floor_db" in steps[0], (found, thin, delivered, stt.asked, events))
+    # the same words from a clip short enough to be a real answer, or with enough voice, are not judged
+    check("noise-sparse-rule", not talk.sparse(pcm(sparse_clip(1.4, 0.3)), 1.4, -48.0)[0]
+          and not talk.sparse(pcm(with_room(speech(0.8, db=-20))), 4.0, -55.0)[0]
+          and not talk.sparse(pcm(with_room(piper_speech("es_hora"))), 1.5, -55.0)[0]
+          and talk.SPARSE_CLIP_S == 1.5 and talk.SPARSE_VOICE_S == 0.5 and talk.SPARSE_SHARE == 0.25)
+    # Vietnamese in Latin letters is none of the seven languages; Spanish, French, German and Catalan marks stay
+    check("noise-foreign-latin-script", all(talk.clean_text(x) == "" for x in ("Mày ơi", "Xin chào bạn", "Được rồi", "Đây"))
+          and all(talk.clean_text(x) == x for x in ("¡Qué día más ágil!", "Où êtes-vous ?", "Größe", "Això és molt bé", "Não")), "")
     fill = ("Eh.", "Mmm", "Äh", "you", "Ah, vale", "oh no", "Mhm.", "Mm-hmm.", "Uh-huh.", "Hein ?")
     check("noise-meaningful-fillers", [talk.meaningful(x) for x in fill]
           == [False, False, False, False, True, True, True, True, True, True], [talk.meaningful(x) for x in fill])
