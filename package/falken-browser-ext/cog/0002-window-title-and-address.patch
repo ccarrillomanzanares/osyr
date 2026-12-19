@@ -7,14 +7,15 @@ view's real address first (a long host cut from the left), "(not secure)" for pl
 page's title normalised (NFKC) and reduced to letters, digits, spaces and plain ASCII punctuation, cut
 to 60 characters: "<site> | <title>". A view with no web address says "(no site)". A page in DOM
 fullscreen hides the title bar, as in any browser. Ctrl+L starts OSYR's address prompt (osyr-web-prompt)
-with the real address and the window's id in its environment. Alt+Left, Alt+Right, F5 and Ctrl+R are
+with the real address and the window's id in its environment; its errors go to cog's (the engine log), and a
+prompt that does not start or fails is said there. Alt+Left, Alt+Right, F5 and Ctrl+R are
 cog's own. Other cog windows (another application id) are untouched.
 
 Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 ---
 --- a/platform/wayland/cog-platform-wl.c
 +++ b/platform/wayland/cog-platform-wl.c
-@@ -1117,6 +1117,140 @@
+@@ -1117,6 +1117,146 @@
      wl_data.event_serial = serial;
  }
  
@@ -133,6 +134,8 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +static void
 +osyr_prompt_exited(GPid pid, gint status, gpointer data)
 +{
++    if (status != 0)
++        g_warning("Ctrl+L: the address prompt ended with wait status %d", status);
 +    g_spawn_close_pid(pid);
 +}
 +
@@ -146,16 +149,20 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +    env = g_environ_setenv(env, "OSYR_WEB_ADDRESS", uri ? uri : "", TRUE);
 +    gchar *argv[] = {(gchar *) "osyr-web-prompt", NULL};
 +    GPid pid = 0;
-+    if (g_spawn_async(NULL, argv, env, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDOUT_TO_DEV_NULL |
-+                                           G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &pid, NULL))
++    g_autoptr(GError) error = NULL;
++    /* (its errors go where cog's go: the browser's engine log) */
++    if (g_spawn_async(NULL, argv, env, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDOUT_TO_DEV_NULL,
++                      NULL, NULL, &pid, &error))
 +        g_child_watch_add(pid, osyr_prompt_exited, NULL);
++    else
++        g_warning("Ctrl+L: the address prompt (osyr-web-prompt) did not start: %s", error->message);
 +    g_strfreev(env);
 +}
 +
  static bool
  capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode, uint32_t state, uint8_t modifiers)
  {
-@@ -1177,6 +1311,12 @@
+@@ -1177,6 +1317,12 @@
          return true;
      }
  
@@ -168,7 +175,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
      /* Ctrl+R or F5, reload */
      if ((modifiers == wpe_input_keyboard_modifier_control && unicode == 0x12 && keysym == 0x72) ||
          (modifiers == 0 && unicode == 0 && keysym == XKB_KEY_F5)) {
-@@ -2246,7 +2386,7 @@
+@@ -2246,7 +2392,7 @@
  
          xdg_toplevel_add_listener (win_data.xdg_toplevel,
                                     &xdg_toplevel_listener, NULL);
@@ -177,7 +184,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
  
          const char *app_id = NULL;
          GApplication *app = g_application_get_default ();
-@@ -2638,6 +2778,9 @@
+@@ -2638,6 +2784,9 @@
  {
      g_signal_connect (view, "show-option-menu", G_CALLBACK (on_show_option_menu), NULL);
      COG_WL_PLATFORM(platform)->web_view = view;

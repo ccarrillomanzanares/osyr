@@ -1,0 +1,73 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] wayland: no keymap, no crash
+
+wmenu 0.2.0 asserts on a keymap that is not XKB and uses a null xkb state when the compositor sends
+modifiers or keys before any keymap. That happens when the keyboard that started the menu is gone by the
+time the menu shows (a key sent by a virtual keyboard, as wtype's, then the keyboard is destroyed): sway
+sends "modifiers" with no keymap and wmenu died with a segmentation fault (exit 139), so Ctrl+L in the
+Falken browser and Super+O showed nothing. Now keys and modifiers are ignored until a keymap comes, a
+keymap that is not XKB clears the state, and a new keymap replaces the old one.
+
+Applied by OSYR (external.mk, WMENU_POST_PATCH_HOOKS).
+---
+--- a/wayland.c
++++ b/wayland.c
+@@ -262,16 +262,34 @@
+ static void keyboard_keymap(void *data, struct wl_keyboard *wl_keyboard,
+ 		uint32_t format, int32_t fd, uint32_t size) {
+ 	struct keyboard *keyboard = data;
+-	assert(format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1);
++	/* OSYR: the keyboard can change while the menu is up (a key sent by a virtual keyboard that is gone, then
++	 * another keyboard): no keymap, or one that cannot be read, leaves no state and keys are ignored until the
++	 * next keymap, instead of an assertion or a null state */
++	if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
++		close(fd);
++		xkb_state_unref(keyboard->state);
++		keyboard->state = NULL;
++		return;
++	}
+ 
+-	char *map_shm = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+-	assert(map_shm != MAP_FAILED);
++	char *map_shm = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
++	if (map_shm == MAP_FAILED) {
++		close(fd);
++		return;
++	}
+ 
+-	keyboard->keymap = xkb_keymap_new_from_string(keyboard->context,
++	struct xkb_keymap *keymap = xkb_keymap_new_from_string(keyboard->context,
+ 		map_shm, XKB_KEYMAP_FORMAT_TEXT_V1, 0);
+ 	munmap(map_shm, size);
+ 	close(fd);
++	if (!keymap) {
++		return;
++	}
+ 
++	/* a new keyboard's keymap replaces the one before */
++	xkb_state_unref(keyboard->state);
++	xkb_keymap_unref(keyboard->keymap);
++	keyboard->keymap = keymap;
+ 	keyboard->state = xkb_state_new(keyboard->keymap);
+ }
+ 
+@@ -288,6 +306,9 @@
+ 	struct keyboard *keyboard = data;
+ 
+ 	enum wl_keyboard_key_state key_state = _key_state;
++	if (!keyboard->state) {
++		return; /* no keymap yet: the key cannot be read */
++	}
+ 	xkb_keysym_t sym = xkb_state_key_get_one_sym(keyboard->state, key + 8);
+ 	menu_keypress(keyboard->menu, key_state, sym);
+ 
+@@ -321,6 +342,9 @@
+ 		uint32_t mods_latched, uint32_t mods_locked,
+ 		uint32_t group) {
+ 	struct keyboard *keyboard = data;
++	if (!keyboard->state) {
++		return; /* no keymap yet (the keyboard that had one is gone): nothing to update */
++	}
+ 	xkb_state_update_mask(keyboard->state, mods_depressed, mods_latched,
+ 			mods_locked, 0, 0, group);
+ }

@@ -46,7 +46,13 @@ if [ -n "$tab" ]; then
     esac
 fi
 q=$(printf '%s' "${addr:+$addr
-}" | "$MENU" -p "$label") || exit 0
+}" | "$MENU" -p "$label")
+rc=$?
+# (1 is Esc; anything else is a fault, said on stderr: from Ctrl+L that is the engine's log)
+if [ "$rc" -ne 0 ]; then
+    [ "$rc" -gt 1 ] && echo "osyr-web-prompt: the menu failed (exit $rc)" >&2
+    exit 0
+fi
 [ -n "$q" ] || exit 0
 # The window the person was in is the tab the page opens in (its number is not the assistant's to guess)
 [ -n "$tab" ] && python3 -I -c '

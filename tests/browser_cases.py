@@ -459,7 +459,7 @@ def image():
     check("Super+O keeps the launcher's look (osyr-menu) and a notice on failure", "/usr/lib/osyr/osyr-menu" in prompt
           and "exec /usr/lib/osyr/osyr-menu --run" in sway and "notify.send" in prompt)
     with tempfile.TemporaryDirectory() as t:  # the prompt, run with a wmenu that answers and an osyr that notes what it got
-        for name, body in (("wmenu", 'cat >"$FAKE_MENU.in"; printf "%s\\n" "$*" >>"$FAKE_MENU"; printf "%s" "$FAKE_TYPED"\n'),
+        for name, body in (("wmenu", 'cat >"$FAKE_MENU.in"; printf "%s\\n" "$*" >>"$FAKE_MENU"; printf "%s" "$FAKE_TYPED"\nexit ${FAKE_RC:-0}\n'),
                            ("osyr", 'printf "%s\\n" "$@" >>"$FAKE_ARGS"\nprintf "%s|%s|%s\\n" "${XDG_DATA_HOME-unset}" '
                                    '"${XDG_CACHE_HOME-unset}" "${FALKEN_BROWSER_TAB-unset}" >"$FAKE_ARGS.xdg"\n'
                                    '[ -z "$FAKE_FAIL" ]\n')):
@@ -521,6 +521,17 @@ def image():
             got_xdg = open(xdg_file).read().strip() if os.path.exists(xdg_file) else ""
             check("from Ctrl+L, osyr browser open gets the person's XDG folders back, not the browser profile's "
                   f"({'kept by the application' if extra else 'the defaults'})", got_xdg == want, got_xdg)
+        # (the image's failure of 19 Dec 2026: wmenu died, exit 139, and Ctrl+L showed nothing and said nothing)
+        for rc, said in (("139", True), ("1", False)):
+            if os.path.exists(os.path.join(t, "args")):
+                os.remove(os.path.join(t, "args"))
+            r = subprocess.run(["sh", prompt_path], capture_output=True, text=True, timeout=30, env=dict(
+                env, FAKE_TYPED="", FAKE_RC=rc, XDG_RUNTIME_DIR=run_dir, OSYR_WEB_TAB="falken-browser.t2",
+                OSYR_WEB_ADDRESS="https://b.example/"))
+            check(f"a menu that {'fails (exit 139)' if said else 'is left with Esc (exit 1)'} "
+                  f"{'is said on stderr (the engine log)' if said else 'says nothing'}, and opens nothing",
+                  r.returncode == 0 and ("the menu failed (exit 139)" in r.stderr) == said
+                  and "b.example" not in r.stderr and not os.path.exists(os.path.join(t, "args")), r.stderr)
         menu, cur, _ = ctrl_l("javascript:alert(1)", "", tab="falken-browser.t2")
         check("an address that is not a web page says so, and is not offered", menu.startswith("-p NOT A WEB PAGE ")
               and ctrl_l.items == "", (menu, ctrl_l.items))
@@ -585,6 +596,15 @@ def cog_title_patch(patch_path):
     check("the title and the address come from the view (the engine), and the title is set on both changes",
           "webkit_web_view_get_uri(view)" in code and "webkit_web_view_get_title(view)" in code
           and '"notify::title"' in code and '"notify::uri"' in code and "xdg_toplevel_set_title(win_data.xdg_toplevel, title)" in code)
+    check("a prompt that does not start or fails is said in the engine log (its stderr is cog's)",
+          "G_SPAWN_STDERR_TO_DEV_NULL" not in code and "did not start: %s" in code
+          and "the address prompt ended with wait status" in code)
+    wm = open(os.path.join(ROOT, "board", "osyr", "patches", "wmenu", "0001-keyboard-without-keymap.patch")).read()
+    wm_added = "\n".join(l[1:] for l in wm.split("\n") if l.startswith("+") and not l.startswith("+++"))
+    check("wmenu ignores keys and modifiers until a keymap comes (no crash when the keyboard that started it is "
+          "gone), and the patch is applied", wm_added.count("if (!keyboard->state) {") == 2
+          and "if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {" in wm_added
+          and "WMENU_POST_PATCH_HOOKS += WMENU_OSYR_KEYMAP" in open(os.path.join(ROOT, "external.mk")).read())
     check("Ctrl+L passes the engine's address and this window's id in the environment, never as arguments",
           '"OSYR_WEB_ADDRESS", uri' in code and '"OSYR_WEB_TAB"' in code and 'argv[] = {(gchar *) "osyr-web-prompt", NULL}' in code)
     pc = shutil.which("pkg-config")
