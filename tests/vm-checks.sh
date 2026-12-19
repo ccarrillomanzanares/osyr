@@ -1207,7 +1207,9 @@ document.getElementById("open").addEventListener("click", () => {
     if (window.open(popupURL, "testsignin" + i, "popup,width=420,height=520")) opened++;
   document.getElementById("state").textContent = opened ? "Popups open: " + opened : "Popup blocked.";
 });
-window.addEventListener("message", (e) => { document.getElementById("state").textContent = "Popup said: " + String(e.data); });
+window.addEventListener("message", (e) => {
+  if (!params.get("many")) document.getElementById("state").textContent = "Popup said: " + String(e.data);
+});
 if (params.get("auto")) setTimeout(() => {
   document.getElementById("state").textContent = window.open(popupURL, "auto", "popup") ? "Popup opened alone." : "Popup blocked.";
 }, 500);
