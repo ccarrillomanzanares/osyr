@@ -1284,12 +1284,12 @@ def cap_find(sender=None, words=None, when=None, folder=None):
     sw, ww = words_of(sender), words_of(words)
     found = []
     CUT["role"] = None
-    capped = False
+    capped = []
     until = call_deadline(net.LOCAL_UNTIL)
     for r in roles:
         for n_, h in enumerate(mails_of(r, until)):
             if n_ >= MAX_FIND_SCAN:
-                capped = True
+                capped.append(r)
                 break
             if ranges and not (h["date"] and any(lo <= h["date"].date() < hi for lo, hi, _ in ranges)):
                 continue
@@ -1322,12 +1322,13 @@ def cap_find(sender=None, words=None, when=None, folder=None):
                "older one may not have been looked at. Narrow it with a date or a folder.")
         note = (note + " " + cut) if note else cut
     if capped:
-        cap = f"The search stopped after the newest {MAX_FIND_SCAN} mails of the folder: older mails were not searched."
+        names = " and ".join(capped) if len(capped) < 3 else ", ".join(capped[:-1]) + " and " + capped[-1]
+        cap = f"The search stopped after the newest {MAX_FIND_SCAN} mails of {names}: older mails there were not searched."
         note = (note + " " + cap) if note else cap
     r = listing(found, what, note)
     if not found:
         r.hint = (note + " " if note else "") + ("Nothing found. Try fewer words, the sender argument alone "
-                                                       "(sender=bank), or another date.")
+                                                       "(sender=bank)" + ("." if capped else ", or another date."))
     return r
 
 

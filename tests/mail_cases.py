@@ -978,10 +978,11 @@ def capped_search():
             f.write(data)
     r, _ = osyr_in(env, "mail", "find", "--sender", "nobody", "--folder", "Inbox")
     check("find over 3001 mails says it stopped at 3000",
-          r.get("ok") and "stopped after the newest 3000 mails of the folder" in str(r.get("hint")), r)
+          r.get("ok") and "stopped after the newest 3000 mails of Inbox: older mails there were not searched." in str(r.get("hint"))
+          and "another date" not in str(r.get("hint")), r)
     r, _ = osyr_in(env, "mail", "find", "--sender", "j@example.com", "--folder", "Inbox")
     check("a find that reaches the cap lists what it found and says so",
-          r.get("ok") and r["data"]["total"] == 3000 and "older mails were not searched" in str(r.get("hint")), r.get("hint"))
+          r.get("ok") and r["data"]["total"] == 3000 and "older mails there were not searched" in str(r.get("hint")), r.get("hint"))
     r, _ = osyr_in(env, "mail", "recent", "--count", "10")
     check("recent: the unread of the listed and of the whole folder, both said",
           r.get("ok") and r["say"].endswith(", none unread; Inbox has 5 unread mails in all."), r.get("say"))
