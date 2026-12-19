@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: c75b3f70
+commit: 4a81d45d
 ---
 
 ## Pourquoi cette pièce existe {#why}
