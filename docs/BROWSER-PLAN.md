@@ -302,6 +302,12 @@ claude.ai view itself and the flow ended on `accounts.google.com/gsi/transform`,
   Second review: a form with `target=_blank` takes the popup path (WebKit does the real POST in the new view: banks,
   3-D Secure, SAML, public offices need the body; same limits; vm check `popup-form-post`); a new view is hidden and
   not "shown" until it is ready and put on show, and closed if not ready within 5 seconds.
+  Ctrl+L in the image (QEMU, 19 Dec): no prompt ever appeared. wmenu 0.2.0 died (exit 139) when sway sent keyboard
+  modifiers with no keymap, which happens when the keyboard that sent the key is gone when the menu shows (wtype's
+  virtual keyboard in the tests; any keyboard unplugged at that moment). `board/osyr/patches/wmenu/0001` (applied
+  by `external.mk`) ignores keys until a keymap comes; a failing menu is now said on the prompt's stderr, which
+  cog no longer sends to /dev/null (the engine log), and cog warns there if the prompt does not start. Also: the
+  prompt gets the person's XDG_DATA_HOME and XDG_CACHE_HOME back (cog runs with the profile's).
 
 **Changelog draft** (under `### fixes` and `### changes`): Fix: signing in with "Continue with Google" (and other
 sign-in windows a site opens) works in the browser: the sign-in window shows on top in the same tab, closes by itself

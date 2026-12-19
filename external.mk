@@ -49,6 +49,13 @@ ifeq ($(BR2_PACKAGE_FALKEN_BROWSER_EXT),y)
 COG_POST_PATCH_HOOKS += COG_FALKEN_SANDBOX_PATH
 endif
 
+# wmenu (osyr-menu: Super+D, Super+O, the browser's Ctrl+L): ignore keys until a keymap comes instead of crashing
+# when the keyboard that started it is gone (board/osyr/patches/wmenu, 19 Dec 2026).
+define WMENU_OSYR_KEYMAP
+	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/board/osyr/patches/wmenu \*.patch
+endef
+WMENU_POST_PATCH_HOOKS += WMENU_OSYR_KEYMAP
+
 # SQLite with full-text search (FTS5) for osyr files search (docs/DOCSEARCH-PLAN.md): Buildroot only
 # offers FTS3. About 200 KB more in libsqlite3. (An image built before this needs 'make sqlite-dirclean'.)
 SQLITE_CFLAGS += -DSQLITE_ENABLE_FTS5
