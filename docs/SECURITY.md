@@ -1577,18 +1577,20 @@ once; the browser sends it to a site only after the person's yes in the vault's 
 1. WebKit asks cog (`authenticate`, in cog's own process; the page's process is not in that path). With
    `--ignore-tls-errors` (OSYR never passes it) cog sends none. A host name over 100 letters gets none, with no
    window: a name is never shown cut.
-2. cog starts the helper. If the vault holds no certificate, it answers at once, with no window.
-3. **The helper checks the server first.** In TLS 1.3 WebKit is asked for a certificate *before* it has checked
+2. cog starts the helper. If the vault holds no certificate, it answers at once, with no window and no probe.
+3. **The helper checks the server first (best effort).** In TLS 1.3 WebKit is asked for a certificate *before* it has checked
    the server's own certificate (GnuTLS reads the server's request before its certificate); it checks it before it
    sends anything, so a certificate never leaves for a server WebKit does not trust, but the person could be asked
    about one. So the helper makes a connection of its own to the same host and port, with the system's authorities
    (`/etc/ssl/certs/ca-certificates.crt`, the bundle WebKit trusts) and the host's name, and looks only at that
    check: a server the system does not trust (unknown authority, another name, expired) gets none, with no window,
    and `passwords.log` says `certificate_refused UNTRUSTED_SERVER`. Any other outcome (the server ends the handshake
-   because no certificate came, a timeout, a reset) goes on to the question. Its limits: it is a second connection,
-   which the server sees; it can only refuse, never vouch (WebKit still checks the connection that matters); a server
-   that shows one certificate to the probe and another to the engine is still checked by WebKit before anything is
-   sent; through a proxy, the probe goes direct.
+   because no certificate came, a timeout, a reset) goes on to the question. The whole probe, name lookup included,
+   takes at most 8 seconds. It is **best effort**: it is a second connection, which the server sees; it can only
+   refuse, never vouch; an attacker on the network who answers the probe and the engine differently can still make
+   the window appear, but nothing is ever sent to a server WebKit does not verify (it checks the connection that
+   matters before sending). The probe connects directly: when the session's proxy (`https_proxy` / `all_proxy`, which
+   WebKit follows, unless the host is in `no_proxy`) would carry the engine's connection, the probe is skipped.
 4. The vault's process answers `certificate` only when the process asking is the system's Python, running
    `osyr-vault-cert`, whose parent is the cog of one of the browser's tabs (its pid and start time in `tabs.json`,
    its program `/usr/bin/cog`). If the vault is locked, the helper first opens the vault's window that asks for the
@@ -1596,7 +1598,7 @@ once; the browser sends it to a site only after the person's yes in the vault's 
 5. The person is asked in the vault's own window (a terminal of its own, `falken-passwords`: a page cannot draw over
    it, the assistant's typing tool refuses while it is up, keys pressed in its first half second do not count). In
    this order, each name whole: the site that asks (the host WebKit connected to, which a page cannot change, with
-   its port when not 443); then, when the page open is on another site, "asked by a page of" that site and a plain
+   its port when not 443; an IPv6 address as `[addr]` or `[addr]:port`); then, when the page open is on another site, "asked by a page of" that site and a plain
    warning ("a page of another site" when its name is over 100 letters). The person's letter sends the certificate;
    Esc sends nothing. If the vault locks while the window is up, the question ends with nothing sent.
 
@@ -1608,11 +1610,13 @@ once; the browser sends it to a site only after the person's yes in the vault's 
   master password). Limit: a connection that is already open, or a TLS session the site lets the network process
   resume, carries the earlier identity without a new handshake, as a sign-in cookie would, until the site ends it or
   the tab closes.
-- A **no** (Esc): not asked again for that host and port while the tab lives.
-- Anything else (the window closed or left unanswered, the vault stayed locked, no certificate, an untrusted server):
-  none, and not asked again for that host and port for 10 minutes.
-- At most **5 different hosts** get a window in a tab's life; after that, any other host gets none without asking,
-  until a new tab. A page cannot flood the person with questions by naming servers.
+- A **no** (Esc), and anything else (the window closed or left unanswered, the vault stayed locked, no certificate,
+  an untrusted server): none, and not asked again for that host and port for 10 minutes. Not for the tab's life, so
+  that a "no" given to a window an attacker made appear does not lock the real site out. This table keeps at most 64
+  entries (the expired ones dropped first, then the oldest).
+- At most **5 windows** (questions shown, whatever the host or port) in a tab's life; after that, no certificate is
+  sent without asking (only a yes still kept is), until a new tab. A page cannot flood the person with questions by
+  naming servers or ports.
 - A helper still running after 300 seconds gets SIGTERM (it closes the window it opened), then is killed.
 - These rules cover every view of the tab, the popups a page opens included (an emission hook on `authenticate`).
 

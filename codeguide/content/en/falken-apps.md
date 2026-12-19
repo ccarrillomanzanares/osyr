@@ -212,8 +212,8 @@ assistant reads and acts through a **web extension** that runs inside each page,
   certificate, WebKit emits `authenticate` in cog's own process (the page's process is not involved); the patch,
   through an emission hook that covers every view and popup, asks the helper the browser gives it (the password
   vault's, [[everyday-tools]]), one request at a time, and hands WebKit the certificate it answers, or none (the
-  handshake goes on without one). A yes is kept for that host and port while the vault stays unlocked; a no while the
-  tab lives; anything else ten minutes; at most five hosts get a window per tab. Unpatched cog cancels such a load.
+  handshake goes on without one). A yes is kept for that host and port while the vault stays unlocked; a no or anything
+  else ten minutes; at most five windows per tab, whatever the host or port. Unpatched cog cancels such a load.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) is the Super+O key: a small menu where the person types an address
 or words, then runs `osyr browser open`, the same entry point as the assistant.

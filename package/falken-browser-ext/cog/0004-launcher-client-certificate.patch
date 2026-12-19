@@ -11,12 +11,13 @@ osyr-vault-cert, which asks the person in the password vault's window):
 it writes the host, the port and the page's address on its stdin, and
 reads "OK <vault socket>\n" and the certificate, its issuers and its key
 as PEM (g_tls_certificate_new_from_pem, webkit_credential_new_for_certificate),
-or "NO\n" (the person said no: none, and not asked again for that host
-and port while this process lives), or anything else (none, and not
-asked again for that host and port for 10 minutes). A yes is kept for
-that host and port only while the vault that gave it stays unlocked (the
-same socket, answering); then every yes is forgotten and the next request
-asks. At most 5 different hosts get a window in the life of the process.
+or anything else: "NO\n" (the person said no), "SKIP\n" or "NONE\n"
+(none, and not asked again for that host and port for 10 minutes; at
+most 64 such entries, the oldest out). A yes is kept for that host and
+port only while the vault that gave it stays unlocked (the same socket,
+answering); then every yes is forgotten and the next request asks. At
+most 5 windows (OK, NO or SKIP) in the life of the process, whatever
+the host or port.
 A helper still running after 300 s gets SIGTERM, then is killed.
 Sending none goes on with the handshake without a certificate. Never with
 --ignore-tls-errors (the server could not be verified). One helper at a
@@ -49,7 +50,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001-0003.
      gboolean ignore_tls_errors;
  #if !COG_USE_WPE2
      gboolean enable_sandbox;
-@@ -193,12 +200,327 @@
+@@ -193,12 +200,344 @@
      return TRUE;
  }
  
@@ -59,24 +60,27 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001-0003.
 + * not involved). Upstream cog does not handle it, so WebKit cancels the load. With --client-certificate-helper
 + * the helper program is asked: it writes "host\nport\npage\n" to its stdin and reads one answer on its stdout:
 + *   "OK\n" + PEM   send this certificate (the certificate, its issuers and its key)
-+ *   "NO\n"         the person said no: send none, and do not ask again for this host and port while this process lives
-+ *   "SKIP\n"       a window was shown, nothing chosen: none, and not asked again for this host and port for 10 minutes
-+ *   anything else  (NONE: no window) none, and not asked again for this host and port for 10 minutes
++ *   "NO\n"         the person said no (Esc), and
++ *   "SKIP\n"       a window was shown, nothing chosen, and
++ *   anything else  (NONE: no window): none, and not asked again for this host and port for 10 minutes
 + * Sending none continues the handshake without a certificate (webkit_authentication_request_authenticate with
 + * NULL): the server decides. One helper at a time; requests for a host and port being asked wait for its answer.
 + * "OK <path>\n": the path of the password vault's socket. A yes is kept for that host and port only while that
 + * socket is the same one and answers: once the vault locks (it removes its socket; unlocked again, it is a new
 + * one), the yeses of this process are forgotten and the next request asks again. "OK\n" alone: used this time,
-+ * not kept. A "no" is kept for the life of the process (one tab). Never with --ignore-tls-errors: the server that
-+ * asks could not be verified, so no certificate is offered to it. At most CERT_HOSTS_MAX different hosts get a
-+ * window (OK, NO or SKIP) in the life of the process: after that, none is sent to another host without asking, until
-+ * a new tab. A helper still running after CERT_HELPER_SECONDS gets SIGTERM (it closes its window), then is killed. Every web view of the process (a page's popups
-+ * too) is covered: an emission hook on WebKitWebView::authenticate.
++ * not kept. (A "no" given to a window an attacker made appear does not lock the real site out for the whole tab.)
++ * Never with --ignore-tls-errors: the server that asks could not be verified, so no certificate is offered to it.
++ * At most CERT_WINDOWS_MAX windows (answers OK, NO or SKIP) in the life of the process, whatever the host or port:
++ * after that, none is sent without asking (only a yes still kept is), until a new tab. The 10-minute table keeps at
++ * most CERT_SKIP_MAX entries (the expired ones dropped first, then the oldest). A helper still running after
++ * CERT_HELPER_SECONDS gets SIGTERM (it closes its window), then is killed. Every web view of the process (a page's
++ * popups too) is covered: an emission hook on WebKitWebView::authenticate.
 + */
 +#define CERT_HELPER_SECONDS 300
 +#define CERT_ANSWER_MAX     (256 * 1024)
 +#define CERT_SKIP_SECONDS   600
-+#define CERT_HOSTS_MAX      5
++#define CERT_WINDOWS_MAX    5
++#define CERT_SKIP_MAX       64
 +#define CERT_IS_SOCKET(m)   (((m) & 0170000) == 0140000) /* (S_ISSOCK, which needs _DEFAULT_SOURCE) */
 +
 +typedef struct {
@@ -123,9 +127,8 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001-0003.
 +
 +static struct {
 +    GHashTable *allowed; /* key -> CertAllowed */
-+    GHashTable *refused; /* key -> key */
 +    GHashTable *skipped; /* key -> gint64 *, the monotonic time until which it is not asked again */
-+    GHashTable *hosts;   /* host -> host: the hosts the person was shown a window for */
++    guint       windows; /* the windows the person was shown in this process's life */
 +    GHashTable *asking;  /* key -> CertAsk (queued or being asked) */
 +    GQueue      queue;   /* CertAsk, not asked yet */
 +    gboolean    busy;
@@ -181,11 +184,32 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001-0003.
 +    return G_SOURCE_REMOVE;
 +}
 +
++static gboolean
++cert_skip_expired(gpointer key G_GNUC_UNUSED, gpointer value, gpointer now)
++{
++    return *(gint64 *) value <= *(gint64 *) now;
++}
++
 +static void
 +cert_skip(const char *key)
 +{
++    gint64 now = g_get_monotonic_time();
++    g_hash_table_foreach_remove(s_certs.skipped, cert_skip_expired, &now);
++    while (g_hash_table_size(s_certs.skipped) >= CERT_SKIP_MAX && !g_hash_table_contains(s_certs.skipped, key)) {
++        GHashTableIter it;
++        gpointer       k, v, oldest = NULL;
++        gint64         first = G_MAXINT64;
++        g_hash_table_iter_init(&it, s_certs.skipped);
++        while (g_hash_table_iter_next(&it, &k, &v)) {
++            if (*(gint64 *) v < first) {
++                first = *(gint64 *) v;
++                oldest = k;
++            }
++        }
++        g_hash_table_remove(s_certs.skipped, oldest);
++    }
 +    gint64 *until = g_new(gint64, 1);
-+    *until = g_get_monotonic_time() + (gint64) CERT_SKIP_SECONDS * G_USEC_PER_SEC;
++    *until = now + (gint64) CERT_SKIP_SECONDS * G_USEC_PER_SEC;
 +    g_hash_table_insert(s_certs.skipped, g_strdup(key), until);
 +}
 +
@@ -226,14 +250,12 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001-0003.
 +            } else {
 +                g_warning("Client certificate: the helper's certificate could not be read");
 +            }
-+        } else if (len == 3 && memcmp(bytes, "NO\n", 3) == 0) {
-+            g_hash_table_add(s_certs.refused, g_strdup(ask->key));
 +        } else {
-+            cert_skip(ask->key);
++            cert_skip(ask->key); /* (NO, SKIP, NONE: 10 minutes) */
 +        }
 +        if (len >= 3 && (memcmp(bytes, "OK", 2) == 0 || memcmp(bytes, "NO\n", 3) == 0 ||
 +                         (len == 5 && memcmp(bytes, "SKIP\n", 5) == 0)))
-+            g_hash_table_add(s_certs.hosts, g_strdup(ask->host)); /* (a window was shown for it) */
++            s_certs.windows++; /* (a window was shown) */
 +        /* The key is now in the certificate object (and WebKit's network process): not left in this buffer */
 +        if (len)
 +            cert_wipe(bytes, len);
@@ -257,7 +279,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001-0003.
 +    CertAsk *ask = g_queue_pop_head(&s_certs.queue);
 +    if (!ask)
 +        return;
-+    if (!g_hash_table_contains(s_certs.hosts, ask->host) && g_hash_table_size(s_certs.hosts) >= CERT_HOSTS_MAX) {
++    if (s_certs.windows >= CERT_WINDOWS_MAX) {
 +        cert_answer_all(ask, NULL); /* (queued before the limit was reached: no more windows in this tab) */
 +        g_hash_table_remove(s_certs.asking, ask->key);
 +        cert_next();
@@ -317,10 +339,8 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001-0003.
 +        g_hash_table_remove(s_certs.skipped, key);
 +        until = NULL;
 +    }
-+    g_autofree char *lower = g_ascii_strdown(host, -1);
-+    gboolean too_many = !g_hash_table_contains(s_certs.hosts, lower) &&
-+                        g_hash_table_size(s_certs.hosts) >= CERT_HOSTS_MAX; /* (no more windows in this tab) */
-+    if (allowed || until || too_many || g_hash_table_contains(s_certs.refused, key)) {
++    gboolean too_many = s_certs.windows >= CERT_WINDOWS_MAX; /* (no more windows in this tab) */
++    if (allowed || until || too_many) {
 +        webkit_authentication_request_authenticate(request, allowed ? allowed->credential : NULL);
 +        return TRUE;
 +    }
@@ -365,9 +385,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001-0003.
 +        if (!s_certs.allowed) {
 +            s_certs.allowed = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
 +                                                    (GDestroyNotify) cert_allowed_free);
-+            s_certs.refused = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 +            s_certs.skipped = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-+            s_certs.hosts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 +            s_certs.asking = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, (GDestroyNotify) cert_ask_free);
 +            g_queue_init(&s_certs.queue);
 +            g_signal_add_emission_hook(g_signal_lookup("authenticate", WEBKIT_TYPE_WEB_VIEW), 0, on_authenticate_hook,
@@ -377,7 +395,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001-0003.
  }
  
  static void
-@@ -1231,6 +1553,9 @@
+@@ -1231,6 +1570,9 @@
       "Load Web Extensions from given directory.", "PATH"},
      {"sandbox-ro-path", '\0', 0, G_OPTION_ARG_FILENAME_ARRAY, &s_options.sandbox_paths,
       "Let the web process read this folder (read-only) inside its sandbox. May be repeated.", "PATH"},

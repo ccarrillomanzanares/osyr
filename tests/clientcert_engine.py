@@ -108,7 +108,11 @@ class H(http.server.BaseHTTPRequestHandler):
         cn = dict(x[0] for x in c["subject"]).get("commonName") if c else None
         with open(log, "a") as fh:
             fh.write(json.dumps({"path": self.path, "cn": cn}) + "\n")
-        if self.path == "/many":   # (a page with pictures from six other sites, each asking for a certificate)
+        if self.path == "/ports":   # (pictures from one host on six other ports, each asking)
+            body = ("<html><head><title>ports</title></head><body>" + "".join(
+                f'<img src="https://127.0.0.1:{p}/pic{p}">' for p in (18951, 18956, 18957, 18958, 18959, 18960))
+                + "</body></html>").encode()
+        elif self.path == "/many":   # (a page with pictures from six other sites, each asking for a certificate)
             body = ("<html><head><title>many</title></head><body>" + "".join(
                 f'<img src="https://h{i}.test:18951/pic{i}">' for i in range(1, 7)) + "</body></html>").encode()
         else:
@@ -159,7 +163,7 @@ time.sleep(0.5)
 s = vault.open_with(bytearray(b"engine master password 1"))
 assert cli.start_daemon(s)
 s.close()
-counts = {}
+counts, endings = {}, {}
 for name, answer, url, option, lock_after, ignore in json.loads(sys.argv[1]):
     open(answer_file, "w").write(answer)
     before = len(open(asked).read().splitlines()) if os.path.exists(asked) else 0
@@ -168,7 +172,10 @@ for name, answer, url, option, lock_after, ignore in json.loads(sys.argv[1]):
     os.chmod(os.path.dirname(tabs_dir), 0o700)
     args = ["/usr/bin/cog", "-P", "headless"] + (["--ignore-tls-errors"] if ignore else []) + (
         ["--client-certificate-helper=/usr/lib/osyr/osyr-vault-cert"] if option else []) + [url]
-    p = subprocess.Popen(args, stdout=open(work + f"/cog-{name}.out", "w"), stderr=subprocess.STDOUT)
+    env = dict(os.environ)
+    if os.environ.get("CC_ENGINE_DEBUG"):   # (shake out memory errors in cog: criticals fatal, freed memory scribbled)
+        env.update(G_DEBUG="fatal-criticals", MALLOC_CHECK_="3", MALLOC_PERTURB_="165")
+    p = subprocess.Popen(args, stdout=open(work + f"/cog-{name}.out", "w"), stderr=subprocess.STDOUT, env=env)
     with open(os.path.join(tabs_dir, "tabs.json"), "w") as fh:
         json.dump({"next": 2, "current": "t1", "tabs": [{"id": "t1", "pid": p.pid,
                                                           "start": daemon.start_time(p.pid)}]}, fh)
@@ -177,19 +184,22 @@ for name, answer, url, option, lock_after, ignore in json.loads(sys.argv[1]):
         cli.call({"op": "lock"}, timeout=5)   # (the vault locks while the tab is open)
         time.sleep(14 - lock_after)
     else:
-        time.sleep(12)
+        time.sleep(30 if name in ("many", "ports") else 12)   # (five windows one after the other take a while)
     p.terminate()
     try:
         p.wait(timeout=5)
     except subprocess.TimeoutExpired:
         p.kill()
         p.wait()
+    time.sleep(2)   # (the vault and the helpers of this run settle before the next one)
+    endings[name] = p.returncode   # (terminated by the test: -15; a crash would be -11, -6...)
     counts[name] = (len(open(asked).read().splitlines()) if os.path.exists(asked) else 0) - before
     if cli.call({"op": "status"}, timeout=5) is None:   # (locked by the run: open again for the next one)
         s = vault.open_with(bytearray(b"engine master password 1"))
         assert cli.start_daemon(s)
         s.close()
 json.dump(counts, open(work + "/counts.json", "w"))
+json.dump(endings, open(work + "/endings.json", "w"))
 cli.call({"op": "lock"}, timeout=5)
 import shutil
 shutil.copy("/tmp/home/.local/state/osyr/passwords.log", work + "/state-passwords.log")
@@ -245,7 +255,10 @@ def main():
                                              ("required", 18953, "self", "", "self"),
                                              ("required", 18954, "wrong", "", "wrong"),
                                              ("required", 18955, "self", "tls12", "self12"),
-                                             ("required", 18956, "srv", "", "lock")):
+                                             ("required", 18956, "srv", "", "lock"),
+                                             ("required", 18957, "srv", "", "p57"), ("required", 18958, "srv", "", "p58"),
+                                             ("required", 18959, "srv", "", "p59"),
+                                             ("required", 18960, "srv", "", "p60")):
             logs[key] = os.path.join(d, f"server-{key}.jsonl")
             servers.append(subprocess.Popen([sys.executable, "server.py", mode, str(port), logs[key], name, extra or "-"],
                                             cwd=d))
@@ -266,7 +279,9 @@ def main():
                 ("ignore", "first", "https://127.0.0.1:18951/ignore", True, 0, True),
                 ("lock", "first", "https://127.0.0.1:18956/later", True, 4, False),
                 ("skip", "silent", "https://127.0.0.1:18952/later", True, 0, False),
-                ("many", "cancel", "https://127.0.0.1:18952/many", True, 0, False)]
+                ("many", "cancel", "https://127.0.0.1:18952/many", True, 0, False),
+                ("ports", "cancel", "https://127.0.0.1:18952/ports", True, 0, False),
+                ("noagain", "cancel", "https://127.0.0.1:18952/later", True, 0, False)]
         cmd = ["bwrap", "--ro-bind", target, "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
                "--tmpfs", "/run", "--bind", d, "/tmp/work",
                "--ro-bind", os.path.join(d, "bundle.crt"), "/etc/ssl/certs/ca-certificates.crt",
@@ -279,8 +294,9 @@ def main():
                "--setenv", "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1", "--setenv", "LIBGL_ALWAYS_SOFTWARE", "1",
                "--setenv", "OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK", "1", "--unsetenv", "WAYLAND_DISPLAY",
                "--unsetenv", "DBUS_SESSION_BUS_ADDRESS", "--unsetenv", "PYTHONPATH",
-               "/usr/bin/python3", "-I", "/tmp/work/inside.py", json.dumps(runs)]
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+               "--setenv", "CC_ENGINE_DEBUG", os.environ.get("CC_ENGINE_DEBUG", ""),
+               "/usr/bin/python3", "-I", "-X", "faulthandler", "/tmp/work/inside.py", json.dumps(runs)]
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         check("the run inside the image's root ended", p.returncode == 0 and "inside done" in p.stdout,
               (p.returncode, p.stdout[-400:], p.stderr[-800:]))
 
@@ -310,6 +326,9 @@ def main():
               "it did not get one (the server refused it)", any(r["path"] == "/later" and r["cn"] for r in lock)
               and any(r["path"] == "/one" and r["cn"] for r in lock) and not any(r["path"] == "/two" for r in lock),
               lock)
+        endings = json.load(open(os.path.join(d, "endings.json")))
+        check("cog never crashed: every run ended by the test's own SIGTERM", all(v in (-15, 0) for v in
+              endings.values()), endings)
         counts = json.load(open(os.path.join(d, "counts.json")))
         check("the window asked once for each trusted server; never for the untrusted ones nor with "
               "--ignore-tls-errors (the yes kept while the vault was open; after it locked, not without asking)",
@@ -322,6 +341,10 @@ def main():
         pics = [r for r in req if r["path"].startswith("/pic")]
         check("a page that makes the tab ask for many sites: at most 5 windows in the tab's life, then none sent",
               counts["many"] == 5 and all(r["cn"] is None for r in pics), (counts["many"], pics))
+        check("one host on many ports: still 5 windows at most (the cap counts windows, not names)",
+              counts["ports"] == 5, counts["ports"])
+        check("Esc: not asked again for that site for a while (10 minutes; the page's later requests went without)",
+              counts["noagain"] == 1, counts["noagain"])
         st = os.path.join(d, "state-passwords.log")
         log = open(st).read() if os.path.exists(st) else ""
         check("the untrusted servers: the vault's log says UNTRUSTED_SERVER (the helper's own check, before any "

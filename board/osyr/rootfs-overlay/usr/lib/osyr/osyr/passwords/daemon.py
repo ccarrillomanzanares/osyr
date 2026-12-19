@@ -392,7 +392,21 @@ def cert_site(host, port):
         return None
     if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
         return None
+    if ":" in h or "[" in h or "]" in h:   # (an IPv6 address: shown [addr], and [addr]:port)
+        h = bracketed(h)
+        if h is None:
+            return None
     return h if port == 443 else f"{h}:{port}"
+
+
+def bracketed(h):
+    """An IPv6 address as a site's name: "[addr]" (None when it is not one)."""
+    import ipaddress
+    bare = h[1:-1] if h.startswith("[") and h.endswith("]") else h
+    try:
+        return f"[{ipaddress.IPv6Address(bare).compressed}]"
+    except ValueError:
+        return None
 
 
 def page_site(page):
@@ -406,6 +420,8 @@ def page_site(page):
         return ""
     if host and len(host) > SITE_MAX:
         return "-"
+    if host and ":" in host:
+        return bracketed(host) or ""
     return host if host and all(c in HOST_CHARS for c in host) else ""
 
 

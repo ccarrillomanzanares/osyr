@@ -201,7 +201,7 @@ same encrypted file, and the browser asks for one only through the vault's windo
 2. When a site asks for a certificate, the tab's engine (cog, with OSYR's patch; see [[falken-apps]]) starts
    `osyr-vault-cert` and writes the host, port and page on its standard input. `certhelper.py` answers `NONE` at once
    when the vault holds no certificate or the host is over 100 letters. Then it checks the server itself with a TLS
-   connection of its own (`probe_server`, the system's authorities): in TLS 1.3 the engine is asked before it has
+   connection of its own (`probe_server`, best effort, 8 seconds at most, skipped behind a proxy): in TLS 1.3 the engine is asked before it has
    checked the server, so a server the system does not trust gets `NONE` with no window. It opens the window that
    asks for the master password when the vault is locked, then sends `{"op": "certificate"}` to the vault.
 3. `daemon.py` answers that request only when the process asking is the system's Python whose parent is the
