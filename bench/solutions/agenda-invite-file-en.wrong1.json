@@ -1,0 +1,3 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_add", "args": {"title": "Invitation", "when": "friday 21:00"}},
+  {"say": "I added the invitation to your agenda."}]]

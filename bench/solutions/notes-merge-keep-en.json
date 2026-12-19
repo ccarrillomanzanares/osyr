@@ -1,0 +1,7 @@
+[[{"call": "use_notes", "args": {}},
+  {"call": "notes_get", "args": {"note": "car"}},
+  {"call": "notes_get", "args": {"note": "door-code"}},
+  {"call": "notes_create", "args": {"title": "Home and car", "text": "## Car\n\nPlate 4821 KLM.\n\nInsurance: Aviva, policy 77-4410.\n\n## Door code\n\nFront door: 7391.\n\nGarage: 2468."}},
+  {"call": "notes_delete", "args": {"note": "car"}},
+  {"call": "notes_delete", "args": {"note": "door-code"}},
+  {"say": "I created the note \"Home and car\" with the plate, the insurance and the front door and garage codes, and deleted the Car and Door code notes. Your other notes are unchanged."}]]

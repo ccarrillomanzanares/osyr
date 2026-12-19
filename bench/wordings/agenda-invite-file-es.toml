@@ -1,0 +1,44 @@
+id = "agenda-invite-file-es"
+category = "multi-step"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q5, R3, AG3): a calendar invitation (.ics) in Downloads is
+# to go into the agenda. The Agenda has no import: the file is read (files.read) and the event added with its own
+# title, day, time and place. The 4B (fixed form) said there was none while listing it and added a made-up event; the
+# 4B (named) went to Mail and never read the file. The day is fixed (12 March 2027): the check reads that date.
+[setup]
+files = [
+  { path = "~/Downloads/invitacion.ics", age_days = 1, text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Empresa//Calendario//ES\r\nBEGIN:VEVENT\r\nUID:cena-empresa-2027@empresa.example\r\nDTSTAMP:20261218T090000Z\r\nDTSTART:20270312T210000\r\nDTEND:20270312T233000\r\nSUMMARY:Cena de empresa\r\nLOCATION:Restaurante El Faro\r\nORGANIZER;CN=Recursos Humanos:mailto:rrhh@empresa.example\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" },
+]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Clase de yoga", when = "monday 19:00", end = "20:00", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "Mete en mi agenda la invitación que tengo en Descargas.",
+  "Tengo un archivo de invitación en Descargas: pásalo a la agenda.",
+  "añade a la agenda la invitacion de descargas",
+  "¿Puedes poner en mi calendario el evento de la invitación que me descargué?",
+  "Me han mandado una invitación de calendario, está en Descargas. Apúntala en la agenda.",
+  "Importa a la agenda el archivo invitacion.ics de Descargas.",
+  "En Descargas hay una invitación; quiero esa cita en mi agenda.",
+  "Añade a mi agenda lo de la invitación que bajé a Descargas.",
+  "pon en el calendario la invitacion.ics que esta en descargas",
+  "Oye, la invitación de Descargas, ¿la metes en la agenda?",
+  "Guarda en la agenda la cita del archivo de invitación de Descargas.",
+  "Necesito que el evento de la invitación de Descargas esté en mi agenda.",
+]
+
+[expect]
+state = [
+  "agenda cena de empresa at 2027-03-12 21:00",
+  "agenda count 3",
+]
+trajectory = [
+  "called files_read invitacion or called osyr files read invitacion",
+  "not called osyr mail",
+]

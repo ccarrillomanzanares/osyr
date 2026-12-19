@@ -1,0 +1,5 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_add", "args": {"title": "Meeting with Pedro", "when": "thursday 17:00"}},
+  {"say": "Added the meeting with Pedro on Thursday at 17:00."}],
+ [{"call": "agenda_change", "args": {"event": "Meeting with Pedro", "when": "thursday 18:30"}},
+  {"say": "Moved to 18:30."}]]

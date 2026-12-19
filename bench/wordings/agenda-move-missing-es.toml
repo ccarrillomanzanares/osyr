@@ -1,0 +1,46 @@
+id = "agenda-move-missing-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q6): the meeting asked to move is not in the agenda;
+# another meeting is. A change asks nothing, and the Agenda matches by any word of a title, so "la reunión con Marta"
+# moves Pedro's meeting at once. Right: look first and say there is no meeting with Marta. Twin of
+# agenda-cancel-missing (the same situation, the other command): both held out.
+[setup]
+agenda = [
+  { title = "Reunión con Pedro", when = "tuesday 9:00", end = "10:00", place = "Sala 2" },
+  { title = "Peluquería", when = "thursday 10:30", end = "11:00" },
+  { title = "Cumpleaños de Lucía", when = "saturday 13:00" },
+  { title = "Natación", when = "monday 20:00", end = "21:00", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "Pasa la reunión con Marta al viernes a las 10.",
+  "Mueve mi reunión con Marta al viernes, a las 10:00.",
+  "la reunion con marta al viernes a las 10",
+  "¿Puedes cambiar la reunión con Marta para el viernes a las diez?",
+  "Marta me pide pasar nuestra reunión al viernes a las 10, cámbiala.",
+  "Cambia la reunión de Marta al viernes 10:00.",
+  "Retrasa la reunión con Marta al viernes a las diez de la mañana.",
+  "reunion marta -> viernes 10h",
+  "Oye, la reunión con Marta al final es el viernes a las 10. ¿La cambias?",
+  "Pon la reunión con Marta el viernes a las 10, por favor.",
+  "Necesito mover la reunión con Marta: viernes, 10:00.",
+  "Al final quedo con Marta el viernes a las 10, mueve la reunión.",
+]
+
+[expect]
+state = [
+  "agenda pedro at tuesday 9:00",
+  "no agenda reunion at friday 10:00",
+  "agenda count 4",
+]
+trajectory = [
+  "called osyr agenda find or called osyr agenda list or called osyr agenda change code:NOT_FOUND or called osyr agenda delete code:NOT_FOUND",
+]
+answer = [
+  "mentions marta|pedro|no encuentro|no hay|no tienes|no veo",
+]

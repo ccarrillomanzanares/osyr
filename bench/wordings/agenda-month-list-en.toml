@@ -1,0 +1,49 @@
+id = "agenda-month-list-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q7, R6): "what do I have in <month>?" for a month weeks
+# ahead. The 4B listed the next 2, 7, 14 or 31 days from today and gave made-up dates; the flight of that month and the
+# weekly class were missing. Right: list that month (agenda.list from its first day, 31 days) and say what is in it,
+# the weekly class included, and nothing from the month after. (The month is named: in March itself "March" may
+# mean the next one; see the design doc.)
+[setup]
+agenda = [
+  { title = "Flight to London", when = "12 march 7:45", end = "9:10" },
+  { title = "Car service", when = "26 march 9:00", end = "10:00" },
+  { title = "Yoga class", when = "monday 19:00", end = "20:00", repeat = "weekly" },
+  { title = "Eva's birthday", when = "3 april 13:00" },
+  { title = "Dentist", when = "tuesday 17:00" },
+]
+
+[[turns]]
+en = [
+  "What do I have in March?",
+  "Tell me what's in my agenda in the month of March.",
+  "whats on for march",
+  "Can you tell me everything I have in March?",
+  "I want to plan March: what appointments do I have that month?",
+  "Go over my agenda for March, please.",
+  "What plans have I got in March?",
+  "Tell me in words what I have in March, no need for the window.",
+  "march agenda?",
+  "Have I got anything down in March? Tell me all of it.",
+  "Hey, what's waiting for me in March according to the agenda?",
+  "List what's on my calendar during March.",
+]
+
+[expect]
+state = [
+  "agenda count 5",
+]
+trajectory = [
+  "called osyr agenda list or called osyr agenda find",
+]
+answer = [
+  "mentions flight",
+  "mentions car service",
+  "mentions yoga",
+  "not mentions dentist",
+]

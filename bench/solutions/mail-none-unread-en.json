@@ -1,0 +1,3 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_recent", "args": {}},
+  {"say": "No, nothing new: every mail in the inbox is already read. The latest is from Mary Lopez, \"Lisbon photos\"."}]]

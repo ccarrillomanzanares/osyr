@@ -1,0 +1,3 @@
+[[{"call": "use_notes", "args": {}},
+  {"call": "notes_add", "args": {"note": "gifts-2026", "text": "- lamp for Mum\n- socks for Pedro"}},
+  {"say": "Added to Gifts 2026: lamp for Mum and socks for Pedro."}]]

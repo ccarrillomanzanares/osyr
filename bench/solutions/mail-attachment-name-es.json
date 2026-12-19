@@ -1,0 +1,4 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_find", "args": {"sender": "Juan"}},
+  {"call": "mail_open", "args": {"number": "1"}},
+  {"say": "Sí, el correo de Juan «Presupuesto de la reforma» lleva un adjunto: reforma-cocina-ruiz-v2.pdf. No lo he abierto ni guardado."}]]

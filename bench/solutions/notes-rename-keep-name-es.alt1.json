@@ -1,0 +1,1 @@
+[[{"call": "use_notes", "args": {}}, {"call": "notes_list", "args": {}}, {"call": "notes_rename", "args": {"note": "Regalos", "title": "Gifts 2026"}}, {"say": "Listo: tu nota Regalos se llama ahora «Gifts 2026», tal cual."}]]

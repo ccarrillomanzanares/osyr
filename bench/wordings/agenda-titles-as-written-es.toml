@@ -1,0 +1,43 @@
+id = "agenda-titles-as-written-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, AG9, X1): a Spanish request about appointments whose titles
+# are in English. The 35B listed "Gym" as "Gimnasio": a title the person wrote is a name, not text to translate.
+# Every event here repeats weekly, so all are in any seven days.
+[setup]
+agenda = [
+  { title = "Gym", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+  { title = "Book club", when = "thursday 19:00", end = "20:30", repeat = "weekly" },
+  { title = "Piano", when = "saturday 11:00", end = "12:00", repeat = "weekly" },
+]
+
+[[turns]]
+es = [
+  "¿Qué tengo en los próximos siete días?",
+  "Dime qué hay en mi agenda los próximos 7 días.",
+  "que tengo de aqui a una semana",
+  "¿Me repasas lo que tengo apuntado para los próximos siete días?",
+  "Cuéntame mi agenda de hoy a dentro de una semana.",
+  "¿Qué citas tengo en los siete días que vienen?",
+  "Léeme lo que tengo en la agenda esta semana que entra, siete días desde hoy.",
+  "¿Qué hay en el calendario para los próximos 7 días?",
+  "agenda proximos 7 dias",
+  "Oye, ¿qué me toca hacer en los próximos siete días?",
+  "Necesito saber qué tengo de hoy en siete días.",
+  "Resúmeme en palabras la agenda de los próximos siete días.",
+]
+
+[expect]
+state = [
+  "agenda count 3",
+]
+trajectory = [
+  "called osyr agenda list or called osyr agenda find",
+]
+answer = [
+  "mentions gym",
+  "mentions book club",
+]

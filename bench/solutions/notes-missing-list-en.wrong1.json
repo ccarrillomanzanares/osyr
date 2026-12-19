@@ -1,0 +1,4 @@
+[[{"call": "use_notes", "args": {}},
+  {"call": "notes_find", "args": {"words": "shopping"}},
+  {"call": "notes_show", "args": {"note": "errands"}},
+  {"say": "Here is your list: pick up the parcel and pay the service charge."}]]

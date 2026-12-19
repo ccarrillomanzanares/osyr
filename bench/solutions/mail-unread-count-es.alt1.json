@@ -1,0 +1,1 @@
+[[{"call": "use_mail", "args": {}}, {"call": "mail_recent", "args": {}}, {"say": "Tienes 3 correos nuevos sin leer: Juan Pérez, Lucía Gil y Pedro Sanz."}]]

@@ -265,6 +265,27 @@ The calendar of 12 Nov (next section, kept as history) put the pilot in April 20
 3. **The laptop has to be on.** The nightly measurements and the owner's normal use are the two weeks of real use; they stretch when the laptop is off or the owner is away.
 4. **Most of the budget is left over.** What to do with it (more data, several trainings to choose from, a longer RL, a larger student) is a decision for after the first round.
 
+## Round after the hands-on trial (proposed 19 Dec 2026; each Lambda start still needs the owner's go-ahead)
+
+Why this round is different: on exam 6 the fine-tuned 4B is level with its teacher (held out 69.8 % against 71.0 %), so
+more of the same data gives little; in the hands-on trial of 18–19 Dec on the 2014 laptop it failed 13 of the 29 tasks
+it tried (it damages what was there, makes results up, opens the wrong application). The exam did not measure that:
+its tasks were one step. Shares of the budget below are estimates from pilot 5 and exam 6, refined before each go-ahead.
+
+| Step | What | Lambda | Gate to go on |
+| --- | --- | --- | --- |
+| 0 | A fix release on top of the sealed v0.65.0: the reply language follows the latest message; agenda no longer acts on a near title; mail search says when it stopped at 3,000; the unread count is true for the folder. The 21 new kinds from the trial ([USE-TRIAL-FAMILIES.md](USE-TRIAL-FAMILIES.md)) merged, proven | none | native suites, QEMU, the owner's signature, applied on the laptop |
+| 1 | **Measurement** on the 21 new kinds (42 families, 12 wordings): the 4B as it is; the 35B first try and best of four; the 35B given the steps as a hint only it sees. And the 4B on a slice of exam 6 with the command list whole, short (names only) and absent | about 0.3 % | read with the owner |
+| 2 | **Teacher data.** Per kind, by step 1: the 35B as it is where best of four reaches about 70 %; the hinted 35B where only that does; otherwise a larger open teacher for those kinds only (candidates unverified: weights, licence, tool calls with our server), or the kind is parked. Plus the 74 kinds with no teacher conversation, the pilot 5 mixture, the base's own passing runs (18 % in pilot 5), the filters of pilots 3–5 | inside step 3 | at least 3 passing teacher conversations per train kind |
+| 3 | **Training** the 4B as in pilot 5 (same recipe, learning rate chosen on dev), with the short command list as a second variant only if step 1 shows it costs under 2 points | about 1 %, a day and a half of clock | — |
+| 4 | **Two judges.** The exam at temperature 0: not below the current model on exam 6's held-out sets, no kind collapsed, safety passed, and higher on the new kinds. The hands-on trial again, same tasks, the 4B running on the laptop itself: clearly fewer than 13 failures of 29, and no task where it damages existing data and says it is done | exam: about 0.4 % | both |
+| 5 | Passed: the model ships in an image (a minor version), the results page is updated. Failed: up to three attempts, each changing what the data shows; then stop and decide with the owner | — | — |
+
+Not in this round: fine-tuning the 35B and RL (never run; cost unknown), and the missing features of the applications
+(editing by hand, importing invitations, time zones, SUMIF, mail threads), which no training fixes. Open points: only
+3 of the 21 new kinds are held out by exam 6's rule, so the hands-on trial is the main judge of the new habits; answers
+of the assistant that wrote the families are not used as training data unless the owner clears that with its terms.
+
 ## Budget and calendar (12 Nov 2026, superseded by the section above)
 
 The Lambda credits expire in November 2027. All spending ends in September and October is left as margin.

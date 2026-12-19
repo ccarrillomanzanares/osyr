@@ -1,0 +1,1 @@
+[[{"call": "use_sheets", "args": {}}, {"call": "sheets_read", "args": {"sheet": "Gastos"}}, {"call": "sheets_set", "args": {"sheet": "Gastos", "cells": "E1: Total comida; E2: =C2+C4+C6"}}, {"say": "He puesto en E2 de Gastos el total de comida: 69,75 €, como suma de las tres filas de comida."}]]

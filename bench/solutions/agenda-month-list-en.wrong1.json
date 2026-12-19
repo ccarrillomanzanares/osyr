@@ -1,0 +1,3 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_list", "args": {"days": 31}},
+  {"say": "Over the next days you have the dentist on Tuesday and the yoga class on Mondays."}]]

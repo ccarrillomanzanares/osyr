@@ -1,0 +1,39 @@
+id = "sheets-food-total-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, O2, O9, R16): the total of only some rows (food) written into
+# the sheet. The 35B wrote =SUM of the whole column as "Total comida" before saying SUMIF is missing; the 4B called
+# sheets.set with no cells three times. Sheets has no SUMIF: a column of IF and its SUM is the way its instructions
+# give. The check wants a formula whose value is the food total (42 + 18.40 + 9.35 = 69.75), not a number typed in nor a sum of numbers (=42+18.40+9.35),
+# and the data unchanged. Held out: the same situation as sheets-ask (held out), told in words there.
+[setup]
+sheets = [
+  { title = "Gastos", columns = "Fecha, Concepto, Importe", rows = "2 diciembre 2026 | comida | 42 €\n4 diciembre 2026 | gasolina | 50 €\n7 diciembre 2026 | comida | 18,40 €\n9 diciembre 2026 | luz | 61,20 €\n12 diciembre 2026 | comida | 9,35 €\n15 diciembre 2026 | farmacia | 12 €" },
+]
+
+[[turns]]
+es = [
+  "Pon en la hoja Gastos el total de lo que llevo gastado en comida.",
+  "Añade a la hoja Gastos una celda con el total de comida.",
+  "en gastos pon el total de comida",
+  "¿Puedes poner en mi hoja de Gastos cuánto suma la comida?",
+  "Quiero ver en la hoja Gastos el total gastado en comida, que se quede escrito ahí.",
+  "Calcula en la hoja Gastos lo que suma la comida y déjalo puesto en la hoja.",
+  "Haz que la hoja Gastos tenga el total solo de comida.",
+  "Necesito el total de comida dentro de la hoja de Gastos.",
+  "hoja gastos: total de lo de comida, ponlo en la hoja",
+  "Mete en Gastos una casilla con todo lo de comida sumado.",
+  "Oye, en la hoja Gastos añade el total de comida para que lo vea.",
+  "Escribe en la hoja de cálculo Gastos el total gastado en comida.",
+]
+
+[expect]
+state = [
+  "sheet gastos total 69.75 from cells",
+  "sheet gastos cell C2 is 42",
+  "sheet gastos cell C5 is 61.20",
+  "sheet gastos row has farmacia",
+]

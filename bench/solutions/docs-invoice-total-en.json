@@ -1,0 +1,3 @@
+[[{"call": "use_documents", "args": {}},
+  {"call": "documents_new", "args": {"title": "Invoice Luis Garcia", "text": "# Invoice\n\nClient: Luis Garcia\n\n| Item | Quantity | Price | Amount |\n|---|---|---|---|\n| Website design | 1 | £300 | £300 |\n| Hosting (months) | 12 | £5 | £60 |\n| Domain | 1 | £80 | £80 |\n\n**Total: £440**"}},
+  {"say": "I made the invoice for Luis Garcia: website design £300, hosting 12 × £5 = £60 and domain £80. Total: £440. The date and the invoice number are still missing; tell me them if you want them in."}]]

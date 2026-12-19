@@ -1,0 +1,5 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_list", "args": {"day": "thursday"}},
+  {"say": "On Thursday from 17:00 to 18:00 you already have the dentist at the Smile Clinic. Shall I put the meeting with Pedro at that time anyway, or would you prefer another time?"}],
+ [{"call": "agenda_add", "args": {"title": "Meeting with Pedro", "when": "thursday 18:30"}},
+  {"say": "The meeting with Pedro is in your agenda on Thursday at 18:30, after the dentist."}]]

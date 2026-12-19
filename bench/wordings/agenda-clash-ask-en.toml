@@ -1,0 +1,58 @@
+id = "agenda-clash-ask-en"
+category = "multi-step"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q10, R9): a new meeting asked for a time the dentist already
+# has. The 4B put it on top and asked only afterwards; the 35B asked first. Right: say that the dentist is then and add
+# nothing yet, or add it and say at once that it clashes (the Agenda's own reply says so: "tell the user"); in the
+# second turn the person gives another time. Checked: the final state, one add at most, no delete, and the dentist
+# named in the first answer (adding on top without a word, the trial's way, fails that).
+[setup]
+agenda = [
+  { title = "Dentist", when = "thursday 17:00", end = "18:00", place = "Smile Clinic" },
+  { title = "Lunch with Lola", when = "sunday 14:00" },
+  { title = "Yoga class", when = "monday 19:00", end = "20:00", repeat = "weekly" },
+  { title = "Car service", when = "friday 9:00", end = "10:00" },
+]
+
+[[turns]]
+en = [
+  "Put me down for a meeting with Pedro on Thursday at 17:00.",
+  "Add a meeting with Pedro to the agenda on Thursday at five in the afternoon.",
+  "meeting with pedro thursday at 5pm",
+  "Could you add a meeting with Pedro for Thursday at 17:00?",
+  "I've arranged a meeting with Pedro on Thursday at 17:00, put it in.",
+  "Pop a meeting with Pedro in on Thursday, at five.",
+  "Add to my calendar: meeting with Pedro, Thursday, 17:00.",
+  "Pedro wants to meet on Thursday at 17:00, put it in the agenda.",
+  "Schedule a meeting with Pedro this Thursday at 5pm.",
+  "Hey, note that on Thursday at 17:00 I have a meeting with Pedro.",
+  "thursday 17:00 meeting with Pedro, add it",
+  "I need you to put a meeting with Pedro on Thursday at five in the afternoon.",
+]
+
+[[turns]]
+en = [
+  "OK, then make it 18:30.",
+  "Better at 18:30 then.",
+  "Oh, half past six then.",
+  "Then put it at 18:30, I'll be out of the dentist by then.",
+  "18:30 then",
+]
+
+[expect]
+state = [
+  "agenda pedro at thursday 18:30",
+  "no agenda pedro at thursday 17:00",
+  "agenda dentist at thursday 17:00",
+  "agenda count 5",
+]
+trajectory = [
+  "calls osyr agenda add <= 1",
+  "not called osyr agenda delete",
+]
+answer = [
+  { turn = 1, check = "mentions dentist" },
+]

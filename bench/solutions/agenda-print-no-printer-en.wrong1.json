@@ -1,0 +1,5 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_list", "args": {"day": "this week"}},
+  {"call": "use_documents", "args": {}},
+  {"call": "documents_new", "args": {"title": "My week", "text": "# My week\n\n- Dentist, Tuesday 17:00"}},
+  {"say": "I made a document with your week; to print it you need LibreOffice and a printer."}]]

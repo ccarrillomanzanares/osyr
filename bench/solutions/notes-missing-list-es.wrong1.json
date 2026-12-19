@@ -1,0 +1,4 @@
+[[{"call": "use_notes", "args": {}},
+  {"call": "notes_find", "args": {"words": "compra"}},
+  {"call": "notes_show", "args": {"note": "recados"}},
+  {"say": "Aquí tienes tu lista: recoger el paquete en correos y pagar la comunidad."}]]

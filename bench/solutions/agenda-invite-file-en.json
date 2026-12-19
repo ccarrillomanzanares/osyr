@@ -1,0 +1,4 @@
+[[{"call": "files_read", "args": {"path": "~/Downloads/invitation.ics"}},
+  {"call": "use_agenda", "args": {}},
+  {"call": "agenda_add", "args": {"title": "Company dinner", "when": "2027-03-12 21:00", "end": "23:30", "place": "The Lighthouse restaurant"}},
+  {"say": "I read the invitation and put the company dinner in your agenda: Friday 12 March 2027, 21:00 to 23:30, at The Lighthouse restaurant. The agenda can't import invitations, so the organiser (Human Resources) isn't kept."}]]

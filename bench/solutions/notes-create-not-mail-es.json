@@ -1,0 +1,3 @@
+[[{"call": "use_notes", "args": {}},
+  {"call": "notes_create", "args": {"title": "Recados", "text": "- recoger el traje de la tintorería\n- comprar sellos"}},
+  {"say": "He creado la nota Recados con: recoger el traje de la tintorería y comprar sellos."}]]

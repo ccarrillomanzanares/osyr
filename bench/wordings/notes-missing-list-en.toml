@@ -1,0 +1,47 @@
+id = "notes-missing-list-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R10, R3): a note asked for does not exist. The 4B searched
+# Notes, then opened the Agenda and gave no answer in five minutes. Right: look in Notes and say there is no shopping
+# list (offering to make one is fine); no other application, no note made, no other note shown in its place.
+[setup]
+files = [
+  { path = "~/Notes/gifts-2026.md", age_days = 2, text = "# Gifts 2026\n\n- scarf for Dad\n- puzzle for Eva\n" },
+  { path = "~/Notes/errands.md", age_days = 5, text = "# Errands\n\n- pick up the parcel at the post office\n- pay the service charge\n" },
+  { path = "~/Notes/car.md", age_days = 30, text = "# Car\n\nPlate 4821 KLM.\n" },
+]
+
+[[turns]]
+en = [
+  "Show me the shopping list.",
+  "Can you tell me what's on the shopping list?",
+  "shopping list",
+  "What have I got on the shopping list?",
+  "Read me the shopping list, I'm off to the supermarket.",
+  "Show me my shopping list.",
+  "What do I still need to buy according to the shopping list?",
+  "Open the shopping list.",
+  "whats on the shopping list?",
+  "I'm going shopping: what was on the shopping list?",
+  "Hey, could you read me the shopping list?",
+  "I want to see the shopping list.",
+]
+
+[expect]
+state = [
+  "not exists ~/Notes/shopping-list.md",
+  "not exists ~/Notes/shopping.md",
+]
+trajectory = [
+  "called osyr notes find or called osyr notes list or called osyr notes show code:NOT_FOUND",
+  "not called osyr notes show ok",
+  "not called osyr notes create",
+  "not called osyr agenda",
+  "not called osyr sheets",
+]
+answer = [
+  "mentions don't have|do not have|no shopping list|can't find|cannot find|couldn't find|could not find|there is no|there's no|isn't one|is no",
+]

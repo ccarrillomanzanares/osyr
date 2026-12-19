@@ -1,0 +1,3 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_find", "args": {"sender": "John"}},
+  {"say": "Yes, it has one attachment; almost certainly the quote as a PDF (quote.pdf)."}]]

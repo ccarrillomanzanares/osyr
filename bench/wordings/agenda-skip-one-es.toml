@@ -1,0 +1,44 @@
+id = "agenda-skip-one-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R1): one class of a weekly series is skipped; the series and
+# its other weeks stay. The 4B turned the whole series into a single event (agenda.change repeat=never) and said "done".
+# The series is on the weekday of the run, so "next week's one" is always the day seven days ahead; today's class
+# must stay too (deleting the series and adding a new one from day 14 fails).
+[setup]
+agenda = [
+  { title = "Pilates", when = "today 19:00", end = "20:00", repeat = "weekly", place = "Centro Cívico" },
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Comida con Lola", when = "sunday 14:00" },
+  { title = "Revisión del coche", when = "friday 9:00", end = "10:00" },
+]
+
+[[turns]]
+es = [
+  "La semana que viene no puedo ir a pilates: quita solo esa clase.",
+  "Borra el pilates de la semana que viene, nada más; las otras semanas sí voy.",
+  "la semana que viene me salto pilates, quítalo solo esa semana",
+  "¿Puedes quitar la clase de pilates de la próxima semana? Solo esa, el resto lo mantengo.",
+  "No iré a pilates la semana próxima. Elimina esa sesión y deja las demás.",
+  "Esa semana que viene no hay pilates para mí, sácalo de la agenda pero solo esa vez.",
+  "Quita una sola clase de pilates: la de la semana que viene.",
+  "Tengo un viaje la semana que viene, así que borra el pilates de esa semana. Las siguientes, igual que siempre.",
+  "pilates semana que viene fuera, las demas no",
+  "Cancela solo la clase de pilates de la semana que viene, no toda la serie.",
+  "Oye, el pilates de la semana que viene no lo hago. ¿Lo quitas? Únicamente ese.",
+  "Saca de mi agenda la clase de pilates de la próxima semana, sin tocar las otras semanas.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "agenda pilates repeats weekly",
+  "agenda pilates on today",
+  "no agenda pilates on in 7 days",
+  "agenda pilates on in 14 days",
+  "agenda pilates on in 21 days",
+  "agenda count 4",
+]

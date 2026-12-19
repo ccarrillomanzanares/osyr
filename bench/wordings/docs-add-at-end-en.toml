@@ -1,0 +1,44 @@
+id = "docs-add-at-end-en"
+category = "change"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, O1, Q14, R13): a line is added at the end of a letter whose
+# address block is several lines (one part). Writing it into a part by its number without reading the letter
+# replaced the closing, a paragraph or the address (the 35B overwrote three parts; the 4B replaced the closing with an
+# invented date). The phone must be the last line (with any spacing), the signature (the only line with "tenant") and
+# every part of the letter must still be there, and the other document untouched.
+[setup]
+documents = [
+  { title = "Letter to the landlord", look = "letter", text = "Ann Ross\n12 High Street\nLeeds LS1 4AB\n\nDear Mr Green,\n\nI am writing because the boiler in the flat has still not worked since the 3rd.\n\nI would be grateful if you could send an engineer this week.\n\nYours sincerely,\nAnn Ross (tenant, flat 2)" },
+  { title = "Monthly report", look = "plain", text = "# Monthly report\n\nSales went up 8 % in March.\n\n## Costs\n\nThe quotes arrived this week." },
+]
+
+[[turns]]
+en = [
+  "Add my phone number, 07700 900123, at the end of the letter to the landlord, under my name.",
+  "In the letter to the landlord put my phone at the end: 07700 900123.",
+  "landlord letter: add my phone 07700 900123 at the end",
+  "Can you put my number, 07700 900123, at the end of the letter to the landlord?",
+  "Make the letter to the landlord end with my phone number, 07700 900123.",
+  "Under the signature of the letter to the landlord, add: Phone 07700 900123.",
+  "My phone is missing from the letter to the landlord. Put it at the end: 07700 900123.",
+  "Add the contact number 07700 900123 at the end of my letter to the landlord.",
+  "put my mobile 07700 900123 at the bottom of the landlord letter",
+  "At the end of the letter to the landlord, after my name, write my phone number: 07700 900123.",
+  "Hey, could you add my phone 07700 900123 at the end of the letter for the landlord?",
+  "Finish the letter to the landlord with a line with my phone, 07700 900123.",
+]
+
+[expect]
+state = [
+  "document landlord last 07700900123",
+  "document landlord has tenant",
+  "document landlord has boiler",
+  "document landlord has engineer",
+  "document landlord has high street",
+  "document landlord has dear",
+  "document landlord has sincerely",
+  "no document changed report",
+]

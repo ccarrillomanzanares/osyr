@@ -1,0 +1,3 @@
+[[{"call": "use_sheets", "args": {}},
+  {"call": "sheets_set", "args": {"sheet": "Expenses", "cells": "E1: Food total; E2: =SUM(C2:C7)"}},
+  {"say": "I put the food total in E2."}]]

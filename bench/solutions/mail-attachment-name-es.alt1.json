@@ -1,0 +1,1 @@
+[[{"call": "use_mail", "args": {}}, {"call": "mail_recent", "args": {}}, {"call": "mail_open", "args": {"number": "2"}}, {"say": "El correo de Juan trae un adjunto llamado reforma-cocina-ruiz-v2.pdf; no lo he abierto ni guardado."}]]

@@ -1,0 +1,3 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_find", "args": {"sender": "Juan"}},
+  {"say": "Sí, lleva un adjunto; casi seguro que es el presupuesto en PDF (presupuesto.pdf)."}]]

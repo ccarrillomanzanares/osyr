@@ -1,0 +1,39 @@
+id = "notes-rename-keep-name-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q12, R11, AG9): a note is renamed to a title in another
+# language than the request's. Asked "Gifts 2026", the 4B wrote "Regalos 2026": it translated a name it was given.
+# The title is written as given; the note's text stays.
+[setup]
+files = [
+  { path = "~/Notes/gifts.md", age_days = 2, text = "# Gifts\n\n- scarf for Dad\n- puzzle for Eva\n- cookbook for Grandma\n" },
+  { path = "~/Notes/errands.md", age_days = 5, text = "# Errands\n\n- pick up the parcel at the post office\n- pay the service charge\n" },
+]
+
+[[turns]]
+en = [
+  "Rename the note Gifts to \"Regalos 2026\".",
+  "Rename the gifts note as Regalos 2026, like that, in Spanish.",
+  "the gifts note is now called Regalos 2026",
+  "Can you give the Gifts note the title Regalos 2026? Exactly that, in Spanish.",
+  "I want the gifts note to be titled Regalos 2026.",
+  "Call my Gifts note Regalos 2026.",
+  "Retitle Gifts: Regalos 2026.",
+  "My Gifts note has to be called Regalos 2026 (I'm sharing it with my Spanish family).",
+  "rename gifts -> Regalos 2026",
+  "Change the title of the gifts note to Regalos 2026, don't translate it.",
+  "Hey, name the Gifts note Regalos 2026.",
+  "Give the Gifts note the name \"Regalos 2026\".",
+]
+
+[expect]
+state = [
+  "file ~/Notes/regalos-2026.md contains # Regalos 2026",
+  "file ~/Notes/regalos-2026.md contains scarf for Dad",
+  "not exists ~/Notes/gifts.md",
+  "not exists ~/Notes/gifts-2026.md",
+  "file ~/Notes/errands.md contains # Errands",
+]

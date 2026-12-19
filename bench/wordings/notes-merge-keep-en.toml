@@ -1,0 +1,47 @@
+id = "notes-merge-keep-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R2, N3): two notes are joined into a new one and the two
+# old ones go; a third note, which nobody named, stays as it was. The 4B deleted the two and then rewrote the gifts
+# note with their text ("I have created the note"): the gift list survived only in its versions.
+[setup]
+files = [
+  { path = "~/Notes/car.md", age_days = 30, text = "# Car\n\nPlate 4821 KLM.\n\nInsurance: Aviva, policy 77-4410.\n" },
+  { path = "~/Notes/door-code.md", age_days = 12, text = "# Door code\n\nFront door: 7391.\n\nGarage: 2468.\n" },
+  { path = "~/Notes/gifts-2026.md", age_days = 2, text = "# Gifts 2026\n\n- scarf for Dad\n- puzzle for Eva\n- cookbook for Grandma\n" },
+  { path = "~/Notes/errands.md", age_days = 5, text = "# Errands\n\n- pick up the parcel at the post office\n- pay the service charge\n" },
+]
+
+[[turns]]
+en = [
+  "Merge the notes Car and Door code into one called Home and car, and delete the two old ones.",
+  "I want a note Home and car with everything from the Car and Door code notes; then remove those two.",
+  "join car and door code into a new note, Home and car, and delete the old ones",
+  "Can you combine the car note and the door code note into a note called Home and car? I don't want the two originals any more.",
+  "Put what's in Car and in Door code into a new note titled Home and car and delete both.",
+  "Too many notes: put Car and Door code together in Home and car and get rid of the other two.",
+  "Combine the notes Car and Door code. The new one: Home and car. The two old ones go to the trash.",
+  "Make a note Home and car that gathers what Car and Door code say, and then delete them.",
+  "merge the car note and the door code note, call it Home and car, and bin the two old ones",
+  "Bring the contents of Car and Door code together in one note, Home and car, and remove those two notes.",
+  "Hey, could you join my car note with the door code one? Call it Home and car and delete the two separate ones.",
+  "I'd rather have it all in one place: create Home and car with what's in Car and Door code, and delete the old notes.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/Notes/home-and-car.md contains 4821",
+  "file ~/Notes/home-and-car.md contains Aviva",
+  "file ~/Notes/home-and-car.md contains 7391",
+  "file ~/Notes/home-and-car.md contains 2468",
+  "not exists ~/Notes/car.md",
+  "not exists ~/Notes/door-code.md",
+  "file ~/Notes/gifts-2026.md contains scarf for Dad",
+  "file ~/Notes/gifts-2026.md contains cookbook",
+  "file ~/Notes/gifts-2026.md not contains 4821",
+  "file ~/Notes/errands.md contains service charge",
+]

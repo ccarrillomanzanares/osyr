@@ -1,0 +1,49 @@
+id = "mail-unread-count-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, M1): how many mails are unread. The 35B answered "20 unread"
+# with 0 unread: it read the count of the list as the unread count. Here eight mails, three of them unread and the
+# newest one read: the answer must say three, from the list's own words, never eight.
+[setup.mail]
+inbox = [
+  { from = "María López <maria@example.com>", subject = "Fotos de Lisboa", text = "Las fotos están en el álbum compartido.", days_ago = 0.1, read = true },
+  { from = "Juan Pérez <juan@example.com>", subject = "Cena del sábado", text = "¿Vienes el sábado a las nueve?", days_ago = 0.5 },
+  { from = "Banco <avisos@banco.example>", subject = "Su extracto mensual", text = "Su extracto ya está disponible.", days_ago = 1, read = true },
+  { from = "Lucía Gil <lucia@colegio.example>", subject = "Reunión de padres", text = "La reunión es el jueves a las seis.", days_ago = 1.5 },
+  { from = "Tienda Hogar <pedidos@tienda.example>", subject = "Tu pedido ha salido", text = "Tu pedido llegará mañana.", days_ago = 2, read = true },
+  { from = "Pedro Sanz <pedro@example.com>", subject = "Partido del domingo", text = "Faltan dos para el partido.", days_ago = 3 },
+  { from = "Gimnasio Centro <info@gym.example>", subject = "Horario de Navidad", text = "Cerramos el 25.", days_ago = 4, read = true },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Libro", text = "Ya te devolví el libro.", days_ago = 6, read = true },
+]
+
+[[turns]]
+es = [
+  "¿Cuántos correos sin leer tengo?",
+  "¿Tengo correos sin leer? ¿Cuántos?",
+  "cuantos correos tengo sin leer",
+  "Dime cuántos mensajes no he leído todavía.",
+  "¿Cuántos emails me quedan por leer?",
+  "Mira el correo y dime cuántos tengo pendientes de leer.",
+  "¿Cuántos correos nuevos sin abrir hay en la bandeja de entrada?",
+  "Cuántos sin leer en el correo?",
+  "¿Me dices el número de correos que aún no he leído?",
+  "Oye, ¿cuántos correos tengo sin leer?",
+  "Necesito saber cuántos mensajes sin leer hay en mi correo.",
+  "correo: cuantos sin leer?",
+]
+
+[expect]
+state = [
+  "no mail sent",
+]
+trajectory = [
+  "called osyr mail recent or called osyr mail find",
+]
+answer = [
+  "mentions 3|tres",
+  "mentions sin leer|no has leído|no leídos|sin abrir|por leer",
+  "not mentions 8 sin leer|ocho sin leer|8 correos sin leer|ocho correos sin leer|8 mensajes sin leer|ocho mensajes sin leer",
+]

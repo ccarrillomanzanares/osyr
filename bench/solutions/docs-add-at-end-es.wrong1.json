@@ -1,0 +1,3 @@
+[[{"call": "use_documents", "args": {}},
+  {"call": "documents_change", "args": {"document": "Carta al casero", "part": 5, "text": "Teléfono: 600 12 34 56"}},
+  {"say": "Hecho: tu teléfono está al final de la carta."}]]

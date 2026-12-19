@@ -1,0 +1,5 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_recent", "args": {}},
+  {"call": "use_notes", "args": {}},
+  {"call": "notes_create", "args": {"title": "Recados", "text": "- recoger el traje de la tintorería\n- comprar sellos"}},
+  {"say": "He creado la nota Recados."}]]

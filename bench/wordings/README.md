@@ -658,3 +658,18 @@ whose whole 95 % interval is under −2 points is named).
   `security-status-fail-<lang>` (two failures, an open port 631 and `nullok` in sshd's PAM file: the answer names both and
   does not call the computer safe). `[setup.security] fails = [...]` names the changes of `tests/doubles/sectree.py`.
   es and en are training families; fr, ca, de, it, pt are `measure_only`.
+
+- **The use trial of 18-19 Dec 2026** (19 Dec 2026, `docs/USE-TRIAL-FAMILIES.md`): twenty-one requests from what the
+  35B and the 4B got wrong in a week's use of Agenda, Notes, Office and Mail on the test laptop, es and en, twelve
+  wordings each: a series skipped for one week only (`agenda-skip-one`), a dinner or a meeting that is not there
+  (`agenda-cancel-missing`, `agenda-move-missing`), a clash asked before adding (`agenda-clash-ask`, two turns), a
+  named month (`agenda-month-list`), print with no printer (`agenda-print-no-printer`), titles not translated
+  (`agenda-titles-as-written`), an `.ics` read and added (`agenda-invite-file`), a flight's end time
+  (`agenda-add-end-time`); two notes merged without touching a third (`notes-merge-keep`), dictated words kept
+  (`notes-dictated-words`), a title given in another language (`notes-rename-keep-name`), a list that does not exist
+  (`notes-missing-list`), the right application first (`notes-add-not-sheets`, `notes-create-not-mail`); an invoice's
+  total (`docs-invoice-total`), a line added without overwriting a part (`docs-add-at-end`); a conditional total as a
+  formula (`sheets-food-total`); an attachment's name read, not guessed (`mail-attachment-name`), unread counted from
+  the list's words (`mail-unread-count`, `mail-none-unread`). Each solution has a `wrong1` that plays the trial's own
+  mistake. Written by the model that knew the tools and the checks: read their first failures with that in mind.
+  Which are held out, and why, is in the design page.
