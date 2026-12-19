@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: df828ce9
+commit: 9e79952d
 ---
 
 ## Why this piece exists {#why}
@@ -210,6 +210,8 @@ A benchmark that cannot be passed, or that passes for the wrong reason, measures
 | {{file:bench/website.py}} | a tiny offline website the browser families visit |
 | {{file:bench/pdf_fixtures.py}} | hand-written PDF forms for the form families |
 | {{file:scripts/bench-setup.sh}} | turns a machine into a test computer that reaches the developer by a reverse `ssh` tunnel (not part of the image) |
+
+For measurements that change what the model reads without changing the product (`docs/M1-MEASUREMENT.md`), `bench/run.py` has two options, applied on the wire between the chat and the model server by `bench/m1.py`: `--hint` adds the teacher's hint (the family's written solution), to see how much a hint helps a teacher; `--osyr-list whole|short|absent` gives the `osyr` tool's command list whole, short or not at all, to see what the list costs or saves. `bench/m1_report.py` reports the results, `bench/split-m1.json` holds the split, and `bench/sft_data.py` refuses logs made with a hint unless `--strip-hint` is given.
 
 ### From the benchmark to training {#training}
 
