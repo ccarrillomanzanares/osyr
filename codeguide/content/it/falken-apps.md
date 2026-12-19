@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: ea36bcd1
+commit: ab3c277e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -189,9 +189,48 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
   questa conversazione.
 - Un download va in `~/Downloads` con le regole di `browser_download.py`: solo http(s), un limite di dimensione, un nome nuovo, mai un
   file eseguibile.
+- cog è patchato (`package/falken-browser-ext/cog/`, applicate in ordine da `external.mk`): `0001` permette al processo della
+  pagina, in sandbox, di leggere la cartella del link; `0002` e `0003` danno alla finestra il suo titolo e il suo indirizzo e fanno dei
+  popup di una pagina viste a sé; `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
+  WebKit emette `authenticate` nel processo di cog stesso (il processo della pagina non c'entra); la patch, tramite un gancio di
+  emissione che copre ogni vista e ogni popup, interroga l'helper che il browser le passa (quello del vault delle password,
+  [[everyday-tools]]), una richiesta alla volta, e consegna a WebKit il certificato che risponde, oppure nessuno (l'handshake
+  prosegue senza). Un sì viene ricordato per quell'host e quella porta finché il vault resta sbloccato; un no o qualunque altra cosa
+  per dieci minuti; al massimo cinque finestre per scheda, qualunque siano l'host o la porta. Un cog senza patch annulla un
+  caricamento simile.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) è il tasto Super+O: un piccolo menu dove la persona digita un indirizzo
 o delle parole, poi esegue `osyr browser open`, lo stesso punto d'ingresso dell'assistente.
+
+**Dove si trova la persona.** La finestra non ha una barra propria: la piattaforma Wayland di cog mantiene per sempre il titolo "Cog", quindi
+una seconda patch a cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applicata da
+`external.mk` come la prima) imposta il titolo di ogni finestra `falken-browser.*` a partire dalla vista stessa:
+`<sito> | <titolo della pagina>`. Il sito è l'host dell'indirizzo del motore stesso, sempre per primo (uno lungo viene tagliato da
+sinistra, così la sua fine resta), con "(non sicuro)" dopo di esso per http semplice; il titolo della pagina viene normalizzato e ridotto a
+lettere, cifre e punteggiatura semplice, poi tagliato a 60 caratteri, così una pagina non può imitare il sito o il
+separatore. Una vista senza indirizzo web dice "(nessun sito)". Sway disegna la barra del titolo e la barra delle schede; solo una pagina a
+schermo intero DOM le nasconde. Indietro, avanti e ricarica sono i tasti di cog stesso (Alt+Sinistra, Alt+Destra, F5). La patch aggiunge Ctrl+L, che avvia
+`osyr-web-prompt` con l'id della finestra e l'indirizzo del motore nel suo ambiente: l'etichetta del prompt è il sito
+("(non sicuro)" dopo http), l'indirizzo intero è la prima voce del menu sul suo standard input (mai su una riga di
+comando), e ciò che viene digitato si apre nella scheda di quella finestra. Il codice del titolo viene compilato a parte da
+`tests/browser_cases.py` (`tests/data/cog_title_test.c`).
+
+**Le finestre che apre una pagina.** cog caricava ogni nuova finestra richiesta da una pagina nella vista della pagina stessa, il che rompe i popup di
+accesso: l'ultima pagina di Google invia la sua risposta a `window.opener`, e non ce n'era uno. Una terza patch
+({{file:package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch}}) risponde al segnale `create` di WebKit
+nella piattaforma Wayland di cog: una finestra aperta dallo script di una pagina diventa una vista a sé, creata con
+`related-view` (la sessione, le impostazioni, i filtri di contenuto e le politiche di chi l'ha aperta), mostrata sopra nella stessa finestra,
+perché un popup deve vivere nel processo di chi l'ha aperto e ogni scheda è un cog con una finestra. Ogni vista ha il proprio
+exportable; i frame di una vista non in mostra vengono restituiti subito, e un exportable viene liberato solo quando WebKit e il
+compositor hanno entrambi finito. `window.close()`, Ctrl+W o la chiusura della finestra mostrano di nuovo chi l'ha aperta. Nessuna finestra
+si apre senza il clic o il tasto della persona, al massimo 3 per scheda, un popup nega ogni permesso, e un
+link `target=_blank` si carica ancora sul posto (un modulo `target=_blank` apre un popup, quindi il suo POST arriva). Una nuova vista resta nascosta finché
+non è pronta da mostrare; una non pronta in 5 secondi viene chiusa. Alle viste viene detto quando sono nascoste, quindi `document.visibilityState` è vero e
+l'`hello` del lettore dice `shown`: `browser_app.pages()` mette per prima la pagina che il motore mostra, e l'assistente
+agisce sul popup finché è visibile. Il titolo, i tasti, indietro, avanti e ricarica seguono la vista in mostra; un indirizzo
+aperto tramite il controllo remoto di cog chiude prima i popup. Una vista che passa in mostra riceve un buffer semplice finché non
+disegna; una scheda la cui pagina si chiude da sola chiude i suoi popup e termina. `tests/browser_cases.py` legge la patch; il controllo vm `browser-popup` esegue un popup
+che parla con chi l'ha aperto.
 
 ## L'editor per i diagrammi {#drawio}
 

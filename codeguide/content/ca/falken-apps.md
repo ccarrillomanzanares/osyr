@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: ea36bcd1
+commit: ab3c277e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -191,9 +191,53 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
   aquesta conversa.
 - Una baixada va a `~/Downloads` amb regles a `browser_download.py`: només http(s), un límit de mida, un nom nou, mai un
   fitxer executable.
+- cog porta pedaços (`package/falken-browser-ext/cog/`, aplicats en ordre des de `external.mk`): `0001` deixa que el
+  procés de la pàgina, dins del sandbox, llegeixi la carpeta de l'enllaç; `0002` i `0003` donen a la finestra el títol i
+  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0004` afegeix
+  `--client-certificate-helper`. Quan un lloc demana un certificat de client TLS, WebKit emet `authenticate` al procés
+  propi de cog (el procés de la pàgina no hi intervé); el pedaç, mitjançant un ganxo d'emissió que cobreix totes les
+  vistes i els elements emergents, pregunta a l'ajudant que li dona el navegador (el de la caixa de contrasenyes,
+  [[everyday-tools]]), una petició cada vegada, i lliura a WebKit el certificat que respon, o cap (el handshake continua
+  sense). Un sí es guarda per a aquell servidor i port mentre la caixa continua desbloquejada; un no o qualsevol altra
+  cosa, deu minuts; com a màxim cinc finestres per pestanya, sigui quin sigui el servidor o el port. Un cog sense el
+  pedaç cancel·la aquesta càrrega.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) és la tecla Súper+O: un menú petit on la persona escriu una adreça
 o paraules, i després executa `osyr browser open`, el mateix punt d'entrada que l'assistent.
+
+**On és la persona.** La finestra no té barra pròpia: la plataforma Wayland de cog manté el títol «Cog» per sempre, així que
+un segon pedaç de cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, aplicat des de
+`external.mk` com el primer) posa el títol de cada finestra `falken-browser.*` a partir de la vista mateixa:
+`<lloc> | <títol de la pàgina>`. El lloc és el servidor de l'adreça del propi motor, sempre primer (si és llarg, es talla
+per l'esquerra, de manera que se'n conserva el final), amb «(not secure)» al darrere si és http senzill; el títol de la
+pàgina es normalitza i es redueix a lletres, xifres i puntuació simple, i després es talla a 60 caràcters, de manera que
+una pàgina no pugui imitar el lloc ni el separador. Una vista sense adreça web diu «(no site)». Sway dibuixa la barra de
+títol i la de pestanyes; només una pàgina en pantalla completa del DOM les amaga. Enrere, endavant i recarrega són les
+tecles de cog mateix (Alt+Esquerra, Alt+Dreta, F5). El pedaç afegeix Ctrl+L, que inicia `osyr-web-prompt` amb l'id de la
+finestra i l'adreça del motor a l'entorn: l'etiqueta del prompt és el lloc («(not secure)» després de http), l'adreça
+sencera és el primer element del menú a l'entrada estàndard (mai en una línia d'ordres), i el que s'escriu s'obre a la
+pestanya d'aquella finestra. El codi del títol es compila a part a `tests/browser_cases.py`
+(`tests/data/cog_title_test.c`).
+
+**Finestres que obre una pàgina.** cog carregava cada finestra nova que demanava una pàgina a la vista de la pàgina
+mateixa, cosa que trenca els elements emergents d'inici de sessió: l'última pàgina de Google publica la resposta a
+`window.opener`, i no n'hi havia. Un tercer pedaç
+({{file:package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch}}) respon al senyal `create` de
+WebKit a la plataforma Wayland de cog: una finestra oberta per l'script d'una pàgina passa a ser una vista pròpia, feta
+amb `related-view` (la sessió, la configuració, els filtres de contingut i les polítiques de qui l'obre), mostrada a
+sobre dins la mateixa finestra, perquè un element emergent ha de viure al procés de qui l'obre i cada pestanya és un cog
+amb una finestra. Cada vista té el seu propi exportable; els fotogrames d'una vista que no es mostra es retornen a l'acte,
+i un exportable només s'allibera quan WebKit i el compositor n'han acabat tots dos. `window.close()`, Ctrl+W o tancar la
+finestra torna a mostrar qui l'ha obert. Cap finestra s'obre sense un clic o una tecla de la persona, com a màxim 3 per
+pestanya, un element emergent denega tots els permisos, i un enllaç `target=_blank` continua carregant-se al mateix lloc
+(un formulari `target=_blank` obre un element emergent, així que el seu POST arriba). Una vista nova resta amagada fins
+que està a punt per mostrar-se; la que no ho és en 5 segons es tanca. S'avisa les vistes quan s'amaguen, de manera que
+`document.visibilityState` és cert i el `hello` del lector diu `shown`: `browser_app.pages()` posa primer la pàgina que
+mostra el motor, i l'assistent actua sobre l'element emergent mentre hi és. El títol, les tecles, enrere, endavant i
+recarrega segueixen la vista que es mostra; una adreça oberta pel control remot de cog tanca primer els elements
+emergents. Una vista que passa a mostrar-se rep un buffer llis fins que pinta; una pestanya la pàgina pròpia de la qual
+es tanca tanca els seus elements emergents i acaba. `tests/browser_cases.py` llegeix el pedaç; la comprovació de vm
+`browser-popup` executa un element emergent que parla amb qui l'ha obert.
 
 ## L'editor de diagrames {#drawio}
 

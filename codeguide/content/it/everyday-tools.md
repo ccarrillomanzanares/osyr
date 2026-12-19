@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: 9c10e340
+commit: ab3c277e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -108,6 +108,8 @@ Il vault ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) è cos
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | input solo da terminale, memoria che non può essere scaricata su disco |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importazione ed esportazione (KeePass `.kdbx`, CSV del browser) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | dice agli strumenti di cattura dello schermo se una password può essere sullo schermo in questo momento |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | legge il file `.p12` / `.pfx` di un certificato personale (OpenSSL tramite `ctypes`) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | l'helper dei certificati del browser, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
 
 Il vault è un normale file **age**: su qualunque computer, `age -d vault.age` con la password principale lo apre, così la
 persona non resta mai prigioniera di OSYR. `osyr passwords unlock` (digitato in un terminale) lo apre e avvia
@@ -127,6 +129,34 @@ Il vault chiede il modulo all'estensione web della pagina, poi apre una propria 
 la persona che preme una lettera; la password va direttamente all'estensione, e solo su una pagina la cui origine è
 esattamente quella della voce e solo nel frame principale. `onscreen.py` poi fa rifiutare gli strumenti di cattura dello schermo finché una pagina compilata
 può ancora mostrare la password.
+
+**Certificati personali.** Alcuni siti (soprattutto le pubbliche amministrazioni) identificano una persona con un certificato durante
+l'handshake TLS invece che con una password. Il vault conserva anche questi, in un elenco `certificates` accanto alle password nello
+stesso file cifrato, e il browser ne chiede uno solo tramite la finestra del vault:
+
+1. `osyr passwords certificate import FILE` (della persona stessa: `USER_ONLY` per l'assistente, come ogni comando di passwords che non può
+   eseguire) legge il file con `pkcs12.py`. La password del file viene digitata nel terminale
+   (`secure.read_secret`) e non viene mai conservata: ciò che si conserva è il certificato, le autorità che l'hanno emesso (in
+   ordine) e la chiave come PEM PKCS#8 non cifrato, dentro il file age. Un certificato scaduto, una password errata o un
+   file senza la sua chiave viene rifiutato con parole semplici. Le vecchie esportazioni di Windows (RC2-40) richiedono il provider `legacy`
+   di OpenSSL, che `pkcs12.py` carica. `vault.py` tiene un marcatore vuoto, `certificates.on`, accanto al vault finché ne contiene uno,
+   così che il browser sappia se chiedere o no mentre il vault è bloccato.
+2. Quando un sito chiede un certificato, il motore della scheda (cog, con la patch di OSYR; vedi [[falken-apps]]) avvia
+   `osyr-vault-cert` e scrive host, porta e pagina sul suo standard input. `certhelper.py` risponde subito `NONE`
+   quando il vault non contiene certificati o l'host supera le 100 lettere. Poi controlla il server stesso con una connessione
+   TLS propria (`probe_server`, al meglio delle possibilità, 8 secondi al massimo, saltata dietro un proxy): in TLS 1.3 al motore viene chiesto prima che abbia
+   controllato il server, quindi un server di cui il sistema non si fida riceve `NONE` senza finestra. Apre la finestra
+   che chiede la password principale quando il vault è bloccato, poi invia `{"op": "certificate"}` al vault.
+3. `daemon.py` risponde a quella richiesta solo quando il processo che chiede è il Python del sistema il cui genitore è il
+   motore di una delle schede del browser (`cert_helper_tab`: il suo pid e l'ora di avvio in `tabs.json`, il suo programma cog).
+   Poi dice `{"asking": true}`, e l'helper si rende non scaricabile prima che arrivi qualunque cosa segreta. Chiede alla
+   persona nella sua finestra (`show_certificate` di `prompt.py`: il sito che chiede, poi il sito della pagina se è un altro,
+   con un avviso, ogni nome intero; una lettera casuale per certificato; Esc non invia nulla; quelli scaduti sono mostrati ma non
+   offerti; un blocco del vault termina la domanda). Dopo una lettera, e solo allora, risponde con il PEM, che l'helper
+   scrive al motore con il percorso del socket del vault: il motore conserva il sì solo finché quel socket è lo stesso.
+   `passwords.log` riceve solo parole fisse.
+
+`list` e `status`, le due risposte del vault che l'assistente può leggere, sono invariate: contano ed elencano solo le password.
 
 ## Archivi e moduli PDF {#archive-pdf}
 

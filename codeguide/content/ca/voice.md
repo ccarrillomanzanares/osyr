@@ -3,7 +3,7 @@ id: voice
 title: Veu: escoltar, parlar i conversar
 short: Veu
 summary: Prémer per parlar, el dictat i la conversa sense mans: gravar amb PipeWire, Cohere Transcribe 2.0 Nano (executat pel servidor de llama.cpp) per a les paraules, veus Piper mitjançant sherpa-onnx per a les respostes.
-commit: 10f2e6eb
+commit: ab3c277e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -148,8 +148,8 @@ L'oient talla el flux de fotogrames de 20 ms en enunciats amb `Vad`, un petit de
 «amb veu» quan és 10 dB per sobre d'un soroll de fons que segueix l'habitació, i la parla comença quan 6 dels últims 10 fotogrames
 ho són. Un enunciat acaba després de `END_MS` (700 ms) de silenci, o es talla en una pausa a `MAX_S` (20 s). Els sons sense veu
 (teclejar, cops, una tos) es deixen anar sense cridar el reconeixedor (`voice_seconds` busca un to que duri
-tant com una vocal; `has_speech` també deixa passar un xiuxiueig, però mai el silenci digital, un xiulet ni un brunzit). Després `Talk._heard()` transcriu,
-descarta al·lucinacions i bucles (el text en una escriptura de cap llengua que OSYR escolti, com `うん。`, el descarta `OTHER_SCRIPT` a `clean_text`),
+tant com una vocal; `has_speech` també deixa passar un xiuxiueig, però mai el silenci digital, un xiulet ni un brunzit). Un clip de 2,5 s o més amb menys de 0,5 s de veu també es deixa anar (`sparse`, `SPARSE_CLIP_S`, `SPARSE_VOICE_S`; la veu la compta una sola vegada l'escoltador): un pic de to dins un soroll llarg, no una paraula. Les respostes curtes reals en una habitació tranquil·la són clips de 0,5-1,2 s, i d'1,5-2,3 s amb una respiració o tecles just després de la paraula, de manera que el límit queda per sobre; una paraula seguida de 2 s o més de tecles també es deixaria anar (acceptat; cada enunciat es traça amb `voice_s` i `peak_over_floor_db`, i un clip que va tallar la parla de l'assistent no es jutja mai així). Després `Talk._heard()` transcriu,
+descarta al·lucinacions i bucles (el text en una escriptura de cap llengua que OSYR escolti, com `うん。`, el descarta `OTHER_SCRIPT` a `clean_text`; i només en mode conversa, un text del qual almenys la meitat de les paraules tenen una lletra fora dels alfabets dels set idiomes del projecte (`word_counts`, una llista de permesos, `PROJECT_LETTERS`; «Mày ơi» 1 de 2 i el grec es descarten, «llama a Bjørn» 1 de 3 es conserva sencer; un nom estranger dit sol també es descarta, acceptat); la veu per prémer i parlar i les reunions no la fan servir)),
 descarta un text amb massa paraules per a la poca veu que hi havia (`invented`: més de `WORDS_FREE`, 3, més `WORDS_PER_VOICED_S`, 12, per segon
 de veu: va substituir una guarda que feia servir la confiança del mateix reconeixedor, que aquest servidor no dona), descarta el que és la veu pròpia de l'assistent
 que torna (`echo_of`), i reté una frase que acaba en una paraula com «the» o «de» durant `HOLD_S` (2,5 s)

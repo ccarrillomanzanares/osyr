@@ -3,7 +3,7 @@ id: voice
 title: Voce: ascoltare, parlare e conversare
 short: Voce
 summary: Premi per parlare, dettatura e conversazione a mani libere: registrazione con PipeWire, Cohere Transcribe 2.0 Nano (eseguito dal server di llama.cpp) per le parole, voci Piper tramite sherpa-onnx per le risposte.
-commit: 10f2e6eb
+commit: ab3c277e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -157,8 +157,8 @@ L'ascoltatore taglia il flusso di frame da 20 ms in enunciati con `Vad`, un picc
 "con voce" quando supera di 10 dB un livello di rumore di fondo che segue la stanza, e il parlato inizia quando 6 degli ultimi 10 frame
 lo sono. Un enunciato finisce dopo `END_MS` (700 ms) di silenzio, o viene tagliato a una pausa a `MAX_S` (20 s). I suoni senza voce
 (digitazione, colpi, un colpo di tosse) vengono lasciati andare senza chiamare il riconoscitore (`voice_seconds` cerca un'altezza che dura
-quanto una vocale; `has_speech` lascia passare anche un sussurro, ma mai il silenzio digitale, un fruscio o un ronzio). Poi `Talk._heard()` trascrive,
-scarta allucinazioni e cicli (il testo in una scrittura di nessuna lingua che OSYR ascolta, come `うん。`, viene scartato da `OTHER_SCRIPT` in `clean_text`),
+quanto una vocale; `has_speech` lascia passare anche un sussurro, ma mai il silenzio digitale, un fruscio o un ronzio). Viene lasciato andare anche un pezzo di 2,5 s o più con meno di 0,5 s di voce (`sparse`, `SPARSE_CLIP_S`, `SPARSE_VOICE_S`; la voce è contata una volta sola, dall'ascoltatore): un picco di altezza in un lungo rumore, non una parola. Le vere risposte brevi in una stanza silenziosa sono pezzi di 0,5-1,2 s, e di 1,5-2,3 s con un respiro o dei tasti subito dopo la parola, quindi il limite sta sopra; anche una parola seguita da 2 s o più di tasti verrebbe lasciata andare (accettato; ogni enunciato è tracciato con `voice_s` e `peak_over_floor_db`, e un pezzo che ha interrotto la voce dell'assistente non viene mai giudicato così). Poi `Talk._heard()` trascrive,
+scarta allucinazioni e cicli (il testo in una scrittura di nessuna lingua che OSYR ascolta, come `うん。`, viene scartato da `OTHER_SCRIPT` in `clean_text`; e solo in modalità conversazione, un testo in cui almeno metà delle parole ha una lettera fuori dagli alfabeti delle sette lingue del progetto (`word_counts`, una lista di ammessi, `PROJECT_LETTERS`; "Mày ơi" 1 su 2 e il greco vengono scartati, "llama a Bjørn" 1 su 3 viene tenuto intero; anche un nome straniero detto da solo viene scartato, accettato; il push to talk e le riunioni non la usano)),
 scarta un testo con troppe parole per la poca voce che c'era (`invented`: più di `WORDS_FREE`, 3, più `WORDS_PER_VOICED_S`, 12, per secondo
 di voce: ha sostituito una guardia che usava la fiducia del riconoscitore stesso, che questo server non fornisce), scarta ciò che è la voce stessa dell'assistente
 che ritorna (`echo_of`), e trattiene una frase che termina con una parola come "the" o "de" per `HOLD_S` (2,5 s)

@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 9c10e340
+commit: ab3c277e
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -108,6 +108,8 @@ Der Tresor ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) ist 
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | Eingabe nur im Terminal, Speicher, der nicht ausgelesen werden kann |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | Import und Export (KeePass `.kdbx`, Browser-CSV) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | sagt Screenshot-Werkzeugen, ob jetzt ein Passwort auf dem Bildschirm sein darf |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | liest die Datei `.p12` / `.pfx` eines persönlichen Zertifikats (OpenSSL über `ctypes`) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | der Zertifikatshelfer des Browsers, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
 
 Der Tresor ist eine gewöhnliche **age**-Datei: Auf jedem Computer öffnet `age -d vault.age` sie mit dem Master-Passwort, sodass die
 Person nie an OSYR gebunden ist. `osyr passwords unlock` (in einem Terminal getippt) öffnet ihn und startet
@@ -127,6 +129,14 @@ Der Tresor fragt die Web-Erweiterung der Seite nach dem Formular und öffnet dan
 Person einen Buchstaben drückt, wird ausgefüllt; das Passwort geht direkt an die Erweiterung, und nur auf einer Seite, deren Origin
 genau der des Eintrags entspricht, und nur im Hauptframe. `onscreen.py` lässt Screenshot-Werkzeuge dann ablehnen, solange eine ausgefüllte Seite
 das Passwort noch zeigen könnte.
+
+**Persönliche Zertifikate.** Manche Seiten (meist Behörden) erkennen eine Person beim TLS-Handshake an einem Zertifikat statt an einem Passwort. Der Tresor bewahrt auch diese auf, in einer Liste `certificates` neben den Passwörtern in derselben verschlüsselten Datei, und der Browser fragt nur über das Fenster des Tresors nach einem:
+
+1. `osyr passwords certificate import DATEI` (das der Person selbst: `USER_ONLY` für den Assistenten, wie jeder Befehl von passwords, den er nicht ausführen darf) liest die Datei mit `pkcs12.py`. Das Passwort der Datei wird im Terminal getippt (`secure.read_secret`) und nie gespeichert: Gespeichert werden das Zertifikat, die Stellen, die es ausgestellt haben (der Reihe nach), und der Schlüssel als unverschlüsseltes PKCS#8-PEM, innerhalb der age-Datei. Ein abgelaufenes Zertifikat, ein falsches Passwort oder eine Datei ohne ihren Schlüssel wird in klaren Worten abgelehnt. Alte Windows-Exporte (RC2-40) brauchen den Provider `legacy` von OpenSSL, den `pkcs12.py` lädt. `vault.py` hält neben dem Tresor eine leere Markierung `certificates.on`, solange er eines enthält, damit der Browser weiß, ob er bei gesperrtem Tresor überhaupt fragen soll.
+2. Verlangt eine Seite ein Zertifikat, startet die Engine des Tabs (cog, mit dem Patch von OSYR; siehe [[falken-apps]]) `osyr-vault-cert` und schreibt Host, Port und Seite auf dessen Standardeingabe. `certhelper.py` antwortet sofort `NONE`, wenn der Tresor kein Zertifikat enthält oder der Host über 100 Buchstaben hat. Dann prüft er den Server selbst mit einer eigenen TLS-Verbindung (`probe_server`, nach bestem Bemühen, höchstens 8 Sekunden, hinter einem Proxy übersprungen): In TLS 1.3 wird die Engine gefragt, bevor sie den Server geprüft hat, sodass ein Server, dem das System nicht traut, `NONE` ohne Fenster bekommt. Er öffnet das Fenster, das nach dem Master-Passwort fragt, wenn der Tresor gesperrt ist, und sendet dann `{"op": "certificate"}` an den Tresor.
+3. `daemon.py` beantwortet diese Anfrage nur, wenn der fragende Prozess das Python des Systems ist, dessen Elternprozess die Engine eines der Tabs des Browsers ist (`cert_helper_tab`: seine pid und Startzeit in `tabs.json`, sein Programm cog). Dann sagt er `{"asking": true}`, und der Helfer macht sich nicht auslesbar, bevor etwas Geheimes kommt. Er fragt die Person in seinem Fenster (`show_certificate` aus `prompt.py`: die Seite, die fragt, dann die Seite der Seite, wenn sie eine andere ist, mit einer Warnung, jeder Name vollständig; ein zufälliger Buchstabe pro Zertifikat; Esc sendet nichts; abgelaufene werden gezeigt, aber nicht angeboten; eine Sperre des Tresors beendet die Frage). Nach einem Buchstaben, und nur dann, antwortet er das PEM, das der Helfer mit dem Pfad des Tresor-Sockets an die Engine schreibt: Die Engine behält das Ja nur, solange dieser Socket derselbe ist. `passwords.log` bekommt nur feste Worte.
+
+`list` und `status`, die zwei Antworten des Tresors, die der Assistent lesen darf, sind unverändert: Sie zählen und listen nur Passwörter.
 
 ## Archive und PDF-Formulare {#archive-pdf}
 

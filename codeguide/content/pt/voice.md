@@ -3,7 +3,7 @@ id: voice
 title: Voz: ouvir, falar e conversar
 short: Voz
 summary: Premir para falar, ditado e a conversa de mãos livres: gravação com o PipeWire, Cohere Transcribe 2.0 Nano (executado pelo servidor do llama.cpp) para as palavras, vozes Piper através do sherpa-onnx para as respostas.
-commit: 10f2e6eb
+commit: ab3c277e
 ---
 
 ## Porque existe esta peça {#why}
@@ -137,8 +137,8 @@ desligado pela pessoa. `Talk._start()` faz isto, por ordem:
 O ouvinte corta o fluxo de frames de 20 ms em falas com `Vad`, um pequeno detetor de voz: um frame é "com voz" quando
 está 10 dB acima de um chão de ruído que segue a sala, e a fala começa quando 6 dos últimos 10 frames o são. Uma fala
 termina após `END_MS` (700 ms) de silêncio, ou é cortada numa pausa aos `MAX_S` (20 s). Os sons sem voz (escrever,
-pancadas, uma tosse) são largados sem chamar o reconhecedor (`voice_seconds` procura um tom que dure tanto como uma vogal; `has_speech` deixa também passar um sussurro, mas nunca o silêncio digital, um chiado ou um zumbido).
-Depois `Talk._heard()` transcreve, larga alucinações e ciclos (o texto numa escrita de nenhuma língua que o OSYR ouve, como `うん。`, é largado por `OTHER_SCRIPT` em `clean_text`), larga um texto com demasiadas palavras para a pouca voz que havia (`invented`: mais de `WORDS_FREE`, 3, mais `WORDS_PER_VOICED_S`, 12, por segundo de voz; substituiu uma guarda que usava a confiança do próprio reconhecedor, que este servidor não dá), larga o que é a própria voz do assistente a voltar
+pancadas, uma tosse) são largados sem chamar o reconhecedor (`voice_seconds` procura um tom que dure tanto como uma vogal; `has_speech` deixa também passar um sussurro, mas nunca o silêncio digital, um chiado ou um zumbido). Um clipe de 2,5 s ou mais com menos de 0,5 s de voz também é largado (`sparse`, `SPARSE_CLIP_S`, `SPARSE_VOICE_S`; a voz é contada uma só vez, pelo ouvinte): um pico de tom num ruído longo, não uma palavra. As respostas curtas reais numa sala calma são clipes de 0,5-1,2 s, e de 1,5-2,3 s com uma respiração ou teclas logo depois da palavra, por isso o limite fica acima disso; uma palavra seguida de 2 s ou mais de teclas também seria largada (aceite; cada enunciado fica registado com `voice_s` e `peak_over_floor_db`, e um clipe que cortou a fala do assistente nunca é julgado assim).
+Depois `Talk._heard()` transcreve, larga alucinações e ciclos (o texto numa escrita de nenhuma língua que o OSYR ouve, como `うん。`, é largado por `OTHER_SCRIPT` em `clean_text`; e só no modo de conversa, um texto em que pelo menos metade das palavras tem uma letra fora dos alfabetos das sete línguas do projeto (`word_counts`, uma lista de permitidos, `PROJECT_LETTERS`; "Mày ơi" 1 de 2 e o grego são largados, "llama a Bjørn" 1 de 3 fica inteiro; um nome estrangeiro dito sozinho também é largado, aceite; carregar para falar e as reuniões não o usam)), larga um texto com demasiadas palavras para a pouca voz que havia (`invented`: mais de `WORDS_FREE`, 3, mais `WORDS_PER_VOICED_S`, 12, por segundo de voz; substituiu uma guarda que usava a confiança do próprio reconhecedor, que este servidor não dá), larga o que é a própria voz do assistente a voltar
 (`echo_of`), e retém uma frase que acaba numa palavra como "the" ou "de" durante `HOLD_S` (2,5 s) para se juntar ao
 resto. Só então entrega o texto ao chat.
 

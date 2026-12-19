@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 9c10e340
+commit: ab3c277e
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -107,6 +107,8 @@ Le coffre ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) est c
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | saisie réservée au terminal, mémoire qui ne peut pas être copiée sur disque |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import et export (KeePass `.kdbx`, CSV du navigateur) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | dit aux outils de capture d'écran si un mot de passe peut être à l'écran en ce moment |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | lit le fichier `.p12` / `.pfx` d'un certificat personnel (OpenSSL par `ctypes`) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | l'assistant de certificat du navigateur, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
 
 Le coffre est un fichier **age** ordinaire : sur n'importe quel ordinateur, `age -d vault.age` avec le mot de passe principal l'ouvre, donc la
 personne n'est jamais enfermée dans OSYR. `osyr passwords unlock` (tapé dans un terminal) l'ouvre et démarre
@@ -126,6 +128,14 @@ Le coffre demande le formulaire à l'extension web de la page, puis ouvre sa pro
 personne qui appuie sur une lettre remplit ; le mot de passe va directement à l'extension, et seulement sur une page dont l'origine est
 exactement celle de l'entrée et seulement dans le cadre principal. `onscreen.py` fait ensuite refuser les outils de capture d'écran tant qu'une page remplie
 peut encore montrer le mot de passe.
+
+**Certificats personnels.** Certains sites (surtout des administrations publiques) identifient une personne par un certificat pendant la poignée de main TLS, au lieu d'un mot de passe. Le coffre les garde aussi, dans une liste `certificates` à côté des mots de passe, dans le même fichier chiffré, et le navigateur n'en demande un que par la fenêtre du coffre :
+
+1. `osyr passwords certificate import FILE` (celui de la personne : `USER_ONLY` pour l'assistant, comme toute commande de mots de passe, qu'il ne peut pas lancer) lit le fichier avec `pkcs12.py`. Le mot de passe du fichier est tapé dans le terminal (`secure.read_secret`) et jamais gardé : ce qui est gardé, c'est le certificat, les autorités qui l'ont délivré (dans l'ordre) et la clé en PEM PKCS#8 non chiffré, à l'intérieur du fichier age. Un certificat expiré, un mauvais mot de passe ou un fichier sans sa clé est refusé en mots simples. Les anciens exports de Windows (RC2-40) demandent le fournisseur `legacy` d'OpenSSL, que `pkcs12.py` charge. `vault.py` garde un marqueur vide, `certificates.on`, à côté du coffre tant qu'il en contient un, pour que le navigateur sache s'il doit demander quoi que ce soit quand le coffre est verrouillé.
+2. Quand un site demande un certificat, le moteur de l'onglet (cog, avec le correctif d'OSYR ; voir [[falken-apps]]) lance `osyr-vault-cert` et écrit l'hôte, le port et la page sur son entrée standard. `certhelper.py` répond `NONE` aussitôt quand le coffre ne contient aucun certificat ou que l'hôte dépasse 100 lettres. Ensuite il vérifie lui-même le serveur par une connexion TLS à lui (`probe_server`, au mieux, 8 secondes au plus, sautée derrière un proxy) : en TLS 1.3 le moteur est interrogé avant d'avoir vérifié le serveur, si bien qu'un serveur auquel le système ne fait pas confiance reçoit `NONE` sans fenêtre. Il ouvre la fenêtre qui demande le mot de passe maître quand le coffre est verrouillé, puis envoie `{"op": "certificate"}` au coffre.
+3. `daemon.py` ne répond à cette demande que si le processus qui la fait est le Python du système dont le parent est le moteur d'un des onglets du navigateur (`cert_helper_tab` : son pid et son heure de démarrage dans `tabs.json`, son programme cog). Il dit alors `{"asking": true}`, et l'assistant se rend non extractible (not dumpable) avant que quoi que ce soit de secret n'arrive. Il demande à la personne dans sa fenêtre (`show_certificate` de `prompt.py` : le site qui demande, puis le site de la page s'il est autre, avec un avertissement, chaque nom en entier ; une lettre au hasard par certificat ; Échap n'envoie rien ; les certificats expirés sont montrés mais pas proposés ; un verrouillage du coffre met fin à la question). Après une lettre, et seulement alors, il répond le PEM, que l'assistant écrit au moteur avec le chemin du socket du coffre : le moteur ne garde le oui que tant que ce socket est le même. `passwords.log` ne reçoit que des mots fixes.
+
+`list` et `status`, les deux réponses du coffre que l'assistant peut lire, ne changent pas : elles comptent et listent seulement les mots de passe.
 
 ## Archives et formulaires PDF {#archive-pdf}
 
