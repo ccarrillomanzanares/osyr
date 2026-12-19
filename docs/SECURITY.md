@@ -1098,17 +1098,26 @@ without a terminal or with `--json`, as every assistant command is (`USER_ONLY`)
 opens by hand in the window are not recorded yet, and whoever has the unlocked session can read both files.
 
 The browser's window title and address prompt (19 Dec 2026). The window's title (the title bar and the tab bar, drawn
-by the compositor) is built by cog's patch from the view's real address and its title: `<title> | <site> — Browser`.
-The site is the host of the engine's own URI, last and never cut; the page's title is cleaned (control, format and
-direction characters out, `|` and dashes turned into `-`) and cut to 60 characters, so a page can neither fake the
-site nor hide it; a plain http address says "(not secure)"; a host with unusual characters shows `?`; an IDN shows
-as punycode. Ctrl+L starts `osyr-web-prompt`, whose bar (a layer-shell surface of wmenu, above the page) shows the
-address given by cog in its environment (not as arguments), marked NOT SECURE for http and NOT A WEB PAGE for
-other schemes, with non-printing and non-ASCII characters as `?`. What is typed is only an address or words for
+by the compositor) is built by cog's patch from the view's real address and its title: `<site> | <title>`, the site
+**first**. The site is the host of the engine's own URI (http and https only); a host longer than 40 characters is
+cut from the **left** ("…" and its last 39, so the registrable end stays); a host with unusual characters shows `?`;
+an IDN shows as punycode; a plain http address says "(not secure)" right after the site. The page's title is
+normalised (NFKC) and reduced to letters, digits, spaces and `. , : ; ! ? ' " ( ) - _ / &` (any other character,
+`|`, dashes, box drawing and direction marks included, becomes a space), and cut to 60 characters; so the part a
+page writes always comes after the real site and cannot imitate the separator. A view with no web address (about:,
+blob:, data:, none) says "(no site)", a popup with none "<opener's site> (blank page)". Ctrl+L starts
+`osyr-web-prompt`, whose bar (a layer-shell surface of wmenu, above the page) has the site as its label ("(not
+secure)" for http, NOT A WEB PAGE for other schemes); the whole address, given by cog in the prompt's environment,
+is wmenu's first item, on its **standard input**: never on a command line, where any process could read it in
+`/proc/*/cmdline`. Non-printing and non-ASCII characters show as `?`. The prompt writes the tab list with a temporary
+file of a random name made with `O_EXCL`, as the application does (the application takes no lock: the last writer
+wins, as before). What is typed is only an address or words for
 `osyr browser open`, whose rules (0.6 and the rest) are unchanged; the window id is accepted only as
 `falken-browser.t<digits>` and only when it is one of the application's tabs. Not covered: the title is still a
 page's words (a convincing wording within 60 characters), and a page can show its own fake address inside its
-content; only the title bar and the prompt are the engine's.
+content; only the title bar and the prompt are the engine's. A page in DOM fullscreen (the Fullscreen API: a video,
+a game) hides the title bar, as in any browser, and can then paint a fake one; Esc leaves fullscreen, and only the
+view on show can enter it.
 
 The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
 in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to
@@ -1118,11 +1127,16 @@ other profile, no other sandbox, the same web extension and its rules), shown on
 same tab, the same cog process, the same application id); `window.close()`, Ctrl+W or closing the window takes it
 away and shows the opener again. Limits: no window opens without the person's click or key (WebKit's own popup
 blocker, and the patch checks the user gesture again), at most 3 at a time per tab, and a popup denies every
-permission request. A link with `target=_blank` still loads in the page's own view. The title bar names the view on
-show (a popup shows its own site, from the engine's address), the keys and cog's remote control act on it, and the
-assistant reads the page on show (the popup, then its opener again). Not covered: a page under its popup is not
-told it is hidden (its document stays "visible"), so the password vault's "is this site on show" check counts it as
-on show, which only makes the vault more careful.
+permission request. A link or a form with `target=_blank` still loads in the page's own view (a form's data is not
+sent there: its address alone, as a GET). The title bar names the view on show (a popup shows its own site, from the
+engine's address); while a view comes on show a plain buffer of its background colour is shown until it paints, so
+one page's pixels never sit under another's title. Every view is told when it is hidden and shown (WPE's activity
+state), so a page under its popup is hidden (`document.visibilityState`), and the reader tells the assistant
+which page the engine shows: the assistant reads, fills and presses the page on show (the popup, then its opener
+again), even when the opener reloads under the popup. The keys, back, forward and reload act on the view on show;
+an address opened (the person's Ctrl+L or Super+O, the assistant's `open`, all through cog's remote control) first
+closes the tab's popups and loads in the tab's own view. A tab's own page that closes itself (`window.close()` with
+one history entry) closes its popups and ends the tab, so no view is left pointing at a page that is gone.
 
 The browser's downloads (13 Dec 2026, the owner's decision; reviewed the same day). `browser.download` saves a
 file the person asked for into `~/Downloads`. Who asks: its risk is `create` with no undo, so in a turn that read

@@ -674,20 +674,27 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
 - "what does this page say?", "summarise it", "find where it talks about prices", "follow the third link"
 - "back", "reload", "which tabs are open?", "close the second tab"
 - "write my address in the delivery field", "choose Spain in the country list", "press Next"
-- **Where you are.** The window's title bar (and its tab, when you have several) says the page's title and its site,
-  like "Sign in | claude.ai — Browser"; a page on plain `http://` says "(not secure)" after the site. The site is the
-  real address's, never what the page claims, and it is always the last word before "Browser".
+- **Where you are.** The window's title bar (and its tab, when you have several) says the site first, then the
+  page's title, like "claude.ai | Sign in"; a page on plain `http://` says "(not secure)" right after the site. The
+  site is the real address's, never what the page claims: it always comes first (a very long one is cut at its
+  start, so its end, the part that names the site, stays), and the page's title keeps only letters, digits and
+  plain punctuation. A page with no web address says "(no site)". A page in full screen (a video, a game) hides the
+  title bar until you leave full screen (Esc).
 - **Keys in the browser window.** Alt+Left goes back, Alt+Right forward, F5 (or Ctrl+R) reloads, and **Ctrl+L**
-  shows the whole address (marked NOT SECURE when it is plain `http://`) in a bar at the top: type another address
-  or words there and press Enter to open it in this tab, or Esc to leave it. Super+O is the same bar from anywhere
+  shows a bar at the top with the site (and "(not secure)" when it is plain `http://`) and the whole address
+  under it, chosen: Enter opens it again, Tab copies it into the bar to change it. Type another address or words
+  and press Shift+Enter to open exactly what you typed in this tab (or Enter, when nothing in the list matches it),
+  or Esc to leave it. An address opened (by you or by the assistant) closes any sign-in window of the tab first. Super+O is the same bar from anywhere
   (it opens in the browser's current tab). Ctrl+W closes the tab, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom. A page that
   cannot open shows a notice. Super+1 goes back to the chat. What you do by hand is seen by the assistant at its next
   read: it always reads the page now on show.
 - **Sign-in windows.** A window a site opens when you click, like "Continue with Google", shows on top in the same
   tab, with its own site in the title bar; when it finishes it closes by itself and you are back on the site, signed
-  in. Ctrl+W (or closing the window) closes it and shows the page under it; a second Ctrl+W closes the tab. A site
-  cannot open windows you did not click for, nor more than 3 at a time; a link that opens a new window opens in the
-  same tab, as before.
+  in. While it is up, the page under it is hidden, and the assistant reads and uses the sign-in window. Ctrl+W (or
+  closing the window) closes it and shows the page under it; a second Ctrl+W closes the tab. A site cannot open
+  windows you did not click for, nor more than 3 at a time; a link or a form that opens a new window opens in the
+  same tab, as before (a form's answers are not sent again there: only its address opens). A page that closes its
+  own window closes the tab.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
   microphone.
 

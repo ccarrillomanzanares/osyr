@@ -214,7 +214,8 @@ The owner, after a failed sign-in, was on a white page whose title bar said "Cog
   and the view's real address (`OSYR_WEB_ADDRESS`) in its environment. The prompt is wmenu (a layer-shell bar the page
   cannot reach, in the person's look, the same as Super+O) with the address in its text: `NOT SECURE ` before plain
   http, `NOT A WEB PAGE ` before anything else, non-ASCII or control characters shown as `?`, cut in the middle past
-  150 characters. What is typed goes to `osyr browser open`; before that the prompt makes the window's tab the
+  150 characters (changed by §10's review: the label is the site, the address is on wmenu's input; the title is
+  `<site> | <title>`). What is typed goes to `osyr browser open`; before that the prompt makes the window's tab the
   application's current one (`tabs.json`, only when the id is one of its tabs), so it opens there. Super+O, with no
   window id, is as before.
 - **The assistant.** Nothing it reads changed (tools, parameters, descriptions, results and hints). What the person
@@ -230,9 +231,8 @@ The owner, after a failed sign-in, was on a white page whose title bar said "Cog
   (`fbrowser-title-*`, `fbrowser-key-*`).
 
 **Changelog draft** (for the release that takes this branch, under `### changes`): The browser's window now says where you
-are: its title bar shows the page's title and its site, like "Sign in | claude.ai — Browser" ("(not secure)" after the
-site for a plain http page), instead of "Cog". Ctrl+L shows the whole address in a bar at the top, with NOT SECURE
-before plain http, and opens what you type there in that tab; Alt+Left, Alt+Right and F5 (back, forward, reload) work
+are: its title bar shows the site and the page's title, like "claude.ai | Sign in" ("(not secure)" after the
+site for a plain http page), instead of "Cog". Ctrl+L shows the site and the whole address in a bar at the top, and opens what you type there in that tab; Alt+Left, Alt+Right and F5 (back, forward, reload) work
 as before and are now in the help. What you do by hand is seen by the assistant at its next read. (Needs cog rebuilt:
 `make cog-dirclean` before the image.)
 
@@ -282,10 +282,31 @@ claude.ai view itself and the flow ended on `accounts.google.com/gsi/transform`,
   tab, blocked without a gesture, at most three, Ctrl+W keeps the tab; `engine-has-*` and `engine-shows-avif/jxl`).
   WOFF2 is checked by its library (`engine-has-woff2dec`) and by eye on claude.ai (icons).
 
+- **Security review (same day; the coordinator's decisions).** (1) A tab's own page that closes itself while a popup
+  is up made cog's shell drop the view under the window (use after free): the patch now handles the first view's
+  `close` itself: closes the popups, clears every pointer to the view and ends the tab (`g_application_quit`); before,
+  such a close also ended the tab. (2) The title is `<site> | <title>`, site first, cut from the left past 40, the
+  title reduced to letters, digits and plain punctuation after NFKC, cut to 60; "(no site)" for a view with no web
+  address, "<opener's site> (blank page)" for such a popup (0002 changed: its earlier `<title> | <site> — Browser` let
+  a title imitate a site). (3) `osyr-web-prompt` gives the address on wmenu's standard input (first item), the label
+  is the site; nothing on a command line. Its tabs.json write uses a random temp name with `O_EXCL`. (4) Views get
+  their activity state truthfully (libwpe starts with none, WebKit assumed visible): the reader's `hello` has `shown`
+  (`document.visibilityState`, via the prototype) and `browser_app.pages()` prefers it. (5) `cogctl open` closes the
+  popups and loads in the main view; previous, next and reload act on the view on show. (6) A view coming on show
+  gets a plain buffer of its background colour until it paints. (7) Forms with `target=_blank` load in place (their
+  data is not resent: GET of the address); DOM fullscreen only for the view on show; closing a popup shows the view
+  shown before it. (8) Tests: the sway key regex, the gesture check (an open 1.5 s after a click is refused by WebKit
+  2.50 itself, within 1 s it counts as the click's: cog's check is the second line, not reachable from a page), the
+  cap by a chain of popups (one key, one popup). New vm checks `popup-on-show-after-opener-reload`,
+  `popup-fill-goes-to-popup`, `popup-press-goes-to-popup`, `popup-open-closes-popups`, `popup-ctrl-w-back-to-page`,
+  `popup-opener-closes-itself`, `popup-open-after-self-close`. The reader change rebuilds `falken-browser-ext`.
+
 **Changelog draft** (under `### fixes` and `### changes`): Fix: signing in with "Continue with Google" (and other
 sign-in windows a site opens) works in the browser: the sign-in window shows on top in the same tab, closes by itself
 when it is done and you are back on the site, signed in. Before, the Google pages replaced the site's page and the
 sign-in ended on a blank page. Ctrl+W, or closing the window, closes such a window and shows the page under it; a site
-cannot open windows you did not click for, nor more than 3 at a time. Change: the browser now shows web fonts in WOFF2
+cannot open windows you did not click for, nor more than 3 at a time; the assistant acts on the sign-in window
+while it is up. The title bar now puts the site first: "claude.ai | Sign in". Change: the browser now shows web fonts in WOFF2
 (on some sites, such as claude.ai, every icon was an empty box), AVIF pictures and JPEG XL pictures; the image is about
-7.5 MB bigger. (Needs cog and WPE WebKit rebuilt: `make cog-dirclean wpewebkit-dirclean` before the image.)
+7.5 MB bigger. (Needs cog, falken-browser-ext and WPE WebKit rebuilt: `make cog-dirclean falken-browser-ext-dirclean
+wpewebkit-dirclean` before the image.)

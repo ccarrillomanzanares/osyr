@@ -17,14 +17,26 @@
   const VALUE_SHOWN = 2000;    // characters of a value a preview gives whole; a longer one is given by its length
   const SEL = 'a[href], button, input, textarea, select, [role=button], [role=link], [role=textbox], ' +
               '[contenteditable=""], [contenteditable=true]';
-  const state = {items: [], tickets: new Map(), stamp: Date.now(), hidden: false, written: new WeakSet(),
+  // What the engine says of this page: document.visibilityState, read through the prototype (a page cannot shadow
+  // it). cog hides a page under a window it opened (a sign-in popup) and shows it again when that closes.
+  const visibility = (() => { try { return Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get; }
+                              catch (e) { return null; } })();
+  const shownNow = () => { try { return !visibility || visibility.call(document) !== 'hidden'; } catch (e) { return true; } };
+  const state = {items: [], tickets: new Map(), stamp: Date.now(), hidden: !shownNow(), written: new WeakSet(),
                  vaulted: new WeakSet(), logins: new Map(), secrets: []};
 
   // The page on show in a tab is the one shown last and not hidden since (a page kept for 'back' is hidden)
   // (only the browser's own events: a page's script can dispatch a pagehide of its own)
-  addEventListener('pageshow', e => { if (e.isTrusted) { state.stamp = Date.now(); state.hidden = false; } }, true);
+  addEventListener('pageshow', e => { if (e.isTrusted) { state.stamp = Date.now(); state.hidden = !shownNow(); } }, true);
   addEventListener('pagehide', e => { if (e.isTrusted) state.hidden = true; }, true);
   try { document.addEventListener('DOMContentLoaded', () => { state.stamp = Date.now(); }, true); } catch (e) {}
+  // Hidden under a popup, and shown again (then it is the page shown last)
+  try {
+    document.addEventListener('visibilitychange', e => {
+      if (!e.isTrusted) return;
+      if (shownNow()) { state.stamp = Date.now(); state.hidden = false; } else state.hidden = true;
+    }, true);
+  } catch (e) {}
 
   // Getters taken from the prototypes: a page cannot shadow them with an element named "action" or "elements"
   const getter = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
@@ -120,7 +132,7 @@
 
   function hello() {
     return {ok: true, url: location.href, origin: location.origin, title: clean(document.title, 200), state: document.readyState,
-            hidden: state.hidden, stamp: state.stamp};
+            hidden: state.hidden, shown: shownNow(), stamp: state.stamp};
   }
 
   function read(req) {
