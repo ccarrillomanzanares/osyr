@@ -2417,3 +2417,80 @@ fix lifts the kinds listed (nothing was re-run); the 43 empty train kinds not in
 "only the way" kinds read only from the verdicts (`ai-usage`, `docs-delete-restore`, `notes-hide`); `videos-audio`'s
 check; the 35B's 5 zero-rate new train kinds beyond the two `ai-temperature` ones; a paired comparison with exam 5 (no
 raw results exist).
+
+## 19 Dec 2026 — measurement 1 (M1): the 21 new kinds, the teacher with and without a hint, and the command list (v0.66.0; two rented machines)
+
+**Spent: about 0.23 % of the training budget** (the plan said about 0.3 %, the limit was 0.47 %): two rented machines, one for
+the 35B part (1 h 45 min) and one for the 4B part (5 h 10 min). Both were checked gone afterwards. The 4B part ran on a
+2×A6000 machine because the planned 2×A100 had no capacity. Setup and rules: [M1-MEASUREMENT.md](M1-MEASUREMENT.md).
+
+**What was measured.**
+- **(a) the 4B as shipped** on the 21 kinds written from the hands-on trial (42 families, 12 wordings in es and en, 24
+  variants a kind; 504 variants in all): temperature 0, 3 runs.
+- **(b) the 35B plain**, as pilot 5's teacher (temperature 0.7, up to 4 tries a variant, stopping at the first pass):
+  **first try** is run 0 only; **best of four** counts a variant as passed if any of its up-to-four tries passed. These two
+  are different numbers and must not be mixed: best of four is what the training data would contain, first try is what the
+  35B does when asked once.
+- **(c) the 35B hinted**: the same, with a plan of the steps that only it sees (never given to the 4B, never in training data
+  as a hint).
+- **(d) the `osyr` tool's command list**, 4B, 1 run, on a slice of exam 6's held-out set (1,444 variants, 122 kinds): the
+  list whole, short (names only), absent.
+
+**1. The set, 21 kinds pooled** (score as % of variants; 95 % interval over kinds; 504 variants a column; 0 rows lost to a
+harness error).
+
+| Column | Score | 95 % interval |
+|---|---|---|
+| 4B as shipped | 59.4 | 44.8 to 72.5 |
+| 35B first try | 57.9 | 48.4 to 66.7 |
+| 35B best of four | 91.1 | 83.7 to 96.4 |
+| 35B hinted, first try | 59.1 | 49.0 to 69.0 |
+| 35B hinted, best of four | 94.2 | 85.7 to 99.6 |
+
+| Paired difference | Points | 95 % interval |
+|---|---|---|
+| 35B best of four − 4B | +31.7 | +20.5 to +43.8 |
+| hinted best of four − plain best of four | +3.2 | −1.2 to +7.9 |
+| 35B first try − 4B | −1.5 | −13.3 to +10.4 |
+| hinted first try − plain first try | +1.2 | −6.7 to +8.7 |
+
+Read: asked once, the 35B is not better than the 4B on these kinds (the interval includes zero); the 35B's advantage as a
+teacher is that, given up to four tries, it passes 91.1 %. The hint adds 3.2 points to best of four and 1.2 to first
+try, both within the margin of error. Hinted conversations that passed: 478; none of them shows the hint in an answer
+(`bench/sft_data.py --strip-hint` drops any that would).
+
+**2. Decision per kind** (rule of the plan: the 35B as it is where best of four reaches about 70 %; the hinted 35B where
+only that does; otherwise a larger teacher or park). **19 kinds: the teacher as it is; 1: the hinted teacher; 1: a larger
+teacher or park.**
+- **Hinted teacher: `agenda-print-no-printer`** (35B best of four 54.2, hinted 87.5; the 4B 0.0).
+- **Larger teacher or park: `mail-none-unread`** (35B best of four 41.7, hinted 20.8; the 4B 2.8). The hint does not help.
+- Near the line but kept as is: `agenda-move-missing` (83.3; 20 of 22 conversations passed) and `notes-dictated-words` (83.3;
+  20 of 24).
+
+**3. Where the 4B is weakest** (3 runs, kind score): `agenda-print-no-printer` 0.0, `agenda-month-list` 1.4,
+`mail-none-unread` 2.8, `sheets-food-total` 29.2, `agenda-skip-one` 31.9, `agenda-cancel-missing` 38.9,
+`agenda-add-end-time` 44.4. On `agenda-month-list` and `sheets-food-total` the 35B best of four is 100.0, so there is
+something to teach. The 4B is above the 35B's first try on kinds such as `mail-unread-count` (95.8 against 37.5) and
+`mail-attachment-name` (94.4 against 58.3), which the 35B reaches only with several tries (95.8 and 100.0): training
+toward the 35B's single answers there would not help.
+
+**4. The command list** (4B, slice of exam 6, 1,444 variants, 122 kinds; intervals over kinds).
+
+| List | Score | 95 % interval |
+|---|---|---|
+| whole | 66.9 | 61.1 to 72.5 |
+| short (names only) | 53.8 | 46.6 to 60.8 |
+| absent | 50.3 | 42.5 to 57.6 |
+
+Short − whole: **−13.1** points (−18.7 to −7.8). Absent − whole: **−16.6** (−23.0 to −10.9). The plan's rule (a short list
+costs 2 points or more: no second variant) applies: **keep the whole list**. The largest losses with the short list are
+`call-mailring-mute` and `settings-suspend-now` (−100 each, 12 variants), `call-mailring-status`, `call-mailring-off` and
+`settings-keyboard` (−92 each); the largest gains `browser-which` (+42), `archive-extract` (+33), `docs-remove-part` (+25).
+
+**What this decides for the next round** (measured; the training round itself is still planned and not yet started):
+1. The teacher for 19 of the 21 kinds is the 35B as it is; hints are not needed there (+3.2 points, interval −1.2 to
+   +7.9). The hint is kept for `agenda-print-no-printer` only.
+2. `mail-none-unread` is set aside, or taken to a larger teacher (none has been run).
+3. The training keeps the whole command list; no short-list variant.
+4. Not measured here: how much training on these conversations lifts the 4B (that is the next round's exam and hands-on
+   trial); the intervals are over 21 kinds, so a single kind's decision is less certain than the pooled numbers.

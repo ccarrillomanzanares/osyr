@@ -179,12 +179,34 @@ ul.what li::before{content:"›";position:absolute;left:0;color:var(--dim)}
 <li><b>It opens the wrong application first,</b> and loses minutes before reaching the right one.</li>
 </ul>
 
-<h2>What comes next</h2>
+<h2>Measurement 1 (19 December 2026): who should teach the small model</h2>
+<p>Before the next training round we measured the 21 kinds of task written from the hands-on trial (24 variants of each: 12 wordings, in Spanish and in English). The 35B was run in two ways: <b>first try</b> is its answer when asked once; <b>best of four tries</b> counts a task as passed if any of up to four tries passed, which is how training data is collected, because only the passing conversations are kept. The 35B was also run with a short plan of the steps that only it could see (the "hint").</p>
+<div class="tw m"><table>
+<caption>Share of the 504 task variants passed (95 % interval over the 21 kinds in brackets).</caption>
+<tr><th scope="col">Model</th><th scope="col">Passed</th><th scope="col">What it means</th></tr>
+<tr><th scope="row">4B, as it is in OSYR</th><td>59.4 % (44.8 to 72.5)</td><td class="l">What the small model does today on these new kinds.</td></tr>
+<tr><th scope="row">35B, first try</th><td>57.9 % (48.4 to 66.7)</td><td class="l">Asked once, the 35B is no better than the 4B here (difference &minus;1.5 points, &minus;13.3 to +10.4).</td></tr>
+<tr><th scope="row">35B, best of four tries</th><td>91.1 % (83.7 to 96.4)</td><td class="l">With up to four tries it solves almost everything, so it can supply good examples (+31.7 points over the 4B, +20.5 to +43.8).</td></tr>
+<tr><th scope="row">35B with the hint, best of four tries</th><td>94.2 % (85.7 to 99.6)</td><td class="l">The hint adds 3.2 points, within the margin of error (&minus;1.2 to +7.9): it is not needed, except for one kind.</td></tr>
+</table></div>
+<p class="small" style="margin-top:.5rem">The intervals are over kinds of task, so they are wide. Where the 4B is weakest: printing the agenda when there is no printer (0.0 %), listing a month in the agenda (1.4 %) and saying that no mail is unread (2.8 %). The 35B with four tries passes the month list at 100 %.</p>
 <ul class="what">
-<li><b>The target stops moving.</b> The OS version, v0.65.0, is frozen, so the next training round learns against a fixed system.</li>
+<li><b>Decided by these numbers:</b> for 19 of the 21 kinds the 35B as it is will be the teacher; one (printing the agenda with no printer) would need the hint, which we have not decided to use; one (saying that no mail is unread) is set aside, because neither way reaches 70 % (41.7 % and 20.8 %).</li>
+<li><b>The list of commands the model is given stays whole.</b> On a slice of the exam (1,444 variants, the 4B), a list of names only passed 53.8 % against 66.9 % with the whole list (&minus;13.1 points, &minus;18.7 to &minus;7.8), and no list 50.3 % (&minus;16.6 points). Cutting the list would cost far more than the 2 points we allowed.</li>
+</ul>
+<p class="small">This measurement used about 0.23 % of the training budget, on two rented machines that were checked to be switched off afterwards.</p>
+
+<h2>What comes next</h2>
+<p class="small">Decided by the data:</p>
+<ul class="what">
+<li><b>The target stopped moving.</b> The OS version the next training round learns against, v0.66.0, has been fixed since 19 December.</li>
+<li><b>The teacher is the 35B as it is</b> for 19 of the 21 new kinds, one more would need the hint (not decided) and one is set aside (above). The command list stays whole.</li>
+</ul>
+<p class="small">Planned, not yet decided:</p>
+<ul class="what">
+<li><b>The training round itself,</b> judged twice: on the exam, and on the same hands-on trial again. It has not started.</li>
 <li><b>Each failure of the hands-on trial becomes exam tasks</b> of several steps, so that the exam sees what a person saw.</li>
-<li><b>Planned, not yet decided: one more training round, judged twice:</b> on the exam, and on the same hands-on trial again.</li>
-<li><b>Planned, not yet decided: a measurement of how much the model still needs the command list</b> it is given at the start of every conversation.</li>
+<li><b>A larger teacher for the kind set aside,</b> if one is worth trying; none has been run.</li>
 </ul>
 
 <a class="back" href="/osyr/">← back to OSYR</a> &nbsp; <a class="back" href="/osyr/about.html">What OSYR does →</a>
