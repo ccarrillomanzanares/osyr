@@ -460,7 +460,9 @@ def image():
           and "exec /usr/lib/osyr/osyr-menu --run" in sway and "notify.send" in prompt)
     with tempfile.TemporaryDirectory() as t:  # the prompt, run with a wmenu that answers and an osyr that notes what it got
         for name, body in (("wmenu", 'cat >"$FAKE_MENU.in"; printf "%s\\n" "$*" >>"$FAKE_MENU"; printf "%s" "$FAKE_TYPED"\n'),
-                           ("osyr", 'printf "%s\\n" "$@" >>"$FAKE_ARGS"\n[ -z "$FAKE_FAIL" ]\n')):
+                           ("osyr", 'printf "%s\\n" "$@" >>"$FAKE_ARGS"\nprintf "%s|%s|%s\\n" "${XDG_DATA_HOME-unset}" '
+                                   '"${XDG_CACHE_HOME-unset}" "${FALKEN_BROWSER_TAB-unset}" >"$FAKE_ARGS.xdg"\n'
+                                   '[ -z "$FAKE_FAIL" ]\n')):
             with open(os.path.join(t, name), "w") as f:
                 f.write("#!/bin/sh\n" + body)
             os.chmod(os.path.join(t, name), 0o755)
@@ -507,6 +509,18 @@ def image():
         check("a long site is cut from the left (its registrable end stays); control or non-ASCII characters of the "
               "address are '?'", menu == "-p ..." + ("a" * 60 + ".example")[-37:] + "   Open or search:"
               and "\x1b" not in ctrl_l.items and "\u202e" not in ctrl_l.items and "?[31m" in ctrl_l.items, menu)
+        # (from Ctrl+L the prompt runs in the engine's environment, with the browser profile's XDG folders)
+        xdg_file = os.path.join(t, "args.xdg")
+        for extra, want in (({}, "unset|unset|unset"),
+                            ({"FALKEN_BROWSER_HOME_XDG_DATA_HOME": "/home/p/.local/share",
+                              "FALKEN_BROWSER_HOME_XDG_CACHE_HOME": ""}, "/home/p/.local/share|unset|unset")):
+            subprocess.run(["sh", prompt_path], capture_output=True, timeout=30, env=dict(
+                env, FAKE_TYPED="a.example", XDG_RUNTIME_DIR=run_dir, OSYR_WEB_TAB="falken-browser.t2",
+                OSYR_WEB_ADDRESS="https://b.example/", FALKEN_BROWSER_TAB="t2", XDG_DATA_HOME="/profile/data",
+                XDG_CACHE_HOME="/profile/cache", **extra))
+            got_xdg = open(xdg_file).read().strip() if os.path.exists(xdg_file) else ""
+            check("from Ctrl+L, osyr browser open gets the person's XDG folders back, not the browser profile's "
+                  f"({'kept by the application' if extra else 'the defaults'})", got_xdg == want, got_xdg)
         menu, cur, _ = ctrl_l("javascript:alert(1)", "", tab="falken-browser.t2")
         check("an address that is not a web page says so, and is not offered", menu.startswith("-p NOT A WEB PAGE ")
               and ctrl_l.items == "", (menu, ctrl_l.items))
