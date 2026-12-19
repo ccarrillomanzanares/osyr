@@ -1110,9 +1110,19 @@ python3 -m http.server 8766 --bind 127.0.0.1 -d /tmp/fbt >/dev/null 2>&1 & FBSRV
 sleep 1
 [ -f /usr/lib/falken-browser/extensions/libfalken-browser.so ] && pass fbrowser-extension-installed || fail fbrowser-extension-installed "no library"
 cog --help-all 2>&1 | grep -q -- --sandbox-ro-path && pass fbrowser-cog-sandbox-path || fail fbrowser-cog-sandbox-path "cog without the patch"
-r=$(osyr browser open http://127.0.0.1:8766/ --json 2>&1)
-echo "$r" | wj 'd["code"] == "OK" and "Hello from the Falken test page" in d["data"]["text"] and any("button: Press me" in i for i in d["data"]["items"])' \
-    | grep -q True && pass fbrowser-open-read || fail fbrowser-open-read "$(echo "$r" | tail -c 300) $(ls -la /run/user/$(id -u)/falken/browser 2>&1 | tr '\n' ' ')"
+# (a loaded build machine without KVM: the first page can take longer than the open's own wait. A command that
+# does not move the page is run again while it answers PAGE_NOT_READY; one that moves it (open, follow, back) runs
+# once, then the page on show is read until it is the one expected. Every wait has a limit (60 s) and a FAIL line)
+fbretry() { fbend=$(( $(date +%s) + 60 )); while :; do fbout=$(timeout 60 "$@" 2>&1)
+    [ "$(echo "$fbout" | jcode 2>/dev/null)" = PAGE_NOT_READY ] && [ "$(date +%s)" -lt $fbend ] || break; sleep 2; done
+    echo "$fbout"; }
+fbreadwait() { fbend=$(( $(date +%s) + 60 )); while [ "$(date +%s)" -lt $fbend ]; do
+    timeout 60 osyr browser read --json 2>/dev/null | wj "$1" 2>/dev/null | grep -qx True && return 0; sleep 2; done; return 1; }
+fbreadnow() { timeout 60 osyr browser read --json 2>&1 | wj 'd.get("code"), d.get("data", {}).get("url"), d.get("data", {}).get("title")' 2>&1 | tail -c 200; }
+r=$(timeout 90 osyr browser open http://127.0.0.1:8766/ --json 2>&1)
+[ "$(echo "$r" | jcode)" = PAGE_NOT_READY ] || [ "$(echo "$r" | jcode)" = OK ] || fail fbrowser-open "$(echo "$r" | tail -c 300)"
+fbreadwait '"Hello from the Falken test page" in d["data"]["text"] and any("button: Press me" in i for i in d["data"]["items"])' \
+    && pass fbrowser-open-read || fail fbrowser-open-read "$(echo "$r" | tail -c 300) $(ls -la /run/user/$(id -u)/falken/browser 2>&1 | tr '\n' ' ')"
 # Only http(s): file: would give the model local files (the old osyr web's web-no-file-url)
 [ "$(osyr browser open file:///etc/passwd --json | jcode)" = BAD_ADDRESS ] && pass fbrowser-no-file-url || fail fbrowser-no-file-url "file:// was opened"
 [ "$(stat -c %a /run/user/$(id -u)/falken/browser 2>/dev/null)" = 700 ] && [ "$(stat -c %a /run/user/$(id -u)/falken/browser-link 2>/dev/null)" = 700 ] \
@@ -1137,15 +1147,20 @@ walk(json.load(sys.stdin))'; }
 i=0; while [ $i -lt 30 ] && ! fbws | grep -qx 2; do sleep 1; i=$((i+1)); done
 fbws | grep -qx 2 && pass fbrowser-on-workspace-2 || fail fbrowser-on-workspace-2 "$(swaymsg -t get_tree | grep -o '"app_id": "[^"]*"' | tr '\n' ' ')"
 [ "$(osyr browser find cafe --json | wj 'd["data"]["total"]')" = 1 ] && pass fbrowser-find || fail fbrowser-find "?"
-r=$(osyr browser press 2 --json 2>&1)
-[ "$(echo "$r" | jcode)" = OK ] && [ "$(osyr browser read --json | wj 'd["data"]["title"]')" = pressed ] && pass fbrowser-press-button || fail fbrowser-press-button "$(echo "$r" | tail -c 200)"
-r=$(osyr browser follow 1 --json 2>&1)
-[ "$(echo "$r" | wj 'd["data"]["title"]')" = "Sign in" ] && pass fbrowser-follow || fail fbrowser-follow "$(echo "$r" | tail -c 200)"
-[ "$(osyr browser fill 2 x --json | jcode)" = SENSITIVE_FIELD ] && pass fbrowser-no-password || fail fbrowser-no-password "?"
+r=$(fbretry osyr browser press 2 --json)
+[ "$(echo "$r" | jcode)" = OK ] && fbreadwait 'd["data"]["title"] == "pressed"' && pass fbrowser-press-button || fail fbrowser-press-button "$(echo "$r" | tail -c 200) now: $(fbreadnow)"
+r=$(timeout 90 osyr browser follow 1 --json 2>&1)
+# (the follow's own answer may come before the next page: the page on show decides, up to 60 s)
+fbreadwait 'd["data"]["title"] == "Sign in" and d["data"]["url"].endswith("/login.html")' && pass fbrowser-follow \
+    || fail fbrowser-follow "$(echo "$r" | tail -c 200) now: $(fbreadnow)"
+r=$(fbretry osyr browser fill 2 x --json)
+[ "$(echo "$r" | jcode)" = SENSITIVE_FIELD ] && pass fbrowser-no-password || fail fbrowser-no-password "$(echo "$r" | tail -c 200)"
 # words the person did not type are asked first (the page's script reads a field as it is written); theirs are not
-[ "$(osyr browser fill 1 other@example.org --json | jcode)" = CONFIRM_REQUIRED ] && pass fbrowser-fill-asks || fail fbrowser-fill-asks "?"
-[ "$(FALKEN_TYPED="it is vm@example.org" osyr browser fill 1 vm@example.org --json | jcode)" = OK ] && pass fbrowser-fill || fail fbrowser-fill "?"
-r=$(osyr browser press 3 --json 2>&1)
+r=$(fbretry osyr browser fill 1 other@example.org --json)
+[ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && pass fbrowser-fill-asks || fail fbrowser-fill-asks "$(echo "$r" | tail -c 200)"
+r=$(fbretry env FALKEN_TYPED="it is vm@example.org" osyr browser fill 1 vm@example.org --json)
+[ "$(echo "$r" | jcode)" = OK ] && pass fbrowser-fill || fail fbrowser-fill "$(echo "$r" | tail -c 200)"
+r=$(fbretry osyr browser press 3 --json)
 [ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && echo "$r" | grep -q "••••••" && ! echo "$r" | grep -q hunter2-vm \
     && pass fbrowser-form-asks-with-dots || fail fbrowser-form-asks-with-dots "$(echo "$r" | tail -c 300)"
 # (not in WebKit's HTTP cache, browser/cache: it keeps what the site sent, and this test page has the password in
@@ -1153,7 +1168,8 @@ r=$(osyr browser press 3 --json 2>&1)
 grep -rlq --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null \
     && fail fbrowser-password-never-kept "$(grep -rl --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null | head -3 | tr '\n' ' ')" \
     || pass fbrowser-password-never-kept
-osyr browser back --json | wj 'd["data"]["title"]' | grep -q "Falken browser test\|pressed" && pass fbrowser-back || fail fbrowser-back "?"
+r=$(timeout 90 osyr browser back --json 2>&1)
+fbreadwait 'd["data"]["title"] in ("Falken browser test", "pressed")' && pass fbrowser-back || fail fbrowser-back "$(echo "$r" | tail -c 200) now: $(fbreadnow)"
 # The window shows where the person is (18-19 Dec 2026, cog's second patch): the title bar has the page's title and the
 # site of the engine's own address, the keys are cog's (Alt+Left, Alt+Right, F5) and Ctrl+L shows the address in full.
 # (the title as sway has it, the window of tab 1; empty when there is none)
@@ -1163,8 +1179,8 @@ def walk(n):
     return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
 walk(json.load(sys.stdin))' "$1"; }
 fbkey() { swaymsg '[app_id="^falken-browser.t1$"] focus' >/dev/null; sleep 1; wtype "$@"; }
-# (no KVM in the test QEMU: everything waits by polling, up to 30 s, never a fixed sleep)
-fbwait() { fbw=0; while [ $fbw -lt 30 ]; do "$@" && return 0; sleep 1; fbw=$((fbw+1)); done; return 1; }
+# (no KVM in the test QEMU: everything waits by polling, up to 60 s, never a fixed sleep)
+fbwait() { fbw=0; while [ $fbw -lt 60 ]; do "$@" && return 0; sleep 1; fbw=$((fbw+1)); done; return 1; }
 fbread() { osyr browser read --json 2>/dev/null; }
 fburl_is() { [ "$(fbread | wj 'd["data"]["url"]' 2>/dev/null)" = "$1" ]; }
 fbname_re() { fbname 1 | grep -qE "$1"; }
@@ -1193,7 +1209,7 @@ if fbwait fbmenu_up; then
     wtype "http://127.0.0.1:8766/login.html"; wtype -M shift -k Return -m shift
     fbwait fburl_is http://127.0.0.1:8766/login.html && pass fbrowser-key-ctrl-l-opens || fail fbrowser-key-ctrl-l-opens "$(fbwhy)"
 else
-    fail fbrowser-key-ctrl-l-address "no prompt in 30 s: $(fbwhy)"
+    fail fbrowser-key-ctrl-l-address "no prompt in 60 s: $(fbwhy)"
     fail fbrowser-key-ctrl-l-opens "no prompt"
 fi
 fbwait fbmenu_gone
@@ -1201,7 +1217,7 @@ fbkey -M ctrl -k l -m ctrl
 if fbwait fbmenu_up; then
     wtype -k Escape
     fbwait fbmenu_gone && pass fbrowser-ctrl-l-escape || fail fbrowser-ctrl-l-escape "the prompt stayed"
-else fail fbrowser-ctrl-l-escape "no prompt in 30 s: $(fbwhy)"; fi
+else fail fbrowser-ctrl-l-escape "no prompt in 60 s: $(fbwhy)"; fi
 r=$(osyr browser open http://127.0.0.1:8766/login.html --new-tab --json | jcode)
 [ "$r" = OK ] && [ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] && pass fbrowser-tabs || fail fbrowser-tabs "$r"
 osyr browser tabs --close 2 --json >/dev/null; osyr browser tabs --close 1 --json >/dev/null; sleep 1
@@ -1485,8 +1501,8 @@ fbpkey() { swaymsg "[app_id=\"^falken-browser.t$(fbptab)$\"] focus" >/dev/null; 
 fbptext() { osyr browser read --json | wj 'd["data"]["text"]' 2>/dev/null; }
 fbpurl() { osyr browser read --json | wj 'd["data"]["url"]' 2>/dev/null; }
 fbpurl_is() { [ "$(fbpurl)" = "$1" ]; }
-# (no KVM in the test QEMU: wait by polling, up to 30 s; the same as the falken-browser section's, which may not run)
-fbwait() { fbw=0; while [ $fbw -lt 30 ]; do "$@" && return 0; sleep 1; fbw=$((fbw+1)); done; return 1; }
+# (no KVM in the test QEMU: wait by polling, up to 60 s; the same as the falken-browser section's, which may not run)
+fbwait() { fbw=0; while [ $fbw -lt 60 ]; do "$@" && return 0; sleep 1; fbw=$((fbw+1)); done; return 1; }
 fbwhy() { echo "read=$(osyr browser read --json 2>/dev/null | wj 'd.get("code"), d["data"].get("url")' 2>/dev/null)" \
     "engine=[$(tail -n 3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | sed -E 's/\?[^ >]*//g' | tr '\n' ' ' | cut -c1-300)]"; }
 fbptext_has() { fbptext | grep -q "$1"; }
