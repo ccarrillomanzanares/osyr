@@ -1377,8 +1377,21 @@ def revert(file, version):
     stamp = keep_version(path)
     data = O.read_bytes(old)
     write_file(path, data)
+    # (as set does: the cells that are errors in the restored sheet are told, so the answer cannot say "as it was"
+    # without knowing; the file is not written again)
+    errors = []
+    book, _ = open_book(path)  # (loading computes every formula)
+    for sh in (book.sheets if book else []):
+        label = "" if sh is book.sheets[0] else short(O.clean(sh.name), 31) + "."
+        for (r, c), cell in sorted(sh.cells.items()):
+            if cell.kind == "error":
+                errors.append(f"{label}{F.ref_name(r, c)} {short(O.clean(cell.value), 20)}")
+    hint = None
+    if errors:
+        hint = "Some cells are errors: " + ", ".join(errors[:10]) + (
+            f" and {len(errors) - 10} more" if len(errors) > 10 else "")
     return ok({"sheet": stem(path), "file": name, "rev": O.content_rev(data)},
-              say=f"The sheet '{stem(path)}' is back as it was before.",
+              say=f"The sheet '{stem(path)}' is back as it was before.", hint=hint,
               undo={"call": "revert", "args": {"file": name, "version": stamp}})
 
 

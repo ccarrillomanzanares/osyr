@@ -611,6 +611,14 @@ def chat_os_cases(check, agent):
         names = [t["name"] if isinstance(t, dict) else t for t in again["data"]["tools"]]
         check(f"open-{form}-already-listed", again["ok"] and again["code"] == "OPEN" and "notes_create" in names
               and "already listed" in again["hint"] and "nothing was done yet" in again["hint"], again)
+    # A listing the chat has forgotten comes again, not a pointer to it (fixed form)
+    me = agent.Agent(FakeUI(), fixed, system="s", tools=fixed.definitions)
+    sess = me.session(dict(local))
+    sess.question = "show my notes"
+    me.run_tool(tool("use_notes"), sess)
+    sess.listed, sess.open_apps = set(), set()
+    again = json.loads(me.run_tool(tool("use_notes"), sess))
+    check("fixed-forgotten-listing-comes-again", again.get("code") == "OPEN" and "notes_create" in json.dumps(again), again)
     me = agent.Agent(FakeUI(), named, system="s", tools=named.definitions)
     sess = me.session(dict(local))
     sess.open_apps = {"browser"}  # (named in the request: its tools were in the first request)
@@ -964,6 +972,17 @@ def fixed_cases(check, agent):
         longer = me.repeated_hint({"ok": False, "code": "BAD_ARGS", "hint": "Call diagrams_new again with description, "
                                    "for example: " + "x" * 900})
         check("repeated-hint-cut", len(longer) < 700 and "description" in longer, len(longer))
+        other = me.repeated_hint({"ok": False, "code": "NOT_FOUND", "hint": "Try the name of the folder."})
+        check("repeated-keeps-any-failed-hint", "failed the same way: Try the name of the folder." in other, other)
+        fx = me.repeated_hint({"ok": True}, "notes", "fixed")
+        check("repeated-stub-fixed-says-app-call", "app_call" in fx and "use_notes again" in fx
+              and "answer the user" not in fx, fx)
+        nm = me.repeated_hint({"ok": True}, "notes", "named")
+        check("repeated-stub-named-says-call-one", "already in your tool list" in nm and "answer the user" not in nm, nm)
+        for hint in ("Several match: ask the user which one.", "There is no connection: try again later."):
+            got = me.repeated_hint({"ok": False, "code": "SEVERAL", "hint": hint})
+            check("repeated-other-failure-does-not-say-call-again", hint in got and "and call again" not in got
+                  and "do what that says" in got, got)
         none = {"id": "b", "name": "app_call", "arguments": json.dumps({"tool": "notes_delete", "args": None, "note": "x"})}
         check("fixed-null-args-refused", json.loads(me.run_tool(none, sess))["code"] == "USAGE" and sess.ran is None, "")
         # A hint that names other tools, after a long answer: the tools come first, whole, and the answer is cut

@@ -2186,8 +2186,12 @@ class Agent:
                 sess.repeats += 1
                 self.ui.say(f"{D}[{call['name']}: same result as before]{R}")
                 self.trace("tool", tool=call["name"], code="REPEATED")
+                stub = self.apps.stubs.get(call["name"])
+                if stub and self.apps.form == "fixed" and stub not in getattr(sess, "listed", set()):
+                    return out  # (the listing was forgotten from the chat: the model gets it again, not a pointer to it)
                 return json.dumps({"ok": False, "code": "REPEATED", "data": {},
-                                   "hint": self.repeated_hint(getattr(sess, "result", None))})
+                                   "hint": self.repeated_hint(getattr(sess, "result", None),
+                                                              stub, self.apps.form)})
             seen[key] = same
         return self.hop_notice(call["name"], args, self.give_up_after(call["name"], args, out, sess), sess)
 
@@ -2239,14 +2243,25 @@ class Agent:
         return dict(res, hint=str(res.get("hint") or "") + note)
 
     @staticmethod
-    def repeated_hint(res):
+    def repeated_hint(res, app=None, form=None):
         """What the model is told when it makes the same call again with the same result. A call written wrong
         (BAD_ARGS, USAGE) says what was wrong with it (pilot 3, 11 Dec 2026: diagrams_new without its description,
-        sent again the same, and then given up): the hint of that first result, cut short, and what to do."""
+        sent again the same, and then given up): the hint of that first result, cut short, and what to do. Any
+        failed result with a hint gets it again (use trial, 19 Dec 2026). A use_<app> stub called again says how
+        to go on (app: its application, form: the form of the app tools)."""
+        if app:
+            if form == "fixed":
+                return (f"Nothing was done: the tools of {app} are listed above. Do not call use_{app} again. Run the "
+                        f"one the user's request needs with {APP_CALL} (tool: its name, args: its arguments).")
+            return (f"Nothing was done: the tools of {app} are already in your tool list. Do not call use_{app} "
+                    f"again. Call the one the user's request needs.")
         if isinstance(res, dict) and res.get("code") in ("BAD_ARGS", "USAGE") and res.get("hint"):
             return ("You made this same call again and it failed the same way: " + clip(str(res["hint"]), 300)
                     + " Change the call as that says (add or correct that argument) and call again; "
                       "repeating it unchanged cannot work.")
+        if isinstance(res, dict) and res.get("ok") is False and res.get("hint"):
+            return ("You made this same call again and it failed the same way: " + clip(str(res["hint"]), 300)
+                    + " Repeating it unchanged cannot work: do what that says.")
         return ("You already made this call in this turn and the result is the same (it is above). Do not make it "
                 "again: answer the user with what you have, or try something different.")
 
@@ -2492,8 +2507,9 @@ class Agent:
             if self.apps.form == "fixed":
                 res = self.open_listing(app, sess)
                 if already:
-                    res["hint"] = (f"The tools of {app} were already listed to you; nothing was done yet. Call the "
-                                   f"one the user's request needs (the listing is repeated here).")
+                    res["hint"] = (f"The tools of {app} were already listed to you; nothing was done yet. Run the "
+                                   f"one the user's request needs with {APP_CALL} (tool: its name, args: its "
+                                   f"arguments); the listing is repeated here.")
             else:
                 names = [t["function"]["name"] for t in self.apps.groups[app]]
                 # ("Nothing was done yet": the 4B read "The tools of browser are given to you now" as the browser

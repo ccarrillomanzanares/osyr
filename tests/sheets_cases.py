@@ -113,6 +113,14 @@ def commands():
     check("osyr sheets read", r.get("ok") and "6: Total |  | 124.50 €" in r["data"]["cells"], r)
     r = osyr("sheets", "undo")
     check("undo takes the chart out", r.get("ok") and not osyr("sheets", "read", "gastos")["data"].get("charts"), r)
+    r = osyr("sheets", "set", "gastos", "--cells", "F1: =1/0")
+    check("set tells which cells are errors", "Some cells are errors: F1" in str(r.get("hint")), r)
+    osyr("sheets", "set", "gastos", "--cells", "F2: 5")
+    r = osyr("sheets", "undo")
+    check("undo back to a sheet with an error cell tells it as set does",
+          r.get("ok") and "Some cells are errors: F1" in str(r.get("hint")), r)
+    osyr("sheets", "undo")
+    forged_revert()
     r = osyr("sheets", "show", "gastos")
     check("osyr sheets show without a screen says so", r.get("code") == "NO_VIEW", r)
     r = osyr("sheets", "export", "gastos", "pdf")
@@ -148,6 +156,33 @@ def tools():
               sorted(first))
         check(f"{form}: the application the user names", "sheets" in chat.apps_named("open my sheets"),
               chat.apps_named("open my sheets"))
+
+
+def forged_revert():
+    """Undo into a sheet with 500 error cells and a forged long tab name: a short, clean hint."""
+    apps = os.path.join(OVERLAY, "lib", "falken", "apps", "sheets")
+    for d in (apps, os.path.join(OVERLAY, "lib", "falken")):
+        if d not in sys.path:
+            sys.path.insert(0, d)
+    import sheets_odf as O
+    import sheets_app as A
+    book = O.Workbook()
+    first, other = O.Sheet("Main"), O.Sheet("Evil\u202e\x07" + "x" * 80)
+    book.sheets = [first, other]
+    first.put(1, 1, O.parse_value("=1/0"))
+    for r in range(1, 501):
+        other.put(r, 1, O.parse_value("=1/0"))
+    os.makedirs(A.docs_dir(), exist_ok=True)
+    path = os.path.join(A.docs_dir(), "Forged.ods")
+    A.write_file(path, O.to_bytes(book, "Forged"))
+    stamp = A.keep_version(path)
+    r = A.revert("Forged.ods", stamp)
+    r = r.as_dict()
+    hint = str(r.get("hint"))
+    check("undo into 500 error cells: a short hint that counts the rest", r.get("ok") and hint.startswith(
+        "Some cells are errors: A1 ") and "and 491 more" in hint and len(hint) < 600, hint)
+    check("a forged tab name is cleaned and cut", "\u202e" not in hint and "\x07" not in hint
+          and "x" * 32 not in hint, hint)
 
 
 def main():

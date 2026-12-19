@@ -722,6 +722,10 @@ def big_mailbox():
         check("a huge first mailbox: recent answers with the newest", r.get("ok")
               and [m["subject"] for m in mails[:2]] == ["Mensaje 1499", "Mensaje 1498"], r)
         check("its unread ones are marked", sum(1 for m in mails if m.get("unread")) == 3, mails)
+        check("its say counts the unread", "3 unread" in str(r.get("say")), r.get("say"))
+        r2, _ = osyr_in(env, "mail", "recent", "--folder", "Archive")
+        check("a listing with none unread says so", r2.get("ok") and str(r2.get("say")).endswith(", none unread."),
+              r2.get("say"))
         check("and quickly (the first pass is bounded)", took < 15, took)
         check("the first pass copied only the newest of the Inbox", copied(env) == 20, copied(env))
         check("and says the rest is coming", "background" in (r.get("hint") or ""), r.get("hint"))
