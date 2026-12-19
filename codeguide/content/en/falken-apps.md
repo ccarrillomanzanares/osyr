@@ -206,15 +206,47 @@ assistant reads and acts through a **web extension** that runs inside each page,
   this conversation.
 - A download goes to `~/Downloads` with rules in `browser_download.py`: http(s) only, a size cap, a new name, never an
   executable file.
-- cog is patched (`package/falken-browser-ext/cog/`, applied from `external.mk`): `0001` lets the sandboxed page
-  process read the link's folder; `0002` adds `--client-certificate-helper`. When a site asks for a TLS client
-  certificate, WebKit emits `authenticate` in cog's own process (the page's process is not involved); the patch asks
-  the helper the browser gives it (the password vault's, [[everyday-tools]]), one request at a time, and hands
-  WebKit the certificate it answers, or none (the handshake goes on without one). The answer is kept for that host
-  and port while the tab lives. Unpatched cog cancels such a load.
+- cog is patched (`package/falken-browser-ext/cog/`, applied in order from `external.mk`): `0001` lets the sandboxed
+  page process read the link's folder; `0002` and `0003` give the window its title and address and make a page's
+  popups views of their own; `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
+  certificate, WebKit emits `authenticate` in cog's own process (the page's process is not involved); the patch,
+  through an emission hook that covers every view and popup, asks the helper the browser gives it (the password
+  vault's, [[everyday-tools]]), one request at a time, and hands WebKit the certificate it answers, or none (the
+  handshake goes on without one). A yes is kept for that host and port while the vault stays unlocked; a no while the
+  tab lives; anything else ten minutes; at most five hosts get a window per tab. Unpatched cog cancels such a load.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) is the Super+O key: a small menu where the person types an address
 or words, then runs `osyr browser open`, the same entry point as the assistant.
+
+**Where the person is.** The window has no bar of its own: cog's Wayland platform keeps the title "Cog" for good, so a
+second patch to cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applied from
+`external.mk` like the first) sets the title of each `falken-browser.*` window from the view itself:
+`<site> | <page title>`. The site is the host of the engine's own address, always first (a long one cut from the
+left, so its end stays), with "(not secure)" after it for plain http; the page's title is normalised and reduced to
+letters, digits and plain punctuation, then cut to 60 characters, so a page cannot imitate the site or the
+separator. A view with no web address says "(no site)". Sway draws the title bar and the tab bar; only a page in
+DOM fullscreen hides them. Back, forward and reload are cog's own keys (Alt+Left, Alt+Right, F5). The patch adds Ctrl+L, which starts
+`osyr-web-prompt` with the window's id and the engine's address in its environment: the prompt's label is the site
+("(not secure)" after http), the whole address is the menu's first item on its standard input (never on a command
+line), and what is typed opens in that window's tab. The title code is compiled apart by
+`tests/browser_cases.py` (`tests/data/cog_title_test.c`).
+
+**Windows a page opens.** cog loaded every new window a page asked for in the page's own view, which breaks sign-in
+popups: Google's last page posts its answer to `window.opener`, and there was none. A third patch
+({{file:package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch}}) answers WebKit's `create`
+signal in cog's Wayland platform: a window opened by a page's script becomes a view of its own, made with
+`related-view` (the opener's session, settings, content filters and policies), shown on top in the same window,
+because a popup must live in its opener's process and each tab is one cog with one window. Each view has its own
+exportable; the frames of a view not on show go back at once, and an exportable is freed only when WebKit and the
+compositor are both done with it. `window.close()`, Ctrl+W or closing the window shows the opener again. No window
+opens without the person's click or key, at most 3 per tab, a popup denies every permission, and a `target=_blank`
+link still loads in place (a `target=_blank` form opens a popup, so its POST arrives). A new view stays hidden until
+it is ready to show; one not ready in 5 seconds is closed. Views are told when they are hidden, so `document.visibilityState` is true and
+the reader's `hello` says `shown`: `browser_app.pages()` puts the page the engine shows first, and the assistant
+acts on the popup while it is up. The title, the keys, back, forward and reload follow the view on show; an address
+opened through cog's remote control closes the popups first. A view coming on show gets a plain buffer until it
+paints; a tab whose own page closes itself closes its popups and ends. `tests/browser_cases.py` reads the patch; the `browser-popup` vm check runs a popup
+that talks to its opener.
 
 ## The editor for diagrams {#drawio}
 

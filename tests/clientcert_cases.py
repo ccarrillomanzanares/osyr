@@ -136,6 +136,32 @@ def make_certificates():
     FILES["me_pem"] = me.public_bytes(serialization.Encoding.PEM).decode()
     FILES["mid_pem"] = mid.public_bytes(serialization.Encoding.PEM).decode()
     FILES["root_pem"] = root.public_bytes(serialization.Encoding.PEM).decode()
+    other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    FILES["other_key_pem"] = other_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                     serialization.NoEncryption()).decode()
+    FILES["key_pem"] = key_pem
+    # Files with no password: no encryption at all, and OpenSSL's tool with an empty one
+    FILES["nopw"] = cpk.serialize_key_and_certificates(b"nopw", me_key, me, [mid], serialization.NoEncryption())
+    # Servers for the probe: one the test root vouches for, one for another name, one self-signed
+    from cryptography.x509 import DNSName, IPAddress, SubjectAlternativeName
+    import ipaddress
+    for tag, san, signer in (("good", IPAddress(ipaddress.ip_address("127.0.0.1")), "root"),
+                             ("wrongname", DNSName("wrong.example"), "root"),
+                             ("selfsigned", IPAddress(ipaddress.ip_address("127.0.0.1")), "self")):
+        k = ec.generate_private_key(ec.SECP256R1())
+        subj = name("127.0.0.1")
+        b = (x509.CertificateBuilder().subject_name(subj).issuer_name(root.subject if signer == "root" else subj)
+             .public_key(k.public_key()).serial_number(x509.random_serial_number())
+             .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=5))
+             .add_extension(SubjectAlternativeName([san]), critical=False))
+        crt = b.sign(root_key if signer == "root" else k, hashes.SHA256())
+        for ext, data in (("pem", crt.public_bytes(serialization.Encoding.PEM)),
+                          ("key", k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                  serialization.NoEncryption()))):
+            with open(os.path.join(TMP, f"srv-{tag}.{ext}"), "wb") as fh:
+                fh.write(data)
+    with open(os.path.join(TMP, "trust.pem"), "w") as fh:
+        fh.write(FILES["root_pem"])
     # An old Windows export (RC2-40 for the certificates): OpenSSL's own tool, with its legacy provider
     d = os.path.join(TMP, "legacy")
     os.makedirs(d)
@@ -147,6 +173,11 @@ def make_certificates():
                        env=dict(os.environ, P12PW=P12_PW), capture_output=True)
     if p.returncode == 0:
         FILES["legacy"] = open(os.path.join(d, "me.p12"), "rb").read()
+    p = subprocess.run(["openssl", "pkcs12", "-export", "-in", os.path.join(d, "me.pem"), "-inkey",
+                        os.path.join(d, "me.key"), "-out", os.path.join(d, "empty.p12"), "-passout", "pass:"],
+                       capture_output=True)
+    if p.returncode == 0:
+        FILES["emptypw"] = open(os.path.join(d, "empty.p12"), "rb").read()
     shutil.rmtree(d)
     for k in ("me", "old", "later", "nokey", "windows", "legacy"):
         if k in FILES:
@@ -204,6 +235,33 @@ def pkcs12_cases():
     else:
         print("SKIP the RC2-40 export: this openssl cannot write one")
     check("info() gives the same facts from the PEM", pkcs12.info(FILES["me_pem"])["sha256"] == f["sha256"])
+    for k in ("nopw", "emptypw"):
+        if k not in FILES:
+            print(f"SKIP the file {k}: this machine cannot write one")
+            continue
+        try:
+            c = pkcs12.read(FILES[k], bytearray())
+            check(f"a file with no password ({k}) is read with an empty one", c.facts["name"] == PERSON)
+            c.close()
+        except pkcs12.Pkcs12Error as e:
+            check(f"a file with no password ({k}) is read with an empty one", False, e.code)
+    # What the vault keeps is checked again from the PEMs (check_entry)
+    cert, chain = pkcs12.check_entry(FILES["me_pem"] + FILES["mid_pem"], [FILES["root_pem"]], FILES["key_pem"])
+    check("check_entry: only the first certificate is the person's; the authorities after it, in order",
+          cert == FILES["me_pem"] and chain == [FILES["mid_pem"], FILES["root_pem"]], (cert[:40], len(chain)))
+    for what, args, code in (
+            ("a key that is not the certificate's", (FILES["me_pem"], [], FILES["other_key_pem"]), "KEY_MISMATCH"),
+            ("a certificate that did not issue the one before it", (FILES["me_pem"] + FILES["root_pem"], [],
+                                                                    FILES["key_pem"]), "BAD_CHAIN"),
+            ("authorities out of order", (FILES["me_pem"], [FILES["root_pem"], FILES["mid_pem"]], FILES["key_pem"]),
+             "BAD_CHAIN"),
+            ("no key", (FILES["me_pem"], [], "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"),
+             "NO_KEY")):
+        try:
+            pkcs12.check_entry(*args)
+            check(f"check_entry refuses {what}", False)
+        except pkcs12.Pkcs12Error as e:
+            check(f"check_entry refuses {what}: {code}", e.code == code, e.code)
 
 
 # --- The vault ----------------------------------------------------------------------------------------------------
@@ -224,6 +282,15 @@ def vault_cases():
     v = daemon.Vault(s)
     before = [json.dumps(v.answer({"op": op})) for op in ("status", "list")]
     check("no marker before any certificate", not vault.has_certificates())
+    real_save = s.save
+
+    def failing_save(content):
+        raise vault.VaultError("WRITE_FAILED", "test")
+    s.save = failing_save
+    out = v.answer(add_request())
+    s.save = real_save
+    check("a write that fails: refused, and the marker is not made (never before the vault is written)",
+          not out.get("ok") and not vault.has_certificates(), out)
     out = v.answer(add_request())
     check("certificate-add answers its public facts", out.get("ok") and out["certificate"]["name"] == PERSON, out)
     said = json.dumps(out)
@@ -239,11 +306,13 @@ def vault_cases():
     check("the vault file stays 0600", oct(os.stat(vault.path()).st_mode & 0o777) == "0o600")
     dup = v.answer(add_request())
     check("the same certificate twice: CERTIFICATE_EXISTS", dup.get("code") == "CERTIFICATE_EXISTS", dup)
-    forged = dict(add_request(), certificate=FILES["mid_pem"])
+    forged = dict(add_request(), certificate=FILES["mid_pem"], chain=[])
     out = v.answer(forged)
-    check("the facts come from the certificate itself, not from the request",
-          out.get("ok") and out["certificate"]["name"] == "OSYR Test Citizen CA", out)
-    v.answer({"op": "certificate-remove", "id": out["certificate"]["id"]})
+    check("the vault checks the key is the certificate's itself (a forged request: KEY_MISMATCH)",
+          out.get("code") == "KEY_MISMATCH", out)
+    out = v.answer(dict(add_request(), certificate=FILES["me_pem"] + FILES["root_pem"]))
+    check("... and that any other certificate given with it is its issuer (else BAD_CHAIN)",
+          out.get("code") == "BAD_CHAIN", out)
     lst = v.answer({"op": "certificates"})
     check("certificates lists the public facts only", lst.get("ok") and len(lst["certificates"]) == 1
           and "key" not in lst["certificates"][0] and "BEGIN" not in json.dumps(lst), lst)
@@ -372,9 +441,29 @@ s.connect(path)
 f = s.makefile("rwb")
 f.write(json.dumps({"token": token}).encode() + b"\n"); f.flush()
 q = json.loads(f.readline())
+helpers = []   # (while the person is asked: the helper, whose cmdline starts with its path, must already be not
+for pid in filter(str.isdigit, os.listdir("/proc")):   # dumpable: its /proc/PID/exe and environ then refused)
+    try:
+        if not open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")[0].endswith(b"/osyr-vault-cert"):
+            continue
+    except OSError:
+        continue
+    try:
+        open(f"/proc/{pid}/environ", "rb").read()
+        helpers.append("dumpable")
+    except PermissionError:
+        helpers.append("not dumpable")
+    except OSError:
+        pass
+q["_helpers_proc_owner"] = helpers
 with open(record, "a") as fh:
     fh.write(json.dumps(q) + "\n")
 answer = open(answer).read().strip()
+if answer == "silent":
+    sys.exit(0)   # (the window closed without a key)
+if answer == "wait":
+    import time
+    time.sleep(30)   # (the person does nothing: the vault locks meanwhile)
 key = q["choices"][0]["key"] if answer == "first" and q["choices"] else None
 f.write(json.dumps({"key": key}).encode() + b"\n"); f.flush()
 '''
@@ -417,6 +506,76 @@ def run_engine(stdin_text, tab_listed=True):
         return b""
 
 
+class tls_server:
+    """A local TLS server with one of the test servers' certificates, that requires a client certificate."""
+    def __init__(self, tag, tls12=False):
+        import socket
+        import ssl
+        import threading
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(os.path.join(TMP, f"srv-{tag}.pem"), os.path.join(TMP, f"srv-{tag}.key"))
+        if tls12:
+            ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        ctx.load_verify_locations(os.path.join(TMP, "trust.pem"))
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        self.sock.settimeout(0.5)
+        self.port = self.sock.getsockname()[1]
+        self.done = False
+
+        def serve():
+            while not self.done:
+                try:
+                    c, _ = self.sock.accept()
+                except OSError:
+                    continue
+                try:
+                    c.settimeout(3)
+                    with ctx.wrap_socket(c, server_side=True) as t:
+                        t.recv(1)
+                except (OSError, ssl.SSLError):
+                    pass
+                finally:
+                    c.close()
+        threading.Thread(target=serve, daemon=True).start()
+
+    def stop(self):
+        self.done = True
+        self.sock.close()
+
+
+def probe_cases():
+    from osyr.passwords import certhelper
+    os.environ["OSYR_TEST_PASSWORDS_TRUST"] = os.path.join(TMP, "trust.pem")
+    os.environ.pop("OSYR_TEST_PASSWORDS_PROBE", None)
+    for tag, tls12, host, want, what in (
+            ("good", False, "127.0.0.1", True, "a trusted server that requires a certificate (TLS 1.3): go on"),
+            ("good", True, "127.0.0.1", True, "... in TLS 1.2: go on"),
+            ("selfsigned", False, "127.0.0.1", False, "a self-signed server (TLS 1.3): refused before any window"),
+            ("selfsigned", True, "127.0.0.1", False, "... in TLS 1.2: refused"),
+            ("wrongname", False, "127.0.0.1", False, "a server whose certificate is for another name: refused")):
+        srv = tls_server(tag, tls12)
+        try:
+            check(f"probe: {what}", certhelper.probe_server(host, srv.port) is want)
+        finally:
+            srv.stop()
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    check("probe: nothing listening (the engine will fail by itself): go on, not refused",
+          certhelper.probe_server("127.0.0.1", port) is True)
+
+
+def unlock_vault():
+    s = vault.open_with(pw())
+    pcli.start_daemon(s)
+    s.close()
+
+
 def helper_cases():
     asked = os.path.join(TMP, "asked.jsonl")
     answer = os.path.join(TMP, "prompt-answer")
@@ -424,6 +583,7 @@ def helper_cases():
     with open(pf, "w") as fh:
         fh.write(PROMPT_FAKE)
     os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps([sys.executable, pf, "{sock}", asked, answer])
+    os.environ["OSYR_TEST_PASSWORDS_PROBE"] = "off"   # (the made-up sites below: probe_cases checks the probe)
     uf = os.path.join(TMP, "unlock_fake.py")
     with open(uf, "w") as fh:
         fh.write(UNLOCK_FAKE)
@@ -441,17 +601,22 @@ def helper_cases():
     os.environ["TEST_MASTER"] = MASTER
     says("first")
     out = run_engine(request)
-    check("locked: the vault's window unlocks it, the person says yes: OK and the PEM", out.startswith(b"OK\n")
+    first, _, pem_out = out.partition(b"\n")
+    check("... the first line names the vault's socket, so that the engine forgets the yes when the vault locks",
+          first == b"OK " + daemon.socket_path().encode(), first)
+    check("locked: the vault's window unlocks it, the person says yes: OK and the PEM", out.startswith(b"OK /")
           and out.count(b"BEGIN CERTIFICATE") == 3 and b"BEGIN PRIVATE KEY" in out and KEY_MARK[0].encode() in out,
           out[:200])
     check("the PEM starts with the person's certificate (GLib takes the first one with the key)",
-          out[3:].decode().startswith(FILES["me_pem"]), out[3:80])
+          pem_out.decode().startswith(FILES["me_pem"]), pem_out[:80])
     q = [json.loads(line) for line in open(asked)]
     check("the window names the site that asks, and the page's site", q and q[-1]["action"] == "certificate"
           and q[-1]["site"] == "sede.example.gob.es" and q[-1]["page"] == "www.example.cat", q[-1:])
     check("... with the certificate's name, issuer and date, never its key", PERSON in q[-1]["choices"][0]["user"]
           and "valid until" in q[-1]["choices"][0]["user"] and "BEGIN" not in json.dumps(q), q[-1:])
     check("... and a letter to press", len(q[-1]["choices"][0]["key"]) == 1)
+    check("while the person is asked, before any key is sent, the helper is already not dumpable",
+          q[-1]["_helpers_proc_owner"] == ["not dumpable"], q[-1]["_helpers_proc_owner"])
     says("cancel")
     out = run_engine("sede.example.gob.es\n8443\nhttps://sede.example.gob.es/\n")
     check("Esc (or nothing pressed): NO, and the site's port is shown", out == b"NO\n"
@@ -460,9 +625,91 @@ def helper_cases():
     n = len(open(asked).read().splitlines())
     out = run_engine(request, tab_listed=False)
     check("a process that is not a tab's engine gets nothing, and the person is not asked",
-          out == b"SKIP\n" and len(open(asked).read().splitlines()) == n, out)
+          out == b"NONE\n" and len(open(asked).read().splitlines()) == n, out)
     out = run_engine("bad host name\n443\n\n")
-    check("what is not a host: NO, nothing asked", out == b"NO\n" and len(open(asked).read().splitlines()) == n, out)
+    check("what is not a host: NONE, nothing asked", out == b"NONE\n" and len(open(asked).read().splitlines()) == n,
+          out)
+    out = run_engine("a" * 90 + ".example.org\n443\n\n")
+    check("a host over 100 letters: NONE, no window (never shown cut)", out == b"NONE\n"
+          and len(open(asked).read().splitlines()) == n, out)
+    out = run_engine("sede.example.gob.es\n443\nhttps://" + "p" * 120 + ".example/\n")
+    q = json.loads(open(asked).read().splitlines()[-1])
+    check("a page whose site is over 100 letters: the window says 'a page of another site' (\"-\"), not the name cut",
+          out.startswith(b"OK /") and q["page"] == "-", (out[:20], q.get("page")))
+    # The window closed without an answer: not the person's no (SKIP: asked again later)
+    says("silent")
+    out = run_engine(request)
+    check("the window closed without a key: SKIP, not NO", out == b"SKIP\n", out)
+    # The vault locks while the question is up: the question ends, nothing is sent
+    says("wait")
+    import threading
+    t0 = time.monotonic()
+    threading.Timer(2.5, lambda: pcli.call({"op": "lock"}, timeout=5)).start()
+    out = run_engine(request)
+    check("the vault locked while the person was asked: the question ends at once, nothing sent (SKIP)",
+          out == b"SKIP\n" and time.monotonic() - t0 < 20, (out, time.monotonic() - t0))
+    unlock_vault()
+    # The marker gone (a vault restored from a backup): the vault is asked anyway when it is open...
+    says("first")
+    os.unlink(vault.certificates_marker())
+    out = run_engine(request)
+    check("no marker but an open vault with a certificate: asked as usual (OK)", out.startswith(b"OK /"), out[:20])
+    # ... and opening the vault puts the marker back
+    pcli.call({"op": "lock"}, timeout=5)
+    time.sleep(0.5)
+    check("(the marker is still missing)", not vault.has_certificates())
+    os.environ["OSYR_TEST_PASSWORDS_UNLOCK"] = json.dumps(["true"])
+    n = len(open(asked).read().splitlines())
+    out = run_engine(request)
+    check("no marker and the vault locked: NONE, no window of any kind", out == b"NONE\n"
+          and len(open(asked).read().splitlines()) == n, out)
+    os.environ["OSYR_TEST_PASSWORDS_UNLOCK"] = json.dumps([sys.executable, "-I", uf, LIB])
+    unlock_vault()
+    check("unlocking the vault puts the marker back (it follows the vault opened)", vault.has_certificates())
+    # The server that asks is not trusted: no window, nothing sent, the vault's log says why
+    srv = tls_server("selfsigned")
+    try:
+        os.environ["OSYR_TEST_PASSWORDS_PROBE"] = "on"
+        os.environ["OSYR_TEST_PASSWORDS_TRUST"] = os.path.join(TMP, "trust.pem")
+        n = len(open(asked).read().splitlines())
+        out = run_engine(f"127.0.0.1\n{srv.port}\nhttps://127.0.0.1:{srv.port}/\n")
+        check("a server whose own certificate is not trusted asks for one: NONE, no window",
+              out == b"NONE\n" and len(open(asked).read().splitlines()) == n, out)
+        log = open(os.path.join(os.environ["XDG_STATE_HOME"], "osyr", "passwords.log")).read()
+        check("... and the vault's log says certificate_refused UNTRUSTED_SERVER",
+              '"certificate_refused", "why": "UNTRUSTED_SERVER"' in log, log[-300:])
+    finally:
+        os.environ["OSYR_TEST_PASSWORDS_PROBE"] = "off"
+        srv.stop()
+    # The engine's time is up while the helper waits for the master password: SIGTERM closes that window
+    pcli.call({"op": "lock"}, timeout=5)
+    time.sleep(0.5)
+    pidfile = os.path.join(TMP, "unlock-window.pid")
+    os.environ["OSYR_TEST_PASSWORDS_UNLOCK"] = json.dumps(
+        [sys.executable, "-c", f"import os, time; open({pidfile!r}, 'w').write(str(os.getpid())); time.sleep(60)"])
+    h = subprocess.Popen([sys.executable, "-I", HELPER], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    h.stdin.write(request.encode())
+    h.stdin.close()
+    end = time.monotonic() + 20
+    while not os.path.exists(pidfile) and time.monotonic() < end:
+        time.sleep(0.1)
+    time.sleep(0.3)
+    wpid = int(open(pidfile).read()) if os.path.exists(pidfile) else 0
+    h.send_signal(signal.SIGTERM)
+    try:
+        h.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        h.kill()
+        h.wait()
+    time.sleep(0.3)
+    alive = os.path.exists(f"/proc/{wpid}") and b"zombie" not in open(f"/proc/{wpid}/status", "rb").read() \
+        if wpid else True
+    check("SIGTERM to the helper (the engine's time is up): it ends and closes the unlock window it opened",
+          wpid and h.returncode is not None and not alive, (wpid, h.returncode, alive))
+    if alive and wpid:
+        os.kill(wpid, signal.SIGKILL)
+    os.environ["OSYR_TEST_PASSWORDS_UNLOCK"] = json.dumps([sys.executable, "-I", uf, LIB])
+    unlock_vault()
     # Only expired certificates: the window says so, nothing is sent
     s = vault.open_with(pw())
     old = pkcs12.read(FILES["old"], pw(P12_PW))
@@ -483,7 +730,7 @@ def helper_cases():
     s.close()
     n = len(open(asked).read().splitlines())
     out = run_engine(request)
-    check("no certificate in the vault: NO at once, the person is not asked", out == b"NO\n"
+    check("no certificate in the vault: NONE at once, the person is not asked", out == b"NONE\n"
           and len(open(asked).read().splitlines()) == n and not vault.has_certificates(), out)
     pcli.call({"op": "lock"}, timeout=5)
     log = open(os.path.join(os.environ["XDG_STATE_HOME"], "osyr", "passwords.log")).read()
@@ -508,6 +755,27 @@ def prompt_cases():
     check("... with no control characters from the request or the certificate", "\x1b" not in body
           and "\x07" not in body, repr(body))
 
+    def shown_for(q):
+        sys.stdout = io.StringIO()
+        try:
+            prompt.show(dict({"action": "certificate", "choices": [{"user": "NAME", "key": "K"}], "expired": []}, **q))
+            return sys.stdout.getvalue().split("\x1b[2J\x1b[H", 1)[1]
+        finally:
+            sys.stdout = real
+    long_host = "a" * 60 + "." + "b" * 60 + "." + "c" * 60 + ".example"
+    body = shown_for({"site": long_host + ":8443", "page": "www.example.cat"})
+    flat = "".join(line.strip() for line in body.split("\n"))
+    check("the window: the site that asks first, whole (a 190-letter name broken over lines, not cut), with its port",
+          (long_host + ":8443") in flat and all(len(line) <= 104 for line in body.split("\n")), body)
+    check("... then the page's site when it is another, then a warning",
+          flat.index(long_host) < flat.index("asked by a page of") < flat.index("www.example.cat") < flat.index("Careful"),
+          body)
+    body = shown_for({"site": "sede.example.cat:8443", "page": "sede.example.cat"})
+    check("... no page line nor warning when the page is the same site (another port)", "asked by a page" not in body
+          and "Careful" not in body, body)
+    body = shown_for({"site": "sede.example\u0430.cat", "page": "p\u00e1gina.cat"})
+    check("... names in ASCII only (no look-alike letters)", all(ord(c) < 128 for c in body.replace("—", "")), repr(body))
+
 
 def chat_cases():
     import importlib.machinery
@@ -523,10 +791,17 @@ def chat_cases():
 
 
 def patch_cases():
-    p = open(os.path.join(ROOT, "package", "falken-browser-ext", "cog", "0002-launcher-client-certificate.patch")).read()
+    p = open(os.path.join(ROOT, "package", "falken-browser-ext", "cog", "0004-launcher-client-certificate.patch")).read()
     check("the engine's patch: the option, the signal, the helper's answers", '"client-certificate-helper"' in p
           and '"authenticate"' in p and "WEBKIT_AUTHENTICATION_SCHEME_CLIENT_CERTIFICATE_REQUESTED" in p
-          and 'memcmp(bytes, "OK\\n", 3)' in p and 'memcmp(bytes, "NO\\n", 3)' in p)
+          and 'memcmp(bytes, "OK /", 4)' in p and 'memcmp(bytes, "NO\\n", 3)' in p)
+    check("... a yes forgotten when the vault locks; never with --ignore-tls-errors; popups too (emission hook)",
+          "g_hash_table_remove_all(s_certs.allowed)" in p and "cert_vault_open(allowed)" in p
+          and "s_options.ignore_tls_errors ||" in p and "g_signal_add_emission_hook" in p)
+    check("... the helper's time limit: the source forgotten once it ran, SIGTERM first (the helper closes its window)",
+          "run->timeout_id = 0;" in p and "if (run->timeout_id)" in p and "g_subprocess_send_signal(run->proc, SIGTERM)" in p)
+    check("... a no-answer is kept 10 minutes, at most 5 hosts get a window per tab",
+          "#define CERT_SKIP_SECONDS   600" in p and "#define CERT_HOSTS_MAX      5" in p)
     check("... the answer buffer wiped, the credential for this process only, none means NULL (handshake goes on)",
           "cert_wipe(bytes, len)" in p and "WEBKIT_CREDENTIAL_PERSISTENCE_NONE" in p
           and "webkit_authentication_request_authenticate(request, NULL)" in p)
@@ -578,8 +853,8 @@ def main():
         print("clientcert cases: SKIP (no cryptography package to make the test certificates)")
         return 0
     try:
-        for cases in (pkcs12_cases, vault_cases, command_cases, helper_cases, prompt_cases, chat_cases, patch_cases,
-                      leak_cases):
+        for cases in (pkcs12_cases, vault_cases, command_cases, helper_cases, probe_cases, prompt_cases, chat_cases,
+                      patch_cases, leak_cases):
             try:
                 cases()
             except Exception as e:  # noqa: BLE001

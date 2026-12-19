@@ -10,7 +10,7 @@ Needs a built image's tree (DIR/target, DIR/host), cog's source in Buildroot's d
    /usr/lib/osyr: a password vault with a test certificate, the real vault process, the patched cog (headless) with
    --client-certificate-helper=/usr/lib/osyr/osyr-vault-cert, a stand-in for the vault's window that presses the
    letter (or Esc), and a local TLS server that requires (or allows) a client certificate;
-3. checks what the server saw: the test person's certificate after a yes, none after an Esc, and none from cog
+3. checks what the server saw: the test person's certificate after a yes, none after an Esc, none from cog
    started without the option (upstream: the load is cancelled).
 
 Every certificate is made here (openssl): never a real one. WebKit's own sandbox is off inside bubblewrap (it does
@@ -41,7 +41,10 @@ def check(name, ok, detail=""):
 
 
 def sh(cmd, **kw):
-    return subprocess.run(cmd, check=True, capture_output=True, **kw)
+    p = subprocess.run(cmd, capture_output=True, **kw)
+    if p.returncode:
+        raise RuntimeError(f"{cmd[:2]} failed: {p.stdout[-1500:]!r} {p.stderr[-1500:]!r}")
+    return p
 
 
 def build_cog(out, work):
@@ -76,29 +79,61 @@ def make_certificates(d):
       "-days", "3", "-extfile", "me.ext")
     sh(["openssl", "pkcs12", "-export", "-in", "me.pem", "-inkey", "me.key", "-certfile", "ca.pem", "-out", "me.p12",
         "-passout", "env:P12PW"], cwd=d, env=dict(os.environ, P12PW="engine-test-pw"))
-    o("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "srv.key", "-out", "srv.pem", "-days", "3",
-      "-subj", "/CN=127.0.0.1")
+    # The servers: one the test authority vouches for (trusted, below, only inside bubblewrap); one self-signed
+    # (not trusted); one the authority vouches for, but for another name
+    for name, san in (("srv", "IP:127.0.0.1," + ",".join(f"DNS:h{i}.test" for i in range(1, 7))),
+                      ("wrong", "DNS:wrong.example")):
+        o("req", "-newkey", "rsa:2048", "-nodes", "-keyout", f"{name}.key", "-out", f"{name}.csr", "-subj",
+          "/CN=" + san.split(",")[0].split(":", 1)[1])
+        with open(os.path.join(d, f"{name}.ext"), "w") as fh:
+            fh.write(f"subjectAltName={san}\nextendedKeyUsage=serverAuth\n")
+        o("x509", "-req", "-in", f"{name}.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-out",
+          f"{name}.pem", "-days", "3", "-extfile", f"{name}.ext")
+    o("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "self.key", "-out", "self.pem", "-days", "3",
+      "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1")
 
 
 SERVER = r'''
 import http.server, json, ssl, sys
-mode, port, log = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+mode, port, log, name, extra = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+# /later: a page that asks this server for /one at once and /two after 8 s (each on a new connection)
+LATER = b"""<html><head><title>later</title></head><body><script>
+fetch("/one").then(r => r.text()).then(t => document.title = "one " + t);
+setTimeout(() => fetch("/two").then(r => r.text()).then(t => document.title = "two " + t), 8000);
+</script></body></html>"""
 class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"   # (one request per connection: each one a new handshake)
     def do_GET(self):
         c = self.connection.getpeercert()
         cn = dict(x[0] for x in c["subject"]).get("commonName") if c else None
         with open(log, "a") as fh:
             fh.write(json.dumps({"path": self.path, "cn": cn}) + "\n")
-        body = f"<html><head><title>hello {cn}</title></head><body>hello {cn}</body></html>".encode()
+        if self.path == "/many":   # (a page with pictures from six other sites, each asking for a certificate)
+            body = ("<html><head><title>many</title></head><body>" + "".join(
+                f'<img src="https://h{i}.test:18951/pic{i}">' for i in range(1, 7)) + "</body></html>").encode()
+        else:
+            body = LATER if self.path == "/later" else \
+                f"<html><head><title>hello {cn}</title></head><body>hello {cn}</body></html>".encode()
         self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-ctx.load_cert_chain("srv.pem", "srv.key")
+if "tls12" in extra:
+    ctx.maximum_version = ssl.TLSVersion.TLSv1_2
+ctx.options |= ssl.OP_NO_TICKET   # (no session resumption: every connection is a full handshake; a resumed
+ctx.num_tickets = 0               # session carries the earlier certificate without asking: SECURITY.md 13b)
+ctx.load_cert_chain(name + ".pem", name + ".key")
 ctx.verify_mode = ssl.CERT_REQUIRED if mode == "required" else ssl.CERT_OPTIONAL
 ctx.load_verify_locations("ca.pem")
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
-srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
-srv.serve_forever()
+class S(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    def finish_request(self, request, address):   # (the handshake in each connection's own thread: one that
+        try:                                      # waits for a certificate does not hold the others up)
+            request.settimeout(60)
+            tls = ctx.wrap_socket(request, server_side=True)
+        except OSError:
+            return
+        self.RequestHandlerClass(tls, address, self)
+S(("127.0.0.1", port), H).serve_forever()
 '''
 
 # Inside the image's root (bubblewrap): the vault, the vault's process, cog with the helper
@@ -124,26 +159,40 @@ time.sleep(0.5)
 s = vault.open_with(bytearray(b"engine master password 1"))
 assert cli.start_daemon(s)
 s.close()
-results = {}
-for name, answer, url, option in json.loads(sys.argv[1]):
+counts = {}
+for name, answer, url, option, lock_after, ignore in json.loads(sys.argv[1]):
     open(answer_file, "w").write(answer)
+    before = len(open(asked).read().splitlines()) if os.path.exists(asked) else 0
     tabs_dir = os.path.join(os.environ["XDG_RUNTIME_DIR"], "falken", "browser")
     os.makedirs(tabs_dir, mode=0o700, exist_ok=True)
     os.chmod(os.path.dirname(tabs_dir), 0o700)
-    args = ["/usr/bin/cog", "-P", "headless", "--ignore-tls-errors"] + (
+    args = ["/usr/bin/cog", "-P", "headless"] + (["--ignore-tls-errors"] if ignore else []) + (
         ["--client-certificate-helper=/usr/lib/osyr/osyr-vault-cert"] if option else []) + [url]
     p = subprocess.Popen(args, stdout=open(work + f"/cog-{name}.out", "w"), stderr=subprocess.STDOUT)
     with open(os.path.join(tabs_dir, "tabs.json"), "w") as fh:
         json.dump({"next": 2, "current": "t1", "tabs": [{"id": "t1", "pid": p.pid,
                                                           "start": daemon.start_time(p.pid)}]}, fh)
-    time.sleep(12)
+    if lock_after:
+        time.sleep(lock_after)
+        cli.call({"op": "lock"}, timeout=5)   # (the vault locks while the tab is open)
+        time.sleep(14 - lock_after)
+    else:
+        time.sleep(12)
     p.terminate()
     try:
         p.wait(timeout=5)
     except subprocess.TimeoutExpired:
         p.kill()
         p.wait()
+    counts[name] = (len(open(asked).read().splitlines()) if os.path.exists(asked) else 0) - before
+    if cli.call({"op": "status"}, timeout=5) is None:   # (locked by the run: open again for the next one)
+        s = vault.open_with(bytearray(b"engine master password 1"))
+        assert cli.start_daemon(s)
+        s.close()
+json.dump(counts, open(work + "/counts.json", "w"))
 cli.call({"op": "lock"}, timeout=5)
+import shutil
+shutil.copy("/tmp/home/.local/state/osyr/passwords.log", work + "/state-passwords.log")
 print("inside done")
 '''
 
@@ -156,6 +205,8 @@ f = s.makefile("rwb")
 f.write(json.dumps({"token": os.environ["OSYR_VAULT_PROMPT_TOKEN"]}).encode() + b"\n"); f.flush()
 q = json.loads(f.readline())
 open(record, "a").write(json.dumps(q) + "\n")
+if open(answer).read().strip() == "silent":
+    sys.exit(0)   # (the window closed without a key: SKIP)
 key = q["choices"][0]["key"] if open(answer).read().strip() == "first" and q["choices"] else None
 f.write(json.dumps({"key": key}).encode() + b"\n"); f.flush()
 '''
@@ -189,15 +240,37 @@ def main():
             with open(os.path.join(d, n), "w") as fh:
                 fh.write(text)
         logs = {}
-        for mode, port in (("required", 18951), ("optional", 18952)):
-            logs[mode] = os.path.join(d, f"server-{mode}.jsonl")
-            servers.append(subprocess.Popen([sys.executable, "server.py", mode, str(port), logs[mode]], cwd=d))
+        for mode, port, name, extra, key in (("required", 18951, "srv", "", "required"),
+                                             ("optional", 18952, "srv", "", "optional"),
+                                             ("required", 18953, "self", "", "self"),
+                                             ("required", 18954, "wrong", "", "wrong"),
+                                             ("required", 18955, "self", "tls12", "self12"),
+                                             ("required", 18956, "srv", "", "lock")):
+            logs[key] = os.path.join(d, f"server-{key}.jsonl")
+            servers.append(subprocess.Popen([sys.executable, "server.py", mode, str(port), logs[key], name, extra or "-"],
+                                            cwd=d))
         time.sleep(1)
-        runs = [("yes", "first", "https://127.0.0.1:18951/yes", True),
-                ("esc", "cancel", "https://127.0.0.1:18952/esc", True),
-                ("upstream", "first", "https://127.0.0.1:18952/upstream", False)]
+        with open(os.path.join(target, "etc/ssl/certs/ca-certificates.crt")) as a, open(os.path.join(d, "ca.pem")) as b:
+            bundle = a.read() + b.read()
+        with open(os.path.join(d, "bundle.crt"), "w") as fh:
+            fh.write(bundle)
+        with open(os.path.join(d, "hosts"), "w") as fh:
+            fh.write("127.0.0.1 localhost wrong.example h1.test h2.test h3.test h4.test h5.test h6.test\n")
+        # name, the window's answer, address, cog with the helper, lock the vault after N s, --ignore-tls-errors
+        runs = [("yes", "first", "https://127.0.0.1:18951/yes", True, 0, False),
+                ("esc", "cancel", "https://127.0.0.1:18952/esc", True, 0, False),
+                ("upstream", "first", "https://127.0.0.1:18952/upstream", False, 0, False),
+                ("self", "first", "https://127.0.0.1:18953/self", True, 0, False),
+                ("wrong", "first", "https://127.0.0.1:18954/wrong", True, 0, False),
+                ("self12", "first", "https://127.0.0.1:18955/self12", True, 0, False),
+                ("ignore", "first", "https://127.0.0.1:18951/ignore", True, 0, True),
+                ("lock", "first", "https://127.0.0.1:18956/later", True, 4, False),
+                ("skip", "silent", "https://127.0.0.1:18952/later", True, 0, False),
+                ("many", "cancel", "https://127.0.0.1:18952/many", True, 0, False)]
         cmd = ["bwrap", "--ro-bind", target, "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
-               "--tmpfs", "/run", "--bind", d, "/tmp/work", "--ro-bind", LIB, "/usr/lib/osyr",
+               "--tmpfs", "/run", "--bind", d, "/tmp/work",
+               "--ro-bind", os.path.join(d, "bundle.crt"), "/etc/ssl/certs/ca-certificates.crt",
+               "--ro-bind", os.path.join(d, "hosts"), "/etc/hosts", "--ro-bind", LIB, "/usr/lib/osyr",
                "--ro-bind", cog, "/usr/bin/cog", "--ro-bind", libcog, "/usr/lib/" + os.path.basename(libcog),
                "--setenv", "HOME", "/tmp/home", "--setenv", "XDG_RUNTIME_DIR", "/tmp/run",
                "--setenv", "XDG_DATA_HOME", "/tmp/home/.local/share", "--setenv", "XDG_STATE_HOME",
@@ -226,15 +299,40 @@ def main():
               not any(r["path"] == "/upstream" for r in opt), opt)
         asked = [json.loads(line) for line in open(os.path.join(d, "asked.jsonl"))] \
             if os.path.exists(os.path.join(d, "asked.jsonl")) else []
-        check("the vault's window was asked twice, naming 127.0.0.1 and its port",
-              [a["site"] for a in asked] == ["127.0.0.1:18951", "127.0.0.1:18952"], asked)
+        for key, what in (("self", "a self-signed server (TLS 1.3)"), ("wrong", "a server whose certificate is for another name"),
+                          ("self12", "a self-signed server (TLS 1.2)")):
+            check(f"{what} that asks for a certificate: the load fails on the server's certificate, nothing reaches it",
+                  seen(key) == [], seen(key))
+        check("with --ignore-tls-errors no certificate is offered (the server could not be verified)",
+              not any(r["path"] == "/ignore" for r in req), req)
+        lock = seen("lock")
+        check("the vault locks while the tab is open: what came before had the certificate, the request after "
+              "it did not get one (the server refused it)", any(r["path"] == "/later" and r["cn"] for r in lock)
+              and any(r["path"] == "/one" and r["cn"] for r in lock) and not any(r["path"] == "/two" for r in lock),
+              lock)
+        counts = json.load(open(os.path.join(d, "counts.json")))
+        check("the window asked once for each trusted server; never for the untrusted ones nor with "
+              "--ignore-tls-errors (the yes kept while the vault was open; after it locked, not without asking)",
+              [counts[k] for k in ("yes", "esc", "upstream", "self", "wrong", "self12", "ignore", "lock")]
+              == [1, 1, 0, 0, 0, 0, 0, 1], counts)
+        opt2 = seen("optional")
+        check("a window closed without a key: not asked again for that site for 10 minutes (the page's own "
+              "requests after it went without a certificate)", counts["skip"] == 1 and any(
+                  r["path"] == "/two" and r["cn"] is None for r in opt2), (counts["skip"], opt2[-4:]))
+        pics = [r for r in req if r["path"].startswith("/pic")]
+        check("a page that makes the tab ask for many sites: at most 5 windows in the tab's life, then none sent",
+              counts["many"] == 5 and all(r["cn"] is None for r in pics), (counts["many"], pics))
+        st = os.path.join(d, "state-passwords.log")
+        log = open(st).read() if os.path.exists(st) else ""
+        check("the untrusted servers: the vault's log says UNTRUSTED_SERVER (the helper's own check, before any "
+              "window)", '"UNTRUSTED_SERVER"' in log, log[-400:])
         log = open(os.path.join(d, "..", "w", "asked.jsonl")).read() if asked else ""
         check("the window never got the key", "PRIVATE" not in log)
     finally:
         for s in servers:
             s.send_signal(signal.SIGTERM)
             s.wait()
-        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True) if not os.environ.get("KEEP") else print("kept:", work)
     print(f"clientcert engine: {len(bad)} failed" if bad else "clientcert engine: all passed")
     return 1 if bad else 0
 

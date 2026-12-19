@@ -3,6 +3,7 @@
 
     read(data, password) -> Certificate     password: a bytearray (zeroed by the caller)
     info(pem) -> dict                        the public facts of a PEM certificate (name, issuer, dates)
+    check_entry(cert, chain, key) -> (cert, chain)   what the vault keeps, checked again from the PEMs alone
 
 A file exported from Windows ("Yes, export the private key") holds the person's certificate, its private key and
 usually the certificates of the authority that issued it. Older exports protect the certificates with RC2-40, which
@@ -67,6 +68,7 @@ _SIGNATURES = {
     "PEM_write_bio_X509": (_int, [_vp, _vp]),
     "PEM_write_bio_PrivateKey": (_int, [_vp, _vp, _vp, _vp, _int, _vp, _vp]),
     "PEM_read_bio_X509": (_vp, [_vp, _vp, _vp, _vp]),
+    "PEM_read_bio_PrivateKey": (_vp, [_vp, _vp, _vp, _vp]),
 }
 _lib = None
 _legacy = [False]
@@ -169,10 +171,20 @@ def read(data, password):
         ctypes.memmove(pw, (ctypes.c_char * len(password)).from_buffer(password), len(password))
     pkey, cert, ca = _vp(), _vp(), _vp()
     others = []
+    pwarg = pw
     try:
         if lib.PKCS12_mac_present(p12) == 1 and lib.PKCS12_verify_mac(p12, pw, len(password)) != 1:
-            raise Pkcs12Error("WRONG_PASSWORD", "That is not the certificate file's password.")
-        if lib.PKCS12_parse(p12, pw, ctypes.byref(pkey), ctypes.byref(cert), ctypes.byref(ca)) != 1:
+            # A file with no password: some programs write it with an empty one, others with none at all (NULL)
+            if password or lib.PKCS12_verify_mac(p12, None, 0) != 1:
+                raise Pkcs12Error("WRONG_PASSWORD", "That is not the certificate file's password.")
+            pwarg = None
+        ok = lib.PKCS12_parse(p12, pwarg, ctypes.byref(pkey), ctypes.byref(cert), ctypes.byref(ca)) == 1
+        if not ok and not password and pwarg is not None:
+            lib.ERR_clear_error()
+            for o in (pkey, cert):
+                o.value = None
+            ok = lib.PKCS12_parse(p12, None, ctypes.byref(pkey), ctypes.byref(cert), ctypes.byref(ca)) == 1
+        if not ok:
             if lib.PKCS12_mac_present(p12) != 1:
                 raise Pkcs12Error("WRONG_PASSWORD", "That is not the certificate file's password.")
             raise Pkcs12Error("UNSUPPORTED", "This certificate file uses a protection OSYR cannot open. Export it "
@@ -212,10 +224,11 @@ def read(data, password):
     finally:
         ctypes.memset(pw, 0, ctypes.sizeof(pw))
         ctypes.memset(buf, 0, ctypes.sizeof(buf))
-        for o in others:
-            if o:
-                lib.X509_free(o)
-        if ca.value:
+        if ca.value:   # (every certificate of the stack, however many the file had)
+            for i in range(lib.OPENSSL_sk_num(ca)):
+                o = lib.OPENSSL_sk_value(ca, i)
+                if o:
+                    lib.X509_free(o)
             lib.OPENSSL_sk_free(ca)
         if cert.value:
             lib.X509_free(cert)
@@ -242,6 +255,85 @@ def info(pem):
             lib.X509_free(x)
     finally:
         lib.BIO_free(bio)
+
+
+def _pem_blocks(text, kind):
+    """The PEM blocks of one kind ("CERTIFICATE") in text, each whole, in order."""
+    begin, end = f"-----BEGIN {kind}-----", f"-----END {kind}-----"
+    out, i = [], 0
+    while True:
+        a = text.find(begin, i)
+        if a < 0:
+            return out
+        b = text.find(end, a)
+        if b < 0:
+            raise Pkcs12Error("DAMAGED", "The certificate cannot be read.")
+        out.append(text[a:b + len(end)] + "\n")
+        i = b + len(end)
+
+
+def _x509(lib, pem):
+    raw = pem.encode("ascii")
+    buf = ctypes.create_string_buffer(raw, len(raw))
+    bio = lib.BIO_new_mem_buf(buf, len(raw))
+    try:
+        x = lib.PEM_read_bio_X509(bio, None, None, None)
+    finally:
+        lib.BIO_free(bio)
+    if not x:
+        lib.ERR_clear_error()
+        raise Pkcs12Error("DAMAGED", "The certificate cannot be read.")
+    return x
+
+
+def check_entry(cert_pem, chain, key_pem):
+    """What the vault keeps, checked from the PEMs themselves (the vault does not trust whoever sent them): the
+    first certificate is the person's; any other certificate block, there or in chain, must be the authority that
+    issued the one before it (in order), or the whole is refused; the key must be that certificate's.
+    Returns (certificate PEM, [authority PEMs])."""
+    lib = _load()
+    try:
+        if not isinstance(cert_pem, str) or not isinstance(chain, list) or not all(isinstance(c, str) for c in chain):
+            raise Pkcs12Error("DAMAGED", "The certificate cannot be read.")
+        blocks = _pem_blocks(cert_pem, "CERTIFICATE")
+        for c in chain:
+            blocks += _pem_blocks(c, "CERTIFICATE")
+    except (UnicodeEncodeError, ValueError):
+        raise Pkcs12Error("DAMAGED", "The certificate cannot be read.")
+    if not blocks or len(blocks) > CHAIN_MAX + 1:
+        raise Pkcs12Error("DAMAGED", "The certificate cannot be read.")
+    xs = []
+    try:
+        for b in blocks:
+            xs.append(_x509(lib, b))
+        for child, issuer in zip(xs, xs[1:]):
+            if lib.X509_check_issued(issuer, child) != 0:
+                raise Pkcs12Error("BAD_CHAIN", "A certificate given with it is not the authority that issued it.")
+        if not isinstance(key_pem, str):
+            raise Pkcs12Error("NO_KEY", "The certificate's key cannot be read.")
+        raw = bytearray(key_pem.encode("ascii", "replace"))
+        buf = ctypes.create_string_buffer(len(raw) + 1)
+        ctypes.memmove(buf, (ctypes.c_char * len(raw)).from_buffer(raw), len(raw))
+        ossl.zero(raw)
+        bio = lib.BIO_new_mem_buf(buf, len(raw))
+        try:
+            k = lib.PEM_read_bio_PrivateKey(bio, None, None, None)
+        finally:
+            lib.BIO_free(bio)
+            ctypes.memset(buf, 0, ctypes.sizeof(buf))
+        if not k:
+            lib.ERR_clear_error()
+            raise Pkcs12Error("NO_KEY", "The certificate's key cannot be read.")
+        try:
+            if lib.X509_check_private_key(xs[0], k) != 1:
+                lib.ERR_clear_error()
+                raise Pkcs12Error("KEY_MISMATCH", "The key is not the certificate's.")
+        finally:
+            lib.EVP_PKEY_free(k)
+    finally:
+        for x in xs:
+            lib.X509_free(x)
+    return blocks[0], blocks[1:]
 
 
 def utc_now():

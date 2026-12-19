@@ -1154,6 +1154,35 @@ grep -rlq --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken
     && fail fbrowser-password-never-kept "$(grep -rl --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null | head -3 | tr '\n' ' ')" \
     || pass fbrowser-password-never-kept
 osyr browser back --json | wj 'd["data"]["title"]' | grep -q "Falken browser test\|pressed" && pass fbrowser-back || fail fbrowser-back "?"
+# The window shows where the person is (18-19 Dec 2026, cog's second patch): the title bar has the page's title and the
+# site of the engine's own address, the keys are cog's (Alt+Left, Alt+Right, F5) and Ctrl+L shows the address in full.
+# (the title as sway has it, the window of tab 1; empty when there is none)
+fbname() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if n.get("app_id") == "falken-browser.t%s" % sys.argv[1]: print(n.get("name")); return True
+    return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
+walk(json.load(sys.stdin))' "$1"; }
+fbkey() { swaymsg '[app_id="^falken-browser.t1$"] focus' >/dev/null; sleep 1; wtype "$@"; }
+i=0; while [ $i -lt 10 ] && ! fbname 1 | grep -q '127.0.0.1'; do sleep 1; i=$((i+1)); done
+fbname 1 | grep -qE '^127\.0\.0\.1 \(not secure\) \| (Falken browser test|pressed)$' && pass fbrowser-title-page-and-site || fail fbrowser-title-page-and-site "$(fbname 1)"
+[ "$(fbname 1)" != Cog ] && ! fbname 1 | grep -qx Cog && pass fbrowser-title-not-cog || fail fbrowser-title-not-cog "Cog"
+fbkey -M alt -k Right -m alt; sleep 3
+[ "$(osyr browser read --json | wj 'd["data"]["url"]')" = http://127.0.0.1:8766/login.html ] && pass fbrowser-key-alt-right || fail fbrowser-key-alt-right "$(osyr browser read --json | tail -c 200)"
+fbname 1 | grep -qE '^127\.0\.0\.1 \(not secure\) \| Sign in$' && pass fbrowser-title-follows || fail fbrowser-title-follows "$(fbname 1)"
+fbkey -M alt -k Left -m alt; sleep 3
+[ "$(osyr browser read --json | wj 'd["data"]["url"]')" = http://127.0.0.1:8766/ ] && pass fbrowser-key-alt-left || fail fbrowser-key-alt-left "$(osyr browser read --json | tail -c 200)"
+fbkey -k F5; sleep 3
+[ "$(osyr browser read --json | wj 'd["data"]["code"]')" = OK ] && pass fbrowser-key-f5 || fail fbrowser-key-f5 "?"
+fbkey -M ctrl -k l -m ctrl; sleep 2
+# (the label says the site; the address itself is the menu's first item, on its input: never on a command line)
+fbmenu=$(pgrep -a wmenu | head -1)
+echo "$fbmenu" | grep -q '127.0.0.1 (not secure)   Open or search:' && ! echo "$fbmenu" | grep -q 'http://' \
+    && pass fbrowser-key-ctrl-l-address || fail fbrowser-key-ctrl-l-address "$fbmenu"
+# a typed address opens in this window's tab, and nobody else's
+wtype "http://127.0.0.1:8766/login.html"; wtype -k Return; sleep 4
+[ "$(osyr browser read --json | wj 'd["data"]["url"]')" = http://127.0.0.1:8766/login.html ] && pass fbrowser-key-ctrl-l-opens || fail fbrowser-key-ctrl-l-opens "$(osyr browser read --json | tail -c 200)"
+fbkey -M ctrl -k l -m ctrl; sleep 2; wtype -k Escape; sleep 1
+pgrep -x wmenu >/dev/null && fail fbrowser-ctrl-l-escape "the prompt stayed" || pass fbrowser-ctrl-l-escape
 r=$(osyr browser open http://127.0.0.1:8766/login.html --new-tab --json | jcode)
 [ "$r" = OK ] && [ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] && pass fbrowser-tabs || fail fbrowser-tabs "$r"
 osyr browser tabs --close 2 --json >/dev/null; osyr browser tabs --close 1 --json >/dev/null; sleep 1
@@ -1177,9 +1206,11 @@ ccssl x509 -req -in me.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out me.pem 
 ccssl req -newkey rsa:2048 -nodes -keyout srv.key -out srv.csr -subj "/CN=127.0.0.1"
 printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > $CC/srv.ext
 ccssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out srv.pem -days 1 -extfile srv.ext
+ccssl req -x509 -newkey rsa:2048 -nodes -keyout self.key -out self.pem -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
 cat > $CC/server.py <<'PY'
 import http.server, json, ssl, sys
 mode, port, log = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+name = sys.argv[5] if len(sys.argv) > 5 else "srv"
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         c = self.connection.getpeercert()
@@ -1189,12 +1220,19 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-ctx.load_cert_chain(sys.argv[4] + "/srv.pem", sys.argv[4] + "/srv.key")
+ctx.load_cert_chain(sys.argv[4] + f"/{name}.pem", sys.argv[4] + f"/{name}.key")
 ctx.verify_mode = ssl.CERT_REQUIRED if mode == "required" else ssl.CERT_OPTIONAL
 ctx.load_verify_locations(sys.argv[4] + "/ca.pem")
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), H)
-srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
-srv.serve_forever()
+ctx.options |= ssl.OP_NO_TICKET; ctx.num_tickets = 0   # (no resumed sessions: each connection a full handshake)
+class S(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    def finish_request(self, request, address):   # (each handshake in its own thread)
+        try:
+            request.settimeout(60); tls = ctx.wrap_socket(request, server_side=True)
+        except OSError:
+            return
+        self.RequestHandlerClass(tls, address, self)
+S(("127.0.0.1", port), H).serve_forever()
 PY
 cat > $CC/prompt_fake.py <<'PY'
 import json, os, socket, sys
@@ -1265,6 +1303,25 @@ kf=$(sed -n 5p $CC/me.key)
 ccwhere="$HOME/.local/state $HOME/.cache $HOME/.local/share/falken $CC/share /run/user/$(id -u)"
 ! grep -rqsF -- "$kf" $ccwhere && pass bcc-key-never-written || fail bcc-key-never-written "$(grep -rlsF -- "$kf" $ccwhere | head -3)"
 pgrep -f osyr-vault-cert >/dev/null && fail bcc-helper-ends "$(pgrep -af osyr-vault-cert)" || pass bcc-helper-ends
+# A server whose own certificate is not trusted asks for one: no window (the helper checks the server first), nothing
+python3 $CC/server.py required 8773 $CC/self.jsonl $CC self & CCS3=$!
+sleep 1; n=$(wc -l < $CC/asked.jsonl)
+osyr browser open https://127.0.0.1:8773/self --json >/dev/null 2>&1; sleep 6
+[ "$(wc -l < $CC/asked.jsonl)" = "$n" ] && [ ! -s $CC/self.jsonl ] \
+    && grep -q '"UNTRUSTED_SERVER"' "$HOME/.local/state/osyr/passwords.log" && pass bcc-untrusted-server-not-asked \
+    || fail bcc-untrusted-server-not-asked "asked $(wc -l < $CC/asked.jsonl) (was $n); $(cat $CC/self.jsonl 2>&1 | head -c 200)"
+kill $CCS3 2>/dev/null
+osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
+# The vault locks: the tab that had the yes does not send it again without asking (the vault's window opens)
+osyr browser open https://127.0.0.1:8771/again --json >/dev/null 2>&1; sleep 2
+c1=$(grep -c '"cn": "VM TEST PERSON' $CC/required.jsonl)
+osyr passwords lock >/dev/null 2>&1; sleep 1
+(osyr browser reload --json >/dev/null 2>&1 &)
+i=0; while [ $i -lt 20 ] && ! swaymsg -t get_tree | grep -q '"app_id": "falken-passwords"'; do sleep 1; i=$((i+1)); done
+asked_again=$i
+sleep 1; wtype -k Escape; sleep 4
+[ "$asked_again" -lt 20 ] && [ "$(grep -c '"cn": "VM TEST PERSON' $CC/required.jsonl)" = "$c1" ] \
+    && pass bcc-lock-forgets-yes || fail bcc-lock-forgets-yes "window after ${asked_again}s; $(tail -c 300 $CC/required.jsonl)"
 osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
 # The real window of the vault: floating, it names the site; Esc sends nothing and the page that only allows a
 # certificate loads without one
@@ -1289,6 +1346,171 @@ kill $CCS1 $CCS2 2>/dev/null
 S umount /etc/ssl/certs/ca-certificates.crt
 grep -q "OSYR VM Test" /etc/ssl/certs/ca-certificates.crt 2>/dev/null && fail bcc-trust-restored "the test authority is still trusted" || pass bcc-trust-restored
 rm -rf $CC
+
+# --- [browser-popup] A page's popup keeps its opener; the engine's image and font formats (19 Dec 2026) ----
+# A window a page's script opens (a "Continue with Google" sign-in) is a view of its own, related to its opener, on
+# top in the same window (cog's third patch): window.opener.postMessage reaches the page, window.close() shows it
+# again. At most 3 at a time; Ctrl+W closes the popup, not the tab; an address opened closes the popups; the page
+# under a popup is hidden (the assistant acts on the popup); a tab whose own page closes itself ends.
+# Two sites (127.0.0.1 and localhost) so that the popup is cross-site, as Google's is.
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+mkdir -p /tmp/fbp
+cat > /tmp/fbp/opener.html <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Popup test</title></head><body>
+<p id="state">Waiting for the popup.</p>
+<button id="open" autofocus>Sign in with the test popup</button>
+<script>
+const params = new URLSearchParams(location.search);
+const popupURL = "http://localhost:8767/popup.html?stay=" + (params.get("stay") || "1500");
+document.getElementById("open").addEventListener("click", () => {
+  const go = () => {
+    document.getElementById("state").textContent =
+      window.open(popupURL, "testsignin", "popup,width=420,height=520") ? "Popup open." : "Popup blocked.";
+  };
+  // (late=1: the open comes 1.5 s after the click, when it is no longer the person's: WebKit 2.50 refuses it itself,
+  // before cog is asked; within 1 s of the click it still counts as the click's)
+  if (params.get("late")) setTimeout(go, 1500); else go();
+  if (params.get("selfclose")) setTimeout(() => window.close(), 1500);
+});
+window.addEventListener("message", (e) => {
+  document.getElementById("state").textContent = "Popup said: " + String(e.data);
+  if (params.get("reload") && !sessionStorage.getItem("reloaded")) {
+    sessionStorage.setItem("reloaded", "1"); setTimeout(() => location.reload(), 500);
+  }
+});
+</script></body></html>
+HTML
+cat > /tmp/fbp/popup.html <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Test popup</title></head><body>
+<p id="state">Talking to the page that opened this one.</p>
+<input id="name" aria-label="Your name">
+<button id="done" onclick="document.getElementById('state').textContent = 'Pressed in the popup: ' + document.getElementById('name').value">Done</button>
+<script>
+const stay = Number(new URLSearchParams(location.search).get("stay")) || 1500;
+if (window.opener) {
+  window.opener.postMessage("signed-in-ok", "*");
+  setTimeout(() => window.close(), stay);
+} else document.getElementById("state").textContent = "No opener.";
+</script></body></html>
+HTML
+# (each popup opens the next with its focused button: one key, one popup)
+cat > /tmp/fbp/chain.html <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Chain</title></head><body>
+<p id="state">Chain page</p>
+<button id="open" autofocus>Open another</button>
+<script>
+const n = Number(new URLSearchParams(location.search).get("n") || "0");
+document.getElementById("open").addEventListener("click", () => {
+  const w = window.open("http://localhost:8767/chain.html?n=" + (n + 1), "chain" + (n + 1), "popup");
+  document.getElementById("state").textContent = w ? "Opened " + (n + 1) : "Popup blocked.";
+});
+</script></body></html>
+HTML
+# (a form sent to a new window: its POST must arrive in the popup)
+cat > /tmp/fbp/form.html <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Form test</title></head><body>
+<form method="post" action="http://localhost:8767/echo" target="_blank"><input type="hidden" name="word" value="kiwi-42">
+<button id="go" autofocus>Send</button></form></body></html>
+HTML
+cat > /tmp/fbp-server.py <<'PY'
+import http.server, html, sys, urllib.parse
+class H(http.server.SimpleHTTPRequestHandler):
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        f = urllib.parse.parse_qs(self.rfile.read(n).decode())
+        body = ("<!DOCTYPE html><title>Posted</title><p>Posted: %s</p>" % html.escape(",".join(f.get("word", [""])))).encode()
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", 8767), lambda *a: H(*a, directory="/tmp/fbp")).serve_forever()
+PY
+python3 /tmp/fbp-server.py >/dev/null 2>&1 & FBPSRV=$!
+sleep 1
+fbpname() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if n.get("app_id") == "falken-browser.t%s" % sys.argv[1]: print(n.get("name")); return True
+    return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
+walk(json.load(sys.stdin))' "$1"; }
+fbptab() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["current"][1:])' "/run/user/$(id -u)/falken/browser/tabs.json" 2>/dev/null; }
+fbpkey() { swaymsg "[app_id=\"^falken-browser.t$(fbptab)$\"] focus" >/dev/null; sleep 1; wtype -s 200 "$@"; }
+fbptext() { osyr browser read --json | wj 'd["data"]["text"]' 2>/dev/null; }
+fbpurl() { osyr browser read --json | wj 'd["data"]["url"]' 2>/dev/null; }
+r=$(osyr browser open "http://127.0.0.1:8767/opener.html?stay=4000" --json | jcode)
+[ "$r" = OK ] || fail popup-open-opener "$r"
+fbpkey -k space; sleep 2
+fbpname "$(fbptab)" | grep -qx 'localhost (not secure) | Test popup' && pass popup-shown-on-top || fail popup-shown-on-top "$(fbpname "$(fbptab)")"
+fbptext | grep -q 'Talking to the page that opened this one' && pass popup-read-on-show || fail popup-read-on-show "$(fbptext | head -c 200)"
+sleep 5
+fbptext | grep -q 'Popup said: signed-in-ok' && pass popup-opener-gets-message || fail popup-opener-gets-message "$(fbptext | head -c 200)"
+fbpname "$(fbptab)" | grep -qx '127.0.0.1 (not secure) | Popup test' && pass popup-closes-back-to-opener || fail popup-closes-back-to-opener "$(fbpname "$(fbptab)")"
+[ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 1 ] && pass popup-no-new-tab || fail popup-no-new-tab "$(osyr browser tabs --json | tail -c 200)"
+# The page under a popup is hidden: it reloads itself under it, and the assistant still reads, fills and presses the popup
+osyr browser open "http://127.0.0.1:8767/opener.html?stay=600000&reload=1" --json >/dev/null; sleep 2
+fbpkey -k space; sleep 4
+[ "$(fbpurl)" = "http://localhost:8767/popup.html?stay=600000" ] && pass popup-on-show-after-opener-reload || fail popup-on-show-after-opener-reload "$(fbpurl)"
+fbps=$(osyr browser fill --n=1 --text=Ana --json 2>/dev/null </dev/null | wj 'd["data"].get("site")')
+[ "$fbps" = localhost ] && pass popup-fill-goes-to-popup || fail popup-fill-goes-to-popup "$fbps"
+osyr browser press --n=2 --json >/dev/null 2>&1 </dev/null; sleep 1
+fbptext | grep -q 'Pressed in the popup' && pass popup-press-goes-to-popup || fail popup-press-goes-to-popup "$(fbpurl) $(fbptext | head -c 200)"
+# An address opened (the assistant's open; the person's Ctrl+L and Super+O take the same path) closes the popups first
+osyr browser open "http://127.0.0.1:8767/opener.html?stay=1" --json >/dev/null; sleep 2
+[ "$(fbpurl)" = "http://127.0.0.1:8767/opener.html?stay=1" ] && fbpname "$(fbptab)" | grep -qx '127.0.0.1 (not secure) | Popup test' \
+    && pass popup-open-closes-popups || fail popup-open-closes-popups "$(fbpurl) $(fbpname "$(fbptab)")"
+# A window.open 1.5 s after the click is not the person's any more: refused (by WebKit itself; cog's own check is the
+# second line), and the page is not replaced by it
+osyr browser open "http://127.0.0.1:8767/opener.html?late=1" --json >/dev/null; sleep 2
+fbpkey -k space; sleep 3
+fbptext | grep -q 'Popup blocked' && [ "$(fbpurl)" = "http://127.0.0.1:8767/opener.html?late=1" ] \
+    && pass popup-blocked-without-gesture || fail popup-blocked-without-gesture "$(fbpurl) $(fbptext | head -c 200)"
+# At most 3 at a time (one key, one popup: the 4th is refused by cog's cap); Ctrl+W closes the one on top, not the tab
+osyr browser open "http://127.0.0.1:8767/chain.html" --json >/dev/null; sleep 2
+for i in 1 2 3 4; do fbpkey -k space; sleep 3; done
+[ "$(fbpurl)" = "http://localhost:8767/chain.html?n=3" ] && fbptext | grep -q 'Popup blocked' && pass popup-at-most-three \
+    || fail popup-at-most-three "$(fbpurl) $(fbptext | head -c 200)"
+for i in 1 2 3; do fbpkey -M ctrl -k w -m ctrl; sleep 2; done
+[ "$(fbpurl)" = "http://127.0.0.1:8767/chain.html" ] && pass popup-ctrl-w-back-to-page || fail popup-ctrl-w-back-to-page "$(fbpurl)"
+pgrep -f "gapplication-app-id=falken-browser.t$(fbptab)" >/dev/null && pass popup-ctrl-w-keeps-tab || fail popup-ctrl-w-keeps-tab "the tab closed"
+osyr browser tabs --close 1 --json >/dev/null; sleep 1
+# A form sent to a new window opens a popup with its POST (banks, card checks, public offices need the body)
+osyr browser open "http://127.0.0.1:8767/form.html" --json >/dev/null; sleep 2
+fbpkey -k space; sleep 4
+[ "$(fbpurl)" = "http://localhost:8767/echo" ] && fbptext | grep -q 'Posted: kiwi-42' && pass popup-form-post \
+    || fail popup-form-post "$(fbpurl) $(fbptext | head -c 200)"
+fbpkey -M ctrl -k w -m ctrl; sleep 2
+# A tab's own page that closes itself (one history entry) while its popup is up: the popup goes with it, the tab ends
+# cleanly (no crash), and the next address opens normally
+osyr browser open "http://127.0.0.1:8767/opener.html?stay=600000&selfclose=1" --new-tab --json >/dev/null; sleep 2
+fbpt=$(fbptab); fbpp=$(pgrep -f "gapplication-app-id=falken-browser.t$fbpt$" | head -1)
+fbpkey -k space; sleep 5
+if [ -n "$fbpp" ] && ! kill -0 "$fbpp" 2>/dev/null && ! journalctl -b --since "-1min" 2>/dev/null | grep -qiE 'cog.*(segfault|dumped core)'; then
+    pass popup-opener-closes-itself
+else fail popup-opener-closes-itself "pid=$fbpp $(journalctl -b --since -1min 2>/dev/null | grep -iE 'segfault|core' | tail -1)"; fi
+r=$(osyr browser open "http://127.0.0.1:8767/opener.html" --json | jcode)
+[ "$r" = OK ] && [ "$(fbpurl)" = "http://127.0.0.1:8767/opener.html" ] && pass popup-open-after-self-close || fail popup-open-after-self-close "$r $(fbpurl)"
+osyr browser tabs --close 1 --json >/dev/null; sleep 1
+kill $FBPSRV 2>/dev/null
+# The engine reads WOFF2 fonts, AVIF and JPEG XL images (Buildroot turns each on when its library is in the image)
+for l in woff2dec avif jxl; do
+    ldd /usr/lib/libWPEWebKit-2.0.so* 2>/dev/null | grep -q "lib$l" && pass engine-has-$l || fail engine-has-$l "not linked"
+done
+mkdir -p /tmp/fbi
+echo 'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAbAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAAAIAAAACAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAjbWRhdAoFGAi/bAIyEhgAAABQAABAA1Lt5xf080WmIA==' | base64 -d > /tmp/fbi/t.avif
+echo '/wpBBgATiAIAwAC1nyAAABUqo4wbvJzr+fJDh8W0jesMbbVtYQljs70wSEg4g42LBN+cpIHpBiSikgQ=' | base64 -d > /tmp/fbi/t.jxl
+cat > /tmp/fbi/index.html <<'HTML'
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Formats</title></head><body><p id="out">formats:</p>
+<script>
+for (const f of ["avif", "jxl"]) {
+  const i = new Image();
+  i.onload = () => { document.getElementById("out").textContent += " " + f + "=" + (i.naturalWidth === 8 ? "yes" : "size"); };
+  i.onerror = () => { document.getElementById("out").textContent += " " + f + "=no"; };
+  i.src = "t." + f;
+}
+</script></body></html>
+HTML
+python3 -m http.server 8768 --bind 127.0.0.1 -d /tmp/fbi >/dev/null 2>&1 & FBISRV=$!
+sleep 1; osyr browser open http://127.0.0.1:8768/ --json >/dev/null; sleep 3
+for f in avif jxl; do fbptext | grep -q "$f=yes" && pass engine-shows-$f || fail engine-shows-$f "$(fbptext | head -c 200)"; done
+osyr browser tabs --close 1 --json >/dev/null; kill $FBISRV 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------
 idleargs() { tr '\0' ' ' < "/proc/$(pgrep -xn swayidle)/cmdline" 2>/dev/null; }

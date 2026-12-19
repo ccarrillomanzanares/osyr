@@ -327,8 +327,9 @@ def page_keys(tab):
 
 def pages(tab):
     """The pages of a tab that answer: [(page, hello)], the one on show first. With process swapping a tab can
-    have several (a page kept for 'back' in another process); the one on show is the one not hidden that was shown
-    last."""
+    have several (a page kept for 'back' in another process), and a page's popup is a page of the same tab, on top
+    of its opener: the one on show is the one the engine says is visible (cog hides a page under its popup), then
+    the one not hidden since, then the one shown last."""
     found = []
     for p in page_keys(tab):
         try:
@@ -337,7 +338,8 @@ def pages(tab):
             continue
         if h.get("ok"):
             found.append((p, h))
-    found.sort(key=lambda ph: (not ph[1].get("hidden"), ph[1].get("stamp") or 0), reverse=True)
+    found.sort(key=lambda ph: (ph[1].get("shown") is not False, not ph[1].get("hidden"), ph[1].get("stamp") or 0),
+               reverse=True)
     return found
 
 

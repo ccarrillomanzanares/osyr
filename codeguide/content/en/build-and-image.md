@@ -145,7 +145,7 @@ and then adds options to packages that Buildroot already has, without copying th
 - **SQLite** with full-text search (`-DSQLITE_ENABLE_FTS5`), which document search needs and Buildroot does not offer.
 - **CUPS and SANE** (printing and scanning) are cut down after install: web pages, backends and the network scanner
   daemon are deleted, leaving only driverless printing and scanning.
-- **The Falken browser:** a patch of the `cog` browser is applied when `falken-browser-ext` is enabled.
+- **The Falken browser:** the patches of the `cog` browser (`package/falken-browser-ext/cog/*.patch`, in order: the sandbox path, the window title, popups as views of their own) are applied when `falken-browser-ext` is enabled.
 - **Firmware** for one wifi chip is added to Buildroot's list.
 
 ## The overlay and the two tables {#overlay}

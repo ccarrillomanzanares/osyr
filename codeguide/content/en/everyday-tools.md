@@ -199,14 +199,19 @@ same encrypted file, and the browser asks for one only through the vault's windo
    which `pkcs12.py` loads. `vault.py` keeps an empty marker, `certificates.on`, beside the vault while it holds one,
    so that the browser knows whether to ask at all while the vault is locked.
 2. When a site asks for a certificate, the tab's engine (cog, with OSYR's patch; see [[falken-apps]]) starts
-   `osyr-vault-cert` and writes the host, port and page on its standard input. `certhelper.py` answers `NO` at once
-   when there is no marker; opens the window that asks for the master password when the vault is locked; then sends
-   `{"op": "certificate"}` to the vault.
+   `osyr-vault-cert` and writes the host, port and page on its standard input. `certhelper.py` answers `NONE` at once
+   when the vault holds no certificate or the host is over 100 letters. Then it checks the server itself with a TLS
+   connection of its own (`probe_server`, the system's authorities): in TLS 1.3 the engine is asked before it has
+   checked the server, so a server the system does not trust gets `NONE` with no window. It opens the window that
+   asks for the master password when the vault is locked, then sends `{"op": "certificate"}` to the vault.
 3. `daemon.py` answers that request only when the process asking is the system's Python whose parent is the
    engine of one of the browser's tabs (`cert_helper_tab`: its pid and start time in `tabs.json`, its program cog).
-   It asks the person in its window (`prompt.py`'s `show_certificate`: the site, the page, each certificate with a
-   random letter; Esc sends nothing; expired ones are shown but not offered). After a letter, and only then, it
-   answers the PEM, which the helper writes to the engine and nothing else. `passwords.log` gets fixed words only.
+   It then says `{"asking": true}`, and the helper makes itself not dumpable before anything secret comes. It asks the
+   person in its window (`prompt.py`'s `show_certificate`: the site that asks, then the page's site if it is another,
+   with a warning, each name whole; a random letter per certificate; Esc sends nothing; expired ones are shown but not
+   offered; a vault lock ends the question). After a letter, and only then, it answers the PEM, which the helper
+   writes to the engine with the vault socket's path: the engine keeps the yes only while that socket is the same.
+   `passwords.log` gets fixed words only.
 
 `list` and `status`, the two vault answers the assistant may read, are unchanged: they count and list passwords only.
 

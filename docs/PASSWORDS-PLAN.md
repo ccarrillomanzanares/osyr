@@ -304,18 +304,24 @@ the application (cog) for a client certificate, and cog did not answer, so the l
 - `osyr passwords certificate import FILE | list | remove ID`: the person's (USER_ONLY for the assistant, as every
   passwords command outside `list|status|lock|generate|fill|delete`; osyr-chat's words are unchanged).
   `pkcs12.py` reads the file with libcrypto (`PKCS12_parse`, the MAC checked first for a plain WRONG_PASSWORD,
-  OpenSSL's `legacy` provider for RC2-40), orders the issuers, checks the key is the certificate's, and writes the key
+  OpenSSL's `legacy` provider for RC2-40; a file with no password is tried with an empty one and with none), orders
+  the issuers, checks the key is the certificate's, and writes the key
   as PKCS#8 PEM from a secure-memory BIO into a bytearray. An expired or not-yet-valid certificate is refused with
   its date; one that expires within 30 days is imported with a warning.
 - The vault: `certificates` beside `entries` (version stays 1: an older OSYR keeps the list when it rewrites the
-  file). Ops `certificate-add` (the facts are read again from the certificate, not taken from the request),
-  `certificates` (public facts), `certificate-remove`, and `certificate` (section above, SECURITY.md 13b). The
-  marker `certificates.on` follows the list.
-- `osyr-vault-cert` (`certhelper.py`): the helper the engine starts; `NO` at once without a marker; the vault's
-  unlock window (`osyr passwords unlock --for-certificate`, one at a time for all tabs) when it is locked; `OK` and the
-  PEM, `NO` (Esc, no certificate) or `SKIP` (locked, failed, expired).
-- cog's patch `0002-launcher-client-certificate.patch`: `--client-certificate-helper=PATH`, connected to every web
-  view's `authenticate`; HTTP authentication is left as before. The browser passes
+  file). Ops `certificate-add` (checked again: the key is the certificate's, other certificates are its issuers in
+  order; the facts are read from the certificate, not taken from the request), `certificates` (public facts),
+  `certificate-remove`, and `certificate` (SECURITY.md 13b: the caller checked, then `{"asking": true}` so that the
+  helper is not dumpable before the answer; a lock while the window is up ends the question). The marker
+  `certificates.on` follows the list, written after the vault, and again at each unlock.
+- `osyr-vault-cert` (`certhelper.py`): the helper the engine starts. `NONE` (no window: no certificate, a host over
+  100 letters, a server the system does not trust, found by a connection of its own before any window), the vault's
+  unlock window (`osyr passwords unlock --for-certificate`, one at a time for all tabs) when it is locked, then
+  `OK <vault socket>` and the PEM, `NO` (Esc) or `SKIP` (a window shown, nothing chosen). SIGTERM closes its window.
+- cog's patch `0004-launcher-client-certificate.patch` (after 0001-0003): `--client-certificate-helper=PATH`, an
+  emission hook on `authenticate` (every view, popups too); HTTP authentication is left as before. A yes is kept per
+  host and port while the vault's socket that gave it is the same and answers; a no for the tab's life; anything
+  else 10 minutes; at most 5 hosts get a window per tab; none with `--ignore-tls-errors`. The browser passes
   `/usr/lib/osyr/osyr-vault-cert` and the person's `XDG_DATA_HOME` and `XDG_CACHE_HOME` (cog runs with the profile's).
 - The vault's window: `show_certificate`: the site that asks, the page's site, what sending means, one random letter
   per valid certificate, expired ones listed but not offered, Esc sends nothing.
@@ -323,12 +329,14 @@ the application (cog) for a client certificate, and cog did not answer, so the l
 **Tests.** `tests/clientcert_cases.py` (native: test certificates made with `cryptography` and `openssl`, the vault,
 the commands in a pty, the helper end to end with a stand-in engine, the window, leaks, the patch).
 `tests/clientcert_engine.py` (build machine: cog built with the patches, run in bubblewrap on the image's own root
-with the real vault, helper and WebKit, against TLS servers that require or allow a certificate). VM:
+with the real vault, helper and WebKit, against TLS servers that require or allow a certificate, untrusted ones in
+TLS 1.3 and 1.2, a lock during a visit, a window left unanswered, a page naming six sites). VM:
 `ONLY=browser-clientcert`.
 
 **Not done.** No PKCS#11 (smart cards, the Spanish DNIe): its reader, a PIN prompt and a token module would be a
 new piece. A certificate is chosen per site in each tab, not remembered across tabs. Firefox's "ask every time" for
-each new connection is not copied: one yes covers the visit to that host and port in that tab.
+each new connection is not copied: one yes covers that host and port in that tab while the vault stays unlocked. A
+TLS session the site lets WebKit resume keeps the identity without a new handshake (SECURITY.md 13b).
 
 ## Size
 

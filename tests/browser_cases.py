@@ -125,6 +125,31 @@ def end_link():
         pass
 
 
+def by_hand():
+    """The person goes back, forward, reloads and types an address in the window (cog's keys and Ctrl+L: they reach the
+    page as cog's own remote control does): the assistant's next read sees the page now on show, with no word of it."""
+    def hand(action, url=None):
+        subprocess.run([os.path.join(BIN, "cogctl"), "--appid=falken-browser.t1", "--object-path=/falken_browser/t1",
+                        action] + ([url] if url else []), capture_output=True, timeout=30)
+    osyr("browser", "open", "https://shop.example/")
+    first = osyr("browser", "read")
+    hand("open", "https://shop.example/login")
+    now = osyr("browser", "read")
+    check("a page the person opened by hand is the one the next read sees (and the tab list)",
+          now.get("ok") and now["data"]["url"] == "https://shop.example/login" and now["data"]["title"] == "Sign in"
+          and osyr("browser", "tabs")["data"]["tabs"][0]["url"] == "https://shop.example/login", (first, now))
+    hand("previous")
+    back = osyr("browser", "read")
+    check("Alt+Left by hand: the next read sees the page before", back.get("ok")
+          and back["data"]["url"] == first["data"]["url"], back)
+    hand("next")
+    fwd = osyr("browser", "read")
+    check("Alt+Right by hand: the next read sees the page after", fwd.get("ok")
+          and fwd["data"]["url"] == "https://shop.example/login", fwd)
+    hand("reload")
+    check("F5 by hand: the page is still read", osyr("browser", "read").get("ok"))
+
+
 def commands():
     r = osyr("browser", "open", "shop.example")
     check("osyr browser open starts a tab and reads it", r.get("ok") and r["data"]["title"] == "Shop"
@@ -434,13 +459,14 @@ def image():
     check("Super+O keeps the launcher's look (osyr-menu) and a notice on failure", "/usr/lib/osyr/osyr-menu" in prompt
           and "exec /usr/lib/osyr/osyr-menu --run" in sway and "notify.send" in prompt)
     with tempfile.TemporaryDirectory() as t:  # the prompt, run with a wmenu that answers and an osyr that notes what it got
-        for name, body in (("wmenu", 'cat >/dev/null; printf "%s" "$FAKE_TYPED"\n'),
+        for name, body in (("wmenu", 'cat >"$FAKE_MENU.in"; printf "%s\\n" "$*" >>"$FAKE_MENU"; printf "%s" "$FAKE_TYPED"\n'),
                            ("osyr", 'printf "%s\\n" "$@" >>"$FAKE_ARGS"\n[ -z "$FAKE_FAIL" ]\n')):
             with open(os.path.join(t, name), "w") as f:
                 f.write("#!/bin/sh\n" + body)
             os.chmod(os.path.join(t, name), 0o755)
         env = dict(os.environ, PATH=t + ":" + os.environ["PATH"], FAKE_ARGS=os.path.join(t, "args"),
-                   OSYR_MENU=os.path.join(t, "wmenu"))
+                   OSYR_MENU=os.path.join(t, "wmenu"), FAKE_MENU=os.path.join(t, "menu"))
+        env.pop("OSYR_WEB_TAB", None)
         for typed in ("train times to Valencia", "--version flag git", "--new-tab", ""):
             subprocess.run(["sh", prompt_path], env=dict(env, FAKE_TYPED=typed), capture_output=True, timeout=30)
         got = open(os.path.join(t, "args")).read().split("\n") if os.path.exists(os.path.join(t, "args")) else []
@@ -448,6 +474,54 @@ def image():
               got[:4] == ["browser", "open", "--target=train times to Valencia", "--json"]
               and got[4:8] == ["browser", "open", "--target=--version flag git", "--json"]
               and got[8:12] == ["browser", "open", "--target=--new-tab", "--json"] and got.count("browser") == 3, got)
+        # Ctrl+L (cog's patch starts the same prompt with the window's id and the engine's address in its environment)
+        run_dir = os.path.join(t, "run")
+        os.makedirs(os.path.join(run_dir, "falken", "browser"))
+        tabs_file = os.path.join(run_dir, "falken", "browser", "tabs.json")
+
+        def ctrl_l(address, typed, tab="falken-browser.t2", current="t1"):
+            with open(tabs_file, "w") as fh:
+                json.dump({"next": 3, "current": current, "tabs": [{"id": "t1", "pid": 1}, {"id": "t2", "pid": 2}]}, fh)
+            for f in ("args", "menu", "menu.in"):
+                if os.path.exists(os.path.join(t, f)):
+                    os.remove(os.path.join(t, f))
+            subprocess.run(["sh", prompt_path], capture_output=True, timeout=30, env=dict(
+                env, FAKE_TYPED=typed, XDG_RUNTIME_DIR=run_dir, OSYR_WEB_TAB=tab, OSYR_WEB_ADDRESS=address))
+            menu = open(os.path.join(t, "menu")).read().strip() if os.path.exists(os.path.join(t, "menu")) else ""
+            items = open(os.path.join(t, "menu.in")).read() if os.path.exists(os.path.join(t, "menu.in")) else ""
+            ctrl_l.items = items
+            return menu, json.load(open(tabs_file))["current"], open(os.path.join(t, "args")).read().split("\n") \
+                if os.path.exists(os.path.join(t, "args")) else []
+        menu, cur, got = ctrl_l("https://claude.ai/login?next=%2Fchats", "claude.ai")
+        check("Ctrl+L: the prompt's label says the site only, the whole address is the menu's first item (on its "
+              "input, never on a command line), and what is typed opens in the window's own tab",
+              menu == "-p claude.ai   Open or search:" and ctrl_l.items == "https://claude.ai/login?next=%2Fchats\n"
+              and "login" not in menu and cur == "t2" and got[:4] == ["browser", "open", "--target=claude.ai", "--json"],
+              (menu, ctrl_l.items, cur, got))
+        menu, cur, got = ctrl_l("http://user:pw@example.org:8080/a", "")
+        check("a plain http address says (not secure) after the site (no user name, no port in the label); nothing "
+              "typed changes nothing", menu == "-p example.org (not secure)   Open or search:" and "pw" not in menu
+              and ctrl_l.items.startswith("http://user:pw@example.org:8080/a") and cur == "t1" and got == [],
+              (menu, cur, got))
+        menu, _, _ = ctrl_l("https://" + "a" * 60 + ".example/\x1b[31m\u202eb", "")
+        check("a long site is cut from the left (its registrable end stays); control or non-ASCII characters of the "
+              "address are '?'", menu == "-p ..." + ("a" * 60 + ".example")[-37:] + "   Open or search:"
+              and "\x1b" not in ctrl_l.items and "\u202e" not in ctrl_l.items and "?[31m" in ctrl_l.items, menu)
+        menu, cur, _ = ctrl_l("javascript:alert(1)", "", tab="falken-browser.t2")
+        check("an address that is not a web page says so, and is not offered", menu.startswith("-p NOT A WEB PAGE ")
+              and ctrl_l.items == "", (menu, ctrl_l.items))
+        menu, cur, got = ctrl_l("https://a.example/", "b.example", tab="falken-browser.t9; rm -rf /")
+        check("a window id that is not one of the browser's is ignored (the plain prompt, the current tab as it was)",
+              menu == "-p Open or search:" and cur == "t1" and got[:3] == ["browser", "open", "--target=b.example"],
+              (menu, cur, got))
+        menu, cur, _ = ctrl_l("https://a.example/", "", tab="falken-browser.t7")
+        check("a window that is not in the list of tabs changes nothing", cur == "t1", cur)
+    sway_text = sway
+    check("the page-opened or typed keys of the browser are cog's own: no sway key takes Ctrl+L or the arrows",
+          not __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*(Ctrl|Control|Mod1|Alt|F5)", sway_text)
+          and __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*\$mod\+", sway_text))
+    cog_title_patch(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
+    cog_popup_patch(patch_path=os.path.join(EXT, "cog", "0003-page-opened-windows-as-related-views.patch"))
     post = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
     check("post-build removes the old WebDriver from the target (an incremental build keeps it)",
           'rm -f "$TARGET_DIR/usr/bin/WPEWebDriver"' in post)
@@ -477,6 +551,150 @@ def image():
                            shell=True, cwd=t, capture_output=True, text=True, timeout=180,
                            env=dict(os.environ, UBSAN_OPTIONS="halt_on_error=1"))
         check("the extension's refusals under ASan and UBSan", p.returncode == 0, p.stdout[-800:] + p.stderr[-800:])
+
+
+def cog_title_patch(patch_path):
+    """cog's second patch: the window's title, and Ctrl+L. The title code is compiled apart with a stand-in for the
+    engine's view (tests/data/cog_title_test.c) when GLib's development files are here."""
+    patch = open(patch_path).read()
+    mk = open(os.path.join(ROOT, "external.mk")).read()
+    check("cog gets the window-title patch (every *.patch of the folder, in order)",
+          "$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/package/falken-browser-ext/cog \\*.patch" in mk)
+    added = [l[1:] for l in patch.split("\n") if l.startswith("+") and not l.startswith("+++")]
+    code = "\n".join(added)
+    check("the patch touches only cog's Wayland platform", [l for l in patch.split("\n") if l.startswith("+++ ")]
+          == ["+++ b/platform/wayland/cog-platform-wl.c"])
+    check("only windows of the Falken browser (application id falken-browser.*) change: title, Ctrl+L",
+          'g_str_has_prefix(id, "falken-browser.")' in code
+          and "keysym == XKB_KEY_l && osyr_is_falken_browser()" in code
+          and "osyr_is_falken_browser() ? \"(no site)\" : COG_DEFAULT_APPNAME" in code)
+    check("the title and the address come from the view (the engine), and the title is set on both changes",
+          "webkit_web_view_get_uri(view)" in code and "webkit_web_view_get_title(view)" in code
+          and '"notify::title"' in code and '"notify::uri"' in code and "xdg_toplevel_set_title(win_data.xdg_toplevel, title)" in code)
+    check("Ctrl+L passes the engine's address and this window's id in the environment, never as arguments",
+          '"OSYR_WEB_ADDRESS", uri' in code and '"OSYR_WEB_TAB"' in code and 'argv[] = {(gchar *) "osyr-web-prompt", NULL}' in code)
+    pc = shutil.which("pkg-config")
+    cc = shutil.which("cc") or shutil.which("gcc")
+    flags = subprocess.run([pc, "--cflags", "--libs", "gio-2.0"], capture_output=True, text=True).stdout.split() \
+        if pc else []
+    if not (cc and flags):
+        print("(no C compiler or GLib here: the window title code is not compiled)")
+        return
+    i = code.index("/*\n * OSYR: the Falken browser's window shows")
+    j = code.index("static void\nosyr_update_title")
+    with tempfile.TemporaryDirectory() as t:
+        with open(os.path.join(t, "title_code.inc"), "w") as fh:
+            fh.write(code[i:j])
+        shutil.copy(os.path.join(ROOT, "tests", "data", "cog_title_test.c"), t)
+        p = subprocess.run([cc, "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-I.", "cog_title_test.c", "-o",
+                            "tt", *flags], cwd=t, capture_output=True, text=True, timeout=120)
+        check("the window title code compiles", p.returncode == 0, p.stderr[-800:])
+        if p.returncode:
+            return
+        pages = [("https://claude.ai/login", "Sign in"),
+                 ("http://example.org/", "Hi | paypal.com \u2014 x"),
+                 ("https://evil.com@good.org:8443/x", "\u202egnp.exe"),
+                 ("https://xn--pypal-4ve.com/", "  A   B  "),
+                 ("about:blank", ""), ("file:///etc/passwd", "x"), ("", ""), ("https://a.example/", ""),
+                 ("https://a.example/", "x" * 200), ("https://caf\u00e9.example/", "t"), ("https://a.example/", "a\x07b"),
+                 ("https://" + "s" * 50 + ".example.com/", "t"), ("https://a.example/", "\uff50\uff41\uff59\uff0f\u00e9 \u2502 bank.com"),
+                 ("data:text/html,x", "x"), ("https://a.example/", "Caf\u00e9 & cr\u00e8me: 50% <off>")]
+        out = subprocess.run(["./tt"], cwd=t, input="".join(f"{u}\t{ti}\n" if ti or u else "\n" for u, ti in pages),
+                             capture_output=True, text=True, timeout=30).stdout.split("\n")
+        want = ["claude.ai | Sign in",
+                "example.org (not secure) | Hi paypal.com x",
+                "good.org | gnp.exe", "xn--pypal-4ve.com | A B",
+                "(no site)", "(no site)", "(no site)", "a.example",
+                "a.example | " + "x" * 60, "xn--caf-dma.example | t", "a.example | a b",
+                "\u2026" + ("s" * 50 + ".example.com")[-39:] + " | t", "a.example | pay/\u00e9 bank.com",
+                "(no site)", "a.example | Caf\u00e9 & cr\u00e8me: 50 off"]
+        check("the title: the real site first (a long one cut from the left), (not secure) for http, then the page's "
+              "title normalised and reduced to letters, digits and plain punctuation, cut to 60; no site says so: a "
+              "page cannot write the separator, a dash, a direction mark or a site in front", out[:len(want)] == want,
+              [(a, b) for a, b in zip(out, want) if a != b])
+
+
+def cog_popup_patch(patch_path):
+    """cog's third patch: a window a page's script opens (a sign-in popup) is a view of its own, related to its opener,
+    on top in the same window. The engine is not here: what the patch says is read (the vm check browser-popup runs it
+    in the image)."""
+    patch = open(patch_path).read()
+    added = "\n".join(l[1:] for l in patch.split("\n") if l.startswith("+") and not l.startswith("+++"))
+    removed = "\n".join(l[1:] for l in patch.split("\n") if l.startswith("-") and not l.startswith("---"))
+    check("the popup patch touches cog's launcher and its Wayland platform only",
+          [l for l in patch.split("\n") if l.startswith("+++ ")]
+          == ["+++ b/launcher/cog-launcher.c", "+++ b/platform/wayland/cog-platform-wl.c"])
+    check("a popup is a view related to its opener (same session: window.opener works), with the opener's settings, "
+          "content filters and policies", '"related-view", view' in added and "webkit_web_view_get_settings(view)" in added
+          and "webkit_web_view_get_user_content_manager(view)" in added
+          and "webkit_web_view_get_website_policies(view)" in added)
+    check("no window without the person's click or key, at most 3, and a blocked one is not loaded in place either",
+          added.count("webkit_navigation_action_is_user_gesture(action)") == 2
+          and "#define COG_WL_MAX_PAGE_VIEWS 3" in added and "s_n_views >= G_N_ELEMENTS(s_views)" in added
+          and added.count('g_signal_stop_emission_by_name(view, "create")') == 4)
+    check("a link with target=_blank still loads in the page's own view",
+          "WEBKIT_NAVIGATION_TYPE_LINK_CLICKED" in added and "webkit_web_view_load_request(view, request)" in added)
+    check("a popup asks for nothing: every permission request of it is denied",
+          '"permission-request", G_CALLBACK(on_page_view_permission_request)' in added
+          and "webkit_permission_request_deny(request)" in added and "webkit_permission_request_allow" not in added)
+    check("window.close(), Ctrl+W or closing the window take the popup away and show its opener; the launcher's "
+          "fallback only runs after the platform", '"close", G_CALLBACK(on_page_view_close)' in added
+          and added.count("close_top_page_view()") >= 2
+          and 'g_signal_connect_after(web_view, "create"' in added
+          and 'g_signal_connect(web_view, "create", G_CALLBACK(on_web_view_create), NULL);' in removed)
+    check("keys, title and remote control follow the view on show",
+          "COG_WL_PLATFORM(s_platform)->web_view = slot->web_view" in added
+          and "osyr_update_title(slot->web_view)" in added and '"cog-view-on-show"' in added
+          and "view_on_show(launcher)" in added)
+    check("each view's buffers go back to its own exportable, freed only when WebKit and the compositor let go",
+          "bd->slot->exportable" in added and "buffer->slot->exportable" in added
+          and "!slot->backend_gone || slot->buffers > 0" in added)
+    check("a link with target=_blank loads in place; a form with target=_blank takes the popup path (its POST "
+          "arrives)", "if (type == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED) {" in added
+          and "WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED" not in added)
+    check("a new view is hidden until it is put on show, and closed if it is not ready in a few seconds",
+          "wpe_view_backend_remove_activity_state(slot->backend,\n" in added
+          and "g_timeout_add_seconds(COG_WL_PAGE_VIEW_READY_SECONDS, on_page_view_ready_timeout" in added
+          and "g_clear_handle_id(&slot->ready_timeout, g_source_remove);" in added)
+    check("the first view closing itself ends the tab: popups closed, every pointer to it cleared, cog's shell does "
+          "not drop it under the window", '"close", G_CALLBACK(on_first_view_close)' in added
+          and 'g_signal_stop_emission_by_name(view, "close")' in added and "s_views[0]->web_view = NULL;" in added
+          and 'g_object_set_data(G_OBJECT(view), "cog-view-on-show", NULL)' in added
+          and "COG_WL_PLATFORM(s_platform)->web_view = NULL;" in added and "g_application_quit" in added)
+    check("an address opened through cog's remote control closes the popups and loads in the tab's own view; back, "
+          "forward and reload act on the view on show", '"cog-close-page-views"' in added
+          and "close_page_views();" in added and added.count("view_on_show(launcher)") == 3)
+    check("views are told when they are hidden (document.visibilityState is the truth the reader uses)",
+          "wpe_view_backend_add_activity_state(slot->backend, wpe_view_activity_state_visible |" in added
+          and "wpe_view_backend_remove_activity_state(old->backend," in added)
+    check("a plain buffer while a view comes on show; back to the view shown last; DOM fullscreen only for the view "
+          "on show; a blank popup says its opener's site", "attach_blank_buffer(slot);" in added
+          and "s_views[j]->shown_seq > below->shown_seq" in added and "if (slot && slot != s_view_on_show)" in added
+          and '"%s (blank page)"' in added)
+
+
+def on_show_choice():
+    """Which page of a tab is on show: the one the engine says is visible first (a popup on top; its opener under it,
+    hidden, even when it reloaded later and has the newer stamp), then the one not hidden, then the newest."""
+    import importlib.util
+    sys.path[:0] = [os.path.join(OVERLAY, "lib"), os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
+    spec = importlib.util.spec_from_file_location(
+        "browser_app_choice", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+    hellos = {"opener": {"ok": True, "hidden": True, "shown": False, "stamp": 300},
+              "popup": {"ok": True, "hidden": False, "shown": True, "stamp": 200},
+              "back": {"ok": True, "hidden": True, "stamp": 100}}
+    app.page_keys = lambda tab: list(hellos)
+    app.ask = lambda p, req, timeout=None: hellos[p]
+    check("the page on show is the popup, though its opener reloaded under it later",
+          app.pages("t1")[0][0] == "popup", app.pages("t1"))
+    hellos["opener"] = {"ok": True, "hidden": False, "shown": True, "stamp": 400}
+    del hellos["popup"]
+    check("when the popup is gone the opener is on show again", app.pages("t1")[0][0] == "opener")
+    hellos.update(old={"ok": True, "hidden": False, "stamp": 500})
+    check("a page of an older extension (no 'shown') still counts by hidden and stamp",
+          app.pages("t1")[0][0] == "old")
 
 
 def hwtest_first_start():
@@ -578,10 +796,12 @@ def hwtest_first_start():
 def main():
     try:
         commands()
+        by_hand()
         chat = tools()
         sess = addresses(chat)
         tainted(chat, sess)
         downloads(chat)
+        on_show_choice()
         image()
     finally:
         close_all()

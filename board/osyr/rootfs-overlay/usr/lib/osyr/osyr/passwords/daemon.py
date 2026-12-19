@@ -381,11 +381,14 @@ def cert_helper_tab(pid):
     return None
 
 
+SITE_MAX = 100   # a longer name is refused, never shown cut (no window: nothing is sent)
+
+
 def cert_site(host, port):
     """The site that asks, as shown to the person: the host (as the engine connected to it), and the port when it
     is not 443. None when what came is not a host."""
     h = str(host or "").strip().lower()
-    if not h or len(h) > 253 or any(c not in HOST_CHARS for c in h):
+    if not h or len(h) > SITE_MAX or any(c not in HOST_CHARS for c in h):
         return None
     if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
         return None
@@ -393,13 +396,16 @@ def cert_site(host, port):
 
 
 def page_site(page):
-    """The site of the page the tab shows (only its host), or ""."""
+    """The site of the page the tab shows (only its host), or "". A name over SITE_MAX letters is never shown cut:
+    "-" (the window then says "a page of another site")."""
     try:
         import urllib.parse
         p = urllib.parse.urlsplit(str(page or "")[:4096])
         host = (p.hostname or "").lower()
     except ValueError:
         return ""
+    if host and len(host) > SITE_MAX:
+        return "-"
     return host if host and all(c in HOST_CHARS for c in host) else ""
 
 
@@ -434,10 +440,11 @@ def prompt_command(sock, size="72x14"):
     return [str(w).replace("{sock}", sock) for w in words]
 
 
-def ask_person(question):
+def ask_person(question, cancelled=lambda: False, said=None):
     """Shows the question in the vault's own window and waits for the person's key.
     question: {"action": "fill", "site": ..., "choices": [user, ...]}, or {"action": "certificate", "site",
-    "page", "choices": [label, ...], "expired": [label, ...]}. Returns the index chosen, or None."""
+    "page", "choices": [label, ...], "expired": [label, ...]}. Returns the index chosen, or None: also when
+    cancelled() turns true meanwhile (the vault locked), and then the window is closed."""
     d = runtime()
     token = secrets.token_hex(16)
     path = os.path.join(d, f"prompt-{secrets.token_hex(6)}.sock")
@@ -470,6 +477,8 @@ def ask_person(question):
             raise Refused("NO_SCREEN", "The vault's window did not open.")
         deadline = time.monotonic() + PROMPT_WAIT
         while time.monotonic() < deadline:
+            if cancelled():
+                return None
             if proc.poll() is not None:
                 note("prompt_failed", "closed")
                 return None
@@ -495,16 +504,27 @@ def ask_person(question):
                             shown[extra] = question[extra]
                     f.write(json.dumps(shown).encode("utf-8") + b"\n")
                     f.flush()
+                    import select
+                    while not select.select([conn], [], [], 0.5)[0]:
+                        if cancelled() or time.monotonic() > deadline:
+                            return None
                     answer = json.loads(f.readline(4096).decode("utf-8"))
                 except (OSError, ValueError, UnicodeDecodeError):
                     note("prompt_failed", "talk")
                     return None
                 key = answer.get("key") if isinstance(answer, dict) else None
+                if said is not None:
+                    said.append("answered")   # (the person pressed a key in the window: a letter, or Esc)
                 return letters.index(key) if key in letters else None
         note("prompt_failed", "timeout")
         return None
     finally:
         srv.close()
+        if proc is not None and proc.poll() is None:   # (still open: the question is over, close it)
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError:
+                pass
         for p in (path, marker):
             try:
                 os.unlink(p)
@@ -540,7 +560,7 @@ class Vault:
         note("lock", why)
 
     # --- requests ---
-    def answer(self, req, peer=None):
+    def answer(self, req, peer=None, early=None):
         """The answer to one request; peer: the pid at the other end of the socket (only `certificate` uses it)."""
         op = req.get("op") if isinstance(req, dict) else None
         if self.closed:
@@ -598,18 +618,16 @@ class Vault:
                 return self.fill(req)
             if op == "certificate-add":
                 from . import pkcs12
-                try:   # (the facts from the certificate itself, not from what the request says of it)
-                    facts = pkcs12.info(str(req.get("certificate") or ""))
+                try:   # (checked here again, and the facts from the certificate itself, not from the request)
+                    cert, chain = pkcs12.check_entry(req.get("certificate"), req.get("chain") or [], req.get("key"))
+                    facts = pkcs12.info(cert)
                 except (pkcs12.Pkcs12Error, ossl.Unavailable) as e:
                     raise vault.VaultError(getattr(e, "code", "BAD_ENTRY"), getattr(e, "hint", None))
-                c = vault.new_certificate(req.get("certificate"), req.get("chain") or [], req.get("key"), facts)
+                c = vault.new_certificate(cert, chain, req.get("key"), facts)
                 req = None
-
-                def put(content):
-                    vault.add_certificate(content, c)
-                    vault.note_certificates(content)
                 with self.lock:
-                    self.session.change(put)
+                    content = self.session.change(lambda content: (vault.add_certificate(content, c), content)[1])
+                vault.note_certificates(content)   # (after the vault was written, never before)
                 return {"ok": True, "certificate": vault.public_certificate(c)}
             if op == "certificates":
                 with self.lock:
@@ -619,14 +637,15 @@ class Vault:
                                                      vault.certificates(content)]}
             if op == "certificate-remove":
                 def drop_cert(content):
-                    gone = vault.remove_certificate(content, req.get("id"))
-                    vault.note_certificates(content)
-                    return gone
+                    after[0] = content
+                    return vault.remove_certificate(content, req.get("id"))
+                after = [None]
                 with self.lock:
                     gone = self.session.change(drop_cert)
+                vault.note_certificates(after[0])   # (after the vault was written)
                 return {"ok": True, "certificate": vault.public_certificate(gone)}
             if op == "certificate":
-                return self.certificate(req, peer)
+                return self.certificate(req, peer, early)
             if op == "lock":
                 return {"ok": True, "lock": True}
             return {"ok": False, "code": "BAD_REQUEST"}
@@ -635,10 +654,10 @@ class Vault:
         except Refused as e:
             return {"ok": False, "code": e.code, "hint": e.hint, "data": e.data}
 
-    def certificate(self, req, peer):
+    def certificate(self, req, peer, early=None):
         """A site asks the browser for the person's certificate: the person chooses in the vault's window."""
         try:
-            out = self._certificate(req, peer)
+            out = self._certificate(req, peer, early)
         except Refused as e:
             note("certificate_refused", e.code)
             raise
@@ -646,13 +665,17 @@ class Vault:
             note("certificate_refused", out.get("code"))
         return out
 
-    def _certificate(self, req, peer):
+    def _certificate(self, req, peer, early=None):
         tab = cert_helper_tab(peer)
         if tab is None:
             raise Refused("NOT_BROWSER", "Only the browser's engine asks for a certificate, when a site asks it.")
         site = cert_site(req.get("host"), req.get("port"))
         if site is None:
             raise Refused("BAD_REQUEST", "That is not a site.")
+        if early is not None and req.get("early") is True:
+            # The helper has been checked (its program and its parent, through /proc/PID/exe, which a process that
+            # is not dumpable hides): it may now make itself not dumpable before anything secret is sent to it
+            early({"asking": True})
         page = page_site(req.get("page"))
         with self.lock:
             content = self.session.load()
@@ -666,15 +689,19 @@ class Vault:
                   for c, p in zip(certs, shown) if p["state"] != "valid"]
         if not self.filling.acquire(timeout=PROMPT_WAIT + 10):
             raise Refused("BUSY", "The vault is asking the person something else.")
+        said = []
         try:
             choice = ask_person({"action": "certificate", "site": site, "page": page,
-                                 "choices": [cert_label(c) for c in usable], "expired": others})
+                                 "choices": [cert_label(c) for c in usable], "expired": others},
+                                cancelled=lambda: self.closed, said=said)
         finally:
             self.filling.release()
+        if self.closed:
+            return {"ok": False, "code": "CANCELLED"}   # (the vault locked while the person was asked: nothing)
         if not usable:
             return {"ok": False, "code": "CERTIFICATE_EXPIRED"}
-        if choice is None:
-            return {"ok": False, "code": "DECLINED"}
+        if choice is None:   # (Esc: the person's no; the window closed or left unanswered: not a no)
+            return {"ok": False, "code": "DECLINED" if said else "UNANSWERED"}
         chosen = usable[choice]
         pem = vault.certificate_pem(chosen)
         try:
@@ -801,7 +828,10 @@ def serve(v, srv):
                     req = json.loads(line.decode("utf-8"))
                 except (ValueError, UnicodeDecodeError):
                     req = None
-                out = v.answer(req, peer=pid) if isinstance(req, dict) else {"ok": False, "code": "BAD_REQUEST"}
+                def early(d):
+                    f.write(json.dumps(d).encode("utf-8") + b"\n")
+                    f.flush()
+                out = v.answer(req, peer=pid, early=early) if isinstance(req, dict) else {"ok": False, "code": "BAD_REQUEST"}
                 f.write(json.dumps(out, ensure_ascii=False).encode("utf-8") + b"\n")
                 f.flush()
                 if out.get("lock"):
@@ -853,7 +883,7 @@ def main():
     os.close(0)
     v = Vault(session)
     try:
-        session.load()
+        vault.note_certificates(session.load())   # (the marker follows the vault opened: a restored one too)
         d = runtime()
     except (vault.VaultError, OSError):
         session.close()
@@ -907,6 +937,10 @@ def main():
             except OSError:
                 v.close("gone")
     srv.close()
+    end = time.monotonic() + 3   # (a question open when it locked: it closes its window and answers "none")
+    while v.filling.locked() and time.monotonic() < end:
+        time.sleep(0.1)
+    time.sleep(0.3)
     try:
         if os.stat(path).st_ino == ino:
             os.unlink(path)

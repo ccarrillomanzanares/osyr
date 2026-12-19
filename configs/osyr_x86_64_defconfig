@@ -363,6 +363,17 @@ BR2_PACKAGE_WPEWEBKIT=y
 BR2_PACKAGE_WPEWEBKIT_SANDBOX=y
 BR2_PACKAGE_WPEWEBKIT_MULTIMEDIA=y
 BR2_PACKAGE_COG=y
+# Browser engine supports (19 Dec 2026; wpewebkit.mk turns each on when its package is there):
+# - WOFF2 web fonts: without it WebKit is built with -DUSE_WOFF2=OFF and a site's woff2 fonts are
+#   refused, so icon fonts show as empty boxes (seen on claude.ai). Brings brotli.
+# - AVIF images (-DUSE_AVIF=ON): libavif with the dav1d decoder (selected by libavif).
+# - JPEG XL images (-DUSE_JPEGXL=ON): libjxl; brings brotli and highway (lcms2 is already there).
+# Not here: spell checking (WPE WebKit 2.50 has no Enchant spell checker: TextCheckerEnchant is built
+# for the GTK port only) and the pages' speech synthesis (flite speaks English only; OSYR speaks 7
+# languages, with its own voices).
+BR2_PACKAGE_WOFF2=y
+BR2_PACKAGE_LIBAVIF=y
+BR2_PACKAGE_LIBJXL=y
 # HTTPS in the browser: without this libsoup has no TLS ("TLS support is not
 # available") and only http and file pages open. Brings glib-networking
 # (GIO TLS module) and gnutls, which uses /etc/ssl/certs/ca-certificates.crt.

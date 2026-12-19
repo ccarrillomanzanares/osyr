@@ -27,13 +27,33 @@ def plain(text, n=80):
     return "".join(c for c in str(text or "") if c.isprintable())[:n]
 
 
+HOST_SAFE = set("abcdefghijklmnopqrstuvwxyz0123456789.-:[]")   # (the daemon allows these only: punycode, IPs)
+WIDTH = 100                                                    # (the window is 104 columns)
+
+
+def whole(text, indent):
+    """A site's name shown whole, never cut: broken over as many lines as it needs."""
+    room = WIDTH - len(indent)
+    return [indent + text[i:i + room] for i in range(0, len(text), room)] or [indent]
+
+
 def show_certificate(question):
     """A site asks the browser for the person's digital certificate (TLS client authentication): which one to send,
-    or none. Default: none (Esc, any other key, the window closed, 60 seconds)."""
-    site, page = plain(question.get("site"), 120), plain(question.get("page"), 120)
-    lines = ["", "  OSYR — your digital certificate", "", f"  The site  {site}  asks you to identify yourself with",
-             "  your digital certificate" + (f" (the page open is on {page})." if page and page != site else "."), "",
-             "  Sending it tells this site who you are (the name and ID number in the certificate).", ""]
+    or none. Default: none (Esc, any other key, the window closed, 60 seconds). In this order, each name whole: the
+    site that asks (the server the engine connected to, with its port when not 443), then the page's site when it
+    is another one, with a warning."""
+    site = "".join(c for c in str(question.get("site") or "").lower() if c in HOST_SAFE)
+    page = "".join(c for c in str(question.get("page") or "").lower() if c in HOST_SAFE)
+    host = site.rsplit(":", 1)[0] if site.count(":") == 1 else site
+    lines = ["", "  OSYR — your digital certificate", "", "  This site asks you to identify yourself with your digital certificate:"]
+    lines += whole(site, "      ")
+    if page == "-":   # (a page whose name is too long to show whole: the daemon never sends it cut)
+        lines += ["", "  asked by a page of another site."]
+    elif page and page != host:
+        lines += ["", "  asked by a page of:"] + whole(page, "      ")
+    if page and page != host:
+        lines += ["  Careful: the site that asks is not the page you opened. Send it only if you expected this."]
+    lines += ["", "  Sending it tells this site who you are (the name and ID number in the certificate).", ""]
     for c in question.get("choices") or []:
         lines.append(f"    press  {c['key']}   to send  {plain(c['user'], 110)}")
     for e in question.get("expired") or []:

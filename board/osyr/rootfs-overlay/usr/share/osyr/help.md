@@ -674,8 +674,28 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
 - "what does this page say?", "summarise it", "find where it talks about prices", "follow the third link"
 - "back", "reload", "which tabs are open?", "close the second tab"
 - "write my address in the delivery field", "choose Spain in the country list", "press Next"
-- Super+O: type an address or what you want to search, and press Enter. The window has no address bar: use
-  Super+O again, or ask the assistant. A page that cannot open shows a notice. Super+1 goes back to the chat.
+- **Where you are.** The window's title bar (and its tab, when you have several) says the site first, then the
+  page's title, like "claude.ai | Sign in"; a page on plain `http://` says "(not secure)" right after the site. The
+  site is the real address's, never what the page claims: it always comes first (a very long one is cut at its
+  start, so its end, the part that names the site, stays), and the page's title keeps only letters, digits and
+  plain punctuation. A page with no web address says "(no site)". A page in full screen (a video, a game) hides the
+  title bar until you leave full screen (Esc).
+- **Keys in the browser window.** Alt+Left goes back, Alt+Right forward, F5 (or Ctrl+R) reloads, and **Ctrl+L**
+  shows a bar at the top with the site (and "(not secure)" when it is plain `http://`) and the whole address
+  under it, chosen: Enter opens it again, Tab copies it into the bar to change it. Type another address or words
+  and press Shift+Enter to open exactly what you typed in this tab (or Enter, when nothing in the list matches it),
+  or Esc to leave it. An address opened (by you or by the assistant) closes any sign-in window of the tab first. Super+O is the same bar from anywhere
+  (it opens in the browser's current tab). Ctrl+W closes the tab, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom. A page that
+  cannot open shows a notice. Super+1 goes back to the chat. What you do by hand is seen by the assistant at its next
+  read: it always reads the page now on show.
+- **Sign-in windows.** A window a site opens when you click, like "Continue with Google", shows on top in the same
+  tab, with its own site in the title bar; when it finishes it closes by itself and you are back on the site, signed
+  in. While it is up, the page under it is hidden, and the assistant reads and uses the sign-in window. Ctrl+W (or
+  closing the window) closes it and shows the page under it; a second Ctrl+W closes the tab. A site cannot open
+  windows you did not click for, nor more than 3 at a time; a link that opens a new window opens in the same
+  tab, as before; a form that sends its answers to a new window (some banks, card checks, public offices) opens it
+  on top, like a sign-in window. A page that closes its
+  own window closes the tab.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
   microphone.
 
@@ -763,12 +783,15 @@ type in a terminal (Super+Return):
   takes one out of the vault.
 
 **Using it.** Open the site and choose to sign in with a certificate. A window of the vault opens (if the vault is
-locked, it first asks for the master password): it names the site that asks and your certificate. Press the letter
-shown to send it, or Esc to send nothing. Sending it tells that site who you are (the name and ID number in the
-certificate), so say yes only to sites you meant to use. In that tab the answer counts for that site until the tab
-closes; a new tab asks again. A certificate that has expired is never sent: the window says so, and you import the
-new one. Only you can do any of this: the assistant cannot import, list or send a certificate, and never sees its
-key or its password.
+locked, it first asks for the master password): it names the site that asks, and the site of the page you are on if
+that is another one, with a warning. Press the letter shown to send your certificate, or Esc to send nothing. Sending
+it tells that site who you are (the name and ID number in the certificate), so say yes only to sites you meant to
+use. In that tab a yes counts for that site until the vault locks or the tab closes; then it asks again. After Esc
+it does not ask again in that tab; if you close the window without answering, it waits 10 minutes before asking
+again. A tab asks about 5 sites at most. A site whose own certificate this computer does not trust never gets yours,
+and you are not asked. A certificate that has expired is never sent: the window says so, and you import the new
+one. Only you can do any of this: the assistant cannot import, list or send a certificate, and never sees its key or
+its password.
 <!-- search: certificado digital certificat FNMT p12 pfx identify identificarse sede electrónica -->
 
 ## Installing programs and applications
