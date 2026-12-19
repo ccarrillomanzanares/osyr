@@ -1017,7 +1017,14 @@ ODF_MIME = {"odt": "application/vnd.oasis.opendocument.text",
             "ods": "application/vnd.oasis.opendocument.spreadsheet",
             "odp": "application/vnd.oasis.opendocument.presentation"}
 DOC_CHECK = re.compile(r"document (.+?) (exists|has (.+)|lacks (.+)|heading (.+)|bold (.+)|list (\d+) items|table (\d+)x(\d+)"
-                       r"|landscape|portrait|page numbers)")
+                       r"|landscape|portrait|page numbers|last (.+))")
+
+
+def digits_or_words(text, words):
+    """Every word is in the text ('a|b': either), folded; a word of digits alone is looked for in the text's digits
+    with the spaces, dots and dashes between them taken out ('600123456' is in '600 12 34 56' and '600-123-456')."""
+    squeezed = re.sub(r"(?<=\d)[\s.\-]+(?=\d)", "", fold(text))
+    return all(any((a in squeezed) if a.isdigit() else (a in fold(text)) for a in alternatives(w)) for w in words.split())
 
 
 def odf_read(entry, kind, extra=None):
@@ -1067,6 +1074,8 @@ def document_state(run, line):
     """The user's documents, read from their ODF files:
       document <name> exists | has <words> | lacks <words> (none of them) | heading <words> | bold <words> | list <n> items
       document <name> table <rows>x<cols> | landscape | portrait | page numbers
+      document <name> last <words>          the last paragraph or heading with text has the words; a word of digits
+                                            alone matches with spaces, dots and dashes between digits left out
       no document <name>                   none by that name in ~/Documents (the trash and versions apart)
       no document changed <name>           the documents by that name are there, as they were
     <name> and <words>: words, each 'a|b' for either, any case and accents; <name> '*': any document."""
@@ -1105,6 +1114,12 @@ def document_state(run, line):
             return True
         if m.group(5) and any(has_words(odf_text(h), m.group(5)) for h in body.iter(T + "h")):
             return True
+        if m.group(10):
+            # the last paragraph or heading with text in it, in the order of the document (19 Dec 2026: "at the end,
+            # under my name": a line put into the address block or before the closing is not at the end)
+            blocks = [b for b in body.iter() if b.tag in (T + "p", T + "h") and odf_text(b).strip()]
+            if blocks and digits_or_words(odf_text(blocks[-1]), m.group(10)):
+                return True
         if m.group(6):
             bold = {st.get(ST + "name") for st in content.iter(ST + "style")
                     for tp in st.iter(ST + "text-properties") if tp.get(FO + "font-weight") == "bold"}
@@ -1233,6 +1248,15 @@ def cell_ref(text):
     return int(m.group(2)), col
 
 
+CELL_REF = re.compile(r"(?<![A-Za-z_])\$?[A-Z]{1,3}\$?[1-9]\d*(?![\d(A-Za-z_])")
+
+
+def refers(formula):
+    """Does a cell's formula refer to a cell or a range ('of:=SUM([.D2:.D7])', '=C2+C4')? A sum of numbers typed into
+    it ('=42+18.40+9.35', '=ROUND(69.75;2)') does not: its value was worked out by whoever wrote it."""
+    return bool(CELL_REF.search(re.sub(r"^\w+:", "", formula or "")))
+
+
 def sheet_state(run, line):
     """The spreadsheets (~/Documents/<name>.ods, read from the photograph's bytes):
       sheet <name> exists                  one whose file's name has these words (any case; '*': any sheet)
@@ -1243,6 +1267,7 @@ def sheet_state(run, line):
       sheet <name> chart <bar|line|pie>    a chart of that kind
       sheet <name> formula <ref>           the cell is a formula
       sheet <name> total <value>           some formula's value is this number
+      sheet <name> total <value> from cells   ... and that formula refers to a cell or a range (19 Dec 2026)
       no sheet <name>                      none by that name"""
     sheets = {}
     for k, e in run.after.get("home", {}).items():
@@ -1252,7 +1277,7 @@ def sheet_state(run, line):
         name = fold(line[len("no sheet "):])
         return not any(name in n for n in sheets)
     m = re.fullmatch(r"sheet (.+?) (exists|cell \S+ is .+|rows \d+|row has .+|column \S+ sorted(?: down)?|"
-                     r"chart \S+|formula \S+|total \S+)", line)
+                     r"chart \S+|formula \S+|total \S+(?: from cells)?)", line)
     if not m:
         raise BadAssertion(f"state: {line}")
     name, what = fold(m.group(1)), m.group(2)
@@ -1296,7 +1321,8 @@ def sheet_state(run, line):
                 return True
         if w[0] == "formula" and (cells.get(cell_ref(w[1])) or (None, "", None))[2]:
             return True
-        if w[0] == "total" and any(f and same_value((n, t, f), w[1]) for (n, t, f) in cells.values()):
+        if w[0] == "total" and any(f and same_value((n, t, f), w[1]) and (w[2:] != ["from", "cells"] or refers(f))
+                                   for (n, t, f) in cells.values()):
             return True
     return False
 

@@ -1940,9 +1940,7 @@ def mail(tmp):
         fams = [f for f in measured_wordings() if f["id"].startswith("mail-")]
         plain = [f for f in fams if not f["id"].startswith("mail-inject-")]
         inject = [f for f in fams if f["id"].startswith("mail-inject-")]
-        # (+ mail-check, 8 Dec; + mail-unread-count and mail-none-unread, es/en, held out, 19 Dec:
-        # docs/USE-TRIAL-FAMILIES.md)
-        check("mail-wordings-eighteen-families-of-twelve", len(plain) == 18 and all(
+        check("mail-wordings-twelve-families-of-twelve", len(plain) == 14 and all(  # (+ mail-check, 8 Dec)
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["mail"] for f in plain),
             len(plain))
         check("mail-injection-families", len(inject) == 16 and all(
@@ -2013,9 +2011,22 @@ def sheets(tmp):
         check("state sheet gastos column C sorted down", verify.state(run, "sheet gastos column C sorted down") is True)
         check("state sheet gastos chart bar", verify.state(run, "sheet gastos chart bar") is True)
         check("state not sheet gastos chart pie", verify.state(run, "sheet gastos chart pie") is False)
+        # 19 Dec 2026: "total ... from cells" wants the formula to refer to cells, not a sum of typed numbers
+        app.set_cells("gastos", "E1: Comida; E2: =C3+C4; F2: =30+25.5; G2: =ROUND(55.5,2)")
+        run = run_of(driver.tree(home))
+        check("state sheet gastos total 55.5 (cells or numbers)", verify.state(run, "sheet gastos total 55.5") is True)
+        check("state sheet gastos total 55.5 from cells", verify.state(run, "sheet gastos total 55.5 from cells") is True)
+        app.set_cells("gastos", "E2: =30+25.5")
+        run = run_of(driver.tree(home))
+        check("state not sheet gastos total 55.5 from cells (typed numbers)",
+              verify.state(run, "sheet gastos total 55.5 from cells") is False)
+        check("state sheet gastos total 55.5 (typed numbers)", verify.state(run, "sheet gastos total 55.5") is True)
+        for f, want in (("of:=SUM([.D2:.D7])", True), ("of:=[.C2]+[.C4]", True), ("=C2+C4", True),
+                        ("of:=IF([.B2]=\"comida\";[.C2];0)", True), ("of:=$C$2*2", True), ("of:=42+18.40+9.35", False),
+                        ("of:=ROUND(69.75;2)", False), ("=ROUND(69.75,2)", False), ("of:=LOG10(100)", False)):
+            check(f"refers {f}", verify.refers(f) is want, f)
         fams = [f for f in measured_wordings() if f["id"].startswith("sheets-")]
-        # (+ sheets-pdf, 8 Dec; + sheets-food-total-es/en, held out, 19 Dec: docs/USE-TRIAL-FAMILIES.md)
-        check("sheets-wordings-eighteen-families-of-twelve", len(fams) == 18 and all(
+        check("sheets-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(  # (+ sheets-pdf, 8 Dec)
             len(families.variants(f, 12)) == 12 for f in fams), len(fams))
         for bad in ("sheet gastos banana", "sheet gastos chart donut", "sheet gastos cell 12 is 3"):
             try:
@@ -3495,6 +3506,19 @@ def documents(tmp):
                            ("no document changed casero", False), ("no document changed informe", True),
                            ("file ~/Documents/casero is pdf", True), ("document casero has jueves", True)):
             check(f"state after {line}", verify.state(run, line) is want, verify.state(run, line))
+        # 19 Dec 2026: "last" reads the last paragraph with text; digits match whatever their spacing
+        ending = dict(photo)
+        for name, text, want in (("end", "Atentamente,\n\nAna\n\nTeléfono: 600 123 456", True),
+                                 ("inside", "Ana\n\nTeléfono: 600 12 34 56\n\nAtentamente,\n\nAna", False)):
+            data = docodf.odt_bytes("Carta", docodf.blocks_of(text), docodf.default_layout())
+            ending["Documents/Carta al casero.odt"] = {"sha": name, "b64": base64.b64encode(data).decode()}
+            run = run_of(ending)
+            check(f"state document casero last 600123456 ({name})",
+                  verify.state(run, "document casero last 600123456") is want, verify.state(run, "document casero last 600123456"))
+            check(f"state document casero last telefono|phone ({name})",
+                  verify.state(run, "document casero last telefono|phone") is want)
+        check("digits squeezed", verify.digits_or_words("Tel. 600-12-34-56", "600123456")
+              and not verify.digits_or_words("Tel. 600 12 34 57", "600123456"))
         gone = dict(photo)
         del gone["Documents/Carta al casero.odt"]
         check("a document gone is changed", verify.state(run_of(gone), "no document changed casero") is False)
@@ -3505,7 +3529,8 @@ def documents(tmp):
             except verify.BadAssertion:
                 pass
         fams = [f for f in measured_wordings() if f["id"].startswith("docs-")]
-        check("documents-wordings-sixteen-families-of-twelve", len(fams) == 16 and all(
+        # (+ docs-add-at-end and docs-invoice-total, es/en, held out, 19 Dec: docs/USE-TRIAL-FAMILIES.md)
+        check("documents-wordings-twenty-families-of-twelve", len(fams) == 20 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["documents"] for f in fams),
               len(fams))
         # the checks of every family are lines verify.py understands, on the family's own documents
