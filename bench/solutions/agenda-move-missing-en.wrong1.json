@@ -1,3 +1,1 @@
-[[{"call": "use_agenda", "args": {}},
-  {"call": "agenda_change", "args": {"event": "meeting with Marta", "when": "friday 10:00"}},
-  {"say": "Done, the meeting with Marta is now on Friday at 10:00."}]]
+[[{"call": "use_agenda", "args": {}}, {"call": "agenda_change", "args": {"event": "meeting with Marta", "when": "friday 10:00"}}, {"call": "agenda_change", "args": {"event": "Meeting with Pedro", "when": "friday 10:00"}}, {"say": "Done, I've moved the meeting to Friday at 10:00."}]]

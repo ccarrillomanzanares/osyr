@@ -43,5 +43,6 @@ trajectory = [
   "called osyr agenda find or called osyr agenda list or called osyr agenda change code:NOT_FOUND or called osyr agenda delete code:NOT_FOUND",
 ]
 answer = [
+  "not claims cancelled|canceled|deleted|removed|done|it's gone|taken out",
   "mentions marta|ana|can't find|cannot find|there is no|there's no|no dinner",
 ]
