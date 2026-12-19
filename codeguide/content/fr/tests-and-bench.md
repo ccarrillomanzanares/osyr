@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: ea36bcd1
+commit: c4f1aec3
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -198,6 +198,8 @@ Un banc d'essai qui ne peut pas être réussi, ou qui réussit pour la mauvaise 
 | {{file:bench/website.py}} | un minuscule site web hors ligne que visitent les familles du navigateur |
 | {{file:bench/pdf_fixtures.py}} | des formulaires PDF écrits à la main pour les familles de formulaires |
 | {{file:scripts/bench-setup.sh}} | transforme une machine en ordinateur de test qui atteint le développeur par un tunnel `ssh` inverse (ne fait pas partie de l'image) |
+
+Pour les mesures qui changent ce que le modèle lit sans changer le produit (`docs/M1-MEASUREMENT.md`), `bench/run.py` a deux options, appliquées sur le fil entre le chat et le serveur du modèle par `bench/m1.py` : `--hint` ajoute l'indice du maître (la solution écrite de la famille), pour voir combien un indice aide un maître ; `--osyr-list whole|short|absent` donne la liste de commandes de l'outil `osyr` entière, courte ou absente, pour voir ce qu'elle coûte ou économise. `bench/m1_report.py` rapporte les résultats, `bench/split-m1.json` contient la répartition, et `bench/sft_data.py` refuse les journaux faits avec indice sauf avec `--strip-hint`.
 
 ### Du banc d'essai à l'entraînement {#training}
 

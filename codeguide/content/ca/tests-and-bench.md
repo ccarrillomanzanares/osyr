@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: ea36bcd1
+commit: c4f1aec3
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -198,6 +198,8 @@ Un benchmark que no es pot aprovar, o que aprova per la raó equivocada, no mesu
 | {{file:bench/website.py}} | un web petit fora de línia que visiten les famílies del navegador |
 | {{file:bench/pdf_fixtures.py}} | formularis PDF escrits a mà per a les famílies de formularis |
 | {{file:scripts/bench-setup.sh}} | converteix una màquina en un ordinador de proves que arriba al desenvolupador per un túnel `ssh` invers (no forma part de la imatge) |
+
+Per a mesuraments que canvien el que llegeix el model sense canviar el producte (`docs/M1-MEASUREMENT.md`), `bench/run.py` té dues opcions, aplicades al cable entre el xat i el servidor del model per `bench/m1.py`: `--hint` afegeix la pista del mestre (la solució escrita de la família), per veure quant ajuda una pista a un mestre; `--osyr-list whole|short|absent` dona la llista d'ordres de l'eina `osyr` sencera, curta o cap, per veure què costa o què estalvia la llista. `bench/m1_report.py` informa dels resultats, `bench/split-m1.json` guarda la divisió, i `bench/sft_data.py` rebutja registres fets amb pista tret que es doni `--strip-hint`.
 
 ### Del benchmark a l'entrenament {#training}
 

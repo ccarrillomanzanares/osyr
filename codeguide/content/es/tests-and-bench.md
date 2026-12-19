@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Pruebas, el arnés de QEMU y el benchmark
 short: Pruebas y benchmark
 summary: Cómo se comprueba OSYR: los conjuntos de pruebas nativos, las pruebas de la imagen en QEMU, el benchmark del asistente con familias de tareas y verificadores, y los datos hechos para el entrenamiento.
-commit: ea36bcd1
+commit: c4f1aec3
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -198,6 +198,8 @@ Un benchmark que no se puede aprobar, o que se aprueba por la razón equivocada,
 | {{file:bench/website.py}} | un pequeño sitio web sin conexión que visitan las familias del navegador |
 | {{file:bench/pdf_fixtures.py}} | formularios PDF escritos a mano para las familias de formularios |
 | {{file:scripts/bench-setup.sh}} | convierte una máquina en un ordenador de pruebas que llega al desarrollador por un túnel `ssh` inverso (no forma parte de la imagen) |
+
+Para mediciones que cambian lo que lee el modelo sin cambiar el producto (`docs/M1-MEASUREMENT.md`), `bench/run.py` tiene dos opciones, aplicadas en el cable entre el chat y el servidor del modelo por `bench/m1.py`: `--hint` añade la pista del maestro (la solución escrita de la familia), para ver cuánto ayuda una pista a un maestro; `--osyr-list whole|short|absent` da la lista de órdenes de la herramienta `osyr` entera, corta o ninguna, para ver qué cuesta o qué ahorra la lista. `bench/m1_report.py` informa de los resultados, `bench/split-m1.json` guarda la división, y `bench/sft_data.py` rechaza registros hechos con pista salvo que se dé `--strip-hint`.
 
 ### Del benchmark al entrenamiento {#training}
 
