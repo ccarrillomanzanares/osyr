@@ -1214,6 +1214,10 @@ kill $FBSRV 2>/dev/null; unset FALKEN_AUDIT
 # runs (a bind mount over the system's bundle, undone at the end). The vault is a test one (XDG_DATA_HOME=$CC/share).
 # What only the image shows: OSYR's cog with --client-certificate-helper, WebKit's sandbox on, the real vault process,
 # its real window (floating, Esc), and that the pages' sandboxed process does not see the vault's folder.
+# Nothing here waits without a limit: the script runs on the serial console, which is a terminal, so a command that
+# asks for a password there would wait for ever (19 Dec 2026: the section hung twice). Every osyr command runs with
+# `timeout` and without that terminal (cc: setsid, stdin /dev/null); the person's typing goes through cctty's own pty.
+cc() { timeout "${CCT:-60}" setsid -w "$@" </dev/null; }
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 CC=/tmp/bcc; rm -rf $CC; mkdir -p $CC/share; chmod 700 $CC
 ccssl() { (cd $CC && openssl "$@") >/dev/null 2>&1; }
@@ -1262,15 +1266,21 @@ q = json.loads(f.readline()); open(record, "a").write(json.dumps(q) + "\n")
 key = q["choices"][0]["key"] if open(answer).read().strip() == "first" and q["choices"] else None
 f.write(json.dumps({"key": key}).encode() + b"\n"); f.flush()
 PY
-# (answers each prompt that shows, in a terminal: what the person types; the answers in CCPAIRS, never in argv)
+# (answers each prompt that shows, in a pty of its own: what the person types; the answers in CCPAIRS, never in
+# argv. At most 90 s: then the program is killed and CCTTY-TIMEOUT is printed)
 cctty() { python3 - "$@" <<'PYEOF'
-import json, os, pty, sys, time
+import json, os, pty, select, signal, sys, time
 pairs, argv = json.loads(os.environ.pop("CCPAIRS")), sys.argv[1:]
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp(argv[0], argv)
-out, end = b"", time.time() + 120
+out, end, done = b"", time.time() + 90, False
 while time.time() < end:
+    if not select.select([fd], [], [], 1)[0]:
+        if os.waitpid(pid, os.WNOHANG)[0]:
+            done = True
+            break
+        continue
     try:
         b = os.read(fd, 1024)
     except OSError:
@@ -1280,19 +1290,31 @@ while time.time() < end:
     out += b
     while pairs and pairs[0][0].encode() in out[-300:]:
         time.sleep(0.1); os.write(fd, pairs.pop(0)[1].encode() + b"\n"); out += b"<<>>"
-os.waitpid(pid, 0)
+if not done:
+    if time.time() >= end:
+        out += b"\nCCTTY-TIMEOUT\n"
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
 sys.stdout.write(out.decode(errors="replace"))
 PYEOF
 }
-cat /etc/ssl/certs/ca-certificates.crt $CC/ca.pem > $CC/bundle.crt && S mount --bind $CC/bundle.crt /etc/ssl/certs/ca-certificates.crt
+cat /etc/ssl/certs/ca-certificates.crt $CC/ca.pem > $CC/bundle.crt
+echo "$PW" | timeout 30 sudo -S -p "" mount --bind $CC/bundle.crt /etc/ssl/certs/ca-certificates.crt \
+    && pass bcc-trust-test-authority || fail bcc-trust-test-authority "the bind mount (sudo) failed"
 python3 $CC/server.py required 8771 $CC/required.jsonl $CC & CCS1=$!
 python3 $CC/server.py optional 8772 $CC/optional.jsonl $CC & CCS2=$!
 sleep 1
 export XDG_DATA_HOME=$CC/share
 CCM="vm master password 9"
-cog --help-all 2>&1 | grep -q -- --client-certificate-helper && pass bcc-cog-option || fail bcc-cog-option "cog without the patch 0002 (make cog-dirclean)"
+cc cog --help-all 2>&1 | grep -q -- --client-certificate-helper && pass bcc-cog-option || fail bcc-cog-option "cog without the patch 0002 (make cog-dirclean)"
 [ -x /usr/lib/osyr/osyr-vault-cert ] && pass bcc-helper-installed || fail bcc-helper-installed "no /usr/lib/osyr/osyr-vault-cert"
-[ "$(osyr passwords certificate import $CC/me.p12 --json | jcode)" = USER_ONLY ] && pass bcc-import-person-only || fail bcc-import-person-only "the assistant's way imported"
+[ "$(cc osyr passwords certificate import $CC/me.p12 --json | jcode)" = USER_ONLY ] && pass bcc-import-person-only || fail bcc-import-person-only "the assistant's way imported"
 r=$(CCPAIRS='[["file'"'"'s password", "not it"]]' cctty osyr passwords certificate import $CC/me.p12)
 echo "$r" | grep -q "not the certificate file's password" && pass bcc-wrong-password || fail bcc-wrong-password "$(echo "$r" | tail -c 200)"
 r=$(CCPAIRS="[[\"file's password\", \"vm-p12-pw-41\"], [\"New master password\", \"$CCM\"], [\"same again\", \"$CCM\"]]" cctty osyr passwords certificate import $CC/me.p12)
@@ -1302,13 +1324,16 @@ echo "$r" | grep -q "Imported: VM TEST PERSON" && [ -f $CC/share/osyr/passwords/
 echo first > $CC/answer
 r=$(OSYR_TEST_PASSWORDS_PROMPT="[\"python3\", \"$CC/prompt_fake.py\", \"{sock}\", \"$CC/asked.jsonl\", \"$CC/answer\"]" \
     CCPAIRS="[[\"Master password\", \"$CCM\"]]" cctty osyr passwords unlock)
-r=$(osyr browser open https://127.0.0.1:8771/yes --json 2>&1)
-[ "$(echo "$r" | wj 'd["data"]["title"]')" = "hello VM TEST PERSON - 99999999R" ] && grep -q '"/yes", "cn": "VM TEST PERSON' $CC/required.jsonl \
+r=$(cc osyr browser open https://127.0.0.1:8771/yes --json 2>&1)
+# (without KVM the page can come after open answers, PAGE_NOT_READY: read again, at most 60 s)
+i=0; while [ $i -lt 30 ] && ! echo "$r" | grep -q '"title": "hello VM TEST PERSON'; do
+    sleep 2; i=$((i+1)); r=$(cc osyr browser read --json 2>&1); done
+[ "$(echo "$r" | wj 'd["data"].get("title")' 2>/dev/null)" = "hello VM TEST PERSON - 99999999R" ] && grep -q '"/yes", "cn": "VM TEST PERSON' $CC/required.jsonl \
     && pass bcc-yes-sends-certificate || fail bcc-yes-sends-certificate "$(echo "$r" | tail -c 300) $(cat $CC/required.jsonl 2>&1 | tail -2)"
 grep -q '"site": "127.0.0.1:8771"' $CC/asked.jsonl && ! grep -q PRIVATE $CC/asked.jsonl && pass bcc-window-names-site \
     || fail bcc-window-names-site "$(tail -c 300 $CC/asked.jsonl 2>&1)"
 n=$(wc -l < $CC/asked.jsonl)
-osyr browser reload --json >/dev/null 2>&1; sleep 3
+cc osyr browser reload --json >/dev/null 2>&1; sleep 3
 [ "$(wc -l < $CC/asked.jsonl)" = "$n" ] && [ "$(grep -c '"cn": "VM TEST PERSON' $CC/required.jsonl)" -ge 2 ] && pass bcc-once-per-site-per-tab \
     || fail bcc-once-per-site-per-tab "asked $(wc -l < $CC/asked.jsonl) times; $(tail -c 200 $CC/required.jsonl)"
 # Which process touches the key: the pages' process (in bubblewrap) does not see the vault's folder; the network
@@ -1321,48 +1346,50 @@ pgrep -af 'bwrap.*WPEWebProcess' >/dev/null && pass bcc-page-process-sandboxed |
 kf=$(sed -n 5p $CC/me.key)
 ccwhere="$HOME/.local/state $HOME/.cache $HOME/.local/share/falken $CC/share /run/user/$(id -u)"
 ! grep -rqsF -- "$kf" $ccwhere && pass bcc-key-never-written || fail bcc-key-never-written "$(grep -rlsF -- "$kf" $ccwhere | head -3)"
-pgrep -f osyr-vault-cert >/dev/null && fail bcc-helper-ends "$(pgrep -af osyr-vault-cert)" || pass bcc-helper-ends
+# (the helper's own process: cog's command line names it too, in --client-certificate-helper=)
+cch=$(pgrep -af osyr-vault-cert | grep -v -- --client-certificate-helper=)
+[ -z "$cch" ] && pass bcc-helper-ends || fail bcc-helper-ends "$cch"
 # A server whose own certificate is not trusted asks for one: no window (the helper checks the server first), nothing
 python3 $CC/server.py required 8773 $CC/self.jsonl $CC self & CCS3=$!
 sleep 1; n=$(wc -l < $CC/asked.jsonl)
-osyr browser open https://127.0.0.1:8773/self --json >/dev/null 2>&1; sleep 6
+cc osyr browser open https://127.0.0.1:8773/self --json >/dev/null 2>&1; sleep 6
 [ "$(wc -l < $CC/asked.jsonl)" = "$n" ] && [ ! -s $CC/self.jsonl ] \
     && grep -q '"UNTRUSTED_SERVER"' "$HOME/.local/state/osyr/passwords.log" && pass bcc-untrusted-server-not-asked \
     || fail bcc-untrusted-server-not-asked "asked $(wc -l < $CC/asked.jsonl) (was $n); $(cat $CC/self.jsonl 2>&1 | head -c 200)"
 kill $CCS3 2>/dev/null
-osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
+cc osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
 # The vault locks: the tab that had the yes does not send it again without asking (the vault's window opens)
-osyr browser open https://127.0.0.1:8771/again --json >/dev/null 2>&1; sleep 2
+cc osyr browser open https://127.0.0.1:8771/again --json >/dev/null 2>&1; sleep 2
 c1=$(grep -c '"cn": "VM TEST PERSON' $CC/required.jsonl)
-osyr passwords lock >/dev/null 2>&1; sleep 1
-(osyr browser reload --json >/dev/null 2>&1 &)
-i=0; while [ $i -lt 20 ] && ! swaymsg -t get_tree | grep -q '"app_id": "falken-passwords"'; do sleep 1; i=$((i+1)); done
+cc osyr passwords lock >/dev/null 2>&1; sleep 1
+(cc osyr browser reload --json >/dev/null 2>&1 &)
+i=0; while [ $i -lt 20 ] && ! timeout 10 swaymsg -t get_tree | grep -q '"app_id": "falken-passwords"'; do sleep 1; i=$((i+1)); done
 asked_again=$i
-sleep 1; wtype -k Escape; sleep 4
+sleep 1; timeout 10 wtype -k Escape; sleep 4
 [ "$asked_again" -lt 20 ] && [ "$(grep -c '"cn": "VM TEST PERSON' $CC/required.jsonl)" = "$c1" ] \
     && pass bcc-lock-forgets-yes || fail bcc-lock-forgets-yes "window after ${asked_again}s; $(tail -c 300 $CC/required.jsonl)"
-osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
+cc osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
 # The real window of the vault: floating, it names the site; Esc sends nothing and the page that only allows a
 # certificate loads without one
-osyr passwords lock >/dev/null 2>&1
+cc osyr passwords lock >/dev/null 2>&1
 CCPAIRS="[[\"Master password\", \"$CCM\"]]" cctty osyr passwords unlock >/dev/null
-(osyr browser open https://127.0.0.1:8772/esc --json > $CC/esc.json 2>&1 &)
-i=0; while [ $i -lt 40 ] && ! swaymsg -t get_tree | grep -q '"app_id": "falken-passwords"'; do sleep 1; i=$((i+1)); done
-swaymsg -t get_tree | python3 -c 'import json,sys
+(cc osyr browser open https://127.0.0.1:8772/esc --json > $CC/esc.json 2>&1 &)
+i=0; while [ $i -lt 40 ] && ! timeout 10 swaymsg -t get_tree | grep -q '"app_id": "falken-passwords"'; do sleep 1; i=$((i+1)); done
+timeout 10 swaymsg -t get_tree | python3 -c 'import json,sys
 def walk(n, fl=False):
     if n.get("app_id") == "falken-passwords": print("floating" if fl else "tiled")
     for c in n.get("nodes", []): walk(c, fl)
     for c in n.get("floating_nodes", []): walk(c, True)
-walk(json.load(sys.stdin))' | grep -qx floating && pass bcc-real-window-floats || fail bcc-real-window-floats "$(swaymsg -t get_tree | grep -o '"app_id": "[^"]*"' | tr '\n' ' ')"
-sleep 1; wtype -k Escape; sleep 4
+walk(json.load(sys.stdin))' | grep -qx floating && pass bcc-real-window-floats || fail bcc-real-window-floats "$(timeout 10 swaymsg -t get_tree | grep -o '"app_id": "[^"]*"' | tr '\n' ' ')"
+sleep 1; timeout 10 wtype -k Escape; sleep 4
 grep -q '"/esc", "cn": null' $CC/optional.jsonl && pass bcc-esc-sends-nothing || fail bcc-esc-sends-nothing "$(cat $CC/esc.json | tail -c 200) $(cat $CC/optional.jsonl 2>&1)"
-osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
-osyr passwords lock >/dev/null 2>&1
+cc osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
+cc osyr passwords lock >/dev/null 2>&1
 grep -q '"event": "certificate"' "$HOME/.local/state/osyr/passwords.log" && ! grep -q "VM TEST PERSON\|127.0.0.1" "$HOME/.local/state/osyr/passwords.log" \
     && pass bcc-log-fixed-words || fail bcc-log-fixed-words "$(tail -3 "$HOME/.local/state/osyr/passwords.log" 2>&1)"
 unset XDG_DATA_HOME
 kill $CCS1 $CCS2 2>/dev/null
-S umount /etc/ssl/certs/ca-certificates.crt
+echo "$PW" | timeout 30 sudo -S -p "" umount /etc/ssl/certs/ca-certificates.crt
 grep -q "OSYR VM Test" /etc/ssl/certs/ca-certificates.crt 2>/dev/null && fail bcc-trust-restored "the test authority is still trusted" || pass bcc-trust-restored
 rm -rf $CC
 

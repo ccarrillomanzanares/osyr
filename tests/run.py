@@ -55,7 +55,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import procguard  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "build", "output")
+# (OSYR_TEST_OUT: another tree's Buildroot output, to test its image with this tree's checks; results stay here)
+OUT = os.environ.get("OSYR_TEST_OUT") or os.path.join(ROOT, "build", "output")
 TARGET = os.path.join(OUT, "target")
 IMAGE = os.path.join(OUT, "images", "osyr.img")
 # The vm phase's disk: the image on a device of this size, like a USB stick (osyr-growroot grows into it)
@@ -646,11 +647,14 @@ def resample_16k(src, dst):
 # --- VM phase ----------------------------------------------------------------------------
 
 class Serial:
-    def __init__(self, path):
+    def __init__(self, path, transcript=None):
+        """transcript: a file that gets everything the serial console says, as it comes (a hang shows where it
+        stopped: build/test-results/vm-serial.txt)."""
         self.s = socket.socket(socket.AF_UNIX)
         self.s.connect(path)
         self.s.settimeout(1)
         self.buf = b""
+        self.log = open(transcript, "ab", buffering=0) if transcript else None
 
     def wait(self, pat, seconds):
         end = time.time() + seconds
@@ -659,6 +663,8 @@ class Serial:
                 d = self.s.recv(65536)
                 if d:
                     self.buf += d
+                    if self.log:
+                        self.log.write(d)
             except socket.timeout:
                 pass
             if re.search(pat, self.buf):
@@ -793,7 +799,8 @@ def serve_repo(tmp):
     g = ["git", "-C", work, "-c", "user.name=test", "-c", "user.email=test@osyr"]
     subprocess.run(g + ["add", "-A"], check=True)
     subprocess.run(g + ["commit", "-qm", "test update"], check=True)
-    subprocess.run(g + ["push", "-q", "origin", "HEAD:main"], check=True)
+    # (forced: the clone's main may be another branch than the one checked out here, e.g. in a worktree)
+    subprocess.run(g + ["push", "-q", "-f", "origin", "HEAD:main"], check=True)
     subprocess.run(["git", "-C", repo, "update-server-info"], check=True)
     open(f"{tmp}/www/vm-checks.sh", "w").write(vm_script())
 
@@ -872,7 +879,8 @@ def vm():
                                 stdout=subprocess.DEVNULL, stderr=open(f"{RESULTS}/qemu.log", "w"))
         procs.append(qemu)
         time.sleep(2)
-        s = Serial(ser)
+        open(f"{RESULTS}/vm-serial.txt", "wb").close()
+        s = Serial(ser, f"{RESULTS}/vm-serial.txt")
         # (without KVM 600 s ran out on a loaded VPS, 15 Dec 2026: 900)
         end = time.time() + (600 if kvm else 900)
         while not s.wait(rb"login: $", 15):
