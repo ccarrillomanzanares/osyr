@@ -8,6 +8,16 @@
 # Enter opens the address again, Tab copies it into the input to edit, Shift+Enter opens exactly what was typed.
 # What is typed opens in that tab. A page cannot reach this.
 MENU="${OSYR_MENU:-/usr/lib/osyr/osyr-menu}"   # (the tests point it at a stand-in)
+# From Ctrl+L this runs in the engine's environment, whose XDG_DATA_HOME and XDG_CACHE_HOME are the browser profile's
+# (browser_app.start_tab): the person's come back (FALKEN_BROWSER_HOME_* when the application kept them, else the
+# session's defaults), or `osyr browser open` would keep its history and start tabs in another profile.
+if [ -n "${FALKEN_BROWSER_TAB+x}" ]; then
+    if [ -n "${FALKEN_BROWSER_HOME_XDG_DATA_HOME:-}" ]; then export XDG_DATA_HOME="$FALKEN_BROWSER_HOME_XDG_DATA_HOME"
+    else unset XDG_DATA_HOME; fi
+    if [ -n "${FALKEN_BROWSER_HOME_XDG_CACHE_HOME:-}" ]; then export XDG_CACHE_HOME="$FALKEN_BROWSER_HOME_XDG_CACHE_HOME"
+    else unset XDG_CACHE_HOME; fi
+    unset FALKEN_BROWSER_TAB FALKEN_BROWSER_HOME_XDG_DATA_HOME FALKEN_BROWSER_HOME_XDG_CACHE_HOME
+fi
 label="Open or search:"
 case "${OSYR_WEB_TAB:-}" in
 falken-browser.t[0-9]*)
