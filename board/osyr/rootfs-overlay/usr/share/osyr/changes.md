@@ -14,6 +14,10 @@
 - The mail account window (`/mail account`) closes when you press Enter. It used to stay open with nothing to do.
 - The start screen is drawn again when the window changes size before your first message, and it reads its cards again, so a mail account saved meanwhile shows.
 - Asked to fill in a PDF form, the assistant no longer writes a new document and says the form is filled: reading or finding a PDF with boxes to fill in now says to use `osyr pdf form fields` and `osyr pdf form fill`.
+- The mail account questions (`/mail account`) are now in your language, in the seven languages, and accept your language's letter for yes. They were in English only.
+- A document made from a note starts with the note's title.
+- Documents and Notes: when a change leaves almost none of the words a part had, the assistant is told so, with how to undo it, so that it notices when it has written over the wrong part of a letter. A new document also gives it the number of each part.
+- Sheets: asked for a total of only some rows (what SUMIF does elsewhere), the assistant is told how to get it with the functions the sheet has (a column of IF and a SUM), and that a total comes from a formula of the sheet, not from its own arithmetic.
 
 ## v0.64.0 — 2026-12-18
 ### changes

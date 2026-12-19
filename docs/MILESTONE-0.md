@@ -3437,4 +3437,6 @@ commit of v0.64.0 (9897cddd) and main.
 - **Fixes from the 0.64.0 laptop test** (branch `welcome-fix`): the mail account window closes on Enter
   (`held_command`), the start screen is drawn again on a resize at the first prompt and reads its cards again;
   the PDF form hint (`documents_app.pdf_is_form`, one 20 s budget per request) sends a model to `osyr pdf form`.
-- **Not in this section yet**: branch `use-fix`, added by the coordinator after its merge.
+- **Fixes from the people-like use trial** (branch `use-fix`, section above): the mail account dialog in the seven
+  languages, a document made from a note starts with its title, the "almost none of the old words are left" hint in
+  Documents and Notes, part numbers in `documents.new`, and how to add up only some rows in Sheets.
