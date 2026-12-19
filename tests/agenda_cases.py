@@ -369,7 +369,8 @@ def days_in_words():
     start = datetime(2026, 12, 14, 9, 0)
     for text, want in (("december", "20261231"), ("diciembre de 2027", "20271231"), ("February 2027", "20270228"),
                        ("febrer", "20270228"), ("f\u00e9vrier 2028", "20280229"), ("dezember", "20261231"),
-                       ("2027-03-05", "20270305"), ("31 december", "20261231")):
+                       ("d'abril", "20270430"), ("d\u2019agost", "20270831"), ("dell'aprile 2027", "20270430"),
+                       ("d'ao\u00fbt", "20270831"), ("2027-03-05", "20270305"), ("31 december", "20261231")):
         try:
             got = mod.until_value(text, start, True, t0)
         except ValueError as e:

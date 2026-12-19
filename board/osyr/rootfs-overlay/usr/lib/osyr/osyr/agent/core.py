@@ -2186,9 +2186,12 @@ class Agent:
                 sess.repeats += 1
                 self.ui.say(f"{D}[{call['name']}: same result as before]{R}")
                 self.trace("tool", tool=call["name"], code="REPEATED")
+                stub = self.apps.stubs.get(call["name"])
+                if stub and self.apps.form == "fixed" and stub not in getattr(sess, "listed", set()):
+                    return out  # (the listing was forgotten from the chat: the model gets it again, not a pointer to it)
                 return json.dumps({"ok": False, "code": "REPEATED", "data": {},
                                    "hint": self.repeated_hint(getattr(sess, "result", None),
-                                                              self.apps.stubs.get(call["name"]), self.apps.form)})
+                                                              stub, self.apps.form)})
             seen[key] = same
         return self.hop_notice(call["name"], args, self.give_up_after(call["name"], args, out, sess), sess)
 
@@ -2252,11 +2255,13 @@ class Agent:
                         f"one the user's request needs with {APP_CALL} (tool: its name, args: its arguments).")
             return (f"Nothing was done: the tools of {app} are already in your tool list. Do not call use_{app} "
                     f"again. Call the one the user's request needs.")
-        if isinstance(res, dict) and (res.get("ok") is False or res.get("code") in ("BAD_ARGS", "USAGE")) \
-                and res.get("hint"):
+        if isinstance(res, dict) and res.get("code") in ("BAD_ARGS", "USAGE") and res.get("hint"):
             return ("You made this same call again and it failed the same way: " + clip(str(res["hint"]), 300)
                     + " Change the call as that says (add or correct that argument) and call again; "
                       "repeating it unchanged cannot work.")
+        if isinstance(res, dict) and res.get("ok") is False and res.get("hint"):
+            return ("You made this same call again and it failed the same way: " + clip(str(res["hint"]), 300)
+                    + " Repeating it unchanged cannot work: do what that says.")
         return ("You already made this call in this turn and the result is the same (it is above). Do not make it "
                 "again: answer the user with what you have, or try something different.")
 

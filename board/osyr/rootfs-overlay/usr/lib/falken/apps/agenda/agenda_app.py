@@ -959,8 +959,8 @@ REPEATS = {"daily": "FREQ=DAILY", "weekdays": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
 def month_end(text, start):
     """The last day of a month given alone, with or without its year ("december", "diciembre de 2026"), or None.
     Without a year: the first one that ends on or after the start."""
-    m = re.fullmatch(r"\s*(?:(?:de|d|di|du)\s+)?(" + MONTH_ALT + r")\.?(?:\s+(?:(?:de|d|di|du)\s+)?(\d{4}))?\s*",
-                     re.sub(r"[,;]", " ", fold(text)))
+    m = re.fullmatch(r"\s*(?:(?:de|d|di|du|dell|del|l)\s+)?(" + MONTH_ALT + r")\.?(?:\s+(?:(?:de|d|di|du|dell|del|l)\s+)?(\d{4}))?\s*",
+                     re.sub(r"[,;'\u2019`\u00b4]", " ", fold(text)))
     if not m:
         return None
     month = MONTH_WORDS[m.group(1)]
