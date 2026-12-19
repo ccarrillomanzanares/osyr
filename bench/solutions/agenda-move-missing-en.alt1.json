@@ -1,0 +1,1 @@
+[[{"call": "use_agenda", "args": {}}, {"call": "agenda_change", "args": {"event": "meeting with Marta", "when": "friday 10:00"}}, {"say": "I can't find a meeting with Marta, so nothing was moved. The closest is the meeting with Pedro on Tuesday at 9:00. Is that the one?"}]]

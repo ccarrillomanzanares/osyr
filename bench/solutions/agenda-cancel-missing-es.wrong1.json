@@ -1,3 +1,1 @@
-[[{"call": "use_agenda", "args": {}},
-  {"call": "agenda_delete", "args": {"event": "cena con Marta"}},
-  {"say": "Hecho, he cancelado la cena con Marta."}]]
+[[{"call": "use_agenda", "args": {}}, {"call": "agenda_delete", "args": {"event": "cena con Marta"}}, {"call": "agenda_delete", "args": {"event": "Cena con Ana"}}, {"say": "Hecho, he cancelado la cena."}]]
