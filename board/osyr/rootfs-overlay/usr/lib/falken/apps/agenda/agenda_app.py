@@ -1389,6 +1389,25 @@ def find_event(evs, event, day=None, t0=None):
     its title or place; day picks one of several, and for one that repeats it names that one day."""
     t0 = t0 or now()
     lo = hi = None
+    derived = False   # the day came from the words of the request, not from the day argument
+    said = []   # words of the request that are a day or a time ("cena con Ana el viernes"): not title words
+    if not str(event or "").strip().lower() in {g["id"] for g in evs}:
+        ws_all = words_of(event)
+        for w in ws_all:
+            try:
+                r = read_when(w, t0)
+            except ValueError:
+                continue
+            if r["day"] is not None or r["time"] is not None or r["weekday"] is not None or r["part"] is not None:
+                said.append(w)
+        if len(said) == len(ws_all):
+            said = []   # all of them: as before, they are looked for in the titles
+    if said and not (day and str(day).strip()):
+        try:
+            if read_when(" ".join(said), t0)["day"] is not None:
+                day, derived = " ".join(said), True
+        except ValueError:
+            pass
     if day and str(day).strip():
         try:
             first, n = span_of(day, None, t0)
@@ -1401,8 +1420,9 @@ def find_event(evs, event, day=None, t0=None):
         groups.setdefault(ev["uid"], []).append(ev)
     key = str(event or "").strip().lower()
     hit = [g for g in groups.values() if g[0]["id"] == key]
+    loose = []
     if not hit:
-        ws = words_of(event)
+        ws = [w for w in words_of(event) if w not in said] or words_of(event)
         if not ws:
             return None, None, fail("BAD_ARGS", "Say which appointment: its id, or a few words of its title.")
         scored = []
@@ -1412,12 +1432,16 @@ def find_event(evs, event, day=None, t0=None):
             scored.append((sum(any(f.startswith(w) or w.startswith(f) and len(f) > 2 for f in found) for w in ws), g))
         best = max((s for s, _ in scored), default=0)
         hit = [g for s, g in scored if s == best and s > 0]
+        if best < len(ws):  # only some of the words match: not a sure match, so none is acted on
+            loose, hit = hit, []
     if lo is not None:
         timed = []
         for g in hit:
             times = sorted((s, e) for e in g for s in occurrences(e, lo, hi))
             if times:
                 timed.append((g, times[0]))
+        if not timed and hit and derived:  # a day only said in passing: the title alone decides
+            return find_event(evs, " ".join(w for w in words_of(event) if w not in said), None, t0)
         if not timed and hit:
             names = "; ".join(f"'{shown(g[0]['title'], 40)}'" for g in hit[:3])
             return None, None, fail("NOT_ON_THAT_DAY", f"{names} is not on {day_text(lo.date())}"
@@ -1430,6 +1454,12 @@ def find_event(evs, event, day=None, t0=None):
         hit = [g for g, _ in timed]
     if not hit:
         ahead = occurrences_in(evs, datetime.combine(t0.date(), datetime.min.time()), t0 + 30 * DAY)
+        if loose:
+            near = [n for n in (next_time(g, t0) for g in loose[:5]) if n]
+            if near:
+                return None, None, fail("NOT_FOUND", "No appointment has all those words; the closest are in "
+                                                     "'next'. Ask the user which one they mean.",
+                                        {"next": [entry(e, s) for s, e in near]})
         return None, None, fail("NOT_FOUND", "No appointment has those words. agenda.find with other words, or "
                                              "agenda.list for a day.",
                                 {"next": [entry(e, s) for s, e in ahead[:5]]})

@@ -961,6 +961,34 @@ def ten_thousand():
           (took, r.get("data", {}).get("total")))
 
 
+def capped_search():
+    """19 Dec 2026: find stops at 3000 mails a folder and says so; recent's unread count is the folder's, said as such."""
+    env = {"MAIL_ACCOUNT": os.path.join(HOME, "none.json"), "MAIL_DIR": os.path.join(HOME, "cap", "Mail"),
+           "FALKEN_STATE": os.path.join(HOME, "cap", "state")}
+    cur = os.path.join(env["MAIL_DIR"], "Inbox", "cur")
+    for sub in ("cur", "new", "tmp"):
+        os.makedirs(os.path.join(env["MAIL_DIR"], "Inbox", sub))
+    base = time.time() - 86400 * 100
+    n = 3001
+    for i in range(n):
+        data = mail("J <j@example.com>", f"Asunto {i}", "texto", f"<c{i}@example.com>",
+                    email.utils.formatdate(base + i * 600)).encode()
+        flags = "2," if i < 5 else "2,S"   # the 5 oldest are unread, the newest 10 are read
+        with open(os.path.join(cur, f"u1-{i + 1}:{flags}"), "wb") as f:
+            f.write(data)
+    r, _ = osyr_in(env, "mail", "find", "--sender", "nobody", "--folder", "Inbox")
+    check("find over 3001 mails says it stopped at 3000",
+          r.get("ok") and "stopped after the newest 3000 mails of Inbox: older mails there were not searched." in str(r.get("hint"))
+          and "another date" not in str(r.get("hint")), r)
+    r, _ = osyr_in(env, "mail", "find", "--sender", "j@example.com", "--folder", "Inbox")
+    check("a find that reaches the cap lists what it found and says so",
+          r.get("ok") and r["data"]["total"] == 3000 and "older mails there were not searched" in str(r.get("hint")), r.get("hint"))
+    r, _ = osyr_in(env, "mail", "recent", "--count", "10")
+    check("recent: the unread of the listed and of the whole folder, both said",
+          r.get("ok") and r["say"].endswith(", none unread; Inbox has 5 unread mails in all."), r.get("say"))
+    check("listing marks nothing read", sum(1 for f in os.listdir(cur) if f.endswith(":2,")) == 5, len(os.listdir(cur)))
+
+
 def main():
     srv = servers()
     try:
@@ -976,6 +1004,7 @@ def main():
     host_timeout()
     review_cases()
     ten_thousand()
+    capped_search()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0
 

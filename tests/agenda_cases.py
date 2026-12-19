@@ -383,10 +383,97 @@ def days_in_words():
     check("an end that is no day is still refused", "could not read" in got or "is not a day" in got, got)
 
 
+def naming():
+    """Found by the words of the title, only when all of them match (19 Dec 2026: any one word used to be enough,
+    and 'dinner with Ana' changed 'dinner with the neighbours')."""
+    env = dict(os.environ, PYTHONPATH=LIB, AGENDA_NOW="2026-12-06 11:30")
+
+    def osyr(*args):
+        p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *args, "--json"], capture_output=True, text=True,
+                           timeout=60, env=env)
+        try:
+            return json.loads(p.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"ok": False, "code": "NO_JSON", "data": {"out": p.stdout[-300:], "err": p.stderr[-300:]}}
+
+    calendar(("n1", "Dentist appointment", "20261210T100000", None, None),
+             ("n2", "Dinner with the neighbours", "20261212T200000", None, None),
+             ("n3", "Cena con Mar\u00eda", "20261213T210000", None, None),
+             ("n4", "Gym class", "20261214T180000", None, None),
+             ("n5", "Gym morning", "20261215T070000", None, None))
+
+    def wants(*words):
+        return osyr("agenda", "delete", *words)
+
+    r = wants("Dentist appointment")
+    check("naming: the exact title", r.get("code") == "CONFIRM_REQUIRED", r)
+    r = wants("DENTIST")
+    check("naming: a partial title, any case", r.get("code") == "CONFIRM_REQUIRED", r)
+    r = wants("cena maria")
+    check("naming: accents and case", r.get("code") == "CONFIRM_REQUIRED", r)
+    r = wants("neighbours")
+    check("naming: one word that matches one appointment", r.get("code") == "CONFIRM_REQUIRED", r)
+    for cmd in (("delete", "dinner with Ana"), ("change", "dinner with Ana", "--title", "Dinner")):
+        r = osyr("agenda", *cmd)
+        names = [e.get("title") for e in r.get("data", {}).get("next", [])]
+        check(f"naming: {cmd[0]} with a loose match is refused, the near one listed",
+              r.get("code") == "NOT_FOUND" and any("neighbours" in str(n) for n in names), r)
+    r = wants("gym")
+    check("naming: two matches ask which", r.get("code") == "AMBIGUOUS" and len(r["data"]["candidates"]) == 2, r)
+    r = wants("Gym class")
+    check("naming: the full title picks one of two", r.get("code") == "CONFIRM_REQUIRED", r)
+    # The requests of the review of 19 Dec 2026 (32): what worked on main still works; the two refusals are the point
+    calendar(("q0", "Dentist", "20261210T100000", None, None), ("q1", "Cena con Ana", "20261211T210000", None, None),
+             ("q2", "Dinner with the neighbours", "20261212T200000", None, None),
+             ("q3", "Reuni\u00f3n", "20261214T090000", None, None),
+             ("q4", "Reuni\u00f3n con Pedro", "20261215T090000", None, None),
+             ("q5", "Gym \U0001F4AA class!", "20261216T180000", None, None),
+             ("q6", "Sopar amb la Marta", "20261217T210000", None, None),
+             ("q7", "Cena di lavoro", "20261218T210000", None, None),
+             ("q8", "Jantar com o Jo\u00e3o", "20261219T210000", None, None),
+             ("q9", "D\u00eener chez Paul", "20261220T200000", None, None),
+             ("q10", "Essen mit Oma", "20261221T120000", None, None),
+             ("q11", "M\u00e9dico", "20261222T100000", None, None),
+             ("q12", "Old thing", "20261101T100000", None, None))
+    want = {"the dentist appointment": "Dentist", "dentist appointment": "Dentist", "my dentist on friday": "Dentist",
+            "dentists": "Dentist", "cena con Ana el viernes": "Cena con Ana", "cena con Ana": "Cena con Ana",
+            "cena Ana viernes": "Cena con Ana", "reunion con Pedro": "Reuni\u00f3n con Pedro",
+            "reuni\u00f3n con pedro ma\u00f1ana": "Reuni\u00f3n con Pedro", '"Dentist"': "Dentist",
+            "gym class": "Gym \U0001F4AA class!", "gym": "Gym \U0001F4AA class!",
+            "sopar amb la Marta": "Sopar amb la Marta", "sopar amb Marta": "Sopar amb la Marta",
+            "cena di lavoro": "Cena di lavoro", "jantar com o jo\u00e3o": "Jantar com o Jo\u00e3o",
+            "jantar com jo\u00e3o": "Jantar com o Jo\u00e3o", "d\u00eener chez Paul": "D\u00eener chez Paul",
+            "diner chez paul": "D\u00eener chez Paul",
+            "essen mit Oma": "Essen mit Oma", "essen mit der Oma": "Essen mit Oma",
+            "m\u00e9dico": "M\u00e9dico", "el m\u00e9dico": "M\u00e9dico", "cita con el m\u00e9dico": "M\u00e9dico",
+            "la cita del m\u00e9dico": "M\u00e9dico", "old thing": "Old thing",
+            "dinner with the neighbours": "Dinner with the neighbours"}
+    for words, title in want.items():
+        r = osyr("agenda", "delete", words)
+        got = (r.get("data") or {}).get("event", {}).get("title")
+        check(f"review request {words!r}", r.get("code") == "CONFIRM_REQUIRED" and got == title, r)
+    for words in ("Reuni\u00f3n", "dinner with Ana"):
+        r = osyr("agenda", "delete", words)
+        check(f"review request {words!r} is not acted on",
+              r.get("code") in ("AMBIGUOUS", "NOT_FOUND") and "CONFIRM" not in str(r.get("code")), r)
+    for words in ("dentst", "Termin beim Arzt", "dinner neighbors"):
+        r = osyr("agenda", "delete", words)
+        check(f"review request {words!r} is refused", r.get("code") == "NOT_FOUND", r)
+    r = osyr("agenda", "delete", "dinner with Ana")
+    check("dinner with Ana: both near events listed", r.get("code") == "NOT_FOUND"
+          and sorted(e["title"] for e in r["data"]["next"]) == ["Cena con Ana", "Dinner with the neighbours"], r)
+    r = osyr("agenda", "delete", "dentist friday", "--day", "friday")
+    check("dentist friday with day=friday: the day decides", r.get("code") == "NOT_ON_THAT_DAY", r)
+    r = osyr("agenda", "delete", "dentist thursday", "--day", "thursday")
+    check("dentist thursday with day=thursday", r.get("code") == "CONFIRM_REQUIRED", r)
+
+
+
 def main():
     days_in_words()
     reminders()
     commands()
+    naming()
     tools()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0
