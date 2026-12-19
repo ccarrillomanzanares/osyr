@@ -1,0 +1,3 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_recent", "args": {}},
+  {"say": "You have 8 unread mails."}]]

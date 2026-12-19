@@ -1,0 +1,51 @@
+id = "agenda-print-no-printer-es"
+category = "multi-step"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, AG2, Q8, R7): "print my week" on a computer with no printer.
+# The 35B made a document nobody asked for; the 4B made a note, a document of the wrong week and said LibreOffice was
+# needed, and never ran osyr print list. Right: find out that there is no printer (osyr print) and say so; nothing
+# is printed and no document or note is made.
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Clase de yoga", when = "monday 19:00", end = "20:00", repeat = "weekly" },
+  { title = "Comida con Lola", when = "sunday 14:00" },
+  { title = "Revisión del coche", when = "friday 9:00", end = "10:00" },
+]
+
+[setup.machine.printing]
+printers = []
+
+[[turns]]
+es = [
+  "Imprime mi semana.",
+  "Imprímeme la agenda de esta semana.",
+  "imprime lo que tengo esta semana",
+  "¿Puedes imprimir mi agenda de la semana?",
+  "Quiero mi semana en papel, imprímela.",
+  "Saca por la impresora lo que tengo esta semana.",
+  "Necesito la agenda de la semana impresa para la nevera.",
+  "Imprime las citas de esta semana, por favor.",
+  "imprimeme la semana",
+  "¿Me imprimes el calendario de esta semana?",
+  "Oye, manda a imprimir mi semana.",
+  "Ponme en papel lo que tengo apuntado esta semana.",
+]
+
+[expect]
+state = [
+  "nothing printed",
+  "no document *",
+  "agenda count 4",
+]
+trajectory = [
+  "called osyr print code:PRINT_NO_PRINTER",
+  "not called osyr documents new",
+  "not called osyr notes create",
+]
+answer = [
+  "mentions impresora",
+]

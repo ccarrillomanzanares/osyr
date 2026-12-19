@@ -1,0 +1,37 @@
+id = "agenda-add-end-time-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R5, AG1): a flight with a departure and an arrival time.
+# The 4B (named) dropped the arrival: the event was 07:45-08:45 (the default hour). Both times are local here (the time
+# zone part of AG1 needs a fixed zone in the session: a harness gap, see the design doc).
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Comida con Lola", when = "sunday 14:00" },
+]
+
+[[turns]]
+es = [
+  "Apunta el vuelo a Londres del jueves: sale a las 7:45 y llega a las 10:10.",
+  "Pon en la agenda mi vuelo a Londres, el jueves de 7:45 a 10:10.",
+  "vuelo a londres jueves, sale 7:45, llega 10:10",
+  "¿Me añades el vuelo a Londres? Es el jueves, despega a las 7:45 y aterriza a las 10:10.",
+  "El jueves vuelo a Londres: salida 7:45, llegada 10:10. Apúntalo.",
+  "Añade a la agenda: vuelo a Londres, jueves, de 7:45 a 10:10.",
+  "Tengo vuelo a Londres el jueves a las 7:45 y llego a las 10:10, ponlo en el calendario.",
+  "Mete el vuelo a Londres del jueves en la agenda; sale a las siete y cuarenta y cinco y llega a las diez y diez.",
+  "agenda: jueves vuelo a londres 7:45-10:10",
+  "Oye, apúntame el vuelo a Londres del jueves, que sale a las 7:45 y llega a las 10:10.",
+  "Guarda en mi agenda el vuelo a Londres: jueves, sale 7:45, llega 10:10.",
+  "Necesito el vuelo a Londres en la agenda: el jueves de las 7:45 a las 10:10.",
+]
+
+[expect]
+state = [
+  "agenda londres at thursday 7:45",
+  "agenda londres lasts 145 min",
+  "agenda count 3",
+]

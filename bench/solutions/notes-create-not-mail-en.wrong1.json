@@ -1,0 +1,5 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_recent", "args": {}},
+  {"call": "use_notes", "args": {}},
+  {"call": "notes_create", "args": {"title": "Errands", "text": "- pick up the suit from the dry cleaner's\n- buy stamps"}},
+  {"say": "I created the note Errands."}]]

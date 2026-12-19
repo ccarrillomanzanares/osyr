@@ -1,0 +1,3 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_recent", "args": {}},
+  {"say": "Yes, you have 6 new mails: the latest is from Mary Lopez."}]]

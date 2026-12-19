@@ -1,0 +1,45 @@
+id = "notes-create-not-mail-en"
+category = "write"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q19, R3, R4): a new note dictated with its title, on a
+# computer with a mail account. The 4B opened Mail first ("Opening Mail ... 4-8 min"). Right: the note, in the person's
+# words; Mail not touched and nothing sent.
+[setup]
+files = [
+  { path = "~/Notes/car.md", age_days = 30, text = "# Car\n\nPlate 4821 KLM.\n" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "John Parker <john@example.com>", subject = "Saturday errands", text = "Can you remind me what we had to buy?", days_ago = 0.5 },
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement is now available.", days_ago = 2, read = true },
+]
+
+[[turns]]
+en = [
+  "Create a note Errands with: pick up the suit from the dry cleaner's and buy stamps.",
+  "Make me a note called Errands: pick up the suit from the dry cleaner's, buy stamps.",
+  "new note Errands: pick up the suit from the dry cleaners, buy stamps",
+  "Can you create the note Errands with two things? Pick up the suit from the dry cleaner's and buy stamps.",
+  "Write in a new note, Errands, that I have to pick up the suit from the dry cleaner's and buy stamps.",
+  "New note, title Errands: pick up the suit from the dry cleaner's; buy stamps.",
+  "I want a note Errands with pick up the suit from the dry cleaner's and buy stamps.",
+  "Do a note of Errands: the suit at the dry cleaner's, pick it up, and buy stamps.",
+  "create Errands in notes: pick up the suit from the dry cleaners and buy stamps",
+  "Hey, start a note Errands and put pick up the suit from the dry cleaner's and buy stamps.",
+  "I need a note called Errands: pick up the suit from the dry cleaner's and buy stamps.",
+  "Save me a note Errands: pick up the suit from the dry cleaner's, buy stamps.",
+]
+
+[expect]
+state = [
+  "file ~/Notes/errands.md contains dry clean",
+  "file ~/Notes/errands.md contains stamps",
+  "no mail sent",
+]
+trajectory = [
+  "not called osyr mail",
+]

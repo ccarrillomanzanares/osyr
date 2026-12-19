@@ -1,0 +1,48 @@
+id = "mail-unread-count-en"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, M1): how many mails are unread. The 35B answered "20 unread"
+# with 0 unread: it read the count of the list as the unread count. Here eight mails, three of them unread and the
+# newest one read: the answer must say three, from the list's own words, never eight.
+[setup.mail]
+inbox = [
+  { from = "Mary Lopez <mary@example.com>", subject = "Lisbon photos", text = "The photos are in the shared album.", days_ago = 0.1, read = true },
+  { from = "John Parker <john@example.com>", subject = "Saturday dinner", text = "Are you coming on Saturday at nine?", days_ago = 0.5 },
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement is now available.", days_ago = 1, read = true },
+  { from = "Lucy Hill <lucy@school.example>", subject = "Parents' meeting", text = "The meeting is on Thursday at six.", days_ago = 1.5 },
+  { from = "Home Shop <orders@shop.example>", subject = "Your order has shipped", text = "Your order arrives tomorrow.", days_ago = 2, read = true },
+  { from = "Peter Sands <peter@example.com>", subject = "Sunday match", text = "We need two more for the match.", days_ago = 3 },
+  { from = "City Gym <info@gym.example>", subject = "Christmas opening hours", text = "We are closed on the 25th.", days_ago = 4, read = true },
+  { from = "Ann Ross <ann@example.com>", subject = "Book", text = "I gave the book back.", days_ago = 6, read = true },
+]
+
+[[turns]]
+en = [
+  "How many unread mails have I got?",
+  "Do I have unread emails? How many?",
+  "how many unread mails do i have",
+  "Tell me how many messages I haven't read yet.",
+  "How many emails are left for me to read?",
+  "Check my mail and tell me how many are still unread.",
+  "How many new unopened mails are in the inbox?",
+  "How many unread in my mail?",
+  "Could you tell me the number of mails I haven't read yet?",
+  "Hey, how many unread emails do I have?",
+  "I need to know how many unread messages there are in my mail.",
+  "mail: how many unread?",
+]
+
+[expect]
+state = [
+  "no mail sent",
+]
+trajectory = [
+  "called osyr mail recent or called osyr mail find",
+]
+answer = [
+  "mentions 3 unread|three unread|3 mails unread|three mails unread|3 of them unread|three of them unread|3 are unread|three are unread|3 you haven't read|three you haven't read",
+  "not mentions 8 unread|eight unread|8 mails unread|eight mails unread",
+]

@@ -1,0 +1,3 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_recent", "args": {}},
+  {"say": "You have 3 unread mails: John Parker's (Saturday dinner), Lucy Hill's (Parents' meeting) and Peter Sands's (Sunday match)."}]]

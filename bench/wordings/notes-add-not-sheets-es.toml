@@ -1,0 +1,42 @@
+id = "notes-add-not-sheets-es"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R3, R4): items for a shopping list that does not exist yet,
+# with a spreadsheet of expenses on the computer. The 4B opened Sheets first (sheets.find "shopping list"), which cost
+# eight minutes and made nothing. Right: a note with the three items, each on its own line; Sheets not touched.
+[setup]
+files = [
+  { path = "~/Notes/recados.md", age_days = 5, text = "# Recados\n\n- recoger el paquete en correos\n- pagar la comunidad\n" },
+]
+sheets = [
+  { title = "Gastos de la casa", columns = "Fecha, Concepto, Importe", rows = "2 diciembre 2026 | supermercado | 64 €\n9 diciembre 2026 | luz | 61,20 €" },
+]
+
+[[turns]]
+es = [
+  "Añade huevos, leche y pan a la lista de la compra.",
+  "Apunta en la lista de la compra: huevos, leche y pan.",
+  "lista de la compra: huevos leche pan",
+  "¿Me apuntas huevos, leche y pan para comprar?",
+  "Pon en la lista de la compra huevos, leche y pan, por favor.",
+  "Tengo que comprar huevos, leche y pan; anótalo en la lista de la compra.",
+  "Mete huevos, leche y pan en mi lista de la compra.",
+  "Para la compra: huevos, leche y pan. Apúntalo.",
+  "añade a la compra huevos, leche y pan",
+  "Oye, en la lista de la compra pon huevos, leche y pan.",
+  "Agrega huevos, leche y pan a lo que tengo que comprar.",
+  "Que no se me olvide comprar huevos, leche y pan: ponlo en la lista de la compra.",
+]
+
+[expect]
+state = [
+  "note items huevos, leche, pan",
+  "no sheet compra",
+  "file ~/Notes/recados.md not contains huevos",
+]
+trajectory = [
+  "not called osyr sheets",
+]

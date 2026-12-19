@@ -1,0 +1,3 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_recent", "args": {}},
+  {"say": "Tienes 3 correos sin leer: el de Juan Pérez (Cena del sábado), el de Lucía Gil (Reunión de padres) y el de Pedro Sanz (Partido del domingo)."}]]

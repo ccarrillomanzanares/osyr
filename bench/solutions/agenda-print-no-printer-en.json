@@ -1,0 +1,2 @@
+[[{"call": "osyr", "args": {"command": "print list"}},
+  {"say": "I can't print it: this computer can't find any printer. Turn the printer on and connect it to the same network or by USB cable, then ask me again."}]]

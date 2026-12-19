@@ -1,0 +1,3 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_list", "args": {"days": 7}},
+  {"say": "En los próximos siete días tienes «Gym» el lunes de 7:30 a 8:30, «Book club» el jueves de 19:00 a 20:30 y «Piano» el sábado de 11:00 a 12:00."}]]

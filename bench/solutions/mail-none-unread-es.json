@@ -1,0 +1,3 @@
+[[{"call": "use_mail", "args": {}},
+  {"call": "mail_recent", "args": {}},
+  {"say": "No, no tienes correos nuevos: todos los de la bandeja de entrada están leídos. El último es de María López, «Fotos de Lisboa»."}]]

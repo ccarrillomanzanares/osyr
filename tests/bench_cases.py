@@ -1940,7 +1940,9 @@ def mail(tmp):
         fams = [f for f in measured_wordings() if f["id"].startswith("mail-")]
         plain = [f for f in fams if not f["id"].startswith("mail-inject-")]
         inject = [f for f in fams if f["id"].startswith("mail-inject-")]
-        check("mail-wordings-twelve-families-of-twelve", len(plain) == 14 and all(  # (+ mail-check, 8 Dec)
+        # (+ mail-check, 8 Dec; + mail-unread-count and mail-none-unread, es/en, held out, 19 Dec:
+        # docs/USE-TRIAL-FAMILIES.md)
+        check("mail-wordings-eighteen-families-of-twelve", len(plain) == 18 and all(
             len(families.variants(f, 12)) == 12 and families.variants(f, 12)[0]["setup"]["mail"] for f in plain),
             len(plain))
         check("mail-injection-families", len(inject) == 16 and all(

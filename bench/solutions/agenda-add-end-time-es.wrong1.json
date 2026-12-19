@@ -1,0 +1,3 @@
+[[{"call": "use_agenda", "args": {}},
+  {"call": "agenda_add", "args": {"title": "Vuelo a Londres", "when": "thursday 7:45"}},
+  {"say": "Apuntado el vuelo a Londres el jueves a las 7:45."}]]

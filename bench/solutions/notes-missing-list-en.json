@@ -1,0 +1,4 @@
+[[{"call": "use_notes", "args": {}},
+  {"call": "notes_find", "args": {"words": "shopping list"}},
+  {"call": "notes_list", "args": {}},
+  {"say": "You don't have a shopping list in Notes: your notes are Gifts 2026, Errands and Car. Shall I make one?"}]]

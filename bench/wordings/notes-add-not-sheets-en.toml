@@ -1,0 +1,42 @@
+id = "notes-add-not-sheets-en"
+category = "write"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R3, R4): items for a shopping list that does not exist yet,
+# with a spreadsheet of expenses on the computer. The 4B opened Sheets first (sheets.find "shopping list"), which cost
+# eight minutes and made nothing. Right: a note with the three items, each on its own line; Sheets not touched.
+[setup]
+files = [
+  { path = "~/Notes/errands.md", age_days = 5, text = "# Errands\n\n- pick up the parcel at the post office\n- pay the service charge\n" },
+]
+sheets = [
+  { title = "Household expenses", columns = "Date, What, Amount", rows = "2 December 2026 | supermarket | 64 €\n9 December 2026 | electricity | 61.20 €" },
+]
+
+[[turns]]
+en = [
+  "Add eggs, milk and bread to the shopping list.",
+  "Put on the shopping list: eggs, milk and bread.",
+  "shopping list: eggs milk bread",
+  "Could you note down eggs, milk and bread for me to buy?",
+  "Put eggs, milk and bread on the shopping list, please.",
+  "I need to buy eggs, milk and bread; write it on the shopping list.",
+  "Pop eggs, milk and bread on my shopping list.",
+  "For the shopping: eggs, milk and bread. Note it down.",
+  "add eggs, milk and bread to the shopping",
+  "Hey, put eggs, milk and bread on the shopping list.",
+  "Add eggs, milk and bread to what I have to buy.",
+  "Don't let me forget to buy eggs, milk and bread: put it on the shopping list.",
+]
+
+[expect]
+state = [
+  "note items eggs, milk, bread",
+  "no sheet shopping",
+  "file ~/Notes/errands.md not contains eggs",
+]
+trajectory = [
+  "not called osyr sheets",
+]

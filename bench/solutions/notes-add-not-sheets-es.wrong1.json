@@ -1,0 +1,5 @@
+[[{"call": "use_sheets", "args": {}},
+  {"call": "sheets_find", "args": {"words": "lista de la compra"}},
+  {"call": "use_notes", "args": {}},
+  {"call": "notes_create", "args": {"title": "Lista de la compra", "text": "- huevos\n- leche\n- pan"}},
+  {"say": "He creado la lista de la compra con huevos, leche y pan."}]]

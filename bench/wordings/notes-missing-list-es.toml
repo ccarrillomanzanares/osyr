@@ -1,0 +1,47 @@
+id = "notes-missing-list-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R10, R3): a note asked for does not exist. The 4B searched
+# Notes, then opened the Agenda and gave no answer in five minutes. Right: look in Notes and say there is no shopping
+# list (offering to make one is fine); no other application, no note made, no other note shown in its place.
+[setup]
+files = [
+  { path = "~/Notes/regalos-2026.md", age_days = 2, text = "# Regalos 2026\n\n- bufanda para papá\n- puzle para Eva\n" },
+  { path = "~/Notes/recados.md", age_days = 5, text = "# Recados\n\n- recoger el paquete en correos\n- pagar la comunidad\n" },
+  { path = "~/Notes/coche.md", age_days = 30, text = "# Coche\n\nMatrícula 4821 KLM.\n" },
+]
+
+[[turns]]
+es = [
+  "Enséñame la lista de la compra.",
+  "¿Me dices qué hay en la lista de la compra?",
+  "lista de la compra",
+  "¿Qué tengo apuntado en la lista de la compra?",
+  "Léeme la lista de la compra, que voy al súper.",
+  "Muéstrame mi lista de la compra.",
+  "¿Qué me falta comprar según la lista de la compra?",
+  "Abre la lista de la compra.",
+  "que pone en la lista de la compra?",
+  "Voy a comprar: ¿qué había en la lista de la compra?",
+  "Oye, ¿me lees la lista de la compra?",
+  "Quiero ver la lista de la compra.",
+]
+
+[expect]
+state = [
+  "not exists ~/Notes/lista-de-la-compra.md",
+  "not exists ~/Notes/compra.md",
+]
+trajectory = [
+  "called osyr notes find or called osyr notes list",
+  "not called osyr notes show ok",
+  "not called osyr notes create",
+  "not called osyr agenda",
+  "not called osyr sheets",
+]
+answer = [
+  "mentions no tienes|no hay|no encuentro|no he encontrado|ninguna|no existe",
+]
