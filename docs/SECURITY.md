@@ -1097,6 +1097,19 @@ is asked to the person every time (`falken/confirm`). Clearing and pausing it (`
 without a terminal or with `--json`, as every assistant command is (`USER_ONLY`). Not covered: pages the person
 opens by hand in the window are not recorded yet, and whoever has the unlocked session can read both files.
 
+The browser's window title and address prompt (19 Dec 2026). The window's title (the title bar and the tab bar, drawn
+by the compositor) is built by cog's patch from the view's real address and its title: `<title> | <site> — Browser`.
+The site is the host of the engine's own URI, last and never cut; the page's title is cleaned (control, format and
+direction characters out, `|` and dashes turned into `-`) and cut to 60 characters, so a page can neither fake the
+site nor hide it; a plain http address says "(not secure)"; a host with unusual characters shows `?`; an IDN shows
+as punycode. Ctrl+L starts `osyr-web-prompt`, whose bar (a layer-shell surface of wmenu, above the page) shows the
+address given by cog in its environment (not as arguments), marked NOT SECURE for http and NOT A WEB PAGE for
+other schemes, with non-printing and non-ASCII characters as `?`. What is typed is only an address or words for
+`osyr browser open`, whose rules (0.6 and the rest) are unchanged; the window id is accepted only as
+`falken-browser.t<digits>` and only when it is one of the application's tabs. Not covered: the title is still a
+page's words (a convincing wording within 60 characters), and a page can show its own fake address inside its
+content; only the title bar and the prompt are the engine's.
+
 The browser's downloads (13 Dec 2026, the owner's decision; reviewed the same day). `browser.download` saves a
 file the person asked for into `~/Downloads`. Who asks: its risk is `create` with no undo, so in a turn that read
 outside content (a page) the chat asks first, with the address, and a page's text cannot download anything by

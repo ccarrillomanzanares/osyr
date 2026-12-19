@@ -1,0 +1,173 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] wayland platform: the window title is the page's (title and site), Ctrl+L asks for an address
+
+cog keeps the window title "Cog" for good. In the Falken browser (application id falken-browser.*) the
+title bar is the one thing a page cannot paint over, so it carries what the person needs to know: the page's
+title (cleaned and cut) and the site of the view's real address, "(not secure)" for plain http. Ctrl+L starts
+OSYR's address prompt (osyr-web-prompt) with the real address and the window's id in its environment.
+Alt+Left, Alt+Right, F5 and Ctrl+R are cog's own. Other cog windows (another application id) are untouched.
+
+Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
+---
+--- a/platform/wayland/cog-platform-wl.c
++++ b/platform/wayland/cog-platform-wl.c
+@@ -1117,6 +1117,127 @@
+     wl_data.event_serial = serial;
+ }
+ 
++/*
++ * OSYR: the Falken browser's window shows where the person is. The title is built here, from what the engine says
++ * (the view's real address and its title), never from a page's own words alone: "<page title> | <site> - Browser".
++ * The site is the host of the real address, always last and never cut; the page's title is cleaned (no control
++ * or direction characters, no "|" or dash that could pass for the separator) and cut to 60 characters, so a page
++ * cannot write a site of its own into it. A plain http address says "(not secure)". The compositor draws the
++ * title bar, so no page can paint over it. Ctrl+L asks OSYR's address prompt (osyr-web-prompt) to show the
++ * address in full and open another one; it gets the real address and this window's id in its environment.
++ */
++#define OSYR_TITLE_MAX 60
++
++static bool
++osyr_is_falken_browser(void)
++{
++    GApplication *app = g_application_get_default();
++    const char *id = app ? g_application_get_application_id(app) : NULL;
++    return id && g_str_has_prefix(id, "falken-browser.");
++}
++
++static char *
++osyr_clean_title(const char *title)
++{
++    if (!title || !g_utf8_validate(title, -1, NULL))
++        return g_strdup("");
++    GString *out = g_string_new(NULL);
++    bool space = true;
++    long n = 0;
++    for (const char *c = title; *c && n < OSYR_TITLE_MAX; c = g_utf8_next_char(c)) {
++        gunichar u = g_utf8_get_char(c);
++        GUnicodeType t = g_unichar_type(u);
++        if (u == '|' || u == 0x2014 || u == 0x2013 || u == 0x2015 || u == 0x2212)
++            u = '-';
++        if (t == G_UNICODE_CONTROL || t == G_UNICODE_FORMAT || t == G_UNICODE_SURROGATE ||
++            t == G_UNICODE_PRIVATE_USE || t == G_UNICODE_UNASSIGNED || t == G_UNICODE_LINE_SEPARATOR ||
++            t == G_UNICODE_PARAGRAPH_SEPARATOR)
++            continue;
++        if (g_unichar_isspace(u)) {
++            if (space)
++                continue;
++            u = ' ';
++            space = true;
++        } else {
++            space = false;
++        }
++        g_string_append_unichar(out, u);
++        n++;
++    }
++    while (out->len && out->str[out->len - 1] == ' ')
++        g_string_truncate(out, out->len - 1);
++    return g_string_free(out, FALSE);
++}
++
++static char *
++osyr_window_title(WebKitWebView *view)
++{
++    const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
++    char *site = NULL;
++    bool secure = true;
++    if (uri) {
++        GUri *g = g_uri_parse(uri, G_URI_FLAGS_PARSE_RELAXED, NULL);
++        if (g) {
++            const char *scheme = g_uri_get_scheme(g), *host = g_uri_get_host(g);
++            if (host && *host && (!g_strcmp0(scheme, "http") || !g_strcmp0(scheme, "https"))) {
++                bool plain = strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:[]") ==
++                             strlen(host);
++                site = g_strndup(plain ? host : "?", 255);
++                secure = !g_strcmp0(scheme, "https");
++            }
++            g_uri_unref(g);
++        }
++    }
++    if (!site)
++        return g_strdup("Browser");
++    char *title = osyr_clean_title(webkit_web_view_get_title(view));
++    char *out = g_strdup_printf("%s%s%s%s \342\200\224 Browser", *title ? title : "", *title ? " | " : "", site,
++                                secure ? "" : " (not secure)");
++    g_free(title);
++    g_free(site);
++    return out;
++}
++
++static void
++osyr_update_title(WebKitWebView *view)
++{
++    if (!osyr_is_falken_browser() || !win_data.xdg_toplevel)
++        return;
++    char *title = osyr_window_title(view);
++    xdg_toplevel_set_title(win_data.xdg_toplevel, title);
++    g_free(title);
++    if (wl_data.display)
++        wl_display_flush(wl_data.display);
++}
++
++static void
++osyr_on_title_change(WebKitWebView *view, GParamSpec *pspec, gpointer data)
++{
++    osyr_update_title(view);
++}
++
++static void
++osyr_prompt_exited(GPid pid, gint status, gpointer data)
++{
++    g_spawn_close_pid(pid);
++}
++
++static void
++osyr_ask_address(WebKitWebView *view)
++{
++    GApplication *app = g_application_get_default();
++    const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
++    gchar **env = g_get_environ();
++    env = g_environ_setenv(env, "OSYR_WEB_TAB", g_application_get_application_id(app), TRUE);
++    env = g_environ_setenv(env, "OSYR_WEB_ADDRESS", uri ? uri : "", TRUE);
++    gchar *argv[] = {(gchar *) "osyr-web-prompt", NULL};
++    GPid pid = 0;
++    if (g_spawn_async(NULL, argv, env, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDOUT_TO_DEV_NULL |
++                                           G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, &pid, NULL))
++        g_child_watch_add(pid, osyr_prompt_exited, NULL);
++    g_strfreev(env);
++}
++
+ static bool
+ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode, uint32_t state, uint8_t modifiers)
+ {
+@@ -1177,6 +1298,12 @@
+         return true;
+     }
+ 
++    /* OSYR: Ctrl+L, the address in full and a prompt to open another (the Falken browser's windows only) */
++    if (modifiers == wpe_input_keyboard_modifier_control && keysym == XKB_KEY_l && osyr_is_falken_browser()) {
++        osyr_ask_address(self->web_view);
++        return true;
++    }
++
+     /* Ctrl+R or F5, reload */
+     if ((modifiers == wpe_input_keyboard_modifier_control && unicode == 0x12 && keysym == 0x72) ||
+         (modifiers == 0 && unicode == 0 && keysym == XKB_KEY_F5)) {
+@@ -2246,7 +2373,7 @@
+ 
+         xdg_toplevel_add_listener (win_data.xdg_toplevel,
+                                    &xdg_toplevel_listener, NULL);
+-        xdg_toplevel_set_title (win_data.xdg_toplevel, COG_DEFAULT_APPNAME);
++        xdg_toplevel_set_title (win_data.xdg_toplevel, osyr_is_falken_browser() ? "Browser" : COG_DEFAULT_APPNAME);
+ 
+         const char *app_id = NULL;
+         GApplication *app = g_application_get_default ();
+@@ -2638,6 +2765,9 @@
+ {
+     g_signal_connect (view, "show-option-menu", G_CALLBACK (on_show_option_menu), NULL);
+     COG_WL_PLATFORM(platform)->web_view = view;
++    g_signal_connect(view, "notify::title", G_CALLBACK(osyr_on_title_change), NULL);
++    g_signal_connect(view, "notify::uri", G_CALLBACK(osyr_on_title_change), NULL);
++    osyr_update_title(view);
+ }
+ 
+ static WebKitInputMethodContext *

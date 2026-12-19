@@ -210,6 +210,17 @@ assistant reads and acts through a **web extension** that runs inside each page,
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) is the Super+O key: a small menu where the person types an address
 or words, then runs `osyr browser open`, the same entry point as the assistant.
 
+**Where the person is.** The window has no bar of its own: cog's Wayland platform keeps the title "Cog" for good, so a
+second patch to cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applied from
+`external.mk` like the first) sets the title of each `falken-browser.*` window from the view itself:
+`<page title> | <site> — Browser`. The site is the host of the engine's own address, always last; the page's title is
+cleaned (no control or direction characters, `|` and dashes become `-`) and cut to 60 characters, so a page cannot
+write a site into it; plain http adds "(not secure)". Sway draws the title bar and the tab bar, so no page can paint
+over them. Back, forward and reload are cog's own keys (Alt+Left, Alt+Right, F5). The patch adds Ctrl+L, which starts
+`osyr-web-prompt` with the window's id and the engine's address in its environment: the prompt shows the whole address
+(NOT SECURE before http) and opens what is typed in that window's tab. The title code is compiled apart by
+`tests/browser_cases.py` (`tests/data/cog_title_test.c`).
+
 ## The editor for diagrams {#drawio}
 
 Diagrams keeps each diagram as a `.drawio` file. For "open it so I can edit it" OSYR ships the draw.io editor,

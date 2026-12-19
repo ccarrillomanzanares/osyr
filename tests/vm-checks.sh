@@ -1154,6 +1154,33 @@ grep -rlq --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken
     && fail fbrowser-password-never-kept "$(grep -rl --exclude-dir=cache hunter2-vm "$HOME/.local/share/falken" /tmp/falken-audit.jsonl 2>/dev/null | head -3 | tr '\n' ' ')" \
     || pass fbrowser-password-never-kept
 osyr browser back --json | wj 'd["data"]["title"]' | grep -q "Falken browser test\|pressed" && pass fbrowser-back || fail fbrowser-back "?"
+# The window shows where the person is (18-19 Dec 2026, cog's second patch): the title bar has the page's title and the
+# site of the engine's own address, the keys are cog's (Alt+Left, Alt+Right, F5) and Ctrl+L shows the address in full.
+# (the title as sway has it, the window of tab 1; empty when there is none)
+fbname() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if n.get("app_id") == "falken-browser.t%s" % sys.argv[1]: print(n.get("name")); return True
+    return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
+walk(json.load(sys.stdin))' "$1"; }
+fbkey() { swaymsg '[app_id="^falken-browser.t1$"] focus' >/dev/null; sleep 1; wtype "$@"; }
+i=0; while [ $i -lt 10 ] && ! fbname 1 | grep -q '127.0.0.1'; do sleep 1; i=$((i+1)); done
+fbname 1 | grep -qE '^(Falken browser test|pressed) \| 127\.0\.0\.1 \(not secure\) — Browser$' && pass fbrowser-title-page-and-site || fail fbrowser-title-page-and-site "$(fbname 1)"
+[ "$(fbname 1)" != Cog ] && ! fbname 1 | grep -qx Cog && pass fbrowser-title-not-cog || fail fbrowser-title-not-cog "Cog"
+fbkey -M alt -k Right -m alt; sleep 3
+[ "$(osyr browser read --json | wj 'd["data"]["url"]')" = http://127.0.0.1:8766/login.html ] && pass fbrowser-key-alt-right || fail fbrowser-key-alt-right "$(osyr browser read --json | tail -c 200)"
+fbname 1 | grep -qE '^Sign in \| 127\.0\.0\.1 \(not secure\) — Browser$' && pass fbrowser-title-follows || fail fbrowser-title-follows "$(fbname 1)"
+fbkey -M alt -k Left -m alt; sleep 3
+[ "$(osyr browser read --json | wj 'd["data"]["url"]')" = http://127.0.0.1:8766/ ] && pass fbrowser-key-alt-left || fail fbrowser-key-alt-left "$(osyr browser read --json | tail -c 200)"
+fbkey -k F5; sleep 3
+[ "$(osyr browser read --json | wj 'd["data"]["code"]')" = OK ] && pass fbrowser-key-f5 || fail fbrowser-key-f5 "?"
+fbkey -M ctrl -k l -m ctrl; sleep 2
+fbmenu=$(pgrep -a wmenu | head -1)
+echo "$fbmenu" | grep -q 'NOT SECURE http://127.0.0.1:8766/' && pass fbrowser-key-ctrl-l-address || fail fbrowser-key-ctrl-l-address "$fbmenu"
+# a typed address opens in this window's tab, and nobody else's
+wtype "http://127.0.0.1:8766/login.html"; wtype -k Return; sleep 4
+[ "$(osyr browser read --json | wj 'd["data"]["url"]')" = http://127.0.0.1:8766/login.html ] && pass fbrowser-key-ctrl-l-opens || fail fbrowser-key-ctrl-l-opens "$(osyr browser read --json | tail -c 200)"
+fbkey -M ctrl -k l -m ctrl; sleep 2; wtype -k Escape; sleep 1
+pgrep -x wmenu >/dev/null && fail fbrowser-ctrl-l-escape "the prompt stayed" || pass fbrowser-ctrl-l-escape
 r=$(osyr browser open http://127.0.0.1:8766/login.html --new-tab --json | jcode)
 [ "$r" = OK ] && [ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] && pass fbrowser-tabs || fail fbrowser-tabs "$r"
 osyr browser tabs --close 2 --json >/dev/null; osyr browser tabs --close 1 --json >/dev/null; sleep 1

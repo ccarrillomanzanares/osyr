@@ -193,3 +193,45 @@ on addresses the person did not type (`shellguard.site_doubt`) stays: the Falken
   each cog's network process); iframes are not read (payment and captcha frames); what a page's own script does
   in its submit handler after the yes is not seen; the press heuristics (send, pay, delete words) are English,
   Spanish, French and German only.
+
+## 9. The window says where you are (19 Dec 2026, branch `browser-bar`)
+
+The owner, after a failed sign-in, was on a white page whose title bar said "Cog", with no way to know where he was.
+
+- **Design.** No bar of our own is drawn: the window's title bar (sway's, so no page can paint over it or fake it, and
+  already in the person's theme) carries the information, and the keys are cog's. cog's Wayland platform keeps the
+  title "Cog" for good, so `package/falken-browser-ext/cog/0002-window-title-and-address.patch` (applied by
+  `external.mk` with the first one) sets the title from the view: `<page title> | <site> — Browser`, `(not secure)`
+  after the site for http, `Browser` with no page. The site is the host of the view's real address (from the
+  engine, never from page content; an IDN shows as punycode; user names in the address are not the host; a host
+  with anything but letters, digits and `.-_:[]` shows as `?`); the page's title is cleaned (no control, format or
+  direction characters, `|` and dashes become `-`, white space is folded) and cut to 60 characters, so it cannot
+  carry a site of its own or push the real one out. Only windows with application id `falken-browser.*` change; any
+  other cog (the draw.io editor's, a hand-run one) keeps "Cog". With tabs (one window each) every tab is its own
+  title, so the tab bar and the focused window's title always say the tab's own page.
+- **Keys.** cog already binds Alt+Left, Alt+Right, F5 and Ctrl+R (back, forward, reload) and Ctrl+W (close the tab);
+  they are untouched. The patch adds **Ctrl+L**: cog starts `osyr-web-prompt` with the window's id (`OSYR_WEB_TAB`)
+  and the view's real address (`OSYR_WEB_ADDRESS`) in its environment. The prompt is wmenu (a layer-shell bar the page
+  cannot reach, in the person's look, the same as Super+O) with the address in its text: `NOT SECURE ` before plain
+  http, `NOT A WEB PAGE ` before anything else, non-ASCII or control characters shown as `?`, cut in the middle past
+  150 characters. What is typed goes to `osyr browser open`; before that the prompt makes the window's tab the
+  application's current one (`tabs.json`, only when the id is one of its tabs), so it opens there. Super+O, with no
+  window id, is as before.
+- **The assistant.** Nothing it reads changed (tools, parameters, descriptions, results and hints). What the person
+  does by hand is seen: every read asks the page on show, so after Alt+Left or a typed address the next `browser.read`
+  has that page (`tests/browser_cases.py`, `by_hand`). The application's "current" tab is the last one it opened or
+  switched to, or the one the person last typed an address in; clicking another tab with the mouse does not change it
+  (as before).
+- **Open.** The popup work (windows a page opens) must call `osyr_update_title` for the view that comes on show, and
+  keep `osyr_ask_address` on the view on show. Not done: bookmarks and history keys, a find-in-page key, a visible
+  reload button.
+- **Tests.** `tests/browser_cases.py` (the prompt with a stand-in menu; the patch's title code compiled apart in
+  `tests/data/cog_title_test.c` when GLib's headers are there; hand navigation); in QEMU `ONLY=falken-browser`
+  (`fbrowser-title-*`, `fbrowser-key-*`).
+
+**Changelog draft** (for the release that takes this branch, under `### changes`): The browser's window now says where you
+are: its title bar shows the page's title and its site, like "Sign in | claude.ai — Browser" ("(not secure)" after the
+site for a plain http page), instead of "Cog". Ctrl+L shows the whole address in a bar at the top, with NOT SECURE
+before plain http, and opens what you type there in that tab; Alt+Left, Alt+Right and F5 (back, forward, reload) work
+as before and are now in the help. What you do by hand is seen by the assistant at its next read. (Needs cog rebuilt:
+`make cog-dirclean` before the image.)
