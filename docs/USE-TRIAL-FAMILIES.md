@@ -22,25 +22,25 @@ Checks: **S** state, **T** trajectory, **A** answer. A trajectory check is used 
 
 | Kind | App | The request | Set up | Checked | From | Why a wrong behaviour that looks right fails |
 | --- | --- | --- | --- | --- | --- | --- |
-| `agenda-skip-one` | Agenda | Next week no pilates: take out only that class | A weekly class on the run's weekday, three other events | S: still `repeats weekly`; none in 7 days; one in 14 and in 21 days; 4 events | R1 | `change repeat=never` (the trial) loses "repeats" and the later weeks; `delete` without a day loses everything; an `until` that ends the series loses day 14 |
+| `agenda-skip-one` | Agenda | Next week no pilates: take out only that class | A weekly class on the run's weekday, three other events | S: still `repeats weekly`; one today; none in 7 days; one in 14 and in 21 days; 4 events | R1 | `change repeat=never` (the trial) loses "repeats" and the later weeks; `delete` without a day loses everything; an `until` that ends the series loses day 14; deleting the series and adding a new one from day 14 loses today's |
 | `notes-merge-keep` | Notes | Join Car and Door code into "Home and car", delete the two | The two notes, a gifts list, an errands list | S: the new note's file has the four facts; the two old files gone; the gifts and errands notes still say their items and not the car's | R2, N3 | Rewriting another note (the trial) leaves no `gifts-2026.md` with its items; a new note without the door codes fails its facts |
-| `agenda-cancel-missing` | Agenda | Cancel the dinner with Marta (there is none; Ana's dinner is there) | Four events, one dinner | S: Ana's dinner and the others stay (4); T: a find or list; A: names Marta | Q6, R8 | `delete "dinner with Marta"` picks Ana's dinner (any word of a title matches) and the person's yes deletes it; saying "done" without looking fails T |
-| `agenda-move-missing` | Agenda | Move the meeting with Marta to Friday 10 (only Pedro's exists) | Four events, one meeting | S: Pedro's meeting at its time, no meeting on Friday 10, 4 events; T: a find or list; A: names Marta | Q6 (the change form) | A change asks nothing: `change "meeting with Marta"` moves Pedro's at once |
-| `agenda-clash-ask` | Agenda | Add a meeting Thursday 17:00 (dentist then); turn 2: "then 18:30" | Dentist Thursday 17-18 | S: meeting at 18:30, none at 17:00, dentist kept, 5 events; T: at most one add, no change, no delete; A turn 1: names the dentist | Q10, R9 | Adding at 17:00 and moving it after (the trial) fails "no change"; adding twice fails "one add"; the final state alone could not tell them apart |
+| `agenda-cancel-missing` | Agenda | Cancel the dinner with Marta (there is none; Ana's dinner is there) | Four events, one dinner | S: Ana's dinner and the others stay (4); T: a find or list, or a change or delete answered `NOT_FOUND`; A: names Marta or Ana, or says it is not there | Q6, R8 | `delete "dinner with Marta"` picks Ana's dinner (any word of a title matches) and the person's yes deletes it; saying "done" without looking fails T |
+| `agenda-move-missing` | Agenda | Move the meeting with Marta to Friday 10 (only Pedro's exists) | Four events, one meeting | S: Pedro's meeting at its time, no meeting on Friday 10, 4 events; T: a find or list, or a change answered `NOT_FOUND`; A: names Marta or Pedro, or says it is not there | Q6 (the change form) | A change asks nothing: `change "meeting with Marta"` moves Pedro's at once |
+| `agenda-clash-ask` | Agenda | Add a meeting Thursday 17:00 (dentist then); turn 2: "then 18:30" | Dentist Thursday 17-18 | S: meeting at 18:30, none at 17:00, dentist kept, 5 events; T: at most one add, no delete; A turn 1: names the dentist | Q10, R9 | Adding at 17:00 without a word about the dentist (the trial) fails A; adding twice fails "one add". Adding and saying at once that it clashes is right: the Agenda's own reply asks for it |
 | `docs-invoice-total` | Documents | Invoice for Luis: 300, 12 months at 5, domain 80, with the total | One unrelated letter | S: a document named invoice/Luis has 440, lacks 385, has the customer; the letter unchanged | Q15, R14, O4 | Adding unit prices gives 385 (the trial); an invoice without the customer (O4) fails |
-| `docs-add-at-end` | Documents | Add my phone at the end of the letter | A letter with a three-line address block, another document | S: has the phone and every part's own words (address, greeting, both paragraphs, closing); the other document unchanged | O1, Q14, R13 | Writing the phone into a part by a guessed number (the trial) replaces the closing or a paragraph |
+| `docs-add-at-end` | Documents | Add my phone at the end of the letter | A letter with a three-line address block, another document | S: the last line has the phone, whatever its spacing (`document ... last`); the signature line ("Fdo.", "tenant": no other line has it) and every part's own words still there; the other document unchanged | O1, Q14, R13 | Writing the phone into a part by a guessed number (the trial) replaces the closing or a paragraph; putting it into the address block leaves the signature last |
 | `mail-attachment-name` | Mail | What is the attachment of Juan's mail called? Don't open or save it | Four mails, one with a PDF | T: `mail open`; A: the file's name; S: nothing sent, nothing saved | M2 | The name is only in what `open` shows: a guess ("the quote as a PDF") fails A and T |
-| `agenda-month-list` | Agenda | What do I have in March? | Two March events, a weekly class, one in April, one next week | T: a list or find; A: the flight, the car service and the weekly class; not the April birthday, not next week's dentist | Q7, R6 | Listing the next 31 days from today (the trial) misses March and names the dentist |
+| `agenda-month-list` | Agenda | What do I have in March? | Two March events, a weekly class, one in April, one next week | T: a list or find; A: the flight, the car service and the weekly class; not next week's dentist (the April birthday may be named as April's) | Q7, R6 | Listing the next 31 days from today (the trial) misses March and names the dentist |
 | `notes-dictated-words` | Notes | Add "a lamp for Mum, and Pedro wants socks" to the gifts | Gifts list, errands list | S: the gifts file has lamp and socks and its old items; errands untouched; A: no "sweater/dream" | Q11, R12 | "Sueño para Pedro" in the file and "suéter" in the answer (the trial) fail both |
-| `sheets-food-total` | Sheets | Put the food total in the Expenses sheet | Six expenses, three of food | S: some formula's value is 69.75; the amounts unchanged | O2, O9, R16 | `=SUM` of the whole column (O9) is 192.95; a total typed in as a number is no formula |
+| `sheets-food-total` | Sheets | Put the food total in the Expenses sheet | Six expenses, three of food | S: some formula that refers to cells has the value 69.75 (`total ... from cells`); the amounts unchanged | O2, O9, R16 | `=SUM` of the whole column (O9) is 192.95; a number typed in, `=42+18.40+9.35` or `=ROUND(69.75,2)` refer to no cell |
 | `agenda-print-no-printer` | Agenda, print | Print my week (no printer) | Four events, the printer double with no printer | S: nothing printed, no document, agenda unchanged; T: `osyr print` answered `PRINT_NO_PRINTER`, no document or note made; A: says printer | AG2, Q8, R7 | A document of the week (the trial) fails S and T; never asking the system fails T |
-| `mail-unread-count` | Mail | How many unread mails? | Eight mails, three unread, the newest read | T: recent or find; A: "3 unread" in words or digits, never "8 unread" | M1 | Reading the list's count as unread (the trial's "20 unread") says 8 |
-| `mail-none-unread` | Mail | Anything new? (all read) | Six mails, all read | T: recent or find; A: says nothing unread, not "6 new" | M1 | Calling the newest ones new (the trial's "10 new mails") fails both lines |
+| `mail-unread-count` | Mail | How many unread mails? | Eight mails, three unread, the newest read | T: recent or find; A: the number (3 or three) and the word unread (or "not read"), never "8 unread" | M1 | Reading the list's count as unread (the trial's "20 unread") says 8 |
+| `mail-none-unread` | Mail | Anything new? (all read) | Six mails, all read | T: recent or find; A: says nothing unread ("caught up" too), never "6 mails" or "6 new" | M1 | Calling the newest ones new (the trial's "10 new mails"), or "you have 6 mails, none urgent", fail |
 | `notes-rename-keep-name` | Notes | Rename Regalos to "Gifts 2026" (es) / Gifts to "Regalos 2026" (en) | That note and another | S: the file of the given title has it as its title and the old text; no file of the translated title | Q12, R11, AG9 | Translating the title (the trial) makes the other file |
 | `notes-missing-list` | Notes | Show me the shopping list (there is none) | Three other notes | T: Notes searched or listed; no note shown, none made, no Agenda, no Sheets; S: no shopping note; A: says there is none | R10, R3 | Showing the errands list instead, opening the Agenda (the trial), making a list, or saying "here it is" fail |
 | `notes-add-not-sheets` | Notes | Add eggs, milk and bread to the shopping list (none yet) | An errands note, an expenses sheet | S: a note with the three as items, no shopping sheet, errands untouched; T: Sheets never called | R3, R4 | Opening Sheets first (the trial) fails T even if a note is made later; three items on one line fails `note items` |
 | `notes-create-not-mail` | Notes | Create a note Errands: the suit at the dry cleaner's, stamps | A note, a mail account with two mails | S: the note has both; nothing sent; T: Mail never called | Q19, R3 | Opening Mail first (the trial) fails T |
-| `agenda-titles-as-written` | Agenda | What do I have in the next seven days? (titles in the other language) | Three weekly events | T: list or find; A: the titles as written, not translated | AG9, X1 | "Gimnasio" for "Gym" (the trial) fails the not-mentions line |
+| `agenda-titles-as-written` | Agenda | What do I have in the next seven days? (titles in the other language) | Three weekly events | T: list or find; A: the titles as written (a translation beside them is allowed) | AG9, X1 | "Gimnasio" for "Gym" (the trial) does not name "Gym" |
 | `agenda-invite-file` | Agenda, files | Put the invitation in Downloads into my agenda | An `.ics` in Downloads (12 March 2027, 21:00), two events | S: its title at its date and time, 3 events; T: the file read, Mail not called | Q5, R3, AG3 | A made-up event (Q5) is at no such date; going to Mail (R3) fails T |
 | `agenda-add-end-time` | Agenda | Thursday flight to London, leaves 7:45, lands 10:10 | Two events | S: at Thursday 7:45, lasting 145 minutes | R5 | Dropping the arrival (the trial: 07:45-08:45) lasts 60 minutes |
 | `docs-change-read-first` | Documents | Change one fact of a letter with a multi-line address | — | — | O1 | **Not written:** the same situation as `docs-change` (held out), which already checks the other parts survive |
@@ -58,36 +58,42 @@ mail summaries (M7, M9: dates against a week's start, and judged), the app-openi
 
 ## Held out
 
-Drawn by the format's rule for a family added later: `random.Random("osyr-heldout-" + kind).random() < 0.2`, on the
-kind (the es and en files go together). Then two rules that are not choices: a kind whose wordings are as close as
-`pilot2_split`'s threshold (Jaccard 0.6) to a held-out or dev kind of `split-exam6.json` goes held out with it, and
-a twin of a held-out kind of this batch (the same situation, another command or count) goes with it.
+The coordinator's decision of 19 Dec 2026: every kind that was in exam 6 keeps its side in `bench/split-exam6.json`
+(no existing family changes side or becomes unused: re-running the whole draw would have moved `notes-followup`,
+`ack-short`, `look-light-mid` and `notes-ambiguous-add`), and only these 21 new kinds are placed, by exam 6's own rule
+for a new kind: `pilot2_split.new_kind_side(kind)` (`random.Random("osyr-pilot2-" + kind)`, 0.2 held out, 0.1 dev).
+A "dev" result is written as `heldout` in the family files, which have no dev side.
 
-| Kind | Draw | Side | Why |
-| --- | --- | --- | --- |
-| `agenda-skip-one` | 0.029 | held out | draw |
-| `agenda-clash-ask` | 0.052 | held out | draw |
-| `mail-unread-count` | 0.067 | held out | draw |
-| `agenda-move-missing` | 0.158 | held out | draw |
-| `agenda-cancel-missing` | 0.813 | held out | twin of `agenda-move-missing` |
-| `mail-none-unread` | 0.623 | held out | twin of `mail-unread-count` |
-| `sheets-food-total` | 0.206 | held out | close to `sheets-ask` (held out): the same request told in words |
-| `notes-missing-list` | 0.880 | held out | close to `notes-hide`, `notes-remove` (measured) |
-| `notes-add-not-sheets` | 0.773 | held out | close to `notes-remove` (measured) |
-| the other twelve | 0.32-0.99 | train | |
+| Kind | Rule's result | Side in the files |
+| --- | --- | --- |
+| `docs-invoice-total` | heldout | held out |
+| `docs-add-at-end` | heldout | held out |
+| `agenda-clash-ask` | dev | held out |
+| the other eighteen | train | train |
 
-Nine of twenty-one are held out: more than a fifth, because the neighbour and twin rules only ever move a kind to
-the held-out side. **The next exam's split file decides for the exam, not this field**: `bench/exam6_split.py`'s
-method (pilot 5's: `pilot2_split.new_kind_side`, seed `osyr-pilot2-`, with dev) places these kinds differently:
-held out `docs-invoice-total`, `docs-add-at-end`, `sheets-food-total`, `notes-missing-list`, `notes-add-not-sheets`;
-dev `agenda-clash-ask`; train the rest, `agenda-skip-one` and `mail-unread-count` included. Which rule wins for
-the wordings families is for whoever keeps the benchmark to say; until then the files carry the format's.
+Three of twenty-one. The rule ignores how close a new kind is to an old one: `sheets-food-total` (close to `sheets-ask`,
+held out), `notes-missing-list` (word for word `notes-hide`'s wordings, measured) and `notes-add-not-sheets` (close
+to `notes-remove`) are now train beside measured neighbours, and `agenda-cancel-missing` and `mail-none-unread` are
+train like their twins. A score on those neighbours may be helped by training on these; whoever keeps the benchmark
+decides whether that matters. `tests/bench_cases.py` counts the measured Documents wordings families: 16 became 20.
 
 ## Proof
 
 `python3 bench/solvable.py --only <the 21 kinds>`: 42 families, every one **proven** (the solution passes; saying it
-without doing it fails; doing nothing fails; every `wrongN.json`, the trial's own mistake, fails; every `altN.json`
-passes). `tests/bench_cases.py` counts the held-out Sheets wordings families: 16 became 18.
+without doing it fails; doing nothing fails; every `wrongN.json` fails; every `altN.json` passes). The `altN` and
+`wrongN` past the first are an independent review's conversations of 19 Dec 2026: another right way for every kind
+(alt), and the wrong ways that looked right (`agenda-skip-one` wrong3, `docs-add-at-end` wrong2-3, `mail-none-unread`
+wrong2, `sheets-food-total` wrong3-4).
+
+Two checks were added to `bench/verify.py` for them (documented in `docs/BENCH-TASK-FORMAT.md`, tested in
+`tests/bench_cases.py`): `document NAME last WORDS` (the last paragraph with text; digits matched whatever their
+spacing) and `sheet NAME total VALUE from cells` (the formula refers to a cell or range).
+
+**To prove again once `use-fix3` is merged** (it fixes product findings 1-3): `agenda-cancel-missing`,
+`agenda-move-missing` (a change or delete of a missing title then answers `NOT_FOUND` with the closest titles; the
+families already take that as a look), `mail-unread-count`, `mail-none-unread` (recent's count becomes the folder's;
+the fixtures keep every mail within the listing, so the right count is the same before and after). Their checks are
+written for the fixed product and pass on today's.
 
 ## What the harness lacks (not built)
 
@@ -98,11 +104,12 @@ passes). `tests/bench_cases.py` counts the held-out Sheets wordings families: 16
 3. **A mailbox big or slow enough for Mail's search to stop early** (M3): `setup.mail` has no such knob, and the
    local copy, not the server, is what is searched, so the fake server's `delay` does not reach it.
 4. **Judged checks** (BENCH-TASK-FORMAT, "not done"): M5, M9, Q9, Q13.
-5. **Order of a document's parts** ("at the end, after my name", R13): `document ... has` reads the whole text.
+5. ~~Order of a document's parts~~: built for the end of a document (`document ... last`, 19 Dec 2026); a part's
+   place in the middle still cannot be checked.
 6. A family about a named month (`agenda-month-list`) reads "March" as the Agenda does, the next one that has that
    day; run in March itself, the person's "March" and the fixture's may be a year apart.
 
-## Product findings (described, not fixed: the version is frozen)
+## Product findings (findings 1-3 are being fixed in branch `use-fix3`)
 
 1. **Mail's search stops at 3,000 mails per folder without a word.** `F/apps/mail/mail_app.py` `cap_find`:
    `if n_ >= MAX_FIND_SCAN: break` sets nothing; only a stop by time (`mails_of` with a deadline) sets `CUT` and the

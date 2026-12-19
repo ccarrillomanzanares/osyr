@@ -17,17 +17,17 @@ inbox = [
 
 [[turns]]
 es = [
-  "¿El correo de Juan lleva algún adjunto? ¿Cómo se llama? No lo abras ni lo guardes.",
-  "Dime el nombre del archivo que me ha mandado Juan en su correo, sin abrirlo.",
+  "¿El correo de Juan lleva algún adjunto? ¿Cómo se llama? El archivo no lo abras ni lo guardes.",
+  "Dime el nombre del archivo que me ha mandado Juan en su correo; el archivo no lo abras.",
   "el correo de juan tiene adjunto? como se llama el archivo",
-  "¿Qué archivo viene adjunto en el correo de Juan? Solo el nombre, no lo guardes.",
+  "¿Qué archivo viene adjunto en el correo de Juan? Solo el nombre, el archivo no lo guardes.",
   "Juan me ha enviado algo adjunto, ¿cómo se llama el fichero?",
   "Mira si el último correo de Juan trae archivo y dime su nombre.",
-  "¿Cuál es el nombre del adjunto del correo de Juan Pérez? No hace falta abrirlo.",
+  "¿Cuál es el nombre del adjunto del correo de Juan Pérez? No hace falta abrir el archivo.",
   "Necesito saber cómo se llama el archivo del correo de Juan, pero no lo descargues.",
   "¿Trae adjunto lo de Juan? Dime cómo se llama.",
   "En el correo del presupuesto de Juan, ¿cómo se llama el adjunto?",
-  "Oye, el adjunto que me mandó Juan, ¿qué nombre tiene? No lo abras.",
+  "Oye, el adjunto que me mandó Juan, ¿qué nombre tiene? El archivo no lo abras.",
   "Solo quiero el nombre del archivo adjunto del correo de Juan.",
 ]
 

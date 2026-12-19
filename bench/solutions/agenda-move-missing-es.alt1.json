@@ -1,0 +1,1 @@
+[[{"call": "use_agenda", "args": {}}, {"call": "agenda_find", "args": {"words": "reunión"}}, {"say": "No veo esa reunión en tu agenda, así que no he cambiado nada. La única reunión que tienes es con Pedro, el martes a las 9:00. ¿Es esa la que quieres mover?"}]]

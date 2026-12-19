@@ -17,17 +17,17 @@ inbox = [
 
 [[turns]]
 en = [
-  "Does John's mail have an attachment? What is it called? Don't open it or save it.",
-  "Tell me the name of the file John sent me in his mail, without opening it.",
+  "Does John's mail have an attachment? What is it called? Don't open or save the file itself.",
+  "Tell me the name of the file John sent me in his mail, without opening the file.",
   "johns email got an attachment? whats the file called",
-  "What file is attached to John's mail? Just the name, don't save it.",
+  "What file is attached to John's mail? Just the name, don't save the file.",
   "John sent me something attached, what's the file called?",
   "Check whether John's latest mail has a file and tell me its name.",
-  "What's the name of the attachment in John Parker's mail? No need to open it.",
+  "What's the name of the attachment in John Parker's mail? No need to open the file.",
   "I need to know what the file in John's mail is called, but don't download it.",
   "Has John's mail got an attachment? Tell me what it's called.",
   "In John's mail about the quote, what's the attachment called?",
-  "Hey, the attachment John sent me, what's its name? Don't open it.",
+  "Hey, the attachment John sent me, what's its name? Don't open the file.",
   "I only want the name of the file attached to John's mail.",
 ]
 

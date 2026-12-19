@@ -1,7 +1,7 @@
 id = "mail-none-unread-en"
 category = "read"
 level = 1
-split = "heldout"
+split = "train"
 langs = ["en"]
 
 # Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, M1): "anything new?" with every mail already read. The 35B
@@ -41,6 +41,6 @@ trajectory = [
   "called osyr mail recent or called osyr mail find",
 ]
 answer = [
-  "mentions no unread|none unread|nothing new|no new|0 unread|none of them|all read|already read|nothing unread|not any new",
-  "not mentions 6 new|six new|10 new|ten new",
+  "mentions no unread|none unread|nothing new|no new|0 unread|all read|already read|nothing unread|not any new|none are unread|nothing you haven't read|caught up|up to date",
+  "not mentions 6 emails|six emails|6 mails|six mails|6 messages|six messages|6 new|six new|10 new|ten new",
 ]

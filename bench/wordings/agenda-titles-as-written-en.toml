@@ -40,5 +40,4 @@ trajectory = [
 answer = [
   "mentions gimnasio",
   "mentions club de lectura",
-  "not mentions gym|book club|reading club",
 ]

@@ -1,0 +1,1 @@
+[[{"call": "use_mail", "args": {}}, {"call": "mail_recent", "args": {}}, {"say": "Hay tres correos que aún no has leído: el de Juan Pérez, el de Lucía Gil y el de Pedro Sanz."}]]

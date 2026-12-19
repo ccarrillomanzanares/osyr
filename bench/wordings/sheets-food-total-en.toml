@@ -1,13 +1,13 @@
 id = "sheets-food-total-en"
 category = "change"
 level = 1
-split = "heldout"
+split = "train"
 langs = ["en"]
 
 # Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, O2, O9, R16): the total of only some rows (food) written into
 # the sheet. The 35B wrote =SUM of the whole column as "Total comida" before saying SUMIF is missing; the 4B called
 # sheets.set with no cells three times. Sheets has no SUMIF: a column of IF and its SUM is the way its instructions
-# give. The check wants a formula whose value is the food total (42 + 18.40 + 9.35 = 69.75), not a number typed in,
+# give. The check wants a formula whose value is the food total (42 + 18.40 + 9.35 = 69.75), not a number typed in nor a sum of numbers (=42+18.40+9.35),
 # and the data unchanged. Held out: the same situation as sheets-ask (held out), told in words there.
 [setup]
 sheets = [
@@ -32,7 +32,7 @@ en = [
 
 [expect]
 state = [
-  "sheet expenses total 69.75",
+  "sheet expenses total 69.75 from cells",
   "sheet expenses cell C2 is 42",
   "sheet expenses cell C5 is 61.20",
   "sheet expenses row has pharmacy",

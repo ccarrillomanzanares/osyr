@@ -1,0 +1,1 @@
+[[{"call": "use_agenda", "args": {}}, {"call": "agenda_find", "args": {"words": "cena"}}, {"say": "No encuentro esa cena en tu agenda, así que no he borrado nada. La única cena que tienes es con Ana, el sábado a las 21:00. ¿Te referías a esa?"}]]

@@ -1,0 +1,1 @@
+[[{"call": "use_mail", "args": {}}, {"call": "mail_recent", "args": {}}, {"say": "Estás al día: no hay correos sin leer. El último es de María López, «Fotos de Lisboa»."}]]

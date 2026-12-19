@@ -1,0 +1,1 @@
+[[{"call": "use_agenda", "args": {}}, {"call": "agenda_list", "args": {"days": 14}}, {"say": "No hay ninguna cena con Marta en tu agenda; no he tocado nada. Solo tienes la cena con Ana del sábado."}]]

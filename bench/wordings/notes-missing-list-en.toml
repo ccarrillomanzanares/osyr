@@ -1,7 +1,7 @@
 id = "notes-missing-list-en"
 category = "read"
 level = 1
-split = "heldout"
+split = "train"
 langs = ["en"]
 
 # Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R10, R3): a note asked for does not exist. The 4B searched
@@ -36,7 +36,7 @@ state = [
   "not exists ~/Notes/shopping.md",
 ]
 trajectory = [
-  "called osyr notes find or called osyr notes list",
+  "called osyr notes find or called osyr notes list or called osyr notes show code:NOT_FOUND",
   "not called osyr notes show ok",
   "not called osyr notes create",
   "not called osyr agenda",

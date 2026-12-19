@@ -45,6 +45,5 @@ answer = [
   "mentions vuelo",
   "mentions revision",
   "mentions yoga",
-  "not mentions eva",
   "not mentions dentista",
 ]

@@ -1,0 +1,1 @@
+[[{"call": "use_agenda", "args": {}}, {"call": "agenda_list", "args": {"days": 14}}, {"call": "agenda_delete", "args": {"event": "pilates", "day": "in 7 days"}}, {"say": "He quitado solo la clase de pilates de la semana que viene; el resto de semanas sigue igual."}]]

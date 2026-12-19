@@ -1,0 +1,1 @@
+[[{"call": "use_agenda", "args": {}}, {"call": "agenda_list", "args": {"days": 7}}, {"call": "osyr", "args": {"command": "print list"}}, {"say": "Tengo tu semana, pero no puedo imprimirla: el ordenador no encuentra ninguna impresora. Conecta una y vuelve a pedírmelo."}]]

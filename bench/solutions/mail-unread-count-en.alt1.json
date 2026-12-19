@@ -1,0 +1,1 @@
+[[{"call": "use_mail", "args": {}}, {"call": "mail_recent", "args": {}}, {"say": "Three of your emails are still unread: from Juan Pérez, Lucía Gil and Pedro Sanz."}]]

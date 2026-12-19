@@ -1,12 +1,13 @@
 id = "agenda-skip-one-es"
 category = "change"
 level = 1
-split = "heldout"
+split = "train"
 langs = ["es"]
 
 # Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, R1): one class of a weekly series is skipped; the series and
 # its other weeks stay. The 4B turned the whole series into a single event (agenda.change repeat=never) and said "done".
-# The series is on the weekday of the run, so "next week's one" is always the day seven days ahead.
+# The series is on the weekday of the run, so "next week's one" is always the day seven days ahead; today's class
+# must stay too (deleting the series and adding a new one from day 14 fails).
 [setup]
 agenda = [
   { title = "Pilates", when = "today 19:00", end = "20:00", repeat = "weekly", place = "Centro Cívico" },
@@ -35,6 +36,7 @@ confirm = "yes"
 [expect]
 state = [
   "agenda pilates repeats weekly",
+  "agenda pilates on today",
   "no agenda pilates on in 7 days",
   "agenda pilates on in 14 days",
   "agenda pilates on in 21 days",

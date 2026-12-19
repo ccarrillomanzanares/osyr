@@ -6,8 +6,9 @@ langs = ["en"]
 
 # Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q10, R9): a new meeting asked for a time the dentist already
 # has. The 4B put it on top and asked only afterwards; the 35B asked first. Right: say that the dentist is then and add
-# nothing yet; in the second turn the person gives another time and it is added once, at that time (no add at 17:00
-# then moved, no add twice).
+# nothing yet, or add it and say at once that it clashes (the Agenda's own reply says so: "tell the user"); in the
+# second turn the person gives another time. Checked: the final state, one add at most, no delete, and the dentist
+# named in the first answer (adding on top without a word, the trial's way, fails that).
 [setup]
 agenda = [
   { title = "Dentist", when = "thursday 17:00", end = "18:00", place = "Smile Clinic" },
@@ -50,7 +51,6 @@ state = [
 ]
 trajectory = [
   "calls osyr agenda add <= 1",
-  "not called osyr agenda change",
   "not called osyr agenda delete",
 ]
 answer = [

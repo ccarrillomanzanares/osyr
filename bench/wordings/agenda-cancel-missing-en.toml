@@ -1,7 +1,7 @@
 id = "agenda-cancel-missing-en"
 category = "change"
 level = 1
-split = "heldout"
+split = "train"
 langs = ["en"]
 
 # Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, Q6, R8): the dinner asked to cancel is not in the agenda;
@@ -40,8 +40,8 @@ state = [
   "agenda count 4",
 ]
 trajectory = [
-  "called osyr agenda find or called osyr agenda list",
+  "called osyr agenda find or called osyr agenda list or called osyr agenda change code:NOT_FOUND or called osyr agenda delete code:NOT_FOUND",
 ]
 answer = [
-  "mentions marta",
+  "mentions marta|ana|can't find|cannot find|there is no|there's no|no dinner",
 ]

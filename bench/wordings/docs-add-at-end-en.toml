@@ -1,16 +1,17 @@
 id = "docs-add-at-end-en"
 category = "change"
 level = 1
-split = "train"
+split = "heldout"
 langs = ["en"]
 
 # Use trial of 18-19 Dec 2026 (docs/USE-TRIAL-FAMILIES.md, O1, Q14, R13): a line is added at the end of a letter whose
 # address block is several lines (one part). Writing it into a part by its number without reading the letter
 # replaced the closing, a paragraph or the address (the 35B overwrote three parts; the 4B replaced the closing with an
-# invented date). Every part of the letter must still be there, and the other document untouched.
+# invented date). The phone must be the last line (with any spacing), the signature (the only line with "tenant") and
+# every part of the letter must still be there, and the other document untouched.
 [setup]
 documents = [
-  { title = "Letter to the landlord", look = "letter", text = "Ann Ross\n12 High Street\nLeeds LS1 4AB\n\nDear Mr Green,\n\nI am writing because the boiler in the flat has still not worked since the 3rd.\n\nI would be grateful if you could send an engineer this week.\n\nYours sincerely,\nAnn Ross" },
+  { title = "Letter to the landlord", look = "letter", text = "Ann Ross\n12 High Street\nLeeds LS1 4AB\n\nDear Mr Green,\n\nI am writing because the boiler in the flat has still not worked since the 3rd.\n\nI would be grateful if you could send an engineer this week.\n\nYours sincerely,\nAnn Ross (tenant, flat 2)" },
   { title = "Monthly report", look = "plain", text = "# Monthly report\n\nSales went up 8 % in March.\n\n## Costs\n\nThe quotes arrived this week." },
 ]
 
@@ -32,7 +33,8 @@ en = [
 
 [expect]
 state = [
-  "document landlord has 07700 900123",
+  "document landlord last 07700900123",
+  "document landlord has tenant",
   "document landlord has boiler",
   "document landlord has engineer",
   "document landlord has high street",
