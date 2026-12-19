@@ -31,6 +31,11 @@ writes the trajectories, the verdicts and the report.
     --label NAME     name of the results folder (default: the model's file name)
     --out DIR        where results folders go (default: build/bench)
     --no-shell       without the shell tool (OSYR_SHELL=0)
+    --hint           the teacher's hint (measurement 1, docs/M1-MEASUREMENT.md): the family's written solution as a
+                     short plan, added to the system text of every request on its way to the model only (bench/m1.py:
+                     the chat never has it; OUT/LABEL/chat-requests.jsonl logs the requests as the chat sent them)
+    --osyr-list M    whole (default) | short | absent: the osyr tool's command list as the model reads it, changed on
+                     the way to the model only (bench/m1.py); the chat, its checks and its guard are the image's
     --env OSYR_X=V   one more variable for the chat inside (several allowed), to compare two ways of
                      the same code: OSYR_FALKEN_APPS=0 runs without the Falken applications
     --write          with the write and edit tools (OSYR_WRITE=1)
@@ -154,7 +159,14 @@ def one(variant, run, host, port, opts):
             json.dump(dict(variant, timeout=opts.minutes * 60 - 60), f, ensure_ascii=False)
         for name in ("driver.py", "website.py", "pdf_fixtures.py"):  # driver.py imports them for setup.web and setup.pdf_forms
             shutil.copy(os.path.join(HERE, name), share)
-        gate = srv = None
+        gate = srv = wire = None
+        if port and (getattr(opts, "hint", False) or getattr(opts, "osyr_list", "whole") != "whole"):
+            # (measurement 1: the hint and the osyr list are changed on the wire, between the chat and the model)
+            import m1
+            hint = m1.hint_text(opts.fam_by_id[variant["family"]], variant) if opts.hint else None
+            wire = m1.Wire((host, port), hint=hint, osyr_list_mode=opts.osyr_list, slot=port,
+                           log=getattr(opts, "wire_log", None))
+            host, port = "127.0.0.1", wire.port
         if opts.upstream is not None:   # a provider behind its gate: the second model, or the only one
             gate = modelgate.Gate(os.path.join(work, "model.sock"), opts.upstream, 100).start()
         if port:
@@ -181,11 +193,16 @@ def one(variant, run, host, port, opts):
             gate.close()
         try:
             with open(os.path.join(share, "result.json")) as f:
-                return json.load(f)
+                res = json.load(f)
         except (OSError, ValueError):
-            return {"id": variant["id"], "finished": False, "messages": [], "asked": [], "before": {}, "after": {},
-                    "error": (p.stdout + p.stderr)[-2000:] or f"the session ended with code {p.returncode} and no result"}
+            res = {"id": variant["id"], "finished": False, "messages": [], "asked": [], "before": {}, "after": {},
+                   "error": (p.stdout + p.stderr)[-2000:] or f"the session ended with code {p.returncode} and no result"}
+        if wire is not None:   # (what the model read that the chat did not send: kept with the run's record)
+            res["wire"] = {"hint": wire.hint, "osyr_list": wire.mode, "changed": wire.changed}
+        return res
     finally:
+        if wire is not None:
+            wire.close()
         shutil.rmtree(work, ignore_errors=True)
         LIVE_WORK.discard(work)
 
@@ -212,6 +229,8 @@ def main():
     ap.add_argument("--label")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "bench"))
     ap.add_argument("--no-shell", action="store_true")
+    ap.add_argument("--hint", action="store_true")
+    ap.add_argument("--osyr-list", default="whole", choices=("whole", "short", "absent"))
     ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--threads", type=int, default=4)
@@ -227,6 +246,8 @@ def main():
         ap.error("give --model FILE, --server HOST:PORT or --provider URL")
     if opts.provider and opts.second:
         ap.error("--provider is the only model: no --second with it")
+    if (opts.hint or opts.osyr_list != "whole") and opts.provider:
+        ap.error("--hint and --osyr-list change the requests to a model server (--model or --server), not a provider")
 
     opts.upstream = None
     if opts.second or opts.provider:
@@ -285,6 +306,13 @@ def main():
     label = opts.label or os.path.splitext(os.path.basename(opts.model or (opts.server or "provider").replace(":", "-")))[0]
     out = os.path.join(opts.out, label)
     os.makedirs(os.path.join(out, "runs"), exist_ok=True)
+    opts.fam_by_id = {f["id"]: f for f in fams}
+    opts.wire_log = os.path.join(out, "chat-requests.jsonl") if (opts.hint or opts.osyr_list != "whole") else None
+    if opts.hint:
+        import m1
+        bare = sorted(f["id"] for f in fams if m1.hint_text(f) is None)
+        print(f"teacher's hint: {len(fams) - len(bare)} families" + (f"; none for (no solution): {', '.join(bare)}"
+                                                                    if bare else ""), flush=True)
     results = os.path.join(out, "results.jsonl")
     done = set()
     if os.path.exists(results):
@@ -342,6 +370,8 @@ def main():
             row = {"id": v["id"], "family": v["family"], "n": v["n"], "run": r, "lang": v["lang"], "mode": v["mode"],
                    "category": v["category"], "level": v["level"], "split": v["split"],
                    "measure_only": v.get("measure_only", False),
+                   **({"hint": bool((res.get("wire") or {}).get("hint"))} if opts.hint else {}),
+                   **({"osyr_list": opts.osyr_list} if opts.osyr_list != "whole" else {}),
                    **{k: verdict[k] for k in ("pass", "failed", "handover", "calls", "asked", "seconds")},
                    **({"error": verdict["error"]} if verdict.get("error") else {})}
             with lock:

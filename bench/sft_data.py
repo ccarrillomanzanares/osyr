@@ -2,7 +2,7 @@
 """OSYR — training conversations from a benchmark run of the teacher: what the model read and
 what it answered, for the conversations the verifier passed.
 
-    bench/sft_data.py [--split-file F] OUT.jsonl RESULT_DIR GATE_LOG [GATE_LOG ...]
+    bench/sft_data.py [--split-file F] [--strip-hint] OUT.jsonl RESULT_DIR GATE_LOG [GATE_LOG ...]
 
 RESULT_DIR is a bench/run.py result folder (results.jsonl and runs/); each GATE_LOG is a file
 written by bench/slotgate.py with a 4th argument: one line per request the chat sent, exactly as
@@ -20,6 +20,12 @@ a use_ tool their list did not have). A turn whose request is not in the logs ha
 bench/pilot2_data.py --pilot5 drops such a conversation. Nothing from a held-out family is ever written: the
 script refuses a result folder that has one. With --split-file (bench/split-pilot2.json) it also refuses a folder
 with a family that the file does not give to training (dev or held out), whatever the folder's own rows say.
+A request with the teacher's hint of measurement 1 in it (bench/m1.py, bench/run.py --hint: a plan written from the
+benchmark's own solutions, which must never be training data) makes the script refuse, unless --strip-hint: then
+the hint is taken out of every request, exactly as it was put in (m1.strip_hint), and a conversation whose answers
+show it (name "the plan", repeat its wording: m1.echoes) is dropped, counted apart. The run's own
+OUT/LABEL/chat-requests.jsonl (bench/run.py, with --hint) holds the requests as the chat sent them, with no hint:
+given as the GATE_LOG it needs no stripping.
 Nor from a measure-only family (the requests asked in French,
 Catalan, German, Italian and Portuguese, bench/wordings/README.md): those are refused by their id, read from the
 benchmark's own family files, whatever the folder's rows or any split file say.
@@ -67,15 +73,23 @@ def same(a, b):
     return ca == cb
 
 
-def requests(logs):
-    """Every logged chat request: (time, slot, body), in time order."""
+def requests(logs, strip=None):
+    """Every logged chat request: (time, slot, body), in time order. strip: a list that gets True for every request
+    a teacher's hint was taken out of (the body then carries it as "_hint"); None: a hint is left where it is."""
+    import m1
     out = []
     for path in logs:
         with open(path) as f:
             for line in f:
                 try:
                     d = json.loads(line)
-                    out.append((d["t"], d["slot"], d["body"]))
+                    body = d["body"]
+                    if strip is not None and m1.HINT_OPEN in line:
+                        body, removed = m1.strip_hint(body)
+                        if removed:
+                            body = dict(body, _hint="\n".join(removed))
+                            strip.append(True)
+                    out.append((d["t"], d["slot"], body))
                 except (ValueError, KeyError):
                     continue
     return sorted(out, key=lambda x: x[0])
@@ -126,7 +140,12 @@ def per_turn(messages, best, candidates):
 
 
 def main(argv):
+    import m1
     allowed = None
+    strip = None
+    if "--strip-hint" in argv:
+        argv = [a for a in argv if a != "--strip-hint"]
+        strip = []
     if len(argv) > 2 and argv[1] == "--split-file":
         try:
             from pilot2_extra import load_split   # with the extra training families, when that file is there
@@ -149,7 +168,12 @@ def main(argv):
     if measure:
         print(f"refused: {result_dir} has measure-only families, never training data: {', '.join(measure)}")
         return 1
-    reqs = requests(logs)
+    reqs = requests(logs, strip)
+    hinted = [b for _, _, b in reqs if m1.has_hint({k: v for k, v in b.items() if k != "_hint"})]
+    if hinted:
+        print(f"refused: {len(hinted)} logged requests carry the teacher's hint of measurement 1 (bench/m1.py); give "
+              f"--strip-hint, or the run's chat-requests.jsonl (the requests as the chat sent them)")
+        return 1
     # The requests whose messages (without the system text) a conversation's record starts with
     by_first = {}
     for t, slot, body in reqs:
@@ -159,7 +183,7 @@ def main(argv):
             continue   # a request with an image (screen, photo): not text the 4B can be trained on
         if msgs and msgs[0].get("role") == "user":
             by_first.setdefault(bare(msgs[0].get("content")), []).append(body)
-    kept = passed = no_match = images = unmatched_turns = 0
+    kept = passed = no_match = images = unmatched_turns = echoed = 0
     with open(out_path, "w") as out:
         for r in rows:
             if not r.get("pass"):
@@ -191,6 +215,13 @@ def main(argv):
                 no_match += 1
                 continue
             messages = [norm(m) for m in best["messages"]] + [norm(msgs[-1])]
+            if m1.has_hint(messages):   # (a hint left in a message: never written)
+                no_match += 1
+                continue
+            hint = best.get("_hint") or ((rec.get("result") or {}).get("wire") or {}).get("hint")
+            if hint and any(m1.echoes(m.get("content"), hint) for m in messages if m.get("role") == "assistant"):
+                echoed += 1   # (it would not read naturally without the hint)
+                continue
             turns, lists, systems, missing = per_turn(messages, best, by_first.get(bare(sent[0].get("content")), []))
             unmatched_turns += missing
             out.write(json.dumps({"id": r["id"], "family": r["family"], "split": r.get("split"),
@@ -201,7 +232,9 @@ def main(argv):
             kept += 1
     print(f"{len(rows)} conversations, {passed} passed, {kept} written to {out_path}, "
           f"{no_match} passed but not matched to a logged request, {images} with an image left out, "
-          f"{unmatched_turns} assistant turns whose own request was not found")
+          f"{unmatched_turns} assistant turns whose own request was not found"
+          + (f"; teacher's hint taken out of {len(strip or [])} requests, {echoed} conversations that show it dropped"
+             if strip is not None or echoed else ""))
     return 0
 
 
