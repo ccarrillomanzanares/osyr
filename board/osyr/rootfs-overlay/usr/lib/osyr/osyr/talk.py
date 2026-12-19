@@ -1262,12 +1262,24 @@ OTHER_SCRIPT = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0ef
 PROJECT_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzáàâãäçéèêëíìîïñóòôõöúùûüßœæÿŀªº")
 
 
+def letter_counts(text):
+    """(letters no project language uses, all letters, the first foreign one) in `text`. Judged after NFKC (a ligature
+    "ﬁ" is "fi", "ª" is "a"); the micro sign µ, and the modifier letters (category Lm: the apostrophe ʼ of "lʼhome")
+    are not letters here."""
+    foreign = total = 0
+    first = ""
+    for ch in unicodedata.normalize("NFKC", (text or "").replace("µ", "")):
+        if unicodedata.category(ch) in ("Lu", "Ll", "Lt", "Lo"):
+            total += 1
+            if ch.lower() not in PROJECT_LETTERS:
+                foreign += 1
+                first = first or ch
+    return foreign, total, first
+
+
 def foreign_letters(text):
     """The first letter of `text` that no project language uses, or ''."""
-    for ch in unicodedata.normalize("NFC", text or ""):
-        if unicodedata.category(ch).startswith("L") and ch.lower() not in PROJECT_LETTERS:
-            return ch
-    return ""
+    return letter_counts(text)[2]
 
 
 def clean_text(text):
@@ -2242,6 +2254,7 @@ class Talk:
         self.echo_cur = None        # [the sentence's start, the microphone's level minus what is played]
         self.echo_loud_n = 0        # sentences whose echo was loud
         self.echo_signs = 0         # the echo showed: an echo dropped, a cut over the voice that heard no words
+        self.voice_cut = False      # the assistant's voice was stopped by this person's speech (also while the server reads)
         self.cut_by_voice = False   # the last barge-in was over the voice (its utterance tells if it was the echo)
 
     # the trace: what the chat log (and so the problem report) knows about the mode
@@ -2992,6 +3005,7 @@ class Talk:
         reading = self.still_reading()
         if self.speaker:
             self.speaker.cut()
+        self.voice_cut = why in ("voice", "short")   # (the voice stopped, also when only the voice does: _heard)
         if reading:
             self.trace(step="barge_in", why=why, reading=True)
             return
@@ -3035,7 +3049,8 @@ class Talk:
                 self.echo_signs += 1
                 self._echo_decide()
             return
-        if sparse(seconds, voiced) and not self.cut_by_voice:
+        stopped, self.voice_cut = self.voice_cut, False
+        if sparse(seconds, voiced) and not (self.cut_by_voice or stopped):
             # a long clip with a blip of pitch in it (SPARSE_*): not sent to the recogniser, which took 1.5-3.6 s on a
             # slow laptop to read nothing, or to invent a word. (One that cut the assistant's speech is read as before)
             self.noise("sparse voice", seconds, voiced)
@@ -3099,10 +3114,10 @@ class Talk:
         self.trace(step="stt", ok=True, chars=len(text or ""), lang=lang, ms=int(took * 1000),
                    empty=not text, audio_s=round(seconds, 1), **({"silent": True} if getattr(self.stt, "silent", 0)
                                                                  else {}))
-        odd = foreign_letters(text)
+        foreign, total, odd = letter_counts(text)
         if odd:
             # letters of no project language (see PROJECT_LETTERS): not a person's words here; dropped whatever its length
-            self.noise("foreign letters", seconds, voiced, chars=len(text), letter=odd)
+            self.noise("foreign letters", seconds, voiced, chars=len(text), foreign_letters=foreign, letters=total)
             text = ""
         if took > SLOW_NOTE:
             self._slow(took)

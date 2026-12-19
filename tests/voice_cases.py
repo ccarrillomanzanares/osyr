@@ -4098,6 +4098,25 @@ def noise_cases():
         check(f"noise-letters-{lang}-kept", talk.foreign_letters(sentence) == "", talk.foreign_letters(sentence))
         delivered, said, events, asked, shown = heard(long_talk, sentence, lang)
         check(f"noise-letters-{lang}-delivered", delivered == [sentence], (delivered, events))
+    # modifier letters, ligatures and the micro sign are not foreign letters; counts are traced, never the text
+    for ok in ("lʼhome", "dʼaccord", "ﬁnal ﬂor", "5 µm", "Nº 3, 2ª vez, 1º", "l’home"):
+        check(f"noise-letters-kept-{ok}", talk.foreign_letters(ok) == "", talk.letter_counts(ok))
+    check("noise-letters-counts", talk.letter_counts("Mày ơi") == (1, 5, "ơ"), talk.letter_counts("Mày ơi"))
+    delivered, said, events, asked, shown = heard(long_talk, "Mày ơi", "es")
+    step = [e for e in events if e.get("reason") == "foreign letters"]
+    check("noise-letters-trace-counts", step and step[0].get("foreign_letters") == 1 and step[0].get("letters") == 5
+          and "Mày" not in str(step), events)
+    # the voice stopped while the server still reads (only the voice is cut): the clip is read, not dropped as sparse
+    cut = utterances(noisy_blip(3.5, 0.3))
+    events, delivered = [], []
+    stt = FakeStt(text="Para")
+    t = talk.Talk(lambda tx, lg: delivered.append(tx), show=lambda x: None, stt=stt, aec=FakeAec(), speaker=FakeSpeaker(),
+                  clock=Clock(), log=lambda **kw: events.append(kw))
+    t.on, t.lang = True, "es"
+    t.still_reading = lambda: True
+    t.barge_in("voice")
+    t._heard(cut[0][0], cut="silence", floor_db=cut[0][1])
+    check("noise-sparse-barge-in-while-reading-read", stt.asked != [] and not any(e.get("reason") == "sparse voice" for e in events), events)
     for word in ("Mày ơi", "Băsescu", "Đoković", "Καλημέρα", "Привет", "Łódź", "Țară", "Nguyễn", "你好", "مرحبا",
                  "Quiero escribir a Nguyễn sobre el informe de ayer"):
         delivered, said, events, asked, shown = heard(long_talk, word, "es")
