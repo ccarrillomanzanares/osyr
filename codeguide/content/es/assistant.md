@@ -3,7 +3,7 @@ id: assistant
 title: "El asistente: el bucle del chat, sus herramientas y sus proveedores"
 short: El asistente
 summary: osyr-chat y el núcleo del agente: un turno desde tus palabras hasta el modelo y vuelta, las herramientas fijas, las herramientas de las aplicaciones, la memoria, el modelo local y los proveedores remotos.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -114,6 +114,8 @@ La llamada de una aplicación pasa por `Agent.run_app`. Comprueba si un proveedo
 - **La nota sobre la última conversación.** `memory.digest()` crea una nota corta (tus tres últimas preguntas, cada una cortada a 100 caracteres, y la última respuesta cortada a 250) si la última conversación guardada tiene menos de 30 días. Va delante de tu primera pregunta, no en el prompt del sistema, para que el prompt del sistema sea idéntico en todos los chats y el prefijo guardado del modelo local siga siendo válido. Ningún modelo la escribe: se corta del archivo guardado. Una conversación mantenida en este ordenador va a un proveedor remoto solo si dices que sí (`Agent.digest_question`, `memory.open_to`).
 - **Filtrado por proveedor.** `Agent.kept_here` sustituye lo que respondió una aplicación por una línea corta de «se queda en tu ordenador», salvo que hayas permitido a ese proveedor leer esa aplicación en esta conversación.
 - **Extras**: una nota mientras suena una llamada (`RINGING_NOTE`), y, tras un traspaso, la vista del segundo modelo.
+
+El texto fijo le dice al modelo que responda en el idioma del último mensaje de la persona, y que conserve el idioma de la conversación cuando ese mensaje no muestra ninguno (un número, un nombre, «vale»); ya no dice «en el idioma del usuario» (el configurado).
 
 ### Memoria {#memory}
 

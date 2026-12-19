@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -182,6 +182,8 @@ che l'azione richiede un "sì". Chi viene interpellato e quando è spiegato in [
 - **Filtro per fornitore.** `Agent.kept_here` sostituisce ciò che un'applicazione ha risposto con una breve riga "resta sul tuo
   computer", a meno che tu abbia permesso a quel fornitore di leggere quell'applicazione in questa conversazione.
 - **Extra**: una nota mentre una chiamata squilla (`RINGING_NOTE`), e dopo un passaggio di consegne la vista del secondo modello.
+
+Il testo fisso dice al modello di rispondere nella lingua dell'ultimo messaggio della persona, e di mantenere la lingua della conversazione quando quel messaggio non ne mostra nessuna (un numero, un nome, «ok»); non dice più «nella lingua dell'utente» (quella impostata).
 
 ### Memoria {#memory}
 

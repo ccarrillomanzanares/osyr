@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: c75b3f70
+commit: ea36bcd1
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -166,6 +166,8 @@ Tres ordres són només per a la persona: `osyr mail account` (demana una contra
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) fa les preguntes en la llengua de la persona, en les set (`T`); la lletra del sí és la local (`s`, `o`, `j`, `y`) i `y` sempre val. Els missatges d'error del servidor de correu mateix segueixen en anglès. A Documents, `documents.new` a partir d'una nota comença el document amb la línia de títol de la nota si en té (`'# '`) i enumera les parts numerades a la resposta (`part_numbers`, fins a 40 parts), perquè un canvi posterior anomeni la part correcta. Quan una part reescrita d'un document o d'una nota conserva com a molt una quarta part de les paraules de l'antiga (`lost_words`), la resposta afegeix una sola indicació per desfer-ho. El consell de Fulls per sumar només algunes files (no hi ha `SUMIF`): una columna d'`IF(...)` i un `SUM` d'aquesta.
 
 S'han aclarit respostes petites: en llistar el correu es diu «, none unread» quan no hi ha res sense llegir; el desfer de Fulls anomena les cel·les amb error del full restaurat (fins a 10, després «and N more»); i Agenda llegeix un mes sol («desembre», «desembre de 2026») com el final d'una repetició a l'últim dia d'aquell mes (`month_end`).
+
+`find_event` d'Agenda (`agenda_app.py`) només actua sobre una cita quan **totes** les paraules de la petició són al seu títol; les paraules de dia i hora («el sopar amb l'Ana divendres») no són paraules del títol, i un dia dit així es llegeix com el dia. Quan només coincideixen algunes paraules no es canvia ni s'esborra res: la resposta és `NOT_FOUND` amb les cites més properes a `next`. `find` de Correu s'atura després dels `MAX_FIND_SCAN` (3000) correus més nous d'una carpeta i ho diu, anomenant les carpetes, sense suggerir «una altra data»; la llista de correu diu quants correus de tota la carpeta estan sense llegir quan això difereix dels llistats (així «, none unread» ja no pot amagar un correu antic sense llegir).
 
 Com aquestes capacitats esdevenen les eines de l'assistent en un torn de xat és a [[assistant]]; què fa el sí/no de la finestra és
 allà també. Aquest capítol s'atura a la resposta de l'amfitrió.

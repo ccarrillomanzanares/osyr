@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -172,6 +172,8 @@ der Familien und ihrer Varianten gefunden (`interval`). Der Vergleich zweier Lä
 für Sprache, und `--gate` endet mit 3, wenn eine Sprache sicher schlechter ist: die Regel des Besitzers für jedes Training.
 Unterhaltungen werden komprimiert gespeichert ({{file:bench/runfiles.py}} liest die alte und die neue Schreibweise;
 {{file:scripts/bench-gzip-runs.py}} komprimiert alte Ordner und prüft jede Kopie, bevor es das Original löscht).
+
+Nach dem praktischen Test vom 18. und 19. Dezember wurden 21 Familien für neue Aufgabenarten hinzugefügt (Entwurf und Gründe in `docs/USE-TRIAL-FAMILIES.md`), und `bench/verify.py` erhielt zwei Prüfungen: `document NAME last WORDS` (der letzte Absatz oder die letzte Überschrift mit Text enthält die Wörter) und `sheet NAME total V from cells` (die Summe ist eine Formel über Zellen, nicht getippt); eine reine Ziffernzahl passt auch mit Leerzeichen, Punkten und Strichen zwischen den Ziffern.
 
 ### Den Benchmark selbst beweisen {#proof}
 

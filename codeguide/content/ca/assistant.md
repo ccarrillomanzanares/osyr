@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -180,6 +180,8 @@ que l'acció necessita un «sí». Qui es pregunta i quan s'explica a [[guards]]
 - **Filtratge per proveïdor.** `Agent.kept_here` substitueix el que ha respost una aplicació per una línia curta «stays on your
   computer» (es queda al teu ordinador), tret que hagis permès que aquell proveïdor llegeixi aquella aplicació en aquesta conversa.
 - **Extres**: una nota mentre sona una trucada (`RINGING_NOTE`), i després d'un traspàs la vista del segon model.
+
+El text fix diu al model que respongui en la llengua de l'últim missatge de la persona, i que conservi la llengua de la conversa quan aquest missatge no en mostra cap (un número, un nom, «d'acord»); ja no diu «en la llengua de l'usuari» (la configurada).
 
 ### Memòria {#memory}
 

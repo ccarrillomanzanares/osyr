@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Porque existe esta peça {#why}
@@ -199,6 +199,8 @@ diz que a ação precisa de um "sim". Quem é questionado e quando está explica
   conversa.
 - **Extras**: uma nota enquanto uma chamada toca (`RINGING_NOTE`), e depois de uma passagem de testemunho, a vista do
   segundo modelo.
+
+O texto fixo diz ao modelo que responda na língua da última mensagem da pessoa, e que mantenha a língua da conversa quando essa mensagem não mostra nenhuma (um número, um nome, «ok»); já não diz «na língua do utilizador» (a configurada).
 
 ### Memória {#memory}
 

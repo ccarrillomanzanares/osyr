@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -172,6 +172,8 @@ les famílies i les seves variants (`interval`). Comparar dues execucions va var
 per llengua, i `--gate` acaba amb 3 quan una llengua és pitjor sense cap dubte: la regla del propietari per a qualsevol entrenament.
 Les converses es desen comprimides ({{file:bench/runfiles.py}} llegeix tant l'ortografia antiga com la nova;
 {{file:scripts/bench-gzip-runs.py}} comprimeix carpetes antigues i comprova cada còpia abans d'esborrar l'original).
+
+Després de la prova pràctica del 18 i 19 de desembre es van afegir 21 famílies de tipus de tasca nous (disseny i motius a `docs/USE-TRIAL-FAMILIES.md`), i `bench/verify.py` va guanyar dues comprovacions: `document NAME last WORDS` (l'últim paràgraf o títol amb text té les paraules) i `sheet NAME total V from cells` (el total és una fórmula sobre cel·les, no escrit a mà); un número de només xifres coincideix encara que hi hagi espais, punts i guions entre les xifres.
 
 ### Provar el benchmark mateix {#proof}
 

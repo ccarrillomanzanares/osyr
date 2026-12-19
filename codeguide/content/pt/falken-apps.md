@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: c75b3f70
+commit: ea36bcd1
 ---
 
 ## Porque existe esta peça {#why}
@@ -170,6 +170,8 @@ assistente nunca deve pedir a palavra-passe do correio no chat.
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) faz as suas perguntas na língua da pessoa, nas sete (`T`); a letra do sim é a local (`s`, `o`, `j`, `y`) e `y` vale sempre. As mensagens de erro do próprio servidor de correio continuam em inglês. Em Documentos, `documents.new` a partir de uma nota começa o documento com a linha de título da nota, se ela tiver uma (`'# '`), e lista as partes numeradas na resposta (`part_numbers`, até 40 partes), para que uma alteração posterior nomeie a parte certa. Quando uma parte reescrita de um documento ou de uma nota guarda no máximo um quarto das palavras da antiga (`lost_words`), a resposta acrescenta uma só indicação para desfazer. O conselho de Folhas para somar só algumas linhas (não há `SUMIF`): uma coluna de `IF(...)` e um `SUM` dela.
 
 Algumas respostas pequenas ficaram mais claras: a lista do correio diz «, none unread» quando nada está por ler; o desfazer de Folhas nomeia as células com erro da folha restaurada (no máximo 10, depois «and N more»); e a Agenda lê um mês isolado («dezembro», «dezembro de 2026») como o fim de uma repetição no último dia desse mês (`month_end`).
+
+`find_event` da Agenda (`agenda_app.py`) só age sobre um compromisso quando **todas** as palavras do pedido estão no seu título; as palavras de dia e hora («o jantar com a Ana na sexta») não são palavras do título, e um dia dito assim é lido como o dia. Quando só algumas palavras coincidem não se altera nem apaga nada: a resposta é `NOT_FOUND` com os compromissos mais próximos em `next`. `find` do Correio pára depois dos `MAX_FIND_SCAN` (3000) correios mais recentes de uma pasta e di-lo, nomeando as pastas, sem sugerir «outra data»; a lista de correio diz quantos correios de toda a pasta estão por ler quando isso difere dos listados (assim «, none unread» já não pode esconder um correio antigo por ler).
 
 Como estas capacidades se tornam as ferramentas do assistente num turno de chat está em [[assistant]]; o que faz o
 sim/não da janela também está lá. Este capítulo pára na resposta do anfitrião.

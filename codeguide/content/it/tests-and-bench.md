@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -172,6 +172,8 @@ le famiglie e le loro varianti (`interval`). Il confronto tra due esecuzioni pro
 per lingua, e `--gate` esce con 3 quando una lingua è peggiore con certezza: la regola del proprietario per qualunque addestramento.
 Le conversazioni si salvano compresse ({{file:bench/runfiles.py}} legge sia la vecchia sia la nuova forma;
 {{file:scripts/bench-gzip-runs.py}} comprime le vecchie cartelle e controlla ogni copia prima di cancellare l'originale).
+
+Dopo la prova pratica del 18 e 19 dicembre sono state aggiunte 21 famiglie di nuovi tipi di compito (progetto e motivi in `docs/USE-TRIAL-FAMILIES.md`), e `bench/verify.py` ha guadagnato due controlli: `document NAME last WORDS` (l'ultimo paragrafo o titolo con testo ha le parole) e `sheet NAME total V from cells` (il totale è una formula su celle, non scritto a mano); un numero di sole cifre corrisponde anche con spazi, punti e trattini tra le cifre.
 
 ### Dimostrare il benchmark stesso {#proof}
 

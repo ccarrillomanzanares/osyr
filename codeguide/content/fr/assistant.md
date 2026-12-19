@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -114,6 +114,8 @@ L'appel d'une application passe par `Agent.run_app`. Il vérifie si un fournisse
 - **La note sur la dernière conversation.** `memory.digest()` fabrique une courte note (vos trois dernières questions, chacune coupée à 100 caractères, et la dernière réponse coupée à 250) si la dernière conversation enregistrée a moins de 30 jours. Elle va devant votre première question, pas dans le prompt système, pour que le prompt système reste identique dans chaque chat et que le préfixe enregistré du modèle local reste valide. Aucun modèle ne l'écrit : elle est découpée dans le fichier enregistré. Une conversation tenue sur cet ordinateur ne va vers un fournisseur distant que si vous dites oui (`Agent.digest_question`, `memory.open_to`).
 - **Filtrage par fournisseur.** `Agent.kept_here` remplace ce qu'une application a répondu par une courte ligne « reste sur votre ordinateur », sauf si vous avez autorisé ce fournisseur à lire cette application dans cette conversation.
 - **Suppléments** : une note pendant qu'un appel sonne (`RINGING_NOTE`), et après un transfert la vue du second modèle.
+
+Le texte fixe dit au modèle de répondre dans la langue du dernier message de la personne, et de garder la langue de la conversation quand ce message n'en montre aucune (un nombre, un nom, « ok ») ; il ne dit plus « dans la langue de l'utilisateur » (celle qui est réglée).
 
 ### La mémoire {#memory}
 

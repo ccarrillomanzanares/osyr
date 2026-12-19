@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -172,6 +172,8 @@ les familles et leurs variantes (`interval`). Comparer deux exécutions se fait 
 par langue, et `--gate` se termine par 3 quand une langue est sûrement moins bonne : la règle du propriétaire pour tout entraînement.
 Les conversations sont enregistrées compressées ({{file:bench/runfiles.py}} lit l'ancienne et la nouvelle écriture ;
 {{file:scripts/bench-gzip-runs.py}} compresse les anciens dossiers et vérifie chaque copie avant de supprimer l'original).
+
+Après l'essai pratique des 18 et 19 décembre, 21 familles de nouveaux types de tâche ont été ajoutées (conception et raisons dans `docs/USE-TRIAL-FAMILIES.md`), et `bench/verify.py` a gagné deux vérifications : `document NAME last WORDS` (le dernier paragraphe ou titre avec du texte contient les mots) et `sheet NAME total V from cells` (le total est une formule sur des cellules, pas tapé) ; un nombre fait de chiffres seuls correspond même avec des espaces, points et tirets entre les chiffres.
 
 ### Prouver le banc d'essai lui-même {#proof}
 

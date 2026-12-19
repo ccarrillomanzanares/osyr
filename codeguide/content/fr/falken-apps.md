@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: c75b3f70
+commit: ea36bcd1
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -100,6 +100,8 @@ Trois commandes sont réservées à la personne : `osyr mail account` (il demand
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) pose ses questions dans la langue de la personne, dans les sept (`T`) ; la lettre du oui est la locale (`s`, `o`, `j`, `y`) et `y` marche toujours. Les messages d'erreur du serveur de messagerie restent en anglais. Dans Documents, `documents.new` à partir d'une note commence le document par la ligne de titre de la note quand elle en a une (`'# '`), et énumère les parties numérotées dans sa réponse (`part_numbers`, jusqu'à 40 parties), pour qu'une modification ultérieure nomme la bonne partie. Quand une partie réécrite d'un document ou d'une note ne garde qu'au plus le quart des mots de l'ancienne partie (`lost_words`), la réponse ajoute une seule indication pour l'annuler. Le conseil de Feuilles pour additionner seulement certaines lignes (pas de `SUMIF`) : une colonne de `IF(...)` et un `SUM` de celle-ci.
 
 De petites réponses ont été clarifiées : la liste du courrier dit « , none unread » quand rien n'est non lu ; l'annulation de Feuilles nomme les cellules en erreur de la feuille restaurée (10 au plus, puis « and N more ») ; et Agenda lit un mois seul (« décembre », « décembre 2026 ») comme la fin d'une répétition au dernier jour de ce mois (`month_end`).
+
+`find_event` d'Agenda (`agenda_app.py`) n'agit sur un rendez-vous que si **tous** les mots de la demande sont dans son titre ; les mots de jour et d'heure (« le dîner avec Ana vendredi ») ne sont pas des mots du titre, et un jour dit ainsi est lu comme le jour. Quand seuls quelques mots correspondent, rien n'est changé ni supprimé : la réponse est `NOT_FOUND` avec les rendez-vous les plus proches dans `next`. `find` de Courrier s'arrête après les `MAX_FIND_SCAN` (3 000) courriers les plus récents d'un dossier et le dit, en nommant les dossiers, sans suggérer « une autre date » ; la liste du courrier dit combien de courriers de tout le dossier sont non lus quand cela diffère de ceux listés (ainsi « , none unread » ne peut plus cacher un ancien courrier non lu).
 
 Comment ces capacités deviennent les outils de l'assistant dans un tour de chat est dans [[assistant]] ; ce que fait le oui/non de la fenêtre y est aussi. Ce chapitre s'arrête à la réponse de l'hôte.
 

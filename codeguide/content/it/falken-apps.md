@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: c75b3f70
+commit: ea36bcd1
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -164,6 +164,8 @@ Tre comandi sono solo per la persona: `osyr mail account` (chiede una password s
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) fa le sue domande nella lingua della persona, in tutte e sette (`T`); la lettera del sì è quella locale (`s`, `o`, `j`, `y`) e `y` vale sempre. I messaggi di errore del server di posta restano in inglese. In Documenti, `documents.new` da una nota inizia il documento con la riga del titolo della nota, se ne ha una (`'# '`), ed elenca le parti numerate nella risposta (`part_numbers`, fino a 40 parti), così una modifica successiva nomina la parte giusta. Quando una parte riscritta di un documento o di una nota conserva al massimo un quarto delle parole della vecchia (`lost_words`), la risposta aggiunge un solo suggerimento per annullare. Il consiglio di Fogli per sommare solo alcune righe (non c'è `SUMIF`): una colonna di `IF(...)` e un `SUM` di essa.
 
 Alcune risposte brevi sono state rese più chiare: l'elenco della posta dice «, none unread» quando nulla è da leggere; l'annullamento di Fogli nomina le celle in errore del foglio ripristinato (al massimo 10, poi «and N more»); e Agenda legge un mese da solo («dicembre», «dicembre 2026») come la fine di una ripetizione all'ultimo giorno di quel mese (`month_end`).
+
+`find_event` di Agenda (`agenda_app.py`) agisce su un appuntamento solo quando **tutte** le parole della richiesta sono nel suo titolo; le parole di giorno e ora («la cena con Ana venerdì») non sono parole del titolo, e un giorno detto così è letto come il giorno. Quando coincidono solo alcune parole non si cambia né si cancella nulla: la risposta è `NOT_FOUND` con gli appuntamenti più vicini in `next`. `find` di Posta si ferma dopo le `MAX_FIND_SCAN` (3000) mail più recenti di una cartella e lo dice, nominando le cartelle, senza suggerire «un'altra data»; l'elenco della posta dice quante mail dell'intera cartella sono da leggere quando differisce da quelle elencate (così «, none unread» non può più nascondere una mail vecchia non letta).
 
 Come queste capacità diventano gli strumenti dell'assistente in un turno di chat è in [[assistant]]; anche che cosa fa il sì/no della finestra è
 lì. Questo capitolo si ferma alla risposta dell'host.

@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: 0c3dc644
+commit: ea36bcd1
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -114,6 +114,8 @@ Der Aufruf einer Anwendung läuft über `Agent.run_app`. Es prüft, ob ein entfe
 - **Die Notiz über das letzte Gespräch.** `memory.digest()` macht eine kurze Notiz (die letzten drei Fragen, jede auf 100 Zeichen gekürzt, und die letzte Antwort auf 250 gekürzt), wenn das zuletzt gespeicherte Gespräch weniger als 30 Tage alt ist. Sie kommt vor die erste Frage, nicht in den System-Prompt, damit der System-Prompt in jedem Chat identisch bleibt und der gespeicherte Präfix des lokalen Modells gültig bleibt. Kein Modell schreibt sie: Sie wird aus der gespeicherten Datei geschnitten. Ein auf diesem Computer geführtes Gespräch geht nur dann an einen entfernten Anbieter, wenn man ja sagt (`Agent.digest_question`, `memory.open_to`).
 - **Filterung pro Anbieter.** `Agent.kept_here` ersetzt, was eine Anwendung geantwortet hat, durch eine kurze Zeile „stays on your computer“ (bleibt auf Ihrem Computer), außer man hat diesem Anbieter erlaubt, diese Anwendung in diesem Gespräch zu lesen.
 - **Extras**: eine Notiz, während ein Anruf klingelt (`RINGING_NOTE`), und nach einer Übergabe die Sicht des zweiten Modells.
+
+Der feste Text sagt dem Modell, in der Sprache der letzten Nachricht der Person zu antworten und die Sprache des Gesprächs beizubehalten, wenn die Nachricht keine zeigt (eine Zahl, ein Name, „ok“); er sagt nicht mehr „in der Sprache des Benutzers“ (der eingestellten).
 
 ### Gedächtnis {#memory}
 

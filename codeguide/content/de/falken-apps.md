@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: c75b3f70
+commit: ea36bcd1
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -100,6 +100,8 @@ Drei Befehle sind allein für die Person: `osyr mail account` (es fragt ein Pass
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) stellt seine Fragen in der Sprache der Person, in allen sieben (`T`); der Ja-Buchstabe ist der örtliche (`s`, `o`, `j`, `y`), und `y` gilt immer. Die eigenen Fehlermeldungen des Mailservers bleiben englisch. In Dokumente beginnt `documents.new` aus einer Notiz das Dokument mit der Titelzeile der Notiz, wenn sie eine hat (`'# '`), und listet die nummerierten Teile in der Antwort auf (`part_numbers`, bis zu 40 Teile), damit eine spätere Änderung den richtigen Teil nennt. Behält ein neu geschriebener Teil eines Dokuments oder einer Notiz höchstens ein Viertel der Wörter des alten Teils (`lost_words`), fügt die Antwort einen einzigen Hinweis zum Rückgängigmachen hinzu. Der Rat von Tabellen, nur einige Zeilen zu addieren (es gibt kein `SUMIF`): eine Spalte mit `IF(...)` und eine `SUM` darüber.
 
 Kleine Antworten wurden klarer: Die Mailliste sagt „, none unread“, wenn nichts ungelesen ist; das Rückgängigmachen in Tabellen nennt die Fehlerzellen des wiederhergestellten Blatts (höchstens 10, dann „and N more“); und der Kalender liest einen einzelnen Monat („Dezember“, „Dezember 2026“) als Ende einer Wiederholung am letzten Tag dieses Monats (`month_end`).
+
+`find_event` des Kalenders (`agenda_app.py`) handelt nur an einem Termin, wenn **alle** Wörter der Anfrage in seinem Titel stehen; Tages- und Zeitwörter („das Abendessen mit Ana am Freitag“) sind keine Titelwörter, und ein so genannter Tag wird als Tag gelesen. Passen nur einige Wörter, wird nichts geändert oder gelöscht: Die Antwort ist `NOT_FOUND` mit den nächsten Terminen in `next`. `find` der Mail hört nach den neuesten `MAX_FIND_SCAN` (3.000) Mails eines Ordners auf und sagt es, mit den Ordnernamen, ohne „ein anderes Datum“ vorzuschlagen; die Mailliste sagt, wie viele Mails des ganzen Ordners ungelesen sind, wenn das von den aufgelisteten abweicht (so kann „, none unread“ keine ältere ungelesene Mail mehr verbergen).
 
 Wie diese Fähigkeiten in einer Chat-Runde zu den Werkzeugen des Assistenten werden, steht in [[assistant]]; was das Ja/Nein des Fensters tut, steht dort auch. Dieses Kapitel hört bei der Antwort des Hosts auf.
 
