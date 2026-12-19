@@ -163,7 +163,7 @@ time.sleep(0.5)
 s = vault.open_with(bytearray(b"engine master password 1"))
 assert cli.start_daemon(s)
 s.close()
-counts = {}
+counts, endings = {}, {}
 for name, answer, url, option, lock_after, ignore in json.loads(sys.argv[1]):
     open(answer_file, "w").write(answer)
     before = len(open(asked).read().splitlines()) if os.path.exists(asked) else 0
@@ -172,7 +172,10 @@ for name, answer, url, option, lock_after, ignore in json.loads(sys.argv[1]):
     os.chmod(os.path.dirname(tabs_dir), 0o700)
     args = ["/usr/bin/cog", "-P", "headless"] + (["--ignore-tls-errors"] if ignore else []) + (
         ["--client-certificate-helper=/usr/lib/osyr/osyr-vault-cert"] if option else []) + [url]
-    p = subprocess.Popen(args, stdout=open(work + f"/cog-{name}.out", "w"), stderr=subprocess.STDOUT)
+    env = dict(os.environ)
+    if os.environ.get("CC_ENGINE_DEBUG"):   # (shake out memory errors in cog: criticals fatal, freed memory scribbled)
+        env.update(G_DEBUG="fatal-criticals", MALLOC_CHECK_="3", MALLOC_PERTURB_="165")
+    p = subprocess.Popen(args, stdout=open(work + f"/cog-{name}.out", "w"), stderr=subprocess.STDOUT, env=env)
     with open(os.path.join(tabs_dir, "tabs.json"), "w") as fh:
         json.dump({"next": 2, "current": "t1", "tabs": [{"id": "t1", "pid": p.pid,
                                                           "start": daemon.start_time(p.pid)}]}, fh)
@@ -189,12 +192,14 @@ for name, answer, url, option, lock_after, ignore in json.loads(sys.argv[1]):
         p.kill()
         p.wait()
     time.sleep(2)   # (the vault and the helpers of this run settle before the next one)
+    endings[name] = p.returncode   # (terminated by the test: -15; a crash would be -11, -6...)
     counts[name] = (len(open(asked).read().splitlines()) if os.path.exists(asked) else 0) - before
     if cli.call({"op": "status"}, timeout=5) is None:   # (locked by the run: open again for the next one)
         s = vault.open_with(bytearray(b"engine master password 1"))
         assert cli.start_daemon(s)
         s.close()
 json.dump(counts, open(work + "/counts.json", "w"))
+json.dump(endings, open(work + "/endings.json", "w"))
 cli.call({"op": "lock"}, timeout=5)
 import shutil
 shutil.copy("/tmp/home/.local/state/osyr/passwords.log", work + "/state-passwords.log")
@@ -289,7 +294,8 @@ def main():
                "--setenv", "WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1", "--setenv", "LIBGL_ALWAYS_SOFTWARE", "1",
                "--setenv", "OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK", "1", "--unsetenv", "WAYLAND_DISPLAY",
                "--unsetenv", "DBUS_SESSION_BUS_ADDRESS", "--unsetenv", "PYTHONPATH",
-               "/usr/bin/python3", "-I", "/tmp/work/inside.py", json.dumps(runs)]
+               "--setenv", "CC_ENGINE_DEBUG", os.environ.get("CC_ENGINE_DEBUG", ""),
+               "/usr/bin/python3", "-I", "-X", "faulthandler", "/tmp/work/inside.py", json.dumps(runs)]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         check("the run inside the image's root ended", p.returncode == 0 and "inside done" in p.stdout,
               (p.returncode, p.stdout[-400:], p.stderr[-800:]))
@@ -320,6 +326,9 @@ def main():
               "it did not get one (the server refused it)", any(r["path"] == "/later" and r["cn"] for r in lock)
               and any(r["path"] == "/one" and r["cn"] for r in lock) and not any(r["path"] == "/two" for r in lock),
               lock)
+        endings = json.load(open(os.path.join(d, "endings.json")))
+        check("cog never crashed: every run ended by the test's own SIGTERM", all(v in (-15, 0) for v in
+              endings.values()), endings)
         counts = json.load(open(os.path.join(d, "counts.json")))
         check("the window asked once for each trusted server; never for the untrusted ones nor with "
               "--ignore-tls-errors (the yes kept while the vault was open; after it locked, not without asking)",
