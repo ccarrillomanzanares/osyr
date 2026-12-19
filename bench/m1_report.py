@@ -178,7 +178,7 @@ def report(o):
         tally = collections.Counter(re.sub(r" \(.*", "", v["decision"]) for v in data["kinds"].values())
         out += ["Decisions: " + ", ".join(f"{n} {k}" for k, n in sorted(tally.items())), ""]
         short = [k for k, v in data["kinds"].items() if v["side"] == "train"
-                 and re.sub(r" \(.*", "", v["decision"]) != "larger teacher or park"
+                 and re.sub(r" \(.*", "", v["decision"]) in ("teacher as is", "hinted teacher")
                  and (v["teacher_passes"] if v["decision"].startswith("teacher") else v["hinted_passes"]) < MIN_TEACHER_CONVS]
         if short:
             out += [f"Train kinds kept but with fewer than {MIN_TEACHER_CONVS} passing teacher conversations: "

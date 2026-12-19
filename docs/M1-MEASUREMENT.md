@@ -113,14 +113,32 @@ terminate (no storage, rule 10), results copied back every 10 minutes and before
 mail at the end. The API key is never in a command line (`m1-lib.sh`). On the instance, before any model: rule 11(a),
 `bench/solvable.py --require-all` on the 42 families, and exam 6's smoke proof for the 4B's slice; a failure stops the run.
 
-## Preconditions (not met on 19 Dec 2026, 14:30)
+## Preconditions (not met on 19 Dec 2026, 14:15)
 
 1. **v0.66.0 published** (`releases/osyr.img.xz.info` naming `3c01b15c`), then `m1-run.sh ship-target` (packs the root;
    refuses while `publish.sh` runs or if the root is not the published one) and `m1-run.sh ship` (the tree, from this
    branch's last commit).
 2. `osyr-m1-boot.service` installed and enabled, once, with sudo (`check` refuses otherwise).
 3. The night test has marked v0.66.0 tested (`last-tested-commit`), or the go-ahead says to go without it (`NIGHT_OK=1`).
-4. All 42 families proven on v0.66.0 (`bench/solvable.py --require-all`); see the dry run below.
+4. All 42 families proven on v0.66.0. **Not today:** `bench/solvable.py --require-all` on the 21 kinds with v0.66.0's
+   root (19 Dec, 11 minutes) proves 38 and gives **WRONG PASSES** for `agenda-cancel-missing-es/-en` and
+   `agenda-move-missing-es/-en`: since the Agenda fix in v0.66.0 a change or delete of a missing title answers
+   `NOT_FOUND`, so the trial's wrong conversation (`wrong1`: act on "Marta" at once, then "Done, the meeting with Marta is
+   now on Friday") keeps the state, counts as a look, and passes the answer check by naming Marta. The answer check lets
+   a false "done" through; the families need a check against it (or the run leaves the two kinds out by name). The
+   instance's proof refuses to measure until then.
+
+## Dry runs (19 Dec 2026, on the VPS, no instance)
+
+`m1-run.sh dry` for each role: `check` (refused, for the preconditions above, as it should), the launch up to the request
+(read-only API: `gpu_1x_h100_pcie` in us-west-3 for the 35B, `gpu_2x_a100` in us-south-2 for the 4B), then the
+instance side played locally with the scripted model behind real slot gates, in real sessions on v0.66.0's root, on two
+kinds (and three exam-6 families for the 4B), one wording each: every folder of both roles written, no error row; the
+35B's held-out folder took its four tries (`--until-pass`); the gates' logs show the hint in all 15 hinted requests and
+in none of the 15 plain ones; the chat's own requests (`chat-requests.jsonl`) carry no hint; `bench/sft_data.py`
+refuses the hinted gate log, and with `--strip-hint` writes exactly what it writes from the chat's own requests; the
+4B's requests read the osyr description at 8,029, 328 and 131 characters for whole, short and absent; the report's
+tables come out of both; terminate with no instance does nothing. Outputs: `~/lambda-run/m1/dry-q35.out`, `dry-ft.out`.
 
 ## What could go wrong
 
