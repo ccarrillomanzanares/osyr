@@ -41,6 +41,7 @@ import socket
 import subprocess
 import threading
 import time
+import unicodedata
 import uuid
 import wave
 
@@ -712,6 +713,23 @@ SILENT_DB = -60.0   # dBFS: quieter than this is no sound at all (a muted microp
 WHISPER_S = 0.3     # seconds of sound over the room (and over SILENT_DB) that count without a pitch: a whisper
 
 
+# A long clip with little voice in it: the owner's 2014 laptop (19 Dec 2026, v0.66.0) sent 23 clips of 1.7-4.9 s with
+# 0.2-0.4 s of pitch to the recogniser (each 1.5-3.6 s there): nothing came back, or a word nobody said ("¡Porra!").
+# The conservative rule: a clip of SPARSE_CLIP_S or more with under SPARSE_VOICE_S of voice is let go. A real short
+# answer (tests/data/voice, Piper, 0 and -10 dB, a quiet room) is a clip of 0.5-1.2 s with 0.12-0.72 s of voice; with
+# a breath or keys right after the word (within END_MS, the detector keeps listening) it is 1.5-2.3 s, so the limit
+# stays above that. Not caught: shorter clips (the laptop's 1.7 s ones) and clips with 0.5 s or more of voice.
+# Accepted risk: a word followed by 2 s or more of keys or noise is a long clip with little voice (traced, with its
+# voice_s and peak_over_floor_db on every utterance, to tune this from real use).
+SPARSE_CLIP_S = 2.5
+SPARSE_VOICE_S = 0.5   # (the voice is counted up to this once, by the listener: the same count UNCLEAR_VOICE_S uses)
+
+
+def sparse(seconds, voiced):
+    """Is it a long clip with little voice (SPARSE_CLIP_S or more, under SPARSE_VOICE_S of voice)?"""
+    return seconds >= SPARSE_CLIP_S and voiced < SPARSE_VOICE_S
+
+
 def has_speech(pcm):
     """Might this audio hold words? A voice (VOICE_MIN_S of pitch), or WHISPER_S of sound over the room and over
     SILENT_DB. Never for digital silence, a steady hiss or a hum."""
@@ -1235,6 +1253,38 @@ def invented(text, voiced):
 # Writing of no language OSYR listens to: the model's answer to a hum, "うん。" (17 Dec 2026)
 OTHER_SCRIPT = re.compile(r"[\u0400-\u04ff\u0590-\u06ff\u0900-\u0dff\u0e00-\u0eff\u1100-\u11ff\u3040-\u30ff"
                           r"\u3400-\u9fff\uac00-\ud7af]")
+
+
+# Conversation mode accepts a text only in the letters of the seven project languages (es, en, fr, de, it, pt, ca): an
+# allow-list, not a list of what is refused. "Mày ơi" came back for a noise (19 Dec 2026). Only letters decide (category
+# L*): digits, spaces, punctuation and symbols (¿ ¡ « » €) never refuse a text. The unit is the WORD: a text is dropped when at least half
+# of its words (runs of letters, apostrophes and hyphens inside) have a letter outside those alphabets ("Mày ơi": 1 of 2,
+# dropped; "llama a Bjørn": 1 of 3 and "pon música de Dvořák": 1 of 4, kept whole). A foreign name said alone
+# ("Dvořák", "Đoković") is dropped too: accepted. Push to talk and meetings keep clean_text
+# alone (the refused scripts above).
+PROJECT_LETTERS = frozenset("abcdefghijklmnopqrstuvwxyzáàâãäçéèêëíìîïñóòôõöúùûüßœæÿŀªº")
+WORD = re.compile(r"[^\W\d_]+(?:['’ʼ\-·][^\W\d_]+)*")   # (a run of letters; apostrophes, hyphens and l·l inside it)
+
+
+def word_counts(text):
+    """(words with a letter no project language uses, all words, the first such letter) in `text`. Judged after NFKC
+    (a ligature "ﬁ" is "fi", "ª" is "a"); the micro sign µ and the modifier letters (category Lm: the apostrophe ʼ of
+    "lʼhome") are not letters here."""
+    foreign = total = 0
+    first = ""
+    for word in WORD.findall(unicodedata.normalize("NFKC", (text or "").replace("µ", ""))):
+        odd = next((ch for ch in word if unicodedata.category(ch) in ("Lu", "Ll", "Lt", "Lo")
+                    and ch.lower() not in PROJECT_LETTERS), "")
+        total += 1
+        if odd:
+            foreign += 1
+            first = first or odd
+    return foreign, total, first
+
+
+def foreign_letters(text):
+    """The first letter of `text` that no project language uses, or ''."""
+    return word_counts(text)[2]
 
 
 def clean_text(text):
@@ -2209,6 +2259,7 @@ class Talk:
         self.echo_cur = None        # [the sentence's start, the microphone's level minus what is played]
         self.echo_loud_n = 0        # sentences whose echo was loud
         self.echo_signs = 0         # the echo showed: an echo dropped, a cut over the voice that heard no words
+        self.voice_cut = False      # the assistant's voice was stopped by this person's speech (also while the server reads)
         self.cut_by_voice = False   # the last barge-in was over the voice (its utterance tells if it was the echo)
 
     # the trace: what the chat log (and so the problem report) knows about the mode
@@ -2788,7 +2839,7 @@ class Talk:
                     self._echo_decide()
                     self._phase(None)
                     continue
-                voiced = voice_seconds(pcm, vad.floor, enough=UNCLEAR_VOICE_S)
+                voiced = voice_seconds(pcm, vad.floor, enough=SPARSE_VOICE_S)
                 if pending and voiced < VOICE_MIN_S:
                     # (over the answer, and no voice in it: a knock or keys never cut it. _heard drops it, silently)
                     pending = False
@@ -2959,6 +3010,7 @@ class Talk:
         reading = self.still_reading()
         if self.speaker:
             self.speaker.cut()
+        self.voice_cut = why in ("voice", "short")   # (the voice stopped, also when only the voice does: _heard)
         if reading:
             self.trace(step="barge_in", why=why, reading=True)
             return
@@ -2985,7 +3037,13 @@ class Talk:
         level = round(frame_level(array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))[::7])[0], 1)
         extra = {k: v for k, v in (("cut", cut), ("floor_db", floor_db)) if v is not None}
         if voiced is None:
-            voiced = voice_seconds(pcm, floor_db, enough=UNCLEAR_VOICE_S)
+            voiced = voice_seconds(pcm, floor_db, enough=SPARSE_VOICE_S)
+        try:  # (how loud its loudest frame was over the room: on every utterance, to tune the limits from real use)
+            top = max(frame_level(pcm[i:i + FRAME_BYTES])[0] for i in range(0, len(pcm) - FRAME_BYTES + 1, FRAME_BYTES))
+            if floor_db is not None:
+                extra["peak_over_floor_db"] = round(top - floor_db, 1)
+        except ValueError:  # (less than one frame)
+            pass
         self.trace(step="utterance", seconds=round(seconds, 1), db=level, voice_s=round(voiced, 2), **extra)
         if voiced < VOICE_MIN_S:
             # no voice in it (no pitch that lasts a vowel): typing, a knock, a burp. Not even sent to the recogniser:
@@ -2995,6 +3053,12 @@ class Talk:
                 self.cut_by_voice = False
                 self.echo_signs += 1
                 self._echo_decide()
+            return
+        stopped, self.voice_cut = self.voice_cut, False
+        if sparse(seconds, voiced) and not (self.cut_by_voice or stopped):
+            # a long clip with a blip of pitch in it (SPARSE_*): not sent to the recogniser, which took 1.5-3.6 s on a
+            # slow laptop to read nothing, or to invent a word. (One that cut the assistant's speech is read as before)
+            self.noise("sparse voice", seconds, voiced)
             return
         try:  # (its loudest moment and clipped %: for the level, and to explain a transcription that runs long)
             measure = miclevel.analyze(pcm)
@@ -3055,6 +3119,11 @@ class Talk:
         self.trace(step="stt", ok=True, chars=len(text or ""), lang=lang, ms=int(took * 1000),
                    empty=not text, audio_s=round(seconds, 1), **({"silent": True} if getattr(self.stt, "silent", 0)
                                                                  else {}))
+        foreign, total, odd = word_counts(text)
+        if total and foreign * 2 >= total:
+            # half or more of its words have letters of no project language (see PROJECT_LETTERS): not a person's words here
+            self.noise("foreign letters", seconds, voiced, chars=len(text), foreign_words=foreign, words=total)
+            text = ""
         if took > SLOW_NOTE:
             self._slow(took)
         cut, self.cut_by_voice = self.cut_by_voice, False
