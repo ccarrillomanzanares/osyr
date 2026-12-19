@@ -18,6 +18,10 @@
 - A document made from a note starts with the note's title.
 - Documents and Notes: when a change leaves almost none of the words a part had, the assistant is told so, with how to undo it, so that it notices when it has written over the wrong part of a letter. A new document also gives it the number of each part.
 - Sheets: asked for a total of only some rows (what SUMIF does elsewhere), the assistant is told how to get it with the functions the sheet has (a column of IF and a SUM), and that a total comes from a formula of the sheet, not from its own arithmetic.
+- When the assistant repeats a call that failed, it is told again what the first failure said, for every kind of failure. A repeated request to open an application now tells it how to go on with that application's tools.
+- Mail: a list of mails always says how many are unread, also when none is.
+- Sheets: after an undo the assistant is told which cells are errors, so it does not say everything is as it was when it is not.
+- Agenda: a repeating event that ends in a month ("until March") ends on that month's last day.
 
 ## v0.64.0 — 2026-12-18
 ### changes

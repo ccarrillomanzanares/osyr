@@ -3440,3 +3440,7 @@ commit of v0.64.0 (9897cddd) and main.
 - **Fixes from the people-like use trial** (branch `use-fix`, section above): the mail account dialog in the seven
   languages, a document made from a note starts with its title, the "almost none of the old words are left" hint in
   Documents and Notes, part numbers in `documents.new`, and how to add up only some rows in Sheets.
+- **Five small fixes from the second triage** (branch `use-fix2`): `repeated_hint`
+  repeats the first hint for any failed result and tells a repeated `use_<app>` how to go on (per tool form); the mail
+  listing says ", none unread"; Sheets `revert` hints error cells (10 at most, tab names cleaned); Agenda `until_value`
+  reads a bare month as its last day.
