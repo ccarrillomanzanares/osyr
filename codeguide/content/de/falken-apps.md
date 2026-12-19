@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: 9c10e340
+commit: 5564b17d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -96,6 +96,8 @@ Nichts in `falkencli.py` kennt eine Anwendung. Aus dem Schema jeder Fähigkeit b
 Ein freier Text (der Parameter, dessen Schema `contentMediaType` hat) kommt zuletzt, in Anführungszeichen, oder getrennt in `--text` bei langem Text mit Anführungszeichen oder Zeilen. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#parse}} liest, was ein kleines Modell locker schreibt: Eine Wortgruppe in Anführungszeichen ist ein Argument, Wörter ohne Anführungszeichen verbinden sich zu einem, eine Zahl geht dorthin, wo eine Zahl gewollt ist, eine Liste wird als JSON oder als ein Wort akzeptiert. Lassen sich die Wörter auf **zwei** Arten lesen, lehnt es ab und sagt, wie man sie schreiben soll (`readings`); es rät nie.
 
 Drei Befehle sind allein für die Person: `osyr mail account` (es fragt ein Passwort ohne Echo und lehnt mit `USER_ONLY` ab, wenn es kein Terminal gibt oder `--json` benutzt wird) und `history_clear` und `history_pause` des Browsers (`PERSON_ONLY`). Der Assistent darf nie im Chat nach dem Mail-Passwort fragen.
+
+`osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) stellt seine Fragen in der Sprache der Person, in allen sieben (`T`); der Ja-Buchstabe ist der örtliche (`s`, `o`, `j`, `y`), und `y` gilt immer. Die eigenen Fehlermeldungen des Mailservers bleiben englisch. In Dokumente beginnt `documents.new` aus einer Notiz das Dokument mit der Titelzeile der Notiz, wenn sie eine hat (`'# '`), und listet die nummerierten Teile in der Antwort auf (`part_numbers`, bis zu 40 Teile), damit eine spätere Änderung den richtigen Teil nennt. Behält ein neu geschriebener Teil eines Dokuments oder einer Notiz höchstens ein Viertel der Wörter des alten Teils (`lost_words`), fügt die Antwort einen einzigen Hinweis zum Rückgängigmachen hinzu. Der Rat von Tabellen, nur einige Zeilen zu addieren (es gibt kein `SUMIF`): eine Spalte mit `IF(...)` und eine `SUM` darüber.
 
 Wie diese Fähigkeiten in einer Chat-Runde zu den Werkzeugen des Assistenten werden, steht in [[assistant]]; was das Ja/Nein des Fensters tut, steht dort auch. Dieses Kapitel hört bei der Antwort des Hosts auf.
 

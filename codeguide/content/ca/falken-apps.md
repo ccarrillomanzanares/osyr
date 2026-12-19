@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 9c10e340
+commit: 5564b17d
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -162,6 +162,8 @@ s'accepta com a JSON o com a una paraula. Quan les paraules es poden llegir de *
 Tres ordres són només per a la persona: `osyr mail account` (demana una contrasenya sense eco, i ho rebutja amb
 `USER_ONLY` quan no hi ha terminal o es fa servir `--json`) i les `history_clear` i `history_pause` del navegador
 (`PERSON_ONLY`). L'assistent no ha de demanar mai la contrasenya del correu al xat.
+
+`osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) fa les preguntes en la llengua de la persona, en les set (`T`); la lletra del sí és la local (`s`, `o`, `j`, `y`) i `y` sempre val. Els missatges d'error del servidor de correu mateix segueixen en anglès. A Documents, `documents.new` a partir d'una nota comença el document amb la línia de títol de la nota si en té (`'# '`) i enumera les parts numerades a la resposta (`part_numbers`, fins a 40 parts), perquè un canvi posterior anomeni la part correcta. Quan una part reescrita d'un document o d'una nota conserva com a molt una quarta part de les paraules de l'antiga (`lost_words`), la resposta afegeix una sola indicació per desfer-ho. El consell de Fulls per sumar només algunes files (no hi ha `SUMIF`): una columna d'`IF(...)` i un `SUM` d'aquesta.
 
 Com aquestes capacitats esdevenen les eines de l'assistent en un torn de xat és a [[assistant]]; què fa el sí/no de la finestra és
 allà també. Aquest capítol s'atura a la resposta de l'amfitrió.

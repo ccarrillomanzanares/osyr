@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 9c10e340
+commit: 5564b17d
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -160,6 +160,8 @@ accettato come JSON o come una sola parola. Quando le parole si possono leggere 
 Tre comandi sono solo per la persona: `osyr mail account` (chiede una password senza mostrarla, e rifiuta con
 `USER_ONLY` quando non c'è un terminale o si usa `--json`) e `history_clear` e `history_pause` del browser
 (`PERSON_ONLY`). L'assistente non deve mai chiedere nella chat la password della mail.
+
+`osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) fa le sue domande nella lingua della persona, in tutte e sette (`T`); la lettera del sì è quella locale (`s`, `o`, `j`, `y`) e `y` vale sempre. I messaggi di errore del server di posta restano in inglese. In Documenti, `documents.new` da una nota inizia il documento con la riga del titolo della nota, se ne ha una (`'# '`), ed elenca le parti numerate nella risposta (`part_numbers`, fino a 40 parti), così una modifica successiva nomina la parte giusta. Quando una parte riscritta di un documento o di una nota conserva al massimo un quarto delle parole della vecchia (`lost_words`), la risposta aggiunge un solo suggerimento per annullare. Il consiglio di Fogli per sommare solo alcune righe (non c'è `SUMIF`): una colonna di `IF(...)` e un `SUM` di essa.
 
 Come queste capacità diventano gli strumenti dell'assistente in un turno di chat è in [[assistant]]; anche che cosa fa il sì/no della finestra è
 lì. Questo capitolo si ferma alla risposta dell'host.

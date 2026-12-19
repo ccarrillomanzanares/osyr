@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 9c10e340
+commit: 5564b17d
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -96,6 +96,8 @@ Rien dans `falkencli.py` ne connaît aucune application. À partir du schéma de
 Un texte libre (le paramètre dont le schéma a `contentMediaType`) va en dernier, entre guillemets, ou à part dans `--text` pour un long texte avec des guillemets ou des lignes. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#parse}} lit ce qu'un petit modèle écrit sans rigueur : une expression entre guillemets est un seul argument, des mots sans guillemets se joignent en un seul, un nombre va là où l'on veut un nombre, une liste est acceptée en JSON ou en un seul mot. Quand les mots peuvent se lire de **deux** façons, il refuse et dit comment les écrire (`readings`) ; il ne devine jamais.
 
 Trois commandes sont réservées à la personne : `osyr mail account` (il demande un mot de passe sans écho, et refuse avec `USER_ONLY` quand il n'y a pas de terminal ou que `--json` est utilisé) et `history_clear` et `history_pause` du navigateur (`PERSON_ONLY`). L'assistant ne doit jamais demander le mot de passe du mail dans le chat.
+
+`osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) pose ses questions dans la langue de la personne, dans les sept (`T`) ; la lettre du oui est la locale (`s`, `o`, `j`, `y`) et `y` marche toujours. Les messages d'erreur du serveur de messagerie restent en anglais. Dans Documents, `documents.new` à partir d'une note commence le document par la ligne de titre de la note quand elle en a une (`'# '`), et énumère les parties numérotées dans sa réponse (`part_numbers`, jusqu'à 40 parties), pour qu'une modification ultérieure nomme la bonne partie. Quand une partie réécrite d'un document ou d'une note ne garde qu'au plus le quart des mots de l'ancienne partie (`lost_words`), la réponse ajoute une seule indication pour l'annuler. Le conseil de Feuilles pour additionner seulement certaines lignes (pas de `SUMIF`) : une colonne de `IF(...)` et un `SUM` de celle-ci.
 
 Comment ces capacités deviennent les outils de l'assistant dans un tour de chat est dans [[assistant]] ; ce que fait le oui/non de la fenêtre y est aussi. Ce chapitre s'arrête à la réponse de l'hôte.
 

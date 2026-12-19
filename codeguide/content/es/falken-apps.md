@@ -3,7 +3,7 @@ id: falken-apps
 title: Las aplicaciones Falken
 short: Aplicaciones Falken
 summary: Notas, Agenda, Correo, el navegador y el resto: cómo declara capacidades una aplicación, cómo se convierten en órdenes y herramientas, a quién se le pregunta, las vistas y el deshacer.
-commit: 9c10e340
+commit: 5564b17d
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -96,6 +96,8 @@ Nada en `falkencli.py` conoce ninguna aplicación. A partir del esquema de cada 
 Un texto libre (el parámetro cuyo esquema tiene `contentMediaType`) va el último, entre comillas, o aparte en `--text` para textos largos con comillas o líneas. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#parse}} lee lo que un modelo pequeño escribe con soltura: una frase entre comillas es un argumento, las palabras sin comillas se unen en uno, un número va donde se quiere un número, una lista se acepta como JSON o como una palabra. Cuando las palabras se pueden leer de **dos** formas se niega y dice cómo escribirlas (`readings`); nunca adivina.
 
 Tres órdenes son solo para la persona: `osyr mail account` (pide una contraseña sin eco, y se niega con `USER_ONLY` cuando no hay terminal o se usa `--json`) y `history_clear` y `history_pause` del navegador (`PERSON_ONLY`). El asistente nunca debe pedir la contraseña del correo en el chat.
+
+`osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) hace sus preguntas en el idioma de la persona, en los siete (`T`); la letra del sí es la local (`s`, `o`, `j`, `y`) y `y` siempre vale. Los mensajes de error del propio servidor de correo siguen en inglés. En Documentos, `documents.new` a partir de una nota empieza el documento con la línea de título de la nota si la tiene (`'# '`) y enumera las partes numeradas en su respuesta (`part_numbers`, hasta 40 partes), para que un cambio posterior nombre la parte correcta. Cuando una parte reescrita de un documento o de una nota conserva como mucho una cuarta parte de las palabras de la parte antigua (`lost_words`), la respuesta añade una sola indicación de cómo deshacerlo. El consejo de Hojas para sumar solo algunas filas (no hay `SUMIF`): una columna de `IF(...)` y un `SUM` de ella.
 
 Cómo se convierten estas capacidades en las herramientas del asistente en un turno del chat está en [[assistant]]; lo que hace el sí/no de la ventana también está allí. Este capítulo se detiene en la respuesta del anfitrión.
 
