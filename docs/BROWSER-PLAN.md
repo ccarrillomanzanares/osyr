@@ -223,14 +223,14 @@ The owner, after a failed sign-in, was on a white page whose title bar said "Cog
   has that page (`tests/browser_cases.py`, `by_hand`). The application's "current" tab is the last one it opened or
   switched to, or the one the person last typed an address in; clicking another tab with the mouse does not change it
   (as before).
-- **Open.** The popup work (windows a page opens) must call `osyr_update_title` for the view that comes on show, and
-  keep `osyr_ask_address` on the view on show. Not done: bookmarks and history keys, a find-in-page key, a visible
+- **Done by section 10.** The popup work (windows a page opens) calls `osyr_update_title` for the view that comes on show, and
+  keeps `osyr_ask_address` on the view on show. Not done: bookmarks and history keys, a find-in-page key, a visible
   reload button.
 - **Tests.** `tests/browser_cases.py` (the prompt with a stand-in menu; the patch's title code compiled apart in
   `tests/data/cog_title_test.c` when GLib's headers are there; hand navigation); in QEMU `ONLY=falken-browser`
   (`fbrowser-title-*`, `fbrowser-key-*`).
 
-**Changelog draft** (for the release that takes this branch, under `### changes`): The browser's window now says where you
+**Changelog text** (released in v0.67.0; kept as history): The browser's window now says where you
 are: its title bar shows the site and the page's title, like "claude.ai | Sign in" ("(not secure)" after the
 site for a plain http page), instead of "Cog". Ctrl+L shows the site and the whole address in a bar at the top, and opens what you type there in that tab; Alt+Left, Alt+Right and F5 (back, forward, reload) work
 as before and are now in the help. What you do by hand is seen by the assistant at its next read. (Needs cog rebuilt:
@@ -309,7 +309,7 @@ claude.ai view itself and the flow ended on `accounts.google.com/gsi/transform`,
   cog no longer sends to /dev/null (the engine log), and cog warns there if the prompt does not start. Also: the
   prompt gets the person's XDG_DATA_HOME and XDG_CACHE_HOME back (cog runs with the profile's).
 
-**Changelog draft** (under `### fixes` and `### changes`): Fix: signing in with "Continue with Google" (and other
+**Changelog text** (released in v0.67.0; kept as history): Fix: signing in with "Continue with Google" (and other
 sign-in windows a site opens) works in the browser: the sign-in window shows on top in the same tab, closes by itself
 when it is done and you are back on the site, signed in. Before, the Google pages replaced the site's page and the
 sign-in ended on a blank page. Ctrl+W, or closing the window, closes such a window and shows the page under it; a site
@@ -333,7 +333,7 @@ Needs cog rebuilt (`make cog-dirclean` before the image): the browser passes `--
 old cog refuses, so every tab would fail to start. WPE WebKit and glib-networking are not rebuilt; no package or
 option is added.
 
-**Changelog draft** (MINOR: a new command and a visible change of the browser):
+**Changelog text** (released in v0.67.0; kept as history):
 
 - changes: The browser can identify you to sites with your personal digital certificate (public administrations:
   tax office, social security, regional governments). Bring it in once from its `.p12` or `.pfx` file with

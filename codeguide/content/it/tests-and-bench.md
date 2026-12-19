@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: c4f1aec3
+commit: ab3c277e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -47,6 +47,8 @@ suite, e una che nessuno si ricordava di eseguire è fallita per un giorno senza
 esecuzione completa deve passare.**
 
 Altri due file appartengono al lato del modello nei test. `tests/toolcmds_cases.py` confronta i comandi nel testo dello strumento `osyr` con quelli del parser ([[assistant]]). `bench/dead-kinds.json` elenca i tipi del benchmark i cui errori erano colpa nostra (per esempio un comando che mancava in quel testo), quindi i loro punteggi non dicono nulla su un modello finché non vengono misurati di nuovo; `bench/exam6_split.py` scrive la divisione dell'esame 6.
+
+Il browser ha suite proprie. `tests/browser_cases.py` controlla il prompt dell'indirizzo con un menu sostitutivo, legge le patch di cog come testo e compila a parte il codice del titolo della patch 0002 (`tests/data/cog_title_test.c`). `tests/clientcert_cases.py` copre il percorso del certificato digitale (la lettura di un `.p12`, i controlli del vault, l'helper), con certificati creati dal test stesso; `tests/clientcert_engine.py` lo esegue attraverso il vero motore patchato sulla macchina di build.
 
 La guardia della shell ha le proprie suite: `tests/shellguard_cases.py` (il lettore e la rete di sicurezza, con gli elenchi di account e di involucri controllati interi contro i file dell'immagine) e `tests/security_cases.py`, che apre un pty proprio per verificare che la recinzione del kernel rifiuti davvero ogni via verso il terminale della chat e che i residui di una riga da amministratore vengano terminati.
 

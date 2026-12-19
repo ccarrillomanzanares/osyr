@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 9c10e340
+commit: ab3c277e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -108,6 +108,8 @@ La caixa ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) es con
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | entrada només de terminal, memòria que no es pot bolcar |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importar i exportar (KeePass `.kdbx`, CSV del navegador) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | diu a les eines de captura de pantalla si ara pot haver-hi una contrasenya a la pantalla |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | llegeix el fitxer `.p12` / `.pfx` d'un certificat personal (OpenSSL mitjançant `ctypes`) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | l'ajudant de certificats del navegador, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
 
 La caixa és un fitxer **age** corrent: a qualsevol ordinador, `age -d vault.age` amb la contrasenya mestra l'obre, de manera que la
 persona mai no queda lligada a OSYR. `osyr passwords unlock` (escrit en un terminal) l'obre i inicia
@@ -127,6 +129,37 @@ La caixa demana el formulari a l'extensió web de la pàgina, i després obre la
 la persona que prem una lletra; la contrasenya va directament a l'extensió, i només en una pàgina l'origen de la qual és
 exactament el de l'entrada i només al marc principal. Després `onscreen.py` fa que les eines de captura de pantalla refusin mentre una pàgina emplenada
 pugui mostrar encara la contrasenya.
+
+**Certificats personals.** Alguns llocs (sobretot administracions públiques) identifiquen una persona amb un certificat
+durant el handshake TLS en lloc d'una contrasenya. La caixa també els guarda, en una llista `certificates` al costat de
+les contrasenyes, al mateix fitxer xifrat, i el navegador en demana un només a través de la finestra de la caixa:
+
+1. `osyr passwords certificate import FILE` (de la persona mateixa: `USER_ONLY` per a l'assistent, com totes les ordres
+   de contrasenyes que no pot executar) llegeix el fitxer amb `pkcs12.py`. La contrasenya del fitxer s'escriu al
+   terminal (`secure.read_secret`) i no es guarda mai: el que es guarda és el certificat, les autoritats que l'han
+   emès (en ordre) i la clau com a PEM PKCS#8 sense xifrar, dins del fitxer age. Un certificat caducat, una
+   contrasenya errònia o un fitxer sense la seva clau es refusa amb paraules clares. Les exportacions antigues de
+   Windows (RC2-40) necessiten el proveïdor `legacy` d'OpenSSL, que `pkcs12.py` carrega. `vault.py` guarda un marcador
+   buit, `certificates.on`, al costat de la caixa mentre en conté un, perquè el navegador sàpiga si ha de preguntar
+   gens mentre la caixa està bloquejada.
+2. Quan un lloc demana un certificat, el motor de la pestanya (cog, amb el pedaç d'OSYR; vegeu [[falken-apps]]) inicia
+   `osyr-vault-cert` i escriu el servidor, el port i la pàgina a l'entrada estàndard. `certhelper.py` respon `NONE` a
+   l'acte quan la caixa no conté cap certificat o el servidor té més de 100 lletres. Després comprova el servidor ell
+   mateix amb una connexió TLS pròpia (`probe_server`, millor esforç, 8 segons com a màxim, s'omet darrere d'un
+   servidor intermediari): en TLS 1.3 es pregunta al motor abans que hagi comprovat el servidor, de manera que un
+   servidor en què el sistema no confia rep `NONE` sense finestra. Obre la finestra que demana la contrasenya mestra
+   quan la caixa està bloquejada, i després envia `{"op": "certificate"}` a la caixa.
+3. `daemon.py` respon aquesta petició només quan el procés que pregunta és el Python del sistema el pare del qual és
+   el motor d'una de les pestanyes del navegador (`cert_helper_tab`: el seu pid i hora d'inici a `tabs.json`, el seu
+   programa cog). Aleshores diu `{"asking": true}`, i l'ajudant es fa no bolcable abans que arribi res de secret.
+   Pregunta a la persona a la seva finestra (`show_certificate` de `prompt.py`: el lloc que ho demana, després el lloc
+   de la pàgina si és un altre, amb un avís, cada nom sencer; una lletra aleatòria per certificat; Esc no envia res;
+   els caducats es mostren però no s'ofereixen; un bloqueig de la caixa acaba la pregunta). Després d'una lletra, i
+   només llavors, respon el PEM, que l'ajudant escriu al motor amb la ruta del sòcol de la caixa: el motor només
+   conserva el sí mentre aquest sòcol sigui el mateix. `passwords.log` només rep paraules fixes.
+
+`list` i `status`, les dues respostes de la caixa que l'assistent pot llegir, no canvien: només compten i llisten
+contrasenyes.
 
 ## Arxius i formularis PDF {#archive-pdf}
 

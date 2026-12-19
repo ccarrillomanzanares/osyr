@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: 9c10e340
+commit: ab3c277e
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -108,6 +108,8 @@ La bóveda ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) se c
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | entrada solo por terminal, memoria que no se puede volcar |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importar y exportar (KeePass `.kdbx`, CSV del navegador) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | dice a las herramientas de capturas si ahora puede haber una contraseña en pantalla |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | lee el archivo `.p12` / `.pfx` de un certificado personal (OpenSSL mediante `ctypes`) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | el ayudante de certificados del navegador, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
 
 La bóveda es un archivo **age** corriente: en cualquier ordenador, `age -d vault.age` con la contraseña maestra la abre, de modo que la
 persona nunca queda atrapada en OSYR. `osyr passwords unlock` (escrito en una terminal) la abre y lanza
@@ -127,6 +129,14 @@ La bóveda pide el formulario a la extensión web de la página y luego abre su 
 la persona que pulsa una letra; la contraseña va directamente a la extensión, y solo a una página cuyo origen sea
 exactamente el de la entrada y solo en el marco principal. Después `onscreen.py` hace que las herramientas de capturas se nieguen mientras una página rellenada
 pueda seguir mostrando la contraseña.
+
+**Certificados personales.** Algunos sitios (sobre todo administraciones públicas) identifican a una persona con un certificado durante el saludo TLS en lugar de con una contraseña. La bóveda también los guarda, en una lista `certificates` junto a las contraseñas, en el mismo archivo cifrado, y el navegador pide uno solo a través de la ventana de la bóveda:
+
+1. `osyr passwords certificate import ARCHIVO` (de la propia persona: `USER_ONLY` para el asistente, como toda orden de passwords, que no puede ejecutarla) lee el archivo con `pkcs12.py`. La contraseña del archivo se escribe en el terminal (`secure.read_secret`) y no se guarda: lo que se guarda es el certificado, las autoridades que lo emitieron (en orden) y la clave como PEM PKCS#8 sin cifrar, dentro del archivo age. Un certificado caducado, una contraseña equivocada o un archivo sin su clave se rechazan con palabras sencillas. Las exportaciones antiguas de Windows (RC2-40) necesitan el proveedor `legacy` de OpenSSL, que `pkcs12.py` carga. `vault.py` guarda un marcador vacío, `certificates.on`, junto a la bóveda mientras contiene un certificado, para que el navegador sepa si debe preguntar siquiera mientras la bóveda está bloqueada.
+2. Cuando un sitio pide un certificado, el motor de la pestaña (cog, con el parche de OSYR; véase [[falken-apps]]) inicia `osyr-vault-cert` y escribe en su entrada estándar el servidor, el puerto y la página. `certhelper.py` responde `NONE` enseguida si la bóveda no tiene ningún certificado o si el nombre del servidor pasa de 100 letras. Luego comprueba el servidor por su cuenta con una conexión TLS propia (`probe_server`, mejor esfuerzo, 8 segundos como máximo, omitida detrás de un proxy): en TLS 1.3 se pregunta al motor antes de que haya comprobado el servidor, así que un servidor en el que el sistema no confía recibe `NONE` sin ventana. Abre la ventana que pide la contraseña maestra cuando la bóveda está bloqueada, y luego envía `{"op": "certificate"}` a la bóveda.
+3. `daemon.py` responde a esa petición solo cuando quien la hace es el Python del sistema cuyo padre es el motor de una de las pestañas del navegador (`cert_helper_tab`: su pid y su hora de inicio en `tabs.json`, su programa cog). Entonces dice `{"asking": true}`, y el ayudante se hace no volcable antes de que llegue nada secreto. Pregunta a la persona en su ventana (`show_certificate` de `prompt.py`: el sitio que pide, luego el sitio de la página si es otro, con un aviso, cada nombre entero; una letra aleatoria por certificado; Esc no envía nada; los caducados se muestran pero no se ofrecen; el bloqueo de la bóveda termina la pregunta). Tras una letra, y solo entonces, responde el PEM, que el ayudante escribe al motor con la ruta del socket de la bóveda: el motor conserva el sí solo mientras ese socket sea el mismo. `passwords.log` recibe solo palabras fijas.
+
+`list` y `status`, las dos respuestas de la bóveda que el asistente puede leer, no cambian: cuentan y listan solo contraseñas.
 
 ## Archivadores y formularios PDF {#archive-pdf}
 

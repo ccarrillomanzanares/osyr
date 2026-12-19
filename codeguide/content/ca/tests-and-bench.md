@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: c4f1aec3
+commit: ab3c277e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -47,6 +47,8 @@ conjunts, i un que ningú no va recordar d'executar va fallar un dia sense que e
 execució sencera ha de passar.**
 
 Dos fitxers més pertanyen al costat del model a les proves. `tests/toolcmds_cases.py` compara les ordres del text de l'eina `osyr` amb les de l'analitzador ([[assistant]]). `bench/dead-kinds.json` llista els tipus del benchmark els errors dels quals eren culpa nostra (per exemple una ordre que faltava en aquest text), així que les seves puntuacions no diuen res d'un model fins que es tornin a mesurar; `bench/exam6_split.py` escriu la divisió de l'examen 6.
+
+El navegador té bateries pròpies. `tests/browser_cases.py` comprova el prompt d'adreces amb un menú simulat, llegeix els pedaços de cog com a text, i compila a part el codi del títol del pedaç 0002 (`tests/data/cog_title_test.c`). `tests/clientcert_cases.py` cobreix el camí del certificat digital (llegir un `.p12`, les comprovacions de la caixa, l'ajudant), amb certificats fets per la mateixa prova; `tests/clientcert_engine.py` l'executa a través del motor real, amb el pedaç, a la màquina de compilació.
 
 La guarda de la shell té les seves pròpies bateries: `tests/shellguard_cases.py` (el lector i la xarxa de seguretat, amb les llistes de comptes i d'envolcalls comprovades senceres contra els fitxers de la imatge) i `tests/security_cases.py`, que obre un pty propi per comprovar que la tanca del nucli rebutja de debò tots els camins al terminal del xat i que el que deixa una línia d'administrador s'acaba.
 

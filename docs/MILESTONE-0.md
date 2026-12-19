@@ -3460,3 +3460,25 @@ A MINOR release (the text the model reads changes). Branch `next-fix` (`use-fix3
 - **Benchmark only** (no changelog entry): 21 families from the hands-on trial (`docs/USE-TRIAL-FAMILIES.md`), two
   verifier checks (`document NAME last WORDS`, `sheet NAME total V from cells`) and the round plan in
   `docs/TRAINING-PLAN.md`.
+
+## v0.67.0 (20 Dec 2026): the browser's windows, digital certificates, voice noise
+
+A MINOR release (new command, visible behaviour). Details and decisions: docs/BROWSER-PLAN.md sections 9 to 11,
+docs/PASSWORDS-PLAN.md section 6, docs/SECURITY.md (browser title and prompt, popups, section 13b).
+
+- **Browser window** (branch `browser-bar`): cog patch 0002 puts `<site> | <page title>` in the title bar; Ctrl+L starts
+  `osyr-web-prompt` with the real address; a wmenu patch (`board/osyr/patches/wmenu/0001`) fixes a crash when a keyboard
+  with no keymap sent keys.
+- **Sign-in popups** (branch `browser-popup`): cog patch 0003 makes windows a page opens (and forms with
+  `target=_blank`) related views on top in the same window, at most 3 per tab, only after a user gesture; the reader
+  reports which view is on show (`shown`) and `browser_app.pages()` prefers it. WOFF2, AVIF and JPEG XL are built into
+  the engine (`BR2_PACKAGE_WOFF2`, `_LIBAVIF`, `_LIBJXL`; about 7.5 MB).
+- **Digital certificates** (branch `browser-clientcert`): `osyr passwords certificate import|list|remove`
+  (`passwords/cli.py`, `pkcs12.py`, `certhelper.py`, `osyr-vault-cert`), stored in the vault; cog patch 0004 asks the
+  helper when a site asks; a yes in the vault's window counts per site and tab until the vault locks.
+- **Voice** (`talk.py`): a clip of 2.5 s or more with under 0.5 s of voice is not sent to recognition (`sparse voice`);
+  a text where at least half the words have letters outside the seven languages is dropped (`foreign letters`).
+- **Not in the release**: web video calls and camera or microphone in pages (branch kept, security reasons), spell
+  checking (WPE WebKit 2.50 builds it only for the GTK port) and speech synthesis for pages.
+- **From main**: README status and versions, the M1 measurement tooling and its notes in TRAINING-LOG/PLAN and
+  `web/results.html`.

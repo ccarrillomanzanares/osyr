@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 9e79952d
+commit: af5b0301
 ---
 
 ## Why this piece exists {#why}
@@ -59,6 +59,8 @@ them all too). **Before merging into the main branch, this
 whole run must pass.**
 
 Two more files belong to the model's side of the tests. `tests/toolcmds_cases.py` compares the commands in the `osyr` tool's text with the parser's ([[assistant]]). `bench/dead-kinds.json` lists the benchmark kinds whose failures were our fault (for example a command missing from that text), so their scores say nothing about a model until they are measured again; `bench/exam6_split.py` writes the split of exam 6.
+
+The browser has suites of its own. `tests/browser_cases.py` checks the address prompt with a stand-in menu, reads the cog patches as text, and compiles the title code of patch 0002 apart (`tests/data/cog_title_test.c`). `tests/clientcert_cases.py` covers the digital-certificate path (reading a `.p12`, the vault's checks, the helper), with certificates made by the test itself; `tests/clientcert_engine.py` runs it through the real, patched engine on the build machine.
 
 The shell guard has its own suites: `tests/shellguard_cases.py` (the reader and the backstop, with the account and wrapper lists kept whole against the image's files) and `tests/security_cases.py`, which opens a pty of its own to check that the kernel's fence really refuses every way to the chat's terminal and that an administrator line's leftovers are ended.
 

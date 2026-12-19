@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: 9c10e340
+commit: ab3c277e
 ---
 
 ## Porque existe esta peça {#why}
@@ -108,6 +108,8 @@ O cofre ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) assenta
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | entrada só por terminal, memória que não pode ser despejada |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importação e exportação (KeePass `.kdbx`, CSV do navegador) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | diz às ferramentas de captura de ecrã se uma palavra-passe pode estar agora no ecrã |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | lê o ficheiro `.p12` / `.pfx` de um certificado pessoal (OpenSSL através de `ctypes`) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | o auxiliar de certificados do navegador, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
 
 O cofre é um ficheiro **age** vulgar: em qualquer computador, `age -d vault.age` com a palavra-passe mestra abre-o, de modo que a
 pessoa nunca fica presa ao OSYR. O `osyr passwords unlock` (escrito num terminal) abre-o e inicia
@@ -127,6 +129,34 @@ O cofre pede o formulário à extensão web da página, e depois abre a sua pró
 pessoa que prime uma letra preenche; a palavra-passe vai direta para a extensão, e só numa página cuja origem seja
 exatamente a da entrada e só no quadro principal. O `onscreen.py` faz depois com que as ferramentas de captura de ecrã recusem enquanto uma página preenchida
 possa ainda mostrar a palavra-passe.
+
+**Certificados pessoais.** Alguns sites (sobretudo administrações públicas) identificam uma pessoa por um certificado durante o
+handshake TLS, em vez de uma palavra-passe. O cofre guarda também esses, numa lista `certificates` ao lado das palavras-passe, no
+mesmo ficheiro cifrado, e o navegador só pede um através da janela do cofre:
+
+1. `osyr passwords certificate import FICHEIRO` (o da própria pessoa: `USER_ONLY` para o assistente, como todos os comandos de passwords,
+   que ele não pode executar) lê o ficheiro com `pkcs12.py`. A palavra-passe do ficheiro escreve-se no terminal
+   (`secure.read_secret`) e nunca se guarda: o que se guarda é o certificado, as autoridades que o emitiram (por
+   ordem) e a chave como PEM PKCS#8 sem cifra, dentro do ficheiro age. Um certificado expirado, uma palavra-passe errada ou um
+   ficheiro sem a sua chave é recusado em palavras simples. As exportações antigas do Windows (RC2-40) precisam do fornecedor `legacy`
+   do OpenSSL, que o `pkcs12.py` carrega. O `vault.py` mantém um marcador vazio, `certificates.on`, ao lado do cofre enquanto este tem um,
+   para que o navegador saiba se deve sequer perguntar enquanto o cofre está bloqueado.
+2. Quando um site pede um certificado, o motor do separador (o cog, com o patch do OSYR; ver [[falken-apps]]) inicia
+   `osyr-vault-cert` e escreve o anfitrião, a porta e a página na sua entrada padrão. O `certhelper.py` responde `NONE` de imediato
+   quando o cofre não tem nenhum certificado ou o anfitrião tem mais de 100 letras. Depois verifica o próprio servidor com uma ligação
+   TLS sua (`probe_server`, melhor esforço, 8 segundos no máximo, ignorada atrás de um proxy): em TLS 1.3 o motor é
+   questionado antes de ter verificado o servidor, por isso um servidor em que o sistema não confia recebe `NONE` sem janela. Abre a janela
+   que pede a palavra-passe mestra quando o cofre está bloqueado, e depois envia `{"op": "certificate"}` ao cofre.
+3. O `daemon.py` só responde a esse pedido quando o processo que pergunta é o Python do sistema cujo pai é o
+   motor de um dos separadores do navegador (`cert_helper_tab`: o seu pid e hora de início em `tabs.json`, o seu programa cog).
+   Diz então `{"asking": true}`, e o auxiliar torna-se não despejável antes de chegar qualquer segredo. Pergunta à
+   pessoa na sua janela (o `show_certificate` do `prompt.py`: o site que pede, depois o site da página se for outro,
+   com um aviso, cada nome inteiro; uma letra aleatória por certificado; Esc não envia nada; os expirados são mostrados mas não
+   oferecidos; um bloqueio do cofre termina a pergunta). Depois de uma letra, e só então, responde o PEM, que o auxiliar
+   escreve ao motor com o caminho do socket do cofre: o motor só guarda o sim enquanto esse socket for o mesmo.
+   O `passwords.log` recebe apenas palavras fixas.
+
+O `list` e o `status`, as duas respostas do cofre que o assistente pode ler, não mudam: só contam e listam palavras-passe.
 
 ## Arquivos e formulários PDF {#archive-pdf}
 

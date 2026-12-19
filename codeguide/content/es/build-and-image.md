@@ -3,7 +3,7 @@ id: build-and-image
 title: "La construcción: de este repositorio a una imagen"
 short: Construcción e imagen
 summary: Cómo Buildroot, el defconfig, nuestros paquetes y los scripts posteriores convierten este repositorio en osyr.img, y qué comprobaciones detienen una construcción defectuosa.
-commit: f8652f8b
+commit: ab3c277e
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -83,7 +83,7 @@ Buildroot lee {{file:external.mk}} después de todas las recetas de paquetes. Pr
 - **llama.cpp** (el programa que ejecuta el modelo) se construye con `GGML_CPU_ALL_VARIANTS` y `GGML_BACKEND_DL`: en vez de un programa, entrega una familia de bibliotecas pequeñas, una para cada generación de procesador (AVX1 en un AMD viejo, AVX-512 en un Intel nuevo). Al arrancar, el programa elige la más rápida que el procesador pueda ejecutar. Así una construcción básica sigue siendo rápida. El soporte de Vulkan (tarjeta gráfica) necesita el compilador de shaders `host-shaderc`, que `external.mk` también pide. [[model-server]] explica cómo funciona después el modelo.
 - **SQLite** con búsqueda de texto completo (`-DSQLITE_ENABLE_FTS5`), que necesita la búsqueda de documentos y que Buildroot no ofrece.
 - **CUPS y SANE** (impresión y escaneo) se recortan tras la instalación: se borran las páginas web, los backends y el demonio de escáner de red, y queda solo la impresión y el escaneo sin controladores.
-- **El navegador Falken:** se aplica un parche del navegador `cog` cuando `falken-browser-ext` está activado.
+- **El navegador Falken:** se aplican los parches del navegador `cog` (`package/falken-browser-ext/cog/*.patch`, en orden: la ruta de la caja aislada, el título de la ventana, las ventanas emergentes como vistas propias) cuando `falken-browser-ext` está activado.
 - **Firmware** para un chip wifi se añade a la lista de Buildroot.
 
 ## El overlay y las dos tablas {#overlay}

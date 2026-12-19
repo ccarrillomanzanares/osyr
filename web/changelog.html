@@ -57,6 +57,23 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.67.0 — 2026-12-20</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>Signing in with "Continue with Google" (and other sign-in windows a site opens) works in the browser: the sign-in window shows on top in the same tab, closes by itself when it is done, and you are back on the site, signed in. Before, the Google pages replaced the site's page and the sign-in ended on a blank page. Ctrl+W, or closing the window, closes such a window and shows the page under it. A site cannot open windows you did not click for, nor more than 3 at a time; a form that sends its answers to a new window (some banks and public offices) opens it the same way. The assistant uses the sign-in window while it is up.</li>
+<li>The browser's window now says where you are: the title bar shows the site first and then the page's title, like "claude.ai | Sign in" ("(not secure)" after the site for a plain <code>http://</code> page), instead of "Cog". Ctrl+L shows the site and the whole address in a bar at the top and opens what you type there in that tab; Alt+Left, Alt+Right and F5 (back, forward, reload) are now in the help. What you do by hand is seen by the assistant at its next read.</li>
+<li>The browser shows web fonts in WOFF2 (on some sites, such as claude.ai, every icon was an empty box), AVIF pictures and JPEG XL pictures. The image is about 7.5 MB bigger.</li>
+<li>The browser can identify you to sites with your personal digital certificate (public administrations: tax office, social security, regional governments). Bring it in once from its <code>.p12</code> or <code>.pfx</code> file with <code>osyr passwords certificate import FILE</code> (its password is typed in the terminal and never kept); it is kept in your password vault. When a site asks for it, a window of the vault names the site and your certificate: press the letter shown to send it, Esc to send nothing. A yes counts for that site in that tab until the vault locks; a site whose own certificate this computer does not trust is never offered it. The assistant cannot import, list or send it. <code>osyr passwords certificate list</code> and <code>remove</code> manage them.</li>
+<li>In a conversation by voice (<code>/talk</code>), a long noise with hardly any voice in it is no longer sent to be understood, and a text where half or more of the words have letters that none of the seven languages uses is dropped, so a noise stops coming back as words nobody said. More is recorded in the log for tuning this.</li>
+<li>Not in the browser: video calls and the camera and microphone in pages, spell checking and reading pages aloud.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>A site that asks for a certificate without requiring one now loads (it never did: the browser cancelled the page).</li>
+<li>The address bar of the browser (Ctrl+L, Super+O) no longer fails to open when the keyboard that pressed the key is gone at that moment.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.66.0 — 2026-12-19</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

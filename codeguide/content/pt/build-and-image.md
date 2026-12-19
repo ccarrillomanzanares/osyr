@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: f8652f8b
+commit: ab3c277e
 ---
 
 ## Porque existe esta peça {#why}
@@ -134,7 +134,7 @@ alterações:
   Buildroot não oferece.
 - **CUPS e SANE** (impressão e digitalização) são reduzidos depois da instalação: páginas web, backends e o daemon de
   digitalização em rede são apagados, ficando só a impressão e a digitalização sem controladores.
-- **O navegador Falken:** é aplicado um patch do navegador `cog` quando `falken-browser-ext` está ativado.
+- **O navegador Falken:** os patches do navegador `cog` (`package/falken-browser-ext/cog/*.patch`, por ordem: o caminho da sandbox, o título da janela, os popups como vistas próprias) são aplicados quando `falken-browser-ext` está ativado.
 - **Firmware** para um chip wifi é acrescentado à lista do Buildroot.
 
 ## A sobreposição e as duas tabelas {#overlay}

@@ -14,7 +14,7 @@ files:
   - package/drawio/
   - package/falken-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
-commit: df828ce9
+commit: af5b0301
 ---
 
 ## Why this piece exists {#why}

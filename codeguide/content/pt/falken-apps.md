@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: ea36bcd1
+commit: ab3c277e
 ---
 
 ## Porque existe esta peça {#why}
@@ -197,9 +197,48 @@ código:
   escreveu nesta conversa.
 - Uma transferência vai para `~/Downloads` com as regras em `browser_download.py`: só http(s), um limite de tamanho, um
   nome novo, nunca um ficheiro executável.
+- O cog tem patches (`package/falken-browser-ext/cog/`, aplicados por ordem a partir de `external.mk`): o `0001` deixa o processo
+  da página, em sandbox, ler a pasta da ligação; o `0002` e o `0003` dão à janela o seu título e endereço e fazem dos popups
+  de uma página vistas próprias; o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
+  cliente TLS, o WebKit emite `authenticate` no processo do próprio cog (o processo da página não intervém); o patch,
+  através de um gancho de emissão que cobre todas as vistas e popups, pergunta ao auxiliar que o navegador lhe dá (o do
+  cofre de palavras-passe, [[everyday-tools]]), um pedido de cada vez, e entrega ao WebKit o certificado que este
+  responde, ou nenhum (o handshake continua sem ele). Um sim guarda-se para esse anfitrião e porta enquanto o cofre
+  continuar desbloqueado; um não ou qualquer outra coisa, dez minutos; no máximo cinco janelas por separador, seja qual
+  for o anfitrião ou a porta. O cog sem patch cancela esse carregamento.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) é a tecla Super+O: um pequeno menu onde a
 pessoa escreve um endereço ou palavras, e depois executa `osyr browser open`, o mesmo ponto de entrada do assistente.
+
+**Onde a pessoa está.** A janela não tem barra própria: a plataforma Wayland do cog mantém para sempre o título "Cog", por
+isso um segundo patch do cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, aplicado a partir de
+`external.mk` como o primeiro) define o título de cada janela `falken-browser.*` a partir da própria vista:
+`<site> | <título da página>`. O site é o anfitrião do endereço do próprio motor, sempre primeiro (um muito longo é cortado
+pela esquerda, para que o fim se mantenha), com "(not secure)" depois dele para http simples; o título da página é normalizado e reduzido a
+letras, algarismos e pontuação simples, e depois cortado aos 60 carateres, para que uma página não possa imitar o site nem
+o separador. Uma vista sem endereço web diz "(no site)". O Sway desenha a barra de título e a barra de separadores; só uma página
+em ecrã inteiro do DOM as esconde. Recuar, avançar e recarregar são teclas do próprio cog (Alt+Esquerda, Alt+Direita, F5). O patch acrescenta Ctrl+L, que inicia
+o `osyr-web-prompt` com o id da janela e o endereço do motor no seu ambiente: a etiqueta do menu é o site
+("(not secure)" depois de http), o endereço inteiro é o primeiro item do menu na sua entrada padrão (nunca numa linha de
+comandos), e o que se escreve abre-se no separador dessa janela. O código do título é compilado à parte por
+`tests/browser_cases.py` (`tests/data/cog_title_test.c`).
+
+**Janelas que uma página abre.** O cog carregava cada nova janela pedida por uma página na vista da própria página, o que estraga os
+popups de início de sessão: a última página da Google envia a resposta para `window.opener`, e não havia nenhum. Um terceiro patch
+({{file:package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch}}) responde ao sinal `create`
+do WebKit na plataforma Wayland do cog: uma janela aberta pelo script de uma página passa a ser uma vista própria, criada com
+`related-view` (a sessão, as definições, os filtros de conteúdo e as políticas de quem a abriu), mostrada por cima na mesma janela,
+porque um popup tem de viver no processo de quem o abriu e cada separador é um cog com uma janela. Cada vista tem o seu próprio
+exportável; as imagens de uma vista que não está à mostra são devolvidas de imediato, e um exportável só é libertado quando o WebKit e o
+compositor terminaram ambos com ele. `window.close()`, Ctrl+W ou fechar a janela volta a mostrar quem a abriu. Nenhuma janela
+abre sem um clique ou tecla da pessoa, no máximo 3 por separador, um popup nega todas as permissões, e uma
+ligação `target=_blank` continua a carregar no mesmo sítio (um formulário `target=_blank` abre um popup, por isso o seu POST chega). Uma vista nova fica escondida até
+estar pronta para mostrar; uma que não esteja pronta em 5 segundos é fechada. As vistas são avisadas quando são escondidas, por isso `document.visibilityState` é verdadeiro e
+o `hello` do leitor diz `shown`: `browser_app.pages()` põe primeiro a página que o motor mostra, e o assistente
+atua sobre o popup enquanto este está aberto. O título, as teclas, recuar, avançar e recarregar seguem a vista que está à mostra; um endereço
+aberto pelo controlo remoto do cog fecha primeiro os popups. Uma vista que passa a ser mostrada recebe um buffer simples até
+pintar; um separador cuja própria página se fecha fecha os seus popups e termina. O `tests/browser_cases.py` lê o patch; a verificação de vm `browser-popup` corre um popup
+que fala com quem o abriu.
 
 ## O editor de diagramas {#drawio}
 
