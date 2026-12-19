@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: 9c10e340
+commit: c75b3f70
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -88,6 +88,8 @@ Das Modell kann nur über Werkzeuge handeln. Die Liste wird in `osyr-chat` gebau
 Die Beschreibung des Werkzeugs `osyr` ist eine lange Liste der Befehle, die das Modell benutzen darf; sie ist Code, in `TOOLS` in `osyr-chat`. Jedes Werkzeug wird von einem Handler ausgeführt (`tool_osyr`, `tool_shell`, `tool_look` ...), registriert in `AGENT.handlers`. Bei `osyr` prüft `run_osyr_args()` den Befehl zuerst gegen den Parser und schickt einen falsch getippten mit seiner Hilfe an das Modell zurück, ohne einen zu belästigen.
 
 `tests/toolcmds_cases.py` hält diese Liste ehrlich: Jeder Befehl, den der Parser kennt, muss im Text stehen oder in einer versteckten Liste mit dem Grund, warum er fehlt, und ein im Text genannter Befehl, den der Parser nicht kennt, fällt ebenfalls durch. Es gibt ihn, weil `osyr ai temperature` in keiner Zeile des Textes stand und das Modell ihn nicht finden konnte. Ein längerer Text lässt llama.cpp den Prompt einmal neu lesen, wie weiter unten für die Werkzeugliste gesagt.
+
+Wird ein Aufruf wiederholt und aufgegeben (`repeated_hint` in `agent/core.py`), bekommt das Modell den Hinweis des ersten Fehlers noch einmal, gleich welcher Fehler es war (früher nur bei falschen Argumenten). Einem wiederholten `use_<app>` wird gesagt, wie es weitergeht: bei der Form `fixed`, das benötigte Werkzeug über den App-Aufruf auszuführen (Name und Argumente), bei der Form `named`, dass die Werkzeuge der App schon in seiner Liste stehen.
 
 ### Anwendungen als Werkzeuge {#apps}
 

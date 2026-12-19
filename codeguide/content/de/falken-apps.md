@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: 5564b17d
+commit: c75b3f70
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -98,6 +98,8 @@ Ein freier Text (der Parameter, dessen Schema `contentMediaType` hat) kommt zule
 Drei Befehle sind allein für die Person: `osyr mail account` (es fragt ein Passwort ohne Echo und lehnt mit `USER_ONLY` ab, wenn es kein Terminal gibt oder `--json` benutzt wird) und `history_clear` und `history_pause` des Browsers (`PERSON_ONLY`). Der Assistent darf nie im Chat nach dem Mail-Passwort fragen.
 
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) stellt seine Fragen in der Sprache der Person, in allen sieben (`T`); der Ja-Buchstabe ist der örtliche (`s`, `o`, `j`, `y`), und `y` gilt immer. Die eigenen Fehlermeldungen des Mailservers bleiben englisch. In Dokumente beginnt `documents.new` aus einer Notiz das Dokument mit der Titelzeile der Notiz, wenn sie eine hat (`'# '`), und listet die nummerierten Teile in der Antwort auf (`part_numbers`, bis zu 40 Teile), damit eine spätere Änderung den richtigen Teil nennt. Behält ein neu geschriebener Teil eines Dokuments oder einer Notiz höchstens ein Viertel der Wörter des alten Teils (`lost_words`), fügt die Antwort einen einzigen Hinweis zum Rückgängigmachen hinzu. Der Rat von Tabellen, nur einige Zeilen zu addieren (es gibt kein `SUMIF`): eine Spalte mit `IF(...)` und eine `SUM` darüber.
+
+Kleine Antworten wurden klarer: Die Mailliste sagt „, none unread“, wenn nichts ungelesen ist; das Rückgängigmachen in Tabellen nennt die Fehlerzellen des wiederhergestellten Blatts (höchstens 10, dann „and N more“); und der Kalender liest einen einzelnen Monat („Dezember“, „Dezember 2026“) als Ende einer Wiederholung am letzten Tag dieses Monats (`month_end`).
 
 Wie diese Fähigkeiten in einer Chat-Runde zu den Werkzeugen des Assistenten werden, steht in [[assistant]]; was das Ja/Nein des Fensters tut, steht dort auch. Dieses Kapitel hört bei der Antwort des Hosts auf.
 

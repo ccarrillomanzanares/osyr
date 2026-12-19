@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 5564b17d
+commit: c75b3f70
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -162,6 +162,8 @@ Tre comandi sono solo per la persona: `osyr mail account` (chiede una password s
 (`PERSON_ONLY`). L'assistente non deve mai chiedere nella chat la password della mail.
 
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) fa le sue domande nella lingua della persona, in tutte e sette (`T`); la lettera del sì è quella locale (`s`, `o`, `j`, `y`) e `y` vale sempre. I messaggi di errore del server di posta restano in inglese. In Documenti, `documents.new` da una nota inizia il documento con la riga del titolo della nota, se ne ha una (`'# '`), ed elenca le parti numerate nella risposta (`part_numbers`, fino a 40 parti), così una modifica successiva nomina la parte giusta. Quando una parte riscritta di un documento o di una nota conserva al massimo un quarto delle parole della vecchia (`lost_words`), la risposta aggiunge un solo suggerimento per annullare. Il consiglio di Fogli per sommare solo alcune righe (non c'è `SUMIF`): una colonna di `IF(...)` e un `SUM` di essa.
+
+Alcune risposte brevi sono state rese più chiare: l'elenco della posta dice «, none unread» quando nulla è da leggere; l'annullamento di Fogli nomina le celle in errore del foglio ripristinato (al massimo 10, poi «and N more»); e Agenda legge un mese da solo («dicembre», «dicembre 2026») come la fine di una ripetizione all'ultimo giorno di quel mese (`month_end`).
 
 Come queste capacità diventano gli strumenti dell'assistente in un turno di chat è in [[assistant]]; anche che cosa fa il sì/no della finestra è
 lì. Questo capitolo si ferma alla risposta dell'host.

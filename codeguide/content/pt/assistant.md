@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: 9c10e340
+commit: c75b3f70
 ---
 
 ## Porque existe esta peça {#why}
@@ -148,6 +148,8 @@ A descrição da ferramenta `osyr` é uma longa lista dos comandos que o modelo 
 com a sua ajuda, um comando mal escrito, sem o incomodar a si.
 
 `tests/toolcmds_cases.py` mantém essa lista honesta: todo o comando que o analisador regista tem de estar no texto ou numa lista oculta com o motivo de ficar de fora, e um comando citado no texto que o analisador não conhece também falha. Existe porque `osyr ai temperature` não estava em nenhuma linha do texto e o modelo não o conseguia encontrar. Um texto mais longo faz o llama.cpp reler o prompt uma vez, como se diz mais abaixo para a lista de ferramentas.
+
+Quando uma chamada se repete e é abandonada (`repeated_hint` em `agent/core.py`), o modelo recebe de novo a indicação da primeira falha, seja qual for (antes, só com argumentos errados). A um `use_<app>` repetido diz-se como continuar: com a forma `fixed`, que execute a ferramenta de que precisa pela chamada de aplicação (nome e argumentos), e com a forma `named`, que as ferramentas da aplicação já estão na sua lista.
 
 ### Aplicações como ferramentas {#apps}
 

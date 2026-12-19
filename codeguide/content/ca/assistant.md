@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 9c10e340
+commit: c75b3f70
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -136,6 +136,8 @@ Cada eina l'executa un gestor (`tool_osyr`, `tool_shell`, `tool_look`...) regist
 sense molestar-te.
 
 `tests/toolcmds_cases.py` manté aquesta llista honesta: tota ordre que l'analitzador registra ha d'estar al text o en una llista oculta amb el motiu de deixar-la fora, i una ordre anomenada al text que l'analitzador no coneix també falla. Existeix perquè `osyr ai temperature` no era en cap línia del text i el model no la podia trobar. Un text més llarg fa que llama.cpp torni a llegir el prompt una vegada, com es diu més avall per a la llista d'eines.
+
+Quan una crida es repeteix i s'abandona (`repeated_hint` a `agent/core.py`), el model rep un altre cop la indicació del primer error, sigui quin sigui (abans, només amb arguments erronis). A un `use_<app>` repetit se li diu com continuar: amb la forma `fixed`, que executi l'eina que necessita amb la crida d'aplicació (nom i arguments), i amb la forma `named`, que les eines de l'aplicació ja són a la seva llista.
 
 ### Aplicacions com a eines {#apps}
 

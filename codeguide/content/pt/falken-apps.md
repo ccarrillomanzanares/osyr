@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 5564b17d
+commit: c75b3f70
 ---
 
 ## Porque existe esta peça {#why}
@@ -168,6 +168,8 @@ quando não há terminal ou se usa `--json`) e o `history_clear` e o `history_pa
 assistente nunca deve pedir a palavra-passe do correio no chat.
 
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) faz as suas perguntas na língua da pessoa, nas sete (`T`); a letra do sim é a local (`s`, `o`, `j`, `y`) e `y` vale sempre. As mensagens de erro do próprio servidor de correio continuam em inglês. Em Documentos, `documents.new` a partir de uma nota começa o documento com a linha de título da nota, se ela tiver uma (`'# '`), e lista as partes numeradas na resposta (`part_numbers`, até 40 partes), para que uma alteração posterior nomeie a parte certa. Quando uma parte reescrita de um documento ou de uma nota guarda no máximo um quarto das palavras da antiga (`lost_words`), a resposta acrescenta uma só indicação para desfazer. O conselho de Folhas para somar só algumas linhas (não há `SUMIF`): uma coluna de `IF(...)` e um `SUM` dela.
+
+Algumas respostas pequenas ficaram mais claras: a lista do correio diz «, none unread» quando nada está por ler; o desfazer de Folhas nomeia as células com erro da folha restaurada (no máximo 10, depois «and N more»); e a Agenda lê um mês isolado («dezembro», «dezembro de 2026») como o fim de uma repetição no último dia desse mês (`month_end`).
 
 Como estas capacidades se tornam as ferramentas do assistente num turno de chat está em [[assistant]]; o que faz o
 sim/não da janela também está lá. Este capítulo pára na resposta do anfitrião.

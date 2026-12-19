@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: 5564b17d
+commit: c75b3f70
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -88,6 +88,8 @@ temporanee rimosse, anche quando il test viene interrotto.
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` in
 `run.py` lo taglia a quelle intestazioni, così `make test-vm ONLY=models,firstboot` esegue solo le sezioni nominate (con la
 parte iniziale dello script). Ogni controllo stampa `PASS name` o `FAIL name: detail`.
+
+I controlli della shell della chat nell'immagine (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) si aspettano la guardia della v0.65.0: una riga che nomina il terminale è rifiutata senza domanda; una che nasconde il nome (`p=/dev/tt; cat ${p}y`) riceve la sua domanda e poi è rifiutata dalla recinzione del kernel; e dopo ogni riga di shell da amministratore la password è dimenticata, quindi la successiva chiede di nuovo, qualunque sia l'impostazione.
 
 :::note
 Su una macchina il cui OpenSSL è anteriore alla 3.5 (le mancano ML-KEM e Argon2, che quello dell'immagine ha), `run.py` dà

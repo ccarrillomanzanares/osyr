@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 9c10e340
+commit: c75b3f70
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -138,6 +138,8 @@ Ogni strumento è eseguito da un gestore (`tool_osyr`, `tool_shell`, `tool_look`
 senza disturbare te.
 
 `tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti.
+
+Quando una chiamata viene ripetuta e abbandonata (`repeated_hint` in `agent/core.py`), il modello riceve di nuovo il suggerimento del primo errore, qualunque sia (prima, solo per argomenti sbagliati). A un `use_<app>` ripetuto si dice come proseguire: con la forma `fixed`, di eseguire lo strumento che gli serve con la chiamata di applicazione (nome e argomenti), e con la forma `named`, che gli strumenti dell'applicazione sono già nella sua lista.
 
 ### Le applicazioni come strumenti {#apps}
 

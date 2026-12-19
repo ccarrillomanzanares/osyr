@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: 9c10e340
+commit: c75b3f70
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -88,6 +88,8 @@ Le modèle ne peut agir que par des outils. La liste est construite dans `osyr-c
 La description de l'outil `osyr` est une longue liste des commandes que le modèle peut utiliser ; c'est du code, dans `TOOLS` dans `osyr-chat`. Chaque outil est exécuté par un gestionnaire (`tool_osyr`, `tool_shell`, `tool_look`...) enregistré dans `AGENT.handlers`. Pour `osyr`, `run_osyr_args()` vérifie d'abord la commande auprès de l'analyseur et renvoie une commande mal tapée au modèle avec son aide, sans vous déranger.
 
 `tests/toolcmds_cases.py` garde cette liste honnête : toute commande que l'analyseur enregistre doit figurer dans le texte ou dans une liste cachée avec la raison de son absence, et une commande citée dans le texte que l'analyseur ne connaît pas échoue aussi. Il existe parce que `osyr ai temperature` n'était dans aucune ligne du texte, si bien que le modèle ne pouvait pas la trouver. Un texte plus long fait relire le prompt une fois par llama.cpp, comme dit plus bas pour la liste des outils.
+
+Quand un appel est répété puis abandonné (`repeated_hint` dans `agent/core.py`), le modèle reçoit de nouveau l'indication du premier échec, quel qu'il soit (avant, seulement pour de mauvais arguments). Un `use_<app>` répété apprend comment continuer : avec la forme `fixed`, exécuter l'outil dont il a besoin par l'appel d'application (nom et arguments), et avec la forme `named`, que les outils de l'application sont déjà dans sa liste.
 
 ### Les applications comme outils {#apps}
 

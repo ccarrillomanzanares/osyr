@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Pruebas, el arnés de QEMU y el benchmark
 short: Pruebas y benchmark
 summary: Cómo se comprueba OSYR: los conjuntos de pruebas nativos, las pruebas de la imagen en QEMU, el benchmark del asistente con familias de tareas y verificadores, y los datos hechos para el entrenamiento.
-commit: 5564b17d
+commit: c75b3f70
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -88,6 +88,8 @@ temporales se quiten, aunque la prueba se interrumpa.
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` en
 `run.py` lo corta por esas cabeceras, de modo que `make test-vm ONLY=models,firstboot` ejecuta solo las secciones nombradas (con la
 parte inicial del script). Cada comprobación imprime `PASS nombre` o `FAIL nombre: detalle`.
+
+Las comprobaciones de la shell del chat en la imagen (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperan la guarda de la v0.65.0: una línea que nombra el terminal se rechaza sin preguntar; una que oculta el nombre (`p=/dev/tt; cat ${p}y`) recibe su pregunta y luego la valla del kernel la rechaza; y tras cada línea de shell como administrador se olvida la contraseña, así que la siguiente vuelve a preguntar, sea cual sea el ajuste.
 
 :::note
 En una máquina cuyo OpenSSL es anterior a la 3.5 (le faltan ML-KEM y Argon2, que el de la imagen tiene), `run.py` da a

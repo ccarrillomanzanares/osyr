@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 5564b17d
+commit: c75b3f70
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -88,6 +88,8 @@ temporals s'eliminin, fins i tot quan la prova s'interromp.
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` a
 `run.py` el talla en aquestes capçaleres, de manera que `make test-vm ONLY=models,firstboot` executa només les seccions anomenades (amb la
 part inicial de l'script). Cada comprovació imprimeix `PASS name` o `FAIL name: detail`.
+
+Les comprovacions de la shell del xat a la imatge (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperen la guarda de la v0.65.0: una línia que anomena el terminal es rebutja sense preguntar; una que amaga el nom (`p=/dev/tt; cat ${p}y`) rep la seva pregunta i després la tanca del nucli la rebutja; i després de cada línia de shell com a administrador s'oblida la contrasenya, així que la següent torna a preguntar, sigui quin sigui el paràmetre.
 
 :::note
 En una màquina amb un OpenSSL anterior a la 3.5 (li falten ML-KEM i Argon2, que el de la imatge té), `run.py` dona als

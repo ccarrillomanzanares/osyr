@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 5564b17d
+commit: c75b3f70
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -98,6 +98,8 @@ Un texte libre (le paramètre dont le schéma a `contentMediaType`) va en dernie
 Trois commandes sont réservées à la personne : `osyr mail account` (il demande un mot de passe sans écho, et refuse avec `USER_ONLY` quand il n'y a pas de terminal ou que `--json` est utilisé) et `history_clear` et `history_pause` du navigateur (`PERSON_ONLY`). L'assistant ne doit jamais demander le mot de passe du mail dans le chat.
 
 `osyr mail account` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/mail/mail_account.py}}) pose ses questions dans la langue de la personne, dans les sept (`T`) ; la lettre du oui est la locale (`s`, `o`, `j`, `y`) et `y` marche toujours. Les messages d'erreur du serveur de messagerie restent en anglais. Dans Documents, `documents.new` à partir d'une note commence le document par la ligne de titre de la note quand elle en a une (`'# '`), et énumère les parties numérotées dans sa réponse (`part_numbers`, jusqu'à 40 parties), pour qu'une modification ultérieure nomme la bonne partie. Quand une partie réécrite d'un document ou d'une note ne garde qu'au plus le quart des mots de l'ancienne partie (`lost_words`), la réponse ajoute une seule indication pour l'annuler. Le conseil de Feuilles pour additionner seulement certaines lignes (pas de `SUMIF`) : une colonne de `IF(...)` et un `SUM` de celle-ci.
+
+De petites réponses ont été clarifiées : la liste du courrier dit « , none unread » quand rien n'est non lu ; l'annulation de Feuilles nomme les cellules en erreur de la feuille restaurée (10 au plus, puis « and N more ») ; et Agenda lit un mois seul (« décembre », « décembre 2026 ») comme la fin d'une répétition au dernier jour de ce mois (`month_end`).
 
 Comment ces capacités deviennent les outils de l'assistant dans un tour de chat est dans [[assistant]] ; ce que fait le oui/non de la fenêtre y est aussi. Ce chapitre s'arrête à la réponse de l'hôte.
 
