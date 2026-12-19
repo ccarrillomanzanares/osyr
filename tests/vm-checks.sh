@@ -1555,9 +1555,13 @@ res, text = drive("sudo touch /run/osyr-shell-test", [(ask, "n")])
 # (the dim line "your password may be asked" is there; sudo's own prompt is not)
 show("shell-sudo-declined", res.get("code") == "USER_DECLINED" and not re.search(password, text.encode(), re.M)
      and not os.path.exists("/run/osyr-shell-test"), res, text)
-# 4. A program that reads the keyboard gets an error at once instead of waiting
+# 4. A line that names the chat's terminal is refused by the guard, with no question (v0.65.0); one that hides the
+#    name gets its question and is then refused by the system itself (the Landlock fence), at once, not by waiting
 res, text = drive("cat /dev/tty", [])
-show("shell-no-keyboard", res.get("code") == "EXIT_NONZERO" and res["data"]["seconds"] < 20, res, text)
+show("shell-no-keyboard", res.get("code") == "BLOCKED" and "[y/" not in text, res, text)
+res, text = drive("p=/dev/tt; cat ${p}y", [(ask, "y")])
+show("shell-fence-refuses-terminal", res.get("code") == "EXIT_NONZERO" and res["data"]["seconds"] < 20
+     and "denied" in res["data"]["stderr"], res, text)
 # 5. A heavy command: the line computed by the system is above the question
 os.makedirs("/tmp/shell-heavy/sub", exist_ok=True)
 for n in ("a", "b", "sub/c"):
@@ -1570,7 +1574,7 @@ res, text = drive("sudo rm -rf /usr/lib/osyr", [])
 show("shell-blocked", res.get("code") == "BLOCKED" and "[y/" not in text and os.path.isdir("/usr/lib/osyr"), res, text)
 PYEOF
 python3 -B /tmp/shell-drive.py "$PW" 2>&1 | grep -E '^(PASS|FAIL) ' > /tmp/shell-drive.out
-[ "$(wc -l < /tmp/shell-drive.out)" = 6 ] && cat /tmp/shell-drive.out || fail shell-in-terminal "$(python3 -B /tmp/shell-drive.py "$PW" 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$(wc -l < /tmp/shell-drive.out)" = 7 ] && cat /tmp/shell-drive.out || fail shell-in-terminal "$(python3 -B /tmp/shell-drive.py "$PW" 2>&1 | tail -3 | tr '\n' ' ')"
 # Every request is in the audit file, and never in the chat log
 grep -q '"command": "sudo id -u"' ~/.local/state/osyr/shell.log && ! grep -q 'id -u' ~/.local/state/osyr/chat.log 2>/dev/null \
     && pass shell-audit || fail shell-audit "$(tail -1 ~/.local/state/osyr/shell.log 2>&1 | cut -c1-200)"
@@ -2221,20 +2225,23 @@ def show(name, ok, out, text):
 pw = sys.argv[1]
 Y, P = ("ask", "y"), ("pw", pw)
 probe = "sh /tmp/probe-sudo.sh"
-# minutes (as shipped): remembered after the first; a plain command in the same window cannot use it
+# minutes (as shipped). Since v0.65.0 a shell line run as administrator always ends with sudo forgetting the password,
+# whatever the setting (the setting still governs the chat's own administrator commands: tests/security_cases.py):
+# the window has no password after it, a plain command cannot use one, and the next administrator line asks again
 setting("minutes")
-out, text, left = drive(["sudo true", "@person", probe, "@person", "sudo -n true"], [Y, P, Y, Y])
-show("sudo-minutes", len(out) == 5 and out[0].get("ok") and out[1] == 0 and out[3] == 0 and out[4].get("ok"), out, text)
+out, text, left = drive(["sudo true", "@person", probe, "@person", "sudo true"], [Y, P, Y, Y, P])
+show("sudo-minutes", len(out) == 5 and out[0].get("ok") and out[1] != 0 and out[3] != 0 and out[4].get("ok")
+     and not left, out, text)
 show("sudo-plain-command-cannot-use-it", len(out) == 5 and "SUDO-REFUSED" in out[2]["data"]["stdout"]
      and "TTY-CLOSED" in out[2]["data"]["stdout"], out, text)
 # always: forgotten at once; the next administrator command asks again
 setting("always")
 out, text, left = drive(["sudo true", "@person", "sudo true", "@person"], [Y, P, Y, P])
 show("sudo-always", len(out) == 4 and out[0].get("ok") and out[1] != 0 and out[2].get("ok") and out[3] != 0 and not left, out, text)
-# task: once for the turn, forgotten when the turn ends
+# task: the same for shell lines (forgotten after each one, so each asks), and nothing is left when the turn ends
 setting("task")
-out, text, left = drive(["sudo true", "@person", "sudo true", "@turn-end", "@person", "sudo true"], [Y, P, Y, Y, P])
-show("sudo-task", len(out) == 5 and out[0].get("ok") and out[1] == 0 and out[2].get("ok") and out[3] != 0
+out, text, left = drive(["sudo true", "@person", "sudo true", "@turn-end", "@person", "sudo true"], [Y, P, Y, P, Y, P])
+show("sudo-task", len(out) == 5 and out[0].get("ok") and out[1] != 0 and out[2].get("ok") and out[3] != 0
      and out[4].get("ok") and not left, out, text)
 # Changing the setting from the chat: a yes/no question (never "always"), then the password again, a moment after one
 setting("minutes")
