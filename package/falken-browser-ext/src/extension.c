@@ -133,6 +133,12 @@ static char *answer(PageSocket *ps, const char *line)
     g_autoptr(JSCValue) reader = jsc_context_get_value(ctx, "__falken");
     if (!reader || !jsc_value_is_object(reader))
         return error_line("PAGE_NOT_READY", "The page is not ready yet.");
+    /* The page's address as the engine has it, given to the reader with each request: a page the engine shows in
+     * place of one that failed (cog's error page) is about:blank to its own script, and its address is the one that
+     * failed (WebKit gives the unreachable address here); the reader says it when the document's is about:blank */
+    const char *uri = webkit_web_page_get_uri(ps->page);
+    g_autoptr(JSCValue) where = jsc_value_new_string(ctx, uri ? uri : "");
+    jsc_context_set_value(ctx, "__falkenPageUri", where);
     g_autoptr(JSCValue) handle = jsc_value_object_get_property(reader, "handleLine");
     if (!handle || !jsc_value_is_function(handle))
         return error_line("PAGE_NOT_READY", "The page is not ready yet.");

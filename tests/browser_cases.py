@@ -20,6 +20,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import types
 
@@ -756,6 +757,174 @@ def cog_popup_patch(patch_path):
           and '"[%s, blank page]"' in added)
 
 
+def sway_tabs():
+    """20 Dec 2026, the owner's laptop. The tab the assistant reads and acts on is the browser window that has the
+    focus in sway, or had it last (the person changes tab with the keyboard or the mouse), and the tabs are numbered as
+    the tab bar shows them; a tab that opens says 'tabbed' to workspace 2 again; two opens with --new-tab at the same
+    time both go in the list; an engine the list does not have is taken in, and closes by its number. sway is played by
+    a swaymsg that gives a made-up tree."""
+    close_all()
+    t = tempfile.mkdtemp(prefix="osyr-sway-", dir=HOME)
+    tree, said = os.path.join(t, "tree.json"), os.path.join(t, "said")
+    with open(os.path.join(t, "swaymsg"), "w") as fh:
+        fh.write(f"#!{sys.executable}\nimport sys\n"
+                 f"if sys.argv[1:3] == ['-t', 'get_tree']:\n    sys.stdout.write(open({tree!r}).read())\n"
+                 f"else:\n    open({said!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
+    os.chmod(os.path.join(t, "swaymsg"), 0o755)
+    old = {k: os.environ.get(k) for k in ("PATH", "SWAYSOCK")}
+    os.environ.update(PATH=t + os.pathsep + os.environ["PATH"], SWAYSOCK=os.path.join(t, "sway.sock"))
+    tabs_file = os.path.join(HOME, "falken", "browser", "tabs.json")
+
+    def window(tab, wid):
+        return {"id": wid, "type": "con", "app_id": f"falken-browser.{tab}", "nodes": [], "floating_nodes": [],
+                "focus": []}
+
+    def sway(bar, last):
+        """Workspace 2 in tabs, the windows in the bar's order; `last` the one focused last; the person is in the
+        chat on workspace 1 (its window has the focus)."""
+        ids = {tab: 100 + i for i, tab in enumerate(bar)}
+        ws2 = {"id": 12, "type": "workspace", "layout": "tabbed", "nodes": [window(b, ids[b]) for b in bar],
+               "floating_nodes": [], "focus": [ids[last]] + [ids[b] for b in bar if b != last]}
+        ws1 = {"id": 11, "type": "workspace", "nodes": [{"id": 50, "app_id": "foot", "nodes": [], "focus": []}],
+               "floating_nodes": [], "focus": [50]}
+        out = {"id": 2, "type": "output", "nodes": [ws1, ws2], "focus": [11, 12]}
+        with open(tree, "w") as fh:
+            json.dump({"id": 1, "type": "root", "nodes": [out], "focus": [2]}, fh)
+
+    try:
+        with open(tree, "w") as fh:
+            fh.write("{}")   # (no window yet)
+        a = osyr("browser", "open", "shop.example", "--new-tab")
+        b = osyr("browser", "open", "duckduckgo.com", "--new-tab")
+        ids = [x["id"] for x in json.load(open(tabs_file))["tabs"]]
+        check("two tabs, the second current", a.get("ok") and b.get("ok") and len(ids) == 2
+              and json.load(open(tabs_file))["current"] == ids[1], (a, b, ids))
+        check("a tab that opens says 'tabbed' to the browser's windows again",
+              lines_of(said).count('[app_id="^falken-browser\\.t[0-9]+$"] layout tabbed') == 2, lines_of(said))
+        sway([ids[1], ids[0]], ids[0])
+        r = osyr("browser", "read")
+        check("the person changed tab in sway: read reads the tab on show, not the one opened last",
+              r.get("ok") and r["data"]["title"] == "Shop", r)
+        r = osyr("browser", "tabs")
+        check("the tabs are numbered as the tab bar shows them (same keys), the one on show current",
+              r.get("ok") and [x["title"] for x in r["data"]["tabs"]] == ["DuckDuckGo", "Shop"]
+              and [x["current"] for x in r["data"]["tabs"]] == [False, True]
+              and all(list(x) == ["tab", "title", "site", "url", "current"] for x in r["data"]["tabs"]), r)
+        r = osyr("browser", "tabs", "--switch", "1")
+        check("switch takes the bar's number", r.get("ok") and json.load(open(tabs_file))["current"] == ids[1]
+              and lines_of(said)[-1].endswith(f'.{ids[1]}$"] focus'), (r, lines_of(said)))
+        sway([ids[1], ids[0]], ids[1])
+        c = osyr("browser", "open", "shop.example/cart", "--new-tab")
+        r = osyr("browser", "read")
+        check("a tab just opened, its window not there yet, stays the current one",
+              c.get("ok") and r.get("ok") and r["data"]["title"] == c["data"]["title"] != "DuckDuckGo", (c, r))
+        sway([ids[1], ids[0]], ids[0])
+        r = osyr("browser", "read")
+        check("with no sway window of the current tab, sway's focus does not take it away",
+              r.get("ok") and r["data"]["title"] == c["data"]["title"], r)
+    finally:
+        os.environ.update({k: v for k, v in old.items() if v is not None})
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+    close_all()
+    env = dict(os.environ, PYTHONPATH=LIB)
+    procs = [subprocess.Popen([sys.executable, "-B", "-m", "osyr.cli", "browser", "open", u, "--new-tab", "--json"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+             for u in ("shop.example", "duckduckgo.com", "shop.example/cart", "shop.example/login")]
+    outs = [json.loads(p.communicate(timeout=120)[0].strip().splitlines()[-1]) for p in procs]
+    st = json.load(open(tabs_file))
+    mine = running_engines()
+    check("four opens with --new-tab at the same time: all open, four tabs, each engine in the list",
+          all(o.get("ok") for o in outs) and len({x["id"] for x in st["tabs"]}) == 4 == len(st["tabs"])
+          and sorted(mine) == sorted(x["pid"] for x in st["tabs"]), (outs, st, mine))
+    orphan = subprocess.Popen([sys.executable, FAKE, "--gapplication-app-id=falken-browser.t77", "https://shop.example/"],
+                              env=dict(os.environ, FALKEN_BROWSER_TAB="t77"), start_new_session=True,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    r = osyr("browser", "tabs")
+    n = [x["tab"] for x in r.get("data", {}).get("tabs", [])]
+    check("an engine the list did not have is taken in", r.get("ok") and len(n) == 5
+          and any(x["id"] == "t77" for x in json.load(open(tabs_file))["tabs"]), r)
+    r = osyr("browser", "tabs", "--close", "5")
+    orphan.wait(timeout=10)
+    check("and closes by its number", r.get("ok") and len(r["data"]["tabs"]) == 4 and orphan.returncode is not None
+          and json.load(open(tabs_file))["next"] == 78, r)
+    close_all()
+
+
+def lines_of(path):
+    try:
+        with open(path) as fh:
+            return fh.read().splitlines()
+    except OSError:
+        return []
+
+
+def running_engines():
+    """The pids of the stand-in engines (cog) that run."""
+    found = []
+    for name in os.listdir("/proc"):
+        try:
+            words = open(f"/proc/{name}/cmdline", "rb").read().split(b"\0")
+        except OSError:
+            continue
+        try:
+            if (any(w.endswith(b"browser_fake.py") for w in words[:2])
+                    and any(w.startswith(b"--gapplication-app-id=falken-browser.") for w in words)
+                    and open(f"/proc/{name}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
+                    and HOME.encode() in open(f"/proc/{name}/environ", "rb").read()):
+                found.append(int(name))
+        except OSError:
+            continue
+    return found
+
+
+def late_answers():
+    """A page kept busy by its own script answers late: the link keeps it and lets the late answer go before the next
+    one (20 Dec 2026: it was closed at the first late answer, linked again, was late again: aws.amazon.com on the
+    owner's 2014 laptop was never read)."""
+    import socket as socket_mod
+    import threading
+    spec = importlib.util.spec_from_file_location(
+        "browser_link_late", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_link.py"))
+    link = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(link)
+    ours, theirs = socket_mod.socketpair()
+
+    def page():   # answers each line in order, the first one late
+        f = theirs.makefile("rb")
+        for i, line in enumerate(f):
+            if i == 0:
+                time.sleep(0.6)
+            theirs.sendall(json.dumps({"ok": True, "n": json.loads(line)["n"]}).encode() + b"\n")
+
+    threading.Thread(target=page, daemon=True).start()
+    p = link.Page(ours, os.getpid(), 0, 1)
+    try:
+        p.ask({"op": "hello", "n": 1}, 0.2)
+        first = "answered"
+    except socket_mod.timeout:
+        first = "late"
+    time.sleep(0.6)
+    second = p.ask({"op": "hello", "n": 2}, 2)
+    third = p.ask({"op": "hello", "n": 3}, 2)
+    check("a late answer is let go and the next request gets its own", first == "late" and second == {"ok": True, "n": 2}
+          and third == {"ok": True, "n": 3} and p.owed == 0, (first, second, third, p.owed))
+    src = open(os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_link.py")).read()
+    check("the link keeps a page that answered late (closes it when it owes too many)",
+          "if not isinstance(e, socket.timeout) or p.owed > OWED_MAX:" in src)
+    ours.close()
+    theirs.close()
+    js = open(os.path.join(EXT, "src", "reader.js")).read()
+    ext = open(os.path.join(EXT, "src", "extension.c")).read()
+    check("an error page (about:blank to its script) says the address that failed: the engine's, given with each "
+          "request", 'jsc_context_set_value(ctx, "__falkenPageUri", where);' in ext
+          and "webkit_web_page_get_uri(ps->page)" in ext
+          and "location.href === 'about:blank' && typeof page === 'string' && page ? page : location.href" in js
+          and js.count("url: here()") == 3 and "origin: location.origin, url: location.href, ticket" in js)
+
+
 def on_show_choice():
     """Which page of a tab is on show: the one the engine says is visible first (a popup on top; its opener under it,
     hidden, even when it reloaded later and has the newer stamp), then the one not hidden, then the newest."""
@@ -906,6 +1075,8 @@ def main():
         tainted(chat, sess)
         downloads(chat)
         on_show_choice()
+        sway_tabs()
+        late_answers()
         image()
     finally:
         close_all()

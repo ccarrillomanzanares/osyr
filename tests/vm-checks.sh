@@ -1677,6 +1677,65 @@ timeout 60 osyr browser tabs --close "$ftn" --json >/dev/null 2>&1; sleep 2
     || fail title-tab-closes "$(timeout 60 osyr browser tabs --json | tail -c 300)"
 kill $FTSA $FTSB 2>/dev/null
 
+# --- [browser-tabs] Tabs: the one on show, two at once, a busy page, an error page (20 Dec 2026) -------------------
+# The owner's laptop: the assistant read a tab the person had left (sway focus), two opens with --new-tab at once
+# left a window no command could close, aws.amazon.com was never read (a page kept busy by its own script answered
+# later than the link waited, and the link let it go), an error page said about:blank, workspace 2 was once split.
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+cat > /tmp/fbtabs-server.py <<'PY'
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        name = self.path.strip("/").split("/")[0] or "home"
+        spin = ('<script>function spin(){const t=Date.now(); while(Date.now()-t<4000){} setTimeout(spin, 30);}'
+                'addEventListener("load", () => setTimeout(spin, 300));</script>') if name == "busy" else ""
+        body = f'<!DOCTYPE html><html><head><title>Tab {name}</title></head><body><p>Tab {name}.</p>{spin}</body></html>'.encode()
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", 8803), H).serve_forever()
+PY
+python3 /tmp/fbtabs-server.py >/dev/null 2>&1 & FTBS=$!
+sleep 1
+for k in $(seq 1 "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0)"); do
+    timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done
+timeout 120 osyr browser open http://127.0.0.1:8803/a --new-tab --json >/tmp/fbtabs.a 2>&1 & FTB1=$!
+timeout 120 osyr browser open http://127.0.0.1:8803/b --new-tab --json >/tmp/fbtabs.b 2>&1 & FTB2=$!
+wait $FTB1 $FTB2
+ftbwin() { swaymsg -t get_tree | python3 -c 'import json,sys
+out=[]
+def walk(n, par):
+    if str(n.get("app_id") or "").startswith("falken-browser."): out.append((n["app_id"], n.get("name") or "", par.get("layout")))
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, n)
+walk(json.load(sys.stdin), {})
+print(json.dumps(out))'; }
+ftbt=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
+[ "$(wj 'd.get("ok")' </tmp/fbtabs.a)" = True ] && [ "$(wj 'd.get("ok")' </tmp/fbtabs.b)" = True ] \
+    && [ "$(ftbwin | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 2 ] && echo "$ftbt" | grep -q "Tab a" \
+    && echo "$ftbt" | grep -q "Tab b" && pass tabs-two-at-once || fail tabs-two-at-once "$ftbt $(ftbwin) $(tail -c 200 /tmp/fbtabs.a /tmp/fbtabs.b)"
+# The person focuses the other tab in sway: the assistant reads that one
+ftbother=$(ftbwin | python3 -c 'import json,sys; w=json.load(sys.stdin); print([a for a, n, l in w if "Tab a" in n][0])')
+swaymsg "[app_id=\"^$ftbother\$\"]" focus >/dev/null 2>&1; sleep 1
+[ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Tab a" ] && pass tabs-read-the-focused \
+    || fail tabs-read-the-focused "$(timeout 60 osyr browser read --json | tail -c 200)"
+# Numbered as the bar shows them: the window moved to the front is tab 1
+swaymsg "[app_id=\"^$(ftbwin | python3 -c 'import json,sys; w=json.load(sys.stdin); print([a for a, n, l in w if "Tab b" in n][0])')\$\"]" move left >/dev/null 2>&1
+sleep 1
+[ "$(timeout 60 osyr browser tabs --json | wj 'd["data"]["tabs"][0]["title"]')" = "Tab b" ] && pass tabs-bar-order \
+    || fail tabs-bar-order "$(timeout 60 osyr browser tabs --json | tail -c 300) $(ftbwin)"
+# Split by hand; the next tab that opens makes workspace 2 tabs again
+swaymsg '[app_id="^falken-browser\."] layout splith' >/dev/null 2>&1
+timeout 120 osyr browser open http://127.0.0.1:8803/busy --new-tab --json >/dev/null 2>&1
+ftbw=$(ftbwin); echo "$ftbw" | grep -q split && fail tabs-tabbed-again "$ftbw" || pass tabs-tabbed-again
+# A page whose own script keeps it busy 4 s at a time is still read
+ftbok=0; for i in 1 2 3; do [ "$(timeout 120 osyr browser read --json | wj 'd["data"]["title"]' 2>/dev/null)" = "Tab busy" ] && ftbok=$((ftbok+1)); done
+[ "$ftbok" = 3 ] && pass tabs-busy-page-read || fail tabs-busy-page-read "$ftbok/3 $(timeout 120 osyr browser read --json | tail -c 200)"
+# An error page says the address that failed, not about:blank
+ftbe=$(timeout 120 osyr browser open http://127.0.0.1:8809/nothing-here --json | wj 'd["data"]["url"]' 2>/dev/null)
+[ "$ftbe" = "http://127.0.0.1:8809/nothing-here" ] && pass tabs-error-page-address || fail tabs-error-page-address "$ftbe"
+for k in 1 2 3; do timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done
+kill $FTBS 2>/dev/null
+
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------
 idleargs() { tr '\0' ' ' < "/proc/$(pgrep -xn swayidle)/cmdline" 2>/dev/null; }
 echo "$(idleargs)" | grep -q 'timeout 1200 osyr-idle lock' && pass idle-default-20min || fail idle-default-20min "$(idleargs)"

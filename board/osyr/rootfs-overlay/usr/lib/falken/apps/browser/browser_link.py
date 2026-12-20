@@ -42,6 +42,7 @@ LINE_MAX = 4 << 20   # bytes of one line
 IDLE_END = 15        # seconds with no tab and no page before it ends
 HELLO_WAIT = 5       # seconds a page has to say which page it is
 DEPTH = 8            # parents walked up from a page's process to its tab's cog
+OWED_MAX = 8         # late answers a page may owe before its link is closed (it links again by itself)
 LOG_MAX = 64 * 1024  # bytes of browser-link.log (then .old)
 EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed"}
 EXPOSED_WAIT = 1.5   # seconds for each page's hello when the vault asks whether a filled site is on show
@@ -240,6 +241,7 @@ class Page:
         self.key = f"{pid}.{number}"
         self.lock = threading.Lock()
         self.buf = b""
+        self.owed = 0   # answers still to come to requests that timed out
 
     def alive(self):
         ps = proc_stat(self.pid)
@@ -260,18 +262,32 @@ class Page:
         return None
 
     def ask(self, req, timeout):
+        """The page's answer to one request. A page answers every line it is sent, in order, when its own script
+        lets it: an answer that comes too late (socket.timeout here) is still owed, and the next request reads it
+        and lets it go first. 20 Dec 2026: the link was closed at the first late answer, and a page kept busy by its
+        own script (aws.amazon.com on the owner's 2014 laptop) linked again, was late again and was never read."""
+        deadline = time.monotonic() + max(0.1, min(float(timeout or 5), 30))
         with self.lock:
-            self.conn.settimeout(max(0.1, min(float(timeout or 5), 30)))
+            self.conn.settimeout(max(0.1, deadline - time.monotonic()))
             self.conn.sendall(json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n")
-            while b"\n" not in self.buf:
-                chunk = self.conn.recv(65536)
-                if not chunk:
-                    raise OSError("the page closed its link")
-                self.buf += chunk
-                if len(self.buf) > LINE_MAX:
-                    raise OSError("too long an answer")
-            line, self.buf = self.buf.split(b"\n", 1)
-            return json.loads(line.decode("utf-8"))
+            self.owed += 1
+            while True:
+                while b"\n" not in self.buf:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise socket.timeout("the page has not answered yet")
+                    self.conn.settimeout(left)
+                    chunk = self.conn.recv(65536)
+                    if not chunk:
+                        raise OSError("the page closed its link")
+                    self.buf += chunk
+                    if len(self.buf) > LINE_MAX:
+                        raise OSError("too long an answer")
+                line, self.buf = self.buf.split(b"\n", 1)
+                self.owed -= 1
+                if not self.owed:
+                    return json.loads(line.decode("utf-8"))
+                # (an answer to an earlier request, late: not this one's)
 
     def close(self):
         try:
@@ -363,7 +379,8 @@ class Link:
             except (OSError, ValueError, UnicodeDecodeError) as e:
                 note("ask_failed", "timeout" if isinstance(e, socket.timeout) else "closed" if isinstance(e, OSError)
                      else "bad_answer")
-                self.drop(p)  # (out of step, or gone: it links again by itself)
+                if not isinstance(e, socket.timeout) or p.owed > OWED_MAX:
+                    self.drop(p)  # (out of step, or gone: it links again by itself)
                 return {"ok": False, "error": f"Connection refused: {e}"}
         return {"ok": False, "error": "unknown request"}
 

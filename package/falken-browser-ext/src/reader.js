@@ -130,8 +130,16 @@
     return str(e.innerText);
   }
 
+  // The page's address. An error page the engine puts in place of a page that failed is about:blank to its script:
+  // its address is the one that failed, which the extension gives with each request (the engine's address of the
+  // page). Only for about:blank: any other document says its own.
+  function here() {
+    const page = globalThis.__falkenPageUri;
+    return location.href === 'about:blank' && typeof page === 'string' && page ? page : location.href;
+  }
+
   function hello() {
-    return {ok: true, url: location.href, origin: location.origin, title: clean(document.title, 200), state: document.readyState,
+    return {ok: true, url: here(), origin: location.origin, title: clean(document.title, 200), state: document.readyState,
             hidden: state.hidden, shown: shownNow(), stamp: state.stamp};
   }
 
@@ -167,7 +175,7 @@
       const nav = performance.getEntriesByType('navigation')[0];
       status = nav && Number.isInteger(nav.responseStatus) ? nav.responseStatus : 0;
     } catch (e) { status = 0; }
-    return {ok: true, title: clean(document.title, 200), url: location.href, text: text.slice(0, max),
+    return {ok: true, title: clean(document.title, 200), url: here(), text: text.slice(0, max),
             truncated: text.length > max, items, status};
   }
 
@@ -195,7 +203,7 @@
       }
     }
     try { if (total && typeof window.find === 'function') window.find(clean(req.words, 200)); } catch (e) {}
-    return {ok: true, url: location.href, total, matches};
+    return {ok: true, url: here(), total, matches};
   }
 
   function record(n) {

@@ -1118,14 +1118,23 @@ secure)" for http, NOT A WEB PAGE for other schemes); the whole address (the sam
 prompt's environment,
 is wmenu's first item, on its **standard input**: never on a command line, where any process could read it in
 `/proc/*/cmdline`. Non-printing and non-ASCII characters show as `?`. The prompt writes the tab list with a temporary
-file of a random name made with `O_EXCL`, as the application does (the application takes no lock: the last writer
-wins, as before). What is typed is only an address or words for
+file of a random name made with `O_EXCL`, as the application does, under the application's lock on the list
+(`tabs.lock`, since 20 Dec 2026). What is typed is only an address or words for
 `osyr browser open`, whose rules (0.6 and the rest) are unchanged; the window id is accepted only as
 `falken-browser.t<digits>` and only when it is one of the application's tabs. Not covered: the title is still a
 page's words (a convincing wording within 60 characters), and a page can show its own fake address inside its
 content; only the title bar and the prompt are the engine's. A page in DOM fullscreen (the Fullscreen API: a video,
 a game) hides the title bar, as in any browser, and can then paint a fake one; Esc leaves fullscreen, and only the
 view on show can enter it.
+
+The tab the assistant acts on (20 Dec 2026). The browser's tools act on the tab the person is looking at: at every
+command the application reads sway's tree and makes current the browser window that has the focus or had it last
+(before, a tab the person changed to with the keyboard or the mouse was not followed, and a read, fill or press went
+to the tab the assistant had opened last, out of sight). The tab list is changed under a lock, so two commands at
+once cannot lose a tab (a window no command could close), and an engine of the browser's that the list lacks (this
+user's cog with the app id `falken-browser.t<N>`) is taken into it: the link already trusts any process of the user's
+that is in the list, which the user's programs can write anyway. An error page says the address that failed (from the
+engine, given to the reader with each request), not about:blank.
 
 The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
 in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to

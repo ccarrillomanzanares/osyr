@@ -222,7 +222,7 @@ The owner, after a failed sign-in, was on a white page whose title bar said "Cog
   does by hand is seen: every read asks the page on show, so after Alt+Left or a typed address the next `browser.read`
   has that page (`tests/browser_cases.py`, `by_hand`). The application's "current" tab is the last one it opened or
   switched to, or the one the person last typed an address in; clicking another tab with the mouse does not change it
-  (as before).
+  (as before; since section 13 it does: the current tab is the window sway focused last).
 - **Done by section 10.** The popup work (windows a page opens) calls `osyr_update_title` for the view that comes on show, and
   keeps `osyr_ask_address` on the view on show. Not done: bookmarks and history keys, a find-in-page key, a visible
   reload button.
@@ -418,3 +418,38 @@ object 12", `WPE-FDO-ERROR: Failed to bind wl_compositor`. The same lines came w
 **Changelog draft** (under `### fixes`): Fix: a browser tab could stop showing pages after going back from one site
 to another (the address changed, the page stayed; Gmail and Google's sign-in were affected). The browser engine's
 display now answers what the graphics driver asks for. (Needs WPEBackend-fdo rebuilt: `make wpebackend-fdo-dirclean`.)
+
+## 13. Tabs: the one on show, two at once, a busy page, an error page (20 Dec 2026, branch `tabs-fix`)
+
+A trial on the owner's laptop found five faults in the tabs. Nothing the model reads changed (tools, parameters,
+descriptions, result keys, hints).
+
+- **The tab on show (safety).** The person changed tab with the keyboard or the mouse and the assistant went on
+  reading, filling and pressing in the tab it had opened last. Now every command reads sway's tree
+  (`browser_app.sway_windows`): the current tab is the browser window that has the focus, or had it last (sway's
+  `focus` lists, followed down). A tab just started keeps its place until its window is there.
+- **Two opens at once.** Each wrote `tabs.json` as it had read it, so one tab was lost: a window that `tabs --close`
+  could not close. `tabs.json` is now changed under a lock (`tabs.lock`, also taken by `osyr-web-prompt`); a new
+  engine is in the list or it is ended; the lock is held until the new engine's page has come to the link (at most
+  5 s), so two engines do not set up the shared profile at the same moment (the laptop logged the HSTS database
+  locked). An engine of the browser's (`--gapplication-app-id=falken-browser.t<N>`, this user's) that the list does
+  not have is taken in, so it can be closed by its number. The link already trusted any process of the user's that
+  is in `tabs.json`; taking one in needs nothing that could not already write the file.
+- **Numbers.** `tabs` numbers the tabs as the tab bar shows them (sway's order), no longer in the order they were
+  opened; switch and close take those numbers. The answer has the same keys and texts.
+- **aws.amazon.com never read.** Found without the laptop: a page's own script can keep its process busy for
+  seconds, and the extension answers only between the page's tasks. `pages()` gave each page 1.5 s to say hello and
+  the link closed a page at the first late answer; the page linked again a few seconds later, was late again, and
+  every `read` said PAGE_NOT_READY. Reproduced on the server with a page that runs its script 4.5 s at a time (every
+  read PAGE_NOT_READY before; read every time after); aws.amazon.com's hello took up to 1.5 s on the server's
+  16 cores. Now the link keeps a page that answered late and lets the late answer go before the next one
+  (`Page.owed`, closed only past 8), and `pages()` asks all the tab's pages at once, 5 s each. The laptop's
+  `~/.local/state/falken/browser-link.log` would show `ask_failed timeout` followed by `page_linked` if this was its
+  cause; not checked there.
+- **Error pages.** cog shows its error page with `load_alternate_html` and no base address, so the page's script sees
+  about:blank. The extension now gives the reader the engine's address of the page with each request (WebKit gives the
+  address that failed there), and the reader says it when the document's own is about:blank (hello, read, find).
+- **Workspace 2 tabbed.** A tab that opens says `layout tabbed` again to the browser's windows (`keep_tabbed`); the
+  same thing again changes nothing. Why it was once split on the laptop is not known.
+- **Tests.** `tests/browser_cases.py` (`sway_tabs`, `late_answers`, the error page's address); vm checks
+  `[browser-tabs]`; all also run on the server against the image's engine with the new application and extension.
