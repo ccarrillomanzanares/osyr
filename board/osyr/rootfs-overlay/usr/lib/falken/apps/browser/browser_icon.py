@@ -20,6 +20,7 @@ Three steps, three processes, each started with an empty environment:
 Each step limits itself (address space, CPU seconds, open files, no core file, no file written by fetch or decode):
 limits of the kernel's, not a sandbox for the fetch; the decode's bubblewrap is one.
 """
+import errno
 import hashlib
 import http.client
 import io
@@ -43,9 +44,9 @@ ICON_BYTES = SIZE * SIZE * 4         # what the bar reads: exactly this many byt
 BYTES_MAX = 64 * 1024                # bytes of a favicon read at most
 PIXELS_MAX = 1024 * 1024             # pixels of a picture decoded at most
 REDIRECTS = 3
-READ_WAIT = 5                        # seconds for the whole fetch
-FETCH_KILL = 8                       # seconds after which fetch (and its decode) is killed
-DECODE_KILL = 4
+READ_WAIT = 5                        # seconds of the network part
+TOTAL_WAIT = 6                       # seconds of fetch and decode together (the decode has what is left)
+FETCH_KILL = TOTAL_WAIT + 2          # seconds after which the worker kills fetch's process group
 MEMORY = 256 << 20                   # bytes of address space of fetch and decode
 CPU_SECONDS = 3
 CACHE_MAX = 500                      # icons in the cache (the oldest go)
@@ -82,9 +83,57 @@ def origin_of(address):
     return origin if ORIGIN.fullmatch(origin) else None
 
 
-def key_of(origin, pinned=False):
-    """The file name of an origin's icon: 16 hex of SHA-256 (the cache does not name the sites in its file names)."""
-    return hashlib.sha256(("pin " if pinned else "") .encode() + origin.encode()).hexdigest()[:16]
+SECRET = ".secret"   # beside the icons of a store: the key of its names
+
+
+def secret_of(store, make=True):
+    """A store's random secret (32 bytes as hex, 0600, a regular file of this user's, never through a link), made on
+    first use; None when there is none and make is False. The names of the icons are an HMAC of the site with it: the
+    cache is not a list anyone can test a site against (SHA-256 of a site would be). History clear makes a new one
+    for the cache: the old names mean nothing any more."""
+    path = os.path.join(store, SECRET)
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        except FileNotFoundError:
+            if not make:
+                return None
+            private_dir(store)
+            try:
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            except FileExistsError:
+                continue
+            with os.fdopen(fd, "w") as fh:
+                fh.write(secrets.token_hex(32) + "\n")
+            continue
+        except OSError:
+            return None
+        with os.fdopen(fd, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            raw = fh.read(100) if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() else b""
+        m = re.fullmatch(rb"([0-9a-f]{64})\n?", raw)
+        return m.group(1).decode() if m else None
+    return None
+
+
+def key_of(origin, secret):
+    """The file name of an origin's icon: 16 hex of HMAC-SHA-256 with the store's secret."""
+    import hmac
+    return hmac.new(secret.encode(), origin.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def private_dir(path):
+    """A folder of this user's only (0700), made if missing; never through a link."""
+    try:
+        os.makedirs(path, mode=0o700, exist_ok=True)
+    except FileExistsError:
+        pass
+    st = os.lstat(path)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise OSError(f"not a private folder: {os.path.basename(path)}")
+    if stat.S_IMODE(st.st_mode) & 0o077:
+        os.chmod(path, 0o700)
+    return path
 
 
 # --- Limits ---------------------------------------------------------------------------------------------------------
@@ -163,21 +212,31 @@ def decode_main():
     return 0
 
 
-def decode_apart(data):
-    """`decode` in bubblewrap: no network, no home, no environment, only /usr read-only and this program's folder."""
-    if not os.access(BWRAP, os.X_OK):
-        raise IconError("NO_SANDBOX")
+def sandboxed(command):
+    """The command in bubblewrap: no network, no home, no environment, only /usr read-only, a private /tmp and this
+    program's folder."""
     here = os.path.dirname(os.path.abspath(__file__))
     argv = [BWRAP, "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
             "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
             "--symlink", "usr/bin", "/bin", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
     if not here.startswith("/usr/"):
         argv += ["--ro-bind", here, here]   # (the tests' tree)
-    argv += ["--setenv", "PATH", "/usr/bin", "--", sys.executable, "-I", "-B", os.path.join(here, "browser_icon.py"),
-             "decode"]
+    return argv + ["--setenv", "PATH", "/usr/bin", "--", *command]
+
+
+def decode_apart(data, wait=TOTAL_WAIT):
+    """`decode` in bubblewrap, within `wait` seconds (what is left of the fetch's own). Without bubblewrap, nothing
+    is decoded."""
+    if not os.access(BWRAP, os.X_OK):
+        raise IconError("NO_SANDBOX")
+    if wait <= 0.2:
+        raise IconError("OUR_TIMEOUT")
+    argv = sandboxed([sys.executable, "-I", "-B", os.path.abspath(__file__), "decode"])
     try:
-        p = subprocess.run(argv, input=data, capture_output=True, timeout=DECODE_KILL, env=clean_env())
-    except (OSError, subprocess.TimeoutExpired) as e:
+        p = subprocess.run(argv, input=data, capture_output=True, timeout=wait, env=clean_env())
+    except subprocess.TimeoutExpired:
+        raise IconError("OUR_TIMEOUT")
+    except OSError as e:
         raise IconError(type(e).__name__)
     if p.returncode != 0 or len(p.stdout) != ICON_BYTES:
         raise IconError("DECODE")
@@ -186,28 +245,47 @@ def decode_apart(data):
 
 # --- fetch ----------------------------------------------------------------------------------------------------------
 
+# Never connected to (unless the site itself is one of them): a table of its own, not only Python's is_global, whose
+# answers change with the version
+NOT_PUBLIC = [ipaddress.ip_network(n) for n in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24",
+    "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
+    "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
+    "::/128", "::1/128", "::ffff:0:0/96", "::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32",
+    "2002::/16", "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8")]
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
 def public(ip):
+    """Whether an address is one of the public internet's (IPv4 mapped in IPv6 and NAT64 as the IPv4 inside)."""
     try:
         a = ipaddress.ip_address(str(ip).split("%", 1)[0])
     except ValueError:
         return False
-    if getattr(a, "ipv4_mapped", None):
+    if a.version == 6 and a.ipv4_mapped:
         a = a.ipv4_mapped
-    return a.is_global and not a.is_multicast and not a.is_unspecified and not a.is_reserved
+    elif a.version == 6 and a in NAT64:
+        a = ipaddress.IPv4Address(int(a) & 0xFFFFFFFF)
+    if any(a in n for n in NOT_PUBLIC if n.version == a.version):
+        return False
+    return a.is_global
 
 
 def resolve(host, port, site):
     """The address to connect to. A name must resolve to public addresses only (one local answer and the name is
-    refused); so must an address written as such, unless it is the site's own (`site`: the first host), a page of
-    the person's own network that they opened."""
+    refused); so must an address written as such, unless it is the site's own origin (`site`: (host, port) of the
+    first request: the same address on another port is another site), a page of the person's own network that they
+    opened."""
     bare = host.strip("[]")
     try:
         ipaddress.ip_address(bare)
-        if bare == site.strip("[]") or public(bare):
+        literal = True
+    except ValueError:
+        literal = False
+    if literal:
+        if (bare, port) == (site[0].strip("[]"), site[1]) or public(bare):
             return bare
         raise IconError("LOCAL_ADDRESS")
-    except ValueError:
-        pass
     try:
         infos = socket.getaddrinfo(bare, port, type=socket.SOCK_STREAM)
     except (OSError, UnicodeError):
@@ -270,8 +348,14 @@ def get(url, deadline, context, site):
         sock.close()
 
 
-def proxied():
-    return any(os.environ.get(v) for v in ("https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"))
+PROXY_VARS = ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY")
+
+
+def proxied(env=None):
+    """Whether the session has a proxy (falken-tabs' environment: the worker's own is empty, so the decision is
+    taken there and given to the worker)."""
+    env = os.environ if env is None else env
+    return any(env.get(v) for v in PROXY_VARS)
 
 
 def out_of_time(signum, frame):
@@ -279,12 +363,11 @@ def out_of_time(signum, frame):
 
 
 def fetch(origin, decoder=None):
-    """The 4096 bytes of an origin's icon, or IconError. READ_WAIT seconds in all, a timer's: a site that sends a
-    byte now and then never holds it longer."""
+    """The 4096 bytes of an origin's icon, or IconError. The network part READ_WAIT seconds, a timer's (a site that
+    sends a byte now and then never holds it longer); the decode what is left of TOTAL_WAIT."""
     if not ORIGIN.fullmatch(origin or ""):
         raise IconError("BAD_ORIGIN")
-    if proxied():
-        raise IconError("PROXY")
+    deadline = time.monotonic() + TOTAL_WAIT
     before = signal.signal(signal.SIGALRM, out_of_time)
     signal.setitimer(signal.ITIMER_REAL, READ_WAIT)
     try:
@@ -292,14 +375,17 @@ def fetch(origin, decoder=None):
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, before)
-    return (decoder or decode_apart)(body)
+    if decoder:
+        return decoder(body)
+    return decode_apart(body, deadline - time.monotonic())
 
 
 def fetch_bytes(origin):
     context = ssl.create_default_context()
     deadline = time.monotonic() + READ_WAIT
     url = origin + "/favicon.ico"
-    site = urllib.parse.urlsplit(origin).hostname or ""
+    first = urllib.parse.urlsplit(origin)
+    site = (first.hostname or "", first.port or 443)
     for _ in range(REDIRECTS + 1):
         status, headers, body = get(url, deadline, context, site)
         if status in (301, 302, 303, 307, 308):
@@ -359,6 +445,34 @@ def read_icon(path):
     return data if len(data) == ICON_BYTES else None
 
 
+def places(env=None):
+    """The icon folders and files, from the session's HOME, XDG_DATA_HOME and XDG_RUNTIME_DIR (the same as the
+    browser's: ~/.local/share/falken/browser, the box does not see it). The cache is icons/cache (a cache: never in
+    a backup); the pinned tabs' copies are pinned-icons (kept with strip.json)."""
+    env = os.environ if env is None else env
+    home = env.get("HOME") or ""
+    base = env.get("XDG_DATA_HOME") or (os.path.join(home, ".local", "share") if home else "")
+    run = env.get("XDG_RUNTIME_DIR") or ""
+    if not base.startswith("/") or not run.startswith("/"):
+        raise OSError("no HOME or XDG_RUNTIME_DIR")
+    data = os.path.join(base, "falken", "browser")
+    runtime = os.path.join(run, "falken", "browser")
+    return {"data": data, "cache": os.path.join(data, "icons", "cache"), "pinned": os.path.join(data, "pinned-icons"),
+            "paused": os.path.join(data, "history-paused"), "runtime": runtime,
+            "failed": os.path.join(runtime, "icons-failed"), "lock": os.path.join(runtime, "icons.lock"),
+            "record": os.path.join(runtime, "icons.worker")}
+
+
+def open_own(path, flags, mode=0o600):
+    """A file of this user's, never through a link, never a FIFO waited on; a regular file or OSError."""
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, mode)
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+        os.close(fd)
+        raise OSError(errno.EPERM, "not a file of this user's")
+    return fd
+
+
 def prune(cache):
     try:
         names = [n for n in os.listdir(cache) if re.fullmatch(r"[0-9a-f]{16}", n)]
@@ -374,27 +488,37 @@ def prune(cache):
             pass
 
 
-def due(cache, origin, failed):
-    """Whether an origin's icon should be fetched: not tried and failed in this session, not fetched this week."""
-    k = key_of(origin)
-    if k in failed:
+def due(cache, key, failed):
+    """Whether an icon should be fetched: not failed in this session, not fetched this week."""
+    if key in failed:
         return False
     try:
-        return time.time() - os.lstat(os.path.join(cache, k)).st_mtime > REFRESH
+        return time.time() - os.lstat(os.path.join(cache, key)).st_mtime > REFRESH
     except OSError:
         return True
 
 
 def load_failed(path):
     try:
-        with open(path, encoding="ascii", errors="replace") as fh:
-            return set(re.findall(r"^[0-9a-f]{16}$", fh.read(64 * 1024), re.M))
+        fd = open_own(path, os.O_RDONLY)
     except OSError:
         return set()
+    with os.fdopen(fd, "rb") as fh:
+        return set(re.findall(r"^[0-9a-f]{16}$", fh.read(64 * 1024).decode("ascii", "replace"), re.M))
+
+
+def note_failed(path, key):
+    fd = open_own(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT)
+    with os.fdopen(fd, "a", encoding="ascii") as fh:
+        fh.write(key + "\n")
+
+
+OURS = {"KILLED", "OUR_TIMEOUT", "NOT_STARTED"}   # (failures of this computer's, not the site's: tried again)
 
 
 def run_fetch(origin, env):
-    """`fetch` in its own process group, killed at FETCH_KILL seconds: its 4096 bytes or None."""
+    """`fetch` in its own process group, killed with it at FETCH_KILL seconds: (its 4096 bytes, None) or (None,
+    why)."""
     argv = [sys.executable, "-I", "-B", os.path.abspath(__file__), "fetch", origin]
     try:
         p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -416,38 +540,121 @@ def run_fetch(origin, env):
     return out, None
 
 
-def worker(cache, failed_path, lock_path, origins, paused_path, env, log=None):
-    """Fetches the icons of the origins that are due, one at a time; one worker at a time (the lock)."""
+def start_time(pid):
+    """The start time of a process of this user's (/proc/PID/stat, field 22), or None."""
+    try:
+        st = os.stat(f"/proc/{pid}")
+        if st.st_uid != os.getuid():
+            return None
+        with open(f"/proc/{pid}/stat", "rb") as fh:
+            return int(fh.read(4096).rsplit(b")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def worker(where, origins, proxy, env, log=None):
+    """Fetches the icons of the origins that are due, one at a time; one worker at a time (icons.lock, its pid in
+    icons.worker so that a history clear can end it). Before each write the cache's secret is read again: a history
+    cleared meanwhile made a new one (or none yet), and nothing of before is written back."""
     import fcntl
-    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    if proxy:
+        return 0   # (the session has a proxy: going around it would show the person's address)
+    private_dir(where["runtime"])
+    fd = open_own(where["lock"], os.O_RDWR | os.O_CREAT)
     try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return 0   # (another worker is at it; the next sync asks again)
-        os.makedirs(cache, mode=0o700, exist_ok=True)
+        write_whole(where["record"], f"{os.getpid()} {start_time(os.getpid())}\n".encode())
+        cache = private_dir(where["cache"])
+        secret = secret_of(cache)
+        if not secret:
+            return 0
         done = 0
         for origin in origins[:ORIGINS_MAX]:
-            if os.path.exists(paused_path):
+            if os.path.exists(where["paused"]):
                 break   # (the history paused meanwhile: nothing more is kept)
-            failed = load_failed(failed_path)
-            if not ORIGIN.fullmatch(origin) or not due(cache, origin, failed):
+            if not ORIGIN.fullmatch(origin):
+                continue
+            key = key_of(origin, secret)
+            if not due(cache, key, load_failed(where["failed"])):
                 continue
             data, why = run_fetch(origin, env)
+            if os.path.exists(where["paused"]) or secret_of(cache, make=False) != secret:
+                break   # (paused or cleared meanwhile)
             if data is None:
-                with open(failed_path, "a", encoding="ascii") as fh:
-                    fh.write(key_of(origin) + "\n")
+                if why not in OURS:
+                    try:
+                        note_failed(where["failed"], key)
+                    except OSError:
+                        pass   # (not a file of its own: no note, and the site is asked again next time)
                 if log:
                     log(f"no site icon ({why})")
                 continue
-            if os.path.exists(paused_path):
-                break
-            write_whole(os.path.join(cache, key_of(origin)), data)
+            write_whole(os.path.join(cache, key), data)
             done += 1
         prune(cache)
         return done
     finally:
         os.close(fd)
+
+
+def end_worker(where):
+    """History clear: ends a running worker (the one icons.worker names, if it is still that process of this
+    user's, a browser_icon worker leading its own process group), then holds icons.lock while the cache goes. The
+    caller clears under the lock it is given back (a file descriptor, or None when the lock could not be had)."""
+    import fcntl
+    try:
+        fd = open_own(where["record"], os.O_RDONLY)
+        with os.fdopen(fd, "rb") as fh:
+            pid, started = (int(x) for x in fh.read(100).split()[:2])
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            argv = fh.read(8192).split(b"\0")
+        if (start_time(pid) == started and os.getpgid(pid) == pid and b"worker" in argv
+                and any(a.endswith(b"browser_icon.py") for a in argv)):
+            os.killpg(pid, signal.SIGKILL)
+    except (OSError, ValueError):
+        pass
+    try:
+        private_dir(where["runtime"])
+        lock = open_own(where["lock"], os.O_RDWR | os.O_CREAT)
+    except OSError:
+        return None
+    for _ in range(60):   # (a worker ended above lets it go at once; one that was not ours, within 3 s)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return lock
+        except OSError:
+            time.sleep(0.05)
+    os.close(lock)
+    return None
+
+
+def clear_cache(where):
+    """The history cleared or paused: the cache goes whole, its secret too (the next one is new), and the session's
+    failures. A worker running is ended first; the pinned tabs' copies stay."""
+    lock = end_worker(where)
+    try:
+        for d in (where["cache"],):
+            try:
+                names = os.listdir(d)
+            except OSError:
+                names = []
+            for n in names:
+                try:
+                    os.unlink(os.path.join(d, n))
+                except IsADirectoryError:
+                    pass
+                except OSError:
+                    pass
+        try:
+            os.unlink(where["failed"])
+        except OSError:
+            pass
+    finally:
+        if lock is not None:
+            os.close(lock)
 
 
 def main(argv):
@@ -456,14 +663,16 @@ def main(argv):
     if argv[:1] == ["fetch"] and len(argv) == 2:
         return fetch_main(argv[1])
     if argv[:1] == ["worker"] and len(argv) == 2:
-        # (the paths and origins come as one JSON argument from falken-tabs; the environment is empty)
+        # (falken-tabs gives the origins and its decision about a proxy; the paths come from the session's HOME,
+        # XDG_DATA_HOME and XDG_RUNTIME_DIR; nothing else of its environment)
         try:
             job = json.loads(argv[1])
+            where = places()
             env = clean_env()
             os.environ.clear()
             os.environ.update(env)
             limit_self(write_files=True)
-            worker(job["cache"], job["failed"], job["lock"], [str(o) for o in job["origins"]], job["paused"], env)
+            worker(where, [str(o) for o in job["origins"]], job["proxy"] is not False, env)
         except (ValueError, KeyError, TypeError, OSError) as e:
             print(f"browser_icon: {type(e).__name__}", file=sys.stderr)
             return 1

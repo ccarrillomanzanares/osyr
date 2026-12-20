@@ -1846,9 +1846,10 @@ SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|fro
                       r"|(?<![\w./-])osyr-sync[\w.-]*[*?\[]"
                       r"|\bsystemd/[^\s'\"]*?(?<![\w.-])osyr-sync")
 # The browser's tab bar and its strip (pinned tabs, tabs not loaded): the person's own, their clicks and keys. Named
-# anywhere in the line (swaymsg exec, systemd-run, env -u, exec, a glob that may name them, the strip's code)
+# anywhere in the line (swaymsg exec, systemd-run, env -u, exec, a glob that may name them, the strip's code and
+# its site icons' helper)
 TABS_OWN = re.compile(r"(?<![\w.-])falken-tab(s|bar)(?![\w.-])|(?<![\w.-])falken-tab[\w-]*[*?\[]"
-                      r"|\bbrowser_strip\b")
+                      r"|\bbrowser_(strip|icon)\b")
 # People and their home keys (multi-user, v0.60.0): adding, removing, administrators, passwords and recovery phrases
 # are the people's own, in a terminal (osyr people ...; its root helpers and the home-key helper, by any road)
 PEOPLE_OWN = re.compile(r"\bosyr(\s+-[\w-]+)*\s+people\s+(?!list\b)\S|\bosyr[./]people\b|from\s+osyr\.people\b"

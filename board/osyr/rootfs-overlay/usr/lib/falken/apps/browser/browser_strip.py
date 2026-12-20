@@ -299,38 +299,45 @@ def write_whole(path, data, mode=0o600):
 
 def icons_dir(pinned=False):
     """The site icons (browser_icon.py): the cache, and the pinned tabs' own copies (never fetched again)."""
-    return os.path.join(B.data_dir(), "pinned-icons" if pinned else "icons")
+    return I.places()["pinned" if pinned else "cache"]
 
 
-def icon_name(s):
+def icon_name(s, keys=None):
     """The slot's icon for the bar: "c<key>" (in the cache) or "p<key>" (its pinned copy), for an https site; else
-    "-". The bar reads it when it is there (a fetch may bring it later) and draws the site's letter tile when not."""
+    "-". The bar reads it when it is there (a fetch may bring it later) and draws the site's letter tile when not.
+    The key is an HMAC of the site with the store's secret: no secret yet, no icon."""
     origin = I.origin_of(s["address"])
     if not origin:
         return "-"
-    return ("p" if s["pin"] else "c") + I.key_of(origin, s["pin"])
+    keys = {} if keys is None else keys
+    if s["pin"] not in keys:
+        keys[s["pin"]] = I.secret_of(icons_dir(s["pin"]), make=False)
+    secret = keys[s["pin"]]
+    return ("p" if s["pin"] else "c") + I.key_of(origin, secret) if secret else "-"
 
 
 def bar_copy(slots):
     """The strip as the bar reads it (falken-tabbar's text.h): one line a slot (save gave each its id)."""
-    lines = ["falken-browser-strip 3\n"]
+    lines, keys = ["falken-browser-strip 3\n"], {}
     for s in slots:
         n = int(s["tab"][1:]) if s.get("tab") else 0
         title = s.get("title", "").replace("\n", " ")
-        lines.append(f"slot {s['id']} {int(s['pin'])} {n} {icon_name(s)} {s['address'] or '-'} {title}\n")
+        lines.append(f"slot {s['id']} {int(s['pin'])} {n} {icon_name(s, keys)} {s['address'] or '-'} {title}\n")
     return "".join(lines).encode("utf-8")
 
 
 def pinned_icons(slots):
     """The pinned copies no pinned slot names any more go."""
-    keep = {I.key_of(o, True) for o in (I.origin_of(s["address"]) for s in slots if s["pin"]) if o}
     d = icons_dir(True)
+    secret = I.secret_of(d, make=False)
+    keep = {I.key_of(o, secret) for o in (I.origin_of(s["address"]) for s in slots if s["pin"]) if o} if secret \
+        else set()
     try:
         names = os.listdir(d)
     except OSError:
         return
     for n in names:
-        if n not in keep:
+        if n != I.SECRET and n not in keep:
             try:
                 os.unlink(os.path.join(d, n))
             except OSError:
@@ -341,33 +348,37 @@ def pin_icon(address):
     """At pinning: the icon then in the cache for the site is copied for the pinned tab (a later pin copies it
     again; never fetched for it)."""
     origin = I.origin_of(address)
-    data = I.read_icon(os.path.join(icons_dir(), I.key_of(origin))) if origin else None
+    cache_secret = I.secret_of(icons_dir(), make=False) if origin else None
+    data = I.read_icon(os.path.join(icons_dir(), I.key_of(origin, cache_secret))) if cache_secret else None
     if data:
-        B.private_dir(icons_dir(True))
-        I.write_whole(os.path.join(icons_dir(True), I.key_of(origin, True)), data)
+        d = I.private_dir(icons_dir(True))
+        I.write_whole(os.path.join(d, I.key_of(origin, I.secret_of(d))), data)
 
 
 def fetch_icons(slots):
     """The icons of the open tabs' committed https sites not in the cache, fetched in the background (browser_icon
-    worker: detached, one at a time, its own limits). Never while the history is paused, nor with a proxy."""
-    if history_paused() or I.proxied():
-        return   # (with a proxy for https the icons are not fetched: the worker would go around it)
-    cache = icons_dir()
-    failed = os.path.join(B.runtime_dir(), "icons-failed")
-    known = I.load_failed(failed)
+    worker: detached, one at a time, its own limits). Never while the history is paused, nor with a proxy (this
+    process's environment is the session's; the worker's own is empty: the decision goes to it)."""
+    proxy = I.proxied()
+    if history_paused() or proxy:
+        return
+    where = I.places()
+    secret = I.secret_of(I.private_dir(where["cache"]))
+    if not secret:
+        return
+    known = I.load_failed(where["failed"])
     origins = []
     for s in slots:
         o = I.origin_of(s["address"]) if s.get("tab") else None
-        if o and o not in origins and I.due(cache, o, known):
+        if o and o not in origins and I.due(where["cache"], I.key_of(o, secret), known):
             origins.append(o)
     if not origins:
         return
-    B.private_dir(B.data_dir())
-    job = {"cache": cache, "failed": failed, "lock": os.path.join(B.runtime_dir(), "icons.lock"),
-           "paused": B.history_paused_path(), "origins": origins[:I.ORIGINS_MAX]}
+    env = I.clean_env({k: os.environ.get(k) for k in ("HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR")})
     try:
-        subprocess.Popen([sys.executable, "-I", "-B", I.__file__, "worker", json.dumps(job)],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=I.clean_env(),
+        subprocess.Popen([sys.executable, "-I", "-B", I.__file__, "worker",
+                          json.dumps({"origins": origins[:I.ORIGINS_MAX], "proxy": proxy})],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=env,
                          start_new_session=True, close_fds=True)
     except OSError as e:
         log(f"site icons not fetched: {type(e).__name__}")
@@ -505,17 +516,8 @@ def forget_unpinned():
     with B.tabs_lock():
         token, slots, before = current()
         save([s for s in slots if s["pin"]], token, before)
-        # (the icons of the sites seen go too; the pinned tabs' own copies stay with them)
-        for d, names in ((icons_dir(), None), (B.runtime_dir(), ["icons-failed"])):
-            try:
-                for n in names or os.listdir(d):
-                    if names or re.fullmatch(r"[0-9a-f]{16}(\..*\.tmp)?", n):
-                        try:
-                            os.unlink(os.path.join(d, n))
-                        except FileNotFoundError:
-                            pass
-            except OSError:
-                pass
+        # (the icons of the sites seen go too, a running fetch ended first; the pinned tabs' own copies stay)
+        I.clear_cache(I.places())
 
 
 def sync():

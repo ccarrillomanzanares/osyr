@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/inotify.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -367,9 +368,10 @@ static int icon_dir(int pinned)
 	char path[4200];
 	const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
 	if (data && data[0] == '/')
-		snprintf(path, sizeof path, "%s/falken/browser/%s", data, pinned ? "pinned-icons" : "icons");
+		snprintf(path, sizeof path, "%s/falken/browser/%s", data, pinned ? "pinned-icons" : "icons/cache");
 	else if (home && home[0] == '/')
-		snprintf(path, sizeof path, "%s/.local/share/falken/browser/%s", home, pinned ? "pinned-icons" : "icons");
+		snprintf(path, sizeof path, "%s/.local/share/falken/browser/%s", home,
+			 pinned ? "pinned-icons" : "icons/cache");
 	else
 		return -1;
 	return open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
@@ -559,12 +561,15 @@ static void render(struct bar *b)
 			tb_short_site(sl->addr.host, pc.site, sizeof pc.site);
 			snprintf(pc.page, sizeof pc.page, "%s", sl->title);
 		}
-		/* the site's icon (its slot's, when the site drawn is that slot's site: a tab that went elsewhere since, or a
-		 * popup on show, gets its letter), else the letter tile: the site's first letter on a colour of its own */
+		/* the site's icon (its slot's, when the site drawn is that slot's origin, scheme, host and port: a tab that
+		 * went elsewhere since, to plain http too, or a popup on show, gets its letter), else the letter tile: the
+		 * site's first letter on a colour of its own */
 		int ty = (b->row_h - TILE) / 2, tx = alone ? x + (tw - TILE) / 2 : x + 4;
 		int icon = sl && icon_ok[e->slot] && !pc.unknown && !pc.no_site &&
 			   (!loaded || (b->views[e->tab].addr.valid && b->views[e->tab].addr.web &&
-					!b->views[e->tab].addr.popup && !strcmp(b->views[e->tab].addr.host, sl->addr.host)));
+					!b->views[e->tab].addr.popup &&
+					b->views[e->tab].addr.insecure == sl->addr.insecure &&
+					!strcasecmp(b->views[e->tab].addr.hostport, sl->addr.hostport)));
 		cairo_surface_t *is = icon ? cairo_image_surface_create_for_data((unsigned char *)icon_px[e->slot],
 										   CAIRO_FORMAT_ARGB32, TB_ICON_SIZE,
 										   TB_ICON_SIZE, TB_ICON_SIZE * 4)
@@ -602,6 +607,10 @@ static void render(struct bar *b)
 			if (used) {
 				cx += used;
 			} else if (j < 3) {
+				/* (a ring of the bar's own colour first: the dot reads on any picture of the site's) */
+				set_colour(cr, on_show ? b->look.selected_bg : b->look.normal_bg, 1);
+				cairo_arc(cr, tx + TILE - 1 - j * 5, ty + TILE - 1, 4, 0, 2 * G_PI);
+				cairo_fill(cr);
 				set_colour(cr, marks[j].colour, 1);
 				cairo_arc(cr, tx + TILE - 1 - j * 5, ty + TILE - 1, 2.5, 0, 2 * G_PI);
 				cairo_fill(cr);

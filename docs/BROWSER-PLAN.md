@@ -632,17 +632,26 @@ or the person's network.
   0005, as noted by `falken-tabs sync`), never an address a page gives (`<link rel=icon>`): not in this phase. Plain
   http sites and IPv6 addresses written as the site keep their letter tile.
 - **Who fetches.** `browser_icon.py` (the application's folder), never the bar. `falken-tabs sync` starts a worker
-  (detached, its own session, an empty environment: no session secret, no proxy setting) for the open tabs' sites
-  not in the cache; one worker at a time (`icons.lock`), at most 16 sites a run. For each site the worker starts
-  `fetch` in its own process group, killed with it at 8 s. `fetch` resolves the name itself and connects to the
+  (detached, its own session; its environment only the session's HOME, XDG_DATA_HOME and XDG_RUNTIME_DIR, from which
+  it finds its own files; no session secret, no proxy setting) for the open tabs' sites not in the cache; one worker
+  at a time (`icons.lock`, its pid in `icons.worker`), at most 16 sites a run. Its files are opened without
+  following a link and must be regular files of this user's. For each site the worker starts `fetch` in its own
+  process group: 5 s for the network, what is left of 6 s for the decode, killed with its group at 8 s; a kill or a
+  decode out of time is ours, not the site's failure (tried again). `fetch` resolves the name itself and connects to the
   address it checked (public only: no loopback, private, link-local, CGNAT, multicast, unspecified or reserved
   address, IPv4 or IPv6, v4-mapped too; a name with one such answer is refused; an address written as the site is
   allowed only when it is the site itself), with the name for TLS (SNI) and `Host`: a second DNS answer cannot move
-  it (DNS rebinding). TLS checked with the system's CAs. No cookie, no referrer, a fixed `User-Agent` ("Mozilla/5.0
+  it (DNS rebinding). An address written as the site is allowed only for that very origin (the same address on
+  another port is another site). Public means: not in a table of its own (0/8, 10/8, 100.64/10, 127/8, 169.254/16,
+  172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4,
+  240/4; ::, ::1, ::/96, 64:ff9b:1::/48, 100::/64, 2001::/23, 2001:db8::/32, 2002::/16, 3fff::/20, 5f00::/16,
+  fc00::/7, fe80::/10, fec0::/10, ff00::/8), whatever Python's version says, and global; v4-mapped and NAT64
+  (64:ff9b::/96) addresses as the IPv4 inside. TLS checked with the system's CAs. No cookie, no referrer, a fixed `User-Agent` ("Mozilla/5.0
   (X11; Linux x86_64) AppleWebKit (KHTML, like Gecko)"), `Accept: image/*`. At most 3 redirects, https only, each
   checked again; 5 s in all (a timer: a site sending a byte now and then is cut); at most 64 KB read, whatever
-  `Content-Length` says. A `text/*` or SVG answer is refused. **With a proxy set for https nothing is fetched**: the
-  fetch would go around it (deviation from the plan: no proxy handling here).
+  `Content-Length` says. A `text/*` or SVG answer is refused. **With a proxy set (https_proxy, http_proxy, all_proxy,
+  either case) nothing is fetched**: falken-tabs decides it in the session's environment and tells the worker (which
+  has none); the fetch would go around the proxy (deviation from the plan: no proxy handling here).
 - **Decoding.** `decode` runs in **bubblewrap** (`--unshare-all`: no network; only `/usr` read-only, a private
   `/tmp`, no home, no environment); without bubblewrap nothing is decoded. Pillow, only ICO, PNG, GIF, JPEG and WebP
   (`Image.open(formats=...)`; never SVG), the size read before the pixels (at most 1 megapixel; an ICO's largest entry
@@ -651,19 +660,26 @@ or the person's network.
   on stdout. Each of `fetch` and `decode` limits itself: 256 MB of address space, 3 s of CPU, 32 open files, no core
   file, no file written. On any failure nothing is written and the site is not tried again in this session
   (`icons-failed` in the runtime folder).
-- **The cache.** `~/.local/share/falken/browser/icons/<16 hex of SHA-256 of the origin>` (0600, written whole; the
-  box does not see `.local/share/falken`; the names do not say the sites), at most 500 (the oldest go), fetched again
-  at most once a week. Not `~/.cache/falken/browser`: the application takes that folder away (WebKit's old cache).
-  **It follows the history**: nothing is fetched while the history is paused (a worker stops at once when it is
-  paused), and `history_clear`/`history_pause` empty the cache with the strip's unpinned slots.
-- **Pinned.** At pinning, the icon then in the cache for that site is copied to `pinned-icons/` (named apart) and
-  never fetched again; pinning again copies again; the copy goes when no pinned slot names the site.
+- **The cache.** `~/.local/share/falken/browser/icons/cache/<16 hex of HMAC-SHA-256 of the origin>` (0600, written
+  whole; the box does not see `.local/share/falken`). The HMAC's key is a random secret of the cache's own
+  (`.secret`, 0600, made on first use): the names cannot be tested against a list of sites. At most 500 (the oldest
+  go), fetched again at most once a week. A folder named `cache` inside a hidden one: `osyr backup` leaves it out
+  (its existing rule; backup.py and every text the assistant reads unchanged); `pinned-icons` is backed up with
+  `strip.json`. Not `~/.cache/falken/browser`: the application takes that folder away (WebKit's old cache).
+  **It follows the history**: nothing is fetched while the history is paused (a worker stops when it sees it), and
+  `history_clear`/`history_pause` empty the cache with the strip's unpinned slots: a running worker is ended first
+  (the process icons.worker names, checked as this user's browser_icon worker leading its own group, by its start
+  time), its lock taken, the cache and its secret removed; a worker that would still write checks the secret before
+  each write (a clear makes a new one) and writes nothing of before.
+- **Pinned.** At pinning, the icon then in the cache for that site is copied to `pinned-icons/` (named by an HMAC
+  with that store's own secret, which a history clear keeps) and never fetched again; pinning again copies again; the copy goes when no pinned slot names the site.
 - **The bar.** The strip's copy (`falken-browser-strip 3`) names each slot's icon (`c` or `p` and 16 hex, or `-`).
   The bar opens it in the data folder (no link followed) and reads it only if it is a regular file of this user's of
   exactly 4096 bytes (`tb_read_icon`); anything else, the letter tile. It never decodes: the bytes go to
   `cairo_image_surface_create_for_data`. It looks again when a name changes and every 5 s (a fetch brings one later).
-  The icon is drawn only when the site drawn is the slot's (a tab that went elsewhere, or a popup on show, keeps its
-  letter) and never replaces the site's text: only the tile.
+  The icon is drawn only when the origin drawn is the slot's: scheme, host and port (a tab that went elsewhere, to
+  plain http too, or a popup on show, keeps its letter), and never replaces the site's text: only the tile. A mark
+  drawn as a dot on the tile has a ring of the bar's colour around it, so it reads on any picture.
 - **Tests.** `tests/browser_icon_cases.py` (a local https server with a test CA: good ICO, PNG, GIF of 200 frames,
   WebP, JPEG; an ICO and a PNG saying 65535x65535, 1.5 megapixels, a truncated WebP, SVG, BMP, 64 KB + 1 with and
   without a length, 10 MB, `text/html`, a slow drip, redirects to http, to 127.0.0.2, to a name of 10.x, to a name
@@ -671,6 +687,8 @@ or the person's network.
   with bubblewrap and their limits; the worker's cache, week, failures, pause, cap, lock and kill; the strip's
   names, the pinned copy and the history), `test_strip.c` (the 4096-byte rule: shorter, longer, empty, a link, a
   FIFO, a folder, a path), `tests/tabbar_headless.py` (a pinned tab's icon drawn, a file of another size not).
+- **The guard.** A line naming `browser_icon` is refused like `falken-tabs` (the same refusal; Python running the
+  application's folder keeps the rule it had).
 - **Limits.** The decoder runs with the person's account inside bubblewrap's namespaces, not under a seccomp filter;
   `fetch` itself (TLS and HTTP parsing in Python) runs with only its rlimits and the empty environment. The site
   sees the laptop's address once more (outside the engine: no cookie, so it cannot tie it to an account by them).

@@ -484,14 +484,26 @@ def tile_pixel(name):
     from PIL import Image
     im = Image.open(f"/tmp/w/{name}.png").convert("RGB")
     return im.getpixel((14, (ws_y("2") - 26) // 2))
-import hashlib
+import hashlib, hmac
 R["tile_before"] = tile_pixel("bar-strip")
 icons = "/home/t/.local/share/falken/browser/pinned-icons"
 os.makedirs(icons, mode=0o700, exist_ok=True)
-key = hashlib.sha256(b"pin https://pinned.example").hexdigest()[:16]
-open(icons + "/x.tmp", "wb").write(bytes((0, 255, 0, 255)) * 1024)
-os.chmod(icons + "/x.tmp", 0o600)
-os.rename(icons + "/x.tmp", icons + "/" + key)
+SECRET = "ab" * 32   # (the pinned store's secret: the icons are named by an HMAC of the site with it)
+fd = os.open(icons + "/.secret", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+os.write(fd, (SECRET + "\n").encode())
+os.close(fd)
+def pkey(origin):
+    return hmac.new(SECRET.encode(), origin.encode(), hashlib.sha256).hexdigest()[:16]
+def green_icon(name):
+    open(icons + "/x.tmp", "wb").write(bytes((0, 255, 0, 255)) * 1024)
+    os.chmod(icons + "/x.tmp", 0o600)
+    os.rename(icons + "/x.tmp", icons + "/" + name)
+key = pkey("https://pinned.example")
+green_icon(key)
+bar_note(3, "page", "https://c.example/x")   # (an address changes: a sync writes the bar's copy again, with the names)
+until(lambda: f" p{key} " in open(BAR_DIR + "/strip").read(), 8)
+bar_note(3, "page", "https://c.example/")
+until(lambda: [s["address"] for s in strip()][-1:] == ["https://c.example/"], 8)
 R["icon_copy_named"] = f" p{key} " in open(BAR_DIR + "/strip").read()
 time.sleep(6.5)   # (the bar looks at the icons again every 5 s)
 shot("bar-icon")
@@ -567,6 +579,7 @@ R["assistant_tabs"] = sorted(t for t, pid in app_pids().items() if running(pid))
 sw(f"[con_id={wins()['t3']['con']}] focus")
 send("pin")   # (the strip was set aside above: t3 pinned again, by the person's key)
 until(lambda: (strip() or [{}])[0].get("pin") and strip()[0].get("tab") == "t3", 10)
+green_icon(pkey("https://c.example"))
 w3 = wins()["t3"]
 os.unlink(f"{BAR_DIR}/t3")
 sw(f"[con_id={w3['con']}] kill")
@@ -577,6 +590,24 @@ click(14, ws_y("2") - 4, "button1")
 R["empty_ws2_click_loads"] = until(lambda: (strip() or [{}])[0].get("tab") and shown() == [strip()[0]["tab"]], 30) \
     is not None
 T_ON = (strip() or [{}])[0].get("tab") or "t3"
+# the pinned tab loaded again, on show ("[c.example] Loaded"): its pinned icon is drawn; once its page is plain
+# http (another origin), the bar draws its letter, never the https site's picture
+def greens(name):
+    from PIL import Image
+    im = Image.open(f"/tmp/w/{name}.png").convert("RGB")
+    return sum(1 for p in im.getdata() if p[1] > 230 and p[0] < 30 and p[2] < 30)
+time.sleep(6.5)
+shot("bar-pinned-icon")
+R["pinned_icon_greens"] = greens("bar-pinned-icon")
+n_on = int(T_ON[1:])
+pid_on = app_pids().get(T_ON)
+R["pinned_icon_detail"] = (open(BAR_DIR + "/strip").read()[-400:], sorted(os.listdir(icons)), T_ON)
+bar_note(n_on, "page", "http://c.example/again", pid=pid_on)
+time.sleep(1.5)
+shot("bar-pinned-icon-http")
+R["pinned_icon_http_greens"] = greens("bar-pinned-icon-http")
+bar_note(n_on, "page", "https://c.example/again", pid=pid_on)
+time.sleep(1)
 # the bar dies: started again
 old = bar_pid()
 os.kill(old, signal.SIGKILL)
@@ -695,6 +726,9 @@ def session(out, work):
           (r["tile_before"], g))
     check("icons: a file of another size is not drawn: the letter tile again", r["tile_bad"] == r["tile_before"],
           (r["tile_before"], r["tile_bad"]))
+    check("icons: a pinned https site's icon is drawn on its tab, never once the page is plain http (another origin)",
+          r["pinned_icon_greens"] > 150 and r["pinned_icon_http_greens"] == 0,
+          (r["pinned_icon_greens"], r["pinned_icon_http_greens"], r["pinned_icon_detail"]))
     check("strip: with no tab loaded the bar stays on workspace 2 with the pinned tab", r["empty_ws2_bar"],
           r["empty_ws2_detail"])
     check("strip: on an empty workspace 2 a click on a tab not loaded loads it", r["empty_ws2_click_loads"],

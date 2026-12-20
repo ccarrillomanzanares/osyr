@@ -1196,11 +1196,14 @@ referrer, a fixed User-Agent, so the site sees the laptop's address once more bu
 account. The name is resolved by the fetch and only a public address is connected to (the site's own address
 apart), with the name for TLS: no DNS rebinding to this computer or the local network; https only, 3 redirects each
 checked again, 5 s, 64 KB. Nothing is fetched with a proxy set for https (it would be gone around), nor while the
-history is paused; clearing or pausing the history empties the icon cache. The picture is decoded by Pillow (ICO,
+history is paused; clearing or pausing the history empties the icon cache (a running fetch ended first, by its
+recorded and checked process group; a write after a clear is refused by the cache's secret, which the clear
+replaces). The icons are named by an HMAC of the site with a random secret of the cache's own, so the cache cannot
+be tested against a list of sites; it is left out of backups (a `cache` folder), the pinned copies are not. The picture is decoded by Pillow (ICO,
 PNG, GIF, JPEG, WebP; never SVG; 1 megapixel, first frame) in **bubblewrap with no network, no home and no
 environment**, under rlimits (256 MB, 3 s of CPU, no file written); the fetch step is a separate process with the
 same rlimits and an empty environment, killed at 8 s: limits, not a kernel sandbox, for the fetch. Kept: 32x32
-pictures named by a hash of the site in `~/.local/share/falken/browser/icons` (hidden from the box, at most 500, a
+pictures in `~/.local/share/falken/browser/icons/cache` (hidden from the box, at most 500, a
 week) and a pinned tab's own copy. The bar reads exactly 4096 bytes of a regular file of this user's and draws them;
 it never decodes.
 
