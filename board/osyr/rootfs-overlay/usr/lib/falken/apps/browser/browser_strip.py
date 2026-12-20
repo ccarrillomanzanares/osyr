@@ -837,7 +837,8 @@ def sleep_auto(slots, tabs, figures):
 
 
 def sleep_by_hand(slots, tabs, tab):
-    """The person's (a right button held on a tab of the bar): any open tab but the one on show."""
+    """The person's (a right button held on a tab of the bar): any open tab but the one on show, and but one that
+    keeps work not sent ("typed", "popup": refused with a notice saying why)."""
     if tab not in tabs:
         raise StripError("NO_SUCH_TAB", "That tab is not open.")
     tree = B.sway_get("get_tree") if B.sway_ready() else None
@@ -846,6 +847,15 @@ def sleep_by_hand(slots, tabs, tab):
     wins = B.tab_windows(tree, tabs)[0]
     if wins.get(tab, {}).get("shown"):
         raise StripError("ON_SHOW", "The tab on show stays awake: show another tab first.")
+    # (what would be lost: a form typed into or chosen in, not sent, or a page's own window open; sound and a
+    # certificate in use are the person's to end, nothing of theirs is lost)
+    keep = engine_keep(tab, tabs[tab]) or set()
+    if "typed" in keep:
+        raise StripError("KEPT_AWAKE", "This tab has something typed or chosen in a page that is not sent yet: "
+                                       "sleeping would lose it. Send it or close the tab.")
+    if "popup" in keep:
+        raise StripError("KEPT_AWAKE", "This tab has a page's own window open: sleeping would lose it. Close that "
+                                       "window first.")
     s = sleep_tab(slots, tab, tabs[tab], next((t for t, w in wins.items() if w.get("shown")), None))
     log(f"sleep: slot {s.get('id', '?')} ({tab}) asleep, by hand")
     return "Asleep."

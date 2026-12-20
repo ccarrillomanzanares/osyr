@@ -720,6 +720,17 @@ def sleeping_tabs():
         code, out, err = run("sleep", "--tab", t1[1:])
         check("by hand: the tab on show is refused, with a notice", code == 1 and "ON_SHOW" in err and NOTICES
               and t1 in [x["id"] for x in B.load_tabs()["tabs"]], (code, err, NOTICES))
+        write_keep(t6, ["typed"])
+        NOTICES.clear()
+        code, out, err = run("sleep", "--tab", t6[1:])
+        check("by hand: a tab typed into (work not sent) is refused, with a notice saying why", code == 1
+              and "KEPT_AWAKE" in err and NOTICES and "typed or chosen" in str(NOTICES)
+              and t6 in [x["id"] for x in B.load_tabs()["tabs"]], (code, err, NOTICES))
+        write_keep(t6, ["popup"])
+        code, out, err = run("sleep", "--tab", t6[1:])
+        check("by hand: a tab with a page's window open is refused", code == 1 and "KEPT_AWAKE" in err
+              and t6 in [x["id"] for x in B.load_tabs()["tabs"]], (code, err))
+        write_keep(t6, [])
         code, out, err = run("sleep", "--tab", t5[1:])
         check("by hand: a tab playing sound sleeps (the person's choice)", code == 0 and out.strip() == "Asleep."
               and "by hand" in err and t5 not in [x["id"] for x in B.load_tabs()["tabs"]], (code, out, err))

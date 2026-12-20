@@ -801,16 +801,30 @@ def cog_basics_patches():
           "return osyr_buttons_held | xkb_data.modifiers;" in c8
           and "osyr_buttons_held |= osyr_button_bit(button);" in c8 and "case 1: /* (BTN_LEFT, made 1 below) */"
           in c8 and "wl_data.pointer.x = wl_fixed_to_int(fixed_x);" in c8)
+    check("0008: the held buttons forgotten when the pointer enters or leaves the window (a release it never saw)",
+          c8.count("osyr_buttons_held = 0;") == 2)
     c9 = one("0009-desktop-clipboard.patch", "0008")
     check("0009: a paste only from the compositor's key events, in the Falken browser's tab on show; the key itself "
-          "not sent to the page", "if (osyr_clip_is_paste(keysym, xkb_data.modifiers) && osyr_clip_before_paste(&event)) {"
-          in c9 and "state == WL_KEYBOARD_KEY_STATE_PRESSED && osyr_clip_on_show_is_browser()" in c9
+          "not sent to the page", "if (osyr_clip_is_paste(keysym, xkb_data.modifiers)) {" in c9
+          and "if (dropped || osyr_clip_before_paste()) {" in c9 and "state == WL_KEYBOARD_KEY_STATE_PRESSED && osyr_clip_on_show_is_browser()" in c9
           and "return osyr_is_falken_browser() && osyr_view_on_show() != NULL;" in c9)
-    check("0009: the desktop's clipboard goes to the web extension as a user message, never into the pasteboard, "
-          "except text for a frame of another site, for 2 seconds",
-          '"osyr-paste-text"' in c9 and '"osyr-paste-image"' in c9
-          and c9.count("osyr_clip_pasteboard_set(bytes, NULL);") == 1
-          and "osyr_clip.clear_id = g_timeout_add(2000, osyr_clip_clear_now, NULL);" in c9)
+    check("0009: the desktop's clipboard goes to the web extension as a user message, never into the pasteboard "
+          "(no engine paste any more)", '"osyr-paste-text"' in c9 and '"osyr-paste-image"' in c9
+          and "osyr_clip_pasteboard_set(bytes" not in c9 and "osyr_clip_clear_now" not in c9
+          and "wpe_view_backend_dispatch_keyboard_event(wpe_view_data.backend, &p->key)" not in c9)
+    check("0009: the tab's own copy pasted back as a string of exactly its length (its bytes have no nul after them)",
+          "g_variant_new_string(d)" not in c9 and c9.count("g_autofree char *str = g_strndup(d, len);") == 2)
+    check("0009: one paste at a time: the key's repeats and a press while one is on its way are dropped; the held key "
+          "forgotten on release and when the keyboard leaves",
+          "bool dropped = osyr_paste_key == key || osyr_clip.paste_busy;" in c9
+          and "if (state != WL_KEYBOARD_KEY_STATE_PRESSED && key == osyr_paste_key)" in c9
+          and "osyr_paste_key = 0; /* OSYR (0009): its release goes elsewhere */" in c9
+          and "osyr_clip.paste_busy = false;" in c9)
+    check("0009: the clipboard's sender: errno read only after a failed write, and a reader that never drains it given "
+          "up (its pipe closed) after 10 s",
+          "(w < 0 && (errno == EAGAIN || errno == EINTR))" in c9
+          and "s->timeout_id = g_timeout_add_seconds(10, osyr_clip_send_give_up, s);" in c9
+          and "close(s->fd);" in c9)
     check("0009: limits: text 4 MiB and UTF-8, a picture 16 MiB with the PNG signature, a time limit on reading",
           "#define OSYR_CLIP_TEXT_MAX  (4u << 20)" in c9 and "#define OSYR_CLIP_IMAGE_MAX (16u << 20)" in c9
           and "g_utf8_validate(d, (gssize) len, NULL)" in c9 and "0x89, 'P', 'N', 'G'" in c9
@@ -823,6 +837,7 @@ def cog_basics_patches():
     check("0009: the log's words are fixed (never the clipboard's content)",
           logs9 and all("%s" not in m or m in ("Clipboard: %s pasted into the page",
                                                 "Clipboard: %s not pasted: the page did not take it",
+                                                "Clipboard: %s not pasted: no place in the page has the focus",
                                                 "Clipboard: text not pasted: %s", "Clipboard: image not pasted: %s")
                         for m in logs9) and "g_message(\"Clipboard: text not pasted: %s\", why)" in c9, logs9)
     c10 = one("0010-file-chooser.patch", "0009")
@@ -837,11 +852,21 @@ def cog_basics_patches():
           and '"Files: %u chosen by the person, given to the page", files->len - 1' in c10
           and _re.findall(r'g_message\("[^"]*%s[^"]*"', c10) == ['g_message("Files: a chooser not opened (%s)"']
           and 'osyr_pick.request ? "one is open already" : "not on show"' in c10)
+    check("0010: work not sent keeps the tab awake: a file given to the page, and the extension's osyr-form-touched",
+          "osyr_note_form_work(osyr_pick.view);" in c10 and '"osyr-form-touched"' in c10
+          and '"user-message-received", G_CALLBACK(osyr_on_view_message)' in c10)
     ext = open(os.path.join(EXT, "src", "extension.c")).read()
-    check("the web extension takes the paste only from cog's user messages, in its isolated world, and answers "
-          "elsewhere for a frame of another site", '"user-message-received", G_CALLBACK(on_user_message), ps' in ext
-          and "webkit_frame_get_js_context_for_script_world(frame, s_world)" in ext
-          and "if (!inner) return 'elsewhere';" in ext and "len <= PASTE_TEXT_MAX" in ext)
+    check("the web extension takes the paste only from cog's user messages, in its isolated world of the frame that "
+          "has the focus (any site); none: 'nowhere'", '"user-message-received", G_CALLBACK(on_user_message), ps' in ext
+          and "g_autoptr(WebKitFrame) frame = focused_frame(ps);" in ext
+          and "document.hasFocus() && !(document.activeElement" in ext
+          and 'said = !g_strcmp0(got, "elsewhere") ? "nowhere"' in ext and "len <= PASTE_TEXT_MAX" in ext)
+    check("the web extension: work not sent told to cog once per document, from trusted input and change events in "
+          "every frame and from a field the assistant or the vault filled",
+          "if (said || !e.isTrusted || typeof told !== 'function') return;" in ext
+          and '"osyr-form-touched"' in ext and "remember_frame(ps, frame);" in ext
+          and "(req.op === 'fill' || req.op === 'autofill') && typeof TOUCHED === 'function'"
+          in open(os.path.join(EXT, "src", "reader.js")).read())
     sh = open(os.path.join(OVERLAY, "bin", "osyr-file-pick")).read()
     check("osyr-file-pick: zones' hidden places, no dot names, the home and the person's USB disks only, a "
           "confirmation with the full path", "zones.hidden(real)" in sh and 'part.startswith(".")' in sh
@@ -1486,12 +1511,24 @@ def file_pick():
                                   "/etc/hostname", "../../../etc/hostname", "ESC"])
         check("file picker: a typed path to a hidden place or outside the home is not taken",
               rc == 0 and out == b"" and "Send to the page?" not in shown, (out, shown))
-        rc, out, shown, _ = pick(["Documents/", "cv.pdf", "notes.txt", "* cv.pdf", "cv.pdf",
+        rc, out, shown, _ = pick(["Documents/", "  cv.pdf", "  notes.txt", "* cv.pdf", "  cv.pdf",
                                   "[ Send the 2 chosen files ]", "Send these 2 files to the page"], "--multiple")
         check("file picker --multiple: files chosen are marked and can be unchosen; the confirmation lists each full "
               "path", rc == 0 and out.split(b"\0")[:-1] == [os.fsencode(os.path.join(home, "Documents/notes.txt")),
                                                             os.fsencode(os.path.join(home, "Documents/cv.pdf"))]
               and "* notes.txt" in shown, (out, shown))
+        # names made to look like a mark or the send line: each line is still one thing
+        os.makedirs(os.path.join(home, "Clash"))
+        for f in ("x.txt", "* x.txt", "[ Send the 1 chosen file ]"):
+            with open(os.path.join(home, "Clash", f), "wb") as fh:
+                fh.write(b"c")
+        rc, out, shown, _ = pick(["Clash/", "  x.txt", "  * x.txt", "  [ Send the 1 chosen file ]", "* x.txt",
+                                  "[ Send the 2 chosen files ]", "Send these 2 files to the page"], "--multiple")
+        check("file picker --multiple: a file named like a chosen mark or like the send line is only that file "
+              "(files' lines start with '* ' or two spaces, a name never with a space)",
+              rc == 0 and out.split(b"\0")[:-1] == [os.fsencode(os.path.join(home, "Clash/* x.txt")),
+                                                    os.fsencode(os.path.join(home, "Clash/[ Send the 1 chosen file ]"))]
+              and "* * x.txt" in shown, (out, shown))
         rc, out, shown, _ = pick(["Documents/", "cv.pdf", "Back", "notes.txt", "Send this file to the page"])
         check("file picker without --multiple: one file only, the one confirmed (Back returns to the folder)",
               out == os.fsencode(os.path.join(home, "Documents/notes.txt")) + b"\0", out)

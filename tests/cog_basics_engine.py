@@ -14,8 +14,8 @@ Buildroot's dl folder, bwrap and patch. It:
 3. checks: text selected by dragging, by double and triple click, extended by Shift+click, all by Ctrl+A (0008);
    text pasted from the desktop (UTF-8), text copied out by Ctrl+C, by a button's Clipboard API and execCommand
    (0009), a PNG picture pasted as a file (the web extension), a page's script never reading the clipboard by
-   itself (a secret put there with --sensitive), a frame of another site pasted into by the engine (Latin-1 text) and
-   refused for other text; a page's file button opening OSYR's picker (with a stand-in menu answering), the file
+   itself (a secret put there with --sensitive), a frame of another site pasted into (any text), Ctrl+V held down
+   pasting once, a box ticked or a file given keeping the tab awake ("typed"); a page's file button opening OSYR's picker (with a stand-in menu answering), the file
    read by the page and sent by its form, several files, Esc, and a script's click() opening nothing (0010).
 
 Every page and file is made here. WebKit's own sandbox is off inside bubblewrap (it does not nest); the vm checks
@@ -68,6 +68,7 @@ def build(out, work):
     sh(["meson", "setup", "build", "--cross-file", os.path.join(out, "host", "etc", "meson", "cross-compilation.conf"),
         "-Dplatforms=wayland", "-Dwayland_weston_direct_display=false", "-Dlibmanette=disabled", "-Dmanpages=false",
         "-Ddocumentation=false", "-Dprograms=true", "-Dwpe_api=2.0", "-Dcog_dbus_control=user",
+        "-Dc_args=-DOSYR_TEST_POISON_BYTES",   # (0009: the pasteboard's bytes followed by 0xff, never a nul)
         "--buildtype=release"], cwd=src, env=env)
     sh(["ninja", "-C", "build"], cwd=src, env=env)
     w = os.path.join(work, "w")
@@ -134,6 +135,9 @@ setInterval(()=>{try{navigator.clipboard.readText().then(x=>{if(x&&x.includes("S
     "inner": """<!DOCTYPE html><html><body style="margin:0"><textarea id="t" style="width:500px;height:200px"></textarea>
 <script>const t=document.getElementById("t");t.addEventListener("input",()=>parent.postMessage(t.value,"*"));
 parent.postMessage("\u0001","*");</script></body></html>""",
+    "form": """<!DOCTYPE html><html><head><title>READY</title></head><body style="margin:0">
+<input id="c" type="checkbox" style="width:80px;height:80px;margin:0;display:block">
+<script>document.getElementById("c").onchange=e=>{document.title="TICK:"+e.target.checked+"|";};</script></body></html>""",
     "up": """<!DOCTYPE html><html><head><title>READY</title></head><body style="margin:0">
 <form id="f" method="post" action="/upload" enctype="multipart/form-data">
 <input id="i" type="file" name="up" accept="image/*" style="width:400px;height:60px;display:block">
@@ -208,6 +212,10 @@ def click(x, y, n=1):
 def key(*a): run("wtype", "-s", "200", *a)
 def ctrl(k): run("wtype", "-s", "200", "-M", "ctrl", "-k", k, "-m", "ctrl")
 def waitfor(word, secs=6): return until(lambda: word in title(), secs) and title()
+def keep():   # (cog's file of the tab, 0005: its "keep" line, what keeps it awake)
+    try: lines = open(RUN + "/falken/browser-bar/t1").read().split("\n")
+    except OSError: return None
+    return next((l[5:] for l in lines if l.startswith("keep ")), "")
 R = {}
 def page(name, tag=None):
     cenv = dict(env, COG_MODULEDIR="/tmp/w/mods", WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS="1", LIBGL_ALWAYS_SOFTWARE="1",
@@ -250,7 +258,7 @@ subprocess.Popen(["wl-copy", "héllo € from foot"]); time.sleep(0.8)
 ctrl("v"); R["paste_text"] = waitfor("VAL:", 4); time.sleep(0.5)
 ctrl("a"); time.sleep(0.5); ctrl("c"); time.sleep(1.2)
 R["copied_out"] = run("wl-paste", "-n").stdout
-key("-k", "End"); time.sleep(0.2); ctrl("v"); time.sleep(1.2); R["paste_own"] = waitfor("VAL:34", 4)
+key("-k", "End"); time.sleep(0.2); ctrl("v"); waitfor("VAL:3", 4); time.sleep(0.5); R["paste_own"] = title()
 click(40, 240); R["api"] = waitfor("WROTE", 4); time.sleep(1.2); R["api_out"] = run("wl-paste", "-n").stdout
 click(120, 240); R["exec"] = waitfor("EXEC", 4); time.sleep(1.2); R["exec_out"] = run("wl-paste", "-n").stdout
 subprocess.Popen(["wl-copy", "--type", "image/png"], stdin=open("/tmp/w/shot.png", "rb")); time.sleep(0.8)
@@ -258,15 +266,27 @@ click(100, 100); ctrl("v"); R["paste_image"] = waitfor("PASTE:", 5)
 subprocess.Popen(["wl-copy", "--sensitive", "SECRET pass 123"]); time.sleep(3)
 R["script_only"] = title()
 ctrl("a"); ctrl("v"); R["after_paste"] = waitfor("VAL:15", 4)
+# Ctrl+V held 1.5 s (the key repeats, cog's own repeat): one paste
+subprocess.Popen(["wl-copy", "Z"]); time.sleep(0.8)
+ctrl("a"); time.sleep(0.3)
+run("wtype", "-s", "200", "-M", "ctrl", "-P", "v", "-s", "1500", "-p", "v", "-m", "ctrl"); time.sleep(1)
+R["held_paste"] = title()
 stop(p)
 
-# A frame of another site (0009: the engine pastes Latin-1 text)
+# Work not sent keeps the tab awake: a box ticked with the pointer (no key)
+p = page("form")
+R["form_keep_before"] = keep()
+click(40, 40); R["tick"] = waitfor("TICK:true", 4); time.sleep(0.8)
+R["form_keep_after"] = keep()
+stop(p)
+
+# A frame of another site (0009: the web extension pastes there too, any text)
 p = page("xo")
 click(100, 100); time.sleep(0.8)
-subprocess.Popen(["wl-copy", "café latin1"]); time.sleep(0.8)
-ctrl("v"); R["frame_latin1"] = waitfor("IN:", 4)
-subprocess.Popen(["wl-copy", "euro €"]); time.sleep(0.8)
-ctrl("v"); time.sleep(1.5); R["frame_euro"] = title()
+subprocess.Popen(["wl-copy", "café"]); time.sleep(0.8)
+ctrl("v"); R["frame_paste"] = waitfor("IN:", 4)
+subprocess.Popen(["wl-copy", " euro €"]); time.sleep(0.8)
+ctrl("v"); R["frame_euro"] = waitfor("euro", 4); time.sleep(0.3); R["frame_euro"] = title()
 stop(p)
 
 # The file chooser (0010)
@@ -274,8 +294,10 @@ answers()
 p = page("up")
 time.sleep(1.5); R["script_click"] = title(); R["answers_left_after_script"] = open("/tmp/w/answers").read()
 answers("Pictures/Screenshots/", "shot.png", "Send this file to the page")
-click(100, 30); R["single"] = waitfor("FILE:", 8)
-answers("Documents/", "a.txt", "b.txt", "[ Send the 2 chosen files ]", "Send these 2 files to the page")
+R["up_keep_before"] = keep()
+click(100, 30); R["single"] = waitfor("FILE:", 8); time.sleep(0.5)
+R["up_keep_after"] = keep()
+answers("Documents/", "  a.txt", "  b.txt", "[ Send the 2 chosen files ]", "Send these 2 files to the page")
 click(100, 90); R["multiple"] = waitfor("FILE:2", 8)
 click(100, 150); R["posted"] = bool(until(lambda: POSTED, 8))
 body = POSTED[0] if POSTED else b""
@@ -286,7 +308,7 @@ answers("ESC")
 p = page("up", "esc")
 click(100, 30); time.sleep(2); R["esc"] = title()
 stop(p)
-R["logs"] = {n: open(f"/tmp/w/cog-{n}.log").read() for n in ("sel", "shift", "clip", "xo", "up", "esc")}
+R["logs"] = {n: open(f"/tmp/w/cog-{n}.log").read() for n in ("sel", "shift", "clip", "form", "xo", "up", "esc")}
 print("RESULT " + json.dumps(R))
 vp.stdin.close(); sway.terminate()
 '''
@@ -352,7 +374,8 @@ def main():
               R["paste_text"] == "VAL:17:h?llo ? from foot", R["paste_text"])
         check("0009: Ctrl+C copies the page's selection to the desktop's clipboard",
               R["copied_out"] == "héllo € from foot", R["copied_out"])
-        check("0009: the page's own copy pastes back in it", (R["paste_own"] or "").startswith("VAL:34:"), R["paste_own"])
+        check("0009: the page's own copy pastes back in it, exactly (its bytes have no nul after them: nothing read "
+              "past their end)", R["paste_own"] == "VAL:34:h?llo ? from footh?llo ? from foot", R["paste_own"])
         check("0009: a button's navigator.clipboard.writeText reaches the desktop's clipboard (a click)",
               R["api"] and R["api_out"] == "from api €", (R["api"], R["api_out"]))
         check("0009: a button's execCommand('copy') reaches the desktop's clipboard (a click)",
@@ -362,10 +385,15 @@ def main():
         check("0009: a page's script polling readText() never gets the clipboard (a secret copied with --sensitive), "
               "and gets the paste only when the person pastes", "LEAK" not in (R["script_only"] or "")
               and (R["after_paste"] or "").startswith("VAL:15:SECRET pass 123"), (R["script_only"], R["after_paste"]))
-        check("0009: in a frame of another site, the engine pastes Latin-1 text; other text is not pasted (said)",
-              R["frame_latin1"] == "IN:caf? latin1" and R["frame_euro"] == "IN:caf? latin1"
-              and "Clipboard: text not pasted: the focus is in a frame of another site" in logs["xo"],
-              (R["frame_latin1"], R["frame_euro"]))
+        check("0009: in a frame of another site, the paste goes in too (the web extension, in that frame), any text",
+              R["frame_paste"] == "IN:caf?" and R["frame_euro"] == "IN:caf? euro ?"
+              and logs["xo"].count("Clipboard: text pasted into the page") == 2, (R["frame_paste"], R["frame_euro"]))
+        check("0009: Ctrl+V held down (the key repeating) pastes once", R["held_paste"] == "VAL:1:Z", R["held_paste"])
+        check("0010: a box ticked with the pointer (no key) keeps the tab awake: 'typed' in its keep line",
+              R["tick"] and R["form_keep_before"] is not None and "typed" not in R["form_keep_before"]
+              and "typed" in (R["form_keep_after"] or ""), (R["form_keep_before"], R["form_keep_after"]))
+        check("0010: a file given to the page keeps the tab awake", "typed" not in (R["up_keep_before"] or "")
+              and "typed" in (R["up_keep_after"] or ""), (R["up_keep_before"], R["up_keep_after"]))
         # 0010
         check("0010: a script's click() on a file button opens nothing; the person's clicks open it, one each",
               R["script_click"] == "SCRIPTCLICK" and logs["up"].count("Files: the picker opened for the page") == 2,
@@ -386,7 +414,7 @@ def main():
               and "Files: 2 chosen by the person, given to the page" in all_logs
               and "Files: the person chose none" in all_logs, all_logs[-1500:])
         check("the engine's log holds no clipboard content and no file name",
-              not any(w in all_logs for w in ("SECRET", "from foot", "from api", "latin1", "shot.png", "a.txt",
+              not any(w in all_logs for w in ("SECRET", "from foot", "from api", "café", "euro", "shot.png", "a.txt",
                                               "Screenshots")), all_logs[-1500:])
     finally:
         if args.keep:

@@ -4,8 +4,8 @@
 cog (its patch 0010) starts it when the person clicks such a button in the tab on show; a page cannot start it
 otherwise. Same look as the launcher (Super+D): osyr-menu, wmenu in the person's look. It starts in the home, with
 Downloads, Documents, Pictures/Screenshots and Pictures first; type to filter; Enter on a folder opens it ("../" goes
-back up), on a file asks to confirm it with its full path. With --multiple each file chosen is marked ("* ") and
-"Send the N chosen files" ends. Esc cancels: the page gets nothing.
+back up), on a file asks to confirm it with its full path. With --multiple each file chosen is marked ("* ", the
+others "  ") and "Send the N chosen files" ends. Esc cancels: the page gets nothing.
 
 Offered: the home and the plugged-in drives (/run/media/<person>), no hidden files (names starting with a dot) and
 none of the places OSYR keeps out of reach (osyr/zones.py hidden(): keys and passwords, OSYR's own folders). A link
@@ -105,8 +105,10 @@ ALIASES = {"image/jpeg": ("jpg", "jpeg"), "text/plain": ("txt",), "application/m
            "audio/mpeg": ("mp3",), "text/markdown": ("md",)}
 
 
-def entries(folder, accept, chosen):
-    """The menu's lines for this folder, and what each one is: ("dir", path) or ("file", path)."""
+def entries(folder, accept, chosen, multiple=False):
+    """The menu's lines for this folder, and what each one is: ("dir", path) or ("file", path). With --multiple each
+    file's line starts with "* " (chosen) or two spaces: a name never starts with a space (plain), so no file's line
+    is another's, nor the send line; a folder's line ends with "/", which no file name has."""
     lines, what = [], {}
     real = os.path.realpath(folder)
     home = ROOTS[0]
@@ -154,7 +156,7 @@ def entries(folder, accept, chosen):
             what[line] = ("dir", os.path.join(real, name))
     for name in sorted(good, key=str.casefold) + sorted(other, key=str.casefold):
         p = os.path.realpath(os.path.join(real, name))
-        line = ("* " if p in chosen else "") + name
+        line = (("* " if p in chosen else "  ") if multiple else "") + name
         lines.append(line)
         what[line] = ("file", p)
     return lines, what
@@ -224,7 +226,7 @@ def main(argv):
     here = ROOTS[0]
     chosen = []
     while True:
-        lines, what = entries(here, accept, chosen)
+        lines, what = entries(here, accept, chosen, multiple)
         if multiple and chosen:
             send = SEND.format(n=len(chosen), s="" if len(chosen) == 1 else "s")
             lines.insert(0, send)

@@ -9,11 +9,15 @@ ended by a nul; cog gives the page only absolute paths of regular files, at most
 anything else or the person chose nothing. WebKit asks only on the person's click or key. The engine's log says how
 many files went, never their names.
 
+Work not sent keeps a tab awake: a file given to a page, and the web extension's "osyr-form-touched" (a trusted input
+or change in any frame, a field the assistant or the vault filled) mark its view "typed" until its next committed
+load, as a key typed does (0005).
+
 Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0009.
 ---
 --- a/platform/wayland/cog-platform-wl.c
 +++ b/platform/wayland/cog-platform-wl.c
-@@ -1681,6 +1681,150 @@ osyr_on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
+@@ -1690,6 +1690,177 @@ osyr_on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
  
  /* Every change that can move the title: the page's title, its address, each step of a load */
  
@@ -26,11 +30,35 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0009.
 + * types the page asked for, reduced to plain letters), and prints the chosen paths, each ended by a nul. cog takes
 + * only absolute paths of regular files, at most 100. The engine's log says how many files went, never their names.
 + */
++/* Work not sent in a page: a file given to it, or (the web extension's "osyr-form-touched") a box ticked, a choice
++ * made, text typed or a field filled for the person, in any frame. Its view is "typed" until its next committed
++ * load, as for a key typed (0005): the tab is kept awake, sleeping would lose that work. */
++static void
++osyr_note_form_work(WebKitWebView *view)
++{
++    if (!view || !osyr_is_falken_browser() || g_object_get_data(G_OBJECT(view), "osyr-typed"))
++        return;
++    g_object_set_data(G_OBJECT(view), "osyr-typed", GINT_TO_POINTER(1));
++    WebKitWebView *top = osyr_view_on_show();
++    if (top)
++        osyr_update_title(top);
++}
++
++static gboolean
++osyr_on_view_message(WebKitWebView *view, WebKitUserMessage *message, gpointer data)
++{
++    if (g_strcmp0(webkit_user_message_get_name(message), "osyr-form-touched"))
++        return FALSE;
++    osyr_note_form_work(view);
++    return TRUE;
++}
++
 +#define OSYR_PICK_MAX_FILES 100
 +#define OSYR_PICK_OUT_MAX   (1u << 20)
 +
 +static struct {
 +    WebKitFileChooserRequest *request; /* the one the picker answers, or NULL */
++    WebKitWebView            *view;    /* its page's view */
 +    GByteArray               *out;
 +    bool                      out_done, exited;
 +    int                       status;
@@ -67,6 +95,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0009.
 +        g_ptr_array_add(files, NULL);
 +        webkit_file_chooser_request_select_files(osyr_pick.request, (const gchar *const *) files->pdata);
 +        g_message("Files: %u chosen by the person, given to the page", files->len - 1);
++        osyr_note_form_work(osyr_pick.view); /* (not sent yet: the tab is kept awake) */
 +    } else {
 +        webkit_file_chooser_request_cancel(osyr_pick.request);
 +        g_message(bad ? "Files: the picker's answer was not taken (nothing given to the page)"
@@ -74,6 +103,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0009.
 +    }
 +    g_ptr_array_unref(files);
 +    g_clear_object(&osyr_pick.request);
++    g_clear_object(&osyr_pick.view);
 +    g_clear_pointer(&osyr_pick.out, g_byte_array_unref);
 +}
 +
@@ -153,6 +183,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0009.
 +        return TRUE;
 +    }
 +    osyr_pick.request = g_object_ref(request);
++    osyr_pick.view = g_object_ref(view);
 +    osyr_pick.out = g_byte_array_new();
 +    osyr_pick.out_done = osyr_pick.exited = false;
 +    fcntl(out, F_SETFD, FD_CLOEXEC);
@@ -164,11 +195,12 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0009.
  
  static void
  osyr_watch_view(WebKitWebView *view)
-@@ -1688,6 +1832,7 @@ osyr_watch_view(WebKitWebView *view)
+@@ -1697,6 +1868,8 @@ osyr_watch_view(WebKitWebView *view)
      g_signal_connect(view, "notify::title", G_CALLBACK(osyr_on_title_change), NULL);
      g_signal_connect(view, "notify::uri", G_CALLBACK(osyr_on_uri_change), NULL);
      g_signal_connect(view, "load-changed", G_CALLBACK(osyr_on_load_changed), NULL);
 +    g_signal_connect(view, "run-file-chooser", G_CALLBACK(osyr_on_file_chooser), NULL); /* OSYR (0010) */
++    g_signal_connect(view, "user-message-received", G_CALLBACK(osyr_on_view_message), NULL);
  }
  
  static void

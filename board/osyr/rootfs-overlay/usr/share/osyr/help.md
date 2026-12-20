@@ -735,12 +735,14 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   while the history is paused or a proxy is set). When the computer runs short of memory, the browser puts to sleep
   the tab that has gone longest without being on show, one at a time, until there is enough again: the tab stays in
   the bar, dimmed and marked "asleep", and loads again (its last address) when you select it. Never the tab on show,
-  one shown in the last 5 minutes, one playing sound, one you typed into since it last loaded, one with a sign-in
-  window open, or one where you allowed your digital certificate. A sleeping tab loses what lived only in it: where
+  one shown in the last 5 minutes, one playing sound, one where you typed, ticked, chose or attached something
+  since it last loaded (or the assistant or the password vault filled a field), one with a sign-in window open, or one where you allowed your digital certificate. A sleeping tab loses what lived only in it: where
   you were on the page, what a page keeps for the visit (its "session storage", such as a basket on some shops),
-  a page reached by sending a form (it loads its address again, without the form), and session cookies, so some
+  a page reached by sending a form (it loads its address again without sending the form again, so it may show
+  something else), and session cookies, so some
   sites may ask you to sign in again (cookies a site keeps stay). Hold the right button on a tab (more than half a
-  second) to put it to sleep yourself. It is on by default; the tab bar's own command in a terminal turns it off
+  second) to put it to sleep yourself; a tab with something you have not sent yet, or with a sign-in window open,
+  stays awake, and a notice says why. It is on by default; the tab bar's own command in a terminal turns it off
   and on again, remembered (the browser's plan, section 14.12, names it). The
   assistant always acts on the tab on show; "close the second
   tab" counts the open tabs in the order they were opened (pinned tabs, tabs not loaded and tabs asleep do not

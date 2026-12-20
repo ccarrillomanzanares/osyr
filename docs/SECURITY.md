@@ -1205,7 +1205,10 @@ its shape or left out; a cog file naming another pid tells nothing, and that tab
 choose a tab to sleep; it can use memory, as any program can, which brings the next sleep of the oldest eligible tab
 closer (bounded: one in 30 s, none for 10 minutes after one that freed little). A page can keep itself awake only
 as a real page does (sound, even silent, or a sign-in window open): accepted. "Typed" comes from the compositor's key
-events in cog's platform code, which a page cannot send. A tab holding a yes to a certificate request (0004) is
+events in cog's platform code, which a page cannot send, and from work not sent that the web extension sees in its
+isolated world (a trusted `input` or `change` event, a field the assistant or the vault filled) or cog sees (a file
+given to the page): a page can mark itself "typed" only through a real person's input, and that only keeps it
+awake. A sleep by hand is refused for a tab typed into or with a page's window open (a notice says why). A tab holding a yes to a certificate request (0004) is
 never put to sleep by itself (patch 0007 marks it), so the vault is not asked again behind the person's back. What
 sleep loses (session cookies, `sessionStorage`, a POST page, the scroll) is said in help.md; nothing is written to
 disk for it. `$FALKEN_TABBAR_MEMINFO` and `$FALKEN_TABBAR_PSI` (made-up figures) exist only in a test build of the
@@ -1253,7 +1256,7 @@ one history entry) closes its popups and ends the tab, so no view is left pointi
 The browser's clipboard, selection and file chooser (21 Dec 2026, BROWSER-PLAN section 15; cog's patches 0008 to
 0010). **Selection** (0008) only fixes which buttons a pointer event says are held; nothing else changes. **The
 clipboard** (0009): WPE's own clipboard is a table inside the tab's cog process (libwpe's pasteboard), now kept
-**empty** except in two short moments. *Paste*: only on the person's Ctrl+V, Ctrl+Shift+V or Shift+Insert, as the
+**empty** except in the second after the person's copy key or click. *Paste*: only on the person's Ctrl+V, Ctrl+Shift+V or Shift+Insert, as the
 compositor delivers it to the tab on show (a page cannot make such an event; the assistant's tools act through the
 page's web extension, not the keyboard, and the shell already asks the person before a virtual-keyboard program
 runs: TYPING_PROGS); cog then reads the desktop's selection (text UTF-8 up to 4 MiB in 1 s, else a PNG
@@ -1262,14 +1265,17 @@ message, which only cog can send; the extension makes a `paste` event on the foc
 file) and types the text the page did not take. The key itself does not reach the page. So a page's script reading
 the clipboard by itself (`navigator.clipboard.readText()`, `execCommand('paste')`) reads the empty table, never the
 desktop's clipboard and never the vault's "copy for 30 seconds" (`wl-copy --sensitive`): tested with a page polling
-both every 150 ms while a secret sat on the clipboard. The only exception: the focus in a frame of another site,
-which the extension's script world cannot reach; then the text (Latin-1 only, WebKit reads the table so) is put in
-the table for 2 seconds and the engine pastes it, so that frame's scripts, and the tab's other frames, could read it
-during those 2 seconds with a gesture of their own (WebKit asks one for `readText`). A tab not on show never gets a
-paste: its window has no keyboard focus. *Copy*: the table is emptied when the person presses Ctrl+C, Ctrl+X,
+both every 150 ms while a secret sat on the clipboard. The extension's isolated world is in every frame, so a
+paste goes to the frame that has the focus whatever its site, and only there: the other frames get nothing. (Until
+the review of 20 Dec 2026 a frame of another site got Latin-1 text through the table for 2 seconds, readable then
+by the tab's other frames with a gesture of their own; that way is gone. The same review found the tab's own copy
+pasted back as a C string from bytes with no nul after them, a read past their end that could carry bytes of cog's
+memory into the page: now exactly their length, tested with poisoned bytes after them.) One paste at a time: a
+held key's repeats are dropped. A tab not on show never gets a paste: its window has no keyboard focus. *Copy*: the table is emptied when the person presses Ctrl+C, Ctrl+X,
 Ctrl+Insert or a mouse button in the view; whatever the page writes into it in the next second (its copy, or a
 button's `navigator.clipboard.writeText`) becomes the desktop's selection (text/plain, and text/html when given,
-4 MiB at most, UTF-8 only), and the table is emptied again; writes at any other moment never leave the process. A
+4 MiB at most, UTF-8 only; a program that asks for it and never reads is given up after 10 seconds), and the table
+is emptied again; writes at any other moment never leave the process. A
 page can still replace the clipboard when the person clicks in it, as in any browser. The engine's log
 (`browser-engine.err`) says what happened in fixed words, never the content, and no clipboard content is kept on
 disk by cog. The assistant gains no way to read the clipboard (CLIPBOARD_READERS unchanged). **The file chooser**
@@ -1280,9 +1286,11 @@ never a filter that hides). The picker is a wmenu list in the person's look (osy
 `/run/media/<person>` only, no names starting with a dot (nor anything under such a folder), nothing that zones.py
 `hidden()` names (keys, passwords, OSYR's own folders), each path resolved first (a link must land in an offered
 place too), names with control characters left out; every file is confirmed with its full path before it goes;
-Esc sends nothing. It prints the confirmed paths nul-ended; cog accepts only absolute paths of existing regular
+Esc sends nothing; with several files each line is marked (`* ` chosen, two spaces not), so a file named like a
+mark or like the send line is only that file. It prints the confirmed paths nul-ended; cog accepts only absolute paths of existing regular
 files, at most 100, or cancels the whole request. The page gets those files and nothing else: never a folder's list.
-The shell refuses `osyr-file-pick` to the assistant (USER_ONLY, as the tab bar's own commands). Only the web
+The shell refuses `osyr-file-pick` to the assistant (USER_ONLY, as the tab bar's own commands), named anywhere in
+the line (through `python3`, `swaymsg exec`, `sh -c`, a glob). Only the web
 process is in WebKit's sandbox; the files chosen are read through the network process, which is not (checked in the
 QEMU checks, `browser-bar`: the build machine cannot run WebKit's sandbox).
 

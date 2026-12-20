@@ -10,14 +10,15 @@ Paste (Ctrl+V, Ctrl+Shift+V, Shift+Insert, from the compositor's key events in t
 browser): the desktop's text (UTF-8, at most 4 MiB, read within a second), or else a PNG picture (at most 16 MiB,
 3 seconds), is sent to the page's web extension as a WebKit user message ("osyr-paste-text", "osyr-paste-image"),
 which gives the focused element a paste event carrying it (the picture as a file) and types text the page did not
-take; the key itself is not sent. The pasteboard never holds the desktop's clipboard, so no script reads it
-without the person's paste. Only when the focus is in a frame of another site, which the extension cannot reach,
-the engine pastes the text from the pasteboard (for 2 seconds, and only text all in Latin-1).
+take; the key itself is not sent. The extension gives it in the frame that has the focus, of any site. The
+pasteboard never holds the desktop's clipboard, so no script reads it without the person's paste. One paste at a
+time: the key's repeats, and a press while the last paste is on its way, are dropped.
 
 Copy: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert or a mouse button in the view;
 what the page writes in it within a second after (its copy, or a button's script with the Clipboard API or
 execCommand) becomes the desktop's selection, a wl_data_source offering text/plain (and text/html when the page
-gave it), and the pasteboard is emptied again. Nothing written at another moment goes out. WPE WebKit runs the
+gave it), and the pasteboard is emptied again; a program that asks for it and does not read it is given up after
+10 seconds. Nothing written at another moment goes out. WPE WebKit runs the
 editing keys only where the focus can be edited, so Ctrl+C on a page's text and Ctrl+A on a page did nothing: after
 those keys the web extension ("osyr-key-command") says whether the engine should run its own Copy or Select All (the
 focus cannot be edited and the page did not take the key with preventDefault).
@@ -60,7 +61,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  #if COG_ENABLE_WESTON_DIRECT_DISPLAY
      } else if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0) {
          if (version < 3) {
-@@ -1033,7 +1044,12 @@ pointer_on_button(void *data,
+@@ -1038,7 +1049,12 @@ pointer_on_button(void *data,
          }
      }
  
@@ -73,7 +74,25 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  }
  
  static void
-@@ -1664,6 +1680,8 @@ osyr_on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
+@@ -1181,6 +1197,9 @@ keyboard_on_enter (void *data,
+     wl_data.event_serial = serial;
+ }
+ 
++/* OSYR (0009): the paste key held down (its repeats are dropped), or 0 */
++static uint32_t osyr_paste_key;
++
+ static void
+ keyboard_on_leave (void *data,
+                    struct wl_keyboard *wl_keyboard,
+@@ -1188,6 +1207,7 @@ keyboard_on_leave (void *data,
+                    struct wl_surface *surface)
+ {
+     wl_data.event_serial = serial;
++    osyr_paste_key = 0; /* OSYR (0009): its release goes elsewhere */
+ }
+ 
+ /*
+@@ -1669,6 +1689,8 @@ osyr_on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
  }
  
  /* Every change that can move the title: the page's title, its address, each step of a load */
@@ -82,7 +101,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  static void
  osyr_watch_view(WebKitWebView *view)
  {
-@@ -1812,6 +1830,568 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
+@@ -1817,6 +1839,539 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
      return false;
  }
  
@@ -93,13 +112,14 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 + *  - Paste (Ctrl+V, Ctrl+Shift+V, Shift+Insert in the view on show, from the compositor's key events: a page cannot
 + *    send them): the desktop's clipboard is read then and given to the page by the web extension (falken-browser-ext)
 + *    as a paste event (the text, or a PNG picture as a file; text not taken by the page is typed in). The key itself
-+ *    is not sent. The pasteboard never holds the desktop's clipboard, so no script reads it without the person's
-+ *    paste. Only when the focus is in a frame of another site (the extension cannot reach it) the engine pastes it
-+ *    from the pasteboard, for 2 seconds, and only text all in Latin-1 (WebKit reads it so).
++ *    is not sent. The extension gives it in the frame that has the focus, of any site. The pasteboard never holds
++ *    the desktop's clipboard, so no script reads it without the person's paste. One paste at a time: the key's
++ *    repeats, and a press while the last paste is on its way, are dropped.
 + *  - Copy: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert or a mouse button in the
 + *    view; what the page writes into it within a second after (its copy, a "copy" button's script with the
 + *    Clipboard API or execCommand) becomes the desktop's clipboard (text/plain, and text/html when the page gave
-+ *    it). Nothing written at another moment goes out.
++ *    it). Nothing written at another moment goes out. A program that asks for it and does not read it is given
++ *    up after 10 seconds.
 + * Limits: text 4 MiB, an image 16 MiB, UTF-8 only. The engine's log says what happened in fixed words: never the
 + * content.
 + */
@@ -114,9 +134,9 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +    struct wl_data_offer  *dnd;    /* an offer of a drag over the window: not used, destroyed at its end */
 +    struct wl_data_source *source; /* ours, while the desktop's selection is what the page copied */
 +    GBytes                *own_text, *own_html;
-+    guint                  clear_id, watch_id;
++    guint                  watch_id;
 +    int                    watch_left;
-+    bool                   pasted; /* the pasteboard holds the desktop's text for a paste */
++    bool                   paste_busy; /* a paste sent to the page, its answer not back yet */
 +} osyr_clip;
 +
 +static bool
@@ -273,18 +293,18 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +        wpe_pasteboard_string_free(&str);
 +        return NULL;
 +    }
++#ifdef OSYR_TEST_POISON_BYTES
++    /* (tests only, tests/cog_basics_engine.py: the bytes are followed by others, never a nul, so a use of them as a C
++     * string shows) */
++    guint8 *buf = g_malloc(str.length + 16);
++    memcpy(buf, str.data, str.length);
++    memset(buf + str.length, 0xff, 16);
++    GBytes *out = g_bytes_new_with_free_func(buf, str.length, g_free, buf);
++#else
 +    GBytes *out = g_bytes_new(str.data, str.length);
++#endif
 +    wpe_pasteboard_string_free(&str);
 +    return out;
-+}
-+
-+static gboolean
-+osyr_clip_clear_now(gpointer data)
-+{
-+    osyr_clip.clear_id = 0;
-+    osyr_clip.pasted = false;
-+    osyr_clip_pasteboard_set(NULL, NULL);
-+    return G_SOURCE_REMOVE;
 +}
 +
 +/* The desktop's selection in this type, read now: at most max bytes in timeout_ms (another program writes it) */
@@ -338,96 +358,48 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +    return g_byte_array_free_to_bytes(buf);
 +}
 +
-+/* A paste given to the page: the web extension answers "done", or "elsewhere" when the focus is in a frame of
-+ * another site, which it cannot reach. Then the engine pastes it itself, from the pasteboard: WebKit 2.50 reads that
-+ * as Latin-1 (PlatformPasteboardLibWPE's readString), so only text whose letters are all in Latin-1 goes that way. */
-+struct osyr_paste {
-+    WebKitWebView                  *view;
-+    GBytes                         *text; /* NULL for an image */
-+    struct wpe_input_keyboard_event key;
-+};
-+
-+static void
-+osyr_paste_free(struct osyr_paste *p)
-+{
-+    g_clear_object(&p->view);
-+    g_clear_pointer(&p->text, g_bytes_unref);
-+    g_free(p);
-+}
-+
++/* A paste given to the page through the web extension, which gives it to the focused element of the frame that has
++ * the focus (any frame of the page, of any site: its isolated world is in each one). Its answer, "done" or not, is
++ * only said in the log: nothing is pasted any other way (the pasteboard never holds the desktop's clipboard). */
 +static void
 +osyr_paste_replied(GObject *source, GAsyncResult *result, gpointer data)
 +{
-+    struct osyr_paste *p = data;
-+    g_autoptr(GError) error = NULL;
++    const char *what = GPOINTER_TO_INT(data) ? "text" : "an image";
 +    g_autoptr(WebKitUserMessage) reply =
-+        webkit_web_view_send_message_to_page_finish(WEBKIT_WEB_VIEW(source), result, &error);
++        webkit_web_view_send_message_to_page_finish(WEBKIT_WEB_VIEW(source), result, NULL);
 +    const char *said = reply ? webkit_user_message_get_name(reply) : NULL;
-+    const char *what = p->text ? "text" : "an image";
-+    if (!g_strcmp0(said, "done")) {
++    osyr_clip.paste_busy = false;
++    if (!g_strcmp0(said, "done"))
 +        g_message("Clipboard: %s pasted into the page", what);
-+    } else if (!g_strcmp0(said, "elsewhere") && p->text && p->view == osyr_view_on_show()) {
-+        gsize len = 0;
-+        const char *d = g_bytes_get_data(p->text, &len);
-+        /* (by hand: no iconv needed) */
-+        g_autofree char *latin1 = g_malloc(len + 1);
-+        gsize            n = 0;
-+        for (const char *c = d; latin1 && c < d + len; c = g_utf8_next_char(c)) {
-+            gunichar u = g_utf8_get_char(c);
-+            if (u > 0xff)
-+                g_clear_pointer(&latin1, g_free);
-+            else
-+                latin1[n++] = (char) u;
-+        }
-+        len = n;
-+        if (!latin1) {
-+            g_message("Clipboard: text not pasted: the focus is in a frame of another site, and the text has "
-+                      "letters the engine cannot paste there");
-+        } else {
-+            g_autoptr(GBytes) bytes = g_bytes_new(latin1, len);
-+            osyr_clip_pasteboard_set(bytes, NULL);
-+            osyr_clip.pasted = true;
-+            g_clear_handle_id(&osyr_clip.clear_id, g_source_remove);
-+            osyr_clip.clear_id = g_timeout_add(2000, osyr_clip_clear_now, NULL);
-+            struct wpe_input_keyboard_event up = p->key;
-+            up.pressed = false;
-+            wpe_view_backend_dispatch_keyboard_event(wpe_view_data.backend, &p->key);
-+            wpe_view_backend_dispatch_keyboard_event(wpe_view_data.backend, &up);
-+            g_message("Clipboard: text pasted into a frame of another site, by the engine");
-+        }
-+    } else {
++    else if (!g_strcmp0(said, "nowhere"))
++        g_message("Clipboard: %s not pasted: no place in the page has the focus", what);
++    else
 +        g_message("Clipboard: %s not pasted: the page did not take it", what);
-+    }
-+    osyr_paste_free(p);
 +}
 +
 +static void
-+osyr_paste_send(WebKitWebView *view, const char *name, GVariant *param, GBytes *text,
-+                const struct wpe_input_keyboard_event *key)
++osyr_paste_send(WebKitWebView *view, const char *name, GVariant *param, bool text)
 +{
-+    struct osyr_paste *p = g_new0(struct osyr_paste, 1);
-+    p->view = g_object_ref(view);
-+    p->text = text ? g_bytes_ref(text) : NULL;
-+    p->key = *key;
-+    webkit_web_view_send_message_to_page(view, webkit_user_message_new(name, param), NULL, osyr_paste_replied, p);
++    osyr_clip.paste_busy = true; /* (one at a time: a paste key meanwhile is dropped) */
++    webkit_web_view_send_message_to_page(view, webkit_user_message_new(name, param), NULL, osyr_paste_replied,
++                                         GINT_TO_POINTER(text));
 +}
 +
 +/* Before a paste key reaches the page: the desktop's clipboard goes to the page through the web extension (never
 + * through the pasteboard, which a script could read), and the key itself is not sent: true. */
 +static bool
-+osyr_clip_before_paste(const struct wpe_input_keyboard_event *key)
++osyr_clip_before_paste(void)
 +{
 +    WebKitWebView *view = osyr_view_on_show();
-+    g_clear_handle_id(&osyr_clip.clear_id, g_source_remove);
-+    osyr_clip.pasted = false;
-+    osyr_clip_pasteboard_set(NULL, NULL);
 +    if (!view)
 +        return false;
 +    if (osyr_clip.source && osyr_clip.own_text) {
 +        /* (the desktop's clipboard is what a page of this tab copied: the same text, without asking the compositor) */
-+        gsize len = 0;
-+        const char *d = g_bytes_get_data(osyr_clip.own_text, &len);
-+        osyr_paste_send(view, "osyr-paste-text", g_variant_new_string(d), osyr_clip.own_text, key);
++        /* (the bytes have no nul after them: a string of exactly their length; validated as UTF-8 when kept) */
++        gsize            len = 0;
++        const char      *d = g_bytes_get_data(osyr_clip.own_text, &len);
++        g_autofree char *str = g_strndup(d, len);
++        osyr_paste_send(view, "osyr-paste-text", g_variant_new_string(str), true);
 +        return true;
 +    }
 +    if (!osyr_clip.offer) {
@@ -452,7 +424,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +        }
 +        /* (a string for the message: the bytes and an end; validated above, no nul inside) */
 +        g_autofree char *str = g_strndup(d, len);
-+        osyr_paste_send(view, "osyr-paste-text", g_variant_new_string(str), text, key);
++        osyr_paste_send(view, "osyr-paste-text", g_variant_new_string(str), true);
 +        return true;
 +    }
 +    if (osyr_clip_offers(osyr_clip.offer, "image/png")) {
@@ -465,7 +437,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +            return true;
 +        }
 +        osyr_paste_send(view, "osyr-paste-image", g_variant_new_from_bytes(G_VARIANT_TYPE_BYTESTRING, png, TRUE),
-+                        NULL, key);
++                        false);
 +        return true;
 +    }
 +    g_message("Clipboard: nothing the page can take (no text, no PNG picture)");
@@ -477,7 +449,18 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +    GBytes *data;
 +    gsize   done;
 +    int     fd;
++    guint   io_id, timeout_id;
 +};
++
++static void
++osyr_clip_send_end(struct osyr_clip_send *s)
++{
++    g_clear_handle_id(&s->io_id, g_source_remove);
++    g_clear_handle_id(&s->timeout_id, g_source_remove);
++    close(s->fd);
++    g_bytes_unref(s->data);
++    g_free(s);
++}
 +
 +static gboolean
 +osyr_clip_send_some(gint fd, GIOCondition cond, gpointer user_data)
@@ -489,13 +472,21 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +        ssize_t w = write(fd, d + s->done, len - s->done);
 +        if (w > 0)
 +            s->done += (gsize) w;
-+        if (w > 0 || errno == EAGAIN || errno == EINTR)
-+            if (s->done < len)
-+                return G_SOURCE_CONTINUE;
++        if ((w > 0 && s->done < len) || (w < 0 && (errno == EAGAIN || errno == EINTR)))
++            return G_SOURCE_CONTINUE;
 +    }
-+    close(fd);
-+    g_bytes_unref(s->data);
-+    g_free(s);
++    s->io_id = 0; /* (removed by returning) */
++    osyr_clip_send_end(s);
++    return G_SOURCE_REMOVE;
++}
++
++/* A program that asked for the clipboard and does not read it: given up after 10 seconds, its pipe closed */
++static gboolean
++osyr_clip_send_give_up(gpointer user_data)
++{
++    struct osyr_clip_send *s = user_data;
++    s->timeout_id = 0;
++    osyr_clip_send_end(s);
 +    return G_SOURCE_REMOVE;
 +}
 +
@@ -511,7 +502,8 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +    struct osyr_clip_send *s = g_new0(struct osyr_clip_send, 1);
 +    s->data = g_bytes_ref(what);
 +    s->fd = fd;
-+    g_unix_fd_add(fd, G_IO_OUT | G_IO_ERR | G_IO_HUP, osyr_clip_send_some, s);
++    s->io_id = g_unix_fd_add(fd, G_IO_OUT | G_IO_ERR | G_IO_HUP, osyr_clip_send_some, s);
++    s->timeout_id = g_timeout_add_seconds(10, osyr_clip_send_give_up, s);
 +}
 +
 +static void
@@ -574,7 +566,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +osyr_clip_watch_tick(gpointer data)
 +{
 +    g_autoptr(GBytes) text = osyr_clip_pasteboard_get(OSYR_CLIP_PLAIN);
-+    if (text && !osyr_clip.pasted) {
++    if (text) {
 +        g_autoptr(GBytes) html = osyr_clip_pasteboard_get("text/html");
 +        osyr_clip_pasteboard_set(NULL, NULL);
 +        osyr_clip.watch_id = 0;
@@ -591,9 +583,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +static void
 +osyr_clip_gesture_start(void)
 +{
-+    g_clear_handle_id(&osyr_clip.clear_id, g_source_remove);
 +    g_clear_handle_id(&osyr_clip.watch_id, g_source_remove);
-+    osyr_clip.pasted = false;
 +    osyr_clip_pasteboard_set(NULL, NULL);
 +}
 +
@@ -651,17 +641,26 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  static void
  handle_key_event(CogWlPlatform *self, uint32_t key, uint32_t state, uint32_t time)
  {
-@@ -1836,7 +2416,28 @@ handle_key_event(CogWlPlatform *self, uint32_t key, uint32_t state, uint32_t tim
+@@ -1841,7 +2396,37 @@ handle_key_event(CogWlPlatform *self, uint32_t key, uint32_t state, uint32_t tim
  
      struct wpe_input_keyboard_event event = {time, keysym, key, state == true, xkb_data.modifiers};
  
 +    /* OSYR (0009): the desktop's clipboard for a paste key, and the page's copy for a copy key */
++    if (state != WL_KEYBOARD_KEY_STATE_PRESSED && key == osyr_paste_key)
++        osyr_paste_key = 0;
 +    bool        copy = false;
 +    const char *command = NULL;
 +    if (state == WL_KEYBOARD_KEY_STATE_PRESSED && osyr_clip_on_show_is_browser()) {
-+        if (osyr_clip_is_paste(keysym, xkb_data.modifiers) && osyr_clip_before_paste(&event)) {
-+            osyr_note_typed(keysym, unicode); /* (a paste keeps the tab awake, as before) */
-+            return;
++        if (osyr_clip_is_paste(keysym, xkb_data.modifiers)) {
++            /* (one paste per press: the key's repeats, and a press while the last paste is on its way, are dropped;
++             * reading a slow program's clipboard holds this loop up to 1 s for text, 3 s for a picture) */
++            bool dropped = osyr_paste_key == key || osyr_clip.paste_busy;
++            if (dropped || osyr_clip_before_paste()) {
++                if (!dropped)
++                    osyr_paste_key = key;
++                osyr_note_typed(keysym, unicode); /* (a paste keeps the tab awake, as before) */
++                return;
++            }
 +        }
 +        copy = osyr_clip_is_copy(keysym, xkb_data.modifiers);
 +        if (copy)
@@ -680,7 +679,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
      /* OSYR (0005): a key typed into the page keeps the tab awake until its next load (BROWSER-PLAN 14.12) */
      if (state == WL_KEYBOARD_KEY_STATE_PRESSED)
          osyr_note_typed(keysym, unicode);
-@@ -2174,6 +2775,7 @@ seat_on_capabilities (void* data, struct wl_seat* seat, uint32_t capabilities)
+@@ -2179,6 +2764,7 @@ seat_on_capabilities (void* data, struct wl_seat* seat, uint32_t capabilities)
      }
  
      g_debug ("Done enumerating seat capabilities.");
@@ -688,7 +687,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  }
  
  #ifdef WL_SEAT_NAME_SINCE_VERSION
-@@ -2709,6 +3311,7 @@ init_wayland (GError **error)
+@@ -2714,6 +3300,7 @@ init_wayland (GError **error)
                                &registry_listener,
                                NULL);
      wl_display_roundtrip (wl_data.display);

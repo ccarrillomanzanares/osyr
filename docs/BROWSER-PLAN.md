@@ -770,14 +770,22 @@ deliberate differences).
   "not loaded". Log line: `sleep: slot <id> (t<N>) asleep, memory short: <s> s since on show; memory available <MB> MB,
   swap free <MB> MB, pressure <x> %; kept awake: <reason> <count>, ...` (or `by hand`): never an address or a title.
 - **What is lost** (everything that lived only in that cog process): the scroll position and form fields not
-  sent (a tab typed into is kept awake), `sessionStorage`, a page reached by POST (it loads its address again by
-  GET), the back and forward history of the tab, session cookies (each tab is its own cog process with the shared
+  sent (a tab with work not sent is kept awake: a key typed, and since the review of 0008 to 0010 also a box ticked,
+  a choice made, a slider moved or text typed in any frame, a trusted `input` or `change` event the web extension
+  tells cog once per document as `osyr-form-touched`, a file given to the page, a field the assistant wrote or the
+  vault filled; all "typed" until the tab's next page), `sessionStorage`, a page reached by POST (a form's result
+  page comes back as a GET of its address: the form is not sent again, and the page may show something else or an
+  error), the back and forward history of the tab, session cookies (each tab is its own cog process with the shared
   `cookies.sqlite`: persistent cookies stay, a session cookie goes, so a site may ask to sign in again), a page's
   running scripts and connections. The certificate yes is never lost by sleep (kept awake). help.md says it plainly.
 - **The person**: `falken-tabs sleep off|on|status` (remembered in `~/.config/falken/browser-sleep.conf`, read by the
   bar and by `falken-tabs`; on by default). By hand: the **right button held** on a tab (600 ms or more; a shorter one
   pins or unpins, now at the release) runs `falken-tabs sleep --tab <N>`: any open tab but the one on show, even one
-  playing sound (the person chose it). No key: none needed.
+  playing sound or using a certificate (the person chose it; nothing of theirs is lost), but never one whose keep
+  line says `typed` or `popup` (work not sent, a page's own window): refused with a notice that says why
+  (`KEPT_AWAKE`). No key: none needed. Not known to cog: a form being sent or a file being uploaded right now (WebKit
+  tells nothing of a request in flight); a form sent by a key or a click ends in a new page, and the "typed" mark
+  lasts until that page commits.
 - **The assistant**: its list of tabs is the running engines' (`tabs.json`), so a sleeping tab is no longer a tab
   for it and the numbering ("the second tab") counts only the others. Auto never puts its current tab to sleep; if
   the person does (by hand), its current tab becomes the tab on show, and its next numbered action (item, fill,
@@ -827,14 +835,20 @@ the rest of the desktop did nothing, and a page's "choose a file" button did not
   cog reads the desktop's selection (text as UTF-8 up to 4 MiB within a second, else `image/png` up to 16 MiB within
   3 seconds, its signature checked) and sends it to the web extension as a user message; the extension gives the
   focused element a `paste` event carrying it (a DataTransfer: the text, or the picture as `pasted-image.png`, a
-  File) and types the text the page did not take (`insertText`). The key does not reach the page. With the focus
-  in a frame of another site, which the extension's isolated world cannot reach, the engine pastes the text itself
-  from the pasteboard (2 seconds, Latin-1 text only; other text is refused, said in the log).
+  File) and types the text the page did not take (`insertText`). The key does not reach the page. The extension's
+  isolated world is set up in every frame of the page, of any site; the paste goes to the frame whose document has
+  the focus and whose focused element is no frame (none: nothing is pasted, said in the log). One paste at a time:
+  the key's repeats and a press while the last paste is on its way are dropped (reading a slow program's clipboard
+  holds cog's loop up to 1 s, 3 s for a picture). The review of 20 Dec 2026 removed the earlier way for a frame of
+  another site (the engine pasting Latin-1 text from the pasteboard for 2 seconds): the pasteboard never holds the
+  desktop's clipboard now. It also found the tab's own copy pasted back as a C string from bytes with no nul after
+  them (a read past their end): now a string of exactly their length.
   *Copy*: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert or a mouse button in the
   view; what the page writes into it in the next second (its copy, a button's Clipboard API `writeText` or
   `execCommand('copy')`) becomes the desktop's selection (`text/plain;charset=utf-8`, `text/plain`, `UTF8_STRING`,
   `TEXT`, `STRING`, and `text/html` when the page gave it), the pasteboard emptied again; cog serves it without
-  blocking and pastes its own copy back without asking the compositor.
+  blocking (a program that asks and never reads is given up after 10 seconds, its pipe closed) and pastes its own
+  copy back without asking the compositor.
   *Not done*: a page's `navigator.clipboard.readText()` gets nothing (WPE's legacy API denies it, and the pasteboard
   is empty: a page reads the clipboard only from the person's paste); copying an image out of a page (WebKit 2.50's
   libwpe pasteboard writes no image); the paste event the extension makes is not `isTrusted` (a site that checks it
@@ -847,25 +861,32 @@ the rest of the desktop did nothing, and a page's "choose a file" button did not
   MIME types when made of plain characters). The picker is a wmenu list in the person's look (`osyr-menu`): the home,
   with Downloads, Documents, Pictures/Screenshots and Pictures first, and the person's USB disks; type to filter;
   folders as `name/`, `../` back up; the page's types first (a hint, not a filter); each file confirmed with its full
-  path ("Send this file to the page"); with `--multiple` chosen files are marked `* ` and "Send the N chosen files"
-  ends; Esc sends nothing. Never offered: names starting with a dot (and anything under such a folder), what zones.py
+  path ("Send this file to the page"); with `--multiple` chosen files are marked `* `, the others two spaces (a name
+  never starts with a space, so a file named like a mark or like the send line is only that file) and "Send the N
+  chosen files" ends; Esc sends nothing. Never offered: names starting with a dot (and anything under such a folder), what zones.py
   `hidden()` names, a link whose target is not offered, names with control characters. It prints the confirmed
   paths nul-ended; cog takes only absolute paths of regular files, at most 100, or cancels. The shell refuses
-  `osyr-file-pick` to the assistant (USER_ONLY).
+  `osyr-file-pick` to the assistant (USER_ONLY), named anywhere in the line (`python3 /usr/bin/osyr-file-pick`,
+  `swaymsg exec`, `sh -c`, a glob).
 - **Logs** (cog's stderr, `browser-engine.err`, fixed words): `Clipboard: text pasted into the page`, `... an image
   pasted into the page`, `... text copied from the page`, `... nothing to paste`, `... text not pasted: <why>` (too
-  big, not UTF-8, not given in time, a frame of another site), `Files: the picker opened for the page`, `Files: <N>
+  big, not UTF-8, not given in time), `... not pasted: no place in the page has the focus`, `Files: the picker
+  opened for the page`, `Files: <N>
   chosen by the person, given to the page`, `Files: the person chose none`, `Files: the picker's answer was not
   taken`. Never clipboard content, a file name or a path.
 - **Security**: docs/SECURITY.md, "The browser's clipboard, selection and file chooser".
 - **Tests.** `tests/cog_basics_engine.py` (the real patched cog and web extension on a headless sway in bubblewrap,
   with a virtual pointer, wtype, wl-copy and wl-paste: drag, double and triple click, Shift+click, Ctrl+A, Ctrl+C on
   a page's text, paste in and copy out (UTF-8), a button's writeText and execCommand copy, a PNG pasted as a file, a
-  page polling `readText()` while a `--sensitive` secret is on the clipboard, a frame of another site, a script's
+  page polling `readText()` while a `--sensitive` secret is on the clipboard, the tab's own copy pasted back exactly
+  (its bytes followed by poisoned ones in that build), Ctrl+V held down pasting once, a frame of another site (any
+  text), a box ticked and a file given keeping the tab awake, a script's
   `click()` on a file button opening nothing, one file and two through the real picker with a stand-in menu, read by
   the page and sent by its form, Esc, the logs' words); `tests/browser_cases.py` (the patches' rules, the picker with
   a stand-in menu over a made-up home: the order, hidden and dot places, links, typed paths, Back, Esc, several
-  files, the types first); `tests/shellguard_cases.py` (osyr-file-pick refused). vm checks `[browser-bar]`
+  files, the types first, names that look like a mark or the send line); `tests/shellguard_cases.py`
+  (osyr-file-pick refused by any road); `tests/browser_strip_cases.py` (the hand sleep refusing a tab typed into or
+  with a page's window). vm checks `[browser-bar]`
   `basics-select-drag`, `basics-clipboard-in-out`, `basics-file-chooser` (the image, with WebKit's sandbox on).
 - **What only a real laptop shows**: a real touchpad's drag and double tap, the person's own clipboard programs
   (foot, the vault's copy), a screenshot pasted into Telegram Web or a mail, and the picker's feel.

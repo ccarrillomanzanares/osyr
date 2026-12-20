@@ -17,12 +17,17 @@
  *
  * A paste (cog's patch 0009): when the person presses Ctrl+V in the tab on show, cog reads the desktop's clipboard
  * and sends it here as a WebKit user message, "osyr-paste-text" (UTF-8) or "osyr-paste-image" (a PNG picture); only
- * cog can send those (a page cannot). The focused element of the main frame (or of a frame of the same origin in
- * it) gets a "paste" event carrying it (a DataTransfer: the text, or the picture as a file); when the page does not
- * take it, text is typed in as an edit (insertText). The answer says "done", or "elsewhere" when the focus is in a
- * frame of another origin, which this world cannot reach: cog then gives the paste to the engine itself.
+ * cog can send those (a page cannot). The focused element of the frame that has the focus, of any site (this world
+ * is in every frame of the page, see focused_frame), gets a "paste" event carrying it (a DataTransfer: the text, or
+ * the picture as a file); when the page does not take it, text is typed in as an edit (insertText). The answer says
+ * "done", or "nowhere" when no frame has the focus: nothing is pasted any other way.
  * "osyr-key-command" (after the person's Ctrl+C or Ctrl+A): whether the engine should copy or select all itself
- * (KEY_COMMAND_JS below).
+ * (KEY_COMMAND_JS below), asked in that same frame.
+ *
+ * Work not sent (cog's sleeping tabs, BROWSER-PLAN 14.12): a trusted "input" or "change" event in any frame (a box
+ * ticked, a choice in a list, a slider, a file chosen, text typed), and a field the assistant wrote or the vault
+ * filled (reader.js), send "osyr-form-touched" to cog, once per document: cog marks the tab "typed", kept awake until
+ * its next page.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -47,6 +52,7 @@
 typedef struct {
     WebKitWebPage *page;  /* weak */
     WebKitFrame *frame;   /* weak: the page's main frame, as its last document set it up */
+    GPtrArray *frames;    /* GWeakRef *: every frame of the page this world was set up in (the main one too) */
     guint64 id;
     GSocketConnection *connection;
     GDataInputStream *in;
@@ -130,28 +136,110 @@ static const char KEY_COMMAND_JS[] =
     "  return 'do';\n"
     "})";
 
+/* Work not sent in this document: the person's own input or change (a trusted event: a page's script cannot make
+ * one), told once */
+static const char FORM_WATCH_JS[] =
+    "(function () {\n"
+    "  const told = globalThis.__osyrTouched;\n"
+    "  let said = false;\n"
+    "  const touched = function (e) {\n"
+    "    if (said || !e.isTrusted || typeof told !== 'function') return;\n"
+    "    said = true;\n"
+    "    told();\n"
+    "  };\n"
+    "  window.addEventListener('input', touched, true);\n"
+    "  window.addEventListener('change', touched, true);\n"
+    "})();";
+
+/* __osyrTouched() in this world: "osyr-form-touched" to cog (the page by its id: it may be gone) */
+static void js_touched(gpointer user_data)
+{
+    guint64 id = *(guint64 *) user_data;
+    GHashTableIter it;
+    gpointer key, value;
+    g_hash_table_iter_init(&it, s_pages);
+    while (g_hash_table_iter_next(&it, &key, &value)) {
+        PageSocket *ps = value;
+        if (ps->page && ps->id == id) {
+            webkit_web_page_send_message_to_view(ps->page, webkit_user_message_new("osyr-form-touched", NULL), NULL,
+                                                 NULL, NULL);
+            return;
+        }
+    }
+}
+
+static void remember_frame(PageSocket *ps, WebKitFrame *frame)
+{
+    for (guint i = ps->frames->len; i-- > 0;) {
+        g_autoptr(WebKitFrame) f = g_weak_ref_get(g_ptr_array_index(ps->frames, i));
+        if (f == frame)
+            return;
+        if (!f)
+            g_ptr_array_remove_index_fast(ps->frames, i); /* (a frame gone) */
+    }
+    GWeakRef *ref = g_new0(GWeakRef, 1);
+    g_weak_ref_init(ref, frame);
+    g_ptr_array_add(ps->frames, ref);
+}
+
+static void free_frame_ref(gpointer data)
+{
+    g_weak_ref_clear(data);
+    g_free(data);
+}
+
 static void on_window_object_cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *frame,
                                      gpointer user_data)
 {
     (void) world;
     (void) user_data;
-    if (!webkit_frame_is_main_frame(frame))
-        return;
     PageSocket *ps = g_hash_table_lookup(s_pages, page);
-    if (ps && ps->frame != frame) {
+    if (!ps)
+        return; /* (not a page of a tab: no link, no paste, nothing kept) */
+    remember_frame(ps, frame);
+    bool is_main = webkit_frame_is_main_frame(frame);
+    if (is_main && ps->frame != frame) {
         if (ps->frame)
             g_object_remove_weak_pointer(G_OBJECT(ps->frame), (gpointer *) &ps->frame);
         ps->frame = frame;
         g_object_add_weak_pointer(G_OBJECT(frame), (gpointer *) &ps->frame);
     }
-    JSCContext *ctx = reader_context(frame);
-    if (ctx) {
-        /* (the person's last key in this document, for a copy or select-all key: see on_user_message) */
-        g_autoptr(JSCValue) r = jsc_context_evaluate(ctx, KEY_WATCH_JS, -1);
+    g_autoptr(JSCContext) ctx = webkit_frame_get_js_context_for_script_world(frame, s_world);
+    if (!ctx)
+        return;
+    guint64 *id = g_new(guint64, 1);
+    *id = ps->id;
+    g_autoptr(JSCValue) fn = jsc_value_new_function(ctx, "__osyrTouched", G_CALLBACK(js_touched), id, g_free,
+                                                    G_TYPE_NONE, 0);
+    jsc_context_set_value(ctx, "__osyrTouched", fn);
+    /* (the person's last key in this document, for a copy or select-all key; and work not sent: see above) */
+    g_autoptr(JSCValue) r1 = jsc_context_evaluate(ctx, KEY_WATCH_JS, -1);
+    g_autoptr(JSCValue) r2 = jsc_context_evaluate(ctx, FORM_WATCH_JS, -1);
+    if (jsc_context_get_exception(ctx))
+        jsc_context_clear_exception(ctx);
+    if (is_main) {
+        g_autoptr(JSCContext) reader = reader_context(frame); /* (the reader: the main frame's alone) */
+    }
+}
+
+/* The frame that has the person's focus: its document has the focus and its focused element is no frame (a frame
+ * of any site: this world is in each). NULL when none says so. A new reference. */
+static WebKitFrame *focused_frame(PageSocket *ps)
+{
+    static const char FOCUS_JS[] =
+        "document.hasFocus() && !(document.activeElement && /^(IFRAME|FRAME)$/.test(document.activeElement.tagName))";
+    for (guint i = 0; ps && i < ps->frames->len; i++) {
+        g_autoptr(WebKitFrame) f = g_weak_ref_get(g_ptr_array_index(ps->frames, i));
+        g_autoptr(JSCContext) ctx = f ? webkit_frame_get_js_context_for_script_world(f, s_world) : NULL;
+        if (!ctx)
+            continue;
+        g_autoptr(JSCValue) yes = jsc_context_evaluate(ctx, FOCUS_JS, -1);
         if (jsc_context_get_exception(ctx))
             jsc_context_clear_exception(ctx);
-        g_object_unref(ctx);
+        else if (yes && jsc_value_to_boolean(yes))
+            return g_steal_pointer(&f);
     }
+    return NULL;
 }
 
 static char *error_line(const char *code, const char *hint)
@@ -307,6 +395,7 @@ static void link_later(PageSocket *ps)
 
 static void page_socket_free(PageSocket *ps)
 {
+    g_ptr_array_unref(ps->frames);
     if (ps->frame)
         g_object_remove_weak_pointer(G_OBJECT(ps->frame), (gpointer *) &ps->frame);
     if (ps->retry)
@@ -360,8 +449,12 @@ static gboolean on_user_message(WebKitWebPage *page, WebKitUserMessage *message,
         return FALSE;
     GVariant *param = webkit_user_message_get_parameters(message);
     const char *said = "refused";
-    WebKitFrame *frame = ps ? ps->frame : NULL; /* (the main frame, as its last document set it up) */
-    JSCContext *ctx = frame ? webkit_frame_get_js_context_for_script_world(frame, s_world) : NULL;
+    /* (the frame that has the focus; else the main frame, whose script finds a frame of the same site in it, and
+     * answers 'elsewhere' for one of another site: none had the focus, nothing is pasted) */
+    g_autoptr(WebKitFrame) frame = focused_frame(ps);
+    if (!frame && ps && ps->frame)
+        frame = g_object_ref(ps->frame);
+    g_autoptr(JSCContext) ctx = frame ? webkit_frame_get_js_context_for_script_world(frame, s_world) : NULL;
     if (ctx && param && key && g_variant_is_of_type(param, G_VARIANT_TYPE_STRING)) {
         const char *cmd = g_variant_get_string(param, NULL);
         said = "skip";
@@ -379,7 +472,7 @@ static gboolean on_user_message(WebKitWebPage *page, WebKitUserMessage *message,
             g_autoptr(JSCValue) out = fn ? jsc_value_function_call(fn, G_TYPE_STRING, "text", G_TYPE_STRING, s,
                                                                    G_TYPE_NONE) : NULL;
             g_autofree char *got = out && jsc_value_is_string(out) ? jsc_value_to_string(out) : NULL;
-            said = !g_strcmp0(got, "elsewhere") ? "elsewhere" : got ? "done" : "refused";
+            said = !g_strcmp0(got, "elsewhere") ? "nowhere" : got ? "done" : "refused";
         }
     } else if (ctx && param && image && g_variant_is_of_type(param, G_VARIANT_TYPE_BYTESTRING)) {
         GBytes *png = g_variant_get_data_as_bytes(param);
@@ -398,7 +491,7 @@ static gboolean on_user_message(WebKitWebPage *page, WebKitUserMessage *message,
             g_autoptr(JSCValue) out = fn && buf ? jsc_value_function_call(fn, G_TYPE_STRING, "image", JSC_TYPE_VALUE,
                                                                           buf, G_TYPE_NONE) : NULL;
             g_autofree char *got = out && jsc_value_is_string(out) ? jsc_value_to_string(out) : NULL;
-            said = !g_strcmp0(got, "elsewhere") ? "elsewhere" : got ? "done" : "refused";
+            said = !g_strcmp0(got, "elsewhere") ? "nowhere" : got ? "done" : "refused";
         }
         g_bytes_unref(png);
     }
@@ -418,6 +511,7 @@ static void on_page_created(WebKitWebProcessExtension *extension, WebKitWebPage 
     ps->page = page;
     ps->id = webkit_web_page_get_id(page);
     ps->wait_ms = RETRY_FIRST_MS;
+    ps->frames = g_ptr_array_new_with_free_func(free_frame_ref);
     g_hash_table_insert(s_pages, page, ps);
     g_object_weak_ref(G_OBJECT(page), on_page_gone, ps);
     g_signal_connect(page, "user-message-received", G_CALLBACK(on_user_message), ps);

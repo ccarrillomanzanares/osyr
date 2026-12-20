@@ -15,7 +15,18 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0007.
 ---
 --- a/platform/wayland/cog-platform-wl.c
 +++ b/platform/wayland/cog-platform-wl.c
-@@ -907,6 +907,10 @@ pointer_on_enter(void *data,
+@@ -897,6 +897,10 @@ registry_global (void               *data,
+     g_debug("%s '%s' interface obtained from the Wayland registry.", interface_used ? "Using" : "Ignoring", interface);
+ }
+ 
++/* OSYR (0008): the pointer's buttons held now (wpe_input_pointer_modifier_button1 to 3), cleared when the pointer
++ * enters or leaves the window: a button held elsewhere, or a release the window never saw, is no drag */
++static uint32_t osyr_buttons_held;
++
+ static void
+ pointer_on_enter(void *data,
+                  struct wl_pointer *pointer,
+@@ -907,6 +911,11 @@ pointer_on_enter(void *data,
  {
      wl_data.event_serial = serial;
      wl_data.pointer.surface = surface;
@@ -23,18 +34,21 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0007.
 +     * pointer that has not moved since (another tab, a page's window) took its first click at a stale place. */
 +    wl_data.pointer.x = wl_fixed_to_int(fixed_x);
 +    wl_data.pointer.y = wl_fixed_to_int(fixed_y);
++    osyr_buttons_held = 0; /* (a button held elsewhere is not a drag here) */
  
  #ifdef COG_USE_WAYLAND_CURSOR
      if (wl_data.cursor_left_ptr) {
-@@ -941,27 +945,32 @@ pointer_on_leave(void *data, struct wl_pointer *pointer, uint32_t serial, struct
+@@ -939,29 +948,34 @@ pointer_on_leave(void *data, struct wl_pointer *pointer, uint32_t serial, struct
+ {
+     wl_data.event_serial = serial;
      wl_data.pointer.surface = NULL;
++    osyr_buttons_held = 0; /* OSYR (0008) */
  }
  
 +/* OSYR (0008): the buttons held now, as WebKit reads them in a pointer event's modifiers (a motion with the left button
 + * held is a drag: text selection), with the keyboard's modifiers (Shift+click extends a selection). Upstream compared
 + * the button number after it was made 1, 2 or 3 with BTN_LEFT, BTN_RIGHT and BTN_MIDDLE: no motion ever had a button
-+ * held, so text could not be selected by dragging. */
-+static uint32_t osyr_buttons_held;
++ * held, so text could not be selected by dragging. (osyr_buttons_held is above pointer_on_enter.) */
 +
  static uint32_t
 -button_modifier(void)
@@ -71,7 +85,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0007.
  static void
  pointer_on_motion(void *data, struct wl_pointer *pointer, uint32_t time, wl_fixed_t fixed_x, wl_fixed_t fixed_y)
  {
-@@ -996,6 +1005,10 @@ pointer_on_button(void *data,
+@@ -996,6 +1010,10 @@ pointer_on_button(void *data,
  
      wl_data.pointer.button = button;
      wl_data.pointer.state = state;
