@@ -1801,7 +1801,8 @@ kill $FTBS 2>/dev/null
 # --- [browser-bar] The browser's own tab bar (falken-tabbar, BROWSER-PLAN section 14, 20 Dec 2026) -----------------
 # A layer-shell bar over workspace 2 when the browser has a tab: one tab on show, the others in the scratchpad. Keys
 # (Super+Left/Right, cog's Ctrl+Tab), a click, the address line (Super+Shift+O), cog's file for the bar (patch 0005),
-# the assistant on the tab on show, a close, the bar started again. Every wait is bounded.
+# the assistant on the tab on show, a close, the bar started again; the strip (pin, a tab not loaded, a click that
+# loads it, unpin, a damaged file). Every wait is bounded.
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 cat > /tmp/fbbar-server.py <<'PY'
 import http.server
@@ -1902,7 +1903,44 @@ fbbp=$(pgrep -f '^falken-tabbar --bar' | head -1)
 i=0; while [ $i -lt 20 ] && ! pgrep -f '^falken-tabbar --bar' | grep -vqx "$fbbp"; do sleep 0.5; i=$((i+1)); done
 pgrep -f '^falken-tabbar --bar' | grep -vqx "$fbbp" && [ "$(fbbshown)" = "Bar two" ] && grep -q 'started again' "$fbberr" \
     && pass bar-restarted || fail bar-restarted "$(pgrep -af falken-tabbar) $(tail -3 "$fbberr" 2>&1)"
+# The strip (BROWSER-PLAN 14.9): Super+Shift+P pins the tab on show with its committed address; the assistant's tabs
+# do not change; falken-tabs refuses the assistant; a pinned tab that closes stays, not loaded (no engine), and a
+# click loads it; a right click unpins; a damaged strip.json is set aside and the bar goes on
+fbbstrip=${XDG_DATA_HOME:-$HOME/.local/share}/falken/browser/strip.json
+fbbslots() { python3 -c 'import json,sys; print(json.dumps([(s["pin"], s["address"], "tab" in s) for s in json.load(open(sys.argv[1]))["slots"]]))' "$fbbstrip" 2>&1; }
+wtype -M logo -M shift -k p -m shift -m logo
+fbbwait 20 '[[true, "http://127.0.0.1:8805/two", true]' fbbslots && [ "$(stat -c %a "$fbbstrip")" = 600 ] \
+    && [ "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 1 ] && falken-tabs list | grep -q pinned \
+    && pass bar-pin-key || fail bar-pin-key "$(fbbslots) $(ls -la "$fbbstrip" 2>&1)"
+OSYR_CHAT_SESSION=x falken-tabs list >/dev/null 2>&1; fbbrc=$?
+[ "$fbbrc" = 3 ] && ! osyr browser --help 2>&1 | grep -q -e falken-tabs -e strip && pass bar-strip-person-only \
+    || fail bar-strip-person-only "exit $fbbrc"
+timeout 120 osyr browser open http://127.0.0.1:8805/three --new-tab --json >/dev/null 2>&1
+fbbwait 20 "Bar three" fbbshown
+timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1
+fbbwait 20 '[[true, "http://127.0.0.1:8805/two", false], [false, "http://127.0.0.1:8805/three", true]]' fbbslots \
+    && [ "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 1 ] && [ "$(pgrep -cx cog)" = 1 ] \
+    && pass bar-pinned-closed-not-loaded || fail bar-pinned-closed-not-loaded "$(fbbslots) $(pgrep -ax cog)"
+# (the pinned tab not loaded is its tile alone, at the left of the bar)
+swaymsg "seat - cursor set $((fbbx - 6)) $(( $(fbby 2) - 4 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
+swaymsg 'seat - cursor release button1' >/dev/null
+fbbwait 40 "Bar two" fbbshown && fbbwait 20 '[[true, "http://127.0.0.1:8805/two", true]' fbbslots \
+    && [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar two" ] \
+    && [ "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] \
+    && pass bar-click-loads || fail bar-click-loads "$(fbbshown) $(fbbslots) $(tail -3 "$fbberr" 2>&1)"
+swaymsg "seat - cursor set $fbbx $(( $(fbby 2) - 4 ))" >/dev/null; swaymsg 'seat - cursor press button3' >/dev/null
+swaymsg 'seat - cursor release button3' >/dev/null
+fbbwait 20 '[[false, "http://127.0.0.1:8805/two", true]' fbbslots && pass bar-right-click-unpins \
+    || fail bar-right-click-unpins "$(fbbslots)"
+fbbp=$(pgrep -f '^falken-tabbar --bar' | head -1)
+printf '{"strip": 1, "slots": [{"pin": true, "address": "javascript:alert(1)"}' > "$fbbstrip"
+timeout 60 osyr browser open http://127.0.0.1:8805/four --json >/dev/null 2>&1
+fbbwait 20 "Bar four" fbbshown; i=0; while [ $i -lt 20 ] && [ ! -e "$fbbstrip.damaged" ]; do sleep 0.5; i=$((i+1)); done
+[ -e "$fbbstrip.damaged" ] && ! grep -q javascript "$fbbstrip" && [ "$(pgrep -f '^falken-tabbar --bar' | head -1)" = "$fbbp" ] \
+    && ! grep -q -e 8805 -e 'Bar ' "$fbberr" && pass bar-strip-damaged-set-aside \
+    || fail bar-strip-damaged-set-aside "$(ls "$(dirname "$fbbstrip")") $(tail -3 "$fbberr" 2>&1)"
 fbbclose
+rm -f "$fbbstrip" "$fbbstrip.damaged"
 kill $FBBS 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------

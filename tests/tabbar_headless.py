@@ -205,8 +205,11 @@ R = {}
 UID = os.getuid()
 RUN = f"/run/user/{UID}"
 os.makedirs("/home/t", exist_ok=True)
+# The engine: foot, started by a stand-in named foot (/tmp/w/fakebin/foot) when the application starts a tab: it
+# writes cog's file for the bar (patch 0005) with its own pid, then becomes foot. falken-tabs: this tree's.
 env = dict(os.environ, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1",
-           WLR_HEADLESS_OUTPUTS="1", FALKEN_STATE="/home/t/state", FALKEN_BROWSER_COG="foot")
+           WLR_HEADLESS_OUTPUTS="1", FALKEN_STATE="/home/t/state", FALKEN_BROWSER_COG="/tmp/w/fakebin/foot",
+           FALKEN_TABS="/tmp/w/falken-tabs")
 open("/tmp/sway.conf", "w").write("""font pango:Inter 10
 default_border pixel 2
 output HEADLESS-1 resolution 1280x800
@@ -248,7 +251,8 @@ def wins():
             ws = n["name"]
         a = n.get("app_id") or ""
         tab = a.split(".", 1)[1] if a.startswith("falken-browser.") else None
-        if tab and tab[1:].isdigit() and int(tab[1:]) in FOOTS and FOOTS[int(tab[1:])].pid == n.get("pid"):
+        if tab and tab[1:].isdigit() and ((int(tab[1:]) in FOOTS and FOOTS[int(tab[1:])].pid == n.get("pid"))
+                                          or app_pids().get(tab) == n.get("pid")):
             out[tab] = {"ws": ws, "focused": n.get("focused"), "con": n["id"], "pid": n.get("pid")}
         elif tab:
             out.setdefault("strangers", []).append({"ws": ws, "focused": n.get("focused"), "con": n["id"]})
@@ -271,6 +275,12 @@ def hidden():
     return sorted(t for t, w in wins().items() if t != "strangers" and w["ws"] == "__i3_scratch")
 FOOTS = {}
 BAR_DIR = RUN + "/falken/browser-bar"
+def app_pids():
+    """The application's tabs (tabs.json): the ones falken-tabs started"""
+    try:
+        return {t["id"]: t["pid"] for t in json.load(open(RUN + "/falken/browser/tabs.json"))["tabs"]}
+    except (OSError, ValueError, KeyError):
+        return {}
 def bar_note(n, view="page", address="", pid=None):
     """What cog's patch 0005 writes for tab t<n>: its pid, the view on show, the committed address"""
     os.makedirs(BAR_DIR, mode=0o700, exist_ok=True)
@@ -408,9 +418,90 @@ send("2")
 until(lambda: shown() == ["t2"], 5)
 sw(f"[con_id={wins()['t2']['con']}] kill")
 R["close_shows_next"] = until(lambda: "t2" not in wins() and shown() == ["t3"], 8) is not None
+R["close_detail"] = (shown(), hidden(), open("/home/t/state/browser-bar.err").read()[-300:])
 # a middle click closes a tab (tab 1 of two: t1)
 click(110, ws_y("2") - 4, "button2")
 R["middle_click_closes"] = until(lambda: "t1" not in wins() and shown() == ["t3"], 8) is not None
+# --- the strip (phase 2): pinned tabs and tabs not loaded --------------------------------------------------------
+STRIP = "/home/t/.local/share/falken/browser/strip.json"
+def strip():
+    try:
+        return json.load(open(STRIP))["slots"]
+    except (OSError, ValueError, KeyError):
+        return None
+def loaded():
+    try:
+        return open("/tmp/w/loaded.txt").read().split()
+    except OSError:
+        return []
+# t3 is the application's; a strip of the session before: a pinned tab, a tab that was open, and a hostile slot
+json.dump({"next": 10, "current": "t3", "tabs": [{"id": "t3", "pid": FOOTS[3].pid}]},
+          open(RUN + "/falken/browser/tabs.json", "w"))
+os.makedirs(os.path.dirname(STRIP), mode=0o700, exist_ok=True)
+json.dump({"strip": 1, "session": "before", "slots": [
+    {"pin": True, "address": "https://pinned.example/home", "site": "pinned.example", "title": "Home", "tab": "t1"},
+    {"pin": False, "address": "javascript:alert(1)", "title": "evil"},
+    {"pin": False, "address": "https://restored.example/page?id=7", "title": "Restored page", "tab": "t2"}]},
+    open(STRIP, "w"))
+os.unlink(RUN + "/falken/browser/strip.session") if os.path.exists(RUN + "/falken/browser/strip.session") else None
+bar_note(3, "page", "https://c.example/")   # (an address changes: the bar has falken-tabs note it, which restores)
+R["restored"] = until(lambda: [(s["pin"], s["address"], s.get("tab")) for s in strip()] == [
+    (True, "https://pinned.example/home", None), (False, "https://restored.example/page?id=7", None),
+    (False, "https://c.example/", "t3")], 8) is not None and loaded() == [] and shown() == ["t3"]
+time.sleep(0.5)
+shot("bar-strip")
+# a click on the tab not loaded (pinned: its tile alone, 28 px; then 220 px each): loaded, on show
+click(28 + 110, ws_y("2") - 4, "button1")
+R["click_loads"] = until(lambda: loaded() == ["https://restored.example/page?id=7"] and
+                         [t for t in shown() if t.startswith("t1") and len(t) == 3] == ["t10"], 30) is not None
+# (bound when start_tab returns: after the engine's page came to the link, or 5 s; here no page ever comes)
+R["click_loads_slot"] = until(lambda: strip()[1].get("tab") == "t10", 20) is not None
+R["click_detail"] = (loaded(), shown(), hidden(), [(s["pin"], s.get("tab")) for s in strip()],
+                     open("/home/t/state/browser-bar.err").read()[-400:])
+# a key to the pinned one: Alt+1 (cog's) or falken-tabbar --send 1
+send("1")
+R["key_loads_pinned"] = until(lambda: loaded()[-1:] == ["https://pinned.example/home"] and shown() == ["t11"]
+                              and strip()[0].get("tab") == "t11", 30) is not None
+# Super+Shift+P on t3: pinned with the address it committed, after the first pinned
+send("3")
+until(lambda: shown() == ["t3"], 5)
+send("pin")
+R["key_pins"] = until(lambda: [(s["pin"], s.get("tab")) for s in strip()][:2] == [(True, "t11"), (True, "t3")], 8) \
+    is not None and strip()[1]["address"] == "https://c.example/" and strip()[1]["site"] == "c.example"
+time.sleep(0.5)
+shot("bar-pinned")
+# a right click on t3 (pinned, on show: drawn whole after t11's tile) unpins it
+click(28 + 110, ws_y("2") - 4, "button3")
+R["right_click_unpins"] = until(lambda: [(s["pin"], s.get("tab")) for s in strip()][:2] == [(True, "t11"),
+                                                                                         (False, "t3")], 8) is not None
+# the pinned tab closes: not loaded again (its tile, dimmed); the restored one closes: forgotten
+for t in ("t11", "t10"):
+    sw(f"[con_id={wins()[t]['con']}] kill")
+R["closed"] = until(lambda: [(s["pin"], s["address"], s.get("tab")) for s in strip()] == [
+    (True, "https://pinned.example/home", None), (False, "https://c.example/", "t3")], 10) is not None
+# a start that fails: the tab stays not loaded, the log says so
+open("/tmp/w/fail", "w").close()
+until(lambda: shown() == ["t3"], 5)
+n_log = open("/home/t/state/browser-bar.err").read().count("NOT_STARTED")
+click(14, ws_y("2") - 4, "button1")
+R["failed_start"] = until(lambda: open("/home/t/state/browser-bar.err").read().count("NOT_STARTED") > n_log, 30) \
+    is not None and "tab" not in strip()[0] and shown() == ["t3"]
+os.unlink("/tmp/w/fail")
+# hostile files: strip.json set aside; the bar's copy of another shape: the open tabs alone; the bar goes on
+pid_before = bar_pid()
+open(STRIP, "w").write("{" * 100000)
+bar_note(3, "page", "https://c.example/again")
+R["hostile_strip"] = until(lambda: os.path.exists(STRIP + ".damaged") and strip() is not None, 8) is not None
+open(BAR_DIR + "/strip.tmp", "w").write("falken-browser-strip 1\nslot 1 0 javascript:alert(1) x\n" + "A" * 9000)
+os.rename(BAR_DIR + "/strip.tmp", BAR_DIR + "/strip")
+time.sleep(1)
+R["hostile_copy"] = bar_pid() == pid_before and shown() == ["t3"]
+def running(pid):
+    try:
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] not in ("Z", "X")
+    except OSError:
+        return False
+R["assistant_tabs"] = sorted(t for t, pid in app_pids().items() if running(pid))
 # the bar dies: started again
 old = bar_pid()
 os.kill(old, signal.SIGKILL)
@@ -426,18 +517,55 @@ p = send("left")
 R["without_bar_keys"] = until(lambda: shown() == ["t3"] and "t4" in hidden(), 5) is not None
 log = open("/home/t/state/browser-bar.err").read()
 R["log"] = log[-600:]
-R["log_has_no_titles"] = not any(w in log for w in ("Page", "bank", "a.example", "b.example"))
+R["log_has_no_titles"] = not any(w in log for w in ("Page", "bank", "a.example", "b.example", "pinned.example",
+                                                    "restored", "javascript"))
 print(json.dumps(R))
 for f in FOOTS.values():
     f.kill()
+for pid in app_pids().values():
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
 vp.kill()
 sway.terminate()
 '''
 
 
+FAKE_FOOT = r'''#!/usr/bin/python3 -I
+"""cog's stand-in for the application's start_tab: cog's file for the bar with its own pid, then foot (same pid)"""
+import os, sys
+if os.path.exists("/tmp/w/fail"):
+    sys.exit(1)
+app = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--gapplication-app-id="))
+url = sys.argv[-1]
+d = os.environ["XDG_RUNTIME_DIR"] + "/falken/browser-bar"
+open(d + "/x.tmp", "w").write(f"falken-browser-bar 1\npid {os.getpid()}\nview page\naddress {url}\n")
+os.chmod(d + "/x.tmp", 0o600)
+os.rename(d + "/x.tmp", d + "/" + app.rsplit(".", 1)[1])
+open("/tmp/w/loaded.txt", "a").write(url + "\n")
+host = url.split("/")[2]
+os.execv("/usr/bin/foot", ["foot", "-a", app, "-T", f"[{host}] Loaded", "sh", "-c", "sleep 600"])
+'''
+
+FALKEN_TABS = r'''#!/usr/bin/python3 -I
+import sys
+sys.path[:0] = ["/tmp/src/board/osyr/rootfs-overlay/usr/lib/falken",
+                "/tmp/src/board/osyr/rootfs-overlay/usr/lib/falken/apps/browser"]
+sys.dont_write_bytecode = True
+import browser_strip
+sys.exit(browser_strip.main(sys.argv[1:]))
+'''
+
+
 def session(out, work):
     open(os.path.join(work, "scenario.py"), "w").write(SCENARIO)
-    p = in_image(out, work, ["python3", "-I", "/tmp/w/scenario.py"], timeout=300)
+    os.makedirs(os.path.join(work, "fakebin"))
+    for path, text in ((os.path.join(work, "fakebin", "foot"), FAKE_FOOT), (os.path.join(work, "falken-tabs"),
+                                                                           FALKEN_TABS)):
+        open(path, "w").write(text)
+        os.chmod(path, 0o755)
+    p = in_image(out, work, ["python3", "-I", "/tmp/w/scenario.py"], timeout=480)
     try:
         r = json.loads(p.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -473,7 +601,19 @@ def session(out, work):
           "not counted, never the assistant's tab though it has the focus", ws == "2" and focused
           and shown_ == ["t2"] and hidden_ == ["t1"] and cur == "t2", r["stranger"])
     check("a file left by an engine that ended is taken away", r["stale_file_pruned"])
-    check("closing the tab on show shows the one after it", r["close_shows_next"])
+    check("closing the tab on show shows the one after it", r["close_shows_next"], r["close_detail"])
+    check("strip: a new session restores the pinned tab and the tab that was open, not loaded (a hostile slot left "
+          "out); nothing starts", r["restored"])
+    check("strip: a click on a tab not loaded loads it (the application's start_tab), on show, bound to its slot",
+          r["click_loads"] and r["click_loads_slot"], r["click_detail"])
+    check("strip: a key to the pinned tab not loaded loads it", r["key_loads_pinned"])
+    check("strip: Super+Shift+P pins the tab on show with the address it committed", r["key_pins"])
+    check("strip: a right click unpins", r["right_click_unpins"])
+    check("strip: a pinned tab that closes is not loaded again; another is forgotten", r["closed"])
+    check("strip: a start that fails leaves the tab not loaded and says so in the log", r["failed_start"])
+    check("strip: a hostile strip.json is set aside, a hostile copy for the bar ignored; the bar goes on",
+          r["hostile_strip"] and r["hostile_copy"])
+    check("strip: the assistant's tabs are the loaded ones only", r["assistant_tabs"] == ["t3"], r["assistant_tabs"])
     check("a middle click closes a tab", r["middle_click_closes"])
     check("the bar is started again when it dies", r["bar_restarted"] and "started again" in r["log"], r["log"])
     check("without the bar the keys still change tab", r["without_bar_keys"], r["without_bar_both_shown"])

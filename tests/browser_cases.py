@@ -455,7 +455,8 @@ def image():
           "".join(l for l in sway.splitlines(True) if not l.lstrip().startswith("#"))
           and "exec /usr/lib/osyr/osyr-tabbar" in sway
           and "bindsym $mod+Left exec falken-tabbar --send left || swaymsg focus left" in sway
-          and "bindsym $mod+Shift+o exec falken-tabbar --send address" in sway)
+          and "bindsym $mod+Shift+o exec falken-tabbar --send address" in sway
+          and "bindsym $mod+Shift+p exec falken-tabbar --send pin" in sway)
     prompt_path = os.path.join(OVERLAY, "bin", "osyr-web-prompt")
     prompt = open(prompt_path).read()
     check("Super+O runs osyr-web-prompt", "bindsym $mod+o exec osyr-web-prompt" in sway)
@@ -584,6 +585,21 @@ def image():
                            shell=True, cwd=t, capture_output=True, text=True, timeout=180,
                            env=dict(os.environ, UBSAN_OPTIONS="halt_on_error=1"))
         check("the extension's refusals under ASan and UBSan", p.returncode == 0, p.stdout[-800:] + p.stderr[-800:])
+    # The tab bar's own code that reads a stranger's bytes (titles, cog's files, the strip's copy) and orders the tabs
+    tabbar = os.path.join(ROOT, "package", "falken-tabbar", "src")
+    with tempfile.TemporaryDirectory() as t:
+        for test, srcs, said in (("test_text", ["test_text.c", "text.c"], "ok text"),
+                                 ("test_strip", ["test_strip.c", "strip.c", "text.c"], "ok strip")):
+            for extra in ([], ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]):
+                exe = os.path.join(t, test + ("_san" if extra else ""))
+                p = subprocess.run([cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-g", "-O1",
+                                    *extra, "-o", exe, *[os.path.join(tabbar, f) for f in srcs]],
+                                   capture_output=True, text=True, timeout=180)
+                if p.returncode == 0:
+                    p = subprocess.run([exe], capture_output=True, text=True, timeout=120,
+                                       env=dict(os.environ, UBSAN_OPTIONS="halt_on_error=1"))
+                check(f"the tab bar's {test}{' under ASan and UBSan' if extra else ''}",
+                      p.returncode == 0 and said in p.stdout, p.stdout[-800:] + p.stderr[-800:])
 
 
 def cog_title_patch(patch_path):
