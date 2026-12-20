@@ -19,7 +19,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: 5d547e78
+commit: 7b1b96eb
 ---
 
 ## Why this piece exists {#why}
@@ -275,7 +275,9 @@ the extension says whether cog should run the engine's own Copy or Select All. `
 ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), a menu in the person's look. It lists the home and the
 USB disks, never hidden names or the places `zones.hidden()` names, and shows each file's full path before it goes.
 It prints the chosen paths, and cog gives the page only regular files. The engine's log says what happened in fixed
-words, never content or names.
+words, never content or names. The extension's isolated world is in every frame, so a paste goes to the frame that
+has the focus, whatever its site; a held key pastes once. A box ticked, a choice made or a file given marks the tab
+"typed", so it is not put to sleep ([[falken-apps#tabbar]]).
 
 ## The browser's own tab bar {#tabbar}
 
@@ -341,11 +343,12 @@ by name. The slot stays in the bar, marked "asleep", and selecting it loads it a
 
 - the tab on show, and one on show in the last 5 minutes;
 - the assistant's current tab;
-- a tab whose cog says `keep` in its file (patch `0005`): sound playing, the person typed into it since its last
-  load, a sign-in window open, or a certificate yes kept (patch `0007`).
+- a tab whose cog says `keep` in its file (patch `0005`): sound playing, work not sent since its last load (a
+  key typed, or a box ticked, a choice or a file given, which the web extension or patch `0010` tells cog), a sign-in window open, or a certificate yes kept (patch `0007`).
 
 A sleeping tab loses what lived only in its process: session cookies, `sessionStorage`, the scroll position and a
-page reached by a form. The help says so. The person can put a tab to sleep by hand (the right button held), and
+page reached by a form. The help says so. The person can put a tab to sleep by hand (the right button held), but not one with work not sent or a sign-in
+window open (a notice says why), and
 `falken-tabs sleep off|on|status` turns the whole thing off or on. Because the assistant's list is the running
 engines, a sleeping tab is not a tab for it, and its next numbered action after such a change is refused with "The
 page changed". Each sleep is one line in `browser-bar.err`, with numbers and fixed words only.
