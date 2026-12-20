@@ -1873,9 +1873,15 @@ What it changes for security:
   manager's to -100 (systemd's own unit gave 100). A program of the person's may therefore lower its own value to
   -200 and be compared with sway and the locker by its size alone; it cannot reach -1000 (never ended). On one
   computer with one person on screen at a time this costs nothing another person could feel but the order among the
-  person's own programs. A web page cannot change it (no JavaScript reaches `/proc`); a compromised web process could
-  lower its own value to the floor, and the tab bar's next sync puts it back; systemd-oomd's choice does not depend
-  on these values.
+  person's own programs. A web page cannot change it (no JavaScript reaches `/proc`). A compromised web process can
+  lower its own value to the floor and, by making itself non-dumpable, keep the tab bar from putting it back (its
+  `/proc` entry is then not the person's to write; the bar's log counts such processes, numbers only): when memory
+  runs out the kernel may then end something else before it. systemd-oomd's choice does not depend on these values:
+  it ends the tab's whole scope by memory pressure, whatever its processes say.
+- **The browser's address never reaches systemd-run's environment expansion.** A tab's engine is started through
+  `systemd-run --scope` with `--expand-environment=no`; without it, `${NAME}` in a page's address would be replaced
+  by the person's environment (the session bus's address, the home folder) and sent to the site. The engine's
+  command goes through as it is, tested with the real `systemd-run`.
 - **systemd-oomd** is systemd's own service, enabled by the image's preset: its own account (`systemd-oom`), only the
   rights to read cgroups and end processes (`CAP_KILL`, `CAP_DAC_OVERRIDE`), no network, the system read-only (its
   upstream unit, unchanged). It acts only on units that ask for it, here only the browser's tabs (`osyr-web.slice`).

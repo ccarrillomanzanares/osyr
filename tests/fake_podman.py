@@ -91,6 +91,8 @@ if ARGS[0] == "inspect":
         print((box or {}).get("layout", ""))
     elif ".Mounts" in fmt:
         print(X11_DIR if box and box.get("x11") else "/home")
+    elif "OomScoreAdj" in fmt:
+        print((box or {}).get("oom", "0"))
     elif ".SizeRw" in fmt:
         print("1048576")
     else:
@@ -124,7 +126,8 @@ if ARGS[0] == "create":
         dest = next(x.split("=", 1)[1] for x in m if x.startswith("destination="))
         existed[dest] = os.path.isdir(dest)
     put("box.json", {"running": False, "packages": packages, "covered": covered, "made_by_engine": [],
-                     "x11": f"{X11_DIR}:{X11_DIR}" in ARGS, "mounts": mounts, "existed": existed, "layout": label})
+                     "x11": f"{X11_DIR}:{X11_DIR}" in ARGS, "mounts": mounts, "existed": existed, "layout": label,
+                     "oom": next((a.split("=", 1)[1] for a in ARGS if a.startswith("--oom-score-adj=")), "0")})
     sys.exit(0)
 if ARGS[0] in ("start", "stop"):
     if ARGS[0] == "start":

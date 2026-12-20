@@ -577,11 +577,12 @@ def order_for_memory(tree, tabs):
         wins = B.tab_windows(tree, tabs)[0]
     except (TypeError, AttributeError):
         return
-    failed = 0
+    failed = foreign = 0
     for tab, pid in tabs.items():
-        failed += B.place_engine(pid, B.TAB_SHOWN if wins.get(tab, {}).get("shown") else B.TAB_HIDDEN)
+        f, o = B.place_engine(pid, B.TAB_SHOWN if wins.get(tab, {}).get("shown") else B.TAB_HIDDEN)
+        failed, foreign = failed + f, foreign + o
     if failed:
-        log(f"memory order: {failed} engine processes not moved")
+        log(f"memory order: {failed} engine processes not moved ({foreign} not the person's to move)")
 
 
 def page_address(tab, pid, slot=None):

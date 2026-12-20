@@ -103,8 +103,9 @@ start_swaylock() {   # $1: picture or ""; $2: tenths of a second to wait for the
     lock_look
     (   # (this watcher keeps the lock file's descriptor 9 open while swaylock runs; swaylock itself does not get it)
         # The locker is the last thing ended when memory runs out (-200, the lowest the login on tty1 allows,
-        # osyr/memorder.py). If it is ended all the same (a signal, after it had locked), sway keeps the screen
-        # locked (an abandoned lock, red) and takes a new locker: one is started here, plain, up to 3 times.
+        # osyr/memorder.py). If it is ended all the same (a signal, after it had locked: the OOM killer, a pkill), sway
+        # keeps the screen locked (an abandoned lock, red) and takes a new locker: one is started here, plain, up to 3
+        # times.
         { echo -200 > /proc/self/oom_score_adj; } 2>/dev/null
         again=0
         while :; do
@@ -257,7 +258,7 @@ case "$1" in
         PLUG=$(setting SUSPEND_PLUGGED_MINUTES); [ -n "$PLUG" ] || PLUG=30
         # The picture for the locks that cannot wait, drawn again every minute while this swayidle lives
         mkdir -p "$DIR" 2>/dev/null; chmod 700 "$DIR" 2>/dev/null
-        # A marker left by a swaylock that was killed (Ctrl+Alt+F2 and pkill swaylock, help.md): gone at the next start
+        # A marker left by a swaylock that was killed (and not started again): gone at the next start
         pgrep -x -u "$(id -u)" swaylock >/dev/null 2>&1 || rm -f "$MARKER"
         me=$$
         ( while kill -0 "$me" 2>/dev/null; do

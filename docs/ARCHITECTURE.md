@@ -203,29 +203,36 @@ system side, below. `osyr/memorder.py` holds the values and the problem report's
 | The browser's tab on show | 800 | at the engine's start (`browser_app.oom_child`, inherited by WebKit's processes through its sandbox launcher) | the page being read, still before anything else |
 | The diagrams editor's engine (`cog`) | 800 | at its start (`diagrams_editor`) | an embedded web page; the editor keeps a recovery file |
 | The embedding model (`osyr-embed.service`) | 800 | its unit (already) | started again on demand |
-| The Debian box's programs (podman) | 700 | `podman create --oom-score-adj` (and the document converter's `podman run`); `podman exec` takes it from the box | the person's own choice of programs, above the essentials; a box made before this keeps its old value until it is made again |
+| The Debian box's programs (podman) | 700 | `podman create --oom-score-adj` (and the document converter's `podman run`); `podman exec` takes it from the box | the person's own choice of programs, above the essentials; a box made before this keeps its old value (0): `osyr box status` says so and that `osyr box upgrade` makes it again (never done silently) |
 | The vision model (`osyr-llama-vision`) | 600 | its unit (already) | loads again when asked |
 | The language model (`osyr-llama`), the speech recogniser | 500 | its unit; `talk.py` (already) | large (2-5 GB) and loads again when asked: ended after the web and the box, before anything of the session |
 | Ordinary user services: the call service, sync, the document index, reminders and routines | 100 | `DefaultOOMScoreAdjust=100` in `/etc/systemd/user.conf.d/osyr-memorder.conf` | started again by their manager or the next timer |
+| What the person or the assistant runs: terminals (`osyr-term`) and their programs, the launcher's programs (`osyr-menu`), `osyr` commands, the assistant's command lines, the Falken applications | 100 | raised from the session's -100 at their start: `memorder.at_least(PROGRAMS)` in `osyr-term`, `osyr-menu`, `osyr` and the chat's command runner (`shell._child`); `falken.app.App.run` for an application's own process | one runaway program must not be outlived by the session alone: it is ended before the models and the session |
 | System services | 0 | systemd's default | |
 | The person's user manager (`systemd --user`) and its floor | -100 | `/etc/systemd/system/user@.service.d/osyr-memorder.conf` (systemd's own unit says 100) | if it goes, every user service goes |
 | The session's message bus, PipeWire, its Pulse server, WirePlumber | -100 | drop-ins `/etc/systemd/user/{dbus,pipewire,pipewire-pulse,wireplumber}.service.d/osyr-memorder.conf` | without them there is no sound and the session's programs cannot talk |
-| sway and what it starts: the chat's terminal, the bars, the notices, the clipboard watcher, the idle watcher | -100 | `osyr-session` writes it before starting sway; the chat (`osyr-chat`) also sets it itself | the session; a program the person starts from a terminal inherits it too, and is then compared with sway by its size alone |
+| sway, the chat and its terminal, the bars, the notices, the idle watcher | -100 | `osyr-session` writes it before starting sway; the chat (`osyr-chat`) also sets it itself; `osyr-term` keeps it only when it runs the chat (`osyr-chat`, `osyr-console`) | the session; what is started from it takes 100 at its start (the row above) |
 | The vault (`osyr-vault`) | -100 | itself, at its start | it holds the unlocked vault; if it is ended the vault only locks (nothing is lost, the person unlocks it again) |
 | The diagnostic tunnel (`scripts/bench-setup.sh`'s two user units, on the test laptop only) | -100 | `OOMScoreAdjust=-100` in its units (an older image keeps its default: systemd ignores the refusal) | the way to repair the laptop from afar |
 | The screen locker (`swaylock`) | -200 | `osyr-idle`, before it starts swaylock; the floor comes from `/etc/systemd/system/getty@tty1.service.d/osyr-memorder.conf` (the login on tty1 and everything it starts) | last of all. If it is ended anyway, sway keeps the screen locked (the protocol's abandoned lock, a red screen, never an open session) and `osyr-idle` starts a new locker, which takes the lock over (up to 3 times, a `LOCKER_ENDED` trace each) |
 
 **Before the kernel: systemd-oomd** (`BR2_PACKAGE_SYSTEMD_OOMD=y`, enabled by the image's preset). It needs cgroup v2
 and PSI, both in the kernel. Each browser tab's engine runs in a transient scope of its own of the person's user
-manager (`systemd-run --user --scope --slice=osyr-web.slice --property=OOMPolicy=kill`, about a tenth of a second per
-tab; systemd-run moves its own process into the scope and becomes `cog`, so the tab keeps its pid and its process
-group, and WebKit's sandbox, which makes namespaces but not cgroups, stays inside). Only `osyr-web.slice` asks oomd
+manager (`systemd-run --user --scope --expand-environment=no --slice=osyr-web.slice --property=OOMPolicy=kill`, about
+a tenth of a second per tab; systemd-run moves its own process into the scope and becomes `cog`, so the tab keeps its
+pid and its process group, and WebKit's sandbox, which makes namespaces but not cgroups, stays inside).
+`--expand-environment=no` matters: by default systemd-run replaces `${NAME}` in every word of the command, the page's
+address included, with the person's environment. Between the two, a shell writes one byte on a pipe once the scope
+is made, so a `cog` that ends at once is never taken for a refusal. The bar's sync reads a tab's processes from its
+scope's `cgroup.procs` (a helper whose parent ended is there too), and counts in its log the ones it could not move
+because `/proc` shows them as another user's (a non-dumpable process). Only `osyr-web.slice` asks oomd
 for anything (`ManagedOOMMemoryPressure=kill`, `ManagedOOMSwap=kill`): when the tabs have stalled waiting for memory
 40 % of the time for 15 s, or the zram swap is 90 % full (`/etc/systemd/oomd.conf.d/osyr-memorder.conf`), oomd ends the
 one tab with the most memory pressure (or swap), whole; nothing else of the person's is ever its choice. If the kernel
 gets there first, `OOMPolicy=kill` (the scope's `memory.oom.group`) ends the whole tab too, never a web process alone
 under a living `cog`. Without the person's user manager (no private socket) the engine starts as before, without a
-scope, and if systemd-run refuses the tab is started again without one (a line in `browser-engine.err`). The
+scope, and if systemd-run refuses (it ends before the byte) or does not answer in 20 s, the tab is started again
+without one (a line in `browser-engine.err`). The
 browser's own sleeping of idle tabs, which acts earlier still, is a separate feature; this is the safety net.
 
 **A tab ended this way is not lost.** `cog` ended by a signal never takes its file for the bar away, so the strip keeps

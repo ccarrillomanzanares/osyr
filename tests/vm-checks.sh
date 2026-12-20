@@ -2194,22 +2194,36 @@ um=$(pgrep -x -u "$(id -u)" systemd | head -1)
 [ "$(systemctl show -p OOMScoreAdjust --value osyr-llama 2>/dev/null)" = 500 ] && pass memorder-llama || \
     fail memorder-llama "$(systemctl show -p OOMScoreAdjust --value osyr-llama 2>&1)"
 systemctl is-active -q systemd-oomd && pass memorder-oomd-runs || fail memorder-oomd-runs "$(systemctl is-active systemd-oomd 2>&1)"
-oomctl 2>/dev/null | grep -q 'osyr-web.slice' && pass memorder-oomd-watches-tabs || \
-    fail memorder-oomd-watches-tabs "$(oomctl 2>&1 | head -5 | tr '\n' ' ')"
 # the locker: started by the lock key's own path, then unlocked by ending it (as [idle] does)
 osyr-idle lock-now >/dev/null 2>&1 &
 sleep 4
 [ "$(moadj swaylock)" = "-200 " ] && pass memorder-swaylock || fail memorder-swaylock "'$(moadj swaylock)'"
 for p in $(pgrep -x -u "$(id -u)" swaylock); do kill -USR1 "$p"; done; sleep 2
-# a tab's engine opened by the browser: in its own scope at 800 (its WebKit processes too)
-timeout 120 osyr browser open "data:text/html,<title>mo</title>mo" --json >/dev/null 2>&1
-sleep 3
-cp=$(pgrep -x -u "$(id -u)" cog | tail -1)
-cg=$(cut -d: -f3 "/proc/$cp/cgroup" 2>/dev/null)
+# two tabs opened by the browser, each engine in its own scope: the one on show at 800 with its WebKit processes, the
+# other at 900; the bar shows the other one and the two change places. oomctl lists only units that are active: with
+# the tabs open, osyr-web.slice is there
+ftbclose 2>/dev/null
+timeout 120 osyr browser open "data:text/html,<title>mo1</title>mo1" --json >/dev/null 2>&1
+timeout 120 osyr browser open "data:text/html,<title>mo2</title>mo2" --new-tab --json >/dev/null 2>&1
+sleep 4
+oomctl 2>/dev/null | grep -q 'osyr-web.slice' && pass memorder-oomd-watches-tabs || \
+    fail memorder-oomd-watches-tabs "$(oomctl 2>&1 | head -5 | tr '\n' ' ')"
+# the engines (cog), oldest tab first: "tN pid" by the tab's number
+mocogs() { for p in $(pgrep -x -u "$(id -u)" cog); do t=$(tr '\0' '\n' <"/proc/$p/cmdline" | sed -n 's/^--gapplication-app-id=falken-browser\.t//p')
+    [ -n "$t" ] && echo "$t $p"; done | sort -n | awk '{print $2}' | tr '\n' ' '; }
+# the oom_score_adj of a tab's WebKit web processes, read from its scope's members
+mowpe() { cg=$(cut -d: -f3 "/proc/$1/cgroup" 2>/dev/null)
+    for p in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null); do
+        [ "$(cat /proc/$p/comm 2>/dev/null)" = WPEWebProcess ] && cat "/proc/$p/oom_score_adj"; done | sort -u | tr '\n' ' '; }
+motabs=$(mocogs); mo1=$(echo "$motabs" | cut -d" " -f1); mo2=$(echo "$motabs" | cut -d" " -f2)
+cg=$(cut -d: -f3 "/proc/$mo2/cgroup" 2>/dev/null)
 case "$cg" in */osyr-web.slice/osyr-web-t*.scope) pass memorder-tab-scope ;; *) fail memorder-tab-scope "$cg" ;; esac
-[ "$(moadj WPEWebProcess)" = "800 " ] || [ "$(moadj WPEWebProcess)" = "900 " ] && pass memorder-webprocess || \
-    fail memorder-webprocess "'$(moadj WPEWebProcess)'"
-timeout 60 osyr browser close --json >/dev/null 2>&1
+[ "$(mowpe "$mo2")" = "800 " ] && [ "$(mowpe "$mo1")" = "900 " ] && pass memorder-webprocess-shown-hidden || \
+    fail memorder-webprocess-shown-hidden "shown '$(mowpe "$mo2")' hidden '$(mowpe "$mo1")' (tabs $motabs)"
+falken-tabbar --send left >/dev/null 2>&1; sleep 3
+[ "$(mowpe "$mo1")" = "800 " ] && [ "$(mowpe "$mo2")" = "900 " ] && pass memorder-webprocess-switch || \
+    fail memorder-webprocess-switch "shown '$(mowpe "$mo1")' hidden '$(mowpe "$mo2")'"
+ftbclose 2>/dev/null
 # the hog: grows until something is ended; it must be the hog, never the bus or the sound
 before="$(pgrep -x -u "$(id -u)" dbus-daemon) $(pgrep -x -u "$(id -u)" pipewire) $(pgrep -x -u "$(id -u)" sway)"
 timeout 600 systemd-run --user --scope --quiet --slice=osyr-web.slice --unit=osyr-web-t999-0a0b0c \

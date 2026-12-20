@@ -59,6 +59,7 @@ import json
 import os
 import re
 import secrets
+import select
 import shutil
 import signal
 import socket
@@ -459,25 +460,51 @@ def scope_possible():
                 and (os.environ.get("FALKEN_BROWSER_SYSTEMD_RUN") or os.path.exists("/sys/fs/cgroup/cgroup.controllers")))
 
 
-def scoped(cmd, tab):
+SCOPE_WAIT = 20   # seconds systemd-run has to make a tab's scope (a slow laptop took 9 s for systemd-run and a program)
+
+
+def scoped(cmd, tab, fd):
     """The command that starts the engine in its own scope: systemd-run moves its own process there and then becomes
-    the engine (exec: the same pid, the same process group)."""
-    return [systemd_run(), "--user", "--scope", "--quiet", "--collect", f"--slice={WEB_SLICE}",
-            f"--unit=osyr-web-{tab}-{secrets.token_hex(3)}", "--description=Falken browser tab",
-            "--property=OOMPolicy=kill", "--", *cmd]
+    a shell that writes one byte on `fd` (so the browser knows the scope was made) and becomes the engine (exec: the
+    same pid, the same process group). --expand-environment=no: systemd-run would otherwise replace ${NAME} in every
+    word, the page's address included, with the person's environment (a page's address could carry it to the site)."""
+    return [systemd_run(), "--user", "--scope", "--quiet", "--collect", "--expand-environment=no",
+            f"--slice={WEB_SLICE}", f"--unit=osyr-web-{tab}-{secrets.token_hex(3)}", "--description=Falken browser tab",
+            "--property=OOMPolicy=kill", "--", "/bin/sh", "-c", f'printf 1 >&{fd}; exec {fd}>&-; exec "$@"', "sh",
+            *cmd]
+
+
+def scope_of(pid):
+    """The tab's scope's folder in the cgroup tree when the process is in one (osyr-web-t<N>-<hex>.scope), or None."""
+    try:
+        with open(f"/proc/{int(pid)}/cgroup") as fh:
+            path = next((ln[3:].strip() for ln in fh if ln.startswith("0::")), "")
+    except (OSError, ValueError):
+        return None
+    if re.fullmatch(r"osyr-web-t[1-9][0-9]{0,8}-[0-9a-f]{6}\.scope", os.path.basename(path)) and ".." not in path:
+        return "/sys/fs/cgroup" + path
+    return None
 
 
 def engine_processes(pid):
-    """The pids of an engine and every process under it (WebKit's, inside its sandbox too) that are the user's."""
-    kids, mine = {}, os.getuid()
+    """The pids of an engine and every process under it (WebKit's, inside its sandbox too): the members of its scope
+    when it has one (a helper whose parent ended is there too), else the processes under it by parent."""
+    scope = scope_of(pid)
+    if scope:
+        try:
+            with open(os.path.join(scope, "cgroup.procs")) as fh:
+                pids = [int(x) for x in fh.read().split()[:512]]
+            if int(pid) in pids:
+                return pids
+        except (OSError, ValueError):
+            pass
+    kids = {}
     for name in os.listdir("/proc"):
         if not name.isdigit():
             continue
         try:
             with open(f"/proc/{name}/stat") as fh:
                 ppid = int(fh.read().rsplit(")", 1)[1].split()[1])
-            if os.stat(f"/proc/{name}").st_uid != mine:
-                continue
         except (OSError, ValueError, IndexError):
             continue
         kids.setdefault(ppid, []).append(int(name))
@@ -490,9 +517,11 @@ def engine_processes(pid):
 
 
 def place_engine(pid, value):
-    """Puts a tab's engine and its processes at `value` in the order (only those not there already). Returns how many
-    could not be moved (gone meanwhile, or refused)."""
-    failed = 0
+    """Puts a tab's engine and its processes at `value` in the order (only those not there already). Returns (how
+    many could not be moved, how many of those are not the person's to move: /proc shows them as another user's, as
+    for a process that made itself non-dumpable)."""
+    failed = foreign = 0
+    mine = os.getuid()
     for p in engine_processes(pid):
         try:
             with open(f"/proc/{p}/oom_score_adj") as fh:
@@ -502,7 +531,11 @@ def place_engine(pid, value):
                 fh.write(str(value))
         except (OSError, ValueError):
             failed += 1
-    return failed
+            try:
+                foreign += os.stat(f"/proc/{p}").st_uid != mine
+            except OSError:
+                pass
+    return failed, foreign
 
 
 def alive(pid):
@@ -642,8 +675,7 @@ def start_tab_locked(url):
            f"--web-extensions-dir={os.environ.get('FALKEN_BROWSER_EXT') or '/usr/lib/falken-browser/extensions'}",
            f"--sandbox-ro-path={runtime_dir('browser-link')}", f"--client-certificate-helper={CERT_HELPER}",
            f"--cookie-jar=sqlite:{os.path.join(profile, 'cookies.sqlite')}", url]
-    in_scope = scope_possible()
-    proc = launch_engine(scoped(cmd, tab) if in_scope else cmd, env)
+    proc = start_engine(cmd, env, tab)
     try:
         st["tabs"].append({"id": tab, "pid": proc.pid, "start": start_time(proc.pid)})
         st["next"] = int(st.get("next") or 1) + 1
@@ -659,21 +691,7 @@ def start_tab_locked(url):
     # only the application knows which window is its engine's, by its pid)
     started = time.monotonic()
     placed = not sway_ready()
-    seen = not in_scope
-    while True:
-        if not seen:
-            seen = alive(proc.pid)
-            if not seen and proc.poll() is not None:
-                # systemd-run ended before the engine started (the user manager refused the scope): the tab
-                # starts again without one, as before scopes; the engine's error file says so
-                note_engine_error("the tab's own scope could not be made: started without it "
-                                  f"(systemd-run ended with {proc.returncode})")
-                proc, seen = launch_engine(cmd, env), True
-                st["tabs"][-1].update(pid=proc.pid, start=start_time(proc.pid))
-                save_tabs(st)
-                continue
-        if engine_gone(tab):
-            break
+    while not engine_gone(tab):
         if not placed:
             placed = place_new_tab(tab, proc.pid)
         linked = bool(page_keys(tab))
@@ -687,13 +705,55 @@ def start_tab_locked(url):
 ENGINE_WAIT = 5   # seconds a new tab's engine has, alone, to set itself up
 
 
-def launch_engine(cmd, env):
+def start_engine(cmd, env, tab):
+    """Starts a tab's engine: in a scope of its own when the person's user manager can give one (scoped), else, or
+    when systemd-run did not make it (it ended before the engine, or took more than SCOPE_WAIT), without one, as
+    before scopes, with a line in the engines' error file. The scope's shell writes one byte on a pipe once systemd-run
+    has made the scope and is becoming the engine: an engine that ends at once is never taken for a refusal."""
+    if not scope_possible():
+        return launch_engine(cmd, env)
+    rfd, wfd = os.pipe()
+    try:
+        proc = launch_engine(scoped(cmd, tab, wfd), env, keep=(wfd,))
+    finally:
+        os.close(wfd)
+    made = ended = False
+    try:
+        ready, _, _ = select.select([rfd], [], [], SCOPE_WAIT)
+        if ready:
+            made = os.read(rfd, 1) == b"1"
+            ended = not made   # (the pipe closed with nothing on it: systemd-run ended before the engine)
+    except OSError:
+        pass
+    finally:
+        os.close(rfd)
+    if made:
+        return proc
+    if ended:
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            ended = False
+    if not ended:
+        end_engine(proc.pid)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        note_engine_error(f"systemd-run did not make the tab's own scope in {SCOPE_WAIT} s: started without it")
+    else:
+        note_engine_error("the tab's own scope could not be made: started without it "
+                          f"(systemd-run ended with {proc.returncode})")
+    return launch_engine(cmd, env)
+
+
+def launch_engine(cmd, env, keep=()):
     """Starts a tab's engine (in a session of its own: its process group is the tab's), at TAB_SHOWN."""
     err = error_output("browser-engine")
     try:
         return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL if err is None else err,
-                                start_new_session=True, env=env, preexec_fn=oom_child)
+                                start_new_session=True, env=env, preexec_fn=oom_child, pass_fds=keep)
     except OSError as e:
         raise BrowserError("NOT_INSTALLED", "The browser engine did not start.", {"error": str(e)})
     finally:

@@ -123,6 +123,22 @@ class Capability:
         return None
 
 
+ORDINARY_OOM_ADJ = 100   # an application's place when memory runs out (OSYR's osyr/memorder.py: PROGRAMS)
+
+
+def ordinary_place():
+    """Raises this process to ORDINARY_OOM_ADJ when it is lower (the chat runs at -100 and its children inherit it):
+    when memory runs out an application is an ordinary program, ended before the session. Never lowers it."""
+    try:
+        with open("/proc/self/oom_score_adj") as f:
+            if int(f.read().strip()) >= ORDINARY_OOM_ADJ:
+                return
+        with open("/proc/self/oom_score_adj", "w") as f:
+            f.write(str(ORDINARY_OOM_ADJ))
+    except (OSError, ValueError):
+        pass
+
+
 class App:
     def __init__(self, name, version, title=None, instructions=None):
         self.name = name
@@ -213,6 +229,8 @@ class App:
                 "structuredContent": body, "isError": not res.ok}
 
     def run(self, stdin=None, stdout=None):
+        if stdin is None:   # (the application's own process: started from the chat, it would keep the chat's place)
+            ordinary_place()
         stdin = stdin or sys.stdin
         stdout = stdout or sys.stdout
         for line in stdin:

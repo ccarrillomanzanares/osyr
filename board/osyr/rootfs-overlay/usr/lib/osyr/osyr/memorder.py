@@ -12,9 +12,12 @@ the memory, to the program's size):
     600 the vision model; 500 the language model and the speech recogniser (they load again when asked)
     100 ordinary user services (DefaultOOMScoreAdjust, /etc/systemd/user.conf.d/osyr-memorder.conf)
       0 system services
-   -100 the session: sway and what it starts (the chat, the bars, the notices), the user manager, the session's
-        message bus, PipeWire and WirePlumber, the vault (it holds the unlocked vault: losing it only locks it),
-        the diagnostic tunnel
+   -100 the session: sway, the chat and its terminal, the bars, the notices, the idle watcher, the user manager, the
+        session's message bus, PipeWire and WirePlumber, the vault (it holds the unlocked vault: losing it only
+        locks it), the diagnostic tunnel
+    (100 too: what a person or the assistant runs, started at -100 from the session and raised at its start
+    (at_least(PROGRAMS)): the terminals (osyr-term), the launcher's programs, osyr commands, the assistant's
+    command lines, the Falken applications)
    -200 the screen locker (swaylock), last of all
 
 A program may raise its own value, and lower it again down to the lowest value root gave one of its parents (the
@@ -31,6 +34,7 @@ TAB_SHOWN = 800
 ENGINE = 800        # an embedded web engine the person works in (the diagrams editor)
 BOX = 700
 USER_SERVICES = 100
+PROGRAMS = 100      # what a person or the assistant runs: a terminal's programs, osyr commands, the Falken apps
 SESSION = -100
 LOCKER = -200
 
@@ -44,6 +48,18 @@ def own(value):
         return True
     except (OSError, ValueError):
         return False
+
+
+def at_least(value):
+    """Raises this process to `value` when it is lower (never lowers it): a program started from the session (-100)
+    takes an ordinary program's place, PROGRAMS, so that a runaway one is not outlived by the session alone."""
+    try:
+        with open("/proc/self/oom_score_adj") as f:
+            if int(f.read().strip()) >= int(value):
+                return True
+    except (OSError, ValueError):
+        return False
+    return own(value)
 
 
 # --- oom.txt: what the journal says about programs ended for memory -----------------------------------------------
@@ -140,12 +156,12 @@ def live_order(proc="/proc"):
     return {k: sorted(v) for k, v in seen.items()}
 
 
-def journal(boot, run=subprocess.run):
+def journal(start, run=subprocess.run):
     """Lines of one boot's kernel messages and systemd-oomd's, or None (no journal, or not readable)."""
     lines, ok = [], False
     for args in (["-k"], ["-t", "systemd-oomd"]):
         try:
-            p = run(["journalctl", "-b", str(boot), "--no-pager", "-q", "-o", "short-iso", *args],
+            p = run(["journalctl", "-b", str(start), "--no-pager", "-q", "-o", "short-iso", *args],
                     stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
         except (OSError, subprocess.SubprocessError):
             continue
@@ -159,8 +175,8 @@ def diag_text(run=subprocess.run, proc="/proc"):
     """The problem report's oom.txt: what was ended for memory in this start and the one before, and the place of the
     session's programs now."""
     boots = []
-    for boot, label in ((0, "this start"), (-1, "the start before")):
-        lines = journal(boot, run)
+    for start, label in ((0, "this start"), (-1, "the start before")):
+        lines = journal(start, run)
         boots.append((label, None if lines is None else parse(lines)))
     text = [render(boots), "Their place now (oom_score_adj; higher is ended first):"]
     order = live_order(proc)

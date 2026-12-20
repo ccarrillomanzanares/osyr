@@ -11,7 +11,7 @@ The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and 
 - Black screen: press any key or move the mouse.
 - The ring (grey, or green in the classic look): the screen is locked. Type your password (nothing is shown, the ring lights up with each key) and press Enter.
 - Red ring: wrong password. Type it again; check Caps Lock and the keyboard layout.
-- If the password is never accepted or the screen stays black: press Ctrl+Alt+F2, log in as yourself with your password, type `pkill swaylock` and press Enter, then press Ctrl+Alt+F1 to go back. Until you lock and unlock once more (Super+Ctrl+L), Super+R keeps saying the screen is locked.
+- If the password is never accepted or the screen stays black or red: press Ctrl+Alt+F2, log in as yourself with your password, type `pkill -x sway` and press Enter: your desktop ends (what is not saved in its windows is lost); then press Ctrl+Alt+F1 and log in again (on the USB stick, type `exec osyr-session` there). Ending only the lock screen (`pkill swaylock`) does not unlock anything: the screen stays locked and OSYR shows a new lock screen, up to 3 times.
 - If nothing reacts at all, hold the power button for 5 seconds. Then run `osyr-diag` so we can see what happened.
 
 ## The assistant

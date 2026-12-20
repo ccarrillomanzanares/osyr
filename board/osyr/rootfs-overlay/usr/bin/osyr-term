@@ -9,6 +9,11 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 try:
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep while it starts, not python3)
     procname.own("osyr-term")
+    # When memory runs out (osyr/memorder.py): a terminal and what runs in it are ordinary programs (100), started
+    # from the session at -100; the assistant's own terminal (osyr-chat, osyr-console) stays with the session
+    from osyr import memorder  # noqa: E402
+    if not any(os.path.basename(a) in ("osyr-chat", "osyr-console") for a in sys.argv[1:]):
+        memorder.at_least(memorder.PROGRAMS)
     from osyr import a11y  # noqa: E402
     cmd = a11y.foot_command()
 except Exception:  # noqa: BLE001 (the terminal opens whatever happens)

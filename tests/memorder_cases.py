@@ -20,6 +20,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -151,21 +152,28 @@ with open(os.path.join(d, tab), "w") as fh:
     fh.write(f"falken-browser-bar 1\\npid {{os.getpid()}}\\nview page\\naddress {{sys.argv[-1]}}\\n")
 kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
 with open(os.path.join(os.environ["HOME"], "engines.jsonl"), "a") as fh:
-    fh.write(json.dumps({{"tab": tab, "pid": os.getpid(), "kid": kid.pid,
+    fh.write(json.dumps({{"tab": tab, "pid": os.getpid(), "kid": kid.pid, "url": sys.argv[-1],
                          "adj": int(open("/proc/self/oom_score_adj").read())}}) + "\\n")
+if "quits-at-once" in sys.argv[-1]:
+    kid.kill()
+    sys.exit(3)
 time.sleep(600)
 """)
 os.chmod(FAKECOG, 0o755)
 FAKERUN = os.path.join(BIN, "fake-systemd-run")
 with open(FAKERUN, "w") as f:
-    # systemd-run's stand-in: notes its words, fails when asked to, else becomes the command after "--" (exec)
+    # systemd-run's stand-in: notes its words, fails when asked to, else becomes the command after "--" (exec); like
+    # systemd 258's, it replaces ${NAME} in that command with the environment unless --expand-environment=no is given
     f.write(f"""#!{sys.executable}
-import json, os, sys
+import json, os, re, sys
 with open(os.path.join(os.environ["HOME"], "systemd-run.jsonl"), "a") as fh:
     fh.write(json.dumps(sys.argv[1:]) + "\\n")
 if os.path.exists(os.path.join(os.environ["HOME"], "run-fails")):
     sys.exit(1)
-rest = sys.argv[sys.argv.index("--") + 1:]
+cut = sys.argv.index("--")
+rest = sys.argv[cut + 1:]
+if "--expand-environment=no" not in sys.argv[1:cut]:
+    rest = [re.sub(r"\\$\\{{([A-Za-z_][A-Za-z0-9_]*)\\}}", lambda m: os.environ.get(m.group(1), ""), w) for w in rest]
 os.execv(rest[0], rest)
 """)
 os.chmod(FAKERUN, 0o755)
@@ -213,6 +221,15 @@ def systemd_runs():
             return [json.loads(x) for x in fh]
     except OSError:
         return []
+
+
+def engine_errors():
+    errs = ""
+    for root, _d, files in os.walk(HOME):
+        for fn in sorted(files):
+            if fn.startswith("browser-engine"):
+                errs += open(os.path.join(root, fn), errors="replace").read()
+    return errs
 
 
 def wait_for(pred, secs=10):
@@ -280,12 +297,34 @@ def browser():
           words[:2] == ["--user", "--scope"] and "--slice=osyr-web.slice" in words and "--property=OOMPolicy=kill" in words
           and "--collect" in words and any(re.fullmatch(rf"--unit=osyr-web-{b}-[0-9a-f]{{6}}\.scope?", w) or
                                            re.fullmatch(rf"--unit=osyr-web-{b}-[0-9a-f]{{6}}", w) for w in words)
-          and words[words.index("--") + 1] == FAKECOG, words)
+          and "--expand-environment=no" in words[:words.index("--")] and words[words.index("--") + 1:words.index("--") + 3] == ["/bin/sh", "-c"]
+          and words[words.index("--") + 4:words.index("--") + 6] == ["sh", FAKECOG], words)
     check("in its scope: the same pid (exec), at 800", eb.get("pid") == B.engine_pids().get(b) and eb.get("adj") == 800,
           (eb, B.engine_pids()))
     check("the report's name for that scope is a browser tab",
           M.unit_kind(f"/user.slice/user-1000.slice/user@1000.service/osyr.slice/osyr-web.slice/"
                       f"{next(w for w in words if w.startswith('--unit=')).split('=', 1)[1]}.scope") == f"a browser tab ({b})")
+    # an address with ${NAME} in it reaches the engine as it is (systemd-run would put the person's environment there)
+    addr = "https://x.example/?a=${HOME}${DBUS_SESSION_BUS_ADDRESS}"
+    x = B.start_tab(addr)
+    wait_for(lambda: any(e["tab"] == x for e in engines()))
+    ex = next((e for e in engines() if e["tab"] == x), {})
+    check("an address with ${HOME} reaches the engine unchanged (--expand-environment=no)",
+          ex.get("url") == addr and systemd_runs()[-1][-1] == addr, (ex, systemd_runs()[-1:]))
+    B.end_engine(ex["pid"])
+    os.waitpid(ex["pid"], 0)
+    # an engine that ends at once inside its scope is not taken for a refusal: no second start, nothing written
+    errs_before = engine_errors()
+    n = len(systemd_runs())
+    q = B.start_tab("https://quits-at-once.example/")
+    started = [e for e in engines() if e["tab"] == q]
+    check("an engine that ends at once in its scope: not started again without one, no false line",
+          len(started) == 1 and len(systemd_runs()) == n + 1 and engine_errors() == errs_before,
+          (started, systemd_runs()[n:], engine_errors()[len(errs_before):]))
+    try:
+        os.waitpid(started[0]["pid"], 0)
+    except (OSError, ChildProcessError, IndexError):
+        pass
     # systemd-run refused: the tab starts again without a scope, and the engines' error file says so
     open(os.path.join(HOME, "run-fails"), "w").close()
     n = len(systemd_runs())
@@ -293,11 +332,7 @@ def browser():
     wait_for(lambda: any(e["tab"] == c for e in engines()))
     os.unlink(os.path.join(HOME, "run-fails"))
     ec = next((e for e in engines() if e["tab"] == c), {})
-    errs = ""
-    for root, _d, files in os.walk(HOME):
-        for fn in files:
-            if fn.startswith("browser-engine"):
-                errs += open(os.path.join(root, fn), errors="replace").read()
+    errs = engine_errors()
     check("systemd-run failed: the tab started without a scope, once, and it is written down",
           len(systemd_runs()) == n + 1 and ec.get("pid") == B.engine_pids().get(c) and ec.get("adj") == 800
           and "scope could not be made" in errs, (systemd_runs()[n:], ec, errs[-300:]))
@@ -356,6 +391,103 @@ def browser():
     end_all()
 
 
+def real_scope():
+    """With the real systemd-run and a user manager (when this machine has them, as a plain user): the scope is made,
+    an address with ${HOME} comes through unchanged, scope_of finds the tab's scope and engine_processes reads its
+    members, a helper whose parent ended among them."""
+    real = shutil.which("systemd-run")
+    rt = f"/run/user/{os.getuid()}"
+    if not real or not os.path.exists(os.path.join(rt, "systemd", "private")) or not os.path.isdir("/sys/fs/cgroup"):
+        print("SKIP the real systemd-run (no user manager here)")
+        return
+    addr = "https://x.example/?a=${HOME}"
+    code = ("import os, subprocess, sys, time\n"
+            "print(sys.argv[1], flush=True)\n"
+            "if os.fork() == 0:\n"   # (a helper whose parent ends: reparented, still in the scope)
+            "    subprocess.Popen(['sleep', '20']); os._exit(0)\n"
+            "time.sleep(20)\n")
+    rfd, wfd = os.pipe()
+    env = dict(os.environ, XDG_RUNTIME_DIR=rt)
+    env.pop("FALKEN_BROWSER_SYSTEMD_RUN", None)
+    saved = os.environ.get("FALKEN_BROWSER_SYSTEMD_RUN")
+    os.environ.pop("FALKEN_BROWSER_SYSTEMD_RUN", None)
+    try:
+        argv = B.scoped([sys.executable, "-I", "-c", code, addr], "t999", wfd)
+    finally:
+        if saved is not None:
+            os.environ["FALKEN_BROWSER_SYSTEMD_RUN"] = saved
+    p = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, pass_fds=(wfd,),
+                         start_new_session=True)
+    os.close(wfd)
+    try:
+        made = os.read(rfd, 1) == b"1"
+        os.close(rfd)
+        line = p.stdout.readline().strip()
+        time.sleep(1)
+        scope = B.scope_of(p.pid)
+        members = B.engine_processes(p.pid)
+        check("the real systemd-run: scope made, ${HOME} unchanged, the tab's scope found, its members read "
+              "(a reparented helper too)", made and line == addr and scope is not None
+              and re.search(r"/osyr-web\.slice/osyr-web-t999-[0-9a-f]{6}\.scope$", scope) is not None
+              and p.pid in members and len(members) >= 2, (made, line, scope, members, argv))
+    finally:
+        for q in B.engine_processes(p.pid)[::-1]:
+            try:
+                os.kill(q, signal.SIGKILL)
+            except OSError:
+                pass
+        p.wait(timeout=10)
+
+
+def places():
+    """Item by item: an ordinary program's place (at_least), a process that is not the person's counted apart."""
+    lib = os.path.join(USR, "lib")
+    p = subprocess.run([sys.executable, "-I", "-c", f"""
+import sys; sys.path[:0] = [{os.path.join(lib, 'osyr')!r}, {os.path.join(lib, 'falken')!r}]
+from osyr import memorder as M, shell
+from falken import app
+r = lambda: int(open('/proc/self/oom_score_adj').read())
+start = r()
+up = M.at_least(start + 200); a = r()
+keep = M.at_least(start + 100); b = r()
+M.PROGRAMS = start + 300; shell._child(); c = r()
+app.ORDINARY_OOM_ADJ = start + 400; app.ordinary_place(); d = r()
+app.ORDINARY_OOM_ADJ = start; app.ordinary_place(); e = r()
+print(start, up, a, keep, b, c, d, e)
+"""], capture_output=True, text=True, timeout=30)
+    w = [x for x in p.stdout.split()]
+    ok = len(w) == 8
+    s0 = int(w[0]) if ok else 0
+    check("at_least raises a program that is lower, never lowers one that is higher (a child may raise itself)",
+          ok and w[1] == "True" and int(w[2]) == s0 + 200 and w[3] == "True" and int(w[4]) == s0 + 200, (p.stdout, p.stderr))
+    check("the assistant's command lines (shell._child) and a Falken application (App.run) take an ordinary place",
+          ok and int(w[5]) == s0 + 300 and int(w[6]) == s0 + 400 and int(w[7]) == s0 + 400, (p.stdout, p.stderr))
+    check("App.run calls it for the application's own process only",
+          "if stdin is None:" in read(f"board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py")
+          and "ordinary_place()" in read(f"board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py"))
+    term = read(f"board/osyr/rootfs-overlay/usr/bin/osyr-term")
+    check("osyr, osyr-menu and the terminal start ordinary programs (100); the chat's terminal stays with the session",
+          "memorder.at_least(memorder.PROGRAMS)" in read(f"board/osyr/rootfs-overlay/usr/bin/osyr")
+          and "memorder.at_least(memorder.PROGRAMS)" in read(f"board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu")
+          and "memorder.at_least(memorder.PROGRAMS)" in term and '("osyr-chat", "osyr-console")' in term
+          and M.PROGRAMS == 100)
+    sway = read("board/osyr/rootfs-overlay/etc/sway/config")
+    check("the chat window goes through the terminal with osyr-chat or osyr-console in its words",
+          "exec $term -e osyr-chat" in sway and '/usr/lib/osyr/osyr-console' in sway)
+    # a process the person cannot move (/proc shows it as another user's, as a non-dumpable one): counted apart
+    if os.geteuid() != 0:
+        real = B.engine_processes
+        B.engine_processes = lambda pid: [1]
+        try:
+            failed, foreign = B.place_engine(1, adj(1) + 1)
+        finally:
+            B.engine_processes = real
+        check("place_engine counts the processes that are not the person's", (failed, foreign) == (1, 1), (failed, foreign))
+    strip = read(f"board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py")
+    check("the bar's log says how many were not moved and how many are not the person's (numbers only)",
+          'log(f"memory order: {failed} engine processes not moved ({foreign} not the person\'s to move)")' in strip)
+
+
 # --- oom.txt ----------------------------------------------------------------------------------------------------
 
 JOURNAL = [
@@ -408,10 +540,12 @@ def report():
 def main():
     units()
     own_place()
+    places()
     try:
         browser()
     finally:
         end_all()
+    real_scope()
     report()
     print(f"memorder cases: {TOTAL[0] - len(FAILED)}/{TOTAL[0]} pass")
     return 1 if FAILED else 0
