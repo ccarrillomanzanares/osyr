@@ -48,7 +48,9 @@ READ_WAIT = 5                        # seconds of the network part
 TOTAL_WAIT = 6                       # seconds of fetch and decode together (the decode has what is left)
 FETCH_KILL = TOTAL_WAIT + 2          # seconds after which the worker kills fetch's process group
 MEMORY = 256 << 20                   # bytes of address space of fetch and decode
-CPU_SECONDS = 3
+CPU_SECONDS = TOTAL_WAIT             # seconds of CPU of fetch and decode (each): a decode costs 0.12 s on the server
+#  that builds OSYR (Python, the imports and Pillow, 20 Dec 2026), 3.3 s in the vm without KVM; the wall wait bounds
+#  a decode to TOTAL_WAIT anyway, so a lower limit only failed slow machines
 CACHE_MAX = 500                      # icons in the cache (the oldest go)
 REFRESH = 7 * 24 * 3600              # an icon is fetched again at most this often
 ORIGINS_MAX = 16                     # origins one worker takes

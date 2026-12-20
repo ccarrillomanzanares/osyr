@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: df91a8c5
+commit: c90fc822
 ---
 
 ## Warum es diesen Baustein gibt {#why}

@@ -1211,7 +1211,7 @@ recorded and checked process group; a write after a clear is refused by the cach
 replaces). The icons are named by an HMAC of the site with a random secret of the cache's own, so the cache cannot
 be tested against a list of sites; it is left out of backups (a `cache` folder), the pinned copies are not. The picture is decoded by Pillow (ICO,
 PNG, GIF, JPEG, WebP; never SVG; 1 megapixel, first frame) in **bubblewrap with no network, no home and no
-environment**, under rlimits (256 MB, 3 s of CPU, no file written); the fetch step is a separate process with the
+environment**, under rlimits (256 MB, 6 s of CPU, no file written); the fetch step is a separate process with the
 same rlimits and an empty environment, killed at 8 s: limits, not a kernel sandbox, for the fetch. Kept: 32x32
 pictures in `~/.local/share/falken/browser/icons/cache` (hidden from the box, at most 500, a
 week) and a pinned tab's own copy. The bar reads exactly 4096 bytes of a regular file of this user's and draws them;

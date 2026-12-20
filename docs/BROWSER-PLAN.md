@@ -490,8 +490,13 @@ eight points; all are fixed here (marked "review").
   bar, which names its pid (patch 0005), and they also check that the process is alive, the person's, and the
   engine's program. Any other window with that id is not a tab: not drawn, never hidden or shown, never the current
   tab. sway has **no rule** for the browser's windows any more (it moved every window with that id to workspace 2):
-  the application moves its new engine's window, found by pid, to workspace 2 as soon as it is there (at most 10 s
-  from the start), with the person, and hides the tab before; a stranger window stays where it opened. A file of an
+  the application moves its new engine's window, found by pid, to workspace 2 as soon as it is there (waited for
+  10 s from the start, the list of tabs locked), with the person, and hides the tab before; a window that comes later
+  (the first engine of a cold, slow computer: 30 s after the open in the vm without KVM) is placed when it comes, by
+  a watcher start_tab leaves for it (detached, one at a time, its words and errors in `browser-engine.err`; or the
+  browser's next command), within 120 s of the start (boot clock): never moving the person nor taking the focus
+  (they may be typing elsewhere by then), in the scratchpad when sway shows another tab, else on show on workspace
+  2 (the focus only if workspace 2 is in front already); a stranger window stays where it opened. A file of an
   engine that ended (a crash) is taken away by the bar (every 5 s) and by the application before it starts a tab
   of that number.
 - **The bar.** `package/falken-tabbar`: a wlr-layer-shell surface (layer **bottom**, anchored top, exclusive zone,
@@ -657,7 +662,8 @@ or the person's network.
   (`Image.open(formats=...)`; never SVG), the size read before the pixels (at most 1 megapixel; an ICO's largest entry
   within it, the one closest above 32 px chosen; `MAX_IMAGE_PIXELS` set and a decompression bomb an error), the
   first frame only, made 32x32 (fitted, transparent around) and premultiplied: exactly 4096 bytes of cairo's ARGB32
-  on stdout. Each of `fetch` and `decode` limits itself: 256 MB of address space, 3 s of CPU, 32 open files, no core
+  on stdout. Each of `fetch` and `decode` limits itself: 256 MB of address space, 6 s of CPU (the wall wait; a decode costs
+  about 0.12 s on a real computer, 3.3 s in the vm without KVM), 32 open files, no core
   file, no file written. On any failure nothing is written and the site is not tried again in this session
   (`icons-failed` in the runtime folder).
 - **The cache.** `~/.local/share/falken/browser/icons/cache/<16 hex of HMAC-SHA-256 of the origin>` (0600, written

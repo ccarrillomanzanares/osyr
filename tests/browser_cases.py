@@ -982,13 +982,71 @@ def sway_tabs():
               and time.monotonic() - t0 < 60, (a, b, ids))
         check("no layout command any more (no 'tabbed')", not any("tabbed" in x for x in lines_of(said)),
               lines_of(said))
+        st = json.load(open(tabs_file))
+        check("a window that did not come within the wait is still to be placed when it comes, for a while only "
+              "(a time of the boot clock)", all(0 < x.get("place_by", 0) - app.boot_clock() <= app.PLACE_LATE
+                                                for x in st["tabs"]), st)
+        # 20 Dec 2026, the vm without KVM: the first engine's window came 30 s after the open and stayed where it
+        # opened. The watcher start_tab left places it when it comes, with no command of the browser meanwhile; never
+        # moving the person nor taking the focus. Here the other tab is on show (sway says so; the list's current
+        # is the late one): the late window goes to the scratchpad
+        cid1 = 100 + int(ids[1][1:])
+        n_before = len(lines_of(said))
+        sway([ids[0]], [], elsewhere=[ids[1]])
+        t_end = time.monotonic() + 15
+        while time.monotonic() < t_end and any("place_by" in x for x in json.load(open(tabs_file))["tabs"]):
+            time.sleep(0.2)
+        left = [x["id"] for x in json.load(open(tabs_file))["tabs"] if "place_by" in x]
+        by_watcher = lines_of(said)[n_before:]
+        engine_log = os.path.join(os.environ.get("FALKEN_STATE") or os.path.join(
+            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "falken"), "browser-engine.err")
+        logged = open(engine_log).read() if os.path.exists(engine_log) else ""
+        n_said = len(lines_of(said))
+        r = osyr("browser", "tabs")
+        again = lines_of(said)[n_said:]
+        check("a window that came late, another tab on show in sway: the watcher alone puts it in the scratchpad (no "
+              "switch, no focus), says so in the engine's log, then waits no more", r.get("ok") and not left
+              and by_watcher == [f"[con_id={cid1}] floating enable, resize set width 1280 px height 752 px, move "
+                                 "scratchpad"] and not again
+              and "a new tab's window came late: placed (scratchpad)" in logged, (by_watcher, again, left, logged[-300:]))
+        # One watcher at a time: with another holding place.lock, a second one ends at once and leaves the marks
+        st = json.load(open(tabs_file))
+        st["tabs"][0]["place_by"] = app.boot_clock() + 60
+        json.dump(st, open(tabs_file, "w"))
+        import fcntl
+        lk = os.open(os.path.join(app.runtime_dir(), "place.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        t1 = time.monotonic()
+        app.place_waiting()
+        check("one watcher at a time: a second one, the first running, ends at once and leaves the tabs to it",
+              time.monotonic() - t1 < 1 and "place_by" in json.load(open(tabs_file))["tabs"][0])
+        fcntl.flock(lk, fcntl.LOCK_UN)
+        os.close(lk)
+        # No tab on show: it goes on show on workspace 2, the person staying where they are, the focus not taken
+        st = json.load(open(tabs_file))
+        for x in st["tabs"]:
+            x["place_by"] = app.boot_clock() + 60
+        json.dump(st, open(tabs_file, "w"))
+        sway([], [ids[0]], elsewhere=[ids[1]])
+        n_said = len(lines_of(said))
+        app.place_late(st)
+        new = lines_of(said)[n_said:]
+        check("a window that came late, no tab on show: moved to workspace 2, the person not moved, no focus",
+              new == [f"[con_id={cid1}] move container to workspace number 2"] and not any("place_by" in x
+                                                                                          for x in st["tabs"]), new)
+        st["tabs"][0]["place_by"] = app.boot_clock() - 1
+        n_said = len(lines_of(said))
+        app.place_late(st)
+        check("its time over, a late window is left where it is", lines_of(said)[n_said:] == []
+              and "place_by" not in st["tabs"][0], lines_of(said)[n_said:])
+        json.dump({k: v for k, v in st.items()}, open(tabs_file, "w"))
         sway([ids[0]], [], elsewhere=[ids[1]])
         n_said = len(lines_of(said))
         placed = app.place_new_tab(ids[1], pid_of(ids[1]))
         stranger = app.place_new_tab(ids[1], 424242)
         new = lines_of(said)[n_said:]
         check("a new tab's window is moved to workspace 2 by the application, found by its engine's pid; a window of "
-              "another pid is not", placed and not stranger and new[:1] == [f"[con_id={100 + int(ids[1][1:])}] move "
+              "another pid is not", placed and not stranger and new[:1] == [f"[con_id={cid1}] move "
                                                                             "container to workspace number 2"], new)
         sway([ids[0]], [ids[1]])
         r = osyr("browser", "read")
