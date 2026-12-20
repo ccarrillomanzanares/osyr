@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: 5c2b3d3b
+commit: 58ccf4da
 ---
 
 ## Why this piece exists {#why}
