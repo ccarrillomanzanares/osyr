@@ -711,7 +711,10 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   pinned tabs come first, as their square alone, keep the address they had when pinned, and come back at your next
   session. The tabs that were open when the computer stopped (at most 30) come back too. Both come back dimmed and
   marked "not loaded": nothing is loaded, and no memory used, until you click one or go to it with the keys; the
-  middle button forgets one that is not pinned. The assistant always acts on the tab on show; "close the second
+  middle button forgets one that is not pinned. A tab whose page stopped by a fault stays there, not loaded. The
+  list of open tabs keeps their addresses, query included (never what follows a `#`), in your data folder; while
+  the browsing history is paused it keeps only the pinned tabs, and clearing the history forgets the others. The
+  assistant always acts on the tab on show; "close the second
   tab" counts the open tabs in the order they were opened (pinned tabs and tabs not loaded do not change it). The
   bar is the browser's, not the page's: what it says comes from the browser, never from what a page draws.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the

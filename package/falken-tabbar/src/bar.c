@@ -56,6 +56,7 @@
 #define DIM         0.45   /* how a tab not loaded is drawn */
 #define NOTE_SOON_MS 400   /* an address or a tab that changed is noted this soon (falken-tabs sync) */
 #define NOTE_TITLE_MS 10000 /* a title that changed, at most this often (a page that changes it in a loop) */
+#define REVEAL_MS   4000   /* a tab just pinned shows its site this long (or until the pointer leaves the bar) */
 
 static const uint32_t tile_colours[TB_TILE_COLOURS] = {0x3d6fd1ff, 0x2f8f5bff, 0xb8661aff, 0x9446a8ff,
 						       0xb83a55ff, 0x23807fff, 0x7a6b22ff, 0x5560c0ff};
@@ -119,7 +120,10 @@ struct bar {
 		int64_t con;            /* a loaded tab's window, or 0 */
 		int n;                  /* its t<N> */
 		int slot;               /* a slot's place in the strip (-1: none) */
+		char id[TB_SLOT_ID + 1]; /* that slot's id: falken-tabs is told the slot by it */
 		uint64_t check;         /* that slot's address check */
+		int vcheck_ok;          /* a loaded tab whose page's address is drawn: */
+		uint64_t vcheck;        /* its check (falken-tabs pins only that address) */
 		int pin;
 		int x, w;
 	} drawn[TB_ENTRIES_MAX];        /* what the person sees: a click finds its tab here, by place */
@@ -129,6 +133,11 @@ struct bar {
 	long note_pid;                  /* a falken-tabs sync running */
 	int64_t held_con;               /* the window last said to be held back (said once) */
 	int64_t retry_at;               /* a step held back is looked at again then (0: none) */
+	char unpinned_ids[TB_SLOTS_MAX][TB_SLOT_ID + 1]; /* the slots not pinned at the last read (one of them pinned
+							   * since: pinned now, by the person) */
+	int nunpinned;
+	char reveal_id[TB_SLOT_ID + 1]; /* a slot just pinned: its site drawn whole until reveal_until */
+	int64_t reveal_until;
 	const char *held_why;
 };
 
@@ -362,6 +371,22 @@ static uint64_t mix(uint64_t h, const void *p, size_t n)
 static void read_entries(struct bar *b)
 {
 	tb_read_strip(b->run_fd, &b->strip);
+	int nu = 0;
+	for (int j = 0; j < b->strip.nslots; j++) {
+		const struct tb_slot *sl = &b->strip.slots[j];
+		if (!sl->pin)
+			continue;
+		for (int k = 0; k < b->nunpinned; k++)
+			if (!strcmp(b->unpinned_ids[k], sl->id)) { /* (pinned now: the person sees the site pinned) */
+				snprintf(b->reveal_id, sizeof b->reveal_id, "%s", sl->id);
+				b->reveal_until = now_ms() + REVEAL_MS;
+				break;
+			}
+	}
+	for (int j = 0; j < b->strip.nslots; j++)
+		if (!b->strip.slots[j].pin)
+			snprintf(b->unpinned_ids[nu++], sizeof b->unpinned_ids[0], "%s", b->strip.slots[j].id);
+	b->nunpinned = nu;
 	b->nentries = tb_entries(&b->model, &b->strip, b->entries);
 	b->on_show_entry = tb_entry_of_tab(b->entries, b->nentries, b->model.on_show);
 	uint64_t a = 0xcbf29ce484222325ull, t = a;
@@ -442,7 +467,15 @@ static void render(struct bar *b)
 	int w = (int)b->width, n = b->nentries;
 	static int ex[TB_ENTRIES_MAX], ew[TB_ENTRIES_MAX];
 	const struct tb_widths wd = {PIN_W, TAB_MAX_W, TAB_MIN_W, MORE_W};
-	int hidden = tb_layout(w, b->entries, n, b->on_show_entry, m->more, &wd, ex, ew);
+	/* (a tab just pinned is drawn wide, its site whole, for a moment) */
+	static struct tb_entry le[TB_ENTRIES_MAX];
+	int reveal = b->reveal_until && now_ms() < b->reveal_until;
+	for (int i = 0; i < n; i++) {
+		le[i] = b->entries[i];
+		if (reveal && le[i].slot >= 0 && !strcmp(b->strip.slots[le[i].slot].id, b->reveal_id))
+			le[i].pin = 0;
+	}
+	int hidden = tb_layout(w, le, n, b->on_show_entry, m->more, &wd, ex, ew);
 	char letter[2] = {0, 0};
 	struct tb_pieces pc;
 	int drawn = 0;
@@ -454,13 +487,17 @@ static void render(struct bar *b)
 		const struct tb_entry *e = &b->entries[i];
 		const struct tb_slot *sl = e->slot >= 0 ? &b->strip.slots[e->slot] : NULL;
 		int x = ex[i], tw = ew[i], on_show = i == b->on_show_entry, loaded = e->tab >= 0;
-		int alone = e->pin && !on_show; /* (a pinned tab not on show: its tile alone) */
+		int alone = le[i].pin && !on_show; /* (a pinned tab not on show: its tile alone) */
 		double alpha = loaded ? 1 : DIM;
 		uint32_t fg = on_show ? b->look.selected_fg : b->look.normal_fg;
 		b->drawn[drawn].con = loaded ? m->tabs[e->tab].con : 0;
 		b->drawn[drawn].n = loaded ? m->tabs[e->tab].n : 0;
 		b->drawn[drawn].slot = e->slot;
 		b->drawn[drawn].check = sl ? sl->check : 0;
+		snprintf(b->drawn[drawn].id, sizeof b->drawn[drawn].id, "%s", sl ? sl->id : "");
+		b->drawn[drawn].vcheck_ok = loaded && b->views[e->tab].addr.valid && b->views[e->tab].addr.web &&
+					    !b->views[e->tab].addr.popup;
+		b->drawn[drawn].vcheck = loaded ? b->views[e->tab].addr.check : 0;
 		b->drawn[drawn].pin = e->pin;
 		b->drawn[drawn].x = x, b->drawn[drawn].w = tw;
 		drawn++;
@@ -474,6 +511,7 @@ static void render(struct bar *b)
 		} else {
 			/* a tab not loaded: its site from its stored address (the address line's code), its stored title */
 			memset(&pc, 0, sizeof pc);
+			pc.insecure = sl->addr.insecure; /* (a page it would load over plain http) */
 			tb_short_site(sl->addr.host, pc.site, sizeof pc.site);
 			snprintf(pc.page, sizeof pc.page, "%s", sl->title);
 		}
@@ -716,8 +754,10 @@ static void reconcile(struct bar *b, int64_t prev_con, int prev_n)
 		return;
 	}
 	b->held_con = 0, b->held_why = NULL;
+#ifdef TB_TEST_HOOKS
 	if (getenv("FALKEN_TABBAR_TRACE")) /* (tests: which tab the bar chose, by number) */
 		tb_log("%s: t%d (last seen on show: t%d)", why, m->tabs[target].n, prev_n);
+#endif
 	show_tab(b, target, focus, why);
 }
 
@@ -741,7 +781,9 @@ static void refresh(struct bar *b)
 	read_views(b);
 	read_entries(b);
 	b->address_on = tb_address_on();
-	place_surface(b, m->ws2_visible && m->ntabs > 0);
+	/* (on workspace 2 whenever there is a tab, loaded or not: the pinned and the restored ones are there to select
+	 * even with nothing loaded) */
+	place_surface(b, m->ws2_visible && (m->ntabs > 0 || b->nentries > 0));
 }
 
 /* --- The pointer ------------------------------------------------------------------------------------------------ */
@@ -766,6 +808,9 @@ static void pointer_enter(void *data, struct wl_pointer *p, uint32_t serial, str
 
 static void pointer_leave(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *s)
 {
+	struct bar *b = data;
+	if (b->reveal_until) /* (the tab just pinned goes back to its tile) */
+		b->reveal_until = 0, b->need_draw = 1;
 }
 
 static void pointer_motion(void *data, struct wl_pointer *p, uint32_t time, wl_fixed_t x, wl_fixed_t y)
@@ -791,17 +836,21 @@ static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, ui
 			 * named by its place and its address's check (a strip that changed meanwhile is refused there) */
 			const char *verb = button == BTN_LEFT ? "load" : button == BTN_RIGHT ? (b->drawn[k].pin ? "unpin" : "pin")
 							: button == BTN_MIDDLE && !b->drawn[k].pin ? "drop" : NULL;
-			snprintf(num, sizeof num, "%d", b->drawn[k].slot + 1);
-			const char *words[] = {verb, num, "--check", check, NULL};
-			if (verb && b->drawn[k].slot >= 0)
+			const char *words[] = {verb, "--id", b->drawn[k].id, "--check", check, NULL};
+			if (verb && b->drawn[k].slot >= 0 && b->drawn[k].id[0])
 				tb_spawn_tabs(words);
 			return;
 		}
 		if (button == BTN_RIGHT) {
-			/* (falken-tabs pins the address the tab's engine committed, read from cog's file of its own) */
+			/* (falken-tabs pins the address the tab's engine committed, read from cog's file of its own, and
+			 * only when it is still the one drawn here: a page that went elsewhere meanwhile is not pinned) */
 			snprintf(num, sizeof num, "%d", b->drawn[k].n);
-			const char *words[] = {b->drawn[k].pin ? "unpin" : "pin", "--tab", num, NULL};
-			tb_spawn_tabs(words);
+			snprintf(check, sizeof check, "%016llx", (unsigned long long)b->drawn[k].vcheck);
+			const char *words[] = {b->drawn[k].pin ? "unpin" : "pin", "--tab", num, "--check", check, NULL};
+			if (!b->drawn[k].pin && !b->drawn[k].vcheck_ok)
+				tb_log("a right click: this tab has no page address of its own to pin");
+			else
+				tb_spawn_tabs(words);
 			return;
 		}
 		/* the window drawn where the person clicked, by its id: never the one at that place in a newer list; when
@@ -1033,7 +1082,8 @@ int bar_run(const struct bar_look *look)
 	b->addr_h = fh + 4 > ADDR_MIN_H ? fh + 4 : ADDR_MIN_H;
 	tb_log("the bar started");
 	b->need_refresh = 1;
-	b->addr_sig = b->title_sig = 0xcbf29ce484222325ull; /* (nothing open: nothing to note) */
+	b->addr_sig = b->title_sig = 0xcbf29ce484222325ull;
+	b->note_due = now_ms(); /* (the session's first sync: a new session restores the pinned and other tabs) */
 	while (!b->quit) {
 		if (b->run_fd >= 0 && now_ms() - b->last_prune >= PRUNE_MS) { /* (the poll wakes at least each WAIT_MS) */
 			b->last_prune = now_ms();
@@ -1042,6 +1092,8 @@ int bar_run(const struct bar_look *look)
 		tabs_children(b);
 		if (b->retry_at && now_ms() >= b->retry_at)
 			b->retry_at = 0, b->need_refresh = 1;
+		if (b->reveal_until && now_ms() >= b->reveal_until)
+			b->reveal_until = 0, b->need_draw = 1;
 		int64_t since = now_ms() - b->last_refresh;
 		if (b->need_refresh && since >= REFRESH_MS)
 			refresh(b);
@@ -1061,6 +1113,11 @@ int bar_run(const struct bar_look *look)
 		int wait = b->need_draw ? 50 : WAIT_MS;
 		if (b->need_refresh) /* (a refresh held back by REFRESH_MS: when its time comes) */
 			wait = since >= REFRESH_MS ? 0 : (int)(REFRESH_MS - since);
+		if (b->reveal_until) {
+			int64_t left = b->reveal_until - now_ms();
+			if (left < wait)
+				wait = left < 0 ? 0 : (int)left;
+		}
 		if (b->retry_at) {
 			int64_t left = b->retry_at - now_ms();
 			if (left < wait)

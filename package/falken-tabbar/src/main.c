@@ -121,10 +121,13 @@ static int send_main(const char *word)
 	static struct tb_strip strip;
 	static struct tb_entry e[TB_ENTRIES_MAX];
 	tb_read_strip(run_fd, &strip);
-	if (run_fd >= 0)
-		close(run_fd);
 	int ne = tb_entries(&m, &strip, e);
 	int tab = m.focused_is_tab ? tb_model_find_con(&m, m.focused_con) : -1;
+	struct tb_address addr = {0}; /* (the focused tab's page address, as cog's file says now) */
+	if (tab >= 0)
+		tb_verify_engine(run_fd, m.tabs[tab].n, m.tabs[tab].pid, &addr);
+	if (run_fd >= 0)
+		close(run_fd);
 	int at = tb_entry_of_tab(e, ne, tab);
 	int target = -1;
 	const char *plain = NULL;
@@ -150,16 +153,24 @@ static int send_main(const char *word)
 			target = digit == 9 ? ne - 1 : (digit <= ne ? digit - 1 : -1);
 			break;
 		case TB_W_PIN: {
-			char num[16];
+			/* (the address the tab's page has now: falken-tabs pins it only if it is still that one) */
+			char num[16], check[24];
 			snprintf(num, sizeof num, "%d", m.tabs[tab].n);
-			const char *words[] = {e[at].pin ? "unpin" : "pin", "--tab", num, NULL};
-			tb_spawn_tabs(words);
+			snprintf(check, sizeof check, "%016llx", (unsigned long long)addr.check);
+			const char *words[] = {e[at].pin ? "unpin" : "pin", "--tab", num, "--check", check, NULL};
+			if (!e[at].pin && !(addr.valid && addr.web && !addr.popup))
+				tb_log("--send pin: this tab has no page address of its own to pin");
+			else
+				tb_spawn_tabs(words);
 			break;
 		}
 		}
-	} else if (!strcmp(m.focused_ws, TB_WORKSPACE) && m.nshown == 0 && m.ntabs > 0) {
-		/* (workspace 2 with every tab hidden: the first loaded one comes back) */
-		for (int i = 0; i < ne && target < 0; i++)
+	} else if (!strcmp(m.focused_ws, TB_WORKSPACE) && m.nshown == 0 && ne > 0) {
+		/* (workspace 2 with every tab hidden, or none loaded: the first loaded one comes back; a number selects
+		 * its tab, loaded or not) */
+		if (kind == TB_W_DIGIT)
+			target = digit == 9 ? ne - 1 : (digit <= ne ? digit - 1 : -1);
+		for (int i = 0; i < ne && target < 0 && kind != TB_W_DIGIT; i++)
 			if (e[i].tab >= 0)
 				target = i;
 	} else if (kind == TB_W_LEFT || kind == TB_W_RIGHT) {
@@ -167,11 +178,10 @@ static int send_main(const char *word)
 	}
 	int rc = 0;
 	if (target >= 0 && target != at && e[target].tab < 0) {
-		/* a tab not loaded: falken-tabs loads it (the slot by its place and its address's check) */
-		char num[16], check[24];
-		snprintf(num, sizeof num, "%d", e[target].slot + 1);
+		/* a tab not loaded: falken-tabs loads it (the slot by its id and its address's check) */
+		char check[24];
 		snprintf(check, sizeof check, "%016llx", (unsigned long long)strip.slots[e[target].slot].check);
-		const char *words[] = {"load", num, "--check", check, NULL};
+		const char *words[] = {"load", "--id", strip.slots[e[target].slot].id, "--check", check, NULL};
 		if (tb_spawn_tabs(words) < 0)
 			tb_log("--send %s: the tab not loaded could not be loaded", word);
 	} else if (target >= 0 && target != at) {

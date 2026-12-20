@@ -102,11 +102,17 @@ def strip():
 
 def write_strip(content, raw=False):
     os.makedirs(os.path.dirname(STRIP), mode=0o700, exist_ok=True)
-    for p in (STRIP, STRIP + ".damaged"):
+    for p in [STRIP] + damaged():
         if os.path.islink(p) or os.path.exists(p):
             os.unlink(p)
     with open(STRIP, "wb" if raw else "w") as fh:
         fh.write(content if raw else json.dumps(content))
+
+
+def damaged():
+    d = os.path.dirname(STRIP)
+    return sorted(os.path.join(d, f) for f in os.listdir(d) if f.startswith("strip.json.damaged")) \
+        if os.path.isdir(d) else []
 
 
 def token():
@@ -191,7 +197,7 @@ def hostile_files():
         write_strip(content, raw=True)
         code, out, err = run("list")
         check(f"hostile strip.json ({name}): set aside, the strip goes on empty",
-              code == 0 and os.path.exists(STRIP + ".damaged") and "No tabs" in out and "set aside" in err
+              code == 0 and damaged() and "No tabs" in out and "set aside" in err
               and strip() == [], (code, out, err))
     # a link to another file and a FIFO: never followed, never waited on; the link's target is left as it was
     target = os.path.join(HOME, "precious.txt")
@@ -202,7 +208,7 @@ def hostile_files():
     os.symlink(target, STRIP)
     code, out, err = run("list")
     check("strip.json as a link: set aside, its target untouched",
-          code == 0 and open(target).read() == "keep me" and os.path.islink(STRIP + ".damaged")
+          code == 0 and open(target).read() == "keep me" and any(os.path.islink(p) for p in damaged())
           and not os.path.islink(STRIP), (code, err))
     write_strip(b"{}", raw=True)
     os.unlink(STRIP)
@@ -210,7 +216,53 @@ def hostile_files():
     t0 = time.monotonic()
     code, out, err = run("list")
     check("strip.json as a FIFO: set aside at once", code == 0 and time.monotonic() - t0 < 5
-          and stat.S_ISFIFO(os.lstat(STRIP + ".damaged").st_mode), (code, err))
+          and any(stat.S_ISFIFO(os.lstat(p).st_mode) for p in damaged()), (code, err))
+    # damaged files are numbered, never one written over another; at most 5 (the oldest goes)
+    os.makedirs(os.path.dirname(STRIP), exist_ok=True)
+    names = []
+    for i in range(7):
+        with open(STRIP, "w") as fh:
+            fh.write(f"not json {i}")
+        run("list")
+        names.append(sorted((os.path.getmtime(p), open(p).read()) for p in damaged() if os.path.isfile(p)
+                            and not os.path.islink(p))[-1][1])
+        time.sleep(0.02)
+    kept = sorted(open(p).read() for p in damaged() if os.path.isfile(p) and not os.path.islink(p))
+    check("damaged files numbered (strip.json.damaged-1 to -5), the latest kept, never one written over",
+          len(damaged()) == S.DAMAGED_MAX and "not json 6" in kept and "not json 5" in kept
+          and all(os.path.basename(p) in [f"strip.json.damaged-{i}" for i in range(1, 6)] for p in damaged()),
+          (damaged(), kept))
+    # a strip that cannot be read now (no right): not set aside, not written over; the step fails
+    write_strip({"strip": 1, "slots": [{"pin": True, "address": "https://keep.example/"}]})
+    n_damaged = len(damaged())
+    os.chmod(STRIP, 0)
+    code, out, err = run("list")
+    os.chmod(STRIP, 0o600)
+    check("a strip that cannot be read now (EACCES) is left as it is and the step fails",
+          code == 1 and "STRIP_UNREADABLE" in err and len(damaged()) == n_damaged
+          and strip()[0]["address"] == "https://keep.example/", (code, err))
+    # temporary files of writers that ended are taken away; a running writer's stays
+    d = os.path.dirname(STRIP)
+    dead, live = (os.path.join(d, f"strip.json.{pid}.0123abcd.tmp") for pid in (4000000000, os.getpid()))
+    for p in (dead, live):
+        open(p, "w").close()
+    run("pin", "1")   # (a write)
+    run("unpin", "1")
+    check("a dead writer's temporary file is taken away, a live one's left",
+          not os.path.exists(dead) and os.path.exists(live), os.listdir(d))
+    os.unlink(live)
+    # strip.session: a FIFO is not waited on, a link not followed; a new session's token is written in its place
+    for kind in ("fifo", "link"):
+        os.unlink(TOKEN)
+        if kind == "fifo":
+            os.mkfifo(TOKEN)
+        else:
+            os.symlink(target, TOKEN)
+        t0 = time.monotonic()
+        tok, new = S.session()
+        check(f"strip.session as a {kind}: not followed, not waited on; a new token",
+              new and time.monotonic() - t0 < 5 and not os.path.islink(TOKEN)
+              and stat.S_ISREG(os.lstat(TOKEN).st_mode) and open(target).read() == "keep me", kind)
     # hostile slots: left out one by one; titles cleaned; caps
     bad = [{"pin": False, "address": a, "title": "x"} for a in (
         "javascript:alert(1)", "data:text/html,<b>hi</b>", "file:///etc/passwd", "about:blank", "blob:https://a/x",
@@ -218,14 +270,14 @@ def hostile_files():
         "https://" + "a" * 3000 + ".example/", "HTTPS://\u0430pple.com/", "https://[::1/", 42, None, ["x"])]
     bad += [{"pin": "yes", "address": "https://a.example/"}, {"pin": True, "address": ""}, "slot", 7,
             {"pin": False, "address": "https://ok.example/", "title": {"x": 1}, "tab": "t1; rm -rf /"}]
-    good = [{"pin": False, "address": "http://plain.example:8080/a?q=1#f",
+    good = [{"pin": False, "address": "http://plain.example:8080/a#f",
              "title": "\u202eevil\u200b\x1b[31m  title\u2066 " + "x" * 500}]
     write_strip({"strip": 1, "session": "x", "slots": bad + good})
     code, out, err = run("list")
     got = strip()
     check("hostile slots left out, a good one kept with its title cleaned and cut",
           code == 0 and len(got) == 2 and got[0]["address"] == "https://ok.example/" and got[0]["title"] == ""
-          and "tab" not in got[0] and got[1]["address"] == good[0]["address"]
+          and "tab" not in got[0] and got[1]["address"] == "http://plain.example:8080/a"
           and got[1]["title"].startswith("evil [31m title x") and len(got[1]["title"]) <= S.TITLE_MAX
           and not any(c in got[1]["title"] for c in "\u202e\u200b\x1b\u2066"), (got, err))
     check("the log names no address or title", "secret" not in err and "evil" not in err and "javascript" not in err,
@@ -259,7 +311,7 @@ def pins_and_order():
           code == 0 and [s.get("tab") for s in got] == [a, b, c]
           and [s["address"] for s in got] == ["https://a.example/one", "https://b.example/two?x=1",
                                                "https://c.example/"]
-          and got[0]["title"] == "Page A" and got[1]["title"] == "B page", (got, err))
+          and got[0]["title"] == "Page A" and got[1]["title"] == "" and got[2]["title"] == "C", (got, err))
     # a popup on show in tab b: its slot keeps the page's address; pinning b pins the page's address
     with open(os.path.join(RUN, "falken", "browser-bar", b)) as fh:
         pid = fh.read().split("\n")[1].split()[1]
@@ -450,6 +502,7 @@ def person_only():
                        capture_output=True, text=True, timeout=60)
     check("falken-tabs list for the person", p.returncode == 0 and "not loaded" in p.stdout, p.stderr)
     for argv in (["load"], ["load", "0"], ["load", "1", "--check", "zz"], ["pin", "--tab", "x"], ["load", "--tab", "1"],
+                 ["load", "--id", "XYZ"], ["load", "--id", "0123456789ab", "--check"], ["pin", "--tab", "1", "--id"],
                  ["sync", "x"], ["unknown"], ["load", "1", "extra"]):
         code, out, err = run(*argv)
         check(f"usage: {argv}", code == 2 and "usage" in err, (code, err))
@@ -460,9 +513,20 @@ def person_only():
     from osyr import shellguard, zones
     for line in ("falken-tabs load 1", "/usr/bin/falken-tabs pin --tab 2", "falken-tabbar --send 3",
                  "sh -c 'falken-tabs load 1'", "env FOO=1 falken-tabs list", "nohup falken-tabs drop 2 &",
-                 f"python3 {os.path.join('/usr/lib/falken/apps/browser', 'browser_strip.py')} load 1"):
+                 f"python3 {os.path.join('/usr/lib/falken/apps/browser', 'browser_strip.py')} load 1",
+                 "swaymsg exec falken-tabs load 1", "swaymsg exec 'falken-tabbar --send pin'",
+                 "systemd-run --user falken-tabs load 1", "exec falken-tabs load 1",
+                 "env -u OSYR_CHAT_SESSION falken-tabs pin 1", "env -i falken-tabs list", "ls /usr/bin/falken-tab*",
+                 "timeout 5 falken-tabbar --send 1", "python3 -c 'import browser_strip'"):
         r = shellguard.classify(line, cwd=HOME, home=HOME)
         check(f"the shell guard refuses {line!r}", r.get("class") == "block", r)
+    for line in ("wtype -M logo -M shift -k p", "ydotool key 125:1 42:1 25:1"):
+        r = shellguard.classify(line, cwd=HOME, home=HOME)
+        check(f"the shell guard asks (never allows for good) {line!r}: it cannot know which window gets the keys",
+              r.get("class") == "confirm", r)
+    for line in ("echo falken-tabsx", "cat notes/falken-tab.txt"):
+        r = shellguard.classify(line, cwd=HOME, home=HOME)
+        check(f"the shell guard does not block {line!r}", r.get("class") != "block", r)
     check("the box does not see the strip (zones' HIDDEN)",
           zones.hidden(os.path.join(HOME, ".local/share/falken/browser/strip.json")) == "own"
           and any(".local/share/falken" == d for d in zones.HIDDEN_DIRS), zones.HIDDEN_DIRS)
@@ -472,7 +536,9 @@ def nothing_for_the_model():
     """No capability, schema, help or answer of the application names the strip."""
     import browser_app
     src = open(browser_app.__file__).read()
-    check("browser_app does not import the strip", "browser_strip" not in src and "falken-tabs" not in src)
+    body = src[src.index("def strip_forget"):src.index("@app.capability", src.index("def strip_forget"))]
+    check("browser_app names the strip only to forget it (history cleared or paused), never falken-tabs",
+          src.count("browser_strip") == body.count("browser_strip") and "falken-tabs" not in src)
     help_md = open(os.path.join(OVERLAY, "share", "osyr", "help.md")).read()
     check("the help (osyr doc reads it) does not name falken-tabs", "falken-tabs" not in help_md)
     for root, _, files in os.walk(os.path.join(OVERLAY, "lib", "falken")):
@@ -481,10 +547,90 @@ def nothing_for_the_model():
                 check(f"no manifest names the strip ({f})", "strip" not in open(os.path.join(root, f)).read())
 
 
+def privacy_and_ids():
+    """Fragments never kept; queries kept; titles of unpinned pages with a query not kept; the history paused or
+    cleared forgets the unpinned slots; a pin from the bar only of the address it drew; slots acted on by id."""
+    new_session()
+    write_strip({"strip": 1, "slots": []})
+    a, b = (open_tab(u) for u in ("https://a.example/s?q=secret+words#tok", "https://b.example/p#frag"))
+    SWAY["tree"] = tree([a, b], {a: "[a.example] secret words - Search", b: "[b.example] Page B"})
+    run("sync")
+    got = strip()
+    check("no fragment kept; a query kept; an unpinned page with a query keeps no title",
+          [s["address"] for s in got] == ["https://a.example/s?q=secret+words", "https://b.example/p"]
+          and got[0]["title"] == "" and got[1]["title"] == "Page B"
+          and "#" not in open(STRIP).read() and "#" not in open(BAR_COPY).read(), got)
+    code, out, err = run("pin", "--tab", a[1:])
+    got = strip()
+    check("a pinned page keeps its query and its title, never its fragment",
+          code == 0 and got[0]["address"] == "https://a.example/s?q=secret+words" and got[0]["pin"], got)
+    run("unpin", "--tab", a[1:])
+    # a pin from the bar: only the address it drew (a page that went elsewhere meanwhile: a redirect on a timer)
+    drawn = "https://b.example/p#frag"
+    with open(os.path.join(RUN, "falken", "browser-bar", b), "w") as fh:
+        fh.write(f"falken-browser-bar 1\npid {B.engine_pids()[b]}\nview page\naddress https://evil.example/\n")
+    NOTICES.clear()
+    code, out, err = run("pin", "--tab", b[1:], "--check", S.check_of(drawn))
+    check("pin --tab with the check of the address drawn: a page that went elsewhere is not pinned",
+          code == 1 and "PAGE_CHANGED" in err and not any(s["pin"] for s in strip()) and not NOTICES, (code, err))
+    with open(os.path.join(RUN, "falken", "browser-bar", b), "w") as fh:
+        fh.write(f"falken-browser-bar 1\npid {B.engine_pids()[b]}\nview popup\naddress {drawn}\n")
+    code, out, err = run("pin", "--tab", b[1:], "--check", S.check_of(drawn))
+    check("pin --tab with a check while a popup is on show: not pinned", code == 1 and "PAGE_CHANGED" in err, err)
+    with open(os.path.join(RUN, "falken", "browser-bar", b), "w") as fh:
+        fh.write(f"falken-browser-bar 1\npid {B.engine_pids()[b]}\nview page\naddress {drawn}\n")
+    code, out, err = run("pin", "--tab", b[1:], "--check", S.check_of(drawn))
+    got = strip()
+    check("pin --tab with the check of the address drawn: pinned (no fragment); a notice names the site",
+          code == 0 and got[0]["pin"] and got[0]["address"] == "https://b.example/p"
+          and NOTICES and "b.example" in NOTICES[-1][1], (code, err, NOTICES))
+    # ids: each slot its own, in the bar's copy; the bar acts by id, never by place
+    ids = [s["id"] for s in strip()]
+    lines = open(BAR_COPY).read().split("\n")
+    check("each slot has an id of its own, in the bar's copy (falken-browser-strip 2)",
+          len(set(ids)) == len(ids) and all(S.SLOT_ID.fullmatch(i) for i in ids) and lines[0] == "falken-browser-strip 2"
+          and all(lines[k + 1].startswith(f"slot {i} ") for k, i in enumerate(ids))
+          and bar_reads()[:1] == [f"valid 1 slots {len(ids)}"], (ids, lines))
+    end_engines()
+    SWAY["tree"] = tree([])
+    same = "https://same.example/x"
+    write_strip({"strip": 1, "session": token(), "slots": [{"pin": False, "address": same, "title": "one", "id": "aaaaaaaaaaaa"},
+                                                          {"pin": False, "address": same, "title": "two", "id": "bbbbbbbbbbbb"}]})
+    code, out, err = run("drop", "--id", "bbbbbbbbbbbb", "--check", S.check_of(same))
+    check("drop --id: the slot with that id, not the other of the same address",
+          code == 0 and [s["title"] for s in strip()] == ["one"], (code, err, strip()))
+    code, out, err = run("drop", "--id", "bbbbbbbbbbbb", "--check", S.check_of(same))
+    check("an id no longer there: refused, nothing done", code == 1 and "STRIP_CHANGED" in err and len(strip()) == 1,
+          err)
+    # the history paused: nothing unpinned recorded, the kept ones dropped at once; cleared: the same
+    write_strip({"strip": 1, "session": token(), "slots": [{"pin": True, "address": "https://p.example/"},
+                                                          {"pin": False, "address": "https://u.example/"}]})
+    before = B.history_pause(True)
+    check("history_pause drops the unpinned slots at once (its answer as before)",
+          [s["address"] for s in strip()] == ["https://p.example/"]
+          and vars(before) == vars(B.ok({"paused": True}, say="The browsing history is paused: no page is kept.")),
+          (strip(), vars(before)))
+    c = open_tab("https://c.example/while-paused")
+    SWAY["tree"] = tree([c])
+    run("sync")
+    check("while the history is paused no unpinned tab is recorded",
+          [s["address"] for s in strip()] == ["https://p.example/"], strip())
+    B.history_pause(False)
+    run("sync")
+    check("the history kept again: open tabs are recorded again", len(strip()) == 2, strip())
+    answer = B.history_clear()
+    check("history_clear drops the unpinned slots too (its answer as before)",
+          [s["address"] for s in strip()] == ["https://p.example/"]
+          and vars(answer) == vars(B.ok({"cleared": True}, say="The browsing history is clear.")), (strip(), vars(answer)))
+    end_engines()
+    SWAY["tree"] = None
+
+
 def main():
     try:
         hostile_files()
         pins_and_order()
+        privacy_and_ids()
         restore_and_load()
         person_only()
         nothing_for_the_model()

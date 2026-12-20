@@ -389,7 +389,7 @@ static size_t strip_number(const char *p, const char *end, int *out)
 
 void tb_parse_strip(const char *buf, size_t len, struct tb_strip *out)
 {
-	static const char head[] = "falken-browser-strip 1\n";
+	static const char head[] = "falken-browser-strip 2\n";
 	out->valid = 0;
 	out->nslots = 0;
 	if (!buf || len > TB_STRIP_MAX || len < sizeof head - 1 || memcmp(buf, head, sizeof head - 1) ||
@@ -398,11 +398,18 @@ void tb_parse_strip(const char *buf, size_t len, struct tb_strip *out)
 	const char *p = buf + sizeof head - 1, *end = buf + len;
 	while (p < end) {
 		const char *eol = memchr(p, '\n', (size_t)(end - p));
-		if (!eol || out->nslots >= TB_SLOTS_MAX || (size_t)(eol - p) < 11 || memcmp(p, "slot ", 5))
+		if (!eol || out->nslots >= TB_SLOTS_MAX || (size_t)(eol - p) < 11 + TB_SLOT_ID + 1 || memcmp(p, "slot ", 5))
 			goto bad;
 		struct tb_slot *s = &out->slots[out->nslots];
 		memset(s, 0, sizeof *s);
 		p += 5;
+		for (int i = 0; i < TB_SLOT_ID; i++)
+			if (!((p[i] >= '0' && p[i] <= '9') || (p[i] >= 'a' && p[i] <= 'f')))
+				goto bad;
+		if (p[TB_SLOT_ID] != ' ')
+			goto bad;
+		memcpy(s->id, p, TB_SLOT_ID);
+		p += TB_SLOT_ID + 1;
 		if ((*p != '0' && *p != '1') || p[1] != ' ')
 			goto bad;
 		s->pin = *p == '1';

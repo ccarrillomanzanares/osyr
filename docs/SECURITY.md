@@ -1168,14 +1168,25 @@ still chooses its own words after the site.
 Pinned tabs and tabs not loaded (20 Dec 2026, BROWSER-PLAN 14.9). The person's strip,
 `~/.local/share/falken/browser/strip.json` (0600 in a 0700 folder the box does not see: zones' HIDDEN_DIRS), keeps
 the pinned tabs' addresses and, for a restore after a crash or a power cut, the open tabs' committed addresses and
-cleaned titles; never a popup's address, never one with a user name or password, never a non-http(s) one. It is read
+cleaned titles; never a popup's address, never one with a user name or password, never a non-http(s) one. **An
+address keeps its query** (a restored page needs it: it may hold what was searched, or a token a site put there) and
+**never its fragment**; the person's help says so. An unpinned slot whose address has a query keeps no title (the
+history's rule: a search page's title is the words searched). While the history is paused (`history-paused`) no
+unpinned tab is recorded and the ones kept are dropped at once; `history_clear` and `history_pause` also clear the
+unpinned slots (their answers unchanged). It is read
 as a stranger's bytes (another program of the person's could write it): 256 KB at most, a damaged file (also a link
 or a FIFO) set aside, each slot checked and capped, titles cleaned as the bar does; the bar reads a copy in its own
 runtime folder and checks it again. **An address in it is opened only by the person's selection** (a click, a key
 of the bar's): nothing loads at a session's start. Its program, `falken-tabs`, is the person's alone: no
 capability, schema, help or answer the model reads names it (the sealed test is unchanged); it refuses to run with
-the assistant's marks (OSYR_CHAT_SESSION, FALKEN_REQUEST, FALKEN_CALLER) and the shell guard refuses it, and
-`falken-tabbar`, before that. A start goes through the application's own `start_tab`, under its lock. Limit: a
+the assistant's marks (OSYR_CHAT_SESSION, FALKEN_REQUEST, FALKEN_CALLER). The shell guard **blocks** any line that
+names `falken-tabs` or `falken-tabbar` anywhere (also behind `swaymsg exec`, `systemd-run`, `exec`, `env -u`, `sh -c`,
+a path, or a glob that may name them) or the strip's code (`browser_strip`); it only **asks** for a virtual keyboard
+(`wtype`, `ydotool`: the guard cannot know which keys reach which window, so they are always asked about, never
+"always allowed"), which could press Super+Shift+P. A pin from the bar names the address the bar drew (its check):
+a page that went elsewhere meanwhile is not pinned; the person gets a notice naming the site pinned, and the bar draws
+that tab whole for a few seconds. The bar names a slot by an id of its own, never by its place. `$FALKEN_TABS` (the
+tests' stand-in for falken-tabs) exists only in a test build of the bar (`-DTB_TEST_HOOKS`). A start goes through the application's own `start_tab`, under its lock. Limit: a
 program of the person's outside the box can write the strip, as it could run the browser itself.
 
 The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)

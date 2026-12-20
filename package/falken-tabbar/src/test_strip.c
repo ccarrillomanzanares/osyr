@@ -37,11 +37,11 @@ static void model(struct tb_model *m, const int *ns, int k)
 
 static void strip_file(void)
 {
-	parse("falken-browser-strip 1\n"
-	      "slot 1 0 https://mail.example.org/inbox?token=secret Inbox (3)\n"
-	      "slot 0 4 https://news.example.com/a Today's news\n"
-	      "slot 0 0 http://plain.example.net/ \n"
-	      "slot 0 7 - \n");
+	parse("falken-browser-strip 2\n"
+	      "slot 0123456789ab 1 0 https://mail.example.org/inbox?token=secret Inbox (3)\n"
+	      "slot 0123456789ab 0 4 https://news.example.com/a Today's news\n"
+	      "slot 0123456789ab 0 0 http://plain.example.net/ \n"
+	      "slot 0123456789ab 0 7 - \n");
 	expect("valid", S.valid && S.nslots == 4, "");
 	expect("pinned", S.slots[0].pin && S.slots[0].n == 0 && !strcmp(S.slots[0].addr.host, "mail.example.org"),
 	       S.slots[0].addr.host);
@@ -50,25 +50,28 @@ static void strip_file(void)
 	expect("check", S.slots[0].check == tb_address_check("https://mail.example.org/inbox?token=secret", 43), "");
 	expect("insecure", S.slots[2].addr.insecure && S.slots[2].title[0] == 0, S.slots[2].title);
 	expect("no address yet", S.slots[3].n == 7 && !S.slots[3].addr.valid, "");
+	expect("id", !strcmp(S.slots[0].id, "0123456789ab"), S.slots[0].id);
 
 	/* hostile files: any line of another shape makes the whole file not valid */
 	static const char *bad[] = {
-		"falken-browser-strip 2\n",
-		"falken-browser-strip 1\nslot 1 0 https://a.example/ x",            /* no end of line */
-		"falken-browser-strip 1\nslot 2 0 https://a.example/ x\n",          /* pin not 0/1 */
-		"falken-browser-strip 1\nslot 0 01 https://a.example/ x\n",         /* leading zero */
-		"falken-browser-strip 1\nslot 0 1234567890 https://a.example/ x\n", /* too many digits */
-		"falken-browser-strip 1\nslot 0 0 javascript:alert(1) x\n",          /* not a web address */
-		"falken-browser-strip 1\nslot 0 0 data:text/html,hi x\n",
-		"falken-browser-strip 1\nslot 0 0 about:blank x\n",
-		"falken-browser-strip 1\nslot 0 0 file:///etc/passwd x\n",
-		"falken-browser-strip 1\nslot 0 0 https://exa\x01mple/ x\n",         /* a control byte */
-		"falken-browser-strip 1\nslot 0 0 https://ex\xc3\xa9.example/ x\n",  /* not ASCII */
-		"falken-browser-strip 1\nslot 1 0 - x\n",                            /* pinned with no address */
-		"falken-browser-strip 1\nslot 0 0 - x\n",                            /* a placeholder with no address */
-		"falken-browser-strip 1\nslot 0 0 https:// x\n",
-		"falken-browser-strip 1\nslot 0 0  x\n",                             /* empty address */
-		"falken-browser-strip 1\nslotx\n",
+		"falken-browser-strip 1\nslot 0 0 https://a.example/ x\n",          /* the old shape */
+		"falken-browser-strip 2\nslot 0123456789aB 0 0 https://a.example/ x\n", /* an id not lower-case hex */
+		"falken-browser-strip 2\nslot 0123456789a 0 0 https://a.example/ x\n",  /* an id too short */
+		"falken-browser-strip 2\nslot 0123456789ab 1 0 https://a.example/ x",            /* no end of line */
+		"falken-browser-strip 2\nslot 0123456789ab 2 0 https://a.example/ x\n",          /* pin not 0/1 */
+		"falken-browser-strip 2\nslot 0123456789ab 0 01 https://a.example/ x\n",         /* leading zero */
+		"falken-browser-strip 2\nslot 0123456789ab 0 1234567890 https://a.example/ x\n", /* too many digits */
+		"falken-browser-strip 2\nslot 0123456789ab 0 0 javascript:alert(1) x\n",          /* not a web address */
+		"falken-browser-strip 2\nslot 0123456789ab 0 0 data:text/html,hi x\n",
+		"falken-browser-strip 2\nslot 0123456789ab 0 0 about:blank x\n",
+		"falken-browser-strip 2\nslot 0123456789ab 0 0 file:///etc/passwd x\n",
+		"falken-browser-strip 2\nslot 0123456789ab 0 0 https://exa\x01mple/ x\n",         /* a control byte */
+		"falken-browser-strip 2\nslot 0123456789ab 0 0 https://ex\xc3\xa9.example/ x\n",  /* not ASCII */
+		"falken-browser-strip 2\nslot 0123456789ab 1 0 - x\n",                            /* pinned with no address */
+		"falken-browser-strip 2\nslot 0123456789ab 0 0 - x\n",                            /* a placeholder with no address */
+		"falken-browser-strip 2\nslot 0123456789ab 0 0 https:// x\n",
+		"falken-browser-strip 2\nslot 0123456789ab 0 0  x\n",                             /* empty address */
+		"falken-browser-strip 2\nslotx\n",
 		"falken-browser-strip 1\n\n",
 	};
 	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
@@ -78,31 +81,31 @@ static void strip_file(void)
 		expect(name, !S.valid && S.nslots == 0, bad[i]);
 	}
 	/* a title with direction marks, controls and a fake mark: cleaned, its length capped */
-	parse("falken-browser-strip 1\nslot 0 0 https://a.example/ \xe2\x80\xae" "evil\x7f\x1b[31m title\xe2\x80\x8b\n");
+	parse("falken-browser-strip 2\nslot 0123456789ab 0 0 https://a.example/ \xe2\x80\xae" "evil\x7f\x1b[31m title\xe2\x80\x8b\n");
 	expect("title cleaned", S.valid && !strstr(S.slots[0].title, "\xe2\x80\xae") && !strchr(S.slots[0].title, 0x1b),
 	       S.slots[0].title);
 	/* too long a title or address; too many slots */
 	char *big = malloc(TB_STRIP_MAX + 4096);
-	int o = sprintf(big, "falken-browser-strip 1\nslot 0 0 https://a.example/ ");
+	int o = sprintf(big, "falken-browser-strip 2\nslot 0123456789ab 0 0 https://a.example/ ");
 	memset(big + o, 'x', TB_TEXT_MAX + 1);
 	o += TB_TEXT_MAX + 1;
 	big[o++] = '\n';
 	tb_parse_strip(big, (size_t)o, &S);
 	expect("title too long", !S.valid, "");
-	o = sprintf(big, "falken-browser-strip 1\nslot 0 0 https://a.example/");
+	o = sprintf(big, "falken-browser-strip 2\nslot 0123456789ab 0 0 https://a.example/");
 	memset(big + o, 'a', TB_ADDR_MAX);
 	o += TB_ADDR_MAX;
 	o += sprintf(big + o, " x\n");
 	tb_parse_strip(big, (size_t)o, &S);
 	expect("address too long", !S.valid, "");
-	o = sprintf(big, "falken-browser-strip 1\n");
+	o = sprintf(big, "falken-browser-strip 2\n");
 	for (int i = 0; i <= TB_SLOTS_MAX; i++)
-		o += sprintf(big + o, "slot 0 0 https://s%d.example/ t\n", i);
+		o += sprintf(big + o, "slot 0123456789ab 0 0 https://s%d.example/ t\n", i);
 	tb_parse_strip(big, (size_t)o, &S);
 	expect("too many slots", !S.valid, "");
-	o = sprintf(big, "falken-browser-strip 1\n");
+	o = sprintf(big, "falken-browser-strip 2\n");
 	for (int i = 0; i < TB_SLOTS_MAX; i++)
-		o += sprintf(big + o, "slot 0 0 https://s%d.example/ t\n", i);
+		o += sprintf(big + o, "slot 0123456789ab 0 0 https://s%d.example/ t\n", i);
 	tb_parse_strip(big, (size_t)o, &S);
 	expect("as many slots as allowed", S.valid && S.nslots == TB_SLOTS_MAX, "");
 	tb_parse_strip(big, TB_STRIP_MAX + 1, &S);
@@ -116,13 +119,13 @@ static void order(void)
 	struct tb_entry e[TB_ENTRIES_MAX];
 	char got[256];
 	/* pinned slots first (whatever the file's order), then the other slots, then the tabs no slot names */
-	parse("falken-browser-strip 1\n"
-	      "slot 0 2 https://b.example/ b\n"
-	      "slot 1 0 https://pin1.example/ p1\n"
-	      "slot 0 0 https://restored.example/ r\n"
-	      "slot 1 5 https://pin2.example/ p2\n"
-	      "slot 0 9 https://closed.example/ c\n"
-	      "slot 1 8 https://pin3.example/ p3\n");
+	parse("falken-browser-strip 2\n"
+	      "slot 0123456789ab 0 2 https://b.example/ b\n"
+	      "slot 0123456789ab 1 0 https://pin1.example/ p1\n"
+	      "slot 0123456789ab 0 0 https://restored.example/ r\n"
+	      "slot 0123456789ab 1 5 https://pin2.example/ p2\n"
+	      "slot 0123456789ab 0 9 https://closed.example/ c\n"
+	      "slot 0123456789ab 1 8 https://pin3.example/ p3\n");
 	int ns[] = {2, 3, 5};
 	model(&m, ns, 3);
 	int n = tb_entries(&m, &S, e);
@@ -134,11 +137,11 @@ static void order(void)
 	expect("order", !strcmp(got, "-1/1/1 2/3/1 -1/5/1 0/0/0 -1/2/0 1/-1/0 "), got);
 	expect("entry of tab", tb_entry_of_tab(e, n, 1) == 5 && tb_entry_of_tab(e, n, 7) == -1, "");
 	/* two slots naming one tab: the first has it */
-	parse("falken-browser-strip 1\nslot 0 2 https://a.example/ a\nslot 0 2 https://b.example/ b\n");
+	parse("falken-browser-strip 2\nslot 0123456789ab 0 2 https://a.example/ a\nslot 0123456789ab 0 2 https://b.example/ b\n");
 	n = tb_entries(&m, &S, e);
 	expect("tab once", n == 3 && e[0].tab == 0 && e[0].slot == 0 && e[1].slot == -1, "");
 	/* no strip, or a damaged one: the loaded tabs alone, by t<N> */
-	parse("falken-browser-strip 1\nslot 9 2 https://a.example/ a\n");
+	parse("falken-browser-strip 2\nslot 0123456789ab 9 2 https://a.example/ a\n");
 	n = tb_entries(&m, &S, e);
 	expect("damaged strip", n == 3 && e[0].tab == 0 && e[2].tab == 2 && e[0].slot == -1, "");
 	n = tb_entries(&m, NULL, e);

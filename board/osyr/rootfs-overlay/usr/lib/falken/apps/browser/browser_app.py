@@ -1405,6 +1405,16 @@ def history(words=None):
               hint="browser.open opens one by its address.")
 
 
+def strip_forget():
+    """The history cleared or paused: the tab bar's strip forgets its tabs not pinned (the ones it keeps for the next
+    session) too. The answer to the person does not change; a failure leaves its line on stderr."""
+    try:
+        import browser_strip
+        browser_strip.forget_unpinned()
+    except Exception as e:  # noqa: BLE001 (the history's own step was done: the strip's is a trace, not an answer)
+        print(f"browser: the tab strip not cleared: {type(e).__name__}", file=sys.stderr)
+
+
 @app.capability(
     risk="delete", name="history_clear", listed=False, confirm=True,
     description="forget every page of the browsing history (the user's own command; asked first)")
@@ -1416,6 +1426,7 @@ def history_clear():
         pass
     except OSError as e:
         return fail("HISTORY_UNWRITABLE", "The history could not be cleared.", {"error": str(e)})
+    strip_forget()
     return ok({"cleared": True}, say="The browsing history is clear.")
 
 
@@ -1429,6 +1440,7 @@ def history_pause(on=True):
     private_dir(os.path.dirname(path))
     if on:
         open(path, "w").close()
+        strip_forget()
         return ok({"paused": True}, say="The browsing history is paused: no page is kept.")
     try:
         os.unlink(path)

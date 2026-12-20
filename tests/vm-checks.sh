@@ -1940,12 +1940,35 @@ fbbwait 30 '[false, "http://127.0.0.1:8805/two", false]' fbbslots && sleep 3 && 
 fbbp=$(pgrep -f '^falken-tabbar --bar' | head -1)
 printf '{"strip": 1, "slots": [{"pin": true, "address": "javascript:alert(1)"}' > "$fbbstrip"
 timeout 60 osyr browser open http://127.0.0.1:8805/four --json >/dev/null 2>&1
-fbbwait 20 "Bar four" fbbshown; i=0; while [ $i -lt 20 ] && [ ! -e "$fbbstrip.damaged" ]; do sleep 0.5; i=$((i+1)); done
-[ -e "$fbbstrip.damaged" ] && ! grep -q javascript "$fbbstrip" && [ "$(pgrep -f '^falken-tabbar --bar' | head -1)" = "$fbbp" ] \
+fbbwait 20 "Bar four" fbbshown; i=0; while [ $i -lt 20 ] && [ ! -e "$fbbstrip.damaged-1" ]; do sleep 0.5; i=$((i+1)); done
+[ -e "$fbbstrip.damaged-1" ] && ! grep -q javascript "$fbbstrip" && [ "$(pgrep -f '^falken-tabbar --bar' | head -1)" = "$fbbp" ] \
     && ! grep -q -e 8805 -e 'Bar ' "$fbberr" && pass bar-strip-damaged-set-aside \
     || fail bar-strip-damaged-set-aside "$(ls "$(dirname "$fbbstrip")") $(tail -3 "$fbberr" 2>&1)"
 fbbclose
-rm -f "$fbbstrip" "$fbbstrip.damaged"
+# A new session (as after a logout or a reboot): the pinned tab and the tab that was open come back not loaded; the
+# bar is on workspace 2 with nothing loaded (its first sync restores them), and a click loads the pinned one
+timeout 120 osyr browser open http://127.0.0.1:8805/one --new-tab --json >/dev/null 2>&1
+swaymsg 'workspace number 2' >/dev/null; fbbwait 20 "Bar one" fbbshown
+wtype -M logo -M shift -k p -m shift -m logo
+fbbwait 20 '[[true, "http://127.0.0.1:8805/one", true]' fbbslots
+timeout 120 osyr browser open http://127.0.0.1:8805/three --new-tab --json >/dev/null 2>&1
+fbbwait 20 '[false, "http://127.0.0.1:8805/three", true]' fbbslots
+for p in $(pgrep -f '^falken-tabbar'); do kill -9 "$p"; done        # (the session ends: the bar, then the engines)
+for p in $(pgrep -x cog); do kill -9 "$p"; done
+sleep 1
+rm -rf "$XDG_RUNTIME_DIR/falken/browser" "$XDG_RUNTIME_DIR/falken/browser-bar"   # (a new session: these are empty)
+swaymsg 'workspace number 2' >/dev/null
+/usr/lib/osyr/osyr-tabbar >/dev/null 2>&1 &
+fbbwait 30 '[[true, "http://127.0.0.1:8805/one", false], [false, "http://127.0.0.1:8805/three", false]]' fbbslots \
+    && i=0 && while [ $i -lt 20 ] && [ "$(fbby 2)" -le "$fbby1" ]; do sleep 0.5; i=$((i+1)); done
+[ "$(fbby 2)" -gt "$fbby1" ] && [ "$(pgrep -cx cog)" = 0 ] && [ -z "$(fbbws | wj 'd["2"]')" -o "$(fbbws | wj 'len(d["2"])')" = 0 ] \
+    && pass bar-new-session-restores || fail bar-new-session-restores "$(fbbslots) $(fbby 2)/$fbby1 $(fbbws) $(tail -3 "$fbberr" 2>&1)"
+swaymsg "seat - cursor set $((fbbx - 6)) $(( $(fbby 2) - 4 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
+swaymsg 'seat - cursor release button1' >/dev/null
+fbbwait 40 "Bar one" fbbshown && fbbwait 20 '[[true, "http://127.0.0.1:8805/one", true]' fbbslots \
+    && pass bar-new-session-click-loads || fail bar-new-session-click-loads "$(fbbshown) $(fbbslots) $(tail -3 "$fbberr" 2>&1)"
+fbbclose
+rm -f "$fbbstrip" "$fbbstrip".damaged-*
 kill $FBBS 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------

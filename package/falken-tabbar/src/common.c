@@ -323,11 +323,14 @@ extern char **environ;
 
 long tb_spawn_tabs(const char *const words[])
 {
-	const char *prog = getenv("FALKEN_TABS");
+	const char *prog = "/usr/bin/falken-tabs";
+#ifdef TB_TEST_HOOKS
+	/* (the tests' own falken-tabs: never in the image's binary) */
+	if (getenv("FALKEN_TABS") && getenv("FALKEN_TABS")[0] == '/')
+		prog = getenv("FALKEN_TABS");
+#endif
 	char *argv[12];
 	int k = 0;
-	if (!prog || prog[0] != '/')
-		prog = "/usr/bin/falken-tabs";
 	argv[k++] = (char *)"falken-tabs";
 	for (int i = 0; words[i] && k < 11; i++)
 		argv[k++] = (char *)words[i];

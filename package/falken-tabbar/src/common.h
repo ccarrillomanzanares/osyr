@@ -36,7 +36,8 @@ int tb_prune_files(int dirfd);
  * (s->valid 0 when there is none or it is not of the right shape: the loaded tabs alone are drawn) */
 void tb_read_strip(int dirfd, struct tb_strip *s);
 
-/* Starts falken-tabs (the person's own program for the strip: /usr/bin/falken-tabs, or $FALKEN_TABS) with these
+/* Starts falken-tabs (the person's own program for the strip: /usr/bin/falken-tabs; $FALKEN_TABS in a build with
+ * -DTB_TEST_HOOKS, the tests' only) with these
  * words, not waited for here (the caller reaps it): its output goes nowhere, its errors to this log. pid or -1. */
 long tb_spawn_tabs(const char *const words[]);
 

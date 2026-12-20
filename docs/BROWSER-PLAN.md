@@ -566,24 +566,34 @@ that comes back is loaded until the person selects it.
   with no http(s) address is not pinned) and its site; another slot follows its tab's committed address (never a
   popup's) and keeps its cleaned title; a slot names its tab (`t<N>`) only within the session that wrote it (a token
   in `$XDG_RUNTIME_DIR/falken/browser/strip.session`). Read as a stranger's bytes: at most 256 KB, JSON of the
-  strip's shape or the file is set aside (`strip.json.damaged`, also a link or a FIFO: never followed, never waited
-  on) and the bar goes on with the open tabs; each slot checked on its own (an http(s) address of a plain host, no
+  strip's shape or the file is set aside (`strip.json.damaged-1` to `-5`, the oldest replaced; also a link or a FIFO:
+  never followed, never waited on) and the bar goes on with the open tabs; a file that cannot be read now (no
+  descriptor left, no right) is not touched and the step fails; temporary files of writers that ended are taken away; each slot checked on its own (an http(s) address of a plain host, no
   user name or password, printable ASCII, at most 2048 bytes; a title cleaned as the bar does and cut to 120
-  characters); at most 20 pinned and 128 slots. Nothing in it is run; an address in it is opened only by the
+  characters); at most 20 pinned and 128 slots; each slot has an id (12 hex). An address keeps its query (a restored
+  page needs it: said in the help and SECURITY.md), never its fragment; an unpinned slot with a query keeps no title
+  (the history's rule). While the history is paused no unpinned tab is kept; `history_clear` and `history_pause`
+  drop the unpinned slots too (their answers unchanged). Nothing in it is run; an address in it is opened only by the
   person's click or key. The box does not see it (`.local/share/falken` is in zones' HIDDEN_DIRS); the log names no
   address or title.
 - **falken-tabs** (`/usr/bin/falken-tabs`, code in the application's folder, `browser_strip.py`): `list`, `pin` and
-  `unpin` (`<slot>` or `--tab <N>`), `load <slot>`, `drop <slot>` (a tab not loaded and not pinned) and `sync` (the
-  bar's). The bar adds `--check` (FNV-1a of the slot's address) so that a strip changed meanwhile is refused. It is
+  `unpin` (`<slot>`, `--id <id>` or `--tab <N>`), `load`, `drop` (a tab not loaded and not pinned) and `sync` (the
+  bar's). The bar names a slot by its id and adds `--check` (FNV-1a of the address it drew) so that a strip changed
+  meanwhile is refused; for `pin --tab` the check is of the address the tab's page has (a page that went elsewhere
+  is not pinned: PAGE_CHANGED). A pin gives the person a notice naming the site; the bar draws the tab whole for 4 s
+  (or until the pointer leaves it). It is
   the **person's alone**: not a capability of the application (`osyr browser`'s help, the tool schemas and every
   answer are unchanged: the sealed test), not in the help the model reads; it refuses to run with the assistant's
-  marks (`OSYR_CHAT_SESSION`, `FALKEN_REQUEST`, `FALKEN_CALLER`: exit 3, USER_ONLY), and the shell guard refuses
-  `falken-tabs` and `falken-tabbar` in any spelling it reads (`env -u` is asked about, as for every program), and
-  Python running the application's folder. Every step runs under the application's lock of the tabs (`tabs.lock`).
+  marks (`OSYR_CHAT_SESSION`, `FALKEN_REQUEST`, `FALKEN_CALLER`: exit 3, USER_ONLY), and the shell guard blocks a
+  line that names `falken-tabs`, `falken-tabbar` or `browser_strip` anywhere (behind `swaymsg exec`, `systemd-run`,
+  `exec`, `env -u`, a glob...), and Python running the application's folder; a virtual keyboard (`wtype`, `ydotool`)
+  is asked about, never allowed for good. Every step runs under the application's lock of the tabs (`tabs.lock`).
 - **Tabs not loaded.** No process, not in `tabs.json`: `osyr browser tabs` and every answer of the application are
   as before (the assistant numbers the open tabs in the order they were opened; pinning does not change it). The
   bar draws them dimmed with a "not loaded" pill, the site from the stored address parsed by the address line's code
-  (`tb_parse_url`), the stored title cleaned again; a pinned one not on show is its tile alone. A click, a key
+  (`tb_parse_url`), the stored title cleaned again, "not secure" for plain http; a pinned one not on show is its
+  tile alone. The bar is on workspace 2 whenever there are slots, loaded or not (an empty workspace 2 with only
+  tabs not loaded: a click or a number key starts one), and runs the session's first sync when it starts. A click, a key
   (`--send` left, right, next, prev, 1..9; cog's Ctrl+Tab and Alt+N run it) or `falken-tabs load` starts it with the
   application's `start_tab` (the same engine, profile and placing), under its lock, and binds it to its slot; when
   the start fails the slot stays not loaded, the error goes to the log (`browser-bar.err`) and a notice says so.
@@ -594,8 +604,8 @@ that comes back is loaded until the person selects it.
   after; a title at most every 10 s), so a crash or a power cut loses at most that. On the first sync of a session
   every slot becomes not loaded: the pinned ones, then the 30 latest others. Without sway's tree (a session
   ending) a tab that stopped is not forgotten.
-- **For the bar** falken-tabs writes a plain copy in the bar's runtime folder (`strip`: `slot <pin> <tab or 0>
-  <address or -> <title>` a line); the bar checks it again (`tb_parse_strip`: any line of another shape and the
+- **For the bar** falken-tabs writes a plain copy in the bar's runtime folder (`falken-browser-strip 2`, then
+  `slot <id> <pin> <tab or 0> <address or -> <title>` a line); the bar checks it again (`tb_parse_strip`: any line of another shape and the
   whole copy is ignored) and orders the slots and the open tabs (`strip.c`: `tb_entries`, `tb_layout`).
 - **Tests.** `tests/browser_strip_cases.py` (hostile strip files and slots, caps, the copy read back by the bar's
   parser, pin and unpin and their order, committed addresses, popups and forged files, restore after a crash, lazy
@@ -605,4 +615,6 @@ that comes back is loaded until the person selects it.
   click, close, failed start, hostile files); vm checks `[browser-bar]`.
 - **Known limits.** A program of the person's outside the box can write the strip or the bar's copy (it could also
   run the browser): it can put an address there, never open it. An unpinned tab whose engine dies after it started
-  is forgotten as a closed one would be. Unloading idle tabs (opt-in) is phase 4.
+  (cog's file for the bar left behind: the bar sets it aside as `c<N>`) stays, not loaded, with its last committed
+  address; nothing starts it again by itself. When the bar holds a step back (6 commands in 3 s) it looks again as
+  soon as the window allows. Unloading idle tabs (opt-in) is phase 4.

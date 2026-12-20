@@ -34,6 +34,7 @@ strip is set aside (strip.json.damaged) and the bar goes on with the open tabs. 
 in it is opened only when the person selects its tab. For the bar it writes a plain copy in the bar's runtime folder
 (falken-tabbar's text.h says its shape), which the bar checks again.
 """
+import errno
 import json
 import os
 import re
@@ -88,9 +89,11 @@ def notice(title, body):
 
 def web_address(a):
     """The address when it is an http(s) address of a plain host the strip may keep (printable ASCII, no user name or
-    password, at most ADDRESS_MAX bytes), else None."""
+    password, at most ADDRESS_MAX bytes), without its fragment; else None. The query is kept: a page restored needs
+    it."""
     if not isinstance(a, str) or not 0 < len(a) <= ADDRESS_MAX or not all("\x21" <= c <= "\x7e" for c in a):
         return None
+    a = a.split("#", 1)[0]   # (a fragment is never kept: a page's own place, often a token)
     if not a.lower().startswith(B.WEB_SCHEMES):
         return None
     try:
@@ -128,12 +131,30 @@ def check_of(address):
     return f"{h:016x}"
 
 
+def kept_title(slot, title):
+    """A slot's title as the history keeps one: none for a page whose address has a query (a search page's title is
+    the words searched), unless the person pinned it."""
+    return clean_title(title) if slot["pin"] or "?" not in slot["address"] else ""
+
+
+SLOT_ID = re.compile(r"[0-9a-f]{12}")
+
+
+def new_id(slots):
+    while True:
+        i = secrets.token_hex(6)
+        if all(x.get("id") != i for x in slots):
+            return i
+
+
 def valid_slot(d, bindings):
     """A slot of the file as the strip keeps it, or None. `bindings`: whether its tab (t<N>) is of this session."""
     if not isinstance(d, dict) or not isinstance(d.get("pin", False), bool):
         return None
-    slot = {"pin": d.get("pin", False), "address": web_address(d.get("address")) or "",
-            "title": clean_title(d.get("title"))}
+    slot = {"pin": d.get("pin", False), "address": web_address(d.get("address")) or ""}
+    slot["title"] = kept_title(slot, d.get("title"))
+    if isinstance(d.get("id"), str) and SLOT_ID.fullmatch(d["id"]):
+        slot["id"] = d["id"]
     tab = d.get("tab")
     if bindings and isinstance(tab, str) and TAB.fullmatch(tab):
         slot["tab"] = tab
@@ -147,7 +168,13 @@ def valid_slot(d, bindings):
 
 
 def capped(slots):
-    """The pinned slots first (at most PINNED_MAX), then the others, SLOTS_MAX in all (the oldest not loaded go)."""
+    """The pinned slots first (at most PINNED_MAX), then the others, SLOTS_MAX in all (the oldest not loaded go); each
+    with an id of its own (the bar acts on a slot by it)."""
+    seen = set()
+    for x in slots:
+        if x.get("id") in seen or not x.get("id"):
+            x["id"] = new_id(slots)
+        seen.add(x["id"])
     pinned = [s for s in slots if s["pin"]][:PINNED_MAX]
     others = [s for s in slots if not s["pin"]]
     while len(pinned) + len(others) > SLOTS_MAX:
@@ -166,26 +193,31 @@ def session():
     """(this session's token, whether it was made now: the browser's first start in this session)."""
     path = os.path.join(B.runtime_dir(), "strip.session")
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as fh:
-            token = fh.read(64).decode("ascii", "replace").strip()
+            st = os.fstat(fh.fileno())
+            token = fh.read(64).decode("ascii", "replace").strip() \
+                if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() else ""
         if re.fullmatch(r"[0-9a-f]{32}", token):
             return token, False
     except OSError:
         pass
     token = secrets.token_hex(16)
-    tmp = f"{path}.{secrets.token_hex(4)}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        fh.write(token + "\n")
-    os.replace(tmp, path)
+    write_whole(path, (token + "\n").encode())
     return token, True
 
 
+DAMAGED_MAX = 5   # damaged files kept (strip.json.damaged-1 to -5): the oldest goes for a new one
+
+
 def set_aside(path, why):
+    names = [f"{path}.damaged-{i}" for i in range(1, DAMAGED_MAX + 1)]
+    free = [n for n in names if not os.path.lexists(n)]
+    if not free:
+        free = [min(names, key=lambda n: os.lstat(n).st_mtime)]
     try:
-        os.replace(path, path + ".damaged")
-        log(f"strip.json set aside as strip.json.damaged ({why}): the bar goes on with the open tabs")
+        os.replace(path, free[0])
+        log(f"strip.json set aside as {os.path.basename(free[0])} ({why}): the bar goes on with the open tabs")
     except OSError as e:
         log(f"strip.json could not be set aside ({why}): {type(e).__name__}")
 
@@ -197,9 +229,12 @@ def load(token):
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return []
-    except OSError:
-        set_aside(path, "not a file of its own")
-        return []
+    except OSError as e:
+        if e.errno == errno.ELOOP:   # (a link: never followed)
+            set_aside(path, "not a file of its own")
+            return []
+        # (it cannot be read now: no descriptor left, no right, a signal. Nothing is written over it)
+        raise StripError("STRIP_UNREADABLE", "The list of tabs could not be read now: nothing was changed.")
     with os.fdopen(fd, "rb") as fh:
         st = os.fstat(fh.fileno())
         if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
@@ -224,8 +259,27 @@ def load(token):
     return capped(slots)
 
 
+def stale_temporaries(path):
+    """Takes away the temporary files beside `path` of writers that ended (a crash, a power cut, between write and
+    rename): <name>.<pid>.<hex>.tmp whose pid is not running."""
+    d, base = os.path.split(path)
+    pat = re.compile(re.escape(base) + r"\.([1-9][0-9]{0,9})\.[0-9a-f]{8}\.tmp")
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return
+    for n in names:
+        m = pat.fullmatch(n)
+        if m and not os.path.exists(f"/proc/{m.group(1)}"):
+            try:
+                os.unlink(os.path.join(d, n))
+            except OSError:
+                pass
+
+
 def write_whole(path, data, mode=0o600):
-    tmp = f"{path}.{secrets.token_hex(4)}.tmp"
+    stale_temporaries(path)
+    tmp = f"{path}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -242,18 +296,18 @@ def write_whole(path, data, mode=0o600):
 
 
 def bar_copy(slots):
-    """The strip as the bar reads it (falken-tabbar's text.h): one line a slot."""
-    lines = ["falken-browser-strip 1\n"]
+    """The strip as the bar reads it (falken-tabbar's text.h): one line a slot (save gave each its id)."""
+    lines = ["falken-browser-strip 2\n"]
     for s in slots:
         n = int(s["tab"][1:]) if s.get("tab") else 0
         title = s.get("title", "").replace("\n", " ")
-        lines.append(f"slot {int(s['pin'])} {n} {s['address'] or '-'} {title}\n")
+        lines.append(f"slot {s['id']} {int(s['pin'])} {n} {s['address'] or '-'} {title}\n")
     return "".join(lines).encode("utf-8")
 
 
 def save(slots, token, before=None):
     """Writes strip.json (when it changed) and the bar's copy (when it differs)."""
-    slots = capped(slots)
+    slots[:] = capped(slots)
     data = json.dumps({"strip": VERSION, "session": token, "slots": slots}, ensure_ascii=False, indent=1).encode()
     if data != before:
         B.private_dir(B.data_dir())
@@ -369,12 +423,30 @@ def page_address(tab, pid, slot=None):
     return (slot or {}).get("address", "") if slot and not slot["pin"] else ""
 
 
+def history_paused():
+    try:
+        return os.path.exists(B.history_paused_path())
+    except B.BrowserError:
+        return False
+
+
+def forget_unpinned():
+    """The browsing history cleared, or paused: the strip forgets the tabs it keeps for a restore (the pinned ones
+    stay). Called by the application's history_clear and history_pause; their answers do not change."""
+    with B.tabs_lock():
+        token, slots, before = current()
+        save([s for s in slots if s["pin"]], token, before)
+
+
 def sync():
     """The bar's: notes the open tabs in the strip (a new tab at the end, a closed one forgotten: a pinned one is not
     loaded again), with their committed addresses and titles. A tab whose engine crashed stays, not loaded, with its
     last committed address (the person selects it to load it again; nothing restarts it by itself). Without sway's
     tree (the session may be ending) a tab that is not running is not forgotten."""
     token, slots, before = current()
+    paused = history_paused()
+    if paused:   # (while the history is paused, no tab but a pinned one is kept)
+        slots = [s for s in slots if s["pin"]]
     tabs = open_tabs()
     tree = B.sway_get("get_tree") if B.sway_ready() else None
     sway_ok = isinstance(tree, dict)
@@ -388,25 +460,33 @@ def sync():
                 if not s["pin"]:
                     s["address"] = page_address(tab, tabs[tab], s) or s["address"]
                 if tab in named:
-                    s["title"] = clean_title(named[tab])
+                    s["title"] = kept_title(s, named[tab])
             elif sway_ok or tab in bound:
-                if not s["pin"] and (tab in bound or not crashed(tab) or not s["address"]):
+                crash = tab not in bound and crashed(tab)
+                if not s["pin"] and (not crash or not s["address"]):
                     continue   # (the tab closed)
                 del s["tab"]
         kept.append(s)
-    for tab in sorted(set(tabs) - bound, key=lambda t: int(t[1:])):
-        s = {"pin": False, "address": page_address(tab, tabs[tab]), "title": clean_title(named.get(tab, "")),
-             "tab": tab}
+    for tab in [] if paused else sorted(set(tabs) - bound, key=lambda t: int(t[1:])):
+        s = {"pin": False, "address": page_address(tab, tabs[tab]), "tab": tab}
+        s["title"] = kept_title(s, named.get(tab, ""))
         kept.append(s)
     save(kept, token, before)
 
 
 # --- The person's commands ------------------------------------------------------------------------------------------
 
-def slot_at(slots, number, check):
-    if not isinstance(number, int) or not 1 <= number <= len(slots):
+def slot_at(slots, number, check, slot_id=None):
+    """A slot by its number (falken-tabs list's, a person in a terminal) or by its id (the bar's: a place may have
+    changed meanwhile)."""
+    if slot_id is not None:
+        s = next((x for x in slots if x.get("id") == slot_id), None)
+        if s is None:
+            raise StripError("STRIP_CHANGED", "The tabs changed meanwhile: nothing was done.")
+    elif not isinstance(number, int) or not 1 <= number <= len(slots):
         raise StripError("NO_SUCH_SLOT", f"There are {len(slots)} tabs in the strip: falken-tabs list numbers them.")
-    s = slots[number - 1]
+    else:
+        s = slots[number - 1]
     if check is not None and (not s["address"] or check_of(s["address"]) != check):
         raise StripError("STRIP_CHANGED", "The tabs changed meanwhile: nothing was done.")
     return s
@@ -422,12 +502,20 @@ def slot_of_tab(slots, tab, tabs):
     return s
 
 
-def pin(slots, s, tabs):
+def pin(slots, s, tabs, check=None):
+    """Pins the slot at the address its tab's page committed. With `check` (the bar's, for a loaded tab: the address
+    it drew), only if the page is still at that address: a page that went elsewhere meanwhile (a redirect on a
+    timer) is not pinned."""
     if s["pin"]:
         return "It is pinned already."
     if sum(1 for x in slots if x["pin"]) >= PINNED_MAX:
         raise StripError("TOO_MANY_PINNED", f"{PINNED_MAX} tabs are pinned already: unpin one first.")
     tab = s.get("tab")
+    if check is not None and tab in tabs:
+        view = engine_view(tab, tabs[tab])
+        if not view or view[0] != "page" or check_of(view[1]) != check:
+            raise StripError("PAGE_CHANGED", "The page changed before it was pinned: nothing was pinned. Look at "
+                                             "the tab, then pin it again.")
     # the address the tab's page committed now (never one on its way; a popup on show: the page's own)
     address = page_address(tab, tabs[tab], s) if tab in tabs else s["address"]
     if not web_address(address):
@@ -471,7 +559,7 @@ def load_slot(slots, s, tabs):
     return "Loaded."
 
 
-def run(verb, number=None, tab=None, check=None):
+def run(verb, number=None, tab=None, check=None, slot_id=None):
     """One command, under the application's lock of the tabs. (ok, words)."""
     with B.tabs_lock():
         if verb == "sync":
@@ -482,9 +570,9 @@ def run(verb, number=None, tab=None, check=None):
         if verb == "list":
             save(slots, token, before)
             return listing(slots, tabs)
-        s = slot_of_tab(slots, tab, tabs) if tab else slot_at(slots, number, check)
+        s = slot_of_tab(slots, tab, tabs) if tab else slot_at(slots, number, check, slot_id)
         if verb == "pin":
-            said = pin(slots, s, tabs)
+            said = pin(slots, s, tabs, check if tab else None)
         elif verb == "unpin":
             said = unpin(slots, s)
         elif verb == "drop":
@@ -514,7 +602,7 @@ def listing(slots, tabs):
 
 
 USAGE = ("usage: falken-tabs list | pin <slot>|--tab <N> | unpin <slot>|--tab <N> | load <slot> | drop <slot> | sync\n"
-         "       (the bar adds --check <16 hex> to a slot)")
+         "       (the bar names a slot by --id <12 hex> and adds --check <16 hex>, the address it drew)")
 
 
 def assistant():
@@ -528,15 +616,22 @@ def parse(argv):
     verb, rest, out = argv[0], argv[1:], {"verb": argv[0]}
     if verb in ("list", "sync"):
         return out if not rest else None
-    if rest[:1] == ["--tab"] and len(rest) == 2 and verb in ("pin", "unpin") and re.fullmatch(r"[1-9][0-9]{0,8}", rest[1]):
-        out["tab"] = "t" + rest[1]
-        return out
-    if not rest or not re.fullmatch(r"[1-9][0-9]{0,3}", rest[0]):
+    if len(rest) >= 2 and rest[0] in ("--tab", "--id"):
+        if rest[0] == "--tab" and verb in ("pin", "unpin") and re.fullmatch(r"[1-9][0-9]{0,8}", rest[1]):
+            out["tab"] = "t" + rest[1]
+        elif rest[0] == "--id" and SLOT_ID.fullmatch(rest[1]):
+            out["slot_id"] = rest[1]
+        else:
+            return None
+        rest = rest[2:]
+    elif rest and re.fullmatch(r"[1-9][0-9]{0,3}", rest[0]):
+        out["number"] = int(rest[0])
+        rest = rest[1:]
+    else:
         return None
-    out["number"] = int(rest[0])
-    if len(rest) == 3 and rest[1] == "--check" and re.fullmatch(r"[0-9a-f]{16}", rest[2]):
-        out["check"] = rest[2]
-    elif len(rest) != 1:
+    if len(rest) == 2 and rest[0] == "--check" and re.fullmatch(r"[0-9a-f]{16}", rest[1]):
+        out["check"] = rest[1]
+    elif rest:
         return None
     return out
 
@@ -567,6 +662,9 @@ def main(argv):
             notice("The tab did not load", "The browser could not start it: the log of the tab bar says why.")
         print(f"falken-tabs: {e}", file=sys.stderr)
         return 1
+    if args["verb"] == "pin" and said.startswith("Pinned"):
+        # (the person sees which site was pinned: the bar also draws its tab whole for a moment)
+        notice("Tab pinned", f"{said[len('Pinned: '):].rstrip('.')} is pinned: it comes back at your next session.")
     if args["verb"] != "sync":
         print(said)
     return 0
