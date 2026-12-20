@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: b640f02a
+commit: 923363a6
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -193,7 +193,7 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
   fitxer executable.
 - cog porta pedaços (`package/falken-browser-ext/cog/`, aplicats en ordre des de `external.mk`): `0001` deixa que el
   procés de la pàgina, dins del sandbox, llegeixi la carpeta de l'enllaç; `0002` i `0003` donen a la finestra el títol i
-  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0005` escriu el fitxer petit que llegeix la barra de pestanyes i afegeix les tecles de pestanya ([[falken-apps#tabbar]]); `0006` afegeix Ctrl+T, el menú d'adreces per a una pestanya nova; `0007` marca una pestanya que guarda un sí a un certificat, perquè no s'adormi; `0004` afegeix
+  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0005` escriu el fitxer petit que llegeix la barra de pestanyes i afegeix les tecles de pestanya ([[falken-apps#tabbar]]); `0006` afegeix Ctrl+T, el menú d'adreces per a una pestanya nova; `0007` marca una pestanya que guarda un sí a un certificat, perquè no s'adormi; `0008` a `0010` són el bàsic ([[falken-apps#basics]]); `0004` afegeix
   `--client-certificate-helper`. Quan un lloc demana un certificat de client TLS, WebKit emet `authenticate` al procés
   propi de cog (el procés de la pàgina no hi intervé); el pedaç, mitjançant un ganxo d'emissió que cobreix totes les
   vistes i els elements emergents, pregunta a l'ajudant que li dona el navegador (el de la caixa de contrasenyes,
@@ -238,6 +238,24 @@ recarrega segueixen la vista que es mostra; una adreça oberta pel control remot
 emergents. Una vista que passa a mostrar-se rep un buffer llis fins que pinta; una pestanya la pàgina pròpia de la qual
 es tanca tanca els seus elements emergents i acaba. `tests/browser_cases.py` llegeix el pedaç; la comprovació de vm
 `browser-popup` executa un element emergent que parla amb qui l'ha obert.
+
+### Seleccionar, el porta-retalls, enviar fitxers {#basics}
+
+Tres pedaços fan que cog faci el que fa qualsevol navegador.
+`0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) posa els botons premuts i els modificadors del teclat a cada esdeveniment del punter (l'original
+comparava el botó amb números equivocats, així que arrossegar mai no seleccionava text) i pren la posició del punter
+del seu esdeveniment d'entrada. `0009` ({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) uneix la pàgina al porta-retalls de l'escriptori (el `wl_data_device` de
+Wayland): el porta-retalls propi de WebKit és una taula dins del procés de cog, que es manté buida. Amb el Ctrl+V de
+la persona, cog llegeix el porta-retalls de l'escriptori i l'envia a l'extensió web com a missatge d'usuari;
+l'extensió (`on_user_message` a `extension.c`) dona a l'element amb el focus un esdeveniment `paste` amb el text, o
+una imatge PNG com a fitxer. Després de la tecla de copiar de la persona o d'un clic, el que la pàgina escriu a la
+taula en un segon passa al porta-retalls de l'escriptori. Un script de la pàgina, tot sol, mai no el llegeix. WPE
+WebKit executa Ctrl+C i Ctrl+A només als camps, així que després d'aquestes tecles l'extensió diu si cog ha
+d'executar el Copia o Selecciona-ho tot del motor mateix. `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) respon al botó de fitxer d'una pàgina amb
+`osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), un menú amb l'aspecte de la persona. Llista la carpeta personal i els discos USB, mai noms
+ocults ni els llocs que anomena `zones.hidden()`, i mostra el camí complet de cada fitxer abans d'enviar-lo. Imprimeix
+els camins triats, i cog dona a la pàgina només fitxers normals. El registre del motor diu el que ha passat amb
+paraules fixes, mai contingut ni noms.
 
 ## La barra de pestanyes del navegador {#tabbar}
 

@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: 35797c9c
+commit: 923363a6
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -48,7 +48,7 @@ ganze Lauf bestehen.**
 
 Zwei weitere Dateien gehören zur Modellseite der Tests. `tests/toolcmds_cases.py` vergleicht die Befehle im Text des Werkzeugs `osyr` mit denen des Parsers ([[assistant]]). `bench/dead-kinds.json` listet die Benchmark-Arten auf, deren Fehler unsere Schuld waren (zum Beispiel ein Befehl, der in diesem Text fehlte); ihre Werte sagen nichts über ein Modell, bis sie neu gemessen sind; `bench/exam6_split.py` schreibt die Aufteilung der Prüfung 6.
 
-Der Browser hat eigene Suiten. `tests/browser_cases.py` prüft den Adress-Prompt mit einem Ersatzmenü, liest die cog-Patches als Text und kompiliert den Titelcode von Patch 0002 getrennt (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` und `tests/tabbar_headless.py` decken die Streifendatei der Tab-Leiste, die Site-Symbole und die Leiste selbst ab (das sway des Images, headless); die C-Tests der Leiste liegen in `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` führt die Werkzeuge des Assistenten, die Hilfe und 31 Befehle `osyr browser` vor und nach der Leiste aus und verlangt dieselben Bytes. `tests/clientcert_cases.py` deckt den Pfad des digitalen Zertifikats ab (das Lesen einer `.p12`, die Prüfungen des Tresors, der Helfer), mit Zertifikaten, die der Test selbst erzeugt; `tests/clientcert_engine.py` führt ihn über die echte, gepatchte Engine auf dem Build-Rechner aus.
+Der Browser hat eigene Suiten. `tests/browser_cases.py` prüft den Adress-Prompt mit einem Ersatzmenü, liest die cog-Patches als Text und kompiliert den Titelcode von Patch 0002 getrennt (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` und `tests/tabbar_headless.py` decken die Streifendatei der Tab-Leiste, die Site-Symbole und die Leiste selbst ab (das sway des Images, headless); die C-Tests der Leiste liegen in `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` führt die Werkzeuge des Assistenten, die Hilfe und 31 Befehle `osyr browser` vor und nach der Leiste aus und verlangt dieselben Bytes. `tests/clientcert_cases.py` deckt den Pfad des digitalen Zertifikats ab (das Lesen einer `.p12`, die Prüfungen des Tresors, der Helfer), mit Zertifikaten, die der Test selbst erzeugt; `tests/clientcert_engine. `tests/cog_basics_engine.py` tut dasselbe für das Markieren von Text, die Zwischenablage des Desktops und die Dateiauswahl einer Seite: die gepatchte Engine auf einem sway ohne Bildschirm, mit einem virtuellen Zeiger (`tests/data/vpointer_drive.c`), `wtype`, `wl-copy` und `wl-paste`.py` führt ihn über die echte, gepatchte Engine auf dem Build-Rechner aus.
 
 Der Shell-Wächter hat eigene Suiten: `tests/shellguard_cases.py` (der Leser und das Auffangnetz, mit den Listen für Konten und Hüllen, die ganz gegen die Dateien des Images geprüft werden) und `tests/security_cases.py`, das ein eigenes Pty öffnet, um zu prüfen, dass der Zaun des Kernels wirklich jeden Weg zum Terminal des Chats verweigert und dass die Reste einer Administratorzeile beendet werden.
 

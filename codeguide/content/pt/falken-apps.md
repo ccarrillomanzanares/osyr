@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: b640f02a
+commit: 923363a6
 ---
 
 ## Porque existe esta peça {#why}
@@ -199,7 +199,7 @@ código:
   nome novo, nunca um ficheiro executável.
 - O cog tem patches (`package/falken-browser-ext/cog/`, aplicados por ordem a partir de `external.mk`): o `0001` deixa o processo
   da página, em sandbox, ler a pasta da ligação; o `0002` e o `0003` dão à janela o seu título e endereço e fazem dos popups
-  de uma página vistas próprias; o `0005` escreve o pequeno ficheiro que a barra de separadores lê e acrescenta as teclas dos separadores ([[falken-apps#tabbar]]); o `0006` acrescenta Ctrl+T, o menu de endereços para um separador novo; o `0007` marca um separador que guarda um sim a um certificado, para não ser posto a dormir; o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
+  de uma página vistas próprias; o `0005` escreve o pequeno ficheiro que a barra de separadores lê e acrescenta as teclas dos separadores ([[falken-apps#tabbar]]); o `0006` acrescenta Ctrl+T, o menu de endereços para um separador novo; o `0007` marca um separador que guarda um sim a um certificado, para não ser posto a dormir; o `0008` ao `0010` são o básico ([[falken-apps#basics]]); o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
   cliente TLS, o WebKit emite `authenticate` no processo do próprio cog (o processo da página não intervém); o patch,
   através de um gancho de emissão que cobre todas as vistas e popups, pergunta ao auxiliar que o navegador lhe dá (o do
   cofre de palavras-passe, [[everyday-tools]]), um pedido de cada vez, e entrega ao WebKit o certificado que este
@@ -239,6 +239,24 @@ atua sobre o popup enquanto este está aberto. O título, as teclas, recuar, ava
 aberto pelo controlo remoto do cog fecha primeiro os popups. Uma vista que passa a ser mostrada recebe um buffer simples até
 pintar; um separador cuja própria página se fecha fecha os seus popups e termina. O `tests/browser_cases.py` lê o patch; a verificação de vm `browser-popup` corre um popup
 que fala com quem o abriu.
+
+### Selecionar, a área de transferência, enviar ficheiros {#basics}
+
+Três patches fazem o cog fazer o que qualquer navegador faz.
+O `0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) põe os botões premidos e os modificadores do teclado em cada evento do ponteiro (o original comparava
+o botão com números errados, por isso arrastar nunca selecionava texto) e toma a posição do ponteiro do seu evento de
+entrada. O `0009` ({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) liga a página à área de transferência do ambiente de trabalho (o `wl_data_device` do
+Wayland): a área de transferência própria do WebKit é uma tabela dentro do processo do cog, mantida vazia. Com o
+Ctrl+V da pessoa, o cog lê a área de transferência do ambiente de trabalho e envia-a à extensão web como mensagem de
+utilizador; a extensão (`on_user_message` em `extension.c`) dá ao elemento com o foco um evento `paste` com o texto, ou
+uma imagem PNG como ficheiro. Depois da tecla de copiar da pessoa ou de um clique, o que a página escreve na tabela
+num segundo passa para a área de transferência do ambiente de trabalho. Um script da página, sozinho, nunca a lê. O
+WPE WebKit só executa Ctrl+C e Ctrl+A nos campos, por isso depois dessas teclas a extensão diz se o cog deve executar
+o Copiar ou Selecionar tudo do próprio motor. O `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) responde ao botão de ficheiro de uma página com
+`osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), um menu com o aspeto da pessoa. Lista a pasta pessoal e os discos USB, nunca nomes ocultos
+nem os lugares que `zones.hidden()` nomeia, e mostra o caminho completo de cada ficheiro antes de ir. Imprime os
+caminhos escolhidos, e o cog dá à página apenas ficheiros normais. O registo do motor diz o que aconteceu com palavras
+fixas, nunca conteúdo nem nomes.
 
 ## A barra de separadores do navegador {#tabbar}
 

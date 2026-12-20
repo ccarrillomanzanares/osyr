@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: b640f02a
+commit: 923363a6
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -191,7 +191,7 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
   file eseguibile.
 - cog è patchato (`package/falken-browser-ext/cog/`, applicate in ordine da `external.mk`): `0001` permette al processo della
   pagina, in sandbox, di leggere la cartella del link; `0002` e `0003` danno alla finestra il suo titolo e il suo indirizzo e fanno dei
-  popup di una pagina viste a sé; `0005` scrive il piccolo file che la barra delle schede legge e aggiunge i tasti delle schede ([[falken-apps#tabbar]]); `0006` aggiunge Ctrl+T, il menu degli indirizzi per una nuova scheda; `0007` segna una scheda che tiene un sì a un certificato, perché non venga addormentata; `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
+  popup di una pagina viste a sé; `0005` scrive il piccolo file che la barra delle schede legge e aggiunge i tasti delle schede ([[falken-apps#tabbar]]); `0006` aggiunge Ctrl+T, il menu degli indirizzi per una nuova scheda; `0007` segna una scheda che tiene un sì a un certificato, perché non venga addormentata; `0008`–`0010` sono le basi ([[falken-apps#basics]]); `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
   WebKit emette `authenticate` nel processo di cog stesso (il processo della pagina non c'entra); la patch, tramite un gancio di
   emissione che copre ogni vista e ogni popup, interroga l'helper che il browser le passa (quello del vault delle password,
   [[everyday-tools]]), una richiesta alla volta, e consegna a WebKit il certificato che risponde, oppure nessuno (l'handshake
@@ -232,6 +232,23 @@ agisce sul popup finché è visibile. Il titolo, i tasti, indietro, avanti e ric
 aperto tramite il controllo remoto di cog chiude prima i popup. Una vista che passa in mostra riceve un buffer semplice finché non
 disegna; una scheda la cui pagina si chiude da sola chiude i suoi popup e termina. `tests/browser_cases.py` legge la patch; il controllo vm `browser-popup` esegue un popup
 che parla con chi l'ha aperto.
+
+### Selezionare, gli appunti, inviare file {#basics}
+
+Tre patch fanno fare a cog ciò che fa qualsiasi browser.
+`0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) mette i pulsanti premuti e i modificatori della tastiera in ogni evento del puntatore (l'originale
+confrontava il pulsante con numeri sbagliati, quindi trascinare non selezionava mai il testo) e prende la posizione
+del puntatore dal suo evento di entrata. `0009` ({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) collega la pagina agli appunti della scrivania (il
+`wl_data_device` di Wayland): gli appunti propri di WebKit sono una tabella dentro il processo di cog, tenuta vuota.
+Al Ctrl+V della persona, cog legge gli appunti della scrivania e li invia all'estensione web come messaggio utente;
+l'estensione (`on_user_message` in `extension.c`) dà all'elemento con il focus un evento `paste` con il testo, o
+un'immagine PNG come file. Dopo il tasto di copia della persona o un clic, ciò che la pagina scrive nella tabella entro
+un secondo passa agli appunti della scrivania. Uno script della pagina, da solo, non li legge mai. WPE WebKit esegue
+Ctrl+C e Ctrl+A solo nei campi, quindi dopo quei tasti l'estensione dice se cog deve eseguire il Copia o il Seleziona
+tutto del motore stesso. `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) risponde al pulsante file di una pagina con `osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), un menu
+con l'aspetto della persona. Elenca la cartella personale e i dischi USB, mai nomi nascosti né i luoghi che nomina
+`zones.hidden()`, e mostra il percorso completo di ogni file prima che parta. Stampa i percorsi scelti, e cog dà alla
+pagina solo file normali. Il registro del motore dice cos'è successo con parole fisse, mai contenuti né nomi.
 
 ## La barra delle schede del browser {#tabbar}
 

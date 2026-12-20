@@ -3,7 +3,7 @@ id: guards
 title: Guardas: o que o assistente pode executar e as perguntas que faz
 short: Guardas e perguntas
 summary: O código fixo entre o modelo e o sistema: o classificador de shell, os sítios protegidos, a pergunta sim/sempre/não, os comandos de administrador e o caminho de volta das ferramentas de ficheiros.
-commit: 84baa8c5
+commit: 923363a6
 ---
 
 ## Porque existe esta peça {#why}
@@ -81,7 +81,7 @@ conteúdo chegaria ao modelo (`reads`), se se usa `sudo` (`root`), os ficheiros 
    são retirados (`strip_wrappers`; `sudo` define `root`; uma atribuição que não seja de língua ou de terminal faz o
    comando perguntar). Depois, uma longa cadeia de verificações, entre elas: editores e outros programas que precisam
    de teclado; shells com `-c` (o comando interior é classificado); comandos de pessoas e de sincronização,
-   `osyr-diag`, a barra de separadores e os separadores fixados do navegador (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]) e a câmara e a partilha de ecrã da chamada (`USER_ONLY`); o próprio `osyr` (passa pela ferramenta
+   `osyr-diag`, a barra de separadores e os separadores fixados do navegador (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]), o seletor de ficheiros do navegador (`osyr-file-pick`, [[falken-apps#basics]]) e a câmara e a partilha de ecrã da chamada (`USER_ONLY`); o próprio `osyr` (passa pela ferramenta
    `osyr`); gestores de pacotes (o OSYR não tem `apt`; a sugestão diz para usar `/update` e a caixa, [[the-box]]); a
    área de transferência e o ecrã (cada um tem a sua ferramenta); discos, arranque e `cryptsetup`; `kill`;
    `systemctl`; bits [[glossary#setuid|setuid]]; arquivos, impressão, digitalização, formulários PDF e abrir um

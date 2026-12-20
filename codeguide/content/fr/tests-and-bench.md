@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 35797c9c
+commit: 923363a6
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -48,7 +48,7 @@ exécution complète doit réussir.**
 
 Deux fichiers de plus appartiennent au côté du modèle dans les tests. `tests/toolcmds_cases.py` compare les commandes du texte de l'outil `osyr` avec celles de l'analyseur ([[assistant]]). `bench/dead-kinds.json` liste les types du benchmark dont les échecs étaient de notre faute (par exemple une commande absente de ce texte) : leurs scores ne disent rien d'un modèle tant qu'ils ne sont pas remesurés ; `bench/exam6_split.py` écrit la répartition de l'examen 6.
 
-Le navigateur a ses propres suites. `tests/browser_cases.py` vérifie l'invite d'adresse avec un faux menu, lit les correctifs de cog comme du texte, et compile à part le code du titre du correctif 0002 (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` et `tests/tabbar_headless.py` couvrent le fichier des onglets de la barre, les icônes des sites et la barre elle-même (le sway de l'image, sans écran) ; les tests en C de la barre sont dans `package/falken-tabbar/src/` ([[falken-apps#tabbar]]) ; `tests/browser_sealed_cases.py` lance les outils de l'assistant, l'aide et 31 commandes `osyr browser` avant et après la barre et exige les mêmes octets. `tests/clientcert_cases.py` couvre le chemin du certificat numérique (lecture d'un `.p12`, les contrôles du coffre, l'assistant), avec des certificats faits par le test lui-même ; `tests/clientcert_engine.py` le fait passer par le vrai moteur corrigé sur la machine de construction.
+Le navigateur a ses propres suites. `tests/browser_cases.py` vérifie l'invite d'adresse avec un faux menu, lit les correctifs de cog comme du texte, et compile à part le code du titre du correctif 0002 (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` et `tests/tabbar_headless.py` couvrent le fichier des onglets de la barre, les icônes des sites et la barre elle-même (le sway de l'image, sans écran) ; les tests en C de la barre sont dans `package/falken-tabbar/src/` ([[falken-apps#tabbar]]) ; `tests/browser_sealed_cases.py` lance les outils de l'assistant, l'aide et 31 commandes `osyr browser` avant et après la barre et exige les mêmes octets. `tests/clientcert_cases.py` couvre le chemin du certificat numérique (lecture d'un `.p12`, les contrôles du coffre, l'assistant), avec des certificats faits par le test lui-même ; `tests/clientcert_engine. `tests/cog_basics_engine.py` fait de même pour sélectionner du texte, le presse-papiers du bureau et le sélecteur de fichiers d'une page : le moteur corrigé sur un sway sans écran, avec un pointeur virtuel (`tests/data/vpointer_drive.c`), `wtype`, `wl-copy` et `wl-paste`.py` le fait passer par le vrai moteur corrigé sur la machine de construction.
 
 La garde du shell a ses propres suites : `tests/shellguard_cases.py` (le lecteur et le filet, avec les listes de comptes et d'enveloppes vérifiées en entier contre les fichiers de l'image) et `tests/security_cases.py`, qui ouvre un pty à lui pour vérifier que la clôture du noyau refuse vraiment toutes les voies vers le terminal du chat et que ce qu'une ligne d'administrateur laisse est terminé.
 

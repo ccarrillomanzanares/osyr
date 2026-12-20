@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: b640f02a
+commit: 923363a6
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -83,7 +83,7 @@ Zwei Dateien lassen Buildroot die Ordner sehen. {{file:Config.in}} listet die `C
 - **llama.cpp** (das Programm, das das Modell ausführt) wird mit `GGML_CPU_ALL_VARIANTS` und `GGML_BACKEND_DL` gebaut: Statt eines Programms liefert es eine Familie kleiner Bibliotheken, eine für jede CPU-Generation (AVX1 auf einem alten AMD, AVX-512 auf einem neuen Intel). Beim Start wählt das Programm die schnellste, die die CPU ausführen kann. So ist ein Baseline-Build trotzdem schnell. Das Vulkan-Backend (Grafikkarte) braucht den Shader-Compiler `host-shaderc`, den `external.mk` ebenfalls bestellt. [[model-server]] erklärt, wie das Modell dann läuft.
 - **SQLite** mit Volltextsuche (`-DSQLITE_ENABLE_FTS5`), die die Dokumentensuche braucht und die Buildroot nicht anbietet.
 - **CUPS und SANE** (Drucken und Scannen) werden nach der Installation beschnitten: Webseiten, Backends und der Netzwerk-Scanner-Daemon werden gelöscht, übrig bleiben nur treiberloses Drucken und Scannen.
-- **Der Falken-Browser:** Die Patches des Browsers `cog` (`package/falken-browser-ext/cog/*.patch`, der Reihe nach: der Sandbox-Pfad, der Fenstertitel, Popups als eigene Views, das Client-Zertifikat, die Datei und die Tasten der Tab-Leiste, Strg+T für einen neuen Tab, die Markierung für ein gehaltenes Ja zu einem Zertifikat) werden angewendet, wenn `falken-browser-ext` aktiviert ist.
+- **Der Falken-Browser:** Die Patches des Browsers `cog` (`package/falken-browser-ext/cog/*.patch`, der Reihe nach: der Sandbox-Pfad, der Fenstertitel, Popups als eigene Views, das Client-Zertifikat, die Datei und die Tasten der Tab-Leiste, Strg+T für einen neuen Tab, die Markierung für ein gehaltenes Ja zu einem Zertifikat, die gedrückten Tasten in Zeigerereignissen, die Zwischenablage des Desktops, die Dateiauswahl einer Seite) werden angewendet, wenn `falken-browser-ext` aktiviert ist.
 - **Firmware** für einen WLAN-Chip wird zu Buildroots Liste hinzugefügt.
 
 ## Das Overlay und die zwei Tabellen {#overlay}
