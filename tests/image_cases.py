@@ -2024,8 +2024,8 @@ def trial_cases(check, types):
               and os.path.exists(image.FAILING) and "failing" in r.text, (r.text, env_of()))
         boot("a", "a")
         confirm(types.SimpleNamespace())
-        check("rearm-failing-falls-back-as-before", image.read_trial()["state"] == "unkept"
-              and image.read_trial()["problem"] == image.LATE, image.read_trial())
+        check("rearm-failing-falls-back-truthful", image.read_trial()["state"] == "unkept"
+              and image.read_trial()["problem"] == image.FAILING_TEXT, image.read_trial())
         # a desktop still starting right after the login is not failing
         image.write_trial({"slot": "b", "image": C, "state": "pending"})
         start("a", lambda li, ck: (li(), ck(False, 5.0)))
@@ -2062,7 +2062,8 @@ def trial_cases(check, types):
         start("a", mid)
         boot("a", "a")   # (power went before the re-arm ran)
         confirm(types.SimpleNamespace())
-        check("rearm-power-cut-no-rearm", image.read_trial()["problem"] == image.LATE, image.read_trial())
+        check("rearm-power-cut-no-rearm", image.read_trial()["problem"] == image.late_text({"starts": 1})
+              == image.LATE and env_of() == {"slot": "a", "try": ""}, (image.read_trial(), env_of()))
         image.write_trial({"slot": "b", "image": C, "state": "pending"})
         start("a", mid)
         keep_wt = image.write_trial
@@ -2111,11 +2112,152 @@ def trial_cases(check, types):
         n1 = image.image_notice(types.SimpleNamespace(), sleep=lambda s: None)
         n2 = image.image_notice(types.SimpleNamespace(), sleep=lambda s: None)
         check("trial-checking-notice-once", n1.code == "UPDATE_IMAGE_CHECKING" and n2.code == "OK" and len(shown) == 1
-              and "about a minute" in shown[0][1] and "keep working" in shown[0][1], (n1.code, n2.code, shown))
+              and "few minutes" in shown[0][1] and "keep working" in shown[0][1], (n1.code, n2.code, shown))
         image.healthy = fake(5, 6)[0]
         boot("b", "a")
         r = confirm(types.SimpleNamespace())
         check("trial-kept-notice", r.ok and sent and sent[-1][0] == image.KEPT[0], sent)
+        image.model_ok = keep_model
+
+        # 17. the review's cases (20 Dec)
+        image.model_ok = lambda shown=None: True
+        real_shutting = image.shutting_down
+        flag = [False]
+        image.shutting_down = lambda listing=None: flag[0] if listing is None else real_shutting(listing)
+        image.write_trial({"slot": "b", "image": C, "state": "pending"})
+        # 17a. the real healthy() and on_check: a probe that fails because the computer is being stopped (the session
+        #      ends in parallel) is not a failure; one before the shutdown is
+        for name, stopping in (("during-shutdown", True), ("before-shutdown", False)):
+            image.write_trial({"slot": "b", "image": C, "state": "pending"})
+            image.clear_trial() if False else None
+            now_ = [0.0]
+            flag[0] = False
+
+            def sleep_(sec, now_=now_, stopping=stopping):
+                now_[0] += sec
+                if stopping and now_[0] >= 20:
+                    flag[0] = True
+                if now_[0] >= 100:
+                    raise Cut()
+            boot("b", "a")
+            image.healthy = lambda wait, on_login=None, on_check=None, now_=now_, sleep_=sleep_: healthy(
+                wait, login=lambda: True, check=lambda: (now_[0] < 10, True), clock=lambda: now_[0],
+                sleep=sleep_, on_login=on_login, on_check=on_check)
+            try:
+                confirm(types.SimpleNamespace())
+            except Cut:
+                pass
+            marked = os.path.exists(image.FAILING)
+            flag[0] = True
+            r = rearm()
+            flag[0] = False
+            if stopping:
+                check(f"rearm-probe-failing-{name}-not-a-failure", not marked and r.data.get("rearmed"), (marked, r.text))
+            else:
+                check(f"rearm-probe-failing-{name}-refused", marked and not r.data.get("rearmed")
+                      and image.read_trial()["problem"] == image.FAILING_TEXT, (marked, r.text))
+            with contextlib.suppress(OSError):
+                os.unlink(image.FAILING)
+        # 17b. logout, then shutdown: the real healthy() waits for a login again (no failure, no keep)
+        now_ = [0.0]
+        logged = [True]
+        states = []
+
+        def sleep_lo(sec):
+            now_[0] += sec
+            if now_[0] >= 30:
+                logged[0] = False   # logged out at 30 s; sway is gone
+            if now_[0] >= 400:
+                raise Cut()
+        image.write_trial({"slot": "b", "image": C, "state": "pending"})
+        boot("b", "a")
+        image.healthy = lambda wait, on_login=None, on_check=None: healthy(
+            wait, login=lambda: logged[0], check=lambda: (now_[0] < 30, True), clock=lambda: now_[0], sleep=sleep_lo,
+            on_login=on_login, on_check=on_check)
+        flag[0] = True
+        try:
+            r = confirm(types.SimpleNamespace())
+        except Cut:
+            r = None
+        r2 = rearm()
+        check("rearm-logout-then-shutdown", r is None and not os.path.exists(image.FAILING) and r2.data.get("rearmed")
+              and env_of().get("slot") == "a" and image.read_trial()["state"] == "pending", (r, r2.text, env_of()))
+        flag[0] = False
+        # 17c. a trial record that cannot be written at the start: not kept, said
+        image.write_trial({"slot": "b", "image": C, "state": "pending"})
+        boot("b", "a")
+        keep_wt = image.write_trial
+        image.write_trial = lambda rec: None
+        try:
+            r = confirm(types.SimpleNamespace())
+        finally:
+            image.write_trial = keep_wt
+        check("trial-record-not-written-not-kept", not r.ok and r.code == "UPDATE_IMAGE_CONFIRM_FAILED"
+              and env_of().get("slot") == "a", (r.code, env_of()))
+        # 17d. rearm on a pending (re-armed) record: stopped before confirm wrote anything; it counts as a start
+        image.write_trial({"slot": "b", "image": C, "state": "pending", "rearmed": True, "starts": 1})
+        boot("b", "a")
+        r = rearm()
+        t = image.read_trial()
+        check("rearm-pending-record-counted", r.data.get("rearmed") and t["starts"] == 2 and env_of().get("try") == "b",
+              (r.text, t))
+        boot("b", "a")
+        r = rearm()   # (starts 2 + this one = 3: the bound)
+        t = image.read_trial()
+        check("rearm-pending-record-bound", not r.data.get("rearmed") and "restarted 3 times" in t["problem"]
+              and env_of().get("try") == "", (r.text, t))
+        boot("a", "a")
+        confirm(types.SimpleNamespace())
+        check("rearm-pending-bound-truthful", "restarted 3 times" in image.read_trial()["problem"], image.read_trial())
+        # 17e. a failed disarm: said in the record and the log, the check still not kept; the start that follows
+        #      an unkept record of this trial never begins a new trial
+        image.write_trial({"slot": "b", "image": C, "state": "pending"})
+        boot("b", "a")
+        keep_esp = image.esp_dir
+        calls = [0]
+
+        def esp_flaky(sig, mounts):
+            calls[0] += 1
+            if calls[0] >= 2:
+                raise OSError("ESP will not mount")
+            return keep_esp(sig, mounts)
+        image.esp_dir = esp_flaky
+        image.healthy = fake(5, None)[0]
+        try:
+            r = confirm(types.SimpleNamespace())
+        finally:
+            image.esp_dir = keep_esp
+        t = image.read_trial()
+        check("disarm-failed-said", not r.ok and t["state"] == "unkept" and "ESP will not mount" in t.get("disarm_failed", "")
+              and any(x.get("code") == "UPDATE_IMAGE_DISARM_FAILED" for x in lines()), (r.code, t))
+        image.slots.write_grubenv(grubenv, "a", "b")   # (the cut left try= armed)
+        boot("b", "a")
+        image.healthy = lambda *a, **k: (_ for _ in ()).throw(AssertionError("a new trial began"))
+        r = confirm(types.SimpleNamespace())
+        t2 = image.read_trial()
+        check("unkept-record-never-new-trial", r.ok and r.data.get("unkept") and t2["state"] == "unkept"
+              and t2["id"] == t["id"] and env_of().get("slot") == "a", (r.code, r.data, t2))
+        # 17f. soft-reboot and kexec do not go through GRUB: never re-armed; the real list-jobs format is read
+        listing = ("  77 reboot.target       start waiting\n  78 systemd-reboot.service start waiting\n"
+                   " 120 osyr-boot-rearm.service stop running\n")
+        check("shutdown-jobs-parsed", real_shutting(listing) and not real_shutting("  5 osyr-llama.service restart running\n"))
+        check("shutdown-soft-reboot-kexec-not", not real_shutting(" 9 soft-reboot.target start waiting\n")
+              and not real_shutting(" 9 kexec.target start waiting\n") and real_shutting(" 3 poweroff.target start waiting\n"))
+        image.shutting_down = real_shutting
+        # 17g. the unit's ordering as designed: stopped before osyr-boot-ok and the model, with /home still mounted,
+        #      by the default dependencies (Before/Conflicts with shutdown.target), enabled by the preset
+        unit = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service")).read()
+        kv = {}
+        for ln in unit.splitlines():
+            if "=" in ln and not ln.startswith("#"):
+                k, v = ln.split("=", 1)
+                kv.setdefault(k, []).append(v)
+        check("rearm-unit-ordering", {"osyr-boot-ok.service", "osyr-llama.service", "local-fs.target"} <= set(kv["After"][0].split())
+              and kv["RequiresMountsFor"] == ["/home"] and "DefaultDependencies" not in kv
+              and kv["ExecStop"] == ["/usr/bin/osyr update image rearm"] and kv["RemainAfterExit"] == ["yes"]
+              and kv["Type"] == ["oneshot"] and not any(x in kv for x in ("Before", "Conflicts")), kv)
+        preset = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset")).read()
+        check("rearm-unit-enabled", "enable osyr-boot-rearm.service" in preset)
         image.model_ok = keep_model
     finally:
         for n, f in saved.items():

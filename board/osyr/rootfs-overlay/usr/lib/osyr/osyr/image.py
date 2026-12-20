@@ -1912,8 +1912,8 @@ LATE = "the computer was restarted before the new version could be checked"
 MAX_STARTS = 3
 FAIL_GRACE = 30   # seconds after the login a desktop may still be starting before "not answering" counts as failing
 FAILING = "/run/osyr-image-failing"   # (tmpfs) written by confirm while the check sees the desktop or the model failing
-SHUTDOWN_JOBS = ("shutdown.target", "reboot.target", "poweroff.target", "halt.target", "kexec.target",
-                 "soft-reboot.target")
+SHUTDOWN_JOBS = ("shutdown.target", "reboot.target", "poweroff.target", "halt.target")
+# (kexec and soft-reboot do not go through GRUB: try= would not be read, so they never re-arm)
 NO_START = "the new version did not start"
 
 
@@ -2277,6 +2277,11 @@ def healthy(wait, login=None, check=None, clock=time.monotonic, sleep=time.sleep
             since = clock()
             if on_login:
                 on_login()
+        if not login():
+            # logged out (a logout is not a failed desktop): wait for a login again, within the same limits
+            since = good = None
+            sleep(5)
+            continue
         sway, llama = check()
         if on_check:
             on_check(sway and llama, clock() - since)
@@ -2315,7 +2320,14 @@ def write_trial(rec):
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
         with os.fdopen(fd, "w") as f:
             json.dump(rec, f)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, TRIAL)
+        dfd = os.open(os.path.dirname(TRIAL) or ".", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
     except OSError:
         return None
     return rec
@@ -2350,6 +2362,9 @@ def still(rec):
     """The trial record is still this one (nobody changed the start-up settings meanwhile)."""
     t = read_trial()
     return bool(rec and t and t.get("id") == rec.get("id"))
+
+
+FAILING_TEXT = "the desktop or the AI model was failing when the computer was stopped"
 
 
 def late_text(t):
@@ -2414,9 +2429,21 @@ def image_confirm(args):
         img = installed_image()
         with locked():
             old = read_trial()
+            if old and old.get("slot") == cur and old.get("image") == img and old.get("state") == "unkept":
+                # this trial already failed: never a new one (try= may have been left armed by a cut)
+                mounts.close()
+                _disarm(sig, mounts, cur)
+                code.log_event("update image confirm", "unkept-start", slot=cur, image=img, problem=old.get("problem"))
+                return Result(True, "OK", {"slot": cur, "unkept": True},
+                              text=f"System {cur.upper()} was not kept ({old.get('problem')}): the next restart "
+                                   f"starts the previous version.")
             same = old and old.get("slot") == cur and old.get("image") == img and old.get("state") in ("pending", "waiting")
             starts = ((old.get("starts") or 0) if same else 0) + 1   # (a start counted again by each restart of the trial)
             mine = write_trial({"slot": cur, "image": img, "state": "waiting", "starts": starts})
+            if not mine:
+                return fail("UPDATE_IMAGE_CONFIRM_FAILED",
+                            text="The trial record could not be written: this start is not kept; the next restart "
+                                 "starts the previous version.")
         with contextlib.suppress(OSError):
             os.unlink(FAILING)
         code.log_event("update image confirm", "trial", slot=cur, image=img, start=starts)
@@ -2426,13 +2453,15 @@ def image_confirm(args):
             waited["login"] = round(time.monotonic() - t0)
             code.log_event("update image confirm", "login", slot=cur, seconds=waited["login"])
         def on_check(good, since):
-            # what the re-arm at shutdown must not forgive: a desktop or a model that is failing now
+            # what the re-arm at shutdown must not forgive: a desktop or a model that is failing now. Looked at AFTER
+            # the probe: a desktop that died because the computer is being stopped (the session ends in parallel)
+            # finds the shutdown job already queued, and is not a failure.
             if good or since < FAIL_GRACE:
                 with contextlib.suppress(OSError):
                     os.unlink(FAILING)
-            else:
+            elif not shutting_down() and not os.path.exists(FAILING):
                 with contextlib.suppress(OSError), open(FAILING, "w") as f:
-                    f.write("1\n")
+                    f.write(f"{time.time():.0f}\n")   # (when it first failed)
         bad = healthy(getattr(args, "wait", HEALTH_WAIT), on_login=on_login, on_check=on_check)
         with locked():
             if not still(mine):
@@ -2442,8 +2471,13 @@ def image_confirm(args):
                               text="The start-up settings changed while waiting; they stay as they are.")
             if bad:
                 rec = {"slot": cur, "image": img, "state": "unkept", "problem": bad}
+                # try= first (a re-arm made while the check was ending must not start it again), then the record: a
+                # cut between them leaves no armed try= with a record of a trial that failed
+                derr = _disarm(sig, mounts, cur)
+                if derr:
+                    rec["disarm_failed"] = derr
+                    code.log_event("update image confirm", "warning", code="UPDATE_IMAGE_DISARM_FAILED", error=derr)
                 write_trial(rec)
-                _disarm(sig, mounts, cur)   # (a re-arm made while the check was ending must not start it again)
                 title, body = trial_text(rec, cur)
                 try:  # an administrator on screen sees it now (the model failed, not the desktop); else the next one
                     from . import notify
@@ -2477,14 +2511,15 @@ def image_confirm(args):
 
 
 def _disarm(sig, mounts, cur):
-    """(holding LOCK) try= names this system (a re-arm): taken away; the previous version starts."""
+    """(holding LOCK) try= names this system (a re-arm): taken away; the previous version starts. None, or what failed."""
     try:
         path = f"{esp_dir(sig, mounts)}/osyr/grub/grubenv"
         env = slots.read_grubenv(path)
         if env.get("try") == cur and env.get("slot") in ("a", "b") and env["slot"] != cur:
             slots.write_grubenv(path, env["slot"])
-    except (slots.SlotError, ImageError, OSError):
-        pass
+        return None
+    except (slots.SlotError, ImageError, OSError) as e:
+        return str(e)
     finally:
         mounts.close()
 
@@ -2519,14 +2554,23 @@ def image_rearm(args, jobs=None):
         with locked():
             t = read_trial()
             why = None
-            if not t or t["slot"] != cur or t.get("state") != "waiting" or t.get("problem"):
+            # waiting: its start reached confirm. pending and rearmed: this start was stopped before confirm wrote
+            # anything; it counts as a start here, so the bound holds all the same
+            live = t and t["slot"] == cur and not t.get("problem") and (
+                t.get("state") == "waiting" or (t.get("state") == "pending" and t.get("rearmed")))
+            starts = ((t.get("starts") or 0) + (t.get("state") == "pending")) if live else 0
+            failing = None
+            if not live:
                 why = "no trial being checked"
             elif not shutting_down(jobs):
                 why = "not a shutdown"
             elif os.path.exists(FAILING) or not model_ok():
                 why = "the check was failing"
-            elif (t.get("starts") or 1) >= MAX_STARTS:
+                failing = FAILING_TEXT
+            elif starts >= MAX_STARTS:
                 why = "too many starts"
+                if t.get("state") == "pending":   # (that start never got to check anything: say it was stopped)
+                    failing = late_text({"starts": starts})
             if why is None:
                 path = f"{esp_dir(sig, mounts)}/osyr/grub/grubenv"
                 env = slots.read_grubenv(path)
@@ -2534,7 +2578,9 @@ def image_rearm(args, jobs=None):
                     why = "start-up settings changed"
                 else:
                     slots.write_grubenv(path, env["slot"], cur)
-                    write_trial(dict(t, state="pending", rearmed=True))
+                    write_trial(dict(t, state="pending", rearmed=True, starts=starts))
+            if why and failing:   # (the reason shown after the fallback: what really happened)
+                write_trial(dict(t, problem=failing))
             if why:
                 code.log_event("update image rearm", "skip", slot=cur, why=why)
                 return Result(True, "OK", {"slot": cur, "rearmed": False}, text=f"Not re-armed: {why}.")
@@ -2657,7 +2703,7 @@ def image_notice(args, wait=60, sleep=time.sleep):
 
 
 CHECKING = ("A new version is being checked",
-            "It takes about a minute: it is kept once the check ends. You can keep working.")
+            "It is kept once the check ends, usually within a few minutes. You can keep working.")
 KEPT = ("The new version is kept", "The check ended well: this is the version that starts from now on.")
 
 
