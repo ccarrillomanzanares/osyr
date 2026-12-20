@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: d3339cc6
+commit: c2d1cd11
 ---
 
 ## Why this piece exists {#why}
@@ -237,7 +237,7 @@ and the launcher. The names a person reads say "Other browser", never the maker'
 
 Nothing is downloaded until a person opens it the first time; then
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} checks daily. Every run writes
-`state.json`, which the launcher, `osyr sys status` and the problem report read.
+`state.json`, which the launcher, `osyr sys status` and the problem report read. It keeps the time Mozilla signed each installed release: one signed more than `STALE_DAYS` (56) days ago is reported as late even when every check calls it the latest, since a network that answers for Mozilla could otherwise freeze it.
 
 **The launcher**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Shift+B, or
 `osyr app run "Other browser"`, because it ships a `.desktop` file), starts it in
