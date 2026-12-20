@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
 summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, los servicios propios de la persona una vez abierta su carpeta personal, cerrar la sesión y la pantalla de bloqueo.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -241,7 +241,7 @@ Cuando un portátil se queda sin memoria, el núcleo termina el programa con la 
 de la sesión antes que la página web grande que ocupaba la memoria, porque systemd da 200 a todos los servicios del
 usuario. Ahora cada clase de programa tiene su sitio, escrito en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primero las pestañas del navegador (900 una
 pestaña que no está a la vista, 800 la que está a la vista, [[falken-apps#tabbar]]), luego la caja (700), los modelos
-(600 y 500), los servicios normales del usuario (100), los servicios del sistema (0) y al final la sesión (-100) y el
+(600 y 500), los servicios normales del usuario y lo que ejecutan la persona o el asistente (100), los servicios del sistema (0) y al final la sesión (-100) y el
 bloqueo de pantalla (-200).
 
 Un programa puede subir su valor, y bajarlo solo hasta un suelo que root dio a uno de sus padres. Por eso los suelos
@@ -250,6 +250,8 @@ se ponen desde el lado del sistema: el inicio de sesión en tty1 a -200 ({{dir:b
 WirePlumber a -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). `osyr-session` pone sway a -100 antes de arrancarlo, y `osyr-idle` pone swaylock a -200. Si
 swaylock termina de todos modos, sway mantiene la pantalla bloqueada, y `osyr-idle` arranca un bloqueo nuevo, que se
 hace cargo del bloqueo.
+
+Todo lo que arranca sway hereda su -100, así que los programas que ejecutan la persona o el asistente suben a 100 al arrancar (`memorder.at_least`): el terminal (`osyr-term`, salvo el que ejecuta el chat), el lanzador (`osyr-menu`), cada orden `osyr`, las líneas de órdenes del asistente y las aplicaciones de Falken. Así un programa desbocado termina antes que los modelos y la sesión, nunca después.
 
 Antes de que el núcleo tenga que elegir, **systemd-oomd** actúa solo sobre las pestañas del navegador: cada pestaña
 corre en su propio ámbito en {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, y cuando la memoria lleva 15 segundos escasa ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd termina una pestaña

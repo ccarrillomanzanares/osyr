@@ -3,7 +3,7 @@ id: the-box
 title: La caja, para los programas que no están en OSYR
 short: La caja
 summary: Por qué el sistema no tiene gestor de paquetes, cómo osyr box mantiene un contenedor Debian por persona para todo lo demás, y cómo osyr app abre programas y escribe en ellos.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -50,6 +50,8 @@ La caja recibe además el entorno de la sesión (`env_args`: `WAYLAND_DISPLAY`, 
 ### El número de disposición {#layout}
 
 Lo que oculta la caja puede cambiar entre versiones de OSYR. La caja lleva una etiqueta, `osyr.box.layout`, y `box.py` tiene `LAYOUT` (ahora 2). No se puede añadir un montaje a una caja que ya existe, así que cuando la etiqueta es menor que `LAYOUT`, la siguiente orden que use la caja la vuelve a crear con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, conservando sus programas (`ensure`). Una caja a la que solo le falta la carpeta de X11 no se vuelve a crear sola: `osyr box status` y `osyr app run` apuntan a `osyr box upgrade`, que la vuelve a crear a mano.
+
+Lo mismo vale para una caja hecha antes de que sus programas tuvieran su sitio cuando se acaba la memoria (`--oom-score-adj=700`, [[login-and-session#memory]]): `memory_place` lee el valor con `podman inspect`, y el arranque de la caja y `osyr box status` dicen que `osyr box upgrade` la vuelve a crear; nunca se rehace en silencio.
 
 ## Volver a crear la caja, con seguridad {#remake}
 

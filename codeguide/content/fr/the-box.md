@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -50,6 +50,8 @@ La boîte reçoit aussi l'environnement de la session (`env_args` : `WAYLAND_DIS
 ### Le numéro de disposition {#layout}
 
 Ce que la boîte cache peut changer d'une version d'OSYR à l'autre. La boîte porte une étiquette, `osyr.box.layout`, et `box.py` a `LAYOUT` (maintenant 2). Un montage ne peut pas être ajouté à une boîte qui existe, donc lorsque l'étiquette est inférieure à `LAYOUT`, la commande suivante qui utilise la boîte la refait avec {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, en gardant ses programmes (`ensure`). Une boîte à laquelle manque seulement le dossier X11 n'est pas refaite toute seule : `osyr box status` et `osyr app run` renvoient vers `osyr box upgrade`, qui la refait à la main.
+
+Il en va de même pour une boîte faite avant que ses programmes aient leur place quand la mémoire manque (`--oom-score-adj=700`, [[login-and-session#memory]]) : `memory_place` lit la valeur avec `podman inspect`, et le démarrage de la boîte et `osyr box status` disent que `osyr box upgrade` la refait ; elle n'est jamais refaite en silence.
 
 ## Refaire la boîte, en sûreté {#remake}
 

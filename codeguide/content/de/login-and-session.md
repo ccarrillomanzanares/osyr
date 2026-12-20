@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -243,7 +243,7 @@ sein `oom_score_adj`. Auf einem Laptop mit 7 GB und sieben Browser-Tabs beendete
 Nachrichtenbus der Sitzung vor der großen Webseite, die den Speicher belegte, weil systemd jedem Benutzerdienst 200
 gibt. Jetzt hat jede Art von Programm ihren Platz, festgehalten in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: zuerst die Browser-Tabs (900 für einen Tab,
 der nicht angezeigt wird, 800 für den angezeigten, [[falken-apps#tabbar]]), dann die Box (700), die Modelle (600 und
-500), die gewöhnlichen Benutzerdienste (100), die Systemdienste (0) und zuletzt die Sitzung (-100) und die
+500), die gewöhnlichen Benutzerdienste und was die Person oder der Assistent startet (100), die Systemdienste (0) und zuletzt die Sitzung (-100) und die
 Bildschirmsperre (-200).
 
 Ein Programm darf seinen Wert erhöhen und ihn nur bis zu einem Boden senken, den root einem seiner Eltern gab. Deshalb
@@ -252,6 +252,8 @@ Person auf -100 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.servi
 WirePlumber auf -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). `osyr-session` setzt sway vor dem Start auf -100, und `osyr-idle` setzt swaylock auf -200.
 Wird swaylock trotzdem beendet, hält sway den Bildschirm gesperrt, und `osyr-idle` startet eine neue Sperre, die die
 Sperre übernimmt.
+
+Alles, was sway startet, erbt dessen -100; deshalb heben sich die Programme, die die Person oder der Assistent startet, beim Start auf 100 (`memorder.at_least`): das Terminal (`osyr-term`, außer dem, in dem der Chat läuft), der Starter (`osyr-menu`), jeder `osyr`-Befehl, die Befehlszeilen des Assistenten und die Falken-Anwendungen. Ein außer Kontrolle geratenes Programm wird so vor den Modellen und der Sitzung beendet, nie danach.
 
 Bevor der Kernel wählen muss, handelt **systemd-oomd**, und zwar nur bei den Browser-Tabs: Jeder Tab läuft in einem
 eigenen Scope in {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, und wenn der Speicher 15 Sekunden lang knapp ist ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}), beendet oomd einen ganzen Tab. Die

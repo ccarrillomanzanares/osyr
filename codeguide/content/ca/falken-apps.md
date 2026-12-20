@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -297,7 +297,7 @@ procés web del motor, aplicat des d'`external.mk`. Sense ell, un procés web re
 quedava tallat de la pantalla i la pestanya no mostrava cap pàgina nova.
 
 **Quan s'acaba la memòria.** Les pàgines web són el primer que s'acaba ([[login-and-session#memory]]).
-`browser_app.launch_engine` engega el motor de cada pestanya a 800, un valor que hereten els processos de WebKit, i,
+`browser_app.start_engine` engega el motor de cada pestanya a 800, un valor que hereten els processos de WebKit, i,
 quan corre el gestor d'usuari de la persona, en un àmbit propi (`systemd-run --user --scope` a `osyr-web.slice`,
 `OOMPolicy=kill`), de manera que systemd-oomd o el nucli acaben una pestanya sencera, mai mitja. La barra també
 executa `falken-tabs sync` quan canvia la pestanya a la vista, i `order_for_memory` passa a 900 les pestanyes que no
@@ -305,6 +305,8 @@ són a la vista. Una pestanya acabada així és una fallada per a la tira: s'hi 
 memòria (`memory_short`: ha pujat el compte d'acabaments del nucli per manca de memòria, o la pressió de memòria és
 alta), la persona veu un avís, "A page was closed to free memory", i el registre de la barra rep una línia. El motor
 de l'editor de diagrames també engega a 800.
+
+`--expand-environment=no` impedeix que systemd-run substitueixi `${NAME}` a l'adreça de la pàgina per l'entorn de la persona. Un petit shell escriu un byte en una canonada quan l'àmbit està fet, així que un motor que acaba de seguida no es pren per un refús; un refús de debò torna a engegar la pestanya sense àmbit. Els processos de la pestanya es llegeixen del `cgroup.procs` del seu àmbit, i els que no es poden moure perquè no són de la persona (no bolcables) es compten al registre de la barra.
 
 Les proves: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (el sway de la imatge,
 sense pantalla, amb la barra), les proves en C a {{dir:package/falken-tabbar/src/}} i les comprovacions `[browser-bar]` i `[browser-tabs]`

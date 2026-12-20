@@ -3,7 +3,7 @@ id: login-and-session
 title: L'écran de connexion, la session et l'écran de verrouillage
 short: Connexion et session
 summary: Qui se connecte et comment : osyr-getty sur tty1, l'écran de connexion greetd dessiné dans un terminal, les piles PAM, osyr-session qui démarre sway, les services propres de la personne une fois son dossier personnel ouvert, la déconnexion, et l'écran de verrouillage.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -244,7 +244,7 @@ Quand un portable manque de mémoire, le noyau termine le programme au score le 
 messages de la session avant la grande page web qui tenait la mémoire, parce que systemd donne 200 à tous les services
 de l'utilisateur. Désormais chaque sorte de programme a sa place, écrite dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}} : d'abord les onglets du navigateur
 (900 pour un onglet qui n'est pas affiché, 800 pour celui qui l'est, [[falken-apps#tabbar]]), puis la boîte (700), les
-modèles (600 et 500), les services ordinaires de l'utilisateur (100), les services du système (0), et en dernier la
+modèles (600 et 500), les services ordinaires de l'utilisateur et ce que la personne ou l'assistant lance (100), les services du système (0), et en dernier la
 session (-100) et le verrouillage de l'écran (-200).
 
 Un programme peut monter sa valeur, et ne la descendre que jusqu'à un plancher que root a donné à l'un de ses parents.
@@ -253,6 +253,8 @@ la personne à -100 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.s
 PipeWire et WirePlumber à -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). `osyr-session` met sway à -100 avant de le lancer, et `osyr-idle` met swaylock
 à -200. Si swaylock est terminé malgré tout, sway garde l'écran verrouillé, et `osyr-idle` lance un nouveau
 verrouillage, qui reprend le verrou.
+
+Tout ce que sway démarre hérite de son -100 ; les programmes que lance la personne ou l'assistant montent donc à 100 à leur démarrage (`memorder.at_least`) : le terminal (`osyr-term`, sauf celui qui fait tourner le chat), le lanceur (`osyr-menu`), chaque commande `osyr`, les lignes de commande de l'assistant et les applications Falken. Un programme emballé est alors terminé avant les modèles et la session, jamais après.
 
 Avant que le noyau ait à choisir, **systemd-oomd** n'agit que sur les onglets du navigateur : chaque onglet tourne dans
 son propre scope dans {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, et quand la mémoire manque depuis 15 secondes ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd termine un onglet entier. Le

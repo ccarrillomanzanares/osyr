@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -94,9 +94,9 @@ nur die Aussagen, die auf diesem Computer stimmen (ein verschlüsselter persönl
 
 | Programm | Was es tut |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | startet foot mit `/etc/xdg/foot/foot.ini` und dem Kontrast und der Schriftgröße der Person (`a11y.foot_command`); schlägt etwas fehl, öffnet es trotzdem ein schlichtes foot |
+| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | startet foot mit `/etc/xdg/foot/foot.ini` und dem Kontrast und der Schriftgröße der Person (`a11y.foot_command`); schlägt etwas fehl, öffnet es trotzdem ein schlichtes foot. Seine Programme sind gewöhnliche, wenn der Speicher ausgeht (100, [[login-and-session#memory]]), außer im eigenen Terminal des Chats |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | die Einstellungen von foot: Schrift, Innenabstand, Scrollback von 5000 Zeilen, die dunkle Palette; `pipe-visible` an eine Taste gebunden, die keine Tastatur hat (zum Vorlesen) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (oder `wmenu-run` mit `--run`) mit den Farben und der Schrift des Aussehens aus `theme.menu_args`; schlägt das fehl, die klassischen Farben |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (oder `wmenu-run` mit `--run`) mit den Farben und der Schrift des Aussehens aus `theme.menu_args`; schlägt das fehl, die klassischen Farben. Was er startet, nimmt den Platz eines gewöhnlichen Programms ein, wenn der Speicher ausgeht (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` nach `~/Pictures/Screenshots`, behält die 50 neuesten, zeichnet das Ergebnis in der Spur auf |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | die Tasten des Zeileneditors des Assistenten, anstelle von `~/.inputrc` gelesen, damit eine Datei im Home nicht ändern kann, was eine Taste tippt |
 | `usr/share/X11/locale/` | die Compose-Tabelle von libX11 (MIT-Lizenz), ohne die Tottasten (Akzente) mit dem spanischen Layout nicht funktionieren |

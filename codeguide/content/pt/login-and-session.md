@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, os serviços próprios da pessoa depois de a pasta pessoal abrir, terminar a sessão e o ecrã de bloqueio.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Porque existe esta peça {#why}
@@ -408,7 +408,7 @@ Quando um portátil fica sem memória, o núcleo termina o programa com a pontua
 mensagens da sessão antes da página web grande que ocupava a memória, porque o systemd dá 200 a todos os serviços do
 utilizador. Agora cada tipo de programa tem o seu lugar, escrito em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primeiro os separadores do navegador (900
 para um separador que não está à vista, 800 para o que está, [[falken-apps#tabbar]]), depois a caixa (700), os
-modelos (600 e 500), os serviços normais do utilizador (100), os serviços do sistema (0) e por fim a sessão (-100) e o
+modelos (600 e 500), os serviços normais do utilizador e o que a pessoa ou o assistente executam (100), os serviços do sistema (0) e por fim a sessão (-100) e o
 bloqueio do ecrã (-200).
 
 Um programa pode subir o seu valor, e baixá-lo só até um chão que o root deu a um dos seus pais. Por isso os chãos são
@@ -417,6 +417,8 @@ postos do lado do sistema: o início de sessão no tty1 a -200 ({{dir:board/osyr
 WirePlumber a -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). O `osyr-session` põe o sway a -100 antes de o arrancar, e o `osyr-idle` põe o swaylock a
 -200. Se o swaylock terminar mesmo assim, o sway mantém o ecrã bloqueado, e o `osyr-idle` arranca um bloqueio novo,
 que fica com o bloqueio.
+
+Tudo o que o sway arranca herda o seu -100, por isso os programas que a pessoa ou o assistente executam sobem para 100 ao arrancar (`memorder.at_least`): o terminal (`osyr-term`, exceto o que corre o chat), o lançador (`osyr-menu`), cada comando `osyr`, as linhas de comando do assistente e as aplicações Falken. Assim um programa descontrolado termina antes dos modelos e da sessão, nunca depois.
 
 Antes de o núcleo ter de escolher, o **systemd-oomd** age apenas sobre os separadores do navegador: cada separador
 corre no seu próprio âmbito em {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, e quando a memória está escassa há 15 segundos ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) o oomd termina um separador

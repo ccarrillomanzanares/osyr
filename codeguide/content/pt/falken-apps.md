@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Porque existe esta peça {#why}
@@ -297,7 +297,7 @@ semana). A barra só desenha um ficheiro com exatamente esse tamanho, e só quan
 navegação entre sites ficava cortado do ecrã e o separador não mostrava nenhuma página nova.
 
 **Quando a memória acaba.** As páginas web são as primeiras a terminar ([[login-and-session#memory]]).
-`browser_app.launch_engine` arranca o motor de cada separador a 800, um valor que os processos do WebKit herdam, e,
+`browser_app.start_engine` arranca o motor de cada separador a 800, um valor que os processos do WebKit herdam, e,
 quando o gestor de utilizador da pessoa está a correr, num âmbito próprio (`systemd-run --user --scope` em
 `osyr-web.slice`, `OOMPolicy=kill`), de modo que o systemd-oomd ou o núcleo terminam um separador inteiro, nunca
 metade. A barra também corre `falken-tabs sync` quando muda o separador à vista, e `order_for_memory` passa a 900 os
@@ -305,6 +305,8 @@ separadores que não estão à vista. Um separador terminado assim é uma falha 
 faltava memória (`memory_short`: a contagem de terminações do núcleo por falta de memória subiu, ou a pressão de
 memória é alta), a pessoa vê um aviso, "A page was closed to free memory", e o registo da barra recebe uma linha. O
 motor do editor de diagramas também arranca a 800.
+
+`--expand-environment=no` impede o systemd-run de substituir `${NAME}` no endereço da página pelo ambiente da pessoa. Uma pequena shell escreve um byte num pipe quando o âmbito está feito, por isso um motor que termina logo não é tomado por uma recusa; uma recusa a sério volta a arrancar o separador sem âmbito. Os processos do separador são lidos do `cgroup.procs` do seu âmbito, e os que não se podem mover por não serem da pessoa (não despejáveis) são contados no registo da barra.
 
 Os testes: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (o sway da imagem,
 sem ecrã, com a barra), os testes em C em {{dir:package/falken-tabbar/src/}} e as verificações `[browser-bar]` e `[browser-tabs]`

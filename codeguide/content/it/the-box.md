@@ -3,7 +3,7 @@ id: the-box
 title: Il box: i programmi che non sono in OSYR
 short: Il box
 summary: Perché il sistema non ha un gestore di pacchetti, come osyr box tiene un container Debian per persona per tutto il resto, e come osyr app apre i programmi e ci scrive dentro.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -75,6 +75,8 @@ Ciò che il box nasconde può cambiare tra le versioni di OSYR. Il box porta un'
 che usa il box lo rifà con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
 conservandone i programmi (`ensure`). Un box a cui manca soltanto la cartella X11 non viene rifatto da solo: `osyr box status`
 e `osyr app run` indicano `osyr box upgrade`, che lo rifà a mano.
+
+Lo stesso vale per una scatola fatta prima che i suoi programmi avessero il loro posto quando la memoria finisce (`--oom-score-adj=700`, [[login-and-session#memory]]): `memory_place` legge il valore con `podman inspect`, e l'avvio della scatola e `osyr box status` dicono che `osyr box upgrade` la rifà; non viene mai rifatta in silenzio.
 
 ## Rifare il box, in sicurezza {#remake}
 

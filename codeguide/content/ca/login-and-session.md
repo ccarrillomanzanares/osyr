@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, els serveis propis de la persona un cop oberta la seva carpeta personal, tancar la sessió i la pantalla de bloqueig.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -387,7 +387,7 @@ Quan un portàtil es queda sense memòria, el nucli acaba el programa amb la pun
 missatges de la sessió abans que la pàgina web gran que ocupava la memòria, perquè systemd dona 200 a tots els serveis
 de l'usuari. Ara cada mena de programa té el seu lloc, escrit a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primer les pestanyes del navegador (900 una
 pestanya que no és a la vista, 800 la que és a la vista, [[falken-apps#tabbar]]), després la caixa (700), els models
-(600 i 500), els serveis normals de l'usuari (100), els serveis del sistema (0) i al final la sessió (-100) i el
+(600 i 500), els serveis normals de l'usuari i el que executen la persona o l'assistent (100), els serveis del sistema (0) i al final la sessió (-100) i el
 bloqueig de pantalla (-200).
 
 Un programa pot pujar el seu valor, i baixar-lo només fins a un terra que root va donar a un dels seus pares. Per això
@@ -395,6 +395,8 @@ els terres es posen des del costat del sistema: l'inici de sessió a tty1 a -200
 persona a -100 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-memorder.conf}}), el valor per defecte dels serveis de l'usuari a 100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user.conf.d/}}), i el bus de missatges, PipeWire i
 WirePlumber a -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). `osyr-session` posa sway a -100 abans d'engegar-lo, i `osyr-idle` posa swaylock a -200. Si
 swaylock acaba igualment, sway manté la pantalla bloquejada, i `osyr-idle` engega un bloqueig nou, que se'n fa càrrec.
+
+Tot el que engega sway n'hereta el -100, així que els programes que executen la persona o l'assistent pugen a 100 en arrencar (`memorder.at_least`): el terminal (`osyr-term`, llevat del que executa el xat), el llançador (`osyr-menu`), cada ordre `osyr`, les línies d'ordres de l'assistent i les aplicacions de Falken. Així un programa desbocat acaba abans que els models i la sessió, mai després.
 
 Abans que el nucli hagi de triar, **systemd-oomd** actua només sobre les pestanyes del navegador: cada pestanya corre
 en el seu propi àmbit a {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, i quan la memòria fa 15 segons que és escassa ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd acaba una pestanya sencera.

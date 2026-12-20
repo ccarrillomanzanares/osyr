@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Porque existe esta peça {#why}
@@ -82,6 +82,8 @@ inferior a `LAYOUT`, o comando seguinte que usa a caixa faz-a outra vez com
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, mantendo os seus programas (`ensure`). Uma caixa a
 que só falta a pasta X11 não é refeita sozinha: `osyr box status` e `osyr app run` apontam para `osyr box upgrade`, que
 a refaz à mão.
+
+O mesmo vale para uma caixa feita antes de os seus programas terem o seu lugar quando a memória acaba (`--oom-score-adj=700`, [[login-and-session#memory]]): `memory_place` lê o valor com `podman inspect`, e o arranque da caixa e `osyr box status` dizem que `osyr box upgrade` a refaz; nunca é refeita em silêncio.
 
 ## Refazer a caixa, com segurança {#remake}
 

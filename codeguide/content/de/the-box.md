@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: 005804ce
+commit: 07995e7d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -50,6 +50,8 @@ Die Box bekommt auch die Umgebung der Sitzung (`env_args`: `WAYLAND_DISPLAY`, `D
 ### Die Layout-Nummer {#layout}
 
 Was die Box versteckt, kann sich zwischen OSYR-Versionen ändern. Die Box trägt ein Label, `osyr.box.layout`, und `box.py` hat `LAYOUT` (derzeit 2). Ein Mount lässt sich nicht zu einer bestehenden Box hinzufügen, also baut der nächste Befehl, der die Box benutzt, sie mit {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}} neu, wenn das Label niedriger als `LAYOUT` ist, und behält ihre Programme (`ensure`). Eine Box, der nur der X11-Ordner fehlt, wird nicht von selbst neu gebaut: `osyr box status` und `osyr app run` verweisen auf `osyr box upgrade`, das sie von Hand neu baut.
+
+Dasselbe gilt für eine Box, die gebaut wurde, bevor ihre Programme ihren Platz hatten, wenn der Speicher ausgeht (`--oom-score-adj=700`, [[login-and-session#memory]]): `memory_place` liest den Wert mit `podman inspect`, und der Start der Box und `osyr box status` sagen, dass `osyr box upgrade` sie neu baut; sie wird nie stillschweigend neu gebaut.
 
 ## Die Box sicher neu bauen {#remake}
 
