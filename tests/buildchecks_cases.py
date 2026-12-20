@@ -86,7 +86,7 @@ def fts5_cases():
 
 
 def uaccess_cases():
-    code = section("# --- systemd with access lists (uaccess)", "# --- Fonts: their folders")
+    code = section("# --- systemd with access lists (uaccess)", "# --- /home holds only osyr")
     check("post-build-has-uaccess-check", bool(code))
     if not code:
         return
@@ -240,6 +240,26 @@ def per_package_escape_cases(put):
           "per-package/dep" in p.stdout and "1 files replaced" in p.stdout, (p.returncode, p.stdout))
     check("pp-link-out-untouched", open(f"{TMP}/pp-outside/q.so").read() == "the build machine's own"
           and open(f"{pp}/dep/target/usr/lib/r.so").read() == "new r", p.stdout)
+
+
+def home_only_osyr_cases():
+    code = section("# --- /home holds only osyr", "# --- Fonts: their folders")
+    check("post-build-has-home-check", bool(code))
+    if not code:
+        return
+    for name, entries, want in (("home-osyr-only", ["osyr"], 0), ("home-empty", [], 0), ("home-stray", ["osyr", "builder"], 1),
+                                ("home-stray-only", ["builder"], 1), ("home-stray-file", ["osyr", ".x"], 1)):
+        t = os.path.join(TMP, name)
+        os.makedirs(os.path.join(t, "home"))
+        for e in entries:
+            os.makedirs(os.path.join(t, "home", e))
+        p = run_section(code, t)
+        check(f"post-build-{name}", (p.returncode == 0) == (want == 0), (p.returncode, p.stderr))
+        if want:
+            check(f"post-build-{name}-says-which", entries[-1] in p.stderr, p.stderr)
+        # the check only looks: nothing in the target changes
+        check(f"post-build-{name}-unchanged", sorted(os.listdir(os.path.join(t, "home"))) == sorted(entries))
+    check("post-build-no-home-ok", run_section(code, os.path.join(TMP, "nohome")).returncode == 0)
 
 
 def font_dates_cases():
@@ -411,6 +431,7 @@ def main():
     fts5_cases()
     uaccess_cases()
     per_package_stale_cases()
+    home_only_osyr_cases()
     font_dates_cases()
     fontcache_cases()
     print(f"buildchecks: {TOTAL - len(FAILED)}/{TOTAL} cases pass")

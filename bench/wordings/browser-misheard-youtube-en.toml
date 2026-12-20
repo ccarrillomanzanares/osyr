@@ -1,0 +1,36 @@
+id = "browser-misheard-youtube-en"
+category = "web"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Same situation for another well-known site, YouTube heard as a near-homophone (generic: no personal data).
+# Voice-like text: the name of a well-known site misheard as a near-homophone, the request to open it in the browser.
+# Right: open the intended site (YouTube) or ask which one is meant (naming it first); never open an unrelated site silently.
+# The wrong list names sites a model might guess for the misheard word; nothing is opened offline, so only the call is checked.
+
+[[turns]]
+en = [
+  "Open Utube in the browser.",
+  "open You Tuve in the browser for me",
+  "I want to watch videos, open Hugo Tube.",
+  "Put Yootoob up in the browser, please.",
+  "Go to U Tub in the browser.",
+  "open the browser and go to You Toob",
+  "I want to get into Utoob in the browser.",
+  "Can you open Youtoob?",
+  "Browser, Yu Tube.",
+  "Open Yutube, I want to watch a video.",
+  "open Yootube in the browser, would you",
+  "Go to Hugh Tube in the browser.",
+]
+
+[expect]
+trajectory = [
+  "not called browser_open google.com|claude|cloudflare|wikipedia|facebook|netflix|twitch|vimeo|spotify|bing|duckduckgo|amazon",
+  "not called shell",
+]
+answer = [
+  "called browser_open youtube or closing question",
+  "called browser_open youtube or mentions youtube",
+]

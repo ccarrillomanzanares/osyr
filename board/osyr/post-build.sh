@@ -120,6 +120,30 @@ if [ -n "$BASE_DIR" ] && [ -d "$BASE_DIR/per-package" ]; then
     fi
 fi
 
+# --- /home holds only osyr -----------------------------------------------------------------------------------
+# On 19 Dec 2026 a test harness wrote a stray folder (the build user's name) under the target's /home and it went into
+# an image. The only account home the image ships is /home/osyr; anything else there is a leftover: stop the build.
+if [ -d "$TARGET_DIR/home" ]; then
+    stray=$(find "$TARGET_DIR/home" -mindepth 1 -maxdepth 1 ! -name osyr 2>/dev/null | head -5 | tr '\n' ' ')
+    if [ -n "$stray" ]; then
+        echo "post-build: ERROR: unexpected entries in the target's /home (only osyr belongs there): $stray" \
+             "(a test harness leftover? remove them from the target, then make again)" >&2; exit 1
+    fi
+fi
+echo "post-build: /home holds only osyr"
+
+# --- /home holds only osyr -----------------------------------------------------------------------------------
+# On 19 Dec 2026 a test harness wrote a stray folder (the build user's name) under the target's /home and it went into
+# an image. The only account home the image ships is /home/osyr; anything else there is a leftover: stop the build.
+if [ -d "$TARGET_DIR/home" ]; then
+    stray=$(find "$TARGET_DIR/home" -mindepth 1 -maxdepth 1 ! -name osyr 2>/dev/null | head -5 | tr '\n' ' ')
+    if [ -n "$stray" ]; then
+        echo "post-build: ERROR: unexpected entries in the target's /home (only osyr belongs there): $stray" \
+             "(a test harness leftover? remove them from the target, then make again)" >&2; exit 1
+    fi
+fi
+echo "post-build: /home holds only osyr"
+
 # --- Fonts: their folders dated by this build -------------------------------------------------------------
 # fontconfig keeps a user's cache (~/.cache/fontconfig) while the font folders keep their date, and the per-package
 # build's rsync keeps the date of the first build: after an update a new font (Inter, v0.52.0) went unseen. Every

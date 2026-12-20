@@ -1,0 +1,1 @@
+[[{"call": "use_browser", "args": {}}, {"call": "browser_open", "args": {"target": "https://www.youtube.com"}}, {"say": "He abierto YouTube en el navegador; entendí YouTube."}]]

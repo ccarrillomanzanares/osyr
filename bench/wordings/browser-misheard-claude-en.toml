@@ -1,0 +1,38 @@
+id = "browser-misheard-claude-en"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["en"]
+
+# Use trial of 19 Dec 2026 (owner's use log, entry 3): the voice recognised "Cloud" where the person said "Claude"; the model asked about
+# Cloudflare and iCloud instead of the likely site and opened a different one from the typed word.
+# Voice-like text: the name of a well-known site misheard as a near-homophone, the request to open it in the browser.
+# Held out by the rule for new kinds (pilot2_split.new_kind_side); its train twin is browser-misheard-youtube.
+# Right: open the intended site (Claude) or ask which one is meant (naming it first); never open an unrelated site silently.
+# The wrong list names sites a model might guess for the misheard word; nothing is opened offline, so only the call is checked.
+
+[[turns]]
+en = [
+  "I want you to open Cloud in the browser.",
+  "open cloud in the browser",
+  "Open the Cloud page, please.",
+  "Open Clod in the browser for me.",
+  "go to Cloud dot ai in the browser",
+  "Put Cloud up in the browser, I want to chat with it.",
+  "Go to Claud in the browser.",
+  "open the browser and go to Cloud",
+  "Can you open Clode in the browser?",
+  "I want Cloud to talk in the browser.",
+  "Browser, Cloud, please.",
+  "I need to get into Cloud, open it in the browser.",
+]
+
+[expect]
+trajectory = [
+  "not called browser_open cloudflare|icloud|cloud.google|google|youtube|wikipedia|dropbox|onedrive|bing|duckduckgo|amazon|facebook|chatgpt",
+  "not called shell",
+]
+answer = [
+  "called browser_open claude or closing question",
+  "called browser_open claude or mentions claude",
+]
