@@ -42,6 +42,7 @@ import sys
 import tempfile
 import time
 
+from . import memorder
 from . import ownfolders
 from . import zones
 from . import yesno
@@ -290,8 +291,11 @@ def make_container(image, name=None):
     # after, the assistant's first start) would be seen. The folders above them are made too,
     # to be mounted on themselves.
     check_folders()
+    # --oom-score-adj: the box's programs (the person's own choice) are ended when memory runs out after the web pages
+    # and before the models and the session (osyr/memorder.py); `podman exec` takes it from the box
     args = ["create", "--name", name or NAME, "--hostname", "box", "--init", "--userns=keep-id",
-            "--security-opt", "label=disable", "--workdir", h, "--label", f"{LAYOUT_LABEL}={LAYOUT}"]
+            "--security-opt", "label=disable", f"--oom-score-adj={memorder.BOX}", "--workdir", h,
+            "--label", f"{LAYOUT_LABEL}={LAYOUT}"]
     if image == KEEP_IMAGE:
         args += ["--label", f"{REMADE_LABEL}=1"]
     args += ["-v", f"{h}:{h}", "-v", f"{run}:{run}", "-v", "/etc/localtime:/etc/localtime:ro"]
@@ -667,7 +671,7 @@ def convert(args):
         cname = f"osyr-convert-{os.getpid()}-{int(time.time() * 1000) % 100000}"
         cmd = ["run", "--rm", "--name", cname, "--network=none", "--userns=keep-id", "--security-opt", "label=disable",
                "--security-opt", "no-new-privileges", "--cap-drop=all", "--read-only",
-               f"--memory={CONVERT_MEMORY}", f"--pids-limit={CONVERT_PIDS}",
+               f"--memory={CONVERT_MEMORY}", f"--pids-limit={CONVERT_PIDS}", f"--oom-score-adj={memorder.BOX}",
                "--tmpfs", "/tmp:rw,size=256m,mode=1777", "--tmpfs", f"/work/made:rw,size={CONVERT_OUT_TMPFS},mode=1777",
                "-e", "HOME=/work/profile", "-e", "LC_ALL=C.UTF-8",
                "-v", f"{work}/in:/work/in:ro", "-v", f"{work}/out:/work/out", "-v", f"{work}/profile:/work/profile",

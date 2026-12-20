@@ -495,6 +495,95 @@ def crashed(tab):
     return found
 
 
+# --- When memory runs out (OSYR's docs/ARCHITECTURE.md, "When memory runs out") ---------------------------------------
+# A tab's engine ended by the kernel's OOM killer or by systemd-oomd is ended whole (its scope's OOMPolicy=kill, or
+# oomd's kill of the scope): cog never takes its file for the bar away, so crashed() finds it and the tab stays, not
+# loaded, as after any crash. Whether memory was the cause: the kernel's count of OOM kills (/proc/vmstat oom_kill)
+# went up since the last sync, or memory pressure is still high (oomd acts on sustained pressure).
+
+VMSTAT = "/proc/vmstat"
+PRESSURE = "/proc/pressure/memory"
+PRESSURE_SHORT = 10.0     # % of the last 10 s some program waited for memory (oomd ends a tab at 40 % for 15 s)
+
+
+def oom_kills():
+    try:
+        with open(VMSTAT) as fh:
+            for line in fh:
+                if line.startswith("oom_kill "):
+                    return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def pressure():
+    """The share of the last 10 seconds in which some program waited for memory (PSI's some avg10), or 0."""
+    try:
+        with open(PRESSURE) as fh:
+            for line in fh:
+                if line.startswith("some "):
+                    return float(dict(w.split("=", 1) for w in line.split()[1:])["avg10"])
+    except (OSError, ValueError, KeyError):
+        pass
+    return 0.0
+
+
+def memory_short():
+    """(was memory short since the last sync, the kernel's new OOM kills, the pressure now). Notes the count in the
+    browser's runtime folder (oom-kills) for the next sync."""
+    now, path, before = oom_kills(), None, None
+    try:
+        path = os.path.join(B.runtime_dir(), "oom-kills")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd) as fh:
+            before = int(fh.read(32).strip())
+    except (OSError, ValueError, B.BrowserError):
+        pass
+    if path and now is not None and now != before:
+        try:
+            write_whole(path, f"{now}\n".encode())
+        except OSError:
+            pass
+    kills = max(0, now - before) if now is not None and before is not None else 0
+    p = pressure()
+    return (kills > 0 or p >= PRESSURE_SHORT), kills, p
+
+
+def tell_ended(ended, short):
+    """Tabs whose engine ended without being closed: a line in the bar's log each (fixed words, the tab's number), and
+    when memory was short one notice for the person: a page was closed to free memory, its tab stays in the bar (the
+    site named only when the bar shows it: one tab with an address)."""
+    was_short, kills, p = short
+    for tab, _s in ended:
+        why = "memory ran short" if was_short else "no memory shortage seen (a crash)"
+        log(f"tab {tab} ended: {why} (kernel OOM kills {kills}, memory pressure {p:.0f}%)")
+    if not was_short:
+        return
+    sites = [host_of(s["address"]) for _t, s in ended if s.get("address")]
+    if len(ended) == 1:
+        title = "A page was closed to free memory"
+        body = (f"{sites[0]}: its" if sites and sites[0] else "Its") + " tab stays in the bar; select it to load it again."
+    else:
+        title = f"{len(ended)} pages were closed to free memory"
+        body = "Their tabs stay in the bar; select one to load it again."
+    notice(title, body)
+
+
+def order_for_memory(tree, tabs):
+    """Each open tab's place when memory runs out: the tab on show at TAB_SHOWN, the others at TAB_HIDDEN (they go
+    first). Only processes not there already are written."""
+    try:
+        wins = B.tab_windows(tree, tabs)[0]
+    except (TypeError, AttributeError):
+        return
+    failed = 0
+    for tab, pid in tabs.items():
+        failed += B.place_engine(pid, B.TAB_SHOWN if wins.get(tab, {}).get("shown") else B.TAB_HIDDEN)
+    if failed:
+        log(f"memory order: {failed} engine processes not moved")
+
+
 def page_address(tab, pid, slot=None):
     """The web address the tab's page committed (a popup on show: the page's last one, kept in its slot), or ''."""
     view = engine_view(tab, pid)
@@ -533,7 +622,8 @@ def sync():
     tree = B.sway_get("get_tree") if B.sway_ready() else None
     sway_ok = isinstance(tree, dict)
     named = titles(tree, tabs) if sway_ok else {}
-    kept, bound = [], set()
+    kept, bound, ended = [], set(), []
+    short = memory_short()
     for s in slots:
         tab = s.get("tab")
         if tab:
@@ -545,10 +635,16 @@ def sync():
                     s["title"] = kept_title(s, named[tab])
             elif sway_ok or tab in bound:
                 crash = tab not in bound and crashed(tab)
+                if crash:
+                    ended.append((tab, s))
                 if not s["pin"] and (not crash or not s["address"]):
                     continue   # (the tab closed)
                 del s["tab"]
         kept.append(s)
+    if ended:
+        tell_ended(ended, short)
+    if sway_ok:
+        order_for_memory(tree, tabs)
     for tab in [] if paused else sorted(set(tabs) - bound, key=lambda t: int(t[1:])):
         s = {"pin": False, "address": page_address(tab, tabs[tab]), "tab": tab}
         s["title"] = kept_title(s, named.get(tab, ""))

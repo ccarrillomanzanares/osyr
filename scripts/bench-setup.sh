@@ -91,6 +91,9 @@ Description=OSYR test bench: SSH server on 127.0.0.1:$LOCAL_PORT
 ExecStart=/usr/sbin/sshd -D -e -f $DIR/sshd_config
 Restart=always
 RestartSec=5
+# (part of the session when memory runs out: never before a web page, OSYR's osyr/memorder.py; an older image
+# without that floor keeps its default, systemd ignores the refusal)
+OOMScoreAdjust=-100
 
 [Install]
 WantedBy=default.target
@@ -105,6 +108,9 @@ After=osyr-bench-sshd.service
 ExecStart=/usr/bin/ssh -N -T -i $DIR/tunnel_key -p $SSH_PORT -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$DIR/known_hosts -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ConnectTimeout=20 -R 127.0.0.1:$REMOTE_PORT:127.0.0.1:$LOCAL_PORT $SERVER
 Restart=always
 RestartSec=15
+# (part of the session when memory runs out: never before a web page, OSYR's osyr/memorder.py; an older image
+# without that floor keeps its default, systemd ignores the refusal)
+OOMScoreAdjust=-100
 
 [Install]
 WantedBy=default.target

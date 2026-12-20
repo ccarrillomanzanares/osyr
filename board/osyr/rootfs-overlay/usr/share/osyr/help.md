@@ -711,7 +711,9 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   pinned tabs come first, as their square alone, keep the address they had when pinned, and come back at your next
   session. The tabs that were open when the computer stopped (at most 30) come back too. Both come back dimmed and
   marked "not loaded": nothing is loaded, and no memory used, until you click one or go to it with the keys; the
-  middle button forgets one that is not pinned. A tab whose page stopped by a fault stays there, not loaded. The
+  middle button forgets one that is not pinned. A tab whose page stopped by a fault stays there, not loaded. When
+  the computer runs out of memory, the pages in tabs you are not looking at are closed first (before the sound, the
+  desktop or the assistant): a notice says "A page was closed to free memory", and its tab stays, not loaded. The
   list of open tabs keeps their addresses, query included (never what follows a `#`), in your data folder; while
   the browsing history is paused it keeps only the pinned tabs, and clearing the history forgets the others. A
   site's small icon is shown on its tab when the site has one (asked for once a week, without your cookies; not

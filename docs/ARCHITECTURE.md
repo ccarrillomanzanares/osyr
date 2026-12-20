@@ -186,6 +186,61 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
   to the target slot. Every account change is written down on `/home` before it is made and carried to the other
   slot, also at the next start after a power cut (MULTIUSER-PLAN.md 2.3.5).
 
+### When memory runs out (20 Dec 2026)
+
+On the owner's 7 GB laptop with 7 browser tabs the kernel's OOM killer ended, in this order, PipeWire, its Pulse
+server, WirePlumber, the session's message bus and the diagnostic tunnel (each 0.1-3 MB, all at `oom_score_adj` 200,
+what systemd's user manager gives its services by default) and only then a 659 MB web process at 0, which is what
+freed the memory. Since then each kind of program has its place, and a pressure killer acts before the kernel has to.
+The kernel ends the program with the highest score: its size plus `oom_score_adj` thousandths of the memory, so a
+value of 900 puts a program far ahead of one of the same size at -100. A program may raise its own value at any time
+and lower it again down to the lowest value root gave one of its parents (the floor); the floors are set from the
+system side, below. `osyr/memorder.py` holds the values and the problem report's `oom.txt`.
+
+| Who (first ended at the top) | Value | Where it is set | Why |
+| --- | --- | --- | --- |
+| Browser tabs not on show: `cog`, `WPEWebProcess`, `WPENetworkProcess` | 900 | the tab bar's sync (`browser_strip.order_for_memory`), when the tab on show changes | a page loads again from its address; one not looked at goes first |
+| The browser's tab on show | 800 | at the engine's start (`browser_app.oom_child`, inherited by WebKit's processes through its sandbox launcher) | the page being read, still before anything else |
+| The diagrams editor's engine (`cog`) | 800 | at its start (`diagrams_editor`) | an embedded web page; the editor keeps a recovery file |
+| The embedding model (`osyr-embed.service`) | 800 | its unit (already) | started again on demand |
+| The Debian box's programs (podman) | 700 | `podman create --oom-score-adj` (and the document converter's `podman run`); `podman exec` takes it from the box | the person's own choice of programs, above the essentials; a box made before this keeps its old value until it is made again |
+| The vision model (`osyr-llama-vision`) | 600 | its unit (already) | loads again when asked |
+| The language model (`osyr-llama`), the speech recogniser | 500 | its unit; `talk.py` (already) | large (2-5 GB) and loads again when asked: ended after the web and the box, before anything of the session |
+| Ordinary user services: the call service, sync, the document index, reminders and routines | 100 | `DefaultOOMScoreAdjust=100` in `/etc/systemd/user.conf.d/osyr-memorder.conf` | started again by their manager or the next timer |
+| System services | 0 | systemd's default | |
+| The person's user manager (`systemd --user`) and its floor | -100 | `/etc/systemd/system/user@.service.d/osyr-memorder.conf` (systemd's own unit says 100) | if it goes, every user service goes |
+| The session's message bus, PipeWire, its Pulse server, WirePlumber | -100 | drop-ins `/etc/systemd/user/{dbus,pipewire,pipewire-pulse,wireplumber}.service.d/osyr-memorder.conf` | without them there is no sound and the session's programs cannot talk |
+| sway and what it starts: the chat's terminal, the bars, the notices, the clipboard watcher, the idle watcher | -100 | `osyr-session` writes it before starting sway; the chat (`osyr-chat`) also sets it itself | the session; a program the person starts from a terminal inherits it too, and is then compared with sway by its size alone |
+| The vault (`osyr-vault`) | -100 | itself, at its start | it holds the unlocked vault; if it is ended the vault only locks (nothing is lost, the person unlocks it again) |
+| The diagnostic tunnel (`scripts/bench-setup.sh`'s two user units, on the test laptop only) | -100 | `OOMScoreAdjust=-100` in its units (an older image keeps its default: systemd ignores the refusal) | the way to repair the laptop from afar |
+| The screen locker (`swaylock`) | -200 | `osyr-idle`, before it starts swaylock; the floor comes from `/etc/systemd/system/getty@tty1.service.d/osyr-memorder.conf` (the login on tty1 and everything it starts) | last of all. If it is ended anyway, sway keeps the screen locked (the protocol's abandoned lock, a red screen, never an open session) and `osyr-idle` starts a new locker, which takes the lock over (up to 3 times, a `LOCKER_ENDED` trace each) |
+
+**Before the kernel: systemd-oomd** (`BR2_PACKAGE_SYSTEMD_OOMD=y`, enabled by the image's preset). It needs cgroup v2
+and PSI, both in the kernel. Each browser tab's engine runs in a transient scope of its own of the person's user
+manager (`systemd-run --user --scope --slice=osyr-web.slice --property=OOMPolicy=kill`, about a tenth of a second per
+tab; systemd-run moves its own process into the scope and becomes `cog`, so the tab keeps its pid and its process
+group, and WebKit's sandbox, which makes namespaces but not cgroups, stays inside). Only `osyr-web.slice` asks oomd
+for anything (`ManagedOOMMemoryPressure=kill`, `ManagedOOMSwap=kill`): when the tabs have stalled waiting for memory
+40 % of the time for 15 s, or the zram swap is 90 % full (`/etc/systemd/oomd.conf.d/osyr-memorder.conf`), oomd ends the
+one tab with the most memory pressure (or swap), whole; nothing else of the person's is ever its choice. If the kernel
+gets there first, `OOMPolicy=kill` (the scope's `memory.oom.group`) ends the whole tab too, never a web process alone
+under a living `cog`. Without the person's user manager (no private socket) the engine starts as before, without a
+scope, and if systemd-run refuses the tab is started again without one (a line in `browser-engine.err`). The
+browser's own sleeping of idle tabs, which acts earlier still, is a separate feature; this is the safety net.
+
+**A tab ended this way is not lost.** `cog` ended by a signal never takes its file for the bar away, so the strip keeps
+the tab, not loaded, with its last address (`browser_strip.crashed`), as after any crash; the person selects it to load
+it again. When memory was short (the kernel's `oom_kill` count went up since the last sync, or memory pressure is
+still at 10 % or more), the person gets one notice: "A page was closed to free memory", with the site when the tab
+had an address, and the bar's log has a line with the tab's number, the new kernel kills and the pressure. (Without
+a scope, a web process ended alone leaves `cog` showing its error page: the tab is still there, and reloading it
+works.)
+
+**The trace.** The problem report has `oom.txt` (`memorder.diag_text`): every kill of this start and the one before
+from the journal (time, who ended it, the program's kernel name, its size and its value; for oomd, a browser tab by
+its number or the unit's name, and the pressure), then the values of a fixed list of the session's programs as they
+run now, and the kernel's count. Names, sizes and numbers only: never a command line or a path.
+
 ## The osyr CLI and its JSON contract
 
 `osyr` is the single interface of the system, for the user and for the agent: every command accepts `--json` and always returns the same shape. That way the model never has to interpret the free-form output of Linux tools, which is where a 4B fails the most.

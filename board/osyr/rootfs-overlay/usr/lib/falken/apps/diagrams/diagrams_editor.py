@@ -119,6 +119,9 @@ def drawio_dir():
     return os.environ.get("FALKEN_DRAWIO_DIR") or DEFAULT_DRAWIO
 
 
+ENGINE_OOM_ADJ = 800   # the engine's place when memory runs out (OSYR's osyr/memorder.py: web pages go first)
+
+
 def engine():
     return os.environ.get("FALKEN_DIAGRAMS_ENGINE") or "cog"
 
@@ -1114,6 +1117,13 @@ def run(pid, lib):
 
     def child():
         ctypes.CDLL(None).prctl(1, signal.SIGTERM, 0, 0, 0)   # PR_SET_PDEATHSIG
+        # (when memory runs out, a web engine goes before the session: 800, as the browser's tab on show, inherited
+        # by WebKit's processes; the editor keeps what was saved and offers the rest back. OSYR's osyr/memorder.py)
+        try:
+            with open("/proc/self/oom_score_adj", "w") as fh:
+                fh.write(str(ENGINE_OOM_ADJ))
+        except OSError:
+            pass
         if not confine_engine(port):
             os.write(2, b"diagrams-editor: the engine is not confined to the helper's port (no Landlock ABI 4)\n")
 

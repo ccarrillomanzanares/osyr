@@ -423,6 +423,88 @@ def cogctl():
     return os.environ.get("FALKEN_BROWSER_COGCTL") or "cogctl"
 
 
+# --- When memory runs out (OSYR's docs/ARCHITECTURE.md, "When memory runs out") -----------------------------------
+# 20 Dec 2026, the owner's 7 GB laptop with 7 tabs: the kernel ended the sound and the session's message bus before
+# the 659 MB web page that freed the memory. Web pages go first now: every process of a tab's engine (cog, and the
+# WebKit processes it starts, which inherit it) at TAB_SHOWN from its start, and the tabs not on show at TAB_HIDDEN
+# (the tab bar moves them when the tab on show changes). And each tab's engine runs in a scope of its own of the
+# person's user manager, in osyr-web.slice, which systemd-oomd watches: when memory has been short for a while one
+# tab is ended, the whole tab (OOMPolicy=kill: also when the kernel ends one of its processes), and stays in the
+# bar, not loaded.
+TAB_SHOWN = 800
+TAB_HIDDEN = 900
+WEB_SLICE = "osyr-web.slice"
+
+
+def oom_child():
+    """In a new engine's process before it starts (a preexec): its place when memory runs out, TAB_SHOWN (a process
+    may always raise its own); its children inherit it. A refusal leaves it as it was."""
+    try:
+        with open("/proc/self/oom_score_adj", "w") as fh:
+            fh.write(str(TAB_SHOWN))
+    except OSError:
+        pass
+
+
+def systemd_run():
+    return os.environ.get("FALKEN_BROWSER_SYSTEMD_RUN") or "/usr/bin/systemd-run"
+
+
+def scope_possible():
+    """Can a tab's engine get a scope of its own: systemd-run there, the person's user manager running (its private
+    socket in the runtime folder), and cgroup v2? Without them the engine starts as before, without one."""
+    base = os.environ.get("XDG_RUNTIME_DIR") or ""
+    return bool(base and os.path.exists(os.path.join(base, "systemd", "private"))
+                and os.access(systemd_run(), os.X_OK)
+                and (os.environ.get("FALKEN_BROWSER_SYSTEMD_RUN") or os.path.exists("/sys/fs/cgroup/cgroup.controllers")))
+
+
+def scoped(cmd, tab):
+    """The command that starts the engine in its own scope: systemd-run moves its own process there and then becomes
+    the engine (exec: the same pid, the same process group)."""
+    return [systemd_run(), "--user", "--scope", "--quiet", "--collect", f"--slice={WEB_SLICE}",
+            f"--unit=osyr-web-{tab}-{secrets.token_hex(3)}", "--description=Falken browser tab",
+            "--property=OOMPolicy=kill", "--", *cmd]
+
+
+def engine_processes(pid):
+    """The pids of an engine and every process under it (WebKit's, inside its sandbox too) that are the user's."""
+    kids, mine = {}, os.getuid()
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat") as fh:
+                ppid = int(fh.read().rsplit(")", 1)[1].split()[1])
+            if os.stat(f"/proc/{name}").st_uid != mine:
+                continue
+        except (OSError, ValueError, IndexError):
+            continue
+        kids.setdefault(ppid, []).append(int(name))
+    out, todo = [], [int(pid)]
+    while todo and len(out) < 512:
+        p = todo.pop()
+        out.append(p)
+        todo.extend(kids.get(p, []))
+    return out
+
+
+def place_engine(pid, value):
+    """Puts a tab's engine and its processes at `value` in the order (only those not there already). Returns how many
+    could not be moved (gone meanwhile, or refused)."""
+    failed = 0
+    for p in engine_processes(pid):
+        try:
+            with open(f"/proc/{p}/oom_score_adj") as fh:
+                if int(fh.read().strip()) == value:
+                    continue
+            with open(f"/proc/{p}/oom_score_adj", "w") as fh:
+                fh.write(str(value))
+        except (OSError, ValueError):
+            failed += 1
+    return failed
+
+
 def alive(pid):
     """Is this the user's browser process, still running (not a number reused by another program)?"""
     try:
@@ -560,16 +642,8 @@ def start_tab_locked(url):
            f"--web-extensions-dir={os.environ.get('FALKEN_BROWSER_EXT') or '/usr/lib/falken-browser/extensions'}",
            f"--sandbox-ro-path={runtime_dir('browser-link')}", f"--client-certificate-helper={CERT_HELPER}",
            f"--cookie-jar=sqlite:{os.path.join(profile, 'cookies.sqlite')}", url]
-    err = error_output("browser-engine")
-    try:
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL if err is None else err,
-                                start_new_session=True, env=env)
-    except OSError as e:
-        raise BrowserError("NOT_INSTALLED", "The browser engine did not start.", {"error": str(e)})
-    finally:
-        if err is not None:
-            os.close(err)
+    in_scope = scope_possible()
+    proc = launch_engine(scoped(cmd, tab) if in_scope else cmd, env)
     try:
         st["tabs"].append({"id": tab, "pid": proc.pid, "start": start_time(proc.pid)})
         st["next"] = int(st.get("next") or 1) + 1
@@ -585,7 +659,21 @@ def start_tab_locked(url):
     # only the application knows which window is its engine's, by its pid)
     started = time.monotonic()
     placed = not sway_ready()
-    while not engine_gone(tab):
+    seen = not in_scope
+    while True:
+        if not seen:
+            seen = alive(proc.pid)
+            if not seen and proc.poll() is not None:
+                # systemd-run ended before the engine started (the user manager refused the scope): the tab
+                # starts again without one, as before scopes; the engine's error file says so
+                note_engine_error("the tab's own scope could not be made: started without it "
+                                  f"(systemd-run ended with {proc.returncode})")
+                proc, seen = launch_engine(cmd, env), True
+                st["tabs"][-1].update(pid=proc.pid, start=start_time(proc.pid))
+                save_tabs(st)
+                continue
+        if engine_gone(tab):
+            break
         if not placed:
             placed = place_new_tab(tab, proc.pid)
         linked = bool(page_keys(tab))
@@ -597,6 +685,32 @@ def start_tab_locked(url):
 
 
 ENGINE_WAIT = 5   # seconds a new tab's engine has, alone, to set itself up
+
+
+def launch_engine(cmd, env):
+    """Starts a tab's engine (in a session of its own: its process group is the tab's), at TAB_SHOWN."""
+    err = error_output("browser-engine")
+    try:
+        return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL if err is None else err,
+                                start_new_session=True, env=env, preexec_fn=oom_child)
+    except OSError as e:
+        raise BrowserError("NOT_INSTALLED", "The browser engine did not start.", {"error": str(e)})
+    finally:
+        if err is not None:
+            os.close(err)
+
+
+def note_engine_error(line):
+    """One line of the browser's own in the engines' error file (fixed words and numbers)."""
+    err = error_output("browser-engine")
+    if err is not None:
+        try:
+            os.write(err, f"falken-browser: {time.strftime('%Y-%m-%dT%H:%M:%S')} {line}\n".encode())
+        except OSError:
+            pass
+        finally:
+            os.close(err)
 
 
 def end_engine(pid):
