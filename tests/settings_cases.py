@@ -168,8 +168,8 @@ def sudoers_rules():
 
 def sudoers_cases():
     rules = sudoers_rules()
-    check("sudoers-files", {r[0] for r in rules} == {"zz-osyr-cron", "zz-osyr-disk", "zz-osyr-firewall", "zz-osyr-homekey",
-                                                        "zz-osyr-power", "zz-osyr-settings", "zz-osyr-share"}, str(rules))
+    check("sudoers-files", {r[0] for r in rules} == {"zz-osyr-cron", "zz-osyr-disk", "zz-osyr-firefox", "zz-osyr-firewall",
+                                                        "zz-osyr-homekey", "zz-osyr-power", "zz-osyr-settings", "zz-osyr-share"}, str(rules))
     check("sudoers-groups-only", all(r[1] in ("%osyr-people", "%wheel") for r in rules), str([r[1] for r in rules]))
     check("sudoers-no-user-name", not any(r[1] == "osyr" or not r[1].startswith("%") for r in rules))
     check("sudoers-nopasswd-root-only", all(r[2] == "ALL=(root)" and r[3] for r in rules), str(rules))

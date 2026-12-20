@@ -1,6 +1,11 @@
 # Browser engine study: WPE/cog, Firefox, Chromium (20 Dec 2026)
 
-Status: decision document, nothing decided. Written on branch `engine-study` from `main` at v0.68.0.
+Status: decision document. Written on branch `engine-study` from `main` at v0.68.0. Phase A (section 4) built on
+branch `firefox-a` on 20 Dec 2026, not released and not yet run on a built image: the owner chose Mozilla's own
+download (no rebuild), the name "Other browser" in OSYR's texts (no Mozilla marks), history kept and its password
+manager off. What it does and how it is protected: [SECURITY.md](SECURITY.md) layer 17; tests:
+`tests/otherbrowser_cases.py` and section `[other-browser]` of `tests/vm-checks.sh`. Still to measure on the laptop:
+section 5. Phases B and C are not started.
 Question: OSYR's browser (the Falken browser application on cog / WPE WebKit 2.50) shows its limits for
 daily use. Can a big engine (Firefox or Chromium) become the person's browser while the assistant keeps the
 same tools and the same safety rules, by voice?

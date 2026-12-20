@@ -855,8 +855,8 @@ def image_cases():
             if l.strip() and not l.startswith("#")]
     check("sudo-one-exact-rule", sudo == ["%osyr-people ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block "
                                           "osyr-firefox-update@person.service"], str(sudo))
-    check("sudo-matches-launcher", ob.START[-1] == "osyr-firefox-update@person.service"
-          and " ".join(ob.START[2:]) == sudo[0].split("NOPASSWD: ", 1)[1])
+    check("sudo-matches-launcher", ob.START[:2] == ["/usr/bin/sudo", "-n"]
+          and " ".join(ob.START[2:]) == sudo[0].split("NOPASSWD: ", 1)[1], str(ob.START))
     for f in ("usr/lib/osyr/osyr-firefox-update", "usr/lib/osyr/osyr-other-browser"):
         check(f"executable-{os.path.basename(f)}", os.access(os.path.join(OVERLAY, f), os.X_OK))
     entry = read(os.path.join(OVERLAY, "usr/share/applications/osyr-other-browser.desktop"))

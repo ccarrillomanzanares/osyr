@@ -31,12 +31,13 @@ import time
 
 from . import firefox_update as fu
 from .result import Result, fail
+from .security import SUDO
 
 NAME = "Other browser"
 APP_ID = "osyr-other-browser"          # the window's app id and the .desktop file's name
 ACCOUNT = "osyr-firefox"
 UNIT = "osyr-firefox-update@person.service"
-START = ["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", UNIT]
+START = [SUDO, "-n", "/usr/bin/systemctl", "start", "--no-block", UNIT]
 SESSION_ENV = "OSYR_CHAT_SESSION"      # set by osyr-chat for its tools (osyr/memory.py)
 LATE_DAYS = 16                         # no good check for this long: more than one release (two weeks) may be missed
 INSTALL_WAIT = 20 * 60                 # seconds the launcher waits for a first install
@@ -208,7 +209,7 @@ def notice(args=None):
 def rollback(args=None):
     """The administrator's: back to the version before (its own account does it: sudo asks the password)."""
     try:
-        p = subprocess.run(["sudo", "-u", ACCOUNT, "/usr/lib/osyr/osyr-firefox-update", "rollback"],
+        p = subprocess.run([SUDO, "-u", ACCOUNT, "/usr/lib/osyr/osyr-firefox-update", "rollback"],
                            capture_output=True, text=True, timeout=120)
         out = json.loads((p.stdout or "").strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as e:

@@ -7,6 +7,8 @@
 import sys
 
 sys.path.insert(0, "/usr/lib/osyr")
+from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+procname.own("osyr-other-browser")
 from osyr import other_browser  # noqa: E402
 
 if __name__ == "__main__":

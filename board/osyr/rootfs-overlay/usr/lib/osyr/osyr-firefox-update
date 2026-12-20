@@ -11,6 +11,8 @@ import os
 import sys
 
 sys.path.insert(0, "/usr/lib/osyr")
+from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+procname.own("osyr-firefox-update")
 from osyr import firefox_update  # noqa: E402
 
 if __name__ == "__main__":
