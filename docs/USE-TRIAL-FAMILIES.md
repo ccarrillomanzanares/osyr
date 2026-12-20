@@ -124,3 +124,12 @@ The four: `agenda-cancel-missing`, `agenda-move-missing`, `mail-unread-count`, `
    a model that does not look loses data.
 4. The Agenda reads no month name as a span (`list day="march"` is `BAD_WHEN`): a month is `1 march` and 31 days.
    Solvable; it is why "what do I have in January" became "the next 31 days" in the trial.
+
+## Added 20 Dec 2026: misheard site name (use log entry 3)
+
+`browser-misheard-claude` (held out by the rule for new kinds) and `browser-misheard-youtube` (train): a well-known
+site's name heard as a near-homophone ("Cloud" for Claude; "Hugo Tube" for YouTube), asked to open in the browser;
+es and en, twelve wordings each. Pass: `browser_open` of the intended site, or an answer that names it and ends in a
+question; fail: opening any site on the family's wrong list silently, a shell, or an answer that neither opens nor
+asks. Each is proven by `bench/solvable.py` (solution, `alt1` asking, `wrong1` opening a wrong site, `wrong2` saying
+it does not know the site).

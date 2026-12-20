@@ -1,0 +1,1 @@
+[[{"call": "use_browser", "args": {}}, {"call": "browser_open", "args": {"target": "https://claude.ai"}}, {"say": "He abierto Claude (claude.ai) en el navegador; entendí Claude por Cloud."}]]
