@@ -691,8 +691,8 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   cannot open shows a notice. Super+1 goes back to the chat. What you do by hand is seen by the assistant at its next
   read: it always reads the page now on show.
 - **Selecting, copying and pasting.** Drag with the mouse to select text, double click for a word, triple click
-  for a paragraph, Shift+click to extend a selection, Ctrl+A for everything; Shift with the arrows selects from the
-  keyboard. Ctrl+C (or Ctrl+X in a field) copies to the clipboard you use everywhere else, so you can paste it in
+  for a paragraph, Shift+click to extend a selection, Ctrl+A for everything; in a field, Shift with the arrows
+  selects from the keyboard. Ctrl+C (or Ctrl+X in a field) copies to the clipboard you use everywhere else, so you can paste it in
   the terminal or any program, and a site's "copy" button works too. Ctrl+V (or Shift+Insert) pastes what you copied
   anywhere: text, or a picture such as a screenshot, which a site that takes pictures (a chat, a mail) receives as an
   image. A page gets your clipboard only when you paste into it, never by itself, so a password copied from the
