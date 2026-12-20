@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 923363a6
+commit: 01481903
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -255,7 +255,9 @@ d'executar el Copia o Selecciona-ho tot del motor mateix. `0010` ({{file:package
 `osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), un menú amb l'aspecte de la persona. Llista la carpeta personal i els discos USB, mai noms
 ocults ni els llocs que anomena `zones.hidden()`, i mostra el camí complet de cada fitxer abans d'enviar-lo. Imprimeix
 els camins triats, i cog dona a la pàgina només fitxers normals. El registre del motor diu el que ha passat amb
-paraules fixes, mai contingut ni noms.
+paraules fixes, mai contingut ni noms. El món aïllat de l'extensió és a cada marc, així que el que s'enganxa va al
+marc que té el focus, sigui del lloc que sigui; una tecla mantinguda enganxa una vegada. Una casella marcada, una
+opció triada o un fitxer donat marquen la pestanya com a "typed", de manera que no s'adorm ([[falken-apps#tabbar]]).
 
 ## La barra de pestanyes del navegador {#tabbar}
 
@@ -307,9 +309,9 @@ està en pausa, i `history_clear` oblida les altres.
 
 - la pestanya visible, i una que ha estat visible en els últims 5 minuts;
 - la pestanya actual de l'assistent;
-- una pestanya el cog de la qual diu `keep` al seu fitxer (pedaç `0005`): sona àudio, la persona hi ha escrit des de l'última càrrega, hi ha una finestra d'inici de sessió oberta, o es guarda un sí a un certificat (pedaç `0007`).
+- una pestanya el cog de la qual diu `keep` al seu fitxer (pedaç `0005`): sona àudio, hi ha feina sense enviar des de l'última càrrega (una tecla escrita, o una casella marcada, una opció o un fitxer donat, que l'extensió web o el pedaç `0010` comuniquen a cog), hi ha una finestra d'inici de sessió oberta, o es guarda un sí a un certificat (pedaç `0007`).
 
-Una pestanya adormida perd el que només vivia en el seu procés: les galetes de sessió, `sessionStorage`, la posició de desplaçament i una pàgina a la qual s'havia arribat enviant un formulari. L'ajuda ho diu. La persona pot adormir una pestanya a mà (el botó dret mantingut), i `falken-tabs sleep off|on|status` ho apaga o ho encén tot. Com que la llista de l'assistent són els motors en marxa, una pestanya adormida no és una pestanya per a ell, i la seva acció numerada següent després d'un canvi així es rebutja amb «The page changed». Cada vegada que una pestanya s'adorm queda una línia a `browser-bar.err`, només amb números i paraules fixes.
+Una pestanya adormida perd el que només vivia en el seu procés: les galetes de sessió, `sessionStorage`, la posició de desplaçament i una pàgina a la qual s'havia arribat enviant un formulari. L'ajuda ho diu. La persona pot adormir una pestanya a mà (el botó dret mantingut), excepte una amb feina sense enviar o amb una finestra d'inici de sessió oberta (un avís diu per què), i `falken-tabs sleep off|on|status` ho apaga o ho encén tot. Com que la llista de l'assistent són els motors en marxa, una pestanya adormida no és una pestanya per a ell, i la seva acció numerada següent després d'un canvi així es rebutja amb «The page changed». Cada vegada que una pestanya s'adorm queda una línia a `browser-bar.err`, només amb números i paraules fixes.
 
 **Icones dels llocs.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} obté `https://<lloc>/favicon.ico` d'un lloc que una pestanya
 ha confirmat, mai la barra. Un treballador que inicia `falken-tabs sync` ho obté sense cap galeta, només d'adreces públiques (el

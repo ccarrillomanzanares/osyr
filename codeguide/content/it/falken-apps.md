@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 923363a6
+commit: 01481903
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -249,6 +249,9 @@ tutto del motore stesso. `0010` ({{file:package/falken-browser-ext/cog/0010-file
 con l'aspetto della persona. Elenca la cartella personale e i dischi USB, mai nomi nascosti né i luoghi che nomina
 `zones.hidden()`, e mostra il percorso completo di ogni file prima che parta. Stampa i percorsi scelti, e cog dà alla
 pagina solo file normali. Il registro del motore dice cos'è successo con parole fisse, mai contenuti né nomi.
+Il mondo isolato dell'estensione è in ogni frame, quindi ciò che si incolla va al frame che ha il focus, di qualunque
+sito sia; un tasto tenuto incolla una volta. Una casella spuntata, una scelta fatta o un file dato segnano la scheda
+come "typed", così non viene addormentata ([[falken-apps#tabbar]]).
 
 ## La barra delle schede del browser {#tabbar}
 
@@ -301,9 +304,9 @@ La striscia conserva una query (una pagina ripristinata ne ha bisogno) ma mai un
 
 - la scheda in mostra, e una in mostra negli ultimi 5 minuti;
 - la scheda corrente dell'assistente;
-- una scheda il cui cog scrive `keep` nel suo file (patch `0005`): suona dell'audio, la persona ci ha scritto dall'ultimo caricamento, è aperta una finestra di accesso, o si tiene un sì a un certificato (patch `0007`).
+- una scheda il cui cog scrive `keep` nel suo file (patch `0005`): suona dell'audio, c'è lavoro non inviato dall'ultimo caricamento (un tasto scritto, o una casella spuntata, una scelta o un file dato, che l'estensione web o la patch `0010` comunicano a cog), è aperta una finestra di accesso, o si tiene un sì a un certificato (patch `0007`).
 
-Una scheda addormentata perde ciò che viveva solo nel suo processo: i cookie di sessione, `sessionStorage`, la posizione di scorrimento e una pagina raggiunta inviando un modulo. La guida lo dice. La persona può addormentare una scheda a mano (il tasto destro tenuto), e `falken-tabs sleep off|on|status` spegne o riaccende il tutto. Poiché la lista dell'assistente sono i motori in funzione, una scheda addormentata non è una scheda per lui, e la sua prossima azione numerata dopo un cambio così viene rifiutata con «The page changed». Ogni scheda addormentata lascia una riga in `browser-bar.err`, solo con numeri e parole fisse.
+Una scheda addormentata perde ciò che viveva solo nel suo processo: i cookie di sessione, `sessionStorage`, la posizione di scorrimento e una pagina raggiunta inviando un modulo. La guida lo dice. La persona può addormentare una scheda a mano (il tasto destro tenuto), tranne una con lavoro non inviato o con una finestra di accesso aperta (un avviso dice perché), e `falken-tabs sleep off|on|status` spegne o riaccende il tutto. Poiché la lista dell'assistente sono i motori in funzione, una scheda addormentata non è una scheda per lui, e la sua prossima azione numerata dopo un cambio così viene rifiutata con «The page changed». Ogni scheda addormentata lascia una riga in `browser-bar.err`, solo con numeri e parole fisse.
 
 **Le icone dei siti.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} scarica `https://<site>/favicon.ico` per un sito che una scheda
 ha confermato, mai la barra. Un worker avviato da `falken-tabs sync` scarica senza cookie, solo da indirizzi pubblici (il

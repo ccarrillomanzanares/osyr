@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 923363a6
+commit: 01481903
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -138,7 +138,9 @@ sélectionner du moteur lui-même. `0010` ({{file:package/falken-browser-ext/cog
 menu à l'apparence de la personne. Il liste le dossier personnel et les disques USB, jamais de noms cachés ni les
 lieux que nomme `zones.hidden()`, et montre le chemin complet de chaque fichier avant qu'il parte. Il imprime les
 chemins choisis, et cog ne donne à la page que des fichiers ordinaires. Le journal du moteur dit ce qui s'est passé en
-mots fixes, jamais de contenu ni de noms.
+mots fixes, jamais de contenu ni de noms. Le monde isolé de l'extension est dans chaque cadre, donc un collage va au
+cadre qui a le focus, quel que soit son site ; une touche tenue colle une seule fois. Une case cochée, un choix fait
+ou un fichier donné marquent l'onglet « typed », qui n'est donc pas mis en veille ([[falken-apps#tabbar]]).
 
 ## La barre d'onglets propre du navigateur {#tabbar}
 
@@ -190,9 +192,9 @@ est en pause, et `history_clear` oublie les autres.
 
 - l'onglet affiché, et un onglet affiché dans les 5 dernières minutes ;
 - l'onglet courant de l'assistant ;
-- un onglet dont le cog écrit `keep` dans son fichier (correctif `0005`) : du son joue, la personne y a tapé depuis son dernier chargement, une fenêtre de connexion est ouverte, ou un oui à un certificat est gardé (correctif `0007`).
+- un onglet dont le cog écrit `keep` dans son fichier (correctif `0005`) : du son joue, du travail non envoyé depuis son dernier chargement (une touche tapée, ou une case cochée, un choix ou un fichier donné, que l'extension web ou le correctif `0010` signale à cog), une fenêtre de connexion est ouverte, ou un oui à un certificat est gardé (correctif `0007`).
 
-Un onglet en veille perd ce qui ne vivait que dans son processus : les cookies de session, `sessionStorage`, la position de défilement et une page atteinte en envoyant un formulaire. L'aide le dit. La personne peut mettre un onglet en veille à la main (le bouton droit tenu), et `falken-tabs sleep off|on|status` coupe ou rétablit le tout. Comme la liste de l'assistant est celle des moteurs en marche, un onglet en veille n'est pas un onglet pour lui, et sa prochaine action numérotée après un tel changement est refusée avec « The page changed ». Chaque mise en veille laisse une ligne dans `browser-bar.err`, avec seulement des nombres et des mots fixes.
+Un onglet en veille perd ce qui ne vivait que dans son processus : les cookies de session, `sessionStorage`, la position de défilement et une page atteinte en envoyant un formulaire. L'aide le dit. La personne peut mettre un onglet en veille à la main (le bouton droit tenu), sauf un onglet avec du travail non envoyé ou une fenêtre de connexion ouverte (une notification dit pourquoi), et `falken-tabs sleep off|on|status` coupe ou rétablit le tout. Comme la liste de l'assistant est celle des moteurs en marche, un onglet en veille n'est pas un onglet pour lui, et sa prochaine action numérotée après un tel changement est refusée avec « The page changed ». Chaque mise en veille laisse une ligne dans `browser-bar.err`, avec seulement des nombres et des mots fixes.
 
 **Icônes des sites.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} récupère `https://<site>/favicon.ico` pour un site qu'un onglet
 a validé, jamais la barre. Un travailleur lancé par `falken-tabs sync` le récupère sans cookie, vers des adresses publiques seulement (le

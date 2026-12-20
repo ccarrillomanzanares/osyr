@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: 923363a6
+commit: 01481903
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -138,7 +138,10 @@ markieren der Engine selbst ausführen soll. `0010` ({{file:package/falken-brows
 `osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), einem Menü im Aussehen der Person. Es listet den persönlichen Ordner und die USB-Datenträger,
 nie versteckte Namen oder die Orte, die `zones.hidden()` nennt, und zeigt den vollen Pfad jeder Datei, bevor sie
 geht. Es gibt die gewählten Pfade aus, und cog gibt der Seite nur gewöhnliche Dateien. Das Protokoll der Engine sagt
-in festen Worten, was geschah, nie Inhalte oder Namen.
+in festen Worten, was geschah, nie Inhalte oder Namen. Die isolierte Welt der Erweiterung ist in jedem Frame, also geht
+Eingefügtes in den Frame mit dem Fokus, gleich von welcher Site; eine gehaltene Taste fügt einmal ein. Ein
+angekreuztes Kästchen, eine getroffene Wahl oder eine übergebene Datei markieren den Tab als „typed“, so wird er nicht
+schlafen gelegt ([[falken-apps#tabbar]]).
 
 ## Die eigene Tab-Leiste des Browsers {#tabbar}
 
@@ -156,9 +159,9 @@ Das Tabbed-Layout von sway konnte nur Fenstertitel zeigen und ein Anmelde-Popup 
 
 - der sichtbare Tab und einer, der in den letzten 5 Minuten zu sehen war;
 - der aktuelle Tab des Assistenten;
-- ein Tab, dessen cog in seiner Datei `keep` schreibt (Patch `0005`): Ton läuft, die Person hat seit dem letzten Laden hineingetippt, ein Anmeldefenster ist offen, oder ein Ja zu einem Zertifikat wird gehalten (Patch `0007`).
+- ein Tab, dessen cog in seiner Datei `keep` schreibt (Patch `0005`): Ton läuft, seit dem letzten Laden gibt es nicht gesendete Arbeit (eine getippte Taste, oder ein angekreuztes Kästchen, eine Wahl oder eine übergebene Datei, die die Web-Erweiterung oder Patch `0010` cog meldet), ein Anmeldefenster ist offen, oder ein Ja zu einem Zertifikat wird gehalten (Patch `0007`).
 
-Ein schlafender Tab verliert, was nur in seinem Prozess lebte: Sitzungs-Cookies, `sessionStorage`, die Scrollposition und eine Seite, die durch das Absenden eines Formulars erreicht wurde. Die Hilfe sagt es. Die Person kann einen Tab von Hand schlafen legen (rechte Taste gehalten), und `falken-tabs sleep off|on|status` schaltet das Ganze aus oder ein. Weil die Liste des Assistenten die laufenden Engines sind, ist ein schlafender Tab für ihn kein Tab, und seine nächste nummerierte Aktion nach einem solchen Wechsel wird mit „The page changed“ abgelehnt. Jedes Schlafenlegen ist eine Zeile in `browser-bar.err`, nur mit Zahlen und festen Wörtern.
+Ein schlafender Tab verliert, was nur in seinem Prozess lebte: Sitzungs-Cookies, `sessionStorage`, die Scrollposition und eine Seite, die durch das Absenden eines Formulars erreicht wurde. Die Hilfe sagt es. Die Person kann einen Tab von Hand schlafen legen (rechte Taste gehalten), außer einem mit nicht gesendeter Arbeit oder offenem Anmeldefenster (eine Mitteilung sagt warum), und `falken-tabs sleep off|on|status` schaltet das Ganze aus oder ein. Weil die Liste des Assistenten die laufenden Engines sind, ist ein schlafender Tab für ihn kein Tab, und seine nächste nummerierte Aktion nach einem solchen Wechsel wird mit „The page changed“ abgelehnt. Jedes Schlafenlegen ist eine Zeile in `browser-bar.err`, nur mit Zahlen und festen Wörtern.
 
 **Site-Symbole.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} holt `https://<site>/favicon.ico` für eine Site, die ein Tab bestätigt hat, nie die Leiste. Ein Arbeiter, den `falken-tabs sync` startet, holt ohne Cookie, nur von öffentlichen Adressen (der Name wird einmal aufgelöst und diese Adresse benutzt), mit Grenzen für Größe, Zeit und Weiterleitungen, und gar nichts, solange ein Proxy gesetzt oder der Verlauf pausiert ist. Das Bild wird in `bubblewrap` ohne Netz dekodiert (nur ICO, PNG, GIF, JPEG oder WebP) zu genau 4096 Bytes aus 32x32 Pixeln und im Datenordner zwischengespeichert (höchstens 500, nach einer Woche neu geholt). Die Leiste zeichnet nur eine Datei genau dieser Größe, und nur wenn der Ursprung, den sie zeichnet, der des Tabs ist.
 

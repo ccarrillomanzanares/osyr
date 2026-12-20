@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 923363a6
+commit: 01481903
 ---
 
 ## Porque existe esta peça {#why}
@@ -256,7 +256,9 @@ o Copiar ou Selecionar tudo do próprio motor. O `0010` ({{file:package/falken-b
 `osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), um menu com o aspeto da pessoa. Lista a pasta pessoal e os discos USB, nunca nomes ocultos
 nem os lugares que `zones.hidden()` nomeia, e mostra o caminho completo de cada ficheiro antes de ir. Imprime os
 caminhos escolhidos, e o cog dá à página apenas ficheiros normais. O registo do motor diz o que aconteceu com palavras
-fixas, nunca conteúdo nem nomes.
+fixas, nunca conteúdo nem nomes. O mundo isolado da extensão está em cada frame, por isso o que se cola vai para o
+frame que tem o foco, seja de que site for; uma tecla mantida cola uma vez. Uma caixa marcada, uma escolha feita ou
+um ficheiro entregue marcam o separador como "typed", e assim não é posto a dormir ([[falken-apps#tabbar]]).
 
 ## A barra de separadores do navegador {#tabbar}
 
@@ -308,9 +310,9 @@ está em pausa, e o `history_clear` esquece os outros.
 
 - o separador à vista, e um que esteve à vista nos últimos 5 minutos;
 - o separador atual do assistente;
-- um separador cujo cog escreve `keep` no seu ficheiro (patch `0005`): toca som, a pessoa escreveu nele desde o último carregamento, há uma janela de início de sessão aberta, ou guarda-se um sim a um certificado (patch `0007`).
+- um separador cujo cog escreve `keep` no seu ficheiro (patch `0005`): toca som, há trabalho por enviar desde o último carregamento (uma tecla escrita, ou uma caixa marcada, uma escolha ou um ficheiro entregue, que a extensão web ou o patch `0010` comunicam ao cog), há uma janela de início de sessão aberta, ou guarda-se um sim a um certificado (patch `0007`).
 
-Um separador a dormir perde o que só vivia no seu processo: os cookies de sessão, o `sessionStorage`, a posição de deslocamento e uma página a que se chegou enviando um formulário. A ajuda di-lo. A pessoa pode pôr um separador a dormir à mão (o botão direito mantido), e `falken-tabs sleep off|on|status` desliga ou liga tudo. Como a lista do assistente são os motores em funcionamento, um separador a dormir não é um separador para ele, e a sua ação numerada seguinte depois de uma mudança assim é recusada com «The page changed». Cada separador posto a dormir deixa uma linha em `browser-bar.err`, só com números e palavras fixas.
+Um separador a dormir perde o que só vivia no seu processo: os cookies de sessão, o `sessionStorage`, a posição de deslocamento e uma página a que se chegou enviando um formulário. A ajuda di-lo. A pessoa pode pôr um separador a dormir à mão (o botão direito mantido), exceto um com trabalho por enviar ou com uma janela de início de sessão aberta (um aviso diz porquê), e `falken-tabs sleep off|on|status` desliga ou liga tudo. Como a lista do assistente são os motores em funcionamento, um separador a dormir não é um separador para ele, e a sua ação numerada seguinte depois de uma mudança assim é recusada com «The page changed». Cada separador posto a dormir deixa uma linha em `browser-bar.err`, só com números e palavras fixas.
 
 **Ícones dos sites.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} vai buscar `https://<site>/favicon.ico` de um site que um separador
 confirmou, nunca a barra. Um trabalhador iniciado pelo `falken-tabs sync` vai buscar sem cookies, só a endereços públicos (o

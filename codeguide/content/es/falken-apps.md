@@ -3,7 +3,7 @@ id: falken-apps
 title: Las aplicaciones Falken
 short: Aplicaciones Falken
 summary: Notas, Agenda, Correo, el navegador y el resto: cómo declara capacidades una aplicación, cómo se convierten en órdenes y herramientas, a quién se le pregunta, las vistas y el deshacer.
-commit: 923363a6
+commit: 01481903
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -138,7 +138,9 @@ propio motor. `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.pa
 aspecto de la persona. Lista la carpeta personal y los discos USB, nunca nombres ocultos ni los lugares que nombra
 `zones.hidden()`, y muestra la ruta completa de cada archivo antes de enviarlo. Imprime las rutas elegidas, y cog da a
 la página solo archivos normales. El registro del motor dice lo ocurrido con palabras fijas, nunca contenido ni
-nombres.
+nombres. El mundo aislado de la extensión está en cada marco, así que lo pegado va al marco que tiene el foco, sea
+del sitio que sea; una tecla mantenida pega una vez. Una casilla marcada, una opción elegida o un archivo entregado
+marcan la pestaña como "typed", así que no se pone a dormir ([[falken-apps#tabbar]]).
 
 ## La barra de pestañas propia del navegador {#tabbar}
 
@@ -156,9 +158,9 @@ La disposición en pestañas de sway solo podía mostrar títulos de ventana, y 
 
 - la pestaña a la vista, y una que estuvo a la vista en los últimos 5 minutos;
 - la pestaña actual del asistente;
-- una pestaña cuyo cog dice `keep` en su archivo (parche `0005`): suena audio, la persona escribió en ella desde su última carga, hay una ventana de inicio de sesión abierta, o se guarda un sí a un certificado (parche `0007`).
+- una pestaña cuyo cog dice `keep` en su archivo (parche `0005`): suena audio, hay trabajo sin enviar desde su última carga (una tecla escrita, o una casilla marcada, una opción o un archivo entregado, que la extensión web o el parche `0010` comunican a cog), hay una ventana de inicio de sesión abierta, o se guarda un sí a un certificado (parche `0007`).
 
-Una pestaña dormida pierde lo que solo vivía en su proceso: las cookies de sesión, `sessionStorage`, la posición de desplazamiento y una página a la que se llegó enviando un formulario. La ayuda lo dice. La persona puede poner una pestaña a dormir a mano (el botón derecho mantenido), y `falken-tabs sleep off|on|status` lo apaga o lo enciende todo. Como la lista del asistente son los motores en marcha, una pestaña dormida no es una pestaña para él, y su siguiente acción numerada tras un cambio así se rechaza con «The page changed». Cada vez que una pestaña se duerme queda una línea en `browser-bar.err`, solo con números y palabras fijas.
+Una pestaña dormida pierde lo que solo vivía en su proceso: las cookies de sesión, `sessionStorage`, la posición de desplazamiento y una página a la que se llegó enviando un formulario. La ayuda lo dice. La persona puede poner una pestaña a dormir a mano (el botón derecho mantenido), salvo una con trabajo sin enviar o con una ventana de inicio de sesión abierta (un aviso dice por qué), y `falken-tabs sleep off|on|status` lo apaga o lo enciende todo. Como la lista del asistente son los motores en marcha, una pestaña dormida no es una pestaña para él, y su siguiente acción numerada tras un cambio así se rechaza con «The page changed». Cada vez que una pestaña se duerme queda una línea en `browser-bar.err`, solo con números y palabras fijas.
 
 **Iconos de sitios.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} descarga `https://<site>/favicon.ico` de un sitio que una pestaña ha confirmado, nunca la barra. Un proceso trabajador que arranca `falken-tabs sync` descarga sin ninguna cookie, solo de direcciones públicas (el nombre se resuelve una vez y se usa esa dirección), con un límite de tamaño, de tiempo y de redirecciones, y no hace nada mientras haya un proxy configurado o el historial esté en pausa. La imagen se decodifica en `bubblewrap` sin red (solo ICO, PNG, GIF, JPEG o WebP) a exactamente 4096 bytes de 32x32 píxeles, y se guarda en caché en la carpeta de datos (como mucho 500, se vuelve a descargar pasada una semana). La barra dibuja solo un archivo de exactamente ese tamaño, y solo cuando el origen que dibuja es el de la pestaña.
 
