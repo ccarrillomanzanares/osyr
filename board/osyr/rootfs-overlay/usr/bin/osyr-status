@@ -48,13 +48,33 @@ def remote_up(p):
 short_model, remote_label = aiconf.short_model, aiconf.remote_label
 
 
+HOLD = [None]   # the connection that keeps the agent's model loaded while the local model is the chosen provider
+
+
+def model_hold(wanted):
+    """The local model is not started at boot and stops after 10 min with nothing using it (osyr-llama-wake): while it
+    is the chosen provider the bar asks for it to be loaded (as it was at boot before) and keeps it so; with a remote
+    provider it lets go, and the model stops unless the chat or a task still uses it. Never waits."""
+    h = HOLD[0]
+    if h is not None and not h.alive():
+        h.release()
+        h = HOLD[0] = None
+    if wanted and h is None:
+        HOLD[0] = llamaclient.hold()
+    elif not wanted and h is not None:
+        h.release()
+        HOLD[0] = None
+
+
 def ai_state():
     """('remote', label, answering) | ('ready'|'loading'|'off', '', True)."""
     p = aiconf.provider()
     if not p["local"]:  # make it visible that conversations leave the computer
+        model_hold(False)   # (the local model is not needed: it stops, unless something else uses it)
         return "remote", remote_label(p), remote_up(p)
+    model_hold(True)
     try:
-        with llamaclient.urlopen(LLAMA, timeout=1) as r:
+        with llamaclient.urlopen(LLAMA, timeout=1, poll=True) as r:
             if r.status == 200:
                 return "ready", "", True
     except OSError:

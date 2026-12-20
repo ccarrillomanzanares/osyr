@@ -32,6 +32,8 @@ enable osyr-wififind.service
 
 # The model guard: the only door to the local model (docs/MULTIUSER-PLAN.md 2.5)
 enable osyr-llama-guard.socket
+# The agent's model: not at boot; its socket starts it (the guard's requests, the chat, the bar) and it stops when idle
+enable osyr-llama-wake.socket
 # Vision (/look): the socket starts the model with the projector only when used
 enable osyr-llama-vision-proxy.socket
 # Document search (osyr files search): the embedding model, started the same way when used

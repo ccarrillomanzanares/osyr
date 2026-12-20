@@ -703,8 +703,20 @@ def server_ready():
         return False
 
 
+MODEL_HOLD = []   # the connection that keeps the local model loaded while this chat uses it (osyr-llama-wake)
+
+
+def hold_model():
+    """The local model is not started at boot and stops after 10 min with nothing using it: while this chat talks to
+    it, it asks for it to be loaded and keeps it so (until the chat ends). Never waits."""
+    if MODEL_HOLD and MODEL_HOLD[0].alive():
+        return
+    MODEL_HOLD[:] = [h for h in [llamaclient.hold()] if h]
+
+
 def wait_for_server():
     """Waits for llama-server to finish loading the model."""
+    hold_model()
     if server_ready():
         return True
     sys.stdout.write("LOADING MODEL  ")  # the spinner rewrites the last character

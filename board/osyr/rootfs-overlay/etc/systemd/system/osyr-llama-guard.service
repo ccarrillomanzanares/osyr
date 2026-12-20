@@ -5,7 +5,7 @@ After=osyr-llama-guard.socket osyr-llama.service
 
 [Service]
 Type=simple
-ExecStart=/usr/lib/osyr/osyr-llama-guard --role llama --upstream /run/osyr-llama/llama.sock
+ExecStart=/usr/lib/osyr/osyr-llama-guard --role llama --upstream /run/osyr-llama/llama.sock --wake /run/osyr-llama-guard/wake.sock
 # The model's service user (as osyr-llama.service): the only other user that can open llama-server's socket
 User=osyr-llama
 DynamicUser=yes

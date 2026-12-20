@@ -181,6 +181,11 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 - **The model.** One `llama-server` for everyone (a 16 GB laptop cannot hold two), listening on a socket that only
   the guard (`osyr-llama-guard`) reaches; the person's session talks to the guard, which forwards the call without
   the slot and cache controls. The saved prompt cache is off when there is more than one person.
+  The agent's `llama-server` is not started at boot: `osyr-llama-wake` (socket-activated) keeps it loaded while the
+  guard serves a request that needs it, or while the chat or the status bar hold a connection to it with the local
+  model chosen, and exits 10 minutes after the last one (`osyr-llama.service` is `StopWhenUnneeded`). Looks that
+  must not load it (`GET /slots`, `GET /health` with `X-OSYR-Poll`) never connect to it. With an outside provider
+  chosen the model is not loaded at all, until a task that must stay on this computer calls it.
 - **Updates.** The key files live in the `/home` volume's state folder, shared by both slots; `apply` refuses an
   image without the home-key pieces on a machine that has key files, and `rollback` and `keep` copy the account files
   to the target slot. Every account change is written down on `/home` before it is made and carried to the other
