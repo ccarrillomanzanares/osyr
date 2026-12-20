@@ -3,12 +3,15 @@
  *
  * A layer surface on the BOTTOM layer of the output that shows workspace 2, only while it shows it and the browser
  * has tabs: under every window that floats (the password vault's), under a page in fullscreen and the lock screen.
- * It never takes the keyboard. Row 1: the tabs, in the order they were opened (t<N>), each a letter tile and its
- * title; the tab on show names its site. Row 2 (Super+Shift+O, remembered): the address of the view on show, from
- * cog's file (patch 0005). Titles and addresses are a stranger's bytes: cleaned (text.c) and drawn as plain text
- * (never markup); nothing in them is run or opened. A click shows a tab, a middle click closes it; the bar keeps
- * workspace 2 to one tab on show (a new tab, one shown from the scratchpad by another command, the tab after one
- * that closed). */
+ * It never takes the keyboard. Row 1: the person's pinned tabs first (their tile alone, unless on show), then the
+ * others in the order they were opened (t<N>), each a letter tile and its title; the tab on show names its site.
+ * Tabs not loaded (pinned, or restored at the session's start: the strip that falken-tabs keeps) are drawn dimmed,
+ * "not loaded", their site from their stored address. Row 2 (Super+Shift+O, remembered): the address of the view on
+ * show, from cog's file (patch 0005). Titles and addresses are a stranger's bytes: cleaned (text.c) and drawn as
+ * plain text (never markup); nothing in them is run or opened. A click shows a tab (a tab not loaded is loaded: only
+ * the person's click or key does that), a middle click closes it (forgets one not loaded), a right click pins or
+ * unpins it; the bar keeps workspace 2 to one tab on show (a new tab, one shown from the scratchpad by another
+ * command, the tab after one that closed), and has falken-tabs note the open tabs' addresses when they change. */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <errno.h>
@@ -21,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/inotify.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
@@ -29,6 +33,7 @@
 #include "bar.h"
 #include "common.h"
 #include "pool-buffer.h"
+#include "strip.h"
 #include "sway.h"
 #include "text.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
@@ -47,6 +52,10 @@
 #define SITE_TAIL   24     /* characters of a site's end that are always drawn, when it is drawn */
 #define GAP         10     /* between a site and its page (a dot drawn there, not a letter) */
 #define MIN_PAGE    24     /* a page's title gets at least this much room, or none */
+#define PIN_W       (TILE + 12) /* a pinned tab not on show: its tile alone */
+#define DIM         0.45   /* how a tab not loaded is drawn */
+#define NOTE_SOON_MS 400   /* an address or a tab that changed is noted this soon (falken-tabs sync) */
+#define NOTE_TITLE_MS 10000 /* a title that changed, at most this often (a page that changes it in a loop) */
 
 static const uint32_t tile_colours[TB_TILE_COLOURS] = {0x3d6fd1ff, 0x2f8f5bff, 0xb8661aff, 0x9446a8ff,
 						       0xb83a55ff, 0x23807fff, 0x7a6b22ff, 0x5560c0ff};
@@ -103,11 +112,21 @@ struct bar {
 	int need_refresh, need_draw, quit, code;
 	int64_t cmd_times[CMDS_MAX];
 	int64_t last_refresh, last_prune;
+	struct tb_strip strip;          /* falken-tabs' copy for the bar */
+	struct tb_entry entries[TB_ENTRIES_MAX];
+	int nentries, on_show_entry;
 	struct {
-		int64_t con;
+		int64_t con;            /* a loaded tab's window, or 0 */
+		int n;                  /* its t<N> */
+		int slot;               /* a slot's place in the strip (-1: none) */
+		uint64_t check;         /* that slot's address check */
+		int pin;
 		int x, w;
-	} drawn[TB_TABS_MAX];           /* what the person sees: a click finds its window here, by place */
+	} drawn[TB_ENTRIES_MAX];        /* what the person sees: a click finds its tab here, by place */
 	int ndrawn;
+	uint64_t addr_sig, title_sig;   /* the open tabs, their addresses and titles, as last noted */
+	int64_t note_due;               /* when falken-tabs sync runs next (0: not due) */
+	long note_pid;                  /* a falken-tabs sync running */
 	int64_t held_con;               /* the window last said to be held back (said once) */
 	const char *held_why;
 };
@@ -327,6 +346,68 @@ static void read_views(struct bar *b)
 	}
 }
 
+/* FNV-1a, for the signatures of what is open */
+static uint64_t mix(uint64_t h, const void *p, size_t n)
+{
+	for (size_t i = 0; i < n; i++) {
+		h ^= ((const unsigned char *)p)[i];
+		h *= 0x100000001b3ull;
+	}
+	return h;
+}
+
+/* The order drawn and the signatures of what is open. When the tabs or their addresses changed, falken-tabs sync
+ * notes them in the strip soon (a page's title, at most every NOTE_TITLE_MS): what a crash or a power cut restores. */
+static void read_entries(struct bar *b)
+{
+	tb_read_strip(b->run_fd, &b->strip);
+	b->nentries = tb_entries(&b->model, &b->strip, b->entries);
+	b->on_show_entry = tb_entry_of_tab(b->entries, b->nentries, b->model.on_show);
+	uint64_t a = 0xcbf29ce484222325ull, t = a;
+	for (int i = 0; i < b->model.ntabs; i++) {
+		const struct tab_view *v = &b->views[i];
+		const struct tb_tab *tab = &b->model.tabs[i];
+		struct {
+			int n;
+			long pid;
+			int valid, popup;
+			uint64_t check;
+		} k = {tab->n, tab->pid, v->addr.valid, v->addr.popup, v->addr.check};
+		a = mix(a, &k, sizeof k);
+		t = mix(t, v->title.page, strlen(v->title.page) + 1);
+	}
+	int64_t now = now_ms();
+	if (a != b->addr_sig) {
+		b->addr_sig = a;
+		b->title_sig = t;
+		b->note_due = now + NOTE_SOON_MS;
+	} else if (t != b->title_sig) {
+		b->title_sig = t;
+		if (!b->note_due)
+			b->note_due = now + NOTE_TITLE_MS;
+	}
+}
+
+/* Reaps the bar's falken-tabs children; starts a sync when one is due and none runs */
+static void tabs_children(struct bar *b)
+{
+	int status;
+	pid_t pid;
+	while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
+		if (pid == b->note_pid)
+			b->note_pid = 0;
+		if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+			tb_log("falken-tabs ended with %d", WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status));
+	}
+	if (b->note_due && !b->note_pid && now_ms() >= b->note_due) {
+		const char *words[] = {"sync", NULL};
+		b->note_due = 0;
+		b->note_pid = tb_spawn_tabs(words);
+		if (b->note_pid < 0)
+			b->note_pid = 0;
+	}
+}
+
 /* A window is tab t<n> only when cog's file for t<n> names its pid (patch 0005): a window of another program with
  * the same application id is not drawn, not shown, not focused as a tab */
 static int verify_tab(int n, long pid, void *ctx)
@@ -357,75 +438,80 @@ static void render(struct bar *b)
 
 	const struct tb_model *m = &b->model;
 	const char *font = b->look.font;
-	int w = (int)b->width, n = m->ntabs;
-	int tw = n ? w / n : w;
-	if (tw > TAB_MAX_W)
-		tw = TAB_MAX_W;
-	int fit = n, first = 0, room = w;
-	if (tw < TAB_MIN_W || m->more) {
-		room = w - MORE_W; /* (not every tab is drawn: "+N" at the end) */
-		tw = n ? room / n : room;
-		if (tw > TAB_MAX_W)
-			tw = TAB_MAX_W;
-		if (tw < TAB_MIN_W) {
-			tw = TAB_MIN_W;
-			fit = room / TAB_MIN_W;
-			if (m->on_show >= fit)
-				first = m->on_show - fit + 1;
-		}
-	}
+	int w = (int)b->width, n = b->nentries;
+	static int ex[TB_ENTRIES_MAX], ew[TB_ENTRIES_MAX];
+	const struct tb_widths wd = {PIN_W, TAB_MAX_W, TAB_MIN_W, MORE_W};
+	int hidden = tb_layout(w, b->entries, n, b->on_show_entry, m->more, &wd, ex, ew);
 	char letter[2] = {0, 0};
 	struct tb_pieces pc;
 	int drawn = 0;
-	for (int i = 0; i < n; i++)
+	for (int i = 0; i < m->ntabs; i++)
 		b->views[i].w = 0;
-	for (int k = 0; k < fit && first + k < n; k++) {
-		int i = first + k, x = k * tw;
-		struct tab_view *v = &b->views[i];
-		int on_show = i == m->on_show;
+	for (int i = 0; i < n; i++) {
+		if (!ew[i])
+			continue;
+		const struct tb_entry *e = &b->entries[i];
+		const struct tb_slot *sl = e->slot >= 0 ? &b->strip.slots[e->slot] : NULL;
+		int x = ex[i], tw = ew[i], on_show = i == b->on_show_entry, loaded = e->tab >= 0;
+		int alone = e->pin && !on_show; /* (a pinned tab not on show: its tile alone) */
+		double alpha = loaded ? 1 : DIM;
 		uint32_t fg = on_show ? b->look.selected_fg : b->look.normal_fg;
-		v->x = x, v->w = tw;
-		b->drawn[drawn].con = v->con, b->drawn[drawn].x = x, b->drawn[drawn].w = tw;
+		b->drawn[drawn].con = loaded ? m->tabs[e->tab].con : 0;
+		b->drawn[drawn].n = loaded ? m->tabs[e->tab].n : 0;
+		b->drawn[drawn].slot = e->slot;
+		b->drawn[drawn].check = sl ? sl->check : 0;
+		b->drawn[drawn].pin = e->pin;
+		b->drawn[drawn].x = x, b->drawn[drawn].w = tw;
 		drawn++;
 		set_colour(cr, on_show ? b->look.selected_bg : b->look.normal_bg, 1);
 		cairo_rectangle(cr, x, 0, tw, b->row_h);
 		cairo_fill(cr);
-		tb_tab_pieces(&v->title, &v->addr, on_show, &pc);
+		if (loaded) {
+			struct tab_view *v = &b->views[e->tab];
+			v->x = x, v->w = tw;
+			tb_tab_pieces(&v->title, &v->addr, on_show, &pc);
+		} else {
+			/* a tab not loaded: its site from its stored address (the address line's code), its stored title */
+			memset(&pc, 0, sizeof pc);
+			tb_short_site(sl->addr.host, pc.site, sizeof pc.site);
+			snprintf(pc.page, sizeof pc.page, "%s", sl->title);
+		}
 		/* the letter tile: the site's first letter on a colour of its own */
-		int ty = (b->row_h - TILE) / 2;
-		set_colour(cr, pc.unknown || pc.no_site ? 0x666a72ff : tile_colours[tb_tile_colour(pc.site)], 1);
-		rounded(cr, x + 4, ty, TILE, TILE, 3);
+		int ty = (b->row_h - TILE) / 2, tx = alone ? x + (tw - TILE) / 2 : x + 4;
+		set_colour(cr, pc.unknown || pc.no_site ? 0x666a72ff : tile_colours[tb_tile_colour(pc.site)], alpha);
+		rounded(cr, tx, ty, TILE, TILE, 3);
 		cairo_fill(cr);
 		letter[0] = pc.unknown || pc.no_site ? '?' : tb_tile_letter(pc.site);
-		draw_text(cr, font, ST_TILE, letter, x + 4, ty, TILE, TILE, 0xffffffff, 1, PANGO_ELLIPSIZE_NONE, 1);
+		draw_text(cr, font, ST_TILE, letter, tx, ty, TILE, TILE, 0xffffffff, alpha, PANGO_ELLIPSIZE_NONE, 1);
 		int cx = x + 8 + TILE, end = x + tw - 6, used;
-		/* the bar's marks, each its own pill; when one does not fit, a dot of its colour on the tile */
+		/* the bar's marks, each its own pill; when one does not fit (or the tile is alone), a dot of its colour on
+		 * the tile */
 		const struct {
 			int on;
 			const char *word;
 			uint32_t colour;
-		} marks[3] = {{pc.popup, "Popup", MARK_POPUP}, {pc.blank, "blank page", MARK_BLANK},
-			      {pc.insecure, "not secure", MARK_INSECURE}};
-		for (int j = 0; j < 3; j++) {
+		} marks[4] = {{pc.popup, "Popup", MARK_POPUP}, {pc.blank, "blank page", MARK_BLANK},
+			      {pc.insecure, "not secure", MARK_INSECURE}, {!loaded && !alone, "not loaded", MARK_BLANK}};
+		for (int j = 0; j < 4; j++) {
 			if (!marks[j].on)
 				continue;
-			used = draw_mark(cr, font, marks[j].word, marks[j].colour, cx, b->row_h, (end - cx) / 2);
+			used = alone ? 0 : draw_mark(cr, font, marks[j].word, marks[j].colour, cx, b->row_h, (end - cx) / 2);
 			if (used) {
 				cx += used;
-			} else {
+			} else if (j < 3) {
 				set_colour(cr, marks[j].colour, 1);
-				cairo_arc(cr, x + 4 + TILE - 1 - j * 5, ty + TILE - 1, 2.5, 0, 2 * G_PI);
+				cairo_arc(cr, tx + TILE - 1 - j * 5, ty + TILE - 1, 2.5, 0, 2 * G_PI);
 				cairo_fill(cr);
 			}
 		}
-		draw_site_page(cr, font, pc.no_site ? "no site" : pc.site, pc.page, cx, end - cx, b->row_h, fg,
-			       on_show ? 1 : 0.65);
+		if (!alone)
+			draw_site_page(cr, font, pc.no_site ? "no site" : pc.site, pc.page, cx, end - cx, b->row_h, fg,
+				       !loaded ? DIM : on_show ? 1 : 0.65);
 		set_colour(cr, b->look.normal_fg, 0.18);
 		cairo_rectangle(cr, x + tw - 1, 4, 1, b->row_h - 8);
 		cairo_fill(cr);
 	}
 	b->ndrawn = drawn;
-	int hidden = n - drawn + m->more;
 	if (hidden > 0) {
 		char more[24];
 		snprintf(more, sizeof more, "+%d", hidden);
@@ -452,7 +538,7 @@ static void render(struct bar *b)
 			else
 				draw_text(cr, font, ST_MARK, lp.host, cx, 0, w - 8 - cx, ah, b->look.normal_fg, 0.8,
 					  PANGO_ELLIPSIZE_END, 0);
-		} else if (n) {
+		} else if (m->ntabs) {
 			draw_text(cr, font, ST_MARK, "no tab on show: click one", cx, 0, w - 16, ah, b->look.normal_fg, 0.8,
 				  PANGO_ELLIPSIZE_END, 0);
 		}
@@ -647,6 +733,7 @@ static void refresh(struct bar *b)
 	}
 	reconcile(b, prev_con, prev_n);
 	read_views(b);
+	read_entries(b);
 	b->address_on = tb_address_on();
 	place_surface(b, m->ws2_visible && m->ntabs > 0);
 }
@@ -690,13 +777,34 @@ static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, ui
 	for (int k = 0; k < b->ndrawn; k++) {
 		if (b->px < b->drawn[k].x || b->px >= b->drawn[k].x + b->drawn[k].w)
 			continue;
+		int64_t con = b->drawn[k].con;
+		char num[16], check[24];
+		snprintf(check, sizeof check, "%016llx", (unsigned long long)b->drawn[k].check);
+		if (!con) {
+			/* a tab not loaded: falken-tabs loads it, pins or unpins it, or forgets it (one not pinned), the slot
+			 * named by its place and its address's check (a strip that changed meanwhile is refused there) */
+			const char *verb = button == BTN_LEFT ? "load" : button == BTN_RIGHT ? (b->drawn[k].pin ? "unpin" : "pin")
+							: button == BTN_MIDDLE && !b->drawn[k].pin ? "drop" : NULL;
+			snprintf(num, sizeof num, "%d", b->drawn[k].slot + 1);
+			const char *words[] = {verb, num, "--check", check, NULL};
+			if (verb && b->drawn[k].slot >= 0)
+				tb_spawn_tabs(words);
+			return;
+		}
+		if (button == BTN_RIGHT) {
+			/* (falken-tabs pins the address the tab's engine committed, read from cog's file of its own) */
+			snprintf(num, sizeof num, "%d", b->drawn[k].n);
+			const char *words[] = {b->drawn[k].pin ? "unpin" : "pin", "--tab", num, NULL};
+			tb_spawn_tabs(words);
+			return;
+		}
 		/* the window drawn where the person clicked, by its id: never the one at that place in a newer list; when
 		 * it is gone, nothing is done */
-		int64_t con = b->drawn[k].con;
 		/* (sway's tree read now: the bar's own may be a moment old, its reads held to 10 a second) */
 		if (tb_model_fetch(b->cmd_fd, &b->model, verify_tab, &b->run_fd) < 0)
 			return;
 		read_views(b); /* (what is drawn next matches this model) */
+		read_entries(b);
 		b->need_refresh = 1;
 		int at = tb_model_find_con(&b->model, con);
 		if (at < 0)
@@ -709,7 +817,6 @@ static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, ui
 			snprintf(cmd, sizeof cmd, "[con_id=%lld] kill", (long long)con);
 			send_command(b, cmd, "a middle click");
 		}
-		/* (a right click does nothing yet) */
 		return;
 	}
 }
@@ -920,11 +1027,13 @@ int bar_run(const struct bar_look *look)
 	b->addr_h = fh + 4 > ADDR_MIN_H ? fh + 4 : ADDR_MIN_H;
 	tb_log("the bar started");
 	b->need_refresh = 1;
+	b->addr_sig = b->title_sig = 0xcbf29ce484222325ull; /* (nothing open: nothing to note) */
 	while (!b->quit) {
 		if (b->run_fd >= 0 && now_ms() - b->last_prune >= PRUNE_MS) { /* (the poll wakes at least each WAIT_MS) */
 			b->last_prune = now_ms();
 			tb_prune_files(b->run_fd);
 		}
+		tabs_children(b);
 		int64_t since = now_ms() - b->last_refresh;
 		if (b->need_refresh && since >= REFRESH_MS)
 			refresh(b);
@@ -944,6 +1053,11 @@ int bar_run(const struct bar_look *look)
 		int wait = b->need_draw ? 50 : WAIT_MS;
 		if (b->need_refresh) /* (a refresh held back by REFRESH_MS: when its time comes) */
 			wait = since >= REFRESH_MS ? 0 : (int)(REFRESH_MS - since);
+		if (b->note_due && !b->note_pid) {
+			int64_t left = b->note_due - now_ms();
+			if (left < wait)
+				wait = left < 0 ? 0 : (int)left;
+		}
 		int r = poll(fds, b->ino_fd >= 0 ? 3 : 2, wait);
 		if (r < 0 && errno != EINTR) {
 			wl_display_cancel_read(b->display);

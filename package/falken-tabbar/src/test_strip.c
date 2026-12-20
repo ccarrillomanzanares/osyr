@@ -1,0 +1,213 @@
+/* falken-tabbar — tests of the strip's copy for the bar (text.c: tb_parse_strip) on hostile bytes, of the bar's order
+ * (strip.c: tb_entries) and of the widths (tb_layout). make test; tests/browser_cases.py runs it, also under ASan
+ * and UBSan. Exit code 1 on a failure. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "strip.h"
+
+static int failed;
+
+static void expect(const char *name, int ok, const char *got)
+{
+	if (!ok) {
+		printf("FAIL %s: [%s]\n", name, got ? got : "(null)");
+		failed = 1;
+	}
+}
+
+static struct tb_strip S;
+
+static void parse(const char *text)
+{
+	tb_parse_strip(text, strlen(text), &S);
+}
+
+static void model(struct tb_model *m, const int *ns, int k)
+{
+	memset(m, 0, sizeof *m);
+	m->on_show = -1;
+	for (int i = 0; i < k; i++) {
+		m->tabs[i].n = ns[i];
+		m->tabs[i].con = 100 + ns[i];
+	}
+	m->ntabs = k;
+}
+
+static void strip_file(void)
+{
+	parse("falken-browser-strip 1\n"
+	      "slot 1 0 https://mail.example.org/inbox?token=secret Inbox (3)\n"
+	      "slot 0 4 https://news.example.com/a Today's news\n"
+	      "slot 0 0 http://plain.example.net/ \n"
+	      "slot 0 7 - \n");
+	expect("valid", S.valid && S.nslots == 4, "");
+	expect("pinned", S.slots[0].pin && S.slots[0].n == 0 && !strcmp(S.slots[0].addr.host, "mail.example.org"),
+	       S.slots[0].addr.host);
+	expect("query not drawn", !strstr(S.slots[0].addr.line, "secret"), S.slots[0].addr.line);
+	expect("title", !strcmp(S.slots[0].title, "Inbox (3)"), S.slots[0].title);
+	expect("check", S.slots[0].check == tb_address_check("https://mail.example.org/inbox?token=secret", 43), "");
+	expect("insecure", S.slots[2].addr.insecure && S.slots[2].title[0] == 0, S.slots[2].title);
+	expect("no address yet", S.slots[3].n == 7 && !S.slots[3].addr.valid, "");
+
+	/* hostile files: any line of another shape makes the whole file not valid */
+	static const char *bad[] = {
+		"falken-browser-strip 2\n",
+		"falken-browser-strip 1\nslot 1 0 https://a.example/ x",            /* no end of line */
+		"falken-browser-strip 1\nslot 2 0 https://a.example/ x\n",          /* pin not 0/1 */
+		"falken-browser-strip 1\nslot 0 01 https://a.example/ x\n",         /* leading zero */
+		"falken-browser-strip 1\nslot 0 1234567890 https://a.example/ x\n", /* too many digits */
+		"falken-browser-strip 1\nslot 0 0 javascript:alert(1) x\n",          /* not a web address */
+		"falken-browser-strip 1\nslot 0 0 data:text/html,hi x\n",
+		"falken-browser-strip 1\nslot 0 0 about:blank x\n",
+		"falken-browser-strip 1\nslot 0 0 file:///etc/passwd x\n",
+		"falken-browser-strip 1\nslot 0 0 https://exa\x01mple/ x\n",         /* a control byte */
+		"falken-browser-strip 1\nslot 0 0 https://ex\xc3\xa9.example/ x\n",  /* not ASCII */
+		"falken-browser-strip 1\nslot 1 0 - x\n",                            /* pinned with no address */
+		"falken-browser-strip 1\nslot 0 0 - x\n",                            /* a placeholder with no address */
+		"falken-browser-strip 1\nslot 0 0 https:// x\n",
+		"falken-browser-strip 1\nslot 0 0  x\n",                             /* empty address */
+		"falken-browser-strip 1\nslotx\n",
+		"falken-browser-strip 1\n\n",
+	};
+	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+		parse(bad[i]);
+		char name[32];
+		snprintf(name, sizeof name, "bad %zu", i);
+		expect(name, !S.valid && S.nslots == 0, bad[i]);
+	}
+	/* a title with direction marks, controls and a fake mark: cleaned, its length capped */
+	parse("falken-browser-strip 1\nslot 0 0 https://a.example/ \xe2\x80\xae" "evil\x7f\x1b[31m title\xe2\x80\x8b\n");
+	expect("title cleaned", S.valid && !strstr(S.slots[0].title, "\xe2\x80\xae") && !strchr(S.slots[0].title, 0x1b),
+	       S.slots[0].title);
+	/* too long a title or address; too many slots */
+	char *big = malloc(TB_STRIP_MAX + 4096);
+	int o = sprintf(big, "falken-browser-strip 1\nslot 0 0 https://a.example/ ");
+	memset(big + o, 'x', TB_TEXT_MAX + 1);
+	o += TB_TEXT_MAX + 1;
+	big[o++] = '\n';
+	tb_parse_strip(big, (size_t)o, &S);
+	expect("title too long", !S.valid, "");
+	o = sprintf(big, "falken-browser-strip 1\nslot 0 0 https://a.example/");
+	memset(big + o, 'a', TB_ADDR_MAX);
+	o += TB_ADDR_MAX;
+	o += sprintf(big + o, " x\n");
+	tb_parse_strip(big, (size_t)o, &S);
+	expect("address too long", !S.valid, "");
+	o = sprintf(big, "falken-browser-strip 1\n");
+	for (int i = 0; i <= TB_SLOTS_MAX; i++)
+		o += sprintf(big + o, "slot 0 0 https://s%d.example/ t\n", i);
+	tb_parse_strip(big, (size_t)o, &S);
+	expect("too many slots", !S.valid, "");
+	o = sprintf(big, "falken-browser-strip 1\n");
+	for (int i = 0; i < TB_SLOTS_MAX; i++)
+		o += sprintf(big + o, "slot 0 0 https://s%d.example/ t\n", i);
+	tb_parse_strip(big, (size_t)o, &S);
+	expect("as many slots as allowed", S.valid && S.nslots == TB_SLOTS_MAX, "");
+	tb_parse_strip(big, TB_STRIP_MAX + 1, &S);
+	expect("file too long", !S.valid, "");
+	free(big);
+}
+
+static void order(void)
+{
+	struct tb_model m;
+	struct tb_entry e[TB_ENTRIES_MAX];
+	char got[256];
+	/* pinned slots first (whatever the file's order), then the other slots, then the tabs no slot names */
+	parse("falken-browser-strip 1\n"
+	      "slot 0 2 https://b.example/ b\n"
+	      "slot 1 0 https://pin1.example/ p1\n"
+	      "slot 0 0 https://restored.example/ r\n"
+	      "slot 1 5 https://pin2.example/ p2\n"
+	      "slot 0 9 https://closed.example/ c\n"
+	      "slot 1 8 https://pin3.example/ p3\n");
+	int ns[] = {2, 3, 5};
+	model(&m, ns, 3);
+	int n = tb_entries(&m, &S, e);
+	int o = 0;
+	for (int i = 0; i < n; i++)
+		o += snprintf(got + o, sizeof got - (size_t)o, "%d/%d/%d ", e[i].tab, e[i].slot, e[i].pin);
+	/* pin1 (placeholder), pin2 = t5 (tab 2), pin3 (t8 is gone: placeholder again), b = t2, restored, t3;
+	 * the slot of the closed t9 is left out */
+	expect("order", !strcmp(got, "-1/1/1 2/3/1 -1/5/1 0/0/0 -1/2/0 1/-1/0 "), got);
+	expect("entry of tab", tb_entry_of_tab(e, n, 1) == 5 && tb_entry_of_tab(e, n, 7) == -1, "");
+	/* two slots naming one tab: the first has it */
+	parse("falken-browser-strip 1\nslot 0 2 https://a.example/ a\nslot 0 2 https://b.example/ b\n");
+	n = tb_entries(&m, &S, e);
+	expect("tab once", n == 3 && e[0].tab == 0 && e[0].slot == 0 && e[1].slot == -1, "");
+	/* no strip, or a damaged one: the loaded tabs alone, by t<N> */
+	parse("falken-browser-strip 1\nslot 9 2 https://a.example/ a\n");
+	n = tb_entries(&m, &S, e);
+	expect("damaged strip", n == 3 && e[0].tab == 0 && e[2].tab == 2 && e[0].slot == -1, "");
+	n = tb_entries(&m, NULL, e);
+	expect("no strip", n == 3, "");
+}
+
+static void layout(void)
+{
+	struct tb_entry e[TB_ENTRIES_MAX];
+	int x[TB_ENTRIES_MAX], w[TB_ENTRIES_MAX];
+	const struct tb_widths wd = {28, 220, 30, 40};
+	/* two pinned (one on show), three others: the pinned one not on show is its tile alone */
+	for (int i = 0; i < 5; i++)
+		e[i] = (struct tb_entry){i, -1, i < 2};
+	int hidden = tb_layout(1000, e, 5, 1, 0, &wd, x, w);
+	expect("pinned tile", hidden == 0 && w[0] == 28 && x[1] == 28 && w[1] == 220 && w[4] == 220, "");
+	/* crowded: the entry on show is always drawn, "+N" counts the rest */
+	for (int i = 0; i < 100; i++)
+		e[i] = (struct tb_entry){i, -1, 0};
+	hidden = tb_layout(800, e, 100, 90, 0, &wd, x, w);
+	int drawn = 0;
+	for (int i = 0; i < 100; i++)
+		drawn += w[i] > 0;
+	expect("crowded", w[90] > 0 && hidden == 100 - drawn && drawn == (800 - 40) / 30, "");
+	int right = 0;
+	for (int i = 0; i < 100; i++)
+		if (w[i] && x[i] + w[i] > right)
+			right = x[i] + w[i];
+	expect("room for +N", right <= 760, "");
+	/* more tabs than the model holds: "+N" even when the drawn ones fit */
+	hidden = tb_layout(1000, e, 3, 0, 5, &wd, x, w);
+	expect("more", hidden == 5, "");
+	/* nothing */
+	expect("none", tb_layout(1000, e, 0, -1, 0, &wd, x, w) == 0, "");
+	/* many pinned tiles only */
+	for (int i = 0; i < 60; i++)
+		e[i] = (struct tb_entry){-1, i, 1};
+	hidden = tb_layout(600, e, 60, -1, 0, &wd, x, w);
+	drawn = 0;
+	for (int i = 0; i < 60; i++)
+		drawn += w[i] > 0;
+	expect("pinned crowded", drawn == (600 - 40) / 28 && hidden == 60 - drawn, "");
+}
+
+/* test_strip FILE: the strip's copy that falken-tabs wrote, as the bar reads it (tests/browser_strip_cases.py) */
+static int read_file(const char *path)
+{
+	static char buf[TB_STRIP_MAX + 2];
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return 1;
+	size_t n = fread(buf, 1, sizeof buf, f);
+	fclose(f);
+	tb_parse_strip(buf, n, &S);
+	printf("valid %d slots %d\n", S.valid, S.nslots);
+	for (int i = 0; i < S.nslots; i++)
+		printf("%d %d %016llx %s|%s\n", S.slots[i].pin, S.slots[i].n, (unsigned long long)S.slots[i].check,
+		       S.slots[i].addr.host, S.slots[i].title);
+	return 0;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc == 2)
+		return read_file(argv[1]);
+	strip_file();
+	order();
+	layout();
+	if (!failed)
+		printf("ok strip\n");
+	return failed;
+}

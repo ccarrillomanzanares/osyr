@@ -31,4 +31,12 @@ int tb_verify_engine(int dirfd, int n, long pid, struct tb_address *addr);
 /* Takes away the files t<N> whose engine is no longer running (a cog that crashed leaves its file); 0 or -1 */
 int tb_prune_files(int dirfd);
 
+/* The strip's copy for the bar ("strip" in the private folder dirfd, written by falken-tabs): parsed into *s
+ * (s->valid 0 when there is none or it is not of the right shape: the loaded tabs alone are drawn) */
+void tb_read_strip(int dirfd, struct tb_strip *s);
+
+/* Starts falken-tabs (the person's own program for the strip: /usr/bin/falken-tabs, or $FALKEN_TABS) with these
+ * words, not waited for here (the caller reaps it): its output goes nowhere, its errors to this log. pid or -1. */
+long tb_spawn_tabs(const char *const words[]);
+
 #endif

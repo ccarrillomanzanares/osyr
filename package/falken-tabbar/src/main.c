@@ -2,13 +2,15 @@
  *
  *   falken-tabbar [LOOK]            the bar, kept running: started again when it ends by a fault (a few times)
  *   falken-tabbar --bar [LOOK]      the bar itself (what the first form runs)
- *   falken-tabbar --send WORD       one key: left, right, next, prev, 1..9, address (nothing else is accepted)
+ *   falken-tabbar --send WORD       one key: left, right, next, prev, 1..9, address, pin (nothing else is accepted)
  *
  * LOOK, as wmenu's: -f FONT -N normal-background -n normal-text -S selected-background -s selected-text (RRGGBB).
  *
  * The browser's tabs are cog windows (application id falken-browser.t<N>); workspace 2 shows one of them, the
  * others wait in sway's scratchpad. --send does its work alone, with sway, whether the bar runs or not: the keys
- * never depend on the bar. Errors go to Falken's state folder, browser-bar.err (the problem report reads it). */
+ * never depend on the bar. Its order is the bar's: the pinned tabs, then the others, loaded or not (the strip that
+ * falken-tabs writes); a key that comes to a tab not loaded has falken-tabs load it (the person's key: the only way
+ * a tab not loaded is loaded, with a click on it). Errors go to Falken's state folder, browser-bar.err (the problem report reads it). */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -23,6 +25,7 @@
 
 #include "bar.h"
 #include "common.h"
+#include "strip.h"
 #include "sway.h"
 #include "text.h"
 
@@ -33,7 +36,7 @@
 static void usage(void)
 {
 	fprintf(stderr, "usage: falken-tabbar [-f FONT -N RRGGBB -n RRGGBB -S RRGGBB -s RRGGBB]\n"
-			"       falken-tabbar --send left|right|next|prev|1..9|address\n");
+			"       falken-tabbar --send left|right|next|prev|1..9|address|pin\n");
 }
 
 /* One --send at a time (two keys pressed quickly would each move from the same tab) */
@@ -106,19 +109,26 @@ static int send_main(const char *word)
 	int run_fd = tb_runtime_dir(dir, sizeof dir) == 0 ? open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
 	static struct tb_model m;
 	int got = tb_model_fetch(fd, &m, verify_tab, &run_fd);
-	if (run_fd >= 0)
-		close(run_fd);
 	if (got < 0) {
+		if (run_fd >= 0)
+			close(run_fd);
 		tb_log("--send: sway's tree could not be read");
 		if (lock >= 0)
 			close(lock);
 		close(fd);
 		return 1;
 	}
-	int at = m.focused_is_tab ? tb_model_find_con(&m, m.focused_con) : -1;
+	static struct tb_strip strip;
+	static struct tb_entry e[TB_ENTRIES_MAX];
+	tb_read_strip(run_fd, &strip);
+	if (run_fd >= 0)
+		close(run_fd);
+	int ne = tb_entries(&m, &strip, e);
+	int tab = m.focused_is_tab ? tb_model_find_con(&m, m.focused_con) : -1;
+	int at = tb_entry_of_tab(e, ne, tab);
 	int target = -1;
 	const char *plain = NULL;
-	if (at >= 0 && m.tabs[at].shown) {
+	if (at >= 0 && m.tabs[tab].shown) {
 		switch (kind) {
 		case TB_W_LEFT:
 			target = at - 1;
@@ -127,28 +137,46 @@ static int send_main(const char *word)
 			break;
 		case TB_W_RIGHT:
 			target = at + 1;
-			if (target >= m.ntabs)
+			if (target >= ne)
 				target = -1, plain = "focus right";
 			break;
 		case TB_W_NEXT:
-			target = (at + 1) % m.ntabs;
+			target = (at + 1) % ne;
 			break;
 		case TB_W_PREV:
-			target = (at + m.ntabs - 1) % m.ntabs;
+			target = (at + ne - 1) % ne;
 			break;
 		case TB_W_DIGIT:
-			target = digit == 9 ? m.ntabs - 1 : (digit <= m.ntabs ? digit - 1 : -1);
+			target = digit == 9 ? ne - 1 : (digit <= ne ? digit - 1 : -1);
+			break;
+		case TB_W_PIN: {
+			char num[16];
+			snprintf(num, sizeof num, "%d", m.tabs[tab].n);
+			const char *words[] = {e[at].pin ? "unpin" : "pin", "--tab", num, NULL};
+			tb_spawn_tabs(words);
 			break;
 		}
+		}
 	} else if (!strcmp(m.focused_ws, TB_WORKSPACE) && m.nshown == 0 && m.ntabs > 0) {
-		target = 0; /* (workspace 2 with every tab hidden: the first comes back) */
+		/* (workspace 2 with every tab hidden: the first loaded one comes back) */
+		for (int i = 0; i < ne && target < 0; i++)
+			if (e[i].tab >= 0)
+				target = i;
 	} else if (kind == TB_W_LEFT || kind == TB_W_RIGHT) {
 		plain = kind == TB_W_LEFT ? "focus left" : "focus right";
 	}
 	int rc = 0;
-	if (target >= 0 && target != at) {
+	if (target >= 0 && target != at && e[target].tab < 0) {
+		/* a tab not loaded: falken-tabs loads it (the slot by its place and its address's check) */
+		char num[16], check[24];
+		snprintf(num, sizeof num, "%d", e[target].slot + 1);
+		snprintf(check, sizeof check, "%016llx", (unsigned long long)strip.slots[e[target].slot].check);
+		const char *words[] = {"load", num, "--check", check, NULL};
+		if (tb_spawn_tabs(words) < 0)
+			tb_log("--send %s: the tab not loaded could not be loaded", word);
+	} else if (target >= 0 && target != at) {
 		char cmd[16384];
-		if (tb_show_command(&m, target, 1, cmd, sizeof cmd) < 0 || run_command(fd, cmd) < 0)
+		if (tb_show_command(&m, e[target].tab, 1, cmd, sizeof cmd) < 0 || run_command(fd, cmd) < 0)
 			tb_log("--send %s: sway did not change the tab", word);
 	} else if (plain && run_command(fd, plain) < 0) {
 		tb_log("--send %s: sway did not move the focus", word);

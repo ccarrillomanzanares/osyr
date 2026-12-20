@@ -186,6 +186,8 @@ static void numbers_and_words(void)
 	expect("left", tb_send_word("left", &d) == TB_W_LEFT, "");
 	expect("address", tb_send_word("address", &d) == TB_W_ADDRESS, "");
 	expect("9", tb_send_word("9", &d) == TB_W_DIGIT && d == 9, "");
+	expect("pin", tb_send_word("pin", &d) == TB_W_PIN, "");
+	expect("pin x", tb_send_word("pins", &d) == 0 && tb_send_word("pin ", &d) == 0, "");
 	const char *words[] = {"0", "10", "Left", "left ", "next;kill", "", "--bar", "1\n", "show", "t1"};
 	for (size_t i = 0; i < sizeof words / sizeof *words; i++)
 		expect("--send takes only its words", tb_send_word(words[i], &d) == 0, words[i]);

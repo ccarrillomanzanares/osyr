@@ -296,6 +296,19 @@ void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out)
 			return;
 	out->valid = 1;
 	out->pid = pid;
+	out->check = tb_address_check(p, n);
+	tb_parse_url(p, n, out);
+}
+
+void tb_parse_url(const char *p, size_t n, struct tb_address *out)
+{
+	out->web = out->insecure = 0;
+	out->host[0] = out->hostport[0] = out->path[0] = out->line[0] = 0;
+	if (n > TB_FILE_MAX)
+		return;
+	for (size_t i = 0; i < n; i++)
+		if (p[i] < 0x21 || p[i] > 0x7e)
+			return;
 	if (n == 0)
 		return; /* (no address yet) */
 	size_t skip;
@@ -347,6 +360,88 @@ void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out)
 	}
 	tb_clean(path, o, out->path, sizeof out->path, TB_LINE_CHARS);
 	snprintf(out->line, sizeof out->line, "%s%s", out->hostport, out->path);
+}
+
+uint64_t tb_address_check(const char *p, size_t n)
+{
+	uint64_t h = 0xcbf29ce484222325ull; /* FNV-1a: the same in falken-tabs (browser_strip.py) */
+	for (size_t i = 0; i < n; i++) {
+		h ^= (unsigned char)p[i];
+		h *= 0x100000001b3ull;
+	}
+	return h;
+}
+
+/* A number of the strip's lines: 0, or 1 to 999999999 without a leading zero; the bytes used, or 0 */
+static size_t strip_number(const char *p, const char *end, int *out)
+{
+	size_t k = 0;
+	long v = 0;
+	while (p + k < end && p[k] >= '0' && p[k] <= '9' && k < 10) {
+		v = v * 10 + (p[k] - '0');
+		k++;
+	}
+	if (!k || k > 9 || (k > 1 && p[0] == '0'))
+		return 0;
+	*out = (int)v;
+	return k;
+}
+
+void tb_parse_strip(const char *buf, size_t len, struct tb_strip *out)
+{
+	static const char head[] = "falken-browser-strip 1\n";
+	out->valid = 0;
+	out->nslots = 0;
+	if (!buf || len > TB_STRIP_MAX || len < sizeof head - 1 || memcmp(buf, head, sizeof head - 1) ||
+	    buf[len - 1] != '\n')
+		return;
+	const char *p = buf + sizeof head - 1, *end = buf + len;
+	while (p < end) {
+		const char *eol = memchr(p, '\n', (size_t)(end - p));
+		if (!eol || out->nslots >= TB_SLOTS_MAX || (size_t)(eol - p) < 11 || memcmp(p, "slot ", 5))
+			goto bad;
+		struct tb_slot *s = &out->slots[out->nslots];
+		memset(s, 0, sizeof *s);
+		p += 5;
+		if ((*p != '0' && *p != '1') || p[1] != ' ')
+			goto bad;
+		s->pin = *p == '1';
+		p += 2;
+		size_t k = strip_number(p, eol, &s->n);
+		if (!k || p + k >= eol || p[k] != ' ')
+			goto bad;
+		p += k + 1;
+		const char *a = p;
+		while (p < eol && *p != ' ')
+			p++;
+		size_t an = (size_t)(p - a);
+		if (p >= eol || an == 0 || an > TB_ADDR_MAX)
+			goto bad;
+		p++; /* (the space before the title) */
+		if (an == 1 && a[0] == '-') {
+			if (s->pin || !s->n)
+				goto bad; /* (only a loaded tab may have no address yet) */
+		} else {
+			for (size_t i = 0; i < an; i++)
+				if (a[i] < 0x21 || a[i] > 0x7e)
+					goto bad;
+			tb_parse_url(a, an, &s->addr);
+			if (!s->addr.web)
+				goto bad; /* (the strip keeps web addresses only) */
+			s->addr.valid = 1;
+			s->check = tb_address_check(a, an);
+		}
+		if ((size_t)(eol - p) > TB_TEXT_MAX)
+			goto bad;
+		tb_clean(p, (size_t)(eol - p), s->title, sizeof s->title, TB_PAGE_CHARS);
+		out->nslots++;
+		p = eol + 1;
+	}
+	out->valid = 1;
+	return;
+bad:
+	out->valid = 0;
+	out->nslots = 0;
 }
 
 static int all_numbers(const char *s)
@@ -478,7 +573,7 @@ int tb_send_word(const char *word, int *digit)
 		const char *w;
 		int kind;
 	} words[] = {{"left", TB_W_LEFT}, {"right", TB_W_RIGHT}, {"next", TB_W_NEXT}, {"prev", TB_W_PREV},
-		     {"address", TB_W_ADDRESS}};
+		     {"address", TB_W_ADDRESS}, {"pin", TB_W_PIN}};
 	*digit = 0;
 	if (!word)
 		return 0;

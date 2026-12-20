@@ -54,11 +54,16 @@ struct tb_address {
 	int popup;     /* the view on show is a page a page opened */
 	int web;       /* an http(s) address */
 	int insecure;  /* plain http */
+	uint64_t check;              /* tb_address_check of the whole address (a change of its query too) */
 	char host[TB_SITE_MAX];      /* the host without its port; a long one keeps its end, after "…" */
 	char hostport[TB_SITE_MAX];  /* the host and its port, the same way */
 	char path[TB_TEXT_MAX];      /* the path, the query cut to "?…"; no user name, no fragment */
 	char line[TB_TEXT_MAX + TB_SITE_MAX]; /* hostport and path ("not a web address" for any other scheme) */
 };
+
+/* An address (printable ASCII, n bytes) in pieces, by the address line's code: web, insecure, host, hostport, path,
+ * line (valid and pid are left as they are). Used for cog's files and for the strip's slots. */
+void tb_parse_url(const char *p, size_t n, struct tb_address *out);
 
 /* Reads an address file of cog's patch 0005:
  *     falken-browser-bar 1\npid <N>\nview page|popup\naddress <printable ASCII>\n
@@ -100,8 +105,37 @@ int tb_fit(int avail, int site_w, int site_min, int gap, int min_page, int *site
 int tb_tab_number(const char *app_id);
 
 /* The words of --send (and nothing else) */
-enum tb_word { TB_W_LEFT = 1, TB_W_RIGHT, TB_W_NEXT, TB_W_PREV, TB_W_ADDRESS, TB_W_DIGIT };
+enum tb_word { TB_W_LEFT = 1, TB_W_RIGHT, TB_W_NEXT, TB_W_PREV, TB_W_ADDRESS, TB_W_DIGIT, TB_W_PIN };
 /* The word's kind, with *digit 1..9 for TB_W_DIGIT; 0 for anything that is not exactly one of them */
 int tb_send_word(const char *word, int *digit);
+
+/* The strip: the person's pinned tabs and the tabs not loaded, in the bar's order (pinned first). falken-tabs
+ * (browser_strip.py) keeps it in ~/.local/share/falken/browser/strip.json and writes this copy for the bar into the
+ * bar's runtime folder ("strip"), one line a slot:
+ *     falken-browser-strip 1
+ *     slot <pin 0|1> <tab N, or 0: not loaded> <address, or "-" for a loaded tab with none yet> <title>
+ * The address is printable ASCII of an http(s) site (at most TB_ADDR_MAX bytes); the title any bytes to the line's end
+ * (cleaned here). Any line of another shape makes the whole file not valid: the bar then shows the loaded tabs alone. */
+#define TB_SLOTS_MAX 128
+#define TB_ADDR_MAX  2048
+#define TB_STRIP_MAX (TB_SLOTS_MAX * (TB_ADDR_MAX + TB_TEXT_MAX + 32) + 32)
+
+struct tb_slot {
+	int pin;
+	int n;                    /* the loaded tab t<n> it is, or 0: not loaded (a placeholder) */
+	uint64_t check;           /* tb_address_check of its address (falken-tabs refuses a slot that changed) */
+	struct tb_address addr;   /* its address in pieces (addr.valid 0: none yet) */
+	char title[TB_TEXT_MAX];  /* cleaned */
+};
+
+struct tb_strip {
+	int valid;
+	int nslots;
+	struct tb_slot slots[TB_SLOTS_MAX];
+};
+
+void tb_parse_strip(const char *buf, size_t len, struct tb_strip *out);
+/* FNV-1a (64 bits) of an address's bytes: what the bar gives falken-tabs to say which slot it means */
+uint64_t tb_address_check(const char *p, size_t n);
 
 #endif

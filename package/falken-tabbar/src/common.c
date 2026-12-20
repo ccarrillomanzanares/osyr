@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <fcntl.h>
+#include <spawn.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -285,4 +286,47 @@ int tb_prune_files(int dirfd)
 	}
 	closedir(d);
 	return 0;
+}
+
+void tb_read_strip(int dirfd, struct tb_strip *s)
+{
+	s->valid = 0;
+	s->nslots = 0;
+	if (dirfd < 0)
+		return;
+	char *buf = malloc(TB_STRIP_MAX + 2);
+	if (!buf)
+		return;
+	long n = tb_read_small(dirfd, "strip", buf, TB_STRIP_MAX + 2);
+	if (n > 0)
+		tb_parse_strip(buf, (size_t)n, s);
+	free(buf);
+}
+
+extern char **environ;
+
+long tb_spawn_tabs(const char *const words[])
+{
+	const char *prog = getenv("FALKEN_TABS");
+	char *argv[12];
+	int k = 0;
+	if (!prog || prog[0] != '/')
+		prog = "/usr/bin/falken-tabs";
+	argv[k++] = (char *)"falken-tabs";
+	for (int i = 0; words[i] && k < 11; i++)
+		argv[k++] = (char *)words[i];
+	argv[k] = NULL;
+	posix_spawn_file_actions_t fa;
+	if (posix_spawn_file_actions_init(&fa))
+		return -1;
+	posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+	pid_t pid;
+	int rc = posix_spawn(&pid, prog, &fa, NULL, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	if (rc) {
+		tb_log("falken-tabs could not be started: %s", strerror(rc));
+		return -1;
+	}
+	return (long)pid;
 }
