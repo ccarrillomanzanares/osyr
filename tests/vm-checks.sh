@@ -1190,11 +1190,11 @@ fbmenu_gone() { ! pgrep -x wmenu >/dev/null; }
 fbwhy() { echo "read=$(fbread | wj 'd.get("code"), d["data"].get("url")' 2>/dev/null) wmenu=[$(pgrep -a wmenu | head -1)]" \
     "engine=[$(tail -n 3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | sed -E 's/\?[^ >]*//g' | tr '\n' ' ' | cut -c1-300)]"; }
 fbwait fbname_re '127\.0\.0\.1'
-fbname 1 | grep -qE '^127\.0\.0\.1 \(not secure\) \| (Falken browser test|pressed)$' && pass fbrowser-title-page-and-site || fail fbrowser-title-page-and-site "$(fbname 1)"
+fbname 1 | grep -qE '^\[127\.0\.0\.1 \(not secure\)\] (Falken browser test|pressed)$' && pass fbrowser-title-page-and-site || fail fbrowser-title-page-and-site "$(fbname 1)"
 [ "$(fbname 1)" != Cog ] && ! fbname 1 | grep -qx Cog && pass fbrowser-title-not-cog || fail fbrowser-title-not-cog "Cog"
 fbkey -M alt -k Right -m alt
 fbwait fburl_is http://127.0.0.1:8766/login.html && pass fbrowser-key-alt-right || fail fbrowser-key-alt-right "$(fbwhy)"
-fbwait fbname_re '^127\.0\.0\.1 \(not secure\) \| Sign in$' && pass fbrowser-title-follows || fail fbrowser-title-follows "$(fbname 1)"
+fbwait fbname_re '^\[127\.0\.0\.1 \(not secure\)\] Sign in$' && pass fbrowser-title-follows || fail fbrowser-title-follows "$(fbname 1)"
 fbkey -M alt -k Left -m alt
 fbwait fburl_is http://127.0.0.1:8766/ && pass fbrowser-key-alt-left || fail fbrowser-key-alt-left "$(fbwhy)"
 fbkey -k F5; sleep 1
@@ -1518,11 +1518,11 @@ if [ "$r" = OK ] || [ "$r" = PAGE_NOT_READY ]; then
     fbwait fbptext_has 'Sign in with the test popup' && pass popup-open-opener || fail popup-open-opener "$r $(fbwhy)"
 else fail popup-open-opener "$r"; fi
 fbpkey -k space
-fbwait fbpname_is 'localhost (not secure) | Test popup' && pass popup-shown-on-top || fail popup-shown-on-top "$(fbpname "$(fbptab)") $(fbwhy)"
+fbwait fbpname_is '[localhost (not secure)] Test popup' && pass popup-shown-on-top || fail popup-shown-on-top "$(fbpname "$(fbptab)") $(fbwhy)"
 fbwait fbptext_has 'Talking to the page that opened this one' && pass popup-read-on-show || fail popup-read-on-show "$(fbptext | head -c 200)"
 fbpkey -k space   # the popup's Finish: it talks to its opener, then closes
 fbwait fbptext_has 'Popup said: signed-in-ok' && pass popup-opener-gets-message || fail popup-opener-gets-message "$(fbptext | head -c 200)"
-fbwait fbpname_is '127.0.0.1 (not secure) | Popup test' && pass popup-closes-back-to-opener || fail popup-closes-back-to-opener "$(fbpname "$(fbptab)")"
+fbwait fbpname_is '[127.0.0.1 (not secure)] Popup test' && pass popup-closes-back-to-opener || fail popup-closes-back-to-opener "$(fbpname "$(fbptab)")"
 [ "$(osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 1 ] && pass popup-no-new-tab || fail popup-no-new-tab "$(osyr browser tabs --json | tail -c 200)"
 # The page under a popup is hidden: it reloads itself under it, and the assistant still reads, fills and presses the popup
 osyr browser open "http://127.0.0.1:8767/opener.html?stay=600000&reload=1" --json >/dev/null
@@ -1536,7 +1536,7 @@ osyr browser press --n=2 --json >/dev/null 2>&1 </dev/null
 fbwait fbptext_has 'Pressed in the popup' && pass popup-press-goes-to-popup || fail popup-press-goes-to-popup "$(fbpurl) $(fbptext | head -c 200)"
 # An address opened (the assistant's open; the person's Ctrl+L and Super+O take the same path) closes the popups first
 osyr browser open "http://127.0.0.1:8767/opener.html?stay=1" --json >/dev/null
-fbwait fbpurl_is "http://127.0.0.1:8767/opener.html?stay=1" && fbwait fbpname_is '127.0.0.1 (not secure) | Popup test' \
+fbwait fbpurl_is "http://127.0.0.1:8767/opener.html?stay=1" && fbwait fbpname_is '[127.0.0.1 (not secure)] Popup test' \
     && pass popup-open-closes-popups || fail popup-open-closes-popups "$(fbpurl) $(fbpname "$(fbptab)")"
 # A window.open 1.5 s after the click is not the person's any more: refused (by WebKit itself; cog's own check is the
 # second line), and the page is not replaced by it
@@ -1603,6 +1603,70 @@ sleep 1; osyr browser open http://127.0.0.1:8768/ --json >/dev/null
 fbwait fbptext_has 'jxl=' ; fbwait fbptext_has 'avif='
 for f in avif jxl; do fbptext | grep -q "$f=yes" && pass engine-shows-$f || fail engine-shows-$f "$(fbptext | head -c 200)"; done
 osyr browser tabs --close 1 --json >/dev/null; kill $FBISRV 2>/dev/null
+
+# --- [browser-title] The window's site is the page's own, across sites (20 Dec 2026) ------------------------------
+# The owner's laptop, v0.67.0: "gmail.com | Log in to Contabo": the site was the address last asked for while the page
+# on show (its title, its content, what browser.read says) was still the one before. The window's title is now
+# "[site] title" from the address the view has committed. Two sites (127.0.0.1 and localhost): after every step the
+# title's site, the host the page itself says it was served from (its title), and browser.read's address agree.
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+cat > /tmp/fbt-server.py <<'PY'
+import http.server, sys
+port = int(sys.argv[1])
+def page(title, body): return f'<!DOCTYPE html><html><head><meta charset="utf-8"><title>{title}</title></head><body>{body}</body></html>'.encode()
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        host = (self.headers.get("Host") or "?").rsplit(":", 1)[0]
+        if self.path.startswith("/redir"):
+            self.send_response(302); self.send_header("Location", "http://localhost:8802/b"); self.send_header("Content-Length", "0"); self.end_headers(); return
+        if self.path.startswith("/slow"):   # an answer that comes late: the page asked for is on its way meanwhile
+            import time; time.sleep(8)
+        if self.path.startswith("/b") or self.path.startswith("/slow"):
+            body = page(f"Page B at {host}", "<p>This is page B.</p>")
+        else:
+            body = page(f"Page A at {host}", '<p>This is page A.</p><a href="http://localhost:8802/b">to B</a> '
+                        '<a href="http://localhost:8802/b" target="_blank">to B in a new window</a>')
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+PY
+python3 /tmp/fbt-server.py 8801 >/dev/null 2>&1 & FTSA=$!
+python3 /tmp/fbt-server.py 8802 >/dev/null 2>&1 & FTSB=$!
+sleep 1
+ftname() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if n.get("app_id") == "falken-browser.t%s" % sys.argv[1]: print(n.get("name")); return True
+    return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
+walk(json.load(sys.stdin))' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["current"][1:])' "/run/user/$(id -u)/falken/browser/tabs.json" 2>/dev/null)"; }
+ftread() { timeout 60 osyr browser read --json 2>/dev/null | wj 'd["data"]["url"]' 2>/dev/null; }
+# (one page and its site agree: "[<host> (not secure)] Page <P> at <host>", and browser.read's address on that host)
+ftagree() { n=$(ftname); u=$(ftread); h=$(echo "$u" | sed -E 's#^https?://([^/:]+).*#\1#')
+    [ "$n" = "[$h (not secure)] Page $1 at $h" ] && [ "$h" = "$2" ]; }
+ftstep() {  # name, page, host, the command
+    c=$1 pg=$2 hs=$3; shift 3; timeout 90 "$@" --json >/dev/null 2>&1
+    fbw=0; while [ $fbw -lt 60 ] && ! ftagree "$pg" "$hs"; do sleep 1; fbw=$((fbw+1)); done
+    ftagree "$pg" "$hs" && pass "title-$c" || fail "title-$c" "title=[$(ftname)] read=$(ftread) want Page $pg at $hs"; }
+ftstep open-a A 127.0.0.1 osyr browser open http://127.0.0.1:8801/ --new-tab
+ftstep follow-other-site B localhost osyr browser follow 1
+ftstep back-other-site A 127.0.0.1 osyr browser back
+ftstep follow-blank-link B localhost osyr browser follow 2
+ftstep open-redirect B localhost osyr browser open http://127.0.0.1:8801/redir
+ftstep open-a-again A 127.0.0.1 osyr browser open http://127.0.0.1:8801/
+ftstep back-across-redirect B localhost osyr browser back
+ftstep open-a-before-slow A 127.0.0.1 osyr browser open http://127.0.0.1:8801/
+# While an answer is on its way from another site the window still names the page on show (not the one asked for)
+(timeout 60 osyr browser open http://localhost:8802/slow --json >/dev/null 2>&1 &)
+sleep 3
+ftagree A 127.0.0.1 && pass title-while-loading-another-site || fail title-while-loading-another-site "title=[$(ftname)] read=$(ftread)"
+fbw=0; while [ $fbw -lt 60 ] && ! ftagree B localhost; do sleep 1; fbw=$((fbw+1)); done
+ftagree B localhost && pass title-after-slow-answer || fail title-after-slow-answer "title=[$(ftname)] read=$(ftread)"
+# A tab closed by number goes
+ftn=$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')
+timeout 60 osyr browser tabs --close "$ftn" --json >/dev/null 2>&1; sleep 2
+[ "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = "$((ftn - 1))" ] && pass title-tab-closes \
+    || fail title-tab-closes "$(timeout 60 osyr browser tabs --json | tail -c 300)"
+kill $FTSA $FTSB 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------
 idleargs() { tr '\0' ' ' < "/proc/$(pgrep -xn swayidle)/cmdline" 2>/dev/null; }

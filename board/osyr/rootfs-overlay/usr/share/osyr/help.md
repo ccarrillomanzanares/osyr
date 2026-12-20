@@ -674,11 +674,13 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
 - "what does this page say?", "summarise it", "find where it talks about prices", "follow the third link"
 - "back", "reload", "which tabs are open?", "close the second tab"
 - "write my address in the delivery field", "choose Spain in the country list", "press Next"
-- **Where you are.** The window's title bar (and its tab, when you have several) says the site first, then the
-  page's title, like "claude.ai | Sign in"; a page on plain `http://` says "(not secure)" right after the site. The
-  site is the real address's, never what the page claims: it always comes first (a very long one is cut at its
-  start, so its end, the part that names the site, stays), and the page's title keeps only letters, digits and
-  plain punctuation. A page with no web address says "(no site)". A page in full screen (a video, a game) hides the
+- **Where you are.** The window's title bar (and its tab, when you have several) says the site first, in
+  brackets, then the page's title, like "[claude.ai] Sign in"; a page on plain `http://` says "(not secure)" inside
+  the brackets: "[example.org (not secure)] Hello". The site is the one of the page you see, never what the page
+  claims: it always comes first (a very long one is cut at its start, so its end, the part that names the site,
+  stays), and the page's title keeps only letters, digits and plain punctuation (no brackets). While another page is
+  still on its way, the title names the page you see until the new one arrives. A page with no web address says
+  "[no site]". A page in full screen (a video, a game) hides the
   title bar until you leave full screen (Esc).
 - **Keys in the browser window.** Alt+Left goes back, Alt+Right forward, F5 (or Ctrl+R) reloads, and **Ctrl+L**
   shows a bar at the top with the site (and "(not secure)" when it is plain `http://`) and the whole address

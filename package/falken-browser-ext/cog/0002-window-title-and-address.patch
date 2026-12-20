@@ -3,11 +3,16 @@ Subject: [PATCH] wayland platform: the window title is the site and the page's t
 
 cog keeps the window title "Cog" for good. In the Falken browser (application id falken-browser.*) the
 title bar is drawn by the compositor, so it carries what the person needs to know: the site of the
-view's real address first (a long host cut from the left), "(not secure)" for plain http, then the
-page's title normalised (NFKC) and reduced to letters, digits, spaces and plain ASCII punctuation, cut
-to 60 characters: "<site> | <title>". A view with no web address says "(no site)". A page in DOM
-fullscreen hides the title bar, as in any browser. Ctrl+L starts OSYR's address prompt (osyr-web-prompt)
-with the real address and the window's id in its environment; its errors go to cog's (the engine log), and a
+address of the page the view has committed first, in brackets (a long host cut from the left, "(not
+secure)" inside the brackets for plain http), then the page's title normalised (NFKC) and reduced to
+letters, digits, spaces and plain ASCII punctuation (no brackets), cut to 60 characters: "[<site>]
+<title>". The site changes only when a load commits (webkit_web_view_get_uri() is the address asked
+for as soon as a load starts, and stays there when the load never commits, while the page on show is
+still the old one); a change of address with no load (pushState, a fragment) is taken within the same
+origin only. Every change of the title, of the address and each step of a load updates the title. A
+view with no web address says "[no site]". A page in DOM fullscreen hides the title bar, as in any
+browser. Ctrl+L starts OSYR's address prompt (osyr-web-prompt) with that same committed address and
+the window's id in its environment; its errors go to cog's (the engine log), and a
 prompt that does not start or fails is said there. Alt+Left, Alt+Right, F5 and Ctrl+R are
 cog's own. Other cog windows (another application id) are untouched.
 
@@ -15,20 +20,21 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 ---
 --- a/platform/wayland/cog-platform-wl.c
 +++ b/platform/wayland/cog-platform-wl.c
-@@ -1117,6 +1117,146 @@
+@@ -1117,6 +1117,221 @@
      wl_data.event_serial = serial;
  }
  
 +/*
 + * OSYR: the Falken browser's window shows where the person is. The title is built here, from what the engine says
-+ * (the view's real address and its title), never from a page's own words alone: "<site> | <page title>". The site
-+ * comes first: the host of the real address, a long one cut from the left ("…" and its last 40 characters, the
-+ * registrable end), then "(not secure)" for plain http. The page's title comes after it, normalised (NFKC) and
-+ * reduced to letters, digits, spaces and . , : ; ! ? ' " ( ) - _ / & (anything else becomes a space), cut to 60
-+ * characters: it cannot hold a "|", a dash or a site shape that passes for the head. A view with no web address
-+ * (about:, data:, blob:, empty) says "(no site)". The compositor draws the title bar; a page in DOM fullscreen hides
-+ * it, as in any browser. Ctrl+L asks OSYR's address prompt (osyr-web-prompt) to show the address in full and open
-+ * another one; it gets the real address and this window's id in its environment.
++ * (the address of the page the view has committed, and its title), never from a page's own words alone:
++ * "[<site>] <page title>". The site comes first, in brackets: the host of that address, a long one cut from the left
++ * ("…" and its last 40 characters, the registrable end), with "(not secure)" inside the brackets for plain http. The
++ * page's title comes after it, normalised (NFKC) and reduced to letters, digits, spaces and . , : ; ! ? ' " ( ) - _
++ * / & (anything else, brackets included, becomes a space), cut to 60 characters: it cannot write a bracket, so it
++ * cannot open or close a site of its own. A view with no web address (about:, data:, blob:, empty) says "[no site]".
++ * The compositor draws the title bar; a page in DOM fullscreen hides it, as in any browser. Ctrl+L asks OSYR's address
++ * prompt (osyr-web-prompt) to show the address in full and open another one; it gets the same committed address and
++ * this window's id in its environment.
 + */
 +#define OSYR_TITLE_MAX 60
 +#define OSYR_SITE_MAX  40
@@ -99,18 +105,66 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +    return site;
 +}
 +
++/* The window's title from the address the view has committed and the page's title: "[site] title", "[site (not
++ * secure)] title"; the page's part has no brackets (osyr_clean_title), so it cannot open or close a site of its own */
 +static char *
-+osyr_window_title(WebKitWebView *view)
++osyr_window_title(const char *uri, const char *page_title)
 +{
 +    bool secure;
-+    char *site = osyr_site_of(view ? webkit_web_view_get_uri(view) : NULL, &secure);
++    char *site = osyr_site_of(uri, &secure);
 +    if (!site)
-+        return g_strdup("(no site)");
-+    char *title = osyr_clean_title(webkit_web_view_get_title(view));
-+    char *out = g_strdup_printf("%s%s%s%s", site, secure ? "" : " (not secure)", *title ? " | " : "", title);
++        return g_strdup("[no site]");
++    char *title = osyr_clean_title(page_title);
++    char *out = g_strdup_printf("[%s%s]%s%s", site, secure ? "" : " (not secure)", *title ? " " : "", title);
 +    g_free(title);
 +    g_free(site);
 +    return out;
++}
++
++/* Same scheme, host and port: a change of address within the page (history.pushState, #fragment) */
++static bool
++osyr_same_origin(const char *a, const char *b)
++{
++    GUri *ga = a ? g_uri_parse(a, G_URI_FLAGS_PARSE_RELAXED, NULL) : NULL;
++    GUri *gb = b ? g_uri_parse(b, G_URI_FLAGS_PARSE_RELAXED, NULL) : NULL;
++    bool same = ga && gb && g_uri_get_host(ga) && !g_strcmp0(g_uri_get_scheme(ga), g_uri_get_scheme(gb)) &&
++                !g_ascii_strcasecmp(g_uri_get_host(ga), g_uri_get_host(gb) ? g_uri_get_host(gb) : "") &&
++                g_uri_get_port(ga) == g_uri_get_port(gb);
++    if (ga)
++        g_uri_unref(ga);
++    if (gb)
++        g_uri_unref(gb);
++    return same;
++}
++
++/*
++ * The address the window may name: the one of the page the view has COMMITTED. webkit_web_view_get_uri() is the
++ * "active" address: the one asked for as soon as a load starts (before any answer), the provisional one while it is
++ * on its way, and it stays there when that load never commits (stopped, failed, a web process that is replaced)
++ * while the page on show, its title and its content are still the old page's. So the site changes only when a load
++ * commits; a change of address with no load (pushState, a fragment) is taken only within the same origin.
++ */
++enum { OSYR_ADDRESS_COMMITTED, OSYR_ADDRESS_CHANGED };
++
++static const char *
++osyr_address_after(const char *committed, int event, const char *uri)
++{
++    if (event == OSYR_ADDRESS_COMMITTED)
++        return uri;
++    return committed && uri && osyr_same_origin(committed, uri) ? uri : committed;
++}
++
++static const char *
++osyr_view_address(WebKitWebView *view)
++{
++    return view ? g_object_get_data(G_OBJECT(view), "osyr-committed-uri") : NULL;
++}
++
++static void
++osyr_set_view_address(WebKitWebView *view, const char *uri)
++{
++    if (g_strcmp0(uri, osyr_view_address(view)))
++        g_object_set_data_full(G_OBJECT(view), "osyr-committed-uri", g_strdup(uri), g_free);
 +}
 +
 +static void
@@ -118,7 +172,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +{
 +    if (!osyr_is_falken_browser() || !win_data.xdg_toplevel)
 +        return;
-+    char *title = osyr_window_title(view);
++    char *title = osyr_window_title(osyr_view_address(view), webkit_web_view_get_title(view));
 +    xdg_toplevel_set_title(win_data.xdg_toplevel, title);
 +    g_free(title);
 +    if (wl_data.display)
@@ -129,6 +183,32 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +osyr_on_title_change(WebKitWebView *view, GParamSpec *pspec, gpointer data)
 +{
 +    osyr_update_title(view);
++}
++
++static void
++osyr_on_uri_change(WebKitWebView *view, GParamSpec *pspec, gpointer data)
++{
++    osyr_set_view_address(view, osyr_address_after(osyr_view_address(view), OSYR_ADDRESS_CHANGED,
++                                                   webkit_web_view_get_uri(view)));
++    osyr_on_title_change(view, NULL, data);
++}
++
++static void
++osyr_on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
++{
++    if (event == WEBKIT_LOAD_COMMITTED)
++        osyr_set_view_address(view, osyr_address_after(osyr_view_address(view), OSYR_ADDRESS_COMMITTED,
++                                                       webkit_web_view_get_uri(view)));
++    osyr_on_title_change(view, NULL, data);
++}
++
++/* Every change that can move the title: the page's title, its address, each step of a load */
++static void
++osyr_watch_view(WebKitWebView *view)
++{
++    g_signal_connect(view, "notify::title", G_CALLBACK(osyr_on_title_change), NULL);
++    g_signal_connect(view, "notify::uri", G_CALLBACK(osyr_on_uri_change), NULL);
++    g_signal_connect(view, "load-changed", G_CALLBACK(osyr_on_load_changed), NULL);
 +}
 +
 +static void
@@ -143,7 +223,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +osyr_ask_address(WebKitWebView *view)
 +{
 +    GApplication *app = g_application_get_default();
-+    const char *uri = view ? webkit_web_view_get_uri(view) : NULL;
++    const char *uri = osyr_view_address(view); /* the page on show's, as the title says it */
 +    gchar **env = g_get_environ();
 +    env = g_environ_setenv(env, "OSYR_WEB_TAB", g_application_get_application_id(app), TRUE);
 +    env = g_environ_setenv(env, "OSYR_WEB_ADDRESS", uri ? uri : "", TRUE);
@@ -162,7 +242,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
  static bool
  capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode, uint32_t state, uint8_t modifiers)
  {
-@@ -1177,6 +1317,12 @@
+@@ -1177,6 +1392,12 @@
          return true;
      }
  
@@ -175,21 +255,20 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
      /* Ctrl+R or F5, reload */
      if ((modifiers == wpe_input_keyboard_modifier_control && unicode == 0x12 && keysym == 0x72) ||
          (modifiers == 0 && unicode == 0 && keysym == XKB_KEY_F5)) {
-@@ -2246,7 +2392,7 @@
+@@ -2246,7 +2467,7 @@
  
          xdg_toplevel_add_listener (win_data.xdg_toplevel,
                                     &xdg_toplevel_listener, NULL);
 -        xdg_toplevel_set_title (win_data.xdg_toplevel, COG_DEFAULT_APPNAME);
-+        xdg_toplevel_set_title (win_data.xdg_toplevel, osyr_is_falken_browser() ? "(no site)" : COG_DEFAULT_APPNAME);
++        xdg_toplevel_set_title (win_data.xdg_toplevel, osyr_is_falken_browser() ? "[no site]" : COG_DEFAULT_APPNAME);
  
          const char *app_id = NULL;
          GApplication *app = g_application_get_default ();
-@@ -2638,6 +2784,9 @@
+@@ -2638,6 +2859,8 @@
  {
      g_signal_connect (view, "show-option-menu", G_CALLBACK (on_show_option_menu), NULL);
      COG_WL_PLATFORM(platform)->web_view = view;
-+    g_signal_connect(view, "notify::title", G_CALLBACK(osyr_on_title_change), NULL);
-+    g_signal_connect(view, "notify::uri", G_CALLBACK(osyr_on_title_change), NULL);
++    osyr_watch_view(view);
 +    osyr_update_title(view);
  }
  

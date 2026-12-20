@@ -344,3 +344,34 @@ option is added.
   certificate list` and `remove` manage them.
 - fixes: A site that asks for a certificate without requiring one now loads (it never did: the browser cancelled
   the page).
+
+## 11. The window's site is the page's own (20 Dec 2026, branch `title-fix`)
+
+The owner, on v0.67.0, saw "gmail.com | Log in to Contabo": the site part was the address last asked for while the
+page on show (its title, its content, what `browser.read` said, and Ctrl+L) was still another one. The laptop then
+reproduced it with two local servers (127.0.0.1:8801 and localhost:8802): open A, follow 1, back, follow 2 left
+"localhost | Page A" with `browser.read` on A, and it stayed one step behind afterwards.
+
+- **Cause.** 0002 built the site from `webkit_web_view_get_uri()`, WebKit's "active" address: the address asked for
+  from the moment a load starts (before any answer), the provisional one while it is on its way, and it stays there
+  when the load does not commit. The page's title and content are the committed page's. On this server (no GPU, no
+  WebKit sandbox) a load that is still on its way shows the mismatch for its duration ("[127.0.0.2] P20 at
+  localhost" for 3 s with an 8 s answer); on the laptop the loads after a cross-site back did not commit in time,
+  so it stayed. Why they did not commit there is not established here (it needs the GPU and the sandbox: see the
+  09:28 engine errors); the title no longer depends on it.
+- **Fix (0002, carried into 0003).** The site comes from the address at `WEBKIT_LOAD_COMMITTED` of each view;
+  `notify::uri` without a load is taken only within the same origin (`osyr_address_after`, compiled apart in
+  `tests/data/cog_title_test.c`). `load-changed`, `notify::uri`, `notify::title` and each change of the view on show
+  update the title; Ctrl+L gets the same committed address. Format `[<site>] <title>` (`[site (not secure)]` for
+  http; brackets never pass from a page's title), "[no site]", "[<opener's site>, blank page]". Nothing the model
+  reads changes: `osyr app type` refuses Falken windows before reading their title, and no tool lists browser window
+  titles.
+- **Tests.** `tests/browser_cases.py` (the format, the bracket, the committed-address rule); vm check
+  `ONLY=browser-title` (the laptop's sequence across 127.0.0.1 and localhost, a redirect, a target=_blank link, an
+  answer from another site that comes late, a tab closed by number) and the title checks of `falken-browser` and
+  `browser-popup` in the new format. On this server with the image's cog, every step of the sequence agreed except
+  the late answer (the old title named the site on its way); with the fixed cog all agree.
+
+**Changelog draft** (under `### fixes`): Fix: the browser's window could name one site while showing another page
+(the address last asked for, with the page before still on show). The title now says the site of the page you see,
+in brackets before its title, like "[claude.ai] Sign in", and Ctrl+L shows the same address. (Needs cog rebuilt.)

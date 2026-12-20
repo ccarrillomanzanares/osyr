@@ -1098,16 +1098,24 @@ without a terminal or with `--json`, as every assistant command is (`USER_ONLY`)
 opens by hand in the window are not recorded yet, and whoever has the unlocked session can read both files.
 
 The browser's window title and address prompt (19 Dec 2026). The window's title (the title bar and the tab bar, drawn
-by the compositor) is built by cog's patch from the view's real address and its title: `<site> | <title>`, the site
-**first**. The site is the host of the engine's own URI (http and https only); a host longer than 40 characters is
-cut from the **left** ("…" and its last 39, so the registrable end stays); a host with unusual characters shows `?`;
-an IDN shows as punycode; a plain http address says "(not secure)" right after the site. The page's title is
-normalised (NFKC) and reduced to letters, digits, spaces and `. , : ; ! ? ' " ( ) - _ / &` (any other character,
-`|`, dashes, box drawing and direction marks included, becomes a space), and cut to 60 characters; so the part a
-page writes always comes after the real site and cannot imitate the separator. A view with no web address (about:,
-blob:, data:, none) says "(no site)", a popup with none "<opener's site> (blank page)". Ctrl+L starts
+by the compositor) is built by cog's patch from the address of the page the view has **committed** and its title:
+`[<site>] <title>`, the site **first, in brackets**. The site is the host of that address (http and https only); a
+host longer than 40 characters is cut from the **left** ("…" and its last 39, so the registrable end stays); a host
+with unusual characters shows `?`; an IDN shows as punycode; a plain http address says "(not secure)" inside the
+brackets. The page's title is normalised (NFKC) and reduced to letters, digits, spaces and `. , : ; ! ? ' " ( ) - _ /
+&` (any other character, brackets, `|`, dashes, box drawing and direction marks included, becomes a space), and cut
+to 60 characters; so the part a page writes always comes after the real site and cannot open or close a site of its
+own. The site changes only when a load **commits** (20 Dec 2026: on v0.67.0 the title read the engine's "active"
+address, `webkit_web_view_get_uri()`, which is the address asked for from the moment a load starts and stays there
+when that load does not commit, while the page on show, its title and its content are still the one before; the
+owner saw "gmail.com | Log in to Contabo"). A change of address without a load (pushState, a fragment) is taken only
+within the same origin; every change of the title, of the address, each step of a load and each change of the view
+on show updates the title. While a page from another site is on its way, the window names the page still on show.
+A view with no web address (about:, blob:, data:, none) says "[no site]", a popup with none "[<opener's site>, blank
+page]". Ctrl+L starts
 `osyr-web-prompt`, whose bar (a layer-shell surface of wmenu, above the page) has the site as its label ("(not
-secure)" for http, NOT A WEB PAGE for other schemes); the whole address, given by cog in the prompt's environment,
+secure)" for http, NOT A WEB PAGE for other schemes); the whole address (the same committed one), given by cog in the
+prompt's environment,
 is wmenu's first item, on its **standard input**: never on a command line, where any process could read it in
 `/proc/*/cmdline`. Non-printing and non-ASCII characters show as `?`. The prompt writes the tab list with a temporary
 file of a random name made with `O_EXCL`, as the application does (the application takes no lock: the last writer

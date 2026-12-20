@@ -592,10 +592,20 @@ def cog_title_patch(patch_path):
     check("only windows of the Falken browser (application id falken-browser.*) change: title, Ctrl+L",
           'g_str_has_prefix(id, "falken-browser.")' in code
           and "keysym == XKB_KEY_l && osyr_is_falken_browser()" in code
-          and "osyr_is_falken_browser() ? \"(no site)\" : COG_DEFAULT_APPNAME" in code)
+          and "osyr_is_falken_browser() ? \"[no site]\" : COG_DEFAULT_APPNAME" in code)
     check("the title and the address come from the view (the engine), and the title is set on both changes",
           "webkit_web_view_get_uri(view)" in code and "webkit_web_view_get_title(view)" in code
           and '"notify::title"' in code and '"notify::uri"' in code and "xdg_toplevel_set_title(win_data.xdg_toplevel, title)" in code)
+    # (19 Dec 2026, the owner's laptop: "gmail.com | Log in to Contabo": the site was the address asked for, the page
+    # still the old one. webkit_web_view_get_uri() is the address asked for from the start of a load)
+    wt = code[code.index("osyr_window_title(const char *uri"):code.index("static bool\nosyr_same_origin")]
+    check("the site is the address of the page the view has committed: taken when a load commits, an address change "
+          "with no load only within the same origin; the title and Ctrl+L read it; every load step updates the title",
+          "webkit_web_view_get_uri" not in wt and "event == WEBKIT_LOAD_COMMITTED" in code
+          and '"load-changed", G_CALLBACK(osyr_on_load_changed)' in code
+          and "osyr_window_title(osyr_view_address(view), webkit_web_view_get_title(view))" in code
+          and "const char *uri = osyr_view_address(view);" in code
+          and "osyr_same_origin(committed, uri) ? uri : committed" in code)
     check("a prompt that does not start or fails is said in the engine log (its stderr is cog's)",
           "G_SPAWN_STDERR_TO_DEV_NULL" not in code and "did not start: %s" in code
           and "the address prompt ended with wait status" in code)
@@ -615,7 +625,7 @@ def cog_title_patch(patch_path):
         print("(no C compiler or GLib here: the window title code is not compiled)")
         return
     i = code.index("/*\n * OSYR: the Falken browser's window shows")
-    j = code.index("static void\nosyr_update_title")
+    j = code.index("static const char *\nosyr_view_address")
     with tempfile.TemporaryDirectory() as t:
         with open(os.path.join(t, "title_code.inc"), "w") as fh:
             fh.write(code[i:j])
@@ -632,20 +642,31 @@ def cog_title_patch(patch_path):
                  ("about:blank", ""), ("file:///etc/passwd", "x"), ("", ""), ("https://a.example/", ""),
                  ("https://a.example/", "x" * 200), ("https://caf\u00e9.example/", "t"), ("https://a.example/", "a\x07b"),
                  ("https://" + "s" * 50 + ".example.com/", "t"), ("https://a.example/", "\uff50\uff41\uff59\uff0f\u00e9 \u2502 bank.com"),
-                 ("data:text/html,x", "x"), ("https://a.example/", "Caf\u00e9 & cr\u00e8me: 50% <off>")]
-        out = subprocess.run(["./tt"], cwd=t, input="".join(f"{u}\t{ti}\n" if ti or u else "\n" for u, ti in pages),
+                 ("data:text/html,x", "x"), ("https://a.example/", "Caf\u00e9 & cr\u00e8me: 50% <off>"),
+                 ("https://a.example/", "[bank.com] Sign in")]
+        events = [("", "C", "https://a.example/x"), ("https://a.example/x", "U", "https://b.example/"),
+                  ("https://a.example/x", "U", "https://a.example/y#z"), ("https://a.example/x", "U", "http://a.example/x"),
+                  ("https://a.example/x", "U", "https://a.example:444/x"), ("https://a.example/x", "C", "https://b.example/"),
+                  ("", "U", "https://b.example/")]
+        out = subprocess.run(["./tt"], cwd=t, input="".join(f"{u}\t{ti}\n" if ti or u else "\n" for u, ti in pages)
+                             + "".join(f"@\t{c}\t{e}\t{u}\n" for c, e, u in events),
                              capture_output=True, text=True, timeout=30).stdout.split("\n")
-        want = ["claude.ai | Sign in",
-                "example.org (not secure) | Hi paypal.com x",
-                "good.org | gnp.exe", "xn--pypal-4ve.com | A B",
-                "(no site)", "(no site)", "(no site)", "a.example",
-                "a.example | " + "x" * 60, "xn--caf-dma.example | t", "a.example | a b",
-                "\u2026" + ("s" * 50 + ".example.com")[-39:] + " | t", "a.example | pay/\u00e9 bank.com",
-                "(no site)", "a.example | Caf\u00e9 & cr\u00e8me: 50 off"]
-        check("the title: the real site first (a long one cut from the left), (not secure) for http, then the page's "
-              "title normalised and reduced to letters, digits and plain punctuation, cut to 60; no site says so: a "
-              "page cannot write the separator, a dash, a direction mark or a site in front", out[:len(want)] == want,
-              [(a, b) for a, b in zip(out, want) if a != b])
+        want = ["[claude.ai] Sign in",
+                "[example.org (not secure)] Hi paypal.com x",
+                "[good.org] gnp.exe", "[xn--pypal-4ve.com] A B",
+                "[no site]", "[no site]", "[no site]", "[a.example]",
+                "[a.example] " + "x" * 60, "[xn--caf-dma.example] t", "[a.example] a b",
+                "[\u2026" + ("s" * 50 + ".example.com")[-39:] + "] t", "[a.example] pay/\u00e9 bank.com",
+                "[no site]", "[a.example] Caf\u00e9 & cr\u00e8me: 50 off", "[a.example] bank.com Sign in"]
+        check("the title: the real site first, in brackets (a long one cut from the left), (not secure) inside them for "
+              "http, then the page's title normalised and reduced to letters, digits and plain punctuation, cut to 60; "
+              "no site says so: a page cannot write a bracket, a dash, a direction mark or a site in front",
+              out[:len(want)] == want, [(a, b) for a, b in zip(out, want) if a != b])
+        want_ev = ["https://a.example/x", "https://a.example/x", "https://a.example/y#z", "https://a.example/x",
+                   "https://a.example/x", "https://b.example/", "(none)"]
+        got_ev = out[len(want):len(want) + len(want_ev)]
+        check("the address the window names moves to another site only when a load commits there (an address asked "
+              "for, or on its way, never names the window)", got_ev == want_ev, list(zip(got_ev, want_ev)))
 
 
 def cog_popup_patch(patch_path):
@@ -704,7 +725,7 @@ def cog_popup_patch(patch_path):
     check("a plain buffer while a view comes on show; back to the view shown last; DOM fullscreen only for the view "
           "on show; a blank popup says its opener's site", "attach_blank_buffer(slot);" in added
           and "s_views[j]->shown_seq > below->shown_seq" in added and "if (slot && slot != s_view_on_show)" in added
-          and '"%s (blank page)"' in added)
+          and '"[%s, blank page]"' in added)
 
 
 def on_show_choice():
