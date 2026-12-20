@@ -3,7 +3,7 @@ id: guards
 title: Guardes: què pot executar l'assistent i les preguntes que fa
 short: Guardes i preguntes
 summary: El codi fix entre el model i el sistema: el classificador del shell, els llocs protegits, la pregunta sí/sempre/no, les ordres d'administrador i el camí de tornada de les eines de fitxers.
-commit: 84baa8c5
+commit: 01481903
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -77,7 +77,7 @@ els noms que enviaria a la xarxa que la persona no ha escrit (`sends`).
    se separen (`strip_wrappers`; `sudo` posa `root`; una assignació diferent d'un ajust d'idioma o de terminal fa que l'
    ordre pregunti). Després una cadena llarga de comprovacions, entre les quals: editors i altres
    programes que necessiten un teclat; shells amb `-c` (es classifica l'ordre de dins); ordres de persones i de sincronització,
-   `osyr-diag`, la barra de pestanyes i les pestanyes fixades del navegador (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]) i la càmera i la pantalla compartida de la trucada (`USER_ONLY`); `osyr` mateix (passa per l'eina
+   `osyr-diag`, la barra de pestanyes i les pestanyes fixades del navegador (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]), el selector de fitxers del navegador (`osyr-file-pick`, [[falken-apps#basics]]) i la càmera i la pantalla compartida de la trucada (`USER_ONLY`); `osyr` mateix (passa per l'eina
    `osyr`); gestors de paquets (OSYR no té `apt`; la pista diu que facis servir `/update` i la caixa, [[the-box]]); el
    porta-retalls i la pantalla (cadascun té la seva pròpia eina); discos, arrencada i `cryptsetup`; `kill`; `systemctl`; bits [[glossary#setuid|setuid]];
    arxius, impressió, escaneig, formularis PDF i obrir un fitxer (redirigits a les eines `osyr`).

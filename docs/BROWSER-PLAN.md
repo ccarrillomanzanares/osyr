@@ -468,7 +468,7 @@ the model reads changed (tools, parameters, descriptions, result keys and texts,
   above never says the site on its way). All also run on the server against the image's engine with the new
   application, link and cog.
 
-## 14. The browser's own tab bar (20 Dec 2026, branch `browser-tabbar`, phases 1 to 3)
+## 14. The browser's own tab bar (20 Dec 2026, branch `browser-tabbar`, phases 1 to 4)
 
 sway's tabbed layout gave the tabs the window titles only, split by hand once on the owner's laptop, and could not
 say which view is a popup. Phase 1 of the design (one window on show, a bar of our own) is built; nothing the model
@@ -698,3 +698,201 @@ or the person's network.
 - **Limits.** The decoder runs with the person's account inside bubblewrap's namespaces, not under a seccomp filter;
   `fetch` itself (TLS and HTTP parsing in Python) runs with only its rlimits and the empty environment. The site
   sees the laptop's address once more (outside the engine: no cookie, so it cannot tie it to an account by them).
+
+### 14.11 A new tab by hand (21 Dec 2026)
+
+The person had no way to open a new tab themselves: Super+O and Ctrl+L open in the current tab. Now three ways open
+the same address prompt (osyr-web-prompt, wmenu in the person's look) **empty**, and what is typed opens in a **new
+tab**; Esc opens nothing. Nothing the model reads changed (the sealed base: the same two deliberate differences).
+
+- **Super+T** (sway; the key was free) runs `osyr-web-prompt --new-tab` from anywhere.
+- **Ctrl+T** in a browser window: cog's patch **0006** (after 0005), in the Falken browser's windows only, from the
+  platform's own key handler (the compositor's key events: a page cannot send it), starts `osyr-web-prompt
+  --new-tab` with fixed words (no shell) and **without** the window's `OSYR_WEB_TAB` and `OSYR_WEB_ADDRESS`, so
+  nothing of the window is offered. Ctrl+T was not one of cog's keys.
+- **The "+" button** of the tab bar: drawn by the bar (a frame and a cross of two lines, not a letter), 28 px, right
+  after the last tab drawn, or at the end after "+N" when the bar is crowded. Its room is kept by the layout
+  (`tb_layout` takes `new_w` off the width before placing any tab), so no tab, however many or however long its
+  title, covers or moves it; a tab's text is drawn inside its own tile and cannot imitate it in that place. A left
+  click runs `/usr/bin/osyr-web-prompt --new-tab` (posix_spawn, fixed words); other buttons do nothing. The bar
+  still takes no keyboard (layer shell, no keyboard interactivity); the prompt takes it, as for Super+O.
+- **The prompt.** `--new-tab` is its only option (anything else on its command line: usage, exit 2, nothing
+  opened); in that mode it ignores the window's id and address, labels itself "New tab   Open or search:", offers
+  no item, and runs `osyr browser open "--target=<typed>" --new-tab --json`: the same address handling as Ctrl+L
+  and Super+O (no shell; a text starting with `-` is the text, never an option). The new tab is started by the
+  application under `tabs.lock`, as the assistant's `--new-tab`; the tab on show before stays open. The assistant
+  cannot fill the prompt: it only ever opens empty, and it is the person who types.
+- **Tests.** `make test` (the layout keeps the button's room; after the last tab, at the end when crowded);
+  `tests/browser_cases.py` (the prompt's new-tab mode with a stand-in menu: empty, the new-tab open, `-` text, Esc,
+  refused arguments; Super+T bound once; patch 0006's code); `tests/tabbar_headless.py` (the button drawn inside
+  the bar with a 3000-letter title on another tab, a left click starts the prompt with `--new-tab`, right and
+  middle clicks nothing); vm checks `[browser-bar]` `bar-plus-button-prompt-esc`, `bar-ctrl-t-new-tab`,
+  `bar-super-t-prompt-esc` (the real cog, wmenu and keys).
+
+### 14.12 Sleeping tabs (21 Dec 2026)
+
+On the 7 GB laptop, 7 tabs and the 2 GB model filled 3.3 of 3.45 GB of zram swap: a light tab takes 160 to 300 MB,
+a heavy one about 600 MB. Now, when memory runs short, the tab that has gone longest without being on show is
+**put to sleep**: its engine (cog) is ended, its slot stays in the bar, dimmed and marked "asleep", with its committed
+address and title, and selecting it loads it again (the slot's `load`, as a tab not loaded). One tab at a time, until
+memory is no longer short. Pinned tabs can sleep too. Nothing the model reads changed (the sealed base: the same two
+deliberate differences).
+
+- **When memory is short** (`package/falken-tabbar/src/mem.c`, pure functions tested by `test_mem.c`): the bar reads
+  `/proc/meminfo` and `/proc/pressure/memory` every 5 s (no root; the image's kernel has `CONFIG_PSI=y`, on by
+  default; without PSI the memory figures alone decide). **Short** when PSI "some" avg10 ≥ 10 % (tasks waited for
+  memory a tenth of the last 10 s), or MemAvailable < 10 % of MemTotal with no swap or less than 25 % of it free, or
+  swap (≥ 256 MB) less than 10 % free with MemAvailable < 20 %. It stays short until **all** of: PSI < 5 %,
+  MemAvailable ≥ 15 %, and no swap, 20 % of it free or MemAvailable ≥ 25 % (hysteresis: no sleeping and waking at
+  one edge). Why these: zram makes swap cheap, so swap alone is no sign (a full swap with 20 % of memory available is
+  the model's own pages, not a shortage); the laptop of the 21 December report (about 13 % available, 4 % of swap
+  free) is short by the third rule; PSI is the kernel's own measure of tasks waiting, so a sudden pressure counts
+  even with figures that look fine. **At most one sleep in 30 s**; none within 3 s of a tab switch, or while one of
+  the bar's own steps is held back or a sleep is running; when `falken-tabs` finds no tab that may sleep it is asked
+  again only after 2 minutes; a sleep that freed less than 64 MB (memory available plus swap free, 30 s later) stops
+  them for 10 minutes and says so in the log. No new daemon and no busy polling: the bar's own loop, which already
+  wakes every second.
+- **Which tab** (`falken-tabs sleep --auto`, `browser_strip.py`, under the application's `tabs.lock`): among the open
+  tabs, the one whose last moment on show is the oldest (the bar writes `$XDG_RUNTIME_DIR/falken/browser-bar/shown`,
+  `falken-browser-shown 1` and `t<N> <seconds>` lines, when the tab on show changes; a tab never seen on show counts
+  from its engine's start). Never: the tab on show (sway's tree; without it nothing sleeps); a tab on show in the last
+  **5 minutes** (or started in them); the assistant's current tab; a window not on workspace 2 or in the scratchpad
+  (the person moved it); a tab whose cog file cannot be read or names another pid (nothing is known); a tab with no
+  web address to load again; while the history is paused, a tab not pinned (its slot would not be kept); and any tab
+  whose cog says **keep** (below). Exit 4 when none may sleep, with the count of each reason in the log.
+- **What keeps a tab awake: cog's `keep` line** (patch 0005, in the bar's file `t<N>`, only when one is true, words in
+  this order): `audio`: a view of the tab plays sound (`webkit_web_view_is_playing_audio`, watched through
+  `notify::is-playing-audio`); `typed`: the person pressed a key that types (a character, Ctrl+V, Backspace, Delete,
+  Enter) in the view on show, from the platform's key handler (the compositor's events: a page cannot fake it), until
+  that view's next committed load; `popup`: a page's window (a sign-in popup) is open; `cert`: the tab holds a yes to
+  a site's request for the person's digital certificate (0004 keeps it in this process only; patch **0007** marks the
+  application while that table is not empty and clears it when the vault locked). A download needs no word: OSYR's
+  downloads run in their own session (`browser_download.py`), not in cog's process group, and cog has none of its
+  own.
+- **The sleep itself**: the engine's pid recorded in `tabs.json`, checked as this user's cog (`alive`), ended by its
+  process group (`end_engine`, TERM then KILL), the tab taken out of `tabs.json`, its bar file removed, the slot
+  marked `"asleep": true` (kept only while it has no tab; a load or a new session clears it). The bar's copy says it
+  in the slot's flags (`1` pinned, `2` asleep, only for a tab not loaded), and the bar draws "asleep" where it drew
+  "not loaded". Log line: `sleep: slot <id> (t<N>) asleep, memory short: <s> s since on show; memory available <MB> MB,
+  swap free <MB> MB, pressure <x> %; kept awake: <reason> <count>, ...` (or `by hand`): never an address or a title.
+- **What is lost** (everything that lived only in that cog process): the scroll position and form fields not
+  sent (a tab with work not sent is kept awake: a key typed, and since the review of 0008 to 0010 also a box ticked,
+  a choice made, a slider moved or text typed in any frame, a trusted `input` or `change` event the web extension
+  tells cog once per document as `osyr-form-touched`, a file given to the page, a field the assistant wrote or the
+  vault filled; all "typed" until the tab's next page), `sessionStorage`, a page reached by POST (a form's result
+  page comes back as a GET of its address: the form is not sent again, and the page may show something else or an
+  error), the back and forward history of the tab, session cookies (each tab is its own cog process with the shared
+  `cookies.sqlite`: persistent cookies stay, a session cookie goes, so a site may ask to sign in again), a page's
+  running scripts and connections. The certificate yes is never lost by sleep (kept awake). help.md says it plainly.
+- **The person**: `falken-tabs sleep off|on|status` (remembered in `~/.config/falken/browser-sleep.conf`, read by the
+  bar and by `falken-tabs`; on by default). By hand: the **right button held** on a tab (600 ms or more; a shorter one
+  pins or unpins, now at the release) runs `falken-tabs sleep --tab <N>`: any open tab but the one on show, even one
+  playing sound or using a certificate (the person chose it; nothing of theirs is lost), but never one whose keep
+  line says `typed` or `popup` (work not sent, a page's own window): refused with a notice that says why
+  (`KEPT_AWAKE`). No key: none needed. Not known to cog: a form being sent or a file being uploaded right now (WebKit
+  tells nothing of a request in flight); a form sent by a key or a click ends in a new page, and the "typed" mark
+  lasts until that page commits.
+- **The assistant**: its list of tabs is the running engines' (`tabs.json`), so a sleeping tab is no longer a tab
+  for it and the numbering ("the second tab") counts only the others. Auto never puts its current tab to sleep; if
+  the person does (by hand), its current tab becomes the tab on show, and its next numbered action (item, fill,
+  press) gets the existing refusal "The page changed: browser.read numbers them again." (`NO_SUCH_ITEM`): it never
+  acts on a page it has not read.
+- **Security**: the bar only asks; `falken-tabs` chooses and ends the engine under the application's lock, by the pid
+  it recorded and verified, never by name or pattern. Its inputs are the kernel's figures and files the bar already
+  checks (cog's file, the strip, the shown file: this user's regular files, never through a link, every line of its
+  shape or left out). A page cannot make **another** tab sleep by its own choice: it cannot write those files or
+  name a tab. It can use memory, as any program can, and so bring the next sleep closer (the oldest tab, by the
+  rules, never one kept awake); the 30 s gap and the 10-minute stop after a vain sleep bound the churn. A page can
+  keep **itself** awake by what a real page does: playing sound (even silence) or keeping a sign-in window open;
+  accepted, since telling a real player from a fake one is not possible from outside.
+- **What only a real laptop shows**: whether the thresholds sleep tabs early enough before the model slows, how much
+  a sleep frees with zram (compressed pages), and whether the 5-minute and 30-second figures feel right. The bar's
+  log has every decision with its figures for that.
+- **Tests.** `make test` (`test_mem.c`: the readers, each rule, hysteresis, the gap, the off switch, a busy moment, a
+  vain sleep, none found; `test_text.c`: the keep line, of its shape or the file not valid; `test_strip.c`: the
+  flags, asleep only when not loaded); `tests/browser_strip_cases.py` (the order, every exemption, the switch, by
+  hand, loading again, the assistant's list and its refused numbered action, the log's words, hostile keep lines
+  and shown files, the arguments); `tests/browser_cases.py` (0005's keep code, 0007, 0005's writer read by the bar's
+  parser); `tests/tabbar_headless.py` (the shown file, made-up short memory reaches falken-tabs, the right button held,
+  the asleep tab loaded by a click); vm checks `[browser-bar]` `bar-sleep-default-on`, `bar-sleep-switch`,
+  `bar-keep-typed`, `bar-keep-typed-ends-at-load`, `bar-sleep-by-hand`, `bar-sleep-refuses-on-show`,
+  `bar-sleep-load-again` (the real cog).
+
+## 15. Selecting, the clipboard and sending files (21 Dec 2026, branch `cog-basics`)
+
+Three basics did not work on the owner's laptop: text could not be selected with the mouse, copy and paste with
+the rest of the desktop did nothing, and a page's "choose a file" button did nothing. Each had one cause in cog
+0.18.5 with WPE WebKit 2.50.5 (FDO backend); three cog patches and the web extension fix them.
+
+- **Selection** (patch **0008**). cog makes a button 1, 2 or 3 and then compared that number with `BTN_LEFT`
+  (0x110): no pointer event ever said a button was held, so WebKit never saw a drag. Now the held buttons are in
+  each event's modifiers, with the keyboard's (Shift+click extends a selection). Double and triple click were
+  counted by WebKit already. Found too: cog ignored where the pointer entered a window, so a window that appears
+  under a pointer that has not moved (another tab) took its first click at the last motion's place; now it takes the
+  enter's. Ctrl+A on a page and Ctrl+C on a page's text: WPE WebKit runs those keys only where the focus can be
+  edited (`WebEditorClientWPE`); after them cog asks the web extension (`osyr-key-command`) and runs the engine's
+  own Select All or Copy when the focus is not a field and the page did not take the key (preventDefault, as a web
+  terminal does for Ctrl+C). Shift with the arrows selects inside fields (WebKit); on a page's text there is no
+  caret to move, as in other browsers without caret browsing.
+- **The clipboard** (patch **0009**). WPE's clipboard is libwpe's pasteboard, a table inside cog's process that the
+  FDO backend never connects to Wayland; WebKit 2.50 pastes only plain text from it (read as Latin-1) and never an
+  image or a file. cog now binds `wl_data_device_manager` on its own connection.
+  *Paste*: on the person's Ctrl+V, Ctrl+Shift+V or Shift+Insert in the tab on show (the compositor's key events),
+  cog reads the desktop's selection (text as UTF-8 up to 4 MiB within a second, else `image/png` up to 16 MiB within
+  3 seconds, its signature checked) and sends it to the web extension as a user message; the extension gives the
+  focused element a `paste` event carrying it (a DataTransfer: the text, or the picture as `pasted-image.png`, a
+  File) and types the text the page did not take (`insertText`). The key does not reach the page. The extension's
+  isolated world is set up in every frame of the page, of any site; the paste goes to the frame whose document has
+  the focus and whose focused element is no frame (none: nothing is pasted, said in the log). One paste at a time:
+  the key's repeats and a press while the last paste is on its way are dropped (reading a slow program's clipboard
+  holds cog's loop up to 1 s, 3 s for a picture). The review of 20 Dec 2026 removed the earlier way for a frame of
+  another site (the engine pasting Latin-1 text from the pasteboard for 2 seconds): the pasteboard never holds the
+  desktop's clipboard now. It also found the tab's own copy pasted back as a C string from bytes with no nul after
+  them (a read past their end): now a string of exactly their length.
+  *Copy*: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert or a mouse button in the
+  view; what the page writes into it in the next second (its copy, a button's Clipboard API `writeText` or
+  `execCommand('copy')`) becomes the desktop's selection (`text/plain;charset=utf-8`, `text/plain`, `UTF8_STRING`,
+  `TEXT`, `STRING`, and `text/html` when the page gave it), the pasteboard emptied again; cog serves it without
+  blocking (a program that asks and never reads is given up after 10 seconds, its pipe closed) and pastes its own
+  copy back without asking the compositor.
+  *Not done*: a page's `navigator.clipboard.readText()` gets nothing (WPE's legacy API denies it, and the pasteboard
+  is empty: a page reads the clipboard only from the person's paste); copying an image out of a page (WebKit 2.50's
+  libwpe pasteboard writes no image); the paste event the extension makes is not `isTrusted` (a site that checks it
+  ignores the paste: none known). The smallest WebKit changes that would remove the workarounds:
+  `PlatformPasteboardLibWPE::readString` decoding UTF-8 (`String::fromUTF8` instead of the Latin-1 constructor), and
+  `PasteboardLibWPE` implementing `read(PasteboardFileReader&)` and `read(PasteboardWebContentReader&)` for
+  `image/png` with binary data in libwpe's pasteboard.
+- **Sending files** (patch **0010**, `osyr-file-pick`). cog never answered WebKit's `run-file-chooser`. Now it
+  starts `osyr-file-pick` for the tab on show, one at a time, with `--multiple` and `--accept <types>` (the page's
+  MIME types when made of plain characters). The picker is a wmenu list in the person's look (`osyr-menu`): the home,
+  with Downloads, Documents, Pictures/Screenshots and Pictures first, and the person's USB disks; type to filter;
+  folders as `name/`, `../` back up; the page's types first (a hint, not a filter); each file confirmed with its full
+  path ("Send this file to the page"); with `--multiple` chosen files are marked `* `, the others two spaces (a name
+  never starts with a space, so a file named like a mark or like the send line is only that file) and "Send the N
+  chosen files" ends; Esc sends nothing. Never offered: names starting with a dot (and anything under such a folder), what zones.py
+  `hidden()` names, a link whose target is not offered, names with control characters. It prints the confirmed
+  paths nul-ended; cog takes only absolute paths of regular files, at most 100, or cancels. The shell refuses
+  `osyr-file-pick` to the assistant (USER_ONLY), named anywhere in the line (`python3 /usr/bin/osyr-file-pick`,
+  `swaymsg exec`, `sh -c`, a glob).
+- **Logs** (cog's stderr, `browser-engine.err`, fixed words): `Clipboard: text pasted into the page`, `... an image
+  pasted into the page`, `... text copied from the page`, `... nothing to paste`, `... text not pasted: <why>` (too
+  big, not UTF-8, not given in time), `... not pasted: no place in the page has the focus`, `Files: the picker
+  opened for the page`, `Files: <N>
+  chosen by the person, given to the page`, `Files: the person chose none`, `Files: the picker's answer was not
+  taken`. Never clipboard content, a file name or a path.
+- **Security**: docs/SECURITY.md, "The browser's clipboard, selection and file chooser".
+- **Tests.** `tests/cog_basics_engine.py` (the real patched cog and web extension on a headless sway in bubblewrap,
+  with a virtual pointer, wtype, wl-copy and wl-paste: drag, double and triple click, Shift+click, Ctrl+A, Ctrl+C on
+  a page's text, paste in and copy out (UTF-8), a button's writeText and execCommand copy, a PNG pasted as a file, a
+  page polling `readText()` while a `--sensitive` secret is on the clipboard, the tab's own copy pasted back exactly
+  (its bytes followed by poisoned ones in that build), Ctrl+V held down pasting once, a frame of another site (any
+  text), a box ticked and a file given keeping the tab awake, a script's
+  `click()` on a file button opening nothing, one file and two through the real picker with a stand-in menu, read by
+  the page and sent by its form, Esc, the logs' words); `tests/browser_cases.py` (the patches' rules, the picker with
+  a stand-in menu over a made-up home: the order, hidden and dot places, links, typed paths, Back, Esc, several
+  files, the types first, names that look like a mark or the send line); `tests/shellguard_cases.py`
+  (osyr-file-pick refused by any road); `tests/browser_strip_cases.py` (the hand sleep refusing a tab typed into or
+  with a page's window). vm checks `[browser-bar]`
+  `basics-select-drag`, `basics-clipboard-in-out`, `basics-file-chooser` (the image, with WebKit's sandbox on).
+- **What only a real laptop shows**: a real touchpad's drag and double tap, the person's own clipboard programs
+  (foot, the vault's copy), a screenshot pasted into Telegram Web or a mail, and the picker's feel.

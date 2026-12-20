@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Qué ocurre cuando escribes tu contraseña en la pantalla de entrada
 summary: Paso a paso, de la lista de nombres a tu escritorio: osyr-getty, greetd, la pantalla dibujada en una terminal, las comprobaciones de PAM, la clave de tu carpeta personal que va al kernel, y osyr-session arrancando sway.
-commit: 84baa8c5
+commit: 8f79fb67
 ---
 
 Este recorrido es el inicio de sesión de cada día en un OSYR **instalado**: el ordenador ha arrancado, el volumen cifrado de `/home`

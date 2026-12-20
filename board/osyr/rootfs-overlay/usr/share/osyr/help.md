@@ -690,6 +690,21 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   (it opens in the browser's current tab). Ctrl+W closes the tab, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom. A page that
   cannot open shows a notice. Super+1 goes back to the chat. What you do by hand is seen by the assistant at its next
   read: it always reads the page now on show.
+- **Selecting, copying and pasting.** Drag with the mouse to select text, double click for a word, triple click
+  for a paragraph, Shift+click to extend a selection, Ctrl+A for everything; in a field, Shift with the arrows
+  selects from the keyboard. Ctrl+C (or Ctrl+X in a field) copies to the clipboard you use everywhere else, so you can paste it in
+  the terminal or any program, and a site's "copy" button works too. Ctrl+V (or Shift+Insert) pastes what you copied
+  anywhere: text, or a picture such as a screenshot, which a site that takes pictures (a chat, a mail) receives as an
+  image. A page gets your clipboard only when you paste into it, never by itself, so a password copied from the
+  password vault stays out of reach of the pages until you paste it. A page can put text on the clipboard only when
+  you click or press a key in it.
+- **Sending a file to a site.** A site's "choose a file" or "attach" button opens a list in the look of the
+  launcher: it starts in your folder with Downloads, Documents and Pictures/Screenshots first; type to filter, Enter
+  opens a folder ("../" goes back up) or chooses a file, and before anything is sent you see its whole path and say
+  "Send". When the site takes several files, each one you choose is marked with "* " and "Send the N chosen files"
+  ends; Esc sends nothing. Only your folder and your USB disks are shown, never hidden files (names that start with a
+  dot) nor where your passwords and keys are kept. The site gets only the files you chose, never the list of a
+  folder.
 - **Sign-in windows.** A window a site opens when you click, like "Continue with Google", shows on top in the same
   tab, with its own site in the title bar; when it finishes it closes by itself and you are back on the site, signed
   in. While it is up, the page under it is hidden, and the assistant reads and uses the sign-in window. Ctrl+W (or
@@ -702,7 +717,9 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   all, in the order they were opened, each with a coloured square and the first letter of its site, then its site in
   bold (the whole site for the tab on show, its main part for the others) and the page's title in italics. Coloured
   labels drawn by the bar say "not secure" for a plain `http://` page and "Popup" for a sign-in window on show; a
-  page cannot draw them. Click a tab to show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). **Super+Left** and
+  page cannot draw them. Click a tab to show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). To open a
+  new tab, click the **+** after the tabs, press **Ctrl+T** in the browser window or **Super+T** from anywhere: the
+  address bar comes empty, and what you type opens in a new tab (Esc opens nothing). **Super+Left** and
   **Super+Right** go to the tab before and after (at the first and the last tab they move to the next window, as
   anywhere else), and in the browser window **Ctrl+Tab**, **Ctrl+Shift+Tab**, **Ctrl+PgUp**, **Ctrl+PgDn** and
   **Alt+1** to **Alt+9** (the ninth is the last tab) do the same. **Super+Shift+O** shows or hides a second line
@@ -715,9 +732,21 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   list of open tabs keeps their addresses, query included (never what follows a `#`), in your data folder; while
   the browsing history is paused it keeps only the pinned tabs, and clearing the history forgets the others. A
   site's small icon is shown on its tab when the site has one (asked for once a week, without your cookies; not
-  while the history is paused or a proxy is set). The
+  while the history is paused or a proxy is set). When the computer runs short of memory, the browser puts to sleep
+  the tab that has gone longest without being on show, one at a time, until there is enough again: the tab stays in
+  the bar, dimmed and marked "asleep", and loads again (its last address) when you select it. Never the tab on show,
+  one shown in the last 5 minutes, one playing sound, one where you typed, ticked, chose or attached something
+  since it last loaded (or the assistant or the password vault filled a field), one with a sign-in window open, or one where you allowed your digital certificate. A sleeping tab loses what lived only in it: where
+  you were on the page, what a page keeps for the visit (its "session storage", such as a basket on some shops),
+  a page reached by sending a form (it loads its address again without sending the form again, so it may show
+  something else), and session cookies, so some
+  sites may ask you to sign in again (cookies a site keeps stay). Hold the right button on a tab (more than half a
+  second) to put it to sleep yourself; a tab with something you have not sent yet, or with a sign-in window open,
+  stays awake, and a notice says why. It is on by default; the tab bar's own command in a terminal turns it off
+  and on again, remembered (the browser's plan, section 14.12, names it). The
   assistant always acts on the tab on show; "close the second
-  tab" counts the open tabs in the order they were opened (pinned tabs and tabs not loaded do not change it). The
+  tab" counts the open tabs in the order they were opened (pinned tabs, tabs not loaded and tabs asleep do not
+  change it). The
   bar is the browser's, not the page's: what it says comes from the browser, never from what a page draws.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
   microphone. It does not check your spelling as you type, and pages cannot read text aloud. It does show web fonts
@@ -1164,6 +1193,7 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+Enter | open a terminal |
 | Super+D | run a program by name |
 | Super+O | open a web address or search the web in the browser |
+| Super+T | the same in a new browser tab (in the browser window, Ctrl+T or the + after the tabs) |
 | Super+V | pick one of the last 30 texts you copied and put it back on the clipboard |
 | Super+P | fill the sign-in page from your password vault (you press the letter it shows) |
 | Hold Super+Space | talk to the assistant |

@@ -11,6 +11,10 @@ OSYR_CHAT_SESSION; the shell guard refuses falken-tabs and falken-tabbar before 
     falken-tabs load <slot>             starts a tab not loaded (the application's start_tab, under its lock)
     falken-tabs drop <slot>             forgets a tab not loaded (not a pinned one: unpin it first)
     falken-tabs sync                    the bar's: notes the open tabs' addresses and titles
+    falken-tabs sleep --auto [...]      the bar's, when memory is short: puts to sleep the open tab that has gone
+                                        longest without being on show, if one may sleep (exit 4: none may)
+    falken-tabs sleep --tab <N>         puts that tab to sleep (the person's: a right button held on it)
+    falken-tabs sleep on|off|status     sleeping tabs on (the default) or off, remembered
 
 The bar gives a slot with `--check <16 hex>` (FNV-1a of its address): a strip that changed meanwhile is refused.
 
@@ -59,7 +63,9 @@ TITLE_MAX = 120           # characters of a title kept
 BAR_FILE_MAX = 4200       # bytes of cog's file for the bar (the bar's TB_FILE_MAX)
 TAB = re.compile(r"t[1-9][0-9]{0,8}")
 HOST = re.compile(r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\]")
-BAR_FILE = re.compile(rb"falken-browser-bar 1\npid ([1-9][0-9]{0,7})\nview (page|popup)\naddress ([\x21-\x7e]*)\n")
+BAR_FILE = re.compile(rb"falken-browser-bar 1\npid ([1-9][0-9]{0,7})\nview (page|popup)\n"
+                      rb"(?:keep((?: (?:audio|typed|popup|cert))+)\n)?address ([\x21-\x7e]*)\n")
+KEEP_WORDS = ("audio", "typed", "popup", "cert")   # (in cog's order, each once: 0005's "keep" line)
 # In a title, as the bar's tb_clean does: controls (C0, DEL, C1, line and paragraph separators) are spaces;
 # direction marks and overrides, zero-width and other invisible characters are taken out
 CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
@@ -160,6 +166,8 @@ def valid_slot(d, bindings):
     tab = d.get("tab")
     if bindings and isinstance(tab, str) and TAB.fullmatch(tab):
         slot["tab"] = tab
+    elif d.get("asleep") is True:
+        slot["asleep"] = True   # (put to sleep to free memory: its engine ended, the slot kept, 14.12)
     if slot["pin"]:
         if not slot["address"]:
             return None
@@ -322,7 +330,8 @@ def bar_copy(slots):
     for s in slots:
         n = int(s["tab"][1:]) if s.get("tab") else 0
         title = s.get("title", "").replace("\n", " ")
-        lines.append(f"slot {s['id']} {int(s['pin'])} {n} {icon_name(s, keys)} {s['address'] or '-'} {title}\n")
+        flags = int(s["pin"]) | (2 if s.get("asleep") and not n else 0)
+        lines.append(f"slot {s['id']} {flags} {n} {icon_name(s, keys)} {s['address'] or '-'} {title}\n")
     return "".join(lines).encode("utf-8")
 
 
@@ -409,6 +418,7 @@ def restored(slots):
     """A session's start: every slot a tab not loaded; the pinned ones, then the RESTORE_MAX latest others."""
     for s in slots:
         s.pop("tab", None)
+        s.pop("asleep", None)   # (a new session: every tab not loaded is the same)
     return [s for s in slots if s["pin"]][:PINNED_MAX] + [s for s in slots if not s["pin"] and s["address"]][-RESTORE_MAX:]
 
 
@@ -449,10 +459,40 @@ def engine_view(tab, pid):
     with os.fdopen(fd, "rb") as fh:
         st = os.fstat(fh.fileno())
         raw = fh.read(BAR_FILE_MAX + 1) if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() else b""
-    m = BAR_FILE.fullmatch(raw) if len(raw) <= BAR_FILE_MAX else None
+    m = bar_match(raw)
     if not m or int(m.group(1)) != pid:
         return None
-    return m.group(2).decode(), m.group(3).decode("ascii")
+    return m.group(2).decode(), m.group(4).decode("ascii")
+
+
+def bar_match(raw):
+    """cog's file for the bar, matched; None for any other shape (a keep word out of its order or twice too)."""
+    m = BAR_FILE.fullmatch(raw) if len(raw) <= BAR_FILE_MAX else None
+    if m and m.group(3):
+        words = m.group(3).decode().split()
+        if words != [w for w in KEEP_WORDS if w in words]:
+            return None
+    return m
+
+
+def engine_keep(tab, pid):
+    """What keeps tab t<N> awake by cog's file (patch 0005's "keep" words: audio, typed, popup, cert, and "popup"
+    for a page's window on show); None when the file is not there or not this engine's (then nothing is known: the
+    tab is kept awake)."""
+    try:
+        fd = os.open(os.path.join(B.runtime_dir("browser-bar"), tab), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        raw = fh.read(BAR_FILE_MAX + 1) if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() else b""
+    m = bar_match(raw)
+    if not m or int(m.group(1)) != pid:
+        return None
+    words = set(m.group(3).decode().split()) if m.group(3) else set()
+    if m.group(2) == b"popup":
+        words.add("popup")
+    return words
 
 
 def titles(tree, tabs):
@@ -485,7 +525,7 @@ def crashed(tab):
         with os.fdopen(fd, "rb") as fh:
             st = os.fstat(fh.fileno())
             raw = fh.read(BAR_FILE_MAX + 1) if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() else b""
-        m = BAR_FILE.fullmatch(raw) if len(raw) <= BAR_FILE_MAX else None
+        m = bar_match(raw)
         if m and not os.path.exists(f"/proc/{int(m.group(1))}"):
             found = True
         try:
@@ -537,6 +577,7 @@ def sync():
     for s in slots:
         tab = s.get("tab")
         if tab:
+            s.pop("asleep", None)
             if tab in tabs and tab not in bound:
                 bound.add(tab)
                 if not s["pin"]:
@@ -640,15 +681,205 @@ def load_slot(slots, s, tabs):
     if B.engine_gone(tab):
         raise StripError("NOT_STARTED", "The tab did not start (its engine ended at once).")
     s["tab"] = tab
+    s.pop("asleep", None)
     return "Loaded."
 
 
-def run(verb, number=None, tab=None, check=None, slot_id=None):
+# --- Sleeping tabs (docs/BROWSER-PLAN.md 14.12) ----------------------------------------------------------------------
+#
+# When memory runs short (the bar reads the kernel's figures: package/falken-tabbar/src/mem.c) it runs `falken-tabs
+# sleep --auto`, which puts ONE open tab to sleep: its engine ended (by the pid the application recorded, checked as
+# its own cog), its slot kept with its committed address and title, marked asleep; selecting it loads it again. The
+# tab chosen is the one that has gone longest without being on show. Never put to sleep: the tab on show, the
+# assistant's current tab, a tab on show in the last SLEEP_RECENT seconds (or started in them), one whose cog says
+# "keep" (sound playing, the person typed into it since its last load, a page's window open, a certificate yes kept),
+# one whose cog file cannot be read (nothing is known), one not on workspace 2 or in the scratchpad (the person put
+# it elsewhere), one with no web address to load again, and, while the history is paused, one not pinned (its slot
+# would not be kept). The assistant's list of tabs is the running engines': a sleeping tab is not in it.
+
+SLEEP_RECENT = 300        # seconds: a tab on show within them is never put to sleep by itself
+SHOWN_FILE_MAX = 4096     # bytes of the bar's "shown" file read
+SHOWN_LINE = re.compile(rb"t([1-9][0-9]{0,8}) ([1-9][0-9]{0,11})")
+
+
+def sleep_conf_path():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "falken", "browser-sleep.conf")
+
+
+def sleep_on():
+    """Sleeping tabs are on unless the person turned them off ("sleep off", read by the bar too)."""
+    try:
+        fd = os.open(sleep_conf_path(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return True
+    with os.fdopen(fd, "rb") as fh:
+        return fh.read(64) != b"sleep off\n"
+
+
+def set_sleep(on):
+    path = sleep_conf_path()
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    write_whole(path, b"sleep on\n" if on else b"sleep off\n")
+
+
+def shown_times():
+    """{tab: when it was last on show (seconds since 1970)} from the bar's "shown" file (a file of this user's, of
+    its shape; any line of another shape is left out)."""
+    try:
+        fd = os.open(os.path.join(B.runtime_dir("browser-bar"), "shown"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except (OSError, B.BrowserError):
+        return {}
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        raw = fh.read(SHOWN_FILE_MAX + 1) if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() else b""
+    lines = raw.split(b"\n")
+    if len(raw) > SHOWN_FILE_MAX or not lines or lines[0] != b"falken-browser-shown 1":
+        return {}
+    out = {}
+    for line in lines[1:]:
+        m = SHOWN_LINE.fullmatch(line)
+        if m:
+            out["t" + m.group(1).decode()] = int(m.group(2))
+    return out
+
+
+def engine_started(pid):
+    """When a process started, in seconds since 1970, or None."""
+    ticks = B.start_time(pid)
+    try:
+        with open("/proc/stat", "rb") as fh:
+            boot = next(int(line.split()[1]) for line in fh if line.startswith(b"btime "))
+    except (OSError, StopIteration, ValueError, IndexError):
+        return None
+    return None if ticks is None else boot + ticks / os.sysconf("SC_CLK_TCK")
+
+
+def sleep_choice(cands, now):
+    """(the candidate to put to sleep or None, {reason: how many were kept awake by it}). Each candidate: tab,
+    on_show, placed (on workspace 2 or in the scratchpad), current, keep (cog's words, None: unknown), last (when it
+    was last on show or started), address (it has a web address to load again), paused (the history is paused and
+    it is not pinned)."""
+    kept, free = {}, []
+    for c in cands:
+        why = ("on show" if c["on_show"] else "current" if c["current"] else "elsewhere" if not c["placed"]
+               else "unknown" if c["keep"] is None else next((w for w in KEEP_WORDS if w in c["keep"]), None)
+               or ("recent" if now - c["last"] < SLEEP_RECENT else "no address" if not c["address"]
+                   else "paused" if c["paused"] else None))
+        if why:
+            kept[why] = kept.get(why, 0) + 1
+        else:
+            free.append(c)
+    return (min(free, key=lambda c: (c["last"], int(c["tab"][1:]))) if free else None), kept
+
+
+def candidates(slots, tabs):
+    """The open tabs as sleep_choice sees them; None without sway's tree (nothing is put to sleep then)."""
+    tree = B.sway_get("get_tree") if B.sway_ready() else None
+    if not isinstance(tree, dict):
+        return None
+    wins, _ = B.tab_windows(tree, tabs)
+    cur, shown, paused, now = B.load_tabs().get("current"), shown_times(), history_paused(), time.time()
+    out = []
+    for tab, pid in tabs.items():
+        s = next((x for x in slots if x.get("tab") == tab), None)
+        started = engine_started(pid)
+        out.append({"tab": tab, "pid": pid, "slot": s, "on_show": bool(wins.get(tab, {}).get("shown")),
+                    "placed": tab in wins, "current": tab == cur, "keep": engine_keep(tab, pid),
+                    "last": max(shown.get(tab, 0), started if started is not None else now),
+                    "address": bool(web_address(page_address(tab, pid, s) or (s or {}).get("address", ""))),
+                    "paused": paused and not (s and s["pin"])})
+    return out
+
+
+def sleep_tab(slots, tab, pid, on_show=None):
+    """Ends tab t<N>'s engine (the pid the application recorded, checked as its own cog) and keeps its slot, asleep.
+    The caller holds the lock. on_show: the tab on show, the assistant's current one if this one was."""
+    if not B.alive(pid):
+        raise StripError("NO_SUCH_TAB", "That tab is not open.")
+    s = slot_of_tab(slots, tab, {tab: pid})
+    if history_paused() and not s["pin"]:
+        raise StripError("HISTORY_PAUSED", "While the history is paused only a pinned tab can sleep (another one "
+                                           "would not be kept).")
+    address = page_address(tab, pid, s) or s["address"]
+    if not web_address(address):
+        raise StripError("NOT_A_WEB_PAGE", "A tab with no web address cannot sleep: it could not be loaded again.")
+    if not s["pin"]:
+        s["address"] = address
+    B.end_engine(pid)
+    st = B.load_tabs()
+    st["tabs"] = [t for t in st["tabs"] if not (isinstance(t, dict) and t.get("id") == tab)]
+    if st.get("current") == tab:   # (the assistant's next numbered action is refused: it reads the page again)
+        st["current"] = on_show if on_show and on_show != tab else st["tabs"][-1]["id"] if st["tabs"] else None
+    B.save_tabs(st)
+    B.bar_file(tab)
+    s.pop("tab", None)
+    s["asleep"] = True
+    return s
+
+
+def sleep_auto(slots, tabs, figures):
+    """The bar's, memory being short: one tab to sleep, or StripError NONE_TO_SLEEP."""
+    if not sleep_on():
+        raise StripError("NONE_TO_SLEEP", "Sleeping tabs are off.")
+    cands = candidates(slots, tabs)
+    if cands is None:
+        raise StripError("NONE_TO_SLEEP", "No view of the windows (sway): no tab is put to sleep.")
+    c, kept = sleep_choice(cands, time.time())
+    said = ", ".join(f"{k} {v}" for k, v in sorted(kept.items())) or "no other tab"
+    if c is None:
+        log(f"sleep: none may sleep ({said}); {figures}")
+        raise StripError("NONE_TO_SLEEP", "No tab may be put to sleep now.")
+    s = sleep_tab(slots, c["tab"], c["pid"])   # (never the current one: sleep_choice keeps it awake)
+    log(f"sleep: slot {s.get('id', '?')} ({c['tab']}) asleep, memory short: {int(time.time() - c['last'])} s since "
+        f"on show; {figures}; kept awake: {said}")
+    return "Asleep."
+
+
+def sleep_by_hand(slots, tabs, tab):
+    """The person's (a right button held on a tab of the bar): any open tab but the one on show, and but one that
+    keeps work not sent ("typed", "popup": refused with a notice saying why)."""
+    if tab not in tabs:
+        raise StripError("NO_SUCH_TAB", "That tab is not open.")
+    tree = B.sway_get("get_tree") if B.sway_ready() else None
+    if not isinstance(tree, dict):
+        raise StripError("NO_SWAY", "No view of the windows (sway): the tab was not put to sleep.")
+    wins = B.tab_windows(tree, tabs)[0]
+    if wins.get(tab, {}).get("shown"):
+        raise StripError("ON_SHOW", "The tab on show stays awake: show another tab first.")
+    # (what would be lost: a form typed into or chosen in, not sent, or a page's own window open; sound and a
+    # certificate in use are the person's to end, nothing of theirs is lost)
+    keep = engine_keep(tab, tabs[tab]) or set()
+    if "typed" in keep:
+        raise StripError("KEPT_AWAKE", "This tab has something typed or chosen in a page that is not sent yet: "
+                                       "sleeping would lose it. Send it or close the tab.")
+    if "popup" in keep:
+        raise StripError("KEPT_AWAKE", "This tab has a page's own window open: sleeping would lose it. Close that "
+                                       "window first.")
+    s = sleep_tab(slots, tab, tabs[tab], next((t for t, w in wins.items() if w.get("shown")), None))
+    log(f"sleep: slot {s.get('id', '?')} ({tab}) asleep, by hand")
+    return "Asleep."
+
+
+def run(verb, number=None, tab=None, check=None, slot_id=None, mode=None, figures=""):
     """One command, under the application's lock of the tabs. (ok, words)."""
+    if verb == "sleep" and mode in ("on", "off"):
+        set_sleep(mode == "on")
+        log(f"sleep: turned {mode}")
+        return f"Sleeping tabs: {mode}."
+    if verb == "sleep" and mode == "status":
+        return f"Sleeping tabs: {'on' if sleep_on() else 'off'}."
     with B.tabs_lock():
         if verb == "sync":
             sync()
             return "Noted."
+        if verb == "sleep":
+            token, slots, before = current()
+            tabs = open_tabs()
+            try:
+                return sleep_auto(slots, tabs, figures) if mode == "auto" else sleep_by_hand(slots, tabs, tab)
+            finally:
+                save(slots, token, before)
         token, slots, before = current()
         tabs = open_tabs()
         if verb == "list":
@@ -679,13 +910,14 @@ def run(verb, number=None, tab=None, check=None, slot_id=None):
 def listing(slots, tabs):
     rows = []
     for i, s in enumerate(slots, 1):
-        state = "open" if s.get("tab") in tabs else "not loaded"
+        state = "open" if s.get("tab") in tabs else "asleep" if s.get("asleep") else "not loaded"
         site = host_of(s["address"]) if s["address"] else "(no address yet)"
         rows.append(f"{i:3}  {'pinned' if s['pin'] else '      '}  {state:10}  {site}  {s['title']}")
     return "\n".join(rows) if rows else "No tabs in the strip."
 
 
 USAGE = ("usage: falken-tabs list | pin <slot>|--tab <N> | unpin <slot>|--tab <N> | load <slot> | drop <slot> | sync\n"
+         "       falken-tabs sleep --tab <N> | on | off | status   (and the bar's sleep --auto)\n"
          "       (the bar names a slot by --id <12 hex> and adds --check <16 hex>, the address it drew)")
 
 
@@ -695,6 +927,24 @@ def assistant():
 
 
 def parse(argv):
+    if argv[:1] == ["sleep"]:
+        rest = argv[1:]
+        if rest in (["on"], ["off"], ["status"]):
+            return {"verb": "sleep", "mode": rest[0]}
+        if len(rest) == 2 and rest[0] == "--tab" and re.fullmatch(r"[1-9][0-9]{0,8}", rest[1]):
+            return {"verb": "sleep", "mode": "tab", "tab": "t" + rest[1]}
+        if rest[:1] == ["--auto"]:
+            # (the bar's figures, for the log only: MB available, MB of swap free, PSI some avg10 in tenths or -1)
+            figs, rest = {}, rest[1:]
+            while len(rest) >= 2 and rest[0] in ("--avail", "--swap", "--psi") and rest[0] not in figs \
+                    and re.fullmatch(r"-1|[0-9]{1,9}", rest[1]):
+                figs[rest[0]], rest = int(rest[1]), rest[2:]
+            if rest:
+                return None
+            said = (f"memory available {figs.get('--avail', '?')} MB, swap free {figs.get('--swap', '?')} MB, "
+                    f"pressure {figs['--psi'] / 10 if figs.get('--psi', -1) >= 0 else '?'} %")
+            return {"verb": "sleep", "mode": "auto", "figures": said}
+        return None
     if not argv or argv[0] not in ("list", "pin", "unpin", "load", "drop", "sync"):
         return None
     verb, rest, out = argv[0], argv[1:], {"verb": argv[0]}
@@ -735,7 +985,11 @@ def main(argv):
     try:
         said = run(**args)
     except StripError as e:
+        if e.code == "NONE_TO_SLEEP":
+            return 4   # (said in the log already, with why)
         log(f"{args['verb']}: {e.code}")
+        if args["verb"] == "sleep":
+            notice("The tab was not put to sleep", e.say)
         if args["verb"] == "load":
             notice("The tab did not load", e.say)
         print(f"{e.code}: {e.say}", file=sys.stderr)
@@ -749,7 +1003,7 @@ def main(argv):
     if args["verb"] == "pin" and said.startswith("Pinned"):
         # (the person sees which site was pinned: the bar also draws its tab whole for a moment)
         notice("Tab pinned", f"{said[len('Pinned: '):].rstrip('.')} is pinned: it comes back at your next session.")
-    if args["verb"] != "sync":
+    if args["verb"] != "sync" and args.get("mode") != "auto":
         print(said)
     return 0
 

@@ -1,0 +1,280 @@
+#!/usr/bin/python3 -I
+"""OSYR — the Falken browser's file chooser: what a page's "choose a file" button (<input type=file>) opens.
+
+cog (its patch 0010) starts it when the person clicks such a button in the tab on show; a page cannot start it
+otherwise. Same look as the launcher (Super+D): osyr-menu, wmenu in the person's look. It starts in the home, with
+Downloads, Documents, Pictures/Screenshots and Pictures first; type to filter; Enter on a folder opens it ("../" goes
+back up), on a file asks to confirm it with its full path. With --multiple each file chosen is marked ("* ", the
+others "  ") and "Send the N chosen files" ends. Esc cancels: the page gets nothing.
+
+Offered: the home and the plugged-in drives (/run/media/<person>), no hidden files (names starting with a dot) and
+none of the places OSYR keeps out of reach (osyr/zones.py hidden(): keys and passwords, OSYR's own folders). A link
+is followed and its target must be offered too. The page only ever gets the files confirmed, never a folder's list.
+
+Options, fixed words only (cog gives them): --multiple, and --accept with the types the page asked for (a hint:
+those files come first). Prints the chosen files' full paths, each ended by a nul byte; nothing when cancelled.
+It writes nothing about the files anywhere (no log): only a fault, in fixed words, on stderr (the engine's log).
+"""
+import fnmatch
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+MENU = os.environ.get("OSYR_MENU") or "/usr/lib/osyr/osyr-menu"   # (the tests point it at a stand-in)
+MAX_ITEMS = 3000          # a folder's entries shown (the rest: type a path)
+MAX_CHOSEN = 100          # cog takes at most this many
+FIRST = ("Downloads", "Documents", "Pictures/Screenshots", "Pictures")
+SEND = "[ Send the {n} chosen file{s} ]"
+UP = "../"
+
+try:
+    from osyr import zones
+except Exception:  # noqa: BLE001 (without the list, nothing is offered: see allowed())
+    zones = None
+
+
+def roots():
+    home = os.path.realpath(os.path.expanduser("~"))
+    out = [home]
+    try:
+        import pwd
+        me = pwd.getpwuid(os.getuid()).pw_name
+        media = os.path.realpath(f"/run/media/{me}")
+        if os.path.isdir(media):
+            out.append(media)
+    except (KeyError, OSError):
+        pass
+    return out
+
+
+ROOTS = roots()
+
+
+def under_roots(real):
+    return any(real == r or real.startswith(r.rstrip("/") + "/") for r in ROOTS)
+
+
+def allowed(path):
+    """The real path, when it may be offered; None when not."""
+    try:
+        real = os.path.realpath(path)
+    except (OSError, ValueError):
+        return None
+    if zones is None or not under_roots(real):
+        return None
+    root = max((r for r in ROOTS if real == r or real.startswith(r.rstrip("/") + "/")), key=len)
+    if any(part.startswith(".") for part in real[len(root):].split("/")):
+        return None   # (a hidden file, or one inside a hidden folder)
+    if zones.hidden(real):
+        return None
+    return real
+
+
+def plain(name):
+    """A name a line of the menu can show as it is (no line break, no control character)."""
+    return bool(name) and name.isprintable() and name == name.strip()
+
+
+def matches(name, accept):
+    if not accept:
+        return True
+    low = name.lower()
+    for a in accept:
+        if a.startswith("."):
+            if low.endswith(a):
+                return True
+        elif "/" in a:
+            kind, _, sub = a.partition("/")
+            ext = os.path.splitext(low)[1].lstrip(".")
+            if kind in KINDS and (sub == "*" and ext in KINDS[kind] or ext == sub or ext in ALIASES.get(a, ())):
+                return True
+        elif fnmatch.fnmatch(low, a):
+            return True
+    return False
+
+
+KINDS = {"image": {"png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "heic", "tif", "tiff", "ico"},
+         "video": {"mp4", "webm", "mkv", "mov", "avi", "ogv", "m4v"},
+         "audio": {"mp3", "ogg", "oga", "opus", "wav", "flac", "m4a", "aac", "weba"},
+         "text": {"txt", "csv", "md", "html", "htm", "xml", "json"},
+         "application": {"pdf", "zip", "json", "xml", "odt", "ods", "odp", "doc", "docx", "xls", "xlsx", "ppt",
+                         "pptx", "gz", "tar", "7z", "rtf", "epub"}}
+ALIASES = {"image/jpeg": ("jpg", "jpeg"), "text/plain": ("txt",), "application/msword": ("doc",),
+           "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ("docx",),
+           "audio/mpeg": ("mp3",), "text/markdown": ("md",)}
+
+
+def entries(folder, accept, chosen, multiple=False):
+    """The menu's lines for this folder, and what each one is: ("dir", path) or ("file", path). With --multiple each
+    file's line starts with "* " (chosen) or two spaces: a name never starts with a space (plain), so no file's line
+    is another's, nor the send line; a folder's line ends with "/", which no file name has."""
+    lines, what = [], {}
+    real = os.path.realpath(folder)
+    home = ROOTS[0]
+    if real not in ROOTS:
+        lines.append(UP)
+        what[UP] = ("dir", os.path.dirname(real))
+    elif real == home and len(ROOTS) > 1:
+        for media in ROOTS[1:]:
+            line = media.rstrip("/") + "/"
+            lines.append(line)
+            what[line] = ("dir", media)
+    if real == home:
+        for name in FIRST:
+            p = os.path.join(home, name)
+            if os.path.isdir(p) and allowed(p):
+                line = name + "/"
+                lines.append(line)
+                what[line] = ("dir", p)
+    dirs, good, other = [], [], []
+    try:
+        with os.scandir(real) as it:
+            for n, e in enumerate(it):
+                if n >= MAX_ITEMS:
+                    break
+                if e.name.startswith(".") or not plain(e.name):
+                    continue
+                p = os.path.join(real, e.name)
+                try:
+                    is_dir = e.is_dir()
+                    is_file = e.is_file()
+                except OSError:
+                    continue
+                if not (is_dir or is_file) or not allowed(p):
+                    continue
+                if is_dir:
+                    dirs.append(e.name)
+                else:
+                    (good if matches(e.name, accept) else other).append(e.name)
+    except OSError:
+        print("osyr-file-pick: a folder could not be read", file=sys.stderr)
+    for name in sorted(dirs, key=str.casefold):
+        line = name + "/"
+        if line not in what:
+            lines.append(line)
+            what[line] = ("dir", os.path.join(real, name))
+    for name in sorted(good, key=str.casefold) + sorted(other, key=str.casefold):
+        p = os.path.realpath(os.path.join(real, name))
+        line = (("* " if p in chosen else "  ") if multiple else "") + name
+        lines.append(line)
+        what[line] = ("file", p)
+    return lines, what
+
+
+def menu(lines, prompt, many=20):
+    """The person's choice (the line), or None on Esc."""
+    data = "".join(line + "\n" for line in lines)
+    try:
+        r = subprocess.run([MENU, "-l", str(many), "-p", prompt], input=data.encode(), stdout=subprocess.PIPE)
+    except OSError:
+        print("osyr-file-pick: the menu did not start", file=sys.stderr)
+        return None
+    if r.returncode != 0:
+        if r.returncode > 1:
+            print(f"osyr-file-pick: the menu failed (exit {r.returncode})", file=sys.stderr)
+        return None
+    return r.stdout.decode("utf-8", "replace").rstrip("\n")
+
+
+def shown(path):
+    home = ROOTS[0]
+    return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+
+
+def confirm(paths):
+    """Asks to send these files, each with its full path. True when the person says so."""
+    n = len(paths)
+    yes = "Send this file to the page" if n == 1 else f"Send these {n} files to the page"
+    lines = [yes, "Back"] + [f"    {p}" for p in paths]
+    return menu(lines, "Send to the page?", many=min(len(lines), 20)) == yes
+
+
+def typed(text, here):
+    """A path the person typed (absolute, or from ~), when it may be offered."""
+    if not text.startswith(("/", "~")):
+        text = os.path.join(here, text)
+    return allowed(os.path.expanduser(text))
+
+
+def main(argv):
+    multiple, accept = False, []
+    args = list(argv)
+    while args:
+        a = args.pop(0)
+        if a == "--multiple":
+            multiple = True
+        elif a == "--accept" and args:
+            accept = [x.strip().lower() for x in args.pop(0).split(",") if x.strip()][:32]
+        else:
+            print("usage: osyr-file-pick [--multiple] [--accept TYPES]", file=sys.stderr)
+            return 2
+    # From the browser this runs in the engine's environment (its XDG_DATA_HOME is the browser profile's)
+    for var in ("XDG_DATA_HOME", "XDG_CACHE_HOME"):
+        home_value = os.environ.get(f"FALKEN_BROWSER_HOME_{var}")
+        if "FALKEN_BROWSER_TAB" in os.environ:
+            if home_value:
+                os.environ[var] = home_value
+            else:
+                os.environ.pop(var, None)
+    for var in ("FALKEN_BROWSER_TAB", "FALKEN_BROWSER_HOME_XDG_DATA_HOME", "FALKEN_BROWSER_HOME_XDG_CACHE_HOME"):
+        os.environ.pop(var, None)
+    if zones is None:
+        print("osyr-file-pick: the list of places kept out of reach could not be read: nothing offered",
+              file=sys.stderr)
+        return 1
+    here = ROOTS[0]
+    chosen = []
+    while True:
+        lines, what = entries(here, accept, chosen, multiple)
+        if multiple and chosen:
+            send = SEND.format(n=len(chosen), s="" if len(chosen) == 1 else "s")
+            lines.insert(0, send)
+        else:
+            send = None
+        title = "Files for the page" if multiple else "A file for the page"
+        pick = menu(lines, f"{title} (Esc cancels)   {shown(here).rstrip('/')}/")
+        if pick is None:
+            return 0
+        if send and pick == send:
+            if confirm(chosen):
+                break
+            continue
+        kind, path = what.get(pick, (None, None))
+        if kind is None and not pick.strip():
+            continue
+        if kind is None:
+            path = typed(pick, here)
+            if path is None:
+                continue
+            kind = "dir" if os.path.isdir(path) else "file" if os.path.isfile(path) else None
+            if kind is None:
+                continue
+        if kind == "dir":
+            here = path
+            continue
+        if path is None or not os.path.isfile(path) or allowed(path) != path:
+            continue
+        if multiple:
+            if path in chosen:
+                chosen.remove(path)
+            elif len(chosen) < MAX_CHOSEN:
+                chosen.append(path)
+            continue
+        if confirm([path]):
+            chosen = [path]
+            break
+    out = sys.stdout.buffer
+    for p in chosen:
+        out.write(os.fsencode(p) + b"\0")
+    out.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        from osyr import procname
+        procname.own("osyr-file-pick")
+    except Exception:  # noqa: BLE001
+        pass
+    sys.exit(main(sys.argv[1:]))

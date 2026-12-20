@@ -42,7 +42,9 @@ bindsym $mod+d exec /usr/lib/osyr/osyr-menu --run
 # (falken-tabbar, docs/BROWSER-PLAN.md section 14; osyr-tabbar starts it in the person's look and it keeps itself
 # running). Super+Shift+O shows or hides the address line under the tabs (remembered); Super+Shift+P pins or unpins
 # the tab on show (falken-tabs, the person's own: pinned tabs come first and come back, not loaded, next session).
+# Super+T (like Ctrl+T in a browser window and the bar's "+") opens the same prompt empty, for a new tab.
 bindsym $mod+o exec osyr-web-prompt
+bindsym $mod+t exec osyr-web-prompt --new-tab
 bindsym $mod+Shift+o exec falken-tabbar --send address
 bindsym $mod+Shift+p exec falken-tabbar --send pin
 exec /usr/lib/osyr/osyr-tabbar

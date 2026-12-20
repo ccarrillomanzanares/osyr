@@ -74,15 +74,23 @@ int tb_entry_of_tab(const struct tb_entry *e, int n, int tab)
 }
 
 int tb_layout(int width, const struct tb_entry *e, int n, int on_show, int more, const struct tb_widths *wd,
-	      int *x, int *w)
+	      int *x, int *w, int *new_x)
 {
 	int nsmall = 0;
+	/* the new tab button's room is kept whatever the tabs: right after the last tab drawn, or at the end when the
+	 * bar is crowded (after "+N") */
+	width -= wd->new_w;
+	if (width < 0)
+		width = 0;
+	*new_x = 0;
 	for (int i = 0; i < n; i++) {
 		x[i] = w[i] = 0;
 		nsmall += e[i].pin && i != on_show;
 	}
-	if (n <= 0)
+	if (n <= 0) {
+		*new_x = more ? width : 0;
 		return more;
+	}
 	int nbig = n - nsmall, room = width, tw = 0;
 	if (nbig)
 		tw = (room - nsmall * wd->pin_w) / nbig;
@@ -120,5 +128,6 @@ int tb_layout(int width, const struct tb_entry *e, int n, int on_show, int more,
 		at += w[i];
 		drawn++;
 	}
+	*new_x = crowded ? width : at;
 	return n - drawn + more;
 }

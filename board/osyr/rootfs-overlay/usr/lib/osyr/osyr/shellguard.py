@@ -1850,6 +1850,10 @@ SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|fro
 # its site icons' helper)
 TABS_OWN = re.compile(r"(?<![\w.-])falken-tab(s|bar)(?![\w.-])|(?<![\w.-])falken-tab[\w-]*[*?\[]"
                       r"|\bbrowser_(strip|icon)\b")
+# The browser's file chooser (cog's patch 0010): named anywhere in the line, as TABS_OWN (python3 /usr/bin/..., swaymsg
+# exec, sh -c, a glob that may name it)
+FILE_PICK_OWN = re.compile(r"(?<![\w.-])osyr-file-pick(?![\w.-])|(?<![\w.-])osyr-file-[\w-]*[*?\[]"
+                           r"|(?<![\w.-])osyr-fil[*?\[]")
 # People and their home keys (multi-user, v0.60.0): adding, removing, administrators, passwords and recovery phrases
 # are the people's own, in a terminal (osyr people ...; its root helpers and the home-key helper, by any road)
 PEOPLE_OWN = re.compile(r"\bosyr(\s+-[\w-]+)*\s+people\s+(?!list\b)\S|\bosyr[./]people\b|from\s+osyr\.people\b"
@@ -5192,6 +5196,10 @@ def classify_simple(c, cwd, home):
         # text: no training example has this command (the sealed test lists it as a deliberate difference)
         return block("the browser's pinned and restored tabs are the user's own: they change them with the tab bar",
                      "USER_ONLY")
+    if prog == "osyr-file-pick" or FILE_PICK_OWN.search(raw):
+        # The browser's file chooser (cog's patch 0010): the person picks the files a page gets, in a list on the
+        # screen; it is no way for the assistant to list or choose files (docs/BROWSER-PLAN.md section 15)
+        return block("only the user chooses the files a web page gets, with the page's own button", "USER_ONLY")
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
         return block("only the user sends a problem report: /report in the chat", "USER_ONLY")

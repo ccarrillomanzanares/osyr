@@ -1850,6 +1850,17 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         name = self.path.strip("/").split("/")[0].split("?")[0] or "home"
         extra = ""
+        if name == "form":     # a field with the focus (sleeping tabs: what is typed keeps the tab awake)
+            extra = '<input id="q" autofocus><a id="next" href="/next">next</a>'
+        if name == "basics":   # BROWSER-PLAN 15: a field for pastes, a file button, a word to select
+            extra = ('<input id="q" autofocus style="width:90%;font-size:30px"><input id="f" type="file" '
+                     'style="display:block;width:90%;height:150px"><p id="w" style="font-size:40px">Zebrafish</p><script>'
+                     'const q = document.getElementById("q");'
+                     'q.oninput = () => { document.title = "Bar pasted " + q.value; };'
+                     'document.addEventListener("paste", e => { const f = e.clipboardData.files;'
+                     ' if (f.length) document.title = "Bar image " + f[0].type + " " + f[0].size; });'
+                     'document.getElementById("f").onchange = e => { const f = e.target.files[0];'
+                     ' f.text().then(t => { document.title = "Bar file " + f.name + " " + t.trim(); }); };</script>')
         if name == "opener":   # a popup a page opens (a sign-in window)
             extra = ('<button id="go" autofocus>Go</button><script>document.getElementById("go").onclick = () => '
                      'window.open("http://127.0.0.1:8805/signin?client=x", "x", "popup");</script>')
@@ -2031,8 +2042,109 @@ swaymsg "seat - cursor set $((fbbx - 6)) $(( $(fbby 2) - 10 ))" >/dev/null; sway
 swaymsg 'seat - cursor release button1' >/dev/null
 fbbwait 40 "Bar one" fbbshown && fbbwait 20 '[[true, "http://127.0.0.1:8805/one", true]' fbbslots \
     && pass bar-new-session-click-loads || fail bar-new-session-click-loads "$(fbbshown) $(fbbslots) $(pgrep -ax cog | cut -c1-80) [$(pgrep -af 'falken-tabs|browser_link|falken-tabbar' | cut -c1-90 | tr '\n' ' ')] [$(ls "$XDG_RUNTIME_DIR/falken/browser" "$XDG_RUNTIME_DIR/falken/browser-bar" 2>&1 | tr '\n' ' ')] $(tail -5 "$fbberr" 2>&1) $(tail -3 "$HOME/.local/state/falken/browser-link.err" 2>/dev/null)"
+# A new tab by hand: the bar's "+" (after the two tabs drawn, 220 each: the pinned one on show and the one not
+# loaded), cog's Ctrl+T, Super+T. Each opens the address prompt EMPTY ("New tab" in its label, no address on its
+# command line); what is typed opens in a new tab, the tab on show before stays; Esc opens nothing.
+fbbtabs() { timeout 60 osyr browser tabs --json 2>/dev/null | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0; }
+fbbmenu_gone() { ! pgrep -x wmenu >/dev/null; }
+fbbn=$(fbbtabs)
+swaymsg "seat - cursor set $((fbbx - 20 + 440 + 14)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
+swaymsg 'seat - cursor release button1' >/dev/null
+if fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | grep -v http && echo x'; then
+    wtype -k Escape; fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; sleep 2
+    fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && [ "$(fbbshown)" = "Bar one" ] && pass bar-plus-button-prompt-esc \
+        || fail bar-plus-button-prompt-esc "$(fbbtabs)/$fbbn $(fbbshown) $(pgrep -a wmenu)"
+else fail bar-plus-button-prompt-esc "no prompt: $(pgrep -a wmenu) $(tail -3 "$fbberr" 2>&1)"; fi
+fbbapp=$(fbbws | wj 'd["2"][0][0]' 2>/dev/null); swaymsg "[app_id=\"^$fbbapp\$\"] focus" >/dev/null; sleep 1
+wtype -M ctrl -k t -m ctrl
+if fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | grep -v http && echo x'; then
+    wtype "http://127.0.0.1:8805/four"; wtype -M shift -k Return -m shift
+    fbbwait 60 "Bar four" fbbshown && [ "$(fbbtabs)" = $((fbbn + 1)) ] \
+        && timeout 60 osyr browser tabs --json | grep -q 'Bar one' && pass bar-ctrl-t-new-tab \
+        || fail bar-ctrl-t-new-tab "$(fbbtabs)/$fbbn $(fbbshown) $(fbbws)"
+else fail bar-ctrl-t-new-tab "no prompt: $(pgrep -a wmenu) $(tail -3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | cut -c1-200)"; fi
+fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'
+fbbn=$(fbbtabs)
+swaymsg 'workspace number 1' >/dev/null; sleep 1
+wtype -M logo -k t -m logo
+if fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | grep -v http && echo x'; then
+    wtype -k Escape; fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; sleep 2
+    fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && pass bar-super-t-prompt-esc \
+        || fail bar-super-t-prompt-esc "$(fbbtabs)/$fbbn $(pgrep -a wmenu)"
+else fail bar-super-t-prompt-esc "no prompt: $(pgrep -a wmenu)"; fi
+swaymsg 'workspace number 2' >/dev/null
+# Sleeping tabs (BROWSER-PLAN 14.12). This VM's memory is not short: the person's own sleep (falken-tabs sleep --tab,
+# the bar's long right press) and cog's "keep" line are what can be seen here; the bar's own decision is in
+# tests/tabbar_headless.py with made-up figures.
+falken-tabs sleep status | grep -qx 'Sleeping tabs: on.' && pass bar-sleep-default-on \
+    || fail bar-sleep-default-on "$(falken-tabs sleep status 2>&1)"
+falken-tabs sleep off >/dev/null && grep -qx 'sleep off' ~/.config/falken/browser-sleep.conf \
+    && falken-tabs sleep on >/dev/null && grep -qx 'sleep on' ~/.config/falken/browser-sleep.conf \
+    && pass bar-sleep-switch || fail bar-sleep-switch "$(cat ~/.config/falken/browser-sleep.conf 2>&1)"
+fbbtab() { fbbws | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((a.split(".")[1] for w in ("2", "__i3_scratch") for a, n in d[w] if n.endswith(sys.argv[1])), ""))' "$1"; }
+fbbkeep() { sed -n 's/^keep //p' "$XDG_RUNTIME_DIR/falken/browser-bar/$1" 2>/dev/null; }
+# cog's keep line: a key typed into the page on show keeps the tab awake until its next committed load
+timeout 120 osyr browser open http://127.0.0.1:8805/form --new-tab --json >/dev/null 2>&1
+fbbwait 40 "Bar form" fbbshown; fbbf=$(fbbtab "Bar form"); sleep 2
+fbbk0=$(fbbkeep "$fbbf"); swaymsg "[app_id=\"^falken-browser.$fbbf\$\"] focus" >/dev/null; sleep 1; wtype 'abc'
+fbbwait 20 typed fbbkeep "$fbbf" && [ -z "$fbbk0" ] && pass bar-keep-typed || fail bar-keep-typed "before '$fbbk0' after '$(fbbkeep "$fbbf")' $(cat "$XDG_RUNTIME_DIR/falken/browser-bar/$fbbf" 2>&1 | head -4)"
+timeout 60 osyr browser open http://127.0.0.1:8805/next --json >/dev/null 2>&1
+fbbwait 40 "Bar next" fbbshown; sleep 1
+[ -n "$fbbf" ] && ! fbbkeep "$fbbf" | grep -q typed && pass bar-keep-typed-ends-at-load \
+    || fail bar-keep-typed-ends-at-load "'$(fbbkeep "$fbbf")'"
+# the person puts a tab not on show to sleep: its engine ends, its slot stays ("asleep" in falken-tabs list), the
+# assistant's list no longer has it; the tab on show is refused; the log line has no address or title
+wtype -M logo -k Left -m logo; sleep 2
+fbbon=$(fbbtab "$(fbbshown)"); fbbn=$(fbbtabs); fbbpid=$(python3 -c 'import json,os,sys; print([t["pid"] for t in json.load(open(os.environ["XDG_RUNTIME_DIR"] + "/falken/browser/tabs.json"))["tabs"] if t["id"] == sys.argv[1]][0])' "$fbbf" 2>/dev/null)
+if [ -n "$fbbf" ] && [ "$fbbon" != "$fbbf" ] && falken-tabs sleep --tab "${fbbf#t}" >/dev/null 2>&1; then
+    sleep 1
+    [ "$(fbbtabs)" = $((fbbn - 1)) ] && ! timeout 60 osyr browser tabs --json | grep -q 'Bar next' \
+        && ! kill -0 "$fbbpid" 2>/dev/null && falken-tabs list | grep -q asleep && [ -z "$(fbbtab "Bar next")" ] \
+        && grep 'sleep: slot' "$fbberr" | tail -1 | grep -q 'by hand' && ! grep 'sleep:' "$fbberr" | grep -q -e 127.0.0.1 -e 'Bar ' \
+        && pass bar-sleep-by-hand || fail bar-sleep-by-hand "$(fbbtabs)/$fbbn $(falken-tabs list 2>&1 | tail -3) $(grep 'sleep:' "$fbberr" | tail -2)"
+else fail bar-sleep-by-hand "tab '$fbbf' on show '$fbbon': $(falken-tabs sleep --tab "${fbbf#t}" 2>&1)"; fi
+falken-tabs sleep --tab "${fbbon#t}" >/dev/null 2>&1; fbbrc=$?
+[ "$fbbrc" = 1 ] && [ -n "$(fbbtab "$(fbbshown)")" ] && pass bar-sleep-refuses-on-show || fail bar-sleep-refuses-on-show "rc $fbbrc"
+# selected again, it loads at its committed address
+fbbslot=$(falken-tabs list | grep -n asleep | head -1 | cut -d: -f1)
+falken-tabs load "$fbbslot" >/dev/null 2>&1
+fbbwait 60 "Bar next" fbbshown && ! falken-tabs list | grep -q asleep && pass bar-sleep-load-again \
+    || fail bar-sleep-load-again "$(fbbshown) $(falken-tabs list 2>&1 | tail -3)"
 fbbclose
-rm -f "$fbbstrip" "$fbbstrip".damaged-*
+rm -f "$fbbstrip" "$fbbstrip".damaged-* ~/.config/falken/browser-sleep.conf
+# BROWSER-PLAN 15 (cog 0008 to 0010, with WebKit's sandbox on): paste in, a picture pasted as a file, a word selected
+# by a double click and copied out, a file sent through osyr-file-pick (its real menu, typed into with wtype). The
+# engine's log names no content and no file.
+fbbeng=${XDG_STATE_HOME:-$HOME/.local/state}/falken/browser-engine.err
+fbbat() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if str(n.get("app_id") or "").startswith("falken-browser.") and n.get("visible"): return n["rect"]
+    for c in n.get("nodes", []) + n.get("floating_nodes", []):
+        r = walk(c)
+        if r: return r
+r = walk(json.load(sys.stdin)); print(r["x"] + int(sys.argv[1]), r["y"] + int(sys.argv[2]))' "$1" "$2"; }
+fbbclick() { swaymsg "seat - cursor set $(fbbat "$1" "$2")" >/dev/null
+    for k in $(seq 1 "${3:-1}"); do swaymsg 'seat - cursor press button1' >/dev/null; swaymsg 'seat - cursor release button1' >/dev/null; done; }
+timeout 120 osyr browser open http://127.0.0.1:8805/basics --new-tab --json >/dev/null 2>&1
+fbbwait 40 "Bar basics" fbbshown; sleep 2
+printf 'pasted words' | wl-copy; sleep 1; fbbclick 40 20; wtype -s 300 -M ctrl -k v -m ctrl
+fbbwait 20 "Bar pasted pasted words" fbbshown && pass basics-clipboard-in || fail basics-clipboard-in "$(fbbshown)"
+python3 -c 'import struct,sys,zlib
+c=lambda k,d: struct.pack(">I",len(d))+k+d+struct.pack(">I",zlib.crc32(k+d)&0xffffffff)
+sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n"+c(b"IHDR",struct.pack(">IIBBBBB",1,1,8,2,0,0,0))+c(b"IDAT",zlib.compress(b"\0\0\0\0"))+c(b"IEND",b""))' \
+    | wl-copy --type image/png; sleep 1; wtype -s 300 -M ctrl -k v -m ctrl
+fbbwait 20 "Bar image image/png" fbbshown && pass basics-image-paste || fail basics-image-paste "$(fbbshown)"
+fbbclick 60 330 2; sleep 0.5; wtype -s 300 -M ctrl -k c -m ctrl; sleep 2
+[ "$(wl-paste -n 2>/dev/null)" = Zebrafish ] && pass basics-select-copy || fail basics-select-copy "'$(wl-paste -n 2>&1 | head -c 80)'"
+mkdir -p ~/Downloads; printf 'vm upload text\n' > ~/Downloads/vm-upload.txt
+fbbclick 60 120; sleep 3; wtype -s 300 'Downloads/'; wtype -k Return; sleep 2; wtype -s 300 'vm-upload'; wtype -k Return
+sleep 2; wtype -s 300 -k Return
+fbbwait 30 "Bar file vm-upload.txt vm upload text" fbbshown && pass basics-file-chooser || fail basics-file-chooser "$(fbbshown)"
+grep -q 'Files: 1 chosen by the person, given to the page' "$fbbeng" && grep -q 'Clipboard: an image pasted into the page' "$fbbeng" \
+    && ! grep -q -e 'pasted words' -e Zebrafish -e vm-upload "$fbbeng" && pass basics-logs-fixed-words \
+    || fail basics-logs-fixed-words "$(grep -e Clipboard -e Files "$fbbeng" 2>&1 | tail -5)"
+rm -f ~/Downloads/vm-upload.txt
+fbbclose
 kill $FBBS 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------

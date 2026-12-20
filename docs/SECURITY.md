@@ -1132,7 +1132,11 @@ is wmenu's first item, on its **standard input**: never on a command line, where
 file of a random name made with `O_EXCL`, as the application does, under the application's lock on the list
 (`tabs.lock`, since 20 Dec 2026). What is typed is only an address or words for
 `osyr browser open`, whose rules (0.6 and the rest) are unchanged; the window id is accepted only as
-`falken-browser.t<digits>` and only when it is one of the application's tabs. Not covered: the title is still a
+`falken-browser.t<digits>` and only when it is one of the application's tabs. A new tab by hand (21 Dec 2026:
+Super+T, Ctrl+T in a browser window by cog's patch 0006, the tab bar's "+") runs the same prompt as
+`osyr-web-prompt --new-tab`, its only option: it ignores any window id and address (0006 also takes them out of its
+environment), offers nothing, and opens what is typed with `osyr browser open --target=... --new-tab`, no shell; a
+page cannot send Ctrl+T (the platform's key handler), and the assistant cannot put text in the prompt. Not covered: the title is still a
 page's words (a convincing wording within 60 characters), and a page can show its own fake address inside its
 content; only the title bar and the prompt are the engine's. A page in DOM fullscreen (the Fullscreen API: a video,
 a game) hides the title bar, as in any browser, and can then paint a fake one; Esc leaves fullscreen, and only the
@@ -1200,6 +1204,24 @@ that tab whole for a few seconds. The bar names a slot by an id of its own, neve
 tests' stand-in for falken-tabs) exists only in a test build of the bar (`-DTB_TEST_HOOKS`). A start goes through the application's own `start_tab`, under its lock. Limit: a
 program of the person's outside the box can write the strip, as it could run the browser itself.
 
+Sleeping tabs (21 Dec 2026, BROWSER-PLAN 14.12). When memory is short (the kernel's own figures: `/proc/meminfo`
+and PSI, read by the bar without any privilege), the bar runs `falken-tabs sleep --auto`, which ends ONE tab's
+engine: under the application's lock, by the pid `tabs.json` recorded and checked as this user's cog, its process
+group, never by name or pattern. The figures it is given are for the log only; what it reads to choose (sway's tree,
+cog's file of each tab, the bar's `shown` file) are this user's regular files, never through a link, each line of
+its shape or left out; a cog file naming another pid tells nothing, and that tab stays awake. A page cannot name or
+choose a tab to sleep; it can use memory, as any program can, which brings the next sleep of the oldest eligible tab
+closer (bounded: one in 30 s, none for 10 minutes after one that freed little). A page can keep itself awake only
+as a real page does (sound, even silent, or a sign-in window open): accepted. "Typed" comes from the compositor's key
+events in cog's platform code, which a page cannot send, and from work not sent that the web extension sees in its
+isolated world (a trusted `input` or `change` event, a field the assistant or the vault filled) or cog sees (a file
+given to the page): a page can mark itself "typed" only through a real person's input, and that only keeps it
+awake. A sleep by hand is refused for a tab typed into or with a page's window open (a notice says why). A tab holding a yes to a certificate request (0004) is
+never put to sleep by itself (patch 0007 marks it), so the vault is not asked again behind the person's back. What
+sleep loses (session cookies, `sessionStorage`, a POST page, the scroll) is said in help.md; nothing is written to
+disk for it. `$FALKEN_TABBAR_MEMINFO` and `$FALKEN_TABBAR_PSI` (made-up figures) exist only in a test build of the
+bar (`-DTB_TEST_HOOKS`).
+
 Site icons (20 Dec 2026, BROWSER-PLAN 14.10). The tab bar draws a site's icon: `https://<site>/favicon.ico` of a
 site a tab committed, fetched **outside the engine** by `browser_icon.py` (never by the bar): no cookie, no
 referrer, a fixed User-Agent, so the site sees the laptop's address once more but nothing ties the request to an
@@ -1238,6 +1260,47 @@ again), even when the opener reloads under the popup. The keys, back, forward an
 an address opened (the person's Ctrl+L or Super+O, the assistant's `open`, all through cog's remote control) first
 closes the tab's popups and loads in the tab's own view. A tab's own page that closes itself (`window.close()` with
 one history entry) closes its popups and ends the tab, so no view is left pointing at a page that is gone.
+
+The browser's clipboard, selection and file chooser (21 Dec 2026, BROWSER-PLAN section 15; cog's patches 0008 to
+0010). **Selection** (0008) only fixes which buttons a pointer event says are held; nothing else changes. **The
+clipboard** (0009): WPE's own clipboard is a table inside the tab's cog process (libwpe's pasteboard), now kept
+**empty** except in the second after the person's copy key or click. *Paste*: only on the person's Ctrl+V, Ctrl+Shift+V or Shift+Insert, as the
+compositor delivers it to the tab on show (a page cannot make such an event; the assistant's tools act through the
+page's web extension, not the keyboard, and the shell already asks the person before a virtual-keyboard program
+runs: TYPING_PROGS); cog then reads the desktop's selection (text UTF-8 up to 4 MiB in 1 s, else a PNG
+picture up to 16 MiB in 3 s, its signature checked) and gives it to the page's web extension as a WebKit user
+message, which only cog can send; the extension makes a `paste` event on the focused element (the picture as a
+file) and types the text the page did not take. The key itself does not reach the page. So a page's script reading
+the clipboard by itself (`navigator.clipboard.readText()`, `execCommand('paste')`) reads the empty table, never the
+desktop's clipboard and never the vault's "copy for 30 seconds" (`wl-copy --sensitive`): tested with a page polling
+both every 150 ms while a secret sat on the clipboard. The extension's isolated world is in every frame, so a
+paste goes to the frame that has the focus whatever its site, and only there: the other frames get nothing. (Until
+the review of 20 Dec 2026 a frame of another site got Latin-1 text through the table for 2 seconds, readable then
+by the tab's other frames with a gesture of their own; that way is gone. The same review found the tab's own copy
+pasted back as a C string from bytes with no nul after them, a read past their end that could carry bytes of cog's
+memory into the page: now exactly their length, tested with poisoned bytes after them.) One paste at a time: a
+held key's repeats are dropped. A tab not on show never gets a paste: its window has no keyboard focus. *Copy*: the table is emptied when the person presses Ctrl+C, Ctrl+X,
+Ctrl+Insert or a mouse button in the view; whatever the page writes into it in the next second (its copy, or a
+button's `navigator.clipboard.writeText`) becomes the desktop's selection (text/plain, and text/html when given,
+4 MiB at most, UTF-8 only; a program that asks for it and never reads is given up after 10 seconds), and the table
+is emptied again; writes at any other moment never leave the process. A
+page can still replace the clipboard when the person clicks in it, as in any browser. The engine's log
+(`browser-engine.err`) says what happened in fixed words, never the content, and no clipboard content is kept on
+disk by cog. The assistant gains no way to read the clipboard (CLIPBOARD_READERS unchanged). **The file chooser**
+(0010): a page's `<input type=file>` (WebKit asks only on the person's click or key; a script's `click()` without one
+opens nothing, tested) starts `osyr-file-pick` for the tab on show only, one at a time, with fixed words on its
+command line (`--multiple`, `--accept` and the page's MIME types if made of plain characters: a hint for the order,
+never a filter that hides). The picker is a wmenu list in the person's look (osyr-menu): it offers the home and
+`/run/media/<person>` only, no names starting with a dot (nor anything under such a folder), nothing that zones.py
+`hidden()` names (keys, passwords, OSYR's own folders), each path resolved first (a link must land in an offered
+place too), names with control characters left out; every file is confirmed with its full path before it goes;
+Esc sends nothing; with several files each line is marked (`* ` chosen, two spaces not), so a file named like a
+mark or like the send line is only that file. It prints the confirmed paths nul-ended; cog accepts only absolute paths of existing regular
+files, at most 100, or cancels the whole request. The page gets those files and nothing else: never a folder's list.
+The shell refuses `osyr-file-pick` to the assistant (USER_ONLY, as the tab bar's own commands), named anywhere in
+the line (through `python3`, `swaymsg exec`, `sh -c`, a glob). Only the web
+process is in WebKit's sandbox; the files chosen are read through the network process, which is not (checked in the
+QEMU checks, `browser-bar`: the build machine cannot run WebKit's sandbox).
 
 The browser's downloads (13 Dec 2026, the owner's decision; reviewed the same day). `browser.download` saves a
 file the person asked for into `~/Downloads`. Who asks: its risk is `create` with no undo, so in a turn that read

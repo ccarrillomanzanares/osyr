@@ -287,6 +287,30 @@ void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out)
 	} else {
 		return;
 	}
+	if ((size_t)(end - p) >= 5 && !memcmp(p, "keep ", 5)) {
+		/* what keeps the tab awake (falken-tabs reads it): fixed words, in their order, each once */
+		static const char *const words[] = {"audio", "typed", "popup", "cert"};
+		const char *eol = memchr(p, '\n', (size_t)(end - p));
+		if (!eol)
+			return;
+		p += 4;
+		int next = 0, any = 0;
+		while (p < eol) {
+			if (*p++ != ' ')
+				return;
+			int k = next;
+			while (k < 4 && !((size_t)(eol - p) >= strlen(words[k]) && !memcmp(p, words[k], strlen(words[k])) &&
+					  (p + strlen(words[k]) == eol || p[strlen(words[k])] == ' ')))
+				k++;
+			if (k == 4)
+				return;
+			p += strlen(words[k]);
+			next = k + 1, any = 1;
+		}
+		if (!any)
+			return;
+		p = eol + 1;
+	}
 	if ((size_t)(end - p) < 8 || memcmp(p, "address ", 8))
 		return;
 	p += 8;
@@ -410,13 +434,14 @@ void tb_parse_strip(const char *buf, size_t len, struct tb_strip *out)
 			goto bad;
 		memcpy(s->id, p, TB_SLOT_ID);
 		p += TB_SLOT_ID + 1;
-		if ((*p != '0' && *p != '1') || p[1] != ' ')
+		if (*p < '0' || *p > '3' || p[1] != ' ')
 			goto bad;
-		s->pin = *p == '1';
+		s->pin = (*p - '0') & 1;
+		s->asleep = ((*p - '0') & 2) != 0;
 		p += 2;
 		size_t k = strip_number(p, eol, &s->n);
-		if (!k || p + k >= eol || p[k] != ' ')
-			goto bad;
+		if (!k || p + k >= eol || p[k] != ' ' || (s->asleep && s->n))
+			goto bad; /* (asleep: a tab not loaded only) */
 		p += k + 1;
 		if (p + 2 <= eol && p[0] == '-' && p[1] == ' ') {
 			p += 2;

@@ -61,13 +61,20 @@ static void strip_file(void)
 	expect("icons", S.valid && !strcmp(S.slots[0].icon, "p0123456789abcdef") &&
 	       !strcmp(S.slots[1].icon, "c0123456789abcdef") && !strcmp(S.slots[1].title, "B"), S.slots[1].title);
 
+	parse("falken-browser-strip 3\nslot 0123456789ab 3 0 - https://a.example/ A\n"
+	      "slot 0123456789ac 2 0 - https://b.example/ B\nslot 0123456789ad 0 0 - https://c.example/ C\n");
+	expect("asleep (pinned or not) and never loaded told apart", S.valid && S.slots[0].pin && S.slots[0].asleep &&
+	       !S.slots[1].pin && S.slots[1].asleep && !S.slots[2].asleep, "");
+
 	/* hostile files: any line of another shape makes the whole file not valid */
 	static const char *bad[] = {
 		"falken-browser-strip 1\nslot 0 0 https://a.example/ x\n",          /* the old shape */
 		"falken-browser-strip 3\nslot 0123456789aB 0 0 - https://a.example/ x\n", /* an id not lower-case hex */
 		"falken-browser-strip 3\nslot 0123456789a 0 0 - https://a.example/ x\n",  /* an id too short */
 		"falken-browser-strip 3\nslot 0123456789ab 1 0 - https://a.example/ x",            /* no end of line */
-		"falken-browser-strip 3\nslot 0123456789ab 2 0 - https://a.example/ x\n",          /* pin not 0/1 */
+		"falken-browser-strip 3\nslot 0123456789ab 4 0 - https://a.example/ x\n",          /* flags past 3 */
+		"falken-browser-strip 3\nslot 0123456789ab 2 5 - https://a.example/ x\n",          /* asleep and loaded */
+		"falken-browser-strip 3\nslot 0123456789ab a 0 - https://a.example/ x\n",         /* flags not a digit */
 		"falken-browser-strip 3\nslot 0123456789ab 0 01 - https://a.example/ x\n",         /* leading zero */
 		"falken-browser-strip 3\nslot 0123456789ab 0 1234567890 - https://a.example/ x\n", /* too many digits */
 		"falken-browser-strip 3\nslot 0123456789ab 0 0 - javascript:alert(1) x\n",          /* not a web address */
@@ -166,38 +173,50 @@ static void layout(void)
 {
 	struct tb_entry e[TB_ENTRIES_MAX];
 	int x[TB_ENTRIES_MAX], w[TB_ENTRIES_MAX];
-	const struct tb_widths wd = {28, 220, 30, 40};
+	const struct tb_widths wd = {28, 220, 30, 40, 28};
+	int nx;
 	/* two pinned (one on show), three others: the pinned one not on show is its tile alone */
 	for (int i = 0; i < 5; i++)
 		e[i] = (struct tb_entry){i, -1, i < 2};
-	int hidden = tb_layout(1000, e, 5, 1, 0, &wd, x, w);
+	int hidden = tb_layout(1000, e, 5, 1, 0, &wd, x, w, &nx);
 	expect("pinned tile", hidden == 0 && w[0] == 28 && x[1] == 28 && w[1] == 220 && w[4] == 220, "");
+	expect("new tab button after the last tab", nx == x[4] + w[4], "");
 	/* crowded: the entry on show is always drawn, "+N" counts the rest */
 	for (int i = 0; i < 100; i++)
 		e[i] = (struct tb_entry){i, -1, 0};
-	hidden = tb_layout(800, e, 100, 90, 0, &wd, x, w);
+	hidden = tb_layout(800, e, 100, 90, 0, &wd, x, w, &nx);
 	int drawn = 0;
 	for (int i = 0; i < 100; i++)
 		drawn += w[i] > 0;
-	expect("crowded", w[90] > 0 && hidden == 100 - drawn && drawn == (800 - 40) / 30, "");
+	expect("crowded", w[90] > 0 && hidden == 100 - drawn && drawn == (800 - 28 - 40) / 30, "");
 	int right = 0;
 	for (int i = 0; i < 100; i++)
 		if (w[i] && x[i] + w[i] > right)
 			right = x[i] + w[i];
-	expect("room for +N", right <= 760, "");
+	expect("room for +N and the new tab button", right <= 800 - 28 - 40 && nx == 800 - 28, "");
 	/* more tabs than the model holds: "+N" even when the drawn ones fit */
-	hidden = tb_layout(1000, e, 3, 0, 5, &wd, x, w);
+	hidden = tb_layout(1000, e, 3, 0, 5, &wd, x, w, &nx);
 	expect("more", hidden == 5, "");
 	/* nothing */
-	expect("none", tb_layout(1000, e, 0, -1, 0, &wd, x, w) == 0, "");
+	expect("none", tb_layout(1000, e, 0, -1, 0, &wd, x, w, &nx) == 0, "");
 	/* many pinned tiles only */
 	for (int i = 0; i < 60; i++)
 		e[i] = (struct tb_entry){-1, i, 1};
-	hidden = tb_layout(600, e, 60, -1, 0, &wd, x, w);
+	hidden = tb_layout(600, e, 60, -1, 0, &wd, x, w, &nx);
 	drawn = 0;
 	for (int i = 0; i < 60; i++)
 		drawn += w[i] > 0;
-	expect("pinned crowded", drawn == (600 - 40) / 28 && hidden == 60 - drawn, "");
+	expect("pinned crowded", drawn == (600 - 28 - 40) / 28 && hidden == 60 - drawn && nx == 600 - 28, "");
+	/* a page's tabs never take the button's room, however many and however wide */
+	for (int i = 0; i < 6; i++)
+		e[i] = (struct tb_entry){i, -1, 0};
+	hidden = tb_layout(6 * 220, e, 6, 0, 0, &wd, x, w, &nx);
+	right = 0;
+	for (int i = 0; i < 6; i++)
+		if (w[i] && x[i] + w[i] > right)
+			right = x[i] + w[i];
+	expect("button room kept", hidden == 0 && right <= 6 * 220 - 28 && nx == right, "");
+	expect("too narrow: no button (the bar does not draw one past its width)", tb_layout(10, e, 1, 0, 0, &wd, x, w, &nx) == 1 && nx == 0, "");
 }
 
 /* test_strip FILE: the strip's copy that falken-tabs wrote, as the bar reads it (tests/browser_strip_cases.py) */
@@ -212,8 +231,8 @@ static int read_file(const char *path)
 	tb_parse_strip(buf, n, &S);
 	printf("valid %d slots %d\n", S.valid, S.nslots);
 	for (int i = 0; i < S.nslots; i++)
-		printf("%d %d %016llx %s|%s\n", S.slots[i].pin, S.slots[i].n, (unsigned long long)S.slots[i].check,
-		       S.slots[i].addr.host, S.slots[i].title);
+		printf("%d %d %016llx %s %s|%s\n", S.slots[i].pin, S.slots[i].n, (unsigned long long)S.slots[i].check,
+		       S.slots[i].asleep ? "asleep" : "-", S.slots[i].addr.host, S.slots[i].title);
 	return 0;
 }
 

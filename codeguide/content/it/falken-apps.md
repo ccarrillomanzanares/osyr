@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: c90fc822
+commit: 01481903
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -191,7 +191,7 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
   file eseguibile.
 - cog è patchato (`package/falken-browser-ext/cog/`, applicate in ordine da `external.mk`): `0001` permette al processo della
   pagina, in sandbox, di leggere la cartella del link; `0002` e `0003` danno alla finestra il suo titolo e il suo indirizzo e fanno dei
-  popup di una pagina viste a sé; `0005` scrive il piccolo file che la barra delle schede legge e aggiunge i tasti delle schede ([[falken-apps#tabbar]]); `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
+  popup di una pagina viste a sé; `0005` scrive il piccolo file che la barra delle schede legge e aggiunge i tasti delle schede ([[falken-apps#tabbar]]); `0006` aggiunge Ctrl+T, il menu degli indirizzi per una nuova scheda; `0007` segna una scheda che tiene un sì a un certificato, perché non venga addormentata; `0008`–`0010` sono le basi ([[falken-apps#basics]]); `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
   WebKit emette `authenticate` nel processo di cog stesso (il processo della pagina non c'entra); la patch, tramite un gancio di
   emissione che copre ogni vista e ogni popup, interroga l'helper che il browser le passa (quello del vault delle password,
   [[everyday-tools]]), una richiesta alla volta, e consegna a WebKit il certificato che risponde, oppure nessuno (l'handshake
@@ -200,7 +200,7 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
   caricamento simile.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) è il tasto Super+O: un piccolo menu dove la persona digita un indirizzo
-o delle parole, poi esegue `osyr browser open`, lo stesso punto d'ingresso dell'assistente.
+o delle parole, poi esegue `osyr browser open`, lo stesso punto d'ingresso dell'assistente. Con la sua unica opzione, `--new-tab` (Super+T, Ctrl+T in una finestra del browser, il "+" della barra delle schede), il menu si apre vuoto, senza nulla di alcuna finestra, e ciò che si digita si apre in una nuova scheda (`osyr browser open --new-tab`).
 
 **Dove si trova la persona.** La finestra non ha una barra propria: la piattaforma Wayland di cog mantiene per sempre il titolo "Cog", quindi
 una seconda patch a cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applicata da
@@ -233,6 +233,26 @@ aperto tramite il controllo remoto di cog chiude prima i popup. Una vista che pa
 disegna; una scheda la cui pagina si chiude da sola chiude i suoi popup e termina. `tests/browser_cases.py` legge la patch; il controllo vm `browser-popup` esegue un popup
 che parla con chi l'ha aperto.
 
+### Selezionare, gli appunti, inviare file {#basics}
+
+Tre patch fanno fare a cog ciò che fa qualsiasi browser.
+`0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) mette i pulsanti premuti e i modificatori della tastiera in ogni evento del puntatore (l'originale
+confrontava il pulsante con numeri sbagliati, quindi trascinare non selezionava mai il testo) e prende la posizione
+del puntatore dal suo evento di entrata. `0009` ({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) collega la pagina agli appunti della scrivania (il
+`wl_data_device` di Wayland): gli appunti propri di WebKit sono una tabella dentro il processo di cog, tenuta vuota.
+Al Ctrl+V della persona, cog legge gli appunti della scrivania e li invia all'estensione web come messaggio utente;
+l'estensione (`on_user_message` in `extension.c`) dà all'elemento con il focus un evento `paste` con il testo, o
+un'immagine PNG come file. Dopo il tasto di copia della persona o un clic, ciò che la pagina scrive nella tabella entro
+un secondo passa agli appunti della scrivania. Uno script della pagina, da solo, non li legge mai. WPE WebKit esegue
+Ctrl+C e Ctrl+A solo nei campi, quindi dopo quei tasti l'estensione dice se cog deve eseguire il Copia o il Seleziona
+tutto del motore stesso. `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) risponde al pulsante file di una pagina con `osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), un menu
+con l'aspetto della persona. Elenca la cartella personale e i dischi USB, mai nomi nascosti né i luoghi che nomina
+`zones.hidden()`, e mostra il percorso completo di ogni file prima che parta. Stampa i percorsi scelti, e cog dà alla
+pagina solo file normali. Il registro del motore dice cos'è successo con parole fisse, mai contenuti né nomi.
+Il mondo isolato dell'estensione è in ogni frame, quindi ciò che si incolla va al frame che ha il focus, di qualunque
+sito sia; un tasto tenuto incolla una volta. Una casella spuntata, una scelta fatta o un file dato segnano la scheda
+come "typed", così non viene addormentata ([[falken-apps#tabbar]]).
+
 ## La barra delle schede del browser {#tabbar}
 
 Il layout a schede di sway sapeva mostrare solo i titoli delle finestre, e non distingueva un popup di accesso da una pagina. Perciò il browser ha
@@ -252,7 +272,7 @@ tastiera. È disegnata con cairo e pango sull'uscita dello spazio di lavoro 2, s
 scheda del browser. La riga 1 ha una scheda per finestra, nell'ordine in cui sono state aperte: una tessera colorata con la prima lettera del
 sito (o la sua icona), il sito in grassetto e il titolo della pagina in corsivo. Parole come "Popup", "non sicuro" e
 "non caricata" sono disegnate dalla barra su etichette colorate; una pagina non può disegnarle. La riga 2 è facoltativa e mostra l'indirizzo della
-pagina in mostra. Un clic sinistro mostra una scheda, il tasto centrale la chiude e il destro la fissa. `sway.c` legge
+pagina in mostra. Un clic sinistro mostra una scheda, il tasto centrale la chiude e il destro la fissa (tenuto 600 ms, addormenta la scheda). Dopo le schede la barra disegna un pulsante "+" (due linee, non una lettera) in uno spazio che la disposizione gli riserva, così nessuna scheda può coprirlo né spostarlo; un clic sinistro avvia `osyr-web-prompt --new-tab`. `sway.c` legge
 l'albero di sway, `strip.c` ordina le schede, `text.c` taglia e pulisce ogni testo. Le sue parole vengono da due posti: il titolo della
 finestra (patch `0002`) e un piccolo file che il cog patchato scrive per la scheda in mostra, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (patch `0005`: il pid del motore, se la vista è una pagina o un popup, e l'indirizzo che ha confermato). La barra
@@ -264,7 +284,7 @@ parentesi o a una barra rimosse (un solo elenco, `lookalike.h`, condiviso con il
 **I tasti.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, da `1` a `9`) funziona con la barra in funzione o
 senza. La configurazione di sway ([[desktop]]) vi associa Super+Sinistra e Super+Destra (con il semplice focus come
 ripiego), Super+Maiusc+O mostra o nasconde la riga 2 e Super+Maiusc+P fissa la scheda in mostra. Dentro la finestra del browser,
-la patch `0005` aggiunge Ctrl+Tab, Ctrl+Maiusc+Tab, Ctrl+PgSu, Ctrl+PgGiù e da Alt+1 ad Alt+9 (la nona è l'ultima scheda).
+la patch `0005` aggiunge Ctrl+Tab, Ctrl+Maiusc+Tab, Ctrl+PgSu, Ctrl+PgGiù e da Alt+1 ad Alt+9 (la nona è l'ultima scheda). Super+T, e Ctrl+T dentro la finestra (patch `0006`, che toglie dall'ambiente del menu l'identificativo e l'indirizzo della finestra), aprono il menu vuoto per una nuova scheda.
 
 **Schede fissate, schede non caricate, ripristino.** Le schede della persona sono conservate in `strip.json` nella cartella dei dati del browser
 (`~/.local/share/falken/browser/`, nascosta al box e alle pagine). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} lo legge e lo scrive
@@ -278,6 +298,14 @@ Si rifiuta di girare con i contrassegni dell'assistente (`USER_ONLY`), e la guar
 risposte non cambiano: vede solo le schede aperte, e "la seconda scheda" le conta nell'ordine in cui sono state aperte.
 La striscia conserva una query (una pagina ripristinata ne ha bisogno) ma mai un frammento, conserva solo le schede fissate mentre la cronologia
 è in pausa, e `history_clear` dimentica le altre.
+
+**Schede addormentate.** Una scheda costa da 160 a 600 MB, e il portatile esegue anche il modello. Ogni 5 secondi la barra legge i numeri della memoria del kernel stesso, `/proc/meminfo` e il file di pressione `/proc/pressure/memory` (senza root). {{file:package/falken-tabbar/src/mem.c}} decide se la memoria **scarseggia**: molta attesa per la memoria, poca memoria disponibile con poco swap libero, o lo swap quasi pieno con poca memoria. Resta scarsa finché tutti i numeri di «abbastanza» non tornano a valere, così lo stato non oscilla su un bordo. Finché è scarsa, la barra esegue `falken-tabs sleep --auto`, al massimo una volta ogni 30 secondi e mai subito dopo un cambio di scheda. Sotto il lucchetto dell'applicazione, `falken-tabs` sceglie la scheda aperta che è rimasta più a lungo senza essere in mostra. Sa quando ogni scheda è stata in mostra l'ultima volta grazie a un file che la barra scrive, `browser-bar/shown`. Termina il motore di quella scheda tramite il pid che l'applicazione ha registrato e verificato, mai per nome. Lo spazio resta nella barra, segnato «asleep», e selezionarlo lo ricarica. Alcune schede non vengono mai scelte:
+
+- la scheda in mostra, e una in mostra negli ultimi 5 minuti;
+- la scheda corrente dell'assistente;
+- una scheda il cui cog scrive `keep` nel suo file (patch `0005`): suona dell'audio, c'è lavoro non inviato dall'ultimo caricamento (un tasto scritto, o una casella spuntata, una scelta o un file dato, che l'estensione web o la patch `0010` comunicano a cog), è aperta una finestra di accesso, o si tiene un sì a un certificato (patch `0007`).
+
+Una scheda addormentata perde ciò che viveva solo nel suo processo: i cookie di sessione, `sessionStorage`, la posizione di scorrimento e una pagina raggiunta inviando un modulo. La guida lo dice. La persona può addormentare una scheda a mano (il tasto destro tenuto), tranne una con lavoro non inviato o con una finestra di accesso aperta (un avviso dice perché), e `falken-tabs sleep off|on|status` spegne o riaccende il tutto. Poiché la lista dell'assistente sono i motori in funzione, una scheda addormentata non è una scheda per lui, e la sua prossima azione numerata dopo un cambio così viene rifiutata con «The page changed». Ogni scheda addormentata lascia una riga in `browser-bar.err`, solo con numeri e parole fisse.
 
 **Le icone dei siti.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} scarica `https://<site>/favicon.ico` per un sito che una scheda
 ha confermato, mai la barra. Un worker avviato da `falken-tabs sync` scarica senza cookie, solo da indirizzi pubblici (il
