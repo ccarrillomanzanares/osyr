@@ -520,8 +520,10 @@ SSH is off by default; when turned on it takes keys only, and never root.
   hashes.
 - The system has two copies (A/B). A new one is started once; it is kept only if, once the person logs in at tty1,
   the desktop starts and the model works within 5 minutes and both keep working for 45 s (the wait for the login has no limit: a disk without
-  encryption asks the password there). Otherwise, or if the computer restarts first, the next start goes back to the
-  previous one, and the desktop says so; `sudo osyr update image keep` (`/update keep`) starts the new one on trial
+  encryption asks the password there). Otherwise, or if the computer loses power, crashes or hangs first, the next start goes back to the
+  previous one, and the desktop says so. An orderly shutdown or restart while the check runs, with nothing failed so far,
+  is not a failure: `osyr-boot-rearm.service` (`osyr update image rearm`, under the update lock) arms the trial again, at
+  most 3 starts in all, and never when the desktop or the model was failing; `sudo osyr update image keep` (`/update keep`) starts the new one on trial
   again; so does a rollback towards it. A system whose desktop does not start, or dies, after the login is never kept
   by itself, and nothing done while the check waits is undone by it. An update is refused while the new version is
   still on trial, and while a keep or a rollback waits for the restart: it never changes what was chosen for the
@@ -1785,6 +1787,7 @@ program bears, found by reading what the program writes, which devices it opens 
 | `osyr-firewall` | `nft -f` before the network | no new rights, no realtime | the rest: a mistake leaves a computer with no firewall |
 | `osyr-growroot` | rewrites the partition table of its own disk and grows the mounted root | no new rights, no realtime | the rest: a mistake is a system that does not grow or does not start |
 | `osyr-boot-ok` | decides whether the new version is kept (the one that rolls back) | nothing | all: left out on purpose |
+| `osyr-boot-rearm` | at an orderly stop, arms the trial of a new version again (`ExecStop`) | nothing | all: left out on purpose, as `osyr-boot-ok` |
 
 | `crond` | runs the person's own jobs, as the person | nothing | all: whatever limits the unit gives would reach every job |
 
