@@ -50,24 +50,51 @@ unsigned tb_tile_colour(const char *site);
 
 struct tb_address {
 	int valid;     /* the file had the right shape */
+	long pid;      /* the cog that wrote it (its window's pid in sway must be this one) */
 	int popup;     /* the view on show is a page a page opened */
 	int web;       /* an http(s) address */
 	int insecure;  /* plain http */
-	char host[TB_SITE_MAX];
-	char line[TB_TEXT_MAX];  /* host[:port] and path, the query cut to "?…", no user name, no fragment */
+	char host[TB_SITE_MAX];      /* the host without its port; a long one keeps its end, after "…" */
+	char hostport[TB_SITE_MAX];  /* the host and its port, the same way */
+	char path[TB_TEXT_MAX];      /* the path, the query cut to "?…"; no user name, no fragment */
+	char line[TB_TEXT_MAX + TB_SITE_MAX]; /* hostport and path ("not a web address" for any other scheme) */
 };
 
 /* Reads an address file of cog's patch 0005:
- *     falken-browser-bar 1\nview page|popup\naddress <printable ASCII>\n
+ *     falken-browser-bar 1\npid <N>\nview page|popup\naddress <printable ASCII>\n
  * Anything else (another shape, a byte outside printable ASCII, a file too long) is not valid. */
 void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out);
 
-/* A tab's words in row 1: the tab on show names its site (and "(not secure)"), then its title; another tab its title
- * (its site when it has none). "Popup · " in front when cog's file says the view on show is a page a page opened. */
-void tb_tab_label(const struct tb_title *t, const struct tb_address *a, int on_show, char *out, size_t n);
-/* The address line (row 2) of the tab on show: "Popup window · ", "Not secure · ", then host and path; the title's
- * site alone when there is no file of cog's */
-void tb_address_text(const struct tb_title *t, const struct tb_address *a, char *out, size_t n);
+/* The short form of a site, for the tabs not on show: its registrable end (the last two labels, three for
+ * "co.uk"-like endings; an address of numbers whole), never cut at its end */
+void tb_short_site(const char *site, char *out, size_t n);
+
+/* What a tab draws, piece by piece: the bar draws the marks itself (never as text next to a page's words), the site
+ * in its own style and the page's title in another, so that a title cannot pass for a site or a mark */
+struct tb_pieces {
+	int unknown;      /* the title had not cog's shape: no site (a grey "?" tile) */
+	int popup;        /* mark "Popup": the view on show is a page a page opened */
+	int insecure;     /* mark "not secure": plain http */
+	int blank;        /* mark "blank page": a popup with no address yet; site: its opener's */
+	int no_site;      /* the view has no web address: the site piece says "no site" */
+	char site[TB_SITE_MAX];   /* the whole site (on show) or its short form (others); "" when none */
+	char page[TB_TEXT_MAX];   /* the page's title, cleaned */
+};
+void tb_tab_pieces(const struct tb_title *t, const struct tb_address *a, int on_show, struct tb_pieces *out);
+
+/* The address line (row 2) of the tab on show, piece by piece: marks, the host (never cut at its end), the path
+ * (cut first). Without a file of cog's, the title's site alone. */
+struct tb_line_pieces {
+	int popup, insecure, web;
+	char host[TB_SITE_MAX];   /* host[:port], the title's site, or the bar's words ("no address yet"...) */
+	char path[TB_TEXT_MAX];
+};
+void tb_line_pieces(const struct tb_title *t, const struct tb_address *a, struct tb_line_pieces *out);
+
+/* How a site and a page share a width (pixels): the site whole when it fits with room for the page (min_page),
+ * else the site alone, cut from its start, down to the width of its short form (site_min); narrower than that,
+ * nothing but the tile. Returns 2 (site and page), 1 (site alone) or 0 (tile alone), with the widths. */
+int tb_fit(int avail, int site_w, int site_min, int gap, int min_page, int *site_out, int *page_out);
 
 /* N of an application id "falken-browser.t<N>" (1 to 999999999, no leading zero); 0 for any other */
 int tb_tab_number(const char *app_id);

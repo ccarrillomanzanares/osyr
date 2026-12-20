@@ -4,6 +4,8 @@
 
 #include <stddef.h>
 
+#include "text.h"
+
 #define TB_LOG_MAX (256 * 1024)   /* bytes of browser-bar.err before it is stepped aside to .old */
 
 /* $XDG_RUNTIME_DIR/falken/browser-bar, made (0700) if missing, refused unless it is a private folder of this user
@@ -21,5 +23,12 @@ int tb_set_address_on(int on);
 
 /* Reads a small regular file of this user's in a folder (no link followed): bytes read, or -1 */
 long tb_read_small(int dirfd, const char *name, char *buf, size_t bufsz);
+
+/* Whether a window with app id falken-browser.t<n> and client pid `pid` is that tab's engine: cog's file for the bar
+ * (patch 0005, in the private folder dirfd) names this pid, the process is alive, of this user, and its program is
+ * the browser's engine (cog, or $FALKEN_BROWSER_COG's name). 1 or 0; the file read goes to *addr when not NULL. */
+int tb_verify_engine(int dirfd, int n, long pid, struct tb_address *addr);
+/* Takes away the files t<N> whose engine is no longer running (a cog that crashed leaves its file); 0 or -1 */
+int tb_prune_files(int dirfd);
 
 #endif

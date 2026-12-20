@@ -69,6 +69,13 @@ static int run_command(int fd, const char *cmd)
 	return ok ? 0 : -1;
 }
 
+static int verify_tab(int n, long pid, void *ctx)
+{
+	return tb_verify_engine(*(int *)ctx, n, pid, NULL);
+}
+
+/* Exit 0 when the word was handled (a step sway refused is logged: the key does nothing more), 1 when sway cannot be
+ * reached or read (sway's binding then moves the focus as before), 2 for a word that is not one of --send's */
 static int send_main(const char *word)
 {
 	int digit, kind = tb_send_word(word, &digit);
@@ -95,9 +102,16 @@ static int send_main(const char *word)
 	if (fd < 0)
 		return 1;
 	int lock = send_lock();
-	struct tb_model m;
-	if (tb_model_fetch(fd, &m) < 0) {
+	char dir[4096];
+	int run_fd = tb_runtime_dir(dir, sizeof dir) == 0 ? open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
+	static struct tb_model m;
+	int got = tb_model_fetch(fd, &m, verify_tab, &run_fd);
+	if (run_fd >= 0)
+		close(run_fd);
+	if (got < 0) {
 		tb_log("--send: sway's tree could not be read");
+		if (lock >= 0)
+			close(lock);
 		close(fd);
 		return 1;
 	}
@@ -134,12 +148,10 @@ static int send_main(const char *word)
 	int rc = 0;
 	if (target >= 0 && target != at) {
 		char cmd[16384];
-		if (tb_show_command(&m, target, 1, cmd, sizeof cmd) < 0 || run_command(fd, cmd) < 0) {
+		if (tb_show_command(&m, target, 1, cmd, sizeof cmd) < 0 || run_command(fd, cmd) < 0)
 			tb_log("--send %s: sway did not change the tab", word);
-			rc = 1;
-		}
 	} else if (plain && run_command(fd, plain) < 0) {
-		rc = 1;
+		tb_log("--send %s: sway did not move the focus", word);
 	}
 	if (lock >= 0)
 		close(lock);

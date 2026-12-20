@@ -35,7 +35,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
  #include "../../core/cog.h"
  
  #include <errno.h>
-@@ -1323,6 +1331,177 @@
+@@ -1329,6 +1337,180 @@ osyr_set_view_address(WebKitWebView *view, const char *uri)
          g_object_set_data_full(G_OBJECT(view), "osyr-committed-uri", g_strdup(uri), g_free);
  }
  
@@ -44,9 +44,10 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
 + * tab from its window title (0002); the address line under it comes from this file, written here, by the engine's UI
 + * process, at the moments the window title is updated: $XDG_RUNTIME_DIR/falken/browser-bar/t<N> (N from this window's
 + * application id), in a folder of this user's that nobody else can enter (0700), written whole under another name
-+ * and renamed (the bar never reads half of it). It says whether the view on show is a page a page opened (a popup)
-+ * and the address that view has COMMITTED (0002's, never the one on its way), printable ASCII only, cut to 4096
-+ * bytes. Nothing of a page's own words goes there. The block between the markers is plain C (no GLib): the tests
++ * and renamed (the bar never reads half of it). It says this process's pid (a window with this tab's application id
++ * is the tab only when sway gives it the same pid: another program's window with that id is not), whether the view
++ * on show is a page a page opened (a popup) and the address that view has COMMITTED (0002's, never the one on its
++ * way), printable ASCII only, cut to 4096 bytes. Nothing of a page's own words goes there. The block between the markers is plain C (no GLib): the tests
 + * compile it apart (tests/data/cog_bar_file_test.c).
 + */
 +/* OSYR-BAR-FILE-BEGIN */
@@ -109,7 +110,9 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
 +    close(fd1);
 +    if (dir < 0)
 +        return -1;
-+    int n = snprintf(body, sizeof body, "falken-browser-bar 1\nview %s\naddress ", popup ? "popup" : "page");
++    /* (the pid: the bar takes a window with this tab's application id for the tab only when sway says the same pid) */
++    int n = snprintf(body, sizeof body, "falken-browser-bar 1\npid %ld\nview %s\naddress ", (long) getpid(),
++                     popup ? "popup" : "page");
 +    size_t len = (size_t) n;
 +    for (const char *c = uri ? uri : ""; *c && len < (size_t) n + OSYR_BAR_ADDRESS_MAX; c++)
 +        body[len++] = (*c > 0x20 && *c < 0x7f) ? *c : '?';
@@ -213,7 +216,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
  static void
  osyr_update_title(WebKitWebView *view)
  {
-@@ -1338,6 +1517,8 @@
+@@ -1344,6 +1526,8 @@ osyr_update_title(WebKitWebView *view)
          title = g_strdup_printf("[%s, blank page]", s_views[i]->opener_site ? s_views[i]->opener_site : "no site");
      }
      g_free(site);
@@ -222,7 +225,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
      xdg_toplevel_set_title(win_data.xdg_toplevel, title);
      g_free(title);
      if (wl_data.display)
-@@ -1475,6 +1656,15 @@
+@@ -1481,6 +1665,15 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
          return true;
      }
  

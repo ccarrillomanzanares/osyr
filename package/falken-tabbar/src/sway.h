@@ -33,6 +33,7 @@ char *sway_ask(int fd, uint32_t type, const char *payload, uint32_t *len);
 
 struct tb_tab {
 	int64_t con;     /* sway's container id */
+	long pid;        /* the window's client (sway's own, from the socket: a program cannot choose it) */
 	int n;           /* t<N>: the order the tabs were opened in */
 	int shown;       /* on workspace 2 (not in the scratchpad) */
 	int floating;
@@ -53,12 +54,20 @@ struct tb_model {
 	char focused_ws[64];      /* the focused workspace's name */
 	int on_show;              /* index of the tab on show (the shown tab focused last), or -1 */
 	int nshown;
+	int more;                 /* tabs past TB_TABS_MAX: not in the model (the bar says "+N") */
+	int strangers;            /* windows with a tab's application id that are not that tab's engine: left out */
 };
 
+/* Whether a window with the application id falken-browser.t<n> and this client pid is tab t<n>'s own engine:
+ * 1 or 0. Anything else with that id (another program's window) is not a tab: not in the model, never on show,
+ * never focused as one. */
+typedef int (*tb_verify_fn)(int n, long pid, void *ctx);
+
 /* Builds the model from sway's answers to GET_TREE and GET_WORKSPACES: 0, or -1 when they cannot be read */
-int tb_model_build(struct tb_model *m, const char *tree, size_t tree_len, const char *workspaces, size_t ws_len);
+int tb_model_build(struct tb_model *m, const char *tree, size_t tree_len, const char *workspaces, size_t ws_len,
+		   tb_verify_fn verify, void *ctx);
 /* Asks sway for both and builds the model: 0 or -1 */
-int tb_model_fetch(int fd, struct tb_model *m);
+int tb_model_fetch(int fd, struct tb_model *m, tb_verify_fn verify, void *ctx);
 
 /* The command that puts tab i on show on workspace 2 and every other shown tab in the scratchpad (at workspace 2's
  * size, so that a page is not drawn again at another size when it comes back); with focus, it also gives the tab

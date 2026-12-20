@@ -68,7 +68,29 @@ def build(out, work):
     sh([cc, "-std=gnu11", "-O2", "-I", b, "-o", os.path.join(b, "vpointer"), os.path.join(ROOT, "tests", "data",
                                                                                         "vpointer.c"),
         os.path.join(b, "vp.c"), *wl], env=env)
+    # cog's 0002 title code (with the lookalike list it shares with the bar), for the image: GLib is there
+    patch = open(os.path.join(ROOT, "package", "falken-browser-ext", "cog", "0002-window-title-and-address.patch")).read()
+    code = "\n".join(l[1:] for l in patch.split("\n") if l.startswith("+") and not l.startswith("+++"))
+    i = code.index("/*\n * OSYR: the Falken browser's window shows")
+    j = code.index("static const char *\nosyr_view_address")
+    open(os.path.join(b, "title_code.inc"), "w").write(code[i:j])
+    gio = sh([pc, "--cflags", "--libs", "gio-2.0"], env=env).stdout.split()
+    sh([cc, "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-I", b, "-o", os.path.join(b, "cog_title"),
+        os.path.join(ROOT, "tests", "data", "cog_title_test.c"), *gio], env=env)
     return b
+
+
+def cog_title(out, work):
+    """The window title of cog's 0002 in the image's own GLib: a page's title cannot draw the bar's dot, a bracket
+    or a bar with letters that look like them"""
+    pages = [("https://a.example/", "bank.com \ua78f Sign in \u02d1 x \u30fb y \u16c1 z \u00b7 w"),
+             ("https://evil.example/", "[bank.com] \u2022 Popup"), ("https://a.example/", "\u6771\u4eac \uc548\ub155")]
+    want = ["[a.example] bank.com Sign in x y z w", "[evil.example] bank.com Popup", "[a.example] \u6771\u4eac \uc548\ub155"]
+    open(os.path.join(work, "titles.txt"), "w").write("".join(f"{u}\t{t}\n" for u, t in pages))
+    p = in_image(out, work, ["sh", "-c", "/tmp/w/build/cog_title < /tmp/w/titles.txt"], timeout=60)
+    got = p.stdout.split("\n")[:len(want)]
+    check("cog's window title (0002, the image's GLib) drops letters drawn like the bar's dot, a bracket or a bar",
+          got == want, (got, p.stderr[-300:]))
 
 
 def in_image(out, work, argv, timeout=600):
@@ -86,10 +108,14 @@ def in_image(out, work, argv, timeout=600):
 
 # --- 1. The model: the bar's command and the application's, on the same trees ---------------------------------------
 
-def win(tab, wid, title=None, floating=False, focused=False, app=None):
+PIDS = {f"t{i}": 5000 + i for i in range(1, 200)}   # (each tab's engine; a window with another pid is not the tab)
+
+
+def win(tab, wid, title=None, floating=False, focused=False, app=None, pid=None):
     return {"id": wid, "type": "floating_con" if floating else "con", "app_id": app or f"falken-browser.{tab}",
             "name": title if title is not None else f"[a.example] {tab}", "nodes": [], "floating_nodes": [],
-            "focus": [], "focused": focused, "scratchpad_state": "fresh" if floating else "none"}
+            "focus": [], "focused": focused, "scratchpad_state": "fresh" if floating else "none",
+            "pid": pid or PIDS.get(tab, 4242)}
 
 
 def tree_of(ws2_nodes, ws2_floating, hidden, ws2_focus, ws1_focused=True):
@@ -128,6 +154,9 @@ def model(out, work):
                                                                win("t3", 103, floating=True)], [102], False), True),
         "from-scratchpad-floating": (tree_of([win("t2", 102)], [win("t1", 101, floating=True, focused=True)],
                                              [], [101, 102], False), True),
+        "stranger": (tree_of([win("t2", 102), win("t1", 301, pid=777, focused=True, title="[bank.com] Sign in")], [],
+                             [win("t1", 101, floating=True)], [301, 102], False), True),
+        "many": (tree_of([win(f"t{i}", 100 + i) for i in range(1, 131)], [], [], [101]), True),
         "hostile": (tree_of([win("t1", 101, title="‮[bank.com] \x07\x1b[2J" + "x" * 5000),
                              win("t01", 201, app="falken-browser.t01"), win("x", 202, app="falken-browser.t1;kill"),
                              win("y", 203, app="falken-browser.t1234567890"), deep], [], [], [101]), True),
@@ -135,17 +164,25 @@ def model(out, work):
     expect_tabs = {"new-tab-beside": "tabs t1:shown t2:shown t3:hidden:floating:scratch",
                    "on-ws2": "tabs t1:hidden:floating:scratch t2:shown t3:hidden:floating:scratch",
                    "from-scratchpad-floating": "tabs t1:shown:floating:scratch t2:shown",
-                   "hostile": "tabs t1:shown t9:shown"}
+                   "hostile": "tabs t1:shown t9:shown",
+                   "stranger": "tabs t1:hidden:floating:scratch t2:shown",
+                   "many": "tabs " + " ".join(f"t{i}:shown" for i in range(1, 129))}
+    expect_more = {"stranger": "strangers 1 more 0", "many": "strangers 0 more 2", "hostile": "strangers 0 more 0"}
+    accept = ",".join(f"{t[1:]}={p}" for t, p in PIDS.items())
     for name, (tree, ws2_focused) in cases.items():
         d = os.path.join(work, name)
         os.makedirs(d)
         json.dump(tree, open(os.path.join(d, "tree.json"), "w"))
         json.dump(workspaces(ws2_focused), open(os.path.join(d, "ws.json"), "w"))
-        p = in_image(out, work, ["/tmp/w/build/test_sway", f"/tmp/w/{name}/tree.json", f"/tmp/w/{name}/ws.json"],
-                     timeout=60)
+        p = in_image(out, work, ["/tmp/w/build/test_sway", f"/tmp/w/{name}/tree.json", f"/tmp/w/{name}/ws.json",
+                                 accept], timeout=60)
         lines = p.stdout.splitlines()
-        check(f"model [{name}]: the tabs of workspace 2 and the scratchpad, by their numbers; nothing else is a tab",
-              p.returncode == 0 and lines[:1] == [expect_tabs[name]], (p.returncode, lines[:3], p.stderr[-300:]))
+        check(f"model [{name}]: the tabs of workspace 2 and the scratchpad, by their numbers; nothing else is a tab "
+              f"(a window with a tab's id and another pid is not)", p.returncode == 0 and lines[:1] == [expect_tabs[name]]
+              and (name not in expect_more or lines[1:2] == [expect_more[name]]),
+              (p.returncode, lines[:3], p.stderr[-300:]))
+        if name == "many":
+            continue
         for line in lines:
             if not line.startswith("show "):
                 continue
@@ -153,7 +190,7 @@ def model(out, work):
             _, tab, focus = head.split()
             if focus == "0" and ws2_focused:
                 continue   # (the bar does not take the focus there; the application does: not the same on purpose)
-            py = app.show_command(tree, workspaces(ws2_focused), tab, focus == "1")
+            py = app.show_command(tree, workspaces(ws2_focused), tab, focus == "1", pids=PIDS)
             check(f"model [{name}]: the bar and the application give the same command for {tab} "
                   f"({'with' if focus == '1' else 'without'} the focus)", c_cmd == (py or ""), (c_cmd, py))
     hostile = open(os.path.join(work, "hostile", "tree.json")).read()
@@ -169,11 +206,10 @@ UID = os.getuid()
 RUN = f"/run/user/{UID}"
 os.makedirs("/home/t", exist_ok=True)
 env = dict(os.environ, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1",
-           WLR_HEADLESS_OUTPUTS="1", FALKEN_STATE="/home/t/state")
+           WLR_HEADLESS_OUTPUTS="1", FALKEN_STATE="/home/t/state", FALKEN_BROWSER_COG="foot")
 open("/tmp/sway.conf", "w").write("""font pango:Inter 10
 default_border pixel 2
 output HEADLESS-1 resolution 1280x800
-for_window [app_id="^falken-browser\\\\."] move container to workspace number 2, workspace number 2
 bar {
     position top
     height 26
@@ -211,8 +247,11 @@ def wins():
         if n.get("type") == "workspace":
             ws = n["name"]
         a = n.get("app_id") or ""
-        if a.startswith("falken-browser."):
-            out[a.split(".", 1)[1]] = {"ws": ws, "focused": n.get("focused"), "con": n["id"], "pid": n.get("pid")}
+        tab = a.split(".", 1)[1] if a.startswith("falken-browser.") else None
+        if tab and tab[1:].isdigit() and int(tab[1:]) in FOOTS and FOOTS[int(tab[1:])].pid == n.get("pid"):
+            out[tab] = {"ws": ws, "focused": n.get("focused"), "con": n["id"], "pid": n.get("pid")}
+        elif tab:
+            out.setdefault("strangers", []).append({"ws": ws, "focused": n.get("focused"), "con": n["id"]})
         for c in n.get("nodes", []) + n.get("floating_nodes", []):
             walk(c, ws)
     walk(tree(), None)
@@ -227,14 +266,29 @@ def ws_y(name):
                 return r
     return walk(tree())
 def shown():
-    return sorted(t for t, w in wins().items() if w["ws"] == "2")
+    return sorted(t for t, w in wins().items() if t != "strangers" and w["ws"] == "2")
 def hidden():
-    return sorted(t for t, w in wins().items() if w["ws"] == "__i3_scratch")
+    return sorted(t for t, w in wins().items() if t != "strangers" and w["ws"] == "__i3_scratch")
 FOOTS = {}
-def window(n, title):
-    FOOTS[n] = subprocess.Popen(["foot", "-a", f"falken-browser.t{n}", "-T", title, "sh", "-c", "sleep 600"], env=env,
+BAR_DIR = RUN + "/falken/browser-bar"
+def bar_note(n, view="page", address="", pid=None):
+    """What cog's patch 0005 writes for tab t<n>: its pid, the view on show, the committed address"""
+    os.makedirs(BAR_DIR, mode=0o700, exist_ok=True)
+    os.chmod(RUN + "/falken", 0o700)
+    tmp = f"{BAR_DIR}/t{n}.tmp"
+    open(tmp, "w").write(f"falken-browser-bar 1\npid {pid or FOOTS[n].pid}\nview {view}\naddress {address}\n")
+    os.chmod(tmp, 0o600)
+    os.rename(tmp, f"{BAR_DIR}/t{n}")
+def window(n, title, script="sleep 600"):
+    """A tab as the application opens one: its engine (foot here) starts, writes its file, and the application moves
+    its window (found by pid) to workspace 2 and shows it, with the person"""
+    FOOTS[n] = subprocess.Popen(["foot", "-a", f"falken-browser.t{n}", "-T", title, "sh", "-c", script], env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return until(lambda: f"t{n}" in wins(), 15)
+    bar_note(n)
+    w = until(lambda: wins().get(f"t{n}"), 15)
+    if w:
+        sw(f"[con_id={w['con']}] move container to workspace number 2; workspace number 2; [con_id={w['con']}] focus")
+    return w
 def send(word):
     return subprocess.run(["falken-tabbar", "--send", word], env=env, capture_output=True, text=True, timeout=10)
 def bar_pid():
@@ -270,8 +324,8 @@ for word, want in (("left", "t1"), ("right", "t2"), ("1", "t1"), ("9", "t2"), ("
     moves.append((word, want, ok, p.returncode))
 R["keys"] = moves
 R["send_refuses"] = [send(w).returncode for w in ("Left", "show t1", "0", "--bar")]
-# a click on tab 1 (two tabs: 220 px each, row 1 under swaybar's 26 px)
-click(110, 37, "button1")
+# a click on tab 1 (two tabs: 220 px each; the lowest pixels of the bar, its row 1 while the address line is off)
+click(110, ws_y("2") - 4, "button1")
 R["click_switches"] = until(lambda: shown() == ["t1"] and wins()["t1"]["focused"], 5) is not None
 # the assistant's tab follows the person's switch (browser_app, with foot as the engine)
 os.makedirs(RUN + "/falken/browser", mode=0o700, exist_ok=True)
@@ -287,6 +341,20 @@ R["assistant_after_click"] = current_tab()
 send("right")
 until(lambda: shown() == ["t2"], 5)
 R["assistant_after_key"] = current_tab()
+# another program opens a window with tab t1's application id (and a site in its title): not a tab
+fake = subprocess.Popen(["foot", "-a", "falken-browser.t1", "-T", "[bank.com] Sign in", "sh", "-c", "sleep 600"],
+                        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+until(lambda: wins().get("strangers"), 15)
+time.sleep(1.5)
+st = wins().get("strangers") or [{}]
+R["stranger"] = (st[0].get("ws"), st[0].get("focused"), shown(), hidden(), current_tab())
+fake.kill()
+until(lambda: not wins().get("strangers"), 5)
+# a file left by an engine that ended (a crash): taken away
+gone = subprocess.Popen(["true"])
+gone.wait()
+bar_note(77, pid=gone.pid)
+R["stale_file_pruned"] = until(lambda: not os.path.exists(BAR_DIR + "/t77"), 12) is not None
 # the address line: on (one row more), remembered, off again
 y0 = ws_y("2")
 send("address")
@@ -296,13 +364,14 @@ send("address")
 R["address_off"] = until(lambda: ws_y("2") == y0, 5) is not None and \
     open("/home/t/.config/falken/browser-bar.conf").read() == "address off\n"
 # a popup is drawn as such: cog's file says so (patch 0005); the bar draws again when it changes
-bar_dir = RUN + "/falken/browser-bar"
 def note(view, address):
-    tmp = f"{bar_dir}/t2.tmp"
-    open(tmp, "w").write(f"falken-browser-bar 1\nview {view}\naddress {address}\n")
-    os.rename(tmp, f"{bar_dir}/t2")
+    bar_note(2, view, address)
 note("page", "http://b.example/x")
-time.sleep(0.6)
+send("address")
+time.sleep(0.8)
+shot_address = shot("bar-address")
+send("address")
+time.sleep(0.8)
 page = shot("bar-page")
 note("popup", "http://b.example/x")
 time.sleep(0.6)
@@ -321,13 +390,26 @@ before = bar_pid()
 window(3, "‮[bank.com]\x07 \x1b[2J" + "W" * 3000)
 time.sleep(1)
 R["hostile_title_bar_alive"] = bar_pid() == before and before is not None
+# a page that changes its title in a loop (3 s): the bar reads sway at most 10 times a second, logs nothing per change
+def cpu(pid):
+    f = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+    return int(f[11]) + int(f[12])
+log_before = open("/home/t/state/browser-bar.err").read().count("\n")
+storm = 'end=$(($(date +%s)+4)); i=0; while [ $(date +%s) -lt $end ]; do printf "\\033]2;[e.example] %d\\007" $i; i=$((i+1)); done; sleep 600'
+window(5, "[e.example] storm", storm)
+c0 = cpu(before)
+time.sleep(3)
+c1 = cpu(before)
+R["storm"] = (bar_pid() == before, c1 - c0, open("/home/t/state/browser-bar.err").read().count("\n") - log_before)
+FOOTS[5].kill()
+until(lambda: "t5" not in wins(), 5)
 # the tab on show closes: the one after it comes (t2 on show, t3 after it)
 send("2")
 until(lambda: shown() == ["t2"], 5)
 sw(f"[con_id={wins()['t2']['con']}] kill")
 R["close_shows_next"] = until(lambda: "t2" not in wins() and shown() == ["t3"], 8) is not None
 # a middle click closes a tab (tab 1 of two: t1)
-click(110, 37, "button2")
+click(110, ws_y("2") - 4, "button2")
 R["middle_click_closes"] = until(lambda: "t1" not in wins() and shown() == ["t3"], 8) is not None
 # the bar dies: started again
 old = bar_pid()
@@ -372,7 +454,7 @@ def session(out, work):
     check("the keys switch (falken-tabbar --send left, right, 1, 9, next, prev), with the focus",
           all(ok and rc == 0 for _, _, ok, rc in r["keys"]), r["keys"])
     check("--send refuses any other word", r["send_refuses"] == [2, 2, 2, 2], r["send_refuses"])
-    check("a click on a tab switches to it", r["click_switches"])
+    check("a click on a tab switches to it", r["click_switches"], r["log"])
     check("the assistant's current tab follows the person's switch by the bar and by the keys",
           r["assistant_after_click"] == "t1" and r["assistant_after_key"] == "t2",
           (r["assistant_after_click"], r["assistant_after_key"]))
@@ -383,6 +465,14 @@ def session(out, work):
           r["popup_drawn"])
     check("other workspaces have no bar", r["ws1_y"] == 26, r["ws1_y"])
     check("a hostile title does not stop the bar", r["hostile_title_bar_alive"])
+    alive, ticks, lines = r["storm"]
+    check("a page that changes its title in a loop: the bar keeps up without spinning (sway read at most 10 times a "
+          "second) and logs nothing for it", alive and ticks < 150 and lines <= 1, r["storm"])
+    ws, focused, shown_, hidden_, cur = r["stranger"]
+    check("another program's window with a tab's application id is not a tab: left where it opened, not hidden, "
+          "not counted, never the assistant's tab though it has the focus", ws == "2" and focused
+          and shown_ == ["t2"] and hidden_ == ["t1"] and cur == "t2", r["stranger"])
+    check("a file left by an engine that ended is taken away", r["stale_file_pruned"])
     check("closing the tab on show shows the one after it", r["close_shows_next"])
     check("a middle click closes a tab", r["middle_click_closes"])
     check("the bar is started again when it dies", r["bar_restarted"] and "started again" in r["log"], r["log"])
@@ -407,7 +497,13 @@ def main():
             print(f"skipped: could not build here: {str(e)[:600]}")
             return 77
         model(out, work)
+        cog_title(out, work)
         session(out, work)
+        keep = os.environ.get("TABBAR_SHOTS")   # (a folder to keep the bar's pictures in, to look at them)
+        if keep:
+            os.makedirs(keep, exist_ok=True)
+            for f in glob.glob(os.path.join(work, "*.png")):
+                shutil.copy(f, keep)
     print(f"{'FAILED: ' + ', '.join(bad) if bad else 'all passed'}")
     return 1 if bad else 0
 

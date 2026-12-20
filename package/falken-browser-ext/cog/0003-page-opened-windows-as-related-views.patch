@@ -41,7 +41,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
 ---
 --- a/launcher/cog-launcher.c
 +++ b/launcher/cog-launcher.c
-@@ -128,6 +128,15 @@
+@@ -128,6 +128,15 @@ struct _CogLauncher {
  
  G_DEFINE_TYPE(CogLauncher, cog_launcher, G_TYPE_APPLICATION)
  
@@ -57,7 +57,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  static void
  on_action_quit(G_GNUC_UNUSED GAction *action, G_GNUC_UNUSED GVariant *param, CogLauncher *launcher)
  {
-@@ -137,26 +146,33 @@
+@@ -137,26 +146,33 @@ on_action_quit(G_GNUC_UNUSED GAction *action, G_GNUC_UNUSED GVariant *param, Cog
  static void
  on_action_prev(G_GNUC_UNUSED GAction *action, G_GNUC_UNUSED GVariant *param, CogLauncher *launcher)
  {
@@ -95,7 +95,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  }
  
  static gboolean
-@@ -257,9 +273,13 @@
+@@ -257,9 +273,13 @@ platform_setup(CogLauncher *self)
      return s_once.retval;
  }
  
@@ -109,7 +109,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      webkit_web_view_load_request(web_view, webkit_navigation_action_get_request(action));
      return NULL;
  }
-@@ -313,7 +333,7 @@
+@@ -313,7 +333,7 @@ cog_launcher_create_view(CogLauncher *self, CogShell *shell)
          g_clear_pointer(&s_options.filter, webkit_user_content_filter_unref);
      }
  
@@ -120,7 +120,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
          cog_platform_init_web_view(platform, web_view);
 --- a/platform/wayland/cog-platform-wl.c
 +++ b/platform/wayland/cog-platform-wl.c
-@@ -129,6 +129,7 @@
+@@ -129,6 +129,7 @@ struct shm_buffer {
  
      struct wl_resource *buffer_resource;
      struct wpe_fdo_shm_exported_buffer *exported_buffer;
@@ -128,7 +128,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  
      struct wl_shm_pool *shm_pool;
      void *data;
-@@ -305,6 +306,45 @@
+@@ -305,6 +306,45 @@ static struct {
      struct wpe_view_backend_exportable_fdo *exportable;
  } wpe_host_data;
  
@@ -174,7 +174,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  static struct {
      struct wpe_view_backend *backend;
      struct wpe_fdo_egl_exported_image *image;
-@@ -539,6 +579,9 @@
+@@ -539,6 +579,9 @@ xdg_toplevel_on_configure(void *data,
  static void
  xdg_toplevel_on_close(void *data, struct xdg_toplevel *xdg_toplevel)
  {
@@ -184,7 +184,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      g_application_quit(g_application_get_default());
  }
  
-@@ -723,6 +766,10 @@
+@@ -723,6 +766,10 @@ cog_wl_set_fullscreen(void *unused, bool fullscreen)
  static bool
  cog_wl_handle_dom_fullscreen_request(void *unused, bool fullscreen)
  {
@@ -195,7 +195,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      win_data.was_fullscreen_requested_from_dom = true;
      if (fullscreen != win_data.is_fullscreen)
          return cog_wl_set_fullscreen(unused, fullscreen);
-@@ -1282,6 +1329,15 @@
+@@ -1288,6 +1335,15 @@ osyr_update_title(WebKitWebView *view)
      if (!osyr_is_falken_browser() || !win_data.xdg_toplevel)
          return;
      char *title = osyr_window_title(osyr_view_address(view), webkit_web_view_get_title(view));
@@ -211,7 +211,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      xdg_toplevel_set_title(win_data.xdg_toplevel, title);
      g_free(title);
      if (wl_data.display)
-@@ -1291,6 +1347,9 @@
+@@ -1297,6 +1353,9 @@ osyr_update_title(WebKitWebView *view)
  static void
  osyr_on_title_change(WebKitWebView *view, GParamSpec *pspec, gpointer data)
  {
@@ -221,7 +221,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      osyr_update_title(view);
  }
  
-@@ -1372,6 +1431,8 @@
+@@ -1378,6 +1437,8 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
  
      /* Ctrl+W, exit the application */
      if (modifiers == wpe_input_keyboard_modifier_control && unicode == 0x17 && keysym == 0x77) {
@@ -230,7 +230,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
          g_application_quit(app);
          return true;
      }
-@@ -1828,8 +1889,9 @@
+@@ -1834,8 +1895,9 @@ on_surface_frame (void *data, struct wl_callback *callback, uint32_t time)
          wpe_view_data.frame_callback = NULL;
      }
  
@@ -242,7 +242,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  }
  
  static const struct wl_callback_listener frame_listener = {
-@@ -1866,9 +1928,7 @@
+@@ -1872,9 +1934,7 @@ request_frame (void)
  {
      if (wpe_view_data.frame_callback == NULL) {
          wpe_view_data.frame_callback = wl_surface_frame (win_data.wl_surface);
@@ -253,7 +253,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      }
  
      if (wl_data.presentation != NULL) {
-@@ -1883,10 +1943,13 @@
+@@ -1889,10 +1949,13 @@ request_frame (void)
  static void
  on_buffer_release (void* data, struct wl_buffer* buffer)
  {
@@ -270,7 +270,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  }
  
  static const struct wl_buffer_listener buffer_listener = {
-@@ -1927,6 +1990,14 @@
+@@ -1933,6 +1996,14 @@ static const struct wl_buffer_listener dmabuf_buffer_listener = {
  static void
  on_export_wl_egl_image(void *data, struct wpe_fdo_egl_exported_image *image)
  {
@@ -285,7 +285,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      const uint32_t surface_pixel_width = wl_data.current_output->scale * win_data.width;
      const uint32_t surface_pixel_height = wl_data.current_output->scale * win_data.height;
  
-@@ -1938,6 +2009,10 @@
+@@ -1944,6 +2015,10 @@ on_export_wl_egl_image(void *data, struct wpe_fdo_egl_exported_image *image)
                  surface_pixel_width, surface_pixel_width);
          wpe_view_backend_exportable_fdo_dispatch_frame_complete(wpe_host_data.exportable);
          wpe_view_backend_exportable_fdo_egl_dispatch_release_exported_image(wpe_host_data.exportable, image);
@@ -296,7 +296,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
          return;
      }
  
-@@ -1966,7 +2041,11 @@
+@@ -1972,7 +2047,11 @@ on_export_wl_egl_image(void *data, struct wpe_fdo_egl_exported_image *image)
  
      wpe_view_data.buffer = s_eglCreateWaylandBufferFromImageWL (egl_data.display, wpe_fdo_egl_exported_image_get_egl_image (wpe_view_data.image));
      g_assert (wpe_view_data.buffer);
@@ -309,7 +309,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  
      wl_surface_attach (win_data.wl_surface, wpe_view_data.buffer, 0, 0);
      wl_surface_damage(win_data.wl_surface, 0, 0, surface_pixel_width, surface_pixel_height);
-@@ -2025,8 +2104,11 @@
+@@ -2031,8 +2110,11 @@ static void
  shm_buffer_destroy(struct shm_buffer *buffer)
  {
      if (buffer->exported_buffer) {
@@ -322,7 +322,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      }
  
      wl_buffer_destroy(buffer->buffer);
-@@ -2050,9 +2132,11 @@
+@@ -2056,9 +2138,11 @@ on_shm_buffer_release(void *data, struct wl_buffer *wl_buffer)
  {
      struct shm_buffer *buffer = data;
      if (buffer->exported_buffer) {
@@ -336,7 +336,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      }
  }
  
-@@ -2082,6 +2166,14 @@
+@@ -2088,6 +2172,14 @@ on_export_shm_buffer (void* data, struct wpe_fdo_shm_exported_buffer* exported_b
      struct wl_resource *exported_resource = wpe_fdo_shm_exported_buffer_get_resource (exported_buffer);
      struct wl_shm_buffer *exported_shm_buffer = wpe_fdo_shm_exported_buffer_get_shm_buffer (exported_buffer);
  
@@ -351,7 +351,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      const uint32_t surface_pixel_width = wl_data.current_output->scale * win_data.width;
      const uint32_t surface_pixel_height = wl_data.current_output->scale * win_data.height;
  
-@@ -2094,6 +2186,10 @@
+@@ -2100,6 +2192,10 @@ on_export_shm_buffer (void* data, struct wpe_fdo_shm_exported_buffer* exported_b
          wpe_view_backend_exportable_fdo_dispatch_frame_complete(wpe_host_data.exportable);
          wpe_view_backend_exportable_fdo_egl_dispatch_release_shm_exported_buffer(wpe_host_data.exportable,
                                                                                   exported_buffer);
@@ -362,7 +362,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
          return;
      }
  
-@@ -2121,7 +2217,14 @@
+@@ -2127,7 +2223,14 @@ on_export_shm_buffer (void* data, struct wpe_fdo_shm_exported_buffer* exported_b
          wl_buffer_add_listener (buffer->buffer, &shm_buffer_listener, buffer);
      }
  
@@ -377,7 +377,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      shm_buffer_copy_contents (buffer, exported_shm_buffer);
  
      wl_surface_attach (win_data.wl_surface, buffer->buffer, 0, 0);
-@@ -2824,6 +2927,14 @@
+@@ -2830,6 +2933,14 @@ cog_wl_platform_finalize(GObject *object)
      G_OBJECT_CLASS(cog_wl_platform_parent_class)->finalize(object);
  }
  
@@ -392,7 +392,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  static WebKitWebViewBackend *
  cog_wl_platform_get_view_backend(CogPlatform *platform, WebKitWebView *related_view, GError **error)
  {
-@@ -2834,27 +2945,43 @@
+@@ -2840,27 +2951,43 @@ cog_wl_platform_get_view_backend(CogPlatform *platform, WebKitWebView *related_v
  #endif
      };
  
@@ -448,7 +448,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
      if (!wl_data.event_src) {
          wl_data.event_src =
              setup_wayland_event_source (g_main_context_get_thread_default (),
-@@ -2870,15 +2997,6 @@
+@@ -2876,15 +3003,6 @@ on_show_option_menu(WebKitWebView *view, WebKitOptionMenu *menu, WebKitRectangle
      create_popup (g_object_ref (menu));
  }
  
@@ -464,7 +464,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 and 0002.
  static WebKitInputMethodContext *
  cog_wl_platform_create_im_context(CogPlatform *platform)
  {
-@@ -2889,6 +3007,351 @@
+@@ -2895,6 +3013,351 @@ cog_wl_platform_create_im_context(CogPlatform *platform)
      return NULL;
  }
  

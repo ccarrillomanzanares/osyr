@@ -197,8 +197,14 @@ static json_object *parse(const char *text, size_t len)
 	return o;
 }
 
+struct walk_ctx {
+	tb_verify_fn verify;
+	void *ctx;
+};
+
 /* Walks the tree: the browser's windows on workspace 2 and in the scratchpad, the focused container */
-static void walk(struct tb_model *m, json_object *n, const char *ws, int floating, int depth)
+static void walk(struct tb_model *m, json_object *n, const char *ws, int floating, int depth,
+		 const struct walk_ctx *v)
 {
 	if (!n || !json_object_is_type(n, json_type_object) || depth > 200)
 		return;
@@ -212,10 +218,18 @@ static void walk(struct tb_model *m, json_object *n, const char *ws, int floatin
 		snprintf(m->focused_ws, sizeof m->focused_ws, "%s", ws ? ws : "");
 	}
 	int tn = tb_tab_number(str_of(n, "app_id"));
-	if (tn && ws && (!strcmp(ws, TB_WORKSPACE) || !strcmp(ws, "__i3_scratch")) && m->ntabs < TB_TABS_MAX) {
+	long pid = (long)int_of(n, "pid");
+	if (tn && ws && (!strcmp(ws, TB_WORKSPACE) || !strcmp(ws, "__i3_scratch")) &&
+	    (pid <= 0 || !v->verify || !v->verify(tn, pid, v->ctx) || tb_model_find_n(m, tn) >= 0)) {
+		m->strangers++;
+	} else if (tn && ws && (!strcmp(ws, TB_WORKSPACE) || !strcmp(ws, "__i3_scratch")) &&
+		   m->ntabs >= TB_TABS_MAX) {
+		m->more++;
+	} else if (tn && ws && (!strcmp(ws, TB_WORKSPACE) || !strcmp(ws, "__i3_scratch"))) {
 		struct tb_tab *t = &m->tabs[m->ntabs++];
 		memset(t, 0, sizeof *t);
 		t->con = int_of(n, "id");
+		t->pid = pid;
 		t->n = tn;
 		t->shown = !strcmp(ws, TB_WORKSPACE);
 		t->floating = floating;
@@ -233,9 +247,9 @@ static void walk(struct tb_model *m, json_object *n, const char *ws, int floatin
 	}
 	json_object *kids = array_of(n, "nodes"), *fl = array_of(n, "floating_nodes");
 	for (size_t i = 0; kids && i < json_object_array_length(kids); i++)
-		walk(m, json_object_array_get_idx(kids, i), ws, floating, depth + 1);
+		walk(m, json_object_array_get_idx(kids, i), ws, floating, depth + 1, v);
 	for (size_t i = 0; fl && i < json_object_array_length(fl); i++)
-		walk(m, json_object_array_get_idx(fl, i), ws, 1, depth + 1);
+		walk(m, json_object_array_get_idx(fl, i), ws, 1, depth + 1, v);
 }
 
 /* Workspace 2's focus order, followed down: the tabs in the order they had the focus (0 the last) */
@@ -288,14 +302,16 @@ static int by_n(const void *a, const void *b)
 	return (x->n > y->n) - (x->n < y->n);
 }
 
-int tb_model_build(struct tb_model *m, const char *tree, size_t tree_len, const char *workspaces, size_t ws_len)
+int tb_model_build(struct tb_model *m, const char *tree, size_t tree_len, const char *workspaces, size_t ws_len,
+		   tb_verify_fn verify, void *ctx)
 {
+	const struct walk_ctx v = {verify, ctx};
 	memset(m, 0, sizeof *m);
 	m->on_show = -1;
 	json_object *t = parse(tree, tree_len);
 	if (!t)
 		return -1;
-	walk(m, t, NULL, 0, 0);
+	walk(m, t, NULL, 0, 0, &v);
 	qsort(m->tabs, (size_t)m->ntabs, sizeof m->tabs[0], by_n);
 	int next = 0;
 	rank(m, find_ws2(t, 0), &next, 0);
@@ -326,7 +342,7 @@ int tb_model_build(struct tb_model *m, const char *tree, size_t tree_len, const 
 	return 0;
 }
 
-int tb_model_fetch(int fd, struct tb_model *m)
+int tb_model_fetch(int fd, struct tb_model *m, tb_verify_fn verify, void *ctx)
 {
 	uint32_t tl, wl;
 	char *tree = sway_ask(fd, SWAY_GET_TREE, "", &tl);
@@ -337,7 +353,7 @@ int tb_model_fetch(int fd, struct tb_model *m)
 		free(tree);
 		return -1;
 	}
-	int r = tb_model_build(m, tree, tl, ws, wl);
+	int r = tb_model_build(m, tree, tl, ws, wl, verify, ctx);
 	free(tree);
 	free(ws);
 	return r;

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "lookalike.h"
 #include "text.h"
 
 /* One code point of UTF-8 at s (n bytes left): its value, and *used the bytes it took. Overlong forms, surrogates,
@@ -95,8 +96,8 @@ size_t tb_clean(const char *in, size_t inlen, char *out, size_t outsz, size_t ma
 		i += used;
 		if (invisible(c))
 			continue;
-		if (spacing(c))
-			c = ' ';
+		if (spacing(c) || osyr_lookalike(c))
+			c = ' '; /* (a letter drawn like a bracket, a bar or the bar's dot: a title builds no site with it) */
 		if (c == ' ') {
 			if (space)
 				continue;
@@ -236,14 +237,48 @@ static int prefix_ci(const char *s, size_t n, const char *p)
 	return 1;
 }
 
+/* Copies n bytes of a host (plain ASCII) into out (size TB_SITE_MAX); a longer one keeps its END after "…": the
+ * part that names the site is never cut away */
+static void host_copy(char *out, const char *s, size_t n)
+{
+	size_t room = TB_SITE_MAX - 1;
+	if (n <= room) {
+		memcpy(out, s, n);
+		out[n] = 0;
+		return;
+	}
+	size_t keep = room - 3;
+	memcpy(out, "\xe2\x80\xa6", 3);
+	memcpy(out + 3, s + n - keep, keep);
+	out[room] = 0;
+}
+
+static void say(char *out, size_t n, const char *words)
+{
+	snprintf(out, n, "%s", words);
+}
+
 void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out)
 {
-	static const char head[] = "falken-browser-bar 1\nview ";
+	static const char head[] = "falken-browser-bar 1\npid ";
 	memset(out, 0, sizeof *out);
 	if (!buf || len > TB_FILE_MAX || len < sizeof head || memcmp(buf, head, sizeof head - 1) ||
 	    buf[len - 1] != '\n')
 		return;
 	const char *p = buf + sizeof head - 1, *end = buf + len - 1; /* (end: the last line's end) */
+	long pid = 0;
+	int digits = 0;
+	while (p < end && *p >= '0' && *p <= '9' && digits < 8) {
+		if (digits == 0 && *p == '0')
+			return;
+		pid = pid * 10 + (*p++ - '0');
+		digits++;
+	}
+	if (!digits || p >= end || *p++ != '\n')
+		return;
+	if ((size_t)(end - p) < 5 || memcmp(p, "view ", 5))
+		return;
+	p += 5;
 	if ((size_t)(end - p) >= 5 && !memcmp(p, "page\n", 5)) {
 		p += 5;
 	} else if ((size_t)(end - p) >= 6 && !memcmp(p, "popup\n", 6)) {
@@ -260,6 +295,7 @@ void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out)
 		if (p[i] < 0x21 || p[i] > 0x7e)
 			return;
 	out->valid = 1;
+	out->pid = pid;
 	if (n == 0)
 		return; /* (no address yet) */
 	size_t skip;
@@ -270,10 +306,9 @@ void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out)
 		out->insecure = 1;
 	} else {
 		/* about:, data:, blob:...: never drawn (a data: address could write any words) */
-		tb_clean("not a web address", 17, out->line, sizeof out->line, TB_LINE_CHARS);
+		say(out->line, sizeof out->line, "not a web address");
 		return;
 	}
-	out->web = 1;
 	const char *a = p + skip, *e = p + n;
 	const char *auth_end = a;
 	while (auth_end < e && *auth_end != '/' && *auth_end != '?' && *auth_end != '#')
@@ -283,11 +318,11 @@ void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out)
 		if (*c == '@')
 			host = c + 1; /* (no user name, no password) */
 	size_t hn = (size_t)(auth_end - host);
-	if (hn == 0 || hn >= TB_SITE_MAX || !plain_site(host, hn)) {
-		out->web = 0;
-		tb_clean("not a web address", 17, out->line, sizeof out->line, TB_LINE_CHARS);
+	if (hn == 0 || !plain_site(host, hn)) {
+		say(out->line, sizeof out->line, "not a web address");
 		return;
 	}
+	out->web = 1;
 	/* the host without its port, for the site */
 	size_t hostonly = hn;
 	if (host[0] == '[') {
@@ -298,58 +333,128 @@ void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out)
 		if (colon)
 			hostonly = (size_t)(colon - host);
 	}
-	memcpy(out->host, host, hostonly);
-	out->host[hostonly] = 0;
-	char line[TB_FILE_MAX + 8];
+	host_copy(out->host, host, hostonly);
+	host_copy(out->hostport, host, hn);
+	char path[TB_FILE_MAX + 8];
 	size_t o = 0;
-	memcpy(line, host, hn);
-	o = hn;
-	const char *path = auth_end;
-	while (path < e && *path != '?' && *path != '#')
-		line[o++] = *path++;
-	if (path < e && *path == '?') {
-		line[o++] = '?';
-		memcpy(line + o, "\xe2\x80\xa6", 3); /* "?…": the query is not drawn (Ctrl+L shows it whole) */
+	const char *q = auth_end;
+	while (q < e && *q != '?' && *q != '#')
+		path[o++] = *q++;
+	if (q < e && *q == '?') {
+		path[o++] = '?';
+		memcpy(path + o, "\xe2\x80\xa6", 3); /* "?…": the query is not drawn (Ctrl+L shows it whole) */
 		o += 3;
 	}
-	tb_clean(line, o, out->line, sizeof out->line, TB_LINE_CHARS);
+	tb_clean(path, o, out->path, sizeof out->path, TB_LINE_CHARS);
+	snprintf(out->line, sizeof out->line, "%s%s", out->hostport, out->path);
 }
 
-/* --- What the bar draws for a tab ----------------------------------------------------------------------------- */
-
-void tb_tab_label(const struct tb_title *t, const struct tb_address *a, int on_show, char *out, size_t n)
+static int all_numbers(const char *s)
 {
-	const char *popup = a->valid && a->popup ? "Popup \xc2\xb7 " : "";
-	const char *dot = t->page[0] ? " \xc2\xb7 " : "";
-	switch (t->kind) {
-	case TB_SITE_UNKNOWN:
-		snprintf(out, n, "%s%s", popup, t->page[0] ? t->page : "(no title)");
-		break;
-	case TB_SITE_NONE:
-		snprintf(out, n, "%s%s%s%s", popup, on_show || !t->page[0] ? "no site" : "", on_show ? dot : "",
-			 t->page);
-		break;
-	case TB_SITE_BLANK_POPUP:
-		snprintf(out, n, "Popup \xc2\xb7 blank page of %s", t->site[0] ? t->site : "no site");
-		break;
-	default:
-		if (on_show || !t->page[0])
-			snprintf(out, n, "%s%s%s%s%s", popup, t->site, t->kind == TB_SITE_INSECURE ? " (not secure)" : "",
-				 dot, t->page);
-		else
-			snprintf(out, n, "%s%s", popup, t->page);
-	}
+	if (s[0] == '[')
+		return 1; /* (an IPv6 address) */
+	for (; *s; s++)
+		if (!((*s >= '0' && *s <= '9') || *s == '.'))
+			return 0;
+	return 1;
 }
 
-void tb_address_text(const struct tb_title *t, const struct tb_address *a, char *out, size_t n)
+void tb_short_site(const char *site, char *out, size_t n)
 {
-	if (!a->valid) { /* (no file of cog's: the site of the title only) */
-		snprintf(out, n, "%s%s", t->site[0] ? t->site : "the address is not known",
-			 t->kind == TB_SITE_INSECURE ? " (not secure)" : "");
+	const char *s = site ? site : "";
+	if ((unsigned char)s[0] == 0xe2 && (unsigned char)s[1] == 0x80 && (unsigned char)s[2] == 0xa6)
+		s += 3;
+	size_t len = strlen(s);
+	if (!len || all_numbers(s)) {
+		snprintf(out, n, "%s", site ? site : "");
 		return;
 	}
-	snprintf(out, n, "%s%s%s", a->popup ? "Popup window \xc2\xb7 " : "", a->insecure ? "Not secure \xc2\xb7 " : "",
-		 a->line[0] ? a->line : "no address yet");
+	/* the last two labels; three when the last is two letters and the one before it is short (co.uk, com.au) */
+	const char *dots[3] = {NULL, NULL, NULL};
+	int k = 0;
+	for (const char *c = s + len; c > s && k < 3; c--)
+		if (c[-1] == '.')
+			dots[k++] = c - 1;
+	if (k < 2) {
+		snprintf(out, n, "%s", site);
+		return;
+	}
+	size_t last = (size_t)(s + len - dots[0] - 1), second = (size_t)(dots[0] - dots[1] - 1);
+	const char *from = dots[1] + 1;
+	if (last == 2 && second <= 3) {
+		if (k < 3) {
+			snprintf(out, n, "%s", site);
+			return;
+		}
+		from = dots[2] + 1;
+	}
+	snprintf(out, n, "%s", from);
+}
+
+void tb_tab_pieces(const struct tb_title *t, const struct tb_address *a, int on_show, struct tb_pieces *out)
+{
+	memset(out, 0, sizeof *out);
+	snprintf(out->page, sizeof out->page, "%s", t->page);
+	out->popup = on_show && a->valid && a->popup;
+	switch (t->kind) {
+	case TB_SITE_UNKNOWN:
+		out->unknown = 1;
+		return;
+	case TB_SITE_NONE:
+		out->no_site = 1;
+		return;
+	case TB_SITE_BLANK_POPUP:
+		out->popup = 1, out->blank = 1;
+		break;
+	case TB_SITE_INSECURE:
+		out->insecure = 1;
+		break;
+	}
+	if (!t->site[0]) {
+		out->no_site = 1;
+		return;
+	}
+	if (on_show)
+		snprintf(out->site, sizeof out->site, "%s", t->site);
+	else
+		tb_short_site(t->site, out->site, sizeof out->site);
+}
+
+void tb_line_pieces(const struct tb_title *t, const struct tb_address *a, struct tb_line_pieces *out)
+{
+	memset(out, 0, sizeof *out);
+	if (!a->valid) { /* (no file of cog's: the site of the title only) */
+		out->insecure = t->kind == TB_SITE_INSECURE;
+		out->web = t->site[0] != 0;
+		say(out->host, sizeof out->host, t->site[0] ? t->site : "the address is not known");
+		return;
+	}
+	out->popup = a->popup;
+	out->insecure = a->insecure;
+	out->web = a->web;
+	if (a->web) {
+		snprintf(out->host, sizeof out->host, "%s", a->hostport);
+		snprintf(out->path, sizeof out->path, "%s", a->path);
+	} else {
+		say(out->host, sizeof out->host, a->line[0] ? "not a web address" : "no address yet");
+	}
+}
+
+int tb_fit(int avail, int site_w, int site_min, int gap, int min_page, int *site_out, int *page_out)
+{
+	*site_out = *page_out = 0;
+	if (site_min > site_w)
+		site_min = site_w;
+	if (avail >= site_w + gap + min_page) {
+		*site_out = site_w;
+		*page_out = avail - site_w - gap;
+		return 2;
+	}
+	if (avail >= site_min && avail > 0) {
+		*site_out = avail < site_w ? avail : site_w;
+		return 1;
+	}
+	return 0;
 }
 
 int tb_tab_number(const char *app_id)

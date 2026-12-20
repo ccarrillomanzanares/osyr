@@ -20,7 +20,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 ---
 --- a/platform/wayland/cog-platform-wl.c
 +++ b/platform/wayland/cog-platform-wl.c
-@@ -1117,6 +1117,237 @@
+@@ -1117,6 +1117,243 @@ keyboard_on_leave (void *data,
      wl_data.event_serial = serial;
  }
  
@@ -47,19 +47,25 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +    return id && g_str_has_prefix(id, "falken-browser.");
 +}
 +
-+/* Letters drawn like a bracket, a bar or a corner (after NFKC): a page's title could build "[site]" with them. Lone
-+ * Hangul jamo (NFKC joins those of a syllable), Canadian syllabics, Bopomofo and a few CJK and kana shapes. */
-+static bool
-+osyr_bracket_like(gunichar u)
++/* The same list as the tab bar's (package/falken-tabbar/src/lookalike.h; tests/browser_cases.py compares them) */
++/* OSYR-LOOKALIKE-BEGIN */
++/* Drawn like a bracket, a bar, a corner or a middle dot (after NFKC): lone Hangul jamo (NFKC joins those of a
++ * syllable), Canadian syllabics, Bopomofo, a few CJK, kana, Runic, Lisu and modifier shapes, and every middle dot */
++static int
++osyr_lookalike(unsigned long u)
 +{
-+    static const gunichar one[] = {0x01C0, 0x01C1, 0x2D4E, 0x2D4F, 0x3107, 0x3108, 0x3129, 0x30B3, 0x4E28, 0x4E85,
-+                                   0x5182, 0x5196, 0x51F5, 0x531A, 0x5338, 0x56D7};
-+    for (size_t i = 0; i < G_N_ELEMENTS(one); i++)
++    static const unsigned long one[] = {
++        0x00B7, 0x0387, 0x01C0, 0x01C1, 0x02C8, 0x02CC, 0x02D0, 0x02D1, 0x05C0, 0x0F0B, 0x16C1, 0x16EB, 0x16EC,
++        0x16ED, 0x2022, 0x2027, 0x2219, 0x22C5, 0x2981, 0x2D4E, 0x2D4F, 0x2E31, 0x2E33, 0x3107, 0x3108, 0x3129,
++        0x30B3, 0x30FB, 0x30FC, 0x4E28, 0x4E85, 0x5182, 0x5196, 0x51F5, 0x531A, 0x5338, 0x56D7, 0xA4F2, 0xA4F8,
++        0xA4F9, 0xA4FA, 0xA4FB, 0xA78F, 0xFF65, 0xFF70, 0x10101, 0x1D16D};
++    for (unsigned long i = 0; i < sizeof one / sizeof one[0]; i++)
 +        if (u == one[i])
-+            return true;
++            return 1;
 +    return (u >= 0x1400 && u <= 0x167F) || (u >= 0x18B0 && u <= 0x18FF) || (u >= 0x1100 && u <= 0x11FF) ||
 +           (u >= 0x3130 && u <= 0x318F) || (u >= 0xA960 && u <= 0xA97F) || (u >= 0xD7B0 && u <= 0xD7FF);
 +}
++/* OSYR-LOOKALIKE-END */
 +
 +static char *
 +osyr_clean_title(const char *title)
@@ -78,7 +84,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +        bool letter = t == G_UNICODE_LOWERCASE_LETTER || t == G_UNICODE_UPPERCASE_LETTER ||
 +                      t == G_UNICODE_TITLECASE_LETTER || t == G_UNICODE_OTHER_LETTER ||
 +                      t == G_UNICODE_MODIFIER_LETTER || t == G_UNICODE_DECIMAL_NUMBER;
-+        if (letter && osyr_bracket_like(u))
++        if (letter && osyr_lookalike(u))
 +            letter = false;
 +        if (!letter && !(u < 0x80 && strchr(".,:;!?'\"()-_/&", (int) u) && u))
 +            u = ' ';
@@ -258,7 +264,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
  static bool
  capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode, uint32_t state, uint8_t modifiers)
  {
-@@ -1177,6 +1408,12 @@
+@@ -1177,6 +1414,12 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
          return true;
      }
  
@@ -271,7 +277,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
      /* Ctrl+R or F5, reload */
      if ((modifiers == wpe_input_keyboard_modifier_control && unicode == 0x12 && keysym == 0x72) ||
          (modifiers == 0 && unicode == 0 && keysym == XKB_KEY_F5)) {
-@@ -2246,7 +2483,7 @@
+@@ -2246,7 +2489,7 @@ create_window (GError **error)
  
          xdg_toplevel_add_listener (win_data.xdg_toplevel,
                                     &xdg_toplevel_listener, NULL);
@@ -280,7 +286,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
  
          const char *app_id = NULL;
          GApplication *app = g_application_get_default ();
-@@ -2638,6 +2875,8 @@
+@@ -2638,6 +2881,8 @@ cog_wl_platform_init_web_view(CogPlatform *platform, WebKitWebView *view)
  {
      g_signal_connect (view, "show-option-menu", G_CALLBACK (on_show_option_menu), NULL);
      COG_WL_PLATFORM(platform)->web_view = view;

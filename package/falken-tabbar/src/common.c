@@ -1,5 +1,7 @@
 /* falken-tabbar — the folders and files it uses, its log, its setting (common.h). */
+#include <dirent.h>
 #include <errno.h>
+#include <signal.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -74,6 +76,27 @@ static void make_parents(char *path)
 	}
 }
 
+static char log_path[4096];
+
+/* browser-bar.err past TB_LOG_MAX: stepped aside to .old, a new one opened on stderr */
+static void log_rotate(void)
+{
+	struct stat st;
+	if (!log_path[0] || fstat(2, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size <= TB_LOG_MAX)
+		return;
+	char old[4200];
+	snprintf(old, sizeof old, "%s.old", log_path);
+	if (rename(log_path, old) < 0)
+		return;
+	int fd = open(log_path, O_WRONLY | O_APPEND | O_CREAT | O_EXCL | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return;
+	if (fd != 2) {
+		dup2(fd, 2);
+		close(fd);
+	}
+}
+
 int tb_open_log(void)
 {
 	char path[4096];
@@ -103,6 +126,7 @@ int tb_open_log(void)
 		dup2(fd, 2);
 		close(fd);
 	}
+	snprintf(log_path, sizeof log_path, "%s", path);
 	return 0;
 }
 
@@ -118,6 +142,7 @@ void tb_log(const char *fmt, ...)
 	vsnprintf(line, sizeof line, fmt, ap);
 	va_end(ap);
 	dprintf(2, "falken-tabbar: %s %s\n", when, line);
+	log_rotate();
 }
 
 long tb_read_small(int dirfd, const char *name, char *buf, size_t bufsz)
@@ -181,5 +206,83 @@ int tb_set_address_on(int on)
 		unlink(tmp);
 		return -1;
 	}
+	return 0;
+}
+
+/* The base name of the browser's engine: cog, or the name in $FALKEN_BROWSER_COG (the tests' stand-in) */
+static const char *engine_name(void)
+{
+	const char *e = getenv("FALKEN_BROWSER_COG");
+	if (!e || !e[0])
+		return "cog";
+	const char *slash = strrchr(e, '/');
+	return slash ? slash + 1 : e;
+}
+
+static int engine_alive(long pid)
+{
+	char path[64], exe[4096];
+	struct stat st;
+	if (pid <= 0 || pid > 4194304)
+		return 0;
+	snprintf(path, sizeof path, "/proc/%ld", pid);
+	if (stat(path, &st) < 0 || st.st_uid != geteuid())
+		return 0;
+	snprintf(path, sizeof path, "/proc/%ld/exe", pid);
+	ssize_t n = readlink(path, exe, sizeof exe - 1);
+	if (n <= 0)
+		return 0;
+	exe[n] = 0;
+	const char *base = strrchr(exe, '/');
+	base = base ? base + 1 : exe;
+	return !strcmp(base, engine_name());
+}
+
+int tb_verify_engine(int dirfd, int n, long pid, struct tb_address *addr)
+{
+	char name[16], buf[TB_FILE_MAX + 2];
+	struct tb_address a;
+	if (addr)
+		memset(addr, 0, sizeof *addr);
+	if (dirfd < 0 || n <= 0 || pid <= 0)
+		return 0;
+	snprintf(name, sizeof name, "t%d", n);
+	long got = tb_read_small(dirfd, name, buf, sizeof buf);
+	if (got <= 0)
+		return 0;
+	tb_parse_address_file(buf, (size_t)got, &a);
+	if (!a.valid || a.pid != pid || !engine_alive(pid))
+		return 0;
+	if (addr)
+		*addr = a;
+	return 1;
+}
+
+int tb_prune_files(int dirfd)
+{
+	int fd = dirfd >= 0 ? openat(dirfd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
+	DIR *d = fd >= 0 ? fdopendir(fd) : NULL;
+	if (!d) {
+		if (fd >= 0)
+			close(fd);
+		return -1;
+	}
+	char buf[TB_FILE_MAX + 2];
+	struct dirent *e;
+	int seen = 0;
+	while ((e = readdir(d)) && seen++ < 4096) {
+		char app[64];
+		snprintf(app, sizeof app, "falken-browser.%.40s", e->d_name);
+		if (!tb_tab_number(app))
+			continue;
+		long got = tb_read_small(dirfd, e->d_name, buf, sizeof buf);
+		struct tb_address a;
+		if (got <= 0)
+			continue;
+		tb_parse_address_file(buf, (size_t)got, &a);
+		if (a.valid && kill((pid_t)a.pid, 0) < 0 && errno == ESRCH)
+			unlinkat(dirfd, e->d_name, 0);
+	}
+	closedir(d);
 	return 0;
 }

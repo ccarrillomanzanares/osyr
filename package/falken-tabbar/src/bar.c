@@ -41,6 +41,12 @@
 #define CMDS_MAX    6      /* commands the bar sends by itself within CMDS_WINDOW_MS: never a fight with another */
 #define CMDS_WINDOW_MS 3000
 #define WAIT_MS     1000   /* the longest poll: the bar looks again at least this often when it holds back */
+#define REFRESH_MS  100    /* sway's tree is read at most this often (a page that changes its title in a loop) */
+#define PRUNE_MS    5000   /* files of engines that ended are looked for at most this often */
+#define MORE_W      40     /* room for "+N" when not every tab is drawn */
+#define SITE_TAIL   24     /* characters of a site's end that are always drawn, when it is drawn */
+#define GAP         10     /* between a site and its page (a dot drawn there, not a letter) */
+#define MIN_PAGE    24     /* a page's title gets at least this much room, or none */
 
 static const uint32_t tile_colours[TB_TILE_COLOURS] = {0x3d6fd1ff, 0x2f8f5bff, 0xb8661aff, 0x9446a8ff,
 						       0xb83a55ff, 0x23807fff, 0x7a6b22ff, 0x5560c0ff};
@@ -57,6 +63,7 @@ struct output {
 };
 
 struct tab_view {
+	int64_t con;            /* its window (a click acts on this one, never on a place in a list that moved) */
 	int x, w;               /* where it is drawn in row 1 (w 0: not drawn) */
 	struct tb_title title;
 	struct tb_address addr; /* addr.valid 0: no file, or not one of cog's */
@@ -95,6 +102,14 @@ struct bar {
 
 	int need_refresh, need_draw, quit, code;
 	int64_t cmd_times[CMDS_MAX];
+	int64_t last_refresh, last_prune;
+	struct {
+		int64_t con;
+		int x, w;
+	} drawn[TB_TABS_MAX];           /* what the person sees: a click finds its window here, by place */
+	int ndrawn;
+	int64_t held_con;               /* the window last said to be held back (said once) */
+	const char *held_why;
 };
 
 static int64_t now_ms(void)
@@ -178,48 +193,145 @@ static int font_height(const char *font)
 	return h;
 }
 
-/* Plain text (never markup), on one line, cut with "…" to the width, left to right whatever its letters */
-static void draw_text(cairo_t *cr, const char *font, int bold, const char *text, int x, int y, int w, int h,
-		      uint32_t colour, int centre)
+/* The styles of the pieces: a site is upright and bold, a page's own words (title, path) italic and lighter, the
+ * bar's marks small bold words on a coloured pill. A page cannot draw in the site's style nor draw a mark. */
+enum style { ST_SITE, ST_PAGE, ST_MARK, ST_TILE };
+
+static PangoLayout *text_layout(cairo_t *cr, const char *font, enum style st, const char *text, int w,
+				PangoEllipsizeMode cut)
 {
-	if (w <= 0)
-		return;
 	PangoLayout *layout = pango_cairo_create_layout(cr);
 	PangoFontDescription *desc = pango_font_description_from_string(font);
-	if (bold)
+	if (st == ST_SITE || st == ST_MARK || st == ST_TILE)
 		pango_font_description_set_weight(desc, PANGO_WEIGHT_BOLD);
+	if (st == ST_PAGE)
+		pango_font_description_set_style(desc, PANGO_STYLE_ITALIC);
+	if (st == ST_MARK) {
+		int size = pango_font_description_get_size(desc);
+		if (size > 0)
+			pango_font_description_set_size(desc, size * 85 / 100);
+	}
 	pango_layout_set_font_description(layout, desc);
 	pango_font_description_free(desc);
 	pango_layout_set_auto_dir(layout, FALSE);
 	pango_layout_set_single_paragraph_mode(layout, TRUE);
-	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
-	pango_layout_set_width(layout, w * PANGO_SCALE);
-	if (centre)
-		pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
-	pango_layout_set_text(layout, text, -1);
+	if (w > 0) {
+		pango_layout_set_ellipsize(layout, cut);
+		pango_layout_set_width(layout, w * PANGO_SCALE);
+	}
+	pango_layout_set_text(layout, text, -1); /* (plain text: never markup) */
+	return layout;
+}
+
+static int text_width(cairo_t *cr, const char *font, enum style st, const char *text)
+{
+	PangoLayout *layout = text_layout(cr, font, st, text, 0, PANGO_ELLIPSIZE_NONE);
 	int tw, th;
 	pango_layout_get_pixel_size(layout, &tw, &th);
-	set_colour(cr, colour, 1);
+	g_object_unref(layout);
+	return tw;
+}
+
+/* Plain text on one line, cut with "…" at its end (cut END) or at its start (cut START: a site, whose end names it),
+ * left to right whatever its letters */
+static void draw_text(cairo_t *cr, const char *font, enum style st, const char *text, int x, int y, int w, int h,
+		      uint32_t colour, double alpha, PangoEllipsizeMode cut, int centre)
+{
+	if (w <= 0 || !text[0])
+		return;
+	PangoLayout *layout = text_layout(cr, font, st, text, w, cut);
+	if (centre)
+		pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
+	int tw, th;
+	pango_layout_get_pixel_size(layout, &tw, &th);
+	set_colour(cr, colour, alpha);
 	cairo_move_to(cr, x, y + (h - th) / 2.0);
 	pango_cairo_show_layout(cr, layout);
 	g_object_unref(layout);
+}
+
+static void rounded(cairo_t *cr, double x, double y, double w, double h, double r)
+{
+	cairo_new_sub_path(cr);
+	cairo_arc(cr, x + w - r, y + r, r, -G_PI / 2, 0);
+	cairo_arc(cr, x + w - r, y + h - r, r, 0, G_PI / 2);
+	cairo_arc(cr, x + r, y + h - r, r, G_PI / 2, G_PI);
+	cairo_arc(cr, x + r, y + r, r, G_PI, 3 * G_PI / 2);
+	cairo_close_path(cr);
+}
+
+#define MARK_POPUP    0x9446a8ff
+#define MARK_INSECURE 0xb8661aff
+#define MARK_BLANK    0x666a72ff
+
+/* A mark of the bar's own (a word on a pill): its width, or 0 when it does not fit in `room` */
+static int draw_mark(cairo_t *cr, const char *font, const char *word, uint32_t bg, int x, int row_h, int room)
+{
+	int w = text_width(cr, font, ST_MARK, word) + 10, h = row_h - 8;
+	if (w > room)
+		return 0;
+	set_colour(cr, bg, 1);
+	rounded(cr, x, 4, w, h, h / 2.0 > 6 ? 6 : h / 2.0);
+	cairo_fill(cr);
+	draw_text(cr, font, ST_MARK, word, x, 4, w, h, 0xffffffff, 1, PANGO_ELLIPSIZE_NONE, 1);
+	return w + 4;
+}
+
+/* The end of a site that is always drawn with it: "…" and its last SITE_TAIL characters (it is ASCII), or itself */
+static void site_tail(const char *site, char *out, size_t n)
+{
+	size_t len = strlen(site);
+	if (len <= SITE_TAIL)
+		snprintf(out, n, "%s", site);
+	else
+		snprintf(out, n, "\xe2\x80\xa6%s", site + len - SITE_TAIL);
+}
+
+/* A site and a page's words in [x, x+avail): the site upright and bold, never cut at its end; the page italic after
+ * a drawn dot, cut first. Returns 0 when not even the site's end fits (the tile alone says the tab). */
+static int draw_site_page(cairo_t *cr, const char *font, const char *site, const char *page, int x, int avail, int h,
+			  uint32_t colour, double site_alpha)
+{
+	char tail[TB_SITE_MAX + 8];
+	int sw = 0, pw = 0, mode;
+	if (!site[0]) {
+		draw_text(cr, font, ST_PAGE, page, x, 0, avail, h, colour, 0.85, PANGO_ELLIPSIZE_END, 0);
+		return 1;
+	}
+	site_tail(site, tail, sizeof tail);
+	mode = tb_fit(avail, text_width(cr, font, ST_SITE, site), text_width(cr, font, ST_SITE, tail), GAP,
+		      page[0] ? MIN_PAGE : 0, &sw, &pw);
+	if (mode == 0)
+		return 0;
+	draw_text(cr, font, ST_SITE, site, x, 0, sw, h, colour, site_alpha, PANGO_ELLIPSIZE_START, 0);
+	if (mode == 2 && page[0]) {
+		set_colour(cr, colour, 0.5);
+		cairo_arc(cr, x + sw + GAP / 2.0, h / 2.0, 1.5, 0, 2 * G_PI);
+		cairo_fill(cr);
+		draw_text(cr, font, ST_PAGE, page, x + sw + GAP, 0, pw, h, colour, 0.85, PANGO_ELLIPSIZE_END, 0);
+	}
+	return 1;
 }
 
 /* --- What each tab shows ---------------------------------------------------------------------------------------- */
 
 static void read_views(struct bar *b)
 {
-	char name[16], buf[TB_FILE_MAX + 2];
 	for (int i = 0; i < b->model.ntabs; i++) {
 		struct tab_view *v = &b->views[i];
 		const struct tb_tab *t = &b->model.tabs[i];
+		v->con = t->con;
+		v->w = 0;
 		tb_split_title(t->title, strlen(t->title), &v->title);
-		memset(&v->addr, 0, sizeof v->addr);
-		snprintf(name, sizeof name, "t%d", t->n);
-		long got = b->run_fd >= 0 ? tb_read_small(b->run_fd, name, buf, sizeof buf) : -1;
-		if (got > 0)
-			tb_parse_address_file(buf, (size_t)got, &v->addr);
+		tb_verify_engine(b->run_fd, t->n, t->pid, &v->addr); /* (the file of this tab's own engine, or none) */
 	}
+}
+
+/* A window is tab t<n> only when cog's file for t<n> names its pid (patch 0005): a window of another program with
+ * the same application id is not drawn, not shown, not focused as a tab */
+static int verify_tab(int n, long pid, void *ctx)
+{
+	return tb_verify_engine(*(int *)ctx, n, pid, NULL);
 }
 
 /* --- Drawing ---------------------------------------------------------------------------------------------------- */
@@ -244,58 +356,107 @@ static void render(struct bar *b)
 	cairo_set_antialias(cr, CAIRO_ANTIALIAS_BEST);
 
 	const struct tb_model *m = &b->model;
+	const char *font = b->look.font;
 	int w = (int)b->width, n = m->ntabs;
 	int tw = n ? w / n : w;
 	if (tw > TAB_MAX_W)
 		tw = TAB_MAX_W;
-	int fit = n, first = 0;
-	if (tw < TAB_MIN_W) {
-		tw = TAB_MIN_W;
-		fit = w / TAB_MIN_W;
-		if (m->on_show >= fit)
-			first = m->on_show - fit + 1;
+	int fit = n, first = 0, room = w;
+	if (tw < TAB_MIN_W || m->more) {
+		room = w - MORE_W; /* (not every tab is drawn: "+N" at the end) */
+		tw = n ? room / n : room;
+		if (tw > TAB_MAX_W)
+			tw = TAB_MAX_W;
+		if (tw < TAB_MIN_W) {
+			tw = TAB_MIN_W;
+			fit = room / TAB_MIN_W;
+			if (m->on_show >= fit)
+				first = m->on_show - fit + 1;
+		}
 	}
-	char label[TB_TEXT_MAX + TB_SITE_MAX + 64], letter[2] = {0, 0};
+	char letter[2] = {0, 0};
+	struct tb_pieces pc;
+	int drawn = 0;
 	for (int i = 0; i < n; i++)
 		b->views[i].w = 0;
 	for (int k = 0; k < fit && first + k < n; k++) {
 		int i = first + k, x = k * tw;
 		struct tab_view *v = &b->views[i];
 		int on_show = i == m->on_show;
+		uint32_t fg = on_show ? b->look.selected_fg : b->look.normal_fg;
 		v->x = x, v->w = tw;
+		b->drawn[drawn].con = v->con, b->drawn[drawn].x = x, b->drawn[drawn].w = tw;
+		drawn++;
 		set_colour(cr, on_show ? b->look.selected_bg : b->look.normal_bg, 1);
 		cairo_rectangle(cr, x, 0, tw, b->row_h);
 		cairo_fill(cr);
+		tb_tab_pieces(&v->title, &v->addr, on_show, &pc);
 		/* the letter tile: the site's first letter on a colour of its own */
-		const char *site = v->title.site[0] ? v->title.site : "";
 		int ty = (b->row_h - TILE) / 2;
-		set_colour(cr, v->title.kind == TB_SITE_UNKNOWN ? 0x666a72ff : tile_colours[tb_tile_colour(site)], 1);
-		cairo_new_sub_path(cr);
-		cairo_arc(cr, x + 4 + TILE - 3, ty + 3, 3, -G_PI / 2, 0);
-		cairo_arc(cr, x + 4 + TILE - 3, ty + TILE - 3, 3, 0, G_PI / 2);
-		cairo_arc(cr, x + 4 + 3, ty + TILE - 3, 3, G_PI / 2, G_PI);
-		cairo_arc(cr, x + 4 + 3, ty + 3, 3, G_PI, 3 * G_PI / 2);
-		cairo_close_path(cr);
+		set_colour(cr, pc.unknown || pc.no_site ? 0x666a72ff : tile_colours[tb_tile_colour(pc.site)], 1);
+		rounded(cr, x + 4, ty, TILE, TILE, 3);
 		cairo_fill(cr);
-		letter[0] = v->title.kind == TB_SITE_UNKNOWN || v->title.kind == TB_SITE_NONE ? '?' : tb_tile_letter(site);
-		draw_text(cr, b->look.font, 1, letter, x + 4, ty, TILE, TILE, 0xffffffff, 1);
-		tb_tab_label(&v->title, &v->addr, on_show, label, sizeof label);
-		draw_text(cr, b->look.font, 0, label, x + 8 + TILE, 0, tw - TILE - 14, b->row_h,
-			  on_show ? b->look.selected_fg : b->look.normal_fg, 0);
+		letter[0] = pc.unknown || pc.no_site ? '?' : tb_tile_letter(pc.site);
+		draw_text(cr, font, ST_TILE, letter, x + 4, ty, TILE, TILE, 0xffffffff, 1, PANGO_ELLIPSIZE_NONE, 1);
+		int cx = x + 8 + TILE, end = x + tw - 6, used;
+		/* the bar's marks, each its own pill; when one does not fit, a dot of its colour on the tile */
+		const struct {
+			int on;
+			const char *word;
+			uint32_t colour;
+		} marks[3] = {{pc.popup, "Popup", MARK_POPUP}, {pc.blank, "blank page", MARK_BLANK},
+			      {pc.insecure, "not secure", MARK_INSECURE}};
+		for (int j = 0; j < 3; j++) {
+			if (!marks[j].on)
+				continue;
+			used = draw_mark(cr, font, marks[j].word, marks[j].colour, cx, b->row_h, (end - cx) / 2);
+			if (used) {
+				cx += used;
+			} else {
+				set_colour(cr, marks[j].colour, 1);
+				cairo_arc(cr, x + 4 + TILE - 1 - j * 5, ty + TILE - 1, 2.5, 0, 2 * G_PI);
+				cairo_fill(cr);
+			}
+		}
+		draw_site_page(cr, font, pc.no_site ? "no site" : pc.site, pc.page, cx, end - cx, b->row_h, fg,
+			       on_show ? 1 : 0.65);
 		set_colour(cr, b->look.normal_fg, 0.18);
 		cairo_rectangle(cr, x + tw - 1, 4, 1, b->row_h - 8);
 		cairo_fill(cr);
 	}
+	b->ndrawn = drawn;
+	int hidden = n - drawn + m->more;
+	if (hidden > 0) {
+		char more[24];
+		snprintf(more, sizeof more, "+%d", hidden);
+		draw_text(cr, font, ST_MARK, more, w - MORE_W, 0, MORE_W, b->row_h, b->look.normal_fg, 1,
+			  PANGO_ELLIPSIZE_NONE, 1);
+	}
 	if (b->address_on && b->height > (uint32_t)b->row_h) {
+		int ah = (int)b->height - b->row_h;
 		set_colour(cr, b->look.normal_fg, 0.08);
-		cairo_rectangle(cr, 0, b->row_h, w, b->height - (uint32_t)b->row_h);
+		cairo_rectangle(cr, 0, b->row_h, w, ah);
 		cairo_fill(cr);
-		char line[TB_TEXT_MAX + 64];
-		if (m->on_show >= 0)
-			tb_address_text(&b->views[m->on_show].title, &b->views[m->on_show].addr, line, sizeof line);
-		else
-			snprintf(line, sizeof line, "%s", n ? "no tab on show: click one" : "");
-		draw_text(cr, b->look.font, 0, line, 8, b->row_h, w - 16, (int)b->height - b->row_h, b->look.normal_fg, 0);
+		cairo_save(cr);
+		cairo_translate(cr, 0, b->row_h);
+		int cx = 8;
+		if (m->on_show >= 0) {
+			struct tb_line_pieces lp;
+			tb_line_pieces(&b->views[m->on_show].title, &b->views[m->on_show].addr, &lp);
+			if (lp.popup)
+				cx += draw_mark(cr, font, "Popup window", MARK_POPUP, cx, ah + 4, w / 3);
+			if (lp.insecure)
+				cx += draw_mark(cr, font, "Not secure", MARK_INSECURE, cx, ah + 4, w / 3);
+			if (lp.web)
+				draw_site_page(cr, font, lp.host, lp.path, cx, w - 8 - cx, ah, b->look.normal_fg, 1);
+			else
+				draw_text(cr, font, ST_MARK, lp.host, cx, 0, w - 8 - cx, ah, b->look.normal_fg, 0.8,
+					  PANGO_ELLIPSIZE_END, 0);
+		} else if (n) {
+			draw_text(cr, font, ST_MARK, "no tab on show: click one", cx, 0, w - 16, ah, b->look.normal_fg, 0.8,
+				  PANGO_ELLIPSIZE_END, 0);
+		}
+		cairo_restore(cr);
 	}
 	wl_surface_set_buffer_scale(b->surface, scale);
 	wl_surface_attach(b->surface, buf->buffer, 0, 0);
@@ -444,10 +605,12 @@ static void reconcile(struct bar *b, int64_t prev_con, int prev_n)
 		target = m->on_show, why = "one tab on show";
 	} else if (m->nshown == 1 && m->tabs[m->on_show].floating && m->tabs[m->on_show].scratch) {
 		target = m->on_show, why = "a tab from the scratchpad";
-	} else if (m->nshown == 0 && m->ntabs > 0 && m->ws2_exists && m->ws2_focused && m->ws2_visible &&
-		   (!prev_con || tb_model_find_con(m, prev_con) < 0)) {
-		target = m->ntabs - 1;
-		for (int i = 0; i < m->ntabs; i++)
+	} else if (m->nshown == 0 && m->ntabs > 0 && m->ws2_exists && m->ws2_focused && m->ws2_visible) {
+		/* workspace 2 in front of the person and empty: the tab after the one that closed, or (when the bar had not
+		 * seen that one yet, its reads being held to 10 a second) the one it last saw on show */
+		int prev = prev_con ? tb_model_find_con(m, prev_con) : -1;
+		target = prev >= 0 ? prev : m->ntabs - 1;
+		for (int i = 0; prev < 0 && i < m->ntabs; i++)
 			if (m->tabs[i].n > prev_n) {
 				target = i;
 				break;
@@ -457,17 +620,21 @@ static void reconcile(struct bar *b, int64_t prev_con, int prev_n)
 	if (target < 0)
 		return;
 	if (!may_send(b)) {
-		tb_log("%s: held back (too many changes at once)", why);
+		if (b->held_con != m->tabs[target].con || b->held_why != why) /* (said once a window, not each refresh) */
+			tb_log("%s: held back (too many changes at once)", why);
+		b->held_con = m->tabs[target].con, b->held_why = why;
 		return;
 	}
+	b->held_con = 0, b->held_why = NULL;
 	show_tab(b, target, focus, why);
 }
 
 static void refresh(struct bar *b)
 {
 	b->need_refresh = 0;
+	b->last_refresh = now_ms();
 	struct tb_model *m = &b->model;
-	if (tb_model_fetch(b->cmd_fd, m) < 0) {
+	if (tb_model_fetch(b->cmd_fd, m, verify_tab, &b->run_fd) < 0) {
 		tb_log("sway's tree could not be read");
 		b->quit = 1, b->code = 1;
 		return;
@@ -520,16 +687,26 @@ static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, ui
 	struct bar *b = data;
 	if (state != WL_POINTER_BUTTON_STATE_PRESSED || b->py < 0 || b->py >= b->row_h)
 		return;
-	for (int i = 0; i < b->model.ntabs; i++) {
-		const struct tab_view *v = &b->views[i];
-		if (!v->w || b->px < v->x || b->px >= v->x + v->w)
+	for (int k = 0; k < b->ndrawn; k++) {
+		if (b->px < b->drawn[k].x || b->px >= b->drawn[k].x + b->drawn[k].w)
 			continue;
+		/* the window drawn where the person clicked, by its id: never the one at that place in a newer list; when
+		 * it is gone, nothing is done */
+		int64_t con = b->drawn[k].con;
+		/* (sway's tree read now: the bar's own may be a moment old, its reads held to 10 a second) */
+		if (tb_model_fetch(b->cmd_fd, &b->model, verify_tab, &b->run_fd) < 0)
+			return;
+		read_views(b); /* (what is drawn next matches this model) */
+		b->need_refresh = 1;
+		int at = tb_model_find_con(&b->model, con);
+		if (at < 0)
+			return;
 		if (button == BTN_LEFT) {
-			show_tab(b, i, 1, "a click");
+			show_tab(b, at, 1, "a click");
 		} else if (button == BTN_MIDDLE) {
 			/* (closing the window: cog closes a popup on top first, as Ctrl+W does) */
 			char cmd[64];
-			snprintf(cmd, sizeof cmd, "[con_id=%lld] kill", (long long)b->model.tabs[i].con);
+			snprintf(cmd, sizeof cmd, "[con_id=%lld] kill", (long long)con);
 			send_command(b, cmd, "a middle click");
 		}
 		/* (a right click does nothing yet) */
@@ -744,7 +921,12 @@ int bar_run(const struct bar_look *look)
 	tb_log("the bar started");
 	b->need_refresh = 1;
 	while (!b->quit) {
-		if (b->need_refresh)
+		if (b->run_fd >= 0 && now_ms() - b->last_prune >= PRUNE_MS) { /* (the poll wakes at least each WAIT_MS) */
+			b->last_prune = now_ms();
+			tb_prune_files(b->run_fd);
+		}
+		int64_t since = now_ms() - b->last_refresh;
+		if (b->need_refresh && since >= REFRESH_MS)
 			refresh(b);
 		if (b->quit)
 			break;
@@ -759,7 +941,10 @@ int bar_run(const struct bar_look *look)
 		}
 		struct pollfd fds[3] = {{wl_display_get_fd(b->display), POLLIN, 0}, {b->ev_fd, POLLIN, 0},
 					{b->ino_fd, POLLIN, 0}};
-		int r = poll(fds, b->ino_fd >= 0 ? 3 : 2, b->need_draw ? 50 : WAIT_MS);
+		int wait = b->need_draw ? 50 : WAIT_MS;
+		if (b->need_refresh) /* (a refresh held back by REFRESH_MS: when its time comes) */
+			wait = since >= REFRESH_MS ? 0 : (int)(REFRESH_MS - since);
+		int r = poll(fds, b->ino_fd >= 0 ? 3 : 2, wait);
 		if (r < 0 && errno != EINTR) {
 			wl_display_cancel_read(b->display);
 			tb_log("poll: %s", strerror(errno));

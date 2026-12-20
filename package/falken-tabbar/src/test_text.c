@@ -128,47 +128,47 @@ static void cleaning(void)
 static void addresses(void)
 {
 	struct tb_address a;
-	const char *f = "falken-browser-bar 1\nview page\naddress https://user:pw@mail.example.com:8443/inbox/3?q=secret#x\n";
+	const char *f = "falken-browser-bar 1\npid 42\nview page\naddress https://user:pw@mail.example.com:8443/inbox/3?q=secret#x\n";
 	tb_parse_address_file(f, strlen(f), &a);
 	expect("an address: host, port, path; no user name, no query, no fragment",
 	       a.valid && !a.popup && a.web && !a.insecure && !strcmp(a.host, "mail.example.com") &&
 		       !strcmp(a.line, "mail.example.com:8443/inbox/3?\xe2\x80\xa6") && !strstr(a.line, "pw"),
 	       a.line);
-	f = "falken-browser-bar 1\nview popup\naddress http://bank.example/login\n";
+	f = "falken-browser-bar 1\npid 42\nview popup\naddress http://bank.example/login\n";
 	tb_parse_address_file(f, strlen(f), &a);
 	expect("a popup on plain http", a.valid && a.popup && a.insecure && !strcmp(a.line, "bank.example/login"), a.line);
-	f = "falken-browser-bar 1\nview page\naddress \n";
+	f = "falken-browser-bar 1\npid 42\nview page\naddress \n";
 	tb_parse_address_file(f, strlen(f), &a);
 	expect("no address yet", a.valid && !a.web && !a.line[0], a.line);
-	f = "falken-browser-bar 1\nview page\naddress data:text/html,www.bank.com%20Sign%20in\n";
+	f = "falken-browser-bar 1\npid 42\nview page\naddress data:text/html,www.bank.com%20Sign%20in\n";
 	tb_parse_address_file(f, strlen(f), &a);
 	expect("a data: address is never drawn", a.valid && !a.web && !strstr(a.line, "bank"), a.line);
-	f = "falken-browser-bar 1\nview page\naddress https://[::1]:8080/x\n";
+	f = "falken-browser-bar 1\npid 42\nview page\naddress https://[::1]:8080/x\n";
 	tb_parse_address_file(f, strlen(f), &a);
 	expect("an IPv6 host", a.valid && a.web && !strcmp(a.host, "[::1]") && !strcmp(a.line, "[::1]:8080/x"), a.line);
-	const char *bad[] = {"", "falken-browser-bar 1\nview page\naddress https://a.example/\xe2\x80\xae\n",
-			     "falken-browser-bar 1\nview page\naddress https://a.example/ x\n",
-			     "falken-browser-bar 1\nview other\naddress https://a.example/\n",
+	const char *bad[] = {"", "falken-browser-bar 1\npid 42\nview page\naddress https://a.example/\xe2\x80\xae\n",
+			     "falken-browser-bar 1\npid 42\nview page\naddress https://a.example/ x\n",
+			     "falken-browser-bar 1\npid 42\nview other\naddress https://a.example/\n",
 			     "falken-browser-bar 2\nview page\naddress https://a.example/\n",
-			     "falken-browser-bar 1\nview page\naddress https://a.example/",
-			     "falken-browser-bar 1\nview page\naddress https://a.example/\nextra https://b.example/\n",
-			     "falken-browser-bar 1\nview page\n", "falken-browser-bar 1\nview popup\nadress https://a/\n"};
+			     "falken-browser-bar 1\npid 42\nview page\naddress https://a.example/",
+			     "falken-browser-bar 1\npid 42\nview page\naddress https://a.example/\nextra https://b.example/\n",
+			     "falken-browser-bar 1\npid 42\nview page\n", "falken-browser-bar 1\npid 42\nview popup\nadress https://a/\n"};
 	for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
 		tb_parse_address_file(bad[i], strlen(bad[i]), &a);
 		expect("a file not of cog's shape is not used", !a.valid && !a.line[0], bad[i]);
 	}
 	char big[TB_FILE_MAX + 100];
-	int n = snprintf(big, sizeof big, "falken-browser-bar 1\nview page\naddress https://a.example/");
+	int n = snprintf(big, sizeof big, "falken-browser-bar 1\npid 42\nview page\naddress https://a.example/");
 	memset(big + n, 'p', sizeof big - (size_t)n - 2);
 	big[sizeof big - 2] = '\n';
 	big[sizeof big - 1] = 0;
 	tb_parse_address_file(big, strlen(big), &a);
 	expect("a file too long is not used", !a.valid, "");
-	n = snprintf(big, 4000, "falken-browser-bar 1\nview page\naddress https://a.example/");
+	n = snprintf(big, 4000, "falken-browser-bar 1\npid 42\nview page\naddress https://a.example/");
 	memset(big + n, 'p', 3000);
 	memcpy(big + n + 3000, "\n", 2);
 	tb_parse_address_file(big, strlen(big), &a);
-	expect("a long path is cut on the line", a.valid && strlen(a.line) <= TB_LINE_CHARS + 3 && !strncmp(a.line, "a.example/", 10),
+	expect("a long path is cut on the line", a.valid && strlen(a.path) <= TB_LINE_CHARS + 3 && !strncmp(a.line, "a.example/", 10),
 	       a.line);
 }
 
@@ -197,47 +197,107 @@ static void numbers_and_words(void)
 				      tb_tile_colour("a.example") == tb_tile_colour("a.example"), "");
 }
 
-static void labels(void)
+static void pieces(void)
 {
 	struct tb_title t;
 	struct tb_address a, none;
-	char out[2048];
+	struct tb_pieces p;
+	struct tb_line_pieces l;
+	char out[256];
 	memset(&none, 0, sizeof none);
 	const char *ti = "[bank.example (not secure)] Sign in";
 	tb_split_title(ti, strlen(ti), &t);
-	tb_tab_label(&t, &none, 1, out, sizeof out);
-	expect("the tab on show names its site and (not secure)", !strcmp(out, "bank.example (not secure) \xc2\xb7 Sign in"), out);
-	tb_tab_label(&t, &none, 0, out, sizeof out);
-	expect("another tab its title", !strcmp(out, "Sign in"), out);
-	const char *f = "falken-browser-bar 1\nview popup\naddress https://accounts.example/o/auth?client=x\n";
+	tb_tab_pieces(&t, &none, 1, &p);
+	expect("the tab on show: its site, a mark for plain http, its title apart",
+	       !strcmp(p.site, "bank.example") && p.insecure && !p.popup && !strcmp(p.page, "Sign in"), p.site);
+	ti = "[secure.bankofamerica.com.xyz12.example] Sign in";
+	tb_split_title(ti, strlen(ti), &t);
+	tb_tab_pieces(&t, &none, 0, &p);
+	expect("a tab not on show draws its site too, its registrable end", !strcmp(p.site, "xyz12.example") &&
+	       !strcmp(p.page, "Sign in"), p.site);
+	tb_tab_pieces(&t, &none, 1, &p);
+	expect("the tab on show draws the whole site", !strcmp(p.site, "secure.bankofamerica.com.xyz12.example"), p.site);
+	/* a page's title that imitates a site, a separator or a mark stays the page's words (drawn in the page's style) */
+	ti = "[evil.example] bank.com \xea\x9e\x8f Sign in \xc2\xb7 Popup \xcb\x91 (not secure) \xe3\x83\xbb x";
+	tb_split_title(ti, strlen(ti), &t);
+	tb_tab_pieces(&t, &none, 0, &p);
+	expect("dot-like letters are taken out of a title; marks are never made from it",
+	       !strcmp(p.site, "evil.example") && !p.popup && !p.insecure && !strstr(p.page, "\xea\x9e\x8f") &&
+		       !strstr(p.page, "\xc2\xb7") && !strstr(p.page, "\xcb\x91") && !strstr(p.page, "\xe3\x83\xbb"),
+	       p.page);
+	const char *f = "falken-browser-bar 1\npid 42\nview popup\naddress https://accounts.example/o/auth?client=x\n";
 	tb_parse_address_file(f, strlen(f), &a);
 	ti = "[accounts.example] Choose an account";
 	tb_split_title(ti, strlen(ti), &t);
-	tb_tab_label(&t, &a, 1, out, sizeof out);
-	expect("a popup is named as such in its tab", !strncmp(out, "Popup \xc2\xb7 accounts.example", 24), out);
-	tb_address_text(&t, &a, out, sizeof out);
-	expect("and on the address line", !strcmp(out, "Popup window \xc2\xb7 accounts.example/o/auth?\xe2\x80\xa6"), out);
+	tb_tab_pieces(&t, &a, 1, &p);
+	expect("a popup on show: the mark", p.popup && !strcmp(p.site, "accounts.example"), p.site);
+	tb_tab_pieces(&t, &a, 0, &p);
+	expect("not on show: cog's file is the view on show's, no popup mark", !p.popup, p.site);
+	tb_line_pieces(&t, &a, &l);
+	expect("the address line: the mark, the host, the path apart", l.popup && l.web && !strcmp(l.host, "accounts.example") &&
+	       !strcmp(l.path, "/o/auth?\xe2\x80\xa6"), l.path);
 	ti = "[bank.example, blank page]";
 	tb_split_title(ti, strlen(ti), &t);
-	tb_tab_label(&t, &none, 0, out, sizeof out);
-	expect("a blank popup says whose it is", !strcmp(out, "Popup \xc2\xb7 blank page of bank.example"), out);
-	tb_address_text(&t, &none, out, sizeof out);
-	expect("no file: the title's site only", !strcmp(out, "bank.example"), out);
-	ti = "[bank.com] Sign in";
+	tb_tab_pieces(&t, &none, 0, &p);
+	expect("a blank popup: marks and its opener's site", p.popup && p.blank && !strcmp(p.site, "bank.example"), p.site);
+	tb_line_pieces(&t, &none, &l);
+	expect("no file: the title's site only", !strcmp(l.host, "bank.example") && !l.path[0], l.host);
+	ti = "[no site] About";
+	tb_split_title(ti, strlen(ti), &t);
+	tb_tab_pieces(&t, &none, 1, &p);
+	expect("no site", p.no_site && !p.site[0], p.site);
 	char spoof[64];
 	snprintf(spoof, sizeof spoof, "%s", "\xe2\x80\xae" "[bank.com] x");
 	tb_split_title(spoof, strlen(spoof), &t);
-	tb_tab_label(&t, &none, 1, out, sizeof out);
-	expect("a title not of cog's shape draws no site", t.kind == TB_SITE_UNKNOWN && safe(out) && !t.site[0], out);
-	f = "falken-browser-bar 1\nview page\naddress http://a.example/\n";
+	tb_tab_pieces(&t, &none, 1, &p);
+	expect("a title not of cog's shape draws no site", p.unknown && !p.site[0] && safe(p.page), p.page);
+	f = "falken-browser-bar 1\npid 42\nview page\naddress http://a.example/\n";
 	tb_parse_address_file(f, strlen(f), &a);
-	tb_address_text(&t, &a, out, sizeof out);
-	expect("plain http on the address line", !strcmp(out, "Not secure \xc2\xb7 a.example/"), out);
+	tb_line_pieces(&t, &a, &l);
+	expect("plain http on the address line", l.insecure && !strcmp(l.host, "a.example") && !strcmp(l.path, "/"), l.host);
+	/* a host of 300 bytes keeps its end */
+	char big[600];
+	int n = snprintf(big, sizeof big, "falken-browser-bar 1\npid 42\nview page\naddress https://");
+	memset(big + n, 'a', 290);
+	n += 290;
+	n += snprintf(big + n, sizeof big - (size_t)n, ".bank.example/x\n");
+	tb_parse_address_file(big, (size_t)n, &a);
+	expect("a very long host shows its end, after the cut mark", a.valid && a.web &&
+	       !strncmp(a.host, "\xe2\x80\xa6", 3) && strlen(a.host) < TB_SITE_MAX &&
+	       !strcmp(a.host + strlen(a.host) - 13, ".bank.example") && !strcmp(a.path, "/x"), a.host);
+	/* short sites */
+	const char *sh[][2] = {{"www.example.com", "example.com"}, {"a.b.example.co.uk", "example.co.uk"},
+			       {"example.com", "example.com"}, {"localhost", "localhost"}, {"192.168.1.10", "192.168.1.10"},
+			       {"[::1]", "[::1]"}, {"\xe2\x80\xa6" "long.example.com", "example.com"}, {"co.uk", "co.uk"}};
+	for (size_t i = 0; i < sizeof sh / sizeof sh[0]; i++) {
+		tb_short_site(sh[i][0], out, sizeof out);
+		expect("the short site is the registrable end", !strcmp(out, sh[i][1]), out);
+	}
+	/* sharing the width */
+	int s, pg;
+	expect("room for both", tb_fit(300, 100, 60, 10, 24, &s, &pg) == 2 && s == 100 && pg == 190, "");
+	expect("the site alone, cut from its start", tb_fit(80, 100, 60, 10, 24, &s, &pg) == 1 && s == 80 && pg == 0, "");
+	expect("narrower than the site's end: the tile alone", tb_fit(50, 100, 60, 10, 24, &s, &pg) == 0 && !s && !pg, "");
+	expect("a short site whole, no page room", tb_fit(40, 30, 60, 10, 24, &s, &pg) == 1 && s == 30, "");
+	/* the pid in cog's file */
+	const char *pids[] = {"falken-browser-bar 1\npid 0\nview page\naddress \n",
+			      "falken-browser-bar 1\npid 012\nview page\naddress \n",
+			      "falken-browser-bar 1\npid 123456789\nview page\naddress \n",
+			      "falken-browser-bar 1\npid -5\nview page\naddress \n",
+			      "falken-browser-bar 1\npid \nview page\naddress \n",
+			      "falken-browser-bar 1\nview page\naddress \n"};
+	for (size_t i = 0; i < sizeof pids / sizeof pids[0]; i++) {
+		tb_parse_address_file(pids[i], strlen(pids[i]), &a);
+		expect("a file without a plain pid is not used", !a.valid, pids[i]);
+	}
+	f = "falken-browser-bar 1\npid 4194304\nview page\naddress \n";
+	tb_parse_address_file(f, strlen(f), &a);
+	expect("the pid is read", a.valid && a.pid == 4194304, "");
 }
 
 int main(void)
 {
-	labels();
+	pieces();
 	titles();
 	cleaning();
 	addresses();

@@ -60,23 +60,26 @@ int main(int argc, char **argv)
 	struct stat st;
 	snprintf(dir, sizeof dir, "%s/falken/browser-bar", run);
 	snprintf(path, sizeof path, "%s/t7", dir);
+	char want[256], head[64];
+	snprintf(head, sizeof head, "falken-browser-bar 1\npid %ld\n", (long)getpid());
 
 	int r = osyr_bar_file_write(run, "falken-browser.t7", false, "https://a.example/x?q=1", &why);
 	long n = slurp(path, buf, sizeof buf);
-	expect("the file is written, its shape exact", r == 0 && n > 0 &&
-	       !strcmp(buf, "falken-browser-bar 1\nview page\naddress https://a.example/x?q=1\n"), buf);
+	snprintf(want, sizeof want, "%sview page\naddress https://a.example/x?q=1\n", head);
+	expect("the file is written, its shape exact, with the engine's pid", r == 0 && n > 0 && !strcmp(buf, want), buf);
 	expect("its folders are made 0700 and the file is 0600, nothing else left there",
 	       stat(dir, &st) == 0 && (st.st_mode & 0777) == 0700 && stat(path, &st) == 0 && (st.st_mode & 0777) == 0600 &&
 		       entries(dir) == 1, why);
 	struct tb_address a;
 	tb_parse_address_file(buf, (size_t)n, &a);
-	expect("the bar reads what cog writes", a.valid && !a.popup && !strcmp(a.line, "a.example/x?\xe2\x80\xa6"), a.line);
+	expect("the bar reads what cog writes", a.valid && !a.popup && a.pid == (long)getpid() &&
+	       !strcmp(a.line, "a.example/x?\xe2\x80\xa6"), a.line);
 
 	r = osyr_bar_file_write(run, "falken-browser.t7", true, "http://b.example/\xe2\x80\xae\n\x1b[2Jevil", &why);
 	n = slurp(path, buf, sizeof buf);
+	snprintf(want, sizeof want, "%sview popup\naddress http://b.example/?????[2Jevil\n", head);
 	expect("written again in place: a popup; any byte that is not printable ASCII is '?'", r == 0 &&
-	       !strcmp(buf, "falken-browser-bar 1\nview popup\naddress http://b.example/?????[2Jevil\n") && entries(dir) == 1,
-	       buf);
+	       !strcmp(buf, want) && entries(dir) == 1, buf);
 	tb_parse_address_file(buf, (size_t)n, &a);
 	expect("and the bar reads it as a popup on plain http", a.valid && a.popup && a.insecure, a.line);
 
@@ -86,14 +89,15 @@ int main(int argc, char **argv)
 	longuri[sizeof longuri - 1] = 0;
 	r = osyr_bar_file_write(run, "falken-browser.t7", false, longuri, &why);
 	n = slurp(path, buf, sizeof buf);
-	expect("a long address is cut to 4096 bytes", r == 0 && n == (long)strlen("falken-browser-bar 1\nview page\naddress \n") + 4096,
+	expect("a long address is cut to 4096 bytes", r == 0 && n == (long)(strlen(head) + strlen("view page\naddress \n")) + 4096,
 	       "");
 	tb_parse_address_file(buf, (size_t)n, &a);
 	expect("and the bar still reads it", a.valid && !strcmp(a.host, "c.example"), a.line);
 
 	r = osyr_bar_file_write(run, "falken-browser.t7", false, NULL, &why);
 	n = slurp(path, buf, sizeof buf);
-	expect("no address", r == 0 && !strcmp(buf, "falken-browser-bar 1\nview page\naddress \n"), buf);
+	snprintf(want, sizeof want, "%sview page\naddress \n", head);
+	expect("no address", r == 0 && !strcmp(buf, want), buf);
 
 	const char *ids[] = {"falken-browser.t0", "falken-browser.t01", "falken-browser.t1/../../x", "falken-browser.t1x",
 			     "falken-browser.t1234567890", "cog", "", "falken-browser.", "falken-diagrams-editor.t1"};
