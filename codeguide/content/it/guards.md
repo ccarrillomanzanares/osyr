@@ -3,7 +3,7 @@ id: guards
 title: Le guardie: che cosa può eseguire l'assistente e le domande che pone
 short: Guardie e domande
 summary: Il codice fisso tra il modello e il sistema: il classificatore della shell, i luoghi protetti, la domanda sì/sempre/no, i comandi da amministratore e la strada indietro degli strumenti per i file.
-commit: 84baa8c5
+commit: c6741e42
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -111,7 +111,7 @@ Ha tre insiemi:
 
 | Insieme | Esempi | Che cosa succede |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, gli archivi di password, `/etc/shadow`, `/etc/ssh`, le chiavi del Wi-Fi, le cronologie della shell, le impostazioni e le conversazioni di OSYR stesso (`~/.config/osyr`, `~/.local/state/osyr`), il `/run/user/<uid>/osyr` della sessione | mai letti, mai cambiati dall'assistente |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, gli archivi di password, `/etc/shadow`, `/etc/ssh`, le chiavi del Wi-Fi, le cronologie della shell, le impostazioni e le conversazioni di OSYR stesso (`~/.config/osyr`, `~/.local/state/osyr`), il `/run/user/<uid>/osyr` della sessione, le cartelle in cui l'altro browser trova programmi da eseguire (`~/.mozilla/native-messaging-hosts` e le sue simili, [[the-box#other-browser]]) | mai letti, mai cambiati dall'assistente |
 | **LOGIN** | `~/.bashrc`, `~/.bash_profile`, la configurazione di sway e di systemd utente, `~/.local/bin`, `~/.ssh/config` | letti liberamente; una scrittura chiede sempre, con una riga di avvertimento |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | le scritture sono bloccate |
 

@@ -3,7 +3,7 @@ id: guards
 title: Les garde-fous : ce que l'assistant peut exécuter, et les questions qu'il pose
 short: Garde-fous et questions
 summary: Le code fixe entre le modèle et le système : le classeur de commandes shell, les endroits protégés, la question oui/toujours/non, les commandes d'administrateur et le chemin de retour des outils de fichiers.
-commit: 84baa8c5
+commit: c6741e42
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -70,7 +70,7 @@ Avant, chaque programme gardait sa propre liste d'« endroits à ne pas toucher 
 
 | Ensemble | Exemples | Ce qui se passe |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, les magasins de mots de passe, `/etc/shadow`, `/etc/ssh`, les clés Wi-Fi, les historiques de shell, les propres réglages et conversations d'OSYR (`~/.config/osyr`, `~/.local/state/osyr`), le `/run/user/<uid>/osyr` de la session | jamais lus, jamais modifiés par l'assistant |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, les magasins de mots de passe, `/etc/shadow`, `/etc/ssh`, les clés Wi-Fi, les historiques de shell, les propres réglages et conversations d'OSYR (`~/.config/osyr`, `~/.local/state/osyr`), le `/run/user/<uid>/osyr` de la session, les dossiers où l'autre navigateur trouve des programmes à lancer (`~/.mozilla/native-messaging-hosts` et ses semblables, [[the-box#other-browser]]) | jamais lus, jamais modifiés par l'assistant |
 | **LOGIN** | `~/.bashrc`, `~/.bash_profile`, la configuration utilisateur de sway et de systemd, `~/.local/bin`, `~/.ssh/config` | lus librement ; une écriture interroge toujours, avec une ligne d'avertissement |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | les écritures sont bloquées |
 

@@ -3,7 +3,7 @@ id: the-box
 title: Il box: i programmi che non sono in OSYR
 short: Il box
 summary: Perché il sistema non ha un gestore di pacchetti, come osyr box tiene un container Debian per persona per tutto il resto, e come osyr app apre i programmi e ci scrive dentro.
-commit: c57e5684
+commit: c6741e42
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -48,7 +48,7 @@ Vi sono montati:
 
 **Nascosto** al box è l'elenco `HIDDEN` in `box.py`, che viene da `HIDDEN_DIRS` in
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, i portachiavi,
-le impostazioni, le conversazioni e i registri di OSYR, i dati di Falken, l'archivio del box stesso. Ognuna è coperta da una cartella
+le impostazioni, le conversazioni e i registri di OSYR, i dati di Falken, l'archivio del box stesso e le cartelle in cui l'altro browser trova programmi da eseguire o caricare (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` e le sue simili, [[the-box#other-browser]]). Ognuna è coperta da una cartella
 vuota in memoria (`COVER`, un piccolo `tmpfs` montato con `notmpcopyup`, così ciò che sta sotto non viene copiato dentro). Lo stesso
 si fa per due cartelle della cartella di runtime della sessione (`HIDDEN_RUNTIME`).
 
@@ -71,7 +71,7 @@ così una finestra si apre sullo stesso desktop. Dentro è l'identità dell'uten
 ### Il numero di struttura {#layout}
 
 Ciò che il box nasconde può cambiare tra le versioni di OSYR. Il box porta un'etichetta, `osyr.box.layout`, e `box.py` ha
-`LAYOUT` (ora 2). A un box già esistente non si può aggiungere un mount, quindi quando l'etichetta è inferiore a `LAYOUT`, il comando successivo
+`LAYOUT` (ora 3: il layout 3 ha aggiunto le cartelle dell'altro browser). A un box già esistente non si può aggiungere un mount, quindi quando l'etichetta è inferiore a `LAYOUT`, il comando successivo
 che usa il box lo rifà con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
 conservandone i programmi (`ensure`). Un box a cui manca soltanto la cartella X11 non viene rifatto da solo: `osyr box status`
 e `osyr app run` indicano `osyr box upgrade`, che lo rifà a mano.
@@ -232,7 +232,7 @@ una sola regola sudo e aspetta; controlla che ogni file installato appartenga a 
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); pulisce l'ambiente, usa un profilo
 sotto `~/.local/share/falken/` che gli strumenti sui file non vedono mai ([[guards]]) e mette la finestra su uno spazio
 di lavoro libero in base al suo pid. Avviato dall'assistente, si apre vuoto:
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} rifiuta allora un indirizzo.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} rifiuta allora un indirizzo. Rifiuta anche di avviarsi finché una delle cartelle in cui il browser troverebbe programmi da eseguire contiene qualcosa ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): l'altro browser non ne porta nessuno.
 L'assistente non ha strumenti al suo interno. `osyr update other-browser status|now|rollback` mostra e guida lo stesso stato.
 
 ## Che cosa non fa {#limits}
