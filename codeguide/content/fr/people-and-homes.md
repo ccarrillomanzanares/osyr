@@ -3,7 +3,7 @@ id: people-and-homes
 title: Les personnes, les dossiers personnels chiffrés et la récupération
 short: Personnes et dossiers
 summary: Comment un ordinateur sert plusieurs personnes : comptes et administrateurs, un dossier personnel chiffré avec la clé propre de chacune, comment la connexion l'ouvre, la phrase de récupération, et comment les deux emplacements système connaissent les mêmes personnes.
-commit: df91a8c5
+commit: eb361fd9
 ---
 
 ## Pourquoi cette pièce existe {#why}

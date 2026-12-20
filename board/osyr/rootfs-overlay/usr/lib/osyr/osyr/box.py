@@ -68,7 +68,12 @@ HIDDEN_RUNTIME = zones.BOX_RUNTIME + ("containers", "libpod", "crun")
 # and 'ensure' makes an older box again (keeping its programs). A box with no label is layout 0.
 #   1  every hidden folder made before the box, and every folder above one a mount point
 #   2  ~/.cache/falken/browser hidden too (WebKit's cache of the Falken browser was there before 7 Dec)
-LAYOUT = 2
+#   3  the folders the other browser loads programs from (zones.BROWSER_CODE_DIRS: native messaging hosts and the
+#      like in ~/.mozilla and ~/.config/mozilla); a Firefox in the box keeps its profile in ~/.mozilla/firefox.
+#      Made in the same release as the box's place when memory runs out (--oom-score-adj, memorder.BOX): a box of
+#      layout 2 or lower is made again by itself and gets both; memory_place_ok() then only catches a box of layout 3
+#      made by a build that had the folders and not the value (osyr box upgrade, by hand)
+LAYOUT = 3
 LAYOUT_LABEL = "osyr.box.layout"
 # Where sway's Xwayland listens (wlroots makes the folder when sway starts, even though Xwayland
 # itself is started only when the first X11 program asks)

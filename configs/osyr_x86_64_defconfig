@@ -398,6 +398,26 @@ BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y
 BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y
 BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y
 BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OPUS=y
+# The other browser (docs/SECURITY.md "17. The other browser", docs/BROWSER-ENGINE-STUDY.md phase A): Mozilla's
+# Firefox ESR, unchanged, is not in the image: osyr-firefox-update downloads it into /home/.osyr/firefox. What the
+# image gives it is what its official Linux build links and the image lacked (readelf of 153.9.0esr, 20 Dec 2026):
+# libgtk-3, libgdk-3, libgdk_pixbuf-2.0, libatk-1.0 (at-spi2-core) and the X11 client libraries libXcomposite,
+# libXcursor and libXi (it links them even on Wayland). GTK 3 with both its Wayland and X11 backends (the official
+# build calls GDK's X11 functions); no Broadway (a web server for GTK windows). The Adwaita icons for GTK's file
+# chooser (sending a file to a site). Estimated about 28 MB in the image (GTK 3 and its data ~13, Adwaita ~15):
+# measure it on the first build. Left out: xdg-desktop-portal (screen sharing under sway: no Buildroot package),
+# libnotify (web notifications fall back to the browser's own), libsecret, libcanberra, speech-dispatcher.
+BR2_PACKAGE_LIBGTK3=y
+BR2_PACKAGE_LIBGTK3_WAYLAND=y
+BR2_PACKAGE_LIBGTK3_X11=y
+# BR2_PACKAGE_LIBGTK3_BROADWAY is not set
+BR2_PACKAGE_XLIB_LIBXCOMPOSITE=y
+BR2_PACKAGE_XLIB_LIBXCURSOR=y
+BR2_PACKAGE_XLIB_LIBXI=y
+BR2_PACKAGE_ADWAITA_ICON_THEME=y
+# Its updater checks Mozilla's OpenPGP signature with gpg: today libgpgme already brings GnuPG 2, named here so that
+# it stays (no size added today)
+BR2_PACKAGE_GNUPG2=y
 # PDF: pdftotext so the agent can read PDFs (osyr files read)
 BR2_PACKAGE_POPPLER=y
 BR2_PACKAGE_POPPLER_UTILS=y

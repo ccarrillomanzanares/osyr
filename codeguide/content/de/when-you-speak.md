@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Was passiert, wenn man Super+Leertaste hält und spricht
 summary: Vom Tastendruck bis zur gesprochenen Antwort: Aufnahme, Cohere Transcribe, die Chat-Runde und die Piper-Stimme.
-commit: 8f79fb67
+commit: eb361fd9
 ---
 
 Dieser Ablauf ist **Push-to-Talk**: Man hält **Super+Leertaste**, spricht, lässt los, und der Assistent antwortet auf dem Bildschirm und laut. (Das Diktat, **Super+Strg+Leertaste**, teilt sich

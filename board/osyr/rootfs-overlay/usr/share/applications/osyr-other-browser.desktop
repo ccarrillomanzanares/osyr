@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Other browser
+Name[es]=Otro navegador
+Name[fr]=Autre navigateur
+Name[ca]=Altre navegador
+Name[de]=Anderer Browser
+Name[it]=Altro browser
+Name[pt]=Outro navegador
+Comment=A second web browser, for sites that do not work in the Falken browser
+Exec=/usr/lib/osyr/osyr-other-browser %u
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=osyr-other-browser

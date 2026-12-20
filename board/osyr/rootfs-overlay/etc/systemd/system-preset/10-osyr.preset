@@ -19,6 +19,8 @@ enable osyr-version-sync.service
 
 # Daily update check: it notifies, never installs by itself
 enable osyr-update-check.timer
+# The other browser's engine: a daily look for a new version, only once a person asked for it (docs/SECURITY.md 17)
+enable osyr-firefox-update.timer
 # Image update (A/B): a new version that boots fine is kept
 enable osyr-boot-ok.service
 enable osyr-boot-rearm.service

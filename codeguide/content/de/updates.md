@@ -3,7 +3,7 @@ id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
 summary: Wie eine neue Version auf einen Computer kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
-commit: a9a0eb83
+commit: eb361fd9
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -40,6 +40,7 @@ root; im Chat des Assistenten tippt die Person `/update`.
 | `osyr update undo` | macht das letzte Update rückgängig: ein Code-Update, wenn es dafür eine Sicherung gibt, sonst das Image-Update (`update_undo`) |
 | `osyr update code check\|apply\|rollback\|notify` | das Code-Update, in Schritten |
 | `osyr update image check\|apply\|rollback\|status\|keep` | das Image-Update, in Schritten; `keep` behält eine neue Version, die bei ihrem ersten Start nicht behalten wurde |
+| `osyr update other-browser status\|now\|notice\|rollback` | der andere Browser, der getrennt vom System aktualisiert wird: [[the-box#other-browser]] |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | nicht für Personen: von systemd-Einheiten und vom Desktop ausgeführt (unten) |
 
 `apply` und `rollback` fragen zuerst: „y/N“ in einem Terminal. Mit `--json` aufgerufen (wie es der Assistent tut) antworten sie

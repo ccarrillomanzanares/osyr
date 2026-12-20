@@ -23,7 +23,7 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: fce4584c
+commit: 81f88ac1
 ---
 
 ## Why this piece exists {#why}
@@ -88,6 +88,8 @@ A **defconfig** is the short form of a Buildroot configuration: only the options
   `BR2_ROOTFS_DEVICE_TABLE` (Buildroot's table and {{file:board/osyr/permissions.txt}}), and the two scripts
   `BR2_ROOTFS_POST_BUILD_SCRIPT` and `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
 - **Locales:** seven languages are generated (`BR2_GENERATE_LOCALE`), the same seven as the rest of OSYR.
+- **Libraries for a program OSYR does not build:** GTK 3 (Wayland and X11, no Broadway), three small X libraries
+  and GnuPG 2, for the other browser, which is downloaded later ([[the-box#other-browser]]).
 
 ## The kernel configuration {#kernel}
 
@@ -161,7 +163,7 @@ Two tables handle what a file copy cannot say:
   password, home, shell, extra groups. It makes the USB stick's one person, `osyr`, with fixed number 1000 (a number
   below 1000 would make logind treat it as a system account); the group `osyr-people`, number 990, which every
   person of the computer joins ([[people-and-homes]]); the screen's account `osyr-greeter`, with no password, no
-  home and no shell ([[login-and-session]]); and the wifi finder's account `osyr-wififind`, a system account in no group (a D-Bus policy file lets it call only what it uses), also with no password, home or shell ([[everyday-tools#wififind]]). Nobody is in the `audio`, `video` or `render` groups: the person on
+  home and no shell ([[login-and-session]]); and the wifi finder's account `osyr-wififind`, a system account in no group (a D-Bus policy file lets it call only what it uses), also with no password, home or shell ([[everyday-tools#wififind]]); and the other browser's installer `osyr-firefox`, number 971, fixed because the folder it owns on `/home` outlives the image that made it ([[the-box#other-browser]]). Nobody is in the `audio`, `video` or `render` groups: the person on
   screen gets the sound card, camera and GPU from logind.
 - {{file:board/osyr/permissions.txt}} sets owners and modes. The build runs without root, so it cannot `chown`; the
   table is applied when the image is packed. It makes `unix_chkpwd` setuid (the screen lock needs it), keeps the

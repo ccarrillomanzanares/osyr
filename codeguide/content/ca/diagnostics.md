@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 005804ce
+commit: 9ed0654f
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -61,7 +61,7 @@ més pesades viuen als fitxers de sota. (Una subordre més, `sys sudo`, pertany 
 
 | Ordre | Fitxer | Què fa |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | què necessita l'atenció de la persona; avui només la contrasenya de fàbrica |
+| `osyr sys status` | `sys.py` | què necessita l'atenció de la persona: la contrasenya de fàbrica, i l'altre navegador quan no s'ha pogut mantenir al dia |
 | `osyr sys selftest` | `sys.py` | prova el maquinari, una línia cadascun |
 | `osyr sys thermal` | `thermal.py` | temperatura, velocitat i estrangulament de la CPU |
 | `osyr sys power` | `power.py` | el perfil automàtic de bateria / endollat |
@@ -217,7 +217,8 @@ l'escriptori no hagi arrencat. Recull en una carpeta temporal privada (`umask 07
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), qui ocupa la memòria (`memory-by-program.txt`, de
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: només noms de programa, mai una línia d'ordres, amb nombre, RAM i swap), energia i temperatura, gràfics, so (incloent-hi les proves del còdec i de
 cancel·lació d'eco), fitxers de veu i mides, el diari de systemd i les unitats fallides, l'estat del servidor del model i una
-mesura curta de velocitat, la xarxa, el resultat d'`osyr sys selftest` i l'últim `osyr-hwtest`. Cada ordre s'executa
+mesura curta de velocitat, la xarxa, l'estat d'instal·lació de l'altre navegador i el diari del seu instal·lador
+(`other-browser.txt`, i el registre propi del llançador, només amb codis, [[the-box#other-browser]]), el resultat d'`osyr sys selftest` i l'últim `osyr-hwtest`. Cada ordre s'executa
 mitjançant `run`, que la limita a `RUN_TIMEOUT` segons (20 per defecte) perquè res no pugui penjar la recollida.
 
 **Memòria.** `oom.txt` diu quins programes s'han acabat perquè s'ha acabat la memòria, en aquesta arrencada i en l'anterior, per nom i mida, i el lloc que ocupen ara els programes de la sessió ([[login-and-session#memory]]).

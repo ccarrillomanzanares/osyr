@@ -3,7 +3,7 @@ id: guards
 title: "Wächter: was der Assistent ausführen darf und welche Fragen er stellt"
 short: Wächter & Fragen
 summary: Der feste Code zwischen dem Modell und dem System: der Shell-Klassifizierer, die geschützten Orte, die Frage Ja/Immer/Nein, Administratorbefehle und der Weg zurück bei den Datei-Werkzeugen.
-commit: 07995e7d
+commit: c6741e42
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -70,7 +70,7 @@ Früher führte jedes Programm seine eigene Liste von „Orten, die man nicht be
 
 | Menge | Beispiele | Was geschieht |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, Passwortspeicher, `/etc/shadow`, `/etc/ssh`, WLAN-Schlüssel, Shell-Verläufe, OSYRs eigene Einstellungen und Gespräche (`~/.config/osyr`, `~/.local/state/osyr`), das `/run/user/<uid>/osyr` der Sitzung | vom Assistenten nie gelesen, nie geändert |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, Passwortspeicher, `/etc/shadow`, `/etc/ssh`, WLAN-Schlüssel, Shell-Verläufe, OSYRs eigene Einstellungen und Gespräche (`~/.config/osyr`, `~/.local/state/osyr`), das `/run/user/<uid>/osyr` der Sitzung, die Ordner, in denen der andere Browser Programme zum Ausführen findet (`~/.mozilla/native-messaging-hosts` und seine Verwandten, [[the-box#other-browser]]) | vom Assistenten nie gelesen, nie geändert |
 | **LOGIN** | `~/.bashrc`, `~/.bash_profile`, die Benutzerkonfiguration von sway und systemd, `~/.local/bin`, `~/.ssh/config` | frei lesbar; ein Schreiben fragt immer, mit einer Warnzeile |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | Schreiben wird gesperrt |
 

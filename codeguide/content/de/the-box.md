@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: 07995e7d
+commit: c6741e42
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -34,7 +34,7 @@ Alle drei sind Befehle des einen Programms `osyr` ([[osyr-cli]]) und antworten i
 - der Laufzeitordner der Sitzung (`$XDG_RUNTIME_DIR`), der den [[glossary#wayland|Wayland]]-Bildschirm, den Ton und den Sitzungsbus enthält;
 - `/etc/localtime`, nur lesbar; `/dev/dri` (Grafik), wenn es existiert; und der Ordner der X11-Sockets (`X11_DIR`, `/tmp/.X11-unix`), damit Programme, die nur X11 sprechen, das Xwayland der Sitzung erreichen können.
 
-**Versteckt** davor ist die Liste `HIDDEN` in `box.py`, die aus `HIDDEN_DIRS` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}} stammt: `.ssh`, `.gnupg`, `.password-store`, die Schlüsselbunde, OSYRs Einstellungen, Gespräche und Protokolle, Falkens Aufzeichnungen, der eigene Speicher der Box. Jeder ist von einem leeren Ordner im Speicher bedeckt (`COVER`, ein kleines `tmpfs`, mit `notmpcopyup` eingebunden, sodass das, was darunter liegt, nicht hineinkopiert wird). Dasselbe geschieht für zwei Ordner des Laufzeitordners der Sitzung (`HIDDEN_RUNTIME`).
+**Versteckt** davor ist die Liste `HIDDEN` in `box.py`, die aus `HIDDEN_DIRS` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}} stammt: `.ssh`, `.gnupg`, `.password-store`, die Schlüsselbunde, OSYRs Einstellungen, Gespräche und Protokolle, Falkens Aufzeichnungen, der eigene Speicher der Box und die Ordner, in denen der andere Browser Programme zum Ausführen oder Laden findet (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` und seine Verwandten, [[the-box#other-browser]]). Jeder ist von einem leeren Ordner im Speicher bedeckt (`COVER`, ein kleines `tmpfs`, mit `notmpcopyup` eingebunden, sodass das, was darunter liegt, nicht hineinkopiert wird). Dasselbe geschieht für zwei Ordner des Laufzeitordners der Sitzung (`HIDDEN_RUNTIME`).
 
 Zwei Einzelheiten lassen die Abdeckung halten:
 
@@ -49,9 +49,9 @@ Die Box bekommt auch die Umgebung der Sitzung (`env_args`: `WAYLAND_DISPLAY`, `D
 
 ### Die Layout-Nummer {#layout}
 
-Was die Box versteckt, kann sich zwischen OSYR-Versionen ändern. Die Box trägt ein Label, `osyr.box.layout`, und `box.py` hat `LAYOUT` (derzeit 2). Ein Mount lässt sich nicht zu einer bestehenden Box hinzufügen, also baut der nächste Befehl, der die Box benutzt, sie mit {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}} neu, wenn das Label niedriger als `LAYOUT` ist, und behält ihre Programme (`ensure`). Eine Box, der nur der X11-Ordner fehlt, wird nicht von selbst neu gebaut: `osyr box status` und `osyr app run` verweisen auf `osyr box upgrade`, das sie von Hand neu baut.
+Was die Box versteckt, kann sich zwischen OSYR-Versionen ändern. Die Box trägt ein Label, `osyr.box.layout`, und `box.py` hat `LAYOUT` (derzeit 3: Layout 3 fügte die Ordner des anderen Browsers hinzu). Ein Mount lässt sich nicht zu einer bestehenden Box hinzufügen, also baut der nächste Befehl, der die Box benutzt, sie mit {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}} neu, wenn das Label niedriger als `LAYOUT` ist, und behält ihre Programme (`ensure`). Eine Box, der nur der X11-Ordner fehlt, wird nicht von selbst neu gebaut: `osyr box status` und `osyr app run` verweisen auf `osyr box upgrade`, das sie von Hand neu baut.
 
-Dasselbe gilt für eine Box, die gebaut wurde, bevor ihre Programme ihren Platz hatten, wenn der Speicher ausgeht (`--oom-score-adj=700`, [[login-and-session#memory]]): `memory_place` liest den Wert mit `podman inspect`, und der Start der Box und `osyr box status` sagen, dass `osyr box upgrade` sie neu baut; sie wird nie stillschweigend neu gebaut.
+Eine Box bekommt ihren Platz, wenn der Speicher ausgeht, beim Bauen (`--oom-score-adj=700`, [[login-and-session#memory]]). Layout 3 kam in derselben Version, also bekommt eine ältere Box, die von selbst neu gebaut wird, diesen Platz auch. Eine Box mit Layout 3 ohne ihn (nur aus einem Build zwischen den beiden Änderungen) wird nie stillschweigend neu gebaut: `memory_place` liest den Wert mit `podman inspect`, und der Start der Box und `osyr box status` sagen, dass `osyr box upgrade` sie neu baut.
 
 ## Die Box sicher neu bauen {#remake}
 
@@ -130,8 +130,49 @@ Die Grenzen kommen aus der Datei: höchstens `MAX_TEXT` (4.000) Zeichen pro Aufr
 Der Hinweis der Antwort sagt, Tippen sei **nicht** Speichern: Speichern ist ein weiterer Tastendruck. Der Assistent kann das Fenster nicht sehen, also wird ihm gesagt, die Person zu fragen, was auf dem Bildschirm ist. Wie der Assistent diese Werkzeuge benutzt, steht in [[assistant]].
 :::
 
+## Der andere Browser: ein Programm, das OSYR herunterlädt, aber nicht baut {#other-browser}
+
+Manche Seiten funktionieren im Falken-Browser nicht (cog, [[falken-apps]]). Für sie bietet OSYR einen **anderen Browser**:
+Mozillas eigenes Firefox ESR, unverändert. Es ist das eine Programm außerhalb der Box, das OSYR nicht baut, und hat
+deshalb einen eigenen Weg. Seine Sicherheitsversionen erscheinen alle zwei Wochen, schneller als Images, deshalb ist er
+**nicht im Image**: Das Image trägt nur seine Bibliotheken, Mozillas Release-Schlüssel
+({{dir:board/osyr/rootfs-overlay/usr/share/osyr/firefox}}, mit einer Versionsuntergrenze), seine Einstellungen
+({{file:board/osyr/rootfs-overlay/etc/firefox/policies/policies.json}}), den Installer und den Starter. Die Namen, die
+eine Person liest, sagen „Other browser“, nie das Zeichen des Herstellers.
+
+**Der Installer**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, läuft nur innerhalb von
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, als sein eigenes Konto
+`osyr-firefox`, das allein `/home/.osyr/firefox` beschreiben darf (eine Kopie für jede Person und beide System-Slots).
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}} macht eine Prüfung:
+
+1. Es fragt Mozilla nach der aktuellen ESR-Nummer und lehnt eine ab, die älter ist als die installierte oder als die Untergrenze.
+2. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#verify_signature}} prüft die Hash-Liste des
+   Releases mit `gpg` gegen den festgesteckten Hauptschlüssel (`PINNED`); die Schlüsseldatei des Releases darf einen
+   neuen Signier-Unterschlüssel mitbringen, nie einen anderen Schlüssel.
+3. Das SHA-512 des Downloads muss zu dieser Liste passen, bevor irgendetwas geöffnet wird.
+4. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#unpack}} nimmt nur einfache Dateien und Ordner
+   unter `firefox/` (keine Links, Geräte, `..` oder setuid-Bits) in einen frischen Ordner.
+5. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#set_link}} schaltet den Link `current` mit einem
+   einzigen Umbenennen um und behält die Version davor als `previous`, für
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#rollback}}.
+
+Nichts wird heruntergeladen, bis eine Person ihn zum ersten Mal öffnet; danach prüft
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} täglich. Jeder Lauf schreibt
+`state.json`, das der Starter, `osyr sys status` und der Problembericht lesen. Es behält die Zeit, zu der Mozilla jede installierte Version signiert hat: eine, die vor mehr als `STALE_DAYS` (56) Tagen signiert wurde, gilt als veraltet, auch wenn jede Prüfung sie für die neueste hält, denn ein Netz, das an Mozillas Stelle antwortet, könnte sie sonst einfrieren.
+
+**Der Starter**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Umschalt+B oder
+`osyr app run "Other browser"`, weil er eine `.desktop`-Datei mitbringt), startet ihn in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#launch}}: Fehlt er, bittet er den Installer über
+eine einzige sudo-Regel und wartet; er prüft, dass jede installierte Datei `osyr-firefox` gehört
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); er säubert die Umgebung, nutzt ein
+Profil unter `~/.local/share/falken/`, das die Dateiwerkzeuge nie sehen ([[guards]]), und setzt das Fenster anhand
+seiner pid auf einen freien Arbeitsbereich. Vom Assistenten gestartet, öffnet er sich leer:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} lehnt dann eine Adresse ab. Er weigert sich auch zu starten, solange einer der Ordner, in denen der Browser Programme zum Ausführen fände, etwas enthält ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): der andere Browser bringt keine mit. Der
+Assistent hat in ihm keine Werkzeuge. `osyr update other-browser status|now|rollback` zeigt und steuert denselben Zustand.
+
 ## Was das nicht tut {#limits}
 
 - Die Box ist eine Bequemlichkeit, keine Sicherheitsmauer: Ein Programm darin läuft als die Person und kann ihre Dokumente ändern.
 - `osyr app type` kann nur über seinen Titel wissen, ob ein Fenster nach einem Geheimnis fragt.
 - Programme in der Box werden nicht von OSYRs Update aktualisiert ([[updates]]); `osyr box update` tut es, und nur auf Anfrage.
+- Der andere Browser wird vom Assistenten weder gelesen noch gesteuert; seine Vertrauenskette steht in `docs/SECURITY.md`, Schicht 17.

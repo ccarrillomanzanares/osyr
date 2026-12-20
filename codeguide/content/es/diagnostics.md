@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: 005804ce
+commit: 9ed0654f
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -61,7 +61,7 @@ más pesadas viven en los archivos de debajo. (Una suborden más, `sys sudo`, pe
 
 | Orden | Archivo | Qué hace |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | lo que necesita la atención de la persona; hoy solo la contraseña de fábrica |
+| `osyr sys status` | `sys.py` | lo que necesita la atención de la persona: la contraseña de fábrica, y el otro navegador cuando no se pudo mantener al día |
 | `osyr sys selftest` | `sys.py` | prueba el hardware, una línea por cada prueba |
 | `osyr sys thermal` | `thermal.py` | temperatura, velocidad y limitación de la CPU |
 | `osyr sys power` | `power.py` | el perfil automático de batería / enchufado |
@@ -214,7 +214,8 @@ escritorio no haya arrancado. Recoge en una carpeta temporal privada (`umask 077
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), quién ocupa la memoria (`memory-by-program.txt`, de
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: solo nombres de programa, nunca una línea de órdenes, con número, RAM y swap), energía y temperatura, gráficos, sonido (incluidas las pruebas del códec y de
 cancelación de eco), archivos de voz y sus tamaños, el journal de systemd y las unidades fallidas, el estado del servidor del modelo y una
-medición corta de velocidad, la red, el resultado de `osyr sys selftest` y el último `osyr-hwtest`. Cada orden se ejecuta
+medición corta de velocidad, la red, el estado de instalación del otro navegador y el journal de su instalador
+(`other-browser.txt`, y el registro propio del lanzador, solo con códigos, [[the-box#other-browser]]), el resultado de `osyr sys selftest` y el último `osyr-hwtest`. Cada orden se ejecuta
 mediante `run`, que la limita a `RUN_TIMEOUT` segundos (20 por defecto) para que nada pueda colgar la recogida.
 
 **Memoria.** `oom.txt` dice qué programas se terminaron porque se acabó la memoria, en este arranque y en el anterior, por nombre y tamaño, y el sitio que ocupan ahora los programas de la sesión ([[login-and-session#memory]]).

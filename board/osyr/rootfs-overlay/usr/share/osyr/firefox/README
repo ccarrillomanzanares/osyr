@@ -1,0 +1,9 @@
+The other browser's engine (developers' note; people see the name "Other browser").
+
+mozilla-release-key.asc  Mozilla's release signing key, the KEY file of
+                         https://archive.mozilla.org/pub/firefox/releases/153.9.0esr/KEY (downloaded 20 Dec 2026).
+                         Primary key 14F2 6682 D091 6CDD 81E3 7B6D 61B7 B526 D98F 0353, pinned in
+                         /usr/lib/osyr/osyr/firefox_update.py (PINNED): the file must hold that key and no other.
+min-version              The lowest version this image accepts (the ESR current when it was built).
+
+What uses them: /usr/lib/osyr/osyr-firefox-update (docs/SECURITY.md "17. The other browser").

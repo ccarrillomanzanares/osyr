@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: 005804ce
+commit: 9ed0654f
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -61,7 +61,7 @@ plus lourdes vivent dans les fichiers en dessous. (Une sous-commande de plus, `s
 
 | Commande | Fichier | Ce qu'elle fait |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | ce qui demande l'attention de la personne ; aujourd'hui seulement le mot de passe d'usine |
+| `osyr sys status` | `sys.py` | ce qui demande l'attention de la personne : le mot de passe d'usine, et l'autre navigateur quand il n'a pas pu être tenu à jour |
 | `osyr sys selftest` | `sys.py` | teste le matériel, une ligne chacun |
 | `osyr sys thermal` | `thermal.py` | température du processeur, vitesse et bridage |
 | `osyr sys power` | `power.py` | le profil automatique batterie / branché |
@@ -213,7 +213,8 @@ bureau n'a pas démarré. Il collecte dans un dossier temporaire privé (`umask 
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), qui occupe la mémoire (`memory-by-program.txt`, de
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}} : seulement des noms de programme, jamais une ligne de commande, avec le nombre, la RAM et le swap), l'énergie et la température, le graphisme, le son (y compris le codec et
 les tests d'annulation d'écho), les fichiers de voix et leurs tailles, le journal systemd et les unités en échec, l'état du serveur du modèle et une
-courte mesure de vitesse, le réseau, le résultat de `osyr sys selftest` et le dernier `osyr-hwtest`. Chaque commande s'exécute
+courte mesure de vitesse, le réseau, l'état d'installation de l'autre navigateur et le journal de son installateur
+(`other-browser.txt`, et le journal du lanceur, avec des codes seulement, [[the-box#other-browser]]), le résultat de `osyr sys selftest` et le dernier `osyr-hwtest`. Chaque commande s'exécute
 par `run`, qui la limite à `RUN_TIMEOUT` secondes (20 par défaut) pour que rien ne puisse bloquer la collecte.
 
 **Mémoire.** `oom.txt` dit quels programmes ont été terminés parce que la mémoire manquait, à ce démarrage et au précédent, par nom et par taille, et la place qu'occupent maintenant les programmes de la session ([[login-and-session#memory]]).

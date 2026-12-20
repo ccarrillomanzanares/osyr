@@ -3,7 +3,7 @@ id: security-hardening
 title: Endurecimiento y osyr security status
 short: Endurecimiento y estado
 summary: Las protecciones del propio sistema (cortafuegos, ajustes del kernel, reglas de sudo, programas setuid, carpetas privadas) y la comprobación de solo lectura que dice cuáles se cumplen.
-commit: 9c10e340
+commit: eb361fd9
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -87,6 +87,7 @@ En OSYR una persona que es administradora es miembro del grupo `wheel`. Los arch
 | `zz-osyr-firewall` | todos | `nft list ruleset`, que solo lee |
 | `zz-osyr-power` | todos | `systemctl suspend`, cuando se acaba la batería |
 | `zz-osyr-share` | todos | `osyr-share-port open *` y `close *` |
+| `zz-osyr-firefox` | todos | `systemctl start --no-block osyr-firefox-update@person.service`: instala o actualiza el otro navegador, con su propia cuenta ([[the-box#other-browser]]) |
 | `zz-osyr-homekey` | todos | `osyr-homekey passwd`, `recovery`, `status`: la contraseña y la frase propias de la persona ([[people-and-homes]]) |
 | `zz-osyr-settings` | todos, y `wheel` | `osyr-settings-root` con una primera palabra fija (más abajo) |
 

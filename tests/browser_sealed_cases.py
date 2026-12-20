@@ -27,7 +27,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = sys.argv[1] if len(sys.argv) > 1 else "89b1f2a2"
 # What may differ, on purpose (said in docs/BROWSER-PLAN.md section 14): the help's text about the browser, and the
 # shell guard's answer to the tab bar's own programs (a command no training example has: its own refusal, 20 Dec 2026)
-DELIBERATE = {"doc web browser tabs", "guard tab bar"}
+# The list of osyr doc's topics may grow with the help: the other browser's section (docs/SECURITY.md 17) added one
+DELIBERATE = {"doc web browser tabs", "guard tab bar", "doc topics"}
 PATHS = ["board/osyr/rootfs-overlay/usr", "tests/doubles", "package/falken-browser-ext"]
 
 # The run, made inside one tree (argv: the tree, a fresh home); prints one JSON document

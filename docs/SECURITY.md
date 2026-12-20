@@ -476,7 +476,9 @@ however often it is asked) and `background pause|resume` (the daily update check
 which a timer of its own starts it again; a download already running is not touched). From v0.60.0 a person also runs
 three commands of the home-key helper without a password, about themselves only (`osyr-homekey passwd`, `recovery`
 and `status`, `/etc/sudoers.d/zz-osyr-homekey`; the helper takes the person from sudo, never from an argument, and
-checks their current password itself): layer 16.
+checks their current password itself): layer 16. One more rule (not released, layer 17): any person may start the other browser's installer,
+`systemctl start --no-block osyr-firefox-update@person.service` exactly, which runs as its own account and takes no
+argument from them.
 
 ### 4. The box for programs that do not come with OSYR
 
@@ -2265,6 +2267,149 @@ limits below.
   protector exists, no key of a logged-out person is loaded, no lingering, no shadow ageing, `passwd` not setuid,
   no disk swap or hibernation); the tests are `tests/people_cases.py`, `homekey_cases.py`, `pamhome_cases.py`,
   `login_cases.py` and the checks of an installed disk with two people in `tests/vm-checks.sh`.
+
+### 17. The other browser (phase A of [BROWSER-ENGINE-STUDY.md](BROWSER-ENGINE-STUDY.md), not released)
+
+A second web browser for the sites the Falken browser (cog) cannot serve: Mozilla's own **Firefox ESR, unchanged**
+(no source change, no rebuild), with OSYR's settings on top. People read the name "Other browser" in OSYR's menus,
+help, notices and commands (the owner's decision of 20 Dec 2026: our own name, no Mozilla marks); the program's own
+windows still say what it is, because they are its maker's. cog stays the default and is not changed; sites that
+ask for the personal digital certificate stay in cog (13b). Code: `osyr/firefox_update.py` (the installer),
+`osyr/other_browser.py` (the launcher and `osyr update other-browser`); tests: `tests/otherbrowser_cases.py`,
+`tests/hardening_cases.py`, section `[other-browser]` of `tests/vm-checks.sh`.
+
+**Where it lives and who may change it.** Not in the A/B image (Mozilla's security releases come every two weeks;
+the image's rhythm is slower and on hold): one copy for the whole computer in `/home/.osyr/firefox`, on the data
+partition, so both slots and every person share it. The folder and every file in it belong to a system account of
+its own, `osyr-firefox` (uid 971, fixed because the folder outlives the image that made the account; no password,
+no shell, no group of anyone's); `/home/.osyr` is root's. The people, their programs and the assistant's box run as
+the people, so they can read and run it but not change it. Only `osyr-firefox-update@.service` writes there, as that
+account, with no capability, the whole system read-only and `/home` hidden but that one folder, no devices, no
+namespaces, no privileged system calls, and no network but the Internet: `IPAddressDeny` covers this computer's own
+services, link-local and multicast, and the private ranges (names are asked of systemd-resolved over its Unix
+socket). Its exposure under `systemd-analyze security` is 1.4. A compromised installer could replace the browser
+(as any updater could) and nothing else.
+
+**The trust chain**, in the order it is checked; a step that fails stops the run before the next:
+
+1. HTTPS to `product-details.mozilla.org` (the version number) and `archive.mozilla.org` (the files) only, the
+   system's certificate authorities, a redirect to any other host refused; each answer capped in size.
+2. The release's `SHA512SUMS` must carry one good OpenPGP signature, `SHA512SUMS.asc`, checked by the image's
+   `gpg` (GnuPG 2.5) in a fresh home with the classic keyring (an empty `common.conf` there, so gpg never turns to
+   `keyboxd`, a daemon the unit does not start; `--no-options`, no key ever fetched from the network,
+   `--trust-model always` because trust is decided by the pin alone), by a key whose **primary key is pinned**: `14F26682D0916CDD81E37B6D61B7B526D98F0353`
+   ("Mozilla Software Releases", in the code, `PINNED`). The image carries Mozilla's `KEY` file
+   (`/usr/share/osyr/firefox/mozilla-release-key.asc`), which must hold that key and no other; the release folder's
+   own `KEY` file is imported on top of it each time, so a new signing subkey that the pinned key certifies is
+   accepted, and a revocation in either copy stands (gpg imports add, never remove). A signature by any other key,
+   even one that `KEY` file carries, is refused.
+3. The tarball's SHA-512 must be the one `SHA512SUMS` lists, exactly once, for that version and language
+   (`linux-x86_64/<lang>/firefox-<version>.tar.xz`), before anything of it is unpacked.
+4. The version must not be older than the one installed (no downgrade) nor than the image's floor
+   (`/usr/share/osyr/firefox/min-version`, the ESR current at the build), so a first install cannot be served an
+   old signed release. A missing or unreadable floor stops the run (`FLOOR_MISSING`); it never counts as none.
+5. OSYR's own code unpacks it (never `tar`): regular files and folders only, every name under `firefox/`, made of
+   plain characters, no `..`, no absolute path, no link, hard link, device or fifo, no setuid or setgid bit, no name
+   twice, sizes capped, into a fresh folder of its own; then `application.ini` must name the same version and the
+   program must be there.
+6. It is placed beside the running version and switched with one rename of a symbolic link (`current`); the one
+   before stays (`previous`) and older ones are removed. A cut at any moment leaves a version that runs; the next
+   run tidies up. `osyr update other-browser rollback` (administrators: `sudo -u osyr-firefox`) goes back and holds
+   the newer version, so it is not installed again; a later one is.
+
+**When Mozilla changes its key.** A new signing subkey (Mozilla changes it about every two years; the current one dates
+from 6 Aug 2026, when the one of March 2025 was revoked) needs nothing from OSYR: it comes in the release's `KEY` file certified by
+the pinned key. A new primary key (the current one dates from 2015) stops every update with `SIG_KEY_UNKNOWN`; the
+person is told, the browser keeps running at its version, and an OSYR update must bring the new fingerprint after
+it is checked out of band. That is the honest cost of pinning: no automatic trust in a new key. If the pinned key
+itself were stolen, an attacker who also controls the network path could serve a signed build of their own; the
+pin does not protect against Mozilla's own key being compromised.
+
+**When it runs, and when it fails.** Nothing is downloaded until a person opens it the first time (Super+Shift+B,
+the menu, `osyr app run "Other browser"`): the launcher asks the installer through the one sudo rule it has
+(`%osyr-people ... NOPASSWD: /usr/bin/systemctl start --no-block osyr-firefox-update@person.service`,
+`/etc/sudoers.d/zz-osyr-firefox`; the person passes it no argument), and a person's run within 10 minutes of a good
+check does not ask the network again. Then `osyr-firefox-update.timer` looks daily (Mozilla also ships urgent
+releases between the two-week ones). Every run writes `state.json` there (version, times, last error code; nothing
+personal). A failure (any step above, no network, no room) or no good check for 16 days (more than one two-week
+release may be missed) is told to the person: a notice at login (`osyr update other-browser notice` from the sway
+config), a notice each time it is opened, a line in `osyr sys status`, and the state and the installer's journal in
+the problem report (`osyr-diag`, `other-browser.txt`, and the launcher's own log of codes). A failed update never
+removes the version that runs. `state.json` belongs to the installer's account, but every value is checked when it
+is read (times are whole numbers, versions are versions); a garbled value is dropped, never trusted.
+
+**A frozen version.** Whoever can answer for `product-details.mozilla.org` (a broken TLS path, a hostile network
+with a certificate the system trusts) cannot make OSYR install anything unsigned, but can keep saying "the installed
+version is the latest": every check then succeeds. So the age of what runs is judged by Mozilla's own signature,
+whose time the installer keeps for each version it installs: when the installed release was signed more than
+**56 days** ago, the browser is "late" whatever the checks say, and the person reads when it was published, that
+newer versions should exist, that the network may not be reaching the maker honestly or that the series ended, and
+to try from another network (`osyr update other-browser now`). The number: from Mozilla's own release dates, ESR 153's
+releases came every 14 days from August to December 2026 (153.1 to 153.9, with one extra release a week between
+two of them; from 153.0 to 153.1 it took 28 days), so
+at 56 days three newer releases should already be out, with room for one 28-day gap; an honest pause that long would
+be news worth telling. A version held by an administrator ages the same way. If the time is lost (a garbled
+`state.json`) the browser is late until the next check verifies the release's signature again, which gives the
+time back without downloading the program. A wrong clock: one set in the past hides the age by as much as it is
+wrong, exactly as it already delays the 16-day "no good check" notice (an age below zero is not taken as late);
+one set in the future makes both appear early, which is the safe side. A clock wrong by weeks also breaks HTTPS,
+so the checks fail and the person is told that way.
+
+**Its own settings** (`/etc/firefox/policies/policies.json`, in the read-only image; on Linux that copy wins, and
+the installer copies it into the engine's `distribution` folder too). Off: its own updater (`DisableAppUpdate`:
+OSYR's installer is the only one), telemetry, studies and remote rollouts, feedback, the default-browser question,
+the account sign-in (and so its sync), **its password manager and saved cards** (the OSYR vault stays the only
+place for passwords; layer 13), sponsored tiles, stories and suggestions, recommendations and onboarding, DRM
+(Google's Widevine module would be downloaded: an earlier decision keeps OSYR without DRM), and remote debugging
+(locked off). Downloads go to `~/Downloads`. On, as Mozilla ships them: its own history (the owner's choice), its
+sandbox (the kernel has user namespaces, as WebKit's bubblewrap needs), DNS (no DNS over HTTPS is forced on or off:
+OSYR sets nothing for DNS but systemd-resolved, so its default does not conflict), Safe Browsing, the captive-portal
+check, certificate revocation and Remote Settings (security lists and blocklists come through it). Each of the last
+contacts Mozilla or Google as it does on any computer; they are left on because they protect the person.
+No extension is installed (phase B adds OSYR's own).
+
+**The assistant and it.** In phase A the assistant does not read, fill or press anything in it: no extension, no
+native host, no Marionette, no remote debugging port. The launcher starts it with `--no-remote` (its remote service is off, so no other
+program, the box's included, can hand the running copy an address or a command), a cleaned environment (only the
+session's own variables; no `MOZ_*` automation or sandbox switches, no `LD_PRELOAD`, no X11 display) and
+`MOZ_CRASHREPORTER_DISABLE=1`. The assistant can start it only empty: started from the chat (`OSYR_CHAT_SESSION`
+is set) the launcher refuses an address (`OTHER_BROWSER_NO_ADDRESS`), so a page's text can never send the person's
+signed-in browser to an address; the person types it. Before every start the launcher checks that the folder, the
+version and every file in it belong to `osyr-firefox` and are writable by nobody else, with no link inside
+(`UNSAFE_INSTALL` otherwise, and it does not start). The profile is `~/.local/share/falken/other-browser` (0700),
+inside a folder the file tools and the box already never see (zones' `HIDDEN_DIRS`), with the cache inside it;
+its log is `~/.local/state/osyr/other-browser.log`. `/look` and the after-fill rule need no change: the vault never
+fills it (Super+P fills the Falken browser only), so no password of the vault reaches its pages; a screenshot of its
+window is a screenshot of any program, asked as today.
+
+**What it loads from the person's home.** Besides its profile, the official program looks in the home for things
+to run or load outside any box: native messaging hosts (a JSON file naming a program that an extension may start),
+PKCS#11 modules (a library an extension may load), managed storage (extensions' settings) and side-loaded
+extensions, each in `~/.mozilla/<kind>` and, in newer versions, `~/.config/mozilla/<kind>` (`$XDG_CONFIG_HOME`)
+before the system's folders (read from 153.9's own code: `NativeManifests.sys.mjs`, `XPIProvider.sys.mjs`;
+`MOZ_LEGACY_HOME` and `XDG_CONFIG_HOME` in `libxul.so`). Before 21 Dec 2026 the box and the assistant could write
+those folders, so a program in the box could have planted a host that the person's browser, outside the box, would
+start once any extension asked for it. Now: the eight folders (`zones.BROWSER_CODE_DIRS`) are hidden like OSYR's
+own, so the assistant's file tools and shell neither read nor write them, and the box covers them with empty
+folders (box layout 3: a box made before is made again at its next use, keeping its programs); side-loading is off
+altogether (`extensions.enabledScopes` locked to the profile's and the program's own); and the launcher refuses to
+start (`OTHER_BROWSER_FOREIGN_FILES`, saying which folder and how to remove it) while any of them holds anything,
+since phase A ships none: there is no setting that turns the lookup off. `~/.mozilla/firefox` (profiles and
+`profiles.ini`) is left as it was: the other browser never uses it (it is always started with `--profile`, which
+Mozilla documents as bypassing the profile list; not checked by running it), and a Firefox installed inside the box
+keeps its profile there, so it goes on working; only those eight folders are empty inside the box. GTK's,
+fontconfig's and PulseAudio's files in `~/.config` are settings, not code; the variables that could load code
+(`LD_PRELOAD`, `GTK_MODULES`, `GTK_PATH`) are removed by the launcher.
+
+**Its window.** Wayland only (`MOZ_ENABLE_WAYLAND=1`, `GDK_BACKEND=wayland`), app id `osyr-other-browser`, on the
+first free workspace from 3 on, placed by the pid of the process the launcher started (never by a window rule: any
+program can take an app id); never on workspace 2, so the Falken browser's tab bar and its pid rule are untouched.
+
+**Not yet** (later phases, or the laptop): screen sharing (needs xdg-desktop-portal and its wlroots backend, which
+Buildroot does not package), the camera through PipeWire (Firefox's own V4L2 path may work: to be measured), web
+notifications through the desktop's (no libnotify in the image: Firefox shows its own), the personal certificates
+(PKCS#11, phase B), the assistant's tools (phase B). The trademark question for phase B, when OSYR's extension is
+force-installed, is still open (study, section 3.2).
 
 ## Priorities
 

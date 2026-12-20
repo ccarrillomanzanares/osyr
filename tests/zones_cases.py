@@ -46,6 +46,11 @@ PATHS = [
     ("~/.lesshst", "hidden"),
     ("~/Documents/passwords.kdbx", "hidden"),
     ("~/.mozilla/firefox/abc.default/logins.json", "hidden"),
+    ("~/.mozilla/native-messaging-hosts/x.json", "hidden"),
+    ("~/.config/mozilla/native-messaging-hosts/x.json", "hidden"),
+    ("~/.mozilla/pkcs11-modules/m.json", "hidden"),
+    ("~/.config/mozilla/managed-storage/a.json", "hidden"),
+    ("~/.mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/x.xpi", "hidden"),
     # what OSYR keeps for itself, and for Falken applications
     ("~/.config/osyr/ai.json", "hidden"),
     ("~/.config/osyr/permissions.json", "hidden"),

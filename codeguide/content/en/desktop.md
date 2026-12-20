@@ -46,7 +46,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: afd531d2
+commit: 81f88ac1
 ---
 
 ## Why this piece exists {#why}
@@ -92,7 +92,7 @@ touchpad, and Xwayland (a helper that lets old X11-only programs run; it starts 
 includes the look, binds the keys, and starts the session's helpers:
 
 - **Keys.** Super+Enter opens a terminal; Super+C the assistant; Super+D a launcher (`osyr-menu`); Super+O the
-  browser (Super+T a new tab); Super+V the clipboard history; Super+F1 the help; Print Screen a screenshot; Super+Space (held) speaks to
+  browser (Super+T a new tab); Super+Shift+B the other browser ([[the-box#other-browser]]); Super+V the clipboard history; Super+F1 the help; Print Screen a screenshot; Super+Space (held) speaks to
   the assistant; Super+Left and Super+Right change the browser's tab (and move the focus on any other window), Super+Shift+O shows
   or hides the address line of the tab bar and Super+Shift+P pins the tab on show ([[falken-apps#tabbar]]); Super+Ctrl+L locks the screen; Super+Shift+E logs out (`osyr-logout`, which asks first and lists
   the open windows, [[login-and-session#logout]]); the volume and brightness keys call `osyr audio` and `osyr ui`. Keys

@@ -3,7 +3,7 @@ id: security-hardening
 title: Rafforzamento e osyr security status
 short: Rafforzamento e stato
 summary: Le protezioni del sistema stesso (firewall, impostazioni del kernel, regole sudo, programmi setuid, cartelle private) e il controllo di sola lettura che dice quali reggono.
-commit: 9c10e340
+commit: eb361fd9
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -88,6 +88,7 @@ In OSYR una persona che è amministratore è membro del gruppo `wheel`. I file i
 | `zz-osyr-power` | tutti | `systemctl suspend`, quando la batteria si esaurisce |
 | `zz-osyr-share` | tutti | `osyr-share-port open *` e `close *` |
 | `zz-osyr-homekey` | tutti | `osyr-homekey passwd`, `recovery`, `status`: la password e la frase della persona stessa ([[people-and-homes]]) |
+| `zz-osyr-firefox` | tutti | `systemctl start --no-block osyr-firefox-update@person.service`: installa o aggiorna l'altro browser, con il suo account ([[the-box#other-browser]]) |
 | `zz-osyr-settings` | tutti, e `wheel` | `osyr-settings-root` con una prima parola fissa (sotto) |
 
 {{file:board/osyr/rootfs-overlay/etc/pam.d/sudo}} è la copia propria di OSYR del file [[glossary#pam|PAM]] di sudo, senza l'opzione che

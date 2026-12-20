@@ -28,6 +28,15 @@ OWN_DIRS = (".config/osyr", ".local/share/osyr", ".local/state/osyr",   # settin
             ".local/share/falken", ".local/state/falken",              # Falken's log and pending confirmations
             ".cache/falken/browser",                                   # (WebKit's cache, where the Falken browser kept it before 7 Dec)
             ".local/share/containers")                                 # the box itself
+# Where Mozilla's Firefox (the other browser, docs/SECURITY.md 17) looks, per person, for programs and settings it
+# runs or loads outside any box: native messaging hosts (programs an extension may start), PKCS#11 modules (libraries),
+# managed storage (extensions' settings) and side-loaded extensions; in ~/.mozilla and, newer, ~/.config/mozilla
+# (read from its 153.9 omni.ja: NativeManifests.sys.mjs, XPIProvider.sys.mjs). Nobody but the person may write
+# there: the box covers them, and the assistant's tools and shell never read or write them. Its profiles
+# (~/.mozilla/firefox, the box's Firefox's own) stay as they were.
+BROWSER_CODE_DIRS = tuple(f"{root}/{d}" for root in (".mozilla", ".config/mozilla")
+                          for d in ("native-messaging-hosts", "pkcs11-modules", "managed-storage", "extensions"))
+OWN_DIRS = OWN_DIRS + BROWSER_CODE_DIRS
 HIDDEN_DIRS = KEY_DIRS + OWN_DIRS
 # Single files of the home with passwords in them, or with what was typed before
 HIDDEN_FILES = (".netrc", ".git-credentials", ".aws/credentials", ".lesshst", ".bash_history", ".zsh_history",

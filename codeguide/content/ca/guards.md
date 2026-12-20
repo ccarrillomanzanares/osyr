@@ -3,7 +3,7 @@ id: guards
 title: Guardes: què pot executar l'assistent i les preguntes que fa
 short: Guardes i preguntes
 summary: El codi fix entre el model i el sistema: el classificador del shell, els llocs protegits, la pregunta sí/sempre/no, les ordres d'administrador i el camí de tornada de les eines de fitxers.
-commit: 07995e7d
+commit: c6741e42
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -112,7 +112,7 @@ Té tres conjunts:
 
 | Conjunt | Exemples | Què passa |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, magatzems de contrasenyes, `/etc/shadow`, `/etc/ssh`, claus del wifi, historials del shell, els ajustos i converses propis d'OSYR (`~/.config/osyr`, `~/.local/state/osyr`), el `/run/user/<uid>/osyr` de la sessió | l'assistent no els llegeix ni els canvia mai |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, magatzems de contrasenyes, `/etc/shadow`, `/etc/ssh`, claus del wifi, historials del shell, els ajustos i converses propis d'OSYR (`~/.config/osyr`, `~/.local/state/osyr`), el `/run/user/<uid>/osyr` de la sessió, les carpetes on l'altre navegador troba programes per executar (`~/.mozilla/native-messaging-hosts` i les seves parentes, [[the-box#other-browser]]) | l'assistent no els llegeix ni els canvia mai |
 | **LOGIN** | `~/.bashrc`, `~/.bash_profile`, la configuració d'usuari de sway i de systemd, `~/.local/bin`, `~/.ssh/config` | es llegeixen lliurement; una escriptura sempre pregunta, amb una línia d'avís |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | les escriptures es bloquegen |
 

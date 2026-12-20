@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: a9a0eb83
+commit: eb361fd9
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -41,6 +41,7 @@ root; al xat de l'assistent la persona escriu `/update`.
 | `osyr update code check\|apply\|rollback\|notify` | l'actualització de codi, per passos |
 | `osyr update image check\|apply\|rollback\|status\|keep` | l'actualització d'imatge, per passos; `keep` conserva una versió nova que no es va conservar a la primera arrencada |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | no són per a les persones: les executen unitats de systemd i l'escriptori (més avall) |
+| `osyr update other-browser status\|now\|notice\|rollback` | l'altre navegador, que s'actualitza a part del sistema: [[the-box#other-browser]] |
 
 `apply` i `rollback` pregunten primer: «s/N» en un terminal. Cridats amb `--json` (com fa l'assistent) responen
 `CONFIRM_REQUIRED` amb un testimoni curt, i l'ordre s'executa de nou amb `--confirm TOKEN`. El testimoni és un hash del que

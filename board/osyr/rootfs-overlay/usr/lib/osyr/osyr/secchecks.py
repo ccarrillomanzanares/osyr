@@ -1055,6 +1055,7 @@ PEOPLE_RULES = (
     "/usr/lib/osyr/osyr-homekey passwd",
     "/usr/lib/osyr/osyr-homekey status",
     "/usr/lib/osyr/osyr-homekey recovery",
+    "/usr/bin/systemctl start --no-block osyr-firefox-update@person.service",   # (the other browser: docs/SECURITY.md 17)
 )
 WHEEL_RULES = (   # machine resources: administrators only
     "/usr/lib/osyr/osyr-settings-root llama-threads *",

@@ -25,7 +25,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update]
-commit: 37b7598d
+commit: 81f88ac1
 ---
 
 ## Why this piece exists {#why}
@@ -63,6 +63,7 @@ root; in the assistant's chat the person types `/update`.
 | `osyr update code check\|apply\|rollback\|notify` | the code update, by steps |
 | `osyr update image check\|apply\|rollback\|status\|keep` | the image update, by steps; `keep` keeps a new version that was not kept at its first start |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | not for people: run by systemd units and the desktop (below) |
+| `osyr update other-browser status\|now\|notice\|rollback` | the other browser, which is updated apart from the system: [[the-box#other-browser]] |
 
 `apply` and `rollback` ask first: "y/N" in a terminal. Called with `--json` (as the assistant does) they answer
 `CONFIRM_REQUIRED` with a short token, and the command is run again with `--confirm TOKEN`. The token is a hash of what

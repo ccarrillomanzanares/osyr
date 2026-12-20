@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Què passa quan mantens premut Súper+Espai i parles
 summary: De prémer la tecla a la resposta en veu: la gravació, Cohere Transcribe, el torn del xat i la veu de Piper.
-commit: 8f79fb67
+commit: eb361fd9
 ---
 
 Aquest recorregut és **prem per parlar**: mantens premut **Súper+Espai**, parles, deixes anar, i l'assistent respon a la pantalla i en veu alta. (El dictat, **Súper+Ctrl+Espai**, comparteix

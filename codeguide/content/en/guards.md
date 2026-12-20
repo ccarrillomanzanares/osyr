@@ -16,7 +16,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
 commands: [sys sudo, files undo]
-commit: afd531d2
+commit: 9a59b201
 ---
 
 ## Why this piece exists {#why}
@@ -125,7 +125,7 @@ It has three sets:
 
 | Set | Examples | What happens |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, password stores, `/etc/shadow`, `/etc/ssh`, Wi-Fi keys, shell histories, OSYR's own settings and conversations (`~/.config/osyr`, `~/.local/state/osyr`), the session's `/run/user/<uid>/osyr` | never read, never changed by the assistant |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, password stores, `/etc/shadow`, `/etc/ssh`, Wi-Fi keys, shell histories, OSYR's own settings and conversations (`~/.config/osyr`, `~/.local/state/osyr`), the session's `/run/user/<uid>/osyr`, the folders where the other browser finds programs to run (`~/.mozilla/native-messaging-hosts` and its kin, [[the-box#other-browser]]) | never read, never changed by the assistant |
 | **LOGIN** | `~/.bashrc`, `~/.bash_profile`, sway and systemd user config, `~/.local/bin`, `~/.ssh/config` | read freely; a write always asks, with a warning line |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | writes are blocked |
 

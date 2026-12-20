@@ -3,7 +3,7 @@ id: security-hardening
 title: Härtung und osyr security status
 short: Härtung & Status
 summary: Die eigenen Schutzmaßnahmen des Systems (Firewall, Kernel-Einstellungen, sudo-Regeln, setuid-Programme, private Ordner) und die nur lesende Prüfung, die sagt, welche davon gelten.
-commit: 9c10e340
+commit: eb361fd9
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -88,6 +88,7 @@ Bei OSYR ist eine Person, die Administrator ist, Mitglied der Gruppe `wheel`. Di
 | `zz-osyr-power` | alle | `systemctl suspend`, wenn der Akku leer wird |
 | `zz-osyr-share` | alle | `osyr-share-port open *` und `close *` |
 | `zz-osyr-homekey` | alle | `osyr-homekey passwd`, `recovery`, `status`: das eigene Passwort und der eigene Satz der Person ([[people-and-homes]]) |
+| `zz-osyr-firefox` | alle | `systemctl start --no-block osyr-firefox-update@person.service`: installiert oder aktualisiert den anderen Browser, als sein eigenes Konto ([[the-box#other-browser]]) |
 | `zz-osyr-settings` | alle und `wheel` | `osyr-settings-root` mit einem festen ersten Wort (unten) |
 
 {{file:board/osyr/rootfs-overlay/etc/pam.d/sudo}} ist OSYRs eigene Kopie der [[glossary#pam|PAM]]-Datei von sudo, ohne die Option, die ein

@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: a9a0eb83
+commit: eb361fd9
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -41,6 +41,7 @@ root ; dans la conversation de l'assistant, la personne tape `/update`.
 | `osyr update code check\|apply\|rollback\|notify` | la mise à jour du code, par étapes |
 | `osyr update image check\|apply\|rollback\|status\|keep` | la mise à jour de l'image, par étapes ; `keep` garde une nouvelle version qui n'a pas été gardée à son premier démarrage |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | pas pour les personnes : lancées par des unités systemd et le bureau (ci-dessous) |
+| `osyr update other-browser status\|now\|notice\|rollback` | l'autre navigateur, qui est mis à jour à part du système : [[the-box#other-browser]] |
 
 `apply` et `rollback` demandent d'abord : « y/N » dans un terminal. Appelées avec `--json` (comme le fait l'assistant), elles répondent
 `CONFIRM_REQUIRED` avec un court jeton, et la commande est relancée avec `--confirm TOKEN`. Le jeton est une empreinte de ce qui

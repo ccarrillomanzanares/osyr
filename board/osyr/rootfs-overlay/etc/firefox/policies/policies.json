@@ -1,0 +1,30 @@
+{
+  "policies": {
+    "DisableAppUpdate": true,
+    "AppAutoUpdate": false,
+    "BackgroundAppUpdate": false,
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisableRemoteImprovements": true,
+    "DisableFeedbackCommands": true,
+    "DontCheckDefaultBrowser": true,
+    "DisableAccounts": true,
+    "PasswordManagerEnabled": false,
+    "OfferToSaveLogins": false,
+    "AutofillCreditCardEnabled": false,
+    "DisablePocket": true,
+    "FirefoxHome": {"SponsoredTopSites": false, "SponsoredPocket": false, "SponsoredStories": false, "Locked": true},
+    "FirefoxSuggest": {"SponsoredSuggestions": false, "ImproveSuggest": false, "Locked": true},
+    "UserMessaging": {"ExtensionRecommendations": false, "FeatureRecommendations": false, "UrlbarInterventions": false,
+                      "SkipOnboarding": true, "MoreFromMozilla": false, "FirefoxLabs": false, "Locked": true},
+    "OverrideFirstRunPage": "",
+    "OverridePostUpdatePage": "",
+    "EncryptedMediaExtensions": {"Enabled": false, "Locked": true},
+    "DefaultDownloadDirectory": "${home}/Downloads",
+    "Preferences": {
+      "devtools.debugger.remote-enabled": {"Value": false, "Status": "locked"},
+      "devtools.chrome.enabled": {"Value": false, "Status": "locked"},
+      "extensions.enabledScopes": {"Value": 5, "Status": "locked"}
+    }
+  }
+}

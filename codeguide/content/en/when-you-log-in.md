@@ -19,7 +19,7 @@ files:
   - board/osyr/rootfs-overlay/etc/sway/config
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
 pieces: [login-and-session, people-and-homes, desktop]
-commit: fce4584c
+commit: 81f88ac1
 ---
 
 This journey is the everyday login on an **installed** OSYR: the computer has started, the encrypted `/home` volume
@@ -112,7 +112,7 @@ greetd hands the password to [[glossary#pam|PAM]], the Linux library that runs t
     which, on tty1, starts `osyr-session` again, this time for the desktop. It reads your language, updates your shell
     files (`osyr-skel-sync`), copies your look to the login screen in the background (`osyr-login-sync`), waits for the
     graphics card, picks a renderer, and starts **sway** with {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
-16. [[glossary#sway|sway]] starts the bar, notifications, the clipboard watcher and the browser's tab bar (`osyr-tabbar`, [[falken-apps#tabbar]]), and opens `osyr-console` on the first workspace:
+16. [[glossary#sway|sway]] starts the bar, notifications, the clipboard watcher and the browser's tab bar (`osyr-tabbar`, [[falken-apps#tabbar]]), shows a notice if the other browser could not be kept current ([[the-box#other-browser]]), and opens `osyr-console` on the first workspace:
     the first-start questions if this is your first login, then the assistant ([[desktop]], [[assistant]]).
 
 ## When you log out {#logout}

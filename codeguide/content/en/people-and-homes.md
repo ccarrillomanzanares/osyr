@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/subgid
   - board/osyr/users.txt
 commands: [people]
-commit: e0592d94
+commit: 81f88ac1
 ---
 
 ## Why this piece exists {#why}

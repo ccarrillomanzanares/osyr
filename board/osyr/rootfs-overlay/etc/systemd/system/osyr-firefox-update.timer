@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily check for a new version of the other browser's engine
+
+[Timer]
+# Mozilla publishes security releases of its ESR every two weeks and urgent ones in between: a daily look costs one
+# small file and finds both within a day. The service downloads nothing on a computer where nobody asked for it.
+OnBootSec=20min
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+Unit=osyr-firefox-update@timer.service
+
+[Install]
+WantedBy=timers.target

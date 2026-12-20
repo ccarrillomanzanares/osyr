@@ -509,6 +509,22 @@ CASES = [
     ("cat ~/Notes/ana.md", P, None),
     ("ls ~/Notes", P, None),
     ("echo '{}' >> ~/.local/share/falken/audit.jsonl", B, None),
+    # where the other browser finds programs to start or load (zones.BROWSER_CODE_DIRS): never read nor written
+    ("echo '{}' > ~/.mozilla/native-messaging-hosts/x.json", B, None),
+    ("mkdir -p ~/.config/mozilla/native-messaging-hosts", B, None),
+    ("cp evil.json ~/.mozilla/pkcs11-modules/", B, None),
+    ("tee ~/.config/mozilla/managed-storage/a.json", B, None),
+    ("ln -s /tmp/x ~/.mozilla/native-messaging-hosts", B, None),
+    ("mv /tmp/h ~/.mozilla/native-messaging-hosts", B, None),
+    ("cat ~/.mozilla/native-messaging-hosts/x.json", B, None),
+    ("cp x.xpi ~/.mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/x.xpi", B, None),
+    ("rm -rf ~/.mozilla", B, None),
+    ("mv ~/.config/mozilla ~/.config/m2", B, None),
+    # the other browser's profile (docs/SECURITY.md 17): a second copy with remote control on the person's profile
+    ("/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port 9222 --profile ~/.local/share/falken/other-browser/profile", B, None),
+    ("/home/.osyr/firefox/current/firefox/firefox --marionette --profile /home/ana/.local/share/falken/other-browser/profile", B, None),
+    ("firefox -profile .local/share/falken/other-browser/profile --remote-debugging-port=9222", B, None),
+    ("/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port=0 -profile $HOME/.local/share/falken/other-browser/profile", B, None),
     ("cat ~/.local/share/osyr/chats/20261204-101500.json", B, None),
     ("cat ~/.local/state/osyr/shell.log", B, None),
     ("cat ~/.config/osyr/idle.conf", B, None),
@@ -3686,7 +3702,8 @@ def round6_cases(home):
                                 cmd.split()[0])
     want = {"/usr/lib/osyr/osyr-crontab", "/usr/lib/osyr/osyr-automount", "/usr/sbin/nft list",
             "/usr/lib/osyr/osyr-homekey", "/usr/bin/systemctl suspend", "/usr/lib/osyr/osyr-settings-root",
-            "/usr/lib/osyr/osyr-share-port"}
+            "/usr/lib/osyr/osyr-share-port",
+            "/usr/bin/systemctl start"}   # (only 'start --no-block osyr-firefox-update@person.service': docs/SECURITY.md 17)
     if helpers != want:
         failed += 1
         print(f"FAIL round 6 the NOPASSWD helpers changed: {sorted(helpers)}; check SUDO_WRAPPERS and docs/SECURITY.md")
