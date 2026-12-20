@@ -697,7 +697,8 @@ class NoEcho:
 
 def server_ready():
     try:
-        with llamaclient.urlopen(BASE + "/health", timeout=2) as r:
+        # (poll: a mere look; the hold already asked for the model, and a look must not leave a request waiting for it)
+        with llamaclient.urlopen(BASE + "/health", timeout=2, poll=True) as r:
             return r.status == 200
     except (urllib.error.URLError, OSError):
         return False
@@ -712,6 +713,22 @@ def hold_model():
     if MODEL_HOLD and MODEL_HOLD[0].alive():
         return
     MODEL_HOLD[:] = [h for h in [llamaclient.hold()] if h]
+
+
+def release_model():
+    """The chat no longer talks to the local model (a remote provider is in use): let it go, so it stops unless
+    something else uses it."""
+    for h in MODEL_HOLD:
+        h.release()
+    MODEL_HOLD.clear()
+
+
+def sync_model_hold(local):
+    """Keeps the hold in step with the provider the chat really uses (local, or the local model as a fallback)."""
+    if local:
+        hold_model()
+    else:
+        release_model()
 
 
 def wait_for_server():
@@ -1300,7 +1317,14 @@ class Session(agent.Session):
         super().__init__(provider, AGENT)
 
     def follow_active(self):
-        """If the active provider changed (/pair, /ai or the agent), switch to it."""
+        """If the active provider changed (/pair, /ai or the agent), switch to it. The local model is kept loaded only
+        while the chat really uses it (osyr-llama-wake)."""
+        try:
+            Session._follow_active(self)   # (by the class: the tests call follow_active with a stand-in self)
+        finally:
+            sync_model_hold(bool(self.provider.get("local")))
+
+    def _follow_active(self):
         p = aiconf.provider()
         if (p["name"], p.get("model")) == (self.provider["name"], self.provider.get("model")):
             if p["local"] and LOCAL_FALLBACK[0]:

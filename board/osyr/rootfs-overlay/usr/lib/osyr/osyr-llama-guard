@@ -245,19 +245,29 @@ def upstream_connect(path):
 def wake_model(path, seconds=WAKE_SECONDS):
     """Holds the agent's model loaded: connects to the wake program's socket (systemd starts it, and the model with
     it) and waits for its "ready" line. Returns the open connection (close it when the request is over), or None
-    when there is no wake socket here (a test, an image from before) or it did not answer: the request then goes on
-    as it always did, to whatever server is behind."""
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        s.settimeout(UPSTREAM_CONNECT_SECONDS)
-        s.connect(path)
-        s.settimeout(seconds)
-        s.recv(16)
-        s.settimeout(None)
-    except OSError:
+    when there is no wake socket here (a test, an image from before): the request then goes on as it always did, to
+    whatever server is behind. A program that was just ending (an empty answer: it closed as this connection came in)
+    is tried once more, then the request is refused 503 (the person's program tries again), never sent to a model
+    that is stopping."""
+    for attempt in range(2):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.settimeout(UPSTREAM_CONNECT_SECONDS)
+            s.connect(path)
+            s.settimeout(seconds)
+            line = s.recv(16)
+            s.settimeout(None)
+        except OSError:
+            s.close()
+            if attempt == 0 and os.path.exists(path):
+                time.sleep(1)
+                continue
+            return None
+        if line:
+            return s
         s.close()
-        return None
-    return s
+        time.sleep(1)
+    raise Refused(503, "the local model is starting again; try in a moment")
 
 
 def request_bytes(method, path, body):

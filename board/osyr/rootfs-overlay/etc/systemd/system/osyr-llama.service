@@ -6,7 +6,8 @@ ConditionPathExists=/etc/osyr/llama.conf
 # (the chat and the bar with the local model chosen), and it stops with it, a few minutes after the last use
 StopWhenUnneeded=yes
 StartLimitIntervalSec=120
-StartLimitBurst=3
+# (starts come only from the wake program, one a minute at most; the limit is for a model that crashes in a loop)
+StartLimitBurst=8
 
 [Service]
 Type=simple

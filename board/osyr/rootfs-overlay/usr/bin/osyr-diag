@@ -395,7 +395,8 @@ run systemd-failed.txt systemctl --failed --no-pager
 GUARD=/run/osyr-llama-guard/llama.sock
 run llama.txt sh -c 'systemctl status osyr-llama osyr-llama-guard --no-pager; echo;
     journalctl -b -u osyr-llama -u osyr-llama-guard --no-pager -n 300; echo;
-    curl -s -m 5 --unix-socket '"$GUARD"' http://llama/health; echo'
+    echo "(the local model loads on demand; this report only looks, it does not load it. An answer that says the model is not running means it is not loaded now.)";
+    curl -s -m 5 -H "X-OSYR-Poll: 1" --unix-socket '"$GUARD"' http://llama/health; echo'
 copy /etc/osyr/llama.conf llama.conf
 
 # Model speed on this machine: one short answer; "timings" carries
@@ -410,7 +411,7 @@ bench_prompt() {
     done
     echo "$p Explain in three sentences what an operating system does."
 }
-if [ "$quick" = no ] && curl -s -m 5 --unix-socket "$GUARD" http://llama/health 2>/dev/null | grep -q '"ok"'; then
+if [ "$quick" = no ] && curl -s -m 5 -H "X-OSYR-Poll: 1" --unix-socket "$GUARD" http://llama/health 2>/dev/null | grep -q '"ok"'; then
     echo "OSYR diag: measuring model speed (up to 3 min)..."
     RUN_TIMEOUT=200
     run bench.txt curl -s -m 180 --unix-socket "$GUARD" http://llama/completion \

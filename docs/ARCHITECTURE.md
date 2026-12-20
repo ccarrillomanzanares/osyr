@@ -186,6 +186,21 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
   model chosen, and exits 10 minutes after the last one (`osyr-llama.service` is `StopWhenUnneeded`). Looks that
   must not load it (`GET /slots`, `GET /health` with `X-OSYR-Poll`) never connect to it. With an outside provider
   chosen the model is not loaded at all, until a task that must stay on this computer calls it.
+
+  *Checklist for a test on a real laptop* (after boot, nothing loaded; `ps` is `pgrep -a llama-server`):
+  1. With an outside provider chosen (`osyr ai use <name>`): `systemctl is-active osyr-llama osyr-llama-wake` shows
+     `inactive inactive` and `pgrep llama-server` shows nothing, also after 30 min of browsing; `free -m` has the
+     2 GB back. `osyr sys status` and the diag report (`osyr-diag --save`) do not change that.
+  2. `osyr ai use local`: within a few seconds the bar shows `AI LOADING`, then `AI ONLINE`; `pgrep llama-server`
+     shows it; `systemctl is-active osyr-llama-wake` is `active`.
+  3. `osyr ai use <outside>` again: the bar shows `AI REMOTE ...`; a minute later `pgrep llama-server` shows nothing
+     (the bar released it; the model stays 60 s at least). With a chat open on the outside provider, the same.
+  4. Outside provider chosen, ask the assistant for something that must stay local (`osyr ai advise --measure`, or
+     "read my screen" with `osyr ai look`): it loads (a wait), answers, and 10 min later it is gone
+     (`journalctl -u osyr-llama-wake -n 3` says "no connection for 600 s: exiting").
+  5. Local chosen, chat open and quiet for 15 min: the model is still loaded (the chat and the bar hold it); close
+     the chat and the bar (or switch provider) and it goes.
+  6. `osyr ai status` with local chosen and the model not loaded prints "The model is still loading." and loads it.
 - **Updates.** The key files live in the `/home` volume's state folder, shared by both slots; `apply` refuses an
   image without the home-key pieces on a machine that has key files, and `rollback` and `keep` copy the account files
   to the target slot. Every account change is written down on `/home` before it is made and carried to the other

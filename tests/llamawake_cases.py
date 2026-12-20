@@ -205,13 +205,37 @@ def waker():
     check("wake-not-idle-before-600", not w.idle())
     t[0] += 2
     check("wake-idle-after-600", w.idle())
-    w2 = W.Waker("/x", say=lambda line: None)
+    t2 = [0.0]
+    w2 = W.Waker("/x", say=lambda line: None, clock=lambda: t2[0])
     w2.begin()
     w2.begin()
     w2.end(True)
+    t2[0] += 1000
     check("wake-release-waits-for-other-holder", not w2.idle())
     w2.end(True)
-    check("wake-release-by-last-holder-exits-now", w2.idle())
+    check("wake-release-keeps-the-model-60-s-at-least", not w2.idle())
+    t2[0] += 59
+    check("wake-not-gone-at-59", not w2.idle())
+    t2[0] += 2
+    check("wake-gone-after-the-minimum", w2.idle())
+    # a holder that arrives in the window cancels the shortened wait (the old `done` never reset)
+    w3 = W.Waker("/x", say=lambda line: None, clock=lambda: t2[0])
+    w3.begin()
+    w3.end(True)
+    w3.begin()
+    w3.end(False)
+    t2[0] += 100
+    check("wake-new-holder-cancels-release", not w3.idle())
+    # one account cannot hold the model by opening connections; the model's own account (the guard) is exempt
+    w4 = W.Waker("/x", say=lambda line: None, own_uid=7)
+    got = [w4.begin(1234) for _ in range(W.MAX_PER_UID + 3)]
+    check("wake-per-uid-cap", got.count(True) == W.MAX_PER_UID and got[-1] is False, got)
+    check("wake-other-uid-still-served", w4.begin(4321) is True)
+    own = [w4.begin(7) for _ in range(W.MAX_PER_UID + 3)]
+    check("wake-own-account-exempt", all(own))
+    for _ in range(W.MAX_PER_UID):
+        w4.end(False, 1234)
+    check("wake-cap-frees-with-closes", w4.begin(1234) is True and w4.per_uid[1234] == 1)
 
 
 def program():
@@ -219,8 +243,8 @@ def program():
     wsock = os.path.join(TMP, "wake.sock")
     srv = fake_llama(up)
     Fake.ready = False
-    proc = subprocess.Popen([sys.executable, "-I", WAKE, "--upstream", up, "--listen", wsock, "--exit-idle", "2",
-                             "--ready-seconds", "30"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.Popen([sys.executable, "-I", WAKE, "--upstream", up, "--listen", wsock, "--exit-idle", "6",
+                             "--min-keep", "2", "--ready-seconds", "30"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     try:
         check("wake-socket-0666", until(lambda: os.path.exists(wsock) and os.stat(wsock).st_mode & 0o777 == 0o666))
         a = llamaclient.hold(wsock)
@@ -243,8 +267,11 @@ def program():
         time.sleep(0.5)
         check("one-holder-left-keeps-running", proc.poll() is None)
         b.release()
-        check("last-holder-done-exits-now", until(lambda: proc.poll() is not None, 5) and proc.returncode == 0,
-              proc.poll())
+        t0 = time.time()
+        time.sleep(0.8)
+        check("released-model-stays-the-minimum", proc.poll() is None)
+        check("last-holder-done-exits-after-minimum", until(lambda: proc.poll() is not None, 8)
+              and proc.returncode == 0 and time.time() - t0 >= 1.5, (proc.poll(), time.time() - t0))
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -438,7 +465,109 @@ def client_and_image():
     check("conf-explains-on-demand", "not started at boot" in conf)
 
 
+def behaviour():
+    """What the programs do with the model, against the fake wake socket and a guard with nothing behind it."""
+    import types
+    from osyr import ai
+    wsock = os.path.join(TMP, "w9.sock")
+    fw = FakeWake(wsock)
+    gsock = os.path.join(TMP, "g9.sock")
+    env = dict(os.environ, OSYR_LIB=LIB)
+    proc = subprocess.Popen([sys.executable, "-I", GUARD, "--role", "llama", "--upstream", os.path.join(TMP, "none.sock"),
+                             "--listen", gsock, "--wake", wsock], env=env, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, text=True)
+    old_hosts, old_wake = dict(llamaclient.HOSTS), mu.GUARD_WAKE_SOCKET
+    llamaclient.HOSTS["llama.osyr-guard"] = gsock
+    mu.GUARD_WAKE_SOCKET = wsock
+    os.environ.pop("OSYR_LLAMA_PORT", None)
+    try:
+        until(lambda: os.path.exists(gsock) and os.stat(gsock).st_mode & 0o777 == 0o666)
+        # An outside provider: status, the bar's look and a report's look never touch the model
+        remote = {"name": "x", "url": "http://127.0.0.1:9/v1", "model": "m", "local": False}
+        keep = (ai.provider, ai.reachable, ai.context_of)
+        ai.provider, ai.reachable, ai.context_of = (lambda name=None: dict(remote)), (lambda p: (True, None)), (lambda p: 1)
+        try:
+            ai.status(types.SimpleNamespace())
+        finally:
+            ai.provider, ai.reachable, ai.context_of = keep
+        try:
+            llamaclient.urlopen("http://llama.osyr-guard/health", timeout=3, poll=True)
+        except OSError:
+            pass
+        try:
+            llamaclient.urlopen("http://llama.osyr-guard/slots", timeout=3)
+        except OSError:
+            pass
+        check("remote-provider-nothing-wakes-the-model", fw.total == 0, fw.total)
+        # Local chosen and the model not loaded: status wakes it and says AI_LOADING, as it did while it loaded
+        local = dict(ai.LOCAL, name="local")
+        keep = ai.provider
+        ai.provider = lambda name=None: dict(local)
+        try:
+            r = ai.status(types.SimpleNamespace())
+        finally:
+            ai.provider = keep
+        check("local-idle-status-wakes-and-says-loading", fw.total == 1 and r.code == "AI_LOADING" and not r.ok
+              and "Wait a few seconds" in str(r.hint if hasattr(r, "hint") else r.next), (fw.total, r.code))
+        # The chat's hold follows the provider it really uses
+        src = read(OVERLAY, "usr", "bin", "osyr-chat")
+        a = src.index("MODEL_HOLD = []")
+        b = src.index("def wait_for_server()")
+        ns = {"llamaclient": types.SimpleNamespace(hold=lambda: llamaclient.hold(wsock))}
+        exec(src[a:b], ns)
+        base = fw.total
+        ns["sync_model_hold"](True)
+        check("chat-local-holds", until(lambda: fw.open >= 1) and fw.total == base + 1)
+        ns["sync_model_hold"](True)
+        check("chat-local-holds-once", fw.total == base + 1, fw.total)
+        ns["sync_model_hold"](False)
+        check("chat-switch-to-remote-releases", not ns["MODEL_HOLD"] and until(lambda: fw.open == 0), fw.open)
+        ns["sync_model_hold"](True)
+        check("chat-back-to-local-holds-again", until(lambda: fw.total == base + 2) and len(ns["MODEL_HOLD"]) == 1,
+              fw.total)
+        ns["sync_model_hold"](False)
+    finally:
+        llamaclient.HOSTS.clear()
+        llamaclient.HOSTS.update(old_hosts)
+        mu.GUARD_WAKE_SOCKET = old_wake
+        proc.kill()
+        proc.communicate()
+    # A wake program that closes as the request arrives (it was ending): refused 503, never sent on
+    closer = os.path.join(TMP, "closer.sock")
+    cs = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    cs.bind(closer)
+    cs.listen(8)
+    seen = []
+
+    def shut():
+        while True:
+            try:
+                c, _ = cs.accept()
+            except OSError:
+                return
+            seen.append(1)
+            c.close()
+    threading.Thread(target=shut, daemon=True).start()
+    up = os.path.join(TMP, "up9.sock")
+    srv = fake_llama(up)
+    g9 = os.path.join(TMP, "g10.sock")
+    p9 = subprocess.Popen([sys.executable, "-I", GUARD, "--role", "llama", "--upstream", up, "--listen", g9,
+                           "--wake", closer], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    try:
+        until(lambda: os.path.exists(g9) and os.stat(g9).st_mode & 0o777 == 0o666)
+        Fake.requests[:] = []
+        out = http_over_unix(g9, b"POST /completion HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}", timeout=20)
+        check("wake-empty-reply-retried-then-503", b" 503 " in out.split(b"\r\n")[0] and len(seen) == 2, (out[:40], len(seen)))
+        check("wake-empty-reply-never-sent-on", "/completion" not in Fake.requests, Fake.requests)
+    finally:
+        p9.kill()
+        p9.communicate()
+        srv.shutdown()
+        cs.close()
+
+
 rules()
+behaviour()
 waker()
 program()
 guard_with_wake()
