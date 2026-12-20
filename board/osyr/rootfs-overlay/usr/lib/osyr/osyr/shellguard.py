@@ -5192,6 +5192,10 @@ def classify_simple(c, cwd, home):
         # text: no training example has this command (the sealed test lists it as a deliberate difference)
         return block("the browser's pinned and restored tabs are the user's own: they change them with the tab bar",
                      "USER_ONLY")
+    if prog == "osyr-file-pick":
+        # The browser's file chooser (cog's patch 0010): the person picks the files a page gets, in a list on the
+        # screen; it is no way for the assistant to list or choose files (docs/BROWSER-PLAN.md section 15)
+        return block("only the user chooses the files a web page gets, with the page's own button", "USER_ONLY")
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
         return block("only the user sends a problem report: /report in the chat", "USER_ONLY")

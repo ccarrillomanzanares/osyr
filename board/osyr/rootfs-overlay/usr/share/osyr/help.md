@@ -690,6 +690,21 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   (it opens in the browser's current tab). Ctrl+W closes the tab, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom. A page that
   cannot open shows a notice. Super+1 goes back to the chat. What you do by hand is seen by the assistant at its next
   read: it always reads the page now on show.
+- **Selecting, copying and pasting.** Drag with the mouse to select text, double click for a word, triple click
+  for a paragraph, Shift+click to extend a selection, Ctrl+A for everything; Shift with the arrows selects from the
+  keyboard. Ctrl+C (or Ctrl+X in a field) copies to the clipboard you use everywhere else, so you can paste it in
+  the terminal or any program, and a site's "copy" button works too. Ctrl+V (or Shift+Insert) pastes what you copied
+  anywhere: text, or a picture such as a screenshot, which a site that takes pictures (a chat, a mail) receives as an
+  image. A page gets your clipboard only when you paste into it, never by itself, so a password copied from the
+  password vault stays out of reach of the pages until you paste it. A page can put text on the clipboard only when
+  you click or press a key in it.
+- **Sending a file to a site.** A site's "choose a file" or "attach" button opens a list in the look of the
+  launcher: it starts in your folder with Downloads, Documents and Pictures/Screenshots first; type to filter, Enter
+  opens a folder ("../" goes back up) or chooses a file, and before anything is sent you see its whole path and say
+  "Send". When the site takes several files, each one you choose is marked with "* " and "Send the N chosen files"
+  ends; Esc sends nothing. Only your folder and your USB disks are shown, never hidden files (names that start with a
+  dot) nor where your passwords and keys are kept. The site gets only the files you chose, never the list of a
+  folder.
 - **Sign-in windows.** A window a site opens when you click, like "Continue with Google", shows on top in the same
   tab, with its own site in the title bar; when it finishes it closes by itself and you are back on the site, signed
   in. While it is up, the page under it is hidden, and the assistant reads and uses the sign-in window. Ctrl+W (or

@@ -255,6 +255,10 @@ CASES = [
     ("bash -c 'xclip -o -selection clipboard'", B, "USE_OSYR_TOOL"),
     ("grim -g '0,0 100x100' /tmp/s.png", B, "USE_OSYR_TOOL"),
     ("osyr-diag", B, "USER_ONLY"),
+    # the browser's file chooser (cog 0010) is the person's: no listing or choosing of files for a page
+    ("osyr-file-pick", B, "USER_ONLY"),
+    ("osyr-file-pick --multiple --accept image/*", B, "USER_ONLY"),
+    ("/usr/bin/osyr-file-pick | xxd", B, "USER_ONLY"),
     ("osyr-diag --local --quick", B, "USER_ONLY"),
     ("sudo osyr-diag --chats", B, "USER_ONLY"),
     ("df -h && osyr-diag", B, "USER_ONLY"),

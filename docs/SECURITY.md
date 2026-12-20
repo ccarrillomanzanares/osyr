@@ -1250,6 +1250,42 @@ an address opened (the person's Ctrl+L or Super+O, the assistant's `open`, all t
 closes the tab's popups and loads in the tab's own view. A tab's own page that closes itself (`window.close()` with
 one history entry) closes its popups and ends the tab, so no view is left pointing at a page that is gone.
 
+The browser's clipboard, selection and file chooser (21 Dec 2026, BROWSER-PLAN section 15; cog's patches 0008 to
+0010). **Selection** (0008) only fixes which buttons a pointer event says are held; nothing else changes. **The
+clipboard** (0009): WPE's own clipboard is a table inside the tab's cog process (libwpe's pasteboard), now kept
+**empty** except in two short moments. *Paste*: only on the person's Ctrl+V, Ctrl+Shift+V or Shift+Insert, as the
+compositor delivers it to the tab on show (a page cannot make such an event; the assistant's tools act through the
+page's web extension, not the keyboard, and the shell already asks the person before a virtual-keyboard program
+runs: TYPING_PROGS); cog then reads the desktop's selection (text UTF-8 up to 4 MiB in 1 s, else a PNG
+picture up to 16 MiB in 3 s, its signature checked) and gives it to the page's web extension as a WebKit user
+message, which only cog can send; the extension makes a `paste` event on the focused element (the picture as a
+file) and types the text the page did not take. The key itself does not reach the page. So a page's script reading
+the clipboard by itself (`navigator.clipboard.readText()`, `execCommand('paste')`) reads the empty table, never the
+desktop's clipboard and never the vault's "copy for 30 seconds" (`wl-copy --sensitive`): tested with a page polling
+both every 150 ms while a secret sat on the clipboard. The only exception: the focus in a frame of another site,
+which the extension's script world cannot reach; then the text (Latin-1 only, WebKit reads the table so) is put in
+the table for 2 seconds and the engine pastes it, so that frame's scripts, and the tab's other frames, could read it
+during those 2 seconds with a gesture of their own (WebKit asks one for `readText`). A tab not on show never gets a
+paste: its window has no keyboard focus. *Copy*: the table is emptied when the person presses Ctrl+C, Ctrl+X,
+Ctrl+Insert or a mouse button in the view; whatever the page writes into it in the next second (its copy, or a
+button's `navigator.clipboard.writeText`) becomes the desktop's selection (text/plain, and text/html when given,
+4 MiB at most, UTF-8 only), and the table is emptied again; writes at any other moment never leave the process. A
+page can still replace the clipboard when the person clicks in it, as in any browser. The engine's log
+(`browser-engine.err`) says what happened in fixed words, never the content, and no clipboard content is kept on
+disk by cog. The assistant gains no way to read the clipboard (CLIPBOARD_READERS unchanged). **The file chooser**
+(0010): a page's `<input type=file>` (WebKit asks only on the person's click or key; a script's `click()` without one
+opens nothing, tested) starts `osyr-file-pick` for the tab on show only, one at a time, with fixed words on its
+command line (`--multiple`, `--accept` and the page's MIME types if made of plain characters: a hint for the order,
+never a filter that hides). The picker is a wmenu list in the person's look (osyr-menu): it offers the home and
+`/run/media/<person>` only, no names starting with a dot (nor anything under such a folder), nothing that zones.py
+`hidden()` names (keys, passwords, OSYR's own folders), each path resolved first (a link must land in an offered
+place too), names with control characters left out; every file is confirmed with its full path before it goes;
+Esc sends nothing. It prints the confirmed paths nul-ended; cog accepts only absolute paths of existing regular
+files, at most 100, or cancels the whole request. The page gets those files and nothing else: never a folder's list.
+The shell refuses `osyr-file-pick` to the assistant (USER_ONLY, as the tab bar's own commands). Only the web
+process is in WebKit's sandbox; the files chosen are read through the network process, which is not (checked in the
+QEMU checks, `browser-bar`: the build machine cannot run WebKit's sandbox).
+
 The browser's downloads (13 Dec 2026, the owner's decision; reviewed the same day). `browser.download` saves a
 file the person asked for into `~/Downloads`. Who asks: its risk is `create` with no undo, so in a turn that read
 outside content (a page) the chat asks first, with the address, and a page's text cannot download anything by

@@ -584,6 +584,7 @@ def image():
     cog_title_patch(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
     cog_bar_file_patch(patch_path=os.path.join(EXT, "cog", "0005-tab-bar-address-file-and-tab-keys.patch"))
     cog_new_tab_patch(patch_path=os.path.join(EXT, "cog", "0006-new-tab-key.patch"))
+    cog_basics_patches()
     lookalike_list(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
     cog_popup_patch(patch_path=os.path.join(EXT, "cog", "0003-page-opened-windows-as-related-views.patch"))
     fdo_surface_feedback_patch()
@@ -783,6 +784,68 @@ def cog_bar_file_patch(patch_path):
             check(f"0005's writer and the bar's reader agree: format, pid, modes, links, cut, names"
                   f"{' (ASan, UBSan)' if extra else ''}", r.returncode == 0 and "ok bar file" in r.stdout,
                   r.stdout[-800:] + r.stderr[-800:])
+
+
+def cog_basics_patches():
+    """cog's patches 0008 to 0010 (BROWSER-PLAN 15): selection, the desktop's clipboard, a page's file chooser. Their
+    behaviour is tested in the real engine by tests/cog_basics_engine.py; here, what they must and must not do."""
+    def one(name, after):
+        path = os.path.join(EXT, "cog", name)
+        patch = open(path).read()
+        check(f"{name[:4]} touches only cog's Wayland platform, after {after}",
+              [l for l in patch.split("\n") if l.startswith("+++ ")] == ["+++ b/platform/wayland/cog-platform-wl.c"]
+              and f"after 0001 to {after}" in patch, name)
+        return patch_code(path)
+    c8 = one("0008-pointer-buttons-and-modifiers.patch", "0007")
+    check("0008: the held buttons as WebKit reads them, with the keyboard's modifiers; the enter event's place",
+          "return osyr_buttons_held | xkb_data.modifiers;" in c8
+          and "osyr_buttons_held |= osyr_button_bit(button);" in c8 and "case 1: /* (BTN_LEFT, made 1 below) */"
+          in c8 and "wl_data.pointer.x = wl_fixed_to_int(fixed_x);" in c8)
+    c9 = one("0009-desktop-clipboard.patch", "0008")
+    check("0009: a paste only from the compositor's key events, in the Falken browser's tab on show; the key itself "
+          "not sent to the page", "if (osyr_clip_is_paste(keysym, xkb_data.modifiers) && osyr_clip_before_paste(&event)) {"
+          in c9 and "state == WL_KEYBOARD_KEY_STATE_PRESSED && osyr_clip_on_show_is_browser()" in c9
+          and "return osyr_is_falken_browser() && osyr_view_on_show() != NULL;" in c9)
+    check("0009: the desktop's clipboard goes to the web extension as a user message, never into the pasteboard, "
+          "except text for a frame of another site, for 2 seconds",
+          '"osyr-paste-text"' in c9 and '"osyr-paste-image"' in c9
+          and c9.count("osyr_clip_pasteboard_set(bytes, NULL);") == 1
+          and "osyr_clip.clear_id = g_timeout_add(2000, osyr_clip_clear_now, NULL);" in c9)
+    check("0009: limits: text 4 MiB and UTF-8, a picture 16 MiB with the PNG signature, a time limit on reading",
+          "#define OSYR_CLIP_TEXT_MAX  (4u << 20)" in c9 and "#define OSYR_CLIP_IMAGE_MAX (16u << 20)" in c9
+          and "g_utf8_validate(d, (gssize) len, NULL)" in c9 and "0x89, 'P', 'N', 'G'" in c9
+          and "osyr_clip_receive(text_types[i], OSYR_CLIP_TEXT_MAX, 1000, &why)" in c9)
+    check("0009: the page's copy goes out only within a second of the person's copy key or click, the pasteboard "
+          "emptied before", "osyr_clip.watch_left = 20;" in c9 and "g_timeout_add(50, osyr_clip_watch_tick, NULL)" in c9
+          and "osyr_clip_gesture_start();" in c9 and "if (state && osyr_clip_on_show_is_browser())" in c9)
+    import re as _re
+    logs9 = _re.findall(r'g_message\("([^"]*)"', c9)
+    check("0009: the log's words are fixed (never the clipboard's content)",
+          logs9 and all("%s" not in m or m in ("Clipboard: %s pasted into the page",
+                                                "Clipboard: %s not pasted: the page did not take it",
+                                                "Clipboard: text not pasted: %s", "Clipboard: image not pasted: %s")
+                        for m in logs9) and "g_message(\"Clipboard: text not pasted: %s\", why)" in c9, logs9)
+    c10 = one("0010-file-chooser.patch", "0009")
+    check("0010: run-file-chooser answered by osyr-file-pick, fixed words on its command line, the tab on show only, "
+          "one at a time", '"run-file-chooser", G_CALLBACK(osyr_on_file_chooser)' in c10
+          and 'g_strdup("osyr-file-pick")' in c10 and 'g_strdup("--multiple")' in c10
+          and "if (osyr_pick.request || view != osyr_view_on_show()) {" in c10
+          and "g_spawn_command_line" not in c10 and "/bin/sh" not in c10)
+    check("0010: only absolute paths of regular files, at most 100, nul-ended; anything else cancels; the log counts",
+          "#define OSYR_PICK_MAX_FILES 100" in c10 and "path[0] != '/'" in c10 and "!S_ISREG(st.st_mode)" in c10
+          and "webkit_file_chooser_request_cancel(osyr_pick.request);" in c10
+          and '"Files: %u chosen by the person, given to the page", files->len - 1' in c10
+          and _re.findall(r'g_message\("[^"]*%s[^"]*"', c10) == ['g_message("Files: a chooser not opened (%s)"']
+          and 'osyr_pick.request ? "one is open already" : "not on show"' in c10)
+    ext = open(os.path.join(EXT, "src", "extension.c")).read()
+    check("the web extension takes the paste only from cog's user messages, in its isolated world, and answers "
+          "elsewhere for a frame of another site", '"user-message-received", G_CALLBACK(on_user_message), ps' in ext
+          and "webkit_frame_get_js_context_for_script_world(frame, s_world)" in ext
+          and "if (!inner) return 'elsewhere';" in ext and "len <= PASTE_TEXT_MAX" in ext)
+    sh = open(os.path.join(OVERLAY, "bin", "osyr-file-pick")).read()
+    check("osyr-file-pick: zones' hidden places, no dot names, the home and the person's USB disks only, a "
+          "confirmation with the full path", "zones.hidden(real)" in sh and 'part.startswith(".")' in sh
+          and "/run/media/" in sh and "Send this file to the page" in sh and '"    {p}"' in sh)
 
 
 def cog_new_tab_patch(patch_path):
@@ -1364,6 +1427,82 @@ def hwtest_first_start():
           state == "fail" and "BROWSER_NOT_OPEN" in detail and len(calls) == 2, (state, detail, calls))
 
 
+def file_pick():
+    """osyr-file-pick (cog's 0010 starts it for a page's file button): run with a stand-in menu that answers from a
+    list, over a made-up home."""
+    picker = os.path.join(OVERLAY, "bin", "osyr-file-pick")
+    with tempfile.TemporaryDirectory() as t:
+        home = os.path.realpath(os.path.join(t, "home"))
+        for d in ("Downloads", "Documents", "Pictures/Screenshots", "Music", ".ssh", ".config/osyr", "Zeta"):
+            os.makedirs(os.path.join(home, d))
+        for f, body in (("Pictures/Screenshots/shot 1.png", b"\x89PNG"), ("Documents/cv.pdf", b"%PDF"),
+                        ("Documents/notes.txt", b"n"), ("Downloads/a.zip", b"z"), (".ssh/id_ed25519", b"KEY"),
+                        (".config/osyr/settings.json", b"{}"), (".bashrc", b"x"), ("Documents/.hidden.png", b"h"),
+                        ("Documents/vault.kdbx", b"KEY")):
+            with open(os.path.join(home, f), "wb") as fh:
+                fh.write(body)
+        os.symlink(os.path.join(home, ".ssh", "id_ed25519"), os.path.join(home, "Documents", "key-link"))
+        os.symlink("/etc/hostname", os.path.join(home, "Documents", "outside"))
+        menu = os.path.join(t, "wmenu")
+        with open(menu, "w") as fh:  # answers the first line of $FAKE_ANSWERS (ESC or none left: Esc), notes its input
+            fh.write('#!/bin/sh\n{ printf "== %s\\n" "$*"; cat; } >>"$FAKE_MENU"\n'
+                     'a=$(head -n 1 "$FAKE_ANSWERS"); sed -i 1d "$FAKE_ANSWERS"\n'
+                     'case "$a" in ""|ESC) exit 1 ;; esac\nprintf "%s\\n" "$a"\n')
+        os.chmod(menu, 0o755)
+
+        def pick(answers, *args, extra=None):
+            with open(os.path.join(t, "answers"), "w") as fh:
+                fh.write("".join(a + "\n" for a in answers))
+            log = os.path.join(t, "menu.log")
+            if os.path.exists(log):
+                os.remove(log)
+            env = dict(os.environ, HOME=home, OSYR_MENU=menu, FAKE_MENU=log, FAKE_ANSWERS=os.path.join(t, "answers"),
+                       **(extra or {}))
+            code = ("import runpy, sys; sys.path.insert(0, sys.argv[1]); sys.argv = sys.argv[2:]; "
+                    "runpy.run_path(sys.argv[0], run_name='__main__')")
+            r = subprocess.run([sys.executable, "-I", "-c", code, LIB, picker, *args], env=env, capture_output=True,
+                               timeout=60)
+            shown = open(log).read() if os.path.exists(log) else ""
+            return r.returncode, r.stdout, shown, r.stderr.decode()
+
+        rc, out, shown, err = pick(["Pictures/Screenshots/", "shot 1.png", "Send this file to the page"],
+                                   "--accept", "image/*")
+        first = shown.split("\n")
+        check("file picker: starts in the home with Downloads, Documents, Pictures/Screenshots first; a file is "
+              "confirmed with its full path; only that path comes out, nul-ended",
+              rc == 0 and out == os.fsencode(os.path.join(home, "Pictures/Screenshots/shot 1.png")) + b"\0"
+              and first[1:4] == ["Downloads/", "Documents/", "Pictures/Screenshots/"]
+              and "    " + os.path.join(home, "Pictures/Screenshots/shot 1.png") in shown
+              and "Send to the page?" in shown, (rc, out, shown, err))
+        check("file picker: no hidden files and none of the places kept out of reach (keys, OSYR's own), not even "
+              "through a link; nothing outside the home",
+              ".ssh" not in shown and ".config" not in shown and ".bashrc" not in shown and ".hidden" not in shown
+              and "vault.kdbx" not in shown and "key-link" not in shown and "outside" not in shown, shown)
+        rc, out, shown, _ = pick(["Documents/", "ESC"])
+        check("file picker: Esc cancels, nothing comes out", rc == 0 and out == b"", (rc, out))
+        rc, out, shown, _ = pick(["Documents/", "cv.pdf", "Back", "ESC"])
+        check("file picker: Back at the confirmation sends nothing", rc == 0 and out == b"", (rc, out))
+        rc, out, shown, _ = pick(["~/.ssh/id_ed25519", os.path.join(home, ".config/osyr/settings.json"),
+                                  "/etc/hostname", "../../../etc/hostname", "ESC"])
+        check("file picker: a typed path to a hidden place or outside the home is not taken",
+              rc == 0 and out == b"" and "Send to the page?" not in shown, (out, shown))
+        rc, out, shown, _ = pick(["Documents/", "cv.pdf", "notes.txt", "* cv.pdf", "cv.pdf",
+                                  "[ Send the 2 chosen files ]", "Send these 2 files to the page"], "--multiple")
+        check("file picker --multiple: files chosen are marked and can be unchosen; the confirmation lists each full "
+              "path", rc == 0 and out.split(b"\0")[:-1] == [os.fsencode(os.path.join(home, "Documents/notes.txt")),
+                                                            os.fsencode(os.path.join(home, "Documents/cv.pdf"))]
+              and "* notes.txt" in shown, (out, shown))
+        rc, out, shown, _ = pick(["Documents/", "cv.pdf", "Back", "notes.txt", "Send this file to the page"])
+        check("file picker without --multiple: one file only, the one confirmed (Back returns to the folder)",
+              out == os.fsencode(os.path.join(home, "Documents/notes.txt")) + b"\0", out)
+        rc, out, shown, err = pick([], "--folder")
+        check("file picker: any other option is refused", rc == 2 and out == b"", (rc, err))
+        rc, out, shown, _ = pick(["Documents/", "ESC"], "--accept", "application/pdf,.txt")
+        docs = shown.split("== ")[2].split("\n")[1:]
+        check("file picker: the page's types are a hint (those files first), the others still offered",
+              docs[:3] == ["../", "cv.pdf", "notes.txt"] and "vault.kdbx" not in docs, docs)
+
+
 def main():
     try:
         commands()
@@ -1376,6 +1515,7 @@ def main():
         sway_tabs()
         late_answers()
         image()
+        file_pick()
     finally:
         close_all()
         end_link()

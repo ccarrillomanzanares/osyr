@@ -1812,6 +1812,15 @@ class H(http.server.BaseHTTPRequestHandler):
         extra = ""
         if name == "form":     # a field with the focus (sleeping tabs: what is typed keeps the tab awake)
             extra = '<input id="q" autofocus><a id="next" href="/next">next</a>'
+        if name == "basics":   # BROWSER-PLAN 15: a field for pastes, a file button, a word to select
+            extra = ('<input id="q" autofocus style="width:90%;font-size:30px"><input id="f" type="file" '
+                     'style="display:block;width:90%;height:150px"><p id="w" style="font-size:40px">Zebrafish</p><script>'
+                     'const q = document.getElementById("q");'
+                     'q.oninput = () => { document.title = "Bar pasted " + q.value; };'
+                     'document.addEventListener("paste", e => { const f = e.clipboardData.files;'
+                     ' if (f.length) document.title = "Bar image " + f[0].type + " " + f[0].size; });'
+                     'document.getElementById("f").onchange = e => { const f = e.target.files[0];'
+                     ' f.text().then(t => { document.title = "Bar file " + f.name + " " + t.trim(); }); };</script>')
         if name == "opener":   # a popup a page opens (a sign-in window)
             extra = ('<button id="go" autofocus>Go</button><script>document.getElementById("go").onclick = () => '
                      'window.open("http://127.0.0.1:8805/signin?client=x", "x", "popup");</script>')
@@ -2054,6 +2063,39 @@ fbbwait 60 "Bar next" fbbshown && ! falken-tabs list | grep -q asleep && pass ba
     || fail bar-sleep-load-again "$(fbbshown) $(falken-tabs list 2>&1 | tail -3)"
 fbbclose
 rm -f "$fbbstrip" "$fbbstrip".damaged-* ~/.config/falken/browser-sleep.conf
+# BROWSER-PLAN 15 (cog 0008 to 0010, with WebKit's sandbox on): paste in, a picture pasted as a file, a word selected
+# by a double click and copied out, a file sent through osyr-file-pick (its real menu, typed into with wtype). The
+# engine's log names no content and no file.
+fbbeng=${XDG_STATE_HOME:-$HOME/.local/state}/falken/browser-engine.err
+fbbat() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n):
+    if str(n.get("app_id") or "").startswith("falken-browser.") and n.get("visible"): return n["rect"]
+    for c in n.get("nodes", []) + n.get("floating_nodes", []):
+        r = walk(c)
+        if r: return r
+r = walk(json.load(sys.stdin)); print(r["x"] + int(sys.argv[1]), r["y"] + int(sys.argv[2]))' "$1" "$2"; }
+fbbclick() { swaymsg "seat - cursor set $(fbbat "$1" "$2")" >/dev/null
+    for k in $(seq 1 "${3:-1}"); do swaymsg 'seat - cursor press button1' >/dev/null; swaymsg 'seat - cursor release button1' >/dev/null; done; }
+timeout 120 osyr browser open http://127.0.0.1:8805/basics --new-tab --json >/dev/null 2>&1
+fbbwait 40 "Bar basics" fbbshown; sleep 2
+printf 'pasted words' | wl-copy; sleep 1; fbbclick 40 20; wtype -s 300 -M ctrl -k v -m ctrl
+fbbwait 20 "Bar pasted pasted words" fbbshown && pass basics-clipboard-in || fail basics-clipboard-in "$(fbbshown)"
+python3 -c 'import struct,sys,zlib
+c=lambda k,d: struct.pack(">I",len(d))+k+d+struct.pack(">I",zlib.crc32(k+d)&0xffffffff)
+sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n"+c(b"IHDR",struct.pack(">IIBBBBB",1,1,8,2,0,0,0))+c(b"IDAT",zlib.compress(b"\0\0\0\0"))+c(b"IEND",b""))' \
+    | wl-copy --type image/png; sleep 1; wtype -s 300 -M ctrl -k v -m ctrl
+fbbwait 20 "Bar image image/png" fbbshown && pass basics-image-paste || fail basics-image-paste "$(fbbshown)"
+fbbclick 60 330 2; sleep 0.5; wtype -s 300 -M ctrl -k c -m ctrl; sleep 2
+[ "$(wl-paste -n 2>/dev/null)" = Zebrafish ] && pass basics-select-copy || fail basics-select-copy "'$(wl-paste -n 2>&1 | head -c 80)'"
+mkdir -p ~/Downloads; printf 'vm upload text\n' > ~/Downloads/vm-upload.txt
+fbbclick 60 120; sleep 3; wtype -s 300 'Downloads/'; wtype -k Return; sleep 2; wtype -s 300 'vm-upload'; wtype -k Return
+sleep 2; wtype -s 300 -k Return
+fbbwait 30 "Bar file vm-upload.txt vm upload text" fbbshown && pass basics-file-chooser || fail basics-file-chooser "$(fbbshown)"
+grep -q 'Files: 1 chosen by the person, given to the page' "$fbbeng" && grep -q 'Clipboard: an image pasted into the page' "$fbbeng" \
+    && ! grep -q -e 'pasted words' -e Zebrafish -e vm-upload "$fbbeng" && pass basics-logs-fixed-words \
+    || fail basics-logs-fixed-words "$(grep -e Clipboard -e Files "$fbbeng" 2>&1 | tail -5)"
+rm -f ~/Downloads/vm-upload.txt
+fbbclose
 kill $FBBS 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------

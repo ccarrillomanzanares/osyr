@@ -42,8 +42,9 @@ endif
 # the same window, instead of loading in place (docs/BROWSER-PLAN.md). 0004: --client-certificate-helper asks OSYR's
 # vault when a site asks for a TLS client certificate (docs/PASSWORDS-PLAN.md, section 6). 0005: the tab bar's file and
 # the tab keys, and what keeps a tab awake; 0006: Ctrl+T, the address prompt for a new tab; 0007: the launcher says when a
-# tab holds a certificate yes (docs/BROWSER-PLAN.md section 14). The patches live with the extension's package, applied
-# in order. (A cog built before a patch was added needs 'make cog-dirclean'.)
+# tab holds a certificate yes (docs/BROWSER-PLAN.md section 14). 0008 to 0010 (20 Dec 2026, docs/BROWSER-PLAN.md section
+# 15): text selected with the mouse (the held buttons in pointer events), the desktop's clipboard (paste, copy, a
+# picture), a page's file chooser (osyr-file-pick). The patches live with the extension's package, applied in order. (A cog built before a patch was added needs 'make cog-dirclean'.)
 define COG_FALKEN_SANDBOX_PATH
 	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/package/falken-browser-ext/cog \*.patch
 endef

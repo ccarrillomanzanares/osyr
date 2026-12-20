@@ -803,3 +803,69 @@ deliberate differences).
   the asleep tab loaded by a click); vm checks `[browser-bar]` `bar-sleep-default-on`, `bar-sleep-switch`,
   `bar-keep-typed`, `bar-keep-typed-ends-at-load`, `bar-sleep-by-hand`, `bar-sleep-refuses-on-show`,
   `bar-sleep-load-again` (the real cog).
+
+## 15. Selecting, the clipboard and sending files (21 Dec 2026, branch `cog-basics`)
+
+Three basics did not work on the owner's laptop: text could not be selected with the mouse, copy and paste with
+the rest of the desktop did nothing, and a page's "choose a file" button did nothing. Each had one cause in cog
+0.18.5 with WPE WebKit 2.50.5 (FDO backend); three cog patches and the web extension fix them.
+
+- **Selection** (patch **0008**). cog makes a button 1, 2 or 3 and then compared that number with `BTN_LEFT`
+  (0x110): no pointer event ever said a button was held, so WebKit never saw a drag. Now the held buttons are in
+  each event's modifiers, with the keyboard's (Shift+click extends a selection). Double and triple click were
+  counted by WebKit already. Found too: cog ignored where the pointer entered a window, so a window that appears
+  under a pointer that has not moved (another tab) took its first click at the last motion's place; now it takes the
+  enter's. Ctrl+A on a page and Ctrl+C on a page's text: WPE WebKit runs those keys only where the focus can be
+  edited (`WebEditorClientWPE`); after them cog asks the web extension (`osyr-key-command`) and runs the engine's
+  own Select All or Copy when the focus is not a field and the page did not take the key (preventDefault, as a web
+  terminal does for Ctrl+C). Shift with the arrows selects inside fields (WebKit); on a page's text there is no
+  caret to move, as in other browsers without caret browsing.
+- **The clipboard** (patch **0009**). WPE's clipboard is libwpe's pasteboard, a table inside cog's process that the
+  FDO backend never connects to Wayland; WebKit 2.50 pastes only plain text from it (read as Latin-1) and never an
+  image or a file. cog now binds `wl_data_device_manager` on its own connection.
+  *Paste*: on the person's Ctrl+V, Ctrl+Shift+V or Shift+Insert in the tab on show (the compositor's key events),
+  cog reads the desktop's selection (text as UTF-8 up to 4 MiB within a second, else `image/png` up to 16 MiB within
+  3 seconds, its signature checked) and sends it to the web extension as a user message; the extension gives the
+  focused element a `paste` event carrying it (a DataTransfer: the text, or the picture as `pasted-image.png`, a
+  File) and types the text the page did not take (`insertText`). The key does not reach the page. With the focus
+  in a frame of another site, which the extension's isolated world cannot reach, the engine pastes the text itself
+  from the pasteboard (2 seconds, Latin-1 text only; other text is refused, said in the log).
+  *Copy*: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert or a mouse button in the
+  view; what the page writes into it in the next second (its copy, a button's Clipboard API `writeText` or
+  `execCommand('copy')`) becomes the desktop's selection (`text/plain;charset=utf-8`, `text/plain`, `UTF8_STRING`,
+  `TEXT`, `STRING`, and `text/html` when the page gave it), the pasteboard emptied again; cog serves it without
+  blocking and pastes its own copy back without asking the compositor.
+  *Not done*: a page's `navigator.clipboard.readText()` gets nothing (WPE's legacy API denies it, and the pasteboard
+  is empty: a page reads the clipboard only from the person's paste); copying an image out of a page (WebKit 2.50's
+  libwpe pasteboard writes no image); the paste event the extension makes is not `isTrusted` (a site that checks it
+  ignores the paste: none known). The smallest WebKit changes that would remove the workarounds:
+  `PlatformPasteboardLibWPE::readString` decoding UTF-8 (`String::fromUTF8` instead of the Latin-1 constructor), and
+  `PasteboardLibWPE` implementing `read(PasteboardFileReader&)` and `read(PasteboardWebContentReader&)` for
+  `image/png` with binary data in libwpe's pasteboard.
+- **Sending files** (patch **0010**, `osyr-file-pick`). cog never answered WebKit's `run-file-chooser`. Now it
+  starts `osyr-file-pick` for the tab on show, one at a time, with `--multiple` and `--accept <types>` (the page's
+  MIME types when made of plain characters). The picker is a wmenu list in the person's look (`osyr-menu`): the home,
+  with Downloads, Documents, Pictures/Screenshots and Pictures first, and the person's USB disks; type to filter;
+  folders as `name/`, `../` back up; the page's types first (a hint, not a filter); each file confirmed with its full
+  path ("Send this file to the page"); with `--multiple` chosen files are marked `* ` and "Send the N chosen files"
+  ends; Esc sends nothing. Never offered: names starting with a dot (and anything under such a folder), what zones.py
+  `hidden()` names, a link whose target is not offered, names with control characters. It prints the confirmed
+  paths nul-ended; cog takes only absolute paths of regular files, at most 100, or cancels. The shell refuses
+  `osyr-file-pick` to the assistant (USER_ONLY).
+- **Logs** (cog's stderr, `browser-engine.err`, fixed words): `Clipboard: text pasted into the page`, `... an image
+  pasted into the page`, `... text copied from the page`, `... nothing to paste`, `... text not pasted: <why>` (too
+  big, not UTF-8, not given in time, a frame of another site), `Files: the picker opened for the page`, `Files: <N>
+  chosen by the person, given to the page`, `Files: the person chose none`, `Files: the picker's answer was not
+  taken`. Never clipboard content, a file name or a path.
+- **Security**: docs/SECURITY.md, "The browser's clipboard, selection and file chooser".
+- **Tests.** `tests/cog_basics_engine.py` (the real patched cog and web extension on a headless sway in bubblewrap,
+  with a virtual pointer, wtype, wl-copy and wl-paste: drag, double and triple click, Shift+click, Ctrl+A, Ctrl+C on
+  a page's text, paste in and copy out (UTF-8), a button's writeText and execCommand copy, a PNG pasted as a file, a
+  page polling `readText()` while a `--sensitive` secret is on the clipboard, a frame of another site, a script's
+  `click()` on a file button opening nothing, one file and two through the real picker with a stand-in menu, read by
+  the page and sent by its form, Esc, the logs' words); `tests/browser_cases.py` (the patches' rules, the picker with
+  a stand-in menu over a made-up home: the order, hidden and dot places, links, typed paths, Back, Esc, several
+  files, the types first); `tests/shellguard_cases.py` (osyr-file-pick refused). vm checks `[browser-bar]`
+  `basics-select-drag`, `basics-clipboard-in-out`, `basics-file-chooser` (the image, with WebKit's sandbox on).
+- **What only a real laptop shows**: a real touchpad's drag and double tap, the person's own clipboard programs
+  (foot, the vault's copy), a screenshot pasted into Telegram Web or a mail, and the picker's feel.
