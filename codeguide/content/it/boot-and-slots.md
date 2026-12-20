@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Avvio, GRUB e i due slot del sistema
 short: Avvio e slot A/B
 summary: Cosa gira tra il pulsante di accensione e l'accesso: GRUB che sceglie lo slot A o B, il kernel, systemd e i servizi che preparano il disco e lo stato della macchina.
-commit: a2ae121a
+commit: 84baa8c5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -143,7 +143,7 @@ Due meccanismi di systemd contano per come partono i servizi.
 | `multi-user.target.d/10-osyr-factory-check.conf` | `Wants` il controllo della password di fabbrica ([[install-and-first-start]]) |
 | `emergency.service.d/osyr-fallback.conf` | il fallback descritto sotto "Gli slot" |
 
-**Il preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} dice a systemd quali servizi sono attivi in modo predefinito. Disabilita `sshd` (la persona della chiavetta ha una password nota a tutti), i servizi di sistema di [[glossary#pipewire|PipeWire]] (girano invece per persona) e il servizio proprio di CUPS (parte dal suo socket quando un programma lo chiede). Abilita il firewall, il profilo di alimentazione, la sincronizzazione della versione, il controllo giornaliero degli aggiornamenti, `osyr-boot-ok`, il controllo della password di fabbrica, [[glossary#zram|zram]], la sorveglianza degli errori del disco (`osyr-diskwatch`), il cercatore di wifi (`osyr-wififind`, [[everyday-tools#wififind]]), la guardia del modello e i due socket proxy che avviano i server di visione e di [[glossary#embedding|embedding]] quando servono ([[model-server]]), il timer della passata di pulizia delle chiavi delle cartelle personali e l'unione degli account ([[people-and-homes]]), Avahi e il socket di CUPS.
+**Il preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} dice a systemd quali servizi sono attivi in modo predefinito. Disabilita `sshd` (la persona della chiavetta ha una password nota a tutti), i servizi di sistema di [[glossary#pipewire|PipeWire]] (girano invece per persona) e il servizio proprio di CUPS (parte dal suo socket quando un programma lo chiede). Abilita il firewall, il profilo di alimentazione, la sincronizzazione della versione, il controllo giornaliero degli aggiornamenti, `osyr-boot-ok`, `osyr-boot-rearm` ([[updates#trial]]), il controllo della password di fabbrica, [[glossary#zram|zram]], la sorveglianza degli errori del disco (`osyr-diskwatch`), il cercatore di wifi (`osyr-wififind`, [[everyday-tools#wififind]]), la guardia del modello e i due socket proxy che avviano i server di visione e di [[glossary#embedding|embedding]] quando servono ([[model-server]]), il timer della passata di pulizia delle chiavi delle cartelle personali e l'unione degli account ([[people-and-homes]]), Avahi e il socket di CUPS.
 
 ## Cosa non viene fatto {#limits}
 

@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Arranque, GRUB e as duas ranhuras do sistema
 short: Arranque e ranhuras A/B
 summary: O que corre entre o botão de ligar e o início de sessão: o GRUB a escolher a ranhura A ou B, o kernel, o systemd e os serviços que preparam o disco e o estado da máquina.
-commit: a2ae121a
+commit: 84baa8c5
 ---
 
 ## Porque existe esta peça {#why}
@@ -247,7 +247,7 @@ isso, um serviço que tem de arrancar num sistema já instalado é pretendido at
 estão ligados por predefinição. Desliga o `sshd` (a pessoa da pen USB tem uma palavra-passe bem conhecida), os
 serviços de sistema do [[glossary#pipewire|PipeWire]] (correm por pessoa) e o serviço próprio do CUPS (arranca a partir
 do seu socket quando um programa o pede). Liga a firewall, o perfil de energia, a sincronização da versão, a
-verificação diária de atualizações, o `osyr-boot-ok`, a verificação da palavra-passe de fábrica, o
+verificação diária de atualizações, o `osyr-boot-ok`, o `osyr-boot-rearm` ([[updates#trial]]), a verificação da palavra-passe de fábrica, o
 [[glossary#zram|zram]], a vigilância de erros de disco (`osyr-diskwatch`), o localizador de wifi (`osyr-wififind`, [[everyday-tools#wififind]]), a guarda do modelo e os dois sockets proxy
 que arrancam os servidores de visão e de [[glossary#embedding|embeddings]] quando usados ([[model-server]]), o
 temporizador da limpeza das chaves das pastas pessoais e a fusão de contas ([[people-and-homes]]), o Avahi e o socket

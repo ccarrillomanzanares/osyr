@@ -2,7 +2,7 @@
 id: when-you-speak
 title: O que acontece quando mantém Super+Espaço premido e fala
 summary: Da tecla premida à resposta falada: a gravação, o Cohere Transcribe, o turno da conversa e a voz Piper.
-commit: 10f2e6eb
+commit: 84baa8c5
 ---
 
 Este percurso é o **premir para falar**: mantém **Super+Espaço** premido, fala, larga, e o assistente responde no ecrã e em voz alta. (O ditado, **Super+Ctrl+Espaço**, partilha

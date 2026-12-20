@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: 4fc51bf0
+commit: 84baa8c5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -40,7 +40,7 @@ root ; dans la conversation de l'assistant, la personne tape `/update`.
 | `osyr update undo` | annule la dernière mise à jour : une mise à jour du code s'il en existe une sauvegarde, sinon celle de l'image (`update_undo`) |
 | `osyr update code check\|apply\|rollback\|notify` | la mise à jour du code, par étapes |
 | `osyr update image check\|apply\|rollback\|status\|keep` | la mise à jour de l'image, par étapes ; `keep` garde une nouvelle version qui n'a pas été gardée à son premier démarrage |
-| `osyr update image confirm\|notice\|fallback\|accounts` | pas pour les personnes : lancées par des unités systemd et le bureau (ci-dessous) |
+| `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | pas pour les personnes : lancées par des unités systemd et le bureau (ci-dessous) |
 
 `apply` et `rollback` demandent d'abord : « y/N » dans un terminal. Appelées avec `--json` (comme le fait l'assistant), elles répondent
 `CONFIRM_REQUIRED` avec un court jeton, et la commande est relancée avec `--confirm TOKEN`. Le jeton est une empreinte de ce qui
@@ -204,12 +204,25 @@ quoi que ce soit se passe mal, le démarrage suivant est celui de l'ancien, sans
 démarrage d'un système installé. Lors d'un démarrage à l'essai, il écrit `slot=<this one>` dans [[glossary#grubenv|grubenv]], mais seulement après que `healthy` l'a
 dit : quelqu'un s'est connecté sur [[glossary#tty1|tty1]], sway répond sur sa prise et le service du modèle n'a pas échoué, les deux pendant 45 secondes
 d'affilée (`STABLE`), dans les 300 secondes (`HEALTH_WAIT`) qui suivent la connexion. Jusqu'à la connexion, il attend aussi longtemps qu'il le faut,
-parce qu'un disque sans chiffrement demande le mot de passe sur tty1. Atteindre la cible multi-utilisateur ne suffit pas : avec une pile
+parce qu'un disque sans chiffrement demande le mot de passe sur tty1 ; une déconnexion pendant la vérification le fait attendre de nouveau une connexion. Atteindre la cible multi-utilisateur ne suffit pas : avec une pile
 graphique cassée, elle est atteinte quand même, sur une console texte. Si le nouveau système n'est pas sain, confirm enregistre
 `unkept` avec la raison, prévient un administrateur à l'écran et laisse grubenv tel quel : le redémarrage suivant revient en arrière.
 
+**Un arrêt ordonné pendant la vérification.** Une personne peut éteindre l'ordinateur alors que la nouvelle version est encore en cours de vérification,
+et ce n'est pas une vérification ratée. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} ne fait rien quand il démarre, mais son `ExecStop`
+lance `osyr update image rearm` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#image_rearm}}) quand l'arrêt le stoppe. L'unité est ordonnée pour s'arrêter avant
+`osyr-boot-ok` et le service du modèle. Sous le verrou, `rearm` écrit de nouveau `try` (grubenv d'abord, puis l'enregistrement comme `pending`)
+seulement si tout ceci est vrai : l'enregistrement est celui de ce système, encore `waiting` et sans problème ; une tâche d'arrêt est en file
+(`shutting_down` : un redémarrage par `kexec` ne lit jamais `try`, donc ce n'en est pas un) ; confirm n'a laissé aucune marque d'échec
+(`FAILING`, `/run/osyr-image-failing`, écrite quand le bureau ou le modèle échoue après `FAIL_GRACE` secondes) et le modèle fonctionne ; et l'enregistrement compte
+moins de `MAX_STARTS` (3) démarrages (confirm ajoute un à `starts` à chaque démarrage). Une nouvelle version coûte donc au plus trois
+démarrages. Un blocage, un plantage ou une coupure de courant n'exécute jamais l'unité : `try` a été effacé par GRUB, et la version précédente démarre comme avant.
+Une vérification ratée, un keep et un rollback l'emportent sur un réarmement : confirm retire de nouveau `try` (`_disarm`) quand la vérification échoue, et
+un confirm d'un essai déjà raté n'en commence jamais un nouveau. Pendant la vérification, la personne reçoit une notification
+(`CHECKING`, une fois par démarrage), et une autre quand la version est gardée (`KEPT`).
+
 **L'enregistrement.** `/home/.osyr-image-trial` (`TRIAL`) est un petit fichier JSON que les deux emplacements voient. Il nomme l'emplacement à l'essai,
-le commit de son image et un état : `pending` (armé), `waiting` (le démarrage à l'essai attend la connexion) ou `unkept` (avec la
+le commit de son image, le nombre de démarrages (`starts`) et un état : `pending` (armé), `waiting` (le démarrage à l'essai attend la connexion) ou `unkept` (avec la
 raison). Chaque enregistrement a un identifiant aléatoire, et confirm n'écrit que tant que l'enregistrement est encore le sien (`still`). Quand l'ancien
 système revient après un essai raté, son confirm marque l'enregistrement `unkept` (`NO_START` ou `LATE`), et au démarrage
 du bureau `osyr update image notice` affiche une notification jusqu'à ce qu'elle soit fermée (`image_notice`).

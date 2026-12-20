@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: ab3c277e
+commit: 84baa8c5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -193,7 +193,7 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
   fitxer executable.
 - cog porta pedaços (`package/falken-browser-ext/cog/`, aplicats en ordre des de `external.mk`): `0001` deixa que el
   procés de la pàgina, dins del sandbox, llegeixi la carpeta de l'enllaç; `0002` i `0003` donen a la finestra el títol i
-  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0004` afegeix
+  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0005` escriu el fitxer petit que llegeix la barra de pestanyes i afegeix les tecles de pestanya ([[falken-apps#tabbar]]); `0004` afegeix
   `--client-certificate-helper`. Quan un lloc demana un certificat de client TLS, WebKit emet `authenticate` al procés
   propi de cog (el procés de la pàgina no hi intervé); el pedaç, mitjançant un ganxo d'emissió que cobreix totes les
   vistes i els elements emergents, pregunta a l'ajudant que li dona el navegador (el de la caixa de contrasenyes,
@@ -211,8 +211,8 @@ un segon pedaç de cog ({{file:package/falken-browser-ext/cog/0002-window-title-
 `<lloc> | <títol de la pàgina>`. El lloc és el servidor de l'adreça del propi motor, sempre primer (si és llarg, es talla
 per l'esquerra, de manera que se'n conserva el final), amb «(not secure)» al darrere si és http senzill; el títol de la
 pàgina es normalitza i es redueix a lletres, xifres i puntuació simple, i després es talla a 60 caràcters, de manera que
-una pàgina no pugui imitar el lloc ni el separador. Una vista sense adreça web diu «(no site)». Sway dibuixa la barra de
-títol i la de pestanyes; només una pàgina en pantalla completa del DOM les amaga. Enrere, endavant i recarrega són les
+una pàgina no pugui imitar el lloc ni el separador. Una vista sense adreça web diu «(no site)». La barra de pestanyes pròpia del navegador ([[falken-apps#tabbar]]) mostra aquest títol per a cada pestanya, i
+sway dibuixa la barra de títol; només una pàgina en pantalla completa del DOM les amaga. Enrere, endavant i recarrega són les
 tecles de cog mateix (Alt+Esquerra, Alt+Dreta, F5). El pedaç afegeix Ctrl+L, que inicia `osyr-web-prompt` amb l'id de la
 finestra i l'adreça del motor a l'entorn: l'etiqueta del prompt és el lloc («(not secure)» després de http), l'adreça
 sencera és el primer element del menú a l'entrada estàndard (mai en una línia d'ordres), i el que s'escriu s'obre a la
@@ -238,6 +238,67 @@ recarrega segueixen la vista que es mostra; una adreça oberta pel control remot
 emergents. Una vista que passa a mostrar-se rep un buffer llis fins que pinta; una pestanya la pàgina pròpia de la qual
 es tanca tanca els seus elements emergents i acaba. `tests/browser_cases.py` llegeix el pedaç; la comprovació de vm
 `browser-popup` executa un element emergent que parla amb qui l'ha obert.
+
+## La barra de pestanyes del navegador {#tabbar}
+
+El disseny en pestanyes de sway només podia mostrar títols de finestra, i no sabia distingir una finestra emergent d'inici de sessió d'una pàgina. Per això el navegador té una
+barra de pestanyes pròpia. El disseny i els motius són a `docs/BROWSER-PLAN.md`, secció 14. Té quatre parts.
+
+**Les finestres.** L'àrea de treball 2 mostra una finestra del navegador, la pestanya visible. Les altres pestanyes esperen al *scratchpad* de sway (un
+prestatge amagat per a finestres flotants). `show_command` a
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_command}} construeix l'única ordre de sway que mostra una pestanya
+i amaga l'anterior; la barra construeix la mateixa ordre a partir del mateix arbre, i una prova les compara. Sway ja no té cap
+regla per a les finestres `falken-browser.*`, perquè qualsevol programa pot donar aquest identificador d'aplicació a la seva finestra. Una finestra
+compta com a pestanya `t<N>` només quan l'id de procés que sway treu del socket de Wayland és el del motor que l'aplicació
+ha iniciat per a aquella pestanya, i és la mateixa aplicació qui mou la finestra del seu motor a l'àrea de treball 2.
+
+**La barra** ({{dir:package/falken-tabbar/}}, en C, compilada per {{file:package/falken-tabbar/falken-tabbar.mk}}) és una superfície *layer-shell* de Wayland: una franja
+que el compositor reserva a dalt de la pantalla, a la capa de sota perquè la finestra de la caixa de contrasenyes quedi per damunt, sense focus de teclat. Es dibuixa amb cairo i pango a la sortida de l'àrea de treball 2, només mentre aquesta àrea mostra una
+pestanya del navegador. La fila 1 té una pestanya per finestra, en l'ordre en què es van obrir: una rajola de color amb la primera lletra del
+lloc (o la seva icona), el lloc en negreta i el títol de la pàgina en cursiva. Paraules com «Popup», «not secure» i
+«not loaded» les dibuixa la barra en etiquetes de color; una pàgina no les pot dibuixar. La fila 2 és opcional i mostra l'adreça de la
+pàgina visible. Un clic esquerre mostra una pestanya, el botó del mig la tanca i el botó dret la fixa. `sway.c` llegeix
+l'arbre de sway, `strip.c` ordena les pestanyes, `text.c` talla i neteja cada text. Les seves paraules vénen de dos llocs: el títol de la finestra
+(pedaç `0002`) i un fitxer petit que el cog amb pedaços escriu per a la pestanya visible, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
+(pedaç `0005`: el pid del motor, si la vista és una pàgina o un element emergent, i l'adreça que ha confirmat). La barra
+llegeix tots dos com a bytes d'un desconegut: només ASCII imprimible, límits de mida, una consulta tallada a `?…`, i les lletres que s'assemblen a un
+parèntesi o a una barra eliminades (una sola llista, `lookalike.h`, compartida amb el codi del títol). Mai no obre ni executa el que llegeix.
+`/usr/lib/osyr/osyr-tabbar` l'inicia des de la configuració de sway dins l'aspecte de la persona i el manté en marxa; els seus errors van a
+`browser-bar.err` a la carpeta d'estat de Falken, que l'informe de problemes recull (`ERR_FILES` a
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+
+**Les tecles.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` a `9`) funciona amb la barra en marxa o sense.
+La configuració de sway ([[desktop]]) hi lliga Súper+Esquerra i Súper+Dreta (amb el focus normal com a
+alternativa), Súper+Maj+O mostra o amaga la fila 2 i Súper+Maj+P fixa la pestanya visible. Dins de la finestra del navegador, el
+pedaç `0005` afegeix Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+AvPàg, Ctrl+RePàg i Alt+1 a Alt+9 (la novena és l'última pestanya).
+
+**Pestanyes fixades, pestanyes no carregades, restaurar.** Les pestanyes de la persona es guarden a `strip.json` a la carpeta de dades del navegador
+(`~/.local/share/falken/browser/`, amagada de la caixa i de les pàgines). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} el llegeix i l'escriu
+com a fitxer d'un desconegut (límit de mida, un fitxer de forma incorrecta es deixa a part com a `strip.json.damaged-N`, cada espai es comprova
+per separat). Les pestanyes fixades van primer i conserven l'adreça que tenien en fixar-se. A l'inici d'una sessió cada espai
+torna **no carregat**: primer els fixats, després com a màxim `RESTORE_MAX` (30) més. Una pestanya no carregada no té procés
+i no fa servir memòria fins que la persona hi fa clic o hi va amb les tecles. El programa per a això és
+{{file:board/osyr/rootfs-overlay/usr/bin/falken-tabs}} (`list`, `pin`, `unpin`, `load`, `drop`, `sync`); és **només de la persona**.
+Es nega a executar-se amb les marques de l'assistent (`USER_ONLY`), i la guàrdia del shell rebutja qualsevol línia que nomeni
+`falken-tabs`, `falken-tabbar`, `browser_strip` o `browser_icon` ([[guards]]). La llista de pestanyes, les eines i les
+respostes de l'assistent no canvien: només veu les pestanyes obertes, i «la segona pestanya» les compta en l'ordre en què es van obrir.
+La franja conserva una consulta (una pàgina restaurada la necessita) però mai un fragment, només conserva les pestanyes fixades mentre l'historial
+està en pausa, i `history_clear` oblida les altres.
+
+**Icones dels llocs.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} obté `https://<lloc>/favicon.ico` d'un lloc que una pestanya
+ha confirmat, mai la barra. Un treballador que inicia `falken-tabs sync` ho obté sense cap galeta, només d'adreces públiques (el
+nom es resol una vegada i es fa servir aquella adreça), amb un límit de mida, de temps i de redireccions, i no fa res mentre hi ha
+un servidor intermediari configurat o l'historial està en pausa. La imatge es descodifica a `bubblewrap` sense xarxa (només ICO, PNG, GIF, JPEG o
+WebP) a exactament 4096 bytes de 32x32 píxels, i es guarda a la memòria cau de la carpeta de dades (com a màxim 500, tornades a obtenir al cap d'una
+setmana). La barra només dibuixa un fitxer d'exactament aquesta mida, i només quan l'origen que dibuixa és el de la pestanya.
+
+**Un arranjament a la pantalla.** {{dir:board/osyr/patches/wpebackend-fdo/}} conté un pedaç per a WPEBackend-fdo, la biblioteca que dona la pantalla al
+procés web del motor, aplicat des d'`external.mk`. Sense ell, un procés web reutilitzat després d'una navegació entre llocs
+quedava tallat de la pantalla i la pestanya no mostrava cap pàgina nova.
+
+Les proves: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (el sway de la imatge,
+sense pantalla, amb la barra), les proves en C a {{dir:package/falken-tabbar/src/}} i les comprovacions `[browser-bar]` i `[browser-tabs]`
+de la bateria `vm` ([[tests-and-bench]]).
 
 ## L'editor de diagrames {#drawio}
 

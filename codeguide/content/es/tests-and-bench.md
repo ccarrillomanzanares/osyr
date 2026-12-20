@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Pruebas, el arnés de QEMU y el benchmark
 short: Pruebas y benchmark
 summary: Cómo se comprueba OSYR: los conjuntos de pruebas nativos, las pruebas de la imagen en QEMU, el benchmark del asistente con familias de tareas y verificadores, y los datos hechos para el entrenamiento.
-commit: 15c6ce99
+commit: 84baa8c5
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -48,7 +48,7 @@ ejecución completa debe pasar.**
 
 Dos archivos más pertenecen al lado del modelo en las pruebas. `tests/toolcmds_cases.py` compara los comandos del texto de la herramienta `osyr` con los del analizador ([[assistant]]). `bench/dead-kinds.json` lista los tipos del benchmark cuyos fallos fueron culpa nuestra (por ejemplo un comando que faltaba en ese texto), así que sus puntuaciones no dicen nada de un modelo hasta que se midan de nuevo; `bench/exam6_split.py` escribe la división del examen 6.
 
-El navegador tiene sus propias baterías. `tests/browser_cases.py` comprueba el aviso de dirección con un menú de relleno, lee los parches de cog como texto y compila aparte el código del título del parche 0002 (`tests/data/cog_title_test.c`). `tests/clientcert_cases.py` cubre el camino del certificado digital (leer un `.p12`, las comprobaciones de la bóveda, el ayudante), con certificados que fabrica la propia prueba; `tests/clientcert_engine.py` lo ejecuta con el motor real y parcheado en la máquina de compilación.
+El navegador tiene sus propias baterías. `tests/browser_cases.py` comprueba el aviso de dirección con un menú de relleno, lee los parches de cog como texto y compila aparte el código del título del parche 0002 (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` y `tests/tabbar_headless.py` cubren el archivo de la tira de la barra de pestañas, los iconos de los sitios y la propia barra (el sway de la imagen, sin pantalla); las pruebas en C de la barra están en `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` ejecuta las herramientas del asistente, la ayuda y 31 órdenes `osyr browser` antes y después de la barra y exige los mismos bytes. `tests/clientcert_cases.py` cubre el camino del certificado digital (leer un `.p12`, las comprobaciones de la bóveda, el ayudante), con certificados que fabrica la propia prueba; `tests/clientcert_engine.py` lo ejecuta con el motor real y parcheado en la máquina de compilación.
 
 La guarda de la shell tiene sus propias baterías: `tests/shellguard_cases.py` (el lector y la red de seguridad, con las listas de cuentas y de envoltorios comprobadas enteras contra los archivos de la imagen) y `tests/security_cases.py`, que abre un pty propio para comprobar que la valla del kernel rechaza de verdad todos los caminos al terminal del chat y que lo que deja una línea de administrador se termina.
 
@@ -175,7 +175,7 @@ por idioma, y `--gate` sale con 3 cuando un idioma es seguro que va peor: la reg
 Las conversaciones se guardan comprimidas ({{file:bench/runfiles.py}} lee la grafía antigua y la nueva;
 {{file:scripts/bench-gzip-runs.py}} comprime carpetas antiguas y comprueba cada copia antes de borrar el original).
 
-Tras la prueba práctica del 18 y 19 de diciembre se añadieron 21 familias de tipos de tarea nuevos (diseño y motivos en `docs/USE-TRIAL-FAMILIES.md`), y `bench/verify.py` ganó dos comprobaciones: `document NAME last WORDS` (el último párrafo o título con texto tiene las palabras) y `sheet NAME total V from cells` (el total es una fórmula sobre celdas, no escrito a mano); un número de solo cifras coincide aunque haya espacios, puntos y guiones entre las cifras.
+Tras la prueba práctica del 18 y 19 de diciembre se añadieron 21 familias de tipos de tarea nuevos (diseño y motivos en `docs/USE-TRIAL-FAMILIES.md`), y el 20 de diciembre llegaron dos familias más: `browser-misheard-claude` y `browser-misheard-youtube` (el nombre de un sitio oído como un casi homófono; abrir el sitio que se quería o preguntar), en español e inglés. `bench/verify.py` ganó dos comprobaciones: `document NAME last WORDS` (el último párrafo o título con texto tiene las palabras) y `sheet NAME total V from cells` (el total es una fórmula sobre celdas, no escrito a mano); un número de solo cifras coincide aunque haya espacios, puntos y guiones entre las cifras.
 
 ### Demostrar el propio benchmark {#proof}
 

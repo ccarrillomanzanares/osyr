@@ -3,7 +3,7 @@ id: osyr-cli
 title: La commande osyr et ses réponses JSON
 short: La commande osyr
 summary: Une seule commande pour la personne et l'assistant : comment cli.py répartit vers chaque espace, la forme du résultat que renvoie chaque commande, l'aide pour le modèle, et la trace que laisse chaque exécution.
-commit: ab3c277e
+commit: 84baa8c5
 ---
 
 ## Pourquoi cette pièce existe {#why}

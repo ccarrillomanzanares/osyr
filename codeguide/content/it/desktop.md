@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: 9c10e340
+commit: 84baa8c5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -50,7 +50,7 @@ include l'aspetto, associa i tasti e avvia gli aiuti della sessione:
 
 - **Tasti.** Super+Invio apre un terminale; Super+C l'assistente; Super+D un lanciatore (`osyr-menu`); Super+O il
   browser; Super+V la cronologia degli appunti; Super+F1 l'aiuto; Stamp una schermata (Print Screen); Super+Spazio (tenuto premuto) parla con
-  l'assistente; Super+Ctrl+L blocca lo schermo; Super+Maiusc+E esce dalla sessione (`osyr-logout`, che chiede prima ed elenca
+  l'assistente; Super+Sinistra e Super+Destra cambiano la scheda del browser (e spostano il focus su qualsiasi altra finestra), Super+Maiusc+O mostra o nasconde la riga dell'indirizzo della barra delle schede e Super+Maiusc+P fissa la scheda in mostra ([[falken-apps#tabbar]]); Super+Ctrl+L blocca lo schermo; Super+Maiusc+E esce dalla sessione (`osyr-logout`, che chiede prima ed elenca
   le finestre aperte, [[login-and-session#logout]]); i tasti del volume e della luminosità chiamano `osyr audio` e `osyr ui`. I tasti
   marcati `--locked` funzionano anche sullo schermo bloccato: luminosità, volume e muto, rispondere o riagganciare una chiamata,
   fermare la registrazione di uno schermo o di una riunione, e la lettura ad alta voce dello schermo (che, lì, dice solo che lo schermo è

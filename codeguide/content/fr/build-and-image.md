@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: ab3c277e
+commit: 84baa8c5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -108,14 +108,15 @@ Buildroot lance {{file:board/osyr/post-build.sh}} une fois le dossier racine com
 5. **SQLite a FTS5.** Si la bibliothèque n'a pas `fts5vocab`, la construction s'arrête.
 6. **systemd a été construit avec ACL.** La vérification cherche ` +ACL ` dans la bibliothèque de systemd et la règle `uaccess` dans `73-seat-late.rules`. Sans elles, personne n'a le son, la caméra ni le GPU. Sinon la construction s'arrête.
 7. **Pas de copies périmées** d'un paquet reconstruit : il lance `scripts/per-package-stale.py` et s'arrête en cas d'échec.
-8. **Les dossiers de polices reçoivent la date du jour**, pour que le cache de polices de chaque personne soit relu après une mise à jour.
-9. **La version.** Il lit l'entrée la plus récente de `web/changelog.html` (par exemple `v0.60.0`). Si le commit porte une étiquette `v*` qui est un autre numéro, la construction s'arrête : il n'y a qu'une source de vérité. Il écrit la version, le commit, la date et si l'arbre était propre (`DIRTY=`) dans `/etc/osyr/build-info`, et met le nom et la version d'OSYR dans `os-release`. Le programme de mise à jour du code part de ce commit ([[updates]]).
-10. **Le jeton de diagnostic.** Si `local/diag.token` existe (il n'est pas dans git), il est installé ; sinon un fichier vide est créé et le script avertit que les rapports ne peuvent pas être envoyés.
-11. **Le son.** Des liens qui démarrent PipeWire (le serveur de son) avec la session de chaque personne, et l'ancien démon PulseAudio désactivé.
-12. **Services et sûreté.** Il active le service du modèle, le nettoyage des fichiers linger, `cron`, les services réseau et Bluetooth ; masque le socket d'impression (trouvé ouvert lors d'un test) ; fait pointer `/etc/resolv.conf` vers systemd-resolved ; écrit une règle de pare-feu pour que seul Avahi puisse émettre du mDNS ; met SSH en clés seulement et sans connexion root, au cas où il serait un jour activé (il est désactivé) ; et s'assure que `sudo` lit `/etc/sudoers.d`.
-13. **GRUB.** Il supprime le `grub.cfg` générique de Buildroot, qui brouillait la recherche du nôtre.
-14. **Les options du noyau.** Il copie les lignes `CONFIG_` du noyau construit vers `/usr/share/osyr/kernel.config`, pour qu'une mise à jour ou un retour en arrière puisse refuser un système dont le noyau ne peut pas ouvrir les dossiers personnels chiffrés ([[updates]]).
-15. **GRUB pour le disque interne.** Avec `grub-mkimage`, il construit un second GRUB, pour BIOS et pour UEFI, qui cherche `/osyr/grub/grub.cfg` au lieu du `/boot/grub/grub.cfg` de la clé USB. Ils se retrouvent dans `/usr/lib/osyr/boot`, et `osyr-install` les copie sur le disque. Avec une clé et un disque installé branchés ensemble, chacun démarre son propre système. Voir [[boot-and-slots]] et [[install-and-first-start]].
+8. **`/home` ne contient que `osyr`.** Le `/home` de la cible ne peut contenir que le dossier de la personne de la clé USB. Tout le reste est un reste (un programme de test a un jour écrit un dossier perdu là et il s'est retrouvé dans une image), et la construction s'arrête en le nommant. La vérification ne fait que regarder ; elle ne supprime rien (`tests/buildchecks_cases.py`).
+9. **Les dossiers de polices reçoivent la date du jour**, pour que le cache de polices de chaque personne soit relu après une mise à jour.
+10. **La version.** Il lit l'entrée la plus récente de `web/changelog.html` (par exemple `v0.60.0`). Si le commit porte une étiquette `v*` qui est un autre numéro, la construction s'arrête : il n'y a qu'une source de vérité. Il écrit la version, le commit, la date et si l'arbre était propre (`DIRTY=`) dans `/etc/osyr/build-info`, et met le nom et la version d'OSYR dans `os-release`. Le programme de mise à jour du code part de ce commit ([[updates]]).
+11. **Le jeton de diagnostic.** Si `local/diag.token` existe (il n'est pas dans git), il est installé ; sinon un fichier vide est créé et le script avertit que les rapports ne peuvent pas être envoyés.
+12. **Le son.** Des liens qui démarrent PipeWire (le serveur de son) avec la session de chaque personne, et l'ancien démon PulseAudio désactivé.
+13. **Services et sûreté.** Il active le service du modèle, le nettoyage des fichiers linger, `cron`, les services réseau et Bluetooth ; masque le socket d'impression (trouvé ouvert lors d'un test) ; fait pointer `/etc/resolv.conf` vers systemd-resolved ; écrit une règle de pare-feu pour que seul Avahi puisse émettre du mDNS ; met SSH en clés seulement et sans connexion root, au cas où il serait un jour activé (il est désactivé) ; et s'assure que `sudo` lit `/etc/sudoers.d`.
+14. **GRUB.** Il supprime le `grub.cfg` générique de Buildroot, qui brouillait la recherche du nôtre.
+15. **Les options du noyau.** Il copie les lignes `CONFIG_` du noyau construit vers `/usr/share/osyr/kernel.config`, pour qu'une mise à jour ou un retour en arrière puisse refuser un système dont le noyau ne peut pas ouvrir les dossiers personnels chiffrés ([[updates]]).
+16. **GRUB pour le disque interne.** Avec `grub-mkimage`, il construit un second GRUB, pour BIOS et pour UEFI, qui cherche `/osyr/grub/grub.cfg` au lieu du `/boot/grub/grub.cfg` de la clé USB. Ils se retrouvent dans `/usr/lib/osyr/boot`, et `osyr-install` les copie sur le disque. Avec une clé et un disque installé branchés ensemble, chacun démarre son propre système. Voir [[boot-and-slots]] et [[install-and-first-start]].
 
 ## Les modèles téléchargés à la construction {#models}
 

@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Was passiert, wenn während eines Updates der Strom ausfällt
 summary: Warum ein Abbruch zu jedem Zeitpunkt eines Updates einen Computer hinterlässt, der startet: was wo geschrieben wurde und was der nächste Start tut.
-commit: ab783f1a
+commit: 84baa8c5
 ---
 
 Der Akku eines Laptops kann leer werden, oder jemand kann den Stecker ziehen, in jeder Sekunde eines Image-Updates. Dieser Ablauf geht
@@ -74,7 +74,7 @@ was der nächste Start tut. Die fett gesetzten Namen sind die Programme, die han
 9. **Der Probestart: Warten auf die Anmeldung und den Desktop.** `image_confirm` schreibt den Eintrag `waiting`.
    *Stromausfall vor der Anmeldung oder bevor der Desktop 45 Sekunden gelaufen ist:* Der nächste Start ist das alte System
    (`grubenv` sagt noch `slot=<old>`), und sein confirm markiert den Eintrag als `unkept` mit „the computer was restarted before
-   the new version could be checked“ (der Computer wurde neu gestartet, bevor die neue Version geprüft werden konnte) (`LATE`).
+   the new version could be checked“ (der Computer wurde neu gestartet, bevor die neue Version geprüft werden konnte) (`LATE`; nach mehreren Starts „restarted N times“). Ein *geordnetes Herunterfahren hier* ist etwas anderes: **osyr-boot-rearm.service** führt beim Herunterfahren `osyr update image rearm` aus und stellt `try` wieder scharf (insgesamt höchstens 3 Starts), außer die Prüfung war schon gescheitert, sodass der nächste Start wieder die neue Version ist ([[updates#trial]]). Ein Stromausfall führt es nie aus.
 10. **Behalten.** Ist das neue System gesund, schreibt confirm `slot=<new>` in `grubenv` (an Ort und Stelle, mit `fsync`),
     dann `SLOT=` in `/etc/osyr/install.conf`, dann entfernt es den Eintrag. *Abbruch nach dem Schreiben von `grubenv`:* Das neue System
     ist das gute. Bleibt der Eintrag übrig, sieht `settled_trial`, dass `grubenv` dieses System bereits startet, und

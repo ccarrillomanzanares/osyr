@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: O que acontece quando chega uma atualização
 summary: A verificação diária, o aviso, a assinatura e a cópia para a outra ranhura, o arranque de teste e manter a versão nova ou voltar atrás.
-commit: 76d6fee2
+commit: 84baa8c5
 ---
 
 Este percurso segue uma **imagem de sistema** nova (não apenas código novo) num OSYR instalado num disco, desde o dia em que o
@@ -70,6 +70,14 @@ peças são explicadas em [[updates]]; o que acontece se a energia faltar a meio
     num arranque de teste reinicia sozinho ao fim de 10 segundos (`osyr update image fallback`). O confirm do próprio sistema antigo marca então o teste
     como `unkept`, e no arranque do ambiente de trabalho o `osyr update image notice` diz "The new OSYR version was not kept" (A versão nova do OSYR não foi mantida), com a maneira de
     tentar de novo (`osyr update image keep`).
+
+:::note
+Uma pessoa que desliga o computador de forma ordenada enquanto a versão nova está a ser verificada não perde o teste.
+Quando o sistema pára, o **osyr-boot-rearm.service** executa `osyr update image rearm`, que arma `try` de novo se até
+agora nada tinha falhado e se foram usados menos de três arranques; o arranque seguinte volta a ser a versão nova. Um corte de energia ou um
+bloqueio não o executa, por isso esses casos acabam como diz o passo 16. Veja [[updates#trial]]. Enquanto a verificação corre, um aviso no ambiente de trabalho di-lo,
+e outro avisa quando a versão é mantida.
+:::
 
 :::why
 Tudo antes do passo 9 pode falhar sem fazer mal: o sistema em execução nunca é escrito. Tudo o que vem depois

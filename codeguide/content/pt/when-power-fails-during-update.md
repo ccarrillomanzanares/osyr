@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: O que acontece quando a energia falta durante uma atualização
 summary: Porque é que um corte em qualquer momento de uma atualização deixa um computador que arranca: o que foi escrito onde, e o que faz o arranque seguinte.
-commit: ab783f1a
+commit: 84baa8c5
 ---
 
 A bateria de um portátil pode acabar, ou alguém pode puxar a ficha, em qualquer segundo de uma atualização de imagem. Este percurso
@@ -74,7 +74,9 @@ o que faz o arranque seguinte. Os nomes a negrito são os programas que atuam. A
 9. **O teste: à espera do início de sessão e do ambiente de trabalho.** O `image_confirm` escreve o registo `waiting`.
    *Corte de energia antes do início de sessão, ou antes de o ambiente de trabalho estar ativo durante 45 segundos:* o arranque seguinte é o sistema antigo
    (o `grubenv` ainda diz `slot=<old>`), e o seu confirm marca o registo `unkept` com "the computer was restarted before
-   the new version could be checked" (o computador foi reiniciado antes de a versão nova poder ser verificada) (`LATE`).
+   the new version could be checked" (o computador foi reiniciado antes de a versão nova poder ser verificada) (`LATE`; depois de vários arranques, "restarted N times" (reiniciado N vezes)). *Um desligar ordenado aqui* é diferente:
+   o **osyr-boot-rearm.service** executa `osyr update image rearm` enquanto o sistema pára e arma `try` de novo (no máximo 3 arranques ao todo),
+   a menos que a verificação já estivesse a falhar, de modo que o arranque seguinte volta a ser a versão nova ([[updates#trial]]). Um corte de energia nunca o executa.
 10. **Mantê-la.** Quando o sistema novo está saudável, o confirm escreve `slot=<new>` no `grubenv` (no próprio sítio, com `fsync`),
     depois `SLOT=` em `/etc/osyr/install.conf`, e depois remove o registo. *Corte depois da escrita do `grubenv`:* o sistema novo
     é o bom. Se o registo fica para trás, o `settled_trial` vê que o `grubenv` já arranca este sistema e

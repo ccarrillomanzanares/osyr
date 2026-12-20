@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: 15c6ce99
+commit: 84baa8c5
 ---
 
 ## Porque existe esta peça {#why}
@@ -48,7 +48,7 @@ execução completa tem de passar.**
 
 Mais dois ficheiros pertencem ao lado do modelo nos testes. `tests/toolcmds_cases.py` compara os comandos do texto da ferramenta `osyr` com os do analisador ([[assistant]]). `bench/dead-kinds.json` lista os tipos do benchmark cujas falhas foram culpa nossa (por exemplo um comando que faltava nesse texto), por isso as suas pontuações nada dizem sobre um modelo até serem medidas de novo; `bench/exam6_split.py` escreve a divisão do exame 6.
 
-O navegador tem baterias próprias. `tests/browser_cases.py` verifica o prompt de endereço com um menu de substituição, lê os patches do cog como texto, e compila à parte o código do título do patch 0002 (`tests/data/cog_title_test.c`). `tests/clientcert_cases.py` cobre o caminho do certificado digital (ler um `.p12`, as verificações do cofre, o auxiliar), com certificados feitos pelo próprio teste; `tests/clientcert_engine.py` corre-o através do motor real, com patch, na máquina de compilação.
+O navegador tem baterias próprias. `tests/browser_cases.py` verifica o prompt de endereço com um menu de substituição, lê os patches do cog como texto, e compila à parte o código do título do patch 0002 (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` e `tests/tabbar_headless.py` cobrem o ficheiro da faixa de separadores, os ícones dos sites e a própria barra (o sway da imagem, sem ecrã); os testes em C da barra estão em `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` corre as ferramentas do assistente, a ajuda e 31 comandos `osyr browser` antes e depois da barra e exige os mesmos bytes. `tests/clientcert_cases.py` cobre o caminho do certificado digital (ler um `.p12`, as verificações do cofre, o auxiliar), com certificados feitos pelo próprio teste; `tests/clientcert_engine.py` corre-o através do motor real, com patch, na máquina de compilação.
 
 A guarda da shell tem as suas próprias baterias: `tests/shellguard_cases.py` (o leitor e a rede de segurança, com as listas de contas e de envoltórios verificadas inteiras contra os ficheiros da imagem) e `tests/security_cases.py`, que abre um pty próprio para verificar que a vedação do kernel recusa mesmo todos os caminhos para o terminal do chat e que o que uma linha de administrador deixa é terminado.
 
@@ -175,7 +175,7 @@ a língua, e `--gate` termina com 3 quando uma língua é pior com certeza: a re
 As conversas são guardadas comprimidas ({{file:bench/runfiles.py}} lê a grafia antiga e a nova;
 {{file:scripts/bench-gzip-runs.py}} comprime as pastas antigas e verifica cada cópia antes de apagar o original).
 
-Depois do teste prático de 18 e 19 de dezembro foram acrescentadas 21 famílias de novos tipos de tarefa (desenho e razões em `docs/USE-TRIAL-FAMILIES.md`), e o `bench/verify.py` ganhou duas verificações: `document NAME last WORDS` (o último parágrafo ou título com texto tem as palavras) e `sheet NAME total V from cells` (o total é uma fórmula sobre células, não escrito à mão); um número só de algarismos coincide mesmo com espaços, pontos e traços entre os algarismos.
+Depois do teste prático de 18 e 19 de dezembro foram acrescentadas 21 famílias de novos tipos de tarefa (desenho e razões em `docs/USE-TRIAL-FAMILIES.md`), e a 20 de dezembro vieram mais duas famílias: `browser-misheard-claude` e `browser-misheard-youtube` (o nome de um site ouvido como uma palavra quase igual; abrir o site pretendido ou perguntar), em espanhol e inglês. O `bench/verify.py` ganhou duas verificações: `document NAME last WORDS` (o último parágrafo ou título com texto tem as palavras) e `sheet NAME total V from cells` (o total é uma fórmula sobre células, não escrito à mão); um número só de algarismos coincide mesmo com espaços, pontos e traços entre os algarismos.
 
 ### Provar o próprio benchmark {#proof}
 

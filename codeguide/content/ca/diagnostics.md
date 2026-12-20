@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: f8652f8b
+commit: 84baa8c5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -186,7 +186,9 @@ L'autoprova no ho pot comprovar tot: si s'ha sentit un pip, si un llapis USB es 
 de bloqueig funciona. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} és una prova guiada per a una màquina real. Fa sol tot el que pot i
 només pregunta a la persona el que necessita ulls o orelles. La llista és `TESTS`: `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (executa les proves de `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` i `dictation`; també es comprova un recordatori.
+`battery`, `usb`, `lock` i `dictation`; també es comprova un recordatori. La prova `web` també comprova que les
+finestres del navegador són una de visible a l'àrea de treball 2 i les altres al *scratchpad*, i que una pàgina que va a un altre lloc, torna enrere i
+hi torna a anar continua mostrant cada pàgina (`web-cross-site`; [[falken-apps#tabbar]]).
 
 Cada prova crida `record` amb `ok`, `warn`, `fail` o `skip`. Una pregunta la fa `ask`, que torna «ningú
 allà» amb `--auto` o quan no hi ha terminal, i llavors la prova s'omet, mai falla. Al final el

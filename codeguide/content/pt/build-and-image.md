@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: ab3c277e
+commit: 84baa8c5
 ---
 
 ## Porque existe esta peça {#why}
@@ -182,26 +182,29 @@ cada uma apanhou uma imagem real construída mal. Mais ou menos pela ordem do sc
 6. **O systemd foi construído com ACL.** A verificação procura ` +ACL ` na biblioteca do systemd e a regra `uaccess`
    em `73-seat-late.rules`. Sem elas ninguém tem som, câmara nem GPU. Caso contrário, a construção pára.
 7. **Sem cópias antigas** de nenhum pacote reconstruído: executa `scripts/per-package-stale.py` e pára se falhar.
-8. **As pastas de tipos de letra ficam com a data de agora**, para que a cache de tipos de letra de cada pessoa seja
+8. **/home só tem `osyr`.** O `/home` do alvo só pode conter a pasta da pessoa da pen USB. Qualquer outra coisa é um
+   resto (um programa de teste escreveu uma vez uma pasta perdida ali e foi parar a uma imagem), e a construção pára
+   indicando-a. A verificação só olha; não apaga nada (`tests/buildchecks_cases.py`).
+9. **As pastas de tipos de letra ficam com a data de agora**, para que a cache de tipos de letra de cada pessoa seja
    lida de novo depois de uma atualização.
-9. **A versão.** Lê a entrada mais recente de `web/changelog.html` (por exemplo `v0.60.0`). Se o commit tiver uma
+10. **A versão.** Lê a entrada mais recente de `web/changelog.html` (por exemplo `v0.60.0`). Se o commit tiver uma
    etiqueta `v*` com um número diferente, a construção pára: há uma única fonte de verdade. Escreve a versão, o commit,
    a data e se a árvore estava limpa (`DIRTY=`) em `/etc/osyr/build-info`, e põe o nome e a versão do OSYR no
    `os-release`. O atualizador de código parte desse commit ([[updates]]).
-10. **O token de diagnóstico.** Se `local/diag.token` existir (não está no git) é instalado; se não, é criado um
+11. **O token de diagnóstico.** Se `local/diag.token` existir (não está no git) é instalado; se não, é criado um
     ficheiro vazio e o script avisa que os relatórios não podem ser enviados.
-11. **Som.** Ligações que arrancam o PipeWire (o servidor de som) com a sessão de cada pessoa, e o antigo daemon
+12. **Som.** Ligações que arrancam o PipeWire (o servidor de som) com a sessão de cada pessoa, e o antigo daemon
     PulseAudio desligado.
-12. **Serviços e segurança.** Ativa o serviço do modelo, a limpeza dos ficheiros linger, o `cron`, e os serviços de
+13. **Serviços e segurança.** Ativa o serviço do modelo, a limpeza dos ficheiros linger, o `cron`, e os serviços de
     rede e de Bluetooth; mascara o socket de impressão (encontrado aberto num teste); faz `/etc/resolv.conf` apontar
     para o systemd-resolved; escreve uma regra de firewall para que só o Avahi possa enviar mDNS; torna o SSH só por
     chaves e sem início de sessão de root, caso alguma vez seja ligado (está desligado); e garante que o `sudo` lê
     `/etc/sudoers.d`.
-13. **GRUB.** Apaga o `grub.cfg` genérico do Buildroot, que confundia a procura do nosso.
-14. **As opções do kernel.** Copia as linhas `CONFIG_` do kernel construído para `/usr/share/osyr/kernel.config`, para
+14. **GRUB.** Apaga o `grub.cfg` genérico do Buildroot, que confundia a procura do nosso.
+15. **As opções do kernel.** Copia as linhas `CONFIG_` do kernel construído para `/usr/share/osyr/kernel.config`, para
     que uma atualização ou reversão possa recusar um sistema cujo kernel não consegue abrir as pastas pessoais
     cifradas ([[updates]]).
-15. **GRUB para o disco interno.** Com `grub-mkimage` constrói um segundo GRUB, para BIOS e para UEFI, que procura
+16. **GRUB para o disco interno.** Com `grub-mkimage` constrói um segundo GRUB, para BIOS e para UEFI, que procura
     `/osyr/grub/grub.cfg` em vez de `/boot/grub/grub.cfg` da pen USB. Ficam em `/usr/lib/osyr/boot`, e o
     `osyr-install` copia-os para o disco. Com uma pen e um disco instalado ligados, cada um arranca o seu próprio
     sistema. Veja [[boot-and-slots]] e [[install-and-first-start]].

@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: f8652f8b
+commit: 84baa8c5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -186,7 +186,7 @@ Der Selbsttest kann nicht alles prüfen: ob ein Piepton gehört wurde, ob ein US
 bildschirm funktioniert. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} ist ein geführter Test für eine echte Maschine. Er macht von selbst alles, was er kann, und
 fragt die Person nur, was Augen oder Ohren braucht. Die Liste ist `TESTS`: `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (er führt die Tests von `sys.py` aus), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` und `dictation`; eine Erinnerung wird auch geprüft.
+`battery`, `usb`, `lock` und `dictation`; eine Erinnerung wird auch geprüft. Der Test `web` prüft außerdem, dass von den Fenstern des Browsers eines auf Arbeitsbereich 2 zu sehen ist und die anderen im Scratchpad liegen, und dass eine Seite, die zu einer anderen Site geht, zurück und wieder hin, jede Seite noch zeigt (`web-cross-site`; [[falken-apps#tabbar]]).
 
 Jeder Test ruft `record` mit `ok`, `warn`, `fail` oder `skip` auf. Eine Frage stellt `ask`, das unter `--auto` oder ohne Terminal „niemand
 da“ zurückgibt, und dann wird der Test übersprungen, nie als durchgefallen gewertet. Am Ende geht das

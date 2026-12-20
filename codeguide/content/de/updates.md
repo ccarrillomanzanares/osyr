@@ -3,7 +3,7 @@ id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
 summary: Wie eine neue Version auf einen Computer kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
-commit: 4fc51bf0
+commit: 84baa8c5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -40,7 +40,7 @@ root; im Chat des Assistenten tippt die Person `/update`.
 | `osyr update undo` | macht das letzte Update rückgängig: ein Code-Update, wenn es dafür eine Sicherung gibt, sonst das Image-Update (`update_undo`) |
 | `osyr update code check\|apply\|rollback\|notify` | das Code-Update, in Schritten |
 | `osyr update image check\|apply\|rollback\|status\|keep` | das Image-Update, in Schritten; `keep` behält eine neue Version, die bei ihrem ersten Start nicht behalten wurde |
-| `osyr update image confirm\|notice\|fallback\|accounts` | nicht für Personen: von systemd-Einheiten und vom Desktop ausgeführt (unten) |
+| `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | nicht für Personen: von systemd-Einheiten und vom Desktop ausgeführt (unten) |
 
 `apply` und `rollback` fragen zuerst: „y/N“ in einem Terminal. Mit `--json` aufgerufen (wie es der Assistent tut) antworten sie
 `CONFIRM_REQUIRED` mit einem kurzen Token, und der Befehl wird mit `--confirm TOKEN` erneut ausgeführt. Das Token ist ein Hash dessen, was
@@ -202,12 +202,14 @@ etwas schief, ist der nächste Start das alte, ohne dass jemand etwas tun muss.
 Start eines installierten Systems aus. Bei einem Probestart schreibt es `slot=<dieses>` in [[glossary#grubenv|grubenv]], aber erst, nachdem `healthy` das
 bestätigt: Jemand hat sich auf [[glossary#tty1|tty1]] angemeldet, sway antwortet an seinem Socket und der Modelldienst ist nicht ausgefallen, beides 45 Sekunden
 am Stück (`STABLE`), innerhalb von 300 Sekunden (`HEALTH_WAIT`) nach der Anmeldung. Bis zur Anmeldung wartet es, so lange es dauert,
-denn ein Datenträger ohne Verschlüsselung fragt am tty1 nach dem Passwort. Das Erreichen des Multi-User-Ziels genügt nicht: Bei einem
+denn ein Datenträger ohne Verschlüsselung fragt am tty1 nach dem Passwort; eine Abmeldung während der Prüfung lässt es wieder auf eine Anmeldung warten. Das Erreichen des Multi-User-Ziels genügt nicht: Bei einem
 defekten Grafikstack wird es trotzdem erreicht, an einer Textkonsole. Ist das neue System nicht gesund, vermerkt confirm
 `unkept` mit dem Grund, informiert einen Administrator auf dem Bildschirm und lässt grubenv, wie es ist: Der nächste Neustart geht zurück.
 
+**Ein geordnetes Herunterfahren während der Prüfung.** Eine Person kann den Computer herunterfahren, während die neue Version noch geprüft wird, und das ist keine gescheiterte Prüfung. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} tut nichts, wenn sie startet, aber ihr `ExecStop` führt `osyr update image rearm` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#image_rearm}}) aus, während das Herunterfahren sie stoppt. Die Einheit ist so geordnet, dass sie vor `osyr-boot-ok` und dem Modelldienst stoppt. Unter der Sperre schreibt `rearm` wieder `try` (zuerst grubenv, dann den Eintrag als `pending`), aber nur, wenn alles Folgende gilt: Der Eintrag gehört zu diesem System, ist noch `waiting` und ohne Problem; ein Shutdown-Job ist eingereiht (`shutting_down`: ein Neustart über `kexec` liest `try` nie, also ist er keiner); confirm hat keine Fehlermarke hinterlassen (`FAILING`, `/run/osyr-image-failing`, geschrieben, solange der Desktop oder das Modell nach `FAIL_GRACE` Sekunden ausfällt) und das Modell läuft; und der Eintrag zählt weniger als `MAX_STARTS` (3) Starts (confirm addiert bei jedem Start eins zu `starts`). Eine neue Version kostet also höchstens drei Starts. Ein Hängenbleiben, ein Absturz oder ein Stromausfall führt die Einheit nie aus: `try` wurde von GRUB gelöscht, und die vorherige Version startet wie bisher. Eine gescheiterte Prüfung, ein Behalten und ein Rollback gehen vor einem erneuten Scharfstellen: confirm nimmt `try` wieder weg (`_disarm`), wenn die Prüfung scheitert, und ein confirm eines schon gescheiterten Probestarts beginnt nie einen neuen. Während die Prüfung läuft, bekommt die Person eine Meldung (`CHECKING`, einmal pro Start), und eine weitere, wenn die Version behalten wird (`KEPT`).
+
 **Der Eintrag.** `/home/.osyr-image-trial` (`TRIAL`) ist eine kleine JSON-Datei, die beide Slots sehen. Sie nennt den Slot im Probestart,
-seinen Image-Commit und einen Zustand: `pending` (scharf gestellt), `waiting` (der Probestart wartet auf die Anmeldung) oder `unkept` (mit dem
+seinen Image-Commit, die Zahl der `starts` und einen Zustand: `pending` (scharf gestellt), `waiting` (der Probestart wartet auf die Anmeldung) oder `unkept` (mit dem
 Grund). Jeder Eintrag hat eine zufällige ID, und confirm schreibt nur, solange der Eintrag noch der eigene ist (`still`). Kommt das alte
 System nach einem gescheiterten Probestart zurück, markiert sein confirm den Eintrag als `unkept` (`NO_START` oder `LATE`), und beim Start des
 Desktops zeigt `osyr update image notice` eine Meldung, bis sie geschlossen wird (`image_notice`).

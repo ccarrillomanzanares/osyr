@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Was passiert, wenn man auf dem Anmeldebildschirm sein Passwort tippt
 summary: Schritt für Schritt von der Liste der Namen bis zum Desktop: osyr-getty, greetd, der in einem Terminal gezeichnete Bildschirm, die PAM-Prüfungen, der Schlüssel des Homes auf dem Weg zum Kernel und osyr-session, das sway startet.
-commit: 76d6fee2
+commit: 84baa8c5
 ---
 
 Dieser Ablauf ist die alltägliche Anmeldung auf einem **installierten** OSYR: Der Computer ist gestartet, das verschlüsselte `/home`-Volume
@@ -96,7 +96,7 @@ greetd gibt das Passwort an [[glossary#pam|PAM]] weiter, die Linux-Bibliothek, d
     das auf tty1 `osyr-session` erneut startet, diesmal für den Desktop. Es liest die Sprache, aktualisiert die Shell-
     Dateien (`osyr-skel-sync`), kopiert das Aussehen im Hintergrund auf den Anmeldebildschirm (`osyr-login-sync`), wartet auf die
     Grafikkarte, wählt einen Renderer und startet **sway** mit {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
-16. [[glossary#sway|sway]] startet die Leiste, die Benachrichtigungen und den Zwischenablage-Beobachter und öffnet `osyr-console` auf dem ersten Arbeitsbereich:
+16. [[glossary#sway|sway]] startet die Leiste, die Benachrichtigungen, den Zwischenablage-Beobachter und die Tab-Leiste des Browsers (`osyr-tabbar`, [[falken-apps#tabbar]]) und öffnet `osyr-console` auf dem ersten Arbeitsbereich:
     die Fragen des ersten Starts, wenn es die erste Anmeldung ist, dann den Assistenten ([[desktop]], [[assistant]]).
 
 ## Beim Abmelden {#logout}

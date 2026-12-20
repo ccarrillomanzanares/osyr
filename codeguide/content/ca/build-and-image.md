@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: ab3c277e
+commit: 84baa8c5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -173,25 +173,28 @@ cadascuna va enxampar una imatge real feta malament. Aproximadament en l'ordre d
 6. **systemd s'ha compilat amb ACL.** La comprovació busca ` +ACL ` a la biblioteca de systemd i la regla `uaccess` a
    `73-seat-late.rules`. Sense elles ningú té so, càmera ni GPU. En cas contrari la compilació s'atura.
 7. **Cap còpia vella** de cap paquet recompilat: executa `scripts/per-package-stale.py` i s'atura si falla.
-8. **Les carpetes de tipus de lletra es daten ara**, perquè la memòria cau de tipus de lletra de cada persona es
+8. **/home només té `osyr`.** El `/home` de l'objectiu només pot contenir la carpeta de la persona del llapis USB. Tot el
+   que hi hagi a més és una deixalla (una vegada un programa de prova hi va escriure una carpeta perduda i va anar a parar a
+   una imatge), i la compilació s'atura i la nomena. La comprovació només mira; no esborra res (`tests/buildchecks_cases.py`).
+9. **Les carpetes de tipus de lletra es daten ara**, perquè la memòria cau de tipus de lletra de cada persona es
    torni a llegir després d'una actualització.
-9. **La versió.** Llegeix l'entrada més nova de `web/changelog.html` (per exemple `v0.60.0`). Si el commit porta una
+10. **La versió.** Llegeix l'entrada més nova de `web/changelog.html` (per exemple `v0.60.0`). Si el commit porta una
    etiqueta `v*` amb un altre número, la compilació s'atura: hi ha una sola font de veritat. Escriu la versió,
    el commit, la data i si l'arbre era net (`DIRTY=`) a `/etc/osyr/build-info`, i posa el nom i la versió d'OSYR a
    `os-release`. L'actualitzador de codi parteix d'aquest commit ([[updates]]).
-10. **El testimoni de diagnòstic.** Si existeix `local/diag.token` (no és a git) s'instal·la; si no, es fa un fitxer
+11. **El testimoni de diagnòstic.** Si existeix `local/diag.token` (no és a git) s'instal·la; si no, es fa un fitxer
     buit i l'script avisa que no es poden pujar informes.
-11. **So.** Enllaços que arrenquen PipeWire (el servidor de so) amb la sessió de cada persona, i el dimoni antic de
+12. **So.** Enllaços que arrenquen PipeWire (el servidor de so) amb la sessió de cada persona, i el dimoni antic de
     PulseAudio desactivat.
-12. **Serveis i seguretat.** Activa el servei del model, la neteja dels fitxers de *linger*, `cron`, els serveis de xarxa i
+13. **Serveis i seguretat.** Activa el servei del model, la neteja dels fitxers de *linger*, `cron`, els serveis de xarxa i
     Bluetooth; emmascara el sòcol d'impressió (trobat obert en una prova); fa que `/etc/resolv.conf` apunti a
     systemd-resolved; escriu una regla de tallafocs perquè només Avahi pugui enviar mDNS; fa SSH només amb claus i sense
     inici de sessió de root, per si mai s'activés (està desactivat); i s'assegura que `sudo` llegeixi `/etc/sudoers.d`.
-13. **GRUB.** Esborra el `grub.cfg` genèric de Buildroot, que confonia la cerca del nostre.
-14. **Les opcions del kernel.** Copia les línies `CONFIG_` del kernel compilat a `/usr/share/osyr/kernel.config`, de
+14. **GRUB.** Esborra el `grub.cfg` genèric de Buildroot, que confonia la cerca del nostre.
+15. **Les opcions del kernel.** Copia les línies `CONFIG_` del kernel compilat a `/usr/share/osyr/kernel.config`, de
     manera que una actualització o una tornada enrere pugui rebutjar un sistema el kernel del qual no pot obrir les
     carpetes personals xifrades ([[updates]]).
-15. **GRUB per al disc intern.** Amb `grub-mkimage` construeix un segon GRUB, per a BIOS i per a UEFI, que busca
+16. **GRUB per al disc intern.** Amb `grub-mkimage` construeix un segon GRUB, per a BIOS i per a UEFI, que busca
     `/osyr/grub/grub.cfg` en lloc del `/boot/grub/grub.cfg` del llapis USB. Acaben a `/usr/lib/osyr/boot`, i
     `osyr-install` els copia al disc. Amb un llapis i un disc instal·lat connectats alhora, cadascun arrenca el seu
     propi sistema. Vegeu [[boot-and-slots]] i [[install-and-first-start]].

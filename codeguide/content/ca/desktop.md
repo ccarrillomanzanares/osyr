@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 9c10e340
+commit: 84baa8c5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -50,7 +50,8 @@ inclou l'aspecte, enllaça les tecles i arrenca els ajudants de la sessió:
 
 - **Tecles.** Súper+Intro obre un terminal; Súper+C l'assistent; Súper+D un llançador (`osyr-menu`); Súper+O el
   navegador; Súper+V l'historial del porta-retalls; Súper+F1 l'ajuda; Impr Pant una captura; Súper+Espai (mantinguda) parla amb
-  l'assistent; Súper+Ctrl+L bloqueja la pantalla; Súper+Maj+E tanca la sessió (`osyr-logout`, que pregunta primer i llista
+  l'assistent; Súper+Esquerra i Súper+Dreta canvien la pestanya del navegador (i mouen el focus a qualsevol altra finestra), Súper+Maj+O mostra
+  o amaga la línia d'adreça de la barra de pestanyes i Súper+Maj+P fixa la pestanya visible ([[falken-apps#tabbar]]); Súper+Ctrl+L bloqueja la pantalla; Súper+Maj+E tanca la sessió (`osyr-logout`, que pregunta primer i llista
   les finestres obertes, [[login-and-session#logout]]); les tecles de volum i de brillantor criden `osyr audio` i `osyr ui`. Les tecles
   marcades amb `--locked` també funcionen a la pantalla bloquejada: brillantor, volum i silenci, respondre o penjar una trucada,
   aturar una gravació de pantalla o de reunió, i llegir la pantalla en veu alta (que, allà, només diu que la pantalla és

@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 9c10e340
+commit: 84baa8c5
 ---
 
 ## Porque existe esta peça {#why}
@@ -53,7 +53,8 @@ quando algum o pede). Depois inclui o aspeto, associa as teclas e arranca os aux
 
 - **Teclas.** Super+Enter abre um terminal; Super+C o assistente; Super+D um lançador (`osyr-menu`); Super+O o
   navegador; Super+V o histórico da área de transferência; Super+F1 a ajuda; Print Screen uma captura de ecrã;
-  Super+Espaço (mantido) fala ao assistente; Super+Ctrl+L bloqueia o ecrã; Super+Shift+E termina a sessão
+  Super+Espaço (mantido) fala ao assistente; Super+Esquerda e Super+Direita mudam o separador do navegador (e movem o foco em qualquer outra janela), Super+Shift+O mostra
+  ou esconde a linha de endereço da barra de separadores e Super+Shift+P fixa o separador que está à vista ([[falken-apps#tabbar]]); Super+Ctrl+L bloqueia o ecrã; Super+Shift+E termina a sessão
   (`osyr-logout`, que pergunta primeiro e lista as janelas abertas, [[login-and-session#logout]]); as teclas de volume
   e de brilho chamam `osyr audio` e `osyr ui`. As teclas marcadas `--locked` também funcionam no ecrã bloqueado:
   brilho, volume e silêncio, atender ou desligar uma chamada, parar uma gravação de ecrã ou de reunião, e ler o ecrã em

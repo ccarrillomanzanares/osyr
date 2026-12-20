@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Cosa succede quando manca la corrente durante un aggiornamento
 summary: Perché un'interruzione in qualunque momento di un aggiornamento lascia un computer che si avvia: cosa è stato scritto dove, e cosa fa l'avvio successivo.
-commit: ab783f1a
+commit: 84baa8c5
 ---
 
 La batteria di un portatile può esaurirsi, o qualcuno può staccare la spina, in qualunque secondo di un aggiornamento dell'immagine. Questo percorso ripercorre
@@ -74,7 +74,9 @@ cosa fa l'avvio successivo. I nomi in grassetto sono i programmi che agiscono. I
 9. **La prova: attesa dell'accesso e del desktop.** `image_confirm` scrive il registro `waiting`.
    *Interruzione di corrente prima dell'accesso, o prima che il desktop sia rimasto attivo per 45 secondi:* l'avvio successivo è il vecchio sistema
    (`grubenv` dice ancora `slot=<old>`), e il suo confirm segna il registro `unkept` con "the computer was restarted before
-   the new version could be checked" (il computer è stato riavviato prima che la nuova versione potesse essere controllata) (`LATE`).
+   the new version could be checked" (il computer è stato riavviato prima che la nuova versione potesse essere controllata) (`LATE`; dopo diversi avvii, "restarted N times", riavviato N volte). *Uno spegnimento ordinato qui* è diverso:
+   **osyr-boot-rearm.service** esegue `osyr update image rearm` mentre il sistema si ferma e arma di nuovo `try` (al massimo 3 avvii in tutto),
+   a meno che il controllo non stesse già fallendo, quindi l'avvio successivo è di nuovo la nuova versione ([[updates#trial]]). Un'interruzione di corrente non lo esegue mai.
 10. **Tenerlo.** Quando il nuovo sistema è sano, confirm scrive `slot=<new>` in `grubenv` (sul posto, con `fsync`),
     poi `SLOT=` in `/etc/osyr/install.conf`, poi rimuove il registro. *Interruzione dopo la scrittura di `grubenv`:* il nuovo sistema
     è quello buono. Se il registro resta, `settled_trial` vede che `grubenv` avvia già questo sistema e

@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: ab3c277e
+commit: 84baa8c5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -191,7 +191,7 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
   file eseguibile.
 - cog è patchato (`package/falken-browser-ext/cog/`, applicate in ordine da `external.mk`): `0001` permette al processo della
   pagina, in sandbox, di leggere la cartella del link; `0002` e `0003` danno alla finestra il suo titolo e il suo indirizzo e fanno dei
-  popup di una pagina viste a sé; `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
+  popup di una pagina viste a sé; `0005` scrive il piccolo file che la barra delle schede legge e aggiunge i tasti delle schede ([[falken-apps#tabbar]]); `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
   WebKit emette `authenticate` nel processo di cog stesso (il processo della pagina non c'entra); la patch, tramite un gancio di
   emissione che copre ogni vista e ogni popup, interroga l'helper che il browser le passa (quello del vault delle password,
   [[everyday-tools]]), una richiesta alla volta, e consegna a WebKit il certificato che risponde, oppure nessuno (l'handshake
@@ -208,7 +208,8 @@ una seconda patch a cog ({{file:package/falken-browser-ext/cog/0002-window-title
 `<sito> | <titolo della pagina>`. Il sito è l'host dell'indirizzo del motore stesso, sempre per primo (uno lungo viene tagliato da
 sinistra, così la sua fine resta), con "(non sicuro)" dopo di esso per http semplice; il titolo della pagina viene normalizzato e ridotto a
 lettere, cifre e punteggiatura semplice, poi tagliato a 60 caratteri, così una pagina non può imitare il sito o il
-separatore. Una vista senza indirizzo web dice "(nessun sito)". Sway disegna la barra del titolo e la barra delle schede; solo una pagina a
+separatore. Una vista senza indirizzo web dice "(nessun sito)". La barra delle schede propria del browser ([[falken-apps#tabbar]]) mostra questo titolo per ogni scheda, e
+sway disegna la barra del titolo; solo una pagina a
 schermo intero DOM le nasconde. Indietro, avanti e ricarica sono i tasti di cog stesso (Alt+Sinistra, Alt+Destra, F5). La patch aggiunge Ctrl+L, che avvia
 `osyr-web-prompt` con l'id della finestra e l'indirizzo del motore nel suo ambiente: l'etichetta del prompt è il sito
 ("(non sicuro)" dopo http), l'indirizzo intero è la prima voce del menu sul suo standard input (mai su una riga di
@@ -231,6 +232,67 @@ agisce sul popup finché è visibile. Il titolo, i tasti, indietro, avanti e ric
 aperto tramite il controllo remoto di cog chiude prima i popup. Una vista che passa in mostra riceve un buffer semplice finché non
 disegna; una scheda la cui pagina si chiude da sola chiude i suoi popup e termina. `tests/browser_cases.py` legge la patch; il controllo vm `browser-popup` esegue un popup
 che parla con chi l'ha aperto.
+
+## La barra delle schede del browser {#tabbar}
+
+Il layout a schede di sway sapeva mostrare solo i titoli delle finestre, e non distingueva un popup di accesso da una pagina. Perciò il browser ha
+una barra delle schede propria. Il progetto e i motivi sono in `docs/BROWSER-PLAN.md`, sezione 14. Ha quattro parti.
+
+**Le finestre.** Lo spazio di lavoro 2 mostra una sola finestra del browser, la scheda in mostra. Le altre schede aspettano nello *scratchpad* di sway (uno
+scaffale nascosto per le finestre fluttuanti). `show_command` in
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_command}} costruisce l'unico comando sway che mette una scheda in mostra
+e nasconde quella di prima; la barra costruisce lo stesso comando dallo stesso albero, e un test li confronta. Sway non ha più
+nessuna regola per le finestre `falken-browser.*`, perché qualsiasi programma può dare alla sua finestra quell'id di applicazione. Una finestra
+conta come scheda `t<N>` solo quando l'id di processo che sway ricava dal socket Wayland è quello del motore che l'applicazione
+ha avviato per quella scheda, e l'applicazione stessa sposta la finestra del suo motore sullo spazio di lavoro 2.
+
+**La barra** ({{dir:package/falken-tabbar/}}, in C, costruita da {{file:package/falken-tabbar/falken-tabbar.mk}}) è una superficie *layer-shell* di Wayland: una striscia
+che il compositor riserva in cima allo schermo, sul livello più basso così la finestra del vault resta sopra, senza focus di
+tastiera. È disegnata con cairo e pango sull'uscita dello spazio di lavoro 2, solo mentre quello spazio mostra una
+scheda del browser. La riga 1 ha una scheda per finestra, nell'ordine in cui sono state aperte: una tessera colorata con la prima lettera del
+sito (o la sua icona), il sito in grassetto e il titolo della pagina in corsivo. Parole come "Popup", "non sicuro" e
+"non caricata" sono disegnate dalla barra su etichette colorate; una pagina non può disegnarle. La riga 2 è facoltativa e mostra l'indirizzo della
+pagina in mostra. Un clic sinistro mostra una scheda, il tasto centrale la chiude e il destro la fissa. `sway.c` legge
+l'albero di sway, `strip.c` ordina le schede, `text.c` taglia e pulisce ogni testo. Le sue parole vengono da due posti: il titolo della
+finestra (patch `0002`) e un piccolo file che il cog patchato scrive per la scheda in mostra, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
+(patch `0005`: il pid del motore, se la vista è una pagina o un popup, e l'indirizzo che ha confermato). La barra
+legge entrambi come byte di un estraneo: solo ASCII stampabile, limiti di dimensione, una query tagliata a `?…`, e lettere che somigliano a una
+parentesi o a una barra rimosse (un solo elenco, `lookalike.h`, condiviso con il codice del titolo). Non apre né esegue mai ciò che legge.
+`/usr/lib/osyr/osyr-tabbar` la avvia dalla configurazione di sway nell'aspetto della persona e la tiene in funzione; i suoi errori vanno in
+`browser-bar.err` nella cartella di stato di Falken, che il rapporto sui problemi raccoglie (`ERR_FILES` in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+
+**I tasti.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, da `1` a `9`) funziona con la barra in funzione o
+senza. La configurazione di sway ([[desktop]]) vi associa Super+Sinistra e Super+Destra (con il semplice focus come
+ripiego), Super+Maiusc+O mostra o nasconde la riga 2 e Super+Maiusc+P fissa la scheda in mostra. Dentro la finestra del browser,
+la patch `0005` aggiunge Ctrl+Tab, Ctrl+Maiusc+Tab, Ctrl+PgSu, Ctrl+PgGiù e da Alt+1 ad Alt+9 (la nona è l'ultima scheda).
+
+**Schede fissate, schede non caricate, ripristino.** Le schede della persona sono conservate in `strip.json` nella cartella dei dati del browser
+(`~/.local/share/falken/browser/`, nascosta al box e alle pagine). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} lo legge e lo scrive
+come il file di un estraneo (tetto di dimensione, un file di forma sbagliata viene messo da parte come `strip.json.damaged-N`, ogni posizione controllata
+da sola). Le schede fissate vengono prima e conservano l'indirizzo che avevano quando sono state fissate. All'inizio di una sessione ogni posizione
+torna **non caricata**: prima le fissate, poi al massimo `RESTORE_MAX` (30) altre. Una scheda non caricata non ha processo
+e non usa memoria finché la persona non la clicca o non ci va con i tasti. Il programma per questo è
+{{file:board/osyr/rootfs-overlay/usr/bin/falken-tabs}} (`list`, `pin`, `unpin`, `load`, `drop`, `sync`); è **solo della persona**.
+Si rifiuta di girare con i contrassegni dell'assistente (`USER_ONLY`), e la guardia della shell rifiuta qualsiasi riga che nomini
+`falken-tabs`, `falken-tabbar`, `browser_strip` o `browser_icon` ([[guards]]). L'elenco delle schede dell'assistente, i suoi strumenti e le sue
+risposte non cambiano: vede solo le schede aperte, e "la seconda scheda" le conta nell'ordine in cui sono state aperte.
+La striscia conserva una query (una pagina ripristinata ne ha bisogno) ma mai un frammento, conserva solo le schede fissate mentre la cronologia
+è in pausa, e `history_clear` dimentica le altre.
+
+**Le icone dei siti.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} scarica `https://<site>/favicon.ico` per un sito che una scheda
+ha confermato, mai la barra. Un worker avviato da `falken-tabs sync` scarica senza cookie, solo da indirizzi pubblici (il
+nome viene risolto una volta e si usa quell'indirizzo), con un limite di dimensione, di tempo e di reindirizzamenti, e niente del tutto mentre
+c'è un proxy o la cronologia è in pausa. L'immagine viene decodificata in `bubblewrap` senza rete (solo ICO, PNG, GIF, JPEG o
+WebP) in esattamente 4096 byte di 32x32 pixel, e messa in cache nella cartella dei dati (al massimo 500, scaricate di nuovo dopo una
+settimana). La barra disegna solo un file di quella dimensione esatta, e solo quando l'origine che disegna è quella della scheda.
+
+**Una correzione nel display.** {{dir:board/osyr/patches/wpebackend-fdo/}} contiene una patch a WPEBackend-fdo, la libreria che dà al processo web
+del motore il suo display, applicata da `external.mk`. Senza di essa, un processo web riusato dopo una navigazione tra siti diversi era tagliato fuori dal display e la scheda non mostrava nessuna pagina nuova.
+
+I test: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (il sway dell'immagine,
+senza schermo, con la barra), i test in C in {{dir:package/falken-tabbar/src/}} e i controlli `[browser-bar]` e `[browser-tabs]`
+della suite `vm` ([[tests-and-bench]]).
 
 ## L'editor per i diagrammi {#drawio}
 

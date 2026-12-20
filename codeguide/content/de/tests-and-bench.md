@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: 15c6ce99
+commit: 84baa8c5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -48,7 +48,7 @@ ganze Lauf bestehen.**
 
 Zwei weitere Dateien gehören zur Modellseite der Tests. `tests/toolcmds_cases.py` vergleicht die Befehle im Text des Werkzeugs `osyr` mit denen des Parsers ([[assistant]]). `bench/dead-kinds.json` listet die Benchmark-Arten auf, deren Fehler unsere Schuld waren (zum Beispiel ein Befehl, der in diesem Text fehlte); ihre Werte sagen nichts über ein Modell, bis sie neu gemessen sind; `bench/exam6_split.py` schreibt die Aufteilung der Prüfung 6.
 
-Der Browser hat eigene Suiten. `tests/browser_cases.py` prüft den Adress-Prompt mit einem Ersatzmenü, liest die cog-Patches als Text und kompiliert den Titelcode von Patch 0002 getrennt (`tests/data/cog_title_test.c`). `tests/clientcert_cases.py` deckt den Pfad des digitalen Zertifikats ab (das Lesen einer `.p12`, die Prüfungen des Tresors, der Helfer), mit Zertifikaten, die der Test selbst erzeugt; `tests/clientcert_engine.py` führt ihn über die echte, gepatchte Engine auf dem Build-Rechner aus.
+Der Browser hat eigene Suiten. `tests/browser_cases.py` prüft den Adress-Prompt mit einem Ersatzmenü, liest die cog-Patches als Text und kompiliert den Titelcode von Patch 0002 getrennt (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` und `tests/tabbar_headless.py` decken die Streifendatei der Tab-Leiste, die Site-Symbole und die Leiste selbst ab (das sway des Images, headless); die C-Tests der Leiste liegen in `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` führt die Werkzeuge des Assistenten, die Hilfe und 31 Befehle `osyr browser` vor und nach der Leiste aus und verlangt dieselben Bytes. `tests/clientcert_cases.py` deckt den Pfad des digitalen Zertifikats ab (das Lesen einer `.p12`, die Prüfungen des Tresors, der Helfer), mit Zertifikaten, die der Test selbst erzeugt; `tests/clientcert_engine.py` führt ihn über die echte, gepatchte Engine auf dem Build-Rechner aus.
 
 Der Shell-Wächter hat eigene Suiten: `tests/shellguard_cases.py` (der Leser und das Auffangnetz, mit den Listen für Konten und Hüllen, die ganz gegen die Dateien des Images geprüft werden) und `tests/security_cases.py`, das ein eigenes Pty öffnet, um zu prüfen, dass der Zaun des Kernels wirklich jeden Weg zum Terminal des Chats verweigert und dass die Reste einer Administratorzeile beendet werden.
 
@@ -175,7 +175,7 @@ für Sprache, und `--gate` endet mit 3, wenn eine Sprache sicher schlechter ist:
 Unterhaltungen werden komprimiert gespeichert ({{file:bench/runfiles.py}} liest die alte und die neue Schreibweise;
 {{file:scripts/bench-gzip-runs.py}} komprimiert alte Ordner und prüft jede Kopie, bevor es das Original löscht).
 
-Nach dem praktischen Test vom 18. und 19. Dezember wurden 21 Familien für neue Aufgabenarten hinzugefügt (Entwurf und Gründe in `docs/USE-TRIAL-FAMILIES.md`), und `bench/verify.py` erhielt zwei Prüfungen: `document NAME last WORDS` (der letzte Absatz oder die letzte Überschrift mit Text enthält die Wörter) und `sheet NAME total V from cells` (die Summe ist eine Formel über Zellen, nicht getippt); eine reine Ziffernzahl passt auch mit Leerzeichen, Punkten und Strichen zwischen den Ziffern.
+Nach dem praktischen Test vom 18. und 19. Dezember wurden 21 Familien für neue Aufgabenarten hinzugefügt (Entwurf und Gründe in `docs/USE-TRIAL-FAMILIES.md`), und am 20. Dezember kamen zwei weitere Familien dazu: `browser-misheard-claude` und `browser-misheard-youtube` (der Name einer Site, als fast gleich klingendes Wort verstanden; die gemeinte Site öffnen oder fragen), auf Spanisch und Englisch. `bench/verify.py` erhielt zwei Prüfungen: `document NAME last WORDS` (der letzte Absatz oder die letzte Überschrift mit Text enthält die Wörter) und `sheet NAME total V from cells` (die Summe ist eine Formel über Zellen, nicht getippt); eine reine Ziffernzahl passt auch mit Leerzeichen, Punkten und Strichen zwischen den Ziffern.
 
 ### Den Benchmark selbst beweisen {#proof}
 

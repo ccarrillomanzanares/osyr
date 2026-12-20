@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Start, GRUB und die zwei System-Slots
 short: Start & A/B-Slots
 summary: Was zwischen dem Einschaltknopf und der Anmeldung läuft: GRUB wählt Slot A oder B, der Kernel, systemd und die Dienste, die die Festplatte und den Zustand der Maschine vorbereiten.
-commit: a2ae121a
+commit: 84baa8c5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -143,7 +143,7 @@ Zwei systemd-Mechanismen sind dafür wichtig, wie Dienste starten.
 | `multi-user.target.d/10-osyr-factory-check.conf` | `Wants` die Prüfung des Werkspassworts ([[install-and-first-start]]) |
 | `emergency.service.d/osyr-fallback.conf` | der Fallback, der unter „Die Slots“ beschrieben ist |
 
-**Das Preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} sagt systemd, welche Dienste standardmäßig an sind. Es deaktiviert `sshd` (die Person des USB-Sticks hat ein allgemein bekanntes Passwort), die System-Dienste von [[glossary#pipewire|PipeWire]] (sie laufen stattdessen pro Person) und den eigenen Dienst von CUPS (er startet über seinen Socket, wenn ein Programm fragt). Es aktiviert die Firewall, das Energieprofil, die Versionssynchronisierung, die tägliche Update-Prüfung, `osyr-boot-ok`, die Prüfung des Werkspassworts, [[glossary#zram|zram]], die Überwachung von Plattenfehlern (`osyr-diskwatch`), den WLAN-Sucher (`osyr-wififind`, [[everyday-tools#wififind]]), den Modell-Wächter und die zwei Proxy-Sockets, die bei Bedarf die Vision- und [[glossary#embedding|Embedding]]-Server starten ([[model-server]]), den Timer des homekey-Aufräumlaufs und die Konten-Zusammenführung ([[people-and-homes]]), Avahi und den CUPS-Socket.
+**Das Preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} sagt systemd, welche Dienste standardmäßig an sind. Es deaktiviert `sshd` (die Person des USB-Sticks hat ein allgemein bekanntes Passwort), die System-Dienste von [[glossary#pipewire|PipeWire]] (sie laufen stattdessen pro Person) und den eigenen Dienst von CUPS (er startet über seinen Socket, wenn ein Programm fragt). Es aktiviert die Firewall, das Energieprofil, die Versionssynchronisierung, die tägliche Update-Prüfung, `osyr-boot-ok`, `osyr-boot-rearm` ([[updates#trial]]), die Prüfung des Werkspassworts, [[glossary#zram|zram]], die Überwachung von Plattenfehlern (`osyr-diskwatch`), den WLAN-Sucher (`osyr-wififind`, [[everyday-tools#wififind]]), den Modell-Wächter und die zwei Proxy-Sockets, die bei Bedarf die Vision- und [[glossary#embedding|Embedding]]-Server starten ([[model-server]]), den Timer des homekey-Aufräumlaufs und die Konten-Zusammenführung ([[people-and-homes]]), Avahi und den CUPS-Socket.
 
 ## Was nicht getan wird {#limits}
 

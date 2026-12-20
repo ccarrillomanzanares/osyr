@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 15c6ce99
+commit: 84baa8c5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -48,7 +48,7 @@ exécution complète doit réussir.**
 
 Deux fichiers de plus appartiennent au côté du modèle dans les tests. `tests/toolcmds_cases.py` compare les commandes du texte de l'outil `osyr` avec celles de l'analyseur ([[assistant]]). `bench/dead-kinds.json` liste les types du benchmark dont les échecs étaient de notre faute (par exemple une commande absente de ce texte) : leurs scores ne disent rien d'un modèle tant qu'ils ne sont pas remesurés ; `bench/exam6_split.py` écrit la répartition de l'examen 6.
 
-Le navigateur a ses propres suites. `tests/browser_cases.py` vérifie l'invite d'adresse avec un faux menu, lit les correctifs de cog comme du texte, et compile à part le code du titre du correctif 0002 (`tests/data/cog_title_test.c`). `tests/clientcert_cases.py` couvre le chemin du certificat numérique (lecture d'un `.p12`, les contrôles du coffre, l'assistant), avec des certificats faits par le test lui-même ; `tests/clientcert_engine.py` le fait passer par le vrai moteur corrigé sur la machine de construction.
+Le navigateur a ses propres suites. `tests/browser_cases.py` vérifie l'invite d'adresse avec un faux menu, lit les correctifs de cog comme du texte, et compile à part le code du titre du correctif 0002 (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` et `tests/tabbar_headless.py` couvrent le fichier des onglets de la barre, les icônes des sites et la barre elle-même (le sway de l'image, sans écran) ; les tests en C de la barre sont dans `package/falken-tabbar/src/` ([[falken-apps#tabbar]]) ; `tests/browser_sealed_cases.py` lance les outils de l'assistant, l'aide et 31 commandes `osyr browser` avant et après la barre et exige les mêmes octets. `tests/clientcert_cases.py` couvre le chemin du certificat numérique (lecture d'un `.p12`, les contrôles du coffre, l'assistant), avec des certificats faits par le test lui-même ; `tests/clientcert_engine.py` le fait passer par le vrai moteur corrigé sur la machine de construction.
 
 La garde du shell a ses propres suites : `tests/shellguard_cases.py` (le lecteur et le filet, avec les listes de comptes et d'enveloppes vérifiées en entier contre les fichiers de l'image) et `tests/security_cases.py`, qui ouvre un pty à lui pour vérifier que la clôture du noyau refuse vraiment toutes les voies vers le terminal du chat et que ce qu'une ligne d'administrateur laisse est terminé.
 
@@ -175,7 +175,7 @@ par langue, et `--gate` se termine par 3 quand une langue est sûrement moins bo
 Les conversations sont enregistrées compressées ({{file:bench/runfiles.py}} lit l'ancienne et la nouvelle écriture ;
 {{file:scripts/bench-gzip-runs.py}} compresse les anciens dossiers et vérifie chaque copie avant de supprimer l'original).
 
-Après l'essai pratique des 18 et 19 décembre, 21 familles de nouveaux types de tâche ont été ajoutées (conception et raisons dans `docs/USE-TRIAL-FAMILIES.md`), et `bench/verify.py` a gagné deux vérifications : `document NAME last WORDS` (le dernier paragraphe ou titre avec du texte contient les mots) et `sheet NAME total V from cells` (le total est une formule sur des cellules, pas tapé) ; un nombre fait de chiffres seuls correspond même avec des espaces, points et tirets entre les chiffres.
+Après l'essai pratique des 18 et 19 décembre, 21 familles de nouveaux types de tâche ont été ajoutées (conception et raisons dans `docs/USE-TRIAL-FAMILIES.md`), et deux autres familles sont venues le 20 décembre : `browser-misheard-claude` et `browser-misheard-youtube` (le nom d'un site entendu comme un quasi-homophone ; ouvrir le site voulu ou demander), en espagnol et en anglais. `bench/verify.py` a gagné deux vérifications : `document NAME last WORDS` (le dernier paragraphe ou titre avec du texte contient les mots) et `sheet NAME total V from cells` (le total est une formule sur des cellules, pas tapé) ; un nombre fait de chiffres seuls correspond même avec des espaces, points et tirets entre les chiffres.
 
 ### Prouver le banc d'essai lui-même {#proof}
 

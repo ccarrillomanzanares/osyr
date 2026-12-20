@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Què passa quan falta el corrent durant una actualització
 summary: Per què un tall en qualsevol moment d'una actualització deixa un ordinador que arrenca: què s'ha escrit i on, i què fa la propera arrencada.
-commit: ab783f1a
+commit: 84baa8c5
 ---
 
 La bateria d'un portàtil pot acabar-se, o algú pot treure l'endoll, en qualsevol segon d'una actualització d'imatge. Aquest recorregut
@@ -74,7 +74,9 @@ què fa la propera arrencada. Els noms en negreta són els programes que actuen.
 9. **La prova: esperant l'inici de sessió i l'escriptori.** `image_confirm` escriu el registre com a `waiting`.
    *Tall de corrent abans de l'inici de sessió, o abans que l'escriptori hagi estat actiu 45 segons:* la propera arrencada és el sistema antic
    (`grubenv` encara diu `slot=<old>`), i el seu confirm marca el registre com a `unkept` amb «the computer was restarted before
-   the new version could be checked» (l'ordinador s'ha reiniciat abans que es pogués comprovar la versió nova) (`LATE`).
+   the new version could be checked» (l'ordinador s'ha reiniciat abans que es pogués comprovar la versió nova) (`LATE`; després de diverses arrencades, «restarted N times»). *Una apagada ordenada aquí* és diferent:
+   **osyr-boot-rearm.service** executa `osyr update image rearm` mentre el sistema s'atura i torna a armar `try` (com a màxim 3 arrencades en total),
+   tret que la comprovació ja estigués fallant, així que la propera arrencada torna a ser la versió nova ([[updates#trial]]). Un tall de corrent no l'executa mai.
 10. **Conservar-la.** Quan el sistema nou és sa, confirm escriu `slot=<new>` a `grubenv` (al seu lloc, amb `fsync`),
     després `SLOT=` a `/etc/osyr/install.conf`, després elimina el registre. *Tall després de l'escriptura de `grubenv`:* el sistema nou
     és el bo. Si el registre es queda, `settled_trial` veu que `grubenv` ja arrenca aquest sistema i no

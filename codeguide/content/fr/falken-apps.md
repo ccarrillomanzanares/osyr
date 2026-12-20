@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: ab3c277e
+commit: 84baa8c5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -114,13 +114,73 @@ Le navigateur ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) e
 - Ouvrir une adresse utilise l'aperçu de la capacité (`falken/address`), pour que le système puisse interroger sur une adresse que la personne n'a pas tapée avant que quoi que ce soit parte.
 - Écrire dans un champ compte comme `send` (le script de la page le lit aussitôt), sauf s'il s'agit de mots que la personne a tapés dans cette conversation.
 - Un téléchargement va dans `~/Downloads` avec les règles de `browser_download.py` : http(s) seulement, un plafond de taille, un nouveau nom, jamais un fichier exécutable.
-- cog est corrigé (`package/falken-browser-ext/cog/`, appliqués dans l'ordre depuis `external.mk`) : `0001` laisse le processus de page en bac à sable lire le dossier du lien ; `0002` et `0003` donnent à la fenêtre son titre et son adresse et font des fenêtres surgissantes d'une page des vues à part ; `0004` ajoute `--client-certificate-helper`. Quand un site demande un certificat client TLS, WebKit émet `authenticate` dans le processus propre de cog (le processus de la page n'est pas concerné) ; le correctif, par un crochet d'émission qui couvre chaque vue et chaque fenêtre surgissante, interroge l'assistant que le navigateur lui donne (celui du coffre de mots de passe, [[everyday-tools]]), une demande à la fois, et remet à WebKit le certificat qu'il répond, ou aucun (la poignée de main continue sans). Un oui est retenu pour cet hôte et ce port tant que le coffre reste déverrouillé ; un non ou toute autre réponse, dix minutes ; au plus cinq fenêtres par onglet, quels que soient l'hôte ou le port. Un cog sans correctif annule un tel chargement.
+- cog est corrigé (`package/falken-browser-ext/cog/`, appliqués dans l'ordre depuis `external.mk`) : `0001` laisse le processus de page en bac à sable lire le dossier du lien ; `0002` et `0003` donnent à la fenêtre son titre et son adresse et font des fenêtres surgissantes d'une page des vues à part ; `0005` écrit le petit fichier que lit la barre d'onglets et ajoute les touches d'onglet ([[falken-apps#tabbar]]) ; `0004` ajoute `--client-certificate-helper`. Quand un site demande un certificat client TLS, WebKit émet `authenticate` dans le processus propre de cog (le processus de la page n'est pas concerné) ; le correctif, par un crochet d'émission qui couvre chaque vue et chaque fenêtre surgissante, interroge l'assistant que le navigateur lui donne (celui du coffre de mots de passe, [[everyday-tools]]), une demande à la fois, et remet à WebKit le certificat qu'il répond, ou aucun (la poignée de main continue sans). Un oui est retenu pour cet hôte et ce port tant que le coffre reste déverrouillé ; un non ou toute autre réponse, dix minutes ; au plus cinq fenêtres par onglet, quels que soient l'hôte ou le port. Un cog sans correctif annule un tel chargement.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) est la touche Super+O : un petit menu où la personne tape une adresse ou des mots, puis lance `osyr browser open`, la même porte d'entrée que l'assistant.
 
-**Où se trouve la personne.** La fenêtre n'a pas de barre à elle : la plateforme Wayland de cog garde le titre « Cog » pour toujours, si bien qu'un deuxième correctif de cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, appliqué depuis `external.mk` comme le premier) fixe le titre de chaque fenêtre `falken-browser.*` à partir de la vue elle-même : `<site> | <titre de la page>`. Le site est l'hôte de l'adresse du moteur lui-même, toujours en premier (un hôte long est coupé par la gauche, pour que sa fin reste), suivi de « (not secure) » pour du http simple ; le titre de la page est normalisé et réduit à des lettres, des chiffres et une ponctuation simple, puis coupé à 60 caractères, pour qu'une page ne puisse imiter ni le site ni le séparateur. Une vue sans adresse web dit « (no site) ». Sway dessine la barre de titre et la barre d'onglets ; seule une page en plein écran DOM les cache. Précédent, suivant et recharger sont les touches de cog (Alt+Gauche, Alt+Droite, F5). Le correctif ajoute Ctrl+L, qui lance `osyr-web-prompt` avec l'identifiant de la fenêtre et l'adresse du moteur dans son environnement : l'étiquette du menu est le site (« (not secure) » après http), l'adresse entière est le premier élément du menu sur son entrée standard (jamais sur une ligne de commande), et ce qui est tapé s'ouvre dans l'onglet de cette fenêtre. Le code du titre est compilé à part par `tests/browser_cases.py` (`tests/data/cog_title_test.c`).
+**Où se trouve la personne.** La fenêtre n'a pas de barre à elle : la plateforme Wayland de cog garde le titre « Cog » pour toujours, si bien qu'un deuxième correctif de cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, appliqué depuis `external.mk` comme le premier) fixe le titre de chaque fenêtre `falken-browser.*` à partir de la vue elle-même : `<site> | <titre de la page>`. Le site est l'hôte de l'adresse du moteur lui-même, toujours en premier (un hôte long est coupé par la gauche, pour que sa fin reste), suivi de « (not secure) » pour du http simple ; le titre de la page est normalisé et réduit à des lettres, des chiffres et une ponctuation simple, puis coupé à 60 caractères, pour qu'une page ne puisse imiter ni le site ni le séparateur. Une vue sans adresse web dit « (no site) ». La barre d'onglets propre du navigateur ([[falken-apps#tabbar]]) montre ce titre pour chaque onglet, et sway dessine la barre de titre ; seule une page en plein écran DOM les cache. Précédent, suivant et recharger sont les touches de cog (Alt+Gauche, Alt+Droite, F5). Le correctif ajoute Ctrl+L, qui lance `osyr-web-prompt` avec l'identifiant de la fenêtre et l'adresse du moteur dans son environnement : l'étiquette du menu est le site (« (not secure) » après http), l'adresse entière est le premier élément du menu sur son entrée standard (jamais sur une ligne de commande), et ce qui est tapé s'ouvre dans l'onglet de cette fenêtre. Le code du titre est compilé à part par `tests/browser_cases.py` (`tests/data/cog_title_test.c`).
 
 **Les fenêtres qu'une page ouvre.** cog chargeait chaque nouvelle fenêtre demandée par une page dans la vue de la page elle-même, ce qui casse les fenêtres de connexion : la dernière page de Google envoie sa réponse à `window.opener`, et il n'y en avait pas. Un troisième correctif ({{file:package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch}}) répond au signal `create` de WebKit dans la plateforme Wayland de cog : une fenêtre ouverte par le script d'une page devient une vue à elle, faite avec `related-view` (la session, les réglages, les filtres de contenu et les règles de l'ouvreur), montrée au premier plan dans la même fenêtre, parce qu'une fenêtre surgissante doit vivre dans le processus de son ouvreur et que chaque onglet est un cog avec une fenêtre. Chaque vue a son propre exportable ; les images d'une vue qui n'est pas montrée sont rendues aussitôt, et un exportable n'est libéré que lorsque WebKit et le compositeur en ont tous deux fini. `window.close()`, Ctrl+W ou la fermeture de la fenêtre montre de nouveau l'ouvreur. Aucune fenêtre ne s'ouvre sans un clic ou une touche de la personne, 3 au plus par onglet, une fenêtre surgissante refuse toute permission, et un lien `target=_blank` se charge toujours sur place (un formulaire `target=_blank` ouvre une fenêtre surgissante, si bien que son POST arrive). Une nouvelle vue reste cachée jusqu'à ce qu'elle soit prête à être montrée ; une vue qui ne l'est pas au bout de 5 secondes est fermée. Les vues sont prévenues quand elles sont cachées, si bien que `document.visibilityState` est vrai et que le `hello` du lecteur dit `shown` : `browser_app.pages()` met en premier la page que le moteur montre, et l'assistant agit sur la fenêtre surgissante tant qu'elle est là. Le titre, les touches, précédent, suivant et recharger suivent la vue montrée ; une adresse ouverte par la télécommande de cog ferme d'abord les fenêtres surgissantes. Une vue qui passe au premier plan reçoit un tampon uni jusqu'à ce qu'elle s'affiche ; un onglet dont la page se ferme elle-même ferme ses fenêtres surgissantes et prend fin. `tests/browser_cases.py` lit le correctif ; le contrôle vm `browser-popup` lance une fenêtre surgissante qui parle à son ouvreur.
+
+## La barre d'onglets propre du navigateur {#tabbar}
+
+La disposition en onglets de sway ne pouvait montrer que des titres de fenêtres, et elle ne distinguait pas une fenêtre de connexion d'une page. Le navigateur
+a donc une barre d'onglets à lui. La conception et les raisons sont dans `docs/BROWSER-PLAN.md`, section 14. Elle a quatre parties.
+
+**Les fenêtres.** L'espace de travail 2 montre une seule fenêtre du navigateur, l'onglet affiché. Les autres onglets attendent dans le *scratchpad* de sway (une
+étagère cachée pour les fenêtres flottantes). `show_command` dans
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_command}} construit l'unique commande sway qui affiche un onglet
+et cache le précédent ; la barre construit la même commande à partir du même arbre, et un test les compare. Sway n'a plus
+de règle pour les fenêtres `falken-browser.*`, parce que n'importe quel programme peut donner cet identifiant d'application à sa fenêtre. Une fenêtre
+compte comme l'onglet `t<N>` seulement quand l'identifiant de processus que sway tire de la prise Wayland est celui du moteur que
+l'application a lancé pour cet onglet, et l'application elle-même déplace la fenêtre de son moteur vers l'espace de travail 2.
+
+**La barre** ({{dir:package/falken-tabbar/}}, en C, construite par {{file:package/falken-tabbar/falken-tabbar.mk}}) est une surface Wayland *layer-shell* : une bande
+que le compositeur réserve en haut de l'écran, sur la couche du bas pour que la fenêtre du coffre reste au-dessus, sans focus clavier. Elle est dessinée avec cairo et pango sur la sortie de l'espace de travail 2, seulement quand cet espace montre un
+onglet du navigateur. La rangée 1 a un onglet par fenêtre, dans l'ordre où elles ont été ouvertes : une pastille colorée avec la première lettre du
+site (ou son icône), le site en gras et le titre de la page en italique. Des mots comme « Popup », « not secure » et
+« not loaded » sont dessinés par la barre sur des étiquettes colorées ; une page ne peut pas les dessiner. La rangée 2 est facultative et montre l'adresse de la
+page affichée. Un clic gauche affiche un onglet, le bouton du milieu le ferme et le bouton droit l'épingle. `sway.c` lit
+l'arbre de sway, `strip.c` ordonne les onglets, `text.c` coupe et nettoie chaque texte. Ses mots viennent de deux endroits : le titre de la
+fenêtre (correctif `0002`) et un petit fichier que le cog corrigé écrit pour l'onglet affiché, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
+(correctif `0005` : le pid du moteur, si la vue est une page ou une fenêtre surgissante, et l'adresse qu'elle a validée). La barre
+lit les deux comme des octets d'un inconnu : ASCII imprimable seulement, des limites de taille, une requête coupée en `?…`, et les lettres qui ressemblent à un
+crochet ou à une barre retirées (une seule liste, `lookalike.h`, partagée avec le code du titre). Elle n'ouvre ni n'exécute jamais ce qu'elle lit.
+`/usr/lib/osyr/osyr-tabbar` la lance depuis la config de sway dans l'apparence de la personne et la maintient en marche ; ses erreurs vont dans
+`browser-bar.err` dans le dossier d'état de Falken, que le rapport de problème recueille (`ERR_FILES` dans
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+
+**Les touches.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` à `9`) fonctionne que la barre tourne ou non.
+La config de sway ([[desktop]]) lui lie Super+Gauche et Super+Droite (avec le simple focus en
+secours), Super+Maj+O montre ou cache la rangée 2 et Super+Maj+P épingle l'onglet affiché. Dans la fenêtre du navigateur,
+le correctif `0005` ajoute Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+PgPréc, Ctrl+PgSuiv et Alt+1 à Alt+9 (le neuvième est le dernier onglet).
+
+**Onglets épinglés, onglets non chargés, restauration.** Les onglets de la personne sont gardés dans `strip.json` dans le dossier de données du navigateur
+(`~/.local/share/falken/browser/`, caché de la boîte et des pages). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} le lit et l'écrit
+comme un fichier d'un inconnu (taille plafonnée, un fichier de mauvaise forme est mis de côté sous le nom `strip.json.damaged-N`, chaque emplacement vérifié
+séparément). Les onglets épinglés viennent d'abord et gardent l'adresse qu'ils avaient quand ils ont été épinglés. Au début d'une session, chaque emplacement
+revient **non chargé** : les épinglés, puis au plus `RESTORE_MAX` (30) autres. Un onglet non chargé n'a pas de processus
+et n'utilise pas de mémoire jusqu'à ce que la personne clique dessus ou y aille avec les touches. Le programme pour cela est
+{{file:board/osyr/rootfs-overlay/usr/bin/falken-tabs}} (`list`, `pin`, `unpin`, `load`, `drop`, `sync`) ; il est **à la personne seule**.
+Il refuse de tourner avec les marques de l'assistant (`USER_ONLY`), et le garde du shell refuse toute ligne qui nomme
+`falken-tabs`, `falken-tabbar`, `browser_strip` ou `browser_icon` ([[guards]]). La liste d'onglets, les outils et les
+réponses de l'assistant ne changent pas : il ne voit que les onglets ouverts, et « le deuxième onglet » les compte dans l'ordre où ils ont été ouverts.
+Le fichier garde une requête (une page restaurée en a besoin) mais jamais un fragment, ne garde que les onglets épinglés tant que l'historique
+est en pause, et `history_clear` oublie les autres.
+
+**Icônes des sites.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} récupère `https://<site>/favicon.ico` pour un site qu'un onglet
+a validé, jamais la barre. Un travailleur lancé par `falken-tabs sync` le récupère sans cookie, vers des adresses publiques seulement (le
+nom est résolu une fois et cette adresse est utilisée), avec une limite de taille, de temps et de redirections, et rien du tout tant qu'un
+mandataire est réglé ou que l'historique est en pause. L'image est décodée dans `bubblewrap` sans réseau (ICO, PNG, GIF, JPEG ou
+WebP seulement) en exactement 4096 octets de 32x32 pixels, et gardée en cache dans le dossier de données (500 au plus, récupérée de nouveau après une
+semaine). La barre ne dessine qu'un fichier de cette taille exacte, et seulement quand l'origine qu'elle dessine est celle de l'onglet.
+
+**Un correctif dans l'affichage.** {{dir:board/osyr/patches/wpebackend-fdo/}} contient un correctif de WPEBackend-fdo, la bibliothèque qui donne son affichage au processus web
+du moteur, appliqué depuis `external.mk`. Sans lui, un processus web réutilisé après une navigation vers un autre site était coupé de l'affichage et l'onglet ne montrait aucune nouvelle page.
+
+Les tests : `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (le sway de l'image,
+sans écran, avec la barre), les tests en C dans {{dir:package/falken-tabbar/src/}} et les vérifications `[browser-bar]` et `[browser-tabs]`
+de la suite `vm` ([[tests-and-bench]]).
 
 ## L'éditeur de diagrammes {#drawio}
 

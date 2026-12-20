@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: 4fc51bf0
+commit: 84baa8c5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -40,7 +40,7 @@ root; al xat de l'assistent la persona escriu `/update`.
 | `osyr update undo` | desfà l'última actualització: una de codi si n'hi ha una còpia, si no la d'imatge (`update_undo`) |
 | `osyr update code check\|apply\|rollback\|notify` | l'actualització de codi, per passos |
 | `osyr update image check\|apply\|rollback\|status\|keep` | l'actualització d'imatge, per passos; `keep` conserva una versió nova que no es va conservar a la primera arrencada |
-| `osyr update image confirm\|notice\|fallback\|accounts` | no són per a les persones: les executen unitats de systemd i l'escriptori (més avall) |
+| `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | no són per a les persones: les executen unitats de systemd i l'escriptori (més avall) |
 
 `apply` i `rollback` pregunten primer: «s/N» en un terminal. Cridats amb `--json` (com fa l'assistent) responen
 `CONFIRM_REQUIRED` amb un testimoni curt, i l'ordre s'executa de nou amb `--confirm TOKEN`. El testimoni és un hash del que
@@ -204,12 +204,25 @@ alguna cosa va malament, la propera arrencada és l'antic, sense que ningú hagi
 arrencada d'un sistema instal·lat. En una arrencada de prova escriu `slot=<aquest>` a [[glossary#grubenv|grubenv]], però només després que `healthy` ho
 digui: algú ha iniciat sessió a [[glossary#tty1|tty1]], sway respon al seu socket i el servei del model no ha fallat, tots dos durant 45 segons
 seguits (`STABLE`), dins de 300 segons (`HEALTH_WAIT`) de l'inici de sessió. Fins a l'inici de sessió espera tant com calgui,
-perquè un disc sense xifratge demana la contrasenya a tty1. Arribar al target multiusuari no n'hi ha prou: amb una
+perquè un disc sense xifratge demana la contrasenya a tty1; si es tanca la sessió durant la comprovació, espera un inici de sessió nou. Arribar al target multiusuari no n'hi ha prou: amb una
 pila gràfica trencada s'hi arriba igualment, en una consola de text. Si el sistema nou no és sa, confirm anota
 `unkept` amb el motiu, ho diu en pantalla a un administrador i deixa grubenv tal com és: el proper reinici torna enrere.
 
+**Una aturada ordenada durant la comprovació.** Una persona pot apagar l'ordinador mentre la versió nova encara es comprova,
+i això no és una comprovació fallida. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} no fa res en arrencar, però el seu `ExecStop`
+executa `osyr update image rearm` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#image_rearm}}) quan l'apagada l'atura. La unitat s'ordena perquè s'aturi abans
+d'`osyr-boot-ok` i del servei del model. Sota el pany, `rearm` torna a escriure `try` (primer grubenv, després el registre com a `pending`)
+només si es compleix tot això: el registre és d'aquest sistema, encara és `waiting` i sense cap problema; hi ha una feina d'apagada a la cua
+(`shutting_down`: un reinici amb `kexec` no llegeix mai `try`, així que no en compta); confirm no ha deixat cap marca de fallada
+(`FAILING`, `/run/osyr-image-failing`, escrita mentre l'escriptori o el model fallen passats `FAIL_GRACE` segons) i el model funciona; i el registre compta
+menys de `MAX_STARTS` (3) arrencades (confirm suma una a `starts` a cada arrencada). Així, una versió nova costa com a màxim tres
+arrencades. Un bloqueig, una caiguda o un tall de corrent no executen mai la unitat: GRUB ja havia esborrat `try`, i la versió anterior arrenca com abans.
+Una comprovació fallida, un keep i un rollback guanyen a un nou armat: confirm torna a treure `try` (`_disarm`) quan la comprovació falla, i
+un confirm d'una prova que ja ha fallat mai no n'inicia una de nova. Mentre la comprovació s'executa, la persona rep un avís
+(`CHECKING`, un per a cada arrencada), i un altre quan la versió es conserva (`KEPT`).
+
 **El registre.** `/home/.osyr-image-trial` (`TRIAL`) és un fitxer JSON petit que veuen les dues ranures. Anomena la ranura de prova,
-el seu commit d'imatge i un estat: `pending` (armat), `waiting` (l'arrencada de prova espera l'inici de sessió) o `unkept` (amb el
+el seu commit d'imatge, el nombre d'arrencades (`starts`) i un estat: `pending` (armat), `waiting` (l'arrencada de prova espera l'inici de sessió) o `unkept` (amb el
 motiu). Cada registre té un id aleatori, i confirm només escriu mentre el registre encara és el seu (`still`). Quan el sistema antic
 torna després d'una prova fallida, el seu confirm marca el registre com a `unkept` (`NO_START` o `LATE`), i a l'inici de l'escriptori
 `osyr update image notice` mostra un avís fins que es tanca (`image_notice`).

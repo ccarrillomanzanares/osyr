@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Ce qui se passe quand le courant est coupé pendant une mise à jour
 summary: Pourquoi une coupure à n'importe quel moment d'une mise à jour laisse un ordinateur qui démarre : ce qui a été écrit où, et ce que fait le démarrage suivant.
-commit: ab783f1a
+commit: 84baa8c5
 ---
 
 La batterie d'un portable peut se vider, ou quelqu'un peut débrancher la prise, à n'importe quelle seconde d'une mise à jour de l'image. Ce parcours reprend
@@ -74,7 +74,9 @@ ce que fait le démarrage suivant. Les noms en gras sont les programmes qui agis
 9. **L'essai : attendre la connexion et le bureau.** `image_confirm` écrit l'enregistrement `waiting`.
    *Coupure de courant avant la connexion, ou avant que le bureau soit monté depuis 45 secondes :* le démarrage suivant est l'ancien système
    (`grubenv` dit encore `slot=<old>`), et son confirm marque l'enregistrement `unkept` avec « the computer was restarted before
-   the new version could be checked » (l'ordinateur a été redémarré avant que la nouvelle version puisse être vérifiée) (`LATE`).
+   the new version could be checked » (l'ordinateur a été redémarré avant que la nouvelle version puisse être vérifiée) (`LATE` ; après plusieurs démarrages, « restarted N times »). *Un arrêt ordonné ici* est différent :
+   **osyr-boot-rearm.service** lance `osyr update image rearm` pendant que le système s'arrête et arme de nouveau `try` (3 démarrages au plus en tout),
+   sauf si la vérification échouait déjà, si bien que le démarrage suivant est de nouveau la nouvelle version ([[updates#trial]]). Une coupure de courant ne le lance jamais.
 10. **La garder.** Quand le nouveau système est sain, confirm écrit `slot=<new>` dans `grubenv` (sur place, avec `fsync`),
     puis `SLOT=` dans `/etc/osyr/install.conf`, puis supprime l'enregistrement. *Coupure après l'écriture de `grubenv` :* le nouveau système
     est le bon. Si l'enregistrement est resté, `settled_trial` voit que `grubenv` démarre déjà ce système et

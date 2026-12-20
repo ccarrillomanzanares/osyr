@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Cosa succede quando arriva un aggiornamento
 summary: Il controllo giornaliero, l'avviso, la firma e la copia nell'altro slot, l'avvio di prova e il mantenimento della nuova versione o il ritorno indietro.
-commit: 76d6fee2
+commit: 84baa8c5
 ---
 
 Questo percorso segue una nuova **immagine di sistema** (non solo nuovo codice) su un OSYR installato su un disco, dal giorno in cui il
@@ -69,6 +69,14 @@ pezzi sono spiegati in [[updates]]; cosa succede se la corrente manca nel mezzo 
     in un avvio di prova riavvia da sola dopo 10 secondi (`osyr update image fallback`). Il confirm del vecchio sistema segna allora la prova
     `unkept`, e all'avvio del desktop `osyr update image notice` dice "The new OSYR version was not kept" (La nuova versione di OSYR non è stata tenuta), con come
     riprovare (`osyr update image keep`).
+
+:::note
+Una persona che spegne il computer in modo ordinato mentre la nuova versione è sotto controllo non perde la prova.
+Mentre il sistema si ferma, **osyr-boot-rearm.service** esegue `osyr update image rearm`, che arma di nuovo `try` se finora nulla
+è fallito e sono stati usati meno di tre avvii; l'avvio successivo è di nuovo la nuova versione. Un'interruzione di corrente o un
+crash non lo eseguono, quindi quei casi finiscono ancora come dice il passo 16. Vedi [[updates#trial]]. Mentre il controllo è in corso, un avviso sul desktop lo dice,
+e un altro dice quando la versione viene tenuta.
+:::
 
 :::why
 Tutto ciò che precede il passo 9 può fallire senza danno: il sistema in funzione non viene mai scritto. Tutto ciò che viene dopo

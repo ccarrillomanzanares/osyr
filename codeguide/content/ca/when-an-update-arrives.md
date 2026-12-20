@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Què passa quan arriba una actualització
 summary: La comprovació diària, l'avís, la signatura i la còpia a l'altra ranura, l'arrencada de prova i conservar la versió nova o tornar enrere.
-commit: 76d6fee2
+commit: 84baa8c5
 ---
 
 Aquest recorregut segueix una **imatge de sistema** nova (no només codi nou) en un OSYR instal·lat en un disc, des del dia que el
@@ -70,6 +70,14 @@ peces s'expliquen a [[updates]]; què passa si el corrent falta pel mig és a
     en una arrencada de prova reinicia sol després de 10 segons (`osyr update image fallback`). El confirm propi del sistema antic llavors marca la prova
     com a `unkept`, i a l'inici de l'escriptori `osyr update image notice` diu «The new OSYR version was not kept» (La versió nova d'OSYR no s'ha conservat), amb com
     tornar-ho a provar (`osyr update image keep`).
+
+:::note
+Una persona que apaga l'ordinador de manera ordenada mentre es comprova la versió nova no perd la prova.
+Quan el sistema s'atura, **osyr-boot-rearm.service** executa `osyr update image rearm`, que torna a armar `try` si fins ara no
+havia fallat res i s'han fet servir menys de tres arrencades; la propera arrencada torna a ser la versió nova. Un tall de corrent o una
+caiguda no l'executen, així que acaben com diu el pas 16. Vegeu [[updates#trial]]. Mentre la comprovació s'executa, un avís a l'escriptori ho diu,
+i un altre diu quan la versió es conserva.
+:::
 
 :::why
 Tot el que hi ha abans del pas 9 pot fallar sense fer mal: el sistema en marxa no s'escriu mai. Tot el que hi ha després

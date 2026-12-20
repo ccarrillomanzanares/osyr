@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: ab3c277e
+commit: 84baa8c5
 ---
 
 ## Porque existe esta peça {#why}
@@ -199,7 +199,7 @@ código:
   nome novo, nunca um ficheiro executável.
 - O cog tem patches (`package/falken-browser-ext/cog/`, aplicados por ordem a partir de `external.mk`): o `0001` deixa o processo
   da página, em sandbox, ler a pasta da ligação; o `0002` e o `0003` dão à janela o seu título e endereço e fazem dos popups
-  de uma página vistas próprias; o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
+  de uma página vistas próprias; o `0005` escreve o pequeno ficheiro que a barra de separadores lê e acrescenta as teclas dos separadores ([[falken-apps#tabbar]]); o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
   cliente TLS, o WebKit emite `authenticate` no processo do próprio cog (o processo da página não intervém); o patch,
   através de um gancho de emissão que cobre todas as vistas e popups, pergunta ao auxiliar que o navegador lhe dá (o do
   cofre de palavras-passe, [[everyday-tools]]), um pedido de cada vez, e entrega ao WebKit o certificado que este
@@ -216,8 +216,8 @@ isso um segundo patch do cog ({{file:package/falken-browser-ext/cog/0002-window-
 `<site> | <título da página>`. O site é o anfitrião do endereço do próprio motor, sempre primeiro (um muito longo é cortado
 pela esquerda, para que o fim se mantenha), com "(not secure)" depois dele para http simples; o título da página é normalizado e reduzido a
 letras, algarismos e pontuação simples, e depois cortado aos 60 carateres, para que uma página não possa imitar o site nem
-o separador. Uma vista sem endereço web diz "(no site)". O Sway desenha a barra de título e a barra de separadores; só uma página
-em ecrã inteiro do DOM as esconde. Recuar, avançar e recarregar são teclas do próprio cog (Alt+Esquerda, Alt+Direita, F5). O patch acrescenta Ctrl+L, que inicia
+o separador. Uma vista sem endereço web diz "(no site)". A barra de separadores própria do navegador ([[falken-apps#tabbar]]) mostra este título em cada separador, e
+o sway desenha a barra de título; só uma página em ecrã inteiro do DOM as esconde. Recuar, avançar e recarregar são teclas do próprio cog (Alt+Esquerda, Alt+Direita, F5). O patch acrescenta Ctrl+L, que inicia
 o `osyr-web-prompt` com o id da janela e o endereço do motor no seu ambiente: a etiqueta do menu é o site
 ("(not secure)" depois de http), o endereço inteiro é o primeiro item do menu na sua entrada padrão (nunca numa linha de
 comandos), e o que se escreve abre-se no separador dessa janela. O código do título é compilado à parte por
@@ -239,6 +239,66 @@ atua sobre o popup enquanto este está aberto. O título, as teclas, recuar, ava
 aberto pelo controlo remoto do cog fecha primeiro os popups. Uma vista que passa a ser mostrada recebe um buffer simples até
 pintar; um separador cuja própria página se fecha fecha os seus popups e termina. O `tests/browser_cases.py` lê o patch; a verificação de vm `browser-popup` corre um popup
 que fala com quem o abriu.
+
+## A barra de separadores do navegador {#tabbar}
+
+O layout em separadores do sway só sabia mostrar títulos de janelas, e não distinguia um popup de início de sessão de uma página.
+Por isso o navegador tem uma barra de separadores própria. O desenho e as razões estão em `docs/BROWSER-PLAN.md`, secção 14. Tem quatro partes.
+
+**As janelas.** O espaço de trabalho 2 mostra uma janela do navegador, o separador à vista. Os outros separadores esperam no *scratchpad* do sway (uma
+prateleira escondida para janelas flutuantes). O `show_command` em
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_command}} constrói o único comando do sway que põe um separador à vista
+e esconde o anterior; a barra constrói o mesmo comando a partir da mesma árvore, e um teste compara-os. O sway já não tem nenhuma
+regra para janelas `falken-browser.*`, porque qualquer programa pode dar essa identidade de aplicação à sua janela. Uma janela
+conta como o separador `t<N>` só quando o id de processo que o sway tira do socket Wayland é o do motor que a
+aplicação arrancou para esse separador, e é a própria aplicação que move a janela do seu motor para o espaço de trabalho 2.
+
+**A barra** ({{dir:package/falken-tabbar/}}, em C, construída por {{file:package/falken-tabbar/falken-tabbar.mk}}) é uma superfície Wayland *layer-shell*: uma faixa
+que o compositor reserva no topo do ecrã, na camada de baixo para que a janela do cofre fique por cima, sem foco do teclado. É desenhada com cairo e pango na saída do espaço de trabalho 2, só enquanto esse espaço mostra um
+separador do navegador. A linha 1 tem um separador por janela, pela ordem em que foram abertas: um mosaico colorido com a primeira letra do
+site (ou o seu ícone), o site a negrito e o título da página em itálico. Palavras como "Popup", "not secure" e
+"not loaded" são desenhadas pela barra em etiquetas coloridas; uma página não as pode desenhar. A linha 2 é opcional e mostra o endereço da
+página à vista. Um clique esquerdo mostra um separador, o botão do meio fecha-o e o botão direito fixa-o. O `sway.c` lê a
+árvore do sway, o `strip.c` ordena os separadores, o `text.c` corta e limpa cada texto. As palavras vêm de dois sítios: o título da janela
+(patch `0002`) e um pequeno ficheiro que o cog com patch escreve para o separador à vista, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
+(patch `0005`: o pid do motor, se a vista é uma página ou um popup, e o endereço que confirmou). A barra
+lê ambos como bytes de um estranho: só ASCII imprimível, limites de tamanho, uma query cortada a `?…`, e removidas as letras que parecem um
+parêntese ou uma barra (uma só lista, `lookalike.h`, partilhada com o código do título). Nunca abre nem executa o que lê.
+O `/usr/lib/osyr/osyr-tabbar` arranca-a a partir da configuração do sway no aspeto da pessoa e mantém-na a correr; os seus erros vão para
+`browser-bar.err` na pasta de estado do Falken, que o relatório de problemas recolhe (`ERR_FILES` em
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+
+**As teclas.** O `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` a `9`) funciona com a barra a correr ou não.
+A configuração do sway ([[desktop]]) associa-lhe Super+Esquerda e Super+Direita (com o simples foco como
+alternativa), Super+Shift+O mostra ou esconde a linha 2 e Super+Shift+P fixa o separador à vista. Dentro da janela do navegador,
+o patch `0005` acrescenta Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp, Ctrl+PgDn e Alt+1 a Alt+9 (o nono é o último separador).
+
+**Separadores fixados, separadores não carregados, restauro.** Os separadores da pessoa ficam guardados em `strip.json` na pasta de dados do navegador
+(`~/.local/share/falken/browser/`, escondida da caixa e das páginas). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} lê-o e escreve-o
+como ficheiro de um estranho (limite de tamanho, um ficheiro de forma errada é posto de lado como `strip.json.damaged-N`, cada posição verificada
+por si). Os separadores fixados vêm primeiro e mantêm o endereço que tinham quando foram fixados. No início de uma sessão cada posição
+volta **não carregada**: primeiro as fixadas, depois no máximo `RESTORE_MAX` (30) outras. Um separador não carregado não tem processo
+nem usa memória até a pessoa clicar nele ou ir até ele com as teclas. O programa para isto é
+{{file:board/osyr/rootfs-overlay/usr/bin/falken-tabs}} (`list`, `pin`, `unpin`, `load`, `drop`, `sync`); é **só da pessoa**.
+Recusa-se a correr com as marcas do assistente (`USER_ONLY`), e a guarda da shell recusa qualquer linha que nomeie
+`falken-tabs`, `falken-tabbar`, `browser_strip` ou `browser_icon` ([[guards]]). A lista de separadores do assistente, as ferramentas e as
+respostas não mudam: só vê os separadores abertos, e "o segundo separador" conta-os pela ordem em que foram abertos.
+A faixa guarda uma query (uma página restaurada precisa dela) mas nunca um fragmento, guarda só os separadores fixados enquanto o histórico
+está em pausa, e o `history_clear` esquece os outros.
+
+**Ícones dos sites.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} vai buscar `https://<site>/favicon.ico` de um site que um separador
+confirmou, nunca a barra. Um trabalhador iniciado pelo `falken-tabs sync` vai buscar sem cookies, só a endereços públicos (o
+nome é resolvido uma vez e usa-se esse endereço), com limite de tamanho, de tempo e de redirecionamentos, e nada de nada enquanto um
+proxy está definido ou o histórico está em pausa. A imagem é descodificada no `bubblewrap` sem rede (só ICO, PNG, GIF, JPEG ou
+WebP) para exatamente 4096 bytes de 32x32 pixéis, e guardada em cache na pasta de dados (no máximo 500, buscada de novo passada uma
+semana). A barra só desenha um ficheiro com exatamente esse tamanho, e só quando a origem que desenha é a do separador.
+
+**Um arranjo no ecrã.** {{dir:board/osyr/patches/wpebackend-fdo/}} contém um patch ao WPEBackend-fdo, a biblioteca que dá ao processo web do motor o seu ecrã, aplicado a partir do `external.mk`. Sem ele, um processo web reutilizado depois de uma
+navegação entre sites ficava cortado do ecrã e o separador não mostrava nenhuma página nova.
+
+Os testes: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (o sway da imagem,
+sem ecrã, com a barra), os testes em C em {{dir:package/falken-tabbar/src/}} e as verificações `[browser-bar]` e `[browser-tabs]`
+da bateria `vm` ([[tests-and-bench]]).
 
 ## O editor de diagramas {#drawio}
 

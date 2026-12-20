@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Qué ocurre cuando se va la luz durante una actualización
 summary: Por qué un corte en cualquier momento de una actualización deja un ordenador que arranca: qué se escribió dónde y qué hace el siguiente arranque.
-commit: ab783f1a
+commit: 84baa8c5
 ---
 
 La batería de un portátil puede agotarse, o alguien puede tirar del enchufe, en cualquier segundo de una actualización de imagen. Este recorrido repasa
@@ -74,7 +74,7 @@ qué hace el siguiente arranque. Los nombres en negrita son los programas que ac
 9. **La prueba: esperar el inicio de sesión y el escritorio.** `image_confirm` escribe el registro `waiting`.
    *Corte de luz antes del inicio de sesión, o antes de que el escritorio lleve 45 segundos en marcha:* el siguiente arranque es el sistema antiguo
    (`grubenv` sigue diciendo `slot=<antiguo>`), y su confirm marca el registro `unkept` con «the computer was restarted before
-   the new version could be checked» (el ordenador se reinició antes de poder comprobar la versión nueva) (`LATE`).
+   the new version could be checked» (el ordenador se reinició antes de poder comprobar la versión nueva) (`LATE`; tras varios arranques, «restarted N times»). *Un apagado ordenado aquí* es distinto: **osyr-boot-rearm.service** ejecuta `osyr update image rearm` mientras el sistema se detiene y arma `try` otra vez (como mucho 3 arranques en total), salvo que la comprobación ya estuviera fallando, así que el siguiente arranque vuelve a ser la versión nueva ([[updates#trial]]). Un corte de luz nunca la ejecuta.
 10. **Conservarla.** Cuando el sistema nuevo está sano, confirm escribe `slot=<nuevo>` en `grubenv` (en el sitio, con `fsync`),
     luego `SLOT=` en `/etc/osyr/install.conf`, y luego quita el registro. *Corte después de escribir `grubenv`:* el sistema nuevo
     es el bueno. Si el registro se queda atrás, `settled_trial` ve que `grubenv` ya arranca este sistema y
