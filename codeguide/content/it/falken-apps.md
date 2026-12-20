@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 8f79fb67
+commit: 35797c9c
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -191,7 +191,7 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
   file eseguibile.
 - cog è patchato (`package/falken-browser-ext/cog/`, applicate in ordine da `external.mk`): `0001` permette al processo della
   pagina, in sandbox, di leggere la cartella del link; `0002` e `0003` danno alla finestra il suo titolo e il suo indirizzo e fanno dei
-  popup di una pagina viste a sé; `0005` scrive il piccolo file che la barra delle schede legge e aggiunge i tasti delle schede ([[falken-apps#tabbar]]); `0006` aggiunge Ctrl+T, il menu degli indirizzi per una nuova scheda; `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
+  popup di una pagina viste a sé; `0005` scrive il piccolo file che la barra delle schede legge e aggiunge i tasti delle schede ([[falken-apps#tabbar]]); `0006` aggiunge Ctrl+T, il menu degli indirizzi per una nuova scheda; `0007` segna una scheda che tiene un sì a un certificato, perché non venga addormentata; `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
   WebKit emette `authenticate` nel processo di cog stesso (il processo della pagina non c'entra); la patch, tramite un gancio di
   emissione che copre ogni vista e ogni popup, interroga l'helper che il browser le passa (quello del vault delle password,
   [[everyday-tools]]), una richiesta alla volta, e consegna a WebKit il certificato che risponde, oppure nessuno (l'handshake
@@ -252,7 +252,7 @@ tastiera. È disegnata con cairo e pango sull'uscita dello spazio di lavoro 2, s
 scheda del browser. La riga 1 ha una scheda per finestra, nell'ordine in cui sono state aperte: una tessera colorata con la prima lettera del
 sito (o la sua icona), il sito in grassetto e il titolo della pagina in corsivo. Parole come "Popup", "non sicuro" e
 "non caricata" sono disegnate dalla barra su etichette colorate; una pagina non può disegnarle. La riga 2 è facoltativa e mostra l'indirizzo della
-pagina in mostra. Un clic sinistro mostra una scheda, il tasto centrale la chiude e il destro la fissa. Dopo le schede la barra disegna un pulsante "+" (due linee, non una lettera) in uno spazio che la disposizione gli riserva, così nessuna scheda può coprirlo né spostarlo; un clic sinistro avvia `osyr-web-prompt --new-tab`. `sway.c` legge
+pagina in mostra. Un clic sinistro mostra una scheda, il tasto centrale la chiude e il destro la fissa (tenuto 600 ms, addormenta la scheda). Dopo le schede la barra disegna un pulsante "+" (due linee, non una lettera) in uno spazio che la disposizione gli riserva, così nessuna scheda può coprirlo né spostarlo; un clic sinistro avvia `osyr-web-prompt --new-tab`. `sway.c` legge
 l'albero di sway, `strip.c` ordina le schede, `text.c` taglia e pulisce ogni testo. Le sue parole vengono da due posti: il titolo della
 finestra (patch `0002`) e un piccolo file che il cog patchato scrive per la scheda in mostra, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (patch `0005`: il pid del motore, se la vista è una pagina o un popup, e l'indirizzo che ha confermato). La barra
@@ -279,6 +279,14 @@ Si rifiuta di girare con i contrassegni dell'assistente (`USER_ONLY`), e la guar
 risposte non cambiano: vede solo le schede aperte, e "la seconda scheda" le conta nell'ordine in cui sono state aperte.
 La striscia conserva una query (una pagina ripristinata ne ha bisogno) ma mai un frammento, conserva solo le schede fissate mentre la cronologia
 è in pausa, e `history_clear` dimentica le altre.
+
+**Schede addormentate.** Una scheda costa da 160 a 600 MB, e il portatile esegue anche il modello. Ogni 5 secondi la barra legge i numeri della memoria del kernel stesso, `/proc/meminfo` e il file di pressione `/proc/pressure/memory` (senza root). {{file:package/falken-tabbar/src/mem.c}} decide se la memoria **scarseggia**: molta attesa per la memoria, poca memoria disponibile con poco swap libero, o lo swap quasi pieno con poca memoria. Resta scarsa finché tutti i numeri di «abbastanza» non tornano a valere, così lo stato non oscilla su un bordo. Finché è scarsa, la barra esegue `falken-tabs sleep --auto`, al massimo una volta ogni 30 secondi e mai subito dopo un cambio di scheda. Sotto il lucchetto dell'applicazione, `falken-tabs` sceglie la scheda aperta che è rimasta più a lungo senza essere in mostra. Sa quando ogni scheda è stata in mostra l'ultima volta grazie a un file che la barra scrive, `browser-bar/shown`. Termina il motore di quella scheda tramite il pid che l'applicazione ha registrato e verificato, mai per nome. Lo spazio resta nella barra, segnato «asleep», e selezionarlo lo ricarica. Alcune schede non vengono mai scelte:
+
+- la scheda in mostra, e una in mostra negli ultimi 5 minuti;
+- la scheda corrente dell'assistente;
+- una scheda il cui cog scrive `keep` nel suo file (patch `0005`): suona dell'audio, la persona ci ha scritto dall'ultimo caricamento, è aperta una finestra di accesso, o si tiene un sì a un certificato (patch `0007`).
+
+Una scheda addormentata perde ciò che viveva solo nel suo processo: i cookie di sessione, `sessionStorage`, la posizione di scorrimento e una pagina raggiunta inviando un modulo. La guida lo dice. La persona può addormentare una scheda a mano (il tasto destro tenuto), e `falken-tabs sleep off|on|status` spegne o riaccende il tutto. Poiché la lista dell'assistente sono i motori in funzione, una scheda addormentata non è una scheda per lui, e la sua prossima azione numerata dopo un cambio così viene rifiutata con «The page changed». Ogni scheda addormentata lascia una riga in `browser-bar.err`, solo con numeri e parole fisse.
 
 **Le icone dei siti.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} scarica `https://<site>/favicon.ico` per un sito che una scheda
 ha confermato, mai la barra. Un worker avviato da `falken-tabs sync` scarica senza cookie, solo da indirizzi pubblici (il

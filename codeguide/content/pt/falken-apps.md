@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 8f79fb67
+commit: 35797c9c
 ---
 
 ## Porque existe esta peça {#why}
@@ -199,7 +199,7 @@ código:
   nome novo, nunca um ficheiro executável.
 - O cog tem patches (`package/falken-browser-ext/cog/`, aplicados por ordem a partir de `external.mk`): o `0001` deixa o processo
   da página, em sandbox, ler a pasta da ligação; o `0002` e o `0003` dão à janela o seu título e endereço e fazem dos popups
-  de uma página vistas próprias; o `0005` escreve o pequeno ficheiro que a barra de separadores lê e acrescenta as teclas dos separadores ([[falken-apps#tabbar]]); o `0006` acrescenta Ctrl+T, o menu de endereços para um separador novo; o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
+  de uma página vistas próprias; o `0005` escreve o pequeno ficheiro que a barra de separadores lê e acrescenta as teclas dos separadores ([[falken-apps#tabbar]]); o `0006` acrescenta Ctrl+T, o menu de endereços para um separador novo; o `0007` marca um separador que guarda um sim a um certificado, para não ser posto a dormir; o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
   cliente TLS, o WebKit emite `authenticate` no processo do próprio cog (o processo da página não intervém); o patch,
   através de um gancho de emissão que cobre todas as vistas e popups, pergunta ao auxiliar que o navegador lhe dá (o do
   cofre de palavras-passe, [[everyday-tools]]), um pedido de cada vez, e entrega ao WebKit o certificado que este
@@ -258,7 +258,7 @@ que o compositor reserva no topo do ecrã, na camada de baixo para que a janela 
 separador do navegador. A linha 1 tem um separador por janela, pela ordem em que foram abertas: um mosaico colorido com a primeira letra do
 site (ou o seu ícone), o site a negrito e o título da página em itálico. Palavras como "Popup", "not secure" e
 "not loaded" são desenhadas pela barra em etiquetas coloridas; uma página não as pode desenhar. A linha 2 é opcional e mostra o endereço da
-página à vista. Um clique esquerdo mostra um separador, o botão do meio fecha-o e o botão direito fixa-o. Depois dos separadores a barra desenha um botão "+" (duas linhas, não uma letra) num espaço que a disposição lhe reserva, por isso nenhum separador o pode tapar nem mover; um clique esquerdo inicia `osyr-web-prompt --new-tab`. O `sway.c` lê a
+página à vista. Um clique esquerdo mostra um separador, o botão do meio fecha-o e o botão direito fixa-o (mantido 600 ms, põe o separador a dormir). Depois dos separadores a barra desenha um botão "+" (duas linhas, não uma letra) num espaço que a disposição lhe reserva, por isso nenhum separador o pode tapar nem mover; um clique esquerdo inicia `osyr-web-prompt --new-tab`. O `sway.c` lê a
 árvore do sway, o `strip.c` ordena os separadores, o `text.c` corta e limpa cada texto. As palavras vêm de dois sítios: o título da janela
 (patch `0002`) e um pequeno ficheiro que o cog com patch escreve para o separador à vista, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (patch `0005`: o pid do motor, se a vista é uma página ou um popup, e o endereço que confirmou). A barra
@@ -285,6 +285,14 @@ Recusa-se a correr com as marcas do assistente (`USER_ONLY`), e a guarda da shel
 respostas não mudam: só vê os separadores abertos, e "o segundo separador" conta-os pela ordem em que foram abertos.
 A faixa guarda uma query (uma página restaurada precisa dela) mas nunca um fragmento, guarda só os separadores fixados enquanto o histórico
 está em pausa, e o `history_clear` esquece os outros.
+
+**Separadores a dormir.** Um separador custa de 160 a 600 MB, e o portátil também corre o modelo. A cada 5 segundos a barra lê os números de memória do próprio núcleo, `/proc/meminfo` e o ficheiro de pressão `/proc/pressure/memory` (sem root). O {{file:package/falken-tabbar/src/mem.c}} decide se a memória **escasseia**: muita espera por memória, pouca memória disponível com pouco swap livre, ou o swap quase cheio com pouca memória. Continua a escassear até voltarem a valer todos os números de «suficiente», por isso o estado não oscila num limite. Enquanto escasseia, a barra corre `falken-tabs sleep --auto`, no máximo uma vez a cada 30 segundos e nunca logo a seguir a uma troca de separador. Sob o cadeado da aplicação, o `falken-tabs` escolhe o separador aberto que está há mais tempo sem estar à vista. Sabe quando cada separador esteve à vista pela última vez por um ficheiro que a barra escreve, `browser-bar/shown`. Termina o motor desse separador pelo pid que a aplicação registou e verificou, nunca pelo nome. O espaço fica na barra, marcado «asleep», e ao selecioná-lo volta a carregar. Alguns separadores nunca são escolhidos:
+
+- o separador à vista, e um que esteve à vista nos últimos 5 minutos;
+- o separador atual do assistente;
+- um separador cujo cog escreve `keep` no seu ficheiro (patch `0005`): toca som, a pessoa escreveu nele desde o último carregamento, há uma janela de início de sessão aberta, ou guarda-se um sim a um certificado (patch `0007`).
+
+Um separador a dormir perde o que só vivia no seu processo: os cookies de sessão, o `sessionStorage`, a posição de deslocamento e uma página a que se chegou enviando um formulário. A ajuda di-lo. A pessoa pode pôr um separador a dormir à mão (o botão direito mantido), e `falken-tabs sleep off|on|status` desliga ou liga tudo. Como a lista do assistente são os motores em funcionamento, um separador a dormir não é um separador para ele, e a sua ação numerada seguinte depois de uma mudança assim é recusada com «The page changed». Cada separador posto a dormir deixa uma linha em `browser-bar.err`, só com números e palavras fixas.
 
 **Ícones dos sites.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} vai buscar `https://<site>/favicon.ico` de um site que um separador
 confirmou, nunca a barra. Um trabalhador iniciado pelo `falken-tabs sync` vai buscar sem cookies, só a endereços públicos (o

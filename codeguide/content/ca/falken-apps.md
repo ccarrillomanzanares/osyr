@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 8f79fb67
+commit: 35797c9c
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -193,7 +193,7 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
   fitxer executable.
 - cog porta pedaços (`package/falken-browser-ext/cog/`, aplicats en ordre des de `external.mk`): `0001` deixa que el
   procés de la pàgina, dins del sandbox, llegeixi la carpeta de l'enllaç; `0002` i `0003` donen a la finestra el títol i
-  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0005` escriu el fitxer petit que llegeix la barra de pestanyes i afegeix les tecles de pestanya ([[falken-apps#tabbar]]); `0006` afegeix Ctrl+T, el menú d'adreces per a una pestanya nova; `0004` afegeix
+  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0005` escriu el fitxer petit que llegeix la barra de pestanyes i afegeix les tecles de pestanya ([[falken-apps#tabbar]]); `0006` afegeix Ctrl+T, el menú d'adreces per a una pestanya nova; `0007` marca una pestanya que guarda un sí a un certificat, perquè no s'adormi; `0004` afegeix
   `--client-certificate-helper`. Quan un lloc demana un certificat de client TLS, WebKit emet `authenticate` al procés
   propi de cog (el procés de la pàgina no hi intervé); el pedaç, mitjançant un ganxo d'emissió que cobreix totes les
   vistes i els elements emergents, pregunta a l'ajudant que li dona el navegador (el de la caixa de contrasenyes,
@@ -257,7 +257,7 @@ que el compositor reserva a dalt de la pantalla, a la capa de sota perquè la fi
 pestanya del navegador. La fila 1 té una pestanya per finestra, en l'ordre en què es van obrir: una rajola de color amb la primera lletra del
 lloc (o la seva icona), el lloc en negreta i el títol de la pàgina en cursiva. Paraules com «Popup», «not secure» i
 «not loaded» les dibuixa la barra en etiquetes de color; una pàgina no les pot dibuixar. La fila 2 és opcional i mostra l'adreça de la
-pàgina visible. Un clic esquerre mostra una pestanya, el botó del mig la tanca i el botó dret la fixa. Després de les pestanyes la barra dibuixa un botó "+" (dues línies, no una lletra) en un espai que la disposició li reserva, de manera que cap pestanya no el pot tapar ni moure; un clic esquerre engega `osyr-web-prompt --new-tab`. `sway.c` llegeix
+pàgina visible. Un clic esquerre mostra una pestanya, el botó del mig la tanca i el botó dret la fixa (mantingut 600 ms, adorm la pestanya). Després de les pestanyes la barra dibuixa un botó "+" (dues línies, no una lletra) en un espai que la disposició li reserva, de manera que cap pestanya no el pot tapar ni moure; un clic esquerre engega `osyr-web-prompt --new-tab`. `sway.c` llegeix
 l'arbre de sway, `strip.c` ordena les pestanyes, `text.c` talla i neteja cada text. Les seves paraules vénen de dos llocs: el títol de la finestra
 (pedaç `0002`) i un fitxer petit que el cog amb pedaços escriu per a la pestanya visible, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (pedaç `0005`: el pid del motor, si la vista és una pàgina o un element emergent, i l'adreça que ha confirmat). La barra
@@ -284,6 +284,14 @@ Es nega a executar-se amb les marques de l'assistent (`USER_ONLY`), i la guàrdi
 respostes de l'assistent no canvien: només veu les pestanyes obertes, i «la segona pestanya» les compta en l'ordre en què es van obrir.
 La franja conserva una consulta (una pàgina restaurada la necessita) però mai un fragment, només conserva les pestanyes fixades mentre l'historial
 està en pausa, i `history_clear` oblida les altres.
+
+**Pestanyes adormides.** Una pestanya costa de 160 a 600 MB, i el portàtil també executa el model. Cada 5 segons la barra llegeix les xifres de memòria del mateix nucli, `/proc/meminfo` i el fitxer de pressió `/proc/pressure/memory` (no cal root). {{file:package/falken-tabbar/src/mem.c}} decideix si la memòria **escasseja**: molta espera per memòria, poca memòria disponible amb poc swap lliure, o el swap gairebé ple amb poca memòria. Continua escassejant fins que tornen a complir-se totes les xifres de «prou», de manera que l'estat no oscil·la en una vora. Mentre escasseja, la barra executa `falken-tabs sleep --auto`, com a molt un cop cada 30 segons i mai just després d'un canvi de pestanya. Sota el pany de l'aplicació, `falken-tabs` tria la pestanya oberta que fa més temps que no és visible. Sap quan va ser visible cada pestanya per última vegada gràcies a un fitxer que escriu la barra, `browser-bar/shown`. Acaba el motor d'aquesta pestanya pel pid que l'aplicació va registrar i comprovar, mai pel nom. L'espai es queda a la barra, marcat «asleep», i en seleccionar-lo es torna a carregar. Algunes pestanyes no s'escullen mai:
+
+- la pestanya visible, i una que ha estat visible en els últims 5 minuts;
+- la pestanya actual de l'assistent;
+- una pestanya el cog de la qual diu `keep` al seu fitxer (pedaç `0005`): sona àudio, la persona hi ha escrit des de l'última càrrega, hi ha una finestra d'inici de sessió oberta, o es guarda un sí a un certificat (pedaç `0007`).
+
+Una pestanya adormida perd el que només vivia en el seu procés: les galetes de sessió, `sessionStorage`, la posició de desplaçament i una pàgina a la qual s'havia arribat enviant un formulari. L'ajuda ho diu. La persona pot adormir una pestanya a mà (el botó dret mantingut), i `falken-tabs sleep off|on|status` ho apaga o ho encén tot. Com que la llista de l'assistent són els motors en marxa, una pestanya adormida no és una pestanya per a ell, i la seva acció numerada següent després d'un canvi així es rebutja amb «The page changed». Cada vegada que una pestanya s'adorm queda una línia a `browser-bar.err`, només amb números i paraules fixes.
 
 **Icones dels llocs.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} obté `https://<lloc>/favicon.ico` d'un lloc que una pestanya
 ha confirmat, mai la barra. Un treballador que inicia `falken-tabs sync` ho obté sense cap galeta, només d'adreces públiques (el
