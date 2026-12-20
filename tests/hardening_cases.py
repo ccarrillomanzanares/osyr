@@ -234,6 +234,19 @@ UNIT_WANT = {
     "osyr-llama.service": (["IPAddressDeny=any", "IPAddressAllow=localhost"], ()),
     "osyr-llama-vision.service": (["IPAddressDeny=any", "IPAddressAllow=localhost"], ()),
     "osyr-embed.service": (["IPAddressDeny=any", "IPAddressAllow=localhost"], ()),
+    # the other browser's installer (docs/SECURITY.md 17): its own account, no capabilities, one folder of /home
+    # writable, the Internet but not this computer's services nor the local network
+    "osyr-firefox-update@.service": (["NoNewPrivileges=yes", "PrivateTmp=yes", "PrivateDevices=yes",
+                                      "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectKernelTunables=yes",
+                                      "ProtectControlGroups=yes", "RestrictRealtime=yes", "LockPersonality=yes",
+                                      "ProtectSystem=strict", "ProtectHome=tmpfs", "BindPaths=/home/.osyr/firefox",
+                                      "User=osyr-firefox", "Group=osyr-firefox", "CapabilityBoundingSet=",
+                                      "AmbientCapabilities=", "RestrictSUIDSGID=yes", "RestrictNamespaces=yes",
+                                      "MemoryDenyWriteExecute=yes", "SystemCallArchitectures=native",
+                                      "ProtectProc=invisible", "ProcSubset=pid", "UMask=0022",
+                                      "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX"],
+                                     ("ReadWritePaths", "DynamicUser", "SupplementaryGroups", "BindReadOnlyPaths",
+                                      "IPAddressAllow", "PrivateNetwork")),
 }
 
 
@@ -249,6 +262,18 @@ def unit_cases():
             # ReadWritePaths only where every written path is known: /run for the one folder /run/osyr
             if name != "osyr-diskwatch.service":
                 check(f"unit {name}: writes only under /run", u.get("ReadWritePaths") == ["/run"], str(u.get("ReadWritePaths")))
+    # the other browser's installer reaches the Internet only: never this computer's own services, nor the local
+    # network (a hostile machine there could not serve it anything, but it should not even be asked)
+    u = unit("osyr-firefox-update@.service")
+    deny = " ".join(u.get("IPAddressDeny", [])).split()
+    for net in ("localhost", "link-local", "multicast", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"):
+        check(f"unit osyr-firefox-update@.service: IPAddressDeny {net}", net in deny, str(deny))
+    check("unit osyr-firefox-update@.service: one writable folder", u.get("BindPaths") == ["/home/.osyr/firefox"],
+          str(u.get("BindPaths")))
+    check("unit osyr-firefox-update@.service: runs the instance's role", u.get("ExecStart") ==
+          ["/usr/lib/osyr/osyr-firefox-update run --by %i"], str(u.get("ExecStart")))
+    check("unit osyr-firefox-update@.service: no privileged calls", "~@privileged @mount" in u.get("SystemCallFilter", []),
+          str(u.get("SystemCallFilter")))
     # IPAddressAllow=localhost must be paired with the Deny: an Allow alone changes nothing
     for name in ("osyr-llama.service", "osyr-llama-vision.service", "osyr-embed.service", "osyr-power.service"):
         u = unit(name)

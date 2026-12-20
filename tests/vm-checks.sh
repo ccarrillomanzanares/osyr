@@ -3679,6 +3679,63 @@ else
 fi
 # --- M7 end ---
 
+# --- [other-browser] The other browser: its installer, its folder, its launcher (docs/SECURITY.md 17) ------------
+# Without OTHER_BROWSER_NET=1 nothing is downloaded (85 MB from Mozilla): the account, the units, the folder, the sudo
+# rule, the policies and the libraries GTK 3 brings are checked; with it, the real install, the engine's libraries,
+# the start on Wayland, the window's place and what it leaves in the home.
+id -u osyr-firefox 2>/dev/null | grep -qx 971 && [ "$(id -nG osyr-firefox)" = osyr-firefox ] \
+    && pass ob-account || fail ob-account "$(id osyr-firefox 2>&1)"
+[ "$(stat -c '%U:%G %a' /home/.osyr/firefox 2>&1)" = "osyr-firefox:osyr-firefox 755" ] && [ "$(stat -c '%U %a' /home/.osyr)" = "root 755" ] \
+    && pass ob-folder || fail ob-folder "$(stat -c '%n %U:%G %a' /home/.osyr /home/.osyr/firefox 2>&1 | tr '\n' ' ')"
+[ "$(systemctl is-enabled osyr-firefox-update.timer)" = enabled ] && pass ob-timer || fail ob-timer "$(systemctl is-enabled osyr-firefox-update.timer 2>&1)"
+[ "$(systemctl show -p User --value osyr-firefox-update@timer.service)" = osyr-firefox ] && pass ob-unit-user || fail ob-unit-user "$(systemctl show -p User osyr-firefox-update@timer.service)"
+lvl=$(systemd-analyze security osyr-firefox-update@timer.service 2>/dev/null | sed -n 's/.*exposure level for [^:]*: \([0-9.]*\).*/\1/p')
+python3 -c "import sys; sys.exit(0 if float(sys.argv[1] or 9) <= 2.0 else 1)" "$lvl" 2>/dev/null && pass ob-unit-exposure || fail ob-unit-exposure "level $lvl"
+python3 -c 'import json; p=json.load(open("/etc/firefox/policies/policies.json"))["policies"]; assert p["DisableAppUpdate"] and not p["PasswordManagerEnabled"]' \
+    && pass ob-policies || fail ob-policies "$(head -c 200 /etc/firefox/policies/policies.json)"
+# the libraries GTK 3 brings, which the engine links (docs: defconfig comment)
+miss=""; for l in libgtk-3.so.0 libgdk-3.so.0 libgdk_pixbuf-2.0.so.0 libatk-1.0.so.0 libXcomposite.so.1 libXcursor.so.1 libXi.so.6; do
+    [ -e /usr/lib/$l ] || miss="$miss $l"; done
+[ -z "$miss" ] && pass ob-image-libraries || fail ob-image-libraries "missing:$miss"
+[ -x /usr/bin/gpg ] && gpg --show-keys --with-colons /usr/share/osyr/firefox/mozilla-release-key.asc 2>/dev/null | grep -q '^fpr:::::::::14F26682D0916CDD81E37B6D61B7B526D98F0353:' \
+    && pass ob-pinned-key || fail ob-pinned-key "$(ls -l /usr/bin/gpg /usr/share/osyr/firefox/ 2>&1 | tr '\n' ' ')"
+# a person may start the installer (the one sudo rule), and cannot write its folder
+sudo -k; sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@timer.service 2>/dev/null && fail ob-sudo-only-person "the timer's instance started" || pass ob-sudo-only-person
+touch /home/.osyr/firefox/x 2>/dev/null && { rm -f /home/.osyr/firefox/x; fail ob-folder-not-ours "a person wrote in it"; } || pass ob-folder-not-ours
+code=$(osyr update other-browser status --json | jcode)
+case "$code" in OK|OTHER_BROWSER_*) pass ob-status ;; *) fail ob-status "$code" ;; esac
+if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
+    sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@person.service && pass ob-install-asked || fail ob-install-asked "sudo refused"
+    i=0; while [ $i -lt 120 ] && [ ! -L /home/.osyr/firefox/current ]; do sleep 5; i=$((i + 1)); done
+    [ -L /home/.osyr/firefox/current ] && pass ob-installed || fail ob-installed "$(cat /home/.osyr/firefox/state.json 2>&1 | tr '\n' ' ' | cut -c1-300)"
+    FF=/home/.osyr/firefox/current/firefox
+    nf=$(for f in "$FF"/firefox "$FF"/*.so; do LD_LIBRARY_PATH="$FF" ldd "$f" 2>&1 | grep 'not found'; done | sort -u | tr '\n' ' ')
+    [ -z "$nf" ] && pass ob-engine-libraries || fail ob-engine-libraries "$nf"
+    "$FF"/firefox --version 2>&1 | grep -q 'Mozilla Firefox 1[0-9][0-9]\.' && pass ob-engine-runs || fail ob-engine-runs "$("$FF"/firefox --version 2>&1 | tail -1)"
+    [ -z "$(find /home/.osyr/firefox -perm /022 ! -type l 2>/dev/null | head -1)" ] && [ -z "$(find /home/.osyr/firefox ! -user osyr-firefox 2>/dev/null | head -1)" ] \
+        && pass ob-files-owned || fail ob-files-owned "$(find /home/.osyr/firefox \( -perm /022 ! -type l \) -o ! -user osyr-firefox | head -3 | tr '\n' ' ')"
+    rm -rf "$HOME/.cache/mozilla" "$HOME/.mozilla"
+    /usr/lib/osyr/osyr-other-browser; sleep 20
+    tree=$(swaymsg -t get_tree)
+    echo "$tree" | python3 -c '
+import json, sys
+t = json.load(sys.stdin); out = []
+def walk(n, ws=None):
+    if n.get("type") == "workspace": ws = n.get("num")
+    if n.get("app_id") == "osyr-other-browser": out.append(ws)
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
+walk(t); sys.exit(0 if out and all(w and w >= 3 for w in out) else 1)' && pass ob-window-app-id-workspace || fail ob-window-app-id-workspace "$(echo "$tree" | grep -o '"app_id": "[^"]*"' | sort -u | tr '\n' ' ')"
+    [ -d "$HOME/.local/share/falken/other-browser/profile" ] && [ "$(stat -c %a "$HOME/.local/share/falken/other-browser")" = 700 ] \
+        && pass ob-profile-hidden-place || fail ob-profile-hidden-place "$(ls -la "$HOME/.local/share/falken" 2>&1 | tr '\n' ' ')"
+    [ ! -e "$HOME/.cache/mozilla" ] && [ ! -e "$HOME/.mozilla/firefox/Crash Reports" ] && pass ob-nothing-outside-profile \
+        || fail ob-nothing-outside-profile "$(ls -d "$HOME/.cache/mozilla" "$HOME/.mozilla"/* 2>&1 | tr '\n' ' ')"
+    ss -ltnpH 2>/dev/null | grep -q '"firefox' && fail ob-no-listening-port "$(ss -ltnpH | grep firefox)" || pass ob-no-listening-port
+    grep -q 'policies' /proc/$(pgrep -u "$(id -u)" -o -f "$FF/firefox" 2>/dev/null || echo 0)/cmdline 2>/dev/null && fail ob-no-policy-override "?" || pass ob-no-policy-override
+    OSYR_CHAT_SESSION=/tmp/x /usr/lib/osyr/osyr-other-browser https://example.org 2>/dev/null && fail ob-no-address-from-assistant "accepted" || pass ob-no-address-from-assistant
+    osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
+    pgrep -u "$(id -u)" -f "$FF/firefox" >/dev/null && fail ob-app-stop "still running" || pass ob-app-stop
+fi
+
 # --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------
 # NOT part of the USB-stick run: tests/run.py multiuser() installs on a second disk, adds a second person and runs this
 # section over the serial console once as each of them: ROLE=admin (the first person, wheel) and ROLE=other, with

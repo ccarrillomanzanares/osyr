@@ -1255,7 +1255,8 @@ def sudoers_list_cases():
         # table moves them: llama-threads and background to wheel, the rest to the people, and the new homekey rule added)
         moved = {("%wheel|" if w.split("|", 2)[2] in secchecks.WHEEL_RULES else "%osyr-people|") + w.split("|", 1)[1] for w in got}
         got = moved | {f"%osyr-people|root|/usr/lib/osyr/osyr-homekey {w}" for w in ("passwd", "status", "recovery")}
-    check("nopasswd-fifteen", len(got) == 15 and len(secchecks.NOPASSWD_SHIPPED) == 15, str(len(got)))
+    # (16 since the other browser's installer rule, zz-osyr-firefox: docs/SECURITY.md 17)
+    check("nopasswd-sixteen", len(got) == 16 and len(secchecks.NOPASSWD_SHIPPED) == 16, str(len(got)))
     check("nopasswd-by-group-never-a-name", all(w.split("|")[0] in ("%osyr-people", "%wheel") for w in secchecks.NOPASSWD_SHIPPED), "")
     check("nopasswd-wheel-only-the-machine-resources", {w.split("|", 2)[2] for w in secchecks.NOPASSWD_SHIPPED
                                                          if w.startswith("%wheel|")} == set(secchecks.WHEEL_RULES), "")

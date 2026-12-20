@@ -3673,7 +3673,8 @@ def round6_cases(home):
                                 cmd.split()[0])
     want = {"/usr/lib/osyr/osyr-crontab", "/usr/lib/osyr/osyr-automount", "/usr/sbin/nft list",
             "/usr/lib/osyr/osyr-homekey", "/usr/bin/systemctl suspend", "/usr/lib/osyr/osyr-settings-root",
-            "/usr/lib/osyr/osyr-share-port"}
+            "/usr/lib/osyr/osyr-share-port",
+            "/usr/bin/systemctl start"}   # (only 'start --no-block osyr-firefox-update@person.service': docs/SECURITY.md 17)
     if helpers != want:
         failed += 1
         print(f"FAIL round 6 the NOPASSWD helpers changed: {sorted(helpers)}; check SUDO_WRAPPERS and docs/SECURITY.md")

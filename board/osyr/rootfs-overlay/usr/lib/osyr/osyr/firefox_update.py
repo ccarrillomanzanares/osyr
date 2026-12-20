@@ -92,7 +92,7 @@ class UpdateError(Exception):
 
 def parse_version(text):
     """'153.9.0esr' → (153, 9, 0); anything else is refused."""
-    m = VERSION.fullmatch(text or "")
+    m = VERSION.fullmatch(text) if isinstance(text, str) else None
     if not m:
         raise UpdateError("BAD_VERSION", repr(text)[:60])
     return tuple(int(x or 0) for x in m.groups())

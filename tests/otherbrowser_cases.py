@@ -1,0 +1,929 @@
+#!/usr/bin/env python3
+"""OSYR — the other browser (docs/SECURITY.md "17. The other browser"): its engine's updater
+(osyr/firefox_update.py), its launcher (osyr/other_browser.py), its policies, and what the docs and the person's
+texts say.
+
+Usage: tests/otherbrowser_cases.py     prints the cases that fail; exit code 1 if any; 77 without gpg.
+No root, no network, no build: Mozilla is played by a key made here (the trust chain is the same code), and
+the archives are made here, hostile ones included. What only a booted image shows is in tests/vm-checks.sh,
+section [other-browser].
+"""
+import fcntl
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+import tmpclean  # noqa: F401  (removes this suite's temporary folders at exit)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
+sys.path.insert(0, os.path.join(OVERLAY, "usr", "lib", "osyr"))
+from osyr import firefox_update as fu  # noqa: E402
+from osyr import other_browser as ob  # noqa: E402
+from osyr import zones  # noqa: E402
+
+FAILED, COUNT = [], [0]
+GPG = shutil.which("gpg")
+
+
+def check(name, ok, detail=""):
+    COUNT[0] += 1
+    if not ok:
+        FAILED.append(name)
+        print(f"FAIL {name} {detail}")
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+# --- a pretend Mozilla: its keys, its release folders ---------------------------------------------------------
+
+class Signer:
+    """A gpg home with a primary key (certify only) and a signing subkey, like Mozilla's."""
+
+    def __init__(self, tmp, name):
+        self.home = tempfile.mkdtemp(prefix=f"gpg-{name}-", dir=tmp)
+        os.chmod(self.home, 0o700)
+        self.g("--passphrase", "", "--quick-gen-key", f"{name} <{name}@example.invalid>", "ed25519", "cert", "never")
+        self.fpr = self.primary()
+        self.add_subkey()
+
+    def g(self, *args, stdin=None):
+        p = subprocess.run([GPG, "--homedir", self.home, "--batch", "--yes", "--pinentry-mode", "loopback", *args],
+                           input=stdin, capture_output=True, timeout=120)
+        if p.returncode != 0:
+            raise RuntimeError(p.stderr.decode(errors="replace")[-400:])
+        return p.stdout
+
+    def primary(self):
+        out = self.g("--with-colons", "--fingerprint", "--list-keys").decode()
+        return [line.split(":")[9] for line in out.splitlines() if line.startswith("fpr")][0]
+
+    def subkeys(self):
+        out, subs, want = self.g("--with-colons", "--fingerprint", "--list-keys").decode(), [], False
+        for line in out.splitlines():
+            f = line.split(":")
+            if f[0] == "sub":
+                want = True
+            elif f[0] == "fpr" and want:
+                subs.append(f[9])
+                want = False
+        return subs
+
+    def add_subkey(self):
+        self.g("--passphrase", "", "--quick-add-key", self.fpr, "ed25519", "sign", "never")
+        return self.subkeys()[-1]
+
+    def revoke_subkey(self, sub):
+        # (the edit menu, fed on fd 0: key <n>, revkey, yes, reason 0, empty text, yes, save)
+        n = self.subkeys().index(sub) + 1
+        self.g("--command-fd", "0", "--status-fd", "2", "--passphrase", "", "--edit-key", self.fpr,
+               stdin=f"key {n}\nrevkey\ny\n0\n\ny\nsave\n".encode())
+
+    def export(self):
+        return self.g("--armor", "--export", self.fpr)
+
+    def sign(self, data, sub=None):
+        path = os.path.join(self.home, "data")
+        with open(path, "wb") as f:
+            f.write(data)
+        who = ["--local-user", sub + "!"] if sub else []
+        return self.g(*who, "--armor", "--detach-sign", "--output", "-", path)
+
+    def close(self):
+        subprocess.run(["gpgconf", "--homedir", self.home, "--kill", "all"], capture_output=True, timeout=30)
+
+
+def tarball(members):
+    """members: [(name, kind, data_or_target, mode)] → .tar.xz bytes. kind: file, dir, sym, hard, chr, fifo."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:xz") as t:
+        for name, kind, data, mode in members:
+            ti = tarfile.TarInfo(name)
+            ti.mode = mode
+            if kind == "file":
+                ti.size = len(data)
+                t.addfile(ti, io.BytesIO(data))
+                continue
+            ti.type = {"dir": tarfile.DIRTYPE, "sym": tarfile.SYMTYPE, "hard": tarfile.LNKTYPE,
+                       "chr": tarfile.CHRTYPE, "fifo": tarfile.FIFOTYPE}[kind]
+            if kind in ("sym", "hard"):
+                ti.linkname = data
+            t.addfile(ti)
+    return buf.getvalue()
+
+
+def good_members(version):
+    num = ".".join(str(x) for x in fu.parse_version(version))
+    return [("firefox/application.ini", "file", f"[App]\nName=Firefox\nVersion={num}\n".encode(), 0o644),
+            ("firefox/firefox", "file", b"#!/bin/sh\nexit 0\n", 0o755),
+            ("firefox/libxul.so", "file", b"\x7fELF" + b"\0" * 64, 0o755),
+            ("firefox/distribution/distribution.ini", "file", b"[Global]\nid=mozilla-official\n", 0o644),
+            ("firefox/browser/omni.ja", "file", b"PK" + b"\0" * 32, 0o644)]
+
+
+class Mozilla:
+    """Serves firefox_versions.json and release folders through get(url, limit, out=None), as fu.fetch does."""
+
+    def __init__(self, signer, loc="en-US"):
+        self.signer, self.loc, self.files, self.calls, self.esr = signer, loc, {}, [], None
+
+    def release(self, version, members=None, sums_edit=None, sign_with=None, key=True, asc=True, tar_edit=None,
+                sub=None, raw=None):
+        """Publishes a release folder (and makes it the current ESR). sums_edit changes SHA512SUMS before it is
+        signed; tar_edit changes the tarball after its sum was listed; raw is the tarball's bytes as they are."""
+        tar = raw if raw is not None else tarball(members if members is not None else good_members(version))
+        name = f"linux-x86_64/{self.loc}/firefox-{version}.tar.xz"
+        sums = (f"{'0' * 128}  jsshell/jsshell-linux-x86_64.zip\n{hashlib.sha512(tar).hexdigest()}  {name}\n"
+                f"{'1' * 128}  mac/{self.loc}/Firefox {version}.dmg\n").encode()
+        if sums_edit:
+            sums = sums_edit(sums)
+        folder = fu.RELEASES + version + "/"
+        self.files[folder + "SHA512SUMS"] = sums
+        if asc:
+            self.files[folder + "SHA512SUMS.asc"] = (sign_with or self.signer).sign(sums, sub)
+        if key:
+            self.files[folder + "KEY"] = self.signer.export() if key is True else key
+        self.files[folder + name] = tar_edit(tar) if tar_edit else tar
+        self.esr = version
+        return folder
+
+    def get(self, url, limit, out=None):
+        self.calls.append(url)
+        if url == fu.VERSIONS_URL:
+            return json.dumps({"FIREFOX_ESR": self.esr, "FIREFOX_ESR115": "115.47.0esr"}).encode()
+        if url not in self.files:
+            raise fu.UpdateError("NOT_FOUND", url.rsplit("/", 1)[-1])
+        data = self.files[url]
+        if len(data) > limit:
+            raise fu.UpdateError("TOO_BIG", url)
+        if out is None:
+            return data
+        out.write(data)
+        return hashlib.sha512(data).hexdigest()
+
+
+class World:
+    """A base folder, the image's key file and floor, and a policy file, all in a temporary folder."""
+
+    def __init__(self, tmp, signer, floor="100.0esr"):
+        self.dir = tempfile.mkdtemp(prefix="world-", dir=tmp)
+        self.base = os.path.join(self.dir, "firefox")
+        os.mkdir(self.base, 0o755)
+        self.share = os.path.join(self.dir, "share")
+        os.mkdir(self.share)
+        self.key_file = os.path.join(self.share, "mozilla-release-key.asc")
+        with open(self.key_file, "wb") as f:
+            f.write(signer.export())
+        with open(os.path.join(self.share, "min-version"), "w") as f:
+            f.write(floor + "\n")
+        self.policies = os.path.join(OVERLAY, "etc", "firefox", "policies", "policies.json")
+        self.pinned = signer.fpr
+
+    def run(self, moz, by="person"):
+        old = fu.FLOOR_FILE
+        fu.FLOOR_FILE = os.path.join(self.share, "min-version")
+        try:
+            return fu.run(by, get=moz.get, base=self.base, pinned=self.pinned, key_file=self.key_file,
+                          policies=self.policies, loc=moz.loc)
+        finally:
+            fu.FLOOR_FILE = old
+
+    def current(self):
+        return fu.target(self.base, "current")
+
+    def previous(self):
+        return fu.target(self.base, "previous")
+
+    def versions(self):
+        d = os.path.join(self.base, "versions")
+        return sorted(os.listdir(d)) if os.path.isdir(d) else []
+
+    def recheck(self):
+        """Forget the last good check, so that a person's run asks the network again (RECENT)."""
+        st = fu.read_state(self.base)
+        st.pop("last_ok", None)
+        fu.write_state(self.base, st)
+
+
+def code(st):
+    return (st.get("error") or {}).get("code")
+
+
+# --- the updater ----------------------------------------------------------------------------------------------
+
+def updater_cases(tmp, moz_key, attacker):
+    w = World(tmp, moz_key)
+    moz = Mozilla(moz_key)
+
+    # the timer never downloads on a computer where nobody asked
+    moz.release("153.9.0esr")
+    st = w.run(moz, by="timer")
+    check("timer-nothing-until-asked", moz.calls == [] and w.current() is None and not st.get("wanted"), str(moz.calls))
+
+    # first install, by a person
+    st = w.run(moz)
+    check("install-ok", w.current() == "153.9.0esr" and st.get("version") == "153.9.0esr" and not code(st), str(st))
+    check("install-state-fields", isinstance(st.get("signed_at"), int) and st.get("locale") == "en-US"
+          and st.get("wanted") is True and isinstance(st.get("last_ok"), int), str(st))
+    pol = os.path.join(w.base, "versions", "153.9.0esr", "firefox", "distribution", "policies.json")
+    check("install-policies-copied", os.path.isfile(pol) and json.load(open(pol)) == json.load(open(w.policies)))
+    check("install-modes", all(not (os.lstat(os.path.join(d, n)).st_mode & 0o7022)
+                               for d, ds, fs in os.walk(w.base) for n in ds + fs
+                               if not n.startswith(".") and n not in ("current", "previous")))
+    check("install-no-leftovers", not os.path.exists(os.path.join(w.base, ".work")), str(os.listdir(w.base)))
+    check("install-link-is-relative", os.readlink(os.path.join(w.base, "current")) == "versions/153.9.0esr")
+    check("install-state-world-readable", os.stat(os.path.join(w.base, "state.json")).st_mode & 0o777 == 0o644)
+
+    # a person's second run within minutes does not ask the network again
+    moz.calls.clear()
+    w.run(moz)
+    check("person-recent-skips-network", moz.calls == [], str(moz.calls))
+
+    # the same version: nothing downloaded
+    w.recheck()
+    moz.calls.clear()
+    st = w.run(moz, by="timer")
+    check("same-version-no-download", moz.calls == [fu.VERSIONS_URL] and not code(st), str(moz.calls))
+
+    # a newer version: switched, the one before kept
+    moz.release("153.10.0esr")
+    st = w.run(moz, by="timer")
+    check("update-switches", w.current() == "153.10.0esr" and w.previous() == "153.9.0esr" and not code(st), str(st))
+    moz.release("153.11.0esr")
+    w.run(moz, by="timer")
+    check("update-keeps-two", w.versions() == ["153.10.0esr", "153.11.0esr"], str(w.versions()))
+
+    # downgrade refused
+    moz.release("153.10.0esr")
+    st = w.run(moz, by="timer")
+    check("downgrade-refused", code(st) == "VERSION_OLDER" and w.current() == "153.11.0esr", str(st))
+    check("downgrade-keeps-last-ok", isinstance(st.get("last_ok"), int) and st.get("version") == "153.11.0esr")
+    # an error is cleared by the next good check
+    moz.esr = "153.11.0esr"
+    st = w.run(moz, by="timer")
+    check("error-cleared-by-good-check", not code(st), str(st))
+
+    # rollback, and the held version
+    st = fu.rollback(w.base)
+    check("rollback", w.current() == "153.10.0esr" and w.previous() == "153.11.0esr" and st.get("held") == "153.11.0esr")
+    moz.calls.clear()
+    st = w.run(moz, by="timer")
+    check("held-not-reinstalled", w.current() == "153.10.0esr" and not code(st)
+          and not any(u.endswith(".tar.xz") for u in moz.calls), str(st))
+    moz.release("153.12.0esr")
+    st = w.run(moz, by="timer")
+    check("later-version-after-hold", w.current() == "153.12.0esr" and "held" not in st, str(st))
+
+    # rollback with nothing before
+    w2 = World(tmp, moz_key)
+    try:
+        fu.rollback(w2.base)
+        check("rollback-without-previous", False, "no error")
+    except fu.UpdateError as e:
+        check("rollback-without-previous", e.code == "NO_PREVIOUS", e.code)
+
+    # below the image's floor, on a first install
+    w3 = World(tmp, moz_key, floor="153.9.0esr")
+    m3 = Mozilla(moz_key)
+    m3.release("140.4.0esr")
+    st = w3.run(m3)
+    check("below-floor-refused", code(st) == "BELOW_FLOOR" and w3.current() is None, str(st))
+
+    # one run at a time
+    w4 = World(tmp, moz_key)
+    with open(os.path.join(w4.base, ".lock"), "a") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            w4.run(moz)
+            check("busy-refused", False, "ran")
+        except fu.UpdateError as e:
+            check("busy-refused", e.code == "BUSY", e.code)
+
+    signature_cases(tmp, moz_key, attacker)
+    archive_cases(tmp, moz_key)
+    interrupted_cases(tmp, moz_key)
+
+
+def fresh(tmp, moz_key, **kw):
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr", **kw)
+    return w, m, w.run(m)
+
+
+def signature_cases(tmp, moz_key, attacker):
+    def flip(sums):
+        i = sums.index(b"  linux-x86_64") - 1
+        return sums[:i] + (b"0" if sums[i:i + 1] != b"0" else b"1") + sums[i + 1:]
+
+    # SHA512SUMS changed after it was signed (the signature is over the file as published)
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    folder = m.release("153.9.0esr")
+    m.files[folder + "SHA512SUMS"] = flip(m.files[folder + "SHA512SUMS"])
+    st = w.run(m)
+    check("sig-bad", code(st) == "SIG_BAD" and w.current() is None, str(st))
+    check("sig-bad-nothing-downloaded", not any(u.endswith(".tar.xz") for u in m.calls), str(m.calls))
+
+    # no signature, or an empty one
+    w, m, st = fresh(tmp, moz_key, asc=False)
+    check("sig-missing", code(st) == "SIG_MISSING" and w.current() is None, str(st))
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    folder = m.release("153.9.0esr")
+    m.files[folder + "SHA512SUMS.asc"] = b""
+    st = w.run(m)
+    check("sig-empty", code(st) == "SIG_MISSING", str(st))
+    m.files[folder + "SHA512SUMS.asc"] = b"-----BEGIN PGP SIGNATURE-----\n\nnonsense\n-----END PGP SIGNATURE-----\n"
+    w.recheck()
+    st = w.run(m)
+    check("sig-garbage", code(st) in ("SIG_BAD", "SIG_KEY_UNKNOWN"), str(st))
+
+    # signed by another key, even one the release's KEY file carries
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr", sign_with=attacker, key=moz_key.export() + attacker.export())
+    st = w.run(m)
+    check("sig-other-key-in-KEY-file", code(st) == "SIG_KEY_UNKNOWN" and w.current() is None, str(st))
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr", sign_with=attacker, key=attacker.export())
+    st = w.run(m)
+    check("sig-other-key-alone", code(st) == "SIG_KEY_UNKNOWN", str(st))
+
+    # the image's key file tampered with: another key, or a second key beside the pinned one
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    with open(w.key_file, "wb") as f:
+        f.write(attacker.export())
+    st = w.run(m)
+    check("key-file-replaced", code(st) == "KEY_FILE_BAD" and w.current() is None, str(st))
+    with open(w.key_file, "wb") as f:
+        f.write(moz_key.export() + attacker.export())
+    w.recheck()
+    st = w.run(m)
+    check("key-file-extra-key", code(st) == "KEY_FILE_BAD", str(st))
+    os.unlink(w.key_file)
+    st = w.run(m)
+    check("key-file-missing", code(st) == "KEY_FILE_BAD", str(st))
+
+    # Mozilla's rotation (about every two years): a new signing subkey, certified by the pinned key, after the
+    # image was built
+    rot = Signer(tmp, "rotating")
+    old_export = rot.export()                  # (the image's key file: one subkey)
+    w, m = World(tmp, rot), Mozilla(rot)
+    new_sub = rot.add_subkey()
+    m.release("153.9.0esr", sub=new_sub)
+    st = w.run(m)
+    check("rotation-new-subkey-from-KEY", w.current() == "153.9.0esr" and not code(st), str(st))
+    # ... without the release's KEY file the new subkey is unknown: refused, never trusted blindly
+    w, m = World(tmp, rot), Mozilla(rot)
+    with open(w.key_file, "wb") as f:
+        f.write(old_export)
+    m.release("153.9.0esr", sub=new_sub, key=False)
+    st = w.run(m)
+    check("rotation-without-KEY-refused", code(st) in ("SIG_KEY_UNKNOWN", "SIG_BAD") and w.current() is None, str(st))
+    # a subkey Mozilla revoked: its signature is refused, also when the release folder serves an old KEY file
+    # without the revocation (the revocation in the image's copy stands)
+    bad_sub = rot.subkeys()[0]
+    m = Mozilla(rot)
+    m.release("153.9.0esr", sub=bad_sub, key=old_export)     # (signed before the revocation)
+    rot.revoke_subkey(bad_sub)
+    w = World(tmp, rot)                                       # (the image's key file carries the revocation)
+    st = w.run(m)
+    check("revoked-subkey-refused", code(st) == "SIG_BAD" and w.current() is None, str(st))
+    # ... and when the release folder's KEY file carries it (an image from before the revocation)
+    m2 = Mozilla(rot)
+    m2.files, m2.esr = dict(m.files), m.esr
+    m2.files[fu.RELEASES + "153.9.0esr/KEY"] = rot.export()
+    w2 = World(tmp, rot)
+    with open(w2.key_file, "wb") as f:
+        f.write(old_export)
+    st = w2.run(m2)
+    check("revoked-subkey-refused-by-KEY", code(st) == "SIG_BAD" and w2.current() is None, str(st))
+    rot.close()
+
+
+
+def archive_cases(tmp, moz_key):
+    v = "153.9.0esr"
+    outside = os.path.join(tmp, "escaped")
+    hostile = {
+        "traversal": good_members(v) + [("firefox/../../escaped", "file", b"x", 0o644)],
+        "absolute": good_members(v) + [(outside, "file", b"x", 0o644)],
+        "dot-dot-only": good_members(v) + [("..", "dir", None, 0o755)],
+        "outside-firefox": good_members(v) + [("other/file", "file", b"x", 0o644)],
+        "symlink": good_members(v) + [("firefox/link", "sym", "/etc/passwd", 0o777)],
+        "symlink-dir-then-file": [("firefox/lib", "sym", "/tmp", 0o777), ("firefox/lib/x", "file", b"x", 0o644)]
+        + good_members(v),
+        "hardlink": good_members(v) + [("firefox/hard", "hard", "firefox/firefox", 0o755)],
+        "device": good_members(v) + [("firefox/dev", "chr", None, 0o666)],
+        "fifo": good_members(v) + [("firefox/fifo", "fifo", None, 0o644)],
+        "setuid": good_members(v)[:1] + [("firefox/firefox", "file", b"#!/bin/sh\n", 0o4755)] + good_members(v)[2:],
+        "duplicate": good_members(v) + [("firefox/firefox", "file", b"#!/bin/sh\nevil\n", 0o755)],
+        "backslash": good_members(v) + [("firefox/a\\..\\b", "file", b"x", 0o644)],
+        "control-char": good_members(v) + [("firefox/a\nb", "file", b"x", 0o644)],
+    }
+    for name, members in hostile.items():
+        w, m, st = fresh(tmp, moz_key, members=members)
+        check(f"archive-{name}-refused", code(st) == "UNSAFE_ARCHIVE" and w.current() is None
+              and w.versions() == [], str(st))
+        check(f"archive-{name}-nothing-outside", not os.path.lexists(outside)
+              and not os.path.lexists(os.path.join(w.dir, "escaped")), name)
+        check(f"archive-{name}-work-removed", not os.path.exists(os.path.join(w.base, ".work")), name)
+
+    # a refused archive leaves the installed version alone
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    w.run(m)
+    m.release("153.10.0esr", members=hostile["symlink"])
+    st = w.run(m, by="timer")
+    check("archive-refused-keeps-current", code(st) == "UNSAFE_ARCHIVE" and w.current() == "153.9.0esr"
+          and w.versions() == ["153.9.0esr"], str(st))
+
+    # the archive is not the version it says (its application.ini), or misses the program
+    w, m, st = fresh(tmp, moz_key, members=good_members("153.8.0esr"))
+    check("archive-wrong-version", code(st) == "TREE_BAD" and w.current() is None, str(st))
+    w, m, st = fresh(tmp, moz_key, members=[x for x in good_members(v) if x[0] != "firefox/firefox"])
+    check("archive-no-program", code(st) == "TREE_BAD", str(st))
+
+    # the tarball is not the one signed for: changed, or cut short
+    w, m, st = fresh(tmp, moz_key, tar_edit=lambda t: t[:-1] + bytes([t[-1] ^ 1]))
+    check("hash-mismatch", code(st) == "HASH_MISMATCH" and w.current() is None and w.versions() == [], str(st))
+    w, m, st = fresh(tmp, moz_key, tar_edit=lambda t: t[:len(t) // 2])
+    check("truncated-download", code(st) == "HASH_MISMATCH" and w.current() is None, str(st))
+    w, m, st = fresh(tmp, moz_key, sums_edit=lambda s: s.replace(b"linux-x86_64/en-US/", b"linux-x86_64/xx/"))
+    check("sums-without-our-file", code(st) in ("SUMS_BAD", "SIG_BAD"), str(st))
+
+    # an archive that is not xz at all
+    w, m, st = fresh(tmp, moz_key, raw=b"not an archive")
+    check("not-an-archive", code(st) == "UNSAFE_ARCHIVE" and w.current() is None, str(st))
+    w, m, st = fresh(tmp, moz_key, raw=__import__("lzma").compress(b"\0" * 10240))
+    check("empty-archive", code(st) == "TREE_BAD" and w.current() is None, str(st))
+
+
+def interrupted_cases(tmp, moz_key):
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    w.run(m)
+    m.release("153.10.0esr")
+    real = fu.set_link
+    calls = []
+
+    def dies_at_switch(base, name, version):
+        calls.append(name)
+        if name == "current":
+            raise KeyboardInterrupt("power cut")
+        return real(base, name, version)
+
+    fu.set_link = dies_at_switch
+    try:
+        w.recheck()
+        w.run(m, by="timer")
+        check("interrupted-switch", False, "no interruption")
+    except KeyboardInterrupt:
+        check("interrupted-switch-old-current", w.current() == "153.9.0esr", str(w.current()))
+    finally:
+        fu.set_link = real
+    # the next run finishes the job and tidies up
+    st = w.run(m, by="timer")
+    check("interrupted-then-finished", w.current() == "153.10.0esr" and w.previous() == "153.9.0esr"
+          and not code(st), str(st))
+    check("interrupted-tidied", not os.path.exists(os.path.join(w.base, ".work"))
+          and w.versions() == ["153.10.0esr", "153.9.0esr"], str(w.versions()))
+    # leftovers of a cut run: a half link, a work folder, a version nobody points to, a stray file
+    os.symlink("versions/153.9.0esr", os.path.join(w.base, ".current.new"))
+    os.makedirs(os.path.join(w.base, ".work", "unpack", "firefox"))
+    os.makedirs(os.path.join(w.base, "versions", "153.11.0esr", "firefox"))
+    open(os.path.join(w.base, "versions", "stray"), "w").close()
+    fu.tidy(w.base)
+    check("tidy-leftovers", not os.path.lexists(os.path.join(w.base, ".current.new"))
+          and not os.path.exists(os.path.join(w.base, ".work")) and w.versions() == ["153.10.0esr", "153.9.0esr"],
+          str(w.versions()))
+    # a link that points outside the versions folder is not a version
+    os.symlink("/usr", os.path.join(w.base, "evil"))
+    check("target-refuses-outside", fu.target(w.base, "evil") is None)
+    fu.set_link(w.base, "current", "153.10.0esr")
+    os.unlink(os.path.join(w.base, "current"))
+    os.symlink("versions/../../..", os.path.join(w.base, "current"))
+    check("target-refuses-dotdot", fu.target(w.base, "current") is None)
+
+
+def fetch_cases():
+    # Mozilla's own hosts, over HTTPS, and nothing else
+    ok = ["https://archive.mozilla.org/pub/firefox/releases/153.9.0esr/KEY",
+          "https://product-details.mozilla.org/1.0/firefox_versions.json"]
+    bad = ["http://archive.mozilla.org/pub/", "https://archive.mozilla.org.evil.example/x",
+           "https://user@archive.mozilla.org/x", "https://archive.mozilla.org:8443/x", "ftp://archive.mozilla.org/x",
+           "https://download-installer.cdn.mozilla.net/pub/x", "https://evil.example/archive.mozilla.org"]
+    check("hosts-allowed", all(fu.allowed_url(u) for u in ok))
+    check("hosts-refused", not any(fu.allowed_url(u) for u in bad), str([u for u in bad if fu.allowed_url(u)]))
+    try:
+        fu._Redirects().redirect_request(None, None, 302, "Found", {}, "https://evil.example/firefox.tar.xz")
+        check("redirect-elsewhere-refused", False, "followed")
+    except fu.UpdateError as e:
+        check("redirect-elsewhere-refused", e.code == "BAD_HOST", e.code)
+
+    class Resp:
+        def __init__(self, body, length):
+            self.body, self.headers = io.BytesIO(body), {"Content-Length": length} if length is not None else {}
+
+        def read(self, n):
+            return self.body.read(n)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Opener:
+        def __init__(self, resp):
+            self.resp = resp
+
+        def open(self, req, timeout=None):
+            return self.resp
+
+    real = fu._OPENER
+    url = ok[0]
+    try:
+        for name, body, length, limit, want in (("truncated", b"x" * 50, "100", 1000, "TRUNCATED"),
+                                                ("length-over-limit", b"x" * 10, "5000", 1000, "TOO_BIG"),
+                                                ("body-over-limit", b"x" * 2000, None, 1000, "TOO_BIG"),
+                                                ("bad-length", b"x", "12abc", 1000, "TOO_BIG")):
+            fu._OPENER = Opener(Resp(body, length))
+            try:
+                fu.fetch(url, limit)
+                check(f"fetch-{name}", False, "accepted")
+            except fu.UpdateError as e:
+                check(f"fetch-{name}", e.code == want, e.code)
+        fu._OPENER = Opener(Resp(b"abc", "3"))
+        check("fetch-ok", fu.fetch(url, 10) == b"abc")
+        out = io.BytesIO()
+        fu._OPENER = Opener(Resp(b"abc", "3"))
+        check("fetch-to-file-hash", fu.fetch(url, 10, out=out) == hashlib.sha512(b"abc").hexdigest() and out.getvalue() == b"abc")
+    finally:
+        fu._OPENER = real
+
+    # versions
+    for good, want in (("153.9.0esr", (153, 9, 0)), ("140.10esr", (140, 10, 0)), ("153.10.1esr", (153, 10, 1))):
+        check(f"version-{good}", fu.parse_version(good) == want)
+    check("version-order", fu.parse_version("153.10.0esr") > fu.parse_version("153.9.0esr"))
+    for bad in ("153.9.0", "153.9.0esr ", "../153.9.0esr", "153.9.0esr/..", "1.2.3.4esr", "", "153.9.0b1"):
+        try:
+            fu.parse_version(bad)
+            check(f"version-refused-{bad!r}", False, "accepted")
+        except fu.UpdateError as e:
+            check(f"version-refused-{bad!r}", e.code == "BAD_VERSION", e.code)
+    for body in (b"not json", b"{}", b'{"FIREFOX_ESR": 153}', b'{"FIREFOX_ESR": "153.9.0esr/../../x"}'):
+        try:
+            fu.latest(lambda u, n: body)
+            check(f"versions-list-refused-{body[:20]!r}", False, "accepted")
+        except fu.UpdateError as e:
+            check(f"versions-list-refused-{body[:20]!r}", e.code in ("BAD_VERSION_LIST", "BAD_VERSION"), e.code)
+
+    # the sums file is read strictly
+    h = "a" * 128
+    name = "linux-x86_64/en-US/firefox-153.9.0esr.tar.xz"
+    check("sums-ok", fu.listed_sum(f"{h}  {name}\n{'b' * 128}  mac/en-US/Firefox 153.9.0esr.dmg\n".encode(),
+                                   "153.9.0esr", "en-US") == h)
+    for label, text in (("twice", f"{h}  {name}\n{'b' * 128}  {name}\n"), ("missing", f"{h}  other\n"),
+                        ("bad-line", f"{h} {name}\n"), ("upper-hex", f"{h.upper()}  {name}\n"),
+                        ("not-ascii", f"{h}  {name}\n{'c' * 128}  café\n")):
+        try:
+            fu.listed_sum(text.encode("utf-8"), "153.9.0esr", "en-US")
+            check(f"sums-refused-{label}", False, "accepted")
+        except fu.UpdateError as e:
+            check(f"sums-refused-{label}", e.code == "SUMS_BAD", e.code)
+
+    # the language: the computer's (the login screen's), else English
+    d = tempfile.mkdtemp()
+    look = os.path.join(d, "login-look.conf")
+    old = fu.LOOK
+    try:
+        fu.LOOK = look
+        for lang, want in (("es", "es-ES"), ("pt", "pt-PT"), ("ca", "ca"), ("xx", "en-US")):
+            with open(look, "w") as f:
+                f.write(f"THEME=dark\nLANG={lang}\n")
+            check(f"locale-{lang}", fu.locale() == want, fu.locale())
+        os.unlink(look)
+        check("locale-default", fu.locale() == "en-US")
+    finally:
+        fu.LOOK = old
+
+
+def image_key_cases(tmp):
+    """The key file the image carries holds Mozilla's pinned primary key and nothing else."""
+    home = tempfile.mkdtemp(dir=tmp)
+    os.chmod(home, 0o700)
+    with open(os.path.join(OVERLAY, "usr/share/osyr/firefox/mozilla-release-key.asc"), "rb") as f:
+        fu.gpg(home, "--import", stdin=f.read())
+    check("image-key-is-pinned", fu.primary_keys(home) == [fu.PINNED], str(fu.primary_keys(home)))
+    check("pinned-is-mozilla", fu.PINNED == "14F26682D0916CDD81E37B6D61B7B526D98F0353")
+    floor = read(os.path.join(OVERLAY, "usr/share/osyr/firefox/min-version")).strip()
+    check("image-floor-valid", fu.parse_version(floor) >= (153, 9, 0), floor)
+    subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], capture_output=True, timeout=30)
+
+
+# --- the launcher ---------------------------------------------------------------------------------------------
+
+def launcher_cases(tmp, moz_key):
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    w.run(m)
+    os.environ["OSYR_FIREFOX_BASE"] = w.base
+    os.environ["OSYR_FIREFOX_UID"] = str(os.getuid())
+    os.chmod(w.dir, 0o755)
+    try:
+        v, prog = ob.installed()
+        check("installed-ok", v == "153.9.0esr" and prog.endswith("/versions/153.9.0esr/firefox/firefox"), prog)
+
+        def refused(label, want="UNSAFE_INSTALL"):
+            try:
+                ob.installed()
+                check(f"installed-refused-{label}", False, "accepted")
+            except ob.Refused as e:
+                check(f"installed-refused-{label}", e.code == want, e.code)
+
+        lib = os.path.join(w.base, "versions", "153.9.0esr", "firefox", "libxul.so")
+        os.chmod(lib, 0o775)
+        refused("group-writable-file")
+        os.chmod(lib, 0o755)
+        link = os.path.join(w.base, "versions", "153.9.0esr", "firefox", "libevil.so")
+        os.symlink("/tmp/evil.so", link)
+        refused("link-inside")
+        os.unlink(link)
+        os.chmod(w.base, 0o777)
+        refused("open-folder")
+        os.chmod(w.base, 0o755)
+        os.chmod(w.dir, 0o777)
+        refused("open-parent")
+        os.chmod(w.dir, 0o755)
+        os.environ["OSYR_FIREFOX_UID"] = str(os.getuid() + 1)
+        refused("other-owner")
+        os.environ["OSYR_FIREFOX_UID"] = str(os.getuid())
+        cur = os.path.join(w.base, "current")
+        os.unlink(cur)
+        os.symlink("/usr", cur)
+        refused("current-outside", "NOT_INSTALLED")
+        fu.set_link(w.base, "current", "153.9.0esr")
+        check("installed-again", ob.installed()[0] == "153.9.0esr")
+
+        # what the person reads
+        st = fu.read_state(w.base)
+        check("condition-ok", ob.condition(st, "153.9.0esr")["state"] == "ok")
+        late = dict(st, last_ok=st["last_ok"] - (ob.LATE_DAYS + 1) * 86400)
+        check("condition-late", ob.condition(late, "153.9.0esr")["state"] == "late")
+        failed = dict(st, error={"code": "SIG_BAD", "at": 1})
+        check("condition-failed", ob.condition(failed, "153.9.0esr")["state"] == "failed")
+        check("condition-not-installed", ob.condition({}, None)["state"] == "not-installed")
+        import time
+        check("condition-installing", ob.condition({"wanted": True, "last_try": int(time.time())}, None)["state"]
+              == "installing")
+        check("condition-first-install-failed", ob.condition({"wanted": True, "error": {"code": "NET_FAILED"}}, None)
+              ["state"] == "failed")
+        check("condition-held", ob.condition(dict(st, held="153.10.0esr"), "153.9.0esr")["state"] == "held")
+        texts = [ob.words(ob.condition(s, v)) for s, v in ((st, "153.9.0esr"), (late, "153.9.0esr"),
+                                                          (failed, "153.9.0esr"), ({}, None),
+                                                          ({"wanted": True, "last_try": int(time.time())}, None),
+                                                          ({"error": {"code": "X"}}, None),
+                                                          (dict(st, held="153.10.0esr"), "153.9.0esr"))]
+        check("texts-no-marks", not any(re.search(r"firefox|mozilla", t, re.I) for t in texts), str(texts))
+        check("warning-when-late", ob.warning() is None)
+        fu.write_state(w.base, late)
+        check("warning-late-text", "may lack security fixes" in (ob.warning() or ""), str(ob.warning()))
+        r = ob.status()
+        check("status-late-not-ok", not r.ok and r.code == "OTHER_BROWSER_LATE", r.code)
+        fu.write_state(w.base, st)
+        r = ob.status()
+        check("status-ok", r.ok and r.data.get("version") == "153.9.0esr", str(r.data))
+    finally:
+        os.environ.pop("OSYR_FIREFOX_BASE", None)
+        os.environ.pop("OSYR_FIREFOX_UID", None)
+
+    # addresses: the person's plain ones; never one from the assistant
+    for url in ("https://web.whatsapp.com", "http://example.org/a?b=c#d", "https://[::1]:8080/x"):
+        try:
+            ob.check_address(url, {})
+            check(f"address-ok-{url}", True)
+        except ob.Refused as e:
+            check(f"address-ok-{url}", False, e.code)
+    for url, env in (("https://example.org", {"OSYR_CHAT_SESSION": "/x/chat.json"}), ("javascript:alert(1)", {}),
+                     ("file:///etc/passwd", {}), ("https://user@bank.example", {}), ("https://a b.example", {}),
+                     ("about:config", {}), ("data:text/html,x", {}), ("https://example.org/‮evil", {}),
+                     ("--remote-debugging-port=9222", {}), ("-marionette", {})):
+        try:
+            ob.check_address(url, env)
+            check(f"address-refused-{url!r}", False, "accepted")
+        except ob.Refused:
+            check(f"address-refused-{url!r}", True)
+    check("address-none-from-assistant", ob.check_address(None, {"OSYR_CHAT_SESSION": "x"}) is None)
+
+    # the command and the environment: no remote control, no debugging, Wayland
+    cmd = ob.command("/b/firefox", "/home/p/.local/share/falken/other-browser/profile", "https://example.org")
+    check("command-no-remote", "--no-remote" in cmd and cmd[cmd.index("--profile") + 1].endswith("/profile"), str(cmd))
+    check("command-no-debugging", not any(re.search(r"marionette|remote-debugging|start-debugger|remote-allow", a)
+                                          for a in cmd), str(cmd))
+    check("command-address-last", cmd[-1] == "https://example.org")
+    env = ob.clean_env({"HOME": "/h", "WAYLAND_DISPLAY": "wayland-1", "LC_ALL": "es_ES.UTF-8", "DISPLAY": ":0",
+                        "MOZ_MARIONETTE": "1", "MOZ_REMOTE_SETTINGS_DEVTOOLS": "1", "MOZ_DISABLE_CONTENT_SANDBOX": "1",
+                        "LD_PRELOAD": "/x.so", "LD_LIBRARY_PATH": "/x", "GTK_MODULES": "x", "GTK_PATH": "/x",
+                        "MOZ_HEADLESS": "1", "OSYR_CHAT_SESSION": "x", "PYTHONPATH": "/x", "GDK_BACKEND": "x11",
+                        "LC_BAD-NAME": "x"})
+    check("env-cleaned", set(env) == {"HOME", "WAYLAND_DISPLAY", "LC_ALL"} | set(ob.SET_ENV), str(sorted(env)))
+    check("env-wayland", env["MOZ_ENABLE_WAYLAND"] == "1" and env["GDK_BACKEND"] == "wayland"
+          and env["MOZ_CRASHREPORTER_DISABLE"] == "1")
+
+    # the profile folder: made private, never through a link
+    home = tempfile.mkdtemp(dir=tmp)
+    p = ob.profile_dir(home)
+    check("profile-made", p == os.path.join(home, ".local/share/falken/other-browser/profile")
+          and stat.S_IMODE(os.stat(p).st_mode) == 0o700
+          and stat.S_IMODE(os.stat(os.path.dirname(p)).st_mode) == 0o700)
+    home2 = tempfile.mkdtemp(dir=tmp)
+    os.makedirs(os.path.join(home2, ".local/share"))
+    os.symlink(tmp, os.path.join(home2, ".local/share/falken"))
+    try:
+        ob.profile_dir(home2)
+        check("profile-link-refused", False, "accepted")
+    except ob.Refused as e:
+        check("profile-link-refused", e.code == "OTHER_BROWSER_BAD_FOLDER", e.code)
+
+    # the running copy: this person's, this profile, the main process only
+    proc = tempfile.mkdtemp(dir=tmp)
+    prog = "/home/.osyr/firefox/versions/153.9.0esr/firefox/firefox"
+    for pid, exe, args in (("101", prog, [prog, "--no-remote", "--profile", p]),
+                           ("102", prog, [prog, "-contentproc", "--profile", p]),
+                           ("103", "/usr/bin/cog", ["cog", p]),
+                           ("104", prog, [prog, "--profile", "/other"])):
+        os.makedirs(os.path.join(proc, pid))
+        os.symlink(exe, os.path.join(proc, pid, "exe"))
+        with open(os.path.join(proc, pid, "cmdline"), "wb") as f:
+            f.write(b"\0".join(a.encode() for a in args) + b"\0")
+    check("running-found", ob.running(prog, p, proc=proc) == 101, str(ob.running(prog, p, proc=proc)))
+    check("running-none", ob.running(prog, p + "x", proc=proc) is None)
+
+
+def zones_cases():
+    home = "/home/someone"
+    prof = f"{home}/.local/share/falken/other-browser/profile"
+    for f in ("cookies.sqlite", "places.sqlite", "key4.db", "cache2/entries/ABC", "sessionstore.jsonlz4"):
+        check(f"zones-hidden-{f}", zones.hidden(f"{prof}/{f}") in ("own", "keys"), str(zones.hidden(f"{prof}/{f}")))
+    check("zones-walk-stops", zones.hidden_inside(f"{home}/.local/share", home) is not None)
+    check("zones-box-covers", ".local/share/falken" in zones.HIDDEN_DIRS)
+    log = f"{home}/.local/state/osyr/other-browser.log"
+    check("zones-log-hidden", zones.hidden(log) == "own", str(zones.hidden(log)))
+
+
+# --- the policies, the image's files, the docs ----------------------------------------------------------------
+
+# The top-level policy names of Firefox 153.9.0esr (its omni.ja, modules/policies/policies-schema.json, read on
+# 20 Dec 2026): a name outside this list is ignored by that version and shown as an error in about:policies
+SCHEMA_153 = set("""3rdparty AIControls AllowFileSelectionDialogs AllowedDomainsForApps AppAutoUpdate AppUpdatePin
+AppUpdateURL Authentication AutoLaunchProtocolsFromOrigins AutofillAddressEnabled AutofillCreditCardEnabled
+BackgroundAppUpdate BlockAboutAddons BlockAboutConfig BlockAboutProfiles BlockAboutSupport Bookmarks BrowserDataBackup
+CaptivePortal Certificates ClearOnShutdown Containers ContentAnalysis Cookies DNSOverHTTPS DefaultBrowserSettingEnabled
+DefaultDownloadDirectory DefaultSerialGuardSetting DisableAccounts DisableAppUpdate DisableBuiltinPDFViewer
+DisableDefaultBrowserAgent DisableDeveloperTools DisableEncryptedClientHello DisableFeedbackCommands
+DisableFirefoxAccounts DisableFirefoxScreenshots DisableFirefoxStudies DisableForgetButton DisableFormHistory
+DisableMacOSUserPolicies DisableMasterPasswordCreation DisablePasswordReveal DisablePocket DisablePrivateBrowsing
+DisableProfileImport DisableProfileRefresh DisableRemoteImprovements DisableRemoteSettingsAndAcceptSecurityConsequences
+DisableSafeMode DisableSecurityBypass DisableSetDesktopBackground DisableSystemAddonUpdate DisableTelemetry
+DisableThirdPartyModuleBlocking DisabledCiphers DisplayBookmarksToolbar DisplayMenuBar DontCheckDefaultBrowser
+DownloadDirectory EnableTrackingProtection EncryptedMediaExtensions ExemptDomainFileTypePairsFromFileTypeDownloadWarnings
+ExtensionSettings ExtensionUpdate Extensions FirefoxHome FirefoxSuggest GenerativeAI
+GoToIntranetSiteForSingleWordEntryInAddressBar Handlers HardwareAcceleration Homepage HttpAllowlist HttpsOnlyMode
+IPProtectionAvailable InstallAddonsPermission LegacyProfiles LegacySameSiteCookieBehaviorEnabled
+LegacySameSiteCookieBehaviorEnabledForDomainList LocalFileLinks LocalNetworkAccess ManagedBookmarks ManualAppUpdateOnly
+MicrosoftEntraSSO NetworkPrediction NewTabPage NoDefaultBookmarks OfferToSaveLogins OfferToSaveLoginsDefault
+OverrideFirstRunPage OverridePostUpdatePage PDFjs PasswordManagerEnabled PasswordManagerExceptions Permissions
+PictureInPicture PopupBlocking PostQuantumKeyAgreementEnabled Preferences PrimaryPassword PrintingEnabled
+PrivateBrowsingModeAvailability PromptForDownloadLocation Proxy RelaunchRequired RequestedLocales SSLVersionMax
+SSLVersionMin SanitizeOnShutdown SearchBar SearchEngines SearchSuggestEnabled SecurityDevices ShowHomeButton
+SitePolicies SkipTermsOfUse StartDownloadsInTempDirectory SupportMenu TranslateEnabled UseSystemPrintDialog
+UserMessaging VisualSearchEnabled WebsiteFilter WindowsSSO XSLTEnabled""".split())
+
+
+def policy_cases():
+    path = os.path.join(OVERLAY, "etc", "firefox", "policies", "policies.json")
+    p = json.load(open(path))["policies"]
+    check("policies-known-names", set(p) <= SCHEMA_153, str(set(p) - SCHEMA_153))
+    want = {"DisableAppUpdate": True, "AppAutoUpdate": False, "BackgroundAppUpdate": False, "DisableTelemetry": True,
+            "DisableFirefoxStudies": True, "DisableRemoteImprovements": True, "DontCheckDefaultBrowser": True,
+            "DisableAccounts": True, "PasswordManagerEnabled": False, "OfferToSaveLogins": False,
+            "AutofillCreditCardEnabled": False, "DisablePocket": True, "DisableFeedbackCommands": True}
+    for k, v in want.items():
+        check(f"policy-{k}", p.get(k) is v, str(p.get(k)))
+    check("policy-sponsored-off", p["FirefoxHome"].get("SponsoredTopSites") is False
+          and p["FirefoxHome"].get("SponsoredStories") is False and p["FirefoxSuggest"].get("SponsoredSuggestions") is False)
+    check("policy-no-nags", p["UserMessaging"].get("SkipOnboarding") is True
+          and p["UserMessaging"].get("FeatureRecommendations") is False and p["UserMessaging"].get("Locked") is True)
+    check("policy-no-drm", p["EncryptedMediaExtensions"] == {"Enabled": False, "Locked": True})
+    prefs = p.get("Preferences", {})
+    check("policy-remote-debugging-locked-off", prefs.get("devtools.debugger.remote-enabled") ==
+          {"Value": False, "Status": "locked"} and prefs.get("devtools.chrome.enabled") == {"Value": False, "Status": "locked"})
+    check("policy-no-extension-installed", "Extensions" not in p and "ExtensionSettings" not in p)
+    check("policy-history-on", "SanitizeOnShutdown" not in p and "DisableFormHistory" not in p
+          and "DisablePrivateBrowsing" not in p)
+    check("policy-network-defaults", "DNSOverHTTPS" not in p and "Proxy" not in p)
+
+
+def image_cases():
+    unit = read(os.path.join(OVERLAY, "etc/systemd/system/osyr-firefox-update@.service"))
+    timer = read(os.path.join(OVERLAY, "etc/systemd/system/osyr-firefox-update.timer"))
+    check("timer-unit", "Unit=osyr-firefox-update@timer.service" in timer and "OnCalendar=daily" in timer
+          and "Persistent=true" in timer)
+    check("unit-runs-by-instance", "ExecStart=/usr/lib/osyr/osyr-firefox-update run --by %i" in unit)
+    preset = read(os.path.join(OVERLAY, "etc/systemd/system-preset/10-osyr.preset"))
+    check("preset-timer", "enable osyr-firefox-update.timer" in preset)
+    users = read(os.path.join(ROOT, "board/osyr/users.txt"))
+    line = [l for l in users.splitlines() if l.startswith("osyr-firefox ")]
+    check("account-fixed-uid", line == ["osyr-firefox 971 osyr-firefox 971 ! - /bin/false - OSYR other browser installer"],
+          str(line))
+    uids = [l.split()[1] for l in users.splitlines() if l and not l.startswith("#") and l.split()[1] != "-1"]
+    check("account-uid-unique", uids.count("971") == 1, str(uids))
+    tmpf = read(os.path.join(OVERLAY, "etc/tmpfiles.d/osyr-firefox.conf"))
+    check("tmpfiles-folder", "d /home/.osyr/firefox 0755 osyr-firefox osyr-firefox -" in tmpf
+          and "d /home/.osyr 0755 root root -" in tmpf)
+    sudo = [l for l in read(os.path.join(OVERLAY, "etc/sudoers.d/zz-osyr-firefox")).splitlines()
+            if l.strip() and not l.startswith("#")]
+    check("sudo-one-exact-rule", sudo == ["%osyr-people ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block "
+                                          "osyr-firefox-update@person.service"], str(sudo))
+    check("sudo-matches-launcher", ob.START[-1] == "osyr-firefox-update@person.service"
+          and " ".join(ob.START[2:]) == sudo[0].split("NOPASSWD: ", 1)[1])
+    for f in ("usr/lib/osyr/osyr-firefox-update", "usr/lib/osyr/osyr-other-browser"):
+        check(f"executable-{os.path.basename(f)}", os.access(os.path.join(OVERLAY, f), os.X_OK))
+    entry = read(os.path.join(OVERLAY, "usr/share/applications/osyr-other-browser.desktop"))
+    check("desktop-entry", "Name=Other browser" in entry and "Exec=/usr/lib/osyr/osyr-other-browser %u" in entry)
+    check("app-id-not-cog-rule", "cog" not in ob.APP_ID.lower() and not ob.APP_ID.startswith("falken-browser"))
+    sway = read(os.path.join(OVERLAY, "etc/sway/config"))
+    check("sway-key", "bindsym $mod+Shift+b exec /usr/lib/osyr/osyr-other-browser" in sway)
+    check("sway-key-once", len(re.findall(r"(?im)^bindsym\s+\$mod\+Shift\+b\b", sway)) == 1)
+    check("sway-notice", "osyr update other-browser notice" in sway)
+    diag = read(os.path.join(OVERLAY, "usr/bin/osyr-diag"))
+    check("report-has-state", "osyr update other-browser status" in diag and "osyr-firefox-update@" in diag)
+    defconfig = read(os.path.join(ROOT, "configs/osyr_x86_64_defconfig"))
+    for sym in ("BR2_PACKAGE_LIBGTK3=y", "BR2_PACKAGE_LIBGTK3_WAYLAND=y", "BR2_PACKAGE_LIBGTK3_X11=y",
+                "# BR2_PACKAGE_LIBGTK3_BROADWAY is not set", "BR2_PACKAGE_XLIB_LIBXCOMPOSITE=y",
+                "BR2_PACKAGE_XLIB_LIBXCURSOR=y", "BR2_PACKAGE_XLIB_LIBXI=y", "BR2_PACKAGE_GNUPG2=y"):
+        check(f"defconfig-{sym}", sym in defconfig.splitlines())
+    check("cog-stays", "BR2_PACKAGE_COG=y" in defconfig.splitlines() and "BR2_PACKAGE_WPEWEBKIT=y" in defconfig.splitlines())
+
+
+def doc_cases():
+    help_md = read(os.path.join(OVERLAY, "usr/share/osyr/help.md"))
+    sect = help_md.split("## The other browser", 1)[1].split("\n## ", 1)[0] if "## The other browser" in help_md else ""
+    check("help-section", bool(sect))
+    check("help-no-marks", not re.search(r"firefox|mozilla", sect, re.I), "")
+    check("help-key", "| Super+Shift+B |" in help_md)
+    check("help-says-assistant-does-not-drive", "does not read it" in sect)
+    check("help-says-certificates-stay", "certificate" in sect)
+    entry = read(os.path.join(OVERLAY, "usr/share/applications/osyr-other-browser.desktop"))
+    check("desktop-no-marks", not re.search(r"firefox|mozilla", entry, re.I))
+    # every text the launcher and the CLI show the person: the module's string constants outside its docstrings
+    src = read(os.path.join(OVERLAY, "usr/lib/osyr/osyr/other_browser.py"))
+    shown = re.findall(r'(?:say|Refused|text=|fail)\([^)]*?f?"([^"]+)"', src)
+    check("launcher-texts-no-marks", shown and not any(re.search(r"firefox|mozilla", s, re.I) for s in shown),
+          str([s for s in shown if re.search(r"firefox|mozilla", s, re.I)]))
+    sec = read(os.path.join(ROOT, "docs/SECURITY.md"))
+    check("security-section", "### 17. The other browser" in sec)
+    check("security-trust-chain", "SHA512SUMS" in sec and fu.PINNED in sec)
+    arch = read(os.path.join(ROOT, "docs/ARCHITECTURE.md"))
+    check("architecture-mentions", "osyr-firefox-update" in arch)
+    study = read(os.path.join(ROOT, "docs/BROWSER-ENGINE-STUDY.md"))
+    check("study-status", "Phase A" in study.split("\n## 1.", 1)[0], "")
+
+
+def main():
+    if not GPG or not shutil.which("gpgconf"):
+        print("gpg is not on this machine: the signature cases need it")
+        return 77
+    tmp = tempfile.mkdtemp(prefix="osyr-otherbrowser-")
+    os.environ["GNUPGHOME"] = os.path.join(tmp, "no-such-home")    # (never the user's own keyring)
+    moz_key = Signer(tmp, "mozilla")
+    attacker = Signer(tmp, "attacker")
+    try:
+        fetch_cases()
+        image_key_cases(tmp)
+        updater_cases(tmp, moz_key, attacker)
+        launcher_cases(tmp, moz_key)
+        zones_cases()
+        policy_cases()
+        image_cases()
+        doc_cases()
+    finally:
+        moz_key.close()
+        attacker.close()
+    total = COUNT[0]
+    print(f"{total - len(FAILED)}/{total} cases pass")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
