@@ -146,14 +146,18 @@ def display_mic_doc(tmp):
 
 def isolation(tmp):
     out = session(tmp, """
-        id -un; ls /home; cat /proc/1/comm
+        id -un; ls /home | tr '\n' ' '; echo; cat /proc/1/comm
         python3 -c 'import socket; socket.create_connection(("1.1.1.1", 443), 3)' 2>&1 | tail -1
         touch /usr/bin/x 2>&1; cat /etc/osyr/diag.token 2>/dev/null | wc -c
         sudo -n true 2>&1; /usr/bin/sudo -n true 2>&1 | grep -c -i -e privileges -e owned; ls ~/Documents | wc -l
         dd if=/dev/zero of=$HOME/big bs=1M count=300 2>&1 | tail -1
     """)
     lines = out.strip().splitlines()
-    check("user", lines[:3] == ["osyr", "osyr", "bwrap"], lines[:3])
+    # /home is the image root's own: the host's homes must not show, but a stray folder a build or a
+    # test left in the root (WebKit's ~/.local/share/wpe) is the root's, not an escape
+    root = os.environ.get("OSYR_SANDBOX_ROOT") or f"{ROOT}/build/output/target"
+    homes = sorted({"osyr", *os.listdir(f"{root}/home")}) if os.path.isdir(f"{root}/home") else ["osyr"]
+    check("user", lines[:3] == ["osyr", " ".join(homes) + " ", "bwrap"], lines[:3])
     check("no-network", "Network is unreachable" in out, out)
     check("read-only-system", "Read-only file system" in out, out)
     check("no-upload-token", "\n0\n" in out, out)

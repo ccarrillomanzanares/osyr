@@ -1513,12 +1513,14 @@ def routines():
         run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {}, {"jobs": jobs}))
         check(f"routine-check {line} {len(jobs)} {ok}", verify.state(run, line) is ok)
     # One time only: at the date after the run's own (its clock before and after the run)
-    now = time.time()
-    tomorrow = time.strftime("%Y-%m-%d", time.localtime(now + 86400))
+    # (the session's zone is photographed, as the driver does: the verifier's own zone must not decide the day)
+    now, tz = time.time(), 3600
+    tomorrow = time.strftime("%Y-%m-%d", time.gmtime(now + tz + 86400))
     once = dict(job, calendar=f"* {tomorrow} 09:00:00", raw=f"{tomorrow} 09:00:00")
     for jobs, line, ok in (([once], "routine once tomorrow at 09:00", True), ([once], "routine once tomorrow at 10:00", False),
                            ([once], "routine once today at 09:00", False), ([job], "routine once tomorrow at 09:00", False)):
-        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": now}, {"jobs": jobs, "now": now}))
+        run = verify.Run({"expect": {}}, result([{"role": "user", "content": "x"}], {"now": now, "tz_offset": tz},
+                                                   {"jobs": jobs, "now": now, "tz_offset": tz}))
         check(f"routine-check {line} {ok}", verify.state(run, line) is ok)
 
 
