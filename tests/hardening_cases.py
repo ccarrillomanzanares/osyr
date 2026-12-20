@@ -681,8 +681,10 @@ def folders_cases():
             got = ownfolders.close(home, os.getuid())
             check("folders-close-falkens-two", sorted(r for r in got if "falken" in r) == [".local/share/falken", ".local/state/falken"]
                   and mode(os.path.join(home, ".local/share/falken")) == 0o700, str(got))
+            # (the other browser's code folders are hidden from the assistant, not OSYR's private data: not closed here)
             check("folders-close-covers-the-checks-own-folders", all(d in ownfolders.FOLDERS for d in zones.OWN_DIRS
-                  if d.startswith((".config/", ".local/share/falken", ".local/state/")) or d == ".local/share/osyr"), str(zones.OWN_DIRS))
+                  if (d.startswith((".config/", ".local/share/falken", ".local/state/")) or d == ".local/share/osyr")
+                  and d not in zones.BROWSER_CODE_DIRS), str(zones.OWN_DIRS))
     finally:
         os.umask(old)
     folders_session_cases()
