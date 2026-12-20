@@ -16,7 +16,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
 commands: [sys sudo, files undo]
-commit: 9a59b201
+commit: e0d5bbb1
 ---
 
 ## Why this piece exists {#why}
