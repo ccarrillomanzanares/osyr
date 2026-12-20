@@ -692,3 +692,33 @@ or the person's network.
 - **Limits.** The decoder runs with the person's account inside bubblewrap's namespaces, not under a seccomp filter;
   `fetch` itself (TLS and HTTP parsing in Python) runs with only its rlimits and the empty environment. The site
   sees the laptop's address once more (outside the engine: no cookie, so it cannot tie it to an account by them).
+
+### 14.11 A new tab by hand (21 Dec 2026)
+
+The person had no way to open a new tab themselves: Super+O and Ctrl+L open in the current tab. Now three ways open
+the same address prompt (osyr-web-prompt, wmenu in the person's look) **empty**, and what is typed opens in a **new
+tab**; Esc opens nothing. Nothing the model reads changed (the sealed base: the same two deliberate differences).
+
+- **Super+T** (sway; the key was free) runs `osyr-web-prompt --new-tab` from anywhere.
+- **Ctrl+T** in a browser window: cog's patch **0006** (after 0005), in the Falken browser's windows only, from the
+  platform's own key handler (the compositor's key events: a page cannot send it), starts `osyr-web-prompt
+  --new-tab` with fixed words (no shell) and **without** the window's `OSYR_WEB_TAB` and `OSYR_WEB_ADDRESS`, so
+  nothing of the window is offered. Ctrl+T was not one of cog's keys.
+- **The "+" button** of the tab bar: drawn by the bar (a frame and a cross of two lines, not a letter), 28 px, right
+  after the last tab drawn, or at the end after "+N" when the bar is crowded. Its room is kept by the layout
+  (`tb_layout` takes `new_w` off the width before placing any tab), so no tab, however many or however long its
+  title, covers or moves it; a tab's text is drawn inside its own tile and cannot imitate it in that place. A left
+  click runs `/usr/bin/osyr-web-prompt --new-tab` (posix_spawn, fixed words); other buttons do nothing. The bar
+  still takes no keyboard (layer shell, no keyboard interactivity); the prompt takes it, as for Super+O.
+- **The prompt.** `--new-tab` is its only option (anything else on its command line: usage, exit 2, nothing
+  opened); in that mode it ignores the window's id and address, labels itself "New tab   Open or search:", offers
+  no item, and runs `osyr browser open "--target=<typed>" --new-tab --json`: the same address handling as Ctrl+L
+  and Super+O (no shell; a text starting with `-` is the text, never an option). The new tab is started by the
+  application under `tabs.lock`, as the assistant's `--new-tab`; the tab on show before stays open. The assistant
+  cannot fill the prompt: it only ever opens empty, and it is the person who types.
+- **Tests.** `make test` (the layout keeps the button's room; after the last tab, at the end when crowded);
+  `tests/browser_cases.py` (the prompt's new-tab mode with a stand-in menu: empty, the new-tab open, `-` text, Esc,
+  refused arguments; Super+T bound once; patch 0006's code); `tests/tabbar_headless.py` (the button drawn inside
+  the bar with a 3000-letter title on another tab, a left click starts the prompt with `--new-tab`, right and
+  middle clicks nothing); vm checks `[browser-bar]` `bar-plus-button-prompt-esc`, `bar-ctrl-t-new-tab`,
+  `bar-super-t-prompt-esc` (the real cog, wmenu and keys).

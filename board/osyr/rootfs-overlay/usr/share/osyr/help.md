@@ -702,7 +702,9 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   all, in the order they were opened, each with a coloured square and the first letter of its site, then its site in
   bold (the whole site for the tab on show, its main part for the others) and the page's title in italics. Coloured
   labels drawn by the bar say "not secure" for a plain `http://` page and "Popup" for a sign-in window on show; a
-  page cannot draw them. Click a tab to show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). **Super+Left** and
+  page cannot draw them. Click a tab to show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). To open a
+  new tab, click the **+** after the tabs, press **Ctrl+T** in the browser window or **Super+T** from anywhere: the
+  address bar comes empty, and what you type opens in a new tab (Esc opens nothing). **Super+Left** and
   **Super+Right** go to the tab before and after (at the first and the last tab they move to the next window, as
   anywhere else), and in the browser window **Ctrl+Tab**, **Ctrl+Shift+Tab**, **Ctrl+PgUp**, **Ctrl+PgDn** and
   **Alt+1** to **Alt+9** (the ninth is the last tab) do the same. **Super+Shift+O** shows or hides a second line
@@ -1158,6 +1160,7 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+Enter | open a terminal |
 | Super+D | run a program by name |
 | Super+O | open a web address or search the web in the browser |
+| Super+T | the same in a new browser tab (in the browser window, Ctrl+T or the + after the tabs) |
 | Super+V | pick one of the last 30 texts you copied and put it back on the clipboard |
 | Super+P | fill the sign-in page from your password vault (you press the letter it shows) |
 | Hold Super+Space | talk to the assistant |

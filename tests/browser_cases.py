@@ -547,12 +547,43 @@ def image():
               (menu, cur, got))
         menu, cur, _ = ctrl_l("https://a.example/", "", tab="falken-browser.t7")
         check("a window that is not in the list of tabs changes nothing", cur == "t1", cur)
+        # a new tab (Super+T, Ctrl+T, the bar's "+"): osyr-web-prompt --new-tab, the same prompt, empty
+        def new_tab(typed, *extra, rc="0", tab="falken-browser.t2", address="https://secret.example/private?x=1"):
+            ctrl_l("https://a.example/", "")   # (resets the list: t1 current)
+            for f in ("args", "menu", "menu.in"):
+                if os.path.exists(os.path.join(t, f)):
+                    os.remove(os.path.join(t, f))
+            r = subprocess.run(["sh", prompt_path, *extra], capture_output=True, text=True, timeout=30, env=dict(
+                env, FAKE_TYPED=typed, FAKE_RC=rc, XDG_RUNTIME_DIR=run_dir, OSYR_WEB_TAB=tab, OSYR_WEB_ADDRESS=address))
+            menu = open(os.path.join(t, "menu")).read().strip() if os.path.exists(os.path.join(t, "menu")) else ""
+            items = open(os.path.join(t, "menu.in")).read() if os.path.exists(os.path.join(t, "menu.in")) else None
+            got = open(os.path.join(t, "args")).read().split("\n") if os.path.exists(os.path.join(t, "args")) else []
+            return r, menu, items, json.load(open(tabs_file))["current"], got
+        r, menu, items, cur, got = new_tab("news.example", "--new-tab")
+        check("a new tab: the prompt is empty (no address offered, even from a browser window: nothing of the window "
+              "in it), and what is typed opens in a NEW tab; the current tab is not changed",
+              menu == "-p New tab   Open or search:" and items == "" and "secret" not in menu and cur == "t1"
+              and got[:5] == ["browser", "open", "--target=news.example", "--new-tab", "--json"], (menu, items, cur, got))
+        r, menu, items, cur, got = new_tab("--version", "--new-tab")
+        check("a new tab: text that starts with '-' is the text, never an option",
+              got[:5] == ["browser", "open", "--target=--version", "--new-tab", "--json"], got)
+        r, menu, items, cur, got = new_tab("", "--new-tab", rc="1")
+        check("a new tab: Esc opens nothing", r.returncode == 0 and got == [] and r.stderr == "", (got, r.stderr))
+        r, menu, items, cur, got = new_tab("x.example", "--new-tab", "https://evil.example")
+        r2, menu2, _, _, got2 = new_tab("x.example", "--target=https://evil.example")
+        check("the prompt takes no text on its command line (only --new-tab): anything else is refused before the "
+              "menu, nothing opened", r.returncode == 2 and r2.returncode == 2 and menu == menu2 == ""
+              and got == got2 == [], (r.stderr, r2.stderr))
+        check("Super+T opens the prompt for a new tab (a key no other binding takes)",
+              "bindsym $mod+t exec osyr-web-prompt --new-tab" in sway
+              and len(__import__("re").findall(r"(?mi)^\s*bindsym (--\S+ )*\$mod\+t\b", sway)) == 1)
     sway_text = sway
     check("the page-opened or typed keys of the browser are cog's own: no sway key takes Ctrl+L or the arrows",
           not __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*(Ctrl|Control|Mod1|Alt|F5)", sway_text)
           and __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*\$mod\+", sway_text))
     cog_title_patch(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
     cog_bar_file_patch(patch_path=os.path.join(EXT, "cog", "0005-tab-bar-address-file-and-tab-keys.patch"))
+    cog_new_tab_patch(patch_path=os.path.join(EXT, "cog", "0006-new-tab-key.patch"))
     lookalike_list(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
     cog_popup_patch(patch_path=os.path.join(EXT, "cog", "0003-page-opened-windows-as-related-views.patch"))
     fdo_surface_feedback_patch()
@@ -735,6 +766,24 @@ def cog_bar_file_patch(patch_path):
             check(f"0005's writer and the bar's reader agree: format, pid, modes, links, cut, names"
                   f"{' (ASan, UBSan)' if extra else ''}", r.returncode == 0 and "ok bar file" in r.stdout,
                   r.stdout[-800:] + r.stderr[-800:])
+
+
+def cog_new_tab_patch(patch_path):
+    """cog's patch 0006: Ctrl+T in the browser's windows starts osyr-web-prompt --new-tab, with nothing of the
+    window's (its id, its address) in the prompt's environment"""
+    patch = open(patch_path).read()
+    code = patch_code(patch_path)
+    check("0006 touches only cog's Wayland platform, after 0005",
+          [l for l in patch.split("\n") if l.startswith("+++ ")] == ["+++ b/platform/wayland/cog-platform-wl.c"]
+          and "after 0001 to 0005" in patch)
+    check("0006: Ctrl+T (exactly Ctrl, the key t), the Falken browser's windows only, from the platform's own key "
+          "handler (the compositor's key events: a page cannot send it)",
+          "if (modifiers == wpe_input_keyboard_modifier_control && keysym == XKB_KEY_t && osyr_is_falken_browser()) {"
+          "\n        osyr_ask_new_tab();\n        return true;" in code)
+    check("0006: the prompt is started with fixed words (no shell), without the window's id and address",
+          '{(gchar *) "osyr-web-prompt", (gchar *) "--new-tab", NULL}' in code
+          and 'g_environ_unsetenv(env, "OSYR_WEB_TAB")' in code and 'g_environ_unsetenv(env, "OSYR_WEB_ADDRESS")' in code
+          and "g_spawn_command_line" not in code and "/bin/sh" not in code)
 
 
 def lookalike_list(patch_path):

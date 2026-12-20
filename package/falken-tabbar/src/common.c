@@ -321,17 +321,12 @@ void tb_read_strip(int dirfd, struct tb_strip *s)
 
 extern char **environ;
 
-long tb_spawn_tabs(const char *const words[])
+/* a program of the image's, by its full path, with fixed words (no shell); its output to /dev/null */
+static long spawn_words(const char *prog, const char *name, const char *const words[])
 {
-	const char *prog = "/usr/bin/falken-tabs";
-#ifdef TB_TEST_HOOKS
-	/* (the tests' own falken-tabs: never in the image's binary) */
-	if (getenv("FALKEN_TABS") && getenv("FALKEN_TABS")[0] == '/')
-		prog = getenv("FALKEN_TABS");
-#endif
 	char *argv[12];
 	int k = 0;
-	argv[k++] = (char *)"falken-tabs";
+	argv[k++] = (char *)name;
 	for (int i = 0; words[i] && k < 11; i++)
 		argv[k++] = (char *)words[i];
 	argv[k] = NULL;
@@ -344,8 +339,31 @@ long tb_spawn_tabs(const char *const words[])
 	int rc = posix_spawn(&pid, prog, &fa, NULL, argv, environ);
 	posix_spawn_file_actions_destroy(&fa);
 	if (rc) {
-		tb_log("falken-tabs could not be started: %s", strerror(rc));
+		tb_log("%s could not be started: %s", name, strerror(rc));
 		return -1;
 	}
 	return (long)pid;
+}
+
+long tb_spawn_tabs(const char *const words[])
+{
+	const char *prog = "/usr/bin/falken-tabs";
+#ifdef TB_TEST_HOOKS
+	/* (the tests' own falken-tabs: never in the image's binary) */
+	if (getenv("FALKEN_TABS") && getenv("FALKEN_TABS")[0] == '/')
+		prog = getenv("FALKEN_TABS");
+#endif
+	return spawn_words(prog, "falken-tabs", words);
+}
+
+long tb_spawn_new_tab_prompt(void)
+{
+	const char *prog = "/usr/bin/osyr-web-prompt";
+#ifdef TB_TEST_HOOKS
+	/* (the tests' own prompt: never in the image's binary) */
+	if (getenv("OSYR_WEB_PROMPT") && getenv("OSYR_WEB_PROMPT")[0] == '/')
+		prog = getenv("OSYR_WEB_PROMPT");
+#endif
+	const char *const words[] = {"--new-tab", NULL};
+	return spawn_words(prog, "osyr-web-prompt", words);
 }

@@ -40,5 +40,7 @@ void tb_read_strip(int dirfd, struct tb_strip *s);
  * -DTB_TEST_HOOKS, the tests' only) with these
  * words, not waited for here (the caller reaps it): its output goes nowhere, its errors to this log. pid or -1. */
 long tb_spawn_tabs(const char *const words[]);
+/* osyr-web-prompt --new-tab: the address prompt, empty, for a new tab (the bar's "+" button) */
+long tb_spawn_new_tab_prompt(void);
 
 #endif

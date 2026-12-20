@@ -50,6 +50,7 @@
 #define REFRESH_MS  100    /* sway's tree is read at most this often (a page that changes its title in a loop) */
 #define PRUNE_MS    5000   /* files of engines that ended are looked for at most this often */
 #define MORE_W      40     /* room for "+N" when not every tab is drawn */
+#define NEW_W       28     /* the new tab button ("+"), always drawn after the tabs */
 #define SITE_TAIL   24     /* characters of a site's end that are always drawn, when it is drawn */
 #define GAP         10     /* between a site and its page (a dot drawn there, not a letter) */
 #define MIN_PAGE    24     /* a page's title gets at least this much room, or none */
@@ -129,6 +130,7 @@ struct bar {
 		int x, w;
 	} drawn[TB_ENTRIES_MAX];        /* what the person sees: a click finds its tab here, by place */
 	int ndrawn;
+	int new_x;                      /* the new tab button: its place in the tab row (NEW_W wide), -1 not drawn */
 	uint64_t addr_sig, title_sig;   /* the open tabs, their addresses and titles, as last noted */
 	int64_t note_due;               /* when falken-tabs sync runs next (0: not due) */
 	long note_pid;                  /* a falken-tabs sync running */
@@ -512,7 +514,7 @@ static void render(struct bar *b)
 	const char *font = b->look.font;
 	int w = (int)b->width, n = b->nentries;
 	static int ex[TB_ENTRIES_MAX], ew[TB_ENTRIES_MAX];
-	const struct tb_widths wd = {PIN_W, TAB_MAX_W, TAB_MIN_W, MORE_W};
+	const struct tb_widths wd = {PIN_W, TAB_MAX_W, TAB_MIN_W, MORE_W, NEW_W};
 	/* (a tab just pinned is drawn wide, its site whole, for a moment) */
 	static struct tb_entry le[TB_ENTRIES_MAX];
 	int reveal = b->reveal_until && now_ms() < b->reveal_until;
@@ -521,7 +523,8 @@ static void render(struct bar *b)
 		if (reveal && le[i].slot >= 0 && !strcmp(b->strip.slots[le[i].slot].id, b->reveal_id))
 			le[i].pin = 0;
 	}
-	int hidden = tb_layout(w, le, n, b->on_show_entry, m->more, &wd, ex, ew);
+	int new_x = 0;
+	int hidden = tb_layout(w, le, n, b->on_show_entry, m->more, &wd, ex, ew, &new_x);
 	char letter[2] = {0, 0};
 	struct tb_pieces pc;
 	int drawn = 0;
@@ -627,8 +630,31 @@ static void render(struct bar *b)
 	if (hidden > 0) {
 		char more[24];
 		snprintf(more, sizeof more, "+%d", hidden);
-		draw_text(cr, font, ST_MARK, more, w - MORE_W, 0, MORE_W, b->row_h, b->look.normal_fg, 1,
+		draw_text(cr, font, ST_MARK, more, new_x - MORE_W, 0, MORE_W, b->row_h, b->look.normal_fg, 1,
 			  PANGO_ELLIPSIZE_NONE, 1);
+	}
+	/* the new tab button: a frame with a cross drawn as two lines (not a letter of any font), in room no tab
+	 * takes; a click opens the address prompt, empty, for a new tab */
+#ifdef TB_TEST_HOOKS
+	int was_x = b->new_x;
+#endif
+	b->new_x = new_x + NEW_W <= w ? new_x : -1;
+#ifdef TB_TEST_HOOKS
+	if (getenv("FALKEN_TABBAR_TRACE") && b->new_x != was_x) /* (tests: where the button is) */
+		tb_log("the new tab button at x %d of %d", b->new_x, w);
+#endif
+	if (b->new_x >= 0) {
+		int bx = new_x + (NEW_W - 20) / 2, by = (b->row_h - 18) / 2;
+		set_colour(cr, b->look.normal_fg, 0.12);
+		rounded(cr, bx, by, 20, 18, 4);
+		cairo_fill(cr);
+		set_colour(cr, b->look.normal_fg, 0.9);
+		cairo_set_line_width(cr, 1.6);
+		cairo_move_to(cr, bx + 10, by + 4.5);
+		cairo_line_to(cr, bx + 10, by + 13.5);
+		cairo_move_to(cr, bx + 5.5, by + 9);
+		cairo_line_to(cr, bx + 14.5, by + 9);
+		cairo_stroke(cr);
 	}
 	if (b->address_on && b->height > (uint32_t)b->row_h) {
 		int ah = (int)b->height - b->row_h;
@@ -898,6 +924,17 @@ static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, ui
 	struct bar *b = data;
 	if (state != WL_POINTER_BUTTON_STATE_PRESSED || b->py < 0 || b->py >= b->row_h)
 		return;
+	if (b->new_x >= 0 && b->px >= b->new_x && b->px < b->new_x + NEW_W) {
+		/* the new tab button: the person's own prompt, empty (what they type opens in a new tab) */
+		if (button == BTN_LEFT) {
+#ifdef TB_TEST_HOOKS
+			if (getenv("FALKEN_TABBAR_TRACE"))
+				tb_log("the new tab button");
+#endif
+			tb_spawn_new_tab_prompt();
+		}
+		return;
+	}
 	for (int k = 0; k < b->ndrawn; k++) {
 		if (b->px < b->drawn[k].x || b->px >= b->drawn[k].x + b->drawn[k].w)
 			continue;
@@ -1109,6 +1146,7 @@ int bar_run(const struct bar_look *look)
 		return 1;
 	b->look = *look;
 	b->ev_fd = b->cmd_fd = b->ino_fd = b->run_fd = -1;
+	b->new_x = -1;
 	char dir[4096];
 	if (tb_runtime_dir(dir, sizeof dir) == 0) {
 		b->run_fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);

@@ -211,7 +211,7 @@ os.makedirs("/home/t", exist_ok=True)
 # writes cog's file for the bar (patch 0005) with its own pid, then becomes foot. falken-tabs: this tree's.
 env = dict(os.environ, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1",
            WLR_HEADLESS_OUTPUTS="1", FALKEN_STATE="/home/t/state", FALKEN_BROWSER_COG="/tmp/w/fakebin/foot",
-           FALKEN_TABS="/tmp/w/falken-tabs", FALKEN_TABBAR_TRACE="1")
+           FALKEN_TABS="/tmp/w/falken-tabs", FALKEN_TABBAR_TRACE="1", OSYR_WEB_PROMPT="/tmp/w/fakeprompt")
 open("/tmp/sway.conf", "w").write("""font pango:Inter 10
 default_border pixel 2
 output HEADLESS-1 resolution 1280x800
@@ -608,6 +608,33 @@ shot("bar-pinned-icon-http")
 R["pinned_icon_http_greens"] = greens("bar-pinned-icon-http")
 bar_note(n_on, "page", "https://c.example/again", pid=pid_on)
 time.sleep(1)
+# the new tab button ("+"): drawn by the bar after the tabs, in room no tab takes (t3's title is 3000 letters); a
+# left click starts the person's prompt for a new tab (osyr-web-prompt --new-tab), any other button nothing
+import re as _re
+def button_x():
+    at = _re.findall(r"the new tab button at x (-?\d+) of (\d+)", open("/home/t/state/browser-bar.err").read())
+    return (int(at[-1][0]), int(at[-1][1])) if at else (None, None)
+nx, bw = button_x()
+shot("bar-new-tab")
+def prompts():
+    try:
+        return open("/tmp/w/prompt.txt").read().splitlines()
+    except OSError:
+        return []
+R["new_tab_button_at"] = (nx, bw)
+if nx is not None and nx >= 0:
+    from PIL import Image
+    im = Image.open("/tmp/w/bar-new-tab.png").convert("RGB")
+    row = (ws_y("2") - 26) // 2
+    R["new_tab_button_drawn"] = max(sum(im.getpixel((nx + 14, row + d))) for d in range(-3, 4)) > 450
+    R["new_tab_shown_before"] = shown()
+    click(nx + 14, ws_y("2") - 4, "button3")
+    click(nx + 14, ws_y("2") - 4, "button2")
+    time.sleep(1)
+    R["new_tab_other_buttons"] = prompts()
+    click(nx + 14, ws_y("2") - 4, "button1")
+    R["new_tab_click"] = until(lambda: prompts() or None, 5)
+    R["new_tab_shown_after"] = shown()
 # the bar dies: started again
 old = bar_pid()
 os.kill(old, signal.SIGKILL)
@@ -654,6 +681,10 @@ host = url.split("/")[2]
 os.execv("/usr/bin/foot", ["foot", "-a", app, "-T", f"[{host}] Loaded", "sh", "-c", "sleep 600"])
 '''
 
+FAKE_PROMPT = """#!/bin/sh
+printf '%s\\n' "$*" >>/tmp/w/prompt.txt
+"""
+
 FALKEN_TABS = r'''#!/usr/bin/python3 -I
 import sys
 sys.path[:0] = ["/tmp/src/board/osyr/rootfs-overlay/usr/lib/falken",
@@ -668,7 +699,8 @@ def session(out, work):
     open(os.path.join(work, "scenario.py"), "w").write(SCENARIO)
     os.makedirs(os.path.join(work, "fakebin"))
     for path, text in ((os.path.join(work, "fakebin", "foot"), FAKE_FOOT), (os.path.join(work, "falken-tabs"),
-                                                                           FALKEN_TABS)):
+                                                                           FALKEN_TABS),
+                       (os.path.join(work, "fakeprompt"), FAKE_PROMPT)):
         open(path, "w").write(text)
         os.chmod(path, 0o755)
     p = in_image(out, work, ["python3", "-I", "/tmp/w/scenario.py"], timeout=480)
@@ -698,6 +730,14 @@ def session(out, work):
     check("a popup is drawn as such (the bar draws again from cog's file), and back", r["popup_drawn"] == [True, True],
           r["popup_drawn"])
     check("other workspaces have no bar", r["ws1_y"] == 26, r["ws1_y"])
+    nx, bw = r["new_tab_button_at"]
+    check("the new tab button is drawn after the tabs, inside the bar, whatever a tab's title (one of 3000 letters)",
+          nx is not None and 0 < nx and nx + 28 <= bw and r.get("new_tab_button_drawn"), r["new_tab_button_at"])
+    check("a left click on it starts the person's prompt for a new tab (osyr-web-prompt --new-tab, nothing else); "
+          "a right or middle click does nothing, and the tab on show stays",
+          r.get("new_tab_other_buttons") == [] and r.get("new_tab_click") == ["--new-tab"]
+          and r.get("new_tab_shown_after") == r.get("new_tab_shown_before") and r.get("new_tab_shown_before"),
+          (r.get("new_tab_other_buttons"), r.get("new_tab_click"), r.get("new_tab_shown_after")))
     check("a hostile title does not stop the bar", r["hostile_title_bar_alive"])
     alive, ticks, lines = r["storm"]
     check("a page that changes its title in a loop: the bar keeps up without spinning (sway read at most 10 times a "

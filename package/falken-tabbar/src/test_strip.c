@@ -166,38 +166,50 @@ static void layout(void)
 {
 	struct tb_entry e[TB_ENTRIES_MAX];
 	int x[TB_ENTRIES_MAX], w[TB_ENTRIES_MAX];
-	const struct tb_widths wd = {28, 220, 30, 40};
+	const struct tb_widths wd = {28, 220, 30, 40, 28};
+	int nx;
 	/* two pinned (one on show), three others: the pinned one not on show is its tile alone */
 	for (int i = 0; i < 5; i++)
 		e[i] = (struct tb_entry){i, -1, i < 2};
-	int hidden = tb_layout(1000, e, 5, 1, 0, &wd, x, w);
+	int hidden = tb_layout(1000, e, 5, 1, 0, &wd, x, w, &nx);
 	expect("pinned tile", hidden == 0 && w[0] == 28 && x[1] == 28 && w[1] == 220 && w[4] == 220, "");
+	expect("new tab button after the last tab", nx == x[4] + w[4], "");
 	/* crowded: the entry on show is always drawn, "+N" counts the rest */
 	for (int i = 0; i < 100; i++)
 		e[i] = (struct tb_entry){i, -1, 0};
-	hidden = tb_layout(800, e, 100, 90, 0, &wd, x, w);
+	hidden = tb_layout(800, e, 100, 90, 0, &wd, x, w, &nx);
 	int drawn = 0;
 	for (int i = 0; i < 100; i++)
 		drawn += w[i] > 0;
-	expect("crowded", w[90] > 0 && hidden == 100 - drawn && drawn == (800 - 40) / 30, "");
+	expect("crowded", w[90] > 0 && hidden == 100 - drawn && drawn == (800 - 28 - 40) / 30, "");
 	int right = 0;
 	for (int i = 0; i < 100; i++)
 		if (w[i] && x[i] + w[i] > right)
 			right = x[i] + w[i];
-	expect("room for +N", right <= 760, "");
+	expect("room for +N and the new tab button", right <= 800 - 28 - 40 && nx == 800 - 28, "");
 	/* more tabs than the model holds: "+N" even when the drawn ones fit */
-	hidden = tb_layout(1000, e, 3, 0, 5, &wd, x, w);
+	hidden = tb_layout(1000, e, 3, 0, 5, &wd, x, w, &nx);
 	expect("more", hidden == 5, "");
 	/* nothing */
-	expect("none", tb_layout(1000, e, 0, -1, 0, &wd, x, w) == 0, "");
+	expect("none", tb_layout(1000, e, 0, -1, 0, &wd, x, w, &nx) == 0, "");
 	/* many pinned tiles only */
 	for (int i = 0; i < 60; i++)
 		e[i] = (struct tb_entry){-1, i, 1};
-	hidden = tb_layout(600, e, 60, -1, 0, &wd, x, w);
+	hidden = tb_layout(600, e, 60, -1, 0, &wd, x, w, &nx);
 	drawn = 0;
 	for (int i = 0; i < 60; i++)
 		drawn += w[i] > 0;
-	expect("pinned crowded", drawn == (600 - 40) / 28 && hidden == 60 - drawn, "");
+	expect("pinned crowded", drawn == (600 - 28 - 40) / 28 && hidden == 60 - drawn && nx == 600 - 28, "");
+	/* a page's tabs never take the button's room, however many and however wide */
+	for (int i = 0; i < 6; i++)
+		e[i] = (struct tb_entry){i, -1, 0};
+	hidden = tb_layout(6 * 220, e, 6, 0, 0, &wd, x, w, &nx);
+	right = 0;
+	for (int i = 0; i < 6; i++)
+		if (w[i] && x[i] + w[i] > right)
+			right = x[i] + w[i];
+	expect("button room kept", hidden == 0 && right <= 6 * 220 - 28 && nx == right, "");
+	expect("too narrow: no button (the bar does not draw one past its width)", tb_layout(10, e, 1, 0, 0, &wd, x, w, &nx) == 1 && nx == 0, "");
 }
 
 /* test_strip FILE: the strip's copy that falken-tabs wrote, as the bar reads it (tests/browser_strip_cases.py) */

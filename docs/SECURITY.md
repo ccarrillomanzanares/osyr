@@ -1124,7 +1124,11 @@ is wmenu's first item, on its **standard input**: never on a command line, where
 file of a random name made with `O_EXCL`, as the application does, under the application's lock on the list
 (`tabs.lock`, since 20 Dec 2026). What is typed is only an address or words for
 `osyr browser open`, whose rules (0.6 and the rest) are unchanged; the window id is accepted only as
-`falken-browser.t<digits>` and only when it is one of the application's tabs. Not covered: the title is still a
+`falken-browser.t<digits>` and only when it is one of the application's tabs. A new tab by hand (21 Dec 2026:
+Super+T, Ctrl+T in a browser window by cog's patch 0006, the tab bar's "+") runs the same prompt as
+`osyr-web-prompt --new-tab`, its only option: it ignores any window id and address (0006 also takes them out of its
+environment), offers nothing, and opens what is typed with `osyr browser open --target=... --new-tab`, no shell; a
+page cannot send Ctrl+T (the platform's key handler), and the assistant cannot put text in the prompt. Not covered: the title is still a
 page's words (a convincing wording within 60 characters), and a page can show its own fake address inside its
 content; only the title bar and the prompt are the engine's. A page in DOM fullscreen (the Fullscreen API: a video,
 a game) hides the title bar, as in any browser, and can then paint a fake one; Esc leaves fullscreen, and only the

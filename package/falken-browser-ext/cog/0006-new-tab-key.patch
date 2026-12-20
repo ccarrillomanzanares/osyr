@@ -1,0 +1,53 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] wayland platform: Ctrl+T, the address prompt for a new tab
+
+In the Falken browser's windows only (application id falken-browser.*, as 0002's Ctrl+L), Ctrl+T starts OSYR's
+address prompt for a new tab: `osyr-web-prompt --new-tab` (a fixed word, no shell). Unlike Ctrl+L it gets
+nothing of the window's: OSYR_WEB_TAB and OSYR_WEB_ADDRESS are taken out of its environment, so the prompt is
+empty, and what the person types opens in a new tab through `osyr browser open --new-tab`, the same address
+handling as Ctrl+L. It is a key of the engine's UI process, from the compositor's key events: a page cannot send
+it. A prompt that does not start or fails is said in the engine log. Other cog windows are untouched.
+
+Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0005.
+---
+--- a/platform/wayland/cog-platform-wl.c
++++ b/platform/wayland/cog-platform-wl.c
+@@ -1597,6 +1597,25 @@ osyr_ask_address(WebKitWebView *view)
+     g_strfreev(env);
+ }
+ 
++/* OSYR (0006): Ctrl+T, OSYR's address prompt for a new tab: empty, nothing of this window's in it (neither its id nor
++ * its address), the same program and the same address handling as Ctrl+L; what is typed opens in a new tab */
++static void
++osyr_ask_new_tab(void)
++{
++    gchar **env = g_get_environ();
++    env = g_environ_unsetenv(env, "OSYR_WEB_TAB");
++    env = g_environ_unsetenv(env, "OSYR_WEB_ADDRESS");
++    gchar *argv[] = {(gchar *) "osyr-web-prompt", (gchar *) "--new-tab", NULL};
++    GPid pid = 0;
++    g_autoptr(GError) error = NULL;
++    if (g_spawn_async(NULL, argv, env, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDOUT_TO_DEV_NULL,
++                      NULL, NULL, &pid, &error))
++        g_child_watch_add(pid, osyr_prompt_exited, NULL);
++    else
++        g_warning("Ctrl+T: the address prompt (osyr-web-prompt) did not start: %s", error->message);
++    g_strfreev(env);
++}
++
+ static bool
+ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode, uint32_t state, uint8_t modifiers)
+ {
+@@ -1665,6 +1684,12 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
+         return true;
+     }
+ 
++    /* OSYR (0006): Ctrl+T, a new tab (the address prompt, empty), the Falken browser's windows only */
++    if (modifiers == wpe_input_keyboard_modifier_control && keysym == XKB_KEY_t && osyr_is_falken_browser()) {
++        osyr_ask_new_tab();
++        return true;
++    }
++
+     /* OSYR (0005): the tab keys (Ctrl+Tab, Ctrl+Page Up/Down, Alt+1..9), the Falken browser's windows only */
+     if (osyr_is_falken_browser()) {
+         const char *word = osyr_tab_key_word(keysym, modifiers);
