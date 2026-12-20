@@ -1,0 +1,54 @@
+[Unit]
+Description=OSYR: the other browser's engine, checked and installed from its maker (%i)
+Documentation=file:/usr/share/doc/osyr/SECURITY.md
+# docs/SECURITY.md "17. The other browser": Mozilla's Firefox ESR, unchanged, outside the A/B image. %i is who asked:
+# "timer" (osyr-firefox-update.timer: daily, and only once a person asked for it) or "person" (the launcher's first
+# start, `osyr update other-browser now`, through the one sudo rule of /etc/sudoers.d/osyr). The program checks it.
+# No network-online.target (see osyr-update-check.service): without a network it fails, says so, and tries tomorrow.
+RequiresMountsFor=/home
+After=systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-firefox-update run --by %i
+# Its own account, which owns /home/.osyr/firefox and nothing else (board/osyr/users.txt, uid 971): the people and
+# the assistant's box cannot change the browser's files, and this service cannot change anything of theirs
+User=osyr-firefox
+Group=osyr-firefox
+UMask=0022
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=45min
+# The whole system read-only; /home hidden but its one folder
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=/home/.osyr/firefox
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# (gpg lowers its own limits, a @resources call: a refused call fails instead of killing the run)
+SystemCallFilter=~@privileged @mount
+SystemCallErrorNumber=EPERM
+# The Internet only (HTTPS to Mozilla's two hosts, enforced by the program): never this computer's other services
+# (names are asked of systemd-resolved over its Unix socket) nor the local network
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+MemoryMax=768M
+TasksMax=32

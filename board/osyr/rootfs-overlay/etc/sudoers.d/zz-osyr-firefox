@@ -1,0 +1,4 @@
+# OSYR: the other browser (docs/SECURITY.md "17. The other browser"). A person may ask its installer to run now
+# (the launcher's first start, osyr update other-browser now): only this exact command, which starts the hardened
+# unit as its own account; the person passes it nothing. The name sorts after 'wheel' on purpose (see zz-osyr-power).
+%osyr-people ALL=(root) NOPASSWD: /usr/bin/systemctl start --no-block osyr-firefox-update@person.service

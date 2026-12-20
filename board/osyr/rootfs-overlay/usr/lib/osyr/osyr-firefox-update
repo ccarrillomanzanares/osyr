@@ -1,0 +1,20 @@
+#!/usr/bin/python3 -I
+"""OSYR — installs and updates the other browser's engine (Mozilla's Firefox ESR, unchanged) in /home/.osyr/firefox.
+Run by osyr-firefox-update@.service as the account osyr-firefox; the work and the trust chain are in
+osyr/firefox_update.py, the reasons in docs/SECURITY.md "17. The other browser".
+
+    osyr-firefox-update run --by person|timer
+    osyr-firefox-update rollback           (an administrator: sudo -u osyr-firefox osyr-firefox-update rollback)
+    osyr-firefox-update status
+"""
+import os
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import firefox_update  # noqa: E402
+
+if __name__ == "__main__":
+    if os.geteuid() == 0:
+        print('{"ok": false, "code": "NOT_ROOT", "detail": "runs as osyr-firefox, never as root"}')
+        sys.exit(1)
+    sys.exit(firefox_update.main())
