@@ -479,6 +479,15 @@ def main():
     check("old-box-says-upgrade", r.get("code") == "APP_NEEDS_X11" and "osyr box upgrade" in r.get("hint", ""), r)
     r = osyr("box", "status")
     check("old-box-status", r["data"]["x11"] is False and r["data"]["created"], r)
+    # A box made before the memory order (podman's oom_score_adj 0): status says so and how; nothing is remade
+    check("box-memory-place-ok", box.get("oom") == "700", box)
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    box["oom"] = "0"
+    json.dump(box, open(os.path.join(STATE, "box.json"), "w"))
+    n = len(calls())
+    r = osyr("box", "status")
+    check("old-box-memory-place-status", r["data"]["memory_place_ok"] is False and "when memory runs out: osyr box "
+          "upgrade" in (r.get("hint") or "") and not any(c[0] in ("commit", "create") for c in calls()[n:]), r)
     # The upgrade that fails leaves the old box where it was, with its programs
     open(os.path.join(STATE, "fail-create-from-saved"), "w").close()
     r = osyr("box", "upgrade")
@@ -497,6 +506,7 @@ def main():
           < len(names) - 1 - names[::-1].index("rm"), names)
     r = osyr("box", "upgrade")
     check("upgrade-up-to-date", r.get("ok") and r["data"]["upgraded"] is False, r)
+    check("upgrade-gives-the-memory-place", osyr("box", "status")["data"]["memory_place_ok"] is True)
     osyr("box", "remove", "xeyes")
 
     # A box made before layouts (its label is missing, as in one made by the version before) is made

@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: 01481903
+commit: 07995e7d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -167,7 +167,19 @@ Ein schlafender Tab verliert, was nur in seinem Prozess lebte: Sitzungs-Cookies,
 
 **Eine Korrektur in der Anzeige.** {{dir:board/osyr/patches/wpebackend-fdo/}} enthält einen Patch für WPEBackend-fdo, die Bibliothek, die dem Webprozess der Engine seine Anzeige gibt; er wird von `external.mk` angewendet. Ohne ihn war ein Webprozess, der nach einer Navigation zu einer anderen Site wiederverwendet wurde, von der Anzeige abgeschnitten, und der Tab zeigte keine neue Seite.
 
-Die Tests: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (das sway des Images, headless, mit der Leiste), die C-Tests in {{dir:package/falken-tabbar/src/}} und die Prüfungen `[browser-bar]` und `[browser-tabs]` der Suite `vm` ([[tests-and-bench]]).
+**Wenn der Speicher ausgeht.** Webseiten werden zuerst beendet ([[login-and-session#memory]]).
+`browser_app.start_engine` startet die Engine jedes Tabs mit 800, einem Wert, den die Prozesse von WebKit erben, und,
+wenn der Benutzer-Manager der Person läuft, in einem eigenen Scope (`systemd-run --user --scope` in `osyr-web.slice`,
+`OOMPolicy=kill`), sodass systemd-oomd oder der Kernel einen ganzen Tab beendet, nie einen halben. Die Leiste ruft
+`falken-tabs sync` auch auf, wenn der angezeigte Tab wechselt, und `order_for_memory` setzt die nicht angezeigten Tabs
+auf 900. Ein so beendeter Tab ist für den Streifen ein Absturz: Er bleibt, nicht geladen. War der Speicher knapp
+(`memory_short`: Die Zahl der OOM-Beendigungen des Kernels ist gestiegen, oder der Speicherdruck ist hoch), sieht die
+Person einen Hinweis, „A page was closed to free memory“, und das Protokoll der Leiste bekommt eine Zeile. Die Engine
+des Diagramm-Editors startet ebenfalls mit 800.
+
+`--expand-environment=no` verhindert, dass systemd-run `${NAME}` in der Adresse der Seite durch die Umgebung der Person ersetzt. Eine kleine Shell schreibt ein Byte in eine Pipe, sobald der Scope steht, sodass eine Engine, die sofort endet, nicht für eine Ablehnung gehalten wird; eine echte Ablehnung startet den Tab ohne Scope neu. Die Prozesse des Tabs werden aus dem `cgroup.procs` seines Scopes gelesen, und die, die sich nicht verschieben lassen, weil sie nicht der Person gehören (nicht dumpbar), werden im Log der Leiste gezählt.
+
+Die Tests: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (das sway des Images, headless, mit der Leiste), die C-Tests in {{dir:package/falken-tabbar/src/}} und die Prüfungen `[browser-bar]` und `[browser-tabs]` der Suite `vm` ([[tests-and-bench]]).
 
 ## Der Editor für Diagramme {#drawio}
 

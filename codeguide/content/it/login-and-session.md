@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, i servizi propri della persona una volta aperta la sua cartella personale, la disconnessione e la schermata di blocco.
-commit: a7bbeef8
+commit: 07995e7d
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -411,6 +411,28 @@ aspetta finché swaylock scrive il suo file di pronto con un swaylock di quel de
 (`Desktop.locked`). Se non si può interpellare sway, usa `loginctl lock-sessions`. Aspetta al massimo `WAIT` = 8
 secondi (`OSYR_SLEEP_LOCK_WAIT`); poi il computer va comunque in sospensione, e il journal dice "screen NOT locked": un
 portatile al 3 % non deve morire da sveglio.
+
+## Quando la memoria finisce {#memory}
+
+Quando un portatile resta senza memoria, il kernel termina il programma con il punteggio più alto: la sua dimensione
+più il suo `oom_score_adj`. Su un portatile da 7 GB con sette schede del browser una volta ha terminato l'audio e il bus
+dei messaggi della sessione prima della grande pagina web che occupava la memoria, perché systemd dà 200 a tutti i
+servizi dell'utente. Ora ogni tipo di programma ha il suo posto, scritto in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: prima le schede del browser (900 per
+una scheda non in vista, 800 per quella in vista, [[falken-apps#tabbar]]), poi la scatola (700), i modelli (600 e
+500), i servizi normali dell'utente e ciò che avviano la persona o l'assistente (100), i servizi di sistema (0) e per ultimi la sessione (-100) e il blocco dello
+schermo (-200).
+
+Un programma può alzare il suo valore, e abbassarlo solo fino a un pavimento che root ha dato a uno dei suoi genitori.
+Per questo i pavimenti si fissano dal lato del sistema: l'accesso su tty1 a -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), il gestore utente della
+persona a -100 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-memorder.conf}}), il valore predefinito dei servizi dell'utente a 100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user.conf.d/}}), e il bus dei messaggi, PipeWire e
+WirePlumber a -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). `osyr-session` porta sway a -100 prima di avviarlo, e `osyr-idle` porta swaylock a -200. Se
+swaylock viene terminato comunque, sway tiene lo schermo bloccato, e `osyr-idle` avvia un nuovo blocco, che subentra.
+
+Tutto ciò che sway avvia ne eredita il -100, quindi i programmi che avviano la persona o l'assistente salgono a 100 all'avvio (`memorder.at_least`): il terminale (`osyr-term`, tranne quello in cui gira la chat), il lanciatore (`osyr-menu`), ogni comando `osyr`, le righe di comando dell'assistente e le applicazioni Falken. Così un programma fuori controllo viene terminato prima dei modelli e della sessione, mai dopo.
+
+Prima che il kernel debba scegliere, **systemd-oomd** agisce solo sulle schede del browser: ogni scheda gira in un suo
+ambito in {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, e quando la memoria scarseggia da 15 secondi ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd termina una scheda intera. Il file `oom.txt`
+del rapporto dei problemi ([[diagnostics#diag]]) dice cosa è stato terminato, per nome e dimensione.
 
 ## Cosa protegge e cosa no {#limits}
 

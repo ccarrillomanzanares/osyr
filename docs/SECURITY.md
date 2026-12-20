@@ -1985,6 +1985,32 @@ allows to every group (`net.ipv4.ping_group_range`, written in the sysctl file a
 with the built image's files and permission table, and the booted image is compared with `find`; anything not on the
 list fails both. `bwrap` is not setuid and must not be.
 
+**When memory runs out** (20 Dec 2026, not yet released; the order and the reasons are in
+[ARCHITECTURE.md](ARCHITECTURE.md), "When memory runs out"). Web pages are ended first, the screen locker last.
+What it changes for security:
+
+- **The screen locker is the last program ended** (`oom_score_adj` -200). If it is ended anyway, the session stays
+  locked: sway keeps an abandoned lock (a red screen, input goes nowhere), and `osyr-idle` starts a new locker that
+  takes it over (up to 3 times, traced). The session is never left open by a killed locker.
+- **Lower floors for the person's processes.** The login on tty1 lets its processes go down to -200 and the user
+  manager's to -100 (systemd's own unit gave 100). A program of the person's may therefore lower its own value to
+  -200 and be compared with sway and the locker by its size alone; it cannot reach -1000 (never ended). On one
+  computer with one person on screen at a time this costs nothing another person could feel but the order among the
+  person's own programs. A web page cannot change it (no JavaScript reaches `/proc`). A compromised web process can
+  lower its own value to the floor and, by making itself non-dumpable, keep the tab bar from putting it back (its
+  `/proc` entry is then not the person's to write; the bar's log counts such processes, numbers only): when memory
+  runs out the kernel may then end something else before it. systemd-oomd's choice does not depend on these values:
+  it ends the tab's whole scope by memory pressure, whatever its processes say.
+- **The browser's address never reaches systemd-run's environment expansion.** A tab's engine is started through
+  `systemd-run --scope` with `--expand-environment=no`; without it, `${NAME}` in a page's address would be replaced
+  by the person's environment (the session bus's address, the home folder) and sent to the site. The engine's
+  command goes through as it is, tested with the real `systemd-run`.
+- **systemd-oomd** is systemd's own service, enabled by the image's preset: its own account (`systemd-oom`), only the
+  rights to read cgroups and end processes (`CAP_KILL`, `CAP_DAC_OVERRIDE`), no network, the system read-only (its
+  upstream unit, unchanged). It acts only on units that ask for it, here only the browser's tabs (`osyr-web.slice`).
+- **The report's `oom.txt`** carries program names (the kernel's 15-character names, cleaned), sizes and numbers,
+  never a command line, a path or a user's name; the list of live programs is a fixed one.
+
 ### 15. What holds on this computer: `osyr security status` (13 Dec 2026, released in v0.59.0, [HARDENING-SPEC.md](HARDENING-SPEC.md))
 
 A read-only command, `osyr security status [category] [--all]`, and `osyr security list`. It says, on the running

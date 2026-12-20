@@ -27,7 +27,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: 094b300d
+commit: fce4584c
 ---
 
 ## Why this piece exists {#why}
@@ -240,7 +240,9 @@ desktop did not start. It collects into a private temporary folder (`umask 077`)
 **What it collects.** System and image data (`system.txt`, `build-info.txt`, the update log), hardware (`cpu.txt`,
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), who holds the memory (`memory-by-program.txt`, from
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: program names only, never a command line, with count, RAM and swap), power and temperature, graphics, sound (including the codec and
-echo-cancel tests), voice files and sizes, the systemd journal and failed units, the model server's state and one
+echo-cancel tests), voice files and sizes, the systemd journal and failed units, `oom.txt` (the programs ended
+because memory ran out, this start and the one before, by name and size, and the place of the session's programs
+now: [[login-and-session#memory]]), the model server's state and one
 short speed measurement, the network, the result of `osyr sys selftest` and the last `osyr-hwtest`. Each command runs
 through `run`, which limits it to `RUN_TIMEOUT` seconds (20 by default) so nothing can hang the collection.
 

@@ -464,6 +464,10 @@ static void read_entries(struct bar *b)
 		a = mix(a, &k, sizeof k);
 		t = mix(t, v->title.page, strlen(v->title.page) + 1);
 	}
+	/* (the tab on show too: falken-tabs sync then puts the tabs not on show first in line when memory runs out,
+	 * browser_strip.order_for_memory) */
+	int shown = b->model.on_show >= 0 && b->model.on_show < b->model.ntabs ? b->model.tabs[b->model.on_show].n : 0;
+	a = mix(a, &shown, sizeof shown);
 	int64_t now = now_ms();
 	if (a != b->addr_sig) {
 		b->addr_sig = a;

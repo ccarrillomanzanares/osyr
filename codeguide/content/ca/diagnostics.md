@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 5b518b21
+commit: 005804ce
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -219,6 +219,8 @@ l'escriptori no hagi arrencat. Recull en una carpeta temporal privada (`umask 07
 cancel·lació d'eco), fitxers de veu i mides, el diari de systemd i les unitats fallides, l'estat del servidor del model i una
 mesura curta de velocitat, la xarxa, el resultat d'`osyr sys selftest` i l'últim `osyr-hwtest`. Cada ordre s'executa
 mitjançant `run`, que la limita a `RUN_TIMEOUT` segons (20 per defecte) perquè res no pugui penjar la recollida.
+
+**Memòria.** `oom.txt` diu quins programes s'han acabat perquè s'ha acabat la memòria, en aquesta arrencada i en l'anterior, per nom i mida, i el lloc que ocupen ara els programes de la sessió ([[login-and-session#memory]]).
 
 **Què no recull mai.** No agafa les claus dels proveïdors d'IA, les contrasenyes de wifi (`/var/lib/iwd` es deixa estar), el text
 dels recordatoris (només quants n'hi ha), ni `shell.log` (cada ordre que ha executat l'assistent). Els registres de la carpeta

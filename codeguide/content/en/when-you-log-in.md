@@ -19,7 +19,7 @@ files:
   - board/osyr/rootfs-overlay/etc/sway/config
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
 pieces: [login-and-session, people-and-homes, desktop]
-commit: acc2b145
+commit: fce4584c
 ---
 
 This journey is the everyday login on an **installed** OSYR: the computer has started, the encrypted `/home` volume

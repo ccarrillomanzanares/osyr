@@ -24,7 +24,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/multi-user.target.d/
   - board/osyr/rootfs-overlay/etc/systemd/system/emergency.service.d/
   - board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset
-commit: e0592d94
+commit: fce4584c
 ---
 
 ## Why this piece exists {#why}

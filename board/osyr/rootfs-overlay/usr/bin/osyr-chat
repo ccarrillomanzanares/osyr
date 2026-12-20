@@ -39,6 +39,8 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-chat")
+    from osyr import memorder  # noqa: E402  (the session's place when memory runs out: -100, after the web pages)
+    memorder.own(memorder.SESSION)
 from osyr import clipboard as clipboard_history  # noqa: E402  (the history of copies: only what is asked for)
 from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
 from osyr import yesno  # noqa: E402  (a yes or a no in the seven languages)

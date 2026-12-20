@@ -3,7 +3,7 @@ id: boot-and-slots
 title: L'arrencada, GRUB i les dues ranures del sistema
 short: Arrencada i ranures A/B
 summary: Què s'executa entre el botó d'engegada i l'inici de sessió: GRUB triant la ranura A o B, el kernel, systemd i els serveis que preparen el disc i l'estat de la màquina.
-commit: df91a8c5
+commit: 005804ce
 ---
 
 ## Per què existeix aquesta peça {#why}

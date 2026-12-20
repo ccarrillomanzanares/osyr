@@ -419,6 +419,9 @@ run journal-boot.txt journalctl -b --no-pager -o short-monotonic
 run journal-prev-boot.txt journalctl -b -1 --no-pager -o short-monotonic -n 3000
 run journal-errors.txt journalctl -b --no-pager -p warning
 run systemd-failed.txt systemctl --failed --no-pager
+# Programs ended because memory ran out (the kernel's OOM killer, systemd-oomd), this start and the one before, and
+# the place of the session's programs now: names, sizes and numbers only (osyr/memorder.py)
+run oom.txt python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import memorder; print(memorder.diag_text())'
 # The model is reached only through its guard's socket (docs/MULTIUSER-PLAN.md 2.5)
 GUARD=/run/osyr-llama-guard/llama.sock
 run llama.txt sh -c 'systemctl status osyr-llama osyr-llama-guard --no-pager; echo;

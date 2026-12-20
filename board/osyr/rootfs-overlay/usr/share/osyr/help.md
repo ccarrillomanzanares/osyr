@@ -11,7 +11,7 @@ The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and 
 - Black screen: press any key or move the mouse.
 - The ring (grey, or green in the classic look): the screen is locked. Type your password (nothing is shown, the ring lights up with each key) and press Enter.
 - Red ring: wrong password. Type it again; check Caps Lock and the keyboard layout.
-- If the password is never accepted or the screen stays black: press Ctrl+Alt+F2, log in as yourself with your password, type `pkill swaylock` and press Enter, then press Ctrl+Alt+F1 to go back. Until you lock and unlock once more (Super+Ctrl+L), Super+R keeps saying the screen is locked.
+- If the password is never accepted or the screen stays black or red: press Ctrl+Alt+F2, log in as yourself with your password, type `pkill -x sway` and press Enter: your desktop ends (what is not saved in its windows is lost); then press Ctrl+Alt+F1 and log in again (on the USB stick, type `exec osyr-session` there). Ending only the lock screen (`pkill swaylock`) does not unlock anything: the screen stays locked and OSYR shows a new lock screen, up to 3 times.
 - If nothing reacts at all, hold the power button for 5 seconds. Then run `osyr-diag` so we can see what happened.
 
 ## The assistant
@@ -728,7 +728,9 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   pinned tabs come first, as their square alone, keep the address they had when pinned, and come back at your next
   session. The tabs that were open when the computer stopped (at most 30) come back too. Both come back dimmed and
   marked "not loaded": nothing is loaded, and no memory used, until you click one or go to it with the keys; the
-  middle button forgets one that is not pinned. A tab whose page stopped by a fault stays there, not loaded. The
+  middle button forgets one that is not pinned. A tab whose page stopped by a fault stays there, not loaded. When
+  the computer runs out of memory, the pages in tabs you are not looking at are closed first (before the sound, the
+  desktop or the assistant): a notice says "A page was closed to free memory", and its tab stays, not loaded. The
   list of open tabs keeps their addresses, query included (never what follows a `#`), in your data folder; while
   the browsing history is paused it keeps only the pinned tabs, and clearing the history forgets the others. A
   site's small icon is shown on its tab when the site has one (asked for once a week, without your cookies; not

@@ -92,6 +92,10 @@ BR2_PACKAGE_SYSTEMD_TIMESYNCD=y
 BR2_PACKAGE_SYSTEMD_HOSTNAMED=y
 BR2_PACKAGE_SYSTEMD_SYSEXT=y
 BR2_PACKAGE_SYSTEMD_VCONSOLE=y
+# The pressure killer (systemd-oomd, with PSI and cgroup v2): when memory has been short for a while it ends one
+# browser tab (osyr-web.slice) before the whole computer stalls and the kernel chooses (docs/ARCHITECTURE.md, "When
+# memory runs out"; 20 Dec 2026).
+BR2_PACKAGE_SYSTEMD_OOMD=y
 
 # --- Basic utilities --------------------------------------------------------
 BR2_PACKAGE_BASH=y

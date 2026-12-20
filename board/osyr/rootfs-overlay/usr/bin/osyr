@@ -6,6 +6,8 @@ sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr")
+    from osyr import memorder  # noqa: E402  (an ordinary program's place when memory runs out, also from the session)
+    memorder.at_least(memorder.PROGRAMS)
 from osyr.cli import main  # noqa: E402
 
 sys.exit(main())

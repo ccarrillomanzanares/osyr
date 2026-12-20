@@ -7,6 +7,7 @@ without a terminal), with a time limit, with the same
 English output whatever the system language, and with the output trimmed for
 the model and saved whole to a file.
 """
+from . import memorder
 from . import ownfolders
 from . import security
 from . import fence
@@ -566,6 +567,8 @@ def _child():
     # A program that tries to read the keyboard gets an error instead of stopping.
     signal.signal(signal.SIGTTIN, signal.SIG_IGN)
     signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    # The assistant's command lines are ordinary programs when memory runs out (100), not the chat's -100
+    memorder.at_least(memorder.PROGRAMS)
 
 
 def _child_admin():

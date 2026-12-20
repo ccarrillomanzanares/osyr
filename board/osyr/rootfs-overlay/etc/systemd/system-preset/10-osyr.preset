@@ -4,6 +4,10 @@
 # open the port in the firewall (see /etc/nftables.conf).
 disable sshd.service
 
+# The pressure killer: ends one browser tab when memory has been short for a while (docs/ARCHITECTURE.md,
+# "When memory runs out"); its socket comes with it (Also=)
+enable systemd-oomd.service
+
 # Firewall: on from the first boot
 enable osyr-firewall.service
 

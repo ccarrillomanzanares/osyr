@@ -2338,6 +2338,68 @@ gzip -dc "$t4" | tar -xOf - "$(basename "$t4" .tar.gz)/description.txt" 2>/dev/n
 grep -q '^/dev/zram0' /proc/swaps && [ "$(cat /proc/sys/vm/swappiness)" = 150 ] && pass zram-swap || \
     fail zram-swap "$(cat /proc/swaps | tail -1) swappiness=$(cat /proc/sys/vm/swappiness)"
 
+# --- [memorder] When memory runs out: who is ended first (osyr/memorder.py, docs/ARCHITECTURE.md; 20 Dec 2026) ----
+# The table's values on the live processes, the pressure killer running, then a memory hog in a tab's own scope
+# (osyr-web.slice, OOMPolicy=kill, at 900 as a tab not on show): it is ended (by systemd-oomd or the kernel) and the
+# session's bus, the sound and sway are the same processes afterwards; oom.txt names it.
+moadj() { for p in $(pgrep -x -u "$(id -u)" "$1" 2>/dev/null); do cat "/proc/$p/oom_score_adj"; done | sort -u | tr '\n' ' '; }
+for want in "sway -100" "pipewire -100" "wireplumber -100" "dbus-daemon -100" "mako -100" "falken-tabbar -100"; do
+    n=${want% *}; v=${want#* }; got=$(moadj "$n")
+    [ "$got" = "$v " ] && pass "memorder-$n" || fail "memorder-$n" "want $v, got '$got'"
+done
+um=$(pgrep -x -u "$(id -u)" systemd | head -1)
+[ -n "$um" ] && [ "$(cat /proc/$um/oom_score_adj)" = -100 ] && pass memorder-user-manager || \
+    fail memorder-user-manager "$(cat /proc/$um/oom_score_adj 2>/dev/null)"
+[ "$(systemctl --user show -p DefaultOOMScoreAdjust --value 2>/dev/null)" = 100 ] && pass memorder-user-default || \
+    fail memorder-user-default "$(systemctl --user show -p DefaultOOMScoreAdjust --value 2>&1)"
+[ "$(systemctl show -p OOMScoreAdjust --value osyr-llama 2>/dev/null)" = 500 ] && pass memorder-llama || \
+    fail memorder-llama "$(systemctl show -p OOMScoreAdjust --value osyr-llama 2>&1)"
+systemctl is-active -q systemd-oomd && pass memorder-oomd-runs || fail memorder-oomd-runs "$(systemctl is-active systemd-oomd 2>&1)"
+# the locker: started by the lock key's own path, then unlocked by ending it (as [idle] does)
+osyr-idle lock-now >/dev/null 2>&1 &
+sleep 4
+[ "$(moadj swaylock)" = "-200 " ] && pass memorder-swaylock || fail memorder-swaylock "'$(moadj swaylock)'"
+for p in $(pgrep -x -u "$(id -u)" swaylock); do kill -USR1 "$p"; done; sleep 2
+# two tabs opened by the browser, each engine in its own scope: the one on show at 800 with its WebKit processes, the
+# other at 900; the bar shows the other one and the two change places. oomctl lists only units that are active: with
+# the tabs open, osyr-web.slice is there
+ftbclose 2>/dev/null
+timeout 120 osyr browser open "data:text/html,<title>mo1</title>mo1" --json >/dev/null 2>&1
+timeout 120 osyr browser open "data:text/html,<title>mo2</title>mo2" --new-tab --json >/dev/null 2>&1
+sleep 4
+oomctl 2>/dev/null | grep -q 'osyr-web.slice' && pass memorder-oomd-watches-tabs || \
+    fail memorder-oomd-watches-tabs "$(oomctl 2>&1 | head -5 | tr '\n' ' ')"
+# the engines (cog), oldest tab first: "tN pid" by the tab's number
+mocogs() { for p in $(pgrep -x -u "$(id -u)" cog); do t=$(tr '\0' '\n' <"/proc/$p/cmdline" | sed -n 's/^--gapplication-app-id=falken-browser\.t//p')
+    [ -n "$t" ] && echo "$t $p"; done | sort -n | awk '{print $2}' | tr '\n' ' '; }
+# the oom_score_adj of a tab's WebKit web processes, read from its scope's members
+mowpe() { cg=$(cut -d: -f3 "/proc/$1/cgroup" 2>/dev/null)
+    for p in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null); do
+        [ "$(cat /proc/$p/comm 2>/dev/null)" = WPEWebProcess ] && cat "/proc/$p/oom_score_adj"; done | sort -u | tr '\n' ' '; }
+motabs=$(mocogs); mo1=$(echo "$motabs" | cut -d" " -f1); mo2=$(echo "$motabs" | cut -d" " -f2)
+cg=$(cut -d: -f3 "/proc/$mo2/cgroup" 2>/dev/null)
+case "$cg" in */osyr-web.slice/osyr-web-t*.scope) pass memorder-tab-scope ;; *) fail memorder-tab-scope "$cg" ;; esac
+[ "$(mowpe "$mo2")" = "800 " ] && [ "$(mowpe "$mo1")" = "900 " ] && pass memorder-webprocess-shown-hidden || \
+    fail memorder-webprocess-shown-hidden "shown '$(mowpe "$mo2")' hidden '$(mowpe "$mo1")' (tabs $motabs)"
+falken-tabbar --send left >/dev/null 2>&1; sleep 3
+[ "$(mowpe "$mo1")" = "800 " ] && [ "$(mowpe "$mo2")" = "900 " ] && pass memorder-webprocess-switch || \
+    fail memorder-webprocess-switch "shown '$(mowpe "$mo1")' hidden '$(mowpe "$mo2")'"
+ftbclose 2>/dev/null
+# the hog: grows until something is ended; it must be the hog, never the bus or the sound
+before="$(pgrep -x -u "$(id -u)" dbus-daemon) $(pgrep -x -u "$(id -u)" pipewire) $(pgrep -x -u "$(id -u)" sway)"
+timeout 600 systemd-run --user --scope --quiet --slice=osyr-web.slice --unit=osyr-web-t999-0a0b0c \
+    --property=OOMPolicy=kill -- sh -c 'echo 900 > /proc/self/oom_score_adj; exec python3 -c "
+b = []
+while True: b.append(bytearray(64 << 20))"' >/dev/null 2>&1; hrc=$?
+after="$(pgrep -x -u "$(id -u)" dbus-daemon) $(pgrep -x -u "$(id -u)" pipewire) $(pgrep -x -u "$(id -u)" sway)"
+[ "$hrc" -ne 124 ] && [ "$before" = "$after" ] && pass memorder-hog-ended-first || \
+    fail memorder-hog-ended-first "rc=$hrc before=[$before] after=[$after]"
+python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import memorder; print(memorder.diag_text())' \
+    > /tmp/memorder-oom.txt 2>&1
+grep -q 'ended a browser tab (t999)\|kernel ended python3' /tmp/memorder-oom.txt && pass memorder-oom-txt || \
+    fail memorder-oom-txt "$(head -6 /tmp/memorder-oom.txt | tr '\n' ' ')"
+rm -f /tmp/memorder-oom.txt
+
 # --- [power] Temperature and power -------------------------------------------------------------
 c=$(osyr sys thermal --json | jcode); { [ "$c" = OK ] || [ "$c" = THERMAL_NO_SENSOR ]; } && pass sys-thermal || fail sys-thermal "$c"
 # (the VM has no battery: the field is there and empty)

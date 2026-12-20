@@ -102,14 +102,25 @@ start_swaylock() {   # $1: picture or ""; $2: tenths of a second to wait for the
     rm -f "$READY" "$RCFILE" "$PIDFILE"
     lock_look
     (   # (this watcher keeps the lock file's descriptor 9 open while swaylock runs; swaylock itself does not get it)
-        # shellcheck disable=SC2086  # (LOCK_ACCENT: fixed words from lock_look's table)
-        if [ -n "$1" ]; then
-            swaylock -C "$LOCK_CONF" $LOCK_ACCENT -i "$1" -s center --ready-fd 3 3>"$READY" 9>&- &
-        else
-            swaylock -C "$LOCK_CONF" $LOCK_ACCENT --ready-fd 3 3>"$READY" 9>&- &
-        fi
-        echo "$!" > "$PIDFILE"
-        wait "$!"; rc=$?
+        # The locker is the last thing ended when memory runs out (-200, the lowest the login on tty1 allows,
+        # osyr/memorder.py). If it is ended all the same (a signal, after it had locked: the OOM killer, a pkill), sway
+        # keeps the screen locked (an abandoned lock, red) and takes a new locker: one is started here, plain, up to 3
+        # times.
+        { echo -200 > /proc/self/oom_score_adj; } 2>/dev/null
+        again=0
+        while :; do
+            # shellcheck disable=SC2086  # (LOCK_ACCENT: fixed words from lock_look's table)
+            if [ -n "$1" ] && [ "$again" = 0 ]; then
+                swaylock -C "$LOCK_CONF" $LOCK_ACCENT -i "$1" -s center --ready-fd 3 3>"$READY" 9>&- &
+            else
+                swaylock -C "$LOCK_CONF" $LOCK_ACCENT --ready-fd 3 3>"$READY" 9>&- &
+            fi
+            echo "$!" > "$PIDFILE"
+            wait "$!"; rc=$?
+            [ "$rc" -gt 128 ] && [ -s "$READY" ] && [ "$again" -lt 3 ] || break
+            again=$((again + 1))
+            trace "idle lock" fail "LOCKER_ENDED" "" "signal=$((rc - 128)) again=$again"
+        done
         echo "$rc" > "$RCFILE"
         [ "$rc" = 0 ] && [ -s "$READY" ] && rm -f "$MARKER"
     ) </dev/null >/dev/null 2>&1 &
@@ -247,7 +258,7 @@ case "$1" in
         PLUG=$(setting SUSPEND_PLUGGED_MINUTES); [ -n "$PLUG" ] || PLUG=30
         # The picture for the locks that cannot wait, drawn again every minute while this swayidle lives
         mkdir -p "$DIR" 2>/dev/null; chmod 700 "$DIR" 2>/dev/null
-        # A marker left by a swaylock that was killed (Ctrl+Alt+F2 and pkill swaylock, help.md): gone at the next start
+        # A marker left by a swaylock that was killed (and not started again): gone at the next start
         pgrep -x -u "$(id -u)" swaylock >/dev/null 2>&1 || rm -f "$MARKER"
         me=$$
         ( while kill -0 "$me" 2>/dev/null; do

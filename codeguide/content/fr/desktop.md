@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: 8f79fb67
+commit: 07995e7d
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -94,9 +94,9 @@ seulement les affirmations vraies sur cet ordinateur (un dossier personnel chiff
 
 | Programme | Ce qu'il fait |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | lance foot avec `/etc/xdg/foot/foot.ini` et le contraste et la taille de police de la personne (`a11y.foot_command`) ; si quoi que ce soit échoue, il ouvre quand même foot simple |
+| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | lance foot avec `/etc/xdg/foot/foot.ini` et le contraste et la taille de police de la personne (`a11y.foot_command`) ; si quoi que ce soit échoue, il ouvre quand même foot simple. Ses programmes sont ordinaires quand la mémoire manque (100, [[login-and-session#memory]]), sauf dans le terminal du chat lui-même |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | les réglages de foot : police, marge, historique de 5000 lignes, la palette sombre ; `pipe-visible` lié à une touche qu'aucun clavier n'a (pour la lecture à voix haute) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (ou `wmenu-run` avec `--run`) avec les couleurs et la police de l'apparence d'après `theme.menu_args` ; si cela échoue, les couleurs classiques |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (ou `wmenu-run` avec `--run`) avec les couleurs et la police de l'apparence d'après `theme.menu_args` ; si cela échoue, les couleurs classiques. Ce qu'il lance prend la place d'un programme ordinaire quand la mémoire manque (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` dans `~/Pictures/Screenshots`, garde les 50 plus récentes, trace le résultat |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | les touches de l'éditeur de ligne de l'assistant, lu à la place de `~/.inputrc` pour qu'un fichier dans le dossier personnel ne puisse pas changer ce que tape une touche |
 | `usr/share/X11/locale/` | la table Compose de libX11 (licence MIT), sans laquelle les touches mortes (accents) ne fonctionnent pas avec la disposition espagnole |

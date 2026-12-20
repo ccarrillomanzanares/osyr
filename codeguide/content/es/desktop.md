@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 8f79fb67
+commit: 07995e7d
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -94,9 +94,9 @@ solo las afirmaciones que son ciertas en este ordenador (una carpeta personal ci
 
 | Programa | Qué hace |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arranca foot con `/etc/xdg/foot/foot.ini` y el contraste y el tamaño de fuente de la persona (`a11y.foot_command`); si algo falla abre igualmente foot a secas |
+| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arranca foot con `/etc/xdg/foot/foot.ini` y el contraste y el tamaño de fuente de la persona (`a11y.foot_command`); si algo falla abre igualmente foot a secas. Sus programas son normales cuando se acaba la memoria (100, [[login-and-session#memory]]), salvo en el terminal del propio chat |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | los ajustes de foot: fuente, márgenes, historial de 5000 líneas, la paleta oscura; `pipe-visible` asignado a una tecla que ningún teclado tiene (para leer en voz alta) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` con `--run`) con los colores y la fuente del aspecto de `theme.menu_args`; si eso falla, los colores clásicos |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` con `--run`) con los colores y la fuente del aspecto de `theme.menu_args`; si eso falla, los colores clásicos. Lo que arranca toma el sitio de un programa normal cuando se acaba la memoria (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` a `~/Pictures/Screenshots`, conserva las 50 más nuevas, traza el resultado |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | las teclas del editor de línea del asistente, leído en lugar de `~/.inputrc` para que un archivo de la carpeta personal no pueda cambiar lo que escribe una tecla |
 | `usr/share/X11/locale/` | la tabla Compose de libX11 (licencia MIT), sin la cual las teclas muertas (acentos) no funcionan con la distribución española |
