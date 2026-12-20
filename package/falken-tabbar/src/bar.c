@@ -977,7 +977,8 @@ static void watch_memory(struct bar *b)
 	n = read_proc(pressure, buf, sizeof buf);
 	if (n > 0)
 		tb_parse_psi(buf, (size_t)n, &m);
-	int busy = now - b->last_switch < TB_SLEEP_IDLE_MS || b->retry_at || b->sleep_pid;
+	/* (one loaded tab or none: nothing could sleep, falken-tabs is not asked) */
+	int busy = now - b->last_switch < TB_SLEEP_IDLE_MS || b->retry_at || b->sleep_pid || b->model.ntabs < 2;
 	enum tb_sleep_say say = tb_sleep_look(&b->sleeper, &m, now, busy, tb_sleep_off());
 	if (say == TB_SLEEP_VAIN)
 		tb_log("sleeping tabs: the last one freed less than %d MB: none for %d minutes", TB_SLEEP_GAIN_KB / 1024,
