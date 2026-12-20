@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
 pieces: [assistant, model-server, guards, osyr-cli]
-commit: 1904d2a0
+commit: a9e370ce
 ---
 
 This journey follows one request: you type **"make the screen darker, 30 percent"** in the assistant's window. The
@@ -121,7 +121,7 @@ Shell lines get more checks than this list shows. A line that starts a program o
 | What happens | Where | Result for you |
 | --- | --- | --- |
 | You say no | `ask` in `osyr-chat` | `USER_DECLINED`; the model is told not to ask again in this turn |
-| After a password fill, you do not let a browser's answer go to a remote model | `Agent.ask_send` and `Agent.not_sent` in `core.py`; the window of `passwords/sendask.py` | `NOT_SENT`: the model is told whether it was done (checked on the tab on show), never anything of the page |
+| After a password fill, you do not let a browser's answer go to a remote model | `Agent.ask_send` and `Agent.not_sent` in `core.py`; the window of `passwords/sendask.py` | `NOT_SENT`: after a no, whether it was done; with no answer, nothing; never anything of the page, and not asked again in that request |
 | Ctrl+C while the model writes | `interrupted` in `Agent._turn` | the question is taken back, or the steps done stay in the conversation |
 | The server says nothing for too long | `ServerSilent` | a fixed sentence in your language; steps already done stay |
 | The conversation is too long for the model | `Agent.fit` | older turns are dropped or shortened, with a grey note |

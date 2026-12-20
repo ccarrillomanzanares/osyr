@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 1904d2a0
+commit: a9e370ce
 ---
 
 ## Why this piece exists {#why}

@@ -60,7 +60,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: 1904d2a0
+commit: a9e370ce
 ---
 
 ## Why this piece exists {#why}
@@ -192,11 +192,13 @@ may still show the password.
 what the browser answers only after the person's yes ([[when-you-ask#wrong]]). `sendask.py` asks it in the vault's
 kind of window, through `daemon.ask_person` (`{"action": "send"}`): on the workspace on show, not in the chat's
 terminal, which the browser has just covered. `prompt.py`'s `show_send` names the site and the provider; a random
-letter is "yes, this time", another "yes for this site until the vault locks", Esc is no. `wait_alone` takes a key
-only when it is pressed alone (`ALONE`, 0.6 s with no other key), so a sentence typed for the chat answers nothing;
-closed or unanswered (`PROMPT_WAIT`, 60 s) is no. `vault_id` is the unlocked vault's process (its pid and start time
-while it holds `vault.pid`'s lock): the chat keeps a "yes for this site" with it, so the yes ends when the vault
-locks and that process ends.
+letter is "yes, this time", another "yes for this site until the vault locks", Esc is no. `wait_alone` takes a letter
+only once the window has the focus (`sway_focused`, or the terminal's focus report) and `ARM` (2 s) passed with no
+key, and only pressed alone (`ALONE`, 0.6 s): a sentence typed for the chat answers nothing and restarts the wait.
+Closed or unanswered (`PROMPT_WAIT`, 60 s) is no answer, which tells the model nothing. `marker_hold` keeps
+`prompt.up` while any window of this kind is up. `vault_id` is the unlocked vault's process (its pid and start time
+while it holds `vault.pid`'s lock): the chat keeps a "yes for this site" with it, so the yes ends when the vault locks
+and that process ends.
 
 **Personal certificates.** Some sites (public administrations, mostly) identify a person by a certificate during the
 TLS handshake instead of a password. The vault keeps those too, in a `certificates` list beside the passwords in the
