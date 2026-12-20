@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: ab3c277e
+commit: d97264d4
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -105,6 +105,7 @@ Der Tresor ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) ist 
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/ossl.py}} | Verschlüsselungs-Grundbausteine aus `libcrypto` von OpenSSL über `ctypes` |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/daemon.py}} | der eigene Prozess des Tresors, solange er entsperrt ist |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | das kleine Fenster, in dem die Person ein automatisches Ausfüllen mit einer Taste bestätigt |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/sendask.py}} | nach einem Ausfüllen die Frage des Chats „was der Browser geantwortet hat, an das entfernte Modell senden?“, im selben Fenster |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | Eingabe nur im Terminal, Speicher, der nicht ausgelesen werden kann |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | Import und Export (KeePass `.kdbx`, Browser-CSV) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | sagt Screenshot-Werkzeugen, ob jetzt ein Passwort auf dem Bildschirm sein darf |
@@ -129,6 +130,17 @@ Der Tresor fragt die Web-Erweiterung der Seite nach dem Formular und öffnet dan
 Person einen Buchstaben drückt, wird ausgefüllt; das Passwort geht direkt an die Erweiterung, und nur auf einer Seite, deren Origin
 genau der des Eintrags entspricht, und nur im Hauptframe. `onscreen.py` lässt Screenshot-Werkzeuge dann ablehnen, solange eine ausgefüllte Seite
 das Passwort noch zeigen könnte.
+
+**Nach einem Ausfüllen** könnte eine Seite das Passwort in einer Form zurückschreiben, die der Browser nicht verbergen
+kann; deshalb bekommt ein entferntes Modell, was der Browser antwortet, erst nach dem Ja der Person
+([[when-you-ask#wrong]]). `sendask.py` fragt es in derselben Art Fenster wie der Tresor, über `daemon.ask_person`
+(`{"action": "send"}`): auf dem sichtbaren Arbeitsbereich, nicht im Terminal des Chats, das der Browser gerade
+verdeckt hat. `show_send` aus `prompt.py` nennt die Seite und den Anbieter; ein zufälliger Buchstabe heißt „ja, dieses
+Mal“, ein anderer „ja für diese Seite, bis der Tresor sperrt“, Esc heißt nein. `wait_alone` nimmt eine Taste nur, wenn
+sie allein gedrückt wird (`ALONE`, 0,6 s ohne andere Taste), sodass ein für den Chat getippter Satz nichts beantwortet;
+geschlossen oder unbeantwortet (`PROMPT_WAIT`, 60 s) heißt nein. `vault_id` ist der Prozess des offenen Tresors (seine
+pid und Startzeit, solange er die Sperre von `vault.pid` hält): Der Chat bewahrt ein „ja für diese Seite“ damit auf,
+also endet das Ja, wenn der Tresor sperrt und dieser Prozess endet.
 
 **Persönliche Zertifikate.** Manche Seiten (meist Behörden) erkennen eine Person beim TLS-Handshake an einem Zertifikat statt an einem Passwort. Der Tresor bewahrt auch diese auf, in einer Liste `certificates` neben den Passwörtern in derselben verschlüsselten Datei, und der Browser fragt nur über das Fenster des Tresors nach einem:
 

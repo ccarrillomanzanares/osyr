@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Was passiert, wenn man den Assistenten bittet, etwas zu tun
 summary: Eine Bitte von der Tastatur bis zum Ergebnis: osyr-chat, das Modell, ein Werkzeugaufruf, die Wächter, der osyr-Befehl und die zurückgelesene Antwort.
-commit: 84baa8c5
+commit: d97264d4
 ---
 
 Dieser Ablauf folgt einer Bitte: Man tippt **„Mach den Bildschirm dunkler, 30 Prozent“** in das Fenster des Assistenten. Der
@@ -113,6 +113,7 @@ Shell-Zeilen bekommen mehr Prüfungen, als diese Liste zeigt. Eine Zeile, die ei
 | Was geschieht | Wo | Ergebnis für die Person |
 | --- | --- | --- |
 | Man sagt Nein | `ask` in `osyr-chat` | `USER_DECLINED`; dem Modell wird gesagt, in dieser Runde nicht erneut zu fragen |
+| Nach dem Ausfüllen eines Passworts lässt man eine Antwort des Browsers nicht an ein entferntes Modell gehen | `Agent.ask_send` und `Agent.not_sent` in `core.py`; das Fenster von `passwords/sendask.py` | `NOT_SENT`: Dem Modell wird gesagt, ob es getan wurde (am sichtbaren Tab geprüft), nie etwas von der Seite |
 | Strg+C, während das Modell schreibt | `interrupted` in `Agent._turn` | die Frage wird zurückgenommen, oder die erledigten Schritte bleiben in der Unterhaltung |
 | Der Server sagt zu lange nichts | `ServerSilent` | ein fester Satz in der Sprache der Person; erledigte Schritte bleiben |
 | Die Unterhaltung ist für das Modell zu lang | `Agent.fit` | ältere Runden werden verworfen oder gekürzt, mit einer grauen Notiz |

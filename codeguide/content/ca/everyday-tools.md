@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: ab3c277e
+commit: d97264d4
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -105,6 +105,7 @@ La caixa ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) es con
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/ossl.py}} | primitives de xifratge de `libcrypto` d'OpenSSL mitjançant `ctypes` |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/daemon.py}} | el procés propi de la caixa mentre està desbloquejada |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | la finestra petita on la persona confirma amb una tecla un emplenament automàtic |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/sendask.py}} | després d'un emplenament, la pregunta del xat «enviar el que ha respost el navegador al model remot?», en aquesta mateixa finestra |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | entrada només de terminal, memòria que no es pot bolcar |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importar i exportar (KeePass `.kdbx`, CSV del navegador) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | diu a les eines de captura de pantalla si ara pot haver-hi una contrasenya a la pantalla |
@@ -129,6 +130,17 @@ La caixa demana el formulari a l'extensió web de la pàgina, i després obre la
 la persona que prem una lletra; la contrasenya va directament a l'extensió, i només en una pàgina l'origen de la qual és
 exactament el de l'entrada i només al marc principal. Després `onscreen.py` fa que les eines de captura de pantalla refusin mentre una pàgina emplenada
 pugui mostrar encara la contrasenya.
+
+**Després d'un emplenament**, una pàgina podria tornar a escriure la contrasenya d'una manera que el navegador no
+pot amagar, així que un model remot rep el que respon el navegador només després del sí de la persona
+([[when-you-ask#wrong]]). `sendask.py` ho pregunta en el mateix tipus de finestra que la caixa forta, amb
+`daemon.ask_person` (`{"action": "send"}`): a l'escriptori que es veu, no al terminal del xat, que el navegador
+acaba de tapar. `show_send` de `prompt.py` diu el lloc i el proveïdor; una lletra a l'atzar és «sí, aquesta vegada»,
+una altra «sí per a aquest lloc fins que la caixa forta es bloquegi», Esc és no. `wait_alone` accepta una tecla només
+quan es prem sola (`ALONE`, 0,6 s sense cap altra tecla), així que una frase escrita per al xat no respon res; tancada
+o sense resposta (`PROMPT_WAIT`, 60 s) és no. `vault_id` és el procés de la caixa forta oberta (el seu pid i la seva
+hora d'inici mentre té el bloqueig de `vault.pid`): el xat hi guarda un «sí per a aquest lloc», així que el sí acaba
+quan la caixa forta es bloqueja i aquest procés acaba.
 
 **Certificats personals.** Alguns llocs (sobretot administracions públiques) identifiquen una persona amb un certificat
 durant el handshake TLS en lloc d'una contrasenya. La caixa també els guarda, en una llista `certificates` al costat de
