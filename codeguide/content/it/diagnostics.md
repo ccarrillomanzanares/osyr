@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostica: tracce, autotest e segnalazioni di problemi
 short: Diagnostica
 summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del computer lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
-commit: 84baa8c5
+commit: 005804ce
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -215,6 +215,8 @@ desktop non è partito. Raccoglie in una cartella temporanea privata (`umask 077
 test dell'eliminazione dell'eco), file e dimensioni della voce, il journal di systemd e le unità fallite, lo stato del server del modello e una
 breve misura di velocità, la rete, il risultato di `osyr sys selftest` e l'ultimo `osyr-hwtest`. Ogni comando gira
 attraverso `run`, che lo limita a `RUN_TIMEOUT` secondi (20 per impostazione predefinita) così nulla può bloccare la raccolta.
+
+**Memoria.** `oom.txt` dice quali programmi sono stati terminati perché la memoria era finita, in questo avvio e in quello precedente, per nome e dimensione, e il posto che occupano ora i programmi della sessione ([[login-and-session#memory]]).
 
 **Cosa non raccoglie mai.** Non prende le chiavi dei fornitori di IA, le password del wifi (`/var/lib/iwd` viene lasciata stare), il testo
 dei promemoria (solo quanti sono), né `shell.log` (ogni comando che l'assistente ha eseguito). I log dalla cartella di stato della persona

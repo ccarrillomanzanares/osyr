@@ -3,7 +3,7 @@ id: falken-apps
 title: Las aplicaciones Falken
 short: Aplicaciones Falken
 summary: Notas, Agenda, Correo, el navegador y el resto: cómo declara capacidades una aplicación, cómo se convierten en órdenes y herramientas, a quién se le pregunta, las vistas y el deshacer.
-commit: 84baa8c5
+commit: 005804ce
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -138,7 +138,17 @@ La disposición en pestañas de sway solo podía mostrar títulos de ventana, y 
 
 **Un arreglo en la pantalla.** {{dir:board/osyr/patches/wpebackend-fdo/}} contiene un parche de WPEBackend-fdo, la biblioteca que da su pantalla al proceso web del motor, aplicado desde `external.mk`. Sin él, un proceso web que se reutilizaba tras una navegación a otro sitio quedaba cortado de la pantalla y la pestaña no mostraba la página nueva.
 
-Las pruebas: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (el sway de la imagen, sin pantalla, con la barra), las pruebas en C de {{dir:package/falken-tabbar/src/}} y las comprobaciones `[browser-bar]` y `[browser-tabs]` de la batería `vm` ([[tests-and-bench]]).
+**Cuando se acaba la memoria.** Las páginas web son lo primero que se termina ([[login-and-session#memory]]).
+`browser_app.launch_engine` arranca el motor de cada pestaña a 800, un valor que heredan los procesos de WebKit, y,
+cuando corre el gestor de usuario de la persona, en un ámbito propio (`systemd-run --user --scope` en `osyr-web.slice`,
+`OOMPolicy=kill`), así que systemd-oomd o el núcleo terminan una pestaña entera, nunca media. La barra también ejecuta
+`falken-tabs sync` cuando cambia la pestaña a la vista, y `order_for_memory` pasa a 900 las pestañas que no están a la
+vista. Una pestaña terminada así es un fallo para la tira: se queda, sin cargar. Cuando faltaba memoria
+(`memory_short`: subió la cuenta de terminaciones del núcleo por falta de memoria, o la presión de memoria es alta),
+la persona ve un aviso, "A page was closed to free memory", y el registro de la barra recibe una línea. El motor del
+editor de diagramas también arranca a 800.
+
+Las pruebas: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (el sway de la imagen, sin pantalla, con la barra), las pruebas en C de {{dir:package/falken-tabbar/src/}} y las comprobaciones `[browser-bar]` y `[browser-tabs]` de la batería `vm` ([[tests-and-bench]]).
 
 ## El editor de diagramas {#drawio}
 

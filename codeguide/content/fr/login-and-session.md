@@ -3,7 +3,7 @@ id: login-and-session
 title: L'écran de connexion, la session et l'écran de verrouillage
 short: Connexion et session
 summary: Qui se connecte et comment : osyr-getty sur tty1, l'écran de connexion greetd dessiné dans un terminal, les piles PAM, osyr-session qui démarre sway, les services propres de la personne une fois son dossier personnel ouvert, la déconnexion, et l'écran de verrouillage.
-commit: a7bbeef8
+commit: 005804ce
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -236,6 +236,27 @@ On pourrait modifier swaylock pour qu'il dessine une horloge et du texte. L'expl
 **Est-ce verrouillé ?** `lockscreen.is_locked` échoue en fermant : il dit « verrouillé » si le fichier marqueur `$XDG_RUNTIME_DIR/osyr/locked` existe, si un swaylock de cette personne tourne, ou s'il ne peut pas savoir. Le lecteur d'écran ([[desktop]]) l'utilise pour ne jamais lire à voix haute ce qui se trouve derrière le verrou.
 
 **Verrouiller avant la veille.** Le crochet « avant la veille » de swayidle ne peut pas fonctionner ici : sans polkit, logind ne donne pas à la personne d'inhibiteur de veille, donc le verrouillage venait auparavant après le réveil. À la place, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-sleep-lock.service}} s'exécute en root avant `sleep.target` (tiré par {{file:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf}}). Le programme trouve chaque sway d'une personne (uid 1000 ou plus), demande à chacun, en tant que cette personne, de lancer `osyr-idle sleep-lock`, et attend que swaylock écrive son fichier « prêt » avec un swaylock de ce bureau en marche (`Desktop.locked`). Si sway ne peut pas être sollicité, il utilise `loginctl lock-sessions`. Il attend au plus `WAIT` = 8 secondes (`OSYR_SLEEP_LOCK_WAIT`) ; ensuite l'ordinateur se met en veille quand même, et le journal dit « screen NOT locked » : un portable à 3 % ne doit pas mourir éveillé.
+
+## Quand la mémoire manque {#memory}
+
+Quand un portable manque de mémoire, le noyau termine le programme au score le plus haut : sa taille plus son
+`oom_score_adj`. Sur un portable de 7 Go avec sept onglets du navigateur, il a un jour terminé le son et le bus de
+messages de la session avant la grande page web qui tenait la mémoire, parce que systemd donne 200 à tous les services
+de l'utilisateur. Désormais chaque sorte de programme a sa place, écrite dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}} : d'abord les onglets du navigateur
+(900 pour un onglet qui n'est pas affiché, 800 pour celui qui l'est, [[falken-apps#tabbar]]), puis la boîte (700), les
+modèles (600 et 500), les services ordinaires de l'utilisateur (100), les services du système (0), et en dernier la
+session (-100) et le verrouillage de l'écran (-200).
+
+Un programme peut monter sa valeur, et ne la descendre que jusqu'à un plancher que root a donné à l'un de ses parents.
+Les planchers sont donc posés côté système : la connexion sur tty1 à -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), le gestionnaire d'utilisateur de
+la personne à -100 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-memorder.conf}}), la valeur par défaut des services de l'utilisateur à 100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user.conf.d/}}), et le bus de messages,
+PipeWire et WirePlumber à -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). `osyr-session` met sway à -100 avant de le lancer, et `osyr-idle` met swaylock
+à -200. Si swaylock est terminé malgré tout, sway garde l'écran verrouillé, et `osyr-idle` lance un nouveau
+verrouillage, qui reprend le verrou.
+
+Avant que le noyau ait à choisir, **systemd-oomd** n'agit que sur les onglets du navigateur : chaque onglet tourne dans
+son propre scope dans {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, et quand la mémoire manque depuis 15 secondes ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd termine un onglet entier. Le
+fichier `oom.txt` du rapport de problème ([[diagnostics#diag]]) dit ce qui a été terminé, par nom et par taille.
 
 ## Ce que cela protège, et ce que cela ne protège pas {#limits}
 

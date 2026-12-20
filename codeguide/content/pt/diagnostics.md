@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 84baa8c5
+commit: 005804ce
 ---
 
 ## Porque existe esta peça {#why}
@@ -218,6 +218,8 @@ ambiente de trabalho não tenha arrancado. Recolhe para uma pasta temporária pr
 testes de cancelamento de eco), ficheiros de voz e tamanhos, o journal do systemd e as unidades falhadas, o estado do servidor do modelo e uma
 medição de velocidade curta, a rede, o resultado de `osyr sys selftest` e o último `osyr-hwtest`. Cada comando corre
 através de `run`, que o limita a `RUN_TIMEOUT` segundos (20 por omissão) para que nada possa bloquear a recolha.
+
+**Memória.** O `oom.txt` diz que programas foram terminados porque a memória acabou, neste arranque e no anterior, por nome e tamanho, e o lugar que os programas da sessão ocupam agora ([[login-and-session#memory]]).
 
 **O que nunca recolhe.** Não leva as chaves dos fornecedores de IA, as palavras-passe da wifi (`/var/lib/iwd` fica de parte), o texto
 dos lembretes (só quantos há), nem o `shell.log` (cada comando que o assistente executou). Os registos da pasta de estado

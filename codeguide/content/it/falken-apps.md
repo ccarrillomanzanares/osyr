@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 84baa8c5
+commit: 005804ce
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -290,7 +290,17 @@ settimana). La barra disegna solo un file di quella dimensione esatta, e solo qu
 **Una correzione nel display.** {{dir:board/osyr/patches/wpebackend-fdo/}} contiene una patch a WPEBackend-fdo, la libreria che dà al processo web
 del motore il suo display, applicata da `external.mk`. Senza di essa, un processo web riusato dopo una navigazione tra siti diversi era tagliato fuori dal display e la scheda non mostrava nessuna pagina nuova.
 
-I test: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (il sway dell'immagine,
+**Quando la memoria finisce.** Le pagine web sono le prime a essere terminate ([[login-and-session#memory]]).
+`browser_app.launch_engine` avvia il motore di ogni scheda a 800, un valore che i processi di WebKit ereditano, e,
+quando gira il gestore utente della persona, in un ambito suo (`systemd-run --user --scope` in `osyr-web.slice`,
+`OOMPolicy=kill`), così systemd-oomd o il kernel terminano una scheda intera, mai mezza. La barra esegue anche
+`falken-tabs sync` quando cambia la scheda in vista, e `order_for_memory` porta a 900 le schede non in vista. Una
+scheda terminata così è un crash per la striscia: resta, non caricata. Quando la memoria scarseggiava (`memory_short`:
+il conteggio delle terminazioni del kernel per mancanza di memoria è salito, o la pressione della memoria è alta), la
+persona vede un avviso, "A page was closed to free memory", e il registro della barra riceve una riga. Anche il motore
+dell'editor di diagrammi parte a 800.
+
+I test: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (il sway dell'immagine,
 senza schermo, con la barra), i test in C in {{dir:package/falken-tabbar/src/}} e i controlli `[browser-bar]` e `[browser-tabs]`
 della suite `vm` ([[tests-and-bench]]).
 

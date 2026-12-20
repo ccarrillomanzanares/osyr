@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 84baa8c5
+commit: 005804ce
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -178,7 +178,17 @@ semaine). La barre ne dessine qu'un fichier de cette taille exacte, et seulement
 **Un correctif dans l'affichage.** {{dir:board/osyr/patches/wpebackend-fdo/}} contient un correctif de WPEBackend-fdo, la bibliothèque qui donne son affichage au processus web
 du moteur, appliqué depuis `external.mk`. Sans lui, un processus web réutilisé après une navigation vers un autre site était coupé de l'affichage et l'onglet ne montrait aucune nouvelle page.
 
-Les tests : `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (le sway de l'image,
+**Quand la mémoire manque.** Les pages web sont terminées en premier ([[login-and-session#memory]]).
+`browser_app.launch_engine` lance le moteur de chaque onglet à 800, une valeur dont héritent les processus de WebKit,
+et, quand le gestionnaire d'utilisateur de la personne tourne, dans un scope à lui (`systemd-run --user --scope` dans
+`osyr-web.slice`, `OOMPolicy=kill`) : systemd-oomd ou le noyau terminent ainsi un onglet entier, jamais une moitié. La
+barre lance aussi `falken-tabs sync` quand l'onglet affiché change, et `order_for_memory` passe à 900 les onglets qui
+ne sont pas affichés. Un onglet terminé ainsi est un plantage pour la bande : il reste, non chargé. Quand la mémoire
+manquait (`memory_short` : le compte des terminations du noyau faute de mémoire a monté, ou la pression mémoire est
+forte), la personne voit un avis, « A page was closed to free memory », et le journal de la barre reçoit une ligne.
+Le moteur de l'éditeur de diagrammes démarre lui aussi à 800.
+
+Les tests : `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (le sway de l'image,
 sans écran, avec la barre), les tests en C dans {{dir:package/falken-tabbar/src/}} et les vérifications `[browser-bar]` et `[browser-tabs]`
 de la suite `vm` ([[tests-and-bench]]).
 

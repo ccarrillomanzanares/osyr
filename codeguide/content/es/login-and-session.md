@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
 summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, los servicios propios de la persona una vez abierta su carpeta personal, cerrar la sesión y la pantalla de bloqueo.
-commit: a7bbeef8
+commit: 005804ce
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -233,6 +233,27 @@ Se podría parchear swaylock para que dibujara un reloj y texto. La explicación
 **¿Está bloqueada?** `lockscreen.is_locked` falla cerrando: dice «bloqueada» si existe el archivo de marca `$XDG_RUNTIME_DIR/osyr/locked`, si hay un swaylock de esta persona en marcha o si no puede saberlo. El lector de pantalla ([[desktop]]) lo usa para no leer nunca en voz alta lo que hay tras el bloqueo.
 
 **Bloquear antes de suspender.** El gancho «before sleep» propio de swayidle no puede funcionar aquí: sin polkit, logind no le da a la persona un inhibidor de suspensión, así que el bloqueo solía llegar después de despertar. En su lugar, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-sleep-lock.service}} se ejecuta como root antes de `sleep.target` (lo incorpora {{file:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf}}). El programa encuentra cada sway de una persona (uid 1000 o más), le pide a cada uno, como esa persona, que ejecute `osyr-idle sleep-lock`, y espera hasta que swaylock escribe su archivo de listo con un swaylock de ese escritorio en marcha (`Desktop.locked`). Si no se puede preguntar a sway, usa `loginctl lock-sessions`. Espera como máximo `WAIT` = 8 segundos (`OSYR_SLEEP_LOCK_WAIT`); luego el ordenador se suspende de todos modos, y el journal dice «screen NOT locked» («pantalla NO bloqueada»): un portátil al 3 % no debe morir despierto.
+
+## Cuando se acaba la memoria {#memory}
+
+Cuando un portátil se queda sin memoria, el núcleo termina el programa con la puntuación más alta: su tamaño más su
+`oom_score_adj`. En un portátil de 7 GB con siete pestañas del navegador terminó una vez el sonido y el bus de mensajes
+de la sesión antes que la página web grande que ocupaba la memoria, porque systemd da 200 a todos los servicios del
+usuario. Ahora cada clase de programa tiene su sitio, escrito en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primero las pestañas del navegador (900 una
+pestaña que no está a la vista, 800 la que está a la vista, [[falken-apps#tabbar]]), luego la caja (700), los modelos
+(600 y 500), los servicios normales del usuario (100), los servicios del sistema (0) y al final la sesión (-100) y el
+bloqueo de pantalla (-200).
+
+Un programa puede subir su valor, y bajarlo solo hasta un suelo que root dio a uno de sus padres. Por eso los suelos
+se ponen desde el lado del sistema: el inicio de sesión en tty1 a -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), el gestor de usuario de la persona a
+-100 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-memorder.conf}}), el valor por defecto de los servicios del usuario a 100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user.conf.d/}}), y el bus de mensajes, PipeWire y
+WirePlumber a -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). `osyr-session` pone sway a -100 antes de arrancarlo, y `osyr-idle` pone swaylock a -200. Si
+swaylock termina de todos modos, sway mantiene la pantalla bloqueada, y `osyr-idle` arranca un bloqueo nuevo, que se
+hace cargo del bloqueo.
+
+Antes de que el núcleo tenga que elegir, **systemd-oomd** actúa solo sobre las pestañas del navegador: cada pestaña
+corre en su propio ámbito en {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, y cuando la memoria lleva 15 segundos escasa ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd termina una pestaña
+entera. El `oom.txt` del informe de problemas ([[diagnostics#diag]]) dice qué se terminó, por nombre y tamaño.
 
 ## Qué protege esto y qué no {#limits}
 

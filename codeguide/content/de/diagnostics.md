@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: 84baa8c5
+commit: 005804ce
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -216,6 +216,8 @@ Desktop nicht gestartet ist. Es sammelt in einem privaten temporären Ordner (`u
 Echo-Cancel-Tests), Sprachdateien und Größen, das systemd-Journal und ausgefallene Einheiten, den Zustand des Modellservers und eine
 kurze Geschwindigkeitsmessung, das Netzwerk, das Ergebnis von `osyr sys selftest` und den letzten `osyr-hwtest`. Jeder Befehl läuft
 über `run`, das ihn auf `RUN_TIMEOUT` Sekunden begrenzt (standardmäßig 20), sodass nichts das Sammeln aufhalten kann.
+
+**Speicher.** `oom.txt` nennt die Programme, die beendet wurden, weil der Speicher ausging, bei diesem Start und beim vorigen, mit Name und Größe, und den Platz, den die Programme der Sitzung jetzt haben ([[login-and-session#memory]]).
 
 **Was es nie sammelt.** Es nimmt keine Schlüssel von KI-Anbietern, keine WLAN-Passwörter (`/var/lib/iwd` bleibt unberührt), nicht den Text
 von Erinnerungen (nur, wie viele es sind) und nicht `shell.log` (jeder Befehl, den der Assistent ausgeführt hat). Die Logs aus dem

@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, os serviços próprios da pessoa depois de a pasta pessoal abrir, terminar a sessão e o ecrã de bloqueio.
-commit: a7bbeef8
+commit: 005804ce
 ---
 
 ## Porque existe esta peça {#why}
@@ -400,6 +400,27 @@ encontra cada sway de uma pessoa (uid 1000 ou mais), pede a cada um, como essa p
 trabalho a correr (`Desktop.locked`). Se não for possível pedir ao sway, usa `loginctl lock-sessions`. Espera no máximo
 `WAIT` = 8 segundos (`OSYR_SLEEP_LOCK_WAIT`); depois o computador suspende na mesma, e o journal diz "screen NOT
 locked": um portátil a 3 % não deve morrer acordado.
+
+## Quando a memória acaba {#memory}
+
+Quando um portátil fica sem memória, o núcleo termina o programa com a pontuação mais alta: o seu tamanho mais o seu
+`oom_score_adj`. Num portátil de 7 GB com sete separadores do navegador, terminou uma vez o som e o barramento de
+mensagens da sessão antes da página web grande que ocupava a memória, porque o systemd dá 200 a todos os serviços do
+utilizador. Agora cada tipo de programa tem o seu lugar, escrito em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primeiro os separadores do navegador (900
+para um separador que não está à vista, 800 para o que está, [[falken-apps#tabbar]]), depois a caixa (700), os
+modelos (600 e 500), os serviços normais do utilizador (100), os serviços do sistema (0) e por fim a sessão (-100) e o
+bloqueio do ecrã (-200).
+
+Um programa pode subir o seu valor, e baixá-lo só até um chão que o root deu a um dos seus pais. Por isso os chãos são
+postos do lado do sistema: o início de sessão no tty1 a -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), o gestor de utilizador da pessoa a -100
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-memorder.conf}}), o valor por omissão dos serviços do utilizador a 100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user.conf.d/}}), e o barramento de mensagens, o PipeWire e o
+WirePlumber a -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). O `osyr-session` põe o sway a -100 antes de o arrancar, e o `osyr-idle` põe o swaylock a
+-200. Se o swaylock terminar mesmo assim, o sway mantém o ecrã bloqueado, e o `osyr-idle` arranca um bloqueio novo,
+que fica com o bloqueio.
+
+Antes de o núcleo ter de escolher, o **systemd-oomd** age apenas sobre os separadores do navegador: cada separador
+corre no seu próprio âmbito em {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, e quando a memória está escassa há 15 segundos ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) o oomd termina um separador
+inteiro. O `oom.txt` do relatório de problemas ([[diagnostics#diag]]) diz o que foi terminado, por nome e tamanho.
 
 ## O que isto protege, e o que não protege {#limits}
 

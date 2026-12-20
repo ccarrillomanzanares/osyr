@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: a7bbeef8
+commit: 005804ce
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -235,6 +235,27 @@ Man könnte swaylock patchen, damit es eine Uhr und Text zeichnet. Die Begründu
 **Ist gesperrt?** `lockscreen.is_locked` schlägt geschlossen fehl: Es sagt „gesperrt“, wenn die Markierungsdatei `$XDG_RUNTIME_DIR/osyr/locked` existiert, wenn ein swaylock dieser Person läuft oder wenn es es nicht feststellen kann. Der Screenreader ([[desktop]]) benutzt es, damit er nie vorliest, was hinter der Sperre liegt.
 
 **Vor dem Schlaf sperren.** Der eigene Haken „before sleep“ von swayidle kann hier nicht funktionieren: Ohne polkit gibt logind der Person keinen Schlaf-Inhibitor, sodass die Sperre früher erst nach dem Aufwachen kam. Stattdessen läuft {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-sleep-lock.service}} als root vor `sleep.target` (hereingezogen von {{file:board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf}}). Das Programm findet jedes sway einer Person (uid 1000 oder mehr), bittet jedes, als diese Person `osyr-idle sleep-lock` auszuführen, und wartet, bis swaylock seine Ready-Datei schreibt, während ein swaylock dieses Desktops läuft (`Desktop.locked`). Kann sway nicht gefragt werden, benutzt es `loginctl lock-sessions`. Es wartet höchstens `WAIT` = 8 Sekunden (`OSYR_SLEEP_LOCK_WAIT`); dann schläft der Computer trotzdem, und das Journal sagt „screen NOT locked“ (Bildschirm NICHT gesperrt): Ein Laptop bei 3 % darf nicht wach sterben.
+
+## Wenn der Speicher ausgeht {#memory}
+
+Wenn einem Laptop der Speicher ausgeht, beendet der Kernel das Programm mit der höchsten Punktzahl: seine Größe plus
+sein `oom_score_adj`. Auf einem Laptop mit 7 GB und sieben Browser-Tabs beendete er einmal den Ton und den
+Nachrichtenbus der Sitzung vor der großen Webseite, die den Speicher belegte, weil systemd jedem Benutzerdienst 200
+gibt. Jetzt hat jede Art von Programm ihren Platz, festgehalten in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: zuerst die Browser-Tabs (900 für einen Tab,
+der nicht angezeigt wird, 800 für den angezeigten, [[falken-apps#tabbar]]), dann die Box (700), die Modelle (600 und
+500), die gewöhnlichen Benutzerdienste (100), die Systemdienste (0) und zuletzt die Sitzung (-100) und die
+Bildschirmsperre (-200).
+
+Ein Programm darf seinen Wert erhöhen und ihn nur bis zu einem Boden senken, den root einem seiner Eltern gab. Deshalb
+werden die Böden von der Systemseite gesetzt: die Anmeldung auf tty1 auf -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), der Benutzer-Manager der
+Person auf -100 ({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-memorder.conf}}), der Standardwert der Benutzerdienste auf 100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user.conf.d/}}) und der Nachrichtenbus, PipeWire und
+WirePlumber auf -100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). `osyr-session` setzt sway vor dem Start auf -100, und `osyr-idle` setzt swaylock auf -200.
+Wird swaylock trotzdem beendet, hält sway den Bildschirm gesperrt, und `osyr-idle` startet eine neue Sperre, die die
+Sperre übernimmt.
+
+Bevor der Kernel wählen muss, handelt **systemd-oomd**, und zwar nur bei den Browser-Tabs: Jeder Tab läuft in einem
+eigenen Scope in {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, und wenn der Speicher 15 Sekunden lang knapp ist ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}), beendet oomd einen ganzen Tab. Die
+Datei `oom.txt` des Problemberichts ([[diagnostics#diag]]) nennt, was beendet wurde, mit Name und Größe.
 
 ## Was das schützt und was nicht {#limits}
 

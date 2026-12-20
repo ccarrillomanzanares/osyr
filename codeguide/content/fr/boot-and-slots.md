@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Le démarrage, GRUB et les deux emplacements système
 short: Démarrage, emplacements A/B
 summary: Ce qui s'exécute entre le bouton d'alimentation et la connexion : GRUB qui choisit l'emplacement A ou B, le noyau, systemd, et les services qui préparent le disque et l'état de la machine.
-commit: 84baa8c5
+commit: 005804ce
 ---
 
 ## Pourquoi cette pièce existe {#why}
