@@ -3,7 +3,7 @@ id: guards
 title: Guardes: què pot executar l'assistent i les preguntes que fa
 short: Guardes i preguntes
 summary: El codi fix entre el model i el sistema: el classificador del shell, els llocs protegits, la pregunta sí/sempre/no, les ordres d'administrador i el camí de tornada de les eines de fitxers.
-commit: c6741e42
+commit: 61c23e6b
 ---
 
 ## Per què existeix aquesta peça {#why}

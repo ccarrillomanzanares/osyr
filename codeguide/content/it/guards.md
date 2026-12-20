@@ -3,7 +3,7 @@ id: guards
 title: Le guardie: che cosa può eseguire l'assistente e le domande che pone
 short: Guardie e domande
 summary: Il codice fisso tra il modello e il sistema: il classificatore della shell, i luoghi protetti, la domanda sì/sempre/no, i comandi da amministratore e la strada indietro degli strumenti per i file.
-commit: c6741e42
+commit: 61c23e6b
 ---
 
 ## Perché esiste questo pezzo {#why}

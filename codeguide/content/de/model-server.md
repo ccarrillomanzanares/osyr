@@ -3,7 +3,7 @@ id: model-server
 title: Der lokale Modell-Server und sein Wächter
 short: Modell-Server & Wächter
 summary: Wie llama-server das lokale Modell unter einem eigenen Konto ausführt, warum jedes Programm es über osyr-llama-guard erreicht und wie Modelle gewählt, heruntergeladen und gemessen werden.
-commit: a9a0eb83
+commit: 61c23e6b
 ---
 
 ## Warum es diesen Baustein gibt {#why}

@@ -3,7 +3,7 @@ id: guards
 title: "Guardias: lo que el asistente puede ejecutar y las preguntas que hace"
 short: Guardias y preguntas
 summary: El código fijo entre el modelo y el sistema: el clasificador del shell, los lugares protegidos, la pregunta sí/siempre/no, las órdenes de administrador y el camino de vuelta de las herramientas de archivos.
-commit: c6741e42
+commit: 61c23e6b
 ---
 
 ## Por qué existe esta pieza {#why}

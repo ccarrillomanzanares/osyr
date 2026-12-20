@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: eb361fd9
+commit: 61c23e6b
 ---
 
 ## Por qué existe esta pieza {#why}

@@ -3,7 +3,7 @@ id: people-and-homes
 title: Persones, carpetes personals xifrades i recuperació
 short: Persones i carpetes
 summary: Com un ordinador serveix diverses persones: comptes i administradors, una carpeta personal xifrada amb la clau pròpia de cada persona, com l'inici de sessió l'obre, la frase de recuperació i com les dues ranures del sistema coneixen les mateixes persones.
-commit: eb361fd9
+commit: 61c23e6b
 ---
 
 ## Per què existeix aquesta peça {#why}

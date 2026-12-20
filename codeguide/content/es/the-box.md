@@ -3,7 +3,7 @@ id: the-box
 title: La caja, para los programas que no están en OSYR
 short: La caja
 summary: Por qué el sistema no tiene gestor de paquetes, cómo osyr box mantiene un contenedor Debian por persona para todo lo demás, y cómo osyr app abre programas y escribe en ellos.
-commit: c6741e42
+commit: 61c23e6b
 ---
 
 ## Por qué existe esta pieza {#why}

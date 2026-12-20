@@ -3,7 +3,7 @@ id: guards
 title: Les garde-fous : ce que l'assistant peut exécuter, et les questions qu'il pose
 short: Garde-fous et questions
 summary: Le code fixe entre le modèle et le système : le classeur de commandes shell, les endroits protégés, la question oui/toujours/non, les commandes d'administrateur et le chemin de retour des outils de fichiers.
-commit: c6741e42
+commit: 61c23e6b
 ---
 
 ## Pourquoi cette pièce existe {#why}

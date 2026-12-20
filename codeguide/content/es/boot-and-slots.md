@@ -3,7 +3,7 @@ id: boot-and-slots
 title: El arranque, GRUB y las dos ranuras del sistema
 short: Arranque y ranuras A/B
 summary: Lo que se ejecuta entre el botón de encendido y el inicio de sesión: GRUB eligiendo la ranura A o B, el kernel, systemd y los servicios que preparan el disco y el estado de la máquina.
-commit: eb361fd9
+commit: 61c23e6b
 ---
 
 ## Por qué existe esta pieza {#why}

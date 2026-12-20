@@ -3,7 +3,7 @@ id: model-server
 title: Le serveur du modèle local et son garde-fou
 short: Serveur de modèle et garde
 summary: Comment llama-server fait tourner le modèle local sous son propre compte, pourquoi chaque programme l'atteint par osyr-llama-guard, et comment les modèles sont choisis, téléchargés et mesurés.
-commit: a9a0eb83
+commit: 61c23e6b
 ---
 
 ## Pourquoi cette pièce existe {#why}
