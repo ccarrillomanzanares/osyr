@@ -1681,7 +1681,9 @@ kill $FTSA $FTSB 2>/dev/null
 # The owner's laptop: the assistant read a tab the person had left (sway focus), two opens with --new-tab at once
 # left a window no command could close, aws.amazon.com was never read (a page kept busy by its own script answered
 # later than the link waited, and the link let it go), workspace 2 was once split. The review: a page's address is
-# the document's own, never the one on its way (a blank popup sent to a site that never answers).
+# the document's own, never the one on its way (a blank popup sent to a site that never answers). Since the browser's
+# own tab bar (BROWSER-PLAN section 14) workspace 2 shows one tab and the others wait in sway's scratchpad: the
+# person changes tab with the bar's keys (falken-tabbar --send N, the N-th tab of the bar, in opening order).
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 cat > /tmp/fbtabs-server.py <<'PY'
 import http.server, socket, sys, threading
@@ -1725,31 +1727,49 @@ def walk(n, par):
     for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, n)
 walk(json.load(sys.stdin), {})
 print(json.dumps(out))'; }
+# The browser's windows on workspace 2 (on show) and in the scratchpad
+ftbws() { swaymsg -t get_tree | python3 -c 'import json,sys
+out={"2": [], "__i3_scratch": [], "other": []}
+def walk(n, ws):
+    if n.get("type") == "workspace": ws = n.get("name")
+    if str(n.get("app_id") or "").startswith("falken-browser."): out.get(ws, out["other"]).append(n["app_id"])
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
+walk(json.load(sys.stdin), None)
+print(json.dumps(out, sort_keys=True))'; }
+# Shows the tab whose title has these words, as the person does with the bar (its place in the bar)
+ftbshow() { falken-tabbar --send "$(ftbwin | python3 -c 'import json,sys
+w=json.load(sys.stdin); ids=sorted(int(a.split(".t")[1]) for a, n, l in w)
+print(ids.index([int(a.split(".t")[1]) for a, n, l in w if sys.argv[1] in n][0]) + 1)' "$1" 2>/dev/null)" >/dev/null 2>&1
+    ftbn=0; while [ $ftbn -lt 10 ] && ! ftbws | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["2"] == [sys.argv[1]] else 1)' "$(ftbapp "$1")"; do sleep 0.5; ftbn=$((ftbn+1)); done; sleep 0.5; }
 ftbapp() { ftbwin | python3 -c 'import json,sys; print([a for a, n, l in json.load(sys.stdin) if sys.argv[1] in n][0])' "$1"; }
 ftbname() { ftbwin | python3 -c 'import json,sys; print([n for a, n, l in json.load(sys.stdin) if a == sys.argv[1]][0])' "$1"; }
 ftbt=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
 [ "$(wj 'd.get("ok")' </tmp/fbtabs.a)" = True ] && [ "$(wj 'd.get("ok")' </tmp/fbtabs.b)" = True ] \
     && [ "$(ftbwin | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 2 ] && echo "$ftbt" | grep -q "Tab a" \
     && echo "$ftbt" | grep -q "Tab form" && pass tabs-two-at-once || fail tabs-two-at-once "$ftbt $(ftbwin) $(tail -c 200 /tmp/fbtabs.a /tmp/fbtabs.b)"
-# The person focuses the other tab in sway: the assistant reads that one, and its numbers are not used on another page
+# One tab on show, the other in the scratchpad
+ftbo=$(ftbws); echo "$ftbo" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if len(d["2"]) == 1 and len(d["__i3_scratch"]) == 1 else 1)' \
+    && pass tabs-one-on-show || fail tabs-one-on-show "$ftbo"
+# The person shows the other tab with the bar: the assistant reads that one, and its numbers are not used on another page
 ftbnums=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
-swaymsg "[app_id=\"^$(ftbapp 'Tab a')\$\"]" focus >/dev/null 2>&1; sleep 1
+ftbshow 'Tab a'
 [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Tab a" ] && pass tabs-read-the-focused \
     || fail tabs-read-the-focused "$(timeout 60 osyr browser read --json | tail -c 200)"
-swaymsg "[app_id=\"^$(ftbapp 'Tab form')\$\"]" focus >/dev/null 2>&1; sleep 1
+ftbshow 'Tab form'
 ftbf=$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json)
 [ "$(echo "$ftbf" | jcode)" = NO_SUCH_ITEM ] && pass tabs-number-not-on-an-unread-tab || fail tabs-number-not-on-an-unread-tab "$ftbf"
 timeout 60 osyr browser read --json >/dev/null
 [ "$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json | jcode)" = OK ] && pass tabs-number-after-read \
     || fail tabs-number-after-read "$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json | tail -c 200)"
-# The numbers stay the ones they were when a window moves in the bar
-swaymsg "[app_id=\"^$(ftbapp 'Tab form')\$\"]" move left >/dev/null 2>&1; sleep 1
+# The numbers stay the ones they were when the person changes tab with the bar
+falken-tabbar --send left >/dev/null 2>&1; sleep 1
 [ "$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')" = "$ftbnums" ] && pass tabs-numbers-kept \
     || fail tabs-numbers-kept "$ftbnums / $(timeout 60 osyr browser tabs --json | tail -c 300)"
-# Split by hand; the next tab that opens makes workspace 2 tabs again
-swaymsg '[app_id="^falken-browser\."] layout splith' >/dev/null 2>&1
+# Both shown by hand (a window taken out of the scratchpad); the next tab that opens is again the only one on show
+swaymsg "[app_id=\"^$(ftbapp 'Tab a')\$\"]" move container to workspace number 2, floating disable >/dev/null 2>&1
 timeout 120 osyr browser open http://127.0.0.1:8803/busy --new-tab --json >/dev/null 2>&1
-ftbw=$(ftbwin); echo "$ftbw" | grep -q split && fail tabs-tabbed-again "$ftbw" || pass tabs-tabbed-again
+ftbw=$(ftbws); echo "$ftbw" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if len(d["2"]) == 1 and len(d["__i3_scratch"]) == 2 else 1)' \
+    && pass tabs-one-on-show-again || fail tabs-one-on-show-again "$ftbw"
 # A page whose own script keeps it busy 4 s at a time is still read
 ftbok=0; for i in 1 2 3; do [ "$(timeout 120 osyr browser read --json | wj 'd["data"]["title"]' 2>/dev/null)" = "Tab busy" ] && ftbok=$((ftbok+1)); done
 [ "$ftbok" = 3 ] && pass tabs-busy-page-read || fail tabs-busy-page-read "$ftbok/3 $(timeout 120 osyr browser read --json | tail -c 200)"
@@ -1777,6 +1797,103 @@ echo "$ftbr" | wj 'd["data"]["text"]' 2>/dev/null | grep -q 'Bank sign in' && [ 
     && pass tabs-popup-address-not-on-its-way || fail tabs-popup-address-not-on-its-way "$(echo "$ftbr" | tail -c 300)"
 ftbclose
 kill $FTBS 2>/dev/null
+
+# --- [browser-bar] The browser's own tab bar (falken-tabbar, BROWSER-PLAN section 14, 20 Dec 2026) -----------------
+# A layer-shell bar over workspace 2 when the browser has a tab: one tab on show, the others in the scratchpad. Keys
+# (Super+Left/Right, cog's Ctrl+Tab), a click, the address line (Super+Shift+O), cog's file for the bar (patch 0005),
+# the assistant on the tab on show, a close, the bar started again. Every wait is bounded.
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+cat > /tmp/fbbar-server.py <<'PY'
+import http.server
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        name = self.path.strip("/").split("/")[0].split("?")[0] or "home"
+        extra = ""
+        if name == "opener":   # a popup a page opens (a sign-in window)
+            extra = ('<button id="go" autofocus>Go</button><script>document.getElementById("go").onclick = () => '
+                     'window.open("http://127.0.0.1:8805/signin?client=x", "x", "popup");</script>')
+        body = f'<!DOCTYPE html><html><head><title>Bar {name}</title></head><body><p>Bar {name}.</p>{extra}</body></html>'.encode()
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", 8805), H).serve_forever()
+PY
+python3 /tmp/fbbar-server.py >/dev/null 2>&1 & FBBS=$!
+sleep 1
+fbbclose() { for k in $(seq 1 "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0)"); do
+    timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done; }
+fbbws() { swaymsg -t get_tree | python3 -c 'import json,sys
+out={"2": [], "__i3_scratch": [], "other": []}
+def walk(n, ws):
+    if n.get("type") == "workspace": ws = n.get("name")
+    if str(n.get("app_id") or "").startswith("falken-browser."): out.get(ws, out["other"]).append((n["app_id"], n.get("name") or ""))
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
+walk(json.load(sys.stdin), None)
+print(json.dumps(out, sort_keys=True))'; }
+fbbshown() { fbbws | python3 -c 'import json,sys; d=json.load(sys.stdin)["2"]; print(d[0][1] if len(d) == 1 else "%d on show" % len(d))'; }
+fbby() { swaymsg -t get_workspaces | python3 -c 'import json,sys; print([w["rect"]["y"] for w in json.load(sys.stdin) if w["name"] == sys.argv[1]][0])' "$1" 2>/dev/null || echo 0; }
+fbberr=${XDG_STATE_HOME:-$HOME/.local/state}/falken/browser-bar.err
+# until a command prints these words: at most N half seconds
+fbbwait() { n=$1 w=$2; shift 2; i=0; while [ $i -lt $n ]; do "$@" 2>/dev/null | grep -qF -- "$w" && return 0; sleep 0.5; i=$((i+1)); done; return 1; }
+fbbclose
+pgrep -f '^falken-tabbar --bar' >/dev/null && pass bar-running || fail bar-running "$(pgrep -af falken-tabbar)"
+swaymsg 'workspace number 1' >/dev/null; sleep 1; fbby1=$(fbby 1)
+timeout 120 osyr browser open http://127.0.0.1:8805/one --new-tab --json >/dev/null 2>&1
+swaymsg 'workspace number 2' >/dev/null
+fbbwait 20 "Bar one" fbbshown; i=0; while [ $i -lt 20 ] && [ "$(fbby 2)" -le "$fbby1" ]; do sleep 0.5; i=$((i+1)); done
+fbby2=$(fbby 2)
+[ "$fbby2" -gt "$fbby1" ] && pass bar-shows-with-one-tab || fail bar-shows-with-one-tab "workspace 1 at $fbby1, 2 at $fbby2 $(fbbws)"
+swaymsg 'workspace number 1' >/dev/null; i=0; while [ $i -lt 20 ] && [ "$(fbby 1)" != "$fbby1" ]; do sleep 0.5; i=$((i+1)); done
+[ "$(fbby 1)" = "$fbby1" ] && pass bar-not-on-other-workspaces || fail bar-not-on-other-workspaces "$(fbby 1) / $fbby1"
+swaymsg 'workspace number 2' >/dev/null; sleep 1
+timeout 120 osyr browser open http://127.0.0.1:8805/two --new-tab --json >/dev/null 2>&1
+fbbwait 20 "Bar two" fbbshown && [ "$(fbbws | wj 'len(d["__i3_scratch"])')" = 1 ] && pass bar-new-tab-hides-before \
+    || fail bar-new-tab-hides-before "$(fbbws)"
+# Super+Left: the tab before, and the assistant reads it; Ctrl+Tab in cog (patch 0005): the next
+wtype -M logo -k Left -m logo
+fbbwait 20 "Bar one" fbbshown && [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar one" ] \
+    && pass bar-key-switch-and-read || fail bar-key-switch-and-read "$(fbbshown) $(timeout 60 osyr browser read --json | tail -c 200)"
+wtype -M ctrl -k Tab -m ctrl
+fbbwait 20 "Bar two" fbbshown && pass bar-cog-ctrl-tab || fail bar-cog-ctrl-tab "$(fbbshown)"
+# A click on the first tab (the left of the bar, its lowest pixels: row 1 while the address line is off)
+fbbx=$(swaymsg -t get_workspaces | python3 -c 'import json,sys; print([w["rect"]["x"] for w in json.load(sys.stdin) if w["name"] == "2"][0] + 20)')
+swaymsg "seat - cursor set $fbbx $(( $(fbby 2) - 4 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
+swaymsg 'seat - cursor release button1' >/dev/null
+fbbwait 20 "Bar one" fbbshown && [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar one" ] \
+    && pass bar-click-switch-and-read || fail bar-click-switch-and-read "$(fbbshown)"
+# Super+Shift+O: the address line (one row more, remembered); again: gone
+fbba=$(fbby 2); wtype -M logo -M shift -k o -m shift -m logo
+i=0; while [ $i -lt 20 ] && [ "$(fbby 2)" -le "$fbba" ]; do sleep 0.5; i=$((i+1)); done
+[ "$(fbby 2)" -gt "$fbba" ] && grep -qx 'address on' ~/.config/falken/browser-bar.conf && pass bar-address-line-on \
+    || fail bar-address-line-on "$(fbby 2) / $fbba $(cat ~/.config/falken/browser-bar.conf 2>&1)"
+wtype -M logo -M shift -k o -m shift -m logo
+i=0; while [ $i -lt 20 ] && [ "$(fbby 2)" != "$fbba" ]; do sleep 0.5; i=$((i+1)); done
+[ "$(fbby 2)" = "$fbba" ] && grep -qx 'address off' ~/.config/falken/browser-bar.conf && pass bar-address-line-off \
+    || fail bar-address-line-off "$(fbby 2) / $fbba"
+# cog's file for the bar (patch 0005): the committed address of the view on show, 0600 in a 0700 folder; a popup is
+# named as such while it is on show, the page again when it closes
+fbbt=$(fbbws | wj '[a for a, n in d["2"]][0].split(".")[1]'); fbbd=$XDG_RUNTIME_DIR/falken/browser-bar
+[ "$(stat -c %a "$fbbd")" = 700 ] && [ "$(stat -c %a "$fbbd/$fbbt" 2>/dev/null)" = 600 ] \
+    && [ "$(cat "$fbbd/$fbbt")" = "$(printf 'falken-browser-bar 1\nview page\naddress http://127.0.0.1:8805/one')" ] \
+    && pass bar-address-file || fail bar-address-file "$(ls -la "$fbbd" 2>&1 | tail -4) $(cat "$fbbd/$fbbt" 2>&1)"
+timeout 60 osyr browser open http://127.0.0.1:8805/opener --json >/dev/null 2>&1
+swaymsg "[app_id=\"^falken-browser\\.$fbbt\$\"] focus" >/dev/null 2>&1; sleep 1; wtype -k space
+fbbwait 20 "view popup" cat "$fbbd/$fbbt" && grep -q '^address http://127.0.0.1:8805/signin?client=x$' "$fbbd/$fbbt" \
+    && pass bar-popup-named || fail bar-popup-named "$(cat "$fbbd/$fbbt" 2>&1)"
+wtype -M ctrl -k w -m ctrl
+fbbwait 20 "view page" cat "$fbbd/$fbbt" && pass bar-popup-closed-page-again || fail bar-popup-closed-page-again "$(cat "$fbbd/$fbbt" 2>&1)"
+# Closing the tab on show (Ctrl+W in cog): the next one comes, the assistant reads it, cog's file goes
+wtype -M ctrl -k w -m ctrl
+fbbwait 30 "Bar two" fbbshown && [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar two" ] \
+    && [ ! -e "$fbbd/$fbbt" ] && pass bar-close-shows-next || fail bar-close-shows-next "$(fbbws) $(ls "$fbbd")"
+# The bar dies: falken-tabbar starts it again, and the tab on show stays
+fbbp=$(pgrep -f '^falken-tabbar --bar' | head -1)
+[ -n "$fbbp" ] && kill -9 "$fbbp"
+i=0; while [ $i -lt 20 ] && ! pgrep -f '^falken-tabbar --bar' | grep -vqx "$fbbp"; do sleep 0.5; i=$((i+1)); done
+pgrep -f '^falken-tabbar --bar' | grep -vqx "$fbbp" && [ "$(fbbshown)" = "Bar two" ] && grep -q 'started again' "$fbberr" \
+    && pass bar-restarted || fail bar-restarted "$(pgrep -af falken-tabbar) $(tail -3 "$fbberr" 2>&1)"
+fbbclose
+kill $FBBS 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------
 idleargs() { tr '\0' ' ' < "/proc/$(pgrep -xn swayidle)/cmdline" 2>/dev/null; }

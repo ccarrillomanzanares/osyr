@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""OSYR — the browser's tab bar changes nothing the model reads (the sealed training base, docs/BROWSER-PLAN.md
+section 14).
+
+Usage: tests/browser_sealed_cases.py [BASE]      BASE: the commit to compare with (default 89b1f2a2, before the bar)
+
+The same fixed run is made with BASE's tree (taken with git archive into a temporary folder) and with this tree:
+the chat's tools as the model gets them (every way of offering them: each, named, choose; names, descriptions,
+parameters), the help of `osyr browser`, and a fixed list of `osyr browser ...` commands (--json) against the stand-in
+browser (tests/doubles/browser_fake.py), with a made-up sway in which the browser's windows are on workspace 2 as
+both trees understand them. The two runs must give the same bytes, once the temporary paths and process numbers are
+written alike. Runs on the build machine, no image needed.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE = sys.argv[1] if len(sys.argv) > 1 else "89b1f2a2"
+PATHS = ["board/osyr/rootfs-overlay/usr", "tests/doubles", "package/falken-browser-ext"]
+
+# The run, made inside one tree (argv: the tree, a fresh home); prints one JSON document
+RUN = r'''
+import contextlib, importlib.machinery, importlib.util, io, json, os, subprocess, sys
+TREE, HOME = sys.argv[1], sys.argv[2]
+OVERLAY = os.path.join(TREE, "board", "osyr", "rootfs-overlay", "usr")
+LIB = os.path.join(OVERLAY, "lib", "osyr")
+FAKE = os.path.join(TREE, "tests", "doubles", "browser_fake.py")
+BIN = os.path.join(HOME, "bin")
+os.makedirs(BIN)
+with open(os.path.join(BIN, "cogctl"), "w") as f:
+    f.write(f'#!/bin/sh\nexec {sys.executable} {FAKE} cogctl "$@"\n')
+os.chmod(os.path.join(BIN, "cogctl"), 0o755)
+os.chmod(FAKE, 0o755)
+tree, wsf = os.path.join(HOME, "tree.json"), os.path.join(HOME, "ws.json")
+with open(os.path.join(BIN, "swaymsg"), "w") as fh:
+    fh.write(f"#!{sys.executable}\nimport sys\n"
+             f"if sys.argv[1:3] == ['-t', 'get_tree']:\n    sys.stdout.write(open({tree!r}).read())\n"
+             f"elif sys.argv[1:3] == ['-t', 'get_workspaces']:\n    sys.stdout.write(open({wsf!r}).read())\n")
+os.chmod(os.path.join(BIN, "swaymsg"), 0o755)
+for var in list(os.environ):
+    if var.startswith(("OSYR_", "FALKEN_", "XDG_", "FAKE_")) or var in ("NOTES_DIR", "SWAYSOCK"):
+        os.environ.pop(var)
+os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
+                  XDG_CACHE_HOME=os.path.join(HOME, "cache"), PATH=BIN + os.pathsep + os.environ["PATH"],
+                  FALKEN_APPS=os.path.join(OVERLAY, "lib", "falken", "apps"),
+                  FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"), FALKEN_STATE=os.path.join(HOME, "state"),
+                  FALKEN_RUNTIME=os.path.join(HOME, "run"), FALKEN_VIEW_CMD="none",
+                  FALKEN_BROWSER_COG=FAKE, FALKEN_BROWSER_COGCTL=os.path.join(BIN, "cogctl"),
+                  WAYLAND_DISPLAY="wayland-test", FAKE_SENT=os.path.join(HOME, "sent.jsonl"),
+                  FAKE_COGCTL=os.path.join(HOME, "cogctl.jsonl"), FAKE_COG_ARGS=os.path.join(HOME, "cog.jsonl"),
+                  SWAYSOCK=os.path.join(HOME, "sway.sock"), LANG="C.UTF-8", TZ="UTC")
+sys.dont_write_bytecode = True
+sys.path.insert(0, LIB)
+out = {}
+
+def sway(tabs, last):
+    """The browser's windows all on workspace 2, `last` focused last (both trees read this the same)."""
+    nodes = [{"id": 100 + int(t[1:]), "type": "con", "app_id": f"falken-browser.{t}", "name": t, "nodes": [],
+              "floating_nodes": [], "focus": []} for t in tabs]
+    ws2 = {"id": 12, "type": "workspace", "name": "2", "rect": {"width": 1280, "height": 752}, "nodes": nodes,
+           "floating_nodes": [], "focus": [100 + int(last[1:])] + [n["id"] for n in nodes if n["app_id"][15:] != last]}
+    json.dump({"id": 1, "type": "root", "nodes": [{"id": 2, "type": "output", "name": "HDMI-A-1", "nodes": [ws2],
+                                                    "focus": [12]}], "focus": [2]}, open(tree, "w"))
+    json.dump([{"name": "2", "focused": True, "visible": True}], open(wsf, "w"))
+
+json.dump({}, open(tree, "w"))
+json.dump([], open(wsf, "w"))
+
+def chat(form):
+    os.environ["OSYR_APP_TOOLS"] = form
+    loader = importlib.machinery.SourceFileLoader("osyr_chat_" + form, os.path.join(OVERLAY, "bin", "osyr-chat"))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_" + form, loader))
+    loader.exec_module(m)
+    os.environ.pop("OSYR_APP_TOOLS")
+    return m
+
+for form in ("each", "named", "choose"):
+    m = chat(form)
+    out[f"tools {form} first"] = m.tools_now(True)
+    out[f"tools {form} later"] = m.tools_now(False)
+
+def run(*args, js=True):
+    p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *args] + (["--json"] if js else []),
+                       capture_output=True, text=True, timeout=90, env=dict(os.environ, PYTHONPATH=LIB))
+    return {"rc": p.returncode, "out": p.stdout, "err": p.stderr}
+
+out["help browser"] = run("browser", "--help", js=False)
+out["help"] = run("help", js=False)
+steps = [("open", "shop.example"), ("read",), ("find", "prices"), ("tabs",), ("open", "duckduckgo.com", "--new-tab"),
+         ("tabs",), ("read",), ("follow", "1"), ("back",), ("forward",), ("reload",), ("press", "4"),
+         ("fill", "1", "shoes"), ("undo",), ("tabs", "--switch", "1"), ("read",), ("fill", "4", "shoes"),
+         ("tabs", "--switch", "9"), ("open", "shop.example/login", "--new-tab"), ("fill", "2", "x"), ("tabs",),
+         ("tabs", "--close", "3"), ("tabs",), ("read",), ("tabs", "--close", "1"), ("tabs",), ("read",)]
+for i, s in enumerate(steps):
+    if i == 7:
+        sway(["t1", "t2"], "t1")   # the person looks at tab 1 (sway's focus): read must follow
+    if i == 15:
+        sway(["t1", "t2"], "t2")
+    out[f"{i:02} osyr browser " + " ".join(s)] = run("browser", *s)
+for tab in json.load(open(os.path.join(HOME, "falken", "browser", "tabs.json")))["tabs"]:
+    try:
+        os.killpg(tab["pid"], 9)
+    except OSError:
+        pass
+print(json.dumps(out, indent=1, sort_keys=True, ensure_ascii=False))
+'''
+
+
+def tree_of(commit, into):
+    data = subprocess.run(["git", "-C", ROOT, "archive", "--format=tar", commit, *PATHS], capture_output=True,
+                          check=True).stdout
+    path = os.path.join(into, "base.tar")
+    open(path, "wb").write(data)
+    with tarfile.open(path) as t:
+        t.extractall(os.path.join(into, "tree"), filter="data")
+    return os.path.join(into, "tree")
+
+
+def one(tree, work, name):
+    home = os.path.join(work, name)
+    os.makedirs(home, mode=0o700)
+    script = os.path.join(work, "run.py")
+    open(script, "w").write(RUN)
+    p = subprocess.run([sys.executable, "-I", script, tree, home], capture_output=True, text=True, timeout=900,
+                       cwd=work)
+    text = p.stdout.replace(home, "<HOME>").replace(tree, "<TREE>")
+    text = re.sub(r'"pid": \d+', '"pid": 0', text)
+    return p.returncode, text, p.stderr[-1500:]
+
+
+def main():
+    work = os.path.realpath(tempfile.mkdtemp(prefix="osyr-sealed-"))
+    try:
+        base = tree_of(BASE, work)
+        rc0, before, e0 = one(base, work, "h0")
+        rc1, after, e1 = one(ROOT, work, "h1")
+        if rc0 or rc1 or not before.strip() or not after.strip():
+            print(f"FAIL the run did not finish: {rc0} {e0} {rc1} {e1}")
+            return 1
+        a, b = json.loads(before), json.loads(after)
+        bad = [k for k in a if a[k] != b.get(k)] + [k for k in b if k not in a]
+        tools = sum(len(v) for k, v in a.items() if k.startswith("tools "))
+        cmds = sum(1 for k in a if k.startswith(("0", "1", "2")))
+        for k in bad:
+            print(f"FAIL {k}:\n  before {json.dumps(a.get(k))[:900]}\n  after  {json.dumps(b.get(k))[:900]}")
+        sane = all(a[k]["rc"] in (0, 1) and a[k]["out"].strip() for k in a if k[:2].isdigit())
+        if not sane:
+            print("FAIL the run's commands did not all answer")
+        print(f"{len(a) - len(bad)}/{len(a)} the same ({tools} tool entries, {cmds} browser commands, the help) "
+              f"between {BASE} and this tree")
+        return 1 if bad or not sane else 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
