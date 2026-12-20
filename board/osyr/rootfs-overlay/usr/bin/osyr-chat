@@ -1097,14 +1097,23 @@ class Terminal(agent.UI):
         in this terminal (20 Dec 2026: the browser had just taken the screen; the person never saw the question here,
         and the next sentence they typed answered it "no"). Without a screen, here, as before."""
         from osyr.passwords import sendask
+        if not interactive():
+            return "none"   # (nobody to ask: no window pops up for a run without a person)
         if sendask.can_show():
             print(f"{DIM}[a question waits in a window on your screen: send what the browser answered to "
                   f"{question['provider']}?]{RESET}", flush=True)
+            t = talking()
+            if t:   # (conversation mode: said aloud that a question waits on the screen; fixed words, nothing else)
+                t.window_aloud()
             try:
                 return sendask.ask(question["provider"], question.get("site"), question.get("via"),
                                    question.get("offer_site"))
             except sendask.NoWindow:
                 print(f"{DIM}[the window did not open: asked here]{RESET}")
+            finally:
+                if t:
+                    t.speaker.cut()
+                    t.resume()
         return "yes" if ask_yes(question["text"]) else "no"
 
     def interactive(self):
@@ -1264,6 +1273,14 @@ class Chat(agent.Agent):
 
     def run_command(self, args, sess=None, text=None):
         return run_osyr_args(args, sess, text)
+
+    def tab_state(self, sess):
+        # (its own `browser tabs` call must not take the place of the real call's errors in the log)
+        kept = APP_STDERR[0]
+        try:
+            return super().tab_state(sess)
+        finally:
+            APP_STDERR[0] = kept
 
     def exec_app(self, args, sess, shown):
         """An application's command, run as the osyr command (the person's words go with it)."""

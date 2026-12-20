@@ -8,7 +8,8 @@ the workspace on show and gives the keyboard; `osyr app type` types nothing whil
 started, with its token, can answer). The person presses a random letter for "yes, this time", another for "yes for
 this site until the vault locks" (offered only when the answer is one page of the tab on show and the vault is
 unlocked), or Esc for no. A key counts only when it is pressed alone: typing, as for a sentence meant for the chat,
-answers nothing (prompt.wait_alone). Closed, unanswered (daemon.PROMPT_WAIT) or failed: no.
+answers nothing, and keys count only once the window has the focus and 2 s passed with no key (prompt.wait_alone).
+Closed, unanswered (daemon.PROMPT_WAIT) or failed: no answer ("none"), which tells the model nothing.
 
 "Until the vault locks": a yes for a site is kept by the chat with the identity of the vault's process (its pid and
 start time, while it holds its lock file). When the vault locks, that process ends; the yes no longer matches and the
@@ -64,17 +65,20 @@ def can_show():
 
 def ask(provider, site=None, via=None, offer_site=False):
     """Asks the person in the window: "yes", "site" (yes for this site until the vault locks; only when offer_site and
-    site) or "no". Raises NoWindow when there is no screen to show it on, or the window could not be started."""
+    site), "no" (Esc, or a key not shown) or "none" (closed, failed, unanswered: nobody said anything). Raises NoWindow when there is no screen to show it on, or the window could not be started."""
     if not can_show():
         raise NoWindow()
     site = plain_site(site)
     choices = ["yes"] + (["site"] if offer_site and site else [])
     question = {"action": "send", "site": site, "provider": " ".join(str(provider or "")[:60].split()),
                 "via": "".join(c for c in str(via or "") if c.isalnum())[:30], "choices": choices}
+    said = []
     try:
-        n = daemon.ask_person(question)
+        n = daemon.ask_person(question, said=said)
     except daemon.Refused:
         raise NoWindow() from None
     except Exception:  # noqa: BLE001  (vault.VaultError: no private runtime folder)
         raise NoWindow() from None
-    return choices[n] if isinstance(n, int) and 0 <= n < len(choices) else "no"
+    if isinstance(n, int) and 0 <= n < len(choices):
+        return choices[n]
+    return "no" if said else "none"   # (a key pressed: Esc, a no; else closed, failed or left unanswered: no answer)

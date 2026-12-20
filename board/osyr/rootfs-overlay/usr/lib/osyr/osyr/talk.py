@@ -133,25 +133,32 @@ LIGHT = {"es": "Este ordenador va justo: hablo sin cancelación de eco y no te e
 WORDS = {
     "es": {"cue": "Un momento.", "confirm": "Para confirmar, escribe s y pulsa Intro.",
            "on": "Te escucho.", "off": "Conversación terminada.", "idle": "Cinco minutos sin hablar: dejo de escuchar.",
-           "unclear": "No te he entendido."},
+           "unclear": "No te he entendido.",
+           "window": "Hay una pregunta esperando en una ventana de la pantalla."},
     "en": {"cue": "One moment.", "confirm": "To confirm, type y and press Enter.",
            "on": "I'm listening.", "off": "Conversation ended.", "idle": "Five minutes without speech: I stop listening.",
-           "unclear": "I didn't catch that."},
+           "unclear": "I didn't catch that.",
+           "window": "A question is waiting in a window on the screen."},
     "fr": {"cue": "Un instant.", "confirm": "Pour confirmer, tape o et appuie sur Entrée.",
            "on": "Je t'écoute.", "off": "Conversation terminée.",
-           "idle": "Cinq minutes sans parler : j'arrête d'écouter.", "unclear": "Je n'ai pas compris."},
+           "idle": "Cinq minutes sans parler : j'arrête d'écouter.", "unclear": "Je n'ai pas compris.",
+           "window": "Une question attend dans une fenêtre à l'écran."},
     "ca": {"cue": "Un moment.", "confirm": "Per confirmar, escriu s i prem Retorn.",
            "on": "T'escolto.", "off": "Conversa acabada.", "idle": "Cinc minuts sense parlar: deixo d'escoltar.",
-           "unclear": "No t'he entès."},
+           "unclear": "No t'he entès.",
+           "window": "Hi ha una pregunta esperant en una finestra de la pantalla."},
     "de": {"cue": "Einen Moment.", "confirm": "Zum Bestätigen tippe j und drücke Enter.",
            "on": "Ich höre zu.", "off": "Gespräch beendet.", "idle": "Fünf Minuten ohne Sprechen: Ich höre auf zuzuhören.",
-           "unclear": "Das habe ich nicht verstanden."},
+           "unclear": "Das habe ich nicht verstanden.",
+           "window": "Eine Frage wartet in einem Fenster auf dem Bildschirm."},
     "it": {"cue": "Un momento.", "confirm": "Per confermare, scrivi s e premi Invio.",
            "on": "Ti ascolto.", "off": "Conversazione terminata.",
-           "idle": "Cinque minuti senza parlare: smetto di ascoltare.", "unclear": "Non ho capito."},
+           "idle": "Cinque minuti senza parlare: smetto di ascoltare.", "unclear": "Non ho capito.",
+           "window": "C'è una domanda che aspetta in una finestra sullo schermo."},
     "pt": {"cue": "Um momento.", "confirm": "Para confirmar, escreve s e carrega em Enter.",
            "on": "Estou a ouvir.", "off": "Conversa terminada.", "idle": "Cinco minutos sem falar: deixo de ouvir.",
-           "unclear": "Não percebi."},
+           "unclear": "Não percebi.",
+           "window": "Há uma pergunta à espera numa janela do ecrã."},
 }
 
 
@@ -3387,6 +3394,12 @@ class Talk:
         for s in cut.feed(question) + cut.flush():
             self.speaker.say(s, self.speech_lang(lang))
         self.speaker.say(words(self.speech_lang(lang), "confirm"), self.speech_lang(lang))
+
+    def window_aloud(self, lang=None):
+        """A question waits in a window of its own (the chat's send question after a fill): said aloud, in fixed words,
+        and listening pauses until it is answered there (resume)."""
+        self.paused.set()
+        self.speaker.say(words(self.speech_lang(lang), "window"), self.speech_lang(lang))
 
     def resume(self):
         self.paused.clear()

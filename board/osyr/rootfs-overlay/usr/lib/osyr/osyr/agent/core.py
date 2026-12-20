@@ -774,20 +774,24 @@ def remember_tool(with_apps):
 VAULT_FILLED_HINT = ("The password vault filled a password in this session: never repeat anything that could be a "
                      "password.")
 
-# The person said no to sending a browser's answer to a remote model after a fill (NOT_SENT): what the model is told
-# instead, after the chat checked whether the action happened (Agent.not_sent). Never anything of the page: at most
-# the site of the address the model itself asked to open, when the tab on show is on it (20 Dec 2026, the owner's
-# laptop: told only "the user did not allow sending", the model said five times it could not open a page that was open)
+# The person did not let a browser's answer go to a remote model after a fill (NOT_SENT): what the model is told
+# instead (Agent.not_sent). Never anything of the page. After an explicit no, only whether the action happened (its own
+# result said OK, or an open moved the tab on show to the site asked for), and for an open the site of the model's own
+# address; never where it ended. With nobody answering (the window closed or left), nothing at all about the outcome: a
+# window nobody answers must not be an oracle (independent review of 20 Dec 2026). After one no or no answer, the rest
+# of the turn is not asked again (a model told to try again could raise a window after another).
+# (20 Dec 2026, the owner's laptop: told only "the user did not allow sending", the model said five times it could not
+# open a page that was open)
 NOT_SENT_WHY = "the password vault filled a password in this session"
-NOT_SENT_OPEN = ("The page is open in the browser, but the user did not allow sending you its content ({why}). Tell "
-                 "them it is open and that you were not given its content. Another call asks them again.")
-NOT_SENT_ELSEWHERE = ("The browser opened it, but the page on show is on another site than the one asked for; the user "
-                      "did not allow sending you its address or content ({why}). Tell them so. Another call asks them "
-                      "again.")
-NOT_SENT_DONE = ("It was done in the browser, but the user did not allow sending you what the browser answered ({why}). "
-                 "Tell them it was done and that you were not given what it answered. Another call asks them again.")
+NOT_SENT_DONE = ("The browser did it, but the user did not allow sending you the page's content ({why}). Tell them it "
+                 "was done and that you were not given its content. Do not try again: the user can ask again.")
 NOT_SENT_FAILED = ("It was not done, and the user did not allow sending you what the browser answered ({why}). Tell "
-                   "them it was not done. Another call asks them again.")
+                   "them it was not done. Do not try again: the user can ask again.")
+NOT_SENT_NO_ANSWER = ("The user did not answer the question about sending you the browser's content, so nothing about "
+                      "the result is given to you. Tell them to look at the browser; do not try again.")
+NOT_SENT_AGAIN = ("The user already did not allow sending you the browser's content, so nothing about this result is "
+                  "given to you. Do not try again: the user can ask again.")
+SEND_REASK = 600   # seconds: one question per site in that time, unless the person wrote a new message since
 # The browser's capabilities whose answer is one page of the tab on show: only those may be sent without asking
 # again, after a "yes for this site until the vault locks", and only when the answer is of that site
 SEND_ONE_PAGE = {"open", "read", "find", "follow", "back", "forward", "reload", "press"}
@@ -798,6 +802,23 @@ def same_site(a, b):
     strip = lambda h: h[4:] if h.startswith("www.") else h  # noqa: E731
     x, y = str(a or "").lower().rstrip("."), str(b or "").lower().rstrip(".")
     return bool(x) and strip(x) == strip(y)
+
+
+def origin_of(url):
+    """(origin, host, label) of an http(s) address: origin is scheme://host[:port] (the port only when it is not the
+    scheme's own), label what the window shows (the host, with its port when not the scheme's own); None otherwise,
+    and for an address cut short in its host (the browser shortens long addresses with "…")."""
+    try:
+        u = urllib.parse.urlsplit(str(url or ""))
+        scheme, host, port = u.scheme.lower(), (u.hostname or "").lower().rstrip("."), u.port
+    except ValueError:
+        return None
+    if scheme not in ("http", "https") or not re.fullmatch(r"[a-z0-9.\[\]:-]{1,100}", host):
+        return None
+    own = {"http": 80, "https": 443}[scheme]
+    shown = host if ":" not in host else f"[{host}]"
+    tail = f":{port}" if port and port != own else ""
+    return f"{scheme}://{shown}{tail}", host, (shown + tail if scheme == "https" else f"http://{shown}{tail}")
 
 
 def vault_id():
@@ -2000,6 +2021,9 @@ class Agent:
                 args = fixed_words(application, capability, {**asked["args"], "expect": str(asked["will"])})
         if sess:  # who will read the result: 'memory chats' and 'memory chat' follow memory.open_to
             os.environ[memory.REMOTE_ENV] = "" if sess.provider["local"] else sess.provider["name"]
+        # (an open after a fill, for a remote model: the tab on show before it, to tell whether it moved, NOT_SENT)
+        tab_before = self.tab_state(sess) if (sess and not sess.provider["local"] and application == "browser"
+                                              and capability == "open" and vault_fills_noted()) else None
         for _ in range(2):
             t0 = time.monotonic()
             reached_before = browser_reached()
@@ -2035,10 +2059,11 @@ class Agent:
                 res["data"]["vault_filled"] = True
                 res["hint"] = " ".join(filter(None, [res.get("hint"), VAULT_FILLED_HINT]))
                 if sess and not sess.provider["local"]:
-                    tab = self.tab_site(sess) if application == "browser" else None
-                    if not self.ask_send(application, capability, res, sess, tab):
+                    tab = self.tab_state(sess) if application == "browser" else None
+                    answer = self.ask_send(application, capability, res, sess, tab)
+                    if answer != "yes":
                         sess.from_app = None
-                        return self.not_sent(application, capability, res, tab)
+                        return self.not_sent(application, capability, res, answer, tab_before, tab)
             if sess is not None and res.get("ok") and isinstance(res.get("data"), dict) \
                     and res["data"].get("read_aloud") is True:
                 sess.read_aloud = True  # (News' brief with aloud: the answer of this turn is read aloud)
@@ -2050,10 +2075,10 @@ class Agent:
         # program, never for the model)
         return confirm_failed()
 
-    def tab_site(self, sess):
-        """The site of the browser's tab on show, as the browser application keeps it (`browser tabs`: the host of the
-        address its engine reports for the page on show), or None when it cannot be told. Never the page's words: a
-        page cannot change the site of its own address. Only for the chat: nothing of this goes to the model."""
+    def tab_state(self, sess):
+        """The browser's tab on show as the browser application keeps it (`browser tabs`): {"tab", "url", "origin",
+        "host"}, or None when it cannot be told. The address is the one its engine reports for the page on show (a page
+        cannot change its own origin); only the chat uses it, nothing of it goes to the model."""
         try:
             out, ran = self.exec_app(["browser", "tabs"], sess, "browser tabs")
         except Exception:  # noqa: BLE001
@@ -2061,64 +2086,83 @@ class Agent:
         tabs = (out.get("data") or {}).get("tabs") if ran and isinstance(out, dict) and out.get("ok") is True \
             and isinstance(out.get("data"), dict) else None
         now = [t for t in tabs if isinstance(t, dict) and t.get("current") is True] if isinstance(tabs, list) else []
-        site = str(now[0].get("site") or "").lower() if len(now) == 1 else ""
-        return site if re.fullmatch(r"[a-z0-9.:\[\]-]{1,100}", site) else None
+        if len(now) != 1:
+            return None
+        url = str(now[0].get("url") or "")
+        origin = origin_of(url)
+        if not origin:
+            return None
+        return {"tab": now[0].get("tab"), "url": url, "origin": origin[0], "host": origin[1], "label": origin[2]}
 
     def ask_send(self, application, capability, res, sess, tab):
-        """After a fill of the vault: whether this answer of the browser goes to the remote model. The person is asked
-        (the UI's ask_send: on the laptop a window of its own on the screen on show, passwords/sendask.py), unless they
-        said yes for this site until the vault locks, to this provider, and this answer is one page of that site, the
-        tab on show (tab: tab_site). True to send it."""
+        """After a fill of the vault: whether this answer of the browser goes to the remote model: "yes", or "no" (the
+        person said no), "none" (nobody answered), "again" (not asked: a no or no answer earlier, see below). The person
+        is asked (the UI's ask_send: on the laptop a window of its own on the screen on show, passwords/sendask.py),
+        unless they said yes for this origin until the vault locks, to this provider, and this answer is one page of
+        that origin, the tab on show (tab: tab_state). Not asked again in this turn after a no or no answer, nor for
+        the same origin within SEND_REASK seconds unless the person typed a new message since."""
         D, R = self.ui.DIM, self.ui.RESET
         name = sess.provider["name"]
         data = res.get("data") if isinstance(res.get("data"), dict) else {}
-        site = None
+        origin = label = None
         if application == "browser" and capability in SEND_ONE_PAGE and tab:
-            said = str(data.get("site") or "").lower()
-            site = tab if said and same_site(said, tab) else None
-        vid = vault_id() if site else None
+            said = origin_of(str(data.get("url") or ""))
+            if said and said[0] == tab["origin"]:
+                origin, label = tab["origin"], tab["label"]
+        vid = vault_id() if origin else None
         kept = getattr(self, "send_sites", None)
         if kept is None:
             kept = self.send_sites = {}
-        if site and vid and kept.get((name, site)) == vid:
-            self.ui.say(f"{D}[sent to {name}: you said yes for {site} until the password vault locks]{R}")
-            return True
-        kept.pop((name, site), None)   # (another vault since: that yes has ended)
+        if origin and vid and kept.get((name, origin)) == vid:
+            self.ui.say(f"{D}[sent to {name}: you said yes for {label} until the password vault locks]{R}")
+            return "yes"
+        kept.pop((name, origin), None)   # (another vault since: that yes has ended)
+        if getattr(sess, "send_refused", None):
+            self.ui.say(f"{D}[kept on this computer: not sent to {name} (not asked again in this request)]{R}")
+            return "again"
+        asked = getattr(self, "send_asked", None)
+        if asked is None:
+            asked = self.send_asked = {}
+        last = asked.get((name, origin))
+        if last and time.monotonic() - last[0] < SEND_REASK and last[1] == getattr(self, "person_messages", 0):
+            self.ui.say(f"{D}[kept on this computer: not sent to {name} (asked a moment ago)]{R}")
+            return "again"
         text = ("The password vault filled a password in this session: what the browser answers could show "
                 f"it{'' if application == 'browser' else f' (through {application})'}. Send it to {name}?")
-        question = {"provider": name, "site": site, "via": None if application == "browser" else application,
-                    "offer_site": bool(site and vid), "text": text}
+        question = {"provider": name, "site": label, "via": None if application == "browser" else application,
+                    "offer_site": bool(origin and vid), "text": text}
         ask = getattr(self.ui, "ask_send", None)
         answer = ask(question) if ask else ("yes" if self.ui.ask_yes(text) else "no")
-        if answer == "site" and site and vid:
-            kept[(name, site)] = vid
-            self.ui.say(f"{D}[sent to {name}; pages of {site} go to it without asking until the password vault "
+        if answer == "site" and origin and vid:
+            kept[(name, origin)] = vid
+            self.ui.say(f"{D}[sent to {name}; pages of {label} go to it without asking until the password vault "
                         f"locks]{R}")
-            return True
+            return "yes"
         if answer in ("yes", "site"):
-            return True
+            return "yes"
+        answer = "none" if answer == "none" else "no"
+        sess.send_refused = answer
+        asked[(name, origin)] = (time.monotonic(), getattr(self, "person_messages", 0))
         self.ui.say(f"{D}[kept on this computer: not sent to {name}]{R}")
-        return False
+        return answer
 
-    def not_sent(self, application, capability, res, tab):
-        """What the model gets when the person did not let a browser's answer go to it (NOT_SENT): whether the action
-        happened, checked, and nothing of the page. It happened when its own result says so, or, for an open, when the
-        tab on show (tab_site, the browser application's state) is on the site the model asked for; then, and only
-        then, that site (the model's own argument, through the browser's preview: asked_site) is named. A page that
-        went on to another site is said to be elsewhere, never which."""
+    def not_sent(self, application, capability, res, answer, before=None, after=None):
+        """What the model gets when a browser's answer did not go to it (NOT_SENT), nothing of the page. answer: "no"
+        (the person said no): whether it was done, which is its own result's ok, or, for an open, the tab on show
+        having moved (before/after: tab_state around the call) to a page of the site the model asked for; for an open
+        then the site of the model's own address (asked_site, through the browser's preview), never where it ended.
+        "none" (nobody answered) and "again" (not asked): one fixed result, whatever happened."""
+        if answer == "none":
+            return {"ok": False, "code": "NOT_SENT", "data": {}, "hint": NOT_SENT_NO_ANSWER}
+        if answer != "no":
+            return {"ok": False, "code": "NOT_SENT", "data": {}, "hint": NOT_SENT_AGAIN}
         done = res.get("ok") is True
         asked = getattr(self, "asked_site", None) if application == "browser" and capability == "open" else None
-        if asked:
-            data = res.get("data") if isinstance(res.get("data"), dict) else {}
-            got = tab if tab else (str(data.get("site") or "").lower() if done else None)
-            if got and same_site(got, asked):
-                return {"ok": True, "code": "NOT_SENT", "data": {"done": True, "site": asked},
-                        "hint": NOT_SENT_OPEN.format(why=NOT_SENT_WHY)}
-            if done and got:
-                return {"ok": True, "code": "NOT_SENT", "data": {"done": True},
-                        "hint": NOT_SENT_ELSEWHERE.format(why=NOT_SENT_WHY)}
+        if asked and not done and after and (not before or (before.get("tab"), before.get("url")) !=
+                                             (after.get("tab"), after.get("url"))):
+            done = same_site(after["host"], asked)
         if done:
-            return {"ok": True, "code": "NOT_SENT", "data": {"done": True},
+            return {"ok": True, "code": "NOT_SENT", "data": dict({"done": True}, **({"site": asked} if asked else {})),
                     "hint": NOT_SENT_DONE.format(why=NOT_SENT_WHY)}
         return {"ok": False, "code": "NOT_SENT", "data": {"done": False},
                 "hint": NOT_SENT_FAILED.format(why=NOT_SENT_WHY)}
@@ -2751,6 +2795,9 @@ class Agent:
         sess.read_aloud = False
         sess.question = text  # what was asked, for the log of the Falken applications
         sess.refused = set()  # what the person said no to in this turn
+        sess.send_refused = None  # a no (or no answer) to sending the browser's answer: not asked again this turn
+        if not heard:
+            self.person_messages = getattr(self, "person_messages", 0) + 1  # (re-arms ask_send's question per site)
         sess.seen, sess.repeats = {}, 0  # result of each call of this turn, and how many came back the same
         # (give_up_after: failures by kind, the kinds refused from now on, and the pages of each site read in this
         # turn and how many brought nothing new)

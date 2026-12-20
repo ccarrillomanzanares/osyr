@@ -88,6 +88,53 @@ def prompt_marker():
     return os.path.join(runtime(), "prompt.up")
 
 
+def marker_hold(up, holder=None):
+    """prompt.up is there while ANY window of the vault's kind is up (the vault's fill and certificate windows, the
+    chat's send question): each window holds it with a file of its own, prompt.up.<random>, and the last one to close
+    takes prompt.up away. Under a lock, so that a window coming up while another closes keeps it. Returns the holder's
+    path (up) or None."""
+    import fcntl
+    d = runtime()
+    fd = os.open(os.path.join(d, "prompt.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if up:
+            holder = os.path.join(d, f"prompt.up.{secrets.token_hex(6)}")
+            for p in (holder, prompt_marker()):
+                with open(p, "w") as fh:
+                    fh.write(str(os.getpid()))
+            return holder
+        if holder:
+            try:
+                os.unlink(holder)
+            except OSError:
+                pass
+        if not any(n.startswith("prompt.up.") and alive_holder(os.path.join(d, n)) for n in os.listdir(d)):
+            try:
+                os.unlink(prompt_marker())
+            except OSError:
+                pass
+        return None
+    finally:
+        os.close(fd)
+
+
+def alive_holder(path):
+    """A holder whose process still runs (a holder left by a process that was killed does not keep the marker)."""
+    try:
+        with open(path) as fh:
+            pid = int(fh.read().strip())
+    except (OSError, ValueError):
+        return False
+    if start_time(pid) is None:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return False
+    return True
+
+
 def lock_minutes():
     test = os.environ.get("OSYR_TEST_PASSWORDS_LOCK_SECONDS")  # (tests only: a lock after a few seconds)
     if test:
@@ -479,11 +526,9 @@ def ask_person(question, cancelled=lambda: False, said=None):
         k = secrets.choice(pool)
         pool.remove(k)
         letters.append(k)
-    marker = prompt_marker()
+    holder = marker_hold(True)
     proc = None
     try:
-        with open(marker, "w") as fh:
-            fh.write(str(os.getpid()))
         try:
             size = {"certificate": "104x22", "send": "84x18"}.get(question["action"], "72x14")
             proc = subprocess.Popen(prompt_command(path, size), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -542,7 +587,8 @@ def ask_person(question, cancelled=lambda: False, said=None):
                 os.killpg(proc.pid, signal.SIGTERM)
             except OSError:
                 pass
-        for p in (path, marker):
+        marker_hold(False, holder)
+        for p in (path,):
             try:
                 os.unlink(p)
             except OSError:

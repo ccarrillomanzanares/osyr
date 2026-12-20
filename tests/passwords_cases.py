@@ -19,6 +19,7 @@ import ast
 import base64
 import hashlib
 import hmac
+import io
 import json
 import os
 import pty
@@ -1019,7 +1020,7 @@ def fill_cases():
     got = browser_results([["browser", "read"]], local=False, answers=["no"])
     (r, asked), = got
     check("... and a remote model gets one only after the person's yes", r.get("code") == "NOT_SENT"
-          and "the page" not in json.dumps(r).lower().replace("the page is open", "")
+          and r.get("data") == {"done": True}
           and len(asked) == 1 and "password vault" in asked[0], got)
     got = browser_results([["browser", "tabs"]], local=False, answers=["yes"])
     check("... sent after a yes", got[0][0].get("ok") and got[0][0]["data"].get("vault_filled"), got)
@@ -1209,18 +1210,22 @@ def send_cases():
     from osyr.passwords import prompt, sendask
     from osyr import agent
     from osyr.agent import core
-    # The window's keys: one key pressed alone answers; typing (a sentence meant for the chat) never does
-    def keys_in(writes, keys=("C", "D"), wait=6):
+    # The window's keys: armed only with the focus and ARM seconds with no key; then one key pressed alone answers;
+    # typing (a sentence meant for the chat) never does, and restarts the wait
+    ARM = 1.0
+
+    def keys_in(writes, keys=("C", "D"), wait=6, lead=ARM + 0.3, focus=lambda: True):
         master, slave = pty.openpty()
-        got = {}
+        got, shown = {}, io.StringIO()
+
         def waiting():
             try:
-                got["k"] = prompt.wait_alone(set(keys), slave)
+                got["k"] = prompt.wait_alone(set(keys), slave, focused=focus, arm=ARM, out=shown)
             except (OSError, termios.error):   # (the test closed the terminal: still waiting until then)
                 pass
         t = threading.Thread(target=waiting, daemon=True)
         t.start()
-        time.sleep(prompt.SETTLE + 0.2)
+        time.sleep(lead)
         for chunk, pause in writes:
             os.write(master, chunk)
             time.sleep(pause)
@@ -1228,15 +1233,44 @@ def send_cases():
         os.close(master)
         t.join(3)
         os.close(slave)
-        return got.get("k", "still waiting")
-    check("send window: a letter pressed alone answers", keys_in([(b"c", 1.0)]) == "C")
-    check("send window: Esc answers no", keys_in([(b"\x1b", 1.0)]) is None)
-    got = keys_in([(b"abre github\r", 0.1), (b"c", 0.1), (b"ok\r", 1.0)], wait=2)
-    check("send window: a typed sentence (even one with an answer's letter in it) answers nothing", got == "still waiting", got)
-    got = keys_in([(b"cd", 1.0), (b"d", 1.0)])
-    check("send window: after typing, a key alone still answers", got == "D", got)
-    got = keys_in([(b"\x1b[A", 1.0), (b"c", 1.0)])
+        return got.get("k", "still waiting"), shown.getvalue()
+    got, shown = keys_in([(b"c", 1.0)])
+    check("send window: a letter pressed alone, once armed, answers", got == "C", got)
+    check("send window: it asks the terminal for focus reports", "\x1b[?1004h" in shown, repr(shown))
+    check("send window: Esc answers no", keys_in([(b"\x1b", 1.0)])[0] is None)
+    got, shown = keys_in([(b"abre github\r", 0.1), (b"c", 0.1), (b"ok\r", 1.0)], wait=2)
+    check("send window: a typed sentence (even one with an answer's letter in it) answers nothing",
+          got == "still waiting" and "wait..." in shown, (got, shown))
+    got, _ = keys_in([(b"cd", 0.7), (b"d", 2.0)], wait=2)
+    check("send window: a key right after typing does not count (the wait starts again)", got == "still waiting", got)
+    got, _ = keys_in([(b"cd", ARM + 0.9), (b"d", 1.0)])
+    check("send window: after typing and a pause, a key alone answers", got == "D", got)
+    got, _ = keys_in([(b"c", 1.0)], lead=0.3, wait=1)
+    check("send window: a key before it is armed does not count", got == "still waiting", got)
+    got, _ = keys_in([(b"c", ARM + 0.9), (b"d", 1.0)], lead=0.3)
+    check("send window: ... and restarts the wait, then a key alone answers", got == "D", got)
+    got, _ = keys_in([(b"ccc", 1.0)], wait=1)
+    check("send window: a key held down (repeating) does not count", got == "still waiting", got)
+    got, _ = keys_in([(b"\x1b[A", ARM + 0.9), (b"c", 1.0)])
     check("send window: an arrow key is not an Esc", got == "C", got)
+    got, _ = keys_in([(b"c", 1.0)], focus=lambda: False, wait=1)
+    check("send window: without the focus, nothing counts", got == "still waiting", got)
+    got, _ = keys_in([(prompt.FOCUS_IN, ARM + 0.4), (b"c", 1.0)], focus=lambda: False)
+    check("send window: the terminal's focus report arms it", got == "C", got)
+    got, _ = keys_in([(prompt.FOCUS_IN, ARM + 0.4), (prompt.FOCUS_OUT, 0.8), (b"c", 1.0)], focus=lambda: False, wait=1)
+    check("send window: losing the focus disarms it", got == "still waiting", got)
+    # What the window says: the site and the provider, the letters, nothing else
+    saved = sys.stdout
+    sys.stdout = io.StringIO()
+    try:
+        prompt.show_send({"site": "github.com", "provider": "Claude\x1b[2J", "choices": [
+            {"user": "yes", "key": "K"}, {"user": "site", "key": "M"}]})
+        text = sys.stdout.getvalue()
+    finally:
+        sys.stdout = saved
+    check("send window text: site, provider, both letters and Esc", all(w in text for w in (
+        "github.com", "Claude", "press  K", "press  M   to send pages of github.com until the vault locks", "Esc",
+        "typing does not answer")) and "\x1b[2J" not in text.split("\x1b[H", 1)[1], text)
     # The question in the window: the site and the provider, a letter for each answer, nothing of the page
     script = os.path.join(TMP, "send_prompt_fake.py")
     with open(script, "w") as fh:
@@ -1270,14 +1304,77 @@ def send_cases():
         try:
             t0 = time.time()
             got = sendask.ask("Claude", "github.com")
-            check("send window: unanswered (time up) is no", got == "no" and time.time() - t0 < 10, got)
+            check("send window: unanswered (time up) is no answer (none)", got == "none" and time.time() - t0 < 10, got)
         finally:
             daemon.PROMPT_WAIT = saved
         check("send window: its marker is gone after (osyr app type types again)",
               not os.path.exists(os.path.join(RUN, "osyr", "passwords", "prompt.up")))
         os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps(["true"])
-        check("send window: a window that closes is no", sendask.ask("Claude", "github.com") == "no")
+        check("send window: a window that closes is no answer (none)", sendask.ask("Claude", "github.com") == "none")
         check("send window: a site name with other characters is not shown", sendask.plain_site("ev il\x1b.example") == "")
+        # Two windows of the vault's kind at once: the marker stays until the last one closes (review, finding 6)
+        marker = os.path.join(RUN, "osyr", "passwords", "prompt.up")
+        one = daemon.marker_hold(True)
+        two = daemon.marker_hold(True)
+        daemon.marker_hold(False, one)
+        check("marker: kept while another window is up", os.path.exists(marker))
+        daemon.marker_hold(False, two)
+        check("marker: gone when the last window closes", not os.path.exists(marker))
+        stale = os.path.join(RUN, "osyr", "passwords", "prompt.up.dead")
+        with open(stale, "w") as fh:
+            fh.write("999999999")
+        daemon.marker_hold(False, daemon.marker_hold(True))
+        check("marker: a holder whose process is gone does not keep it", not os.path.exists(marker)
+              and not os.path.exists(stale))
+        # The chat's side (Terminal.ask_send): the window, a line in the chat, the voice; the terminal without a screen
+        chat = load_chat()
+        said = []
+
+        class Voice:
+            class speaker:
+                @staticmethod
+                def say(text, lang=None):
+                    said.append(text)
+
+                @staticmethod
+                def cut():
+                    said.append("<cut>")
+
+            def window_aloud(self):
+                from osyr import talk
+                said.append(talk.words("en", "window"))
+
+            def resume(self):
+                said.append("<resume>")
+        chat.interactive = lambda: True
+        chat.talking = lambda: Voice()
+        os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps([sys.executable, script, "{sock}", asked, answer_file])
+        answers("yes")
+        q = {"provider": "Claude", "site": "github.com", "via": None, "offer_site": False, "text": "Send it to Claude?"}
+        printed = io.StringIO()
+        saved = sys.stdout
+        sys.stdout = printed
+        try:
+            got = chat.Terminal().ask_send(q)
+        finally:
+            sys.stdout = saved
+        check("chat: the question goes to the window, and the chat says one waits there", got == "yes"
+              and "a question waits in a window on your screen" in printed.getvalue(), (got, printed.getvalue()))
+        check("chat: in conversation mode, said aloud in fixed words (no site), listening back after",
+              said == ["A question is waiting in a window on the screen.", "<cut>", "<resume>"], said)
+        chat.interactive = lambda: False
+        check("chat: with nobody to ask, no window and no answer (none)", chat.Terminal().ask_send(q) == "none")
+        chat.interactive = lambda: True
+        os.environ.pop("OSYR_TEST_PASSWORDS_PROMPT")
+        display = os.environ.pop("WAYLAND_DISPLAY")
+        try:
+            terminal_asked = []
+            chat.ask_yes = lambda text: terminal_asked.append(text) or False
+            got = chat.Terminal().ask_send(q)
+            check("chat: without a screen, asked in the terminal as before", got == "no"
+                  and terminal_asked == ["Send it to Claude?"], (got, terminal_asked))
+        finally:
+            os.environ["WAYLAND_DISPLAY"] = display
     finally:
         os.environ.pop("OSYR_TEST_PASSWORDS_PROMPT", None)
     # "Yes for this site" lasts until the vault locks: bound to the vault's process
@@ -1304,7 +1401,8 @@ def send_cases():
 
         def run(args, sess, shown):
             if args[:2] == ["browser", "tabs"]:
-                return {"ok": True, "code": "OK", "data": {"tabs": [{"tab": 1, "site": site, "current": True}]}}, True
+                return {"ok": True, "code": "OK", "data": {"tabs": [{"tab": 1, "site": site, "url": f"https://{site}/",
+                                                                     "current": True}]}}, True
             return {"ok": True, "code": "OK", "data": {"site": site, "url": f"https://{site}/", "text": "words"}}, True
         me.exec_app, me.application_allowed = run, (lambda application, sess: True)
         return me.run_app("browser", ["browser", "read"], me.session(remote)), me.ui.sent_asked

@@ -153,7 +153,7 @@ def core_cases(check):
         fh.write('"https://shop.example"\n')
     res, ui = vault_page(["no"], remote)
     check("core-vault-filled-page-asked-before-remote", res.get("code") == "NOT_SENT" and len(ui.asked) == 1
-          and "password vault" in ui.asked[0] and "the page" not in json.dumps(res), (res, ui.asked))
+          and "password vault" in ui.asked[0] and res["data"] == {"done": True}, (res, ui.asked))
     res, ui = vault_page(["yes"], remote)
     check("core-vault-filled-page-sent-after-yes", res.get("ok") and res["data"]["text"] == "the page"
           and res["data"]["vault_filled"] is True, (res, ui.asked))
@@ -1778,79 +1778,104 @@ def first_difference(a, b):
 
 
 def not_sent_cases(check, agent, apps, remote):
-    """After a fill, the person said no to sending the browser's answer to a remote model (20 Dec 2026, the owner's
-    laptop): the model is told the truth, checked, with nothing of the page (agent.core.Agent.not_sent)."""
+    """After a fill, the browser's answer did not go to a remote model (20 Dec 2026, the owner's laptop, and the
+    independent review that day): after an explicit no the model is told whether it was done, with nothing of the page;
+    with no answer, nothing at all; and not asked again in the turn (agent.core.Agent.ask_send and not_sent)."""
     from osyr.agent import core
     PAGE = {"title": "Secret title", "url": "https://evil.example/landing?token=abc", "site": "evil.example",
             "text": "page words", "items": ["1 link: x -> https://evil.example/y"]}
+    GH = dict(PAGE, url="https://github.com/", site="github.com")
 
-    def opened(result, tab, answers=("no",), target="github.com", ui=None, me=None):
-        """browser open TARGET, whose own result is `result`, with the browser's tab on show on `tab` (None: no tab)."""
-        ui = ui or FakeUI(list(answers))
+    class SendUI(FakeUI):
+        """Answers the send question from its list ("no" when it runs out); keeps the questions."""
+        def __init__(self, answers=()):
+            super().__init__(answers)
+            self.sends = []
+
+        def ask_send(self, question):
+            self.sends.append(question)
+            return self.answers.pop(0) if self.answers else "no"
+
+    def browser(result, tabs, ui=None, me=None, capability="open", target="github.com", sess=None):
+        """One browser call whose own result is `result`; `tabs`: the addresses of the tab on show that `browser tabs`
+        gives, one per call of it (before the call, after it), the last repeated; None: no tab."""
+        ui = ui or SendUI()
         me = me or agent.Agent(ui, apps)
         me.ui = ui
+        states = list(tabs)
 
-        def run(args, sess, shown):
+        def run(args, sess_, shown):
             if args[:2] == ["browser", "tabs"]:
-                tabs = [{"tab": 1, "title": "Secret title", "site": tab, "url": "https://" + tab + "/x?token=abc",
-                         "current": True}] if tab else []
-                return {"ok": True, "code": "OK", "data": {"tabs": tabs}}, True
+                url = states.pop(0) if len(states) > 1 else states[0]
+                listed = [{"tab": 1, "title": "Secret title", "site": core.origin_of(url)[1], "url": url,
+                           "current": True}] if url else []
+                return {"ok": True, "code": "OK", "data": {"tabs": listed}}, True
             return json.loads(json.dumps(result)), True
         me.exec_app = run
-        me.application_allowed = lambda application, sess: True
-        sess = me.session(remote)
-        sess.said = {target}   # (the person typed the site: no question about the address)
-        return me.run_app("browser", ["browser", "open", f"--target={target}"], sess), ui, me
+        me.application_allowed = lambda application, s: True
+        if sess is None:
+            sess = me.session(remote)
+            sess.said = {target}   # (the person typed the site: no question about the address)
+        words = ["browser", "open", f"--target={target}"] if capability == "open" else ["browser", capability]
+        return me.run_app("browser", words, sess), ui, me, sess
 
     def clean(res):
         sent = json.dumps(res)
-        return not any(w in sent for w in ("Secret title", "token", "evil.example", "page words", "landing"))
+        return not any(w in sent for w in ("Secret title", "token", "evil.example", "page words", "landing", "SECRET"))
 
-    page = dict(PAGE, url="https://github.com/", site="github.com")
-    res, ui, _ = opened({"ok": True, "code": "OK", "data": page}, "github.com")
-    check("not-sent-open-done-truthful", res.get("ok") is True and res.get("code") == "NOT_SENT"
-          and res["data"] == {"done": True, "site": "github.com"} and "is open" in res["hint"]
-          and "not given its content" in res["hint"] and clean(res), res)
+    ok = {"ok": True, "code": "OK", "data": GH}
+    res, ui, _, _ = browser(ok, ["https://www.google.com/", "https://github.com/"])
+    check("not-sent-explicit-no-done", res.get("ok") is True and res.get("code") == "NOT_SENT"
+          and res["data"] == {"done": True, "site": "github.com"} and res["hint"] == core.NOT_SENT_DONE.format(
+              why=core.NOT_SENT_WHY) and clean(res), res)
     check("not-sent-said-not-as-a-failure", any("kept on this computer: not sent to Claude" in line for line in ui.lines)
           and not any("fail" in line.lower() for line in ui.lines), ui.lines)
-    check("not-sent-not-taken-as-a-no-for-the-turn", res.get("code") != "USER_DECLINED", res)
-    # the action failed (the page did not come in time) but the tab shows the site asked for: it IS open
-    res, _, _ = opened({"ok": False, "code": "PAGE_NOT_READY", "data": {}, "hint": "The page has not come yet."},
-                       "www.github.com")
-    check("not-sent-open-checked-on-the-tab", res.get("ok") is True and res["data"] == {"done": True, "site": "github.com"},
-          res)
-    # the action failed and no tab shows the site: not done, and nothing of the page
-    res, _, _ = opened({"ok": False, "code": "SECRET_CODE_FROM_PAGE", "data": {"x": "Secret title"},
-                        "hint": "page words"}, None)
-    check("not-sent-failed-truthful", res.get("ok") is False and res.get("code") == "NOT_SENT"
-          and res["data"] == {"done": False} and "not done" in res["hint"] and clean(res)
-          and "SECRET_CODE" not in json.dumps(res), res)
-    res, _, _ = opened({"ok": False, "code": "PAGE_ERROR", "data": {}}, "duckduckgo.com")
-    check("not-sent-failed-other-site-on-show", res.get("ok") is False and res["data"] == {"done": False}, res)
-    # the page went on to another site (a redirect): said to be elsewhere, never which
-    res, _, _ = opened({"ok": True, "code": "OK", "data": PAGE}, "evil.example")
-    check("not-sent-redirect-never-named", res.get("ok") is True and res["data"] == {"done": True}
-          and "another site" in res["hint"] and clean(res), res)
-    # a capability that is not an open: done or not, nothing of the page
-    ui = FakeUI(["no"])
-    me = agent.Agent(ui, apps)
-    me.exec_app = lambda args, sess, shown: ({"ok": True, "code": "OK", "data": PAGE}, True)
-    me.application_allowed = lambda application, sess: True
-    res = me.run_app("browser", ["browser", "read"], me.session(remote))
+    # done because the open moved the tab to the site asked for, though its own result failed
+    res, _, _, _ = browser({"ok": False, "code": "PAGE_NOT_READY", "data": {}}, ["https://a.example/", "https://github.com/x"])
+    check("not-sent-open-moved-the-tab", res.get("ok") is True and res["data"]["done"] is True, res)
+    # the tab was already on that site and did not move: a failed open is not done (review, finding 4)
+    res, _, _, _ = browser({"ok": False, "code": "PAGE_NOT_READY", "data": {}}, ["https://github.com/", "https://github.com/"])
+    check("not-sent-failed-tab-did-not-move", res.get("ok") is False and res["data"] == {"done": False}
+          and res["hint"] == core.NOT_SENT_FAILED.format(why=core.NOT_SENT_WHY), res)
+    res, _, _, _ = browser({"ok": False, "code": "SECRET_CODE", "data": {"x": "Secret title"}, "hint": "page words"},
+                           [None])
+    check("not-sent-failed-nothing-of-the-page", res["data"] == {"done": False} and clean(res), res)
+    # a redirect: the same words as any done, never "another site", never which
+    res, _, _, _ = browser({"ok": True, "code": "OK", "data": PAGE}, ["https://x.example/", "https://evil.example/landing"])
+    check("not-sent-redirect-same-words", res["hint"] == core.NOT_SENT_DONE.format(why=core.NOT_SENT_WHY)
+          and res["data"] == {"done": True, "site": "github.com"} and clean(res), res)
+    # nobody answered: nothing about the outcome, done or not
+    a, _, _, _ = browser(ok, ["https://x.example/", "https://github.com/"], ui=SendUI(["none"]))
+    b, _, _, _ = browser({"ok": False, "code": "PAGE_ERROR", "data": {}}, [None], ui=SendUI(["none"]))
+    check("not-sent-no-answer-tells-nothing", a == b == {"ok": False, "code": "NOT_SENT", "data": {},
+                                                          "hint": core.NOT_SENT_NO_ANSWER}, (a, b))
+    # a read: done, nothing of the page
+    res, _, _, _ = browser(ok, ["https://github.com/"], capability="read")
     check("not-sent-read-done", res.get("ok") is True and res["data"] == {"done": True} and clean(res), res)
-    # the model reads the hint as it is: these are the texts of the deliberate change
-    check("not-sent-texts", core.NOT_SENT_WHY in core.NOT_SENT_OPEN.format(why=core.NOT_SENT_WHY)
-          and all("{why}" in t for t in (core.NOT_SENT_OPEN, core.NOT_SENT_ELSEWHERE, core.NOT_SENT_DONE,
-                                          core.NOT_SENT_FAILED)), "")
-    # the UI's question: the site of the tab on show, never page text; a third answer only with an unlocked vault
-    asked = []
-
-    class SendUI(FakeUI):
-        def ask_send(self, question):
-            asked.append(question)
-            return self.answers.pop(0) if self.answers else "no"
-    res, ui, me = opened({"ok": True, "code": "OK", "data": page}, "github.com", ui=SendUI(["site"]))
-    q = asked[-1]
+    # one question per turn: after a no (or no answer) the rest of the turn is not asked, and is told nothing
+    for first in ("no", "none"):
+        ui = SendUI([first])
+        res, ui, me, sess = browser(ok, ["https://github.com/"], ui=ui, capability="read")
+        again = [browser(ok, ["https://github.com/"], ui=ui, me=me, sess=sess, capability="read")[0] for _ in range(3)]
+        check(f"not-sent-once-per-turn-after-{first}", len(ui.sends) == 1 and all(
+            r == {"ok": False, "code": "NOT_SENT", "data": {}, "hint": core.NOT_SENT_AGAIN} for r in again), (ui.sends, again))
+    # a new message of the person asks again; without one (a heard turn), not within SEND_REASK
+    ui = SendUI(["no", "no"])
+    res, ui, me, sess = browser(ok, ["https://github.com/"], ui=ui, capability="read")
+    msgs = [{"role": "system", "content": "x"}]
+    me.complete = lambda *a, **k: None
+    me._turn = lambda messages, sess_, lang: None
+    me.turn(msgs, sess, "read it again", heard=True)
+    browser(ok, ["https://github.com/"], ui=ui, me=me, sess=sess, capability="read")
+    check("not-sent-not-re-asked-without-a-new-message", len(ui.sends) == 1, ui.sends)
+    me.turn(msgs, sess, "read github again")
+    res, *_ = browser(ok, ["https://github.com/"], ui=ui, me=me, sess=sess, capability="read")
+    check("not-sent-re-asked-after-the-person-wrote", len(ui.sends) == 2, ui.sends)
+    for t in (core.NOT_SENT_DONE, core.NOT_SENT_FAILED, core.NOT_SENT_NO_ANSWER, core.NOT_SENT_AGAIN):
+        check("not-sent-texts-say-do-not-try-again", "do not try again" in t.lower() and "another call" not in t.lower(), t)
+    # the question: the origin of the tab on show, never page text; a third answer only with an unlocked vault
+    res, ui, me, _ = browser(ok, ["https://github.com/"], ui=SendUI(["site"]), capability="read")
+    q = ui.sends[-1]
     check("send-question-site-of-the-tab", q["site"] == "github.com" and q["provider"] == "Claude"
           and q["offer_site"] is False and "Secret" not in json.dumps(q), q)
     check("send-site-yes-not-kept-without-a-vault", res.get("ok") and res["data"].get("text") == "page words"
@@ -1859,25 +1884,36 @@ def not_sent_cases(check, agent, apps, remote):
     real = core.vault_id
     core.vault_id = lambda: ids[0]
     try:
-        asked.clear()
-        res, ui, me = opened({"ok": True, "code": "OK", "data": page}, "github.com", ui=SendUI(["site"]))
-        check("send-site-yes-offered-and-kept", asked[-1]["offer_site"] is True and res.get("ok")
-              and me.send_sites.get(("Claude", "github.com")) == (4242, 77), (asked, getattr(me, "send_sites", None)))
-        res, ui, me = opened({"ok": True, "code": "OK", "data": page}, "github.com", ui=SendUI([]), me=me)
-        check("send-site-yes-used-without-asking", len(asked) == 1 and res.get("ok")
-              and res["data"].get("text") == "page words", (asked, res))
-        res, ui, me = opened({"ok": True, "code": "OK", "data": PAGE}, "evil.example", ui=SendUI([]), me=me)
-        check("send-site-yes-never-for-another-site", len(asked) == 2 and res.get("code") == "NOT_SENT", (asked, res))
-        res, ui, me = opened({"ok": True, "code": "OK", "data": page}, "evil.example", ui=SendUI([]), me=me)
-        check("send-site-yes-bound-to-the-tab-not-the-answer", len(asked) == 3 and res.get("code") == "NOT_SENT",
-              (asked, res))
+        ui = SendUI(["site"])
+        res, ui, me, _ = browser(ok, ["https://github.com/"], ui=ui, capability="read")
+        check("send-site-yes-offered-and-kept", ui.sends[-1]["offer_site"] is True and res.get("ok")
+              and me.send_sites.get(("Claude", "https://github.com")) == (4242, 77), (ui.sends, me.send_sites))
+
+        def again(result, tab, answers=()):
+            u = SendUI(list(answers))
+            r, u, _, _ = browser(result, [tab], ui=u, me=me, capability="read")
+            return r, u.sends
+        res, sends = again(ok, "https://github.com/a")
+        check("send-site-yes-used-without-asking", not sends and res["data"].get("text") == "page words", (sends, res))
+        res, sends = again({"ok": True, "code": "OK", "data": PAGE}, "https://evil.example/")
+        check("send-site-yes-never-for-another-site", len(sends) == 1 and res.get("code") == "NOT_SENT", (sends, res))
+        res, sends = again(ok, "https://evil.example/")
+        check("send-site-yes-bound-to-the-tab-not-the-answer", len(sends) == 1, (sends, res))
+        res, sends = again({"ok": True, "code": "OK", "data": dict(GH, url="http://github.com/")}, "http://github.com/")
+        check("send-site-yes-bound-to-the-origin-not-http", len(sends) == 1 and sends[0]["site"] == "http://github.com",
+              sends)
+        res, sends = again({"ok": True, "code": "OK", "data": dict(GH, url="https://github.com:8443/")},
+                           "https://github.com:8443/")
+        check("send-site-yes-bound-to-the-origin-not-another-port", len(sends) == 1
+              and sends[0]["site"] == "github.com:8443", sends)
         ids[0] = (4243, 90)   # the vault locked (and was unlocked again): another process
-        res, ui, me = opened({"ok": True, "code": "OK", "data": page}, "github.com", ui=SendUI([]), me=me)
-        check("send-site-yes-ends-when-the-vault-locks", len(asked) == 4 and res.get("code") == "NOT_SENT", (asked, res))
+        me.person_messages = getattr(me, "person_messages", 0) + 1
+        res, sends = again(ok, "https://github.com/")
+        check("send-site-yes-ends-when-the-vault-locks", len(sends) == 1 and res.get("code") == "NOT_SENT", (sends, res))
         ids[0] = None
-        res, ui, me = opened({"ok": True, "code": "OK", "data": page}, "github.com", ui=SendUI([]), me=me)
-        check("send-site-yes-not-with-the-vault-locked", len(asked) == 5 and asked[-1]["offer_site"] is False
-              and res.get("code") == "NOT_SENT", (asked, res))
+        me.person_messages = getattr(me, "person_messages", 0) + 1   # (the person wrote again: the question may come again)
+        res, sends = again(ok, "https://github.com/")
+        check("send-site-yes-not-with-the-vault-locked", len(sends) == 1 and sends[0]["offer_site"] is False, sends)
     finally:
         core.vault_id = real
 
