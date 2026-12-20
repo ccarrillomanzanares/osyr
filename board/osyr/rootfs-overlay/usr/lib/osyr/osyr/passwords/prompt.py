@@ -1,5 +1,6 @@
 """The vault's window: where the person confirms an autofill with a key (docs/PASSWORDS-PLAN.md, section 2), or
-chooses whether to send a personal certificate to a site that asks for one (section 6).
+chooses whether to send a personal certificate to a site that asks for one (section 6), or, after a fill, whether
+the chat sends what the browser answered to a remote model (sendask.py; there a key counts only pressed alone).
 
 The vault (daemon.py) starts it in a terminal window of its own (foot, app id falken-passwords: sway floats it, a
 web page cannot draw over another window, and `osyr app type` never types into a falken- window nor while this
@@ -70,9 +71,33 @@ def show_certificate(question):
     sys.stdout.flush()
 
 
+def show_send(question):
+    """The chat's question after a fill of the vault (sendask.py): whether what the browser answered goes to the remote
+    model. Default: no (Esc, the window closed, 60 seconds). Keys count only pressed alone (wait_alone)."""
+    site = "".join(c for c in str(question.get("site") or "").lower() if c in HOST_SAFE)
+    provider = plain(question.get("provider"), 60) or "the remote model"
+    via = plain(question.get("via"), 30)
+    what = f"the page on  {site}" if site else "what the browser answered"
+    lines = ["", "  OSYR — the assistant asks", "",
+             f"  Send {what}" + (f"  (through {via})" if via else ""), f"  to  {provider}  (on the internet)?", "",
+             "  The password vault filled a password in this session: the page's text, title and links",
+             "  could show it. If you say no, the assistant is told only whether it was done.", ""]
+    keys = {c.get("user"): c.get("key") for c in question.get("choices") or []}
+    if keys.get("yes"):
+        lines.append(f"    press  {keys['yes']}   to send it, this time")
+    if keys.get("site"):
+        lines.append(f"    press  {keys['site']}   to send pages of {site} until the vault locks")
+    lines += ["    Esc    not to send it", "",
+              "  Press one key alone: typing does not answer. The assistant cannot press these keys.", ""]
+    sys.stdout.write("\x1b[2J\x1b[H" + "\n".join(lines))
+    sys.stdout.flush()
+
+
 def show(question):
     if question.get("action") == "certificate":
         return show_certificate(question)
+    if question.get("action") == "send":
+        return show_send(question)
     site = plain(question.get("site"))
     lines = ["", "  OSYR passwords", "", f"  Fill your sign-in on  {site}", ""]
     for c in question.get("choices") or []:
@@ -103,6 +128,46 @@ def wait_key(keys, fd=0):
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
+ALONE = 0.6   # seconds with no other key, before and after, for a key to count in wait_alone
+
+
+def wait_alone(keys, fd=0):
+    """The letter pressed alone (one of keys), or None for Esc, Ctrl+C, Ctrl+D or the end of input. Keys come in
+    bursts: a burst ends after ALONE seconds with no key. A burst of one letter is an answer; anything longer is typing
+    (a sentence meant for the chat, which this window took when it came up) and answers nothing, nor does a burst that
+    began in the first half second. An arrow or a function key (an escape sequence) is not an Esc."""
+    import select
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setraw(fd)
+        termios.tcflush(fd, termios.TCIFLUSH)
+        start = time.monotonic()
+        told = False
+        while True:
+            burst = os.read(fd, 1)
+            if not burst:
+                return None
+            began = time.monotonic()
+            while select.select([fd], [], [], ALONE)[0]:
+                more = os.read(fd, 64)
+                if not more:
+                    return None
+                burst += more
+            if burst in (b"\x1b", b"\x03", b"\x04"):
+                return None
+            if began - start < SETTLE:
+                continue
+            k = burst.decode("ascii", "replace").upper()
+            if len(burst) == 1 and k in keys:
+                return k
+            if len(burst) > 1 and not told:
+                told = True
+                sys.stdout.write("\r\n  (typing does not answer here: press one key alone)\r\n")
+                sys.stdout.flush()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
 TOKEN_ENV = "OSYR_VAULT_PROMPT_TOKEN"   # (daemon.PROMPT_TOKEN_ENV: the token comes in the environment, not argv)
 
 
@@ -120,7 +185,7 @@ def main(argv):
         question = json.loads(f.readline(65536).decode("utf-8"))
         show(question)
         keys = {str(c["key"]) for c in question.get("choices") or []}
-        key = wait_key(keys)
+        key = wait_alone(keys) if question.get("action") == "send" else wait_key(keys)
         f.write(json.dumps({"key": key}).encode() + b"\n")
         f.flush()
     except (OSError, ValueError, KeyError, termios.error):

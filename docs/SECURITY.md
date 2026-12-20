@@ -1620,6 +1620,30 @@ a one-time code or a card number:
   `osyr passwords forget-fills`), every result of the browser is marked (also an application's that reached
   the browser, such as News), and a remote provider gets one only
   after the person says yes, each time. A local model can still read a password the site writes back encoded.
+- **Where and how that yes is asked** (20 Dec 2026, `passwords/sendask.py`). In the vault's own kind of window
+  (`falken-passwords`: sway floats it on the workspace on show and gives it the keyboard; `osyr app type` types
+  nothing while its marker is up), started by the chat, never in the chat's terminal, where the person did not see
+  it once the browser had taken the screen, and their next sentence answered it. Only that window answers (a one-shot
+  socket in `$XDG_RUNTIME_DIR/osyr/passwords`, which the box does not see; the process must descend from the window
+  the chat started and give its token). It names the site and the provider; a random letter is "yes, this time",
+  another "yes for this site until the vault locks", Esc is no. A key counts only pressed alone (no other key 0.6 s
+  before or after), never in the first half second: typing answers nothing. Closed, failed or unanswered for 60 s:
+  no. Without a screen, the terminal asks as before. The assistant cannot answer it: the chat waits for the answer
+  before running anything else of the model's, and a typing tool in a shell line (wtype, ydotool...) asks the person
+  first (shellguard's TYPING_REASON); what remains is the Wayland limit below (a program in the box reaches the
+  session's socket).
+- **Yes for this site.** Offered only when the answer is one page (open, read, find, follow, back, forward, reload,
+  press) of the tab on show and the vault is unlocked. Bound to the provider and to the site of the tab on show as
+  the browser application keeps it (`browser tabs`, its host only), and the result must be of that site: never words
+  of the page. It ends when the vault locks: the chat keeps it with the identity of the vault's process (its pid and
+  start time while it holds `vault.pid`'s lock), and that process ends at the lock.
+- **What the model gets after a no** (`NOT_SENT`, a deliberate change of a text the model reads, approved by the
+  owner on 20 Dec 2026; the sealed browser test does not compare it: it covers the tools, the help and the browser's
+  own answers, not the chat's). The chat checks whether the action happened (its result said OK, or, for an open,
+  the tab on show is on the site asked for) and says so, with nothing of the page: `{"done": true|false}` and, only
+  for an open whose tab shows the site asked for, that site, taken from the model's own address through the
+  browser's preview (a redirect's target is never named: "another site than the one asked for"). The page's code,
+  hint, title, address and text are dropped; a failure's code too (a page's extension can choose it).
 - Export is encrypted (KeePass or age) unless the person asks for plain text and confirms.
 - A test sends five test secrets through every path, then searches every log a problem report collects, and a
   real report bundle, for them.

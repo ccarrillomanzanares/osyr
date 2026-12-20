@@ -1018,7 +1018,8 @@ def fill_cases():
           all(isinstance(r.get("data"), dict) and r["data"].get("vault_filled") is True for r, _ in got), got)
     got = browser_results([["browser", "read"]], local=False, answers=["no"])
     (r, asked), = got
-    check("... and a remote model gets one only after the person's yes", r.get("code") == "USER_DECLINED"
+    check("... and a remote model gets one only after the person's yes", r.get("code") == "NOT_SENT"
+          and "the page" not in json.dumps(r).lower().replace("the page is open", "")
           and len(asked) == 1 and "password vault" in asked[0], got)
     got = browser_results([["browser", "tabs"]], local=False, answers=["yes"])
     check("... sent after a yes", got[0][0].get("ok") and got[0][0]["data"].get("vault_filled"), got)
@@ -1032,7 +1033,7 @@ def fill_cases():
     check("news.open after a fill: its result (with the page) is marked vault_filled",
           isinstance(got[0][0].get("data"), dict) and got[0][0]["data"].get("vault_filled") is True, got)
     got = browser_results([["news", "open", "--number=1"]], local=False, answers=["no"])
-    check("... and a remote model is asked first", got[0][0].get("code") == "USER_DECLINED"
+    check("... and a remote model is asked first", got[0][0].get("code") == "NOT_SENT"
           and any("password vault" in q for q in got[0][1]), got)
     got = browser_results([["notes", "list"]], local=False, answers=["yes"])
     check("an application that does not reach the browser is not marked", "vault_filled" not in json.dumps(got)
@@ -1179,11 +1180,153 @@ def leak_cases():
                     check(f"no test secret in the report's {m.name}", not hits, hits)
 
 
+SEND_PROMPT_FAKE = r'''
+import json, os, socket, sys, time
+path, record, answer = sys.argv[1], sys.argv[2], sys.argv[3]
+token = os.environ["OSYR_VAULT_PROMPT_TOKEN"]
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.connect(path)
+f = s.makefile("rwb")
+f.write(json.dumps({"token": token}).encode() + b"\n"); f.flush()
+q = json.loads(f.readline())
+with open(record, "a") as fh:
+    fh.write(json.dumps(q) + "\n")
+answer = open(answer).read().strip()
+if answer == "wait":
+    time.sleep(30)
+keys = {c["user"]: c["key"] for c in q["choices"]}
+key = keys.get(answer) if answer in keys else None if answer == "esc" else answer
+f.write(json.dumps({"key": key}).encode() + b"\n"); f.flush()
+'''
+
+
+def send_cases():
+    """After a fill, the chat's question "send what the browser answered to <provider>?" in a window of its own
+    (passwords/sendask.py, prompt.show_send and wait_alone; 20 Dec 2026)."""
+    import pty
+    import termios
+    import threading
+    from osyr.passwords import prompt, sendask
+    from osyr import agent
+    from osyr.agent import core
+    # The window's keys: one key pressed alone answers; typing (a sentence meant for the chat) never does
+    def keys_in(writes, keys=("C", "D"), wait=6):
+        master, slave = pty.openpty()
+        got = {}
+        def waiting():
+            try:
+                got["k"] = prompt.wait_alone(set(keys), slave)
+            except (OSError, termios.error):   # (the test closed the terminal: still waiting until then)
+                pass
+        t = threading.Thread(target=waiting, daemon=True)
+        t.start()
+        time.sleep(prompt.SETTLE + 0.2)
+        for chunk, pause in writes:
+            os.write(master, chunk)
+            time.sleep(pause)
+        t.join(wait)
+        os.close(master)
+        t.join(3)
+        os.close(slave)
+        return got.get("k", "still waiting")
+    check("send window: a letter pressed alone answers", keys_in([(b"c", 1.0)]) == "C")
+    check("send window: Esc answers no", keys_in([(b"\x1b", 1.0)]) is None)
+    got = keys_in([(b"abre github\r", 0.1), (b"c", 0.1), (b"ok\r", 1.0)], wait=2)
+    check("send window: a typed sentence (even one with an answer's letter in it) answers nothing", got == "still waiting", got)
+    got = keys_in([(b"cd", 1.0), (b"d", 1.0)])
+    check("send window: after typing, a key alone still answers", got == "D", got)
+    got = keys_in([(b"\x1b[A", 1.0), (b"c", 1.0)])
+    check("send window: an arrow key is not an Esc", got == "C", got)
+    # The question in the window: the site and the provider, a letter for each answer, nothing of the page
+    script = os.path.join(TMP, "send_prompt_fake.py")
+    with open(script, "w") as fh:
+        fh.write(SEND_PROMPT_FAKE)
+    asked, answer_file = os.path.join(TMP, "send.jsonl"), os.path.join(TMP, "send-answer")
+    os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps([sys.executable, script, "{sock}", asked, answer_file])
+
+    def answers(a):
+        with open(answer_file, "w") as fh:
+            fh.write(a)
+    try:
+        answers("yes")
+        check("send window: yes", sendask.ask("Claude", "github.com", None, True) == "yes")
+        q = [json.loads(line) for line in open(asked)][-1]
+        check("send window: told the action, the site, the provider and the letters only",
+              q["action"] == "send" and q["site"] == "github.com" and q["provider"] == "Claude"
+              and [c["user"] for c in q["choices"]] == ["yes", "site"]
+              and all(len(c["key"]) == 1 and c["key"] in daemon.KEYS for c in q["choices"]), q)
+        answers("site")
+        check("send window: yes for this site", sendask.ask("Claude", "github.com", None, True) == "site")
+        answers("site")
+        check("send window: no third answer unless offered", sendask.ask("Claude", "github.com", None, False) == "no")
+        q = [json.loads(line) for line in open(asked)][-1]
+        check("... nor shown", [c["user"] for c in q["choices"]] == ["yes"], q)
+        answers("esc")
+        check("send window: Esc is no", sendask.ask("Claude", "github.com") == "no")
+        answers("Y")
+        check("send window: a key not shown is no", sendask.ask("Claude", "github.com") == "no")
+        answers("wait")
+        saved, daemon.PROMPT_WAIT = daemon.PROMPT_WAIT, 2
+        try:
+            t0 = time.time()
+            got = sendask.ask("Claude", "github.com")
+            check("send window: unanswered (time up) is no", got == "no" and time.time() - t0 < 10, got)
+        finally:
+            daemon.PROMPT_WAIT = saved
+        check("send window: its marker is gone after (osyr app type types again)",
+              not os.path.exists(os.path.join(RUN, "osyr", "passwords", "prompt.up")))
+        os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps(["true"])
+        check("send window: a window that closes is no", sendask.ask("Claude", "github.com") == "no")
+        check("send window: a site name with other characters is not shown", sendask.plain_site("ev il\x1b.example") == "")
+    finally:
+        os.environ.pop("OSYR_TEST_PASSWORDS_PROMPT", None)
+    # "Yes for this site" lasts until the vault locks: bound to the vault's process
+    check("vault locked: no identity", sendask.vault_id() is None, sendask.vault_id())
+    unlock_here()
+    vid = sendask.vault_id()
+    check("vault unlocked: its process's identity", vid and vid[0] == daemon_pid(), (vid, daemon_pid()))
+
+    class SendUI(AnsweringUI):
+        def __init__(self, answers=()):
+            super().__init__(answers)
+            self.sent_asked = []
+
+        def ask_send(self, question):
+            self.sent_asked.append(question)
+            return self.answers.pop(0) if self.answers else "no"
+    remote = {"local": False, "name": "Claude", "url": "https://api.example/v1"}
+    with open(os.path.join(RUN, "osyr", "passwords", "filled"), "a") as fh:
+        fh.write('"https://shop.example"\n')
+    me = agent.Agent(SendUI(), agent.Applications("each"))
+
+    def read_on(site, answers_):
+        me.ui = SendUI(answers_)
+
+        def run(args, sess, shown):
+            if args[:2] == ["browser", "tabs"]:
+                return {"ok": True, "code": "OK", "data": {"tabs": [{"tab": 1, "site": site, "current": True}]}}, True
+            return {"ok": True, "code": "OK", "data": {"site": site, "url": f"https://{site}/", "text": "words"}}, True
+        me.exec_app, me.application_allowed = run, (lambda application, sess: True)
+        return me.run_app("browser", ["browser", "read"], me.session(remote)), me.ui.sent_asked
+    res, q = read_on("github.com", ["site"])
+    check("per-site yes: offered with the vault unlocked, and sent", q and q[0]["offer_site"] is True and res.get("ok")
+          and res["data"].get("text") == "words", (res, q))
+    res, q = read_on("github.com", [])
+    check("per-site yes: the next page of that site goes without asking", not q and res["data"].get("text") == "words",
+          (res, q))
+    ask({"op": "lock"})
+    wait_locked()
+    res, q = read_on("github.com", [])
+    check("per-site yes: ends when the vault locks (asked again, and no is not sent)", len(q) == 1
+          and q[0]["offer_site"] is False and res.get("code") == "NOT_SENT", (res, q))
+    os.unlink(os.path.join(RUN, "osyr", "passwords", "filled"))
+
+
 def main():
     try:
         for cases in (primitive_cases, age_cases, vault_cases, daemon_cases, command_cases, chat_cases,
                       clipboard_cases, session_cases, screen_cases, link_cases, extension_cases, fill_cases,
-                      leak_cases):
+                      send_cases, leak_cases):
             try:
                 cases()
             except Exception as e:  # noqa: BLE001

@@ -459,7 +459,8 @@ def prompt_command(sock, size="72x14"):
 def ask_person(question, cancelled=lambda: False, said=None):
     """Shows the question in the vault's own window and waits for the person's key.
     question: {"action": "fill", "site": ..., "choices": [user, ...]}, or {"action": "certificate", "site",
-    "page", "choices": [label, ...], "expired": [label, ...]}. Returns the index chosen, or None: also when
+    "page", "choices": [label, ...], "expired": [label, ...]}, or {"action": "send", "site", "provider", "via",
+    "choices": ["yes"] or ["yes", "site"]} (the chat's question after a fill: sendask.py). Returns the index chosen, or None: also when
     cancelled() turns true meanwhile (the vault locked), and then the window is closed."""
     d = runtime()
     token = secrets.token_hex(16)
@@ -484,7 +485,7 @@ def ask_person(question, cancelled=lambda: False, said=None):
         with open(marker, "w") as fh:
             fh.write(str(os.getpid()))
         try:
-            size = "104x22" if question["action"] == "certificate" else "72x14"
+            size = {"certificate": "104x22", "send": "84x18"}.get(question["action"], "72x14")
             proc = subprocess.Popen(prompt_command(path, size), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     env=dict(os.environ, **{PROMPT_TOKEN_ENV: token}),
                                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
@@ -515,7 +516,7 @@ def ask_person(question, cancelled=lambda: False, said=None):
                         continue
                     shown = {"action": question["action"], "site": question["site"],
                              "choices": [{"user": u, "key": k} for u, k in zip(question["choices"], letters)]}
-                    for extra in ("page", "expired"):
+                    for extra in ("page", "expired", "provider", "via"):
                         if extra in question:
                             shown[extra] = question[extra]
                     f.write(json.dumps(shown).encode("utf-8") + b"\n")

@@ -1092,6 +1092,21 @@ class Terminal(agent.UI):
     def ask_yes(self, question):
         return ask_yes(question)
 
+    def ask_send(self, question):
+        """After a fill of the vault (agent.UI.ask_send): asked in a window of its own, on the workspace on show, not
+        in this terminal (20 Dec 2026: the browser had just taken the screen; the person never saw the question here,
+        and the next sentence they typed answered it "no"). Without a screen, here, as before."""
+        from osyr.passwords import sendask
+        if sendask.can_show():
+            print(f"{DIM}[a question waits in a window on your screen: send what the browser answered to "
+                  f"{question['provider']}?]{RESET}", flush=True)
+            try:
+                return sendask.ask(question["provider"], question.get("site"), question.get("via"),
+                                   question.get("offer_site"))
+            except sendask.NoWindow:
+                print(f"{DIM}[the window did not open: asked here]{RESET}")
+        return "yes" if ask_yes(question["text"]) else "no"
+
     def interactive(self):
         return interactive()
 

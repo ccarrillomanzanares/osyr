@@ -152,6 +152,12 @@ class UI:
                 given, and the UI keeps the rule itself (osyr.shell.add(always)) before answering it.
     ask_yes(question) -> bool
                 a question that has no "always" (deleting, sending, what came from outside)
+    ask_send(question) -> "yes", "site" or "no"
+                after a fill of the password vault: send what the browser answered to the remote model?
+                question: {"provider", "site" (or None), "via" (another application, or None), "offer_site"
+                (a third answer, yes for this site until the vault locks, may be offered), "text"}. The default
+                asks question["text"] with ask_yes; the laptop's chat asks in a window of its own
+                (passwords/sendask.py)
     interactive() -> bool
                 is someone there to ask now? (a question that can wait is not asked otherwise)
     event(kind, **data)
@@ -196,6 +202,9 @@ class UI:
 
     def ask_yes(self, question):
         return False
+
+    def ask_send(self, question):
+        return "yes" if self.ask_yes(question["text"]) else "no"
 
     def interactive(self):
         return False
