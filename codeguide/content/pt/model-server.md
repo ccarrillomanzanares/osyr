@@ -3,7 +3,7 @@ id: model-server
 title: O servidor do modelo local e a sua guarda
 short: Servidor do modelo e guarda
 summary: Como o llama-server corre o modelo local numa conta própria, porque todos os programas chegam a ele através do osyr-llama-guard e como os modelos são escolhidos, descarregados e medidos.
-commit: 1bdfbf54
+commit: df91a8c5
 ---
 
 ## Porque existe esta peça {#why}
@@ -82,7 +82,7 @@ As definições da unidade tornam o servidor pequeno e cego:
 - `DevicePolicy=closed` com `DeviceAllow=char-drm rw`: nenhum dispositivo exceto os nós de renderização das placas
   gráficas, caso `GPU=on`.
 - `Nice=5` e `OOMScoreAdjust=500`: o agente e o ambiente de trabalho vêm primeiro, e se a memória acaba o kernel pára o
-  modelo, não os seus ficheiros. O serviço reinicia sozinho (`Restart=on-failure`).
+  modelo, não os seus ficheiros. O serviço reinicia sozinho (`Restart=on-failure`). Não é iniciado ao ligar (ver «O modelo do agente sob demanda»).
 
 ## A guarda: osyr-llama-guard {#guard}
 
@@ -139,6 +139,20 @@ Como os clientes chegam a ela: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osy
 URL `http://llama.osyr-guard`, um nome que nunca resolve. Um pequeno tratador do urllib (`GuardHandler`) envia qualquer
 pedido para esse nome ao socket unix da guarda em vez da rede, por isso o código que constrói pedidos HTTP normais não
 precisou de mudar. `urlopen(..., kind="chat")` acrescenta o cabeçalho da ranhura.
+
+## O modelo do agente sob demanda {#on-demand}
+
+O llama-server do agente **não é iniciado ao ligar**, e não tem um temporizador de inatividade próprio (o «para após 10 min de inatividade» de `llama.conf` fala do servidor de visão). Com um fornecedor externo escolhido, manteria carregado à toa um modelo de 2 GB. Três peças pequenas carregam-no quando algo precisa dele e soltam-no depois.
+
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-llama-wake}} é um programa que só faz isto: responde a cada ligação com uma linha, `ready`, quando o llama-server responde a `/health`, e depois mantém a ligação. Funciona enquanto houver alguma ligação aberta e termina 600 segundos depois de a última se fechar (`Waker.idle`). Quem mantém a ligação e envia `R` antes de fechar diz que terminou, e se era o último, o programa termina logo.
+- {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} escuta em `/run/osyr-llama-guard/wake.sock`. O seu serviço (`osyr-llama-wake.service`) tem `Wants=osyr-llama.service`, enquanto `osyr-llama.service` tem `StopWhenUnneeded=yes` e nenhuma secção `[Install]`: o modelo funciona exatamente enquanto funciona o programa de despertar.
+- Quem se liga: a guarda (`--wake`, `wake_model`), uma vez por cada pedido que precisa do modelo, mantendo a ligação até o fim da resposta; e, com o modelo local como fornecedor escolhido, o chat (`hold_model` em `osyr-chat`) e a barra de estado (`model_hold` em `osyr-status`) através de `llamaclient.hold()`. A barra larga a ligação quando o fornecedor passa a ser externo, e o modelo para.
+
+O que não o desperta: `GET /slots` e `GET /health` com o cabeçalho `X-OSYR-Poll` (`urlopen(..., poll=True)`, usado pela barra). Recebem 502 enquanto o modelo não está a funcionar e nunca mantêm uma ligação ao programa de despertar, por isso um programa que só olha para o modelo não o pode manter carregado. Uma tarefa que tem de ficar neste computador (ler um ecrã com o modelo local, `osyr ai advise`) simplesmente chama-o: a guarda desperta-o e 10 minutos depois da última utilização desaparece. `osyr ai local use` e o perfil de bateria só reiniciam o modelo se estiver a funcionar (`try-restart`; `power.llama_busy` devolve `None`), por isso um modelo parado não é iniciado por causa de uma alteração; lê as novas definições quando for carregado outra vez.
+
+:::why
+Os servidores de visão e de embeddings já paravam sozinhos, com a sua guarda à espera de inatividade. O modelo do agente não podia, porque a barra e o chat o consultam a toda a hora e a sua guarda está sempre lá. Separar «alguém o está a usar» (uma ligação mantida) de «alguém só o está a olhar» (uma sondagem) é o que lhe permite parar.
+:::
 
 ## Os servidores de visão e de embeddings {#others}
 

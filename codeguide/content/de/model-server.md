@@ -3,7 +3,7 @@ id: model-server
 title: Der lokale Modell-Server und sein Wächter
 short: Modell-Server & Wächter
 summary: Wie llama-server das lokale Modell unter einem eigenen Konto ausführt, warum jedes Programm es über osyr-llama-guard erreicht und wie Modelle gewählt, heruntergeladen und gemessen werden.
-commit: 76d6fee2
+commit: df91a8c5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -40,7 +40,7 @@ Die Einstellungen der Unit machen den Server klein und blind:
 - `RestrictAddressFamilies=AF_UNIX` und `IPAddressDeny=any`: Der Server hat überhaupt kein Netzwerk.
 - `ProtectSystem=strict` und `ProtectHome=tmpfs`: Das System ist schreibgeschützt und `/home` versteckt. Nur `/home/.osyr/models` (heruntergeladene Modelle) wird gezeigt, schreibgeschützt (`BindReadOnlyPaths`).
 - `DevicePolicy=closed` mit `DeviceAllow=char-drm rw`: keine Geräte außer den Render-Knoten der Grafikkarten, falls `GPU=on`.
-- `Nice=5` und `OOMScoreAdjust=500`: Der Agent und der Desktop kommen zuerst, und wenn der Speicher ausgeht, stoppt der Kernel das Modell, nicht die eigenen Dateien. Der Dienst startet von selbst neu (`Restart=on-failure`).
+- `Nice=5` und `OOMScoreAdjust=500`: Der Agent und der Desktop kommen zuerst, und wenn der Speicher ausgeht, stoppt der Kernel das Modell, nicht die eigenen Dateien. Der Dienst startet von selbst neu (`Restart=on-failure`). Es wird beim Start nicht gestartet (siehe „Das Modell des Agenten auf Abruf“).
 
 ## Der Wächter: osyr-llama-guard {#guard}
 
@@ -64,6 +64,20 @@ Den Wächter gibt es, weil die Schwachstelle nicht das Modell ist, sondern der W
 :::
 
 Wie die Clients ihn erreichen: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/llamaclient.py}} gibt Programmen die URL `http://llama.osyr-guard`, einen Namen, der nie aufgelöst wird. Ein kleiner urllib-Handler (`GuardHandler`) schickt jede Anfrage an diesen Namen stattdessen an den Unix-Socket des Wächters statt ins Netzwerk, sodass Code, der gewöhnliche HTTP-Anfragen baut, nicht geändert werden musste. `urlopen(..., kind="chat")` fügt den Slot-Header hinzu.
+
+## Das Modell des Agenten auf Abruf {#on-demand}
+
+Der llama-server des Agenten wird **beim Start nicht gestartet**, und er hat keinen eigenen Leerlauf-Timer (das „hält nach 10 Min Leerlauf an“ in `llama.conf` bezieht sich auf den Vision-Server). Mit einem externen Anbieter würde er sonst ein 2-GB-Modell umsonst geladen halten. Drei kleine Teile laden es, wenn etwas es braucht, und lassen es danach wieder los.
+
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-llama-wake}} ist ein Programm, das nur dies tut: Es beantwortet jede Verbindung mit einer Zeile, `ready`, sobald llama-server auf `/health` antwortet, und behält die Verbindung dann. Es läuft, solange eine Verbindung offen ist, und endet 600 Sekunden nach dem Schließen der letzten (`Waker.idle`). Wer die Verbindung hält und vor dem Schließen `R` sendet, sagt, dass er fertig ist; war er der Letzte, endet das Programm sofort.
+- {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} lauscht auf `/run/osyr-llama-guard/wake.sock`. Sein Dienst (`osyr-llama-wake.service`) hat `Wants=osyr-llama.service`, während `osyr-llama.service` `StopWhenUnneeded=yes` und keinen `[Install]`-Abschnitt hat: Das Modell läuft genau so lange wie das Wake-Programm.
+- Wer sich verbindet: der Wächter (`--wake`, `wake_model`), einmal je Anfrage, die das Modell braucht, und er hält die Verbindung, bis die Antwort zu Ende ist; und, wenn das lokale Modell der gewählte Anbieter ist, der Chat (`hold_model` in `osyr-chat`) und die Statusleiste (`model_hold` in `osyr-status`) über `llamaclient.hold()`. Die Leiste lässt los, wenn der Anbieter auf einen externen gewechselt wird; dann hält das Modell an.
+
+Was es nicht weckt: `GET /slots` und `GET /health` mit dem Header `X-OSYR-Poll` (`urlopen(..., poll=True)`, von der Leiste benutzt). Sie werden mit 502 beantwortet, solange das Modell nicht läuft, und halten nie eine Verbindung zum Wake-Programm; ein Programm, das das Modell nur ansieht, kann es also nicht geladen halten. Eine Aufgabe, die auf diesem Computer bleiben muss (einen Bildschirm mit dem lokalen Modell lesen, `osyr ai advise`), ruft es einfach auf: Der Wächter weckt es, und 10 Minuten nach der letzten Benutzung ist es weg. `osyr ai local use` und das Akkuprofil starten das Modell nur neu, wenn es läuft (`try-restart`; `power.llama_busy` gibt `None` zurück); ein angehaltenes Modell wird also nicht für eine Änderung gestartet und liest die neuen Einstellungen beim nächsten Laden.
+
+:::why
+Die Vision- und Embedding-Server hielten schon von selbst an, mit ihrem Wächter, der auf Leerlauf wartet. Das Modell des Agenten konnte das nicht, weil Leiste und Chat es ständig abfragen und sein Wächter immer da ist. Das Trennen von „jemand benutzt es“ (eine gehaltene Verbindung) und „jemand schaut nur nach“ (eine Abfrage) ist es, was das Anhalten möglich macht.
+:::
 
 ## Die Vision- und Embedding-Server {#others}
 
