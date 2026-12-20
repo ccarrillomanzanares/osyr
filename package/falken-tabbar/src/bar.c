@@ -207,43 +207,6 @@ static void draw_text(cairo_t *cr, const char *font, int bold, const char *text,
 
 /* --- What each tab shows ---------------------------------------------------------------------------------------- */
 
-static void tab_label(const struct tab_view *v, int on_show, char *out, size_t n)
-{
-	const struct tb_title *t = &v->title;
-	const char *popup = v->addr.valid && v->addr.popup ? "Popup \xc2\xb7 " : "";
-	const char *dot = t->page[0] ? " \xc2\xb7 " : "";
-	switch (t->kind) {
-	case TB_SITE_UNKNOWN:
-		snprintf(out, n, "%s%s", popup, t->page[0] ? t->page : "(no title)");
-		break;
-	case TB_SITE_NONE:
-		snprintf(out, n, "%s%s%s%s", popup, on_show || !t->page[0] ? "no site" : "", on_show ? dot : "",
-			 t->page);
-		break;
-	case TB_SITE_BLANK_POPUP:
-		snprintf(out, n, "Popup \xc2\xb7 blank page of %s", t->site[0] ? t->site : "no site");
-		break;
-	default:
-		if (on_show || !t->page[0])
-			snprintf(out, n, "%s%s%s%s%s", popup, t->site, t->kind == TB_SITE_INSECURE ? " (not secure)" : "",
-				 dot, t->page);
-		else
-			snprintf(out, n, "%s%s", popup, t->page);
-	}
-}
-
-static void address_text(const struct tab_view *v, char *out, size_t n)
-{
-	const struct tb_address *a = &v->addr;
-	if (!a->valid) { /* (no file of cog's: the site of the title only) */
-		snprintf(out, n, "%s%s", v->title.site[0] ? v->title.site : "the address is not known",
-			 v->title.kind == TB_SITE_INSECURE ? " (not secure)" : "");
-		return;
-	}
-	snprintf(out, n, "%s%s%s", a->popup ? "Popup window \xc2\xb7 " : "", a->insecure ? "Not secure \xc2\xb7 " : "",
-		 a->line[0] ? a->line : "no address yet");
-}
-
 static void read_views(struct bar *b)
 {
 	char name[16], buf[TB_FILE_MAX + 2];
@@ -316,7 +279,7 @@ static void render(struct bar *b)
 		cairo_fill(cr);
 		letter[0] = v->title.kind == TB_SITE_UNKNOWN || v->title.kind == TB_SITE_NONE ? '?' : tb_tile_letter(site);
 		draw_text(cr, b->look.font, 1, letter, x + 4, ty, TILE, TILE, 0xffffffff, 1);
-		tab_label(v, on_show, label, sizeof label);
+		tb_tab_label(&v->title, &v->addr, on_show, label, sizeof label);
 		draw_text(cr, b->look.font, 0, label, x + 8 + TILE, 0, tw - TILE - 14, b->row_h,
 			  on_show ? b->look.selected_fg : b->look.normal_fg, 0);
 		set_colour(cr, b->look.normal_fg, 0.18);
@@ -329,7 +292,7 @@ static void render(struct bar *b)
 		cairo_fill(cr);
 		char line[TB_TEXT_MAX + 64];
 		if (m->on_show >= 0)
-			address_text(&b->views[m->on_show], line, sizeof line);
+			tb_address_text(&b->views[m->on_show].title, &b->views[m->on_show].addr, line, sizeof line);
 		else
 			snprintf(line, sizeof line, "%s", n ? "no tab on show: click one" : "");
 		draw_text(cr, b->look.font, 0, line, 8, b->row_h, w - 16, (int)b->height - b->row_h, b->look.normal_fg, 0);

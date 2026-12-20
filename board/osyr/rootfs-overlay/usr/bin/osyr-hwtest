@@ -545,18 +545,21 @@ def t_web():
     record("web-open", "ok", f"{WEB_URL} opened and read in {took} ({len(text)} characters)")
 
     time.sleep(1)
-    # The Falken browser: one cog window per tab, app id falken-browser.t<N>, on workspace 2 in tabs
+    # The Falken browser: one cog window per tab, app id falken-browser.t<N>, on workspace 2: one tab on show, the
+    # others in sway's scratchpad (the browser's own tab bar, falken-tabbar)
     wins = sway_windows()
-    cog = [w for w in wins if w[0].startswith("falken-browser.")][-1:]
+    cog = [w for w in wins if w[0].startswith("falken-browser.")]
     if not wins:
         record("web-window", "skip", "no sway session to look at")
     elif not cog:
         record("web-window", "warn", "no browser window found; app_ids: " + ", ".join(sorted({w[0] for w in wins})))
     else:
-        aid, ws, layout = cog[0]
-        good = ws == "2" and layout == "tabbed"
-        record("web-window", "ok" if good else "warn", f"app_id {aid}, workspace {ws}, layout {layout}"
-               + ("" if good else " (expected workspace 2, tabbed)"))
+        shown = [w for w in cog if w[1] == "2"]
+        hidden = [w for w in cog if w[1] == "__i3_scratch"]
+        good = len(shown) == 1 and len(shown) + len(hidden) == len(cog)
+        record("web-window", "ok" if good else "warn",
+               f"{len(cog)} browser window(s): {len(shown)} on show on workspace 2, {len(hidden)} in the scratchpad"
+               + ("" if good else " (expected one on show on workspace 2, the others in the scratchpad)"))
 
     d = tempfile.mkdtemp(prefix="osyr-hwtest-")
     gen = [["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=10:size=640x360:rate=25",

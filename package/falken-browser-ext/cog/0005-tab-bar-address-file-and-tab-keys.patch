@@ -1,0 +1,240 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] wayland platform: the tab bar's address file and the tab keys
+
+The Falken browser's own tab bar (falken-tabbar, OSYR) draws each tab from the window title of 0002. Its
+address line comes from a file this patch writes, from the engine's UI process, each time the window title
+is updated: $XDG_RUNTIME_DIR/falken/browser-bar/t<N> (N from the window's application id
+falken-browser.t<N>; any other id writes nothing). The folders are made 0700 and must be this user's and
+private, or nothing is written; the file is written under another name (O_EXCL, O_NOFOLLOW, 0600) and
+renamed over the old one. It says "view page" or "view popup" (the view on show is one a page opened, 0003)
+and the address that view has committed (0002's: never the one on its way), printable ASCII only (any other
+byte is '?'), cut to 4096 bytes. It is taken away when cog exits. A failure is said once in the engine log.
+The writer is plain C between two markers, compiled apart by OSYR's tests.
+
+The tab keys, in the Falken browser's windows only: Ctrl+Tab and Ctrl+Page Down the next tab, Ctrl+Shift+Tab
+and Ctrl+Page Up the one before, Alt+1 to Alt+8 that tab, Alt+9 the last. Each runs `falken-tabbar --send
+<word>` (one of its fixed words, no shell); a program that does not start or fails is said in the engine
+log. Other cog windows (another application id) are untouched.
+
+Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
+---
+--- a/platform/wayland/cog-platform-wl.c
++++ b/platform/wayland/cog-platform-wl.c
+@@ -6,6 +6,14 @@
+  * Distributed under terms of the MIT license.
+  */
+ 
++/* OSYR (0005): openat, mkdirat, renameat (the tab bar's file) */
++#ifndef _POSIX_C_SOURCE
++#define _POSIX_C_SOURCE 200809L
++#endif
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
+ #include "../../core/cog.h"
+ 
+ #include <errno.h>
+@@ -1323,6 +1331,177 @@
+         g_object_set_data_full(G_OBJECT(view), "osyr-committed-uri", g_strdup(uri), g_free);
+ }
+ 
++/*
++ * OSYR (0005): the Falken browser's tab bar (falken-tabbar, docs/BROWSER-PLAN.md section 14). The bar draws each
++ * tab from its window title (0002); the address line under it comes from this file, written here, by the engine's UI
++ * process, at the moments the window title is updated: $XDG_RUNTIME_DIR/falken/browser-bar/t<N> (N from this window's
++ * application id), in a folder of this user's that nobody else can enter (0700), written whole under another name
++ * and renamed (the bar never reads half of it). It says whether the view on show is a page a page opened (a popup)
++ * and the address that view has COMMITTED (0002's, never the one on its way), printable ASCII only, cut to 4096
++ * bytes. Nothing of a page's own words goes there. The block between the markers is plain C (no GLib): the tests
++ * compile it apart (tests/data/cog_bar_file_test.c).
++ */
++/* OSYR-BAR-FILE-BEGIN */
++#define OSYR_BAR_ADDRESS_MAX 4096
++
++/* "t<N>" of an application id "falken-browser.t<N>" (N: 1 to 999999999, no leading zero); false for any other */
++static bool
++osyr_bar_tab_of(const char *app_id, char out[16])
++{
++    static const char prefix[] = "falken-browser.t";
++    if (!app_id || strncmp(app_id, prefix, sizeof prefix - 1))
++        return false;
++    const char *n = app_id + sizeof prefix - 1;
++    size_t len = strspn(n, "0123456789");
++    if (len < 1 || len > 9 || n[len] || n[0] == '0')
++        return false;
++    out[0] = 't';
++    memcpy(out + 1, n, len + 1);
++    return true;
++}
++
++/* A folder of this user's that nobody else can enter, made if missing (0700): its descriptor, or -1 */
++static int
++osyr_bar_private_dir(int parent, const char *name)
++{
++    if (mkdirat(parent, name, 0700) < 0 && errno != EEXIST)
++        return -1;
++    int fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
++    struct stat st;
++    if (fd < 0)
++        return -1;
++    if (fstat(fd, &st) < 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 077)) {
++        close(fd);
++        errno = EPERM;
++        return -1;
++    }
++    return fd;
++}
++
++/* Writes the file of this tab: 0, or -1 with *why saying which step failed (never a page's words) */
++static int
++osyr_bar_file_write(const char *runtime_dir, const char *app_id, bool popup, const char *uri, const char **why)
++{
++    char tab[16], tmp[64], body[OSYR_BAR_ADDRESS_MAX + 64];
++    static unsigned counter;
++    *why = "not a browser tab";
++    if (!osyr_bar_tab_of(app_id, tab))
++        return -1;
++    *why = "no private runtime folder";
++    if (!runtime_dir || runtime_dir[0] != '/')
++        return -1;
++    int rd = open(runtime_dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++    if (rd < 0)
++        return -1;
++    int fd1 = osyr_bar_private_dir(rd, "falken");
++    close(rd);
++    if (fd1 < 0)
++        return -1;
++    int dir = osyr_bar_private_dir(fd1, "browser-bar");
++    close(fd1);
++    if (dir < 0)
++        return -1;
++    int n = snprintf(body, sizeof body, "falken-browser-bar 1\nview %s\naddress ", popup ? "popup" : "page");
++    size_t len = (size_t) n;
++    for (const char *c = uri ? uri : ""; *c && len < (size_t) n + OSYR_BAR_ADDRESS_MAX; c++)
++        body[len++] = (*c > 0x20 && *c < 0x7f) ? *c : '?';
++    body[len++] = '\n';
++    snprintf(tmp, sizeof tmp, "%s.%ld.%u.tmp", tab, (long) getpid(), counter++);
++    *why = "the file could not be written";
++    int fd = openat(dir, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
++    if (fd < 0) {
++        close(dir);
++        return -1;
++    }
++    bool ok = write(fd, body, len) == (ssize_t) len;
++    ok = close(fd) == 0 && ok;
++    if (!ok || renameat(dir, tmp, dir, tab) < 0) {
++        unlinkat(dir, tmp, 0);
++        close(dir);
++        return -1;
++    }
++    close(dir);
++    *why = NULL;
++    return 0;
++}
++
++/* Takes the file of this tab away (the tab ends) */
++static void
++osyr_bar_file_remove(const char *runtime_dir, const char *app_id)
++{
++    char tab[16], path[4096];
++    if (!osyr_bar_tab_of(app_id, tab) || !runtime_dir || runtime_dir[0] != '/')
++        return;
++    if (snprintf(path, sizeof path, "%s/falken/browser-bar/%s", runtime_dir, tab) < (int) sizeof path)
++        unlink(path);
++}
++/* OSYR-BAR-FILE-END */
++
++static void
++osyr_bar_file_at_exit(void)
++{
++    GApplication *app = g_application_get_default();
++    osyr_bar_file_remove(g_getenv("XDG_RUNTIME_DIR"), app ? g_application_get_application_id(app) : NULL);
++}
++
++/* The bar's file for the view on show (called where the window title is set) */
++static void
++osyr_bar_note(WebKitWebView *view, bool popup)
++{
++    static bool registered, warned;
++    GApplication *app = g_application_get_default();
++    const char *why = NULL;
++    if (osyr_bar_file_write(g_getenv("XDG_RUNTIME_DIR"), app ? g_application_get_application_id(app) : NULL, popup,
++                            osyr_view_address(view), &why) < 0) {
++        if (!warned) /* (once: it is said in the engine log, the tab bar falls back to the title's site) */
++            g_warning("the tab bar's address file was not written: %s", why);
++        warned = true;
++        return;
++    }
++    if (!registered)
++        atexit(osyr_bar_file_at_exit);
++    registered = true;
++}
++
++/* The tab keys of a browser (0005): Ctrl+Tab and Ctrl+Page Down the next tab, Ctrl+Shift+Tab and Ctrl+Page Up the
++ * one before, Alt+1 to Alt+8 that tab, Alt+9 the last; NULL for any other key */
++static const char *
++osyr_tab_key_word(uint32_t keysym, uint8_t modifiers)
++{
++    const uint8_t ctrl = wpe_input_keyboard_modifier_control, shift = wpe_input_keyboard_modifier_shift;
++    static const char *digits[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
++    if (modifiers == ctrl && (keysym == XKB_KEY_Tab || keysym == XKB_KEY_Next))
++        return "next";
++    if ((modifiers == (ctrl | shift) && (keysym == XKB_KEY_ISO_Left_Tab || keysym == XKB_KEY_Tab)) ||
++        (modifiers == ctrl && keysym == XKB_KEY_Prior))
++        return "prev";
++    if (modifiers == wpe_input_keyboard_modifier_alt && keysym >= XKB_KEY_1 && keysym <= XKB_KEY_9)
++        return digits[keysym - XKB_KEY_1];
++    return NULL;
++}
++
++static void
++osyr_tab_key_exited(GPid pid, gint status, gpointer data)
++{
++    if (status != 0)
++        g_warning("a tab key: falken-tabbar ended with wait status %d", status);
++    g_spawn_close_pid(pid);
++}
++
++/* Asks the tab bar's program to change tab: one of its fixed words, never anything of a page */
++static void
++osyr_send_tab_key(const char *word)
++{
++    gchar *argv[] = {(gchar *) "falken-tabbar", (gchar *) "--send", (gchar *) word, NULL};
++    GPid pid = 0;
++    g_autoptr(GError) error = NULL;
++    if (g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_STDOUT_TO_DEV_NULL,
++                      NULL, NULL, &pid, &error))
++        g_child_watch_add(pid, osyr_tab_key_exited, NULL);
++    else
++        g_warning("a tab key: falken-tabbar did not start: %s", error->message);
++}
++
+ static void
+ osyr_update_title(WebKitWebView *view)
+ {
+@@ -1338,6 +1517,8 @@
+         title = g_strdup_printf("[%s, blank page]", s_views[i]->opener_site ? s_views[i]->opener_site : "no site");
+     }
+     g_free(site);
++    /* OSYR (0005): the tab bar's file first, so that the bar finds it new when the title changes */
++    osyr_bar_note(view, i > 0);
+     xdg_toplevel_set_title(win_data.xdg_toplevel, title);
+     g_free(title);
+     if (wl_data.display)
+@@ -1475,6 +1656,15 @@
+         return true;
+     }
+ 
++    /* OSYR (0005): the tab keys (Ctrl+Tab, Ctrl+Page Up/Down, Alt+1..9), the Falken browser's windows only */
++    if (osyr_is_falken_browser()) {
++        const char *word = osyr_tab_key_word(keysym, modifiers);
++        if (word) {
++            osyr_send_tab_key(word);
++            return true;
++        }
++    }
++
+     /* Ctrl+R or F5, reload */
+     if ((modifiers == wpe_input_keyboard_modifier_control && unicode == 0x12 && keysym == 0x72) ||
+         (modifiers == 0 && unicode == 0 && keysym == XKB_KEY_F5)) {

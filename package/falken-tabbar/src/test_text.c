@@ -197,8 +197,47 @@ static void numbers_and_words(void)
 				      tb_tile_colour("a.example") == tb_tile_colour("a.example"), "");
 }
 
+static void labels(void)
+{
+	struct tb_title t;
+	struct tb_address a, none;
+	char out[2048];
+	memset(&none, 0, sizeof none);
+	const char *ti = "[bank.example (not secure)] Sign in";
+	tb_split_title(ti, strlen(ti), &t);
+	tb_tab_label(&t, &none, 1, out, sizeof out);
+	expect("the tab on show names its site and (not secure)", !strcmp(out, "bank.example (not secure) \xc2\xb7 Sign in"), out);
+	tb_tab_label(&t, &none, 0, out, sizeof out);
+	expect("another tab its title", !strcmp(out, "Sign in"), out);
+	const char *f = "falken-browser-bar 1\nview popup\naddress https://accounts.example/o/auth?client=x\n";
+	tb_parse_address_file(f, strlen(f), &a);
+	ti = "[accounts.example] Choose an account";
+	tb_split_title(ti, strlen(ti), &t);
+	tb_tab_label(&t, &a, 1, out, sizeof out);
+	expect("a popup is named as such in its tab", !strncmp(out, "Popup \xc2\xb7 accounts.example", 24), out);
+	tb_address_text(&t, &a, out, sizeof out);
+	expect("and on the address line", !strcmp(out, "Popup window \xc2\xb7 accounts.example/o/auth?\xe2\x80\xa6"), out);
+	ti = "[bank.example, blank page]";
+	tb_split_title(ti, strlen(ti), &t);
+	tb_tab_label(&t, &none, 0, out, sizeof out);
+	expect("a blank popup says whose it is", !strcmp(out, "Popup \xc2\xb7 blank page of bank.example"), out);
+	tb_address_text(&t, &none, out, sizeof out);
+	expect("no file: the title's site only", !strcmp(out, "bank.example"), out);
+	ti = "[bank.com] Sign in";
+	char spoof[64];
+	snprintf(spoof, sizeof spoof, "%s", "\xe2\x80\xae" "[bank.com] x");
+	tb_split_title(spoof, strlen(spoof), &t);
+	tb_tab_label(&t, &none, 1, out, sizeof out);
+	expect("a title not of cog's shape draws no site", t.kind == TB_SITE_UNKNOWN && safe(out) && !t.site[0], out);
+	f = "falken-browser-bar 1\nview page\naddress http://a.example/\n";
+	tb_parse_address_file(f, strlen(f), &a);
+	tb_address_text(&t, &a, out, sizeof out);
+	expect("plain http on the address line", !strcmp(out, "Not secure \xc2\xb7 a.example/"), out);
+}
+
 int main(void)
 {
+	labels();
 	titles();
 	cleaning();
 	addresses();

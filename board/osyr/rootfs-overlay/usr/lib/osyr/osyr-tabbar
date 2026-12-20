@@ -1,0 +1,19 @@
+#!/usr/bin/python3 -I
+"""OSYR — the browser's own tab bar (falken-tabbar, docs/BROWSER-PLAN.md section 14), started by sway at login in the
+person's look: wmenu's colours from osyr/theme.py and the bar's own font size (9, 12 in high contrast). falken-tabbar
+keeps the bar running (started again when it ends by a fault) and writes its errors to Falken's state folder
+(browser-bar.err). Any failure here still starts the bar, in the classic colours."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+try:
+    from osyr import procname, theme  # noqa: E402
+    procname.own("osyr-tabbar")
+    eff = theme.effective()
+    look = list(theme.menu_args(eff))
+    at = look.index("-f") + 1
+    look[at] = f"{look[at].rsplit(' ', 1)[0]} {12 if eff['theme'] == 'contrast' else 9}"
+except Exception:  # noqa: BLE001 (the bar starts whatever happens)
+    look = ["-f", "DejaVu Sans 9", "-N", "000000", "-n", "00ff66", "-S", "00ff66", "-s", "000000"]
+os.execvp("falken-tabbar", ["falken-tabbar", *look])

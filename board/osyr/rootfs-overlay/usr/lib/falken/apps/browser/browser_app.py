@@ -2,8 +2,9 @@
 
 One plain browser that the person uses as theirs (signing in, solving a "are you a robot" check, clicking) and that
 the agent reads and acts on with the same rules as Notes or Agenda. The engine is cog (WPE WebKit), started without
-automation: nothing tells a site it is driven. Each tab is a cog window of its own, in a tabbed column on workspace 2
-(sway puts them there); all share one profile (cookies in ~/.local/share/falken/browser/cookies.sqlite).
+automation: nothing tells a site it is driven. Each tab is a cog window of its own on workspace 2 (sway puts them
+there): one on show, the others in sway's scratchpad, with the browser's own tab bar above (falken-tabbar, OSYR's;
+docs/BROWSER-PLAN.md section 14). All share one profile (cookies in ~/.local/share/falken/browser/cookies.sqlite).
 
 Reading and acting go through a small WebKit web extension that runs inside each page's process
 (package falken-browser-ext in OSYR). The pages do not listen: each one connects to the browser's link
@@ -582,6 +583,7 @@ def start_tab_locked(url):
     deadline = time.monotonic() + ENGINE_WAIT
     while time.monotonic() < deadline and not page_keys(tab) and not engine_gone(tab):
         time.sleep(0.1)
+    place_new_tab(tab)
     return tab
 
 
@@ -656,37 +658,154 @@ def settled(tab, before=None, wait=LOAD_WAIT):
     raise BrowserError("PAGE_NOT_READY", "The page has not come yet: try browser.read in a moment.")
 
 
+# --- sway: one tab on show on workspace 2, the others in the scratchpad (20 Dec 2026) ---------------------------
+# sway always draws the title strip of a tabbed column with two windows or more, so the browser has its own bar
+# (falken-tabbar, OSYR's) and workspace 2 shows one tab at a time; the others wait in sway's scratchpad, at
+# workspace 2's size. The bar keeps it so when the person opens, switches and closes tabs; what the application does
+# itself (a new tab, a switch, a close) it does here too, so that nothing depends on the bar running. A window the
+# person moved to another workspace is left where they put it.
+
+WORKSPACE = "2"
+WINDOW_WAIT = 3      # seconds a new tab's window has to come before it is placed
+
+
+def sway_ready():
+    return bool(shutil.which("swaymsg") and os.environ.get("SWAYSOCK"))
+
+
+def sway_get(kind):
+    """sway's answer to get_tree or get_workspaces, or None."""
+    try:
+        p = subprocess.run(["swaymsg", "-t", kind, "-r"], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+        out = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    return out
+
+
+def tab_of(n):
+    m = re.fullmatch(r"falken-browser\.(t[1-9][0-9]{0,8})", str(n.get("app_id") or ""))
+    return m.group(1) if m else None
+
+
+def children(n):
+    return [c for c in (n.get("nodes") or []) + (n.get("floating_nodes") or []) if isinstance(c, dict)]
+
+
+def tab_windows(tree):
+    """The browser's windows on workspace 2 and in the scratchpad: {tab: {"con", "shown", "floating", "focused"}}, and
+    workspace 2's (width, height) or None."""
+    found, size = {}, None
+    stack = [(tree, None, False, 0)]
+    while stack:
+        n, ws, floating, depth = stack.pop()
+        if not isinstance(n, dict) or depth > 200:
+            continue
+        if n.get("type") == "workspace":
+            ws = n.get("name")
+            if ws == WORKSPACE:
+                r = n.get("rect") or {}
+                size = (r.get("width"), r.get("height"))
+        t = tab_of(n)
+        if t and ws in (WORKSPACE, "__i3_scratch") and t not in found and isinstance(n.get("id"), int):
+            found[t] = {"con": n["id"], "shown": ws == WORKSPACE, "floating": floating,
+                        "focused": bool(n.get("focused"))}
+        stack.extend((c, ws, floating, depth + 1) for c in n.get("nodes") or [])
+        stack.extend((c, ws, True, depth + 1) for c in n.get("floating_nodes") or [])
+    return found, size
+
+
+def show_command(tree, workspaces, tab, switch):
+    """The sway command that puts a tab on show on workspace 2 and every other tab shown there in the scratchpad (the
+    same one falken-tabbar gives, package/falken-tabbar/src/sway.c); with switch the person goes to workspace 2 and
+    the tab has the focus, without it they stay where they are (the tab takes the focus only when workspace 2 is
+    already in front of them). None when the tab has no window there."""
+    wins, size = tab_windows(tree)
+    me = wins.get(tab)
+    if not me:
+        return None
+    ws2_focused = any(isinstance(w, dict) and w.get("name") == WORKSPACE and w.get("focused")
+                      for w in workspaces or [])
+    focus = switch or ws2_focused
+    others = [w for t, w in wins.items() if t != tab and w["shown"]]
+    if me["shown"] and not others and not me["floating"] and (not switch or (ws2_focused and me["focused"])):
+        return ""
+    w, h = size if size and all(isinstance(v, int) and v > 100 for v in size) else (1280, 720)
+    steps = []
+    if switch and not ws2_focused:
+        steps.append(f"workspace number {WORKSPACE}")
+    if not me["shown"]:
+        steps.append(f"[con_id={me['con']}] move container to workspace number {WORKSPACE}")
+    if not me["shown"] or me["floating"]:
+        steps.append(f"[con_id={me['con']}] floating disable")
+    for o in sorted(others, key=lambda o: o["con"]):
+        steps.append(f"[con_id={o['con']}] floating enable, resize set width {w} px height {h} px, move scratchpad")
+    if focus:
+        steps.append(f"[con_id={me['con']}] focus")
+    return "; ".join(steps)
+
+
+def show_tab(tab, switch=True):
+    """Puts the tab on show (sway); nothing when there is no sway or the tab has no window yet."""
+    if not sway_ready():
+        return
+    tree, workspaces = sway_get("get_tree"), sway_get("get_workspaces")
+    if not isinstance(tree, dict) or not isinstance(workspaces, list):
+        return
+    cmd = show_command(tree, workspaces, tab, switch)
+    if cmd:
+        try:
+            subprocess.run(["swaymsg", cmd], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
 def focus(tab):
-    """Puts the tab's window on the screen (sway); nothing when there is no sway."""
-    if shutil.which("swaymsg") and os.environ.get("SWAYSOCK"):
-        crit = '[app_id="^' + re.escape(APP_ID.format(tab=tab)) + '$"]'
-        subprocess.run(["swaymsg", crit, "focus"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=5)
+    """Puts the tab's window on the screen (sway): the tab on show, with the focus; nothing when there is no sway."""
+    show_tab(tab, switch=True)
+
+
+def place_new_tab(tab):
+    """A new tab's window, once it is there (a few seconds at most): the tab on show, the one before it to the
+    scratchpad (the bar does the same at once when it runs). Left alone when it is in the scratchpad already (the
+    person changed tab meanwhile)."""
+    if not sway_ready():
+        return
+    deadline = time.monotonic() + WINDOW_WAIT
+    while True:
+        tree = sway_get("get_tree")
+        wins = tab_windows(tree)[0] if isinstance(tree, dict) else {}
+        if tab in wins or time.monotonic() >= deadline or engine_gone(tab):
+            break
+        time.sleep(0.1)
+    if wins.get(tab, {}).get("shown"):
+        show_tab(tab, switch=False)
+
+
+def bar_file(tab):
+    """The tab bar's file of a tab (written by cog, patch 0005): taken away when the tab is closed here (cog ended
+    by a signal does not take it away itself)."""
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if base and re.fullmatch(r"t[1-9][0-9]{0,8}", str(tab)):
+        try:
+            os.unlink(os.path.join(base, "falken", "browser-bar", tab))
+        except OSError:
+            pass
 
 
 def sway_windows():
-    """sway's view of the browser's windows: (their tabs in the order of the tab bar, the tab whose window has the
-    focus or had it last), or None without sway or without any browser window."""
-    if not (shutil.which("swaymsg") and os.environ.get("SWAYSOCK")):
+    """sway's view of the browser's windows: (their tabs, the tab on show whose window has the focus or had it
+    last), or None without sway or without any browser window. Windows in the scratchpad are tabs too, never the one
+    on show."""
+    if not sway_ready():
         return None
-    try:
-        p = subprocess.run(["swaymsg", "-t", "get_tree", "-r"], stdin=subprocess.DEVNULL, capture_output=True,
-                           timeout=5)
-        tree = json.loads(p.stdout) if p.returncode == 0 else None
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
+    tree = sway_get("get_tree")
     if not isinstance(tree, dict):
         return None
 
-    def tab_of(n):
-        m = re.fullmatch(r"falken-browser\.(t[1-9][0-9]{0,8})", str(n.get("app_id") or ""))
-        return m.group(1) if m else None
-
-    def children(n):
-        return [c for c in (n.get("nodes") or []) + (n.get("floating_nodes") or []) if isinstance(c, dict)]
-
     order, stack = [], [tree]
-    while stack:   # (the tree in its own order: the tab bar's, left to right)
+    while stack:   # (the tree in its own order)
         n = stack.pop()
         t = tab_of(n)
         if t and t not in order:
@@ -695,7 +814,9 @@ def sway_windows():
 
     def last(n, depth=0):
         # sway's `focus` lists a node's children from the one focused last: following it down finds the browser
-        # window that has the focus, or had it last
+        # window that has the focus, or had it last (sway's scratchpad, its "__i3" output, is never on show)
+        if n.get("name") in ("__i3", "__i3_scratch"):
+            return None
         if tab_of(n):
             return tab_of(n)
         if depth > 64:
@@ -709,19 +830,6 @@ def sway_windows():
         return None
 
     return (order, last(tree)) if order else None
-
-
-def keep_tabbed():
-    """Workspace 2 shows the browser as tabs: sway's rule sets it when a window comes, and this says it again when a
-    tab opens (once found in a split on the owner's laptop, the cause not known), to the browser's windows on
-    workspace 2 only (one the person moved elsewhere is left as they put it). The same thing again changes nothing;
-    nothing when there is no sway."""
-    if shutil.which("swaymsg") and os.environ.get("SWAYSOCK"):
-        try:
-            subprocess.run(["swaymsg", '[app_id="^falken-browser\\.t[0-9]+$" workspace="^2$"]', "layout", "tabbed"],
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-        except (OSError, subprocess.SubprocessError):
-            pass
 
 
 # --- What the agent is given -------------------------------------------------------------------
@@ -900,7 +1008,6 @@ def open_(target=None, new_tab=False):
     if new_tab or not st["current"]:
         tab = start_tab(url)
         settled(tab)
-        keep_tabbed()
     else:
         tab = st["current"]
         navigate(tab, "go", url)
@@ -937,7 +1044,6 @@ def follow(n, new_tab=False, url=None):
     if new_tab:
         tab = start_tab(url)
         settled(tab)
-        keep_tabbed()
     else:
         tab = current_tab()
         navigate(tab, "go", url)
@@ -1008,10 +1114,14 @@ def tabs(switch=None, close=None):
                 focus(tid)
             else:
                 end_engine(next(t["pid"] for t in st["tabs"] if t["id"] == tid))
+                bar_file(tid)
                 st["tabs"] = [t for t in st["tabs"] if t["id"] != tid]
                 ids = [i for i in ids if i != tid]
                 if st["current"] == tid:
                     st["current"] = st["tabs"][-1]["id"] if st["tabs"] else None
+                    if st["current"]:
+                        # (the tab that is current now comes on show; the person stays where they are)
+                        show_tab(st["current"], switch=False)
                 save_tabs(st)
     listed = []
     for i, tid in enumerate(ids, 1):

@@ -37,16 +37,21 @@ bindsym $mod+F1 exec $term --title "OSYR help" osyr-help
 bindsym $mod+c exec $term -e osyr-chat
 # (osyr-menu: wmenu with the look's font and colours)
 bindsym $mod+d exec /usr/lib/osyr/osyr-menu --run
-# Browser (osyr browser, the Falken browser): Super+O opens an address or searches. It goes to workspace 2,
-# in tabs, so the chat stays on 1.
+# Browser (osyr browser, the Falken browser): Super+O opens an address or searches. It goes to workspace 2, so the
+# chat stays on 1: one tab on show there, the others in sway's scratchpad, with the browser's own tab bar above
+# (falken-tabbar, docs/BROWSER-PLAN.md section 14; osyr-tabbar starts it in the person's look and it keeps itself
+# running). Super+Shift+O shows or hides the address line under the tabs (remembered).
 bindsym $mod+o exec osyr-web-prompt
+bindsym $mod+Shift+o exec falken-tabbar --send address
+exec /usr/lib/osyr/osyr-tabbar
 # Clipboard history (osyr clipboard history): Super+V picks one of the last 30 text copies and puts it back
 # on the clipboard. The service that keeps them starts with the session.
 bindsym $mod+v exec osyr-clipboard-pick
 exec osyr clipboard watch
-for_window [app_id="(?i)cog"] move container to workspace number 2, workspace number 2, layout tabbed
-# The Falken browser (apps/browser): one cog window per tab, app id falken-browser.t<N>, the same place
-for_window [app_id="^falken-browser\."] move container to workspace number 2, workspace number 2, layout tabbed
+for_window [app_id="(?i)cog"] move container to workspace number 2, workspace number 2
+# The Falken browser (apps/browser): one cog window per tab, app id falken-browser.t<N>, the same place. No layout
+# here: the tab bar (or the application, when the bar is not running) puts the tab before in the scratchpad
+for_window [app_id="^falken-browser\."] move container to workspace number 2, workspace number 2
 # The Diagrams editor (draw.io, apps/diagrams/diagrams_editor.py): its helper opens it on a free workspace (3 on) and
 # comes back to the one before when it closes; it takes the keyboard, the person edits with the mouse
 for_window [app_id="^falken-diagrams-editor\."] focus
@@ -70,10 +75,12 @@ bindsym $mod+h focus left
 bindsym $mod+j focus down
 bindsym $mod+k focus up
 bindsym $mod+l focus right
-bindsym $mod+Left focus left
+# On a browser window Super+Left and Super+Right change tab (at the first and the last tab, and on any other window,
+# they move the focus as before); if falken-tabbar is not there or fails, plain focus
+bindsym $mod+Left exec falken-tabbar --send left || swaymsg focus left
 bindsym $mod+Down focus down
 bindsym $mod+Up focus up
-bindsym $mod+Right focus right
+bindsym $mod+Right exec falken-tabbar --send right || swaymsg focus right
 bindsym $mod+Shift+h move left
 bindsym $mod+Shift+j move down
 bindsym $mod+Shift+k move up

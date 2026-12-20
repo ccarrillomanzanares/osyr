@@ -1,4 +1,5 @@
 /* falken-tabbar — what the bar draws, from what it reads (text.h). Plain C, no library. */
+#include <stdio.h>
 #include <string.h>
 
 #include "text.h"
@@ -312,6 +313,43 @@ void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out)
 		o += 3;
 	}
 	tb_clean(line, o, out->line, sizeof out->line, TB_LINE_CHARS);
+}
+
+/* --- What the bar draws for a tab ----------------------------------------------------------------------------- */
+
+void tb_tab_label(const struct tb_title *t, const struct tb_address *a, int on_show, char *out, size_t n)
+{
+	const char *popup = a->valid && a->popup ? "Popup \xc2\xb7 " : "";
+	const char *dot = t->page[0] ? " \xc2\xb7 " : "";
+	switch (t->kind) {
+	case TB_SITE_UNKNOWN:
+		snprintf(out, n, "%s%s", popup, t->page[0] ? t->page : "(no title)");
+		break;
+	case TB_SITE_NONE:
+		snprintf(out, n, "%s%s%s%s", popup, on_show || !t->page[0] ? "no site" : "", on_show ? dot : "",
+			 t->page);
+		break;
+	case TB_SITE_BLANK_POPUP:
+		snprintf(out, n, "Popup \xc2\xb7 blank page of %s", t->site[0] ? t->site : "no site");
+		break;
+	default:
+		if (on_show || !t->page[0])
+			snprintf(out, n, "%s%s%s%s%s", popup, t->site, t->kind == TB_SITE_INSECURE ? " (not secure)" : "",
+				 dot, t->page);
+		else
+			snprintf(out, n, "%s%s", popup, t->page);
+	}
+}
+
+void tb_address_text(const struct tb_title *t, const struct tb_address *a, char *out, size_t n)
+{
+	if (!a->valid) { /* (no file of cog's: the site of the title only) */
+		snprintf(out, n, "%s%s", t->site[0] ? t->site : "the address is not known",
+			 t->kind == TB_SITE_INSECURE ? " (not secure)" : "");
+		return;
+	}
+	snprintf(out, n, "%s%s%s", a->popup ? "Popup window \xc2\xb7 " : "", a->insecure ? "Not secure \xc2\xb7 " : "",
+		 a->line[0] ? a->line : "no address yet");
 }
 
 int tb_tab_number(const char *app_id)

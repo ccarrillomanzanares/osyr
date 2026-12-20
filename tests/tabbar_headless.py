@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""OSYR — the browser's own tab bar (falken-tabbar, docs/BROWSER-PLAN.md section 14) in a headless sway, on the build
+machine.
+
+Usage: tests/tabbar_headless.py [--output DIR]     DIR: Buildroot's output (default: ~/osyr/build/output)
+
+Needs a built image's tree (DIR/target: sway, foot, grim, python3; DIR/host: the image's cross compiler and
+wayland-scanner; DIR/build/wlroots-*: the virtual pointer protocol) and bwrap. It:
+1. builds falken-tabbar, its model test (test_sway.c) and a virtual pointer (tests/data/vpointer.c) with the image's
+   compiler, in a temporary folder (the Buildroot tree is not touched);
+2. runs inside bubblewrap with the image's own root, read-only, and tmpfs /home, /run and /tmp (nothing of the build
+   machine's session is seen): the model test on made-up trees, compared with the application's own command
+   (browser_app.show_command) on the same trees; then a headless sway with this tree's bar, cog windows played by
+   foot (application ids falken-browser.t<N>, titles as cog's patch 0002 writes them), and checks: the bar shows with
+   one tab and only on workspace 2, a new tab hides the one before, the keys (falken-tabbar --send) and a click
+   switch, the address line goes on and off and is remembered, a popup is drawn as such, the tab after one that
+   closed comes, a middle click closes, the assistant's tab follows the person's switch, hostile titles do not stop
+   the bar, the bar is started again when it dies and the keys work without it.
+Exit code 1 on a failure, 77 when the build machine lacks a piece (skipped).
+"""
+import argparse
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.path.join(ROOT, "package", "falken-tabbar", "src")
+APPS = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps", "browser")
+bad = []
+
+
+def check(name, ok, detail=""):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": {str(detail)[:700]}"))
+    if not ok:
+        bad.append(name)
+
+
+def sh(cmd, **kw):
+    p = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if p.returncode:
+        raise RuntimeError(f"{cmd[:3]} failed: {p.stdout[-1500:]} {p.stderr[-1500:]}")
+    return p
+
+
+def build(out, work):
+    host = os.path.join(out, "host", "bin")
+    cc = os.path.join(host, "x86_64-buildroot-linux-gnu-gcc")
+    pc = os.path.join(host, "pkg-config")
+    scanner = os.path.join(host, "wayland-scanner")
+    env = dict(os.environ, PATH=host + os.pathsep + os.environ["PATH"])
+    b = os.path.join(work, "build")
+    os.makedirs(b)
+    sh(["make", "-C", SRC, f"O={b}", f"CC={cc}", f"PKG_CONFIG={pc}", f"WAYLAND_SCANNER={scanner}"], env=env)
+    flags = sh([pc, "--cflags", "--libs", "json-c"], env=env).stdout.split()
+    sh([cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", SRC, "-o", os.path.join(b, "test_sway"),
+        os.path.join(SRC, "test_sway.c"), os.path.join(SRC, "sway.c"), os.path.join(SRC, "text.c"), *flags], env=env)
+    xml = (glob.glob(os.path.join(out, "build", "wlroots-*", "protocol", "wlr-virtual-pointer-unstable-v1.xml"))
+           or [None])[0]
+    if not xml:
+        raise FileNotFoundError("wlroots' virtual pointer protocol")
+    sh([scanner, "client-header", xml, os.path.join(b, "wlr-virtual-pointer-unstable-v1-client-protocol.h")])
+    sh([scanner, "private-code", xml, os.path.join(b, "vp.c")])
+    wl = sh([pc, "--cflags", "--libs", "wayland-client"], env=env).stdout.split()
+    sh([cc, "-std=gnu11", "-O2", "-I", b, "-o", os.path.join(b, "vpointer"), os.path.join(ROOT, "tests", "data",
+                                                                                        "vpointer.c"),
+        os.path.join(b, "vp.c"), *wl], env=env)
+    return b
+
+
+def in_image(out, work, argv, timeout=600):
+    """Runs argv inside the image's root (read-only), with tmpfs /home, /run and /tmp; work at /tmp/w, this tree at
+    /tmp/src (read-only)."""
+    cmd = ["bwrap", "--ro-bind", os.path.join(out, "target"), "/", "--dev", "/dev", "--proc", "/proc",
+           "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/home", "--bind", work, "/tmp/w",
+           "--ro-bind", ROOT, "/tmp/src", "--dir", f"/run/user/{os.getuid()}", "--chmod", "0700",
+           f"/run/user/{os.getuid()}", "--clearenv", "--setenv", "HOME", "/home/t",
+           "--setenv", "XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}", "--setenv", "PATH",
+           "/tmp/w/build:/usr/bin:/bin:/usr/sbin:/sbin", "--setenv", "LANG", "C.UTF-8",
+           "--die-with-parent", "--unshare-pid", "--new-session", *argv]
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+# --- 1. The model: the bar's command and the application's, on the same trees ---------------------------------------
+
+def win(tab, wid, title=None, floating=False, focused=False, app=None):
+    return {"id": wid, "type": "floating_con" if floating else "con", "app_id": app or f"falken-browser.{tab}",
+            "name": title if title is not None else f"[a.example] {tab}", "nodes": [], "floating_nodes": [],
+            "focus": [], "focused": focused, "scratchpad_state": "fresh" if floating else "none"}
+
+
+def tree_of(ws2_nodes, ws2_floating, hidden, ws2_focus, ws1_focused=True):
+    ws1 = {"id": 11, "type": "workspace", "name": "1", "rect": {"width": 1280, "height": 752},
+           "nodes": [{"id": 50, "type": "con", "app_id": "foot", "focused": ws1_focused, "nodes": [], "focus": []}],
+           "floating_nodes": [], "focus": [50]}
+    ws2 = {"id": 12, "type": "workspace", "name": "2", "rect": {"width": 1280, "height": 730}, "nodes": ws2_nodes,
+           "floating_nodes": ws2_floating, "focus": ws2_focus}
+    scratch = {"id": 3, "type": "workspace", "name": "__i3_scratch", "nodes": [], "floating_nodes": hidden,
+               "focus": [h["id"] for h in hidden]}
+    return {"id": 1, "type": "root", "name": "root", "focus": [2, 4],
+            "nodes": [{"id": 2, "type": "output", "name": "HEADLESS-1", "nodes": [ws1, ws2], "focus": [11, 12]},
+                      {"id": 4, "type": "output", "name": "__i3", "nodes": [scratch], "focus": [3]}]}
+
+
+def workspaces(ws2_focused):
+    return [{"name": "1", "focused": not ws2_focused, "visible": not ws2_focused, "output": "HEADLESS-1"},
+            {"name": "2", "focused": ws2_focused, "visible": ws2_focused, "output": "HEADLESS-1"}]
+
+
+def model(out, work):
+    sys.path[:0] = [os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken"), APPS]
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("browser_app_tb", os.path.join(APPS, "browser_app.py"))
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+    split = {"id": 20, "type": "con", "layout": "splitv", "nodes": [win("t2", 102, focused=False)], "focus": [102],
+             "floating_nodes": []}
+    deep = win("t9", 109)
+    for k in range(150):   # (a tree nested deep: read, never a crash)
+        deep = {"id": 1000 + k, "type": "con", "nodes": [deep], "floating_nodes": [], "focus": [deep["id"]]}
+    cases = {
+        "new-tab-beside": (tree_of([win("t1", 101), split], [], [win("t3", 103, floating=True)], [20, 101], True),
+                           False),
+        "on-ws2": (tree_of([win("t2", 102, focused=True)], [], [win("t1", 101, floating=True),
+                                                               win("t3", 103, floating=True)], [102], False), True),
+        "from-scratchpad-floating": (tree_of([win("t2", 102)], [win("t1", 101, floating=True, focused=True)],
+                                             [], [101, 102], False), True),
+        "hostile": (tree_of([win("t1", 101, title="‮[bank.com] \x07\x1b[2J" + "x" * 5000),
+                             win("t01", 201, app="falken-browser.t01"), win("x", 202, app="falken-browser.t1;kill"),
+                             win("y", 203, app="falken-browser.t1234567890"), deep], [], [], [101]), True),
+    }
+    expect_tabs = {"new-tab-beside": "tabs t1:shown t2:shown t3:hidden:floating:scratch",
+                   "on-ws2": "tabs t1:hidden:floating:scratch t2:shown t3:hidden:floating:scratch",
+                   "from-scratchpad-floating": "tabs t1:shown:floating:scratch t2:shown",
+                   "hostile": "tabs t1:shown t9:shown"}
+    for name, (tree, ws2_focused) in cases.items():
+        d = os.path.join(work, name)
+        os.makedirs(d)
+        json.dump(tree, open(os.path.join(d, "tree.json"), "w"))
+        json.dump(workspaces(ws2_focused), open(os.path.join(d, "ws.json"), "w"))
+        p = in_image(out, work, ["/tmp/w/build/test_sway", f"/tmp/w/{name}/tree.json", f"/tmp/w/{name}/ws.json"],
+                     timeout=60)
+        lines = p.stdout.splitlines()
+        check(f"model [{name}]: the tabs of workspace 2 and the scratchpad, by their numbers; nothing else is a tab",
+              p.returncode == 0 and lines[:1] == [expect_tabs[name]], (p.returncode, lines[:3], p.stderr[-300:]))
+        for line in lines:
+            if not line.startswith("show "):
+                continue
+            head, c_cmd = line.split(": ", 1)
+            _, tab, focus = head.split()
+            if focus == "0" and ws2_focused:
+                continue   # (the bar does not take the focus there; the application does: not the same on purpose)
+            py = app.show_command(tree, workspaces(ws2_focused), tab, focus == "1")
+            check(f"model [{name}]: the bar and the application give the same command for {tab} "
+                  f"({'with' if focus == '1' else 'without'} the focus)", c_cmd == (py or ""), (c_cmd, py))
+    hostile = open(os.path.join(work, "hostile", "tree.json")).read()
+    check("(the hostile tree is big and deep)", len(hostile) > 5000 and hostile.count('"nodes"') > 150)
+
+
+# --- 2. The headless session ---------------------------------------------------------------------------------------
+
+SCENARIO = r'''
+import json, os, signal, subprocess, sys, time
+R = {}
+UID = os.getuid()
+RUN = f"/run/user/{UID}"
+os.makedirs("/home/t", exist_ok=True)
+env = dict(os.environ, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1",
+           WLR_HEADLESS_OUTPUTS="1", FALKEN_STATE="/home/t/state")
+open("/tmp/sway.conf", "w").write("""font pango:Inter 10
+default_border pixel 2
+output HEADLESS-1 resolution 1280x800
+for_window [app_id="^falken-browser\\\\."] move container to workspace number 2, workspace number 2
+bar {
+    position top
+    height 26
+    status_command while :; do echo status; sleep 600; done
+}
+""")
+sway = subprocess.Popen(["sway", "-c", "/tmp/sway.conf"], env=env, stdout=open("/tmp/w/sway.log", "w"),
+                        stderr=subprocess.STDOUT)
+def until(pred, secs=10):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        try:
+            v = pred()
+            if v:
+                return v
+        except Exception:
+            pass
+        time.sleep(0.1)
+    return None
+sock = until(lambda: [f for f in os.listdir(RUN) if f.startswith("sway-ipc.")] and
+             [f for f in os.listdir(RUN) if f.startswith("wayland-") and not f.endswith(".lock")])
+if not sock:
+    print(json.dumps({"error": "sway did not start"}))
+    sys.exit(0)
+env["SWAYSOCK"] = RUN + "/" + [f for f in os.listdir(RUN) if f.startswith("sway-ipc.")][0]
+env["WAYLAND_DISPLAY"] = [f for f in os.listdir(RUN) if f.startswith("wayland-") and not f.endswith(".lock")][0]
+os.environ.update(env)
+def sw(*a):
+    return subprocess.run(["swaymsg", *a], capture_output=True, text=True, timeout=10).stdout
+def tree():
+    return json.loads(sw("-t", "get_tree", "-r"))
+def wins():
+    out = {}
+    def walk(n, ws):
+        if n.get("type") == "workspace":
+            ws = n["name"]
+        a = n.get("app_id") or ""
+        if a.startswith("falken-browser."):
+            out[a.split(".", 1)[1]] = {"ws": ws, "focused": n.get("focused"), "con": n["id"], "pid": n.get("pid")}
+        for c in n.get("nodes", []) + n.get("floating_nodes", []):
+            walk(c, ws)
+    walk(tree(), None)
+    return out
+def ws_y(name):
+    def walk(n):
+        if n.get("type") == "workspace" and n.get("name") == name:
+            return n["rect"]["y"]
+        for c in n.get("nodes", []):
+            r = walk(c)
+            if r is not None:
+                return r
+    return walk(tree())
+def shown():
+    return sorted(t for t, w in wins().items() if w["ws"] == "2")
+def hidden():
+    return sorted(t for t, w in wins().items() if w["ws"] == "__i3_scratch")
+FOOTS = {}
+def window(n, title):
+    FOOTS[n] = subprocess.Popen(["foot", "-a", f"falken-browser.t{n}", "-T", title, "sh", "-c", "sleep 600"], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return until(lambda: f"t{n}" in wins(), 15)
+def send(word):
+    return subprocess.run(["falken-tabbar", "--send", word], env=env, capture_output=True, text=True, timeout=10)
+def bar_pid():
+    for p in os.listdir("/proc"):
+        try:
+            if open(f"/proc/{p}/cmdline", "rb").read().split(b"\0")[:2] == [b"falken-tabbar", b"--bar"]:
+                return int(p)
+        except OSError:
+            pass
+def click(x, y, button):
+    sw("seat", "seat0", "cursor", "set", str(x), str(y))
+    sw("seat", "seat0", "cursor", "press", button)
+    sw("seat", "seat0", "cursor", "release", button)
+def shot(name):
+    subprocess.run(["grim", "-g", "0,26 1280x44", f"/tmp/w/{name}.png"], env=env, timeout=20)
+    return open(f"/tmp/w/{name}.png", "rb").read()
+
+vp = subprocess.Popen(["vpointer"], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+R["pointer"] = vp.stdout.readline().strip() == "ready"
+look = ["-f", "Inter 9", "-N", "151922", "-n", "e4e8ef", "-S", "5b8def", "-s", "0c0f14"]
+sup = subprocess.Popen(["falken-tabbar", *look], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+R["bar_started"] = bool(until(bar_pid, 10))
+R["ws2_y_before"] = None
+window(1, "[a.example] Page A")
+R["one_tab_shown"] = until(lambda: shown() == ["t1"], 5) is not None
+R["one_tab_ws2_y"] = until(lambda: ws_y("2") if ws_y("2") and ws_y("2") > 26 else None, 5)
+window(2, "[b.example (not secure)] Page B")
+R["new_tab_hides_before"] = until(lambda: shown() == ["t2"] and hidden() == ["t1"], 5) is not None
+moves = []
+for word, want in (("left", "t1"), ("right", "t2"), ("1", "t1"), ("9", "t2"), ("next", "t1"), ("prev", "t2")):
+    p = send(word)
+    ok = until(lambda: shown() == [want] and wins()[want]["focused"], 5) is not None
+    moves.append((word, want, ok, p.returncode))
+R["keys"] = moves
+R["send_refuses"] = [send(w).returncode for w in ("Left", "show t1", "0", "--bar")]
+# a click on tab 1 (two tabs: 220 px each, row 1 under swaybar's 26 px)
+click(110, 37, "button1")
+R["click_switches"] = until(lambda: shown() == ["t1"] and wins()["t1"]["focused"], 5) is not None
+# the assistant's tab follows the person's switch (browser_app, with foot as the engine)
+os.makedirs(RUN + "/falken/browser", mode=0o700, exist_ok=True)
+json.dump({"next": 3, "current": "t2", "tabs": [{"id": "t1", "pid": FOOTS[1].pid}, {"id": "t2", "pid": FOOTS[2].pid}]},
+          open(RUN + "/falken/browser/tabs.json", "w"))
+os.chmod(RUN + "/falken/browser/tabs.json", 0o600)
+def current_tab():
+    return subprocess.run(["python3", "-I", "-c", "import sys; sys.path[:0] = ['/tmp/src/board/osyr/rootfs-overlay/usr/lib/falken', "
+                           "'/tmp/src/board/osyr/rootfs-overlay/usr/lib/falken/apps/browser']\nimport browser_app as a\n"
+                           "print(a.current_tab())"], env=dict(env, FALKEN_BROWSER_COG="foot"), capture_output=True,
+                          text=True, timeout=30).stdout.strip()
+R["assistant_after_click"] = current_tab()
+send("right")
+until(lambda: shown() == ["t2"], 5)
+R["assistant_after_key"] = current_tab()
+# the address line: on (one row more), remembered, off again
+y0 = ws_y("2")
+send("address")
+R["address_on"] = (y0, until(lambda: ws_y("2") if ws_y("2") != y0 else None, 5),
+                   open("/home/t/.config/falken/browser-bar.conf").read())
+send("address")
+R["address_off"] = until(lambda: ws_y("2") == y0, 5) is not None and \
+    open("/home/t/.config/falken/browser-bar.conf").read() == "address off\n"
+# a popup is drawn as such: cog's file says so (patch 0005); the bar draws again when it changes
+bar_dir = RUN + "/falken/browser-bar"
+def note(view, address):
+    tmp = f"{bar_dir}/t2.tmp"
+    open(tmp, "w").write(f"falken-browser-bar 1\nview {view}\naddress {address}\n")
+    os.rename(tmp, f"{bar_dir}/t2")
+note("page", "http://b.example/x")
+time.sleep(0.6)
+page = shot("bar-page")
+note("popup", "http://b.example/x")
+time.sleep(0.6)
+popup = shot("bar-popup")
+note("page", "http://b.example/x")
+time.sleep(0.6)
+page2 = shot("bar-page2")
+R["popup_drawn"] = (page != popup, page == page2)
+# other workspaces have no bar
+sw("workspace", "number", "1")
+until(lambda: ws_y("1") == 26, 5)
+R["ws1_y"] = ws_y("1")
+sw("workspace", "number", "2")
+# hostile titles: the bar goes on
+before = bar_pid()
+window(3, "‮[bank.com]\x07 \x1b[2J" + "W" * 3000)
+time.sleep(1)
+R["hostile_title_bar_alive"] = bar_pid() == before and before is not None
+# the tab on show closes: the one after it comes (t2 on show, t3 after it)
+send("2")
+until(lambda: shown() == ["t2"], 5)
+sw(f"[con_id={wins()['t2']['con']}] kill")
+R["close_shows_next"] = until(lambda: "t2" not in wins() and shown() == ["t3"], 8) is not None
+# a middle click closes a tab (tab 1 of two: t1)
+click(110, 37, "button2")
+R["middle_click_closes"] = until(lambda: "t1" not in wins() and shown() == ["t3"], 8) is not None
+# the bar dies: started again
+old = bar_pid()
+os.kill(old, signal.SIGKILL)
+R["bar_restarted"] = until(lambda: bar_pid() not in (None, old), 10) is not None
+# without the bar at all the keys still change tab
+sup.terminate()
+os.kill(bar_pid(), signal.SIGTERM)
+until(lambda: bar_pid() is None, 5)
+window(4, "[d.example] Page D")
+time.sleep(0.5)
+R["without_bar_both_shown"] = shown()
+p = send("left")
+R["without_bar_keys"] = until(lambda: shown() == ["t3"] and "t4" in hidden(), 5) is not None
+log = open("/home/t/state/browser-bar.err").read()
+R["log"] = log[-600:]
+R["log_has_no_titles"] = not any(w in log for w in ("Page", "bank", "a.example", "b.example"))
+print(json.dumps(R))
+for f in FOOTS.values():
+    f.kill()
+vp.kill()
+sway.terminate()
+'''
+
+
+def session(out, work):
+    open(os.path.join(work, "scenario.py"), "w").write(SCENARIO)
+    p = in_image(out, work, ["python3", "-I", "/tmp/w/scenario.py"], timeout=300)
+    try:
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        check("the headless session ran", False, p.stdout[-800:] + p.stderr[-800:])
+        return
+    if "error" in r:
+        check("sway started headless", False, r["error"] + open(os.path.join(work, "sway.log")).read()[-500:])
+        return
+    check("a virtual pointer for the seat", r["pointer"])
+    check("the bar starts (falken-tabbar keeps it running)", r["bar_started"])
+    check("one tab: the bar shows on workspace 2 (the workspace starts under swaybar and the bar)",
+          r["one_tab_shown"] and (r["one_tab_ws2_y"] or 0) >= 26 + 22, r)
+    check("a new tab hides the one before in the scratchpad", r["new_tab_hides_before"])
+    check("the keys switch (falken-tabbar --send left, right, 1, 9, next, prev), with the focus",
+          all(ok and rc == 0 for _, _, ok, rc in r["keys"]), r["keys"])
+    check("--send refuses any other word", r["send_refuses"] == [2, 2, 2, 2], r["send_refuses"])
+    check("a click on a tab switches to it", r["click_switches"])
+    check("the assistant's current tab follows the person's switch by the bar and by the keys",
+          r["assistant_after_click"] == "t1" and r["assistant_after_key"] == "t2",
+          (r["assistant_after_click"], r["assistant_after_key"]))
+    y0, y1, conf = r["address_on"]
+    check("Super+Shift+O: the address line comes (one row more) and is remembered; again, it goes",
+          y1 and y1 >= y0 + 18 and conf == "address on\n" and r["address_off"], r["address_on"])
+    check("a popup is drawn as such (the bar draws again from cog's file), and back", r["popup_drawn"] == [True, True],
+          r["popup_drawn"])
+    check("other workspaces have no bar", r["ws1_y"] == 26, r["ws1_y"])
+    check("a hostile title does not stop the bar", r["hostile_title_bar_alive"])
+    check("closing the tab on show shows the one after it", r["close_shows_next"])
+    check("a middle click closes a tab", r["middle_click_closes"])
+    check("the bar is started again when it dies", r["bar_restarted"] and "started again" in r["log"], r["log"])
+    check("without the bar the keys still change tab", r["without_bar_keys"], r["without_bar_both_shown"])
+    check("the bar's log names no page (titles and addresses stay out of it)", r["log_has_no_titles"], r["log"])
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--output", default=os.path.expanduser("~/osyr/build/output"))
+    a = ap.parse_args()
+    out = a.output
+    need = [os.path.join(out, "target", "usr", "bin", p) for p in ("sway", "foot", "grim", "python3")]
+    if not shutil.which("bwrap") or not all(os.path.exists(p) for p in need) or not os.path.exists(
+            os.path.join(out, "host", "bin", "x86_64-buildroot-linux-gnu-gcc")):
+        print("skipped: needs bwrap and a built image's tree (target and host)")
+        return 77
+    with tempfile.TemporaryDirectory(prefix="osyr-tabbar-") as work:
+        try:
+            build(out, work)
+        except (RuntimeError, FileNotFoundError) as e:
+            print(f"skipped: could not build here: {str(e)[:600]}")
+            return 77
+        model(out, work)
+        session(out, work)
+    print(f"{'FAILED: ' + ', '.join(bad) if bad else 'all passed'}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

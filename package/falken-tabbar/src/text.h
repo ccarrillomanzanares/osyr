@@ -62,6 +62,13 @@ struct tb_address {
  * Anything else (another shape, a byte outside printable ASCII, a file too long) is not valid. */
 void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out);
 
+/* A tab's words in row 1: the tab on show names its site (and "(not secure)"), then its title; another tab its title
+ * (its site when it has none). "Popup · " in front when cog's file says the view on show is a page a page opened. */
+void tb_tab_label(const struct tb_title *t, const struct tb_address *a, int on_show, char *out, size_t n);
+/* The address line (row 2) of the tab on show: "Popup window · ", "Not secure · ", then host and path; the title's
+ * site alone when there is no file of cog's */
+void tb_address_text(const struct tb_title *t, const struct tb_address *a, char *out, size_t n);
+
 /* N of an application id "falken-browser.t<N>" (1 to 999999999, no leading zero); 0 for any other */
 int tb_tab_number(const char *app_id);
 

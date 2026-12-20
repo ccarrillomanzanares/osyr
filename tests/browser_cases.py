@@ -764,60 +764,117 @@ def cog_popup_patch(patch_path):
 
 
 def sway_tabs():
-    """20 Dec 2026, the owner's laptop. The tab the assistant reads is the browser window that has the focus in sway,
-    or had it last (the person changes tab with the keyboard or the mouse); a number is used only on the page of the
-    tab last read; the tabs keep their numbers (the order they were opened); a tab that opens says 'tabbed' to
-    workspace 2 again; two opens with --new-tab at the same time both go in the list; an engine the list does not have
-    is left alone. sway is played by a swaymsg that gives a made-up tree."""
+    """20 Dec 2026, the owner's laptop, and the browser's own tab bar (docs/BROWSER-PLAN.md section 14). Workspace 2
+    shows one tab; the others wait in sway's scratchpad. The tab the assistant reads is the tab on show whose window
+    has the focus in sway, or had it last (the person changes tab with the bar, its keys or a click), never one in
+    the scratchpad; a number is used only on the page of the tab last read; the tabs keep their numbers (the order
+    they were opened); two opens with --new-tab at the same time both go in the list; an engine the list does not
+    have is left alone. sway is played by a swaymsg that gives a made-up tree."""
     close_all()
     t = tempfile.mkdtemp(prefix="osyr-sway-", dir=HOME)
-    tree, said = os.path.join(t, "tree.json"), os.path.join(t, "said")
+    tree, wsf, said = os.path.join(t, "tree.json"), os.path.join(t, "ws.json"), os.path.join(t, "said")
     with open(os.path.join(t, "swaymsg"), "w") as fh:
         fh.write(f"#!{sys.executable}\nimport sys\n"
                  f"if sys.argv[1:3] == ['-t', 'get_tree']:\n    sys.stdout.write(open({tree!r}).read())\n"
+                 f"elif sys.argv[1:3] == ['-t', 'get_workspaces']:\n    sys.stdout.write(open({wsf!r}).read())\n"
                  f"else:\n    open({said!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
     os.chmod(os.path.join(t, "swaymsg"), 0o755)
-    old = {k: os.environ.get(k) for k in ("PATH", "SWAYSOCK")}
+    old = {k: os.environ.get(k) for k in ("PATH", "SWAYSOCK", "XDG_RUNTIME_DIR")}
     os.environ.update(PATH=t + os.pathsep + os.environ["PATH"], SWAYSOCK=os.path.join(t, "sway.sock"))
     tabs_file = os.path.join(HOME, "falken", "browser", "tabs.json")
+    spec = importlib.util.spec_from_file_location(
+        "browser_app_sway", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
+    sys.path[:0] = [os.path.join(OVERLAY, "lib"), os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
 
-    def window(tab, wid):
-        return {"id": wid, "type": "con", "app_id": f"falken-browser.{tab}", "nodes": [], "floating_nodes": [],
-                "focus": []}
+    def window(tab, wid, floating=False):
+        return {"id": wid, "type": "floating_con" if floating else "con", "app_id": f"falken-browser.{tab}",
+                "name": f"[shop.example] {tab}", "nodes": [], "floating_nodes": [], "focus": [],
+                "scratchpad_state": "fresh" if floating else "none"}
 
-    def sway(bar, last):
-        """Workspace 2 in tabs, the windows in the bar's order; `last` the one focused last; the person is in the
-        chat on workspace 1 (its window has the focus)."""
-        ids = {tab: 100 + i for i, tab in enumerate(bar)}
-        ws2 = {"id": 12, "type": "workspace", "layout": "tabbed", "nodes": [window(b, ids[b]) for b in bar],
-               "floating_nodes": [], "focus": [ids[last]] + [ids[b] for b in bar if b != last]}
-        ws1 = {"id": 11, "type": "workspace", "nodes": [{"id": 50, "app_id": "foot", "nodes": [], "focus": []}],
+    def sway(shown, hidden, last=None, ws2_focused=False, elsewhere=(), scratch_focus_first=False):
+        """Workspace 2 with the `shown` windows (`last` focused last), sway's scratchpad with the `hidden` ones, the
+        chat on workspace 1 (its window has the focus unless workspace 2 does); ids 100 + the tab's number."""
+        cid = lambda tab: 100 + int(tab[1:])  # noqa: E731
+        last = last or (shown[0] if shown else None)
+        ws2 = {"id": 12, "type": "workspace", "name": "2", "layout": "splith", "rect": {"width": 1280, "height": 752},
+               "nodes": [window(b, cid(b)) for b in shown], "floating_nodes": [],
+               "focus": ([cid(last)] if last else []) + [cid(b) for b in shown if b != last]}
+        ws1 = {"id": 11, "type": "workspace", "name": "1", "nodes": [{"id": 50, "app_id": "foot", "nodes": [],
+                                                                      "focus": []}],
                "floating_nodes": [], "focus": [50]}
-        out = {"id": 2, "type": "output", "nodes": [ws1, ws2], "focus": [11, 12]}
+        ws3 = {"id": 13, "type": "workspace", "name": "3", "nodes": [window(b, cid(b)) for b in elsewhere],
+               "floating_nodes": [], "focus": [cid(b) for b in elsewhere]}
+        scratch = {"id": 3, "type": "workspace", "name": "__i3_scratch", "nodes": [],
+                   "floating_nodes": [window(b, cid(b), True) for b in hidden], "focus": [cid(b) for b in hidden]}
+        i3 = {"id": 4, "type": "output", "name": "__i3", "nodes": [scratch], "focus": [3]}
+        out = {"id": 2, "type": "output", "name": "HDMI-A-1", "nodes": [ws1, ws2, ws3],
+               "focus": [12, 11, 13] if ws2_focused else [11, 12, 13]}
         with open(tree, "w") as fh:
-            json.dump({"id": 1, "type": "root", "nodes": [out], "focus": [2]}, fh)
+            json.dump({"id": 1, "type": "root", "nodes": [i3, out] if scratch_focus_first else [out, i3],
+                       "focus": [4, 2] if scratch_focus_first else [2, 4]}, fh)
+        with open(wsf, "w") as fh:
+            json.dump([{"name": "1", "focused": not ws2_focused, "visible": not ws2_focused},
+                       {"name": "2", "focused": ws2_focused, "visible": ws2_focused}], fh)
+        return {tab: cid(tab) for tab in list(shown) + list(hidden)}
 
     try:
+        # The command that puts a tab on show (the same one the bar gives)
+        def cmd(*a, **k):
+            return app.show_command(json.load(open(tree)), json.load(open(wsf)), *a, **k)
+        sway(["t2", "t1"], [], last="t2", ws2_focused=True)
+        check("a new tab shown beside the one before: the one before goes to the scratchpad at workspace 2's size",
+              cmd("t2", False) == "[con_id=101] floating enable, resize set width 1280 px height 752 px, move "
+              "scratchpad; [con_id=102] focus", cmd("t2", False))
+        sway(["t2"], ["t1"], ws2_focused=False)
+        check("a switch from the chat goes to workspace 2, brings the tab from the scratchpad, tiles it, hides the "
+              "other and gives it the focus", cmd("t1", True) == "workspace number 2; [con_id=101] move container to "
+              "workspace number 2; [con_id=101] floating disable; [con_id=102] floating enable, resize set width "
+              "1280 px height 752 px, move scratchpad; [con_id=101] focus", cmd("t1", True))
+        check("without switch the person stays where they are (a close from the chat)",
+              cmd("t1", False) == "[con_id=101] move container to workspace number 2; [con_id=101] floating disable; "
+              "[con_id=102] floating enable, resize set width 1280 px height 752 px, move scratchpad", cmd("t1", False))
+        check("the tab already alone on show: nothing to do", cmd("t2", False) == "", cmd("t2", False))
+        sway(["t2"], ["t1"], elsewhere=["t3"])
+        check("a window the person moved to another workspace is left there (not a tab of workspace 2)",
+              cmd("t3", True) is None and "t3" not in app.tab_windows(json.load(open(tree)))[0])
+        sway(["t2"], ["t1"], scratch_focus_first=True)
+        check("the tab on show is never one in the scratchpad, even when sway lists the scratchpad's focus first",
+              app.sway_windows() == (["t1", "t2"], "t2") or app.sway_windows()[1] == "t2", app.sway_windows())
+        os.environ["XDG_RUNTIME_DIR"] = HOME
+        os.makedirs(os.path.join(HOME, "falken", "browser-bar"), mode=0o700, exist_ok=True)
+        for name in ("t4", "x"):
+            open(os.path.join(HOME, "falken", "browser-bar", name), "w").close()
+        app.bar_file("t4")
+        app.bar_file("../browser-bar/x")
+        check("closing a tab takes its bar file away, and only a t<N> name",
+              sorted(os.listdir(os.path.join(HOME, "falken", "browser-bar"))) == ["x"])
+        os.environ["XDG_RUNTIME_DIR"] = old["XDG_RUNTIME_DIR"] or HOME
+
         with open(tree, "w") as fh:
             fh.write("{}")   # (no window yet)
+        with open(wsf, "w") as fh:
+            fh.write("[]")
+        t0 = time.monotonic()
         a = osyr("browser", "open", "shop.example", "--new-tab")
         b = osyr("browser", "open", "duckduckgo.com", "--new-tab")
         ids = [x["id"] for x in json.load(open(tabs_file))["tabs"]]
-        check("two tabs, the second current", a.get("ok") and b.get("ok") and len(ids) == 2
-              and json.load(open(tabs_file))["current"] == ids[1], (a, b, ids))
-        check("a tab that opens says 'tabbed' to the browser's windows again",
-              lines_of(said).count('[app_id="^falken-browser\\.t[0-9]+$" workspace="^2$"] layout tabbed') == 2,
+        check("two tabs, the second current; a window that does not come is waited for a few seconds only",
+              a.get("ok") and b.get("ok") and len(ids) == 2 and json.load(open(tabs_file))["current"] == ids[1]
+              and time.monotonic() - t0 < 60, (a, b, ids))
+        check("no layout command any more (no 'tabbed')", not any("tabbed" in x for x in lines_of(said)),
               lines_of(said))
-        sway([ids[1], ids[0]], ids[0])
+        sway([ids[0]], [ids[1]])
         r = osyr("browser", "read")
-        check("the person changed tab in sway: read reads the tab on show, not the one opened last",
+        check("the person changed tab with the bar: read reads the tab on show, not the one in the scratchpad",
               r.get("ok") and r["data"]["title"] == "Shop", r)
         r = osyr("browser", "tabs")
-        check("the tabs keep the numbers they had (the order they were opened, not the bar's), the one on show "
-              "current", r.get("ok") and [x["title"] for x in r["data"]["tabs"]] == ["Shop", "DuckDuckGo"]
+        check("the tabs keep the numbers they had (the order they were opened), the one on show current",
+              r.get("ok") and [x["title"] for x in r["data"]["tabs"]] == ["Shop", "DuckDuckGo"]
               and [x["current"] for x in r["data"]["tabs"]] == [True, False]
               and all(list(x) == ["tab", "title", "site", "url", "current"] for x in r["data"]["tabs"]), r)
-        sway([ids[1], ids[0]], ids[1])
+        sway([ids[1]], [ids[0]])
         before = len(lines(os.environ["FAKE_SENT"]))
         r = osyr("browser", "fill", "1", "shoes")
         check("the person went to a tab the assistant has not read: a number is refused with the page's own answer "
@@ -827,27 +884,41 @@ def sway_tabs():
               and "'The page changed: browser.read numbers them again.'" in open(os.path.join(EXT, "src",
                                                                                               "reader.js")).read()
               and len(lines(os.environ["FAKE_SENT"])) == before, r)
-        for cmd in (("press", "4"), ("follow", "1")):
-            r = osyr("browser", *cmd)
-            check(f"and so is {cmd[0]} by number", r.get("code") == "NO_SUCH_ITEM", r)
+        for c in (("press", "4"), ("follow", "1")):
+            r = osyr("browser", *c)
+            check(f"and so is {c[0]} by number", r.get("code") == "NO_SUCH_ITEM", r)
         r = osyr("browser", "read")
         r2 = osyr("browser", "follow", "1")
         check("after a read of that tab its numbers are used", r.get("ok") and r["data"]["title"] == "DuckDuckGo"
               and r2.get("code") != "NO_SUCH_ITEM", (r, r2))
-        sway([ids[1], ids[0]], ids[0])
-        r = osyr("browser", "read")
+        sway([ids[0]], [ids[1]])
+        osyr("browser", "read")
+        n_said = len(lines_of(said))
         r = osyr("browser", "tabs", "--switch", "2")
-        check("switch takes the tab's number", r.get("ok") and json.load(open(tabs_file))["current"] == ids[1]
-              and lines_of(said)[-1].endswith(f'.{ids[1]}$"] focus'), (r, lines_of(said)))
-        sway([ids[1], ids[0]], ids[1])
+        new = lines_of(said)[n_said:]
+        check("switch takes the tab's number: workspace 2, the tab from the scratchpad, the other one hidden, focus",
+              r.get("ok") and json.load(open(tabs_file))["current"] == ids[1] and len(new) == 1
+              and new[0].startswith("workspace number 2; [con_id=102] move container to workspace number 2; "
+                                    "[con_id=102] floating disable; [con_id=101] floating enable")
+              and new[0].endswith("[con_id=102] focus"), (r, new))
+        sway([ids[1]], [ids[0]])
         c = osyr("browser", "open", "shop.example/cart", "--new-tab")
         r = osyr("browser", "read")
         check("a tab just opened, its window not there yet, stays the current one",
               c.get("ok") and r.get("ok") and r["data"]["title"] == c["data"]["title"] != "DuckDuckGo", (c, r))
-        sway([ids[1], ids[0]], ids[0])
+        sway([ids[0]], [ids[1]])
         r = osyr("browser", "read")
         check("with no sway window of the current tab, sway's focus does not take it away",
               r.get("ok") and r["data"]["title"] == c["data"]["title"], r)
+        cur = json.load(open(tabs_file))["current"]
+        sway([cur], [ids[0], ids[1]])
+        n_said = len(lines_of(said))
+        r = osyr("browser", "tabs", "--close", "3")
+        new = lines_of(said)[n_said:]
+        check("closing the tab on show from the chat: the tab that is current now comes on show, the person stays "
+              "where they are (no workspace switch, no focus taken)", r.get("ok") and r["data"]["tabs"][-1]["current"]
+              and new and not new[-1].startswith("workspace number") and "focus" not in new[-1]
+              and f"[con_id={100 + int(ids[1][1:])}] move container to workspace number 2" in new[-1], (r, new))
     finally:
         os.environ.update({k: v for k, v in old.items() if v is not None})
         for k, v in old.items():

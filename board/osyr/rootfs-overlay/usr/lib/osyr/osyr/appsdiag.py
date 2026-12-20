@@ -387,8 +387,8 @@ def falken_state():
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "falken")
 
 
-ERR_FILES = ("views", "browser-link", "browser-engine", "browser-download", "mail", "diagrams-editor",
-             "diagrams-engine")   # what Falken's programs apart write on stderr
+ERR_FILES = ("views", "browser-link", "browser-engine", "browser-download", "browser-bar", "mail", "diagrams-editor",
+             "diagrams-engine")   # what Falken's programs apart write on stderr (browser-bar: falken-tabbar's)
 ERR_READ = 256 * 1024
 LINK_EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed"}
 LINK_WHY = re.compile(r"[a-z_]{1,20}")
