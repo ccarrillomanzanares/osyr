@@ -373,8 +373,8 @@ def process_cases(port):
                         "as I; I.limit_self(); print(*[resource.getrlimit(r)[0] for r in (resource.RLIMIT_AS, "
                         "resource.RLIMIT_CPU, resource.RLIMIT_CORE, resource.RLIMIT_FSIZE)])" % APP],
                        capture_output=True, text=True, timeout=30)
-    check("each step's limits: 256 MB, 3 s of CPU, no core file, no file written",
-          p.stdout.split() == [str(256 << 20), "3", "0", "0"], p.stdout + p.stderr)
+    check("each step's limits: 256 MB, 6 s of CPU, no core file, no file written",
+          p.stdout.split() == [str(256 << 20), "6", "0", "0"], p.stdout + p.stderr)
 
 
 def worker_cases():

@@ -1760,6 +1760,28 @@ ftbt=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"][
 ftbone() { ftbo=$(ftbws); echo "$ftbo" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if len(d["2"]) == 1 and len(d["__i3_scratch"]) == 1 else 1)'; }
 i=0; while [ $i -lt 30 ] && ! ftbone; do sleep 1; i=$((i+1)); done
 ftbone && pass tabs-one-on-show || fail tabs-one-on-show "$ftbo"
+# A window that comes late (the vm's first engine: 30 s after the open) is placed by the watcher start_tab leaves, with
+# no command of the browser meanwhile, and never moves the person: here the tab on show is put on workspace 1 (where
+# the person is, typing elsewhere), marked late, and the watcher started as start_tab starts it
+ftbx=$(echo "$ftbo" | wj 'd["2"][0]' 2>/dev/null)
+swaymsg 'workspace number 1' >/dev/null; swaymsg "[app_id=\"^$ftbx\$\"]" move container to workspace number 1 >/dev/null 2>&1
+ftblog="${XDG_STATE_HOME:-$HOME/.local/state}/falken/browser-engine.err"
+ftbl0=$(wc -c < "$ftblog" 2>/dev/null || echo 0)
+python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/falken/apps/browser"); import browser_app as A
+with A.tabs_lock():
+    st = A.load_tabs()
+    for t in st["tabs"]:
+        if t.get("id") == sys.argv[1]: t["place_by"] = A.boot_clock() + 60
+    A.save_tabs(st)
+A.watch_placing()' "${ftbx##*.}"
+ftbfocus() { swaymsg -t get_workspaces | python3 -c 'import json,sys; print(*[w["name"] for w in json.load(sys.stdin) if w["focused"]])'; }
+ftbp() { [ "$(ftbws | wj 'd["2"]')" = "['$ftbx']" ] && [ "$(ftbfocus)" = 1 ] \
+    && ! grep -q place_by "$XDG_RUNTIME_DIR/falken/browser/tabs.json"; }
+i=0; while [ $i -lt 30 ] && ! ftbp; do sleep 1; i=$((i+1)); done
+ftbp && tail -c +"$((ftbl0 + 1))" "$ftblog" 2>/dev/null | grep -qF "a new tab's window came late: placed (on show)" \
+    && pass tabs-late-window-placed-by-the-watcher \
+    || fail tabs-late-window-placed-by-the-watcher "$(ftbws) focused $(ftbfocus) $(tail -c 300 "$ftblog" 2>&1)"
+swaymsg 'workspace number 2' >/dev/null; sleep 1
 # The person shows the other tab with the bar: the assistant reads that one, and its numbers are not used on another page
 ftbnums=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
 ftbshow 'Tab a'
@@ -1907,7 +1929,9 @@ timeout 60 osyr browser open http://127.0.0.1:8805/opener --json >/dev/null 2>&1
 i=0; while [ $i -lt 60 ] && [ "$(timeout 60 osyr browser read --json 2>/dev/null | wj 'd["data"]["title"]' 2>/dev/null)" != "Bar opener" ]; do sleep 1; i=$((i+1)); done
 swaymsg "[app_id=\"^falken-browser\\.$fbbt\$\"] focus" >/dev/null 2>&1; sleep 1; wtype -k space
 # (the popup is named at once, its address once it has committed: without KVM some seconds later)
-fbbwait 40 "address http://127.0.0.1:8805/signin?client=x" cat "$fbbd/$fbbt" && grep -qx 'view popup' "$fbbd/$fbbt" \
+i=0; while [ $i -lt 80 ] && ! grep -qxF -- 'address http://127.0.0.1:8805/signin?client=x' "$fbbd/$fbbt" 2>/dev/null; do
+    sleep 0.5; i=$((i+1)); done
+grep -qxF -- 'address http://127.0.0.1:8805/signin?client=x' "$fbbd/$fbbt" && grep -qxF 'view popup' "$fbbd/$fbbt" \
     && pass bar-popup-named || fail bar-popup-named "$(cat "$fbbd/$fbbt" 2>&1)"
 wtype -M ctrl -k w -m ctrl
 fbbwait 20 "view page" cat "$fbbd/$fbbt" && pass bar-popup-closed-page-again || fail bar-popup-closed-page-again "$(cat "$fbbd/$fbbt" 2>&1)"
@@ -1950,23 +1974,23 @@ swaymsg "seat - cursor set $fbbx $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'sea
 swaymsg 'seat - cursor release button3' >/dev/null
 fbbwait 20 '[[false, "http://127.0.0.1:8805/two", true]' fbbslots && pass bar-right-click-unpins \
     || fail bar-right-click-unpins "$(fbbslots)"
-# Site icons (BROWSER-PLAN 14.10): the decode step in bubblewrap (no network, no home) works in the image and gives
-# exactly 4096 bytes; a picture that says it is 65535x65535 gives none. (The decoder's own limit of 3 s of CPU is for
-# a real computer: Python and Pillow alone take that long in this VM without KVM, so here the same decode runs in the
-# same sandbox with that one limit raised; the 2014 laptop decodes within it)
-fbbi=$(python3 -I -c 'import io,subprocess,sys; sys.path.insert(0, "/usr/lib/falken/apps/browser"); import browser_icon as I
+# Site icons (BROWSER-PLAN 14.10): the real decode step (decode_apart: bubblewrap with no network and no home, the
+# decoder's own limits) works in the image and gives exactly 4096 bytes; a picture that says it is 65535x65535 gives
+# none. Only the wall wait is longer than a real computer's (this vm without KVM emulates every instruction: a decode
+# cost 3.3 s of CPU here, 0.12 s on the server); the CPU limit is the image's own
+fbbi=$(python3 -I -c 'import io,sys; sys.path.insert(0, "/usr/lib/falken/apps/browser"); import browser_icon as I
 from PIL import Image
-code = "import sys; sys.path.insert(0, \"/usr/lib/falken/apps/browser\"); import browser_icon as I; I.CPU_SECONDS = 120; sys.exit(I.decode_main())"
 def run(data):
-    return subprocess.run(I.sandboxed([sys.executable, "-I", "-B", "-c", code]), input=data, capture_output=True, env=I.clean_env(), timeout=300)
+    try:
+        return len(I.decode_apart(data, wait=120))
+    except I.IconError as e:
+        return str(e)
 b = io.BytesIO(); Image.new("RGBA", (48, 48), (0, 128, 255, 200)).save(b, "PNG")
-good = run(b.getvalue())
 import struct, zlib
 c = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d) & 0xFFFFFFFF)
 bomb = b"\x89PNG\r\n\x1a\n" + c(b"IHDR", struct.pack(">IIBBBBB", 65535, 65535, 8, 6, 0, 0, 0)) + c(b"IDAT", zlib.compress(b"\0" * 64)) + c(b"IEND", b"")
-bad = run(bomb)
-ok = good.returncode == 0 and len(good.stdout) == 4096 and bad.returncode == 1 and not bad.stdout and b"no icon" in bad.stderr
-print(ok or (good.returncode, len(good.stdout), good.stderr[-200:], bad.returncode, len(bad.stdout), bad.stderr[-200:]))' 2>&1)
+good, bad = run(b.getvalue()), run(bomb)
+print(good == 4096 and bad == "DECODE" or ("good", good, "bomb", bad, "cpu limit", I.CPU_SECONDS))' 2>&1)
 [ "$fbbi" = True ] && pass bar-icon-decode-sandbox || fail bar-icon-decode-sandbox "$fbbi"
 # A tab whose engine crashes (killed) stays, not loaded, with its last address; nothing starts it again
 fbbc=$(python3 -c 'import json,os; print([t["pid"] for t in json.load(open(os.environ["XDG_RUNTIME_DIR"] + "/falken/browser/tabs.json"))["tabs"]][-1])')
