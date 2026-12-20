@@ -35,7 +35,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
  #include "../../core/cog.h"
  
  #include <errno.h>
-@@ -1329,6 +1337,180 @@ osyr_set_view_address(WebKitWebView *view, const char *uri)
+@@ -1329,6 +1337,188 @@ osyr_set_view_address(WebKitWebView *view, const char *uri)
          g_object_set_data_full(G_OBJECT(view), "osyr-committed-uri", g_strdup(uri), g_free);
  }
  
@@ -148,11 +148,15 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
 +}
 +/* OSYR-BAR-FILE-END */
 +
++/* The runtime folder and the application id, kept when the first file is written: at exit the GApplication is
++ * gone already (cog's main lets it go before exit's handlers run), and its id with it. 20 Dec 2026, the vm: every
++ * tab closed with Ctrl+W left its file, which the bar took for a crashed engine's (the tab stayed, not loaded) */
++static char osyr_bar_exit_dir[4096], osyr_bar_exit_id[64];
++
 +static void
 +osyr_bar_file_at_exit(void)
 +{
-+    GApplication *app = g_application_get_default();
-+    osyr_bar_file_remove(g_getenv("XDG_RUNTIME_DIR"), app ? g_application_get_application_id(app) : NULL);
++    osyr_bar_file_remove(osyr_bar_exit_dir, osyr_bar_exit_id);
 +}
 +
 +/* The bar's file for the view on show (called where the window title is set) */
@@ -169,8 +173,12 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
 +        warned = true;
 +        return;
 +    }
-+    if (!registered)
++    if (!registered) {
++        const char *dir = g_getenv("XDG_RUNTIME_DIR"), *id = app ? g_application_get_application_id(app) : NULL;
++        snprintf(osyr_bar_exit_dir, sizeof osyr_bar_exit_dir, "%s", dir ? dir : "");
++        snprintf(osyr_bar_exit_id, sizeof osyr_bar_exit_id, "%s", id ? id : "");
 +        atexit(osyr_bar_file_at_exit);
++    }
 +    registered = true;
 +}
 +
@@ -216,7 +224,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
  static void
  osyr_update_title(WebKitWebView *view)
  {
-@@ -1344,6 +1526,8 @@ osyr_update_title(WebKitWebView *view)
+@@ -1344,6 +1534,8 @@ osyr_update_title(WebKitWebView *view)
          title = g_strdup_printf("[%s, blank page]", s_views[i]->opener_site ? s_views[i]->opener_site : "no site");
      }
      g_free(site);
@@ -225,7 +233,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
      xdg_toplevel_set_title(win_data.xdg_toplevel, title);
      g_free(title);
      if (wl_data.display)
-@@ -1481,6 +1665,15 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
+@@ -1481,6 +1673,15 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
          return true;
      }
  
