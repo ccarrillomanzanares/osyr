@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/pam.d/sshd
   - board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-avahi.conf
 commands: [security]
-commit: 75c6adc7
+commit: 81f88ac1
 ---
 
 ## Why this piece exists {#why}
@@ -107,6 +107,7 @@ On OSYR a person who is an administrator is a member of the group `wheel`. The f
 | `zz-osyr-firewall` | everyone | `nft list ruleset`, which only reads |
 | `zz-osyr-power` | everyone | `systemctl suspend`, when the battery runs out |
 | `zz-osyr-share` | everyone | `osyr-share-port open *` and `close *` |
+| `zz-osyr-firefox` | everyone | `systemctl start --no-block osyr-firefox-update@person.service`: installs or updates the other browser, as its own account ([[the-box#other-browser]]) |
 | `zz-osyr-homekey` | everyone | `osyr-homekey passwd`, `recovery`, `status`: the person's own password and phrase ([[people-and-homes]]) |
 | `zz-osyr-settings` | everyone, and `wheel` | `osyr-settings-root` with a fixed first word (below) |
 

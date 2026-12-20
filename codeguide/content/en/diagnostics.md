@@ -25,7 +25,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: 3750019c
+commit: 81f88ac1
 ---
 
 ## Why this piece exists {#why}
@@ -83,7 +83,7 @@ heavier ones live in the files below it. (One more sub-command, `sys sudo`, belo
 
 | Command | File | What it does |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | what needs the person's attention; today only the factory password |
+| `osyr sys status` | `sys.py` | what needs the person's attention: the factory password, and the other browser when it could not be kept current |
 | `osyr sys selftest` | `sys.py` | tests the hardware, one line each |
 | `osyr sys thermal` | `thermal.py` | CPU temperature, speed and throttling |
 | `osyr sys power` | `power.py` | the automatic battery / plugged-in profile |
@@ -238,7 +238,8 @@ desktop did not start. It collects into a private temporary folder (`umask 077`)
 **What it collects.** System and image data (`system.txt`, `build-info.txt`, the update log), hardware (`cpu.txt`,
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), power and temperature, graphics, sound (including the codec and
 echo-cancel tests), voice files and sizes, the systemd journal and failed units, the model server's state and one
-short speed measurement, the network, the result of `osyr sys selftest` and the last `osyr-hwtest`. Each command runs
+short speed measurement, the network, the other browser's install state and its installer's journal
+(`other-browser.txt`, [[the-box#other-browser]]), the result of `osyr sys selftest` and the last `osyr-hwtest`. Each command runs
 through `run`, which limits it to `RUN_TIMEOUT` seconds (20 by default) so nothing can hang the collection.
 
 **What it never collects.** It does not take AI provider keys, wifi passwords (`/var/lib/iwd` is left alone), the text

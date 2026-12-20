@@ -9,8 +9,16 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/drive.py
-commands: [box, app]
-commit: 0c957ebb
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-other-browser
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-firefox-update
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer
+  - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
+  - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
+commands: [box, app, update other-browser]
+commit: 81f88ac1
 ---
 
 ## Why this piece exists {#why}
@@ -202,8 +210,48 @@ The answer's hint says typing is **not** saving: saving is another key press. Th
 is told to ask the person what is on screen. How the assistant uses these tools is in [[assistant]].
 :::
 
+## The other browser: a program OSYR downloads but does not build {#other-browser}
+
+Some sites do not work in the Falken browser (cog, [[falken-apps]]). For them OSYR offers an **other browser**:
+Mozilla's own Firefox ESR, unchanged. It is the one program outside the box that OSYR does not build, so it has its
+own path. Its security releases come every two weeks, faster than images, so it is **not in the image**: the image
+carries only its libraries, Mozilla's release key ({{dir:board/osyr/rootfs-overlay/usr/share/osyr/firefox}}, with a
+version floor), its settings ({{file:board/osyr/rootfs-overlay/etc/firefox/policies/policies.json}}), the installer
+and the launcher. The names a person reads say "Other browser", never the maker's mark.
+
+**The installer**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, runs only inside
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, as its own account
+`osyr-firefox`, which alone may write `/home/.osyr/firefox` (one copy for every person and both system slots).
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}} does one check:
+
+1. It asks Mozilla for the current ESR number and refuses one older than what is installed or than the floor.
+2. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#verify_signature}} checks the release's list
+   of hashes with `gpg` against the pinned primary key (`PINNED`); the release's own key file may bring a new
+   signing subkey, never another key.
+3. The download's SHA-512 must match that list before anything is opened.
+4. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#unpack}} takes only plain files and folders
+   under `firefox/` (no links, devices, `..` or setuid bits) into a fresh folder.
+5. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#set_link}} switches the `current` link in one
+   rename and keeps the version before as `previous`, for
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#rollback}}.
+
+Nothing is downloaded until a person opens it the first time; then
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} checks daily. Every run writes
+`state.json`, which the launcher, `osyr sys status` and the problem report read.
+
+**The launcher**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Shift+B, or
+`osyr app run "Other browser"`, because it ships a `.desktop` file), starts it in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#launch}}: if it is missing it asks the installer
+through one sudo rule and waits; it checks that every installed file belongs to `osyr-firefox`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); it cleans the environment, uses a
+profile under `~/.local/share/falken/` that the file tools never see ([[guards]]) and places the window on a free
+workspace by its pid. Started by the assistant, it opens empty:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} refuses an address then. The
+assistant has no tools inside it. `osyr update other-browser status|now|rollback` shows and drives the same state.
+
 ## What this does not do {#limits}
 
 - The box is a convenience, not a security wall: a program in it runs as the person and can change their documents.
 - `osyr app type` cannot know whether a window asks for a secret except by its title.
 - Programs in the box are not updated by OSYR's update ([[updates]]); `osyr box update` does it, and only when asked.
+- The other browser is not read or driven by the assistant; its trust chain is described in `docs/SECURITY.md`, layer 17.

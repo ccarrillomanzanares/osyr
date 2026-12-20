@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 57cdc305
+commit: 81f88ac1
 ---
 
 ## Why this piece exists {#why}
@@ -60,7 +60,7 @@ whole run must pass.**
 
 Two more files belong to the model's side of the tests. `tests/toolcmds_cases.py` compares the commands in the `osyr` tool's text with the parser's ([[assistant]]). `bench/dead-kinds.json` lists the benchmark kinds whose failures were our fault (for example a command missing from that text), so their scores say nothing about a model until they are measured again; `bench/exam6_split.py` writes the split of exam 6.
 
-The browser has suites of its own. `tests/browser_cases.py` checks the address prompt with a stand-in menu, reads the cog patches as text, and compiles the title code of patch 0002 apart (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` and `tests/tabbar_headless.py` cover the tab bar's strip file, the site icons and the bar itself (the image's sway, headless); the C tests of the bar are in `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` runs the assistant's tools, the help and 31 `osyr browser` commands before and after the bar and demands the same bytes. `tests/clientcert_cases.py` covers the digital-certificate path (reading a `.p12`, the vault's checks, the helper), with certificates made by the test itself; `tests/clientcert_engine.py` runs it through the real, patched engine on the build machine.
+The browser has suites of its own. `tests/browser_cases.py` checks the address prompt with a stand-in menu, reads the cog patches as text, and compiles the title code of patch 0002 apart (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` and `tests/tabbar_headless.py` cover the tab bar's strip file, the site icons and the bar itself (the image's sway, headless); the C tests of the bar are in `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` runs the assistant's tools, the help and 31 `osyr browser` commands before and after the bar and demands the same bytes. `tests/clientcert_cases.py` covers the digital-certificate path (reading a `.p12`, the vault's checks, the helper), with certificates made by the test itself; `tests/clientcert_engine.py` runs it through the real, patched engine on the build machine. `tests/otherbrowser_cases.py` covers the other browser ([[the-box#other-browser]]): it plays Mozilla with a key made by the test, and checks that bad, missing or foreign signatures, a wrong hash, a downgrade and hostile archives are refused, and that an interrupted switch leaves a version that runs.
 
 The shell guard has its own suites: `tests/shellguard_cases.py` (the reader and the backstop, with the account and wrapper lists kept whole against the image's files) and `tests/security_cases.py`, which opens a pty of its own to check that the kernel's fence really refuses every way to the chat's terminal and that an administrator line's leftovers are ended.
 
