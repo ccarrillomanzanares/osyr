@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/drive.py
 commands: [box, app]
-commit: fce4584c
+commit: afd531d2
 ---
 
 ## Why this piece exists {#why}
@@ -81,7 +81,10 @@ What the box hides can change between OSYR versions. The box carries a label, `o
 `LAYOUT` (now 2). A mount cannot be added to a box that exists, so when the label is lower than `LAYOUT`, the next
 command that uses the box makes it again with {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
 keeping its programs (`ensure`). A box that only lacks the X11 folder is not made again by itself: `osyr box status`
-and `osyr app run` point to `osyr box upgrade`, which remakes it by hand.
+and `osyr app run` point to `osyr box upgrade`, which remakes it by hand. The same holds for a box made before its
+programs had their place when memory runs out (`--oom-score-adj=700`, [[login-and-session#memory]]): `memory_place`
+reads the value with `podman inspect`, and the box's start and `osyr box status` say that `osyr box upgrade` makes it
+again; it is never remade silently.
 
 ## Making the box again, safely {#remake}
 

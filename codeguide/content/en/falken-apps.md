@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: fce4584c
+commit: afd531d2
 ---
 
 ## Why this piece exists {#why}
@@ -313,10 +313,14 @@ week). The bar draws only a file of exactly that size, and only when the origin 
 web process its display, applied from `external.mk`. Without it, a web process used again after a cross-site
 navigation was cut from the display and the tab showed no new page.
 
-**When memory runs out.** Web pages are ended first ([[login-and-session#memory]]). `browser_app.launch_engine` starts
+**When memory runs out.** Web pages are ended first ([[login-and-session#memory]]). `browser_app.start_engine` starts
 each tab's engine at 800, a value WebKit's processes inherit, and, when the person's user manager runs, in a scope of
 its own (`systemd-run --user --scope` in `osyr-web.slice`, `OOMPolicy=kill`), so systemd-oomd or the kernel ends a
-whole tab, never half of one. The bar also runs `falken-tabs sync` when the tab on show changes, and
+whole tab, never half of one. `--expand-environment=no` keeps systemd-run from replacing `${NAME}` in the page's
+address with the person's environment. A small shell writes one byte on a pipe once the scope is made, so an engine
+that ends at once is not taken for a refusal; a real refusal starts the tab again without a scope. The tab's
+processes are read from its scope's `cgroup.procs`, and the ones that cannot be moved because they are not the
+person's (non-dumpable) are counted in the bar's log. The bar also runs `falken-tabs sync` when the tab on show changes, and
 `order_for_memory` moves the tabs not on show to 900. A tab ended this way is a crash to the strip: it stays, not
 loaded. When memory was short (`memory_short`: the kernel's count of OOM kills went up, or memory pressure is high),
 the person sees one notice, "A page was closed to free memory", and the bar's log gets a line. The diagrams
