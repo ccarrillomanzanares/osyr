@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 84baa8c5
+commit: b5032005
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -175,7 +175,7 @@ cadascuna va enxampar una imatge real feta malament. Aproximadament en l'ordre d
 7. **Cap còpia vella** de cap paquet recompilat: executa `scripts/per-package-stale.py` i s'atura si falla.
 8. **/home només té `osyr`.** El `/home` de l'objectiu només pot contenir la carpeta de la persona del llapis USB. Tot el
    que hi hagi a més és una deixalla (una vegada un programa de prova hi va escriure una carpeta perduda i va anar a parar a
-   una imatge), i la compilació s'atura i la nomena. La comprovació només mira; no esborra res (`tests/buildchecks_cases.py`).
+   una imatge), i la compilació s'atura i la nomena. La comprovació només mira; no esborra res (`tests/buildchecks_cases.py`). La mateixa comprovació atura la compilació davant d'una entrada inesperada a l'arrel de l'objectiu (una carpeta perduda com un `/h` buit, o amagada; només es permet el que hi posen Buildroot i aquest arbre) i davant de qualsevol carpeta `/run/user`, perquè la carpeta de sessió de ningú no s'inclou a la imatge.
 9. **Les carpetes de tipus de lletra es daten ara**, perquè la memòria cau de tipus de lletra de cada persona es
    torni a llegir després d'una actualització.
 10. **La versió.** Llegeix l'entrada més nova de `web/changelog.html` (per exemple `v0.60.0`). Si el commit porta una

@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: 84baa8c5
+commit: b5032005
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -108,7 +108,7 @@ Buildroot führt {{file:board/osyr/post-build.sh}} aus, sobald der Wurzelordner 
 5. **SQLite hat FTS5.** Hat die Bibliothek kein `fts5vocab`, stoppt der Build.
 6. **systemd wurde mit ACL gebaut.** Die Prüfung sucht ` +ACL ` in der Bibliothek von systemd und die `uaccess`-Regel in `73-seat-late.rules`. Ohne sie hat niemand Ton, Kamera oder GPU. Sonst stoppt der Build.
 7. **Keine veralteten Kopien** eines neu gebauten Pakets: Es führt `scripts/per-package-stale.py` aus und stoppt, wenn das fehlschlägt.
-8. **/home enthält nur `osyr`.** Das `/home` des Ziels darf nur den Ordner der USB-Person enthalten. Alles andere ist ein Überbleibsel (ein Testprogramm schrieb einmal einen fremden Ordner dorthin, und er landete in einem Image), und der Build stoppt und nennt es. Die Prüfung schaut nur nach; sie löscht nichts (`tests/buildchecks_cases.py`).
+8. **/home enthält nur `osyr`.** Das `/home` des Ziels darf nur den Ordner der USB-Person enthalten. Alles andere ist ein Überbleibsel (ein Testprogramm schrieb einmal einen fremden Ordner dorthin, und er landete in einem Image), und der Build stoppt und nennt es. Die Prüfung schaut nur nach; sie löscht nichts (`tests/buildchecks_cases.py`). Dieselbe Prüfung stoppt den Build bei einem unerwarteten Eintrag auf oberster Ebene des Ziels (ein fremder Ordner wie ein leeres `/h`, oder ein versteckter; erlaubt ist nur, was Buildroot und dieser Baum dort ablegen) und bei jedem Ordner `/run/user`, denn der Sitzungsordner von niemandem wird ausgeliefert.
 9. **Schriftordner werden jetzt datiert**, damit der Schriftcache jeder Person nach einem Update neu gelesen wird.
 10. **Die Version.** Es liest den neuesten Eintrag von `web/changelog.html` (zum Beispiel `v0.60.0`). Trägt der Commit ein `v*`-Tag mit einer anderen Nummer, stoppt der Build: Es gibt eine einzige Quelle der Wahrheit. Es schreibt die Version, den Commit, das Datum und ob der Baum sauber war (`DIRTY=`) nach `/etc/osyr/build-info` und setzt OSYRs Namen und Version in `os-release`. Der Code-Updater beginnt bei diesem Commit ([[updates]]).
 11. **Das Diagnose-Token.** Existiert `local/diag.token` (es ist nicht in git), wird es installiert; sonst wird eine leere Datei erzeugt und das Skript warnt, dass keine Berichte hochgeladen werden können.

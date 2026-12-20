@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: 84baa8c5
+commit: b5032005
 ---
 
 ## Porque existe esta peça {#why}
@@ -184,7 +184,7 @@ cada uma apanhou uma imagem real construída mal. Mais ou menos pela ordem do sc
 7. **Sem cópias antigas** de nenhum pacote reconstruído: executa `scripts/per-package-stale.py` e pára se falhar.
 8. **/home só tem `osyr`.** O `/home` do alvo só pode conter a pasta da pessoa da pen USB. Qualquer outra coisa é um
    resto (um programa de teste escreveu uma vez uma pasta perdida ali e foi parar a uma imagem), e a construção pára
-   indicando-a. A verificação só olha; não apaga nada (`tests/buildchecks_cases.py`).
+   indicando-a. A verificação só olha; não apaga nada (`tests/buildchecks_cases.py`). A mesma verificação pára a construção perante uma entrada inesperada no topo do alvo (uma pasta perdida como um `/h` vazio, ou oculta; só é permitido o que o Buildroot e esta árvore ali põem) e perante qualquer pasta `/run/user`, porque a pasta de sessão de ninguém é distribuída.
 9. **As pastas de tipos de letra ficam com a data de agora**, para que a cache de tipos de letra de cada pessoa seja
    lida de novo depois de uma atualização.
 10. **A versão.** Lê a entrada mais recente de `web/changelog.html` (por exemplo `v0.60.0`). Se o commit tiver uma

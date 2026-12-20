@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: 84baa8c5
+commit: b5032005
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -108,7 +108,7 @@ Buildroot lance {{file:board/osyr/post-build.sh}} une fois le dossier racine com
 5. **SQLite a FTS5.** Si la bibliothèque n'a pas `fts5vocab`, la construction s'arrête.
 6. **systemd a été construit avec ACL.** La vérification cherche ` +ACL ` dans la bibliothèque de systemd et la règle `uaccess` dans `73-seat-late.rules`. Sans elles, personne n'a le son, la caméra ni le GPU. Sinon la construction s'arrête.
 7. **Pas de copies périmées** d'un paquet reconstruit : il lance `scripts/per-package-stale.py` et s'arrête en cas d'échec.
-8. **`/home` ne contient que `osyr`.** Le `/home` de la cible ne peut contenir que le dossier de la personne de la clé USB. Tout le reste est un reste (un programme de test a un jour écrit un dossier perdu là et il s'est retrouvé dans une image), et la construction s'arrête en le nommant. La vérification ne fait que regarder ; elle ne supprime rien (`tests/buildchecks_cases.py`).
+8. **`/home` ne contient que `osyr`.** Le `/home` de la cible ne peut contenir que le dossier de la personne de la clé USB. Tout le reste est un reste (un programme de test a un jour écrit un dossier perdu là et il s'est retrouvé dans une image), et la construction s'arrête en le nommant. La vérification ne fait que regarder ; elle ne supprime rien (`tests/buildchecks_cases.py`). La même vérification arrête la construction devant une entrée inattendue à la racine de la cible (un dossier perdu comme un `/h` vide, ou caché ; seul ce que posent Buildroot et cet arbre est permis) et devant tout dossier `/run/user`, car le dossier de session de personne n'est livré.
 9. **Les dossiers de polices reçoivent la date du jour**, pour que le cache de polices de chaque personne soit relu après une mise à jour.
 10. **La version.** Il lit l'entrée la plus récente de `web/changelog.html` (par exemple `v0.60.0`). Si le commit porte une étiquette `v*` qui est un autre numéro, la construction s'arrête : il n'y a qu'une source de vérité. Il écrit la version, le commit, la date et si l'arbre était propre (`DIRTY=`) dans `/etc/osyr/build-info`, et met le nom et la version d'OSYR dans `os-release`. Le programme de mise à jour du code part de ce commit ([[updates]]).
 11. **Le jeton de diagnostic.** Si `local/diag.token` existe (il n'est pas dans git), il est installé ; sinon un fichier vide est créé et le script avertit que les rapports ne peuvent pas être envoyés.

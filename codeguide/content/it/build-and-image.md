@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: 84baa8c5
+commit: b5032005
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -108,7 +108,7 @@ Buildroot esegue {{file:board/osyr/post-build.sh}} quando la cartella radice è 
 5. **SQLite ha FTS5.** Se la libreria non ha `fts5vocab`, la build si ferma.
 6. **systemd è stato costruito con ACL.** Il controllo cerca ` +ACL ` nella libreria di systemd e la regola `uaccess` in `73-seat-late.rules`. Senza di essi nessuno ha audio, fotocamera o GPU. Altrimenti la build si ferma.
 7. **Nessuna copia vecchia** di alcun pacchetto ricostruito: esegue `scripts/per-package-stale.py` e si ferma se fallisce.
-8. **/home contiene solo `osyr`.** Il `/home` del target può contenere solo la cartella della persona della chiavetta USB. Qualsiasi altra cosa è un residuo (una volta un programma di test vi scrisse una cartella estranea e finì in un'immagine), e la build si ferma nominandola. Il controllo si limita a guardare; non cancella nulla (`tests/buildchecks_cases.py`).
+8. **/home contiene solo `osyr`.** Il `/home` del target può contenere solo la cartella della persona della chiavetta USB. Qualsiasi altra cosa è un residuo (una volta un programma di test vi scrisse una cartella estranea e finì in un'immagine), e la build si ferma nominandola. Il controllo si limita a guardare; non cancella nulla (`tests/buildchecks_cases.py`). Lo stesso controllo ferma la build davanti a una voce inattesa al livello superiore del target (una cartella estranea come un `/h` vuoto, o nascosta; è ammesso solo ciò che vi mettono Buildroot e questo albero) e davanti a qualsiasi cartella `/run/user`, perché la cartella di sessione di nessuno viene distribuita.
 9. **Le cartelle dei font vengono datate adesso**, così la cache dei font di ogni persona viene riletta dopo un aggiornamento.
 10. **La versione.** Legge la voce più recente di `web/changelog.html` (per esempio `v0.60.0`). Se il commit porta un tag `v*` che è un numero diverso, la build si ferma: c'è un'unica fonte di verità. Scrive la versione, il commit, la data e se l'albero era pulito (`DIRTY=`) in `/etc/osyr/build-info`, e mette il nome e la versione di OSYR in `os-release`. L'aggiornatore del codice parte da quel commit ([[updates]]).
 11. **Il token di diagnostica.** Se `local/diag.token` esiste (non è in git) viene installato; se no, viene creato un file vuoto e lo script avvisa che i rapporti non si possono caricare.
