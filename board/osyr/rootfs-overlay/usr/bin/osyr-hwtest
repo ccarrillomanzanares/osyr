@@ -160,7 +160,7 @@ def t_boot_time():
     model = monotonic_of("osyr-llama", r"server is listening|model loaded")
     detail = f"system {total}"
     if model:
-        detail += f"; local model ready {model:.0f} s after power on"
+        detail += f"; local model loaded {model:.0f} s after power on (it loads on first use, not at boot)"
     record("boot-time", "ok", detail)
 
 
@@ -237,7 +237,7 @@ def chat(messages, n_predict=48):
 
 def t_model():
     try:
-        with llamaclient.urlopen(f"{LLAMA}/health", timeout=3):
+        with llamaclient.urlopen(f"{LLAMA}/health", timeout=400):   # (this test needs the model: it loads it)
             pass
     except OSError:
         record("model", "fail", "local model not answering (systemctl status osyr-llama)")
@@ -802,8 +802,13 @@ def t_vision():
     record("vision-mem", "ok" if mem_available_mib() > 300 else "warn",
            f"vision server {rss} MiB resident; free memory {free0} → {mem_available_mib()} MiB")
     try:
-        with llamaclient.urlopen(f"{LLAMA}/health", timeout=5):
+        with llamaclient.urlopen(f"{LLAMA}/health", timeout=5, poll=True):   # (a look: it does not load it)
             record("vision-agent", "ok", "the agent's model still answers")
+    except urllib.error.HTTPError as e:
+        if e.code == 502:
+            record("vision-agent", "ok", "the agent's model is not loaded (on demand: it stops when idle)")
+        else:
+            record("vision-agent", "fail", f"the agent's model answered {e.code}")
     except OSError as e:
         record("vision-agent", "fail", f"the agent's model stopped answering: {e}")
     human("vision-right", f'The model saw: "{answer[:120]}". Is that right?',

@@ -1647,6 +1647,9 @@ def trial_cases(check, types):
     check("trial-model-auto-restart", not image.model_ok("ActiveState=activating\nSubState=auto-restart\nNRestarts=1\n"))
     check("trial-model-restarted", not image.model_ok("ActiveState=active\nSubState=running\nNRestarts=2\n"))
     check("trial-model-failed", not image.model_ok("ActiveState=failed\nSubState=failed\nNRestarts=0\n"))
+    check("trial-model-idle-not-needed", image.model_ok("ActiveState=inactive\nSubState=dead\nNRestarts=0\nResult=success\n"))
+    check("trial-model-start-limit-hit", image.model_ok("ActiveState=failed\nSubState=failed\nNRestarts=0\nResult=start-limit-hit\n"))
+    check("trial-model-crashed-not-excused", not image.model_ok("ActiveState=failed\nSubState=failed\nNRestarts=0\nResult=exit-code\n"))
 
     def fake(login_at, sway_from, sway_until=None):
         """healthy() on a pretend clock: the person logs in at login_at s; sway answers from sway_from s

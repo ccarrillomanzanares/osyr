@@ -697,14 +697,43 @@ class NoEcho:
 
 def server_ready():
     try:
-        with llamaclient.urlopen(BASE + "/health", timeout=2) as r:
+        # (poll: a mere look; the hold already asked for the model, and a look must not leave a request waiting for it)
+        with llamaclient.urlopen(BASE + "/health", timeout=2, poll=True) as r:
             return r.status == 200
     except (urllib.error.URLError, OSError):
         return False
 
 
+MODEL_HOLD = []   # the connection that keeps the local model loaded while this chat uses it (osyr-llama-wake)
+
+
+def hold_model():
+    """The local model is not started at boot and stops after 10 min with nothing using it: while this chat talks to
+    it, it asks for it to be loaded and keeps it so (until the chat ends). Never waits."""
+    if MODEL_HOLD and MODEL_HOLD[0].alive():
+        return
+    MODEL_HOLD[:] = [h for h in [llamaclient.hold()] if h]
+
+
+def release_model():
+    """The chat no longer talks to the local model (a remote provider is in use): let it go, so it stops unless
+    something else uses it."""
+    for h in MODEL_HOLD:
+        h.release()
+    MODEL_HOLD.clear()
+
+
+def sync_model_hold(local):
+    """Keeps the hold in step with the provider the chat really uses (local, or the local model as a fallback)."""
+    if local:
+        hold_model()
+    else:
+        release_model()
+
+
 def wait_for_server():
     """Waits for llama-server to finish loading the model."""
+    hold_model()
     if server_ready():
         return True
     sys.stdout.write("LOADING MODEL  ")  # the spinner rewrites the last character
@@ -1320,7 +1349,14 @@ class Session(agent.Session):
         super().__init__(provider, AGENT)
 
     def follow_active(self):
-        """If the active provider changed (/pair, /ai or the agent), switch to it."""
+        """If the active provider changed (/pair, /ai or the agent), switch to it. The local model is kept loaded only
+        while the chat really uses it (osyr-llama-wake)."""
+        try:
+            Session._follow_active(self)   # (by the class: the tests call follow_active with a stand-in self)
+        finally:
+            sync_model_hold(bool(self.provider.get("local")))
+
+    def _follow_active(self):
         p = aiconf.provider()
         if (p["name"], p.get("model")) == (self.provider["name"], self.provider.get("model")):
             if p["local"] and LOCAL_FALLBACK[0]:

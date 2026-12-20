@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: d53b6165
+commit: a9a0eb83
 ---
 
 ## Porque existe esta peça {#why}

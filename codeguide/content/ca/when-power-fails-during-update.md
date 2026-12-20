@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Què passa quan falta el corrent durant una actualització
 summary: Per què un tall en qualsevol moment d'una actualització deixa un ordinador que arrenca: què s'ha escrit i on, i què fa la propera arrencada.
-commit: 84baa8c5
+commit: a9a0eb83
 ---
 
 La bateria d'un portàtil pot acabar-se, o algú pot treure l'endoll, en qualsevol segon d'una actualització d'imatge. Aquest recorregut

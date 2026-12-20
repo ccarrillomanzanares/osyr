@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Avvio, GRUB e i due slot del sistema
 short: Avvio e slot A/B
 summary: Cosa gira tra il pulsante di accensione e l'accesso: GRUB che sceglie lo slot A o B, il kernel, systemd e i servizi che preparano il disco e lo stato della macchina.
-commit: 84baa8c5
+commit: df91a8c5
 ---
 
 ## Perché esiste questo pezzo {#why}

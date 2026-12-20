@@ -293,7 +293,9 @@ def get(args):
 
 def restart():
     subprocess.run(["systemctl", "stop", "osyr-llama-vision.service"], capture_output=True)
-    p = subprocess.run(["systemctl", "restart", "osyr-llama.service"], capture_output=True, text=True)
+    # (try-restart: a model that is not loaded, stopped after its idle time, is not started for this: it loads
+    # the new one when it is next used)
+    p = subprocess.run(["systemctl", "try-restart", "osyr-llama.service"], capture_output=True, text=True)
     return p.returncode == 0, p.stderr.strip()
 
 

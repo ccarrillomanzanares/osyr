@@ -3,7 +3,7 @@ id: model-server
 title: El servidor del modelo local y su guardia
 short: Servidor del modelo
 summary: Cómo llama-server ejecuta el modelo local con su propia cuenta, por qué todos los programas llegan a él a través de osyr-llama-guard y cómo se eligen, descargan y miden los modelos.
-commit: 1bdfbf54
+commit: a9a0eb83
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -40,7 +40,7 @@ Los ajustes de la unidad hacen que el servidor sea pequeño y ciego:
 - `RestrictAddressFamilies=AF_UNIX` e `IPAddressDeny=any`: el servidor no tiene red en absoluto.
 - `ProtectSystem=strict` y `ProtectHome=tmpfs`: el sistema es de solo lectura y `/home` está oculta. Solo se muestra `/home/.osyr/models` (modelos descargados), en solo lectura (`BindReadOnlyPaths`).
 - `DevicePolicy=closed` con `DeviceAllow=char-drm rw`: ningún dispositivo salvo los nodos de renderizado de las tarjetas gráficas, por si `GPU=on`.
-- `Nice=5` y `OOMScoreAdjust=500`: el agente y el escritorio van primero, y si se acaba la memoria el kernel detiene el modelo, no tus archivos. El servicio se reinicia solo (`Restart=on-failure`).
+- `Nice=5` y `OOMScoreAdjust=500`: el agente y el escritorio van primero, y si se acaba la memoria el kernel detiene el modelo, no tus archivos. El servicio se reinicia solo (`Restart=on-failure`). No se arranca al encender (véase «El modelo del agente a demanda»).
 
 ## La guardia: osyr-llama-guard {#guard}
 
@@ -64,6 +64,20 @@ La guardia existe porque el punto débil no es el modelo sino el servidor web qu
 :::
 
 Cómo llegan los clientes: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/llamaclient.py}} da a los programas la URL `http://llama.osyr-guard`, un nombre que nunca se resuelve. Un pequeño manejador de urllib (`GuardHandler`) envía cualquier petición a ese nombre al socket Unix de la guardia en vez de a la red, así que el código que construye peticiones HTTP normales no tuvo que cambiar. `urlopen(..., kind="chat")` añade la cabecera de la ranura.
+
+## El modelo del agente a demanda {#on-demand}
+
+El llama-server del agente **no se arranca al encender**, y no tiene un temporizador de inactividad propio (el «se detiene a los 10 min sin uso» de `llama.conf` habla del servidor de visión). Con un proveedor externo elegido, mantendría cargado un modelo de 2 GB para nada. Tres piezas pequeñas lo cargan cuando algo lo necesita y lo sueltan después.
+
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-llama-wake}} es un programa que solo hace esto: responde a cada conexión con una línea, `ready`, cuando llama-server contesta a `/health`, y después mantiene la conexión. Corre mientras haya alguna conexión abierta y termina 600 segundos después de que se cierre la última (`Waker.idle`). Quien sostiene la conexión y envía `R` antes de cerrar dice que ha terminado, y si era el último, el programa termina pasados al menos 60 segundos (`MIN_KEEP`), de modo que el modelo se arranca como mucho una vez por minuto, sea cual sea la forma en que los programas se conectan y sueltan. Una cuenta puede sostener como mucho 8 conexiones (`MAX_PER_UID`, leída con `SO_PEERCRED`); la cuenta del propio modelo, la guardia, queda exenta. Si el programa está terminando justo cuando la guardia se conecta, no responde nada: la guardia lo intenta una vez más y después rechaza la petición con 503 en lugar de enviarla a un modelo que se detiene.
+- {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} escucha en `/run/osyr-llama-guard/wake.sock`. Su servicio (`osyr-llama-wake.service`) tiene `Wants=osyr-llama.service`, mientras que `osyr-llama.service` tiene `StopWhenUnneeded=yes` y ninguna sección `[Install]`: el modelo corre exactamente mientras corre el programa de despertar.
+- Quién se conecta: la guardia (`--wake`, `wake_model`), una vez por cada petición que necesita el modelo, y mantiene la conexión hasta que termina la respuesta; y, con el modelo local como proveedor elegido, el chat (`hold_model` en `osyr-chat`) y la barra de estado (`model_hold` en `osyr-status`) mediante `llamaclient.hold()`. La barra suelta la conexión cuando el proveedor pasa a ser uno externo, y entonces el modelo se detiene.
+
+Lo que no lo despierta: `GET /slots` y `GET /health` con la cabecera `X-OSYR-Poll` (`urlopen(..., poll=True)`, que usa la barra). Se contestan con 502 mientras el modelo no corre y nunca sostienen una conexión con el programa de despertar, así que un programa que solo mira el modelo no puede mantenerlo cargado. Una tarea que debe quedarse en este ordenador (leer una pantalla con el modelo local, `osyr ai advise`) simplemente lo llama: la guardia lo despierta y 10 minutos después del último uso desaparece. `osyr ai local use` y el perfil de batería reinician el modelo solo si está corriendo (`try-restart`; `power.llama_busy` devuelve `None`), así que un modelo detenido no se arranca por un cambio; lee los ajustes nuevos cuando se cargue de nuevo.
+
+:::why
+Los servidores de visión y de embeddings ya se detenían solos, con su guardia esperando a que no hubiera conexiones. El modelo del agente no podía, porque la barra y el chat lo consultan todo el rato y su guardia está siempre ahí. Separar «alguien lo está usando» (una conexión sostenida) de «alguien solo lo mira» (un sondeo) es lo que permite que se detenga.
+:::
 
 ## Los servidores de visión y de embeddings {#others}
 

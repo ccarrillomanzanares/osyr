@@ -843,6 +843,14 @@ The local model runs as a user of its own, with the system read-only and no view
 models, read-only (`osyr-llama.service`). Passwords never go through the model: wifi and provider keys are typed
 apart, and the administrator password goes to `sudo`.
 
+The agent's model is loaded on demand (`osyr-llama-wake`, socket `/run/osyr-llama-guard/wake.sock`, mode 0666) and stops
+10 minutes after the last use (60 seconds after a holder that says it is done). Any local account may connect to the
+wake socket and so keep the model loaded, or start it: that is the same power it already has by asking the model
+anything. The wake program limits one account to 8 held connections (read from the kernel, SO_PEERCRED), keeps the
+model at least 60 seconds after a release, so starts are at most one a minute, and the model's start limit cannot
+be used to make it fail. Freeing the memory when an outside provider is chosen is therefore best-effort: it holds
+against the person's own programs only as long as none of them asks for the model.
+
 ### 10b. Calls and what they cost
 
 - **Who is asked.** Calling a phone number costs money with the person's provider: it is the 'spend' risk, asked

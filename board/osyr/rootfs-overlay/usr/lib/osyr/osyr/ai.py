@@ -519,8 +519,32 @@ def public(p):
     return d
 
 
+def local_loading():
+    """True when the local model is chosen and is not ready yet: it is not started at boot but on demand (osyr-llama-wake),
+    so this asks for it (it stays 10 min) and looks, without waiting, whether it answers. False when it answers, or when
+    there is no on-demand model here (tests, an image from before): the ordinary check then says what it says."""
+    h = llamaclient.hold()
+    if h is None:
+        return False
+    h.sock.close()   # (not released: it stays loaded for the idle time, as after any use)
+    try:
+        with llamaclient.urlopen(llamaclient.base("llama") + "/health", timeout=2, poll=True) as r:
+            return r.status != 200
+    except urllib.error.HTTPError:
+        return True   # (502 not started yet, 503 loading)
+    except OSError:
+        return True
+
+
 def status(args):
     p = provider()
+    if p["local"] and local_loading():
+        # (public(p) would ask the model its name, and so wait for it: while it loads that gave the configured name)
+        data = {k: v for k, v in p.items() if k != "api_key"} | {"api_key": bool(p.get("api_key")),
+                                                                 "reachable": False, "context": p.get("context")}
+        text = (f'AI: {p["name"]} (on this computer), model {data.get("model")}, context {data["context"]} tokens')
+        return Result(False, "AI_LOADING", data, "Wait a few seconds; the model is loading.",
+                      text=text + "\nThe model is still loading.")
     ok, err = reachable(p)
     data = public(p) | {"reachable": ok, "context": context_of(p) if ok else p.get("context")}
     where = "on this computer" if p["local"] else f'remote: {p["url"]}'

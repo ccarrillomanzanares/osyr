@@ -190,7 +190,7 @@ def t_sound():
 def t_model():
     from . import llamaclient   # (through the model guard's socket)
     try:
-        with llamaclient.urlopen(llamaclient.base("llama") + "/health", timeout=3) as r:
+        with llamaclient.urlopen(llamaclient.base("llama") + "/health", timeout=150) as r:   # (the test loads it if it is idle)
             ok = r.status == 200
     except OSError:
         ok = False

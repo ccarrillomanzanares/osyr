@@ -11,6 +11,9 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-guard.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-guard.socket
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-llama-wake
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.service
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-vision.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-vision-proxy.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-vision-proxy.socket
@@ -23,7 +26,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/advise.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-gpu-probe
 commands: [ai local, ai gpu, ai advise]
-commit: 1bdfbf54
+commit: 37b7598d
 ---
 
 ## Why this piece exists {#why}
@@ -100,7 +103,7 @@ The unit's settings make the server small and blind:
 - `DevicePolicy=closed` with `DeviceAllow=char-drm rw`: no devices except the graphics cards' render nodes, in case
   `GPU=on`.
 - `Nice=5` and `OOMScoreAdjust=500`: the agent and the desktop come first, and if memory runs out the kernel stops the
-  model, not your files. The service restarts by itself (`Restart=on-failure`).
+  model, not your files. The service restarts by itself (`Restart=on-failure`). It is not started at boot (see "The agent's model on demand").
 
 ## The guard: osyr-llama-guard {#guard}
 
@@ -154,6 +157,20 @@ How the clients reach it: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/lla
 `http://llama.osyr-guard`, a name that never resolves. A small urllib handler (`GuardHandler`) sends any request for
 that name to the guard's unix socket instead of the network, so code that builds ordinary HTTP requests did not need
 to change. `urlopen(..., kind="chat")` adds the slot header.
+
+## The agent's model on demand {#on-demand}
+
+The agent's llama-server is **not started at boot**, and it has no idle timer of its own (the "stops after 10 min idle" in `llama.conf` is about the vision server). With an outside provider chosen, it would otherwise keep a 2 GB model loaded for nothing. Three small pieces make it load when something needs it and let it go afterwards.
+
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-llama-wake}} is a program that does only this: it answers each connection with one line, `ready`, once llama-server answers `/health`, and then keeps the connection. It runs while any connection is open and exits 600 seconds after the last one closed (`Waker.idle`). A holder that sends `R` before it closes says it is done, and if it was the last, the program exits after at least 60 seconds (`MIN_KEEP`), so the model is started at most once a minute however programs connect and let go. One account may hold at most 8 connections (`MAX_PER_UID`, read with `SO_PEERCRED`); the model's own account, the guard, is exempt. If the program is ending just as the guard connects, it answers nothing: the guard tries once more, then refuses the request with 503 instead of sending it to a stopping model.
+- {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} listens on `/run/osyr-llama-guard/wake.sock`. Its service (`osyr-llama-wake.service`) has `Wants=osyr-llama.service`, while `osyr-llama.service` has `StopWhenUnneeded=yes` and no `[Install]` section: the model runs exactly while the wake program does.
+- Who connects: the guard (`--wake`, `wake_model`), once for each request that needs the model, keeping the connection until the answer is over; and, with the local model as the chosen provider, the chat (`hold_model` in `osyr-chat`) and the status bar (`model_hold` in `osyr-status`) through `llamaclient.hold()`. The bar lets go when the provider is changed to an outside one, so the model stops.
+
+What does not wake it: `GET /slots`, and `GET /health` with the header `X-OSYR-Poll` (`urlopen(..., poll=True)`, used by the bar). They are answered 502 while the model is not running, and they never hold a connection to the wake program, so a program that only looks at the model cannot keep it loaded. A task that must stay on this computer (reading a screen with the local model, `osyr ai advise`) simply calls it: the guard wakes it, and 10 minutes after the last use it is gone. `osyr ai local use` and the battery profile restart the model only if it is running (`try-restart`; `power.llama_busy` returns `None`), so a stopped model is not started for a change; it reads the new settings when it next loads.
+
+:::why
+The vision and embedding servers already stopped by themselves, with their guard waiting for idle. The agent's model could not do the same, because the bar and the chat look at it all the time and its guard is always there. Separating "someone is using it" (a held connection) from "someone is only looking at it" (a poll) is what lets it stop.
+:::
 
 ## The vision and embedding servers {#others}
 

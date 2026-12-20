@@ -400,6 +400,8 @@ GUARD_EMBED_SOCKET = "/run/osyr-llama-guard/embed.sock"
 LLAMA_SOCKET = "/run/osyr-llama/llama.sock"            # llama-server's own: the guard only
 LLAMA_VISION_SOCKET = "/run/osyr-llama-vision/vision.sock"   # (each server its own runtime folder: systemd removes
 LLAMA_EMBED_SOCKET = "/run/osyr-embed/embed.sock"              # a unit's folder when that unit stops)
+GUARD_WAKE_SOCKET = "/run/osyr-llama-guard/wake.sock"  # 0666; holds the agent's model loaded while a connection is open
+POLL_HEADER = "X-OSYR-Poll"                            # on GET /health: only asking, never load the model for it
 LEGACY_TCP = ("127.0.0.1", 8083)                       # the guard listens here for v0.60 only (uid by /proc/net/tcp)
 # (/v1/models: GET only, the loaded model's name and context, nothing of anyone's; `osyr ai status`, `ai use local` and
 # the context detection ask it, and without it the local model looked unreachable: QEMU, 15 Dec 2026)

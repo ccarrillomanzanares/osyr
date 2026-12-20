@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """osyr-llama-guard — the only door to the local model servers (docs/MULTIUSER-PLAN.md 2.5).
 
-    osyr-llama-guard [--role llama|vision|embed] [--upstream PATH] [--exit-idle SECONDS]
+    osyr-llama-guard [--role llama|vision|embed] [--upstream PATH] [--exit-idle SECONDS] [--wake PATH]
                      [--listen PATH] [--listen-tcp PORT]
 
 llama-server keeps what it read in its slots (a conversation, the memory notes in the chat's fixed prompt) and, as
@@ -25,6 +25,10 @@ listens for it: osyr-llama-guard.socket and the two on-demand ones) and the guar
 - lets a slot be saved or restored only on a computer with one person (multiuser.one_person), only to or from a
   file named for the caller's uid (multiuser.slot_file_ok: prefix-u<uid>-<hash>.bin), and saves only a slot the
   caller was the last to use; erase and other actions are refused;
+- (role llama) holds the agent's model loaded for as long as it serves a request that needs it: it connects to
+  osyr-llama-wake's socket (--wake), which starts the model if it is not running and answers when it is ready; the
+  model is not started at boot and stops after 10 min with no such connection. GET /slots, and GET /health with the
+  X-OSYR-Poll header (the status bar), never wake it and never keep it loaded: an unloaded model answers them 502;
 - writes one line per request to the journal: uid, method, path, result (never the content).
 
 The vision and embedding roles run on demand (their socket starts them, and with them the server behind) and exit
@@ -59,6 +63,7 @@ MAX_PER_UID = 16                # one person cannot take every connection (the o
 SLOT_HOLD_SECONDS = 10          # a slot stays with its last user this long after their request before another
                                 # person's request takes it: tiny requests cannot flip it (and erase it) all the time
 ERASE_SECONDS = 60
+WAKE_SECONDS = 320              # the longest wait for the model to load when a request wakes it (the wake program: 300)
 UPSTREAM_CONNECT_SECONDS = 10
 COMPLETIONS = ("/completion", "/v1/chat/completions")
 DROPPED = ("id_slot", "slot_id", "n", "n_cmpl")   # the slot is the guard's choice; n > 1 would take other slots
@@ -127,9 +132,10 @@ def peer_uid_tcp(client, server, proc_net_tcp="/proc/net/tcp"):
 class Guard:
     """The decisions, apart from the sockets (tests drive it with any uid and a fake upstream)."""
 
-    def __init__(self, role="llama", upstream=None, one_person=None, log=None):
+    def __init__(self, role="llama", upstream=None, one_person=None, log=None, wake=None):
         self.role, self.cfg = role, ROLES[role]
         self.upstream = upstream or self.cfg["upstream"]
+        self.wake = wake   # the wake program's unix socket (role llama only); None: the model is not on demand here
         self.one_person = one_person or mu.one_person
         self.say = log or (lambda line: print(line, file=sys.stderr, flush=True))
         self.owner = {}                 # slot -> uid of its last user (absent: UNKNOWN)
@@ -161,15 +167,19 @@ class Guard:
         if method == "GET" and path in self.cfg["get"]:
             if path == "/slots":
                 return {"answer": "slots"}
-            return {"method": "GET", "path": path, "body": b"", "slot": None, "action": None, "data": None}
+            poll = path == "/health" and bool(headers.get(mu.POLL_HEADER.lower()))
+            return {"method": "GET", "path": path, "body": b"", "slot": None, "action": None, "data": None,
+                    "wake": not poll}
         if method == "POST" and path in self.cfg["post"]:
             if self.role != "embed" and path in COMPLETIONS:
                 data = self._json(body)
                 for k in DROPPED:
                     data.pop(k, None)
                 data["id_slot"] = slot
-                return {"method": "POST", "path": path, "body": None, "slot": slot, "action": None, "data": data}
-            return {"method": "POST", "path": path, "body": body, "slot": None, "action": None, "data": None}
+                return {"method": "POST", "path": path, "body": None, "slot": slot, "action": None, "data": data,
+                        "wake": True}
+            return {"method": "POST", "path": path, "body": body, "slot": None, "action": None, "data": None,
+                    "wake": True}
         m = SLOT_ACTION.match(path)
         if method == "POST" and m and self.cfg["slots"]:
             q = urllib.parse.parse_qs(query, keep_blank_values=True)
@@ -183,7 +193,7 @@ class Guard:
             if not mu.slot_file_ok(name, uid):
                 raise Refused(403, "not a saved prompt of yours")
             return {"method": "POST", "path": f"/slots/{slot}?action={action}", "body": None, "slot": slot,
-                    "action": action, "data": {"filename": name}}
+                    "action": action, "data": {"filename": name}, "wake": True}
         raise Refused(404 if method in ("GET", "POST") else 403, "not a path of the model guard")
 
     @staticmethod
@@ -230,6 +240,34 @@ def upstream_connect(path):
         s.close()
         raise
     return s
+
+
+def wake_model(path, seconds=WAKE_SECONDS):
+    """Holds the agent's model loaded: connects to the wake program's socket (systemd starts it, and the model with
+    it) and waits for its "ready" line. Returns the open connection (close it when the request is over), or None
+    when there is no wake socket here (a test, an image from before): the request then goes on as it always did, to
+    whatever server is behind. A program that was just ending (an empty answer: it closed as this connection came in)
+    is tried once more, then the request is refused 503 (the person's program tries again), never sent to a model
+    that is stopping."""
+    for attempt in range(2):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.settimeout(UPSTREAM_CONNECT_SECONDS)
+            s.connect(path)
+            s.settimeout(seconds)
+            line = s.recv(16)
+            s.settimeout(None)
+        except OSError:
+            s.close()
+            if attempt == 0 and os.path.exists(path):
+                time.sleep(1)
+                continue
+            return None
+        if line:
+            return s
+        s.close()
+        time.sleep(1)
+    raise Refused(503, "the local model is starting again; try in a moment")
 
 
 def request_bytes(method, path, body):
@@ -417,6 +455,7 @@ class Server:
         g = self.guard
         uid, method, path, result = None, "-", "-", "-"
         counted = False
+        held = None
         try:
             uid = self.uid_of(conn, listener)
             with self.mtx:
@@ -445,6 +484,8 @@ class Server:
                     send_json(conn, 200, answer)
                     result = 200
                 return
+            if plan.get("wake") and g.wake:
+                held = wake_model(g.wake)
             lock = g.lock(plan["slot"]) if plan["slot"] is not None else None
             if lock:
                 lock.acquire()
@@ -476,6 +517,8 @@ class Server:
         except (OSError, ValueError) as e:
             result = f"error {type(e).__name__}"
         finally:
+            if held is not None:
+                held.close()   # (the model stays loaded 10 min after the last such connection)
             if counted:
                 with self.mtx:
                     self.per_uid[uid] -= 1
@@ -546,6 +589,7 @@ def main(argv=None):
     ap.add_argument("--role", choices=sorted(ROLES), default="llama")
     ap.add_argument("--upstream", help="llama-server's unix socket (default: the role's)")
     ap.add_argument("--exit-idle", type=int, default=0, help="exit after this many seconds without connections")
+    ap.add_argument("--wake", help="the wake program's unix socket (role llama): the model is loaded on demand")
     ap.add_argument("--listen", action="append", default=[], help="a unix socket to listen on (without systemd)")
     ap.add_argument("--listen-tcp", type=int, help="a port on 127.0.0.1 to listen on (without systemd)")
     a = ap.parse_args(argv)
@@ -568,7 +612,7 @@ def main(argv=None):
     if not listeners:
         print("osyr-llama-guard: nothing to listen on (start it through its socket unit)", file=sys.stderr)
         return 2
-    guard = Guard(a.role, a.upstream)
+    guard = Guard(a.role, a.upstream, wake=a.wake if a.role == "llama" else None)
     guard.say(f"osyr-llama-guard {a.role}: {len(listeners)} socket(s), server at {guard.upstream}")
     Server(guard, a.exit_idle).serve(listeners)
     return 0

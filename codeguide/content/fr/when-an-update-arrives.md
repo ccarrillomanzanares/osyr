@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Ce qui se passe quand une mise à jour arrive
 summary: La vérification quotidienne, la notification, la signature et la copie dans l'autre emplacement, le démarrage à l'essai et la conservation de la nouvelle version ou le retour en arrière.
-commit: 84baa8c5
+commit: a9a0eb83
 ---
 
 Ce parcours suit une nouvelle **image système** (pas seulement du nouveau code) sur un OSYR installé sur un disque, du jour où le
