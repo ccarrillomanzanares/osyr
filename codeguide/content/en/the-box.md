@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: c2d1cd11
+commit: 9a59b201
 ---
 
 ## Why this piece exists {#why}
@@ -63,7 +63,9 @@ Mounted in it:
 
 **Hidden** from it is the list `HIDDEN` in `box.py`, which comes from `HIDDEN_DIRS` in
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, the keyrings,
-OSYR's settings, conversations and logs, Falken's records, the box's own storage. Each is covered by an empty
+OSYR's settings, conversations and logs, Falken's records, the box's own storage, and the folders where the other
+browser finds programs to run or load (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` and its kin,
+[[the-box#other-browser]]). Each is covered by an empty
 in-memory folder (`COVER`, a small `tmpfs` mounted with `notmpcopyup`, so what is under it is not copied in). The same
 is done for two folders of the session's runtime folder (`HIDDEN_RUNTIME`).
 
@@ -86,7 +88,7 @@ so that a window opens on the same desktop. It is the user's identity inside (`-
 ### The layout number {#layout}
 
 What the box hides can change between OSYR versions. The box carries a label, `osyr.box.layout`, and `box.py` has
-`LAYOUT` (now 2). A mount cannot be added to a box that exists, so when the label is lower than `LAYOUT`, the next
+`LAYOUT` (now 3: layout 3 added the other browser's folders). A mount cannot be added to a box that exists, so when the label is lower than `LAYOUT`, the next
 command that uses the box makes it again with {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
 keeping its programs (`ensure`). A box that only lacks the X11 folder is not made again by itself: `osyr box status`
 and `osyr app run` point to `osyr box upgrade`, which remakes it by hand.
@@ -246,7 +248,9 @@ through one sudo rule and waits; it checks that every installed file belongs to 
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); it cleans the environment, uses a
 profile under `~/.local/share/falken/` that the file tools never see ([[guards]]) and places the window on a free
 workspace by its pid. Started by the assistant, it opens empty:
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} refuses an address then. The
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} refuses an address then. It also refuses to start while one of the folders where the browser
+would find programs to run holds anything
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): the other browser ships none. The
 assistant has no tools inside it. `osyr update other-browser status|now|rollback` shows and drives the same state.
 
 ## What this does not do {#limits}
