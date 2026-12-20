@@ -450,6 +450,63 @@ def link_events(days=14):
     return [f"{k}: {n}" for k, n in sorted(counts.items())]
 
 
+# falken-tabbar's own log (browser-bar.err; package/falken-tabbar/src, every tb_log call read on 20 Dec 2026): a time and
+# a fixed sentence, with at most a tab number, a count, a signal or exit number, a fixed key word of --send and the
+# system's own text of an errno. No address, no title. The same file also takes the standard error of the programs the
+# bar starts (falken-tabs: its lines and Python's tracebacks), which can name a page: only lines of exactly these
+# shapes pass, the rest are counted.
+BAR_WHY = ("one tab on show", "a tab from the scratchpad", "the tab after the one closed", "a click", "a middle click")
+BAR_FIXED = ("the bar's surface could not be made", "sway's tree could not be read", "sway's events stopped",
+             "a right click: this tab has no page address of its own to pin",
+             "no private runtime folder: the address line shows the site of the title only", "sway is not there",
+             "sway's events could not be followed", "no Wayland display",
+             "the compositor lacks what the bar needs (wl_compositor 4, wl_shm, layer shell)", "the bar started",
+             "the Wayland display failed", "--send address: the setting could not be written",
+             "--send: sway's tree could not be read", "--send pin: this tab has no page address of its own to pin",
+             "no private runtime folder: the bar does not start (the keys still change tab)")
+BAR_LINE = re.compile(
+    r"falken-tabbar: (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) ("
+    + "|".join(re.escape(x) for x in BAR_FIXED)
+    + r"|falken-tabs ended with \d{1,3}"
+    + r"|(?:" + "|".join(re.escape(x) for x in BAR_WHY) + r"): (?:sway did not answer|sway refused a step|the command does not fit"
+    r"|held back \(too many changes at once\)|t\d{1,6} \(last seen on show: t\d{1,6}\))"
+    + r"|(?:poll|falken-tabs could not be started|the bar could not be started): [A-Za-z][A-Za-z ]{0,60}"
+    + r"|--send [a-z0-9-]{1,12}: (?:the tab not loaded could not be loaded|sway did not change the tab"
+    r"|sway did not move the focus)"
+    + r"|the bar ended \((?:exit|signal) \d{1,3}\): started again"
+    + r"|the bar ended \d{1,3} times in \d{1,4} s: not started again \(the keys and osyr browser tabs still change tab\))")
+
+
+def bar_steps(last=120):
+    """The last lines of the tab bar's own log that have the shape of a tb_log call (BAR_LINE), and how many other
+    lines the file holds (counted, never shown). None when there is no log."""
+    kept, other, found = [], 0, False
+    for name in ("browser-bar.err.old", "browser-bar.err"):
+        try:
+            fd = os.open(os.path.join(falken_state(), name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                st = os.fstat(f.fileno())
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                f.seek(max(0, st.st_size - ERR_READ))
+                text = f.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        found = True
+        for line in text.splitlines():
+            m = BAR_LINE.fullmatch(line)
+            if m:
+                kept.append(f"{m.group(1)} {m.group(2)}")
+            elif line.strip():
+                other += 1
+    if not found:
+        return None
+    out = kept[-last:]
+    if other:
+        out.append(f"({other} other line(s), such as the output of programs the bar started: text not included)")
+    return out
+
+
 MAIL_STEPS = {"account", "lock", "resolve", "connect", "tls", "greeting", "login", "folders", "select", "search",
               "sizes", "fetch", "headers", "whole", "flags", "mark", "smtp_connect", "smtp_login", "sync",
               "background", "check", "sweep"}
@@ -886,6 +943,12 @@ def collect(outdir, helper):
         with open(os.path.join(outdir, "browser-link.txt"), "w") as f:
             f.write("The browser's link (14 days), fixed words only: how many times each thing happened.\n")
             f.write("\n".join(link) + "\n" if link else "nothing\n")
+    bar = bar_steps()
+    if bar is not None:
+        with open(os.path.join(outdir, "browser-bar.txt"), "w") as f:
+            f.write("The browser's tab bar log (last 120 lines): fixed sentences with tab numbers, counts and exit "
+                    "numbers only; never an address or a title. Lines of any other shape are only counted.\n")
+            f.write("\n".join(bar) + "\n" if bar else "nothing\n")
     steps = mail_steps()
     if steps is not None:
         with open(os.path.join(outdir, "mail-steps.txt"), "w") as f:

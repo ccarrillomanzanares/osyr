@@ -1302,9 +1302,28 @@ What the report sends and never sends about the Falken applications and the scre
   history, bookmarks or cookies, passwords, names or titles of anything, file names of the person's files, the
   arguments of a call, what the person asked for, or the message of an error (it can hold any of these). Paths in
   a traceback are cut to the file's own name. A capability name the assistant made up is kept as `?`.
-- **Screen**: a picture of the screen goes only when the person says yes to "Take a screenshot of the screen now?"
-  or typed `/report screen` (or `osyr-diag --shot-now`). Of the last 3 screenshots, only the ones the person picks
-  by number. Up to 4 MB a picture and 12 MB in all; every picture is in the list shown before the upload.
+- **Screen**: pictures of the screen go only when the person says yes. From a terminal that is a sway window, the
+  report goes desktop by desktop (`osyr/diagdesks.py`): for every workspace that has windows it moves to it, so that
+  the person sees what would be taken, asks "Take a screenshot of it?" (default no, also with `/report screen` or
+  `osyr-diag --shot-now`: that one skips only the general question, never the one for each desktop), takes the
+  picture only on yes, and at the end goes back to the workspace and the window the person had. A desktop is not
+  even shown, and no picture is taken, while one of the assistant's refusals holds (`passwords/onscreen.py`, judged
+  for the windows of that desktop and of the desktops in view on other screens): a window of the password vault or of
+  another secret, a call's video window, a password shown in a terminal, a password filled into a page while the
+  browser is open, a call showing video, a locked screen; if that cannot be checked, no picture. Where moving is not
+  possible (no sway, no terminal, a terminal that is not a sway window) it asks once about the screen in view, as
+  before (`osyr-diag --shot-now` without a terminal takes that one without asking). Of the last 3 screenshots, only the
+  ones the person picks by number. Up to 4 MB a picture and 12 MB in all; every picture is in the list shown before the
+  upload.
+- **Memory** (`memory-by-program.txt`, `osyr/diagmem.py`): the programs of the person and of the system's accounts by
+  name (the process's `comm`, cut to letters, digits and `._+-`; never the command line, which can hold addresses and
+  file names), how many, RAM and swap (`VmRSS`, `VmSwap` of `/proc/PID/status`), the top 25. Other people's programs
+  are added up in one line without names; kernel threads and unreadable processes are only counted.
+- **The browser's tab bar** (`apps/browser-bar.txt`): the bar's own log lines, only when they have the exact shape of
+  a `tb_log` call (a time and a fixed sentence, with a tab number, a count, an exit or signal number, a key word of
+  `--send` or the system's text for an error number: every call in `package/falken-tabbar/src` was read on 20 Dec 2026
+  and none logs a page address or title). The file also takes the standard error of the programs the bar starts
+  (`falken-tabs`, tracebacks), which can name a page: those lines are only counted.
 
 **Screen recording** (8 Dec 2026, approved by the owner). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording and never offers "always" for one (with or without the microphone, since 11 Dec 2026: what is on the screen changes). No recording starts while a private call shows video or shares a screen (`SCREEN_CALL_VIDEO`), as for look and screenshots. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
 

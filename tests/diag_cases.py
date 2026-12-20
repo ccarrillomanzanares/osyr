@@ -48,7 +48,7 @@ CANARY = "CANARY-PRIVATE-9f3a"
 CHATLOG_ERROR = ("cannot open /home/carol/CANARYDIR-5b2/taxes.txt: see https://canary-host-5b2.example/x?t=1 "
                  "or write to carol.canary5b2@example.org (EXIT_2)")
 # Programs the collection needs on its PATH; the system's own tools are left out on purpose
-BASIC = "sh hostname date mktemp mkdir timeout cp rm ls head find sort stat tar gzip du cut grep sed wc cat tail env uname curl python3 tr sleep id"
+BASIC = "sh hostname date mktemp mkdir timeout cp rm ls head find sort stat tar gzip du cut grep sed wc cat tail env uname curl python3 tr sleep id pgrep"
 bad = []
 
 
@@ -346,6 +346,18 @@ def traces_cases():
           f'  File "/home/someone/{CANARY}/view.py", line 77, in draw\n    show({CANARY!r})\n'
           f"ValueError: {CANARY}\n")
     write(os.path.join(fstate, "browser-engine.err"), f"WebKit: could not load https://{CANARY}.example/\n")
+    # The tab bar's own log: its fixed sentences pass; what the programs it starts wrote on the same file never does
+    write(os.path.join(fstate, "browser-bar.err"),
+          "falken-tabbar: 2026-12-19T09:00:00 the bar started\n"
+          "falken-tabbar: 2026-12-19T09:00:05 one tab on show: sway refused a step\n"
+          "falken-tabbar: 2026-12-19T09:00:06 --send left: sway did not change the tab\n"
+          "falken-tabbar: 2026-12-19T09:01:00 the bar ended (exit 1): started again\n"
+          "falken-tabbar: 2026-12-19T09:01:01 poll: Interrupted system call\n"
+          f"falken-tabs: 2026-12-19T09:02:00 {1} slots of strip.json left out for https://{CANARY}.example/\n"
+          "Traceback (most recent call last):\n"
+          f'  File "/home/someone/{CANARY}/strip.py", line 9, in main\n'
+          f"KeyError: {CANARY}\n"
+          f"falken-tabbar: 2026-12-19T09:03:00 the bar started {CANARY}\n")
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     write(os.path.join(fstate, "browser-link.log"),
           json.dumps({"t": now, "event": "page_refused", "why": "no_hello"}) + "\n" +
@@ -389,6 +401,12 @@ def traces_cases():
     errors = text.get("apps/errors.txt", "")
     check("traces-falken-view", "views: view.py:77 draw ; ValueError" in errors, errors)
     check("traces-falken-engine", "browser-engine: 1 line(s) of error output" in errors, errors)
+    bar = text.get("apps/browser-bar.txt", "")
+    check("traces-browser-bar", "2026-12-19T09:00:00 the bar started" in bar
+          and "one tab on show: sway refused a step" in bar and "--send left: sway did not change the tab" in bar
+          and "the bar ended (exit 1): started again" in bar and "poll: Interrupted system call" in bar
+          and "5 other line(s)" in bar and "falken-tabs:" not in bar and "Traceback" not in bar, bar)
+    check("traces-browser-bar-no-canary", CANARY not in bar and "strip.json" not in bar, bar)
     link = text.get("apps/browser-link.txt", "")
     check("traces-browser-link", "page_refused (no_hello): 1" in link and "page_linked: 1" in link, link)
     dls = text.get("apps/browser-downloads.txt", "")
@@ -486,6 +504,216 @@ def shots_cases():
         rx.stop()
     clean_bundles()
     shutil.rmtree(shots)
+
+
+# --- the desktops: a fake swaymsg that keeps a little state, and a grim that says what was in view -------------
+
+SWAY_FAKE = r"""#!%(py)s
+import json, sys
+S, LOG = %(state)r, %(log)r
+st = json.load(open(S))
+args = sys.argv[1:]
+open(LOG, "a").write(" ".join(args) + "\n")
+
+def win(w):
+    return {"id": w["id"], "type": "floating_con" if w.get("floating") else "con", "app_id": w["app"], "pid": w["pid"],
+            "focused": st["focus"] == w["id"], "nodes": [], "floating_nodes": []}
+
+def tree():
+    outs = []
+    for ws in [x["name"] for x in st["spaces"]] + ["__i3_scratch"]:
+        ws_nodes = [win(w) for w in st["windows"] if w["ws"] == ws and not w.get("floating")]
+        ws_float = [win(w) for w in st["windows"] if w["ws"] == ws and w.get("floating")]
+        outs.append({"type": "workspace", "name": ws, "nodes": ws_nodes, "floating_nodes": ws_float})
+    return {"type": "root", "nodes": [{"type": "output", "name": "X", "nodes": outs}]}
+
+def save():
+    json.dump(st, open(S, "w"))
+
+if args[:2] == ["-t", "get_tree"]:
+    print(json.dumps(tree()))
+elif args[:2] == ["-t", "get_workspaces"]:
+    print(json.dumps([{"name": x["name"], "focused": x["name"] == st["current"], "visible": x["name"] == st["current"]}
+                      for x in st["spaces"]]))
+elif args[0].startswith("[con_id="):
+    i = int(args[0][8:-1]); w = next(x for x in st["windows"] if x["id"] == i); what = " ".join(args[1:])
+    if what == "move scratchpad":
+        w["ws"] = "__i3_scratch"; w["floating"] = True
+    elif what == "scratchpad show":
+        w["ws"] = st["current"]; w["floating"] = True; st["focus"] = i
+    elif what == "floating disable":
+        w["floating"] = False
+    elif what == "focus":
+        st["focus"] = i
+    save()
+elif args[0] == "workspace":
+    name = args[1].strip('"')
+    if name not in [x["name"] for x in st["spaces"]]:
+        sys.exit(2)
+    st["current"] = name; save()
+else:
+    sys.exit(2)
+"""
+
+GRIM_FAKE = r"""#!/bin/sh
+printf 'PNG' > "$1"
+printf 'grim at %%s own-at %%s\n' "$(python3 -I -c 'import json; s = json.load(open("%(state)s")); print(s["current"])')" \
+    "$(python3 -I -c 'import json; s = json.load(open("%(state)s")); print([w["ws"] for w in s["windows"] if w["id"] == 99][0])')" >> "%(log)s"
+"""
+
+
+def desks_cases():
+    """Every desktop that has windows, one by one: moved to, asked (default no), photographed only on yes, and back."""
+    state, log = os.path.join(TMP, "sway-state.json"), os.path.join(TMP, "sway.log")
+    sway = os.path.join(TMP, "bin", "swaymsg")
+    grim = os.path.join(TMP, "bin", "grim")
+    write(sway, SWAY_FAKE % {"py": sys.executable, "state": state, "log": log})
+    write(grim, GRIM_FAKE % {"state": state, "log": log})
+    os.chmod(sway, 0o755)
+    os.chmod(grim, 0o755)
+    g = {"WAYLAND_DISPLAY": "wayland-test", "SWAYSOCK": os.path.join(TMP, "sway.sock"), "OSYR_DIAG_PAUSE": "0"}
+
+    def world(extra_windows=()):
+        windows = [{"id": 10, "ws": "1", "app": "foot", "pid": 4001},
+                   {"id": 20, "ws": "2", "app": "falken-browser", "pid": 4002},
+                   {"id": 99, "ws": "1", "app": "foot", "pid": os.getpid()}] + list(extra_windows)
+        with open(state, "w") as f:
+            json.dump({"current": "1", "focus": 10,
+                       "spaces": [{"name": "1"}, {"name": "2"}, {"name": "3"}, {"name": "4"}], "windows": windows}, f)
+        write(log, "")
+
+    def bundle():
+        tars = [f for f in leftovers() if f.endswith(".tar.gz")]
+        return members(os.path.join(BUNDLES, tars[0])) if len(tars) == 1 else None
+
+    def after():
+        s = json.load(open(state))
+        return s, open(log).read()
+
+    # three desktops with windows (1 chat, 2 browser, 3 the vault's window), one empty; the person says y, y, (3 not offered)
+    world([{"id": 30, "ws": "3", "app": "falken-passwords", "pid": 4003}])
+    clean_bundles()
+    rc, out = run_dialog(["--local", "--quick", "--no-chats", "--shot-now"],
+                         conf("none.conf", ""),
+                         [("desktop 1 of 3", "y"), ("desktop 2 of 3", "y")], extra=g)
+    got = bundle()
+    s, lg = after()
+    pics = sorted(n for n in (got or []) if n.startswith("screenshots/"))
+    check("desks-yes-yes", rc == 0 and pics == ["screenshots/screen-desk-1.png", "screenshots/screen-desk-2.png"],
+          f"{rc} {pics} {out[-700:]}")
+    check("desks-vault-desktop-not-offered", "desktop 3 of 3 is not offered: a window of the password vault is open" in out
+          and "desktop 3 of 3 (" not in out, out[-700:])
+    check("desks-the-picture-is-of-that-desktop-without-the-report",
+          lg.count("grim at 1 own-at __i3_scratch") == 1 and lg.count("grim at 2 own-at __i3_scratch") == 1
+          and "grim at 3" not in lg and "workspace \"4\"" not in lg and "workspace \"3\"" not in lg, lg)
+    check("desks-back-where-it-was", s["current"] == "1" and s["focus"] == 10
+          and next(w for w in s["windows"] if w["id"] == 99)["ws"] == "1", s)
+    check("desks-terminal-not-left-floating", next(w for w in s["windows"] if w["id"] == 99)["floating"] is False
+          and "[con_id=99] floating disable" in lg, lg)
+    check("desks-no-old-question", "Take a screenshot of the screen now?" not in out, out[-400:])
+
+    # no to every desktop (Enter is no): no pictures, the way back is the same
+    world()
+    clean_bundles()
+    rc, out = run_dialog(["--local", "--quick", "--no-chats", "--shot-now"], conf("none.conf", ""),
+                         [("desktop 1 of 2", ""), ("desktop 2 of 2", "n"), ("Enter for none", "")], extra=g)
+    got = bundle()
+    s, lg = after()
+    check("desks-no-no", rc == 0 and got is not None and not any(n.startswith("screenshots/") for n in got)
+          and "grim" not in lg and "including" not in out, f"{rc} {got} {lg} {out[-500:]}")
+    check("desks-no-back", s["current"] == "1" and s["focus"] == 10, s)
+
+    # y only for the second desktop
+    world()
+    clean_bundles()
+    rc, out = run_dialog(["--local", "--quick", "--no-chats", "--shot-now", "--no-screenshots"], conf("none.conf", ""),
+                         [("desktop 1 of 2", "n"), ("desktop 2 of 2", "y")], extra=g)
+    got = bundle()
+    s, lg = after()
+    check("desks-only-the-second", rc == 0 and [n for n in got if n.startswith("screenshots/")] == ["screenshots/screen-desk-2.png"]
+          and lg.count("grim at 2 own-at __i3_scratch") == 1 and s["current"] == "1", f"{rc} {got} {lg}")
+
+    # something that must not be photographed in view on the desktop asked for: the call's video window
+    world([{"id": 40, "ws": "2", "app": "osyr-call-video", "pid": 4004}])
+    clean_bundles()
+    rc, out = run_dialog(["--local", "--quick", "--no-chats", "--shot-now", "--no-screenshots"], conf("none.conf", ""),
+                         [("desktop 1 of 2", "y")], extra=g)
+    got = bundle()
+    check("desks-video-window-refused", "desktop 2 of 2 is not offered" in out and "grim at 2" not in after()[1]
+          and [n for n in got if n.startswith("screenshots/")] == ["screenshots/screen-desk-1.png"], f"{rc} {got} {out[-500:]}")
+
+    # not a sway window (no SWAYSOCK): what it did before, one picture of the screen in view, no desktops moved
+    world()
+    clean_bundles()
+    g2 = dict(g)
+    g2.pop("SWAYSOCK")
+    g2["SWAYSOCK"] = ""
+    rc, out = run_dialog(["--local", "--quick", "--no-chats"], conf("none.conf", ""),
+                         [("Take a screenshot of the screen now?", "y")], extra=g2)
+    got = bundle()
+    check("desks-without-sway-as-before", rc == 0 and "screenshots/screen-now.png" in (got or [])
+          and "workspace" not in after()[1], f"{rc} {got} {out[-400:]}")
+    clean_bundles()
+
+
+def memory_cases():
+    """The list of programs by memory: names only, counts and sizes; no command line; other people's added up."""
+    clean_bundles()
+    canary_arg = "CANARY-ARGV-77e1/home/carol/taxes.txt"
+    p = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)", canary_arg],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(0.5)
+        rc, out = run(["--local", "--message", "slow"], conf("none.conf", ""))
+        tars = [f for f in leftovers() if f.endswith(".tar.gz")]
+        text = ""
+        if tars:
+            with tarfile.open(os.path.join(BUNDLES, tars[0])) as t:
+                for m in t.getmembers():
+                    if m.name.endswith("/memory-by-program.txt"):
+                        text = t.extractfile(m).read().decode()
+        check("memory-list-present", "count" in text and "RAM MB" in text and "program" in text and
+              "Not listed:" in text, text[-500:])
+        check("memory-list-no-command-line", "CANARY-ARGV" not in text and "taxes" not in text
+              and "time.sleep" not in text, [w for w in ("CANARY-ARGV", "taxes", "time.sleep") if w in text])
+        check("memory-list-no-canary-anywhere", tars and b"CANARY-ARGV" not in whole_text(os.path.join(BUNDLES, tars[0])),
+              "a command line reached the bundle")
+    finally:
+        p.terminate()
+        p.wait()
+    clean_bundles()
+    # the module itself on a folder laid out like /proc
+    sys.path.insert(0, os.path.join(OVERLAY, "usr", "lib", "osyr"))
+    from osyr import diagmem
+    fake = os.path.join(TMP, "proc")
+    os.makedirs(fake)
+
+    def proc(pid, name, uid, rss=None, swap=0):
+        os.makedirs(os.path.join(fake, str(pid)))
+        lines = [f"Name:\t{name}", f"Uid:\t{uid}\t{uid}\t{uid}\t{uid}"]
+        if rss is not None:
+            lines += [f"VmRSS:\t{rss} kB", f"VmSwap:\t{swap} kB"]
+        write(os.path.join(fake, str(pid), "status"), "\n".join(lines) + "\n")
+        write(os.path.join(fake, str(pid), "cmdline"), f"{name}\0--secret={CANARY}\0")
+
+    proc(1, "firefox", 1000, 2048, 512)
+    proc(2, "firefox", 1000, 1024, 0)
+    proc(3, "kthreadd", 0)                                   # a kernel thread: no VmRSS
+    proc(4, "llama-server", 996, 4096)                       # a system account: listed
+    proc(5, "tax-app", 1001, 300, 10)                        # another person: added up, never named
+    proc(6, "we\x1b[31mird/name", 1000, 100)                # a name with odd characters
+    os.makedirs(os.path.join(fake, "7"))                    # a process that could not be read
+    for i in range(10, 40):
+        proc(i, f"prog{i}", 1000, 10 + i)
+    t = diagmem.text(fake, me=1000)
+    check("memory-module-sums-a-name", "     2       3.0       0.5  firefox" in t, t)
+    check("memory-module-system-listed", "llama-server" in t, t)
+    check("memory-module-others-summed-not-named", "tax-app" not in t and "other people's programs, added up" in t, t)
+    check("memory-module-top-25", len(re.findall(r"  prog\d+\n", t + "\n")) == 22 and "(8 more programs)" in t, t)
+    check("memory-module-odd-name-cut", "\x1b" not in t and "we??31mird?na" in t, t)
+    check("memory-module-not-listed-counts", "1 kernel thread(s)" in t and "1 process(es) that ended or could not be read" in t, t)
+    check("memory-module-never-reads-cmdline", CANARY not in t, t)
+    shutil.rmtree(fake)
 
 
 def conf(name, url, token_file=None):
@@ -619,6 +847,10 @@ def run_cases():
         return
     make_world()
     sent_names = set(sent)
+    if os.environ.get("DIAG_CASES_ONLY") == "desks":    # (while working on these: only the desktops and the memory list)
+        desks_cases()
+        memory_cases()
+        return
 
     # --- the bundle: only the closed list, nothing of the others, nothing private --------------
     clean_bundles()
@@ -710,6 +942,8 @@ def run_cases():
     apps_cases()
     traces_cases()
     shots_cases()
+    desks_cases()
+    memory_cases()
     check("nothing-left-at-the-end", leftovers() == [], leftovers())
 
 
