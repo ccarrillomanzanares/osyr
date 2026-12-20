@@ -3,7 +3,7 @@ id: model-server
 title: El servidor del modelo local y su guardia
 short: Servidor del modelo
 summary: Cómo llama-server ejecuta el modelo local con su propia cuenta, por qué todos los programas llegan a él a través de osyr-llama-guard y cómo se eligen, descargan y miden los modelos.
-commit: df91a8c5
+commit: a9a0eb83
 ---
 
 ## Por qué existe esta pieza {#why}

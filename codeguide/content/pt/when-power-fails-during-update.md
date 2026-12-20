@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: O que acontece quando a energia falta durante uma atualização
 summary: Porque é que um corte em qualquer momento de uma atualização deixa um computador que arranca: o que foi escrito onde, e o que faz o arranque seguinte.
-commit: 84baa8c5
+commit: a9a0eb83
 ---
 
 A bateria de um portátil pode acabar, ou alguém pode puxar a ficha, em qualquer segundo de uma atualização de imagem. Este percurso
