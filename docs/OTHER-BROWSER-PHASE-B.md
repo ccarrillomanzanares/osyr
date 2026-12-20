@@ -118,15 +118,14 @@ link itself):
   pid reuse).
 - One host at a time; a second accepted one replaces the first (Firefox restarted).
 
-What this still does not prove: that the Firefox main process is honest. A person's own program can start the real
-Firefox with the real profile; that is the same limit the vault already names for the link
-(`PW/daemon.py:268-269`). The box cannot: it does not see the profile, nor `/home/.osyr/firefox` as writable.
+Still not proven: that the Firefox main process is honest (a person's own program can start the real Firefox with
+the real profile), the limit the vault already names for the link (`PW/daemon.py:268-269`). The box cannot: it
+does not see the profile and cannot write `/home/.osyr/firefox`.
 
 ### 1.4 Cases
 
-- **Several people logged in.** Each has their own `XDG_RUNTIME_DIR`, link, Firefox, host and profile
-  (`~/.local/share/falken/other-browser`). The uid check keeps them apart; the extension and host are shared
-  read-only files.
+- **Several people logged in.** Each has their own runtime folder, link, Firefox, host and profile; the uid check
+  keeps them apart.
 - **Firefox closed.** No host; the link has no Firefox pages. Tools on a Firefox tab answer `BROWSER_NOT_OPEN` with
   today's text (`APP/browser_app.py:461-467`). `browser.open` opens in the browser in use (§4.3); if that is Firefox
   and it is closed, the app runs the launcher with **no address** (the phase A rule `OTHER_BROWSER_NO_ADDRESS`,
@@ -149,8 +148,7 @@ Firefox with the real profile; that is the same limit the vault already names fo
   extension API at all. The background accepts ports only from its own content scripts (`sender.id` is ours;
   no `onMessageExternal`, no `externally_connectable`).
 - **Isolation.** Firefox content scripts see the page through Xray wrappers: the page cannot see or replace the
-  reader's functions (today the same holds for WebKit's isolated world, `EXT/reader.js:1-3`). Visibility is read
-  through the prototype getter as today (`:22-24`); events count only when `isTrusted`.
+  reader's functions, as with WebKit's isolated world today (`EXT/reader.js:1-3`).
 - **What the extension takes from a page: nothing unasked.** The content script does not listen to `postMessage`
   or DOM events for commands; it answers only lines from its port, with the ops of `OPS` (`EXT/reader.js:484-489`).
   Every answer is data, never instructions, as today.
@@ -170,8 +168,8 @@ Firefox with the real profile; that is the same limit the vault already names fo
   - **Residual risk**, the same size as cog's today: a renderer exploit for site A lets A lie about its own pages
     (text, links) and pass a ticket check by forging the content script's answers in its own process; it gains no
     other site, no host, no vault entry for another origin (the vault's origin check uses the parent's URL, §2.3).
-    Cog today isolates per tab instead of per site, so "another tab of the same site" is the one new case, and
-    the site already controls both tabs' scripts.
+    Cog isolates per tab, not per site: "another tab of the same site" is the one new case, and that site
+    already runs script in both tabs.
 
 ### 2.2 A manipulated assistant (each rule stays where it is today)
 
@@ -223,9 +221,8 @@ read every page, as ours can; it cannot reach our host (`allowed_extensions` nam
 The launcher already fixes Firefox's command line and environment (`OB/other_browser.py:265-272`: `--no-remote`,
 no `MOZ_*`, no `LD_*`), so neither `--marionette` nor `--remote-debugging-port` can be passed, and the policies lock
 `devtools.debugger.remote-enabled` off (`board/osyr/rootfs-overlay/etc/firefox/policies/policies.json`). Added:
-`DisableDeveloperTools: true` (it also removes `about:debugging`, where anyone at the keyboard can load an
-unsigned temporary add-on). No policy named "DisableRemoteDebugging" exists [web: policy index]. `vm-checks`
-asserts no listening socket belongs to Firefox (`ss -lptn`).
+`DisableDeveloperTools: true` (it also removes `about:debugging`, where an unsigned temporary add-on can be
+loaded). `vm-checks` asserts Firefox has no listening socket (`ss -lptn`).
 
 ### 2.6 Signing and updating our extension (the hardest practical point)
 
@@ -248,9 +245,9 @@ Two ways:
   creates a free Mozilla developer account once and an API key; the key lives on the build server like the Lambda
   key, never in the repository. Risks: Mozilla's signing service down on release day (minutes to a day); a later
   manual review could ask for changes (the source is public anyway).
-- **(B) Unsigned on ESR**, `xpinstall.signatures.required` locked to false by policy, everything but ours blocked.
-  No account, no wait, but ESR-only forever, and any XPI file a person's program drops in the profile loads
-  unchecked (the box cannot: the profile is hidden). Used for the developers' QEMU and VM tests in any case.
+- **(B) Unsigned on ESR**, `xpinstall.signatures.required` locked false by policy, all else blocked. No account,
+  but ESR-only forever, and an XPI a person's program drops in the profile loads unchecked (the box cannot: the
+  profile is hidden). Used for the VM tests in any case.
 
 ## 3. The tools, one by one
 
@@ -292,8 +289,7 @@ Two ways:
    0003 refuses too. Same result (`new_page: false`); the person sees Firefox's bar.
 4. **HTTP status** (`data.status`): from `PerformanceNavigationTiming.responseStatus` in the content script
    [unverified in ESR 153]; absent when not given, as today.
-5. **HTTPS-First**: Firefox may upgrade an `http://` address; `url` then says `https://`. Same shape.
-6. **Private windows**: their tabs are not listed (owner question 5).
+5. **Private windows**: their tabs are not listed (owner question 5).
 
 Everything else (tool names, arguments, `say`/`hint` texts, error codes, `data` keys) is produced by the same
 Python and the same `reader.js`; a test compares the two engines' results on the same local pages (§6).
@@ -324,8 +320,7 @@ phase A puts it (first free workspace from 3, `OB/other_browser.py:438-450`); wh
 Both run. Recommended (owner question 1): **the browser whose window the person looked at last** (sway's focus
 order, as the current tab already follows the focus, `APP/browser_app.py:498-519`); a new `open` with no browser
 window yet goes to the default (cog until the owner says). `browser.tabs` lists that browser's tabs only, so tab
-numbers never mix. Voice needs nothing new: "lee esta página", "abre el enlace 3", "rellena la contraseña" are the
-same tools.
+numbers never mix. Voice needs nothing new: the same tools.
 
 ## 5. The certificate bridge (feasibility only)
 
@@ -334,9 +329,9 @@ A PKCS#11 module `/usr/lib/osyr/libosyr-vault-pkcs11.so` (C, in the image), load
 the person's certificates (public parts) and signs by asking the vault over its socket; the private key **never
 leaves the vault** (better than today, where the helper hands the PEM key to cog, `PW/daemon.py:31-37`). The
 vault accepts it only from the Firefox main process (§1.3 rules) and asks the person with the key in its window.
-Limits: PKCS#11 does not tell the module which site asks, so the vault's window cannot name the site; Firefox's own
-certificate dialog (with `security.default_personal_cert = "Ask Every Time"`) names it first. The module must do
-RSA-PSS and ECDSA for TLS 1.3 and survive the vault locking (token removed). Feasible; 6-10 agent-days with tests
+Limits: PKCS#11 does not tell the module which site asks, so the vault's window cannot name it; Firefox's own
+certificate dialog (`security.default_personal_cert = "Ask Every Time"`) names it first. Needs RSA-PSS and ECDSA
+for TLS 1.3 and the token vanishing when the vault locks. Feasible; 6-10 agent-days with tests
 against a local TLS server that asks for a client certificate (`tests/clientcert_engine.py` has one). Until then,
 those sites open in cog, and the assistant says so when the site asks.
 
