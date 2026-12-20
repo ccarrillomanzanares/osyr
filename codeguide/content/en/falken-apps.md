@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: 3750019c
+commit: acc2b145
 ---
 
 ## Why this piece exists {#why}
@@ -220,7 +220,9 @@ assistant reads and acts through a **web extension** that runs inside each page,
   else ten minutes; at most five windows per tab, whatever the host or port. Unpatched cog cancels such a load.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) is the Super+O key: a small menu where the person types an address
-or words, then runs `osyr browser open`, the same entry point as the assistant.
+or words, then runs `osyr browser open`, the same entry point as the assistant. With its one option, `--new-tab`
+(Super+T, Ctrl+T in a browser window, the tab bar's "+"), the menu comes empty, ignoring any window, and what is
+typed opens in a new tab (`osyr browser open --new-tab`).
 
 **Where the person is.** The window has no bar of its own: cog's Wayland platform keeps the title "Cog" for good, so a
 second patch to cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applied from
@@ -274,7 +276,9 @@ keyboard focus. It is drawn with cairo and pango on the output of workspace 2, o
 browser tab. Row 1 has one tab per window, in the order they were opened: a coloured tile with the first letter of the
 site (or its icon), the site in bold and the page's title in italics. Words such as "Popup", "not secure" and
 "not loaded" are drawn by the bar on coloured labels; a page cannot draw them. Row 2 is optional and shows the address of the
-page on show. A left click shows a tab, the middle button closes it and the right button pins it. `sway.c` reads
+page on show. A left click shows a tab, the middle button closes it and the right button pins it. After the tabs
+the bar draws a "+" button (two lines, not a letter) in room the layout keeps for it, so no tab can cover or move
+it; a left click starts `osyr-web-prompt --new-tab`. `sway.c` reads
 sway's tree, `strip.c` orders the tabs, `text.c` cuts and cleans every text. Its words come from two places: the window
 title (patch `0002`) and a small file the patched cog writes for the tab on show, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (patch `0005`: the engine's pid, whether the view is a page or a popup, and the address it has committed). The bar
@@ -288,6 +292,8 @@ bracket or a bar removed (one list, `lookalike.h`, shared with the title code). 
 the bar running. The sway config ([[desktop]]) binds Super+Left and Super+Right to it (with plain focus as the
 fallback), Super+Shift+O shows or hides row 2 and Super+Shift+P pins the tab on show. Inside the browser window,
 patch `0005` adds Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp, Ctrl+PgDn and Alt+1 to Alt+9 (the ninth is the last tab).
+Super+T, and Ctrl+T inside the window (patch `0006`, which takes the window's id and address out of the prompt's
+environment), open the empty prompt for a new tab.
 
 **Pinned tabs, tabs not loaded, restore.** The person's tabs are kept in `strip.json` in the browser's data folder
 (`~/.local/share/falken/browser/`, hidden from the box and from the pages). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} reads and writes it
