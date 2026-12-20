@@ -14,11 +14,12 @@ files:
   - package/drawio/
   - package/falken-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
+  - board/osyr/rootfs-overlay/usr/bin/osyr-file-pick
   - board/osyr/rootfs-overlay/usr/bin/falken-tabs
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: 58ccf4da
+commit: 5d547e78
 ---
 
 ## Why this piece exists {#why}
@@ -212,7 +213,7 @@ assistant reads and acts through a **web extension** that runs inside each page,
   executable file.
 - cog is patched (`package/falken-browser-ext/cog/`, applied in order from `external.mk`): `0001` lets the sandboxed
   page process read the link's folder; `0002` and `0003` give the window its title and address and make a page's
-  popups views of their own; `0005` writes the small file the tab bar reads and adds the tab keys ([[falken-apps#tabbar]]); `0006` adds Ctrl+T, the address prompt for a new tab; `0007` marks a tab that holds a certificate yes, so it is not put to sleep; `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
+  popups views of their own; `0005` writes the small file the tab bar reads and adds the tab keys ([[falken-apps#tabbar]]); `0006` adds Ctrl+T, the address prompt for a new tab; `0007` marks a tab that holds a certificate yes, so it is not put to sleep; `0008` to `0010` are the basics ([[falken-apps#basics]]); `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
   certificate, WebKit emits `authenticate` in cog's own process (the page's process is not involved); the patch,
   through an emission hook that covers every view and popup, asks the helper the browser gives it (the password
   vault's, [[everyday-tools]]), one request at a time, and hands WebKit the certificate it answers, or none (the
@@ -256,6 +257,25 @@ acts on the popup while it is up. The title, the keys, back, forward and reload 
 opened through cog's remote control closes the popups first. A view coming on show gets a plain buffer until it
 paints; a tab whose own page closes itself closes its popups and ends. `tests/browser_cases.py` reads the patch; the `browser-popup` vm check runs a popup
 that talks to its opener.
+
+### Selecting, the clipboard, sending files {#basics}
+
+Three patches make cog do what any browser does.
+`0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) puts the buttons held and the
+keyboard's modifiers in every pointer event (upstream compared the button with the wrong numbers, so a drag never
+selected text) and takes the pointer's place from its enter event. `0009`
+({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) joins the page to the desktop's clipboard
+(Wayland's `wl_data_device`): WebKit's own clipboard is a table inside cog's process, kept empty. On the person's
+Ctrl+V cog reads the desktop's clipboard and sends it to the web extension as a user message; the extension
+(`on_user_message` in `extension.c`) gives the focused element a `paste` event with the text, or a PNG picture as a
+file. After the person's copy key or a click, what the page writes in the table within a second becomes the desktop's
+clipboard. A page's script alone never reads it. WPE WebKit runs Ctrl+C and Ctrl+A only in fields, so after those keys
+the extension says whether cog should run the engine's own Copy or Select All. `0010`
+({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) answers a page's file button with `osyr-file-pick`
+({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), a menu in the person's look. It lists the home and the
+USB disks, never hidden names or the places `zones.hidden()` names, and shows each file's full path before it goes.
+It prints the chosen paths, and cog gives the page only regular files. The engine's log says what happened in fixed
+words, never content or names.
 
 ## The browser's own tab bar {#tabbar}
 

@@ -23,7 +23,7 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: 58ccf4da
+commit: 5d547e78
 ---
 
 ## Why this piece exists {#why}
@@ -145,7 +145,7 @@ and then adds options to packages that Buildroot already has, without copying th
 - **SQLite** with full-text search (`-DSQLITE_ENABLE_FTS5`), which document search needs and Buildroot does not offer.
 - **CUPS and SANE** (printing and scanning) are cut down after install: web pages, backends and the network scanner
   daemon are deleted, leaving only driverless printing and scanning.
-- **The Falken browser:** the patches of the `cog` browser (`package/falken-browser-ext/cog/*.patch`, in order: the sandbox path, the window title, popups as views of their own, the client certificate, the tab bar's file and tab keys, Ctrl+T for a new tab, the mark for a kept certificate yes) are applied when `falken-browser-ext` is enabled.
+- **The Falken browser:** the patches of the `cog` browser (`package/falken-browser-ext/cog/*.patch`, in order: the sandbox path, the window title, popups as views of their own, the client certificate, the tab bar's file and tab keys, Ctrl+T for a new tab, the mark for a kept certificate yes, the buttons held in pointer events, the desktop's clipboard, a page's file chooser) are applied when `falken-browser-ext` is enabled.
 - **Firmware** for one wifi chip is added to Buildroot's list.
 
 ## The overlay and the two tables {#overlay}
