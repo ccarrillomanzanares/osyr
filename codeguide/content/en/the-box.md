@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/drive.py
 commands: [box, app]
-commit: 0c957ebb
+commit: fce4584c
 ---
 
 ## Why this piece exists {#why}

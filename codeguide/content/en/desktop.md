@@ -46,7 +46,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 3750019c
+commit: fce4584c
 ---
 
 ## Why this piece exists {#why}

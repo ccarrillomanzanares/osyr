@@ -60,7 +60,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: af5b0301
+commit: fce4584c
 ---
 
 ## Why this piece exists {#why}

@@ -40,7 +40,13 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/sleep.target.d/osyr-sleep-lock.conf
   - board/osyr/rootfs-overlay/etc/swaylock/config
   - package/swaylock/
-commit: 76d6fee2
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py
+  - board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-memorder.conf
+  - board/osyr/rootfs-overlay/etc/systemd/user.conf.d/
+  - board/osyr/rootfs-overlay/etc/systemd/user/
+  - board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/
+  - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice
+commit: fce4584c
 ---
 
 ## Why this piece exists {#why}
@@ -411,6 +417,29 @@ sway of a person (uid 1000 or more), asks each, as that person, to run `osyr-idl
 swaylock writes its ready file with a swaylock of that desktop running (`Desktop.locked`). If sway cannot be asked, it
 uses `loginctl lock-sessions`. It waits at most `WAIT` = 8 seconds (`OSYR_SLEEP_LOCK_WAIT`); then the computer
 sleeps anyway, and the journal says "screen NOT locked": a laptop at 3 % must not die awake.
+
+## When memory runs out {#memory}
+
+When a laptop runs out of memory, the kernel ends the program with the highest score: its size plus its
+`oom_score_adj`. On a 7 GB laptop with seven browser tabs it once ended the sound and the session's message bus before
+the large web page that held the memory, because systemd gives every user service 200. Now each kind of program has
+its place, written in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: browser tabs first (900 for a
+tab not on show, 800 for the one on show, [[falken-apps#tabbar]]), then the box (700), the models (600 and 500),
+ordinary user services (100), system services (0), and last the session (-100) and the screen locker (-200).
+
+A program may raise its value, and lower it only down to a floor that root gave one of its parents. So the floors are
+set from the system side: the login on tty1 at -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}),
+the person's user manager at -100
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-memorder.conf}}), the user services' default at
+100 ({{dir:board/osyr/rootfs-overlay/etc/systemd/user.conf.d/}}), and the message bus, PipeWire and WirePlumber at -100
+({{dir:board/osyr/rootfs-overlay/etc/systemd/user/}}). `osyr-session` puts sway at -100 before starting it, and
+`osyr-idle` puts swaylock at -200. If swaylock is ended anyway, sway keeps the screen locked, and `osyr-idle` starts a
+new locker, which takes the lock over.
+
+Before the kernel has to choose, **systemd-oomd** acts on the browser's tabs alone: each tab runs in its own scope in
+{{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, and when memory has been short for 15 seconds
+({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd ends one whole tab. The problem report's `oom.txt`
+([[diagnostics#diag]]) lists what was ended, by name and size.
 
 ## What this protects, and what it does not {#limits}
 
