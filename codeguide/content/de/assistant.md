@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: a9a0eb83
+commit: 6d3d2e67
 ---
 
 ## Warum es diesen Baustein gibt {#why}

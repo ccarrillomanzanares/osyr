@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: 3750019c
+commit: d9e118eb
 ---
 
 ## Why this piece exists {#why}
@@ -281,8 +281,10 @@ title (patch `0002`) and a small file the patched cog writes for the tab on show
 reads both as a stranger's bytes: printable ASCII only, size limits, a query cut to `?…`, and letters that look like a
 bracket or a bar removed (one list, `lookalike.h`, shared with the title code). It never opens or runs what it reads.
 `/usr/lib/osyr/osyr-tabbar` starts it from the sway config in the person's look and keeps it running; its errors go to
-`browser-bar.err` in Falken's state folder, which the problem report collects (`ERR_FILES` in
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+`browser-bar.err` in Falken's state folder. The problem report counts its lines (`ERR_FILES` in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}) and copies the ones that have the exact shape of the bar's own fixed messages
+(`bar_steps`: a time, a fixed sentence, tab and exit numbers; no call of the bar logs an address or a title); other lines in the
+file, such as a traceback of a program the bar started, are only counted.
 
 **The keys.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` to `9`) works with or without
 the bar running. The sway config ([[desktop]]) binds Super+Left and Super+Right to it (with plain focus as the

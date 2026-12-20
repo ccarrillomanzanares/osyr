@@ -130,8 +130,10 @@ def fills_noted():
     return stat.S_ISREG(st.st_mode) and st.st_size > 0
 
 
-def window_code():
-    w = vault_window()
+def window_code(apps=None):
+    """Why a window on the screen counts, or None. apps: the app ids of the windows in view, when the caller looked at
+    one desktop itself (the problem report's pictures, one desktop at a time); None: any workspace's tree."""
+    w = vault_window() if apps is None else next((a for a in (APP_ID, SECRET_APP_ID, CALL_VIDEO_APP_ID) if a in apps), False)
     return None if not w else "window" if w == APP_ID else "video" if w == CALL_VIDEO_APP_ID else "secret"
 
 
@@ -145,17 +147,17 @@ def call_video(state=None):
     return bool(v.get("cam") or v.get("share") or v.get("peer_cam") or v.get("peer_share") or v.get("tiles"))
 
 
-def reason():
+def reason(apps=None):
     if call_video():
         return "video"
     d = folder()
     if d is None:
-        return window_code()
+        return window_code(apps)
     if os.path.exists(os.path.join(d, "prompt.up")):
         return "prompt"
     if showing(d):
         return "show"
-    code = window_code()
+    code = window_code(apps)
     if code:
         return code
     if fills_noted() and browser_open():

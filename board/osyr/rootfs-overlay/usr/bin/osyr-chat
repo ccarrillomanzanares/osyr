@@ -2783,8 +2783,8 @@ def report(words=""):
           f"It takes about a minute (you will hear a short beep). Ctrl+C cancels.{RESET}")
     try:
         if screen:
-            print(f"{DIM}A picture of the screen is taken now and goes in the report (this window steps "
-                  f"aside for a moment).{RESET}")
+            print(f"{DIM}Pictures of your desktops are offered for the report: it moves to each desktop that has "
+                  f"windows, asks yes or no for it, and comes back (this window steps aside for a moment).{RESET}")
         slash("/report", ["osyr-diag"] + (["--chats"] if chats else []) + (["--shot-now"] if screen else []))
     except KeyboardInterrupt:
         print("\nCancelled.")

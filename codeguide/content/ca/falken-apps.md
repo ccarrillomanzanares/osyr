@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 84baa8c5
+commit: 6d3d2e67
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -264,8 +264,7 @@ l'arbre de sway, `strip.c` ordena les pestanyes, `text.c` talla i neteja cada te
 llegeix tots dos com a bytes d'un desconegut: només ASCII imprimible, límits de mida, una consulta tallada a `?…`, i les lletres que s'assemblen a un
 parèntesi o a una barra eliminades (una sola llista, `lookalike.h`, compartida amb el codi del títol). Mai no obre ni executa el que llegeix.
 `/usr/lib/osyr/osyr-tabbar` l'inicia des de la configuració de sway dins l'aspecte de la persona i el manté en marxa; els seus errors van a
-`browser-bar.err` a la carpeta d'estat de Falken, que l'informe de problemes recull (`ERR_FILES` a
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+`browser-bar.err` a la carpeta d'estat de Falken. L'informe de problemes compta les seves línies (`ERR_FILES` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}) i copia les que tenen la forma exacta dels missatges fixos de la barra (`bar_steps`: una hora, una frase fixa, nombres de pestanya i de sortida; cap crida de la barra registra una adreça ni un títol); les altres línies del fitxer, com el traceback d'un programa que la barra ha engegat, només es compten.
 
 **Les tecles.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` a `9`) funciona amb la barra en marxa o sense.
 La configuració de sway ([[desktop]]) hi lliga Súper+Esquerra i Súper+Dreta (amb el focus normal com a
