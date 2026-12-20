@@ -367,11 +367,20 @@ def passwords_photo():
 def stop_passwords():
     if PASSWORDS:
         try:
+            try:
+                with open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "osyr", "passwords", "vault.pid")) as f:
+                    pid = int(f.read().strip() or 0)
+            except (OSError, ValueError):
+                pid = 0
             if passwords_lib()[1].call({"op": "lock"}, timeout=5):
                 end = time.time() + 5     # the process leaves within half a second
                 while time.time() < end and passwords_lib()[1].call({"op": "status"}, timeout=1):
                     time.sleep(0.1)
                 time.sleep(0.6)
+                # until the process is gone: it holds the lock a next vault needs, and a loaded machine takes longer
+                end = time.time() + 15
+                while pid and time.time() < end and os.path.exists(f"/proc/{pid}"):
+                    time.sleep(0.1)
         except Exception:
             pass
         for s in PASSWORDS:
