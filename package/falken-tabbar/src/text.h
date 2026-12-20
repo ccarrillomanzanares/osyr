@@ -1,0 +1,73 @@
+/* falken-tabbar — what the bar draws, from what it reads: window titles, the address files of cog's patch 0005,
+ * application ids, the words of --send. Plain C, no library: tests/test_text.c runs it on hostile bytes.
+ * Everything read is a stranger's bytes: lengths are capped, UTF-8 is checked, control, direction and invisible
+ * characters are taken out, and nothing is ever run, opened or interpreted as markup. */
+#ifndef FALKEN_TABBAR_TEXT_H
+#define FALKEN_TABBAR_TEXT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define TB_TITLE_READ  1024   /* bytes of a window title looked at */
+#define TB_SITE_MAX    160    /* bytes of a site, cleaned */
+#define TB_TEXT_MAX    1024   /* bytes of a cleaned text (a page title, an address line) */
+#define TB_PAGE_CHARS  80     /* characters of a page title kept */
+#define TB_SITE_CHARS  48     /* characters of a site kept */
+#define TB_LINE_CHARS  200    /* characters of the address line kept */
+#define TB_FILE_MAX    4200   /* bytes of an address file read (cog writes at most 4096 of address) */
+
+/* Cleans text for drawing: invalid UTF-8 is U+FFFD; control characters (C0, DEL, C1) and line or paragraph
+ * separators are spaces; direction marks and overrides, zero-width and other invisible characters, and tag
+ * characters are taken out; runs of spaces are one; spaces at the ends go. At most max_chars characters: a longer
+ * text is cut and ends with "…". Returns the bytes written (out always ends with a NUL; outsz >= 8). */
+size_t tb_clean(const char *in, size_t inlen, char *out, size_t outsz, size_t max_chars);
+
+enum tb_site_kind {
+	TB_SITE_UNKNOWN = 0,  /* the title has not the shape cog gives it: no site is drawn from it */
+	TB_SITE_NONE,         /* "[no site]": about:, data:, an empty view */
+	TB_SITE_WEB,          /* "[host] title" */
+	TB_SITE_INSECURE,     /* "[host (not secure)] title": plain http */
+	TB_SITE_BLANK_POPUP,  /* "[opener's host, blank page]": a page a page opened, with no address yet */
+};
+
+struct tb_title {
+	int kind;
+	char site[TB_SITE_MAX];   /* the host as cog wrote it (a long one starts with "…"), or "" */
+	char page[TB_TEXT_MAX];   /* the page's title, cleaned again */
+};
+
+/* Splits a window title of cog's patch 0002: "[site] page". The site is what lies between the first '[' and the
+ * LAST ']' (the page's part can never hold a bracket: 0002 takes them out), and must be a plain host (letters,
+ * digits, . - _ : [ ], or a cut one after "…"); anything else is TB_SITE_UNKNOWN with the whole title as the page. */
+void tb_split_title(const char *title, size_t len, struct tb_title *out);
+
+/* The letter of a site's tile: its first letter or digit (past "www." and "…"), upper case; '?' when none */
+char tb_tile_letter(const char *site);
+
+/* One of TB_TILE_COLOURS, the same for the same site */
+#define TB_TILE_COLOURS 8
+unsigned tb_tile_colour(const char *site);
+
+struct tb_address {
+	int valid;     /* the file had the right shape */
+	int popup;     /* the view on show is a page a page opened */
+	int web;       /* an http(s) address */
+	int insecure;  /* plain http */
+	char host[TB_SITE_MAX];
+	char line[TB_TEXT_MAX];  /* host[:port] and path, the query cut to "?…", no user name, no fragment */
+};
+
+/* Reads an address file of cog's patch 0005:
+ *     falken-browser-bar 1\nview page|popup\naddress <printable ASCII>\n
+ * Anything else (another shape, a byte outside printable ASCII, a file too long) is not valid. */
+void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out);
+
+/* N of an application id "falken-browser.t<N>" (1 to 999999999, no leading zero); 0 for any other */
+int tb_tab_number(const char *app_id);
+
+/* The words of --send (and nothing else) */
+enum tb_word { TB_W_LEFT = 1, TB_W_RIGHT, TB_W_NEXT, TB_W_PREV, TB_W_ADDRESS, TB_W_DIGIT };
+/* The word's kind, with *digit 1..9 for TB_W_DIGIT; 0 for anything that is not exactly one of them */
+int tb_send_word(const char *word, int *digit);
+
+#endif

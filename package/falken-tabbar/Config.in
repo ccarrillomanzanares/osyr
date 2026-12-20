@@ -1,0 +1,21 @@
+config BR2_PACKAGE_FALKEN_TABBAR
+	bool "falken-tabbar"
+	depends on BR2_PACKAGE_SWAY
+	select BR2_PACKAGE_JSON_C
+	select BR2_PACKAGE_CAIRO
+	select BR2_PACKAGE_PANGO
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	help
+	  The Falken browser's own tab bar (docs/BROWSER-PLAN.md
+	  section 14): a small layer-shell bar under swaybar, only
+	  while workspace 2 is on show, with the browser's tabs (one
+	  cog window each, the others in sway's scratchpad), a letter
+	  tile and title for each, and on demand the address of the
+	  page on show (written by cog's patch 0005). Clicks switch
+	  and close tabs; `falken-tabbar --send` is the keys' program
+	  and works without the bar. Derived from wmenu (MIT). Uses
+	  only libraries the image already has (wayland, cairo,
+	  pango, json-c).
+
+comment "falken-tabbar needs sway"
+	depends on !BR2_PACKAGE_SWAY

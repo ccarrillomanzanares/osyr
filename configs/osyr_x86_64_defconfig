@@ -382,6 +382,9 @@ BR2_PACKAGE_COG_PLATFORM_FDO=y
 # The Falken browser (docs/BROWSER-PLAN.md): cog without automation, read and acted
 # on through this web extension (package/falken-browser-ext) and apps/browser
 BR2_PACKAGE_FALKEN_BROWSER_EXT=y
+# Its own tab bar (package/falken-tabbar, docs/BROWSER-PLAN.md section 14): one tab on show on workspace 2,
+# the others in sway's scratchpad
+BR2_PACKAGE_FALKEN_TABBAR=y
 # The draw.io editor, offline, for Diagrams: "open it so I can edit it" (package/drawio, in cog through
 # apps/diagrams/diagrams_editor.py on 127.0.0.1 only)
 BR2_PACKAGE_DRAWIO=y
