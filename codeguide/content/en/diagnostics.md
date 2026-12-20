@@ -25,7 +25,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: 81f88ac1
+commit: d3339cc6
 ---
 
 ## Why this piece exists {#why}
@@ -239,7 +239,7 @@ desktop did not start. It collects into a private temporary folder (`umask 077`)
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), power and temperature, graphics, sound (including the codec and
 echo-cancel tests), voice files and sizes, the systemd journal and failed units, the model server's state and one
 short speed measurement, the network, the other browser's install state and its installer's journal
-(`other-browser.txt`, [[the-box#other-browser]]), the result of `osyr sys selftest` and the last `osyr-hwtest`. Each command runs
+(`other-browser.txt`, and the launcher's own log of codes, [[the-box#other-browser]]), the result of `osyr sys selftest` and the last `osyr-hwtest`. Each command runs
 through `run`, which limits it to `RUN_TIMEOUT` seconds (20 by default) so nothing can hang the collection.
 
 **What it never collects.** It does not take AI provider keys, wifi passwords (`/var/lib/iwd` is left alone), the text
