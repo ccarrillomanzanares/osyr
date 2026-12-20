@@ -1139,21 +1139,31 @@ the list). A page's address is always its document's own: an error page says abo
 address would name a site still on its way).
 
 The browser's own tab bar (20 Dec 2026, BROWSER-PLAN section 14). `falken-tabbar`, a layer-shell surface on
-workspace 2, draws the tabs. Its only inputs are sway's IPC (the windows' application ids and titles, the workspaces)
-and cog's files for the bar (patch 0005: `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`, folder 0700 checked as the
-person's own, file 0600 written atomically with `O_EXCL|O_NOFOLLOW` and a rename, read with `O_NOFOLLOW`, only a
-regular file of the person's, at most 4 KB, one strict format). The site it shows is the window title's (cog's
-committed address, as above) or the committed address of the view on show from that file; never what a page draws
-or says. All text is treated as hostile: UTF-8 checked, control and direction characters replaced, every field
+workspace 2, draws the tabs. Its only inputs are sway's IPC (the windows' application ids, client pids and titles,
+the workspaces) and cog's files for the bar (patch 0005: `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`, folder 0700
+checked as the person's own, file 0600 written atomically with `O_EXCL|O_NOFOLLOW` and a rename, read with
+`O_NOFOLLOW`, only a regular file of the person's, at most 4 KB, one strict format with the engine's pid). **A window
+is a tab only when it is its engine's**: the application id `falken-browser.t<N>` is not enough (any program that
+reaches the Wayland socket, the assistant's box included, can take it); the window's client pid, which sway reads
+from the socket, must be the pid of tab t<N>'s cog (the application: `tabs.json`; the bar and `falken-tabbar
+--send`: cog's file, whose process must be alive, the person's and the engine's program). Any other window with that
+id is not drawn, never hidden or shown, never the assistant's current tab, and sway has no rule that moves windows by
+that id (the application moves its own engine's window). The site it shows is the window title's (cog's committed
+address, as above) or the committed address of the view on show from that file; never what a page draws or says.
+Each tab draws its site (the whole one on show, its registrable end on the others) in its own style, never cut at
+its end (cut from the start; the page's title is cut first, or the tile alone); the page's words are drawn in
+another style, and the bar's marks ("Popup", "not secure", "blank page") are pills of their own, never text a title
+could write. Letters drawn like a bracket, a bar or a middle dot are dropped, by one list shared with the window
+title (0002). All text is treated as hostile: UTF-8 checked, control and direction characters replaced, every field
 capped, drawn by pango as plain text (markup off); a query shows as `?…`, a user name or a fragment never. It never
 opens, runs or follows anything it reads, and does not take the keyboard. Its commands to sway name windows only by
-sway's container id; it acts only on `falken-browser.t<N>` windows of workspace 2 and the scratchpad. `falken-tabbar
---send` accepts only fixed words (left, right, next, prev, address, 1-9); there is no socket of its own. Its log
-(`~/.local/state/falken/browser-bar.err`) names no page. It sits on the bottom layer, under floating windows (the
-vault's window stays above), full screen and the lock screen. The assistant still acts only on the tab on show (the
-focused browser window or the last focused, never one hidden in the scratchpad), with the numbers rule above.
-Limits: any program of the person's can write that folder or talk to sway, as before; a page's title can still
-choose its own words after the site.
+sway's container id; a click acts on the window drawn under it, by that id. `falken-tabbar --send` accepts only
+fixed words (left, right, next, prev, address, 1-9); there is no socket of its own. Its log
+(`~/.local/state/falken/browser-bar.err`, capped) names no page. It sits on the bottom layer, under floating windows
+(the vault's window stays above), full screen and the lock screen. The assistant still acts only on the tab on show
+(the focused browser window or the last focused, never one hidden in the scratchpad), with the numbers rule above.
+Limits: a program of the person's outside the box can write that folder, or talk to sway, as before; a page's title
+still chooses its own words after the site.
 
 The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
 in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to

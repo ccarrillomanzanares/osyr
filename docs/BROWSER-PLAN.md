@@ -472,49 +472,85 @@ the model reads changed (tools, parameters, descriptions, result keys and texts,
 
 sway's tabbed layout gave the tabs the window titles only, split by hand once on the owner's laptop, and could not
 say which view is a popup. Phase 1 of the design (one window on show, a bar of our own) is built; nothing the model
-reads changed.
+reads changed (the help's text apart: see the sealed base below). An independent review of the first version found
+eight points; all are fixed here (marked "review").
 
 - **The model.** Workspace 2 shows one browser window; the others are in sway's **scratchpad** (hidden, floating,
   sized to workspace 2 first). One sway command puts a tab on show: from the scratchpad `move container to workspace
   number 2` and `floating disable`, every other tab on show `floating enable, resize ..., move scratchpad`, and
   `focus` when asked. The bar (C, `sway.c`) and the application (`browser_app.show_command`) build the same command
   from the same tree; `tests/tabbar_headless.py` compares them on made-up trees. The application uses it for `tabs
-  --switch`, a new tab (once its window is there, at most 3 s; the person stays where they are) and after `tabs
-  --close` of the tab on show (the current one comes, without a workspace switch). The sway rule no longer says
-  `layout tabbed`; `keep_tabbed` is gone. The current tab is still the browser window with sway's focus (or the last
-  one), never one in the scratchpad (`__i3`).
+  --switch`, after `tabs --close` of the tab on show (the current one comes, without a workspace switch) and for a
+  new tab. The current tab is still the browser window with sway's focus (or the last one), never one in the
+  scratchpad (`__i3`). `keep_tabbed` is gone.
+- **Which windows are tabs (review).** Any program that reaches the Wayland socket (the assistant's box can: a known
+  limit, SECURITY-PLAN) can give its window the application id `falken-browser.t<N>` and a title like `[bank.com]`.
+  So a window is tab t<N> only when its client's pid, which sway takes from the socket, is that tab's engine's: the
+  application checks it against `tabs.json` (the cog it started), the bar and `--send` against cog's file for the
+  bar, which names its pid (patch 0005), and they also check that the process is alive, the person's, and the
+  engine's program. Any other window with that id is not a tab: not drawn, never hidden or shown, never the current
+  tab. sway has **no rule** for the browser's windows any more (it moved every window with that id to workspace 2):
+  the application moves its new engine's window, found by pid, to workspace 2 as soon as it is there (at most 10 s
+  from the start), with the person, and hides the tab before; a stranger window stays where it opened. A file of an
+  engine that ended (a crash) is taken away by the bar (every 5 s) and by the application before it starts a tab
+  of that number.
 - **The bar.** `package/falken-tabbar`: a wlr-layer-shell surface (layer **bottom**, anchored top, exclusive zone,
   no keyboard), drawn with cairo and pango (pool buffers from wmenu, MIT, notice kept), only on the output of
-  workspace 2 and only while workspace 2 is visible and has a browser tab. Row 1: a tile per tab (a rounded square of
-  a colour from the site's name and its first letter), in the order the tabs were opened (their numbers); the tab on
-  show says its site ("(not secure)" for http) and its title, the others their title. Row 2, off by default, the
-  address line (Super+Shift+O, kept in `~/.config/falken/browser-bar.conf`). A left click shows a tab, the middle
-  button closes it (sway's kill: cog closes a popup on show first, as Ctrl+W), the right button does nothing.
-  The bar is on the bottom layer so that the vault's floating window stays above it; full screen and the lock screen
-  cover it.
+  workspace 2 and only while workspace 2 is visible and has a browser tab. Row 1: a tab per tab, in the order they
+  were opened (their numbers): a tile (a colour from the site's name and its first letter), the bar's own **marks**
+  ("Popup", "blank page", "not secure": a word on a coloured pill, drawn by the bar, never text next to a page's
+  words; a coloured dot on the tile when the pill does not fit), the **site** (upright, bold) and the page's title
+  (italic, lighter, after a drawn dot). Every tab draws its site (review): the tab on show the whole site, the
+  others its registrable end (the last two labels, three for `co.uk`-like endings), dimmed. A site is never cut at
+  its end (review): it gets its room first and is cut from its start ("…" and its end, at least its last 24
+  characters or its short form); the page's title is cut first, and goes when there is no room for it; when not
+  even the site's end fits, the tile alone. When not every tab fits (or past 128), "+N" at the end (review). Row 2,
+  off by default, the address line (Super+Shift+O, kept in `~/.config/falken/browser-bar.conf`): marks, the host
+  (never cut at its end) and the path (cut first, italic). A left click shows a tab, the middle button closes it
+  (sway's kill: cog closes a popup on show first, as Ctrl+W), the right button does nothing; a click acts on the
+  window drawn where the person clicked, by its container id, after reading sway's tree again (review); a window
+  that is gone is left alone. The bar is on the bottom layer so that the vault's floating window stays above it;
+  full screen and the lock screen cover it. A tab moved by the person to another workspace is not a bar tab (it
+  stays where they put it); `osyr browser tabs` and Ctrl+W still close it.
 - **Where its words come from.** The window title (`[site] title`, cog's patch 0002, section 11) for every tab; for
   the tab on show also cog's file (patch 0005): `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>` (folder 0700, file 0600,
   written to a temporary name with `O_EXCL|O_NOFOLLOW` and renamed; bytes outside printable ASCII become `?`; at
-  most 4 KB) with `view page|popup` and the **committed** address of the view on show. The bar checks the format,
-  shows host[:port]/path, cuts the query to `?…`, never shows a user name or a fragment, and shows "not a web
-  address" for anything but http(s). All text goes through pango as plain text (no markup), UTF-8 checked, control
-  and direction characters replaced, every field capped. The bar never opens, runs or follows anything it reads.
+  most 4 KB) with the engine's `pid`, `view page|popup` and the **committed** address of the view on show. The bar
+  checks the format, shows host[:port] and path, cuts the query to `?…`, never shows a user name or a fragment,
+  shows a host too long for its room by its end (review) and "not a web address" for anything but http(s). Letters
+  drawn like a bracket, a bar, a corner or a middle dot (review: U+A78F, U+02D1, U+16EB, U+30FB, U+00B7 and others)
+  are one list, `package/falken-tabbar/src/lookalike.h`, the same bytes in 0002's `osyr_clean_title` (the window
+  title drops them) and in the bar's cleaning; `tests/browser_cases.py` checks that both copies are the same and
+  agree on every code point. All text goes through pango as plain text (no markup), UTF-8 checked, control and
+  direction characters replaced, every field capped. The bar never opens, runs or follows anything it reads.
 - **Keys.** `falken-tabbar --send WORD` (only `left`, `right`, `next`, `prev`, `address`, `1`..`9`) works with or
-  without the bar: it reads sway's tree and sends the same command. sway binds Super+Left/Right to it (plain `focus`
-  if it fails, and at the first and last tab), Super+Shift+O to `address`; cog's patch 0005 adds Ctrl+Tab,
-  Ctrl+Shift+Tab, Ctrl+PgUp/PgDn and Alt+1..9 (9 = the last tab) and runs the same. No socket of its own.
+  without the bar: it reads sway's tree (the same check of which windows are tabs) and sends the same command. It
+  exits 0 when it handled the word, also when sway refused a step (logged: the key does nothing more), 1 only when
+  sway cannot be reached or read, 2 for another word (review). sway binds Super+Left/Right to it with `|| swaymsg
+  focus left|right`, which therefore runs only when falken-tabbar cannot work; at the first and last tab, and on any
+  other window, falken-tabbar moves the focus itself. Super+Shift+O sends `address`; cog's patch 0005 adds
+  Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp/PgDn and Alt+1..9 (9 = the last tab) and runs the same. No socket of its own.
 - **Robust.** `osyr-tabbar` (sway's `exec`) starts `falken-tabbar` in the person's look; it runs the bar as a child
   and starts it again when it ends by a fault (1, 2, 4 … 30 s, not after 11 ends in 5 minutes); every IPC wait has a
-  limit (3 s), a reply over 32 MB is refused, at most 6 sway commands in 3 s. A bar that is not there loses nothing:
-  the tabs, the keys and `osyr browser tabs` go on. Errors go to `~/.local/state/falken/browser-bar.err` (rotated at
-  256 KB), which the problem report collects; it never names a page.
-- **The sealed base.** `tests/browser_sealed_cases.py` runs the chat's tools (each, named, choose), the help and 27
-  `osyr browser` commands with the tree before the bar (89b1f2a2) and this one: the same bytes.
-- **Tests.** `make test` in `package/falken-tabbar/src` (titles, addresses, labels, words, with ASan and UBSan);
-  `tests/data/cog_bar_file_test.c` (patch 0005's writer, compiled alone with the bar's parser: format, modes,
-  symlinks, cut, refused names); `tests/browser_cases.py` (`sway_tabs`, on scratchpad trees);
-  `tests/tabbar_headless.py` (the image's sway headless with the bar: one tab, a new tab hides the one before, keys,
-  click, address line, popup, other workspaces, a hostile title, the next tab after a close, middle click, the bar
-  started again, keys without the bar, the assistant's tab); vm checks `[browser-bar]` and `[browser-tabs]`.
+  limit (3 s), a reply over 32 MB is refused, at most 6 sway commands in 3 s (a command held back is logged once
+  per window), sway's tree read at most 10 times a second however fast a page changes its title (review). A bar
+  that is not there loses nothing: the tabs, the keys and `osyr browser tabs` go on. Errors go to
+  `~/.local/state/falken/browser-bar.err`, stepped aside to `.old` past 256 KB at any write (review), which the
+  problem report collects; it never names a page.
+- **The sealed base.** `tests/browser_sealed_cases.py` runs the chat's tools (each, named, choose), the help, `osyr
+  doc`'s topics and 31 `osyr browser` commands with the tree before the bar (89b1f2a2) and this one, with a made-up
+  sway where the windows are all on workspace 2 and then one on show and the others in the scratchpad, each with its
+  engine's pid: the same bytes. The one difference allowed on purpose is `osyr doc` on the browser's topic, which
+  reads the person's help (help.md), where the tab bar is now described (review: said here and in the test); on
+  20 Dec 2026 it still gave the same text, the new lines lying past the part `osyr doc` shows.
+- **Tests.** `make test` in `package/falken-tabbar/src` (titles, addresses, pieces, short sites, widths, words,
+  lookalikes, the pid in cog's file; with ASan and UBSan); `tests/data/cog_bar_file_test.c` (patch 0005's writer,
+  compiled alone with the bar's parser, with and without ASan and UBSan, run by `tests/browser_cases.py`);
+  `tests/browser_cases.py` (`sway_tabs` on scratchpad trees, windows with a tab's id and another pid, the
+  application placing its engine's window; the shared lookalike list); `tests/tabbar_headless.py` (the image's sway
+  headless with the bar: one tab, a new tab hides the one before, keys, click, address line, popup, other
+  workspaces, a hostile title, a title changed in a loop, a stranger window with a tab's id, a stale file, the next
+  tab after a close, middle click, the bar started again, keys without the bar, the assistant's tab; cog's title
+  code in the image's GLib); vm checks `[browser-bar]` and `[browser-tabs]`.
 - **Not yet.** Favicons, drag to reorder, a tab's menu, a bar per output, the address line by click; with the real
   cog only in the image (the vm checks).

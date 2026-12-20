@@ -699,9 +699,10 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   on top, like a sign-in window. A page that closes its
   own window closes the tab.
 - **Tabs.** The browser has its own tab bar at the top of workspace 2: one tab is on show and the bar lists them
-  all, in the order they were opened, each with a coloured square and the first letter of its site, the one on show
-  with its site and "(not secure)" for a plain `http://` page; a sign-in window on show says "Popup". Click a tab to
-  show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). **Super+Left** and
+  all, in the order they were opened, each with a coloured square and the first letter of its site, then its site in
+  bold (the whole site for the tab on show, its main part for the others) and the page's title in italics. Coloured
+  labels drawn by the bar say "not secure" for a plain `http://` page and "Popup" for a sign-in window on show; a
+  page cannot draw them. Click a tab to show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). **Super+Left** and
   **Super+Right** go to the tab before and after (at the first and the last tab they move to the next window, as
   anywhere else), and in the browser window **Ctrl+Tab**, **Ctrl+Shift+Tab**, **Ctrl+PgUp**, **Ctrl+PgDn** and
   **Alt+1** to **Alt+9** (the ninth is the last tab) do the same. **Super+Shift+O** shows or hides a second line
