@@ -1158,12 +1158,25 @@ title (0002). All text is treated as hostile: UTF-8 checked, control and directi
 capped, drawn by pango as plain text (markup off); a query shows as `?…`, a user name or a fragment never. It never
 opens, runs or follows anything it reads, and does not take the keyboard. Its commands to sway name windows only by
 sway's container id; a click acts on the window drawn under it, by that id. `falken-tabbar --send` accepts only
-fixed words (left, right, next, prev, address, 1-9); there is no socket of its own. Its log
+fixed words (left, right, next, prev, address, pin, 1-9); there is no socket of its own. Its log
 (`~/.local/state/falken/browser-bar.err`, capped) names no page. It sits on the bottom layer, under floating windows
 (the vault's window stays above), full screen and the lock screen. The assistant still acts only on the tab on show
 (the focused browser window or the last focused, never one hidden in the scratchpad), with the numbers rule above.
 Limits: a program of the person's outside the box can write that folder, or talk to sway, as before; a page's title
 still chooses its own words after the site.
+
+Pinned tabs and tabs not loaded (20 Dec 2026, BROWSER-PLAN 14.9). The person's strip,
+`~/.local/share/falken/browser/strip.json` (0600 in a 0700 folder the box does not see: zones' HIDDEN_DIRS), keeps
+the pinned tabs' addresses and, for a restore after a crash or a power cut, the open tabs' committed addresses and
+cleaned titles; never a popup's address, never one with a user name or password, never a non-http(s) one. It is read
+as a stranger's bytes (another program of the person's could write it): 256 KB at most, a damaged file (also a link
+or a FIFO) set aside, each slot checked and capped, titles cleaned as the bar does; the bar reads a copy in its own
+runtime folder and checks it again. **An address in it is opened only by the person's selection** (a click, a key
+of the bar's): nothing loads at a session's start. Its program, `falken-tabs`, is the person's alone: no
+capability, schema, help or answer the model reads names it (the sealed test is unchanged); it refuses to run with
+the assistant's marks (OSYR_CHAT_SESSION, FALKEN_REQUEST, FALKEN_CALLER) and the shell guard refuses it, and
+`falken-tabbar`, before that. A start goes through the application's own `start_tab`, under its lock. Limit: a
+program of the person's outside the box can write the strip, as it could run the browser itself.
 
 The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
 in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to
