@@ -40,12 +40,14 @@ import os
 import re
 import secrets
 import stat
+import subprocess
 import sys
 import time
 import unicodedata
 import urllib.parse
 
 import browser_app as B
+import browser_icon as I
 
 VERSION = 1
 FILE_MAX = 256 << 10      # bytes of strip.json read (a bigger file is set aside)
@@ -295,14 +297,80 @@ def write_whole(path, data, mode=0o600):
         raise
 
 
+def icons_dir(pinned=False):
+    """The site icons (browser_icon.py): the cache, and the pinned tabs' own copies (never fetched again)."""
+    return os.path.join(B.data_dir(), "pinned-icons" if pinned else "icons")
+
+
+def icon_name(s):
+    """The slot's icon for the bar: "c<key>" (in the cache) or "p<key>" (its pinned copy), for an https site; else
+    "-". The bar reads it when it is there (a fetch may bring it later) and draws the site's letter tile when not."""
+    origin = I.origin_of(s["address"])
+    if not origin:
+        return "-"
+    return ("p" if s["pin"] else "c") + I.key_of(origin, s["pin"])
+
+
 def bar_copy(slots):
     """The strip as the bar reads it (falken-tabbar's text.h): one line a slot (save gave each its id)."""
-    lines = ["falken-browser-strip 2\n"]
+    lines = ["falken-browser-strip 3\n"]
     for s in slots:
         n = int(s["tab"][1:]) if s.get("tab") else 0
         title = s.get("title", "").replace("\n", " ")
-        lines.append(f"slot {s['id']} {int(s['pin'])} {n} {s['address'] or '-'} {title}\n")
+        lines.append(f"slot {s['id']} {int(s['pin'])} {n} {icon_name(s)} {s['address'] or '-'} {title}\n")
     return "".join(lines).encode("utf-8")
+
+
+def pinned_icons(slots):
+    """The pinned copies no pinned slot names any more go."""
+    keep = {I.key_of(o, True) for o in (I.origin_of(s["address"]) for s in slots if s["pin"]) if o}
+    d = icons_dir(True)
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return
+    for n in names:
+        if n not in keep:
+            try:
+                os.unlink(os.path.join(d, n))
+            except OSError:
+                pass
+
+
+def pin_icon(address):
+    """At pinning: the icon then in the cache for the site is copied for the pinned tab (a later pin copies it
+    again; never fetched for it)."""
+    origin = I.origin_of(address)
+    data = I.read_icon(os.path.join(icons_dir(), I.key_of(origin))) if origin else None
+    if data:
+        B.private_dir(icons_dir(True))
+        I.write_whole(os.path.join(icons_dir(True), I.key_of(origin, True)), data)
+
+
+def fetch_icons(slots):
+    """The icons of the open tabs' committed https sites not in the cache, fetched in the background (browser_icon
+    worker: detached, one at a time, its own limits). Never while the history is paused, nor with a proxy."""
+    if history_paused() or I.proxied():
+        return   # (with a proxy for https the icons are not fetched: the worker would go around it)
+    cache = icons_dir()
+    failed = os.path.join(B.runtime_dir(), "icons-failed")
+    known = I.load_failed(failed)
+    origins = []
+    for s in slots:
+        o = I.origin_of(s["address"]) if s.get("tab") else None
+        if o and o not in origins and I.due(cache, o, known):
+            origins.append(o)
+    if not origins:
+        return
+    B.private_dir(B.data_dir())
+    job = {"cache": cache, "failed": failed, "lock": os.path.join(B.runtime_dir(), "icons.lock"),
+           "paused": B.history_paused_path(), "origins": origins[:I.ORIGINS_MAX]}
+    try:
+        subprocess.Popen([sys.executable, "-I", "-B", I.__file__, "worker", json.dumps(job)],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=I.clean_env(),
+                         start_new_session=True, close_fds=True)
+    except OSError as e:
+        log(f"site icons not fetched: {type(e).__name__}")
 
 
 def save(slots, token, before=None):
@@ -322,6 +390,7 @@ def save(slots, token, before=None):
         same = False
     if not same:
         write_whole(path, copy)
+    pinned_icons(slots)
     return data
 
 
@@ -436,6 +505,17 @@ def forget_unpinned():
     with B.tabs_lock():
         token, slots, before = current()
         save([s for s in slots if s["pin"]], token, before)
+        # (the icons of the sites seen go too; the pinned tabs' own copies stay with them)
+        for d, names in ((icons_dir(), None), (B.runtime_dir(), ["icons-failed"])):
+            try:
+                for n in names or os.listdir(d):
+                    if names or re.fullmatch(r"[0-9a-f]{16}(\..*\.tmp)?", n):
+                        try:
+                            os.unlink(os.path.join(d, n))
+                        except FileNotFoundError:
+                            pass
+            except OSError:
+                pass
 
 
 def sync():
@@ -472,6 +552,7 @@ def sync():
         s["title"] = kept_title(s, named.get(tab, ""))
         kept.append(s)
     save(kept, token, before)
+    fetch_icons(kept)
 
 
 # --- The person's commands ------------------------------------------------------------------------------------------
@@ -522,6 +603,7 @@ def pin(slots, s, tabs, check=None):
         raise StripError("NOT_A_WEB_PAGE", "Only a web page (http or https) can be pinned: this tab has none yet.")
     slots.remove(s)
     s.update(pin=True, address=address, site=host_of(address))
+    pin_icon(address)
     slots.insert(sum(1 for x in slots if x["pin"]), s)
     return f"Pinned: {s['site']}."
 

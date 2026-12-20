@@ -389,7 +389,7 @@ static size_t strip_number(const char *p, const char *end, int *out)
 
 void tb_parse_strip(const char *buf, size_t len, struct tb_strip *out)
 {
-	static const char head[] = "falken-browser-strip 2\n";
+	static const char head[] = "falken-browser-strip 3\n";
 	out->valid = 0;
 	out->nslots = 0;
 	if (!buf || len > TB_STRIP_MAX || len < sizeof head - 1 || memcmp(buf, head, sizeof head - 1) ||
@@ -418,6 +418,17 @@ void tb_parse_strip(const char *buf, size_t len, struct tb_strip *out)
 		if (!k || p + k >= eol || p[k] != ' ')
 			goto bad;
 		p += k + 1;
+		if (p + 2 <= eol && p[0] == '-' && p[1] == ' ') {
+			p += 2;
+		} else {
+			if (eol - p < TB_ICON_NAME + 1 || (p[0] != 'c' && p[0] != 'p') || p[TB_ICON_NAME] != ' ')
+				goto bad;
+			for (int i = 1; i < TB_ICON_NAME; i++)
+				if (!((p[i] >= '0' && p[i] <= '9') || (p[i] >= 'a' && p[i] <= 'f')))
+					goto bad;
+			memcpy(s->icon, p, TB_ICON_NAME);
+			p += TB_ICON_NAME + 1;
+		}
 		const char *a = p;
 		while (p < eol && *p != ' ')
 			p++;

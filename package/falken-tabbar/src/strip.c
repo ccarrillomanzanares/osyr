@@ -1,5 +1,8 @@
 /* falken-tabbar — the bar's order of tabs and their widths (strip.h) */
+#include <fcntl.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "strip.h"
 
@@ -36,6 +39,30 @@ int tb_entries(const struct tb_model *m, const struct tb_strip *s, struct tb_ent
 		if (!used[i])
 			out[k++] = (struct tb_entry){i, -1, 0};
 	return k;
+}
+
+int tb_read_icon(int dirfd, const char *name, uint32_t *out)
+{
+	if (dirfd < 0 || !name || !name[0] || strchr(name, '/'))
+		return -1;
+	int fd = openat(dirfd, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	struct stat st;
+	int ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == getuid() && st.st_size == TB_ICON_BYTES;
+	size_t got = 0;
+	while (ok && got < TB_ICON_BYTES) {
+		ssize_t n = read(fd, (char *)out + got, TB_ICON_BYTES - got);
+		if (n <= 0)
+			ok = 0;
+		else
+			got += (size_t)n;
+	}
+	char more;
+	if (ok && read(fd, &more, 1) != 0)
+		ok = 0; /* (it grew meanwhile: not the file that was measured) */
+	close(fd);
+	return ok ? 0 : -1;
 }
 
 int tb_entry_of_tab(const struct tb_entry *e, int n, int tab)

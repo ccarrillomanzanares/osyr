@@ -713,7 +713,9 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   marked "not loaded": nothing is loaded, and no memory used, until you click one or go to it with the keys; the
   middle button forgets one that is not pinned. A tab whose page stopped by a fault stays there, not loaded. The
   list of open tabs keeps their addresses, query included (never what follows a `#`), in your data folder; while
-  the browsing history is paused it keeps only the pinned tabs, and clearing the history forgets the others. The
+  the browsing history is paused it keeps only the pinned tabs, and clearing the history forgets the others. A
+  site's small icon is shown on its tab when the site has one (asked for once a week, without your cookies; not
+  while the history is paused or a proxy is set). The
   assistant always acts on the tab on show; "close the second
   tab" counts the open tabs in the order they were opened (pinned tabs and tabs not loaded do not change it). The
   bar is the browser's, not the page's: what it says comes from the browser, never from what a page draws.

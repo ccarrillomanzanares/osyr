@@ -8,6 +8,14 @@
 
 #define TB_ENTRIES_MAX (TB_TABS_MAX + TB_SLOTS_MAX)
 
+/* A site's icon as browser_icon.py writes it: 32x32 premultiplied ARGB in this computer's byte order (cairo's
+ * ARGB32), exactly TB_ICON_BYTES. The bar never decodes a picture: it reads these bytes or draws the letter tile. */
+#define TB_ICON_SIZE  32
+#define TB_ICON_BYTES (TB_ICON_SIZE * TB_ICON_SIZE * 4)
+/* Reads icon file `name` in dirfd: a regular file of this user's (never through a link, never a FIFO waited on) of
+ * exactly TB_ICON_BYTES. 0 with the pixels in out, -1 for anything else (nothing in out to be used). */
+int tb_read_icon(int dirfd, const char *name, uint32_t *out);
+
 struct tb_entry {
 	int tab;   /* index of the loaded tab in the model, or -1: not loaded (a placeholder: selecting it loads it) */
 	int slot;  /* index of its slot in the strip, or -1 (a loaded tab the strip does not name yet) */

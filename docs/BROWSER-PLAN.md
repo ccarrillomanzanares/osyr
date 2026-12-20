@@ -468,7 +468,7 @@ the model reads changed (tools, parameters, descriptions, result keys and texts,
   above never says the site on its way). All also run on the server against the image's engine with the new
   application, link and cog.
 
-## 14. The browser's own tab bar (20 Dec 2026, branch `browser-tabbar`, phases 1 and 2)
+## 14. The browser's own tab bar (20 Dec 2026, branch `browser-tabbar`, phases 1 to 3)
 
 sway's tabbed layout gave the tabs the window titles only, split by hand once on the owner's laptop, and could not
 say which view is a popup. Phase 1 of the design (one window on show, a bar of our own) is built; nothing the model
@@ -556,7 +556,7 @@ eight points; all are fixed here (marked "review").
   workspaces, a hostile title, a title changed in a loop, a stranger window with a tab's id, a stale file, the next
   tab after a close, middle click, the bar started again, keys without the bar, the assistant's tab; cog's title
   code in the image's GLib); vm checks `[browser-bar]` and `[browser-tabs]`.
-- **Not yet.** Favicons, drag to reorder, a tab's menu, a bar per output, the address line by click; with the real
+- **Not yet.** Drag to reorder, a tab's menu, a bar per output, the address line by click; with the real
   cog only in the image (the vm checks).
 
 ### 14.9 Pinned tabs, tabs not loaded, restore (20 Dec 2026, phase 2)
@@ -622,3 +622,55 @@ that comes back is loaded until the person selects it.
   (cog's file for the bar left behind: the bar sets it aside as `c<N>`) stays, not loaded, with its last committed
   address; nothing starts it again by itself. When the bar holds a step back (6 commands in 3 s) it looks again as
   soon as the window allows. Unloading idle tabs (opt-in) is phase 4.
+
+### 14.10 Site icons (20 Dec 2026, phase 3)
+
+The bar draws a site's own icon in place of its letter tile; nothing about it may let a site reach the bar's code
+or the person's network.
+
+- **What is fetched.** Only `https://<host>[:port]/favicon.ico` of a site a tab **committed** (cog's file of patch
+  0005, as noted by `falken-tabs sync`), never an address a page gives (`<link rel=icon>`): not in this phase. Plain
+  http sites and IPv6 addresses written as the site keep their letter tile.
+- **Who fetches.** `browser_icon.py` (the application's folder), never the bar. `falken-tabs sync` starts a worker
+  (detached, its own session, an empty environment: no session secret, no proxy setting) for the open tabs' sites
+  not in the cache; one worker at a time (`icons.lock`), at most 16 sites a run. For each site the worker starts
+  `fetch` in its own process group, killed with it at 8 s. `fetch` resolves the name itself and connects to the
+  address it checked (public only: no loopback, private, link-local, CGNAT, multicast, unspecified or reserved
+  address, IPv4 or IPv6, v4-mapped too; a name with one such answer is refused; an address written as the site is
+  allowed only when it is the site itself), with the name for TLS (SNI) and `Host`: a second DNS answer cannot move
+  it (DNS rebinding). TLS checked with the system's CAs. No cookie, no referrer, a fixed `User-Agent` ("Mozilla/5.0
+  (X11; Linux x86_64) AppleWebKit (KHTML, like Gecko)"), `Accept: image/*`. At most 3 redirects, https only, each
+  checked again; 5 s in all (a timer: a site sending a byte now and then is cut); at most 64 KB read, whatever
+  `Content-Length` says. A `text/*` or SVG answer is refused. **With a proxy set for https nothing is fetched**: the
+  fetch would go around it (deviation from the plan: no proxy handling here).
+- **Decoding.** `decode` runs in **bubblewrap** (`--unshare-all`: no network; only `/usr` read-only, a private
+  `/tmp`, no home, no environment); without bubblewrap nothing is decoded. Pillow, only ICO, PNG, GIF, JPEG and WebP
+  (`Image.open(formats=...)`; never SVG), the size read before the pixels (at most 1 megapixel; an ICO's largest entry
+  within it, the one closest above 32 px chosen; `MAX_IMAGE_PIXELS` set and a decompression bomb an error), the
+  first frame only, made 32x32 (fitted, transparent around) and premultiplied: exactly 4096 bytes of cairo's ARGB32
+  on stdout. Each of `fetch` and `decode` limits itself: 256 MB of address space, 3 s of CPU, 32 open files, no core
+  file, no file written. On any failure nothing is written and the site is not tried again in this session
+  (`icons-failed` in the runtime folder).
+- **The cache.** `~/.local/share/falken/browser/icons/<16 hex of SHA-256 of the origin>` (0600, written whole; the
+  box does not see `.local/share/falken`; the names do not say the sites), at most 500 (the oldest go), fetched again
+  at most once a week. Not `~/.cache/falken/browser`: the application takes that folder away (WebKit's old cache).
+  **It follows the history**: nothing is fetched while the history is paused (a worker stops at once when it is
+  paused), and `history_clear`/`history_pause` empty the cache with the strip's unpinned slots.
+- **Pinned.** At pinning, the icon then in the cache for that site is copied to `pinned-icons/` (named apart) and
+  never fetched again; pinning again copies again; the copy goes when no pinned slot names the site.
+- **The bar.** The strip's copy (`falken-browser-strip 3`) names each slot's icon (`c` or `p` and 16 hex, or `-`).
+  The bar opens it in the data folder (no link followed) and reads it only if it is a regular file of this user's of
+  exactly 4096 bytes (`tb_read_icon`); anything else, the letter tile. It never decodes: the bytes go to
+  `cairo_image_surface_create_for_data`. It looks again when a name changes and every 5 s (a fetch brings one later).
+  The icon is drawn only when the site drawn is the slot's (a tab that went elsewhere, or a popup on show, keeps its
+  letter) and never replaces the site's text: only the tile.
+- **Tests.** `tests/browser_icon_cases.py` (a local https server with a test CA: good ICO, PNG, GIF of 200 frames,
+  WebP, JPEG; an ICO and a PNG saying 65535x65535, 1.5 megapixels, a truncated WebP, SVG, BMP, 64 KB + 1 with and
+  without a length, 10 MB, `text/html`, a slow drip, redirects to http, to 127.0.0.2, to a name of 10.x, to a name
+  with one local answer of two, more than 3; a site that is a local name; a proxy; an unknown CA; the real processes
+  with bubblewrap and their limits; the worker's cache, week, failures, pause, cap, lock and kill; the strip's
+  names, the pinned copy and the history), `test_strip.c` (the 4096-byte rule: shorter, longer, empty, a link, a
+  FIFO, a folder, a path), `tests/tabbar_headless.py` (a pinned tab's icon drawn, a file of another size not).
+- **Limits.** The decoder runs with the person's account inside bubblewrap's namespaces, not under a seccomp filter;
+  `fetch` itself (TLS and HTTP parsing in Python) runs with only its rlimits and the empty environment. The site
+  sees the laptop's address once more (outside the engine: no cookie, so it cannot tie it to an account by them).

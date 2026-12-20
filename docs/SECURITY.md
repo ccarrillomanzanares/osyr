@@ -1190,6 +1190,20 @@ that tab whole for a few seconds. The bar names a slot by an id of its own, neve
 tests' stand-in for falken-tabs) exists only in a test build of the bar (`-DTB_TEST_HOOKS`). A start goes through the application's own `start_tab`, under its lock. Limit: a
 program of the person's outside the box can write the strip, as it could run the browser itself.
 
+Site icons (20 Dec 2026, BROWSER-PLAN 14.10). The tab bar draws a site's icon: `https://<site>/favicon.ico` of a
+site a tab committed, fetched **outside the engine** by `browser_icon.py` (never by the bar): no cookie, no
+referrer, a fixed User-Agent, so the site sees the laptop's address once more but nothing ties the request to an
+account. The name is resolved by the fetch and only a public address is connected to (the site's own address
+apart), with the name for TLS: no DNS rebinding to this computer or the local network; https only, 3 redirects each
+checked again, 5 s, 64 KB. Nothing is fetched with a proxy set for https (it would be gone around), nor while the
+history is paused; clearing or pausing the history empties the icon cache. The picture is decoded by Pillow (ICO,
+PNG, GIF, JPEG, WebP; never SVG; 1 megapixel, first frame) in **bubblewrap with no network, no home and no
+environment**, under rlimits (256 MB, 3 s of CPU, no file written); the fetch step is a separate process with the
+same rlimits and an empty environment, killed at 8 s: limits, not a kernel sandbox, for the fetch. Kept: 32x32
+pictures named by a hash of the site in `~/.local/share/falken/browser/icons` (hidden from the box, at most 500, a
+week) and a pinned tab's own copy. The bar reads exactly 4096 bytes of a regular file of this user's and draws them;
+it never decodes.
+
 The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
 in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to
 `window.opener`). cog's third patch: a window a page's **script** opens is a WebKitWebView of its own, created with

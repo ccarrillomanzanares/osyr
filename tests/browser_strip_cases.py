@@ -68,6 +68,7 @@ B.ENGINE_WAIT = 0.05       # (no page ever comes to the link here; a failed star
 B.ensure_link = lambda: None
 NOTICES = []
 S.notice = lambda title, body: NOTICES.append((title, body))
+S.fetch_icons = lambda slots: None   # (the site icons: tests/browser_icon_cases.py; no fetch from here)
 SWAY = {"tree": None}      # a made-up sway: its tree, or None for no sway at all
 B.sway_ready = lambda: SWAY["tree"] is not None
 B.sway_get = lambda kind: SWAY["tree"] if kind == "get_tree" else []
@@ -587,8 +588,8 @@ def privacy_and_ids():
     # ids: each slot its own, in the bar's copy; the bar acts by id, never by place
     ids = [s["id"] for s in strip()]
     lines = open(BAR_COPY).read().split("\n")
-    check("each slot has an id of its own, in the bar's copy (falken-browser-strip 2)",
-          len(set(ids)) == len(ids) and all(S.SLOT_ID.fullmatch(i) for i in ids) and lines[0] == "falken-browser-strip 2"
+    check("each slot has an id of its own, in the bar's copy (falken-browser-strip 3)",
+          len(set(ids)) == len(ids) and all(S.SLOT_ID.fullmatch(i) for i in ids) and lines[0] == "falken-browser-strip 3"
           and all(lines[k + 1].startswith(f"slot {i} ") for k, i in enumerate(ids))
           and bar_reads()[:1] == [f"valid 1 slots {len(ids)}"], (ids, lines))
     end_engines()

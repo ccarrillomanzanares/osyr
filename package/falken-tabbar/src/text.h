@@ -112,9 +112,11 @@ int tb_send_word(const char *word, int *digit);
 /* The strip: the person's pinned tabs and the tabs not loaded, in the bar's order (pinned first). falken-tabs
  * (browser_strip.py) keeps it in ~/.local/share/falken/browser/strip.json and writes this copy for the bar into the
  * bar's runtime folder ("strip"), one line a slot:
- *     falken-browser-strip 2
- *     slot <id: 12 hex> <pin 0|1> <tab N, or 0: not loaded> <address, or "-" for a loaded tab with none yet> <title>
- * (the id is the slot's own: the bar names a slot to falken-tabs by it, never by its place)
+ *     falken-browser-strip 3
+ *     slot <id: 12 hex> <pin 0|1> <tab N, or 0: not loaded> <icon> <address, or "-" for a loaded tab with none yet>
+ *          <title>
+ * (the id is the slot's own: the bar names a slot to falken-tabs by it, never by its place; the icon is "-" or the
+ * name of the site's icon file: "c" and 16 hex in the icon cache, "p" and 16 hex in the pinned tabs' copies)
  * The address is printable ASCII of an http(s) site (at most TB_ADDR_MAX bytes); the title any bytes to the line's end
  * (cleaned here). Any line of another shape makes the whole file not valid: the bar then shows the loaded tabs alone. */
 #define TB_SLOTS_MAX 128
@@ -122,8 +124,10 @@ int tb_send_word(const char *word, int *digit);
 #define TB_STRIP_MAX (TB_SLOTS_MAX * (TB_ADDR_MAX + TB_TEXT_MAX + 32) + 32)
 
 #define TB_SLOT_ID 12
+#define TB_ICON_NAME 17
 struct tb_slot {
 	char id[TB_SLOT_ID + 1];  /* its id (lower-case hex) */
+	char icon[TB_ICON_NAME + 1]; /* its icon's file name ("c"/"p" and 16 hex), or "" */
 	int pin;
 	int n;                    /* the loaded tab t<n> it is, or 0: not loaded (a placeholder) */
 	uint64_t check;           /* tb_address_check of its address (falken-tabs refuses a slot that changed) */

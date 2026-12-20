@@ -356,6 +356,49 @@ static void read_views(struct bar *b)
 	}
 }
 
+/* The sites' icons (browser_icon.py's files, named by the strip's copy): read here, never decoded. One a slot, read
+ * again when its name changes and every PRUNE_MS (a fetch brings one later) */
+static uint32_t icon_px[TB_SLOTS_MAX][TB_ICON_BYTES / 4];
+static char icon_of[TB_SLOTS_MAX][TB_ICON_NAME + 1];
+static int icon_ok[TB_SLOTS_MAX];
+
+static int icon_dir(int pinned)
+{
+	char path[4200];
+	const char *data = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+	if (data && data[0] == '/')
+		snprintf(path, sizeof path, "%s/falken/browser/%s", data, pinned ? "pinned-icons" : "icons");
+	else if (home && home[0] == '/')
+		snprintf(path, sizeof path, "%s/.local/share/falken/browser/%s", home, pinned ? "pinned-icons" : "icons");
+	else
+		return -1;
+	return open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+}
+
+/* 1 when an icon drawn changed */
+static int read_icons(struct bar *b, int all)
+{
+	int dirs[2] = {-1, -1}, changed = 0;
+	for (int j = 0; j < TB_SLOTS_MAX; j++) {
+		const char *name = j < b->strip.nslots ? b->strip.slots[j].icon : "";
+		if (!all && !strcmp(icon_of[j], name))
+			continue;
+		snprintf(icon_of[j], sizeof icon_of[j], "%s", name);
+		int was = icon_ok[j], pinned = name[0] == 'p';
+		icon_ok[j] = 0;
+		if (name[0]) {
+			if (dirs[pinned] < 0)
+				dirs[pinned] = icon_dir(pinned);
+			icon_ok[j] = tb_read_icon(dirs[pinned], name + 1, icon_px[j]) == 0;
+		}
+		changed |= was || icon_ok[j];
+	}
+	for (int i = 0; i < 2; i++)
+		if (dirs[i] >= 0)
+			close(dirs[i]);
+	return changed;
+}
+
 /* FNV-1a, for the signatures of what is open */
 static uint64_t mix(uint64_t h, const void *p, size_t n)
 {
@@ -387,6 +430,7 @@ static void read_entries(struct bar *b)
 		if (!b->strip.slots[j].pin)
 			snprintf(b->unpinned_ids[nu++], sizeof b->unpinned_ids[0], "%s", b->strip.slots[j].id);
 	b->nunpinned = nu;
+	read_icons(b, 0);
 	b->nentries = tb_entries(&b->model, &b->strip, b->entries);
 	b->on_show_entry = tb_entry_of_tab(b->entries, b->nentries, b->model.on_show);
 	uint64_t a = 0xcbf29ce484222325ull, t = a;
@@ -515,13 +559,33 @@ static void render(struct bar *b)
 			tb_short_site(sl->addr.host, pc.site, sizeof pc.site);
 			snprintf(pc.page, sizeof pc.page, "%s", sl->title);
 		}
-		/* the letter tile: the site's first letter on a colour of its own */
+		/* the site's icon (its slot's, when the site drawn is that slot's site: a tab that went elsewhere since, or a
+		 * popup on show, gets its letter), else the letter tile: the site's first letter on a colour of its own */
 		int ty = (b->row_h - TILE) / 2, tx = alone ? x + (tw - TILE) / 2 : x + 4;
-		set_colour(cr, pc.unknown || pc.no_site ? 0x666a72ff : tile_colours[tb_tile_colour(pc.site)], alpha);
-		rounded(cr, tx, ty, TILE, TILE, 3);
-		cairo_fill(cr);
-		letter[0] = pc.unknown || pc.no_site ? '?' : tb_tile_letter(pc.site);
-		draw_text(cr, font, ST_TILE, letter, tx, ty, TILE, TILE, 0xffffffff, alpha, PANGO_ELLIPSIZE_NONE, 1);
+		int icon = sl && icon_ok[e->slot] && !pc.unknown && !pc.no_site &&
+			   (!loaded || (b->views[e->tab].addr.valid && b->views[e->tab].addr.web &&
+					!b->views[e->tab].addr.popup && !strcmp(b->views[e->tab].addr.host, sl->addr.host)));
+		cairo_surface_t *is = icon ? cairo_image_surface_create_for_data((unsigned char *)icon_px[e->slot],
+										   CAIRO_FORMAT_ARGB32, TB_ICON_SIZE,
+										   TB_ICON_SIZE, TB_ICON_SIZE * 4)
+					   : NULL;
+		if (is && cairo_surface_status(is) == CAIRO_STATUS_SUCCESS) {
+			cairo_save(cr);
+			cairo_translate(cr, tx, ty);
+			cairo_scale(cr, (double)TILE / TB_ICON_SIZE, (double)TILE / TB_ICON_SIZE);
+			cairo_set_source_surface(cr, is, 0, 0);
+			cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+			cairo_paint_with_alpha(cr, alpha);
+			cairo_restore(cr);
+		} else {
+			set_colour(cr, pc.unknown || pc.no_site ? 0x666a72ff : tile_colours[tb_tile_colour(pc.site)], alpha);
+			rounded(cr, tx, ty, TILE, TILE, 3);
+			cairo_fill(cr);
+			letter[0] = pc.unknown || pc.no_site ? '?' : tb_tile_letter(pc.site);
+			draw_text(cr, font, ST_TILE, letter, tx, ty, TILE, TILE, 0xffffffff, alpha, PANGO_ELLIPSIZE_NONE, 1);
+		}
+		if (is)
+			cairo_surface_destroy(is);
 		int cx = x + 8 + TILE, end = x + tw - 6, used;
 		/* the bar's marks, each its own pill; when one does not fit (or the tile is alone), a dot of its colour on
 		 * the tile */
@@ -1088,6 +1152,8 @@ int bar_run(const struct bar_look *look)
 		if (b->run_fd >= 0 && now_ms() - b->last_prune >= PRUNE_MS) { /* (the poll wakes at least each WAIT_MS) */
 			b->last_prune = now_ms();
 			tb_prune_files(b->run_fd);
+			if (read_icons(b, 1))
+				b->need_draw = 1;
 		}
 		tabs_children(b);
 		if (b->retry_at && now_ms() >= b->retry_at)

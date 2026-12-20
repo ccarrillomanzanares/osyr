@@ -479,6 +479,30 @@ R["restored"] = until(lambda: [(s["pin"], s["address"], s.get("tab")) for s in s
     (False, "https://c.example/", "t3")], 8) is not None and loaded() == [] and shown() == ["t3"]
 time.sleep(0.5)
 shot("bar-strip")
+# the pinned tab's own icon (browser_icon.py's 4096 bytes, green): drawn in place of its letter tile, as it is
+def tile_pixel(name):
+    from PIL import Image
+    im = Image.open(f"/tmp/w/{name}.png").convert("RGB")
+    return im.getpixel((14, (ws_y("2") - 26) // 2))
+import hashlib
+R["tile_before"] = tile_pixel("bar-strip")
+icons = "/home/t/.local/share/falken/browser/pinned-icons"
+os.makedirs(icons, mode=0o700, exist_ok=True)
+key = hashlib.sha256(b"pin https://pinned.example").hexdigest()[:16]
+open(icons + "/x.tmp", "wb").write(bytes((0, 255, 0, 255)) * 1024)
+os.chmod(icons + "/x.tmp", 0o600)
+os.rename(icons + "/x.tmp", icons + "/" + key)
+R["icon_copy_named"] = f" p{key} " in open(BAR_DIR + "/strip").read()
+time.sleep(6.5)   # (the bar looks at the icons again every 5 s)
+shot("bar-icon")
+R["tile_after"] = tile_pixel("bar-icon")
+# a file of another size: the letter tile again
+open(icons + "/x.tmp", "wb").write(bytes((0, 255, 0, 255)) * 1024 + b"x")
+os.rename(icons + "/x.tmp", icons + "/" + key)
+time.sleep(6.5)
+shot("bar-icon-bad")
+R["tile_bad"] = tile_pixel("bar-icon-bad")
+os.unlink(icons + "/" + key)
 # a click on the tab not loaded (pinned: its tile alone, 28 px; then 220 px each): loaded, on show
 click(28 + 110, ws_y("2") - 4, "button1")
 R["click_loads"] = until(lambda: loaded() == ["https://restored.example/page?id=7"] and
@@ -527,7 +551,7 @@ open(STRIP, "w").write("{" * 100000)
 bar_note(3, "page", "https://c.example/again")
 R["hostile_strip"] = until(lambda: any(f.startswith("strip.json.damaged") for f in os.listdir(os.path.dirname(STRIP)))
                            and strip() is not None, 8) is not None
-open(BAR_DIR + "/strip.tmp", "w").write("falken-browser-strip 2\nslot 0123456789ab 1 0 javascript:alert(1) x\n"
+open(BAR_DIR + "/strip.tmp", "w").write("falken-browser-strip 3\nslot 0123456789ab 1 0 - javascript:alert(1) x\n"
                                         + "A" * 9000)
 os.rename(BAR_DIR + "/strip.tmp", BAR_DIR + "/strip")
 time.sleep(1)
@@ -665,6 +689,12 @@ def session(out, work):
     check("strip: a hostile strip.json is set aside, a hostile copy for the bar ignored; the bar goes on",
           r["hostile_strip"] and r["hostile_copy"])
     check("strip: the assistant's tabs are the loaded ones only", r["assistant_tabs"] == ["t3"], r["assistant_tabs"])
+    g = r["tile_after"]
+    check("icons: a pinned tab's icon (4096 bytes) is drawn in place of its letter tile, dimmed as not loaded",
+          r["icon_copy_named"] and g[1] > 90 and g[0] < 60 and g[2] < 60 and r["tile_before"] != g,
+          (r["tile_before"], g))
+    check("icons: a file of another size is not drawn: the letter tile again", r["tile_bad"] == r["tile_before"],
+          (r["tile_before"], r["tile_bad"]))
     check("strip: with no tab loaded the bar stays on workspace 2 with the pinned tab", r["empty_ws2_bar"],
           r["empty_ws2_detail"])
     check("strip: on an empty workspace 2 a click on a tab not loaded loads it", r["empty_ws2_click_loads"],

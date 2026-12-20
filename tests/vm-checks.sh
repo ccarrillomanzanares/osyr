@@ -1932,6 +1932,21 @@ swaymsg "seat - cursor set $fbbx $(( $(fbby 2) - 4 ))" >/dev/null; swaymsg 'seat
 swaymsg 'seat - cursor release button3' >/dev/null
 fbbwait 20 '[[false, "http://127.0.0.1:8805/two", true]' fbbslots && pass bar-right-click-unpins \
     || fail bar-right-click-unpins "$(fbbslots)"
+# Site icons (BROWSER-PLAN 14.10): the decode step in bubblewrap (no network, no home) works in the image and gives
+# exactly 4096 bytes; a picture that says it is 65535x65535 gives none
+fbbi=$(python3 -I -c 'import io,sys; sys.path.insert(0, "/usr/lib/falken/apps/browser"); import browser_icon as I
+from PIL import Image
+b = io.BytesIO(); Image.new("RGBA", (48, 48), (0, 128, 255, 200)).save(b, "PNG")
+ok = len(I.decode_apart(b.getvalue())) == 4096
+import struct, zlib
+c = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d) & 0xFFFFFFFF)
+bomb = b"\x89PNG\r\n\x1a\n" + c(b"IHDR", struct.pack(">IIBBBBB", 65535, 65535, 8, 6, 0, 0, 0)) + c(b"IDAT", zlib.compress(b"\0" * 64)) + c(b"IEND", b"")
+try:
+    I.decode_apart(bomb); bad = False
+except I.IconError:
+    bad = True
+print(ok and bad)' 2>&1)
+[ "$fbbi" = True ] && pass bar-icon-decode-sandbox || fail bar-icon-decode-sandbox "$fbbi"
 # A tab whose engine crashes (killed) stays, not loaded, with its last address; nothing starts it again
 fbbc=$(python3 -c 'import json,os; print([t["pid"] for t in json.load(open(os.environ["XDG_RUNTIME_DIR"] + "/falken/browser/tabs.json"))["tabs"]][-1])')
 kill -9 "$fbbc"
