@@ -5187,8 +5187,10 @@ def classify_simple(c, cwd, home):
         return falken_block()
     if prog in ("falken-tabs", "falken-tabbar") or TABS_OWN.search(raw):
         # The browser's tab bar and its strip (pinned tabs, tabs not loaded) are the person's own, their clicks and
-        # keys: a tab not loaded is loaded only when the person selects it (docs/BROWSER-PLAN.md 14.9)
-        return falken_block()
+        # keys: a tab not loaded is loaded only when the person selects it (docs/BROWSER-PLAN.md 14.9). Its own
+        # text: no training example has this command (the sealed test lists it as a deliberate difference)
+        return block("the browser's pinned and restored tabs are the user's own: they change them with the tab bar",
+                     "USER_ONLY")
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
         return block("only the user sends a problem report: /report in the chat", "USER_ONLY")

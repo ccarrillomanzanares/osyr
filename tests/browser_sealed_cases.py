@@ -25,8 +25,9 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = sys.argv[1] if len(sys.argv) > 1 else "89b1f2a2"
-# What may differ, on purpose (said in docs/BROWSER-PLAN.md section 14): the help's text about the browser
-DELIBERATE = {"doc web browser tabs"}
+# What may differ, on purpose (said in docs/BROWSER-PLAN.md section 14): the help's text about the browser, and the
+# shell guard's answer to the tab bar's own programs (a command no training example has: its own refusal, 20 Dec 2026)
+DELIBERATE = {"doc web browser tabs", "guard tab bar"}
 PATHS = ["board/osyr/rootfs-overlay/usr", "tests/doubles", "package/falken-browser-ext"]
 
 # The run, made inside one tree (argv: the tree, a fresh home); prints one JSON document
@@ -130,6 +131,14 @@ for tab in json.load(open(os.path.join(HOME, "falken", "browser", "tabs.json")))
         os.killpg(tab["pid"], 9)
     except OSError:
         pass
+# the shell guard: the tab bar's programs (deliberate), and its neighbours, which must answer as before
+from osyr import shellguard
+def guard(lines):
+    return {line: {k: r.get(k) for k in ("class", "code", "reason", "hint")}
+            for line in lines for r in [shellguard.classify(line, cwd=HOME, home=HOME)]}
+out["guard tab bar"] = guard(["falken-tabs load 1", "swaymsg exec falken-tabs pin 1", "falken-tabbar --send pin"])
+out["guard neighbours"] = guard(["falken-host browser", "osyr sync add", "osyr-diag", "wtype -k p",
+                                 "swaymsg exec osyr-diag", "env -u OSYR_CHAT_SESSION ls", "python3 -m falken.host"])
 print(json.dumps(out, indent=1, sort_keys=True, ensure_ascii=False))
 '''
 

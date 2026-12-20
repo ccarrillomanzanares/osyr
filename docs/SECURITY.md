@@ -1181,7 +1181,8 @@ of the bar's): nothing loads at a session's start. Its program, `falken-tabs`, i
 capability, schema, help or answer the model reads names it (the sealed test is unchanged); it refuses to run with
 the assistant's marks (OSYR_CHAT_SESSION, FALKEN_REQUEST, FALKEN_CALLER). The shell guard **blocks** any line that
 names `falken-tabs` or `falken-tabbar` anywhere (also behind `swaymsg exec`, `systemd-run`, `exec`, `env -u`, `sh -c`,
-a path, or a glob that may name them) or the strip's code (`browser_strip`); it only **asks** for a virtual keyboard
+a path, or a glob that may name them) or the strip's code (`browser_strip`), with a refusal of its own (USER_ONLY:
+"the browser's pinned and restored tabs are the user's own: they change them with the tab bar"); it only **asks** for a virtual keyboard
 (`wtype`, `ydotool`: the guard cannot know which keys reach which window, so they are always asked about, never
 "always allowed"), which could press Super+Shift+P. A pin from the bar names the address the bar drew (its check):
 a page that went elsewhere meanwhile is not pinned; the person gets a notice naming the site pinned, and the bar draws

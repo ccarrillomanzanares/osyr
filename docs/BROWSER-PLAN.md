@@ -540,9 +540,13 @@ eight points; all are fixed here (marked "review").
 - **The sealed base.** `tests/browser_sealed_cases.py` runs the chat's tools (each, named, choose), the help, `osyr
   doc`'s topics and 31 `osyr browser` commands with the tree before the bar (89b1f2a2) and this one, with a made-up
   sway where the windows are all on workspace 2 and then one on show and the others in the scratchpad, each with its
-  engine's pid: the same bytes. The one difference allowed on purpose is `osyr doc` on the browser's topic, which
-  reads the person's help (help.md), where the tab bar is now described (review: said here and in the test); on
-  20 Dec 2026 it still gave the same text, the new lines lying past the part `osyr doc` shows.
+  engine's pid: the same bytes. Two differences are allowed on purpose (said here and in the test): `osyr doc` on
+  the browser's topic, which reads the person's help (help.md), where the tab bar is now described (on 20 Dec 2026
+  it still gave the same text, the new lines lying past the part `osyr doc` shows); and the shell guard's answer to
+  a line naming `falken-tabs`, `falken-tabbar` or `browser_strip`, a command no training example has: its own
+  refusal, "the browser's pinned and restored tabs are the user's own: they change them with the tab bar"
+  (USER_ONLY), used by that rule alone. The guard's answers to its neighbours (falken-host, osyr sync, osyr-diag,
+  wtype, env -u, swaymsg exec) are compared too and must not change.
 - **Tests.** `make test` in `package/falken-tabbar/src` (titles, addresses, pieces, short sites, widths, words,
   lookalikes, the pid in cog's file; with ASan and UBSan); `tests/data/cog_bar_file_test.c` (patch 0005's writer,
   compiled alone with the bar's parser, with and without ASan and UBSan, run by `tests/browser_cases.py`);

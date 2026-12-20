@@ -519,7 +519,7 @@ def person_only():
                  "env -u OSYR_CHAT_SESSION falken-tabs pin 1", "env -i falken-tabs list", "ls /usr/bin/falken-tab*",
                  "timeout 5 falken-tabbar --send 1", "python3 -c 'import browser_strip'"):
         r = shellguard.classify(line, cwd=HOME, home=HOME)
-        check(f"the shell guard refuses {line!r}", r.get("class") == "block", r)
+        check(f"the shell guard refuses {line!r}", r.get("class") == "block" and r.get("code") == ("USER_ONLY" if "python3 /usr" not in line else "USE_OSYR_TOOL"), r)
     for line in ("wtype -M logo -M shift -k p", "ydotool key 125:1 42:1 25:1"):
         r = shellguard.classify(line, cwd=HOME, home=HOME)
         check(f"the shell guard asks (never allows for good) {line!r}: it cannot know which window gets the keys",
