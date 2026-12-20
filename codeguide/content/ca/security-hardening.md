@@ -3,7 +3,7 @@ id: security-hardening
 title: Enduriment i osyr security status
 short: Enduriment i estat
 summary: Les proteccions del sistema mateix (tallafoc, paràmetres del kernel, regles de sudo, programes setuid, carpetes privades) i la comprovació de només lectura que diu quines es compleixen.
-commit: 9c10e340
+commit: eb361fd9
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -87,6 +87,7 @@ A OSYR una persona que és administradora és membre del grup `wheel`. Els fitxe
 | `zz-osyr-firewall` | tothom | `nft list ruleset`, que només llegeix |
 | `zz-osyr-power` | tothom | `systemctl suspend`, quan s'acaba la bateria |
 | `zz-osyr-share` | tothom | `osyr-share-port open *` i `close *` |
+| `zz-osyr-firefox` | tothom | `systemctl start --no-block osyr-firefox-update@person.service`: instal·la o actualitza l'altre navegador, amb el seu propi compte ([[the-box#other-browser]]) |
 | `zz-osyr-homekey` | tothom | `osyr-homekey passwd`, `recovery`, `status`: la contrasenya i la frase pròpies de la persona ([[people-and-homes]]) |
 | `zz-osyr-settings` | tothom, i `wheel` | `osyr-settings-root` amb una primera paraula fixa (més avall) |
 

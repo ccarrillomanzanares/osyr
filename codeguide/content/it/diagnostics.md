@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostica: tracce, autotest e segnalazioni di problemi
 short: Diagnostica
 summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del computer lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
-commit: 84baa8c5
+commit: 9ed0654f
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -61,7 +61,7 @@ più pesanti vivono nei file sotto di esso. (Un altro sottocomando, `sys sudo`, 
 
 | Comando | File | Cosa fa |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | ciò che richiede l'attenzione della persona; oggi solo la password di fabbrica |
+| `osyr sys status` | `sys.py` | ciò che richiede l'attenzione della persona: la password di fabbrica e l'altro browser quando non è stato possibile tenerlo aggiornato |
 | `osyr sys selftest` | `sys.py` | prova l'hardware, una riga ciascuno |
 | `osyr sys thermal` | `thermal.py` | temperatura della CPU, velocità e throttling |
 | `osyr sys power` | `power.py` | il profilo automatico batteria / alimentatore collegato |
@@ -213,7 +213,8 @@ desktop non è partito. Raccoglie in una cartella temporanea privata (`umask 077
 **Cosa raccoglie.** Dati del sistema e dell'immagine (`system.txt`, `build-info.txt`, il log degli aggiornamenti), hardware (`cpu.txt`,
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), alimentazione e temperatura, grafica, suono (inclusi il codec e i
 test dell'eliminazione dell'eco), file e dimensioni della voce, il journal di systemd e le unità fallite, lo stato del server del modello e una
-breve misura di velocità, la rete, il risultato di `osyr sys selftest` e l'ultimo `osyr-hwtest`. Ogni comando gira
+breve misura di velocità, la rete, lo stato di installazione dell'altro browser e il journal del suo installatore
+(`other-browser.txt`, e il registro del lanciatore, solo con codici, [[the-box#other-browser]]), il risultato di `osyr sys selftest` e l'ultimo `osyr-hwtest`. Ogni comando gira
 attraverso `run`, che lo limita a `RUN_TIMEOUT` secondi (20 per impostazione predefinita) così nulla può bloccare la raccolta.
 
 **Cosa non raccoglie mai.** Non prende le chiavi dei fornitori di IA, le password del wifi (`/var/lib/iwd` viene lasciata stare), il testo

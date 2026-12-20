@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: cfaf6f60
+commit: eb361fd9
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -49,6 +49,8 @@ Un **defconfig** est la forme courte d'une configuration Buildroot : seulement l
 - **Noyau 6.18.10**, avec notre configuration (section suivante), **GRUB** pour BIOS et UEFI, et la **racine ext4** de 7168 Mo (`BR2_TARGET_ROOTFS_EXT2_SIZE`) étiquetée `osyr-root`.
 - **Où entrent nos propres fichiers :** `BR2_ROOTFS_OVERLAY` (la surcouche), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (la table de Buildroot et {{file:board/osyr/permissions.txt}}), et les deux scripts `BR2_ROOTFS_POST_BUILD_SCRIPT` et `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
 - **Langues locales :** sept langues sont générées (`BR2_GENERATE_LOCALE`), les mêmes sept que dans le reste d'OSYR.
+- **Bibliothèques pour un programme qu'OSYR ne construit pas :** GTK 3 (Wayland et X11, sans Broadway), trois petites
+  bibliothèques X et GnuPG 2, pour l'autre navigateur, qui est téléchargé plus tard ([[the-box#other-browser]]).
 
 ## La configuration du noyau {#kernel}
 
@@ -92,7 +94,7 @@ La **surcouche** est un dossier, `board/osyr/rootfs-overlay/`, copié sur la rac
 
 Deux tables prennent en charge ce qu'une copie de fichier ne peut pas dire :
 
-- {{file:board/osyr/users.txt}} liste les comptes et les groupes de l'image, une ligne chacun : nom, uid, groupe, gid, mot de passe, dossier personnel, shell, groupes supplémentaires. Elle crée l'unique personne de la clé USB, `osyr`, avec le numéro fixe 1000 (un numéro inférieur à 1000 ferait traiter le compte comme un compte système par logind) ; le groupe `osyr-people`, numéro 990, que rejoint chaque personne de l'ordinateur ([[people-and-homes]]) ; le compte de l'écran, `osyr-greeter`, sans mot de passe, sans dossier personnel et sans shell ([[login-and-session]]) ; et le compte du chercheur de wifi, `osyr-wififind`, un compte système sans aucun groupe (un fichier de politique D-Bus ne lui laisse appeler que ce qu'il utilise), lui aussi sans mot de passe, dossier personnel ni shell ([[everyday-tools#wififind]]). Personne n'est dans les groupes `audio`, `video` ou `render` : la personne devant l'écran reçoit la carte son, la caméra et le GPU de la part de logind.
+- {{file:board/osyr/users.txt}} liste les comptes et les groupes de l'image, une ligne chacun : nom, uid, groupe, gid, mot de passe, dossier personnel, shell, groupes supplémentaires. Elle crée l'unique personne de la clé USB, `osyr`, avec le numéro fixe 1000 (un numéro inférieur à 1000 ferait traiter le compte comme un compte système par logind) ; le groupe `osyr-people`, numéro 990, que rejoint chaque personne de l'ordinateur ([[people-and-homes]]) ; le compte de l'écran, `osyr-greeter`, sans mot de passe, sans dossier personnel et sans shell ([[login-and-session]]) ; et le compte du chercheur de wifi, `osyr-wififind`, un compte système sans aucun groupe (un fichier de politique D-Bus ne lui laisse appeler que ce qu'il utilise), lui aussi sans mot de passe, dossier personnel ni shell ([[everyday-tools#wififind]]) ; et l'installateur de l'autre navigateur, `osyr-firefox`, numéro 971, fixe parce que le dossier qu'il possède dans `/home` survit à l'image qui l'a créé ([[the-box#other-browser]]). Personne n'est dans les groupes `audio`, `video` ou `render` : la personne devant l'écran reçoit la carte son, la caméra et le GPU de la part de logind.
 - {{file:board/osyr/permissions.txt}} fixe les propriétaires et les modes. La construction tourne sans root, donc elle ne peut pas faire `chown` ; la table est appliquée quand l'image est empaquetée. Elle rend `unix_chkpwd` setuid (le verrouillage d'écran en a besoin), garde le jeton de diagnostic lisible par les personnes seulement (groupe 990), met le dossier personnel de la personne de la clé USB en 0700, et **retire setuid** aux programmes qui n'en ont pas besoin (`chfn`, `chage`, `newgrp`, BusyBox lui-même, `passwd`...). Chaque ligne porte sa raison. `tests/hardening_cases.py` lit la liste.
 
 {{file:board/osyr/busybox.fragment}} est la même idée pour BusyBox, le petit ensemble de commandes de base : il active `chpasswd` (le programme du premier démarrage fixe un mot de passe sans le mettre sur une ligne de commande) et `tar` avec `-z`, `-j` et `-J`, parce que les personnes et les modèles tapent d'abord `tar -czf`.

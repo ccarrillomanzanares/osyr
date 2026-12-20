@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: 84baa8c5
+commit: 9ed0654f
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -61,7 +61,7 @@ más pesadas viven en los archivos de debajo. (Una suborden más, `sys sudo`, pe
 
 | Orden | Archivo | Qué hace |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | lo que necesita la atención de la persona; hoy solo la contraseña de fábrica |
+| `osyr sys status` | `sys.py` | lo que necesita la atención de la persona: la contraseña de fábrica, y el otro navegador cuando no se pudo mantener al día |
 | `osyr sys selftest` | `sys.py` | prueba el hardware, una línea por cada prueba |
 | `osyr sys thermal` | `thermal.py` | temperatura, velocidad y limitación de la CPU |
 | `osyr sys power` | `power.py` | el perfil automático de batería / enchufado |
@@ -213,7 +213,8 @@ escritorio no haya arrancado. Recoge en una carpeta temporal privada (`umask 077
 **Qué recoge.** Datos del sistema y de la imagen (`system.txt`, `build-info.txt`, el registro de actualizaciones), hardware (`cpu.txt`,
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), energía y temperatura, gráficos, sonido (incluidas las pruebas del códec y de
 cancelación de eco), archivos de voz y sus tamaños, el journal de systemd y las unidades fallidas, el estado del servidor del modelo y una
-medición corta de velocidad, la red, el resultado de `osyr sys selftest` y el último `osyr-hwtest`. Cada orden se ejecuta
+medición corta de velocidad, la red, el estado de instalación del otro navegador y el journal de su instalador
+(`other-browser.txt`, y el registro propio del lanzador, solo con códigos, [[the-box#other-browser]]), el resultado de `osyr sys selftest` y el último `osyr-hwtest`. Cada orden se ejecuta
 mediante `run`, que la limita a `RUN_TIMEOUT` segundos (20 por defecto) para que nada pueda colgar la recogida.
 
 **Qué nunca recoge.** No toma las claves de los proveedores de IA, las contraseñas de wifi (`/var/lib/iwd` se deja en paz), el texto

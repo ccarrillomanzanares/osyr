@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um computador: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: 84baa8c5
+commit: eb361fd9
 ---
 
 ## Porque existe esta peça {#why}
@@ -41,6 +41,7 @@ root; na conversa do assistente a pessoa escreve `/update`.
 | `osyr update code check\|apply\|rollback\|notify` | a atualização de código, por passos |
 | `osyr update image check\|apply\|rollback\|status\|keep` | a atualização da imagem, por passos; `keep` mantém uma versão nova que não foi mantida no seu primeiro arranque |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | não são para pessoas: executados por unidades do systemd e pelo ambiente de trabalho (abaixo) |
+| `osyr update other-browser status\|now\|notice\|rollback` | o outro navegador, que é atualizado à parte do sistema: [[the-box#other-browser]] |
 
 O `apply` e o `rollback` perguntam primeiro: "y/N" num terminal. Chamados com `--json` (como faz o assistente) respondem
 `CONFIRM_REQUIRED` com um token curto, e o comando é executado de novo com `--confirm TOKEN`. O token é um hash do que

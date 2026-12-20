@@ -3,7 +3,7 @@ id: security-hardening
 title: Le durcissement et osyr security status
 short: Durcissement et état
 summary: Les protections propres au système (pare-feu, réglages du noyau, règles sudo, programmes setuid, dossiers privés) et le contrôle en lecture seule qui dit lesquelles tiennent.
-commit: 9c10e340
+commit: eb361fd9
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -87,6 +87,7 @@ Sur OSYR, une personne qui est administrateur est membre du groupe `wheel`. Les 
 | `zz-osyr-firewall` | tout le monde | `nft list ruleset`, qui ne fait que lire |
 | `zz-osyr-power` | tout le monde | `systemctl suspend`, quand la batterie se vide |
 | `zz-osyr-share` | tout le monde | `osyr-share-port open *` et `close *` |
+| `zz-osyr-firefox` | tout le monde | `systemctl start --no-block osyr-firefox-update@person.service` : installe ou met à jour l'autre navigateur, avec son propre compte ([[the-box#other-browser]]) |
 | `zz-osyr-homekey` | tout le monde | `osyr-homekey passwd`, `recovery`, `status` : le mot de passe et la phrase propres de la personne ([[people-and-homes]]) |
 | `zz-osyr-settings` | tout le monde, et `wheel` | `osyr-settings-root` avec un premier mot fixe (ci-dessous) |
 

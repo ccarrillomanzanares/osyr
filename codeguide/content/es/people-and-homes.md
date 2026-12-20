@@ -3,7 +3,7 @@ id: people-and-homes
 title: Personas, carpetas personales cifradas y recuperación
 short: Personas y carpetas
 summary: Cómo un solo ordenador sirve a varias personas: cuentas y administradores, una carpeta personal cifrada con la clave propia de cada persona, cómo la abre el inicio de sesión, la frase de recuperación y cómo las dos ranuras del sistema conocen a las mismas personas.
-commit: a2ae121a
+commit: eb361fd9
 ---
 
 ## Por qué existe esta pieza {#why}

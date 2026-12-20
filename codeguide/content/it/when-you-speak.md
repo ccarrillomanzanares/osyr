@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Cosa succede quando tieni premuto Super+Spazio e parli
 summary: Dalla pressione del tasto alla risposta parlata: registrazione, Cohere Transcribe, il turno della chat e la voce di Piper.
-commit: 84baa8c5
+commit: eb361fd9
 ---
 
 Questo percorso è il **push to talk** (premi per parlare): tieni premuto **Super+Spazio**, parli, rilasci, e l'assistente risponde sullo schermo e a voce. (La dettatura, **Super+Ctrl+Spazio**, condivide

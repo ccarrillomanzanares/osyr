@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: d7fdc456
+commit: 9ed0654f
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -128,8 +128,49 @@ Les limites viennent du fichier : au plus `MAX_TEXT` (4 000) caractères par app
 L'indice de la réponse dit que taper n'est **pas** enregistrer : enregistrer est une autre pression de touche. L'assistant ne peut pas voir la fenêtre, on lui dit donc de demander à la personne ce qu'il y a à l'écran. Comment l'assistant utilise ces outils est dans [[assistant]].
 :::
 
+## L'autre navigateur : un programme qu'OSYR télécharge mais ne construit pas {#other-browser}
+
+Certains sites ne fonctionnent pas dans le navigateur Falken (cog, [[falken-apps]]). Pour eux, OSYR propose un **autre
+navigateur** : le Firefox ESR de Mozilla lui-même, sans modification. C'est le seul programme hors de la boîte
+qu'OSYR ne construit pas, il a donc son propre chemin. Ses versions de sécurité arrivent toutes les deux semaines, plus
+vite que les images, il n'est donc **pas dans l'image** : l'image ne porte que ses bibliothèques, la clé de version de
+Mozilla ({{dir:board/osyr/rootfs-overlay/usr/share/osyr/firefox}}, avec un plancher de version), ses réglages
+({{file:board/osyr/rootfs-overlay/etc/firefox/policies/policies.json}}), l'installateur et le lanceur. Les noms que lit
+une personne disent « Other browser », jamais la marque du fabricant.
+
+**L'installateur**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, ne s'exécute que dans
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, avec son propre compte
+`osyr-firefox`, seul autorisé à écrire dans `/home/.osyr/firefox` (une copie pour chaque personne et les deux emplacements du système).
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}} fait une vérification :
+
+1. Il demande à Mozilla le numéro de l'ESR actuel et refuse un numéro plus ancien que ce qui est installé ou que le plancher.
+2. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#verify_signature}} vérifie avec `gpg` la liste
+   des hachages de la version contre la clé primaire épinglée (`PINNED`) ; le fichier de clé de la version peut apporter
+   une nouvelle sous-clé de signature, jamais une autre clé.
+3. Le SHA-512 du téléchargement doit correspondre à cette liste avant que rien ne soit ouvert.
+4. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#unpack}} ne prend que des fichiers et dossiers
+   ordinaires sous `firefox/` (ni liens, ni périphériques, ni `..`, ni bits setuid) dans un dossier neuf.
+5. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#set_link}} change le lien `current` en un seul
+   renommage et garde la version d'avant comme `previous`, pour
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#rollback}}.
+
+Rien n'est téléchargé tant qu'une personne ne l'a pas ouvert une première fois ; ensuite
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} vérifie chaque jour. Chaque exécution écrit
+`state.json`, que lisent le lanceur, `osyr sys status` et le rapport de problème.
+
+**Le lanceur**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Maj+B, ou
+`osyr app run "Other browser"`, parce qu'il fournit un fichier `.desktop`), le démarre dans
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#launch}} : s'il manque, il le demande à l'installateur
+par une seule règle sudo et attend ; il vérifie que chaque fichier installé appartient à `osyr-firefox`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}) ; il nettoie l'environnement, utilise un
+profil sous `~/.local/share/falken/` que les outils de fichiers ne voient jamais ([[guards]]) et place la fenêtre sur un espace de travail
+libre d'après son pid. Lancé par l'assistant, il s'ouvre vide :
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} refuse alors une adresse. L'assistant
+n'a aucun outil à l'intérieur. `osyr update other-browser status|now|rollback` montre et pilote le même état.
+
 ## Ce que cela ne fait pas {#limits}
 
 - La boîte est une commodité, pas un mur de sécurité : un programme qui s'y trouve s'exécute en tant que la personne et peut modifier ses documents.
 - `osyr app type` ne peut savoir si une fenêtre demande un secret que par son titre.
 - Les programmes de la boîte ne sont pas mis à jour par la mise à jour d'OSYR ([[updates]]) ; `osyr box update` le fait, et seulement quand on le demande.
+- L'autre navigateur n'est ni lu ni piloté par l'assistant ; sa chaîne de confiance est décrite dans `docs/SECURITY.md`, couche 17.

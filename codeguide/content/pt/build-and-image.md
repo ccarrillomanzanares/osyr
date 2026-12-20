@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: cfaf6f60
+commit: eb361fd9
 ---
 
 ## Porque existe esta peça {#why}
@@ -71,6 +71,8 @@ Um **defconfig** é a forma curta de uma configuração do Buildroot: apenas as 
   {{file:board/osyr/permissions.txt}}), e os dois scripts `BR2_ROOTFS_POST_BUILD_SCRIPT` e
   `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
 - **Locales:** são geradas sete línguas (`BR2_GENERATE_LOCALE`), as mesmas sete do resto do OSYR.
+- **Bibliotecas para um programa que o OSYR não constrói:** GTK 3 (Wayland e X11, sem Broadway), três pequenas
+  bibliotecas X e o GnuPG 2, para o outro navegador, que é descarregado mais tarde ([[the-box#other-browser]]).
 
 ## A configuração do kernel {#kernel}
 
@@ -150,7 +152,7 @@ Duas tabelas tratam do que uma cópia de ficheiros não consegue dizer:
   palavra-passe, pasta pessoal, shell, grupos extra. Cria a única pessoa da pen USB, `osyr`, com o número fixo 1000 (um
   número abaixo de 1000 faria o logind tratá-la como conta de sistema); o grupo `osyr-people`, número 990, a que se
   junta cada pessoa do computador ([[people-and-homes]]); a conta do ecrã, `osyr-greeter`, sem palavra-passe, sem
-  pasta pessoal e sem shell ([[login-and-session]]); e a conta do localizador de wifi, `osyr-wififind`, uma conta de sistema em nenhum grupo (um ficheiro de política D-Bus deixa-a chamar só o que usa), também sem palavra-passe, pasta pessoal nem shell ([[everyday-tools#wififind]]). Ninguém está nos grupos `audio`, `video` ou `render`: a pessoa que
+  pasta pessoal e sem shell ([[login-and-session]]); e a conta do localizador de wifi, `osyr-wififind`, uma conta de sistema em nenhum grupo (um ficheiro de política D-Bus deixa-a chamar só o que usa), também sem palavra-passe, pasta pessoal nem shell ([[everyday-tools#wififind]]); e o instalador do outro navegador, `osyr-firefox`, número 971, fixo porque a pasta que possui em `/home` sobrevive à imagem que a criou ([[the-box#other-browser]]). Ninguém está nos grupos `audio`, `video` ou `render`: a pessoa que
   está no ecrã recebe a placa de som, a câmara e a GPU através do logind.
 - {{file:board/osyr/permissions.txt}} define donos e modos. A construção corre sem root, por isso não pode fazer
   `chown`; a tabela é aplicada quando a imagem é empacotada. Torna `unix_chkpwd` setuid (o bloqueio de ecrã precisa

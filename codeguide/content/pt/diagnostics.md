@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 84baa8c5
+commit: 9ed0654f
 ---
 
 ## Porque existe esta peça {#why}
@@ -61,7 +61,7 @@ mais pesados vivem nos ficheiros abaixo dele. (Mais um subcomando, `sys sudo`, p
 
 | Comando | Ficheiro | O que faz |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | o que precisa da atenção da pessoa; hoje só a palavra-passe de fábrica |
+| `osyr sys status` | `sys.py` | o que precisa da atenção da pessoa: a palavra-passe de fábrica, e o outro navegador quando não foi possível mantê-lo atualizado |
 | `osyr sys selftest` | `sys.py` | testa o hardware, uma linha cada |
 | `osyr sys thermal` | `thermal.py` | temperatura do processador, velocidade e limitação |
 | `osyr sys power` | `power.py` | o perfil automático de bateria / ligado à corrente |
@@ -216,7 +216,8 @@ ambiente de trabalho não tenha arrancado. Recolhe para uma pasta temporária pr
 **O que recolhe.** Dados do sistema e da imagem (`system.txt`, `build-info.txt`, o registo de atualização), hardware (`cpu.txt`,
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), energia e temperatura, gráficos, som (incluindo o codec e os
 testes de cancelamento de eco), ficheiros de voz e tamanhos, o journal do systemd e as unidades falhadas, o estado do servidor do modelo e uma
-medição de velocidade curta, a rede, o resultado de `osyr sys selftest` e o último `osyr-hwtest`. Cada comando corre
+medição de velocidade curta, a rede, o estado de instalação do outro navegador e o journal do seu instalador
+(`other-browser.txt`, e o registo próprio do lançador, só com códigos, [[the-box#other-browser]]), o resultado de `osyr sys selftest` e o último `osyr-hwtest`. Cada comando corre
 através de `run`, que o limita a `RUN_TIMEOUT` segundos (20 por omissão) para que nada possa bloquear a recolha.
 
 **O que nunca recolhe.** Não leva as chaves dos fornecedores de IA, as palavras-passe da wifi (`/var/lib/iwd` fica de parte), o texto

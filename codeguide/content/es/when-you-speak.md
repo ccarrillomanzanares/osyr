@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Qué ocurre cuando mantienes pulsado Super+Espacio y hablas
 summary: De la pulsación de la tecla a la respuesta hablada: la grabación, Cohere Transcribe, el turno del chat y la voz de Piper.
-commit: 84baa8c5
+commit: eb361fd9
 ---
 
 Este recorrido es **pulsar para hablar**: mantienes **Super+Espacio**, hablas, sueltas, y el asistente responde en la pantalla y en voz alta. (El dictado, **Super+Ctrl+Espacio**, comparte

@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: 84baa8c5
+commit: 9ed0654f
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -61,7 +61,7 @@ schwereren liegen in den Dateien darunter. (Ein weiterer Unterbefehl, `sys sudo`
 
 | Befehl | Datei | Was er tut |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | was die Aufmerksamkeit der Person braucht; heute nur das Werkspasswort |
+| `osyr sys status` | `sys.py` | was die Aufmerksamkeit der Person braucht: das Werkspasswort und der andere Browser, wenn er nicht aktuell gehalten werden konnte |
 | `osyr sys selftest` | `sys.py` | testet die Hardware, eine Zeile pro Test |
 | `osyr sys thermal` | `thermal.py` | CPU-Temperatur, Geschwindigkeit und Drosselung |
 | `osyr sys power` | `power.py` | das automatische Profil Akku / am Netz |
@@ -214,7 +214,8 @@ Desktop nicht gestartet ist. Es sammelt in einem privaten temporären Ordner (`u
 **Was es sammelt.** System- und Image-Daten (`system.txt`, `build-info.txt`, das Update-Log), Hardware (`cpu.txt`,
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), Strom und Temperatur, Grafik, Ton (einschließlich der Codec- und
 Echo-Cancel-Tests), Sprachdateien und Größen, das systemd-Journal und ausgefallene Einheiten, den Zustand des Modellservers und eine
-kurze Geschwindigkeitsmessung, das Netzwerk, das Ergebnis von `osyr sys selftest` und den letzten `osyr-hwtest`. Jeder Befehl läuft
+kurze Geschwindigkeitsmessung, das Netzwerk, den Installationszustand des anderen Browsers und das Journal seines Installers
+(`other-browser.txt`, und das eigene Protokoll des Starters, nur mit Codes, [[the-box#other-browser]]), das Ergebnis von `osyr sys selftest` und den letzten `osyr-hwtest`. Jeder Befehl läuft
 über `run`, das ihn auf `RUN_TIMEOUT` Sekunden begrenzt (standardmäßig 20), sodass nichts das Sammeln aufhalten kann.
 
 **Was es nie sammelt.** Es nimmt keine Schlüssel von KI-Anbietern, keine WLAN-Passwörter (`/var/lib/iwd` bleibt unberührt), nicht den Text

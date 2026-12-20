@@ -3,7 +3,7 @@ id: build-and-image
 title: "La construcción: de este repositorio a una imagen"
 short: Construcción e imagen
 summary: Cómo Buildroot, el defconfig, nuestros paquetes y los scripts posteriores convierten este repositorio en osyr.img, y qué comprobaciones detienen una construcción defectuosa.
-commit: cfaf6f60
+commit: eb361fd9
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -49,6 +49,8 @@ Un **defconfig** es la forma corta de una configuración de Buildroot: solo las 
 - **Kernel 6.18.10**, con nuestra configuración (siguiente sección), **GRUB** para BIOS y UEFI, y la **raíz ext4** de 7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) con la etiqueta `osyr-root`.
 - **Por dónde entran nuestros propios archivos:** `BR2_ROOTFS_OVERLAY` (el overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (la tabla de Buildroot y {{file:board/osyr/permissions.txt}}), y los dos scripts `BR2_ROOTFS_POST_BUILD_SCRIPT` y `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
 - **Idiomas locales:** se generan siete idiomas (`BR2_GENERATE_LOCALE`), los mismos siete que en el resto de OSYR.
+- **Bibliotecas para un programa que OSYR no construye:** GTK 3 (Wayland y X11, sin Broadway), tres bibliotecas pequeñas de X
+  y GnuPG 2, para el otro navegador, que se descarga más tarde ([[the-box#other-browser]]).
 
 ## La configuración del kernel {#kernel}
 
@@ -92,7 +94,7 @@ El **overlay** es una carpeta, `board/osyr/rootfs-overlay/`, que se copia sobre 
 
 Dos tablas se encargan de lo que una copia de archivos no puede decir:
 
-- {{file:board/osyr/users.txt}} lista las cuentas y los grupos de la imagen, una línea cada una: nombre, uid, grupo, gid, contraseña, carpeta personal, shell, grupos adicionales. Crea la única persona de la memoria USB, `osyr`, con el número fijo 1000 (un número por debajo de 1000 haría que logind la tratara como cuenta del sistema); el grupo `osyr-people`, número 990, al que se une cada persona del ordenador ([[people-and-homes]]); la cuenta de la pantalla, `osyr-greeter`, sin contraseña, sin carpeta personal y sin shell ([[login-and-session]]); y la cuenta del buscador de wifi, `osyr-wififind`, una cuenta de sistema sin ningún grupo (un archivo de política D-Bus le deja llamar solo a lo que usa), también sin contraseña, carpeta personal ni shell ([[everyday-tools#wififind]]). Nadie está en los grupos `audio`, `video` o `render`: la persona que está en la pantalla recibe la tarjeta de sonido, la cámara y la GPU de logind.
+- {{file:board/osyr/users.txt}} lista las cuentas y los grupos de la imagen, una línea cada una: nombre, uid, grupo, gid, contraseña, carpeta personal, shell, grupos adicionales. Crea la única persona de la memoria USB, `osyr`, con el número fijo 1000 (un número por debajo de 1000 haría que logind la tratara como cuenta del sistema); el grupo `osyr-people`, número 990, al que se une cada persona del ordenador ([[people-and-homes]]); la cuenta de la pantalla, `osyr-greeter`, sin contraseña, sin carpeta personal y sin shell ([[login-and-session]]); y la cuenta del buscador de wifi, `osyr-wififind`, una cuenta de sistema sin ningún grupo (un archivo de política D-Bus le deja llamar solo a lo que usa), también sin contraseña, carpeta personal ni shell ([[everyday-tools#wififind]]); y el instalador del otro navegador, `osyr-firefox`, número 971, fijo porque la carpeta que posee en `/home` sobrevive a la imagen que la creó ([[the-box#other-browser]]). Nadie está en los grupos `audio`, `video` o `render`: la persona que está en la pantalla recibe la tarjeta de sonido, la cámara y la GPU de logind.
 - {{file:board/osyr/permissions.txt}} fija propietarios y permisos. La construcción se ejecuta sin root, así que no puede hacer `chown`; la tabla se aplica al empaquetar la imagen. Hace setuid a `unix_chkpwd` (el bloqueo de pantalla lo necesita), mantiene el token de diagnóstico legible solo para las personas (grupo 990), pone la carpeta personal de la persona de la memoria USB en 0700 y **quita el setuid** a los programas que no lo necesitan (`chfn`, `chage`, `newgrp`, el propio BusyBox, `passwd`...). Cada línea lleva su razón. `tests/hardening_cases.py` lee la lista.
 
 {{file:board/osyr/busybox.fragment}} es la misma idea para BusyBox, el pequeño conjunto de órdenes básicas: activa `chpasswd` (el programa del primer arranque fija una contraseña sin ponerla en una línea de órdenes) y `tar` con `-z`, `-j` y `-J`, porque las personas y los modelos escriben primero `tar -czf`.

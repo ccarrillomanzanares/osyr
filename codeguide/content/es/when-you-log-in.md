@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Qué ocurre cuando escribes tu contraseña en la pantalla de entrada
 summary: Paso a paso, de la lista de nombres a tu escritorio: osyr-getty, greetd, la pantalla dibujada en una terminal, las comprobaciones de PAM, la clave de tu carpeta personal que va al kernel, y osyr-session arrancando sway.
-commit: 84baa8c5
+commit: eb361fd9
 ---
 
 Este recorrido es el inicio de sesión de cada día en un OSYR **instalado**: el ordenador ha arrancado, el volumen cifrado de `/home`
@@ -95,7 +95,7 @@ greetd entrega la contraseña a [[glossary#pam|PAM]], la biblioteca de Linux que
     que, en tty1, arranca `osyr-session` otra vez, ahora para el escritorio. Lee tu idioma, actualiza los archivos de tu shell
     (`osyr-skel-sync`), copia tu aspecto a la pantalla de entrada en segundo plano (`osyr-login-sync`), espera a la
     tarjeta gráfica, elige un renderizador y arranca **sway** con {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
-16. [[glossary#sway|sway]] arranca la barra, las notificaciones, el vigilante del portapapeles y la barra de pestañas del navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), y abre `osyr-console` en el primer espacio de trabajo:
+16. [[glossary#sway|sway]] arranca la barra, las notificaciones, el vigilante del portapapeles y la barra de pestañas del navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), muestra un aviso si el otro navegador no se pudo mantener al día ([[the-box#other-browser]]), y abre `osyr-console` en el primer espacio de trabajo:
     las preguntas del primer arranque si este es tu primer inicio de sesión, y luego el asistente ([[desktop]], [[assistant]]).
 
 ## Cuando cierras la sesión {#logout}

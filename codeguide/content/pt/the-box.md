@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: b97629aa
+commit: 9ed0654f
 ---
 
 ## Porque existe esta peça {#why}
@@ -204,6 +204,46 @@ a janela, por isso é-lhe dito para perguntar à pessoa o que está no ecrã. Co
 em [[assistant]].
 :::
 
+## O outro navegador: um programa que o OSYR descarrega mas não constrói {#other-browser}
+
+Alguns sites não funcionam no navegador Falken (cog, [[falken-apps]]). Para eles, o OSYR oferece um **outro
+navegador**: o Firefox ESR da própria Mozilla, sem alterações. É o único programa fora da caixa que o OSYR não
+constrói, por isso tem o seu próprio caminho. As suas versões de segurança saem de duas em duas semanas, mais depressa
+do que as imagens, por isso **não está na imagem**: a imagem leva só as suas bibliotecas, a chave de versões da Mozilla
+({{dir:board/osyr/rootfs-overlay/usr/share/osyr/firefox}}, com um mínimo de versão), as suas definições
+({{file:board/osyr/rootfs-overlay/etc/firefox/policies/policies.json}}), o instalador e o lançador. Os nomes que uma
+pessoa lê dizem "Other browser", nunca a marca do fabricante.
+
+**O instalador**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, corre só dentro de
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, com a sua própria conta
+`osyr-firefox`, a única que pode escrever em `/home/.osyr/firefox` (uma cópia para cada pessoa e para os dois espaços do sistema).
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}} faz uma verificação:
+
+1. Pergunta à Mozilla o número do ESR atual e recusa um número mais antigo do que o instalado ou do que o mínimo.
+2. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#verify_signature}} verifica com o `gpg` a lista
+   de hashes da versão contra a chave primária fixada (`PINNED`); o ficheiro de chave da própria versão pode trazer
+   uma nova subchave de assinatura, nunca outra chave.
+3. O SHA-512 da transferência tem de coincidir com essa lista antes de qualquer coisa ser aberta.
+4. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#unpack}} só aceita ficheiros e pastas simples
+   sob `firefox/` (sem ligações, dispositivos, `..` nem bits setuid) para uma pasta nova.
+5. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#set_link}} muda a ligação `current` num só
+   renomear e guarda a versão anterior como `previous`, para
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#rollback}}.
+
+Nada é descarregado até uma pessoa o abrir pela primeira vez; depois
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} verifica todos os dias. Cada execução escreve
+`state.json`, que o lançador, o `osyr sys status` e o relatório de problemas leem.
+
+**O lançador**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Shift+B, ou
+`osyr app run "Other browser"`, porque traz um ficheiro `.desktop`), inicia-o em
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#launch}}: se falta, pede-o ao instalador
+através de uma só regra sudo e espera; verifica que cada ficheiro instalado pertence a `osyr-firefox`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); limpa o ambiente, usa um
+perfil em `~/.local/share/falken/` que as ferramentas de ficheiros nunca veem ([[guards]]) e coloca a janela num espaço de trabalho
+livre pelo seu pid. Iniciado pelo assistente, abre vazio:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} recusa então um endereço. O assistente
+não tem ferramentas lá dentro. `osyr update other-browser status|now|rollback` mostra e conduz o mesmo estado.
+
 ## O que isto não faz {#limits}
 
 - A caixa é uma comodidade, não um muro de segurança: um programa nela corre como a pessoa e pode alterar os seus
@@ -211,3 +251,4 @@ em [[assistant]].
 - `osyr app type` não consegue saber se uma janela pede um segredo a não ser pelo seu título.
 - Os programas da caixa não são atualizados pela atualização do OSYR ([[updates]]); `osyr box update` fá-lo, e só
   quando pedido.
+- O outro navegador não é lido nem conduzido pelo assistente; a sua cadeia de confiança está descrita em `docs/SECURITY.md`, camada 17.

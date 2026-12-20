@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: 5767212f
+commit: 9ed0654f
 ---
 
 ## Porque existe esta peça {#why}
@@ -48,7 +48,7 @@ execução completa tem de passar.**
 
 Mais dois ficheiros pertencem ao lado do modelo nos testes. `tests/toolcmds_cases.py` compara os comandos do texto da ferramenta `osyr` com os do analisador ([[assistant]]). `bench/dead-kinds.json` lista os tipos do benchmark cujas falhas foram culpa nossa (por exemplo um comando que faltava nesse texto), por isso as suas pontuações nada dizem sobre um modelo até serem medidas de novo; `bench/exam6_split.py` escreve a divisão do exame 6.
 
-O navegador tem baterias próprias. `tests/browser_cases.py` verifica o prompt de endereço com um menu de substituição, lê os patches do cog como texto, e compila à parte o código do título do patch 0002 (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` e `tests/tabbar_headless.py` cobrem o ficheiro da faixa de separadores, os ícones dos sites e a própria barra (o sway da imagem, sem ecrã); os testes em C da barra estão em `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` corre as ferramentas do assistente, a ajuda e 31 comandos `osyr browser` antes e depois da barra e exige os mesmos bytes. `tests/clientcert_cases.py` cobre o caminho do certificado digital (ler um `.p12`, as verificações do cofre, o auxiliar), com certificados feitos pelo próprio teste; `tests/clientcert_engine.py` corre-o através do motor real, com patch, na máquina de compilação.
+O navegador tem baterias próprias. `tests/browser_cases.py` verifica o prompt de endereço com um menu de substituição, lê os patches do cog como texto, e compila à parte o código do título do patch 0002 (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` e `tests/tabbar_headless.py` cobrem o ficheiro da faixa de separadores, os ícones dos sites e a própria barra (o sway da imagem, sem ecrã); os testes em C da barra estão em `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` corre as ferramentas do assistente, a ajuda e 31 comandos `osyr browser` antes e depois da barra e exige os mesmos bytes. `tests/clientcert_cases.py` cobre o caminho do certificado digital (ler um `.p12`, as verificações do cofre, o auxiliar), com certificados feitos pelo próprio teste; `tests/clientcert_engine.py` corre-o através do motor real, com patch, na máquina de compilação. `tests/otherbrowser_cases.py` cobre o outro navegador ([[the-box#other-browser]]): faz de Mozilla com uma chave feita pelo próprio teste, e verifica que assinaturas más, em falta ou alheias, um hash errado, uma descida de versão e arquivos hostis são recusados, e que uma troca interrompida deixa uma versão que funciona.
 
 A guarda da shell tem as suas próprias baterias: `tests/shellguard_cases.py` (o leitor e a rede de segurança, com as listas de contas e de envoltórios verificadas inteiras contra os ficheiros da imagem) e `tests/security_cases.py`, que abre um pty próprio para verificar que a vedação do kernel recusa mesmo todos os caminhos para o terminal do chat e que o que uma linha de administrador deixa é terminado.
 

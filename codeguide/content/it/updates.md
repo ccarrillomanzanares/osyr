@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: 84baa8c5
+commit: eb361fd9
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -40,6 +40,7 @@ root; nella chat dell'assistente la persona digita `/update`.
 | `osyr update undo` | annulla l'ultimo aggiornamento: un aggiornamento del codice se ce n'è una copia di sicurezza, altrimenti quello dell'immagine (`update_undo`) |
 | `osyr update code check\|apply\|rollback\|notify` | l'aggiornamento del codice, per passi |
 | `osyr update image check\|apply\|rollback\|status\|keep` | l'aggiornamento dell'immagine, per passi; `keep` tiene una versione nuova che non è stata tenuta al suo primo avvio |
+| `osyr update other-browser status\|now\|notice\|rollback` | l'altro browser, che si aggiorna a parte dal sistema: [[the-box#other-browser]] |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | non per le persone: eseguiti dalle unità systemd e dal desktop (sotto) |
 
 `apply` e `rollback` chiedono prima: "y/N" in un terminale. Chiamati con `--json` (come fa l'assistente) rispondono
