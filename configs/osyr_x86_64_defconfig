@@ -389,6 +389,11 @@ BR2_PACKAGE_FALKEN_TABBAR=y
 # apps/diagrams/diagrams_editor.py on 127.0.0.1 only)
 BR2_PACKAGE_DRAWIO=y
 BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y
+# The parsers WebKit asks for on video sites (20 Dec 2026, on the laptop: YouTube's player logged vp9parse and
+# aacparse as missing), and Opus, the sound of most WebM video
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OPUS=y
 # PDF: pdftotext so the agent can read PDFs (osyr files read)
 BR2_PACKAGE_POPPLER=y
 BR2_PACKAGE_POPPLER_UTILS=y
