@@ -787,6 +787,9 @@ in `osyr app list`, or ask the assistant "open the other browser".
   only. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
   assistant's commands and from the box.
 - **Sites that ask for your personal digital certificate** stay in the Falken browser.
+- **If it refuses to open** because a folder such as `~/.mozilla/native-messaging-hosts` holds something: those
+  folders hold programs a browser would run, and the other browser uses none, so something else put it there. If you
+  did not, remove it as the notice says.
 - It opens on a workspace of its own (3 and up), never on the Falken browser's workspace 2. Sharing your screen
   from it does not work yet.
 

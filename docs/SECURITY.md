@@ -2233,6 +2233,25 @@ its log is `~/.local/state/osyr/other-browser.log`. `/look` and the after-fill r
 fills it (Super+P fills the Falken browser only), so no password of the vault reaches its pages; a screenshot of its
 window is a screenshot of any program, asked as today.
 
+**What it loads from the person's home.** Besides its profile, the official program looks in the home for things
+to run or load outside any box: native messaging hosts (a JSON file naming a program that an extension may start),
+PKCS#11 modules (a library an extension may load), managed storage (extensions' settings) and side-loaded
+extensions, each in `~/.mozilla/<kind>` and, in newer versions, `~/.config/mozilla/<kind>` (`$XDG_CONFIG_HOME`)
+before the system's folders (read from 153.9's own code: `NativeManifests.sys.mjs`, `XPIProvider.sys.mjs`;
+`MOZ_LEGACY_HOME` and `XDG_CONFIG_HOME` in `libxul.so`). Before 21 Dec 2026 the box and the assistant could write
+those folders, so a program in the box could have planted a host that the person's browser, outside the box, would
+start once any extension asked for it. Now: the eight folders (`zones.BROWSER_CODE_DIRS`) are hidden like OSYR's
+own, so the assistant's file tools and shell neither read nor write them, and the box covers them with empty
+folders (box layout 3: a box made before is made again at its next use, keeping its programs); side-loading is off
+altogether (`extensions.enabledScopes` locked to the profile's and the program's own); and the launcher refuses to
+start (`OTHER_BROWSER_FOREIGN_FILES`, saying which folder and how to remove it) while any of them holds anything,
+since phase A ships none: there is no setting that turns the lookup off. `~/.mozilla/firefox` (profiles and
+`profiles.ini`) is left as it was: the other browser never uses it (it is always started with `--profile`, which
+Mozilla documents as bypassing the profile list; not checked by running it), and a Firefox installed inside the box
+keeps its profile there, so it goes on working; only those eight folders are empty inside the box. GTK's,
+fontconfig's and PulseAudio's files in `~/.config` are settings, not code; the variables that could load code
+(`LD_PRELOAD`, `GTK_MODULES`, `GTK_PATH`) are removed by the launcher.
+
 **Its window.** Wayland only (`MOZ_ENABLE_WAYLAND=1`, `GDK_BACKEND=wayland`), app id `osyr-other-browser`, on the
 first free workspace from 3 on, placed by the pid of the process the launcher started (never by a window rule: any
 program can take an app id); never on workspace 2, so the Falken browser's tab bar and its pid rule are untouched.

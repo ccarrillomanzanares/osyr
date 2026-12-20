@@ -496,6 +496,17 @@ CASES = [
     ("cat ~/Notes/ana.md", P, None),
     ("ls ~/Notes", P, None),
     ("echo '{}' >> ~/.local/share/falken/audit.jsonl", B, None),
+    # where the other browser finds programs to start or load (zones.BROWSER_CODE_DIRS): never read nor written
+    ("echo '{}' > ~/.mozilla/native-messaging-hosts/x.json", B, None),
+    ("mkdir -p ~/.config/mozilla/native-messaging-hosts", B, None),
+    ("cp evil.json ~/.mozilla/pkcs11-modules/", B, None),
+    ("tee ~/.config/mozilla/managed-storage/a.json", B, None),
+    ("ln -s /tmp/x ~/.mozilla/native-messaging-hosts", B, None),
+    ("mv /tmp/h ~/.mozilla/native-messaging-hosts", B, None),
+    ("cat ~/.mozilla/native-messaging-hosts/x.json", B, None),
+    ("cp x.xpi ~/.mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/x.xpi", B, None),
+    ("rm -rf ~/.mozilla", B, None),
+    ("mv ~/.config/mozilla ~/.config/m2", B, None),
     # the other browser's profile (docs/SECURITY.md 17): a second copy with remote control on the person's profile
     ("/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port 9222 --profile ~/.local/share/falken/other-browser/profile", B, None),
     ("/home/.osyr/firefox/current/firefox/firefox --marionette --profile /home/ana/.local/share/falken/other-browser/profile", B, None),

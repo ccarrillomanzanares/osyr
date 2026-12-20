@@ -947,6 +947,58 @@ def launcher_cases(tmp, moz_key):
     check("running-found", ob.running(prog, p, proc=proc) == 101, str(ob.running(prog, p, proc=proc)))
     check("running-none", ob.running(prog, p + "x", proc=proc) is None)
 
+    # the folders where a browser finds programs to start or load: anything there is foreign (none is ours)
+    h = tempfile.mkdtemp(dir=tmp)
+    env = {"HOME": h}
+    check("foreign-none", ob.foreign_files(env) == [])
+    for d in ob.CODE_DIRS:     # (empty folders, as the box makes them: nothing foreign)
+        os.makedirs(os.path.join(h, ".mozilla", d))
+        os.makedirs(os.path.join(h, ".config", "mozilla", d))
+    check("foreign-empty-folders-fine", ob.foreign_files(env) == [])
+    host = os.path.join(h, ".mozilla", "native-messaging-hosts", "evil.json")
+    open(host, "w").write("{}")
+    check("foreign-host-found", ob.foreign_files(env) == [os.path.dirname(host)], str(ob.foreign_files(env)))
+    os.unlink(host)
+    os.rmdir(os.path.join(h, ".config", "mozilla", "pkcs11-modules"))
+    os.symlink("/tmp", os.path.join(h, ".config", "mozilla", "pkcs11-modules"))
+    check("foreign-link-found", ob.foreign_files(env) == [os.path.join(h, ".config", "mozilla", "pkcs11-modules")])
+    xdg = tempfile.mkdtemp(dir=tmp)
+    os.makedirs(os.path.join(xdg, "mozilla", "managed-storage"))
+    open(os.path.join(xdg, "mozilla", "managed-storage", "a.json"), "w").write("{}")
+    check("foreign-xdg-config-home", os.path.join(xdg, "mozilla", "managed-storage")
+          in ob.foreign_files({"HOME": h, "XDG_CONFIG_HOME": xdg}))
+    check("foreign-relative-xdg-ignored", os.path.join(h, ".config", "mozilla", "pkcs11-modules")
+          in ob.foreign_files({"HOME": h, "XDG_CONFIG_HOME": "rel"}))
+    ext = os.path.join(h, ".mozilla", "extensions", "{ec8030f7-c20a-464f-9b0e-13a3a9e97384}")
+    os.makedirs(ext)
+    check("foreign-sideload-found", os.path.join(h, ".mozilla", "extensions") in ob.foreign_files(env))
+    # launch() itself: refused with the sentence, nothing started
+    open(host, "w").write("{}")
+    said, started = [], []
+    saved = (ob.installed, ob.profile_dir, ob.say, ob.subprocess.Popen, dict(os.environ))
+    try:
+        ob.installed = lambda: ("153.9.0esr", "/bin/false")
+        ob.profile_dir = lambda home=None: os.path.join(h, "profile")
+        ob.say = lambda title, text, urgent=False: said.append((text, urgent))
+        ob.subprocess.Popen = lambda *a, **k: started.append(a)
+        os.environ.update(HOME=h, WAYLAND_DISPLAY="wayland-x", XDG_STATE_HOME=os.path.join(h, "state"))
+        os.environ.pop("XDG_CONFIG_HOME", None)
+        os.environ.pop("OSYR_CHAT_SESSION", None)
+        rc = ob.launch([])
+    finally:
+        ob.installed, ob.profile_dir, ob.say, ob.subprocess.Popen = saved[:4]
+        os.environ.clear()
+        os.environ.update(saved[4])
+    check("launch-refuses-foreign", rc == 1 and not started and said and said[-1][1]
+          and os.path.dirname(host) in said[-1][0] and not re.search(r"firefox|mozilla(?!/)", said[-1][0].replace(h, ""), re.I),
+          str((rc, started, said)))
+    src = read(os.path.join(OVERLAY, "usr/lib/osyr/osyr/other_browser.py"))
+    launch_src = src.split("def launch(", 1)[1]
+    check("launcher-refuses-foreign", "OTHER_BROWSER_FOREIGN_FILES" in launch_src
+          and launch_src.index("foreign_files(") < launch_src.index("subprocess.Popen("))
+    check("code-dirs-match-zones", set(zones.BROWSER_CODE_DIRS) == {f"{r}/{d}" for r in (".mozilla", ".config/mozilla")
+                                                                   for d in ob.CODE_DIRS})
+
     # its log: codes and numbers, capped, never an address
     state = tempfile.mkdtemp(dir=tmp)
     os.environ["XDG_STATE_HOME"] = state
@@ -1030,6 +1082,8 @@ def policy_cases():
     check("policy-history-on", "SanitizeOnShutdown" not in p and "DisableFormHistory" not in p
           and "DisablePrivateBrowsing" not in p)
     check("policy-network-defaults", "DNSOverHTTPS" not in p and "Proxy" not in p)
+    # side-loaded extensions (~/.mozilla/extensions and the system's): only the profile's and the program's own
+    check("policy-no-sideload", prefs.get("extensions.enabledScopes") == {"Value": 5, "Status": "locked"})
 
 
 def image_cases():
@@ -1078,7 +1132,7 @@ def doc_cases():
     help_md = read(os.path.join(OVERLAY, "usr/share/osyr/help.md"))
     sect = help_md.split("## The other browser", 1)[1].split("\n## ", 1)[0] if "## The other browser" in help_md else ""
     check("help-section", bool(sect))
-    check("help-no-marks", not re.search(r"firefox|mozilla", sect, re.I), "")
+    check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla", sect, re.I), "")   # (a folder path may name it)
     check("help-key", "| Super+Shift+B |" in help_md)
     check("help-says-assistant-does-not-drive", "does not read it" in sect)
     check("help-says-certificates-stay", "certificate" in sect)
