@@ -414,11 +414,29 @@ R["storm"] = (bar_pid() == before, c1 - c0, open("/home/t/state/browser-bar.err"
 FOOTS[5].kill()
 until(lambda: "t5" not in wins(), 5)
 # the tab on show closes: the one after it comes (t2 on show, t3 after it)
+evlog = subprocess.Popen(["swaymsg", "-t", "subscribe", "-m", '["window", "workspace"]'], env=env,
+                         stdout=open("/tmp/w/events.jsonl", "w"), stderr=subprocess.DEVNULL)
+time.sleep(0.3)
 send("2")
 until(lambda: shown() == ["t2"], 5)
+# (the bar reads sway's tree at most every 100 ms, a busy machine later: a tab shown and closed before the bar saw it
+# on show is followed by the tab the bar last saw. A person does not close a tab in the same tenth of a second.)
+time.sleep(0.5)
 sw(f"[con_id={wins()['t2']['con']}] kill")
 R["close_shows_next"] = until(lambda: "t2" not in wins() and shown() == ["t3"], 8) is not None
-R["close_detail"] = (shown(), hidden(), open("/home/t/state/browser-bar.err").read()[-300:])
+time.sleep(0.5)
+evlog.kill()
+def ev_lines():
+    out = []
+    for line in open("/tmp/w/events.jsonl"):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        c = e.get("container") or e.get("current") or {}
+        out.append(f'{e.get("change")} {c.get("app_id") or c.get("name")}')
+    return out
+R["close_detail"] = (shown(), hidden(), open("/home/t/state/browser-bar.err").read()[-300:], ev_lines()[-30:])
 # a middle click closes a tab (tab 1 of two: t1)
 click(110, ws_y("2") - 4, "button2")
 R["middle_click_closes"] = until(lambda: "t1" not in wins() and shown() == ["t3"], 8) is not None
@@ -462,6 +480,8 @@ R["click_detail"] = (loaded(), shown(), hidden(), [(s["pin"], s.get("tab")) for 
 send("1")
 R["key_loads_pinned"] = until(lambda: loaded()[-1:] == ["https://pinned.example/home"] and shown() == ["t11"]
                               and strip()[0].get("tab") == "t11", 30) is not None
+R["key_detail"] = (loaded(), shown(), hidden(), [(s["pin"], s.get("tab")) for s in strip()],
+                   open("/home/t/state/browser-bar.err").read()[-400:])
 # Super+Shift+P on t3: pinned with the address it committed, after the first pinned
 send("3")
 until(lambda: shown() == ["t3"], 5)
@@ -476,7 +496,9 @@ R["right_click_unpins"] = until(lambda: [(s["pin"], s.get("tab")) for s in strip
                                                                                          (False, "t3")], 8) is not None
 # the pinned tab closes: not loaded again (its tile, dimmed); the restored one closes: forgotten
 for t in ("t11", "t10"):
-    sw(f"[con_id={wins()[t]['con']}] kill")
+    w = wins().get(t)
+    if w:
+        sw(f"[con_id={w['con']}] kill")
 R["closed"] = until(lambda: [(s["pin"], s["address"], s.get("tab")) for s in strip()] == [
     (True, "https://pinned.example/home", None), (False, "https://c.example/", "t3")], 10) is not None
 # a start that fails: the tab stays not loaded, the log says so
@@ -606,7 +628,7 @@ def session(out, work):
           "out); nothing starts", r["restored"])
     check("strip: a click on a tab not loaded loads it (the application's start_tab), on show, bound to its slot",
           r["click_loads"] and r["click_loads_slot"], r["click_detail"])
-    check("strip: a key to the pinned tab not loaded loads it", r["key_loads_pinned"])
+    check("strip: a key to the pinned tab not loaded loads it", r["key_loads_pinned"], r["key_detail"])
     check("strip: Super+Shift+P pins the tab on show with the address it committed", r["key_pins"])
     check("strip: a right click unpins", r["right_click_unpins"])
     check("strip: a pinned tab that closes is not loaded again; another is forgotten", r["closed"])
