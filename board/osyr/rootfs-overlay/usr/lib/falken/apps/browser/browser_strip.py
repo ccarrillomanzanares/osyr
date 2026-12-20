@@ -612,14 +612,18 @@ def tell_ended(ended, short):
 
 def order_for_memory(tree, tabs):
     """Each open tab's place when memory runs out: the tab on show at TAB_SHOWN, the others at TAB_HIDDEN (they go
-    first). Only processes not there already are written."""
+    first), but a tab not on show that cog's file says to keep awake (sound playing, something typed and not sent, a
+    page's window open, a certificate yes: the "keep" words, which also keep it from being put to sleep) stays at
+    TAB_SHOWN, so that the kernel ends a tab the bar would have put to sleep first. Only processes not there already
+    are written."""
     try:
         wins = B.tab_windows(tree, tabs)[0]
     except (TypeError, AttributeError):
         return
     failed = foreign = 0
     for tab, pid in tabs.items():
-        f, o = B.place_engine(pid, B.TAB_SHOWN if wins.get(tab, {}).get("shown") else B.TAB_HIDDEN)
+        kept = wins.get(tab, {}).get("shown") or engine_keep(tab, pid)
+        f, o = B.place_engine(pid, B.TAB_SHOWN if kept else B.TAB_HIDDEN)
         failed, foreign = failed + f, foreign + o
     if failed:
         log(f"memory order: {failed} engine processes not moved ({foreign} not the person's to move)")

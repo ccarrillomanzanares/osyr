@@ -219,13 +219,13 @@ system side, below. `osyr/memorder.py` holds the values and the problem report's
 
 | Who (first ended at the top) | Value | Where it is set | Why |
 | --- | --- | --- | --- |
-| Browser tabs not on show: `cog`, `WPEWebProcess`, `WPENetworkProcess` | 900 | the tab bar's sync (`browser_strip.order_for_memory`), when the tab on show changes | a page loads again from its address; one not looked at goes first |
+| Browser tabs not on show: `cog`, `WPEWebProcess`, `WPENetworkProcess` | 900 | the tab bar's sync (`browser_strip.order_for_memory`), when the tab on show changes | a page loads again from its address; one not looked at goes first. A tab not on show that cog's file says to keep awake (sound, something typed and not sent, a page's window, a certificate yes: the same `keep` words that keep it from being put to sleep) stays at 800 |
 | The browser's tab on show | 800 | at the engine's start (`browser_app.oom_child`, inherited by WebKit's processes through its sandbox launcher) | the page being read, still before anything else |
 | The diagrams editor's engine (`cog`) | 800 | at its start (`diagrams_editor`) | an embedded web page; the editor keeps a recovery file |
 | The embedding model (`osyr-embed.service`) | 800 | its unit (already) | started again on demand |
 | The Debian box's programs (podman) | 700 | `podman create --oom-score-adj` (and the document converter's `podman run`); `podman exec` takes it from the box | the person's own choice of programs, above the essentials; a box made before this keeps its old value (0): `osyr box status` says so and that `osyr box upgrade` makes it again (never done silently) |
 | The vision model (`osyr-llama-vision`) | 600 | its unit (already) | loads again when asked |
-| The language model (`osyr-llama`), the speech recogniser | 500 | its unit; `talk.py` (already) | large (2-5 GB) and loads again when asked: ended after the web and the box, before anything of the session |
+| The language model (`osyr-llama`), the speech recogniser | 500 | its unit; `talk.py` (already) | large (2-5 GB) and loads again when asked: ended after the web and the box, before anything of the session. The model is loaded on demand (`osyr-llama-wake`, `StopWhenUnneeded`): ended for memory, it is started again (`Restart=on-failure`, at most 8 starts in 2 min) only while the wake program runs, that is while something uses it; the wake program itself (a small system service) keeps 0 |
 | Ordinary user services: the call service, sync, the document index, reminders and routines | 100 | `DefaultOOMScoreAdjust=100` in `/etc/systemd/user.conf.d/osyr-memorder.conf` | started again by their manager or the next timer |
 | What the person or the assistant runs: terminals (`osyr-term`) and their programs, the launcher's programs (`osyr-menu`), `osyr` commands, the assistant's command lines, the Falken applications | 100 | raised from the session's -100 at their start: `memorder.at_least(PROGRAMS)` in `osyr-term`, `osyr-menu`, `osyr` and the chat's command runner (`shell._child`); `falken.app.App.run` for an application's own process | one runaway program must not be outlived by the session alone: it is ended before the models and the session |
 | System services | 0 | systemd's default | |
@@ -253,7 +253,10 @@ gets there first, `OOMPolicy=kill` (the scope's `memory.oom.group`) ends the who
 under a living `cog`. Without the person's user manager (no private socket) the engine starts as before, without a
 scope, and if systemd-run refuses (it ends before the byte) or does not answer in 20 s, the tab is started again
 without one (a line in `browser-engine.err`). The
-browser's own sleeping of idle tabs, which acts earlier still, is a separate feature; this is the safety net.
+browser's own sleeping of idle tabs (docs/BROWSER-PLAN.md 14.12: the tab bar, when its own figures say memory is
+short, ends the engine of the tab longest out of sight that nothing keeps awake) acts earlier still; this is the
+safety net. A tab put to sleep has no processes left and is out of the list of open tabs, so the sync neither places
+it nor takes it for one ended by memory (no notice).
 
 **A tab ended this way is not lost.** `cog` ended by a signal never takes its file for the bar away, so the strip keeps
 the tab, not loaded, with its last address (`browser_strip.crashed`), as after any crash; the person selects it to load

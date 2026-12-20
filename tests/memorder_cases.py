@@ -348,6 +348,19 @@ def browser():
     check("another tab on show: it comes back to 800, the one before goes to 900",
           adj(ea["pid"]) == 800 and adj(ea["kid"]) == 800 and adj(eb["pid"]) == 900 and adj(eb["kid"]) == 900,
           [adj(x) for x in (ea["pid"], ea["kid"], eb["pid"], eb["kid"])])
+    # a tab not on show that cog says to keep awake (the sleeping tabs' "keep" words) stays at 800 with its children;
+    # without the word it goes back to 900
+    barf = os.path.join(RUN, "falken", "browser-bar", b)
+    with open(barf, "w") as fh:
+        fh.write(f"falken-browser-bar 1\npid {eb['pid']}\nview page\nkeep typed\naddress https://b.example/\n")
+    run_tabs("sync")
+    kept = (adj(eb["pid"]), adj(eb["kid"]))
+    with open(barf, "w") as fh:
+        fh.write(f"falken-browser-bar 1\npid {eb['pid']}\nview page\naddress https://b.example/\n")
+    run_tabs("sync")
+    check("a tab not on show with a keep word (typed) stays at 800; without it, 900",
+          kept == (800, 800) and adj(eb["pid"]) == 900 and adj(eb["kid"]) == 900,
+          (kept, adj(eb["pid"]), adj(eb["kid"])))
     # the kernel's OOM killer ends tab c's whole scope (SIGKILL: cog never takes its file away): the tab stays, not
     # loaded, one notice in fixed words with the site, a line in the bar's log
     NOTICES.clear()
