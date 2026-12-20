@@ -982,6 +982,10 @@ def sway_tabs():
               and time.monotonic() - t0 < 60, (a, b, ids))
         check("no layout command any more (no 'tabbed')", not any("tabbed" in x for x in lines_of(said)),
               lines_of(said))
+        st = json.load(open(tabs_file))
+        check("a window that did not come within the wait is still to be placed when it comes, for a while only",
+              all(0 < x.get("place_by", 0) - time.time() <= app.PLACE_LATE for x in st["tabs"]), st)
+        n_before = len(lines_of(said))
         sway([ids[0]], [], elsewhere=[ids[1]])
         n_said = len(lines_of(said))
         placed = app.place_new_tab(ids[1], pid_of(ids[1]))
@@ -990,6 +994,19 @@ def sway_tabs():
         check("a new tab's window is moved to workspace 2 by the application, found by its engine's pid; a window of "
               "another pid is not", placed and not stranger and new[:1] == [f"[con_id={100 + int(ids[1][1:])}] move "
                                                                             "container to workspace number 2"], new)
+        # 20 Dec 2026, the vm without KVM: the first engine's window came 30 s after the open and stayed where it
+        # opened. The watcher start_tab left (or the next command) places it when it comes, then waits no more
+        t_end = time.monotonic() + 15
+        while time.monotonic() < t_end and any("place_by" in x for x in json.load(open(tabs_file))["tabs"]):
+            time.sleep(0.2)
+        left = [x["id"] for x in json.load(open(tabs_file))["tabs"] if "place_by" in x]
+        moves = [x for x in lines_of(said)[n_before:] if "move container" in x]
+        n_said = len(lines_of(said))
+        r = osyr("browser", "tabs")
+        again = lines_of(said)[n_said:]
+        check("a window that came late is placed when it comes (moved to workspace 2), then waits no more: the next "
+              "command moves nothing", r.get("ok") and not left and not again and moves and set(moves) == {
+                  f"[con_id={100 + int(ids[1][1:])}] move container to workspace number 2"}, (moves, again, left))
         sway([ids[0]], [ids[1]])
         r = osyr("browser", "read")
         check("the person changed tab with the bar: read reads the tab on show, not the one in the scratchpad",

@@ -490,8 +490,11 @@ eight points; all are fixed here (marked "review").
   bar, which names its pid (patch 0005), and they also check that the process is alive, the person's, and the
   engine's program. Any other window with that id is not a tab: not drawn, never hidden or shown, never the current
   tab. sway has **no rule** for the browser's windows any more (it moved every window with that id to workspace 2):
-  the application moves its new engine's window, found by pid, to workspace 2 as soon as it is there (at most 10 s
-  from the start), with the person, and hides the tab before; a stranger window stays where it opened. A file of an
+  the application moves its new engine's window, found by pid, to workspace 2 as soon as it is there (waited for
+  10 s from the start, the list of tabs locked), with the person, and hides the tab before; a window that comes later
+  (the first engine of a cold, slow computer: 30 s after the open in the vm without KVM) is placed when it comes, by
+  a watcher start_tab leaves for it (detached; or the browser's next command), within 120 s of the start (on show if it is still the current tab, else in the
+  scratchpad); a stranger window stays where it opened. A file of an
   engine that ended (a crash) is taken away by the bar (every 5 s) and by the application before it starts a tab
   of that number.
 - **The bar.** `package/falken-tabbar`: a wlr-layer-shell surface (layer **bottom**, anchored top, exclusive zone,

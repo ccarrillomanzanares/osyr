@@ -506,6 +506,7 @@ def tabs_state():
         tabs = [t for t in st["tabs"] if isinstance(t, dict) and alive(t.get("pid"))]
         known = {t["id"] for t in tabs}
         st["tabs"] = tabs
+        place_late(st)
         win = sway_windows({t["id"]: t.get("pid") for t in tabs})
         # (only when the current tab's window is there: a tab just started has no window yet, and the focus sway
         # names then is the one it is about to take away)
@@ -593,6 +594,16 @@ def start_tab_locked(url):
         if (linked or waited >= ENGINE_WAIT) and (placed or waited >= WINDOW_WAIT):
             break
         time.sleep(0.1)
+    if not placed and not engine_gone(tab):
+        # (20 Dec 2026, the vm without KVM: the first engine of a cold computer drew its window 30 s after the open,
+        # and it stayed on the workspace it opened on. It is placed when it comes, within PLACE_LATE seconds of the
+        # start: by a watcher of its own, started here, or by the browser's next command, tabs_state)
+        st = load_tabs()
+        for t in st["tabs"]:
+            if isinstance(t, dict) and t.get("id") == tab:
+                t["place_by"] = time.time() + PLACE_LATE
+        save_tabs(st)
+        watch_placing()
     return tab
 
 
@@ -675,7 +686,8 @@ def settled(tab, before=None, wait=LOAD_WAIT):
 # person moved to another workspace is left where they put it.
 
 WORKSPACE = "2"
-WINDOW_WAIT = 10     # seconds a new tab's window has to come to be placed (from the engine's start)
+WINDOW_WAIT = 10     # seconds a new tab's window is waited for, the list of tabs locked (from the engine's start)
+PLACE_LATE = 120     # seconds a window that comes later than that is still placed (place_late)
 
 
 def sway_ready():
@@ -804,10 +816,12 @@ def window_of(tree, tab, pid):
     return None
 
 
-def place_new_tab(tab, pid):
+def place_new_tab(tab, pid, current=None):
     """A new tab's window, if it is there: moved to workspace 2 (from wherever it opened) and put on show, the person
     with it (as the browser always did), the tab before it to the scratchpad. Left alone when it is in the
-    scratchpad already (the person changed tab meanwhile). True once done (or nothing to do)."""
+    scratchpad already (the person changed tab meanwhile). With `current` another tab (a window that came late,
+    after a tab opened since): that one stays on show and this one goes to the scratchpad. True once done (or
+    nothing to do)."""
     tree = sway_get("get_tree")
     found = window_of(tree, tab, pid) if isinstance(tree, dict) else None
     if not found:
@@ -821,8 +835,54 @@ def place_new_tab(tab, pid):
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         except (OSError, subprocess.SubprocessError):
             return True
-    show_tab(tab, switch=True)
+    if current in (None, tab):
+        show_tab(tab, switch=True)
+    else:
+        show_tab(current, switch=False)
     return True
+
+
+def place_late(st):
+    """The tabs whose window came after start_tab stopped waiting for it (marked place_by): placed now, once, while
+    their time lasts (st is the list of tabs, changed here; the caller holds the lock and saves it). True when it
+    changed."""
+    waiting = [t for t in st["tabs"] if isinstance(t, dict) and "place_by" in t]
+    if not waiting:
+        return False
+    for t in waiting:
+        by = t.get("place_by")
+        if not isinstance(by, (int, float)) or isinstance(by, bool) or time.time() > by or not sway_ready() \
+                or not alive(t.get("pid")) or place_new_tab(t.get("id"), t.get("pid"), st.get("current")):
+            del t["place_by"]
+    return True
+
+
+def placing():
+    return any(isinstance(t, dict) and "place_by" in t for t in load_tabs()["tabs"])
+
+
+def place_waiting():
+    """The watcher of the tabs whose window came late (watch_placing): place_late every half second, under the lock,
+    until none waits (each has PLACE_LATE seconds; an engine that ended waits no more)."""
+    while placing():
+        with tabs_lock():
+            st = load_tabs()
+            if place_late(st):
+                save_tabs(st)
+        time.sleep(0.5)
+
+
+def watch_placing():
+    """Starts the watcher (detached: the command that opened the tab answers meanwhile); one at a time is enough
+    (each takes every tab that waits), a second one ends at once when there is nothing left."""
+    code = "import json,sys; sys.path[:0] = json.loads(sys.argv[1]); import browser_app; browser_app.place_waiting()"
+    try:
+        subprocess.Popen([sys.executable, "-I", "-B", "-c", code,
+                          json.dumps([os.path.dirname(os.path.abspath(__file__))] + [p for p in sys.path if p])],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, close_fds=True)
+    except OSError:
+        pass   # (the browser's next command places it: tabs_state)
 
 
 def bar_file(tab):
