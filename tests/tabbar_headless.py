@@ -621,6 +621,32 @@ time.sleep(0.5)
 R["without_bar_both_shown"] = shown()
 p = send("left")
 R["without_bar_keys"] = until(lambda: shown() == [T_ON] and "t4" in hidden(), 5) is not None
+# A new session (a reboot): no engine, the runtime folders empty, workspace 2 empty; the bar started fresh restores
+# the tabs not loaded, and a click on the pinned one loads it (20 Dec 2026, the vm: a click did nothing, a key did)
+import shutil
+for pid in app_pids().values():
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+FOOTS[4].kill()
+until(lambda: not shown() and not hidden(), 10)
+shutil.rmtree(RUN + "/falken/browser", ignore_errors=True)
+shutil.rmtree(BAR_DIR, ignore_errors=True)
+sw("workspace number 2")
+sup = subprocess.Popen(["falken-tabbar", *look], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+R["fresh_restored"] = until(lambda: bar_pid() and strip() and strip()[0].get("pin") and not any(
+    s.get("tab") for s in strip()) and (ws_y("2") or 0) > 26, 15) is not None
+time.sleep(1)
+shot("bar-fresh")
+click(14, ws_y("2") - 4, "button1")
+R["fresh_click_loads"] = until(lambda: (strip() or [{}])[0].get("tab") and shown() == [strip()[0]["tab"]], 30) \
+    is not None
+R["fresh_detail"] = (shown(), [(s["pin"], s.get("tab")) for s in strip()], ws_y("2"),
+                     open("/home/t/state/browser-bar.err").read()[-300:])
+sup.terminate()
+if bar_pid():
+    os.kill(bar_pid(), signal.SIGTERM)
 log = open("/home/t/state/browser-bar.err").read()
 R["log"] = log[-600:]
 R["log_has_no_titles"] = not any(w in log for w in ("Page", "bank", "a.example", "b.example", "pinned.example",
@@ -736,6 +762,8 @@ def session(out, work):
     check("a middle click closes a tab", r["middle_click_closes"])
     check("the bar is started again when it dies", r["bar_restarted"] and "started again" in r["log"], r["log"])
     check("without the bar the keys still change tab", r["without_bar_keys"], r["without_bar_both_shown"])
+    check("strip: a new session's fresh bar, with only tabs not loaded on an empty workspace 2: a click loads one",
+          r["fresh_restored"] and r["fresh_click_loads"], r["fresh_detail"])
     check("the bar's log names no page (titles and addresses stay out of it)", r["log_has_no_titles"], r["log"])
 
 
