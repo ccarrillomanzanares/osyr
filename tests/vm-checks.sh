@@ -1375,14 +1375,18 @@ cc osyr browser open https://127.0.0.1:8773/self --json >/dev/null 2>&1; sleep 6
 kill $CCS3 2>/dev/null
 cc osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
 # The vault locks: the tab that had the yes does not send it again without asking (the vault's window opens)
-cc osyr browser open https://127.0.0.1:8771/again --json >/dev/null 2>&1; sleep 2
+cc osyr browser open https://127.0.0.1:8771/again --json >/dev/null 2>&1
+# (a slow VM: the page must have come with the certificate before the vault is locked, or the reload tests nothing)
+i=0; while [ $i -lt 60 ] && ! grep -q '"path": "/again"' $CC/required.jsonl; do sleep 1; i=$((i+1)); done
+[ $i -lt 60 ] || fail bcc-lock-setup "the page with the yes did not come in 60 s; $(tail -c 200 $CC/required.jsonl)"
+sleep 2
 c1=$(grep -c '"cn": "VM TEST PERSON' $CC/required.jsonl)
 cc osyr passwords lock >/dev/null 2>&1; sleep 1
 (cc osyr browser reload --json >/dev/null 2>&1 &)
-i=0; while [ $i -lt 20 ] && ! timeout 10 swaymsg -t get_tree | grep -q '"app_id": "falken-passwords"'; do sleep 1; i=$((i+1)); done
+i=0; while [ $i -lt 60 ] && ! timeout 10 swaymsg -t get_tree | grep -q '"app_id": "falken-passwords"'; do sleep 1; i=$((i+1)); done
 asked_again=$i
 sleep 1; timeout 10 wtype -k Escape; sleep 4
-[ "$asked_again" -lt 20 ] && [ "$(grep -c '"cn": "VM TEST PERSON' $CC/required.jsonl)" = "$c1" ] \
+[ "$asked_again" -lt 60 ] && [ "$(grep -c '"cn": "VM TEST PERSON' $CC/required.jsonl)" = "$c1" ] \
     && pass bcc-lock-forgets-yes || fail bcc-lock-forgets-yes "window after ${asked_again}s; $(tail -c 300 $CC/required.jsonl)"
 cc osyr browser tabs --close 1 --json >/dev/null 2>&1; sleep 1
 # The real window of the vault: floating, it names the site; Esc sends nothing and the page that only allows a
