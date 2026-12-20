@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Pruebas, el arnés de QEMU y el benchmark
 short: Pruebas y benchmark
 summary: Cómo se comprueba OSYR: los conjuntos de pruebas nativos, las pruebas de la imagen en QEMU, el benchmark del asistente con familias de tareas y verificadores, y los datos hechos para el entrenamiento.
-commit: 84baa8c5
+commit: 5767212f
 ---
 
 ## Por qué existe esta pieza {#why}
