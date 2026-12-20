@@ -57,6 +57,25 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.68.0 — 2026-12-20</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>The browser has a tab bar of its own at the top of desktop 2: every tab shows its site, its icon (or a letter) and the page's title. A long site is cut from its start, so its end, the part that says whose site it is, always shows. Click a tab to show it, middle click to close it; Ctrl+Tab, Ctrl+PgUp and Ctrl+PgDn move between tabs and Alt+1 to Alt+9 go to a tab by its place. Super+Shift+O puts an address line under the tabs and takes it away.</li>
+<li>Tabs can be pinned (right click on the tab, or Super+Shift+P): a pinned tab stays first, as a small tile, and comes back at your next session. The tabs that were open come back too. None of them is loaded until you choose it, so they cost no memory before. A tab whose page crashes stays in the bar, not loaded. The list of your tabs, with their addresses, is kept in your data folder; pausing or clearing the history applies to it too, pinned tabs apart.</li>
+<li>The site icons are fetched apart from the browser, with no cookies, from the site you are already on (not through a proxy, not for plain <code>http://</code> sites), and opened in a closed-off process with no network.</li>
+<li>The assistant cannot pin tabs or change the list of tabs that come back: that list is yours.</li>
+<li>The window title of the browser is now "[site] page title".</li>
+<li>Video sites: the browser has the pieces some players asked for (VP9 and AAC parsers, Opus sound).</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>The browser could name one site in its title while showing a page of another (seen as "gmail.com | Log in to Contabo"): the title now takes the site of the page really on show.</li>
+<li>On computers with a real graphics card, going from one site to another and back could leave the old page on screen with the new address. A fault in the engine's display part, fixed.</li>
+<li>A system update was undone when the computer was turned off soon after its first start, before the new version had been kept. An orderly shutdown or restart no longer counts as a failure: the new version is tried again at the next start (three starts at most).</li>
+<li>Several browser commands at once no longer leave a window that is no tab, and the assistant acts on the tab you are looking at; a page that changed since it was read is not filled in or clicked by number.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.67.0 — 2026-12-20</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

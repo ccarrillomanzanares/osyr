@@ -3483,7 +3483,7 @@ docs/PASSWORDS-PLAN.md section 6, docs/SECURITY.md (browser title and prompt, po
 - **From main**: README status and versions, the M1 measurement tooling and its notes in TRAINING-LOG/PLAN and
   `web/results.html`.
 
-## After v0.67.0, not released (20 Dec 2026, branch `next-integration`)
+## v0.68.0 (20 Dec 2026)
 
 No version is decided yet. The work waits for a release; details in the plan documents named below.
 
