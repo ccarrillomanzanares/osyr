@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: d97264d4
+commit: d53b6165
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -136,10 +136,12 @@ modelo remoto recibe lo que responde el navegador solo tras el sí de la persona
 lo pregunta en el mismo tipo de ventana que la bóveda, con `daemon.ask_person` (`{"action": "send"}`): en el
 escritorio que se ve, no en el terminal del chat, que el navegador acaba de tapar. `show_send` de `prompt.py` nombra
 el sitio y el proveedor; una letra aleatoria es «sí, esta vez», otra «sí para este sitio hasta que la bóveda se
-bloquee», Esc es no. `wait_alone` acepta una tecla solo cuando se pulsa sola (`ALONE`, 0,6 s sin otra tecla), así que
-una frase escrita para el chat no responde nada; cerrada o sin respuesta (`PROMPT_WAIT`, 60 s) es no. `vault_id` es el
-proceso de la bóveda abierta (su pid y su hora de inicio mientras tiene el cierre de `vault.pid`): el chat guarda con
-él un «sí para este sitio», así que el sí acaba cuando la bóveda se bloquea y ese proceso termina.
+bloquee», Esc es no. `wait_alone` acepta una letra solo cuando la ventana tiene el foco (`sway_focused`, o el aviso de
+foco del terminal) y han pasado `ARM` (2 s) sin ninguna tecla, y solo pulsada sola (`ALONE`, 0,6 s): una frase escrita
+para el chat no responde nada y vuelve a empezar la espera. Cerrada o sin respuesta (`PROMPT_WAIT`, 60 s) es no
+responder, y eso no le dice nada al modelo. `marker_hold` mantiene `prompt.up` mientras haya alguna ventana de este tipo.
+`vault_id` es el proceso de la bóveda abierta (su pid y su hora de inicio mientras tiene el cierre de `vault.pid`): el
+chat guarda con él un «sí para este sitio», así que el sí acaba cuando la bóveda se bloquea y ese proceso termina.
 
 **Certificados personales.** Algunos sitios (sobre todo administraciones públicas) identifican a una persona con un certificado durante el saludo TLS en lugar de con una contraseña. La bóveda también los guarda, en una lista `certificates` junto a las contraseñas, en el mismo archivo cifrado, y el navegador pide uno solo a través de la ventana de la bóveda:
 

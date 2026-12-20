@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: d97264d4
+commit: d53b6165
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -136,10 +136,12 @@ cacher : un modèle distant ne reçoit donc ce que répond le navigateur qu'apr�
 (`{"action": "send"}`) : sur l'espace de travail affiché, pas dans le terminal du chat, que le navigateur vient de
 couvrir. `show_send` de `prompt.py` nomme le site et le fournisseur ; une lettre au hasard veut dire « oui, cette
 fois », une autre « oui pour ce site jusqu'au verrouillage du coffre », Échap veut dire non. `wait_alone` ne prend une
-touche que si elle est pressée seule (`ALONE`, 0,6 s sans autre touche) : une phrase tapée pour le chat ne répond rien ;
-fermée ou sans réponse (`PROMPT_WAIT`, 60 s), c'est non. `vault_id` est le processus du coffre ouvert (son pid et son
-heure de démarrage tant qu'il tient le verrou de `vault.pid`) : le chat garde avec lui un « oui pour ce site », qui
-prend donc fin quand le coffre se verrouille et que ce processus s'arrête.
+lettre qu'une fois que la fenêtre a le focus (`sway_focused`, ou le signal de focus du terminal) et que `ARM` (2 s) se
+sont écoulées sans aucune touche, et seulement pressée seule (`ALONE`, 0,6 s) : une phrase tapée pour le chat ne
+répond rien et fait recommencer l'attente. Fermée ou sans réponse (`PROMPT_WAIT`, 60 s), c'est une absence de réponse,
+qui ne dit rien au modèle. `marker_hold` garde `prompt.up` tant qu'une fenêtre de ce genre est ouverte. `vault_id` est
+le processus du coffre ouvert (son pid et son heure de démarrage tant qu'il tient le verrou de `vault.pid`) : le chat
+garde avec lui un « oui pour ce site », qui prend donc fin quand le coffre se verrouille et que ce processus s'arrête.
 
 **Certificats personnels.** Certains sites (surtout des administrations publiques) identifient une personne par un certificat pendant la poignée de main TLS, au lieu d'un mot de passe. Le coffre les garde aussi, dans une liste `certificates` à côté des mots de passe, dans le même fichier chiffré, et le navigateur n'en demande un que par la fenêtre du coffre :
 

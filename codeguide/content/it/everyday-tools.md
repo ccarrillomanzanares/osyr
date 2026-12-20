@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: d97264d4
+commit: d53b6165
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -136,11 +136,13 @@ quindi un modello remoto riceve ciò che risponde il browser solo dopo il sì de
 `sendask.py` lo chiede nello stesso tipo di finestra della cassaforte, con `daemon.ask_person` (`{"action": "send"}`):
 sullo spazio di lavoro visibile, non nel terminale della chat, che il browser ha appena coperto. `show_send` di
 `prompt.py` nomina il sito e il fornitore; una lettera a caso è «sì, questa volta», un'altra «sì per questo sito
-finché la cassaforte non si blocca», Esc è no. `wait_alone` accetta un tasto solo quando è premuto da solo (`ALONE`,
-0,6 s senza altri tasti), quindi una frase scritta per la chat non risponde nulla; chiusa o senza risposta
-(`PROMPT_WAIT`, 60 s) è no. `vault_id` è il processo della cassaforte aperta (il suo pid e l'ora di avvio finché tiene
-il blocco di `vault.pid`): la chat conserva con esso un «sì per questo sito», così il sì finisce quando la cassaforte
-si blocca e quel processo termina.
+finché la cassaforte non si blocca», Esc è no. `wait_alone` accetta una lettera solo quando la finestra ha il focus
+(`sway_focused`, o il segnale di focus del terminale) e sono passati `ARM` (2 s) senza alcun tasto, e solo premuta da
+sola (`ALONE`, 0,6 s): una frase scritta per la chat non risponde nulla e fa ricominciare l'attesa. Chiusa o senza
+risposta (`PROMPT_WAIT`, 60 s) è nessuna risposta, che al modello non dice nulla. `marker_hold` tiene `prompt.up`
+finché c'è una finestra di questo tipo. `vault_id` è il processo della cassaforte aperta (il suo pid e l'ora di avvio
+finché tiene il blocco di `vault.pid`): la chat conserva con esso un «sì per questo sito», così il sì finisce quando la
+cassaforte si blocca e quel processo termina.
 
 **Certificati personali.** Alcuni siti (soprattutto le pubbliche amministrazioni) identificano una persona con un certificato durante
 l'handshake TLS invece che con una password. Il vault conserva anche questi, in un elenco `certificates` accanto alle password nello

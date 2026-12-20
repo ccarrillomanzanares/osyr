@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: d97264d4
+commit: d53b6165
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -136,9 +136,11 @@ pot amagar, així que un model remot rep el que respon el navegador només despr
 ([[when-you-ask#wrong]]). `sendask.py` ho pregunta en el mateix tipus de finestra que la caixa forta, amb
 `daemon.ask_person` (`{"action": "send"}`): a l'escriptori que es veu, no al terminal del xat, que el navegador
 acaba de tapar. `show_send` de `prompt.py` diu el lloc i el proveïdor; una lletra a l'atzar és «sí, aquesta vegada»,
-una altra «sí per a aquest lloc fins que la caixa forta es bloquegi», Esc és no. `wait_alone` accepta una tecla només
-quan es prem sola (`ALONE`, 0,6 s sense cap altra tecla), així que una frase escrita per al xat no respon res; tancada
-o sense resposta (`PROMPT_WAIT`, 60 s) és no. `vault_id` és el procés de la caixa forta oberta (el seu pid i la seva
+una altra «sí per a aquest lloc fins que la caixa forta es bloquegi», Esc és no. `wait_alone` accepta una lletra només
+quan la finestra té el focus (`sway_focused`, o l'avís de focus del terminal) i han passat `ARM` (2 s) sense cap tecla,
+i només premuda sola (`ALONE`, 0,6 s): una frase escrita per al xat no respon res i torna a començar l'espera. Tancada
+o sense resposta (`PROMPT_WAIT`, 60 s) és no respondre, i això no diu res al model. `marker_hold` manté `prompt.up`
+mentre hi hagi alguna finestra d'aquest tipus. `vault_id` és el procés de la caixa forta oberta (el seu pid i la seva
 hora d'inici mentre té el bloqueig de `vault.pid`): el xat hi guarda un «sí per a aquest lloc», així que el sí acaba
 quan la caixa forta es bloqueja i aquest procés acaba.
 

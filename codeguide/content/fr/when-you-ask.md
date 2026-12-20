@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Ce qui se passe quand vous demandez à l'assistant de faire quelque chose
 summary: Une demande, du clavier au résultat : osyr-chat, le modèle, un appel d'outil, les garde-fous, la commande osyr et la réponse relue.
-commit: d97264d4
+commit: d53b6165
 ---
 
 Ce parcours suit une demande : vous tapez **« rends l'écran plus sombre, 30 pour cent »** dans la fenêtre de l'assistant. L'
@@ -113,7 +113,7 @@ Les lignes shell subissent plus de vérifications que cette liste n'en montre. U
 | Ce qui arrive | Où | Résultat pour vous |
 | --- | --- | --- |
 | Vous dites non | `ask` dans `osyr-chat` | `USER_DECLINED` ; on dit au modèle de ne plus demander dans ce tour |
-| Après un remplissage de mot de passe, vous ne laissez pas une réponse du navigateur aller à un modèle distant | `Agent.ask_send` et `Agent.not_sent` dans `core.py` ; la fenêtre de `passwords/sendask.py` | `NOT_SENT` : on dit au modèle si c'est fait (vérifié sur l'onglet affiché), jamais rien de la page |
+| Après un remplissage de mot de passe, vous ne laissez pas une réponse du navigateur aller à un modèle distant | `Agent.ask_send` et `Agent.not_sent` dans `core.py` ; la fenêtre de `passwords/sendask.py` | `NOT_SENT` : après un non, si c'est fait ; sans réponse, rien ; jamais rien de la page, et pas de nouvelle question dans cette demande |
 | Ctrl+C pendant que le modèle écrit | `interrupted` dans `Agent._turn` | la question est reprise, ou les étapes faites restent dans la conversation |
 | Le serveur ne dit rien trop longtemps | `ServerSilent` | une phrase fixe dans votre langue ; les étapes déjà faites restent |
 | La conversation est trop longue pour le modèle | `Agent.fit` | les tours plus anciens sont abandonnés ou raccourcis, avec une note grise |

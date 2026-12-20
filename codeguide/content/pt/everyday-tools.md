@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: d97264d4
+commit: d53b6165
 ---
 
 ## Porque existe esta peça {#why}
@@ -136,9 +136,11 @@ consegue esconder, por isso um modelo remoto recebe o que o navegador responde s
 ([[when-you-ask#wrong]]). O `sendask.py` pergunta-o no mesmo tipo de janela do cofre, com `daemon.ask_person`
 (`{"action": "send"}`): na área de trabalho que se vê, não no terminal do chat, que o navegador acabou de tapar. O
 `show_send` do `prompt.py` diz o site e o fornecedor; uma letra ao acaso é «sim, desta vez», outra «sim para este site
-até o cofre bloquear», Esc é não. O `wait_alone` só aceita uma tecla premida sozinha (`ALONE`, 0,6 s sem outra tecla),
-por isso uma frase escrita para o chat não responde nada; fechada ou sem resposta (`PROMPT_WAIT`, 60 s) é não. O
-`vault_id` é o processo do cofre aberto (o seu pid e a hora de início enquanto tem o bloqueio de `vault.pid`): o chat
+até o cofre bloquear», Esc é não. O `wait_alone` só aceita uma letra quando a janela tem o foco (`sway_focused`, ou o
+aviso de foco do terminal) e passaram `ARM` (2 s) sem nenhuma tecla, e só premida sozinha (`ALONE`, 0,6 s): uma frase
+escrita para o chat não responde nada e faz recomeçar a espera. Fechada ou sem resposta (`PROMPT_WAIT`, 60 s) é não
+responder, o que não diz nada ao modelo. O `marker_hold` mantém o `prompt.up` enquanto houver alguma janela deste tipo.
+O `vault_id` é o processo do cofre aberto (o seu pid e a hora de início enquanto tem o bloqueio de `vault.pid`): o chat
 guarda com ele um «sim para este site», por isso o sim acaba quando o cofre bloqueia e esse processo termina.
 
 **Certificados pessoais.** Alguns sites (sobretudo administrações públicas) identificam uma pessoa por um certificado durante o
