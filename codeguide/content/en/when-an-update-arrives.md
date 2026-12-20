@@ -9,8 +9,9 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: ce77f0c7
+commit: 3750019c
 ---
 
 This journey follows a new **system image** (not just new code) on an OSYR installed on a disk, from the day the
@@ -78,6 +79,14 @@ pieces are explained in [[updates]]; what happens if the power goes in the middl
     on a trial start reboots by itself after 10 seconds (`osyr update image fallback`). The old system's own confirm then marks the trial
     `unkept`, and at the desktop start `osyr update image notice` says "The new OSYR version was not kept", with how to
     try again (`osyr update image keep`).
+
+:::note
+A person who shuts the computer down in an orderly way while the new version is being checked does not lose the trial.
+As the system stops, **osyr-boot-rearm.service** runs `osyr update image rearm`, which arms `try` again if nothing had
+failed so far and fewer than three starts have been used; the next start is the new version again. A power cut or a
+crash does not run it, so those still end as step 16 says. See [[updates#trial]]. While the check runs, a desktop notice says so,
+and another says when the version is kept.
+:::
 
 :::why
 Everything before step 9 can fail without hurting: the running system is never written to. Everything after it

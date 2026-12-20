@@ -25,7 +25,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: 785503e6
+commit: 3750019c
 ---
 
 ## Why this piece exists {#why}
@@ -208,7 +208,9 @@ The self-test cannot check everything: whether a beep was heard, whether a USB s
 screen works. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} is a guided test for a real machine. It does by itself all it can and
 asks the person only what needs eyes or ears. The list is `TESTS`: `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (it runs the tests of `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` and `dictation`; a reminder is checked too.
+`battery`, `usb`, `lock` and `dictation`; a reminder is checked too. The `web` test also checks that the browser's
+windows are one on show on workspace 2 and the others in the scratchpad, and that a page that goes to another site, back and
+there again still shows each page (`web-cross-site`; [[falken-apps#tabbar]]).
 
 Each test calls `record` with `ok`, `warn`, `fail` or `skip`. A question is asked by `ask`, which returns "nobody
 there" under `--auto` or when there is no terminal, and then the test is skipped, never failed. At the end the

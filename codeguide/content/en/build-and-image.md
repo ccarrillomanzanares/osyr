@@ -23,7 +23,7 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: af5b0301
+commit: 3750019c
 ---
 
 ## Why this piece exists {#why}
@@ -193,23 +193,26 @@ caught a real image that was built wrong. Roughly in the order of the script:
 6. **systemd was built with ACL.** The check looks for ` +ACL ` in systemd's library and for the `uaccess` rule in
    `73-seat-late.rules`. Without them nobody has sound, camera or GPU. The build stops otherwise.
 7. **No stale copies** of any rebuilt package: it runs `scripts/per-package-stale.py` and stops if it fails.
-8. **Font folders are dated now**, so that the font cache of each person is read again after an update.
-9. **The version.** It reads the newest entry of `web/changelog.html` (for example `v0.60.0`). If the commit carries a
+8. **/home holds only `osyr`.** The target's `/home` may contain only the USB person's folder. Anything else is a
+   leftover (a test program once wrote a stray folder there and it went into an image), and the build stops naming it. The
+   check only looks; it deletes nothing (`tests/buildchecks_cases.py`).
+9. **Font folders are dated now**, so that the font cache of each person is read again after an update.
+10. **The version.** It reads the newest entry of `web/changelog.html` (for example `v0.60.0`). If the commit carries a
    `v*` tag that is a different number, the build stops: there is one source of truth. It writes the version,
    the commit, the date and whether the tree was clean (`DIRTY=`) into `/etc/osyr/build-info`, and puts
    OSYR's name and version into `os-release`. The code updater starts from that commit ([[updates]]).
-10. **The diagnostic token.** If `local/diag.token` exists (it is not in git) it is installed; if not, an empty file is
+11. **The diagnostic token.** If `local/diag.token` exists (it is not in git) it is installed; if not, an empty file is
     made and the script warns that reports cannot be uploaded.
-11. **Sound.** Links that start PipeWire (the sound server) with each person's session, and the old PulseAudio daemon
+12. **Sound.** Links that start PipeWire (the sound server) with each person's session, and the old PulseAudio daemon
     switched off.
-12. **Services and safety.** It enables the model service, the cleaning of linger files, `cron`, the network and
+13. **Services and safety.** It enables the model service, the cleaning of linger files, `cron`, the network and
     Bluetooth services; masks the printing socket (found open in a test); makes `/etc/resolv.conf` point at
     systemd-resolved; writes a firewall rule so that only Avahi may send mDNS; makes SSH keys-only and without root
    login, should it ever be turned on (it is off); and makes sure `sudo` reads `/etc/sudoers.d`.
-13. **GRUB.** It deletes Buildroot's generic `grub.cfg`, which confused the search for ours.
-14. **The kernel's options.** It copies the `CONFIG_` lines of the built kernel to `/usr/share/osyr/kernel.config`, so
+14. **GRUB.** It deletes Buildroot's generic `grub.cfg`, which confused the search for ours.
+15. **The kernel's options.** It copies the `CONFIG_` lines of the built kernel to `/usr/share/osyr/kernel.config`, so
     an update or rollback can refuse a system whose kernel cannot open the encrypted homes ([[updates]]).
-15. **GRUB for the internal disk.** With `grub-mkimage` it builds a second GRUB, for BIOS and for UEFI, that looks for
+16. **GRUB for the internal disk.** With `grub-mkimage` it builds a second GRUB, for BIOS and for UEFI, that looks for
     `/osyr/grub/grub.cfg` instead of the USB stick's `/boot/grub/grub.cfg`. They end up in `/usr/lib/osyr/boot`, and
     `osyr-install` copies them to the disk. With both a stick and an installed disk plugged in, each boots its own
     system. See [[boot-and-slots]] and [[install-and-first-start]].

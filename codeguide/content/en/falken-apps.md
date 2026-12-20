@@ -14,7 +14,11 @@ files:
   - package/drawio/
   - package/falken-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
-commit: af5b0301
+  - board/osyr/rootfs-overlay/usr/bin/falken-tabs
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
+  - package/falken-tabbar/
+  - board/osyr/patches/wpebackend-fdo/
+commit: 3750019c
 ---
 
 ## Why this piece exists {#why}
@@ -208,7 +212,7 @@ assistant reads and acts through a **web extension** that runs inside each page,
   executable file.
 - cog is patched (`package/falken-browser-ext/cog/`, applied in order from `external.mk`): `0001` lets the sandboxed
   page process read the link's folder; `0002` and `0003` give the window its title and address and make a page's
-  popups views of their own; `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
+  popups views of their own; `0005` writes the small file the tab bar reads and adds the tab keys ([[falken-apps#tabbar]]); `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
   certificate, WebKit emits `authenticate` in cog's own process (the page's process is not involved); the patch,
   through an emission hook that covers every view and popup, asks the helper the browser gives it (the password
   vault's, [[everyday-tools]]), one request at a time, and hands WebKit the certificate it answers, or none (the
@@ -227,8 +231,8 @@ normalised and reduced to letters, digits and plain punctuation (no brackets), t
 cannot imitate the site. The engine's `get_uri()` is the address asked for from the start of a load, so the patch
 keeps the address at each `WEBKIT_LOAD_COMMITTED` and takes an address change without a load only within the same
 origin (`osyr_address_after`); the title follows the page's title, the address and each step of a load. A view
-with no web address says "[no site]". Sway draws the title bar and the tab bar; only a page in
-DOM fullscreen hides them. Back, forward and reload are cog's own keys (Alt+Left, Alt+Right, F5). The patch adds Ctrl+L, which starts
+with no web address says "[no site]". The browser's own tab bar ([[falken-apps#tabbar]]) shows this title for every tab, and
+sway draws the title bar; only a page in DOM fullscreen hides them. Back, forward and reload are cog's own keys (Alt+Left, Alt+Right, F5). The patch adds Ctrl+L, which starts
 `osyr-web-prompt` with the window's id and that committed address in its environment: the prompt's label is the site
 ("(not secure)" after http), the whole address is the menu's first item on its standard input (never on a command
 line), and what is typed opens in that window's tab. The title code is compiled apart by
@@ -250,6 +254,68 @@ acts on the popup while it is up. The title, the keys, back, forward and reload 
 opened through cog's remote control closes the popups first. A view coming on show gets a plain buffer until it
 paints; a tab whose own page closes itself closes its popups and ends. `tests/browser_cases.py` reads the patch; the `browser-popup` vm check runs a popup
 that talks to its opener.
+
+## The browser's own tab bar {#tabbar}
+
+Sway's tabbed layout could only show window titles, and it could not tell a sign-in popup from a page. So the browser has
+a tab bar of its own. The design and the reasons are in `docs/BROWSER-PLAN.md`, section 14. It has four parts.
+
+**The windows.** Workspace 2 shows one browser window, the tab on show. The other tabs wait in sway's *scratchpad* (a
+hidden shelf for floating windows). `show_command` in
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_command}} builds the one sway command that puts a tab on show
+and hides the one before; the bar builds the same command from the same tree, and a test compares them. Sway has no
+rule for `falken-browser.*` windows any more, because any program can give its window that application id. A window
+counts as tab `t<N>` only when the process id that sway takes from the Wayland socket is the one of the engine the
+application started for that tab, and the application itself moves its engine's window to workspace 2.
+
+**The bar** ({{dir:package/falken-tabbar/}}, C, built by {{file:package/falken-tabbar/falken-tabbar.mk}}) is a Wayland *layer-shell* surface: a strip
+the compositor reserves at the top of the screen, on the bottom layer so the vault's window stays above it, with no
+keyboard focus. It is drawn with cairo and pango on the output of workspace 2, only while that workspace shows a
+browser tab. Row 1 has one tab per window, in the order they were opened: a coloured tile with the first letter of the
+site (or its icon), the site in bold and the page's title in italics. Words such as "Popup", "not secure" and
+"not loaded" are drawn by the bar on coloured labels; a page cannot draw them. Row 2 is optional and shows the address of the
+page on show. A left click shows a tab, the middle button closes it and the right button pins it. `sway.c` reads
+sway's tree, `strip.c` orders the tabs, `text.c` cuts and cleans every text. Its words come from two places: the window
+title (patch `0002`) and a small file the patched cog writes for the tab on show, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
+(patch `0005`: the engine's pid, whether the view is a page or a popup, and the address it has committed). The bar
+reads both as a stranger's bytes: printable ASCII only, size limits, a query cut to `?…`, and letters that look like a
+bracket or a bar removed (one list, `lookalike.h`, shared with the title code). It never opens or runs what it reads.
+`/usr/lib/osyr/osyr-tabbar` starts it from the sway config in the person's look and keeps it running; its errors go to
+`browser-bar.err` in Falken's state folder, which the problem report collects (`ERR_FILES` in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+
+**The keys.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` to `9`) works with or without
+the bar running. The sway config ([[desktop]]) binds Super+Left and Super+Right to it (with plain focus as the
+fallback), Super+Shift+O shows or hides row 2 and Super+Shift+P pins the tab on show. Inside the browser window,
+patch `0005` adds Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp, Ctrl+PgDn and Alt+1 to Alt+9 (the ninth is the last tab).
+
+**Pinned tabs, tabs not loaded, restore.** The person's tabs are kept in `strip.json` in the browser's data folder
+(`~/.local/share/falken/browser/`, hidden from the box and from the pages). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} reads and writes it
+as a stranger's file (size cap, a file of the wrong shape is set aside as `strip.json.damaged-N`, each slot checked on
+its own). The pinned tabs come first and keep the address they had when pinned. At the start of a session every slot
+comes back **not loaded**: the pinned ones, then at most `RESTORE_MAX` (30) others. A not-loaded tab has no process
+and uses no memory until the person clicks it or goes to it with the keys. The program for this is
+{{file:board/osyr/rootfs-overlay/usr/bin/falken-tabs}} (`list`, `pin`, `unpin`, `load`, `drop`, `sync`); it is the **person's alone**.
+It refuses to run with the assistant's marks (`USER_ONLY`), and the shell guard refuses any line that names
+`falken-tabs`, `falken-tabbar`, `browser_strip` or `browser_icon` ([[guards]]). The assistant's tab list, tools and
+answers are unchanged: it sees only the open tabs, and "the second tab" counts them in the order they were opened.
+The strip keeps a query (a restored page needs it) but never a fragment, keeps only the pinned tabs while the history
+is paused, and `history_clear` forgets the others.
+
+**Site icons.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} fetches `https://<site>/favicon.ico` for a site a tab
+committed, never the bar. A worker started by `falken-tabs sync` fetches with no cookie, to public addresses only (the
+name is resolved once and that address is used), with a size, time and redirect limit, and nothing at all while a
+proxy is set or the history is paused. The picture is decoded in `bubblewrap` with no network (ICO, PNG, GIF, JPEG or
+WebP only) into exactly 4096 bytes of 32x32 pixels, and cached in the data folder (at most 500, fetched again after a
+week). The bar draws only a file of exactly that size, and only when the origin it draws is the tab's.
+
+**A fix in the display.** {{dir:board/osyr/patches/wpebackend-fdo/}} holds a patch to WPEBackend-fdo, the library that gives the engine's
+web process its display, applied from `external.mk`. Without it, a web process used again after a cross-site
+navigation was cut from the display and the tab showed no new page.
+
+The tests: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (the image's sway,
+headless, with the bar), the C tests in {{dir:package/falken-tabbar/src/}} and the `[browser-bar]` and `[browser-tabs]`
+checks of the `vm` suite ([[tests-and-bench]]).
 
 ## The editor for diagrams {#drawio}
 

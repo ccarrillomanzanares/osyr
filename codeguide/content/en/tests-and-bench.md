@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: ac93a2cd
+commit: 3750019c
 ---
 
 ## Why this piece exists {#why}
@@ -60,7 +60,7 @@ whole run must pass.**
 
 Two more files belong to the model's side of the tests. `tests/toolcmds_cases.py` compares the commands in the `osyr` tool's text with the parser's ([[assistant]]). `bench/dead-kinds.json` lists the benchmark kinds whose failures were our fault (for example a command missing from that text), so their scores say nothing about a model until they are measured again; `bench/exam6_split.py` writes the split of exam 6.
 
-The browser has suites of its own. `tests/browser_cases.py` checks the address prompt with a stand-in menu, reads the cog patches as text, and compiles the title code of patch 0002 apart (`tests/data/cog_title_test.c`). `tests/clientcert_cases.py` covers the digital-certificate path (reading a `.p12`, the vault's checks, the helper), with certificates made by the test itself; `tests/clientcert_engine.py` runs it through the real, patched engine on the build machine.
+The browser has suites of its own. `tests/browser_cases.py` checks the address prompt with a stand-in menu, reads the cog patches as text, and compiles the title code of patch 0002 apart (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` and `tests/tabbar_headless.py` cover the tab bar's strip file, the site icons and the bar itself (the image's sway, headless); the C tests of the bar are in `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` runs the assistant's tools, the help and 31 `osyr browser` commands before and after the bar and demands the same bytes. `tests/clientcert_cases.py` covers the digital-certificate path (reading a `.p12`, the vault's checks, the helper), with certificates made by the test itself; `tests/clientcert_engine.py` runs it through the real, patched engine on the build machine.
 
 The shell guard has its own suites: `tests/shellguard_cases.py` (the reader and the backstop, with the account and wrapper lists kept whole against the image's files) and `tests/security_cases.py`, which opens a pty of its own to check that the kernel's fence really refuses every way to the chat's terminal and that an administrator line's leftovers are ended.
 
@@ -187,7 +187,7 @@ by language, and `--gate` exits with 3 when a language is worse for certain: the
 Conversations are saved compressed ({{file:bench/runfiles.py}} reads both the old and new spelling;
 {{file:scripts/bench-gzip-runs.py}} compresses old folders and checks each copy before it deletes the original).
 
-After the hands-on trial of 18-19 December, 21 families for new kinds of task were added (design and reasons in `docs/USE-TRIAL-FAMILIES.md`), and `bench/verify.py` gained two checks: `document NAME last WORDS` (the last paragraph or heading with text has the words) and `sheet NAME total V from cells` (the total is a formula over cells, not typed); a number of digits alone matches with spaces, dots and dashes between the digits left out.
+After the hands-on trial of 18-19 December, 21 families for new kinds of task were added (design and reasons in `docs/USE-TRIAL-FAMILIES.md`), and two more families came on 20 December: `browser-misheard-claude` and `browser-misheard-youtube` (a site's name heard as a near-homophone; open the intended site or ask), in Spanish and English. `bench/verify.py` gained two checks: `document NAME last WORDS` (the last paragraph or heading with text has the words) and `sheet NAME total V from cells` (the total is a formula over cells, not typed); a number of digits alone matches with spaces, dots and dashes between the digits left out.
 
 ### Proving the benchmark itself {#proof}
 

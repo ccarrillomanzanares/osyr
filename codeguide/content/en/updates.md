@@ -23,8 +23,9 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update]
-commit: 57841a50
+commit: 3750019c
 ---
 
 ## Why this piece exists {#why}
@@ -61,7 +62,7 @@ root; in the assistant's chat the person types `/update`.
 | `osyr update undo` | undoes the last update: a code update if there is a backup of one, otherwise the image one (`update_undo`) |
 | `osyr update code check\|apply\|rollback\|notify` | the code update, by steps |
 | `osyr update image check\|apply\|rollback\|status\|keep` | the image update, by steps; `keep` keeps a new version that was not kept at its first start |
-| `osyr update image confirm\|notice\|fallback\|accounts` | not for people: run by systemd units and the desktop (below) |
+| `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | not for people: run by systemd units and the desktop (below) |
 
 `apply` and `rollback` ask first: "y/N" in a terminal. Called with `--json` (as the assistant does) they answer
 `CONFIRM_REQUIRED` with a short token, and the command is run again with `--confirm TOKEN`. The token is a hash of what
@@ -225,12 +226,25 @@ anything goes wrong, the next start is the old one, without anyone doing anythin
 start of an installed system. On a trial start it writes `slot=<this one>` into [[glossary#grubenv|grubenv]], but only after `healthy` says
 so: someone has logged in on [[glossary#tty1|tty1]], sway answers on its socket and the model service has not failed, both for 45 seconds
 in a row (`STABLE`), within 300 seconds (`HEALTH_WAIT`) of the login. Until the login it waits as long as it takes,
-because a disk without encryption asks for the password at tty1. Reaching the multi-user target is not enough: with a
+because a disk without encryption asks for the password at tty1; a logout during the check makes it wait for a login again. Reaching the multi-user target is not enough: with a
 broken graphics stack it is reached anyway, at a text console. If the new system is not healthy, confirm records
 `unkept` with the reason, tells an administrator on screen and leaves grubenv as it is: the next restart goes back.
 
+**An orderly stop during the check.** A person may shut the computer down while the new version is still being checked,
+and that is not a failed check. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} does nothing when it starts, but its `ExecStop`
+runs `osyr update image rearm` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#image_rearm}}) as the shutdown stops it. The unit is ordered to stop before
+`osyr-boot-ok` and the model service. Under the lock, `rearm` writes `try` again (grubenv first, then the record as `pending`)
+only if all of this holds: the record is this system's, still `waiting` and without a problem; a shutdown job is queued
+(`shutting_down`: a restart through `kexec` never reads `try`, so it is not one); confirm has left no failing mark
+(`FAILING`, `/run/osyr-image-failing`, written while the desktop or the model fails after `FAIL_GRACE` seconds) and the model works; and the record counts
+fewer than `MAX_STARTS` (3) starts (confirm adds one to `starts` at each start). So a new version costs at most three
+starts. A hang, a crash or a power cut never runs the unit: `try` was cleared by GRUB, and the previous version starts as before.
+A failed check, a keep and a rollback win over a re-arm: confirm takes `try` away again (`_disarm`) when the check fails, and
+a confirm of a trial that already failed never starts a new one. While the check runs the person gets a notice
+(`CHECKING`, once for each start), and another when the version is kept (`KEPT`).
+
 **The record.** `/home/.osyr-image-trial` (`TRIAL`) is a small JSON file both slots see. It names the slot on trial,
-its image commit and a state: `pending` (armed), `waiting` (the trial start waits for the login) or `unkept` (with the
+its image commit, the number of `starts` and a state: `pending` (armed), `waiting` (the trial start waits for the login) or `unkept` (with the
 reason). Each record has a random id, and confirm writes only while the record is still its own (`still`). When the old
 system comes back after a failed trial, its confirm marks the record `unkept` (`NO_START` or `LATE`), and at the desktop
 start `osyr update image notice` shows a notice until it is closed (`image_notice`).

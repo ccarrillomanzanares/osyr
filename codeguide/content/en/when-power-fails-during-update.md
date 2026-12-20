@@ -8,8 +8,9 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slots.py
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: ce77f0c7
+commit: 3750019c
 ---
 
 A laptop's battery can run out, or someone can pull the plug, at any second of an image update. This journey walks
@@ -81,7 +82,9 @@ what the next start does. The names in bold are the programs that act. The piece
 9. **The trial: waiting for the login and the desktop.** `image_confirm` writes the record `waiting`.
    *Power cut before the login, or before the desktop has been up for 45 seconds:* the next start is the old system
    (`grubenv` still says `slot=<old>`), and its confirm marks the record `unkept` with "the computer was restarted before
-   the new version could be checked" (`LATE`).
+   the new version could be checked" (`LATE`; after several starts, "restarted N times"). *An orderly shutdown here* is different:
+   **osyr-boot-rearm.service** runs `osyr update image rearm` while the system stops and arms `try` again (at most 3 starts in all),
+   unless the check was already failing, so the next start is the new version again ([[updates#trial]]). A power cut never runs it.
 10. **Keeping it.** When the new system is healthy, confirm writes `slot=<new>` into `grubenv` (in place, with `fsync`),
     then `SLOT=` in `/etc/osyr/install.conf`, then removes the record. *Cut after the `grubenv` write:* the new system
     is the good one. If the record is left behind, `settled_trial` sees that `grubenv` already starts this system and
