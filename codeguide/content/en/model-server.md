@@ -26,7 +26,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/advise.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-gpu-probe
 commands: [ai local, ai gpu, ai advise]
-commit: e0592d94
+commit: 37b7598d
 ---
 
 ## Why this piece exists {#why}
