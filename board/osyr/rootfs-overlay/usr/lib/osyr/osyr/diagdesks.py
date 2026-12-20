@@ -20,9 +20,10 @@ import subprocess
 import sys
 import time
 
+from . import yesno
+
 MAX_ONE = 4 * 1024 * 1024
 MAX_ALL = 12 * 1024 * 1024
-YES = {"y", "yes", "s", "si", "sí", "sì", "o", "oui", "j", "ja", "sim"}
 SKIP_WORKSPACE = "__i3_scratch"
 
 
@@ -139,11 +140,12 @@ def filled():
 
 
 def ask(text):
+    """The person's answer to a [y/N] question, as typed ("" at the end of input: the default, no)."""
     try:
         print(text, end="", flush=True)
-        return input().strip().lower() in YES
+        return input()
     except EOFError:
-        return False
+        return ""
 
 
 def main(argv):
@@ -202,8 +204,8 @@ def main(argv):
             if filled():
                 print("OSYR diag: a password was filled in this session: check that no password or private data is "
                       "on view before saying yes.")
-            if not ask(f"OSYR diag: desktop {i} of {len(desks)} ({count} window(s)) is on show. Take a screenshot of "
-                       "it? It goes in the report (it may show private things). [y/N] "):
+            if not yesno.yes(ask(f"OSYR diag: desktop {i} of {len(desks)} ({count} window(s)) is on show. Take a screenshot of "
+                       "it? It goes in the report (it may show private things). [y/N] ")):
                 continue
             hide()
             pause(1)

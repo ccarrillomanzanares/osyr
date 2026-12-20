@@ -32,6 +32,11 @@ import sys
 import threading
 import time
 
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-llama-wake")
+
 UPSTREAM = "/run/osyr-llama/llama.sock"
 MAX_CONNECTIONS = 64
 MAX_PER_UID = 8        # holds one account may keep (the guard's own, one per request, is exempt)
