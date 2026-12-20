@@ -773,8 +773,10 @@ in `osyr app list`, or ask the assistant "open the other browser".
   it is used; it opens by itself when it is ready. From then on OSYR looks every day for a new version and installs
   it by itself, outside the system's own updates; one copy serves every person of this computer, and nobody's
   programs can change it.
-- **When an update fails**, or nothing could be checked for more than two weeks, you get a notice when you log in
-  and when you open it, and `osyr sys status` says so: an old browser lacks security fixes. `osyr update
+- **When an update fails**, or nothing could be checked for more than two weeks, or the version you have was
+  published more than eight weeks ago (newer ones should exist by then, so the checks may not be reaching its maker
+  honestly: try from another network), you get a notice when you log in and when you open it, and `osyr sys status`
+  says so: an old browser lacks security fixes. `osyr update
   other-browser status` shows its version and its last check; `osyr update other-browser now` looks now.
 - **It is yours alone.** You use it with the mouse and the keyboard: its own tabs, address bar, history and
   downloads (into `~/Downloads`). The assistant does not read it, fill it or press anything in it: it can only open

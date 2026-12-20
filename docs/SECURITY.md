@@ -2146,7 +2146,9 @@ socket). Its exposure under `systemd-analyze security` is 1.4. A compromised ins
 1. HTTPS to `product-details.mozilla.org` (the version number) and `archive.mozilla.org` (the files) only, the
    system's certificate authorities, a redirect to any other host refused; each answer capped in size.
 2. The release's `SHA512SUMS` must carry one good OpenPGP signature, `SHA512SUMS.asc`, checked by the image's
-   `gpg` in a fresh keyring, by a key whose **primary key is pinned**: `14F26682D0916CDD81E37B6D61B7B526D98F0353`
+   `gpg` (GnuPG 2.5) in a fresh home with the classic keyring (an empty `common.conf` there, so gpg never turns to
+   `keyboxd`, a daemon the unit does not start; `--no-options`, no key ever fetched from the network,
+   `--trust-model always` because trust is decided by the pin alone), by a key whose **primary key is pinned**: `14F26682D0916CDD81E37B6D61B7B526D98F0353`
    ("Mozilla Software Releases", in the code, `PINNED`). The image carries Mozilla's `KEY` file
    (`/usr/share/osyr/firefox/mozilla-release-key.asc`), which must hold that key and no other; the release folder's
    own `KEY` file is imported on top of it each time, so a new signing subkey that the pinned key certifies is
@@ -2156,7 +2158,7 @@ socket). Its exposure under `systemd-analyze security` is 1.4. A compromised ins
    (`linux-x86_64/<lang>/firefox-<version>.tar.xz`), before anything of it is unpacked.
 4. The version must not be older than the one installed (no downgrade) nor than the image's floor
    (`/usr/share/osyr/firefox/min-version`, the ESR current at the build), so a first install cannot be served an
-   old signed release.
+   old signed release. A missing or unreadable floor stops the run (`FLOOR_MISSING`); it never counts as none.
 5. OSYR's own code unpacks it (never `tar`): regular files and folders only, every name under `firefox/`, made of
    plain characters, no `..`, no absolute path, no link, hard link, device or fifo, no setuid or setgid bit, no name
    twice, sizes capped, into a fresh folder of its own; then `application.ini` must name the same version and the
@@ -2183,7 +2185,26 @@ releases between the two-week ones). Every run writes `state.json` there (versio
 personal). A failure (any step above, no network, no room) or no good check for 16 days (more than one two-week
 release may be missed) is told to the person: a notice at login (`osyr update other-browser notice` from the sway
 config), a notice each time it is opened, a line in `osyr sys status`, and the state and the installer's journal in
-the problem report (`osyr-diag`, `other-browser.txt`). A failed update never removes the version that runs.
+the problem report (`osyr-diag`, `other-browser.txt`, and the launcher's own log of codes). A failed update never
+removes the version that runs. `state.json` belongs to the installer's account, but every value is checked when it
+is read (times are whole numbers, versions are versions); a garbled value is dropped, never trusted.
+
+**A frozen version.** Whoever can answer for `product-details.mozilla.org` (a broken TLS path, a hostile network
+with a certificate the system trusts) cannot make OSYR install anything unsigned, but can keep saying "the installed
+version is the latest": every check then succeeds. So the age of what runs is judged by Mozilla's own signature,
+whose time the installer keeps for each version it installs: when the installed release was signed more than
+**56 days** ago, the browser is "late" whatever the checks say, and the person reads when it was published, that
+newer versions should exist, that the network may not be reaching the maker honestly or that the series ended, and
+to try from another network (`osyr update other-browser now`). The number: from Mozilla's own release dates, ESR 153's
+releases came every 14 days from August to December 2026 (153.1 to 153.9, with one extra release a week between
+two of them; from 153.0 to 153.1 it took 28 days), so
+at 56 days three newer releases should already be out, with room for one 28-day gap; an honest pause that long would
+be news worth telling. A version held by an administrator ages the same way. If the time is lost (a garbled
+`state.json`) the browser is late until the next check verifies the release's signature again, which gives the
+time back without downloading the program. A wrong clock: one set in the past hides the age by as much as it is
+wrong, exactly as it already delays the 16-day "no good check" notice (an age below zero is not taken as late);
+one set in the future makes both appear early, which is the safe side. A clock wrong by weeks also breaks HTTPS,
+so the checks fail and the person is told that way.
 
 **Its own settings** (`/etc/firefox/policies/policies.json`, in the read-only image; on Linux that copy wins, and
 the installer copies it into the engine's `distribution` folder too). Off: its own updater (`DisableAppUpdate`:

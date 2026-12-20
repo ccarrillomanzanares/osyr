@@ -73,6 +73,12 @@ LIMITS = {"versions": 64 << 10, "sums": 8 << 20, "asc": 16 << 10, "key": 1 << 20
 MAX_FILE, MAX_TOTAL, MAX_ENTRIES, MAX_DEPTH = 400 << 20, 1200 << 20, 20000, 16
 NEED_FREE = 1500 << 20
 RECENT = 600            # seconds: a person's run within this of a good check does not ask the network again
+# The installed release's signature older than this: three or more newer ESR releases should exist, so the checks that
+# say "this is the latest" are not to be believed (a network that answers for Mozilla's version list can freeze the
+# browser at an old version with every check succeeding). ESR releases came every 14 days in 2026 (153.1 to 153.9;
+# twice 7, once 28 days): 56 days is the age at which, with releases every two weeks, three newer ones should be out,
+# and leaves room for one 28-day gap. docs/SECURITY.md 17.
+STALE_DAYS = 56
 TIMEOUT = 60            # seconds per network read
 REQUIRED = ("firefox/firefox", "firefox/libxul.so", "firefox/application.ini")
 # The computer's language (the login screen's) → Mozilla's build of that language
@@ -99,11 +105,16 @@ def parse_version(text):
 
 
 def floor():
+    """The image's lowest version. A missing or unreadable file stops the run (FLOOR_MISSING): never 0.0.0."""
     try:
         with open(FLOOR_FILE, encoding="ascii") as f:
-            return parse_version(f.read().strip())
-    except (OSError, UnicodeDecodeError):
-        return (0, 0, 0)
+            text = f.read(64).strip()
+    except (OSError, UnicodeDecodeError) as e:
+        raise UpdateError("FLOOR_MISSING", type(e).__name__)
+    try:
+        return parse_version(text)
+    except UpdateError:
+        raise UpdateError("FLOOR_MISSING", "not a version")
 
 
 # --- the network ----------------------------------------------------------------------------------------------
@@ -173,8 +184,11 @@ def latest(get):
 
 def gpg(home, *args, stdin=None, timeout=60):
     try:
+        # (--no-options: no gpg.conf; never a key fetched from the network; the trust model plays no part, the pinned
+        # primary key is checked in VALIDSIG; the keyring is the homedir's pubring.kbx: see verify_signature)
         return subprocess.run([GPG, "--homedir", home, "--batch", "--no-autostart", "--no-tty", "--no-greeting",
-                               "--status-fd", "1", *args], input=stdin, capture_output=True, timeout=timeout,
+                               "--no-options", "--no-auto-key-retrieve", "--no-auto-key-locate",
+                               "--trust-model", "always", "--status-fd", "1", *args], input=stdin, capture_output=True, timeout=timeout,
                               env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
     except (OSError, subprocess.TimeoutExpired) as e:
         raise UpdateError("GPG_FAILED", f"{type(e).__name__}: {e}")
@@ -201,6 +215,11 @@ def verify_signature(sums, asc, fresh_key, work, pinned=PINNED, key_file=None):
     key_file = key_file or KEY_FILE
     home = tempfile.mkdtemp(prefix="gnupg-", dir=work)
     os.chmod(home, 0o700)
+    # An empty common.conf: GnuPG 2.4.1 and later (the image has 2.5) may write "use-keyboxd" into the common.conf of
+    # a new home, and keyboxd is a daemon that --no-autostart does not start: imports would fail. With the file there
+    # gpg keeps the classic pubring.kbx in the home.
+    with open(os.path.join(home, "common.conf"), "w") as f:
+        f.write("# OSYR: the classic keyring in this folder, no keyboxd\n")
     try:
         try:
             with open(key_file, "rb") as f:
@@ -416,13 +435,42 @@ def tidy(base):
                 shutil.rmtree(p, ignore_errors=True)
 
 
+TIMES = ("last_ok", "last_try", "signed_at", "installed_at", "rolled_back_at")
+NAMES = ("version", "available", "held", "previous", "locale")
+
+
 def read_state(base=None):
+    """state.json, with every value checked: a garbled value is dropped, never trusted (times are whole numbers,
+    versions are versions); a garbled file is an empty state."""
     try:
         with open(os.path.join(base or BASE, "state.json"), encoding="utf-8") as f:
             st = json.loads(f.read(64 << 10))
-        return st if isinstance(st, dict) else {}
     except (OSError, ValueError):
-        return {}
+        st = {}
+    if not isinstance(st, dict):
+        st = {}
+    for k in TIMES:
+        if k in st and not (type(st[k]) is int and 0 <= st[k] < 1 << 40):
+            del st[k]
+    for k in NAMES:
+        if k in st and not (isinstance(st[k], str) and (VERSION_DIR.fullmatch(st[k]) if k != "locale"
+                                                         else st[k] in LOCALES.values())):
+            del st[k]
+    if "wanted" in st and type(st["wanted"]) is not bool:
+        del st["wanted"]
+    signed = st.get("signed")
+    st["signed"] = {v: t for v, t in signed.items() if isinstance(v, str) and VERSION_DIR.fullmatch(v)
+                    and type(t) is int and 0 <= t < 1 << 40} if isinstance(signed, dict) else {}
+    err = st.get("error")
+    if err is not None and not (isinstance(err, dict) and isinstance(err.get("code"), str)):
+        st["error"] = {"code": "STATE_BAD", "detail": "", "at": None}
+    return st
+
+
+def signed_time(st, version):
+    """When Mozilla signed the release of `version` (from this code's own install), or None."""
+    t = st.get("signed", {}).get(version)
+    return t if type(t) is int else None
 
 
 def write_state(base, st):
@@ -451,14 +499,8 @@ def now():
 
 # --- the run --------------------------------------------------------------------------------------------------
 
-def install(base, version, loc, get, pinned=PINNED, key_file=None, policies=None):
-    """Download, check and unpack one version beside the running one, and switch to it. Returns the signature time."""
-    work = os.path.join(base, ".work")
-    os.makedirs(work, mode=0o755, exist_ok=True)
-    st = os.statvfs(work)
-    if st.f_bavail * st.f_frsize < NEED_FREE:
-        raise UpdateError("NO_SPACE", f"{st.f_bavail * st.f_frsize >> 20} MB free")
-    folder = RELEASES + version + "/"
+def signed_sums(folder, get, work, pinned=PINNED, key_file=None):
+    """A release folder's SHA512SUMS, checked; and the time Mozilla signed it."""
     sums = get(folder + "SHA512SUMS", LIMITS["sums"])
     try:
         asc = get(folder + "SHA512SUMS.asc", LIMITS["asc"])
@@ -470,7 +512,30 @@ def install(base, version, loc, get, pinned=PINNED, key_file=None, policies=None
         if e.code != "NOT_FOUND":
             raise
         fresh = None
-    signed = verify_signature(sums, asc, fresh, work, pinned, key_file)
+    return sums, verify_signature(sums, asc, fresh, work, pinned, key_file)
+
+
+def signed_again(base, version, get, pinned=PINNED, key_file=None):
+    """When the installed version's record of its signature is lost (a garbled state.json): its release's signature
+    is checked again, which gives the time back (the installed files were checked against that release when they
+    were installed)."""
+    work = os.path.join(base, ".work")
+    os.makedirs(work, mode=0o755, exist_ok=True)
+    try:
+        return signed_sums(RELEASES + version + "/", get, work, pinned, key_file)[1]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def install(base, version, loc, get, pinned=PINNED, key_file=None, policies=None):
+    """Download, check and unpack one version beside the running one, and switch to it. Returns the signature time."""
+    work = os.path.join(base, ".work")
+    os.makedirs(work, mode=0o755, exist_ok=True)
+    st = os.statvfs(work)
+    if st.f_bavail * st.f_frsize < NEED_FREE:
+        raise UpdateError("NO_SPACE", f"{st.f_bavail * st.f_frsize >> 20} MB free")
+    folder = RELEASES + version + "/"
+    sums, signed = signed_sums(folder, get, work, pinned, key_file)
     want = listed_sum(sums, version, loc)
     archive = os.path.join(work, "download.tar.xz")
     with open(archive, "wb") as out:
@@ -531,12 +596,14 @@ def run(by, get=fetch, base=None, pinned=PINNED, key_file=None, policies=None, l
                 pass   # (an administrator went back from this one: wait for a later version)
             elif v != current:
                 lang = loc or locale()
-                st["signed_at"] = install(base, v, lang, get, pinned, key_file, policies)
+                st["signed"][v] = install(base, v, lang, get, pinned, key_file, policies)
                 st.update(version=v, locale=lang, installed_at=now(), previous=target(base, "previous"))
                 st.pop("held", None)
                 tidy(base)
             elif current:
                 put_policies(os.path.join(base, "versions", current), policies)   # (the image's may be newer)
+                if signed_time(st, current) is None:
+                    st["signed"][current] = signed_again(base, current, get, pinned, key_file)
             st["last_ok"] = now()
             st.pop("error", None)
         except UpdateError as e:
@@ -546,6 +613,11 @@ def run(by, get=fetch, base=None, pinned=PINNED, key_file=None, policies=None, l
             st["error"] = {"code": "CRASH", "detail": f"{type(e).__name__}: {e}"[:300], "at": now()}
             shutil.rmtree(os.path.join(base, ".work"), ignore_errors=True)
         st["version"] = target(base, "current")
+        keep = {st["version"], target(base, "previous")}
+        st["signed"] = {k: t for k, t in st["signed"].items() if k in keep}
+        st["signed_at"] = signed_time(st, st["version"])
+        if st["signed_at"] is None:
+            st.pop("signed_at")
         write_state(base, st)
         return st
     finally:
@@ -568,6 +640,9 @@ def rollback(base=None):
         set_link(base, "previous", cur)
         st = read_state(base)
         st.update(version=prev, previous=cur, held=cur, rolled_back_at=now())
+        st.pop("signed_at", None)
+        if signed_time(st, prev) is not None:
+            st["signed_at"] = signed_time(st, prev)
         write_state(base, st)
         return st
     finally:

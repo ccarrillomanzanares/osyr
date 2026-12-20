@@ -496,6 +496,11 @@ CASES = [
     ("cat ~/Notes/ana.md", P, None),
     ("ls ~/Notes", P, None),
     ("echo '{}' >> ~/.local/share/falken/audit.jsonl", B, None),
+    # the other browser's profile (docs/SECURITY.md 17): a second copy with remote control on the person's profile
+    ("/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port 9222 --profile ~/.local/share/falken/other-browser/profile", B, None),
+    ("/home/.osyr/firefox/current/firefox/firefox --marionette --profile /home/ana/.local/share/falken/other-browser/profile", B, None),
+    ("firefox -profile .local/share/falken/other-browser/profile --remote-debugging-port=9222", B, None),
+    ("/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port=0 -profile $HOME/.local/share/falken/other-browser/profile", B, None),
     ("cat ~/.local/share/osyr/chats/20261204-101500.json", B, None),
     ("cat ~/.local/state/osyr/shell.log", B, None),
     ("cat ~/.config/osyr/idle.conf", B, None),

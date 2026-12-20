@@ -122,8 +122,18 @@ def condition(st, version):
             and 0 <= time.time() - st["last_try"] < INSTALL_WAIT
         out["state"] = "failed" if err else "installing" if busy else "not-installed"
         return out
-    late = not isinstance(st.get("last_ok"), int) or time.time() - st["last_ok"] > LATE_DAYS * 86400
-    out["state"] = "failed" if err else "late" if late else "held" if st.get("held") else "ok"
+    # Late: no good check for LATE_DAYS; or the release that runs was signed more than STALE_DAYS ago, so checks that
+    # keep saying "nothing newer" are not believed (fu.STALE_DAYS); or when it was signed is not known. A clock set
+    # in the past hides both by as much as it is wrong, no more (an age below 0 is not late: the clock is behind).
+    t = time.time()
+    signed = fu.signed_time(st, version)
+    out["signed"] = signed
+    unchecked = not isinstance(st.get("last_ok"), int) or t - st["last_ok"] > LATE_DAYS * 86400
+    why = "unchecked" if unchecked else "unknown-age" if signed is None \
+        else "old-release" if t - signed > fu.STALE_DAYS * 86400 else None
+    out["state"] = "failed" if err else "late" if why else "held" if st.get("held") else "ok"
+    if out["state"] == "late":
+        out["why"] = why
     if st.get("held"):
         out["held"] = st["held"]
     return out
@@ -145,6 +155,14 @@ def words(c):
     if s == "failed":
         return (f"{NAME} could not be updated ({c['error']['code']}, last good check {day(c.get('checked'))}). "
                 f"It still runs version {c['version']}, which may lack security fixes. Try: osyr update other-browser now")
+    if s == "late" and c.get("why") == "old-release":
+        return (f"{NAME} runs version {c['version']}, published on {day(c.get('signed'))}. Newer versions with "
+                "security fixes should exist by now, yet every check finds none: this network may not be reaching "
+                "the maker's site honestly, or the maker stopped this series. Use it only for sites you trust; "
+                "on another network run: osyr update other-browser now")
+    if s == "late" and c.get("why") == "unknown-age":
+        return (f"{NAME} runs version {c['version']}, but its publication date is not known (its record was lost). "
+                "Run: osyr update other-browser now")
     if s == "late":
         return (f"{NAME} has not been checked for updates since {day(c.get('checked'))}: version {c['version']} may "
                 "lack security fixes. Connect to the Internet, or run: osyr update other-browser now")

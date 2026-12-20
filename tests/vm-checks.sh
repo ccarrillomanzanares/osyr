@@ -3704,6 +3704,29 @@ sudo -k; sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@timer.s
 touch /home/.osyr/firefox/x 2>/dev/null && { rm -f /home/.osyr/firefox/x; fail ob-folder-not-ours "a person wrote in it"; } || pass ob-folder-not-ours
 code=$(osyr update other-browser status --json | jcode)
 case "$code" in OK|OTHER_BROWSER_*) pass ob-status ;; *) fail ob-status "$code" ;; esac
+# the image's gpg under the unit's own rules: import the image's key and verify a signature in a fresh home (keyboxd
+# must not be needed), and names resolve inside the unit (nss-resolve over its socket while IPAddressDeny=localhost)
+cat > /tmp/ob-gpg.sh <<'OBEOF'
+set -e
+h=$(mktemp -d); printf '# classic\n' > "$h/common.conf"
+gpg --homedir "$h" --batch --no-autostart --no-options --import /usr/share/osyr/firefox/mozilla-release-key.asc 2>/dev/null
+gpg --homedir "$h" --batch --no-autostart --no-options --with-colons --list-keys | grep -q '^fpr:::::::::14F26682D0916CDD81E37B6D61B7B526D98F0353:'
+ls "$h" | grep -q pubring.kbx
+python3 -c 'import socket; socket.getaddrinfo("archive.mozilla.org", 443)'
+echo OB-UNIT-OK
+OBEOF
+out=$(sudo -n systemd-run --wait --pipe --quiet -p User=osyr-firefox -p ProtectSystem=strict -p ProtectHome=tmpfs \
+    -p PrivateTmp=yes -p PrivateDevices=yes -p CapabilityBoundingSet= -p NoNewPrivileges=yes \
+    -p "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" -p "IPAddressDeny=localhost link-local multicast" \
+    -p "SystemCallFilter=@system-service" -p "SystemCallFilter=~@privileged @mount" \
+    sh /tmp/ob-gpg.sh 2>&1); rm -f /tmp/ob-gpg.sh
+case "$out" in *OB-UNIT-OK*) pass ob-unit-gpg-and-names ;; *) fail ob-unit-gpg-and-names "$(echo "$out" | tail -3 | tr '\n' ' ')" ;; esac
+# the assistant's guard refuses a second copy with remote control on the person's profile
+for c in "/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port 9222 --profile $HOME/.local/share/falken/other-browser/profile" \
+         "/home/.osyr/firefox/current/firefox/firefox --marionette --profile $HOME/.local/share/falken/other-browser/profile"; do
+    cls=$(python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import shellguard; print(shellguard.classify(sys.argv[1])["class"])' "$c")
+    [ "$cls" = block ] && pass ob-guard-remote-control || fail ob-guard-remote-control "$cls: $c"
+done
 if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
     sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@person.service && pass ob-install-asked || fail ob-install-asked "sudo refused"
     i=0; while [ $i -lt 120 ] && [ ! -L /home/.osyr/firefox/current ]; do sleep 5; i=$((i + 1)); done
@@ -3712,6 +3735,8 @@ if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
     nf=$(for f in "$FF"/firefox "$FF"/*.so; do LD_LIBRARY_PATH="$FF" ldd "$f" 2>&1 | grep 'not found'; done | sort -u | tr '\n' ' ')
     [ -z "$nf" ] && pass ob-engine-libraries || fail ob-engine-libraries "$nf"
     "$FF"/firefox --version 2>&1 | grep -q 'Mozilla Firefox 1[0-9][0-9]\.' && pass ob-engine-runs || fail ob-engine-runs "$("$FF"/firefox --version 2>&1 | tail -1)"
+    # the launcher's flags are accepted (an unknown one would end the program at once, as in ob-window-app-id-workspace)
+    grep -q -- '--no-remote' "$FF"/libxul.so 2>/dev/null && grep -q -- 'remote-debugging-port' "$FF"/libxul.so && pass ob-engine-knows-flags || fail ob-engine-knows-flags "flags not found in libxul.so"
     [ -z "$(find /home/.osyr/firefox -perm /022 ! -type l 2>/dev/null | head -1)" ] && [ -z "$(find /home/.osyr/firefox ! -user osyr-firefox 2>/dev/null | head -1)" ] \
         && pass ob-files-owned || fail ob-files-owned "$(find /home/.osyr/firefox \( -perm /022 ! -type l \) -o ! -user osyr-firefox | head -3 | tr '\n' ' ')"
     rm -rf "$HOME/.cache/mozilla" "$HOME/.mozilla"

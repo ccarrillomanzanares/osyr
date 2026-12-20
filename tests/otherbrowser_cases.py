@@ -311,8 +311,186 @@ def updater_cases(tmp, moz_key, attacker):
             check("busy-refused", e.code == "BUSY", e.code)
 
     signature_cases(tmp, moz_key, attacker)
+    freeze_cases(tmp, moz_key)
+    state_cases(tmp, moz_key)
     archive_cases(tmp, moz_key)
     interrupted_cases(tmp, moz_key)
+
+
+def freeze_cases(tmp, moz_key):
+    """A network that answers for Mozilla's version list can say "153.9.0esr is the latest" for ever: every check
+    succeeds. The signature's age gives it away (fu.STALE_DAYS)."""
+    import time
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    st = w.run(m)
+    v = "153.9.0esr"
+    check("signed-recorded", type(st["signed"].get(v)) is int and st.get("signed_at") == st["signed"][v], str(st))
+    check("signed-recent", abs(time.time() - st["signed"][v]) < 600, str(st["signed"]))
+    day = 86400
+    for age, want in ((fu.STALE_DAYS - 1, "ok"), (fu.STALE_DAYS + 1, "late"), (-30, "ok")):
+        st2 = fu.read_state(w.base)
+        st2["signed"][v] = int(time.time()) - age * day
+        fu.write_state(w.base, st2)
+        w.recheck()
+        st3 = w.run(m, by="timer")          # (the "network" still says 153.9.0esr: the check itself succeeds)
+        c = ob.condition(fu.read_state(w.base), v)
+        check(f"freeze-age-{age}-days-{want}", not code(st3) and c["state"] == want, str(c))
+        if want == "late":
+            check("freeze-reason", c.get("why") == "old-release", str(c))
+            text = ob.words(c)
+            check("freeze-words", "published on" in text and "osyr update other-browser now" in text
+                  and not re.search(r"firefox|mozilla", text, re.I), text)
+    check("stale-days-is-four-releases", fu.STALE_DAYS == 56)
+    # a held (rolled back) version ages as well: the hold does not hide it
+    st2 = fu.read_state(w.base)
+    st2["signed"][v] = int(time.time()) - (fu.STALE_DAYS + 5) * day
+    check("freeze-not-hidden-by-hold", ob.condition(dict(st2, held="153.10.0esr"), v)["state"] == "late")
+
+    # the record lost (a garbled state.json): late until a check finds the release's signature again
+    st2 = fu.read_state(w.base)
+    st2["signed"] = {}
+    st2.pop("signed_at", None)
+    fu.write_state(w.base, st2)
+    c = ob.condition(fu.read_state(w.base), v)
+    check("unknown-age-late", c["state"] == "late" and c.get("why") == "unknown-age", str(c))
+    check("unknown-age-words", "not known" in ob.words(c), ob.words(c))
+    m.calls.clear()
+    w.recheck()
+    st3 = w.run(m, by="timer")
+    check("unknown-age-signed-again", type(st3["signed"].get(v)) is int and not code(st3)
+          and not any(u.endswith(".tar.xz") for u in m.calls), str(m.calls))
+    check("unknown-age-then-ok", ob.condition(fu.read_state(w.base), v)["state"] == "ok")
+    check("signed-again-tidy", not os.path.exists(os.path.join(w.base, ".work")))
+    # ... and a forged signature for it is not believed then either
+    m.files[fu.RELEASES + v + "/SHA512SUMS"] += b"\n"
+    st2 = fu.read_state(w.base)
+    st2["signed"] = {}
+    fu.write_state(w.base, st2)
+    w.recheck()
+    st3 = w.run(m, by="timer")
+    check("unknown-age-bad-signature", code(st3) == "SIG_BAD" and not st3["signed"], str(st3))
+
+    # rollback carries each version's own time
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    w.run(m)
+    st = fu.read_state(w.base)
+    st["signed"]["153.9.0esr"] = 1000000
+    fu.write_state(w.base, st)
+    m.release("153.10.0esr")
+    st = w.run(m, by="timer")
+    check("signed-two-versions", set(st["signed"]) == {"153.9.0esr", "153.10.0esr"}, str(st["signed"]))
+    st = fu.rollback(w.base)
+    check("rollback-signed-at", st.get("signed_at") == 1000000, str(st))
+    check("rollback-old-is-late", ob.condition(fu.read_state(w.base), "153.9.0esr").get("why") == "old-release")
+
+
+def state_cases(tmp, moz_key):
+    """state.json is the installer's, but a garbled one must not crash a run nor be believed."""
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    w.run(m)
+    path = os.path.join(w.base, "state.json")
+    for label, text in (("list", "[1, 2]"), ("not-json", "{"), ("binary", "\x00\xff"),
+                        ("bad-values", json.dumps({"last_ok": "yesterday", "last_try": 1.5, "signed_at": True,
+                                                   "version": "../../etc", "held": 3, "wanted": "yes",
+                                                   "signed": {"153.9.0esr": "x", "../x": 5}, "error": "boom",
+                                                   "locale": "xx"})),
+                        ("huge-time", json.dumps({"last_ok": 10 ** 30, "signed": {"153.9.0esr": -5}}))):
+        with open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.write(text)
+        st = fu.read_state(w.base)
+        ok = isinstance(st, dict) and all(type(st[k]) is int for k in fu.TIMES if k in st) \
+            and all(isinstance(st[k], str) for k in fu.NAMES if k in st) and isinstance(st.get("signed", {}), dict) \
+            and all(type(t) is int and t >= 0 for t in st.get("signed", {}).values())
+        check(f"state-read-{label}", ok, str(st))
+        try:
+            st = w.run(m)
+            check(f"state-run-{label}", isinstance(st, dict) and w.current() == "153.9.0esr", str(st))
+        except Exception as e:     # noqa: BLE001  (a crash is the failure looked for)
+            check(f"state-run-{label}", False, f"{type(e).__name__}: {e}")
+        try:
+            c = ob.condition(fu.read_state(w.base), "153.9.0esr")
+            check(f"state-condition-{label}", c["state"] in ("ok", "late", "failed", "held"), str(c))
+        except Exception as e:     # noqa: BLE001
+            check(f"state-condition-{label}", False, f"{type(e).__name__}: {e}")
+
+    # the image's floor missing or unreadable: the run stops, it never becomes 0.0.0
+    for label, content in (("missing", None), ("garbled", "not a version\n"), ("empty", "")):
+        w2, m2 = World(tmp, moz_key), Mozilla(moz_key)
+        m2.release("153.9.0esr")
+        f = os.path.join(w2.share, "min-version")
+        if content is None:
+            os.unlink(f)
+        else:
+            with open(f, "w") as fh:
+                fh.write(content)
+        st = w2.run(m2)
+        check(f"floor-{label}-fails-closed", code(st) == "FLOOR_MISSING" and w2.current() is None, str(st))
+    old = fu.FLOOR_FILE
+    try:
+        fu.FLOOR_FILE = os.path.join(tmp, "no-such-floor")
+        try:
+            fu.floor()
+            check("floor-raises", False, "returned")
+        except fu.UpdateError as e:
+            check("floor-raises", e.code == "FLOOR_MISSING", e.code)
+    finally:
+        fu.FLOOR_FILE = old
+
+
+def gpg_cases(tmp, moz_key):
+    """gpg's options, and the homedir: the classic keyring, never keyboxd (a daemon --no-autostart does not start)."""
+    src = read(os.path.join(OVERLAY, "usr/lib/osyr/osyr/firefox_update.py"))
+    for opt in ("--no-options", "--no-auto-key-retrieve", "--no-auto-key-locate", "--trust-model", "--no-autostart"):
+        check(f"gpg-option{opt}", f'"{opt}"' in src)
+    seen = []
+    real = fu.gpg
+
+    def spy(home, *args, **kw):
+        if not seen:
+            seen.append(sorted(os.listdir(home)))
+            with open(os.path.join(home, "common.conf")) as f:
+                seen.append(f.read())
+        return real(home, *args, **kw)
+
+    fu.gpg = spy
+    try:
+        w, m = World(tmp, moz_key), Mozilla(moz_key)
+        m.release("153.9.0esr")
+        st = w.run(m)
+    finally:
+        fu.gpg = real
+    check("gpg-home-has-common-conf", seen and seen[0] == ["common.conf"] and "keyboxd" not in
+          "".join(l for l in seen[1].splitlines() if not l.startswith("#")), str(seen))
+    check("gpg-install-with-options", w.current() == "153.9.0esr" and not code(st), str(st))
+    # The image's own GnuPG (2.5), when a build of it is at hand: import and verify in a fresh home, as the unit does
+    target = os.path.join(os.path.expanduser("~"), "osyr", "build", "output", "target")
+    bwrap = shutil.which("bwrap")
+    if not (bwrap and os.path.exists(os.path.join(target, "usr/bin/gpg"))):
+        print("note: no built image's gpg here: the image-gpg cases are left to vm-checks.sh [other-browser]")
+        return
+    wrapper = os.path.join(tmp, "image-gpg")
+    with open(wrapper, "w") as f:
+        f.write(f"#!/bin/sh\nexec {bwrap} --unshare-all --die-with-parent --ro-bind {target} / --dev /dev --proc /proc "
+                f"--tmpfs /tmp --bind {tmp} {tmp} /usr/bin/gpg \"$@\"\n")
+    os.chmod(wrapper, 0o755)
+    old = fu.GPG
+    fu.GPG = wrapper
+    try:
+        ver = subprocess.run([wrapper, "--version"], capture_output=True, text=True, timeout=60).stdout.split("\n")[0]
+        w, m = World(tmp, moz_key), Mozilla(moz_key)
+        m.release("153.9.0esr")
+        st = w.run(m)
+        check("image-gpg-verifies", w.current() == "153.9.0esr" and not code(st), f"{ver}: {st.get('error')}")
+        w, m = World(tmp, moz_key), Mozilla(moz_key)
+        folder = m.release("153.9.0esr")
+        m.files[folder + "SHA512SUMS"] += b"x"
+        st = w.run(m)
+        check("image-gpg-refuses", code(st) == "SIG_BAD", f"{ver}: {st.get('error')}")
+    finally:
+        fu.GPG = old
 
 
 def fresh(tmp, moz_key, **kw):
@@ -904,6 +1082,9 @@ def doc_cases():
     check("help-key", "| Super+Shift+B |" in help_md)
     check("help-says-assistant-does-not-drive", "does not read it" in sect)
     check("help-says-certificates-stay", "certificate" in sect)
+    check("help-says-eight-weeks", "eight weeks" in sect and fu.STALE_DAYS == 8 * 7)
+    sec_md = read(os.path.join(ROOT, "docs/SECURITY.md"))
+    check("security-says-56-days", "**56 days**" in sec_md and "FLOOR_MISSING" in sec_md and "keyboxd" in sec_md)
     entry = read(os.path.join(OVERLAY, "usr/share/applications/osyr-other-browser.desktop"))
     check("desktop-no-marks", not re.search(r"firefox|mozilla", entry, re.I))
     # every text the launcher and the CLI show the person: the module's string constants outside its docstrings
@@ -931,6 +1112,7 @@ def main():
     try:
         fetch_cases()
         image_key_cases(tmp)
+        gpg_cases(tmp, moz_key)
         updater_cases(tmp, moz_key, attacker)
         launcher_cases(tmp, moz_key)
         zones_cases()
