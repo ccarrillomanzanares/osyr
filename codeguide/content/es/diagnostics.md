@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: 84baa8c5
+commit: 6d3d2e67
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -211,7 +211,8 @@ Las comprobaciones de medios del navegador (`web-video`, `web-audio`) no esperan
 escritorio no haya arrancado. Recoge en una carpeta temporal privada (`umask 077`) y empaqueta un `.tar.gz`.
 
 **Qué recoge.** Datos del sistema y de la imagen (`system.txt`, `build-info.txt`, el registro de actualizaciones), hardware (`cpu.txt`,
-`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), energía y temperatura, gráficos, sonido (incluidas las pruebas del códec y de
+`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), quién ocupa la memoria (`memory-by-program.txt`, de
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: solo nombres de programa, nunca una línea de órdenes, con número, RAM y swap), energía y temperatura, gráficos, sonido (incluidas las pruebas del códec y de
 cancelación de eco), archivos de voz y sus tamaños, el journal de systemd y las unidades fallidas, el estado del servidor del modelo y una
 medición corta de velocidad, la red, el resultado de `osyr sys selftest` y el último `osyr-hwtest`. Cada orden se ejecuta
 mediante `run`, que la limita a `RUN_TIMEOUT` segundos (20 por defecto) para que nada pueda colgar la recogida.
@@ -224,10 +225,12 @@ escribir un registro que no está en ninguna de las dos listas. Las aplicaciones
 `osyr-diag-apps` lanza cada una aparte e informa de recuentos y respuestas de sí o no, nunca una nota, un correo o un título.
 
 **Qué pregunta.** Con una terminal, primero pregunta qué ocurrió; el texto va a `description.txt`, lo primero que ve
-quien lee. Luego, cada una opcional y desactivada por defecto: una imagen de la pantalla ahora (`--shot-now`), cuáles de las
+quien lee. Luego, cada una opcional y desactivada por defecto: imágenes de los escritorios, cuáles de las
 tres últimas capturas de pantalla incluir (máximo 4 MB cada una y 12 MB en total), y las últimas cinco conversaciones de los
 últimos siete días (`SEND_CHATS`, hasta 2 MB). Por último **enumera cada archivo con su tamaño y pregunta «Send this
 report?»** (¿Enviar este informe?). Sin terminal no sube nada, salvo que un programa que la persona lanzó sabiendo que envía un informe haya dado `--yes`.
+
+**Los escritorios, uno a uno.** El fallo suele estar en otro escritorio que el que se ve. Cuando la terminal es una ventana de sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} va a cada espacio de trabajo que tiene ventanas, para que la persona vea lo que se capturaría, pregunta sí o no por ese (también con `--shot-now`), hace la captura solo con un sí y al final vuelve al espacio de trabajo y a la ventana que la persona tenía; la terminal del informe se aparta al scratchpad mientras se hace la captura. Usa las mismas negativas que la captura que mira el asistente (`passwords/onscreen.py`, véase [[everyday-tools]]): un escritorio con una ventana de la bóveda, un secreto, el vídeo de una llamada, una contraseña en pantalla o la pantalla bloqueada ni siquiera se muestra. Sin sway, sin terminal o cuando la terminal no es una ventana de sway, pregunta una vez por la pantalla a la vista, como antes.
 
 | Opción | Significado |
 | --- | --- |

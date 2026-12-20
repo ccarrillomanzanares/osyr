@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 84baa8c5
+commit: 6d3d2e67
 ---
 
 ## Porque existe esta peça {#why}
@@ -214,7 +214,8 @@ As verificações de multimédia do navegador (`web-video`, `web-audio`) não es
 ambiente de trabalho não tenha arrancado. Recolhe para uma pasta temporária privada (`umask 077`) e empacota um `.tar.gz`.
 
 **O que recolhe.** Dados do sistema e da imagem (`system.txt`, `build-info.txt`, o registo de atualização), hardware (`cpu.txt`,
-`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), energia e temperatura, gráficos, som (incluindo o codec e os
+`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), quem ocupa a memória (`memory-by-program.txt`, de
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: só nomes de programa, nunca uma linha de comandos, com número, RAM e swap), energia e temperatura, gráficos, som (incluindo o codec e os
 testes de cancelamento de eco), ficheiros de voz e tamanhos, o journal do systemd e as unidades falhadas, o estado do servidor do modelo e uma
 medição de velocidade curta, a rede, o resultado de `osyr sys selftest` e o último `osyr-hwtest`. Cada comando corre
 através de `run`, que o limita a `RUN_TIMEOUT` segundos (20 por omissão) para que nada possa bloquear a recolha.
@@ -227,11 +228,13 @@ escrever um registo que não esteja em nenhuma das listas. As aplicações Falke
 `osyr-diag-apps` inicia cada uma à parte e relata contagens e respostas sim/não, nunca uma nota, um correio ou um título.
 
 **O que pergunta.** Com um terminal pergunta primeiro o que aconteceu; o texto vai para `description.txt`, a primeira coisa que
-um leitor vê. Depois, cada uma opcional e desligada por omissão: uma imagem do ecrã agora (`--shot-now`), quais das
+um leitor vê. Depois, cada uma opcional e desligada por omissão: imagens das áreas de trabalho, quais das
 últimas três capturas de ecrã incluir (máximo 4 MB cada e 12 MB no total), e as últimas cinco conversas dos
 últimos sete dias (`SEND_CHATS`, até 2 MB). Por fim **lista cada ficheiro com o seu tamanho e pergunta "Send this
 report?"** (Enviar este relatório?). Sem terminal não envia de todo, a menos que `--yes` tenha sido dado por um programa que a pessoa iniciou
 sabendo que envia um relatório.
+
+**As áreas de trabalho, uma a uma.** A falha costuma estar noutra área de trabalho que a que se vê. Quando o terminal é uma janela do sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} vai a cada espaço de trabalho que tem janelas, para que a pessoa veja o que seria capturado, pergunta sim ou não por esse (também com `--shot-now`), só tira a captura com um sim e no fim volta ao espaço de trabalho e à janela que a pessoa tinha; o terminal do relatório afasta-se para o scratchpad enquanto se tira a captura. Usa as mesmas recusas da captura que o assistente olha (`passwords/onscreen.py`, ver [[everyday-tools]]): uma área de trabalho com uma janela do cofre, um segredo, o vídeo de uma chamada, uma palavra-passe no ecrã ou o ecrã bloqueado nem sequer é mostrada. Sem sway, sem terminal ou quando o terminal não é uma janela do sway, pergunta uma vez pelo ecrã à vista, como antes.
 
 | Opção | Significado |
 | --- | --- |

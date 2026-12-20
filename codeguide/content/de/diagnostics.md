@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: 84baa8c5
+commit: 6d3d2e67
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -212,7 +212,8 @@ Die Medienprüfungen des Browsers (`web-video`, `web-audio`) warten nicht eine f
 Desktop nicht gestartet ist. Es sammelt in einem privaten temporären Ordner (`umask 077`) und packt ein `.tar.gz`.
 
 **Was es sammelt.** System- und Image-Daten (`system.txt`, `build-info.txt`, das Update-Log), Hardware (`cpu.txt`,
-`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), Strom und Temperatur, Grafik, Ton (einschließlich der Codec- und
+`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), wer den Speicher belegt (`memory-by-program.txt`, aus
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: nur Programmnamen, nie eine Befehlszeile, mit Anzahl, RAM und Swap), Strom und Temperatur, Grafik, Ton (einschließlich der Codec- und
 Echo-Cancel-Tests), Sprachdateien und Größen, das systemd-Journal und ausgefallene Einheiten, den Zustand des Modellservers und eine
 kurze Geschwindigkeitsmessung, das Netzwerk, das Ergebnis von `osyr sys selftest` und den letzten `osyr-hwtest`. Jeder Befehl läuft
 über `run`, das ihn auf `RUN_TIMEOUT` Sekunden begrenzt (standardmäßig 20), sodass nichts das Sammeln aufhalten kann.
@@ -225,11 +226,13 @@ schreiben kann, das in keiner der beiden Listen steht. Die Falken-Anwendungen ([
 `osyr-diag-apps` startet jede einzeln und meldet Anzahlen und Ja/Nein-Antworten, nie eine Notiz, eine Mail oder einen Titel.
 
 **Was es fragt.** Mit einem Terminal fragt es zuerst, was passiert ist; der Text geht in `description.txt`, das Erste,
-was ein Leser sieht. Dann, jeweils optional und standardmäßig aus: ein Bild des Bildschirms jetzt (`--shot-now`), welche der
+was ein Leser sieht. Dann, jeweils optional und standardmäßig aus: Bilder der Arbeitsflächen, welche der
 letzten drei Screenshots einbezogen werden (jeweils höchstens 4 MB und zusammen 12 MB) und die letzten fünf Unterhaltungen der
 letzten sieben Tage (`SEND_CHATS`, bis zu 2 MB). Schließlich **listet es jede Datei mit ihrer Größe auf und fragt „Send this
 report?“** (Diesen Bericht senden?). Ohne Terminal lädt es gar nichts hoch, außer `--yes` wurde von einem Programm übergeben, das die Person gestartet hat
 und das weiß, dass es einen Bericht sendet.
+
+**Die Arbeitsflächen, eine nach der anderen.** Der Fehler liegt oft auf einer anderen Arbeitsfläche als der sichtbaren. Ist das Terminal ein sway-Fenster, geht {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} zu jedem Workspace mit Fenstern, damit die Person sieht, was aufgenommen würde, fragt Ja oder Nein für diesen (auch mit `--shot-now`), nimmt das Bild nur bei einem Ja auf und kehrt am Ende zum Workspace und zum Fenster zurück, die die Person hatte; das Terminal des Berichts weicht in den Scratchpad aus, solange ein Bild aufgenommen wird. Es nutzt dieselben Verweigerungen wie das Bild, das der Assistent ansieht (`passwords/onscreen.py`, siehe [[everyday-tools]]): eine Arbeitsfläche mit einem Tresorfenster, einem Geheimnis, dem Video eines Anrufs, einem Passwort auf dem Bildschirm oder bei gesperrtem Bildschirm wird nicht einmal gezeigt. Ohne sway, ohne Terminal oder wenn das Terminal kein sway-Fenster ist, fragt es wie bisher einmal nach dem sichtbaren Bildschirm.
 
 | Option | Bedeutung |
 | --- | --- |

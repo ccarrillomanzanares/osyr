@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 84baa8c5
+commit: 6d3d2e67
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -147,8 +147,7 @@ fenêtre (correctif `0002`) et un petit fichier que le cog corrigé écrit pour 
 lit les deux comme des octets d'un inconnu : ASCII imprimable seulement, des limites de taille, une requête coupée en `?…`, et les lettres qui ressemblent à un
 crochet ou à une barre retirées (une seule liste, `lookalike.h`, partagée avec le code du titre). Elle n'ouvre ni n'exécute jamais ce qu'elle lit.
 `/usr/lib/osyr/osyr-tabbar` la lance depuis la config de sway dans l'apparence de la personne et la maintient en marche ; ses erreurs vont dans
-`browser-bar.err` dans le dossier d'état de Falken, que le rapport de problème recueille (`ERR_FILES` dans
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+`browser-bar.err` dans le dossier d'état de Falken. Le rapport de problème compte ses lignes (`ERR_FILES` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}) et copie celles qui ont exactement la forme des messages fixes de la barre (`bar_steps` : une heure, une phrase fixe, des numéros d'onglet et de sortie ; aucun appel de la barre n'enregistre une adresse ni un titre) ; les autres lignes du fichier, comme le traceback d'un programme que la barre a lancé, sont seulement comptées.
 
 **Les touches.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` à `9`) fonctionne que la barre tourne ou non.
 La config de sway ([[desktop]]) lui lie Super+Gauche et Super+Droite (avec le simple focus en
