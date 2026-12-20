@@ -9,6 +9,8 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/trace.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-trace
   - board/osyr/rootfs-overlay/usr/bin/osyr-diag
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-hwtest
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/sys.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py
@@ -25,7 +27,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: 3750019c
+commit: d9e118eb
 ---
 
 ## Why this piece exists {#why}
@@ -236,7 +238,8 @@ The browser's media checks (`web-video`, `web-audio`) do not wait a fixed time: 
 desktop did not start. It collects into a private temporary folder (`umask 077`) and packs a `.tar.gz`.
 
 **What it collects.** System and image data (`system.txt`, `build-info.txt`, the update log), hardware (`cpu.txt`,
-`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), power and temperature, graphics, sound (including the codec and
+`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), who holds the memory (`memory-by-program.txt`, from
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: program names only, never a command line, with count, RAM and swap), power and temperature, graphics, sound (including the codec and
 echo-cancel tests), voice files and sizes, the systemd journal and failed units, the model server's state and one
 short speed measurement, the network, the result of `osyr sys selftest` and the last `osyr-hwtest`. Each command runs
 through `run`, which limits it to `RUN_TIMEOUT` seconds (20 by default) so nothing can hang the collection.
@@ -249,9 +252,18 @@ write a log that is in neither list. The Falken applications ([[falken-apps]]) a
 `osyr-diag-apps` starts each one apart and reports counts and yes/no answers, never a note, a mail or a title.
 
 **What it asks.** With a terminal it first asks what happened; the text goes into `description.txt`, the first thing
-a reader sees. Then, each one optional and off by default: a picture of the screen now (`--shot-now`), which of the
+a reader sees. Then, each one optional and off by default: pictures of the desktops, which of the
 last three screenshots to include (maximum 4 MB each and 12 MB together), and the last five conversations of the
-last seven days (`SEND_CHATS`, up to 2 MB). Finally it **lists every file with its size and asks "Send this
+last seven days (`SEND_CHATS`, up to 2 MB).
+
+**The desktops, one by one.** The fault is often on another desktop than the one in view. When the terminal is a sway
+window, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} moves to each workspace that has windows, so the person
+sees what would be captured, asks yes or no for that one (also with `--shot-now`), takes the picture only on yes, and at
+the end returns to the workspace and the window the person had; the report's own terminal steps aside to the scratchpad
+while a picture is taken. It uses the same refusals as the picture the assistant looks at (`passwords/onscreen.py`, see
+[[everyday-tools]]): a desktop with a vault window, a secret, a call's video, a password on screen or a locked screen is not even
+shown. Without sway, without a terminal, or when the terminal is not a sway window, it asks once about the screen in
+view, as before. Finally it **lists every file with its size and asks "Send this
 report?"**. Without a terminal it does not upload at all, unless `--yes` was given by a program the person started
 knowing it sends a report.
 
