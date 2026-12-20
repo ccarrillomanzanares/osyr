@@ -506,7 +506,7 @@ def tabs_state():
         tabs = [t for t in st["tabs"] if isinstance(t, dict) and alive(t.get("pid"))]
         known = {t["id"] for t in tabs}
         st["tabs"] = tabs
-        win = sway_windows()
+        win = sway_windows({t["id"]: t.get("pid") for t in tabs})
         # (only when the current tab's window is there: a tab just started has no window yet, and the focus sway
         # names then is the one it is about to take away)
         if win and win[1] in known and st.get("current") in win[0]:
@@ -541,6 +541,7 @@ def start_tab(url):
 def start_tab_locked(url):
     st = live_tabs()
     tab = f"t{int(st.get('next') or 1)}"
+    bar_file(tab)   # (a file of an engine that ended without taking it away: never this tab's address)
     profile = private_dir(data_dir())
     old = old_cache_dir()
     if os.path.isdir(old) and not os.path.islink(old):
@@ -579,11 +580,19 @@ def start_tab_locked(url):
         end_engine(proc.pid)
         raise
     # The lock is kept until the engine's page has come to the link (or a few seconds): two engines do not set up
-    # the shared profile at the same moment (the owner's laptop logged the HSTS database locked when two started)
-    deadline = time.monotonic() + ENGINE_WAIT
-    while time.monotonic() < deadline and not page_keys(tab) and not engine_gone(tab):
+    # the shared profile at the same moment (the owner's laptop logged the HSTS database locked when two started).
+    # Meanwhile its window is put on workspace 2 as soon as it is there (sway has no rule for the browser's windows:
+    # only the application knows which window is its engine's, by its pid)
+    started = time.monotonic()
+    placed = not sway_ready()
+    while not engine_gone(tab):
+        if not placed:
+            placed = place_new_tab(tab, proc.pid)
+        linked = bool(page_keys(tab))
+        waited = time.monotonic() - started
+        if (linked or waited >= ENGINE_WAIT) and (placed or waited >= WINDOW_WAIT):
+            break
         time.sleep(0.1)
-    place_new_tab(tab)
     return tab
 
 
@@ -666,7 +675,7 @@ def settled(tab, before=None, wait=LOAD_WAIT):
 # person moved to another workspace is left where they put it.
 
 WORKSPACE = "2"
-WINDOW_WAIT = 3      # seconds a new tab's window has to come before it is placed
+WINDOW_WAIT = 10     # seconds a new tab's window has to come to be placed (from the engine's start)
 
 
 def sway_ready():
@@ -683,18 +692,32 @@ def sway_get(kind):
     return out
 
 
-def tab_of(n):
+def engine_pids():
+    """{tab: its engine's pid}, from the list of tabs."""
+    try:
+        return {t["id"]: t.get("pid") for t in load_tabs()["tabs"] if isinstance(t, dict) and "id" in t}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def tab_of(n, pids):
+    """The tab a sway window is: its application id names it AND its client's pid (sway's own, from the socket) is
+    that tab's engine's. Another program's window with a tab's id is not a tab: never on show, never current."""
     m = re.fullmatch(r"falken-browser\.(t[1-9][0-9]{0,8})", str(n.get("app_id") or ""))
-    return m.group(1) if m else None
+    pid = n.get("pid")
+    if not m or not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    return m.group(1) if (pids or {}).get(m.group(1)) == pid else None
 
 
 def children(n):
     return [c for c in (n.get("nodes") or []) + (n.get("floating_nodes") or []) if isinstance(c, dict)]
 
 
-def tab_windows(tree):
+def tab_windows(tree, pids=None):
     """The browser's windows on workspace 2 and in the scratchpad: {tab: {"con", "shown", "floating", "focused"}}, and
-    workspace 2's (width, height) or None."""
+    workspace 2's (width, height) or None. Only the engines' own windows (pids: {tab: pid}, the list's by default)."""
+    pids = engine_pids() if pids is None else pids
     found, size = {}, None
     stack = [(tree, None, False, 0)]
     while stack:
@@ -706,7 +729,7 @@ def tab_windows(tree):
             if ws == WORKSPACE:
                 r = n.get("rect") or {}
                 size = (r.get("width"), r.get("height"))
-        t = tab_of(n)
+        t = tab_of(n, pids)
         if t and ws in (WORKSPACE, "__i3_scratch") and t not in found and isinstance(n.get("id"), int):
             found[t] = {"con": n["id"], "shown": ws == WORKSPACE, "floating": floating,
                         "focused": bool(n.get("focused"))}
@@ -715,12 +738,12 @@ def tab_windows(tree):
     return found, size
 
 
-def show_command(tree, workspaces, tab, switch):
+def show_command(tree, workspaces, tab, switch, pids=None):
     """The sway command that puts a tab on show on workspace 2 and every other tab shown there in the scratchpad (the
     same one falken-tabbar gives, package/falken-tabbar/src/sway.c); with switch the person goes to workspace 2 and
     the tab has the focus, without it they stay where they are (the tab takes the focus only when workspace 2 is
     already in front of them). None when the tab has no window there."""
-    wins, size = tab_windows(tree)
+    wins, size = tab_windows(tree, pids)
     me = wins.get(tab)
     if not me:
         return None
@@ -766,21 +789,40 @@ def focus(tab):
     show_tab(tab, switch=True)
 
 
-def place_new_tab(tab):
-    """A new tab's window, once it is there (a few seconds at most): the tab on show, the one before it to the
-    scratchpad (the bar does the same at once when it runs). Left alone when it is in the scratchpad already (the
-    person changed tab meanwhile)."""
-    if not sway_ready():
-        return
-    deadline = time.monotonic() + WINDOW_WAIT
-    while True:
-        tree = sway_get("get_tree")
-        wins = tab_windows(tree)[0] if isinstance(tree, dict) else {}
-        if tab in wins or time.monotonic() >= deadline or engine_gone(tab):
-            break
-        time.sleep(0.1)
-    if wins.get(tab, {}).get("shown"):
-        show_tab(tab, switch=False)
+def window_of(tree, tab, pid):
+    """(container id, workspace name) of the window of the tab's engine (pid), wherever it is, or None."""
+    stack = [(tree, None, 0)]
+    while stack:
+        n, ws, depth = stack.pop()
+        if not isinstance(n, dict) or depth > 200:
+            continue
+        if n.get("type") == "workspace":
+            ws = n.get("name")
+        if tab_of(n, {tab: pid}) == tab and isinstance(n.get("id"), int):
+            return n["id"], ws
+        stack.extend((c, ws, depth + 1) for c in children(n))
+    return None
+
+
+def place_new_tab(tab, pid):
+    """A new tab's window, if it is there: moved to workspace 2 (from wherever it opened) and put on show, the person
+    with it (as the browser always did), the tab before it to the scratchpad. Left alone when it is in the
+    scratchpad already (the person changed tab meanwhile). True once done (or nothing to do)."""
+    tree = sway_get("get_tree")
+    found = window_of(tree, tab, pid) if isinstance(tree, dict) else None
+    if not found:
+        return False
+    con, ws = found
+    if ws == "__i3_scratch":
+        return True
+    if ws != WORKSPACE:
+        try:
+            subprocess.run(["swaymsg", f"[con_id={int(con)}] move container to workspace number {WORKSPACE}"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            return True
+    show_tab(tab, switch=True)
+    return True
 
 
 def bar_file(tab):
@@ -794,7 +836,7 @@ def bar_file(tab):
             pass
 
 
-def sway_windows():
+def sway_windows(pids=None):
     """sway's view of the browser's windows: (their tabs, the tab on show whose window has the focus or had it
     last), or None without sway or without any browser window. Windows in the scratchpad are tabs too, never the one
     on show."""
@@ -803,11 +845,12 @@ def sway_windows():
     tree = sway_get("get_tree")
     if not isinstance(tree, dict):
         return None
+    pids = engine_pids() if pids is None else pids
 
     order, stack = [], [tree]
     while stack:   # (the tree in its own order)
         n = stack.pop()
-        t = tab_of(n)
+        t = tab_of(n, pids)
         if t and t not in order:
             order.append(t)
         stack.extend(reversed(children(n)))
@@ -817,8 +860,8 @@ def sway_windows():
         # window that has the focus, or had it last (sway's scratchpad, its "__i3" output, is never on show)
         if n.get("name") in ("__i3", "__i3_scratch"):
             return None
-        if tab_of(n):
-            return tab_of(n)
+        if tab_of(n, pids):
+            return tab_of(n, pids)
         if depth > 64:
             return None
         kids = {c.get("id"): c for c in children(n)}

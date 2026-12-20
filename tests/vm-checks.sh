@@ -1874,8 +1874,18 @@ i=0; while [ $i -lt 20 ] && [ "$(fbby 2)" != "$fbba" ]; do sleep 0.5; i=$((i+1))
 # named as such while it is on show, the page again when it closes
 fbbt=$(fbbws | wj '[a for a, n in d["2"]][0].split(".")[1]'); fbbd=$XDG_RUNTIME_DIR/falken/browser-bar
 [ "$(stat -c %a "$fbbd")" = 700 ] && [ "$(stat -c %a "$fbbd/$fbbt" 2>/dev/null)" = 600 ] \
-    && [ "$(cat "$fbbd/$fbbt")" = "$(printf 'falken-browser-bar 1\nview page\naddress http://127.0.0.1:8805/one')" ] \
+    && [ "$(cat "$fbbd/$fbbt")" = "$(printf 'falken-browser-bar 1\npid %s\nview page\naddress http://127.0.0.1:8805/one' "$(python3 -c 'import json,os,sys; print([t["pid"] for t in json.load(open(os.environ["XDG_RUNTIME_DIR"] + "/falken/browser/tabs.json"))["tabs"] if t["id"] == sys.argv[1]][0])' "$fbbt")")" ] \
     && pass bar-address-file || fail bar-address-file "$(ls -la "$fbbd" 2>&1 | tail -4) $(cat "$fbbd/$fbbt" 2>&1)"
+# Another program's window with this tab's application id and a bank in its title: not a tab (not hidden, not the
+# assistant's tab though it has the focus)
+foot -a "falken-browser.$fbbt" -T '[bank.com] Sign in' sh -c 'sleep 60' >/dev/null 2>&1 & FBBF=$!
+fbbwait 20 "bank.com" fbbws; sleep 2
+fbbr=$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]' 2>/dev/null)
+fbbs=$(fbbws)
+echo "$fbbs" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if any(n == "[bank.com] Sign in" for a, n in d["2"]) else 1)' \
+    && [ "$fbbr" = "Bar one" ] && [ "$(fbbshown)" != "Bar one" ] && pass bar-stranger-window-not-a-tab \
+    || fail bar-stranger-window-not-a-tab "$fbbr $fbbs"
+kill $FBBF 2>/dev/null; sleep 1
 timeout 60 osyr browser open http://127.0.0.1:8805/opener --json >/dev/null 2>&1
 swaymsg "[app_id=\"^falken-browser\\.$fbbt\$\"] focus" >/dev/null 2>&1; sleep 1; wtype -k space
 fbbwait 20 "view popup" cat "$fbbd/$fbbt" && grep -q '^address http://127.0.0.1:8805/signin?client=x$' "$fbbd/$fbbt" \

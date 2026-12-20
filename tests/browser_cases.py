@@ -450,8 +450,12 @@ def image():
     check("WebKit's old cache folder is hidden (zones)", zones.hidden(os.path.join(HOME, ".cache", "falken", "browser",
                                                                                   "WebKitCache", "x")))
     sway = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "sway", "config")).read()
-    check("its windows go to workspace 2 in tabs", 'for_window [app_id="^falken-browser\\."] move container to '
-          'workspace number 2' in sway)
+    check("no sway rule moves windows by the browser's application id (any program can take it): the application "
+          "places its engine's window, by pid; the bar starts with the session; the keys", "falken-browser" not in
+          "".join(l for l in sway.splitlines(True) if not l.lstrip().startswith("#"))
+          and "exec /usr/lib/osyr/osyr-tabbar" in sway
+          and "bindsym $mod+Left exec falken-tabbar --send left || swaymsg focus left" in sway
+          and "bindsym $mod+Shift+o exec falken-tabbar --send address" in sway)
     prompt_path = os.path.join(OVERLAY, "bin", "osyr-web-prompt")
     prompt = open(prompt_path).read()
     check("Super+O runs osyr-web-prompt", "bindsym $mod+o exec osyr-web-prompt" in sway)
@@ -547,6 +551,8 @@ def image():
           not __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*(Ctrl|Control|Mod1|Alt|F5)", sway_text)
           and __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*\$mod\+", sway_text))
     cog_title_patch(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
+    cog_bar_file_patch(patch_path=os.path.join(EXT, "cog", "0005-tab-bar-address-file-and-tab-keys.patch"))
+    lookalike_list(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
     cog_popup_patch(patch_path=os.path.join(EXT, "cog", "0003-page-opened-windows-as-related-views.patch"))
     fdo_surface_feedback_patch()
     post = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
@@ -648,7 +654,8 @@ def cog_title_patch(patch_path):
                  ("https://a.example/", "[bank.com] Sign in"),
                  ("https://a.example/", "\u531abank.com\u30b3 Sign in"), ("https://a.example/", "\u2f15bank\u2f15"),
                  ("https://a.example/", "\u1455bank\u1450 \u5182x\u51f5"), ("https://a.example/", "\u3137bank\u3137 \uc548\ub155"),
-                 ("https://a.example/", "\u6771\u4eac \u30ab\u30d5\u30a7 \u5317\u4eac")]
+                 ("https://a.example/", "\u6771\u4eac \u30ab\u30d5\u30a7 \u5317\u4eac"),
+                 ("https://a.example/", "bank.com \ua78f Sign in \u02d1 x \u30fb y \u16c1 z")]
         events = [("", "C", "https://a.example/x"), ("https://a.example/x", "U", "https://b.example/"),
                   ("https://a.example/x", "U", "https://a.example/y#z"), ("https://a.example/x", "U", "http://a.example/x"),
                   ("https://a.example/x", "U", "https://a.example:444/x"), ("https://a.example/x", "C", "https://b.example/"),
@@ -664,7 +671,7 @@ def cog_title_patch(patch_path):
                 "[\u2026" + ("s" * 50 + ".example.com")[-39:] + "] t", "[a.example] pay/\u00e9 bank.com",
                 "[no site]", "[a.example] Caf\u00e9 & cr\u00e8me: 50 off", "[a.example] bank.com Sign in",
                 "[a.example] bank.com Sign in", "[a.example] bank", "[a.example] bank x", "[a.example] bank \uc548\ub155",
-                "[a.example] \u6771\u4eac \u30ab\u30d5\u30a7 \u5317\u4eac"]
+                "[a.example] \u6771\u4eac \u30ab\u30d5\u30a7 \u5317\u4eac", "[a.example] bank.com Sign in x y z"]
         check("the title: the real site first, in brackets (a long one cut from the left), (not secure) inside them for "
               "http, then the page's title normalised and reduced to letters, digits and plain punctuation, cut to 60; "
               "no site says so: a page cannot write a bracket (nor a letter drawn like one), a dash, a direction mark "
@@ -675,6 +682,80 @@ def cog_title_patch(patch_path):
         got_ev = out[len(want):len(want) + len(want_ev)]
         check("the address the window names moves to another site only when a load commits there (an address asked "
               "for, or on its way, never names the window)", got_ev == want_ev, list(zip(got_ev, want_ev)))
+
+
+def patch_code(patch_path):
+    return "\n".join(l[1:] for l in open(patch_path).read().split("\n") if l.startswith("+") and not l.startswith("+++"))
+
+
+def cog_bar_file_patch(patch_path):
+    """cog's patch 0005: the tab bar's file, written by the plain C between its markers; compiled apart with the
+    bar's own reader (tests/data/cog_bar_file_test.c), with ASan and UBSan when the compiler has them."""
+    code = patch_code(patch_path)
+    tabbar = os.path.join(ROOT, "package", "falken-tabbar", "src")
+    check("0005 writes the engine's pid in the bar's file (the bar takes a window for a tab only with that pid)",
+          '"falken-browser-bar 1\\npid %ld\\nview %s\\naddress ", (long) getpid()' in code, "")
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        print("(no C compiler here: the bar file writer is not compiled)")
+        return
+    i, j = code.index("/* OSYR-BAR-FILE-BEGIN */"), code.index("/* OSYR-BAR-FILE-END */")
+    for extra in ([], ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]):
+        with tempfile.TemporaryDirectory() as t:
+            with open(os.path.join(t, "bar_file_code.inc"), "w") as fh:
+                fh.write(code[i:j])
+            run = os.path.join(t, "run")
+            os.mkdir(run, 0o700)
+            p = subprocess.run([cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g", *extra, "-I", t, "-I", tabbar,
+                                "-o", os.path.join(t, "bft"), os.path.join(ROOT, "tests", "data", "cog_bar_file_test.c"),
+                                os.path.join(tabbar, "text.c")], capture_output=True, text=True, timeout=120)
+            if p.returncode and extra:
+                print("(this compiler has no sanitizers: the bar file writer ran without them)")
+                continue
+            check(f"0005's writer compiles{' with ASan and UBSan' if extra else ''}", p.returncode == 0, p.stderr[-800:])
+            if p.returncode:
+                return
+            r = subprocess.run([os.path.join(t, "bft"), run], capture_output=True, text=True, timeout=60)
+            check(f"0005's writer and the bar's reader agree: format, pid, modes, links, cut, names"
+                  f"{' (ASan, UBSan)' if extra else ''}", r.returncode == 0 and "ok bar file" in r.stdout,
+                  r.stdout[-800:] + r.stderr[-800:])
+
+
+def lookalike_list(patch_path):
+    """The letters drawn like a bracket, a bar or the bar's dot: one list, the same bytes in cog's 0002 (the window
+    title) and in the bar (package/falken-tabbar/src/lookalike.h); both copies compiled and run on every code
+    point."""
+    code = patch_code(patch_path)
+    mine = open(os.path.join(ROOT, "package", "falken-tabbar", "src", "lookalike.h")).read()
+    def block(text):
+        a, b = text.find("/* OSYR-LOOKALIKE-BEGIN */"), text.find("/* OSYR-LOOKALIKE-END */")
+        return text[a:b] if a >= 0 and b > a else None
+    check("the lookalike list is the same in cog's 0002 and in the tab bar", block(code) and block(code) == block(mine))
+    check("0002's title drops them (the shared list, in osyr_clean_title)",
+          "if (letter && osyr_lookalike(u))" in code and "osyr_bracket_like" not in code)
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if not cc or not block(code):
+        return
+    with tempfile.TemporaryDirectory() as t:
+        with open(os.path.join(t, "a.c"), "w") as fh:
+            fh.write(block(code).replace("osyr_lookalike", "from_cog") + "\n" + block(mine) + "\n" + """
+#include <stdio.h>
+int main(void) {
+    unsigned long want[] = {0xA78F, 0x02D1, 0x16EB, 0x30FB, 0x00B7, 0x2022, 0x01C0, 0x30B3, 0x1427, 0x3137};
+    for (unsigned long u = 0; u <= 0x10FFFF; u++)
+        if (from_cog(u) != osyr_lookalike(u)) { printf("differ %lx\\n", u); return 1; }
+    for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++)
+        if (!osyr_lookalike(want[i])) { printf("missing %lx\\n", want[i]); return 1; }
+    if (osyr_lookalike('a') || osyr_lookalike(0x4E2D) || osyr_lookalike(0xC548)) { printf("too many\\n"); return 1; }
+    printf("ok\\n");
+    return 0;
+}
+""")
+        p = subprocess.run([cc, "-Wall", "-Werror", "-o", os.path.join(t, "a"), os.path.join(t, "a.c")],
+                           capture_output=True, text=True, timeout=60)
+        r = subprocess.run([os.path.join(t, "a")], capture_output=True, text=True, timeout=60) if not p.returncode else p
+        check("both copies of the list say the same on every code point, and hold the dot-like letters",
+              p.returncode == 0 and r.stdout.strip() == "ok", p.stderr[-400:] + r.stdout[-300:])
 
 
 def fdo_surface_feedback_patch():
@@ -788,19 +869,30 @@ def sway_tabs():
     app = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(app)
 
-    def window(tab, wid, floating=False):
+    unit = {f"t{i}": 1000 + i for i in range(1, 10)}   # (engines' pids before the list of tabs exists)
+
+    def pid_of(tab):
+        try:
+            return {t["id"]: t["pid"] for t in json.load(open(tabs_file))["tabs"]}.get(tab, 1000 + int(tab[1:]))
+        except (OSError, ValueError):
+            return 1000 + int(tab[1:])
+
+    def window(tab, wid, floating=False, pid=None):
         return {"id": wid, "type": "floating_con" if floating else "con", "app_id": f"falken-browser.{tab}",
                 "name": f"[shop.example] {tab}", "nodes": [], "floating_nodes": [], "focus": [],
-                "scratchpad_state": "fresh" if floating else "none"}
+                "pid": pid or pid_of(tab), "scratchpad_state": "fresh" if floating else "none"}
 
-    def sway(shown, hidden, last=None, ws2_focused=False, elsewhere=(), scratch_focus_first=False):
+    def sway(shown, hidden, last=None, ws2_focused=False, elsewhere=(), scratch_focus_first=False, stranger=None):
         """Workspace 2 with the `shown` windows (`last` focused last), sway's scratchpad with the `hidden` ones, the
-        chat on workspace 1 (its window has the focus unless workspace 2 does); ids 100 + the tab's number."""
+        chat on workspace 1 (its window has the focus unless workspace 2 does); ids 100 + the tab's number; the
+        engines' pids those of the list of tabs. `stranger`: another program's window with that tab's application
+        id, on workspace 2, focused last of all."""
         cid = lambda tab: 100 + int(tab[1:])  # noqa: E731
         last = last or (shown[0] if shown else None)
+        extra = [window(stranger, 666, pid=424242)] if stranger else []
         ws2 = {"id": 12, "type": "workspace", "name": "2", "layout": "splith", "rect": {"width": 1280, "height": 752},
-               "nodes": [window(b, cid(b)) for b in shown], "floating_nodes": [],
-               "focus": ([cid(last)] if last else []) + [cid(b) for b in shown if b != last]}
+               "nodes": [window(b, cid(b)) for b in shown] + extra, "floating_nodes": [],
+               "focus": ([666] if stranger else []) + ([cid(last)] if last else []) + [cid(b) for b in shown if b != last]}
         ws1 = {"id": 11, "type": "workspace", "name": "1", "nodes": [{"id": 50, "app_id": "foot", "nodes": [],
                                                                       "focus": []}],
                "floating_nodes": [], "focus": [50]}
@@ -822,7 +914,7 @@ def sway_tabs():
     try:
         # The command that puts a tab on show (the same one the bar gives)
         def cmd(*a, **k):
-            return app.show_command(json.load(open(tree)), json.load(open(wsf)), *a, **k)
+            return app.show_command(json.load(open(tree)), json.load(open(wsf)), *a, pids=unit, **k)
         sway(["t2", "t1"], [], last="t2", ws2_focused=True)
         check("a new tab shown beside the one before: the one before goes to the scratchpad at workspace 2's size",
               cmd("t2", False) == "[con_id=101] floating enable, resize set width 1280 px height 752 px, move "
@@ -838,10 +930,19 @@ def sway_tabs():
         check("the tab already alone on show: nothing to do", cmd("t2", False) == "", cmd("t2", False))
         sway(["t2"], ["t1"], elsewhere=["t3"])
         check("a window the person moved to another workspace is left there (not a tab of workspace 2)",
-              cmd("t3", True) is None and "t3" not in app.tab_windows(json.load(open(tree)))[0])
+              cmd("t3", True) is None and "t3" not in app.tab_windows(json.load(open(tree)), unit)[0])
         sway(["t2"], ["t1"], scratch_focus_first=True)
         check("the tab on show is never one in the scratchpad, even when sway lists the scratchpad's focus first",
-              app.sway_windows() == (["t1", "t2"], "t2") or app.sway_windows()[1] == "t2", app.sway_windows())
+              (app.sway_windows(unit) or [None, None])[1] == "t2", app.sway_windows(unit))
+        # Another program (the box can reach the Wayland socket) opens a window with a tab's application id
+        sway(["t2"], ["t1"], ws2_focused=True, stranger="t1")
+        check("a window with a tab's id but not its engine's pid is not a tab: not on show, not focused as one, never "
+              "moved or hidden by the browser", (app.sway_windows(unit) or [None, None])[1] == "t2"
+              and app.tab_windows(json.load(open(tree)), unit)[0]["t1"]["con"] == 101
+              and "666" not in (cmd("t1", True) or "") and "666" not in (cmd("t2", True) or ""),
+              (app.sway_windows(unit), cmd("t1", True)))
+        check("without the list's pids nothing is a tab", app.tab_windows(json.load(open(tree)), {})[0] == {}
+              and app.sway_windows({}) is None)
         os.environ["XDG_RUNTIME_DIR"] = HOME
         os.makedirs(os.path.join(HOME, "falken", "browser-bar"), mode=0o700, exist_ok=True)
         for name in ("t4", "x"):
@@ -865,6 +966,14 @@ def sway_tabs():
               and time.monotonic() - t0 < 60, (a, b, ids))
         check("no layout command any more (no 'tabbed')", not any("tabbed" in x for x in lines_of(said)),
               lines_of(said))
+        sway([ids[0]], [], elsewhere=[ids[1]])
+        n_said = len(lines_of(said))
+        placed = app.place_new_tab(ids[1], pid_of(ids[1]))
+        stranger = app.place_new_tab(ids[1], 424242)
+        new = lines_of(said)[n_said:]
+        check("a new tab's window is moved to workspace 2 by the application, found by its engine's pid; a window of "
+              "another pid is not", placed and not stranger and new[:1] == [f"[con_id={100 + int(ids[1][1:])}] move "
+                                                                            "container to workspace number 2"], new)
         sway([ids[0]], [ids[1]])
         r = osyr("browser", "read")
         check("the person changed tab with the bar: read reads the tab on show, not the one in the scratchpad",

@@ -6,10 +6,13 @@ Usage: tests/browser_sealed_cases.py [BASE]      BASE: the commit to compare wit
 
 The same fixed run is made with BASE's tree (taken with git archive into a temporary folder) and with this tree:
 the chat's tools as the model gets them (every way of offering them: each, named, choose; names, descriptions,
-parameters), the help of `osyr browser`, and a fixed list of `osyr browser ...` commands (--json) against the stand-in
-browser (tests/doubles/browser_fake.py), with a made-up sway in which the browser's windows are on workspace 2 as
-both trees understand them. The two runs must give the same bytes, once the temporary paths and process numbers are
-written alike. Runs on the build machine, no image needed.
+parameters), the help of `osyr browser`, `osyr doc` (the topics, and the browser's topic), and a fixed list of
+`osyr browser ...` commands (--json) against the stand-in browser (tests/doubles/browser_fake.py), with a made-up sway:
+the browser's windows all on workspace 2 (as before the bar), then one on workspace 2 and the others in sway's
+scratchpad (as with the bar), each window with its engine's pid. The two runs must give the same bytes, once the
+temporary paths and process numbers are written alike, except the ONE deliberate difference listed in DELIBERATE:
+the browser's topic of `osyr doc`, which reads the person's help (help.md), where the tab bar is described (help.md
+changes with releases, as it did in v0.67.0). Runs on the build machine, no image needed.
 """
 import json
 import os
@@ -22,6 +25,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = sys.argv[1] if len(sys.argv) > 1 else "89b1f2a2"
+# What may differ, on purpose (said in docs/BROWSER-PLAN.md section 14): the help's text about the browser
+DELIBERATE = {"doc web browser tabs"}
 PATHS = ["board/osyr/rootfs-overlay/usr", "tests/doubles", "package/falken-browser-ext"]
 
 # The run, made inside one tree (argv: the tree, a fresh home); prints one JSON document
@@ -59,14 +64,23 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, LIB)
 out = {}
 
-def sway(tabs, last):
-    """The browser's windows all on workspace 2, `last` focused last (both trees read this the same)."""
-    nodes = [{"id": 100 + int(t[1:]), "type": "con", "app_id": f"falken-browser.{t}", "name": t, "nodes": [],
-              "floating_nodes": [], "focus": []} for t in tabs]
+def sway(tabs, last, hidden=()):
+    """The browser's windows on workspace 2 (`last` focused last) and the `hidden` ones in sway's scratchpad, each
+    with its engine's pid (as sway gives it); the scratchpad's output listed after the screen's, as sway does."""
+    pids = {t["id"]: t["pid"] for t in json.load(open(os.path.join(HOME, "falken", "browser", "tabs.json")))["tabs"]}
+    def node(t, floating=False):
+        return {"id": 100 + int(t[1:]), "type": "floating_con" if floating else "con", "app_id": f"falken-browser.{t}",
+                "name": t, "nodes": [], "floating_nodes": [], "focus": [], "pid": pids.get(t, 1),
+                "scratchpad_state": "fresh" if floating else "none"}
+    nodes = [node(t) for t in tabs]
     ws2 = {"id": 12, "type": "workspace", "name": "2", "rect": {"width": 1280, "height": 752}, "nodes": nodes,
            "floating_nodes": [], "focus": [100 + int(last[1:])] + [n["id"] for n in nodes if n["app_id"][15:] != last]}
+    scratch = {"id": 3, "type": "workspace", "name": "__i3_scratch", "nodes": [],
+               "floating_nodes": [node(t, True) for t in hidden], "focus": [100 + int(t[1:]) for t in hidden]}
     json.dump({"id": 1, "type": "root", "nodes": [{"id": 2, "type": "output", "name": "HDMI-A-1", "nodes": [ws2],
-                                                    "focus": [12]}], "focus": [2]}, open(tree, "w"))
+                                                    "focus": [12]},
+                                                   {"id": 4, "type": "output", "name": "__i3", "nodes": [scratch],
+                                                    "focus": [3]}], "focus": [2, 4]}, open(tree, "w"))
     json.dump([{"name": "2", "focused": True, "visible": True}], open(wsf, "w"))
 
 json.dump({}, open(tree, "w"))
@@ -92,16 +106,24 @@ def run(*args, js=True):
 
 out["help browser"] = run("browser", "--help", js=False)
 out["help"] = run("help", js=False)
+os.environ["OSYR_HELP"] = os.path.join(OVERLAY, "share", "osyr", "help.md")
+out["doc topics"] = run("doc", js=False)
+out["doc web browser tabs"] = run("doc", "web", "browser", "tabs", js=False)
 steps = [("open", "shop.example"), ("read",), ("find", "prices"), ("tabs",), ("open", "duckduckgo.com", "--new-tab"),
          ("tabs",), ("read",), ("follow", "1"), ("back",), ("forward",), ("reload",), ("press", "4"),
          ("fill", "1", "shoes"), ("undo",), ("tabs", "--switch", "1"), ("read",), ("fill", "4", "shoes"),
          ("tabs", "--switch", "9"), ("open", "shop.example/login", "--new-tab"), ("fill", "2", "x"), ("tabs",),
          ("tabs", "--close", "3"), ("tabs",), ("read",), ("tabs", "--close", "1"), ("tabs",), ("read",)]
+steps[24:24] = [("read",), ("tabs",), ("fill", "1", "x"), ("read",)]
 for i, s in enumerate(steps):
     if i == 7:
         sway(["t1", "t2"], "t1")   # the person looks at tab 1 (sway's focus): read must follow
     if i == 15:
         sway(["t1", "t2"], "t2")
+    if i == 24:
+        sway(["t1"], "t1", hidden=["t2"])   # the bar's way: tab 1 on show, tab 2 in the scratchpad
+    if i == 26:
+        sway(["t2"], "t2", hidden=["t1"])   # the person shows tab 2 with the bar: a number of tab 1's page is refused
     out[f"{i:02} osyr browser " + " ".join(s)] = run("browser", *s)
 for tab in json.load(open(os.path.join(HOME, "falken", "browser", "tabs.json")))["tabs"]:
     try:
@@ -144,16 +166,18 @@ def main():
             print(f"FAIL the run did not finish: {rc0} {e0} {rc1} {e1}")
             return 1
         a, b = json.loads(before), json.loads(after)
-        bad = [k for k in a if a[k] != b.get(k)] + [k for k in b if k not in a]
+        bad = [k for k in a if a[k] != b.get(k) and k not in DELIBERATE] + [k for k in b if k not in a]
+        for k in sorted(DELIBERATE):
+            print(f"(deliberate, the help's text: {k} {'differs' if a.get(k) != b.get(k) else 'is the same'})")
         tools = sum(len(v) for k, v in a.items() if k.startswith("tools "))
-        cmds = sum(1 for k in a if k.startswith(("0", "1", "2")))
+        cmds = sum(1 for k in a if k[:2].isdigit())
         for k in bad:
             print(f"FAIL {k}:\n  before {json.dumps(a.get(k))[:900]}\n  after  {json.dumps(b.get(k))[:900]}")
         sane = all(a[k]["rc"] in (0, 1) and a[k]["out"].strip() for k in a if k[:2].isdigit())
         if not sane:
             print("FAIL the run's commands did not all answer")
-        print(f"{len(a) - len(bad)}/{len(a)} the same ({tools} tool entries, {cmds} browser commands, the help) "
-              f"between {BASE} and this tree")
+        print(f"{len(a) - len(bad)}/{len(a)} the same ({tools} tool entries, {cmds} browser commands, the help, "
+              f"osyr doc's topics; {len(DELIBERATE)} deliberate) between {BASE} and this tree")
         return 1 if bad or not sane else 0
     finally:
         shutil.rmtree(work, ignore_errors=True)

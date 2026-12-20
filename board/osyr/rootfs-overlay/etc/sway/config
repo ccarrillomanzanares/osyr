@@ -49,9 +49,9 @@ exec /usr/lib/osyr/osyr-tabbar
 bindsym $mod+v exec osyr-clipboard-pick
 exec osyr clipboard watch
 for_window [app_id="(?i)cog"] move container to workspace number 2, workspace number 2
-# The Falken browser (apps/browser): one cog window per tab, app id falken-browser.t<N>, the same place. No layout
-# here: the tab bar (or the application, when the bar is not running) puts the tab before in the scratchpad
-for_window [app_id="^falken-browser\."] move container to workspace number 2, workspace number 2
+# The Falken browser (apps/browser): one cog window per tab, app id falken-browser.t<N>. No rule here: any program
+# can give its window that id, so the application itself moves its engine's window (known by its pid) to workspace 2
+# and puts the tab before in the scratchpad; a window of another program with that id stays where it opened
 # The Diagrams editor (draw.io, apps/diagrams/diagrams_editor.py): its helper opens it on a free workspace (3 on) and
 # comes back to the one before when it closes; it takes the keyboard, the person edits with the mouse
 for_window [app_id="^falken-diagrams-editor\."] focus
