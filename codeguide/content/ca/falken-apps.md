@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 84baa8c5
+commit: 8f79fb67
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -193,7 +193,7 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
   fitxer executable.
 - cog porta pedaços (`package/falken-browser-ext/cog/`, aplicats en ordre des de `external.mk`): `0001` deixa que el
   procés de la pàgina, dins del sandbox, llegeixi la carpeta de l'enllaç; `0002` i `0003` donen a la finestra el títol i
-  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0005` escriu el fitxer petit que llegeix la barra de pestanyes i afegeix les tecles de pestanya ([[falken-apps#tabbar]]); `0004` afegeix
+  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0005` escriu el fitxer petit que llegeix la barra de pestanyes i afegeix les tecles de pestanya ([[falken-apps#tabbar]]); `0006` afegeix Ctrl+T, el menú d'adreces per a una pestanya nova; `0004` afegeix
   `--client-certificate-helper`. Quan un lloc demana un certificat de client TLS, WebKit emet `authenticate` al procés
   propi de cog (el procés de la pàgina no hi intervé); el pedaç, mitjançant un ganxo d'emissió que cobreix totes les
   vistes i els elements emergents, pregunta a l'ajudant que li dona el navegador (el de la caixa de contrasenyes,
@@ -203,7 +203,7 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
   pedaç cancel·la aquesta càrrega.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) és la tecla Súper+O: un menú petit on la persona escriu una adreça
-o paraules, i després executa `osyr browser open`, el mateix punt d'entrada que l'assistent.
+o paraules, i després executa `osyr browser open`, el mateix punt d'entrada que l'assistent. Amb la seva única opció, `--new-tab` (Súper+T, Ctrl+T en una finestra del navegador, el "+" de la barra de pestanyes), el menú surt buit, sense res de cap finestra, i el que s'escriu s'obre en una pestanya nova (`osyr browser open --new-tab`).
 
 **On és la persona.** La finestra no té barra pròpia: la plataforma Wayland de cog manté el títol «Cog» per sempre, així que
 un segon pedaç de cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, aplicat des de
@@ -257,7 +257,7 @@ que el compositor reserva a dalt de la pantalla, a la capa de sota perquè la fi
 pestanya del navegador. La fila 1 té una pestanya per finestra, en l'ordre en què es van obrir: una rajola de color amb la primera lletra del
 lloc (o la seva icona), el lloc en negreta i el títol de la pàgina en cursiva. Paraules com «Popup», «not secure» i
 «not loaded» les dibuixa la barra en etiquetes de color; una pàgina no les pot dibuixar. La fila 2 és opcional i mostra l'adreça de la
-pàgina visible. Un clic esquerre mostra una pestanya, el botó del mig la tanca i el botó dret la fixa. `sway.c` llegeix
+pàgina visible. Un clic esquerre mostra una pestanya, el botó del mig la tanca i el botó dret la fixa. Després de les pestanyes la barra dibuixa un botó "+" (dues línies, no una lletra) en un espai que la disposició li reserva, de manera que cap pestanya no el pot tapar ni moure; un clic esquerre engega `osyr-web-prompt --new-tab`. `sway.c` llegeix
 l'arbre de sway, `strip.c` ordena les pestanyes, `text.c` talla i neteja cada text. Les seves paraules vénen de dos llocs: el títol de la finestra
 (pedaç `0002`) i un fitxer petit que el cog amb pedaços escriu per a la pestanya visible, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (pedaç `0005`: el pid del motor, si la vista és una pàgina o un element emergent, i l'adreça que ha confirmat). La barra
@@ -270,7 +270,7 @@ parèntesi o a una barra eliminades (una sola llista, `lookalike.h`, compartida 
 **Les tecles.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` a `9`) funciona amb la barra en marxa o sense.
 La configuració de sway ([[desktop]]) hi lliga Súper+Esquerra i Súper+Dreta (amb el focus normal com a
 alternativa), Súper+Maj+O mostra o amaga la fila 2 i Súper+Maj+P fixa la pestanya visible. Dins de la finestra del navegador, el
-pedaç `0005` afegeix Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+AvPàg, Ctrl+RePàg i Alt+1 a Alt+9 (la novena és l'última pestanya).
+pedaç `0005` afegeix Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+AvPàg, Ctrl+RePàg i Alt+1 a Alt+9 (la novena és l'última pestanya). Súper+T, i Ctrl+T dins la finestra (pedaç `0006`, que treu de l'entorn del menú l'identificador i l'adreça de la finestra), obren el menú buit per a una pestanya nova.
 
 **Pestanyes fixades, pestanyes no carregades, restaurar.** Les pestanyes de la persona es guarden a `strip.json` a la carpeta de dades del navegador
 (`~/.local/share/falken/browser/`, amagada de la caixa i de les pàgines). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} el llegeix i l'escriu

@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 84baa8c5
+commit: 8f79fb67
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -191,7 +191,7 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
   file eseguibile.
 - cog è patchato (`package/falken-browser-ext/cog/`, applicate in ordine da `external.mk`): `0001` permette al processo della
   pagina, in sandbox, di leggere la cartella del link; `0002` e `0003` danno alla finestra il suo titolo e il suo indirizzo e fanno dei
-  popup di una pagina viste a sé; `0005` scrive il piccolo file che la barra delle schede legge e aggiunge i tasti delle schede ([[falken-apps#tabbar]]); `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
+  popup di una pagina viste a sé; `0005` scrive il piccolo file che la barra delle schede legge e aggiunge i tasti delle schede ([[falken-apps#tabbar]]); `0006` aggiunge Ctrl+T, il menu degli indirizzi per una nuova scheda; `0004` aggiunge `--client-certificate-helper`. Quando un sito chiede un certificato client TLS,
   WebKit emette `authenticate` nel processo di cog stesso (il processo della pagina non c'entra); la patch, tramite un gancio di
   emissione che copre ogni vista e ogni popup, interroga l'helper che il browser le passa (quello del vault delle password,
   [[everyday-tools]]), una richiesta alla volta, e consegna a WebKit il certificato che risponde, oppure nessuno (l'handshake
@@ -200,7 +200,7 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
   caricamento simile.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) è il tasto Super+O: un piccolo menu dove la persona digita un indirizzo
-o delle parole, poi esegue `osyr browser open`, lo stesso punto d'ingresso dell'assistente.
+o delle parole, poi esegue `osyr browser open`, lo stesso punto d'ingresso dell'assistente. Con la sua unica opzione, `--new-tab` (Super+T, Ctrl+T in una finestra del browser, il "+" della barra delle schede), il menu si apre vuoto, senza nulla di alcuna finestra, e ciò che si digita si apre in una nuova scheda (`osyr browser open --new-tab`).
 
 **Dove si trova la persona.** La finestra non ha una barra propria: la piattaforma Wayland di cog mantiene per sempre il titolo "Cog", quindi
 una seconda patch a cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applicata da
@@ -252,7 +252,7 @@ tastiera. È disegnata con cairo e pango sull'uscita dello spazio di lavoro 2, s
 scheda del browser. La riga 1 ha una scheda per finestra, nell'ordine in cui sono state aperte: una tessera colorata con la prima lettera del
 sito (o la sua icona), il sito in grassetto e il titolo della pagina in corsivo. Parole come "Popup", "non sicuro" e
 "non caricata" sono disegnate dalla barra su etichette colorate; una pagina non può disegnarle. La riga 2 è facoltativa e mostra l'indirizzo della
-pagina in mostra. Un clic sinistro mostra una scheda, il tasto centrale la chiude e il destro la fissa. `sway.c` legge
+pagina in mostra. Un clic sinistro mostra una scheda, il tasto centrale la chiude e il destro la fissa. Dopo le schede la barra disegna un pulsante "+" (due linee, non una lettera) in uno spazio che la disposizione gli riserva, così nessuna scheda può coprirlo né spostarlo; un clic sinistro avvia `osyr-web-prompt --new-tab`. `sway.c` legge
 l'albero di sway, `strip.c` ordina le schede, `text.c` taglia e pulisce ogni testo. Le sue parole vengono da due posti: il titolo della
 finestra (patch `0002`) e un piccolo file che il cog patchato scrive per la scheda in mostra, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (patch `0005`: il pid del motore, se la vista è una pagina o un popup, e l'indirizzo che ha confermato). La barra
@@ -265,7 +265,7 @@ parentesi o a una barra rimosse (un solo elenco, `lookalike.h`, condiviso con il
 **I tasti.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, da `1` a `9`) funziona con la barra in funzione o
 senza. La configurazione di sway ([[desktop]]) vi associa Super+Sinistra e Super+Destra (con il semplice focus come
 ripiego), Super+Maiusc+O mostra o nasconde la riga 2 e Super+Maiusc+P fissa la scheda in mostra. Dentro la finestra del browser,
-la patch `0005` aggiunge Ctrl+Tab, Ctrl+Maiusc+Tab, Ctrl+PgSu, Ctrl+PgGiù e da Alt+1 ad Alt+9 (la nona è l'ultima scheda).
+la patch `0005` aggiunge Ctrl+Tab, Ctrl+Maiusc+Tab, Ctrl+PgSu, Ctrl+PgGiù e da Alt+1 ad Alt+9 (la nona è l'ultima scheda). Super+T, e Ctrl+T dentro la finestra (patch `0006`, che toglie dall'ambiente del menu l'identificativo e l'indirizzo della finestra), aprono il menu vuoto per una nuova scheda.
 
 **Schede fissate, schede non caricate, ripristino.** Le schede della persona sono conservate in `strip.json` nella cartella dei dati del browser
 (`~/.local/share/falken/browser/`, nascosta al box e alle pagine). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} lo legge e lo scrive

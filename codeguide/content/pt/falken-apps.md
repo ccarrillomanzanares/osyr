@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 84baa8c5
+commit: 8f79fb67
 ---
 
 ## Porque existe esta peça {#why}
@@ -199,7 +199,7 @@ código:
   nome novo, nunca um ficheiro executável.
 - O cog tem patches (`package/falken-browser-ext/cog/`, aplicados por ordem a partir de `external.mk`): o `0001` deixa o processo
   da página, em sandbox, ler a pasta da ligação; o `0002` e o `0003` dão à janela o seu título e endereço e fazem dos popups
-  de uma página vistas próprias; o `0005` escreve o pequeno ficheiro que a barra de separadores lê e acrescenta as teclas dos separadores ([[falken-apps#tabbar]]); o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
+  de uma página vistas próprias; o `0005` escreve o pequeno ficheiro que a barra de separadores lê e acrescenta as teclas dos separadores ([[falken-apps#tabbar]]); o `0006` acrescenta Ctrl+T, o menu de endereços para um separador novo; o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
   cliente TLS, o WebKit emite `authenticate` no processo do próprio cog (o processo da página não intervém); o patch,
   através de um gancho de emissão que cobre todas as vistas e popups, pergunta ao auxiliar que o navegador lhe dá (o do
   cofre de palavras-passe, [[everyday-tools]]), um pedido de cada vez, e entrega ao WebKit o certificado que este
@@ -208,7 +208,7 @@ código:
   for o anfitrião ou a porta. O cog sem patch cancela esse carregamento.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) é a tecla Super+O: um pequeno menu onde a
-pessoa escreve um endereço ou palavras, e depois executa `osyr browser open`, o mesmo ponto de entrada do assistente.
+pessoa escreve um endereço ou palavras, e depois executa `osyr browser open`, o mesmo ponto de entrada do assistente. Com a sua única opção, `--new-tab` (Super+T, Ctrl+T numa janela do navegador, o "+" da barra de separadores), o menu abre vazio, sem nada de nenhuma janela, e o que se escreve abre num separador novo (`osyr browser open --new-tab`).
 
 **Onde a pessoa está.** A janela não tem barra própria: a plataforma Wayland do cog mantém para sempre o título "Cog", por
 isso um segundo patch do cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, aplicado a partir de
@@ -258,7 +258,7 @@ que o compositor reserva no topo do ecrã, na camada de baixo para que a janela 
 separador do navegador. A linha 1 tem um separador por janela, pela ordem em que foram abertas: um mosaico colorido com a primeira letra do
 site (ou o seu ícone), o site a negrito e o título da página em itálico. Palavras como "Popup", "not secure" e
 "not loaded" são desenhadas pela barra em etiquetas coloridas; uma página não as pode desenhar. A linha 2 é opcional e mostra o endereço da
-página à vista. Um clique esquerdo mostra um separador, o botão do meio fecha-o e o botão direito fixa-o. O `sway.c` lê a
+página à vista. Um clique esquerdo mostra um separador, o botão do meio fecha-o e o botão direito fixa-o. Depois dos separadores a barra desenha um botão "+" (duas linhas, não uma letra) num espaço que a disposição lhe reserva, por isso nenhum separador o pode tapar nem mover; um clique esquerdo inicia `osyr-web-prompt --new-tab`. O `sway.c` lê a
 árvore do sway, o `strip.c` ordena os separadores, o `text.c` corta e limpa cada texto. As palavras vêm de dois sítios: o título da janela
 (patch `0002`) e um pequeno ficheiro que o cog com patch escreve para o separador à vista, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (patch `0005`: o pid do motor, se a vista é uma página ou um popup, e o endereço que confirmou). A barra
@@ -271,7 +271,7 @@ O `/usr/lib/osyr/osyr-tabbar` arranca-a a partir da configuração do sway no as
 **As teclas.** O `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` a `9`) funciona com a barra a correr ou não.
 A configuração do sway ([[desktop]]) associa-lhe Super+Esquerda e Super+Direita (com o simples foco como
 alternativa), Super+Shift+O mostra ou esconde a linha 2 e Super+Shift+P fixa o separador à vista. Dentro da janela do navegador,
-o patch `0005` acrescenta Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp, Ctrl+PgDn e Alt+1 a Alt+9 (o nono é o último separador).
+o patch `0005` acrescenta Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp, Ctrl+PgDn e Alt+1 a Alt+9 (o nono é o último separador). Super+T, e Ctrl+T dentro da janela (patch `0006`, que retira do ambiente do menu o identificador e o endereço da janela), abrem o menu vazio para um separador novo.
 
 **Separadores fixados, separadores não carregados, restauro.** Os separadores da pessoa ficam guardados em `strip.json` na pasta de dados do navegador
 (`~/.local/share/falken/browser/`, escondida da caixa e das páginas). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} lê-o e escreve-o
