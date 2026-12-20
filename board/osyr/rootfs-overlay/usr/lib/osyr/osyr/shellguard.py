@@ -5181,6 +5181,10 @@ def classify_simple(c, cwd, home):
     if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and (
             FALKEN_HOST.search(raw) or falken_code(c, cwd, home))):
         return falken_block()
+    if prog in ("falken-tabs", "falken-tabbar"):
+        # The browser's tab bar and its strip (pinned tabs, tabs not loaded) are the person's own, their clicks and
+        # keys: a tab not loaded is loaded only when the person selects it (docs/BROWSER-PLAN.md 14.9)
+        return falken_block()
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
         return block("only the user sends a problem report: /report in the chat", "USER_ONLY")

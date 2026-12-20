@@ -40,9 +40,11 @@ bindsym $mod+d exec /usr/lib/osyr/osyr-menu --run
 # Browser (osyr browser, the Falken browser): Super+O opens an address or searches. It goes to workspace 2, so the
 # chat stays on 1: one tab on show there, the others in sway's scratchpad, with the browser's own tab bar above
 # (falken-tabbar, docs/BROWSER-PLAN.md section 14; osyr-tabbar starts it in the person's look and it keeps itself
-# running). Super+Shift+O shows or hides the address line under the tabs (remembered).
+# running). Super+Shift+O shows or hides the address line under the tabs (remembered); Super+Shift+P pins or unpins
+# the tab on show (falken-tabs, the person's own: pinned tabs come first and come back, not loaded, next session).
 bindsym $mod+o exec osyr-web-prompt
 bindsym $mod+Shift+o exec falken-tabbar --send address
+bindsym $mod+Shift+p exec falken-tabbar --send pin
 exec /usr/lib/osyr/osyr-tabbar
 # Clipboard history (osyr clipboard history): Super+V picks one of the last 30 text copies and puts it back
 # on the clipboard. The service that keeps them starts with the session.

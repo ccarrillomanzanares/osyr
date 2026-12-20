@@ -707,9 +707,13 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   anywhere else), and in the browser window **Ctrl+Tab**, **Ctrl+Shift+Tab**, **Ctrl+PgUp**, **Ctrl+PgDn** and
   **Alt+1** to **Alt+9** (the ninth is the last tab) do the same. **Super+Shift+O** shows or hides a second line
   with the address of the page on show (host and path; what follows a `?` shows as `?…`); the bar remembers it.
-  Closing the tab on show shows the next one. The assistant always acts on the tab on show; "close the second tab"
-  counts tabs in the bar's order. The bar is the browser's, not the page's: what it says comes from the browser,
-  never from what a page draws.
+  Closing the tab on show shows the next one. A right click on a tab, or **Super+Shift+P**, pins it (or unpins it):
+  pinned tabs come first, as their square alone, keep the address they had when pinned, and come back at your next
+  session. The tabs that were open when the computer stopped (at most 30) come back too. Both come back dimmed and
+  marked "not loaded": nothing is loaded, and no memory used, until you click one or go to it with the keys; the
+  middle button forgets one that is not pinned. The assistant always acts on the tab on show; "close the second
+  tab" counts the open tabs in the order they were opened (pinned tabs and tabs not loaded do not change it). The
+  bar is the browser's, not the page's: what it says comes from the browser, never from what a page draws.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
   microphone. It does not check your spelling as you type, and pages cannot read text aloud. It does show web fonts
   (WOFF2: the icons of many sites), AVIF and JPEG XL pictures.

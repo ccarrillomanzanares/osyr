@@ -1,0 +1,550 @@
+"""Browser — the strip: the person's pinned tabs and the tabs not loaded (falken-tabs; docs/BROWSER-PLAN.md 14.9).
+
+The person's own, never the assistant's: no capability of the application, nothing in a tool's schema, a help text
+or an answer the model reads. The program `falken-tabs` (OSYR's /usr/bin) runs it for the tab bar (falken-tabbar's
+clicks and keys) and for the person in a terminal; it refuses to run for the assistant (its lines carry
+OSYR_CHAT_SESSION; the shell guard refuses falken-tabs and falken-tabbar before that).
+
+    falken-tabs list                    the slots, numbered in the bar's order
+    falken-tabs pin <slot>|--tab <N>    keeps a tab first in the bar, with the address its page committed now
+    falken-tabs unpin <slot>|--tab <N>
+    falken-tabs load <slot>             starts a tab not loaded (the application's start_tab, under its lock)
+    falken-tabs drop <slot>             forgets a tab not loaded (not a pinned one: unpin it first)
+    falken-tabs sync                    the bar's: notes the open tabs' addresses and titles
+
+The bar gives a slot with `--check <16 hex>` (FNV-1a of its address): a strip that changed meanwhile is refused.
+
+The strip is ~/.local/share/falken/browser/strip.json (the person's data folder: the box and the pages never see it),
+0600, written whole under another name and renamed. Its slots, in the bar's order (pinned first):
+
+    {"strip": 1, "session": "<the session's token>", "slots": [
+        {"pin": true,  "address": "https://...", "site": "host", "title": "..."},          pinned, not loaded
+        {"pin": false, "address": "https://...", "title": "...", "tab": "t3"}]}             open as tab t3
+
+A pinned slot keeps the address it was pinned with (its tab may go elsewhere: closed, it comes back there); another
+slot follows its tab's committed address (never a popup's, never a provisional one: cog's file of patch 0005, written
+when a load commits). On the first start in a session (no token in $XDG_RUNTIME_DIR/falken/browser/strip.session)
+every slot becomes a tab not loaded: the pinned ones, then at most RESTORE_MAX others (the oldest go). Nothing is
+loaded until the person selects it: a tab costs 160 to 300 MB (a heavy one ~600 MB) on a laptop of 8 to 16 GB that
+also runs the assistant's model.
+
+The file is a stranger's bytes when read (another program of the person's could write it): capped, every field
+checked, an address kept only when it is http(s) of a plain host, a title cleaned; a file that cannot be read as a
+strip is set aside (strip.json.damaged) and the bar goes on with the open tabs. Nothing in it is ever run; an address
+in it is opened only when the person selects its tab. For the bar it writes a plain copy in the bar's runtime folder
+(falken-tabbar's text.h says its shape), which the bar checks again.
+"""
+import json
+import os
+import re
+import secrets
+import stat
+import sys
+import time
+import unicodedata
+import urllib.parse
+
+import browser_app as B
+
+VERSION = 1
+FILE_MAX = 256 << 10      # bytes of strip.json read (a bigger file is set aside)
+PINNED_MAX = 20
+RESTORE_MAX = 30          # tabs not pinned that come back at a session's start (the oldest go)
+SLOTS_MAX = 128           # slots kept (the bar's TB_SLOTS_MAX)
+ADDRESS_MAX = 2048        # bytes of an address (the bar's TB_ADDR_MAX)
+TITLE_MAX = 120           # characters of a title kept
+BAR_FILE_MAX = 4200       # bytes of cog's file for the bar (the bar's TB_FILE_MAX)
+TAB = re.compile(r"t[1-9][0-9]{0,8}")
+HOST = re.compile(r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\]")
+BAR_FILE = re.compile(rb"falken-browser-bar 1\npid ([1-9][0-9]{0,7})\nview (page|popup)\naddress ([\x21-\x7e]*)\n")
+# In a title, as the bar's tb_clean does: controls (C0, DEL, C1, line and paragraph separators) are spaces;
+# direction marks and overrides, zero-width and other invisible characters are taken out
+CONTROL = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+INVISIBLE = re.compile("[\u00ad\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+                       "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U000e0000-\U000e0fff]")
+
+
+class StripError(Exception):
+    def __init__(self, code, say):
+        super().__init__(say)
+        self.code, self.say = code, say
+
+
+def log(line):
+    """One line on stderr (the bar's log, browser-bar.err, when the bar started this): never an address or title."""
+    print(f"falken-tabs: {time.strftime('%Y-%m-%dT%H:%M:%S')} {line}", file=sys.stderr, flush=True)
+
+
+def notice(title, body):
+    try:
+        sys.path.insert(0, "/usr/lib/osyr")
+        from osyr import notify
+        notify.send(title, body, "normal", app="OSYR browser")
+    except Exception:  # noqa: BLE001 (a notice is a help: the log has the line already)
+        pass
+
+
+# --- What a slot may hold -------------------------------------------------------------------------------------------
+
+def web_address(a):
+    """The address when it is an http(s) address of a plain host the strip may keep (printable ASCII, no user name or
+    password, at most ADDRESS_MAX bytes), else None."""
+    if not isinstance(a, str) or not 0 < len(a) <= ADDRESS_MAX or not all("\x21" <= c <= "\x7e" for c in a):
+        return None
+    if not a.lower().startswith(B.WEB_SCHEMES):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(a)
+        parts.port  # noqa: B018 (raises for a port that is not one)
+    except ValueError:
+        return None
+    if "@" in parts.netloc or not parts.netloc or not HOST.fullmatch(host_of(a) or ""):
+        return None
+    return a
+
+
+def host_of(a):
+    """The host of an http(s) address (no port), as the address line draws it, or ''."""
+    netloc = a.split("://", 1)[1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0] if "://" in a else ""
+    if netloc.startswith("["):
+        return netloc[:netloc.find("]") + 1] if "]" in netloc else netloc
+    return netloc.split(":", 1)[0]
+
+
+def clean_title(t):
+    if not isinstance(t, str):
+        return ""
+    t = INVISIBLE.sub("", CONTROL.sub(" ", unicodedata.normalize("NFC", t[:4 * TITLE_MAX])))
+    t = "".join(c for c in t if unicodedata.category(c) not in ("Cs", "Co", "Cn"))
+    t = " ".join(t.split())
+    return t if len(t) <= TITLE_MAX else t[:TITLE_MAX - 1] + "…"
+
+
+def check_of(address):
+    """FNV-1a (64 bits) of the address's bytes, as the bar computes it (tb_address_check)."""
+    h = 0xcbf29ce484222325
+    for b in address.encode("ascii"):
+        h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+def valid_slot(d, bindings):
+    """A slot of the file as the strip keeps it, or None. `bindings`: whether its tab (t<N>) is of this session."""
+    if not isinstance(d, dict) or not isinstance(d.get("pin", False), bool):
+        return None
+    slot = {"pin": d.get("pin", False), "address": web_address(d.get("address")) or "",
+            "title": clean_title(d.get("title"))}
+    tab = d.get("tab")
+    if bindings and isinstance(tab, str) and TAB.fullmatch(tab):
+        slot["tab"] = tab
+    if slot["pin"]:
+        if not slot["address"]:
+            return None
+        slot["site"] = host_of(slot["address"])
+    elif not slot["address"] and "tab" not in slot:
+        return None   # (a tab not loaded needs its address)
+    return slot
+
+
+def capped(slots):
+    """The pinned slots first (at most PINNED_MAX), then the others, SLOTS_MAX in all (the oldest not loaded go)."""
+    pinned = [s for s in slots if s["pin"]][:PINNED_MAX]
+    others = [s for s in slots if not s["pin"]]
+    while len(pinned) + len(others) > SLOTS_MAX:
+        old = next((i for i, s in enumerate(others) if "tab" not in s), 0)
+        others.pop(old)
+    return pinned + others
+
+
+# --- The files ------------------------------------------------------------------------------------------------------
+
+def strip_path():
+    return os.path.join(B.data_dir(), "strip.json")
+
+
+def session():
+    """(this session's token, whether it was made now: the browser's first start in this session)."""
+    path = os.path.join(B.runtime_dir(), "strip.session")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as fh:
+            token = fh.read(64).decode("ascii", "replace").strip()
+        if re.fullmatch(r"[0-9a-f]{32}", token):
+            return token, False
+    except OSError:
+        pass
+    token = secrets.token_hex(16)
+    tmp = f"{path}.{secrets.token_hex(4)}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(token + "\n")
+    os.replace(tmp, path)
+    return token, True
+
+
+def set_aside(path, why):
+    try:
+        os.replace(path, path + ".damaged")
+        log(f"strip.json set aside as strip.json.damaged ({why}): the bar goes on with the open tabs")
+    except OSError as e:
+        log(f"strip.json could not be set aside ({why}): {type(e).__name__}")
+
+
+def load(token):
+    """The slots of strip.json (checked; [] when there is none), with their tabs only if it is of this session."""
+    path = strip_path()
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return []
+    except OSError:
+        set_aside(path, "not a file of its own")
+        return []
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            set_aside(path, "not a file of its own")
+            return []
+        raw = fh.read(FILE_MAX + 1)
+    if len(raw) > FILE_MAX:
+        set_aside(path, "too big")
+        return []
+    try:
+        d = json.loads(raw.decode("utf-8"), parse_constant=lambda c: None)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        set_aside(path, "not JSON")
+        return []
+    if not isinstance(d, dict) or d.get("strip") != VERSION or not isinstance(d.get("slots"), list):
+        set_aside(path, "not a strip")
+        return []
+    bindings = d.get("session") == token
+    slots = [s for s in (valid_slot(x, bindings) for x in d["slots"]) if s]
+    if len(slots) < len(d["slots"]):
+        log(f"{len(d['slots']) - len(slots)} slots of strip.json left out (not of a strip's shape)")
+    return capped(slots)
+
+
+def write_whole(path, data, mode=0o600):
+    tmp = f"{path}.{secrets.token_hex(4)}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def bar_copy(slots):
+    """The strip as the bar reads it (falken-tabbar's text.h): one line a slot."""
+    lines = ["falken-browser-strip 1\n"]
+    for s in slots:
+        n = int(s["tab"][1:]) if s.get("tab") else 0
+        title = s.get("title", "").replace("\n", " ")
+        lines.append(f"slot {int(s['pin'])} {n} {s['address'] or '-'} {title}\n")
+    return "".join(lines).encode("utf-8")
+
+
+def save(slots, token, before=None):
+    """Writes strip.json (when it changed) and the bar's copy (when it differs)."""
+    slots = capped(slots)
+    data = json.dumps({"strip": VERSION, "session": token, "slots": slots}, ensure_ascii=False, indent=1).encode()
+    if data != before:
+        B.private_dir(B.data_dir())
+        write_whole(strip_path(), data)
+    copy = bar_copy(slots)
+    path = os.path.join(B.runtime_dir("browser-bar"), "strip")
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as fh:
+            same = fh.read(len(copy) + 1) == copy
+    except OSError:
+        same = False
+    if not same:
+        write_whole(path, copy)
+    return data
+
+
+def restored(slots):
+    """A session's start: every slot a tab not loaded; the pinned ones, then the RESTORE_MAX latest others."""
+    for s in slots:
+        s.pop("tab", None)
+    return [s for s in slots if s["pin"]][:PINNED_MAX] + [s for s in slots if not s["pin"] and s["address"]][-RESTORE_MAX:]
+
+
+def current():
+    """(token, slots, the file's bytes as read back, for save's comparison): restored first on a session's start."""
+    token, new = session()
+    slots = load(token)
+    if new:
+        slots = restored(slots)
+        log(f"a new session: {len(slots)} tabs not loaded")
+        return token, slots, None
+    try:
+        with open(strip_path(), "rb") as fh:
+            before = fh.read(FILE_MAX + 1)
+    except OSError:
+        before = None
+    return token, slots, before
+
+
+# --- The open tabs --------------------------------------------------------------------------------------------------
+
+def open_tabs():
+    """{tab: its engine's pid} of the tabs whose engine runs (the application's list; read here, never changed)."""
+    out = {}
+    for t in B.load_tabs()["tabs"]:
+        if isinstance(t, dict) and isinstance(t.get("id"), str) and TAB.fullmatch(t["id"]) and B.alive(t.get("pid")):
+            out[t["id"]] = t["pid"]
+    return out
+
+
+def engine_view(tab, pid):
+    """(view, address) from cog's file for the bar of this tab (patch 0005), when it names this engine's pid; the
+    address committed by the view on show ("" when none yet). None otherwise."""
+    try:
+        fd = os.open(os.path.join(B.runtime_dir("browser-bar"), tab), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        raw = fh.read(BAR_FILE_MAX + 1) if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() else b""
+    m = BAR_FILE.fullmatch(raw) if len(raw) <= BAR_FILE_MAX else None
+    if not m or int(m.group(1)) != pid:
+        return None
+    return m.group(2).decode(), m.group(3).decode("ascii")
+
+
+def titles(tree, tabs):
+    """{tab: its page's title} from the engines' own windows in sway's tree ("[site] title", patch 0002)."""
+    out, stack = {}, [(tree, 0)]
+    while stack:
+        n, depth = stack.pop()
+        if not isinstance(n, dict) or depth > 200:
+            continue
+        t = B.tab_of(n, tabs)
+        if t and t not in out and isinstance(n.get("name"), str):
+            name = n["name"][:4096]
+            out[t] = name[name.rfind("]") + 1:] if name.startswith("[") and "]" in name else name
+        stack.extend((c, depth + 1) for c in B.children(n))
+    return out
+
+
+def page_address(tab, pid, slot=None):
+    """The web address the tab's page committed (a popup on show: the page's last one, kept in its slot), or ''."""
+    view = engine_view(tab, pid)
+    if view and view[0] == "page":
+        return web_address(view[1]) or ""
+    return (slot or {}).get("address", "") if slot and not slot["pin"] else ""
+
+
+def sync():
+    """The bar's: notes the open tabs in the strip (a new tab at the end, a closed one forgotten: a pinned one is not
+    loaded again), with their committed addresses and titles. Without sway's tree (the session may be ending) a tab
+    that is not running is not forgotten."""
+    token, slots, before = current()
+    tabs = open_tabs()
+    tree = B.sway_get("get_tree") if B.sway_ready() else None
+    sway_ok = isinstance(tree, dict)
+    named = titles(tree, tabs) if sway_ok else {}
+    kept, bound = [], set()
+    for s in slots:
+        tab = s.get("tab")
+        if tab:
+            if tab in tabs and tab not in bound:
+                bound.add(tab)
+                if not s["pin"]:
+                    s["address"] = page_address(tab, tabs[tab], s) or s["address"]
+                if tab in named:
+                    s["title"] = clean_title(named[tab])
+            elif sway_ok or tab in bound:
+                if not s["pin"]:
+                    continue   # (the tab closed)
+                del s["tab"]
+        kept.append(s)
+    for tab in sorted(set(tabs) - bound, key=lambda t: int(t[1:])):
+        s = {"pin": False, "address": page_address(tab, tabs[tab]), "title": clean_title(named.get(tab, "")),
+             "tab": tab}
+        kept.append(s)
+    save(kept, token, before)
+
+
+# --- The person's commands ------------------------------------------------------------------------------------------
+
+def slot_at(slots, number, check):
+    if not isinstance(number, int) or not 1 <= number <= len(slots):
+        raise StripError("NO_SUCH_SLOT", f"There are {len(slots)} tabs in the strip: falken-tabs list numbers them.")
+    s = slots[number - 1]
+    if check is not None and (not s["address"] or check_of(s["address"]) != check):
+        raise StripError("STRIP_CHANGED", "The tabs changed meanwhile: nothing was done.")
+    return s
+
+
+def slot_of_tab(slots, tab, tabs):
+    if tab not in tabs:
+        raise StripError("NO_SUCH_TAB", "That tab is not open.")
+    s = next((s for s in slots if s.get("tab") == tab), None)
+    if s is None:
+        s = {"pin": False, "address": page_address(tab, tabs[tab]), "title": "", "tab": tab}
+        slots.append(s)
+    return s
+
+
+def pin(slots, s, tabs):
+    if s["pin"]:
+        return "It is pinned already."
+    if sum(1 for x in slots if x["pin"]) >= PINNED_MAX:
+        raise StripError("TOO_MANY_PINNED", f"{PINNED_MAX} tabs are pinned already: unpin one first.")
+    tab = s.get("tab")
+    # the address the tab's page committed now (never one on its way; a popup on show: the page's own)
+    address = page_address(tab, tabs[tab], s) if tab in tabs else s["address"]
+    if not web_address(address):
+        raise StripError("NOT_A_WEB_PAGE", "Only a web page (http or https) can be pinned: this tab has none yet.")
+    slots.remove(s)
+    s.update(pin=True, address=address, site=host_of(address))
+    slots.insert(sum(1 for x in slots if x["pin"]), s)
+    return f"Pinned: {s['site']}."
+
+
+def unpin(slots, s):
+    if not s["pin"]:
+        return "It is not pinned."
+    slots.remove(s)
+    s["pin"] = False
+    s.pop("site", None)
+    slots.insert(sum(1 for x in slots if x["pin"]), s)
+    return "Unpinned."
+
+
+def load_slot(slots, s, tabs):
+    """Starts the slot's tab (the application's start_tab, under its lock: held by the caller) or shows it."""
+    tab = s.get("tab")
+    if tab in tabs:
+        B.show_tab(tab, switch=True)
+        return "Shown."
+    url = web_address(s["address"])
+    if not url:
+        raise StripError("NOT_A_WEB_PAGE", "That tab has no web address to load.")
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        raise StripError("NO_SCREEN", "Run it from the graphical session.")
+    try:
+        if not B.shutil.which(B.cog()):
+            raise B.BrowserError("NOT_INSTALLED", "This system has no browser engine (cog).")
+        tab = B.start_tab_locked(url)
+    except B.BrowserError as e:
+        raise StripError(e.code, str(e))
+    if B.engine_gone(tab):
+        raise StripError("NOT_STARTED", "The tab did not start (its engine ended at once).")
+    s["tab"] = tab
+    return "Loaded."
+
+
+def run(verb, number=None, tab=None, check=None):
+    """One command, under the application's lock of the tabs. (ok, words)."""
+    with B.tabs_lock():
+        if verb == "sync":
+            sync()
+            return "Noted."
+        token, slots, before = current()
+        tabs = open_tabs()
+        if verb == "list":
+            save(slots, token, before)
+            return listing(slots, tabs)
+        s = slot_of_tab(slots, tab, tabs) if tab else slot_at(slots, number, check)
+        if verb == "pin":
+            said = pin(slots, s, tabs)
+        elif verb == "unpin":
+            said = unpin(slots, s)
+        elif verb == "drop":
+            if s["pin"] or s.get("tab") in tabs:
+                raise StripError("NOT_DROPPED", "Only a tab not loaded and not pinned is forgotten this way.")
+            slots.remove(s)
+            said = "Forgotten."
+        elif verb == "load":
+            try:
+                said = load_slot(slots, s, tabs)
+            finally:
+                save(slots, token, before)   # (a tab that started is bound to its slot even when a step failed)
+            return said
+        else:
+            raise StripError("USAGE", "Unknown command.")
+        save(slots, token, before)
+        return said
+
+
+def listing(slots, tabs):
+    rows = []
+    for i, s in enumerate(slots, 1):
+        state = "open" if s.get("tab") in tabs else "not loaded"
+        site = host_of(s["address"]) if s["address"] else "(no address yet)"
+        rows.append(f"{i:3}  {'pinned' if s['pin'] else '      '}  {state:10}  {site}  {s['title']}")
+    return "\n".join(rows) if rows else "No tabs in the strip."
+
+
+USAGE = ("usage: falken-tabs list | pin <slot>|--tab <N> | unpin <slot>|--tab <N> | load <slot> | drop <slot> | sync\n"
+         "       (the bar adds --check <16 hex> to a slot)")
+
+
+def assistant():
+    """Whether this runs for the assistant: its lines and its applications' calls carry these (osyr-chat, Falken)."""
+    return any(os.environ.get(v) for v in ("OSYR_CHAT_SESSION", "FALKEN_REQUEST", "FALKEN_CALLER"))
+
+
+def parse(argv):
+    if not argv or argv[0] not in ("list", "pin", "unpin", "load", "drop", "sync"):
+        return None
+    verb, rest, out = argv[0], argv[1:], {"verb": argv[0]}
+    if verb in ("list", "sync"):
+        return out if not rest else None
+    if rest[:1] == ["--tab"] and len(rest) == 2 and verb in ("pin", "unpin") and re.fullmatch(r"[1-9][0-9]{0,8}", rest[1]):
+        out["tab"] = "t" + rest[1]
+        return out
+    if not rest or not re.fullmatch(r"[1-9][0-9]{0,3}", rest[0]):
+        return None
+    out["number"] = int(rest[0])
+    if len(rest) == 3 and rest[1] == "--check" and re.fullmatch(r"[0-9a-f]{16}", rest[2]):
+        out["check"] = rest[2]
+    elif len(rest) != 1:
+        return None
+    return out
+
+
+def main(argv):
+    if argv[:1] in (["--help"], ["-h"]):
+        print(USAGE)
+        return 0
+    if assistant():
+        print("USER_ONLY: the browser's pinned tabs and tabs not loaded are the user's own (the tab bar, or "
+              "falken-tabs in a terminal).", file=sys.stderr)
+        return 3
+    args = parse(argv)
+    if args is None:
+        print(USAGE, file=sys.stderr)
+        return 2
+    try:
+        said = run(**args)
+    except StripError as e:
+        log(f"{args['verb']}: {e.code}")
+        if args["verb"] == "load":
+            notice("The tab did not load", e.say)
+        print(f"{e.code}: {e.say}", file=sys.stderr)
+        return 1
+    except (B.BrowserError, OSError) as e:
+        log(f"{args['verb']}: {type(e).__name__} {getattr(e, 'code', '')}")
+        if args["verb"] == "load":
+            notice("The tab did not load", "The browser could not start it: the log of the tab bar says why.")
+        print(f"falken-tabs: {e}", file=sys.stderr)
+        return 1
+    if args["verb"] != "sync":
+        print(said)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

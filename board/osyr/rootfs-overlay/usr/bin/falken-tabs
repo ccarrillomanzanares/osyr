@@ -1,0 +1,17 @@
+#!/usr/bin/python3 -I
+"""falken-tabs — the browser's pinned tabs and tabs not loaded: the person's own (the tab bar runs it for their clicks
+and keys; a terminal too). Never the assistant's: it refuses to run for it. What it does: the Falken browser's
+browser_strip.py (falken-tabs --help)."""
+import sys
+
+sys.path[:0] = ["/usr/lib/falken", "/usr/lib/falken/apps/browser"]
+sys.dont_write_bytecode = True
+try:
+    sys.path.insert(0, "/usr/lib/osyr")
+    from osyr import procname  # its own name in ps and pgrep, not python3
+    procname.own("falken-tabs")
+except ImportError:
+    pass
+import browser_strip  # noqa: E402
+
+sys.exit(browser_strip.main(sys.argv[1:]))
