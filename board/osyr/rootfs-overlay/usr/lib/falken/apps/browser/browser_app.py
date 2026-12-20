@@ -366,12 +366,26 @@ def on_show(tab=None):
     return got[0]
 
 
+NUMBERED = ("item", "fill", "press")   # requests that name an element by the number a read gave it
+
+
 def call(req, tab=None):
+    tab = tab or current_tab()
     p, _ = on_show(tab)
+    if req.get("op") in NUMBERED and load_tabs().get("read") != {"tab": tab, "page": p}:
+        # The numbers are those of the last read, of one page of one tab: when the tab or the page on show is another
+        # one now (the person changed tab in the window: the current tab follows them), a number is refused with the
+        # page's own answer for a number of a page that changed, never used on a page the assistant has not read
+        raise BrowserError("NO_SUCH_ITEM", "The page changed: browser.read numbers them again.", {})
     out = ask(p, req)
     if not out.get("ok"):
         raise BrowserError(out.get("code") or "PAGE_ERROR", out.get("hint"), {k: v for k, v in out.items()
                                                                             if k in ("n", "kind", "type")})
+    if req.get("op") == "read":
+        with tabs_lock():
+            st = load_tabs()
+            st["read"] = {"tab": tab, "page": p}
+            save_tabs(st)
     return out
 
 
@@ -480,43 +494,9 @@ def tabs_lock():
         os.close(fd)   # (closing it lets the lock go)
 
 
-ENGINE_ARG = re.compile(r"--gapplication-app-id=falken-browser\.(t[1-9][0-9]{0,8})")
-
-
-def engines():
-    """{tab: pid} of the browser engines of this user's that run, whether the list has them or not (a cog this
-    application started: its app id names its tab)."""
-    found = {}
-    try:
-        names = os.listdir("/proc")
-    except OSError:
-        return found
-    for name in names:
-        if not name.isdigit() or not alive(name):
-            continue
-        try:
-            words = open(f"/proc/{name}/cmdline", "rb").read().split(b"\0")
-        except OSError:
-            continue
-        for w in words[1:]:
-            m = ENGINE_ARG.fullmatch(w.decode("utf-8", "replace"))
-            if m:
-                found.setdefault(m.group(1), int(name))
-                break
-    return found
-
-
-def tab_number(tid):
-    try:
-        return int(str(tid)[1:])
-    except ValueError:
-        return 0
-
-
 def tabs_state():
     """(the list of tabs as it is now, sway's view of their windows or None). The list loses the tabs whose engine
-    ended and takes in an engine of this application's that it did not have (one started while another command
-    wrote the list, before the lock); its current tab is the browser window that has the focus in sway, or had it
+    ended; its current tab is the browser window that has the focus in sway, or had it
     last, so that what the assistant reads and acts on is the tab the person is looking at (they may have changed
     tab with the keyboard or the mouse since)."""
     with tabs_lock():
@@ -524,12 +504,7 @@ def tabs_state():
         before = json.dumps(st, sort_keys=True)
         tabs = [t for t in st["tabs"] if isinstance(t, dict) and alive(t.get("pid"))]
         known = {t["id"] for t in tabs}
-        for tid, pid in sorted(engines().items(), key=lambda kv: tab_number(kv[0])):
-            if tid not in known:
-                tabs.append({"id": tid, "pid": pid, "start": start_time(pid)})
-                known.add(tid)
         st["tabs"] = tabs
-        st["next"] = max([int(st.get("next") or 1)] + [tab_number(t) + 1 for t in known])
         win = sway_windows()
         # (only when the current tab's window is there: a tab just started has no window yet, and the focus sway
         # names then is the one it is about to take away)
@@ -544,16 +519,6 @@ def tabs_state():
 
 def live_tabs():
     return tabs_state()[0]
-
-
-def bar_order(st, win):
-    """The tabs' ids in the order of the tab bar (sway's), those without a window yet last, in the order they
-    were opened."""
-    ids = [t["id"] for t in st["tabs"]]
-    if win:
-        pos = {tid: i for i, tid in enumerate(win[0])}
-        ids.sort(key=lambda tid: pos.get(tid, len(pos)))
-    return ids
 
 
 def current_tab():
@@ -748,11 +713,12 @@ def sway_windows():
 
 def keep_tabbed():
     """Workspace 2 shows the browser as tabs: sway's rule sets it when a window comes, and this says it again when a
-    tab opens (once found in a split on the owner's laptop, the cause not known). The same thing again changes
-    nothing; nothing when there is no sway."""
+    tab opens (once found in a split on the owner's laptop, the cause not known), to the browser's windows on
+    workspace 2 only (one the person moved elsewhere is left as they put it). The same thing again changes nothing;
+    nothing when there is no sway."""
     if shutil.which("swaymsg") and os.environ.get("SWAYSOCK"):
         try:
-            subprocess.run(["swaymsg", '[app_id="^falken-browser\\.t[0-9]+$"]', "layout", "tabbed"],
+            subprocess.run(["swaymsg", '[app_id="^falken-browser\\.t[0-9]+$" workspace="^2$"]', "layout", "tabbed"],
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         except (OSError, subprocess.SubprocessError):
             pass
@@ -1030,9 +996,8 @@ for _name, _what in (("back", "go back to the previous page"), ("forward", "go f
 def tabs(switch=None, close=None):
     action, tab = ("switch", switch) if switch is not None else ("close", close) if close is not None else ("list", None)
     with tabs_lock():
-        st, win = tabs_state()
-        # (numbered as the tab bar shows them, left to right: the person and the assistant say the same number)
-        ids = bar_order(st, win)
+        st = live_tabs()
+        ids = [t["id"] for t in st["tabs"]]
         if action in ("switch", "close"):
             if not isinstance(tab, int) or not 1 <= tab <= len(ids):
                 return fail("NO_SUCH_TAB", f"There are {len(ids)} tabs: browser.tabs lists them.", {"tab": tab})

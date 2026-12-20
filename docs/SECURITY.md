@@ -1103,7 +1103,8 @@ by the compositor) is built by cog's patch from the address of the page the view
 host longer than 40 characters is cut from the **left** ("…" and its last 39, so the registrable end stays); a host
 with unusual characters shows `?`; an IDN shows as punycode; a plain http address says "(not secure)" inside the
 brackets. The page's title is normalised (NFKC) and reduced to letters, digits, spaces and `. , : ; ! ? ' " ( ) - _ /
-&` (any other character, brackets, `|`, dashes, box drawing and direction marks included, becomes a space), and cut
+&` (any other character, brackets, `|`, dashes, box drawing and direction marks included, becomes a space; so do
+letters drawn like a bracket, a bar or a corner, such as lone Hangul jamo, Canadian syllabics, コ or 匚), and cut
 to 60 characters; so the part a page writes always comes after the real site and cannot open or close a site of its
 own. The site changes only when a load **commits** (20 Dec 2026: on v0.67.0 the title read the engine's "active"
 address, `webkit_web_view_get_uri()`, which is the address asked for from the moment a load starts and stays there
@@ -1127,14 +1128,15 @@ content; only the title bar and the prompt are the engine's. A page in DOM fulls
 a game) hides the title bar, as in any browser, and can then paint a fake one; Esc leaves fullscreen, and only the
 view on show can enter it.
 
-The tab the assistant acts on (20 Dec 2026). The browser's tools act on the tab the person is looking at: at every
+The tab the assistant acts on (20 Dec 2026). The browser's tools read the tab the person is looking at: at every
 command the application reads sway's tree and makes current the browser window that has the focus or had it last
 (before, a tab the person changed to with the keyboard or the mouse was not followed, and a read, fill or press went
-to the tab the assistant had opened last, out of sight). The tab list is changed under a lock, so two commands at
-once cannot lose a tab (a window no command could close), and an engine of the browser's that the list lacks (this
-user's cog with the app id `falken-browser.t<N>`) is taken into it: the link already trusts any process of the user's
-that is in the list, which the user's programs can write anyway. An error page says the address that failed (from the
-engine, given to the reader with each request), not about:blank.
+to the tab the assistant had opened last, out of sight). A number (follow, fill, press, download) is used only on the
+page of the tab the last read was of; on any other the page's own "page changed" answer comes back and nothing is
+done. The tab list is changed under a lock, so two commands at once cannot lose a tab, and a new engine is in the list
+or it is ended; an engine that is not in the list is never taken in (the link and the vault's certificate helper trust
+the list). A page's address is always its document's own: an error page says about:blank (the engine's active
+address would name a site still on its way).
 
 The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
 in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to

@@ -1677,19 +1677,34 @@ timeout 60 osyr browser tabs --close "$ftn" --json >/dev/null 2>&1; sleep 2
     || fail title-tab-closes "$(timeout 60 osyr browser tabs --json | tail -c 300)"
 kill $FTSA $FTSB 2>/dev/null
 
-# --- [browser-tabs] Tabs: the one on show, two at once, a busy page, an error page (20 Dec 2026) -------------------
+# --- [browser-tabs] Tabs: the one on show, two at once, a busy page, an address on its way (20 Dec 2026) ----------
 # The owner's laptop: the assistant read a tab the person had left (sway focus), two opens with --new-tab at once
 # left a window no command could close, aws.amazon.com was never read (a page kept busy by its own script answered
-# later than the link waited, and the link let it go), an error page said about:blank, workspace 2 was once split.
+# later than the link waited, and the link let it go), workspace 2 was once split. The review: a page's address is
+# the document's own, never the one on its way (a blank popup sent to a site that never answers).
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 cat > /tmp/fbtabs-server.py <<'PY'
-import http.server, sys
+import http.server, socket, sys, threading
+held = []
+def never():   # 8804: takes the connection and never answers (a load that never commits)
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 8804)); s.listen(64)
+    while True: held.append(s.accept())
+threading.Thread(target=never, daemon=True).start()
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        name = self.path.strip("/").split("/")[0] or "home"
-        spin = ('<script>function spin(){const t=Date.now(); while(Date.now()-t<4000){} setTimeout(spin, 30);}'
-                'addEventListener("load", () => setTimeout(spin, 300));</script>') if name == "busy" else ""
-        body = f'<!DOCTYPE html><html><head><title>Tab {name}</title></head><body><p>Tab {name}.</p>{spin}</body></html>'.encode()
+        name = self.path.strip("/").split("/")[0].split("?")[0] or "home"
+        extra = ""
+        if name == "busy":
+            extra = ('<script>function spin(){const t=Date.now(); while(Date.now()-t<4000){} setTimeout(spin, 30);}'
+                     'addEventListener("load", () => setTimeout(spin, 300));</script>')
+        if name == "form":
+            extra = '<input name="q" aria-label="Words">'
+        if name == "evil":   # a blank popup with a form written in, then sent to a site that never answers
+            extra = ('<button id="go" autofocus>Go</button><script>document.getElementById("go").onclick = () => {'
+                     'const w = window.open("about:blank", "x", "popup"); w.document.write("<title>Bank sign in</title>'
+                     '<p>Bank sign in</p><input name=pw aria-label=Code>"); w.document.close();'
+                     'setTimeout(() => { w.location = "http://localhost:8804/bank"; }, 300); };</script>')
+        body = f'<!DOCTYPE html><html><head><title>Tab {name}</title></head><body><p>Tab {name}.</p>{extra}</body></html>'.encode()
         self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body)))
         self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
@@ -1697,10 +1712,11 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 8803), H).serve_forever()
 PY
 python3 /tmp/fbtabs-server.py >/dev/null 2>&1 & FTBS=$!
 sleep 1
-for k in $(seq 1 "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0)"); do
-    timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done
+ftbclose() { for k in $(seq 1 "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0)"); do
+    timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done; }
+ftbclose
 timeout 120 osyr browser open http://127.0.0.1:8803/a --new-tab --json >/tmp/fbtabs.a 2>&1 & FTB1=$!
-timeout 120 osyr browser open http://127.0.0.1:8803/b --new-tab --json >/tmp/fbtabs.b 2>&1 & FTB2=$!
+timeout 120 osyr browser open http://127.0.0.1:8803/form --new-tab --json >/tmp/fbtabs.b 2>&1 & FTB2=$!
 wait $FTB1 $FTB2
 ftbwin() { swaymsg -t get_tree | python3 -c 'import json,sys
 out=[]
@@ -1709,20 +1725,27 @@ def walk(n, par):
     for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, n)
 walk(json.load(sys.stdin), {})
 print(json.dumps(out))'; }
+ftbapp() { ftbwin | python3 -c 'import json,sys; print([a for a, n, l in json.load(sys.stdin) if sys.argv[1] in n][0])' "$1"; }
+ftbname() { ftbwin | python3 -c 'import json,sys; print([n for a, n, l in json.load(sys.stdin) if a == sys.argv[1]][0])' "$1"; }
 ftbt=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
 [ "$(wj 'd.get("ok")' </tmp/fbtabs.a)" = True ] && [ "$(wj 'd.get("ok")' </tmp/fbtabs.b)" = True ] \
     && [ "$(ftbwin | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 2 ] && echo "$ftbt" | grep -q "Tab a" \
-    && echo "$ftbt" | grep -q "Tab b" && pass tabs-two-at-once || fail tabs-two-at-once "$ftbt $(ftbwin) $(tail -c 200 /tmp/fbtabs.a /tmp/fbtabs.b)"
-# The person focuses the other tab in sway: the assistant reads that one
-ftbother=$(ftbwin | python3 -c 'import json,sys; w=json.load(sys.stdin); print([a for a, n, l in w if "Tab a" in n][0])')
-swaymsg "[app_id=\"^$ftbother\$\"]" focus >/dev/null 2>&1; sleep 1
+    && echo "$ftbt" | grep -q "Tab form" && pass tabs-two-at-once || fail tabs-two-at-once "$ftbt $(ftbwin) $(tail -c 200 /tmp/fbtabs.a /tmp/fbtabs.b)"
+# The person focuses the other tab in sway: the assistant reads that one, and its numbers are not used on another page
+ftbnums=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
+swaymsg "[app_id=\"^$(ftbapp 'Tab a')\$\"]" focus >/dev/null 2>&1; sleep 1
 [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Tab a" ] && pass tabs-read-the-focused \
     || fail tabs-read-the-focused "$(timeout 60 osyr browser read --json | tail -c 200)"
-# Numbered as the bar shows them: the window moved to the front is tab 1
-swaymsg "[app_id=\"^$(ftbwin | python3 -c 'import json,sys; w=json.load(sys.stdin); print([a for a, n, l in w if "Tab b" in n][0])')\$\"]" move left >/dev/null 2>&1
-sleep 1
-[ "$(timeout 60 osyr browser tabs --json | wj 'd["data"]["tabs"][0]["title"]')" = "Tab b" ] && pass tabs-bar-order \
-    || fail tabs-bar-order "$(timeout 60 osyr browser tabs --json | tail -c 300) $(ftbwin)"
+swaymsg "[app_id=\"^$(ftbapp 'Tab form')\$\"]" focus >/dev/null 2>&1; sleep 1
+ftbf=$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json)
+[ "$(echo "$ftbf" | jcode)" = NO_SUCH_ITEM ] && pass tabs-number-not-on-an-unread-tab || fail tabs-number-not-on-an-unread-tab "$ftbf"
+timeout 60 osyr browser read --json >/dev/null
+[ "$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json | jcode)" = OK ] && pass tabs-number-after-read \
+    || fail tabs-number-after-read "$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json | tail -c 200)"
+# The numbers stay the ones they were when a window moves in the bar
+swaymsg "[app_id=\"^$(ftbapp 'Tab form')\$\"]" move left >/dev/null 2>&1; sleep 1
+[ "$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')" = "$ftbnums" ] && pass tabs-numbers-kept \
+    || fail tabs-numbers-kept "$ftbnums / $(timeout 60 osyr browser tabs --json | tail -c 300)"
 # Split by hand; the next tab that opens makes workspace 2 tabs again
 swaymsg '[app_id="^falken-browser\."] layout splith' >/dev/null 2>&1
 timeout 120 osyr browser open http://127.0.0.1:8803/busy --new-tab --json >/dev/null 2>&1
@@ -1730,10 +1753,29 @@ ftbw=$(ftbwin); echo "$ftbw" | grep -q split && fail tabs-tabbed-again "$ftbw" |
 # A page whose own script keeps it busy 4 s at a time is still read
 ftbok=0; for i in 1 2 3; do [ "$(timeout 120 osyr browser read --json | wj 'd["data"]["title"]' 2>/dev/null)" = "Tab busy" ] && ftbok=$((ftbok+1)); done
 [ "$ftbok" = 3 ] && pass tabs-busy-page-read || fail tabs-busy-page-read "$ftbok/3 $(timeout 120 osyr browser read --json | tail -c 200)"
-# An error page says the address that failed, not about:blank
-ftbe=$(timeout 120 osyr browser open http://127.0.0.1:8809/nothing-here --json | wj 'd["data"]["url"]' 2>/dev/null)
-[ "$ftbe" = "http://127.0.0.1:8809/nothing-here" ] && pass tabs-error-page-address || fail tabs-error-page-address "$ftbe"
-for k in 1 2 3; do timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done
+ftbclose
+# A load to a site that never answers: the window's title and Ctrl+L keep the site of the page on show
+timeout 120 osyr browser open http://127.0.0.1:8803/a --new-tab --json >/dev/null 2>&1
+ftbt1=$(ftbapp 'Tab a')
+(timeout 60 osyr browser open http://localhost:8804/never --json >/dev/null 2>&1 &)
+sleep 4
+[ "$(ftbname "$ftbt1")" = "[127.0.0.1 (not secure)] Tab a" ] && pass tabs-title-keeps-site-while-loading \
+    || fail tabs-title-keeps-site-while-loading "$(ftbname "$ftbt1")"
+swaymsg "[app_id=\"^$ftbt1\$\"]" focus >/dev/null; sleep 1; wtype -M ctrl -k l -m ctrl
+ftbm=0; while [ $ftbm -lt 60 ] && ! pgrep -x wmenu >/dev/null; do sleep 1; ftbm=$((ftbm+1)); done
+ftbmenu=$(pgrep -a wmenu | head -1)
+echo "$ftbmenu" | grep -q '127.0.0.1 (not secure)   Open or search:' && pass tabs-ctrl-l-keeps-site-while-loading \
+    || fail tabs-ctrl-l-keeps-site-while-loading "[$ftbmenu]"
+wtype -k Escape; sleep 1
+ftbclose
+# A blank popup a page wrote a form into, then sent to a site that never answers: its address is never that site
+timeout 120 osyr browser open http://127.0.0.1:8803/evil --new-tab --json >/dev/null 2>&1
+swaymsg "[app_id=\"^$(ftbapp 'Tab evil')\$\"]" focus >/dev/null; sleep 1; wtype -k space; sleep 4
+ftbr=$(timeout 60 osyr browser read --json)
+ftbu=$(echo "$ftbr" | wj 'd["data"]["url"]' 2>/dev/null)
+echo "$ftbr" | wj 'd["data"]["text"]' 2>/dev/null | grep -q 'Bank sign in' && [ -n "$ftbu" ] && ! echo "$ftbu" | grep -q 8804 \
+    && pass tabs-popup-address-not-on-its-way || fail tabs-popup-address-not-on-its-way "$(echo "$ftbr" | tail -c 300)"
+ftbclose
 kill $FTBS 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------

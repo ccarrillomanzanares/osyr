@@ -419,37 +419,51 @@ object 12", `WPE-FDO-ERROR: Failed to bind wl_compositor`. The same lines came w
 to another (the address changed, the page stayed; Gmail and Google's sign-in were affected). The browser engine's
 display now answers what the graphics driver asks for. (Needs WPEBackend-fdo rebuilt: `make wpebackend-fdo-dirclean`.)
 
-## 13. Tabs: the one on show, two at once, a busy page, an error page (20 Dec 2026, branch `tabs-fix`)
+## 13. Tabs: the one on show, two at once, a busy page (20 Dec 2026, branch `tabs-fix`)
 
-A trial on the owner's laptop found five faults in the tabs. Nothing the model reads changed (tools, parameters,
-descriptions, result keys, hints).
+A trial on the owner's laptop found faults in the tabs; an independent review changed the first fixes (below). Nothing
+the model reads changed (tools, parameters, descriptions, result keys and texts, hints).
 
 - **The tab on show (safety).** The person changed tab with the keyboard or the mouse and the assistant went on
   reading, filling and pressing in the tab it had opened last. Now every command reads sway's tree
   (`browser_app.sway_windows`): the current tab is the browser window that has the focus, or had it last (sway's
-  `focus` lists, followed down). A tab just started keeps its place until its window is there.
+  `focus` lists, followed down). A tab just started keeps its place until its window is there. **Numbers** belong to
+  the last read: `tabs.json` keeps the tab and the page that read was of, and a request by number (`item`, `fill`,
+  `press`: follow, fill, press, download by number and their previews) on another tab or page is refused before it
+  reaches the page, with the page's own answer for a number of a page that changed (`NO_SUCH_ITEM`, "The page
+  changed: browser.read numbers them again."): never a fill or a press on a page the assistant has not read. read,
+  find, open and tabs follow the focus.
 - **Two opens at once.** Each wrote `tabs.json` as it had read it, so one tab was lost: a window that `tabs --close`
   could not close. `tabs.json` is now changed under a lock (`tabs.lock`, also taken by `osyr-web-prompt`); a new
   engine is in the list or it is ended; the lock is held until the new engine's page has come to the link (at most
   5 s), so two engines do not set up the shared profile at the same moment (the laptop logged the HSTS database
-  locked). An engine of the browser's (`--gapplication-app-id=falken-browser.t<N>`, this user's) that the list does
-  not have is taken in, so it can be closed by its number. The link already trusted any process of the user's that
-  is in `tabs.json`; taking one in needs nothing that could not already write the file.
-- **Numbers.** `tabs` numbers the tabs as the tab bar shows them (sway's order), no longer in the order they were
-  opened; switch and close take those numbers. The answer has the same keys and texts.
+  locked). A window `falken-browser.t<N>` that is not in the list (left by an older version) is not taken in nor
+  ended: the person closes it (Ctrl+W). (Taking such engines in was tried and dropped: the vault's certificate helper
+  and the link trust what is in the list.)
+- **Numbers of the tabs.** They stay in the order the tabs were opened, as in v0.67.0 (the sealed behaviour): a number
+  given before a new tab opened next to the focused one would otherwise name another tab. Numbering as the bar shows
+  them waits for the browser's own tab bar.
 - **aws.amazon.com never read.** Found without the laptop: a page's own script can keep its process busy for
   seconds, and the extension answers only between the page's tasks. `pages()` gave each page 1.5 s to say hello and
   the link closed a page at the first late answer; the page linked again a few seconds later, was late again, and
   every `read` said PAGE_NOT_READY. Reproduced on the server with a page that runs its script 4.5 s at a time (every
   read PAGE_NOT_READY before; read every time after); aws.amazon.com's hello took up to 1.5 s on the server's
   16 cores. Now the link keeps a page that answered late and lets the late answer go before the next one
-  (`Page.owed`, closed only past 8), and `pages()` asks all the tab's pages at once, 5 s each. The laptop's
-  `~/.local/state/falken/browser-link.log` would show `ask_failed timeout` followed by `page_linked` if this was its
-  cause; not checked there.
-- **Error pages.** cog shows its error page with `load_alternate_html` and no base address, so the page's script sees
-  about:blank. The extension now gives the reader the engine's address of the page with each request (WebKit gives the
-  address that failed there), and the reader says it when the document's own is about:blank (hello, read, find).
-- **Workspace 2 tabbed.** A tab that opens says `layout tabbed` again to the browser's windows (`keep_tabbed`); the
-  same thing again changes nothing. Why it was once split on the laptop is not known.
-- **Tests.** `tests/browser_cases.py` (`sway_tabs`, `late_answers`, the error page's address); vm checks
-  `[browser-tabs]`; all also run on the server against the image's engine with the new application and extension.
+  (`Page.owed`, closed only past 8; a request that waits its turn past its time is not sent and owes nothing), and
+  `pages()` asks all the tab's pages at once, 5 s each. The laptop's `~/.local/state/falken/browser-link.log` would
+  show `ask_failed timeout` followed by `page_linked` if this was its cause; not checked there.
+- **Error pages still say about:blank.** cog shows its error page with `load_alternate_html` and no base address. A
+  first fix gave the reader the engine's address of the page (`webkit_web_page_get_uri`), but that is the address on
+  its way, or one that failed or was stopped: a blank popup a page wrote a form into and then sent to a site that never
+  answers would have said that site. Reverted; it needs the extension to tell cog's error document apart for sure
+  (for instance cog marking it through a message to the page), not done.
+- **The title** also drops letters drawn like a bracket, a bar or a corner (after NFKC): lone Hangul jamo, Canadian
+  syllabics, Bopomofo ㄇ ㄈ ㄩ, コ, 匚 匸 冂 凵 冖 囗 丨 亅, ǀ ǁ, Tifinagh ⵎ ⵏ. Ordinary CJK, kana (but コ) and Hangul
+  syllables stay.
+- **Workspace 2 tabbed.** A tab that opens says `layout tabbed` again to the browser's windows on workspace 2
+  (`keep_tabbed`; a window the person moved elsewhere is left alone); the same thing again changes nothing. Why it
+  was once split on the laptop is not known.
+- **Tests.** `tests/browser_cases.py` (`sway_tabs`, `late_answers`, the title's new cases); vm checks
+  `[browser-tabs]` (also: a load to a site that never answers keeps the title's and Ctrl+L's site; the blank popup
+  above never says the site on its way). All also run on the server against the image's engine with the new
+  application, link and cog.

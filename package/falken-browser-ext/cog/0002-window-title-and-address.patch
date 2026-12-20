@@ -5,7 +5,7 @@ cog keeps the window title "Cog" for good. In the Falken browser (application id
 title bar is drawn by the compositor, so it carries what the person needs to know: the site of the
 address of the page the view has committed first, in brackets (a long host cut from the left, "(not
 secure)" inside the brackets for plain http), then the page's title normalised (NFKC) and reduced to
-letters, digits, spaces and plain ASCII punctuation (no brackets), cut to 60 characters: "[<site>]
+letters, digits, spaces and plain ASCII punctuation (no brackets, no letters drawn like one), cut to 60 characters: "[<site>]
 <title>". The site changes only when a load commits (webkit_web_view_get_uri() is the address asked
 for as soon as a load starts, and stays there when the load never commits, while the page on show is
 still the old one); a change of address with no load (pushState, a fragment) is taken within the same
@@ -20,7 +20,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 ---
 --- a/platform/wayland/cog-platform-wl.c
 +++ b/platform/wayland/cog-platform-wl.c
-@@ -1117,6 +1117,221 @@
+@@ -1117,6 +1117,237 @@
      wl_data.event_serial = serial;
  }
  
@@ -47,6 +47,20 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +    return id && g_str_has_prefix(id, "falken-browser.");
 +}
 +
++/* Letters drawn like a bracket, a bar or a corner (after NFKC): a page's title could build "[site]" with them. Lone
++ * Hangul jamo (NFKC joins those of a syllable), Canadian syllabics, Bopomofo and a few CJK and kana shapes. */
++static bool
++osyr_bracket_like(gunichar u)
++{
++    static const gunichar one[] = {0x01C0, 0x01C1, 0x2D4E, 0x2D4F, 0x3107, 0x3108, 0x3129, 0x30B3, 0x4E28, 0x4E85,
++                                   0x5182, 0x5196, 0x51F5, 0x531A, 0x5338, 0x56D7};
++    for (size_t i = 0; i < G_N_ELEMENTS(one); i++)
++        if (u == one[i])
++            return true;
++    return (u >= 0x1400 && u <= 0x167F) || (u >= 0x18B0 && u <= 0x18FF) || (u >= 0x1100 && u <= 0x11FF) ||
++           (u >= 0x3130 && u <= 0x318F) || (u >= 0xA960 && u <= 0xA97F) || (u >= 0xD7B0 && u <= 0xD7FF);
++}
++
 +static char *
 +osyr_clean_title(const char *title)
 +{
@@ -64,6 +78,8 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
 +        bool letter = t == G_UNICODE_LOWERCASE_LETTER || t == G_UNICODE_UPPERCASE_LETTER ||
 +                      t == G_UNICODE_TITLECASE_LETTER || t == G_UNICODE_OTHER_LETTER ||
 +                      t == G_UNICODE_MODIFIER_LETTER || t == G_UNICODE_DECIMAL_NUMBER;
++        if (letter && osyr_bracket_like(u))
++            letter = false;
 +        if (!letter && !(u < 0x80 && strchr(".,:;!?'\"()-_/&", (int) u) && u))
 +            u = ' ';
 +        if (u == ' ') {
@@ -242,7 +258,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
  static bool
  capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode, uint32_t state, uint8_t modifiers)
  {
-@@ -1177,6 +1392,12 @@
+@@ -1177,6 +1408,12 @@
          return true;
      }
  
@@ -255,7 +271,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
      /* Ctrl+R or F5, reload */
      if ((modifiers == wpe_input_keyboard_modifier_control && unicode == 0x12 && keysym == 0x72) ||
          (modifiers == 0 && unicode == 0 && keysym == XKB_KEY_F5)) {
-@@ -2246,7 +2467,7 @@
+@@ -2246,7 +2483,7 @@
  
          xdg_toplevel_add_listener (win_data.xdg_toplevel,
                                     &xdg_toplevel_listener, NULL);
@@ -264,7 +280,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS).
  
          const char *app_id = NULL;
          GApplication *app = g_application_get_default ();
-@@ -2638,6 +2859,8 @@
+@@ -2638,6 +2875,8 @@
  {
      g_signal_connect (view, "show-option-menu", G_CALLBACK (on_show_option_menu), NULL);
      COG_WL_PLATFORM(platform)->web_view = view;

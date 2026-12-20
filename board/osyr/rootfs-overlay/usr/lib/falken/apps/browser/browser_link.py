@@ -266,9 +266,14 @@ class Page:
         lets it: an answer that comes too late (socket.timeout here) is still owed, and the next request reads it
         and lets it go first. 20 Dec 2026: the link was closed at the first late answer, and a page kept busy by its
         own script (aws.amazon.com on the owner's 2014 laptop) linked again, was late again and was never read."""
-        deadline = time.monotonic() + max(0.1, min(float(timeout or 5), 30))
-        with self.lock:
-            self.conn.settimeout(max(0.1, deadline - time.monotonic()))
+        wait = max(0.1, min(float(timeout or 5), 30))
+        # (one request at a time on a page's link: one that waits its turn longer than its time is not sent, and
+        # owes nothing; its time starts when it is sent)
+        if not self.lock.acquire(timeout=wait):
+            raise socket.timeout("the page is still answering another request")
+        try:
+            deadline = time.monotonic() + wait
+            self.conn.settimeout(wait)
             self.conn.sendall(json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n")
             self.owed += 1
             while True:
@@ -288,6 +293,8 @@ class Page:
                 if not self.owed:
                     return json.loads(line.decode("utf-8"))
                 # (an answer to an earlier request, late: not this one's)
+        finally:
+            self.lock.release()
 
     def close(self):
         try:

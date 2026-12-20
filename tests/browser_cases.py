@@ -645,7 +645,10 @@ def cog_title_patch(patch_path):
                  ("https://a.example/", "x" * 200), ("https://caf\u00e9.example/", "t"), ("https://a.example/", "a\x07b"),
                  ("https://" + "s" * 50 + ".example.com/", "t"), ("https://a.example/", "\uff50\uff41\uff59\uff0f\u00e9 \u2502 bank.com"),
                  ("data:text/html,x", "x"), ("https://a.example/", "Caf\u00e9 & cr\u00e8me: 50% <off>"),
-                 ("https://a.example/", "[bank.com] Sign in")]
+                 ("https://a.example/", "[bank.com] Sign in"),
+                 ("https://a.example/", "\u531abank.com\u30b3 Sign in"), ("https://a.example/", "\u2f15bank\u2f15"),
+                 ("https://a.example/", "\u1455bank\u1450 \u5182x\u51f5"), ("https://a.example/", "\u3137bank\u3137 \uc548\ub155"),
+                 ("https://a.example/", "\u6771\u4eac \u30ab\u30d5\u30a7 \u5317\u4eac")]
         events = [("", "C", "https://a.example/x"), ("https://a.example/x", "U", "https://b.example/"),
                   ("https://a.example/x", "U", "https://a.example/y#z"), ("https://a.example/x", "U", "http://a.example/x"),
                   ("https://a.example/x", "U", "https://a.example:444/x"), ("https://a.example/x", "C", "https://b.example/"),
@@ -659,10 +662,13 @@ def cog_title_patch(patch_path):
                 "[no site]", "[no site]", "[no site]", "[a.example]",
                 "[a.example] " + "x" * 60, "[xn--caf-dma.example] t", "[a.example] a b",
                 "[\u2026" + ("s" * 50 + ".example.com")[-39:] + "] t", "[a.example] pay/\u00e9 bank.com",
-                "[no site]", "[a.example] Caf\u00e9 & cr\u00e8me: 50 off", "[a.example] bank.com Sign in"]
+                "[no site]", "[a.example] Caf\u00e9 & cr\u00e8me: 50 off", "[a.example] bank.com Sign in",
+                "[a.example] bank.com Sign in", "[a.example] bank", "[a.example] bank x", "[a.example] bank \uc548\ub155",
+                "[a.example] \u6771\u4eac \u30ab\u30d5\u30a7 \u5317\u4eac"]
         check("the title: the real site first, in brackets (a long one cut from the left), (not secure) inside them for "
               "http, then the page's title normalised and reduced to letters, digits and plain punctuation, cut to 60; "
-              "no site says so: a page cannot write a bracket, a dash, a direction mark or a site in front",
+              "no site says so: a page cannot write a bracket (nor a letter drawn like one), a dash, a direction mark "
+              "or a site in front; ordinary CJK, kana and Hangul stay",
               out[:len(want)] == want, [(a, b) for a, b in zip(out, want) if a != b])
         want_ev = ["https://a.example/x", "https://a.example/x", "https://a.example/y#z", "https://a.example/x",
                    "https://a.example/x", "https://b.example/", "(none)"]
@@ -758,11 +764,11 @@ def cog_popup_patch(patch_path):
 
 
 def sway_tabs():
-    """20 Dec 2026, the owner's laptop. The tab the assistant reads and acts on is the browser window that has the
-    focus in sway, or had it last (the person changes tab with the keyboard or the mouse), and the tabs are numbered as
-    the tab bar shows them; a tab that opens says 'tabbed' to workspace 2 again; two opens with --new-tab at the same
-    time both go in the list; an engine the list does not have is taken in, and closes by its number. sway is played by
-    a swaymsg that gives a made-up tree."""
+    """20 Dec 2026, the owner's laptop. The tab the assistant reads is the browser window that has the focus in sway,
+    or had it last (the person changes tab with the keyboard or the mouse); a number is used only on the page of the
+    tab last read; the tabs keep their numbers (the order they were opened); a tab that opens says 'tabbed' to
+    workspace 2 again; two opens with --new-tab at the same time both go in the list; an engine the list does not have
+    is left alone. sway is played by a swaymsg that gives a made-up tree."""
     close_all()
     t = tempfile.mkdtemp(prefix="osyr-sway-", dir=HOME)
     tree, said = os.path.join(t, "tree.json"), os.path.join(t, "said")
@@ -800,18 +806,38 @@ def sway_tabs():
         check("two tabs, the second current", a.get("ok") and b.get("ok") and len(ids) == 2
               and json.load(open(tabs_file))["current"] == ids[1], (a, b, ids))
         check("a tab that opens says 'tabbed' to the browser's windows again",
-              lines_of(said).count('[app_id="^falken-browser\\.t[0-9]+$"] layout tabbed') == 2, lines_of(said))
+              lines_of(said).count('[app_id="^falken-browser\\.t[0-9]+$" workspace="^2$"] layout tabbed') == 2,
+              lines_of(said))
         sway([ids[1], ids[0]], ids[0])
         r = osyr("browser", "read")
         check("the person changed tab in sway: read reads the tab on show, not the one opened last",
               r.get("ok") and r["data"]["title"] == "Shop", r)
         r = osyr("browser", "tabs")
-        check("the tabs are numbered as the tab bar shows them (same keys), the one on show current",
-              r.get("ok") and [x["title"] for x in r["data"]["tabs"]] == ["DuckDuckGo", "Shop"]
-              and [x["current"] for x in r["data"]["tabs"]] == [False, True]
+        check("the tabs keep the numbers they had (the order they were opened, not the bar's), the one on show "
+              "current", r.get("ok") and [x["title"] for x in r["data"]["tabs"]] == ["Shop", "DuckDuckGo"]
+              and [x["current"] for x in r["data"]["tabs"]] == [True, False]
               and all(list(x) == ["tab", "title", "site", "url", "current"] for x in r["data"]["tabs"]), r)
-        r = osyr("browser", "tabs", "--switch", "1")
-        check("switch takes the bar's number", r.get("ok") and json.load(open(tabs_file))["current"] == ids[1]
+        sway([ids[1], ids[0]], ids[1])
+        before = len(lines(os.environ["FAKE_SENT"]))
+        r = osyr("browser", "fill", "1", "shoes")
+        check("the person went to a tab the assistant has not read: a number is refused with the page's own answer "
+              "for a page that changed (the same code and words), and nothing is written",
+              r.get("ok") is False and r.get("code") == "NO_SUCH_ITEM"
+              and r.get("hint") == "The page changed: browser.read numbers them again." and not r.get("data")
+              and "'The page changed: browser.read numbers them again.'" in open(os.path.join(EXT, "src",
+                                                                                              "reader.js")).read()
+              and len(lines(os.environ["FAKE_SENT"])) == before, r)
+        for cmd in (("press", "4"), ("follow", "1")):
+            r = osyr("browser", *cmd)
+            check(f"and so is {cmd[0]} by number", r.get("code") == "NO_SUCH_ITEM", r)
+        r = osyr("browser", "read")
+        r2 = osyr("browser", "follow", "1")
+        check("after a read of that tab its numbers are used", r.get("ok") and r["data"]["title"] == "DuckDuckGo"
+              and r2.get("code") != "NO_SUCH_ITEM", (r, r2))
+        sway([ids[1], ids[0]], ids[0])
+        r = osyr("browser", "read")
+        r = osyr("browser", "tabs", "--switch", "2")
+        check("switch takes the tab's number", r.get("ok") and json.load(open(tabs_file))["current"] == ids[1]
               and lines_of(said)[-1].endswith(f'.{ids[1]}$"] focus'), (r, lines_of(said)))
         sway([ids[1], ids[0]], ids[1])
         c = osyr("browser", "open", "shop.example/cart", "--new-tab")
@@ -838,18 +864,16 @@ def sway_tabs():
     check("four opens with --new-tab at the same time: all open, four tabs, each engine in the list",
           all(o.get("ok") for o in outs) and len({x["id"] for x in st["tabs"]}) == 4 == len(st["tabs"])
           and sorted(mine) == sorted(x["pid"] for x in st["tabs"]), (outs, st, mine))
-    orphan = subprocess.Popen([sys.executable, FAKE, "--gapplication-app-id=falken-browser.t77", "https://shop.example/"],
-                              env=dict(os.environ, FALKEN_BROWSER_TAB="t77"), start_new_session=True,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    other = subprocess.Popen([sys.executable, FAKE, "--gapplication-app-id=falken-browser.t77", "https://shop.example/"],
+                             env=dict(os.environ, FALKEN_BROWSER_TAB="t77"), start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1)
     r = osyr("browser", "tabs")
-    n = [x["tab"] for x in r.get("data", {}).get("tabs", [])]
-    check("an engine the list did not have is taken in", r.get("ok") and len(n) == 5
-          and any(x["id"] == "t77" for x in json.load(open(tabs_file))["tabs"]), r)
-    r = osyr("browser", "tabs", "--close", "5")
-    orphan.wait(timeout=10)
-    check("and closes by its number", r.get("ok") and len(r["data"]["tabs"]) == 4 and orphan.returncode is not None
-          and json.load(open(tabs_file))["next"] == 78, r)
+    check("an engine the list does not have is not taken in, nor ended (the person closes its window)",
+          r.get("ok") and len(r["data"]["tabs"]) == 4 and other.poll() is None
+          and not any(x["id"] == "t77" for x in json.load(open(tabs_file))["tabs"]), r)
+    os.killpg(other.pid, signal.SIGKILL)
+    other.wait(timeout=10)
     close_all()
 
 
@@ -911,6 +935,17 @@ def late_answers():
     third = p.ask({"op": "hello", "n": 3}, 2)
     check("a late answer is let go and the next request gets its own", first == "late" and second == {"ok": True, "n": 2}
           and third == {"ok": True, "n": 3} and p.owed == 0, (first, second, third, p.owed))
+    p.lock.acquire()   # (another request in flight)
+    try:
+        p.ask({"op": "hello", "n": 4}, 0.2)
+        waited = "sent"
+    except socket_mod.timeout:
+        waited = "not sent"
+    finally:
+        p.lock.release()
+    fourth = p.ask({"op": "hello", "n": 5}, 2)
+    check("a request that waits its turn past its time is not sent and owes nothing (the page is kept)",
+          waited == "not sent" and fourth == {"ok": True, "n": 5} and p.owed == 0, (waited, fourth, p.owed))
     src = open(os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_link.py")).read()
     check("the link keeps a page that answered late (closes it when it owes too many)",
           "if not isinstance(e, socket.timeout) or p.owed > OWED_MAX:" in src)
@@ -918,11 +953,12 @@ def late_answers():
     theirs.close()
     js = open(os.path.join(EXT, "src", "reader.js")).read()
     ext = open(os.path.join(EXT, "src", "extension.c")).read()
-    check("an error page (about:blank to its script) says the address that failed: the engine's, given with each "
-          "request", 'jsc_context_set_value(ctx, "__falkenPageUri", where);' in ext
-          and "webkit_web_page_get_uri(ps->page)" in ext
-          and "location.href === 'about:blank' && typeof page === 'string' && page ? page : location.href" in js
-          and js.count("url: here()") == 3 and "origin: location.origin, url: location.href, ticket" in js)
+    # (20 Dec 2026, review: the engine's address of a page is the address on its way, or one that failed or was
+    # stopped, not the document's: an about:blank a page wrote a form into, then sent to bank.example, would have said
+    # bank.example. An error page says about:blank until the extension can tell cog's error document apart for sure)
+    check("the page's address is always the document's own (never the engine's active address)",
+          "webkit_web_page_get_uri" not in ext and "__falkenPageUri" not in js
+          and js.count("url: location.href") == 4)
 
 
 def on_show_choice():
