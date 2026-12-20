@@ -212,7 +212,7 @@ assistant reads and acts through a **web extension** that runs inside each page,
   executable file.
 - cog is patched (`package/falken-browser-ext/cog/`, applied in order from `external.mk`): `0001` lets the sandboxed
   page process read the link's folder; `0002` and `0003` give the window its title and address and make a page's
-  popups views of their own; `0005` writes the small file the tab bar reads and adds the tab keys ([[falken-apps#tabbar]]); `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
+  popups views of their own; `0005` writes the small file the tab bar reads and adds the tab keys ([[falken-apps#tabbar]]); `0006` adds Ctrl+T, the address prompt for a new tab; `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
   certificate, WebKit emits `authenticate` in cog's own process (the page's process is not involved); the patch,
   through an emission hook that covers every view and popup, asks the helper the browser gives it (the password
   vault's, [[everyday-tools]]), one request at a time, and hands WebKit the certificate it answers, or none (the
