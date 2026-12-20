@@ -1647,6 +1647,9 @@ ftstep() {  # name, page, host, the command
     c=$1 pg=$2 hs=$3; shift 3; timeout 90 "$@" --json >/dev/null 2>&1
     fbw=0; while [ $fbw -lt 60 ] && ! ftagree "$pg" "$hs"; do sleep 1; fbw=$((fbw+1)); done
     ftagree "$pg" "$hs" && pass "title-$c" || fail "title-$c" "title=[$(ftname)] read=$(ftread) want Page $pg at $hs"; }
+# (a web process cut from the browser's display says so in the engine log: counted before and after the section)
+ftcut() { grep -c -E 'invalid object|Failed to bind wl_compositor' "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null || true; }
+ftcut0=$(ftcut)
 ftstep open-a A 127.0.0.1 osyr browser open http://127.0.0.1:8801/ --new-tab
 ftstep follow-other-site B localhost osyr browser follow 1
 ftstep back-other-site A 127.0.0.1 osyr browser back
@@ -1661,6 +1664,12 @@ sleep 3
 ftagree A 127.0.0.1 && pass title-while-loading-another-site || fail title-while-loading-another-site "title=[$(ftname)] read=$(ftread)"
 fbw=0; while [ $fbw -lt 60 ] && ! ftagree B localhost; do sleep 1; fbw=$((fbw+1)); done
 ftagree B localhost && pass title-after-slow-answer || fail title-after-slow-answer "title=[$(ftname)] read=$(ftread)"
+# Going back across sites makes the engine use a web process again: it must still reach the display (on the owner's
+# laptop, v0.67.0, it was cut: "invalid object 12", then "Failed to bind wl_compositor", and the tab showed no new
+# page; board/osyr/patches/wpebackend-fdo. Without a GPU the engine may never take that path: osyr-hwtest's
+# web-cross-site checks it on real hardware)
+[ "$(ftcut)" -le "${ftcut0:-0}" ] 2>/dev/null && pass title-engine-display-kept \
+    || fail title-engine-display-kept "$(grep -E 'invalid object|Failed to bind wl_compositor' "$HOME/.local/state/falken/browser-engine.err" | tail -1)"
 # A tab closed by number goes
 ftn=$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')
 timeout 60 osyr browser tabs --close "$ftn" --json >/dev/null 2>&1; sleep 2

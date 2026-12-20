@@ -574,6 +574,8 @@ def t_web():
         f.write(MEDIA_HTML)
     with open(f"{d}/cookie.html", "w") as f:
         f.write(COOKIE_HTML)
+    with open(f"{d}/xsite.html", "w") as f:
+        f.write(XSITE_HTML)
     # over HTTP, like a real website: with file:// WebKit's web process (in its
     # sandbox) cannot reach the files in /tmp and the video reports "not supported"
     srv = http.server.ThreadingHTTPServer(
@@ -582,6 +584,7 @@ def t_web():
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     try:
         t_web_cookie(base + "/cookie.html", keep)
+        t_web_cross_site(base + "/xsite.html?s=1")
         if made:
             t_web_media_page(base + "/media.html")
     finally:
@@ -613,6 +616,53 @@ document.getElementById('cs').textContent = 'CODECS ' + JSON.stringify({h264: v.
 setInterval(() => { const x = document.getElementById('v');
  document.getElementById('vs').textContent = 'VIDEO t=' + x.currentTime.toFixed(1) + ' w=' + x.videoWidth; }, 500);
 </script></body></html>"""
+
+
+# Across two sites (127.0.0.1 and localhost) in one tab, by the page itself: to the other site, back, and to the other
+# site again. The engine keeps the first web process of a site and uses it again; on v0.67.0 with a real GPU (the
+# owner's 2014 laptop, 20 Dec 2026) that process had been cut from the display (WPEBackend-fdo's surface feedback,
+# board/osyr/patches/wpebackend-fdo) and the tab showed no new page. QEMU without a GPU never took that path.
+XSITE_HTML = """<html><head><title>OSYR cross-site test</title></head><body><p id="r">XSITE-STEP</p><script>
+const s = new URLSearchParams(location.search).get('s') || '1';
+const there = (n) => 'http://localhost:' + location.port + '/xsite.html?s=' + n;
+document.getElementById('r').textContent = 'XSITE-STEP-' + s;
+if (s === '1') addEventListener('pageshow', (e) => {
+  const nav = (performance.getEntriesByType('navigation')[0] || {}).type;
+  if (e.persisted || nav === 'back_forward') location.href = there(3); else setTimeout(() => { location.href = there(2); }, 300);
+});
+else if (s === '2') setTimeout(() => history.back(), 300);
+else document.getElementById('r').textContent = 'XSITE-DONE';
+</script></body></html>"""
+
+ENGINE_LOG = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                          "falken", "browser-engine.err")
+
+
+def engine_display_errors():
+    """The engine log's lines that say a web process was cut from the browser's display (the cross-site fault)."""
+    try:
+        with open(ENGINE_LOG, errors="replace") as f:
+            return [l.strip() for l in f if "invalid object" in l or "Failed to bind wl_compositor" in l]
+    except OSError:
+        return []
+
+
+def t_web_cross_site(url):
+    """A page that goes to another site, back, and to the other site again: the tab must show the last page."""
+    before = len(engine_display_errors())
+    try:
+        r, came, took = open_page(url, "XSITE-DONE")
+        if not came:
+            r = read_until("XSITE-DONE", time.time() + READY_WAIT)
+        text = page_text(r)
+        new = engine_display_errors()[before:]
+        good = "XSITE-DONE" in text and not new
+        record("web-cross-site", "ok" if good else "fail",
+               f"to another site, back and there again: the tab shows each page ({took})" if good
+               else f"the tab stopped showing pages across sites: {r.get('code')} {text[:80]} ({took})"
+               + (f"; engine: {new[-1][:120]}" if new else ""))
+    except (OSError, ValueError, KeyError) as e:
+        record("web-cross-site", "fail", f"{type(e).__name__}: {e}")
 
 
 def t_web_cookie(url, keep):

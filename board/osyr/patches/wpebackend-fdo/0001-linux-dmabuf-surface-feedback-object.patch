@@ -1,0 +1,64 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] linux-dmabuf: create the object get_surface_feedback asks for
+
+WPEBackend-fdo 1.16 announces zwp_linux_dmabuf_v1 version 4, so Mesa's EGL in the web process asks
+get_surface_feedback for its surface, but the request did nothing: no object was created for the new id.
+When the EGL surface goes (the page leaves that web process: a cross-site navigation), Mesa destroys the
+feedback object, and the server answers "invalid object" and cuts the web process from the display
+("error in client communication", "wl_display#1: error 0: invalid object 12"). The request waits unsent
+while the process is kept (back/forward cache, process cache), so it is when the process is used again
+(going back after a cross-site navigation, then another site) that its next page cannot attach a
+surface ("WPE-FDO-ERROR: Failed to bind wl_compositor") and the tab no longer shows any page it loads.
+
+Now get_surface_feedback creates the object and sends it the default feedback, which the protocol
+allows (a compositor may send the same feedback for a surface as the default one).
+
+Applied by OSYR (external.mk, WPEBACKEND_FDO_POST_PATCH_HOOKS).
+---
+--- a/src/linux-dmabuf/linux-dmabuf.cpp
++++ b/src/linux-dmabuf/linux-dmabuf.cpp
+@@ -368,10 +368,12 @@ zwp_linux_dmabuf_feedback_implementation = {
+     dmabuf_feedback_destroy
+ };
+ 
++/* A feedback object with the default feedback: the answer to get_default_feedback and, as the protocol allows (the
++ * compositor may send the same feedback for a surface as the default one), to get_surface_feedback too. */
+ static void
+-linux_dmabuf_get_default_feedback(struct wl_client *client,
+-                                  struct wl_resource *dmabuf_resource,
+-                                  uint32_t dmabuf_feedback_id)
++linux_dmabuf_create_feedback(struct wl_client *client,
++                             struct wl_resource *dmabuf_resource,
++                             uint32_t dmabuf_feedback_id)
+ {
+     uint32_t version = wl_resource_get_version(dmabuf_resource);
+     struct wl_resource *feedback_resource = wl_resource_create(client, &zwp_linux_dmabuf_feedback_v1_interface, version, dmabuf_feedback_id);
+@@ -396,12 +398,24 @@ linux_dmabuf_get_default_feedback(struct wl_client *client,
+ }
+ 
+ static void
+-linux_dmabuf_get_surface_feedback(struct wl_client*,
+-                                  struct wl_resource*,
+-                                  uint32_t /* dmabuf_feedback_id */,
++linux_dmabuf_get_default_feedback(struct wl_client *client,
++                                  struct wl_resource *dmabuf_resource,
++                                  uint32_t dmabuf_feedback_id)
++{
++    linux_dmabuf_create_feedback(client, dmabuf_resource, dmabuf_feedback_id);
++}
++
++/* The object must be created: a client (Mesa's EGL) sends requests to it later (destroy, when its EGL surface goes).
++ * With no object behind the id, that request is a protocol error ("invalid object") that cuts the client: a web
++ * process that had shown a page and is used again (going back after a cross-site navigation, a cached process, a
++ * related view closing) can no longer show anything ("Failed to bind wl_compositor"). */
++static void
++linux_dmabuf_get_surface_feedback(struct wl_client *client,
++                                  struct wl_resource *dmabuf_resource,
++                                  uint32_t dmabuf_feedback_id,
+                                   struct wl_resource*)
+ {
+-    // We don't support per surface feedback, but since we claim to support version 4 we need to provide an implementation.
++    linux_dmabuf_create_feedback(client, dmabuf_resource, dmabuf_feedback_id);
+ }
+ 
+ static const struct zwp_linux_dmabuf_v1_interface linux_dmabuf_implementation = {

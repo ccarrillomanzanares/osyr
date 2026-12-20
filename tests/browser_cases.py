@@ -547,6 +547,7 @@ def image():
           and __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*\$mod\+", sway_text))
     cog_title_patch(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
     cog_popup_patch(patch_path=os.path.join(EXT, "cog", "0003-page-opened-windows-as-related-views.patch"))
+    fdo_surface_feedback_patch()
     post = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
     check("post-build removes the old WebDriver from the target (an incremental build keeps it)",
           'rm -f "$TARGET_DIR/usr/bin/WPEWebDriver"' in post)
@@ -667,6 +668,33 @@ def cog_title_patch(patch_path):
         got_ev = out[len(want):len(want) + len(want_ev)]
         check("the address the window names moves to another site only when a load commits there (an address asked "
               "for, or on its way, never names the window)", got_ev == want_ev, list(zip(got_ev, want_ev)))
+
+
+def fdo_surface_feedback_patch():
+    """WPEBackend-fdo's patch (20 Dec 2026): get_surface_feedback creates the object it is asked for. Without it Mesa's
+    later destroy of that object was an "invalid object" protocol error that cut a web process from cog's display,
+    seen when the engine used a process again after a cross-site navigation (osyr-hwtest's web-cross-site runs it on
+    real hardware; QEMU has no GPU and never takes that path)."""
+    d = os.path.join(ROOT, "board", "osyr", "patches", "wpebackend-fdo")
+    names = sorted(os.listdir(d)) if os.path.isdir(d) else []
+    check("one WPEBackend-fdo patch, applied by external.mk after Buildroot's",
+          names == ["0001-linux-dmabuf-surface-feedback-object.patch"]
+          and "WPEBACKEND_FDO_POST_PATCH_HOOKS += WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK" in open(
+              os.path.join(ROOT, "external.mk")).read()
+          and "board/osyr/patches/wpebackend-fdo \\*.patch" in open(os.path.join(ROOT, "external.mk")).read(), names)
+    if not names:
+        return
+    patch = open(os.path.join(d, names[0])).read()
+    files = [l for l in patch.split("\n") if l.startswith("+++ ")]
+    check("the WPEBackend-fdo patch touches its linux-dmabuf server only",
+          files == ["+++ b/src/linux-dmabuf/linux-dmabuf.cpp"], files)
+    # The function as it is after the patch: its body creates the resource for the id it is given
+    after = "\n".join(l[1:] for l in patch.split("\n") if l[:1] in (" ", "+") and not l.startswith("+++"))
+    m = __import__("re").search(r"linux_dmabuf_get_surface_feedback\(struct wl_client \*client,[^)]*\)\s*\{(.*?)\n\}", after, __import__("re").S)
+    check("get_surface_feedback creates the feedback object for its id (the default feedback), as "
+          "get_default_feedback does", bool(m) and "linux_dmabuf_create_feedback(client, dmabuf_resource, "
+          "dmabuf_feedback_id);" in m.group(1) and "wl_resource_create(client, &zwp_linux_dmabuf_feedback_v1_interface"
+          in after, m.group(1) if m else after[-400:])
 
 
 def cog_popup_patch(patch_path):
@@ -809,6 +837,27 @@ def hwtest_first_start():
 
     def said(text, items=()):
         return {"ok": True, "code": "OK", "data": {"text": text, "items": list(items)}}
+    xsite = lambda: hw.t_web_cross_site("http://127.0.0.1:1/xsite.html?s=1")  # noqa: E731
+    cut = "wl_display#1: error 0: invalid object 12"
+    hw.engine_display_errors = lambda: []
+    (state, detail), calls = run([said("XSITE-STEP-1"), said("XSITE-STEP-2"), said("XSITE-DONE")], step=xsite,
+                                 test="web-cross-site")
+    check("hwtest web-cross-site: the page's own trip across sites is read until its last page",
+          state == "ok" and [c[1] for c in calls] == ["open", "read", "read"], (state, detail, calls))
+    logs = [[cut], [cut, cut]]
+    hw.engine_display_errors = lambda: logs.pop(0)
+    (state, detail), calls = run([said("XSITE-STEP-1"), said("XSITE-STEP-1")], ready_wait=0, step=xsite,
+                                 test="web-cross-site")
+    check("hwtest web-cross-site: a tab stuck on the first page fails, with the engine's new display error",
+          state == "fail" and "XSITE-STEP-1" in detail and "invalid object 12" in detail, (state, detail, calls))
+    logs = [[cut], [cut]]
+    hw.engine_display_errors = lambda: logs.pop(0)
+    (state, detail), calls = run([said("XSITE-DONE")], step=xsite, test="web-cross-site")
+    check("hwtest web-cross-site: a display error from before the test does not count", state == "ok", (state, detail))
+    page = hw.XSITE_HTML
+    check("hwtest web-cross-site: the page goes to the other site (localhost), back, and there again",
+          "'http://localhost:' + location.port" in page and "history.back()" in page
+          and "e.persisted || nav === 'back_forward'" in page and "XSITE-DONE" in page)
     cookie = lambda: hw.t_web_cookie("http://127.0.0.1:1/cookie.html", 0)  # noqa: E731
     (state, detail), calls = run([late, late, said("COOKIE-SET"), late, said("COOKIE-KEPT")], step=cookie,
                                  test="web-cookie")

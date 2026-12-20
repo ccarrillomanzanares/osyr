@@ -268,6 +268,7 @@ claude.ai view itself and the flow ended on `accounts.google.com/gsi/transform`,
   navigation could not attach to cog's display. On the build server 14 cross-site process swaps in a row worked, but
   only with WebKit's sandbox off (nested user namespaces are not allowed there), so the cause is not known. If it
   comes back with this patch, the next step is the engine log with `WAYLAND_DEBUG=1` for cog on the laptop.
+  (Found on 20 Dec 2026: a WPEBackend-fdo fault with a real GPU, not this patch; section 12.)
 - **Engine formats** (same day, the owner's decision). `BR2_PACKAGE_WOFF2` (web fonts in WOFF2: icon fonts were empty
   boxes on claude.ai; brings brotli), `BR2_PACKAGE_LIBAVIF` (AVIF pictures; the dav1d decoder) and `BR2_PACKAGE_LIBJXL`
   (JPEG XL; brings highway; lcms2 was there). Licences: woff2 MIT, brotli MIT, libavif BSD-2-Clause (and IJG,
@@ -375,3 +376,45 @@ reproduced it with two local servers (127.0.0.1:8801 and localhost:8802): open A
 **Changelog draft** (under `### fixes`): Fix: the browser's window could name one site while showing another page
 (the address last asked for, with the page before still on show). The title now says the site of the page you see,
 in brackets before its title, like "[claude.ai] Sign in", and Ctrl+L shows the same address. (Needs cog rebuilt.)
+
+## 12. A tab that stops showing pages after going back across sites (20 Dec 2026, branch `commit-fix`)
+
+On the owner's 2014 laptop (v0.67.0, real GPU, WebKit's sandbox on) a tab stopped showing new pages: after
+127.0.0.1 → localhost → back, the next load of localhost never came on show (the address changed, the page and
+`browser.read` stayed), and the engine log said "error in client communication", "wl_display#1: error 0: invalid
+object 12", `WPE-FDO-ERROR: Failed to bind wl_compositor`. The same lines came with Gmail and with Google's sign-in.
+
+- **Reproduction (laptop, cog of the image run by hand with a throwaway profile, `cogctl` only: no click, no
+  target=_blank, no popup).** open A at 127.0.0.1, open B at localhost, `previous`, open B: the fault every time.
+  With `--enable-page-cache=false` or `--doc-viewer` it comes already at the `previous`; with WebKit's sandbox off
+  (`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`) it comes too. target=_blank is not needed (`osyr browser follow`
+  opens the link's address through cogctl; it never clicks). WPE has no switch for process swap
+  (`process-swap-on-cross-site-navigation-enabled` is GTK 3 only).
+- **Cause (WPEBackend-fdo 1.16.1, `src/linux-dmabuf/linux-dmabuf.cpp`, `linux_dmabuf_get_surface_feedback`; upstream
+  master is the same).** Since 1.16 ("linux-dmabuf: implement default feedback", 2025-11-04) the server announces
+  zwp_linux_dmabuf_v1 version 4, so Mesa's EGL in the web process asks `get_surface_feedback` for its surface; the
+  server's handler does nothing, no object exists for the new id. When a page leaves its web process (a cross-site
+  navigation) Mesa destroys that feedback object; the request waits unsent while WebKit keeps the process (back/forward
+  cache, process cache) and arrives when the process is used again: the server answers "invalid object" and cuts the
+  process from cog's display, and its page can never attach a surface (`WAYLAND_DEBUG=1`: `wl_surface#8.destroy`,
+  two `wl_buffer.destroy`, then `zwp_linux_dmabuf_feedback_v1#12.destroy` → `invalid object 12`). Not OSYR's cog
+  patches: none of 0001-0004 touches the web process's display, and the build server and QEMU (no GPU: Mesa's
+  software path asks no surface feedback) never showed it. v0.66.0 had the same library (Buildroot 2026.08.1).
+- **Fix.** `board/osyr/patches/wpebackend-fdo/0001-linux-dmabuf-surface-feedback-object.patch` (applied by
+  `external.mk`): `get_surface_feedback` creates the object and sends it the default feedback, as the protocol allows.
+  Checked on the laptop with the patched library (built on the server for the target) loaded by a hand-run cog of the
+  image: 6 rounds of other site, back, forward, two opens: 0 display errors and a frame from a web process after every
+  cross-site step (without it: 27 errors, most steps with no frame); the page-driven trip below: the last page came.
+  Every property of 0003 is untouched (no cog change).
+- **Tests.** `tests/browser_cases.py` (the patch: one file, the function creates its object; osyr-hwtest's new step
+  with the engine stubbed); `osyr-hwtest`'s `web-cross-site` on real hardware: a page at 127.0.0.1 goes to
+  localhost, back, and to localhost again by itself, and the tab must show the last page with no new display error
+  in the engine log; vm check `title-engine-display-kept` (no such error during `ONLY=browser-title`; QEMU likely
+  never takes the path).
+- **Not verified until an image is built:** the image's own build of the patch (`make wpebackend-fdo-dirclean`), the
+  Google sign-in and Gmail cases, and a popup closing over its opener (a related view in the same web process: the
+  same fault would cut the opener; likely the blank window of section 10).
+
+**Changelog draft** (under `### fixes`): Fix: a browser tab could stop showing pages after going back from one site
+to another (the address changed, the page stayed; Gmail and Google's sign-in were affected). The browser engine's
+display now answers what the graphics driver asks for. (Needs WPEBackend-fdo rebuilt: `make wpebackend-fdo-dirclean`.)
