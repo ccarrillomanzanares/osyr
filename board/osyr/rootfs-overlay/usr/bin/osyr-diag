@@ -190,6 +190,11 @@ run build-info.txt sh -c 'cat /etc/osyr/build-info; echo; echo "code-commit: $(c
 # Why the last updates did what they did (osyr/update.py log_event: commands, codes, reasons; nothing personal)
 run update-log.txt sh -c 'tail -n 200 /home/.osyr-update.log.old /home/.osyr-update.log 2>/dev/null; echo;
     journalctl --no-pager -t osyr-update -n 50 2>/dev/null'
+# The other browser's engine (osyr/firefox_update.py): its version, its last check and the last error's code; its
+# installer's journal. Nothing personal: the state file holds versions, times and codes only.
+run other-browser.txt sh -c 'osyr update other-browser status --json; echo; cat /home/.osyr/firefox/state.json 2>/dev/null;
+    echo; systemctl list-timers osyr-firefox-update.timer --no-pager 2>&1 | head -3;
+    journalctl --no-pager -u "osyr-firefox-update@*" -n 40 2>/dev/null'
 run cpu.txt lscpu
 run memory.txt sh -c 'free -h; echo; cat /proc/swaps; echo; cat /sys/block/zram0/mm_stat 2>/dev/null;
     echo; cat /proc/meminfo'

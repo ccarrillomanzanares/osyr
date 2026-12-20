@@ -749,6 +749,8 @@ def register(sub):
                   ).set_defaults(func=code_notify)
     from . import image
     image.register(s)
+    from . import other_browser  # (the other browser's engine, outside the image: docs/SECURITY.md 17)
+    other_browser.register(s)
     for name, sp in s.choices.items():  # (every update command's failures go to the update log)
         subs = [x for x in sp._actions if x.__class__.__name__ == "_SubParsersAction"]
         for child, cp in (subs[0].choices.items() if subs else []):

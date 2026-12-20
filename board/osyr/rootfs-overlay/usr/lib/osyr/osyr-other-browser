@@ -1,0 +1,13 @@
+#!/usr/bin/python3 -I
+"""OSYR — opens the other browser (osyr/other_browser.py says what it checks first). Super+Shift+B, the menu's
+"Other browser", or `osyr app run "Other browser" [address]`.
+
+    osyr-other-browser [address]
+"""
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import other_browser  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(other_browser.launch(sys.argv[1:]))

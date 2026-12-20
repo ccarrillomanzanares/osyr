@@ -763,6 +763,31 @@ only you can run those two.
 In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
 `osyr browser tabs`, `osyr browser download <address>` (or `--n=<link number>`), `osyr browser downloads`, `osyr browser downloads_cancel <number>` (the number in that list).
 
+## The other browser
+
+Some sites do not work in the web browser above (a video call inside a site, sending a photo or a file from some
+web apps, a few others). For those OSYR has a second one, the **Other browser**: **Super+Shift+B**, "Other browser"
+in `osyr app list`, or ask the assistant "open the other browser".
+
+- **The first time** it is downloaded from its maker (about 85 MB) and its signature is checked before anything of
+  it is used; it opens by itself when it is ready. From then on OSYR looks every day for a new version and installs
+  it by itself, outside the system's own updates; one copy serves every person of this computer, and nobody's
+  programs can change it.
+- **When an update fails**, or nothing could be checked for more than two weeks, you get a notice when you log in
+  and when you open it, and `osyr sys status` says so: an old browser lacks security fixes. `osyr update
+  other-browser status` shows its version and its last check; `osyr update other-browser now` looks now.
+- **It is yours alone.** You use it with the mouse and the keyboard: its own tabs, address bar, history and
+  downloads (into `~/Downloads`). The assistant does not read it, fill it or press anything in it: it can only open
+  it for you, empty; you type the address. Its windows show its maker's name: that is the program as its maker
+  publishes it, unchanged.
+- **Passwords are not kept in it** (its own password store is off, so the vault stays the one place for them):
+  type yours, or copy it for a moment with `osyr passwords copy`. The vault's Super+P fills the Falken browser
+  only. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
+  assistant's commands and from the box.
+- **Sites that ask for your personal digital certificate** stay in the Falken browser.
+- It opens on a workspace of its own (3 and up), never on the Falken browser's workspace 2. Sharing your screen
+  from it does not work yet.
+
 ## Passwords
 
 OSYR keeps your passwords in a vault: one encrypted file that only your master password opens. The assistant
@@ -1158,6 +1183,7 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+Enter | open a terminal |
 | Super+D | run a program by name |
 | Super+O | open a web address or search the web in the browser |
+| Super+Shift+B | open the other browser (see The other browser) |
 | Super+V | pick one of the last 30 texts you copied and put it back on the clipboard |
 | Super+P | fill the sign-in page from your password vault (you press the letter it shows) |
 | Hold Super+Space | talk to the assistant |

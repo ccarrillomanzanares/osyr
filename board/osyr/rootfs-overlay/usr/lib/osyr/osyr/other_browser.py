@@ -1,0 +1,425 @@
+"""osyr update other-browser — the other browser: its state, an update now, the notice at login; and its launcher
+(/usr/lib/osyr/osyr-other-browser, Super+Shift+B, `osyr app run "Other browser"`).
+
+What it is (developers' note): Mozilla's Firefox ESR, unchanged, installed and kept up to date by
+osyr-firefox-update (osyr/firefox_update.py) in /home/.osyr/firefox, outside the A/B image. People never read
+that name in OSYR (decided 20 Dec 2026): menus, help, notices and commands say "Other browser". The program's own
+windows still say what it is: they are its maker's, untouched. The Falken browser (cog) stays the default.
+
+The launcher, every time:
+- refuses an installation it cannot trust: the folder, the version and every file in it must belong to the
+  installer's account (osyr-firefox), not be writable by anyone else, and hold no link;
+- runs it with the person's own profile in ~/.local/share/falken/other-browser (a folder the assistant's file
+  tools and box never see, like the Falken browser's), with --no-remote (no other program can hand it an address
+  or a command through the session bus), on Wayland, with a cleaned environment (no debugging or automation
+  variables, no preloaded libraries);
+- opens it on a workspace of its own (the first free one from 3, as `osyr app run` does; never workspace 2,
+  the Falken browser's tab bar);
+- takes an address only from the person: started by the assistant (OSYR_CHAT_SESSION is set) it opens with no
+  address (phase A: the assistant may start it, never send it to a page);
+- tells the person when an update failed or is late; when it is not installed, asks the installer to fetch it
+  and opens it when it is ready.
+"""
+import json
+import os
+import pwd
+import re
+import stat
+import subprocess
+import sys
+import time
+
+from . import firefox_update as fu
+from .result import Result, fail
+
+NAME = "Other browser"
+APP_ID = "osyr-other-browser"          # the window's app id and the .desktop file's name
+ACCOUNT = "osyr-firefox"
+UNIT = "osyr-firefox-update@person.service"
+START = ["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", UNIT]
+SESSION_ENV = "OSYR_CHAT_SESSION"      # set by osyr-chat for its tools (osyr/memory.py)
+LATE_DAYS = 16                         # no good check for this long: more than one release (two weeks) may be missed
+INSTALL_WAIT = 20 * 60                 # seconds the launcher waits for a first install
+SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")
+
+# What is kept of the environment; every other variable is dropped (MOZ_*, LD_*, GTK_*, DISPLAY...)
+KEEP_ENV = {"HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "PATH", "SHELL", "WAYLAND_DISPLAY",
+            "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR",
+            "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "DBUS_SESSION_BUS_ADDRESS",
+            "XCURSOR_THEME", "XCURSOR_SIZE", "XKB_DEFAULT_LAYOUT", "XKB_DEFAULT_VARIANT", "SWAYSOCK"}
+SET_ENV = {"MOZ_ENABLE_WAYLAND": "1", "GDK_BACKEND": "wayland", "MOZ_CRASHREPORTER_DISABLE": "1"}
+
+
+class Refused(Exception):
+    def __init__(self, code, text):
+        super().__init__(text)
+        self.code, self.text = code, text
+
+
+def base():
+    return os.environ.get("OSYR_FIREFOX_BASE", fu.BASE)
+
+
+def owner_uid():
+    if os.environ.get("OSYR_FIREFOX_UID", "").isdigit():   # (the tests)
+        return int(os.environ["OSYR_FIREFOX_UID"])
+    try:
+        return pwd.getpwnam(ACCOUNT).pw_uid
+    except KeyError:
+        return None
+
+
+def _trusted(path, uid, kind):
+    """lstat of path; Refused unless it is a real folder/file of uid (or of root, for the folder above), not writable
+    by the group or others."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        raise Refused("NOT_INSTALLED", f"{NAME} is not installed")
+    ok_type = stat.S_ISREG(st.st_mode) if kind == "file" else stat.S_ISDIR(st.st_mode)
+    owners = (uid, 0) if kind == "parent" else (uid,)
+    if not ok_type or st.st_uid not in owners or st.st_mode & 0o7022:
+        raise Refused("UNSAFE_INSTALL", f"{NAME}'s files can be changed by someone else ({path}): it is not started")
+    return st
+
+
+def installed(top=None):
+    """(version, path of the program) of the installed copy, after checking every file of it. Refused when there is
+    none (NOT_INSTALLED) or it is not safe (UNSAFE_INSTALL)."""
+    top = top or base()
+    uid = owner_uid()
+    if uid is None:
+        raise Refused("NOT_INSTALLED", f"{NAME} is not part of this OSYR image")
+    _trusted(os.path.dirname(top.rstrip("/")), uid, "parent")
+    _trusted(top, uid, "dir")
+    version = fu.target(top, "current")
+    if not version:
+        raise Refused("NOT_INSTALLED", f"{NAME} is not installed")
+    _trusted(os.path.join(top, "versions"), uid, "dir")
+    root = os.path.join(top, "versions", version)
+    _trusted(root, uid, "dir")
+    for d, dirs, files in os.walk(root):
+        for n in dirs:
+            _trusted(os.path.join(d, n), uid, "dir")
+        for n in files:
+            _trusted(os.path.join(d, n), uid, "file")
+    program = os.path.join(root, "firefox", "firefox")
+    _trusted(program, uid, "file")
+    if not os.access(program, os.X_OK):
+        raise Refused("UNSAFE_INSTALL", f"{NAME}'s program cannot be run")
+    return version, program
+
+
+def condition(st, version):
+    """What to tell the person: {"state": not-installed|installing|ok|late|failed|held, ...}."""
+    out = {"version": version, "checked": st.get("last_ok"), "available": st.get("available")}
+    err = st.get("error") if isinstance(st.get("error"), dict) else None
+    if err:
+        out["error"] = {"code": str(err.get("code"))[:40], "at": err.get("at")}
+    if not version:
+        busy = st.get("wanted") and not err and isinstance(st.get("last_try"), int) \
+            and 0 <= time.time() - st["last_try"] < INSTALL_WAIT
+        out["state"] = "failed" if err else "installing" if busy else "not-installed"
+        return out
+    late = not isinstance(st.get("last_ok"), int) or time.time() - st["last_ok"] > LATE_DAYS * 86400
+    out["state"] = "failed" if err else "late" if late else "held" if st.get("held") else "ok"
+    if st.get("held"):
+        out["held"] = st["held"]
+    return out
+
+
+def day(t):
+    return time.strftime("%d %b %Y", time.localtime(t)) if isinstance(t, (int, float)) else "never"
+
+
+def words(c):
+    """The person's sentence for a condition (no maker's name in it)."""
+    s = c["state"]
+    if s == "not-installed":
+        return f"{NAME} is not installed. It is downloaded the first time you open it (Super+Shift+B)."
+    if s == "installing":
+        return f"{NAME} is being downloaded and checked; it opens by itself when ready."
+    if s == "failed" and not c.get("version"):
+        return f"{NAME} could not be installed ({c['error']['code']}). Try again later: osyr update other-browser now"
+    if s == "failed":
+        return (f"{NAME} could not be updated ({c['error']['code']}, last good check {day(c.get('checked'))}). "
+                f"It still runs version {c['version']}, which may lack security fixes. Try: osyr update other-browser now")
+    if s == "late":
+        return (f"{NAME} has not been checked for updates since {day(c.get('checked'))}: version {c['version']} may "
+                "lack security fixes. Connect to the Internet, or run: osyr update other-browser now")
+    if s == "held":
+        return (f"{NAME} runs version {c['version']}: an administrator went back from {c['held']}; "
+                "a later version will be installed when it comes")
+    return f"{NAME} is up to date (version {c['version']}, checked {day(c.get('checked'))})."
+
+
+def current_condition():
+    try:
+        version = installed()[0]
+    except Refused as e:
+        if e.code == "UNSAFE_INSTALL":
+            return {"state": "unsafe", "text": e.text}
+        version = None
+    c = condition(fu.read_state(base()), version)
+    c["text"] = words(c)
+    return c
+
+
+# --- the commands ---------------------------------------------------------------------------------------------
+
+def status(args=None):
+    c = current_condition()
+    ok = c["state"] in ("ok", "not-installed", "installing", "held")
+    return Result(ok, "OK" if ok else "OTHER_BROWSER_" + c["state"].upper().replace("-", "_"),
+                  {k: v for k, v in c.items() if k != "text"}, text=c["text"],
+                  hint=None if ok else "The person can run: osyr update other-browser now")
+
+
+def now(args=None):
+    try:
+        p = subprocess.run(START, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return fail("OTHER_BROWSER_START_FAILED", None, {"error": str(e)})
+    if p.returncode != 0:
+        return fail("OTHER_BROWSER_START_FAILED", "Only the people of this computer can ask for it.",
+                    {"error": (p.stderr or "")[-200:]})
+    return Result(True, "OK", {"started": UNIT}, text=f"{NAME}: looking for a new version now (osyr update "
+                  "other-browser status says how it went).")
+
+
+def warning():
+    """One line for `osyr sys status`, or None."""
+    try:
+        c = current_condition()
+    except Exception:
+        return None
+    return c["text"] if c["state"] in ("failed", "late", "unsafe") else None
+
+
+def notice(args=None):
+    """At login (the sway config): a desktop notice when an update failed or is late."""
+    w = warning()
+    if w:
+        from . import notify
+        notify.send(NAME, w, urgency="critical", timeout_ms=0, replace="other-browser")
+    return Result(True, "OK", {"notice": bool(w)}, text=w or "")
+
+
+def rollback(args=None):
+    """The administrator's: back to the version before (its own account does it: sudo asks the password)."""
+    try:
+        p = subprocess.run(["sudo", "-u", ACCOUNT, "/usr/lib/osyr/osyr-firefox-update", "rollback"],
+                           capture_output=True, text=True, timeout=120)
+        out = json.loads((p.stdout or "").strip().splitlines()[-1])
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError) as e:
+        return fail("OTHER_BROWSER_ROLLBACK_FAILED", "Only an administrator can do this.", {"error": str(e)[:200]})
+    if not out.get("ok"):
+        return fail("OTHER_BROWSER_" + str(out.get("code"))[:40], None, {"detail": out.get("detail")})
+    st = out.get("state") or {}
+    return Result(True, "OK", {"version": st.get("version"), "held": st.get("held")},
+                  text=f"{NAME} is back to version {st.get('version')}; {st.get('held')} will not be installed again.")
+
+
+def register(sub):
+    p = sub.add_parser("other-browser", help="the other browser: whether it is up to date, update it now")
+    s = p.add_subparsers(dest="ob_action", required=True)
+    s.add_parser("status", help="its version and whether it is up to date").set_defaults(func=status)
+    s.add_parser("now", help="look for a new version now (installs it the first time)").set_defaults(func=now)
+    s.add_parser("notice", help="a desktop notice if an update failed or is late (at login)").set_defaults(func=notice)
+    s.add_parser("rollback", help="(administrators) back to the version before").set_defaults(func=rollback)
+
+
+# --- the launcher ---------------------------------------------------------------------------------------------
+
+def check_address(url, environ):
+    """None, or Refused. An address must be a plain http(s) one; never from the assistant in phase A."""
+    if url is None:
+        return None
+    if environ.get(SESSION_ENV):
+        raise Refused("OTHER_BROWSER_NO_ADDRESS", f"{NAME} opens without an address when the assistant starts it: "
+                      "the person types the address in its window")
+    if len(url) > 2000 or not SITE.fullmatch(url) or "@" in url.partition("//")[2].split("/", 1)[0]:
+        raise Refused("OTHER_BROWSER_BAD_ADDRESS", f"{NAME} opens only a plain web address (http or https)")
+    return None
+
+
+def clean_env(environ):
+    env = {k: v for k, v in environ.items() if k in KEEP_ENV or (k.startswith("LC_") and k[3:].isalpha())}
+    env.update(SET_ENV)
+    return env
+
+
+def command(program, profile, url=None):
+    return [program, "--no-remote", "--profile", profile, "--name", APP_ID, "--class", APP_ID] + ([url] if url else [])
+
+
+def profile_dir(home=None):
+    """~/.local/share/falken/other-browser/profile, made 0700; every folder on the way must be a real folder of
+    this person's (a link would let something else choose where the profile goes)."""
+    home = home or os.path.expanduser("~")
+    path = home
+    for part in (".local", "share", "falken", "other-browser", "profile"):
+        path = os.path.join(path, part)
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            pass
+        st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+            raise Refused("OTHER_BROWSER_BAD_FOLDER", f"{path} is not a folder of yours: {NAME} is not started")
+    for part in ("falken", "falken/other-browser", "falken/other-browser/profile"):
+        p = os.path.join(home, ".local/share", part)
+        if os.lstat(p).st_mode & 0o077:
+            os.chmod(p, 0o700)
+    return path
+
+
+def running(program, profile, proc="/proc"):
+    """The pid of this person's running copy (the main process with this profile), or None."""
+    top = os.path.dirname(os.path.dirname(os.path.dirname(program)))   # (base/versions)
+    for n in os.listdir(proc):
+        if not n.isdigit():
+            continue
+        try:
+            if os.stat(os.path.join(proc, n)).st_uid != os.getuid():
+                continue
+            exe = os.readlink(os.path.join(proc, n, "exe"))
+            with open(os.path.join(proc, n, "cmdline"), "rb") as f:
+                args = f.read(1 << 16).split(b"\0")
+        except OSError:
+            continue
+        if exe.startswith(top + "/") and profile.encode() in args and b"-contentproc" not in args:
+            return int(n)
+    return None
+
+
+def say(title, text, urgent=False):
+    print(text, file=sys.stderr)
+    try:
+        from . import notify
+        notify.send(title, text, urgency="critical" if urgent else "normal", timeout_ms=0 if urgent else 8000,
+                    replace="other-browser")
+    except Exception:
+        pass
+
+
+def place(pid, ws, wait=20.0):
+    """Moves the program's first window to workspace ws (if it opened elsewhere) and shows it."""
+    from . import app
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        wins = app.sway_windows() or {}
+        mine = [(cid, w) for cid, w in wins.items() if w["pid"] == pid]
+        if mine:
+            cid, w = mine[0]
+            if ws and w["ws"] != ws:
+                app.sway(f"[con_id={cid}]", "move", "container", "to", "workspace", "number", str(ws))
+                app.sway("workspace", "number", str(ws))
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def log_path():
+    d = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return os.path.join(d, "other-browser.log")
+
+
+def trace(event, **kw):
+    try:
+        with open(log_path(), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "ev": event, **kw}) + "\n")
+    except OSError:
+        pass
+
+
+def start_install(url):
+    """Asks the installer for a first install and leaves a waiter that opens it when it is ready."""
+    try:
+        p = subprocess.run(START, capture_output=True, text=True, timeout=30)
+        ok = p.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    trace("install-asked", ok=ok)
+    if not ok:
+        say(NAME, f"{NAME} is not installed, and the installer could not be started.", urgent=True)
+        return 1
+    say(NAME, f"{NAME} is being downloaded from its maker and its signature checked (about 85 MB). "
+              "It opens by itself when ready.")
+    subprocess.Popen([sys.executable, "-I", os.path.abspath(sys.argv[0]), "--after-install"] + ([url] if url else []),
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+    return 75
+
+
+def wait_install(url):
+    end = time.time() + INSTALL_WAIT
+    while time.time() < end:
+        time.sleep(3)
+        c = condition(fu.read_state(base()), fu.target(base(), "current"))
+        if c["state"] == "failed":
+            say(NAME, words(c), urgent=True)
+            trace("install-failed", code=c["error"]["code"])
+            return 1
+        if c.get("version"):
+            return launch([url] if url else [])
+    say(NAME, f"{NAME} is still not installed after 20 minutes: osyr update other-browser status", urgent=True)
+    return 1
+
+
+def launch(argv):
+    """The launcher's work. Exit codes: 0 open (or shown), 75 being installed, 1 refused or failed."""
+    if argv[:1] == ["--after-install"]:
+        return wait_install(argv[1] if len(argv) > 1 else None)
+    if len(argv) > 1:
+        print("usage: osyr-other-browser [address]", file=sys.stderr)
+        return 1
+    url = argv[0] if argv else None
+    try:
+        check_address(url, os.environ)
+        if not os.environ.get("WAYLAND_DISPLAY"):
+            raise Refused("APP_NO_SESSION", f"{NAME} opens from the graphical session")
+        try:
+            version, program = installed()
+        except Refused as e:
+            if e.code != "NOT_INSTALLED":
+                raise
+            c = condition(fu.read_state(base()), None)
+            if c["state"] == "installing":
+                say(NAME, words(c))
+                return 75
+            return start_install(None if os.environ.get(SESSION_ENV) else url)
+        c = condition(fu.read_state(base()), version)
+        if c["state"] in ("failed", "late"):
+            say(NAME, words(c), urgent=True)
+        profile = profile_dir()
+        pid = running(program, profile)
+        if pid:
+            from . import app
+            app.sway(f"[pid={pid}]", "focus")
+            if url:
+                say(NAME, f"{NAME} is already open: type the address in its window.")
+            trace("focus", version=version)
+            return 0
+        from . import app
+        ws = app.free_workspace()
+        with open(log_path(), "a", encoding="utf-8") as log:
+            child = subprocess.Popen(command(program, profile, url), env=clean_env(os.environ), cwd=os.path.expanduser("~"),
+                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        trace("start", version=version, pid=child.pid, workspace=ws, address=bool(url))
+        try:
+            child.wait(timeout=2)
+            trace("ended-at-once", code=child.returncode)
+            say(NAME, f"{NAME} closed right after starting (exit {child.returncode}); the log is "
+                      "~/.local/state/osyr/other-browser.log", urgent=True)
+            return 1
+        except subprocess.TimeoutExpired:
+            pass
+        if not place(child.pid, ws):
+            trace("no-window", pid=child.pid)
+        return 0
+    except Refused as e:
+        trace("refused", code=e.code)
+        say(NAME, e.text, urgent=e.code == "UNSAFE_INSTALL")
+        return 1
