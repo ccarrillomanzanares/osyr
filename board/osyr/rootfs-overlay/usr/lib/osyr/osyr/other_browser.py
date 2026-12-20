@@ -327,9 +327,16 @@ def log_path():
     return os.path.join(d, "other-browser.log")
 
 
+LOG_MAX = 256 * 1024     # then the log becomes other-browser.log.old (both go into the problem report: codes only)
+
+
 def trace(event, **kw):
+    """One line of codes, versions and numbers (never an address: only whether there was one)."""
     try:
-        with open(log_path(), "a", encoding="utf-8") as f:
+        path = log_path()
+        if os.path.exists(path) and os.path.getsize(path) > LOG_MAX:
+            os.replace(path, path + ".old")
+        with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "ev": event, **kw}) + "\n")
     except OSError:
         pass

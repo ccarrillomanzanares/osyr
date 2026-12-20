@@ -769,6 +769,26 @@ def launcher_cases(tmp, moz_key):
     check("running-found", ob.running(prog, p, proc=proc) == 101, str(ob.running(prog, p, proc=proc)))
     check("running-none", ob.running(prog, p + "x", proc=proc) is None)
 
+    # its log: codes and numbers, capped, never an address
+    state = tempfile.mkdtemp(dir=tmp)
+    os.environ["XDG_STATE_HOME"] = state
+    try:
+        ob.trace("start", version="153.9.0esr", pid=1, workspace=3, address=True)
+        log = os.path.join(state, "osyr", "other-browser.log")
+        line = json.loads(open(log).read().splitlines()[-1])
+        check("log-line", line["ev"] == "start" and line["address"] is True, str(line))
+        check("log-private-folder", stat.S_IMODE(os.stat(os.path.dirname(log)).st_mode) == 0o700)
+        with open(log, "a") as f:
+            f.write("x" * (ob.LOG_MAX + 1))
+        ob.trace("focus", version="153.9.0esr")
+        check("log-capped", os.path.exists(log + ".old") and os.path.getsize(log) < 1000)
+        src = read(os.path.join(OVERLAY, "usr/lib/osyr/osyr/other_browser.py"))
+        check("log-never-address", not re.search(r"trace\([^)]*\b(url|address)=(?!bool)", src))
+        diag = read(os.path.join(OVERLAY, "usr/bin/osyr-diag"))
+        check("log-in-report", "other-browser.log other-browser.log.old" in diag)
+    finally:
+        os.environ.pop("XDG_STATE_HOME", None)
+
 
 def zones_cases():
     home = "/home/someone"
