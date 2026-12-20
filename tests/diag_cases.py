@@ -642,6 +642,23 @@ def desks_cases():
     check("desks-video-window-refused", "desktop 2 of 2 is not offered" in out and "grim at 2" not in after()[1]
           and [n for n in got if n.startswith("screenshots/")] == ["screenshots/screen-desk-1.png"], f"{rc} {got} {out[-500:]}")
 
+    # a password filled in this session and the browser open: the desktop IS offered, with a reminder line
+    rt = os.path.join(TMP, "run")
+    os.makedirs(os.path.join(rt, "osyr", "passwords"), mode=0o700, exist_ok=True)
+    write(os.path.join(rt, "osyr", "passwords", "filled"), "x\n")
+    world()
+    clean_bundles()
+    rc, out = run_dialog(["--local", "--quick", "--no-chats", "--shot-now", "--no-screenshots"], conf("none.conf", ""),
+                         [("desktop 1 of 2", "n"), ("desktop 2 of 2", "y")], extra=dict(g, XDG_RUNTIME_DIR=rt))
+    got = bundle()
+    check("desks-after-a-fill-still-offered", "is not offered" not in out and out.count("check that no password") == 2
+          and [n for n in got if n.startswith("screenshots/")] == ["screenshots/screen-desk-2.png"], f"{rc} {got} {out[-600:]}")
+    os.unlink(os.path.join(rt, "osyr", "passwords", "filled"))
+    world()
+    clean_bundles()
+    rc, out = run_dialog(["--local", "--quick", "--no-chats", "--shot-now", "--no-screenshots"], conf("none.conf", ""),
+                         [("desktop 1 of 2", "n"), ("desktop 2 of 2", "n")], extra=dict(g, XDG_RUNTIME_DIR=rt))
+    check("desks-no-fill-no-reminder", "check that no password" not in out, out[-400:])
     # not a sway window (no SWAYSOCK): what it did before, one picture of the screen in view, no desktops moved
     world()
     clean_bundles()

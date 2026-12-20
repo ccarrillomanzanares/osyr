@@ -1307,10 +1307,11 @@ What the report sends and never sends about the Falken applications and the scre
   the person sees what would be taken, asks "Take a screenshot of it?" (default no, also with `/report screen` or
   `osyr-diag --shot-now`: that one skips only the general question, never the one for each desktop), takes the
   picture only on yes, and at the end goes back to the workspace and the window the person had. A desktop is not
-  even shown, and no picture is taken, while one of the assistant's refusals holds (`passwords/onscreen.py`, judged
-  for the windows of that desktop and of the desktops in view on other screens): a window of the password vault or of
-  another secret, a call's video window, a password shown in a terminal, a password filled into a page while the
-  browser is open, a call showing video, a locked screen; if that cannot be checked, no picture. Where moving is not
+  even shown, and no picture is taken, only when the screen is locked, a window of the password vault or of another
+  secret (its key prompt too) is on it, or a call's video is on it (`refusal()`). The assistant's other refusal, a
+  password filled into a page while the browser is open, does not apply here: the person sees the desktop and decides,
+  and when a fill happened in this session the question is preceded by a line reminding them to check that no password
+  or private data is on view; if the checks cannot be made, no picture. Where moving is not
   possible (no sway, no terminal, a terminal that is not a sway window) it asks once about the screen in view, as
   before (`osyr-diag --shot-now` without a terminal takes that one without asking). Of the last 3 screenshots, only the
   ones the person picks by number. Up to 4 MB a picture and 12 MB in all; every picture is in the list shown before the

@@ -260,9 +260,7 @@ last seven days (`SEND_CHATS`, up to 2 MB).
 window, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} moves to each workspace that has windows, so the person
 sees what would be captured, asks yes or no for that one (also with `--shot-now`), takes the picture only on yes, and at
 the end returns to the workspace and the window the person had; the report's own terminal steps aside to the scratchpad
-while a picture is taken. It uses the same refusals as the picture the assistant looks at (`passwords/onscreen.py`, see
-[[everyday-tools]]): a desktop with a vault window, a secret, a call's video, a password on screen or a locked screen is not even
-shown. Without sway, without a terminal, or when the terminal is not a sway window, it asks once about the screen in
+while a picture is taken. A desktop with a vault or secret window (its key prompt too), a call's video, or a locked screen is not even shown; a password filled into a page does not refuse (that rule is only for the assistant's own picture): the person sees the desktop, is reminded to check it when a fill happened, and decides. Without sway, without a terminal, or when the terminal is not a sway window, it asks once about the screen in
 view, as before. Finally it **lists every file with its size and asks "Send this
 report?"**. Without a terminal it does not upload at all, unless `--yes` was given by a program the person started
 knowing it sends a report.

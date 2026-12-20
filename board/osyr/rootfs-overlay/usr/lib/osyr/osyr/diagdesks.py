@@ -5,10 +5,9 @@ this moves to it, so that the person SEES what would be captured, asks yes or no
 picture only on yes, and at the end goes back to the workspace and the window that had the focus. The report's own
 terminal (a sway window) steps aside to the scratchpad while a picture is taken and comes back to ask.
 
-A desktop is not offered while something that must not be photographed is in view (the same rule as the picture the
-assistant looks at, passwords/onscreen.py, but judged for the windows of that desktop and of the desktops in view on
-other screens): a window of the password vault or of another secret, a call's video window, a password shown in a
-terminal, a password filled into a page while the browser is open, a call showing video, or a locked screen.
+A desktop is not even shown when the screen is locked, when a window of the password vault or of another secret (its
+key prompt too) is on it, or when a call's video is on it (refusal()). A password filled into a page does not refuse:
+the person sees the desktop, is reminded to check it, and says yes or no.
 
 Exit codes of main(): 0 done (the pictures asked for are in the folder), 3 not possible here (no sway, no terminal, the
 report is not a sway window, nothing but the report on any desktop): the caller does what it did before, one picture of
@@ -108,16 +107,35 @@ def in_view(tree, visible):
 
 
 def refusal(apps):
-    """Why a picture of what is in view must not be taken, or None."""
+    """Why a desktop is not even shown, or None. Only what must never be on a picture whoever looks: the screen is
+    locked, a window of the vault or of a secret (its key prompt included) is on it, a call's video is on it. Unlike
+    the picture the assistant looks at, a password filled into a page does not refuse: the person sees the desktop
+    and says yes or no (ask() reminds them)."""
     try:
         from . import lockscreen
         if lockscreen.is_locked():
             return "the screen is locked"
         from .passwords import onscreen
-        code = onscreen.reason(apps)
-    except Exception:  # noqa: BLE001 (it cannot be told: no picture, like the assistant's)
-        return "it could not be checked that no password is on the screen"
-    return onscreen.why(code) if code else None
+        for app in (onscreen.APP_ID, onscreen.SECRET_APP_ID, onscreen.CALL_VIDEO_APP_ID):
+            if app in apps:
+                return onscreen.why(onscreen.window_code({app}))
+        if onscreen.call_video():
+            return onscreen.why("video")
+        d = onscreen.folder()
+        if d is not None and os.path.exists(os.path.join(d, "prompt.up")):
+            return onscreen.why("prompt")
+    except Exception:  # noqa: BLE001 (it cannot be told: no picture)
+        return "it could not be checked that nothing private is on the screen"
+    return None
+
+
+def filled():
+    """Whether the vault filled a password in this session (the person is reminded before saying yes)."""
+    try:
+        from .passwords import onscreen
+        return onscreen.fills_noted()
+    except Exception:  # noqa: BLE001
+        return True
 
 
 def ask(text):
@@ -181,6 +199,9 @@ def main(argv):
             if why:
                 print(f"OSYR diag: desktop {i} of {len(desks)} is not offered: {why}.")
                 continue
+            if filled():
+                print("OSYR diag: a password was filled in this session: check that no password or private data is "
+                      "on view before saying yes.")
             if not ask(f"OSYR diag: desktop {i} of {len(desks)} ({count} window(s)) is on show. Take a screenshot of "
                        "it? It goes in the report (it may show private things). [y/N] "):
                 continue
