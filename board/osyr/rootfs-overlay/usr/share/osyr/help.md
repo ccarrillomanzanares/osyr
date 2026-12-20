@@ -698,6 +698,17 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   tab, as before; a form that sends its answers to a new window (some banks, card checks, public offices) opens it
   on top, like a sign-in window. A page that closes its
   own window closes the tab.
+- **Tabs.** The browser has its own tab bar at the top of workspace 2: one tab is on show and the bar lists them
+  all, in the order they were opened, each with a coloured square and the first letter of its site, the one on show
+  with its site and "(not secure)" for a plain `http://` page; a sign-in window on show says "Popup". Click a tab to
+  show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). **Super+Left** and
+  **Super+Right** go to the tab before and after (at the first and the last tab they move to the next window, as
+  anywhere else), and in the browser window **Ctrl+Tab**, **Ctrl+Shift+Tab**, **Ctrl+PgUp**, **Ctrl+PgDn** and
+  **Alt+1** to **Alt+9** (the ninth is the last tab) do the same. **Super+Shift+O** shows or hides a second line
+  with the address of the page on show (host and path; what follows a `?` shows as `?…`); the bar remembers it.
+  Closing the tab on show shows the next one. The assistant always acts on the tab on show; "close the second tab"
+  counts tabs in the bar's order. The bar is the browser's, not the page's: what it says comes from the browser,
+  never from what a page draws.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
   microphone. It does not check your spelling as you type, and pages cannot read text aloud. It does show web fonts
   (WOFF2: the icons of many sites), AVIF and JPEG XL pictures.

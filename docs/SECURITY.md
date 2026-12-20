@@ -1138,6 +1138,23 @@ or it is ended; an engine that is not in the list is never taken in (the link an
 the list). A page's address is always its document's own: an error page says about:blank (the engine's active
 address would name a site still on its way).
 
+The browser's own tab bar (20 Dec 2026, BROWSER-PLAN section 14). `falken-tabbar`, a layer-shell surface on
+workspace 2, draws the tabs. Its only inputs are sway's IPC (the windows' application ids and titles, the workspaces)
+and cog's files for the bar (patch 0005: `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`, folder 0700 checked as the
+person's own, file 0600 written atomically with `O_EXCL|O_NOFOLLOW` and a rename, read with `O_NOFOLLOW`, only a
+regular file of the person's, at most 4 KB, one strict format). The site it shows is the window title's (cog's
+committed address, as above) or the committed address of the view on show from that file; never what a page draws
+or says. All text is treated as hostile: UTF-8 checked, control and direction characters replaced, every field
+capped, drawn by pango as plain text (markup off); a query shows as `?…`, a user name or a fragment never. It never
+opens, runs or follows anything it reads, and does not take the keyboard. Its commands to sway name windows only by
+sway's container id; it acts only on `falken-browser.t<N>` windows of workspace 2 and the scratchpad. `falken-tabbar
+--send` accepts only fixed words (left, right, next, prev, address, 1-9); there is no socket of its own. Its log
+(`~/.local/state/falken/browser-bar.err`) names no page. It sits on the bottom layer, under floating windows (the
+vault's window stays above), full screen and the lock screen. The assistant still acts only on the tab on show (the
+focused browser window or the last focused, never one hidden in the scratchpad), with the numbers rule above.
+Limits: any program of the person's can write that folder or talk to sway, as before; a page's title can still
+choose its own words after the site.
+
 The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
 in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to
 `window.opener`). cog's third patch: a window a page's **script** opens is a WebKitWebView of its own, created with
