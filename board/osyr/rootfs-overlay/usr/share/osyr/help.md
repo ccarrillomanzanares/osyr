@@ -780,7 +780,13 @@ copying a password is something you do yourself, in a terminal:
 - **Super+P** on a sign-in page: fill your user name and password. Then press the page's sign-in button.
   After a fill, until you log out, the assistant does not look at the screen while the browser has any tab
   open, and with a remote model it asks you before sending anything the browser answers (also through News). `osyr passwords forget-fills`
-  ends that sooner.
+  ends that sooner. That question comes in a small window of its own, on the screen you are looking at (also
+  when the browser has just come to the front): it names the site and the provider. Take your hands off the
+  keyboard for 2 seconds, then press the letter it shows to send it this time, the other letter to send pages of
+  that site to that provider until the vault locks, or Esc not to send it. Only one key pressed alone answers:
+  what you were typing does not. Left unanswered for a minute, or closed, nothing is sent. After a no, the
+  assistant still knows whether it was done (you will see the page open), but not what the page says, and it does
+  not ask again for the rest of that request.
 - `osyr passwords import passwords.csv`: bring in the passwords your browser exported, or a KeePass `.kdbx` file.
   Delete the CSV afterwards: it holds every password in plain text.
 - `osyr passwords export passwords.kdbx`: a KeePass copy with a password you choose. `export vault.age` writes a

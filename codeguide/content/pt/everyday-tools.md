@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: ab3c277e
+commit: d53b6165
 ---
 
 ## Porque existe esta peça {#why}
@@ -105,6 +105,7 @@ O cofre ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) assenta
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/ossl.py}} | primitivas de cifra da libcrypto do OpenSSL através de `ctypes` |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/daemon.py}} | o processo próprio do cofre enquanto está desbloqueado |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | a pequena janela onde a pessoa confirma um preenchimento automático com uma tecla |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/sendask.py}} | depois de um preenchimento, a pergunta do chat «enviar o que o navegador respondeu ao modelo remoto?», nessa mesma janela |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | entrada só por terminal, memória que não pode ser despejada |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importação e exportação (KeePass `.kdbx`, CSV do navegador) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | diz às ferramentas de captura de ecrã se uma palavra-passe pode estar agora no ecrã |
@@ -129,6 +130,18 @@ O cofre pede o formulário à extensão web da página, e depois abre a sua pró
 pessoa que prime uma letra preenche; a palavra-passe vai direta para a extensão, e só numa página cuja origem seja
 exatamente a da entrada e só no quadro principal. O `onscreen.py` faz depois com que as ferramentas de captura de ecrã recusem enquanto uma página preenchida
 possa ainda mostrar a palavra-passe.
+
+**Depois de um preenchimento**, uma página poderia voltar a escrever a palavra-passe de uma forma que o navegador não
+consegue esconder, por isso um modelo remoto recebe o que o navegador responde só depois do sim da pessoa
+([[when-you-ask#wrong]]). O `sendask.py` pergunta-o no mesmo tipo de janela do cofre, com `daemon.ask_person`
+(`{"action": "send"}`): na área de trabalho que se vê, não no terminal do chat, que o navegador acabou de tapar. O
+`show_send` do `prompt.py` diz o site e o fornecedor; uma letra ao acaso é «sim, desta vez», outra «sim para este site
+até o cofre bloquear», Esc é não. O `wait_alone` só aceita uma letra quando a janela tem o foco (`sway_focused`, ou o
+aviso de foco do terminal) e passaram `ARM` (2 s) sem nenhuma tecla, e só premida sozinha (`ALONE`, 0,6 s): uma frase
+escrita para o chat não responde nada e faz recomeçar a espera. Fechada ou sem resposta (`PROMPT_WAIT`, 60 s) é não
+responder, o que não diz nada ao modelo. O `marker_hold` mantém o `prompt.up` enquanto houver alguma janela deste tipo.
+O `vault_id` é o processo do cofre aberto (o seu pid e a hora de início enquanto tem o bloqueio de `vault.pid`): o chat
+guarda com ele um «sim para este site», por isso o sim acaba quando o cofre bloqueia e esse processo termina.
 
 **Certificados pessoais.** Alguns sites (sobretudo administrações públicas) identificam uma pessoa por um certificado durante o
 handshake TLS, em vez de uma palavra-passe. O cofre guarda também esses, numa lista `certificates` ao lado das palavras-passe, no

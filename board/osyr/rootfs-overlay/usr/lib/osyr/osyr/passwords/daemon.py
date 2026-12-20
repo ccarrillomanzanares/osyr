@@ -88,6 +88,53 @@ def prompt_marker():
     return os.path.join(runtime(), "prompt.up")
 
 
+def marker_hold(up, holder=None):
+    """prompt.up is there while ANY window of the vault's kind is up (the vault's fill and certificate windows, the
+    chat's send question): each window holds it with a file of its own, prompt.up.<random>, and the last one to close
+    takes prompt.up away. Under a lock, so that a window coming up while another closes keeps it. Returns the holder's
+    path (up) or None."""
+    import fcntl
+    d = runtime()
+    fd = os.open(os.path.join(d, "prompt.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if up:
+            holder = os.path.join(d, f"prompt.up.{secrets.token_hex(6)}")
+            for p in (holder, prompt_marker()):
+                with open(p, "w") as fh:
+                    fh.write(str(os.getpid()))
+            return holder
+        if holder:
+            try:
+                os.unlink(holder)
+            except OSError:
+                pass
+        if not any(n.startswith("prompt.up.") and alive_holder(os.path.join(d, n)) for n in os.listdir(d)):
+            try:
+                os.unlink(prompt_marker())
+            except OSError:
+                pass
+        return None
+    finally:
+        os.close(fd)
+
+
+def alive_holder(path):
+    """A holder whose process still runs (a holder left by a process that was killed does not keep the marker)."""
+    try:
+        with open(path) as fh:
+            pid = int(fh.read().strip())
+    except (OSError, ValueError):
+        return False
+    if start_time(pid) is None:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return False
+    return True
+
+
 def lock_minutes():
     test = os.environ.get("OSYR_TEST_PASSWORDS_LOCK_SECONDS")  # (tests only: a lock after a few seconds)
     if test:
@@ -459,7 +506,8 @@ def prompt_command(sock, size="72x14"):
 def ask_person(question, cancelled=lambda: False, said=None):
     """Shows the question in the vault's own window and waits for the person's key.
     question: {"action": "fill", "site": ..., "choices": [user, ...]}, or {"action": "certificate", "site",
-    "page", "choices": [label, ...], "expired": [label, ...]}. Returns the index chosen, or None: also when
+    "page", "choices": [label, ...], "expired": [label, ...]}, or {"action": "send", "site", "provider", "via",
+    "choices": ["yes"] or ["yes", "site"]} (the chat's question after a fill: sendask.py). Returns the index chosen, or None: also when
     cancelled() turns true meanwhile (the vault locked), and then the window is closed."""
     d = runtime()
     token = secrets.token_hex(16)
@@ -478,13 +526,11 @@ def ask_person(question, cancelled=lambda: False, said=None):
         k = secrets.choice(pool)
         pool.remove(k)
         letters.append(k)
-    marker = prompt_marker()
+    holder = marker_hold(True)
     proc = None
     try:
-        with open(marker, "w") as fh:
-            fh.write(str(os.getpid()))
         try:
-            size = "104x22" if question["action"] == "certificate" else "72x14"
+            size = {"certificate": "104x22", "send": "84x18"}.get(question["action"], "72x14")
             proc = subprocess.Popen(prompt_command(path, size), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     env=dict(os.environ, **{PROMPT_TOKEN_ENV: token}),
                                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
@@ -515,7 +561,7 @@ def ask_person(question, cancelled=lambda: False, said=None):
                         continue
                     shown = {"action": question["action"], "site": question["site"],
                              "choices": [{"user": u, "key": k} for u, k in zip(question["choices"], letters)]}
-                    for extra in ("page", "expired"):
+                    for extra in ("page", "expired", "provider", "via"):
                         if extra in question:
                             shown[extra] = question[extra]
                     f.write(json.dumps(shown).encode("utf-8") + b"\n")
@@ -541,7 +587,8 @@ def ask_person(question, cancelled=lambda: False, said=None):
                 os.killpg(proc.pid, signal.SIGTERM)
             except OSError:
                 pass
-        for p in (path, marker):
+        marker_hold(False, holder)
+        for p in (path,):
             try:
                 os.unlink(p)
             except OSError:

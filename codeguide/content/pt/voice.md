@@ -3,7 +3,7 @@ id: voice
 title: Voz: ouvir, falar e conversar
 short: Voz
 summary: Premir para falar, ditado e a conversa de mãos livres: gravação com o PipeWire, Cohere Transcribe 2.0 Nano (executado pelo servidor do llama.cpp) para as palavras, vozes Piper através do sherpa-onnx para as respostas.
-commit: ab3c277e
+commit: d53b6165
 ---
 
 ## Porque existe esta peça {#why}
