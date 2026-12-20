@@ -260,6 +260,19 @@ def home_only_osyr_cases():
         # the check only looks: nothing in the target changes
         check(f"post-build-{name}-unchanged", sorted(os.listdir(os.path.join(t, "home"))) == sorted(entries))
     check("post-build-no-home-ok", run_section(code, os.path.join(TMP, "nohome")).returncode == 0)
+    # the top folder and /run/user: a clean target passes; a stray or hidden top entry and /run/user each stop it
+    for name, entries, want in (("top-clean", ["usr", "etc", "run"], 0),
+                                ("top-stray-folder", ["usr", "h"], 1), ("top-hidden", ["usr", ".cache"], 1),
+                                ("top-run-user", ["usr", "run/user/1000"], 1)):
+        t = os.path.join(TMP, name)
+        os.makedirs(os.path.join(t, "home"))
+        for e in entries:
+            os.makedirs(os.path.join(t, e))
+        p = run_section(code, t)
+        check(f"post-build-{name}", (p.returncode == 0) == (want == 0), (p.returncode, p.stderr))
+        if want:
+            check(f"post-build-{name}-says-which", ("run/user" if "run" in name else entries[-1]) in p.stderr, p.stderr)
+        check(f"post-build-{name}-unchanged", all(os.path.isdir(os.path.join(t, e)) for e in entries))
 
 
 def font_dates_cases():

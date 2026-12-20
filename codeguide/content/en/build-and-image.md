@@ -23,7 +23,7 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: 3750019c
+commit: 9262bbec
 ---
 
 ## Why this piece exists {#why}
@@ -195,7 +195,7 @@ caught a real image that was built wrong. Roughly in the order of the script:
 7. **No stale copies** of any rebuilt package: it runs `scripts/per-package-stale.py` and stops if it fails.
 8. **/home holds only `osyr`.** The target's `/home` may contain only the USB person's folder. Anything else is a
    leftover (a test program once wrote a stray folder there and it went into an image), and the build stops naming it. The
-   check only looks; it deletes nothing (`tests/buildchecks_cases.py`).
+   check only looks; it deletes nothing (`tests/buildchecks_cases.py`). The same check stops the build for an unexpected entry at the top of the target (a stray folder such as an empty `/h`, or a hidden one; only what Buildroot and this tree put there is allowed) and for any `/run/user` folder, since nobody's session folder is shipped.
 9. **Font folders are dated now**, so that the font cache of each person is read again after an update.
 10. **The version.** It reads the newest entry of `web/changelog.html` (for example `v0.60.0`). If the commit carries a
    `v*` tag that is a different number, the build stops: there is one source of truth. It writes the version,
