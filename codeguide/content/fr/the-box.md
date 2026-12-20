@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: 9ed0654f
+commit: c57e5684
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -156,7 +156,7 @@ une personne disent « Other browser », jamais la marque du fabricant.
 
 Rien n'est téléchargé tant qu'une personne ne l'a pas ouvert une première fois ; ensuite
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} vérifie chaque jour. Chaque exécution écrit
-`state.json`, que lisent le lanceur, `osyr sys status` et le rapport de problème.
+`state.json`, que lisent le lanceur, `osyr sys status` et le rapport de problème. Il garde l'heure à laquelle Mozilla a signé chaque version installée : une version signée il y a plus de `STALE_DAYS` (56) jours est signalée en retard même si chaque vérification la dit la dernière, car un réseau qui répondrait à la place de Mozilla pourrait sinon la figer.
 
 **Le lanceur**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Maj+B, ou
 `osyr app run "Other browser"`, parce qu'il fournit un fichier `.desktop`), le démarre dans
