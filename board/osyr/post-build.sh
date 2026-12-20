@@ -132,17 +132,21 @@ if [ -d "$TARGET_DIR/home" ]; then
 fi
 echo "post-build: /home holds only osyr"
 
-# --- /home holds only osyr -----------------------------------------------------------------------------------
-# On 19 Dec 2026 a test harness wrote a stray folder (the build user's name) under the target's /home and it went into
-# an image. The only account home the image ships is /home/osyr; anything else there is a leftover: stop the build.
-if [ -d "$TARGET_DIR/home" ]; then
-    stray=$(find "$TARGET_DIR/home" -mindepth 1 -maxdepth 1 ! -name osyr 2>/dev/null | head -5 | tr '\n' ' ')
-    if [ -n "$stray" ]; then
-        echo "post-build: ERROR: unexpected entries in the target's /home (only osyr belongs there): $stray" \
-             "(a test harness leftover? remove them from the target, then make again)" >&2; exit 1
-    fi
+# The same kind of leftover elsewhere (the image of 20 Dec 2026 shipped an empty /h and /run/user/1000): the top
+# folder holds only what Buildroot and this tree put there, and nobody's session folder is shipped.
+for e in "$TARGET_DIR"/* "$TARGET_DIR"/.[!.]*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    case "$(basename "$e")" in
+        THIS_IS_NOT_YOUR_ROOT_FILESYSTEM|bin|boot|dev|etc|home|lib|lib64|linuxrc|media|mnt|opt|proc|root|run|sbin|srv|sys|tmp|usr|var) ;;
+        *) echo "post-build: ERROR: unexpected entry at the top of the target: /$(basename "$e")" \
+                "(a test harness leftover? remove it from the target, then make again)" >&2; exit 1 ;;
+    esac
+done
+if [ -d "$TARGET_DIR/run/user" ]; then
+    echo "post-build: ERROR: the target holds /run/user (a session folder is never shipped; remove it, then make again)" >&2
+    exit 1
 fi
-echo "post-build: /home holds only osyr"
+echo "post-build: the top folder and /run hold no leftovers"
 
 # --- Fonts: their folders dated by this build -------------------------------------------------------------
 # fontconfig keeps a user's cache (~/.cache/fontconfig) while the font folders keep their date, and the per-package
