@@ -429,6 +429,12 @@ def wait_install(url):
     return 1
 
 
+def memory_place():
+    """In the browser's process before it starts: memorder.TAB_SHOWN (osyr/memorder.py). A refusal leaves it as it was."""
+    from . import memorder
+    memorder.own(memorder.TAB_SHOWN)
+
+
 def launch(argv):
     """The launcher's work. Exit codes: 0 open (or shown), 75 being installed, 1 refused or failed."""
     if argv[:1] == ["--after-install"]:
@@ -472,8 +478,11 @@ def launch(argv):
         from . import app
         ws = app.free_workspace()
         with open(log_path(), "a", encoding="utf-8") as log:
+            # (its place when memory runs out: a web browser's, like the Falken browser's tab on show, never the
+            # session's -100 that Super+Shift+B's sway exec would give it; its processes inherit it)
             child = subprocess.Popen(command(program, profile, url), env=clean_env(os.environ), cwd=os.path.expanduser("~"),
-                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                                     preexec_fn=memory_place)
         trace("start", version=version, pid=child.pid, workspace=ws, address=bool(url))
         try:
             child.wait(timeout=2)

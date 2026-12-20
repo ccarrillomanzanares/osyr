@@ -996,6 +996,14 @@ def launcher_cases(tmp, moz_key):
     launch_src = src.split("def launch(", 1)[1]
     check("launcher-refuses-foreign", "OTHER_BROWSER_FOREIGN_FILES" in launch_src
           and launch_src.index("foreign_files(") < launch_src.index("subprocess.Popen("))
+    check("launcher-memory-place", "preexec_fn=memory_place" in launch_src
+          and "memorder.own(memorder.TAB_SHOWN)" in src.split("def memory_place(", 1)[1].split("def ", 1)[0])
+    probe = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                            "from osyr import other_browser as ob, memorder as M; ob.memory_place(); "
+                            "print(open('/proc/self/oom_score_adj').read().strip(), M.TAB_SHOWN)",
+                            os.path.join(OVERLAY, "usr/lib/osyr")], capture_output=True, text=True, timeout=30)
+    w = probe.stdout.split()
+    check("launcher-memory-place-written", len(w) == 2 and int(w[0]) >= int(w[1]), probe.stdout + probe.stderr)
     check("code-dirs-match-zones", set(zones.BROWSER_CODE_DIRS) == {f"{r}/{d}" for r in (".mozilla", ".config/mozilla")
                                                                    for d in ob.CODE_DIRS})
 
