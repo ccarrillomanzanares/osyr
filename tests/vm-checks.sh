@@ -1932,6 +1932,11 @@ swaymsg "seat - cursor set $fbbx $(( $(fbby 2) - 4 ))" >/dev/null; swaymsg 'seat
 swaymsg 'seat - cursor release button3' >/dev/null
 fbbwait 20 '[[false, "http://127.0.0.1:8805/two", true]' fbbslots && pass bar-right-click-unpins \
     || fail bar-right-click-unpins "$(fbbslots)"
+# A tab whose engine crashes (killed) stays, not loaded, with its last address; nothing starts it again
+fbbc=$(python3 -c 'import json,os; print([t["pid"] for t in json.load(open(os.environ["XDG_RUNTIME_DIR"] + "/falken/browser/tabs.json"))["tabs"]][-1])')
+kill -9 "$fbbc"
+fbbwait 30 '[false, "http://127.0.0.1:8805/two", false]' fbbslots && sleep 3 && [ "$(pgrep -cx cog)" = 1 ] \
+    && pass bar-crashed-tab-kept || fail bar-crashed-tab-kept "$(fbbslots) $(pgrep -ax cog)"
 fbbp=$(pgrep -f '^falken-tabbar --bar' | head -1)
 printf '{"strip": 1, "slots": [{"pin": true, "address": "javascript:alert(1)"}' > "$fbbstrip"
 timeout 60 osyr browser open http://127.0.0.1:8805/four --json >/dev/null 2>&1

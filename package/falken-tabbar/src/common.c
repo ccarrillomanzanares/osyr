@@ -273,6 +273,16 @@ int tb_prune_files(int dirfd)
 	int seen = 0;
 	while ((e = readdir(d)) && seen++ < 4096) {
 		char app[64];
+		struct stat st;
+		if (e->d_name[0] == 'c') {
+			/* a crashed engine's file that falken-tabs has not taken (it takes it when it keeps the tab not
+			 * loaded): gone after an hour */
+			snprintf(app, sizeof app, "falken-browser.t%.40s", e->d_name + 1);
+			if (tb_tab_number(app) && fstatat(dirfd, e->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0 &&
+			    time(NULL) - st.st_mtime > 3600)
+				unlinkat(dirfd, e->d_name, 0);
+			continue;
+		}
 		snprintf(app, sizeof app, "falken-browser.%.40s", e->d_name);
 		if (!tb_tab_number(app))
 			continue;
@@ -281,8 +291,14 @@ int tb_prune_files(int dirfd)
 		if (got <= 0)
 			continue;
 		tb_parse_address_file(buf, (size_t)got, &a);
-		if (a.valid && kill((pid_t)a.pid, 0) < 0 && errno == ESRCH)
-			unlinkat(dirfd, e->d_name, 0);
+		if (a.valid && kill((pid_t)a.pid, 0) < 0 && errno == ESRCH) {
+			/* cog takes its file away when it ends (atexit): one left is an engine that crashed or was
+			 * killed. Kept aside as c<N>: falken-tabs keeps that tab, not loaded, with its last address */
+			char crashed[64];
+			snprintf(crashed, sizeof crashed, "c%s", e->d_name + 1);
+			if (renameat(dirfd, e->d_name, dirfd, crashed) < 0)
+				unlinkat(dirfd, e->d_name, 0);
+		}
 	}
 	closedir(d);
 	return 0;

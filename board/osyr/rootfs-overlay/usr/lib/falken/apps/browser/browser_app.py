@@ -830,10 +830,11 @@ def bar_file(tab):
     by a signal does not take it away itself)."""
     base = os.environ.get("XDG_RUNTIME_DIR")
     if base and re.fullmatch(r"t[1-9][0-9]{0,8}", str(tab)):
-        try:
-            os.unlink(os.path.join(base, "falken", "browser-bar", tab))
-        except OSError:
-            pass
+        for name in (tab, "c" + tab[1:]):   # (c<N>: the bar set it aside, the engine having ended)
+            try:
+                os.unlink(os.path.join(base, "falken", "browser-bar", name))
+            except OSError:
+                pass
 
 
 def sway_windows(pids=None):

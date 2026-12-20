@@ -128,6 +128,7 @@ struct bar {
 	int64_t note_due;               /* when falken-tabs sync runs next (0: not due) */
 	long note_pid;                  /* a falken-tabs sync running */
 	int64_t held_con;               /* the window last said to be held back (said once) */
+	int64_t retry_at;               /* a step held back is looked at again then (0: none) */
 	const char *held_why;
 };
 
@@ -709,9 +710,14 @@ static void reconcile(struct bar *b, int64_t prev_con, int prev_n)
 		if (b->held_con != m->tabs[target].con || b->held_why != why) /* (said once a window, not each refresh) */
 			tb_log("%s: held back (too many changes at once)", why);
 		b->held_con = m->tabs[target].con, b->held_why = why;
+		/* (looked at again as soon as the oldest of those commands is out of the window: nothing else may come
+		 * to wake the bar, and workspace 2 would stay empty) */
+		b->retry_at = b->cmd_times[CMDS_MAX - 1] + CMDS_WINDOW_MS + 10;
 		return;
 	}
 	b->held_con = 0, b->held_why = NULL;
+	if (getenv("FALKEN_TABBAR_TRACE")) /* (tests: which tab the bar chose, by number) */
+		tb_log("%s: t%d (last seen on show: t%d)", why, m->tabs[target].n, prev_n);
 	show_tab(b, target, focus, why);
 }
 
@@ -1034,6 +1040,8 @@ int bar_run(const struct bar_look *look)
 			tb_prune_files(b->run_fd);
 		}
 		tabs_children(b);
+		if (b->retry_at && now_ms() >= b->retry_at)
+			b->retry_at = 0, b->need_refresh = 1;
 		int64_t since = now_ms() - b->last_refresh;
 		if (b->need_refresh && since >= REFRESH_MS)
 			refresh(b);
@@ -1053,6 +1061,11 @@ int bar_run(const struct bar_look *look)
 		int wait = b->need_draw ? 50 : WAIT_MS;
 		if (b->need_refresh) /* (a refresh held back by REFRESH_MS: when its time comes) */
 			wait = since >= REFRESH_MS ? 0 : (int)(REFRESH_MS - since);
+		if (b->retry_at) {
+			int64_t left = b->retry_at - now_ms();
+			if (left < wait)
+				wait = left < 0 ? 0 : (int)left;
+		}
 		if (b->note_due && !b->note_pid) {
 			int64_t left = b->note_due - now_ms();
 			if (left < wait)

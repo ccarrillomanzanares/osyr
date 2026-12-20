@@ -336,6 +336,31 @@ def titles(tree, tabs):
     return out
 
 
+def crashed(tab):
+    """Whether tab t<N>'s engine ended without taking its file for the bar away (cog does at exit: a window closed by
+    the person, or a tab the application closed, leaves none): a crash, or a kill. The bar sets such a file aside as
+    c<N>; either name, naming a process that is not running. The files are taken away here."""
+    found = False
+    d = B.runtime_dir("browser-bar")
+    for name in (tab, "c" + tab[1:]):
+        path = os.path.join(d, name)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            continue
+        with os.fdopen(fd, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            raw = fh.read(BAR_FILE_MAX + 1) if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() else b""
+        m = BAR_FILE.fullmatch(raw) if len(raw) <= BAR_FILE_MAX else None
+        if m and not os.path.exists(f"/proc/{int(m.group(1))}"):
+            found = True
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    return found
+
+
 def page_address(tab, pid, slot=None):
     """The web address the tab's page committed (a popup on show: the page's last one, kept in its slot), or ''."""
     view = engine_view(tab, pid)
@@ -346,8 +371,9 @@ def page_address(tab, pid, slot=None):
 
 def sync():
     """The bar's: notes the open tabs in the strip (a new tab at the end, a closed one forgotten: a pinned one is not
-    loaded again), with their committed addresses and titles. Without sway's tree (the session may be ending) a tab
-    that is not running is not forgotten."""
+    loaded again), with their committed addresses and titles. A tab whose engine crashed stays, not loaded, with its
+    last committed address (the person selects it to load it again; nothing restarts it by itself). Without sway's
+    tree (the session may be ending) a tab that is not running is not forgotten."""
     token, slots, before = current()
     tabs = open_tabs()
     tree = B.sway_get("get_tree") if B.sway_ready() else None
@@ -364,7 +390,7 @@ def sync():
                 if tab in named:
                     s["title"] = clean_title(named[tab])
             elif sway_ok or tab in bound:
-                if not s["pin"]:
+                if not s["pin"] and (tab in bound or not crashed(tab) or not s["address"]):
                     continue   # (the tab closed)
                 del s["tab"]
         kept.append(s)

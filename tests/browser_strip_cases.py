@@ -123,6 +123,20 @@ def end_engines():
             pass
 
 
+def close_as_cog(tab):
+    """The person closes the tab's window: cog takes its file for the bar away at exit, then ends"""
+    try:
+        os.unlink(os.path.join(RUN, "falken", "browser-bar", tab))
+    except OSError:
+        pass
+    pid = B.engine_pids().get(tab)
+    try:
+        os.kill(int(pid), signal.SIGKILL)
+        os.waitpid(int(pid), 0)
+    except (OSError, TypeError, ValueError, ChildProcessError):
+        pass
+
+
 def new_session():
     end_engines()
     for p in (TOKEN, os.path.join(RUN, "falken", "browser", "tabs.json")):
@@ -299,8 +313,38 @@ def pins_and_order():
     lines = bar_reads()
     check("the bar's copy: pinned first, the tabs' numbers", lines[0].startswith("valid 1")
           and lines[1].startswith(f"1 {c[1:]} ") and lines[2].startswith(f"0 {b[1:]} "), lines)
-    # the tab closes (by the person, or the assistant's tabs close): forgotten; a pinned one is not loaded again
-    end_engines()
+    # b's engine crashes (killed: its file for the bar stays): b stays, not loaded, with its last committed address;
+    # nothing starts it again by itself
+    n_started = len(open(os.path.join(HOME, "started.jsonl")).readlines())
+    pid_b = B.engine_pids()[b]
+    os.kill(pid_b, signal.SIGKILL)
+    os.waitpid(pid_b, 0)
+    SWAY["tree"] = tree([a, c])
+    run("sync")
+    got = strip()
+    check("a crashed tab stays, not loaded, with its last committed address; not restarted",
+          [(s["pin"], s.get("tab"), s["address"]) for s in got][:2] == [
+              (True, c, "https://c.example/now"), (False, None, "https://b.example/two?x=1")]
+          and len(open(os.path.join(HOME, "started.jsonl")).readlines()) == n_started
+          and not os.path.exists(os.path.join(RUN, "falken", "browser-bar", b)), got)
+    # the bar set a crashed engine's file aside as c<N> first: the same
+    close_as_cog(d)
+    pid_a = B.engine_pids()[a]
+    os.rename(os.path.join(RUN, "falken", "browser-bar", a), os.path.join(RUN, "falken", "browser-bar", "c" + a[1:]))
+    os.kill(pid_a, signal.SIGKILL)
+    os.waitpid(pid_a, 0)
+    SWAY["tree"] = tree([c])
+    run("sync")
+    got = strip()
+    check("a crashed tab whose file the bar set aside (c<N>) stays too; the file is taken",
+          any(s["address"] == "https://a.example/one" and "tab" not in s for s in got)
+          and not os.path.exists(os.path.join(RUN, "falken", "browser-bar", "c" + a[1:])), got)
+    # the tabs close (the person, or the assistant's tabs close: no file left): forgotten; a pinned one is not
+    # loaded again
+    for i in range(len(strip()), 0, -1):
+        if not strip()[i - 1]["pin"]:
+            run("drop", str(i))
+    close_as_cog(c)
     SWAY["tree"] = tree([])
     run("sync")
     got = strip()
@@ -382,12 +426,13 @@ def restore_and_load():
     check("a tab not loaded is forgotten", code == 0 and len(strip()) == len(got) - 1
           and got[3]["address"] not in json.dumps(strip()), err)
     # without sway's tree (the session ending), a tab not running is not forgotten
-    end_engines()
+    close_as_cog(started["tab"])
     run("sync")
     check("without sway, a tab that stopped is not forgotten", strip()[2].get("tab") == started["tab"], strip()[2])
     SWAY["tree"] = tree([])
     run("sync")
-    check("with sway, it is", all(s.get("tab") != started["tab"] for s in strip()), strip()[:3])
+    check("with sway, a tab closed is", all(s.get("tab") != started["tab"] for s in strip())
+          and all(s["address"] != slot3["address"] for s in strip()), strip()[:3])
     SWAY["tree"] = None
 
 

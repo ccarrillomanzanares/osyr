@@ -209,7 +209,7 @@ os.makedirs("/home/t", exist_ok=True)
 # writes cog's file for the bar (patch 0005) with its own pid, then becomes foot. falken-tabs: this tree's.
 env = dict(os.environ, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1",
            WLR_HEADLESS_OUTPUTS="1", FALKEN_STATE="/home/t/state", FALKEN_BROWSER_COG="/tmp/w/fakebin/foot",
-           FALKEN_TABS="/tmp/w/falken-tabs")
+           FALKEN_TABS="/tmp/w/falken-tabs", FALKEN_TABBAR_TRACE="1")
 open("/tmp/sway.conf", "w").write("""font pango:Inter 10
 default_border pixel 2
 output HEADLESS-1 resolution 1280x800
@@ -404,13 +404,15 @@ R["hostile_title_bar_alive"] = bar_pid() == before and before is not None
 def cpu(pid):
     f = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
     return int(f[11]) + int(f[12])
-log_before = open("/home/t/state/browser-bar.err").read().count("\n")
+def log_lines():   # (the trace of the bar's own choices, FALKEN_TABBAR_TRACE, apart)
+    return sum(1 for l in open("/home/t/state/browser-bar.err") if "last seen on show" not in l)
+log_before = log_lines()
 storm = 'end=$(($(date +%s)+4)); i=0; while [ $(date +%s) -lt $end ]; do printf "\\033]2;[e.example] %d\\007" $i; i=$((i+1)); done; sleep 600'
 window(5, "[e.example] storm", storm)
 c0 = cpu(before)
 time.sleep(3)
 c1 = cpu(before)
-R["storm"] = (bar_pid() == before, c1 - c0, open("/home/t/state/browser-bar.err").read().count("\n") - log_before)
+R["storm"] = (bar_pid() == before, c1 - c0, log_lines() - log_before)
 FOOTS[5].kill()
 until(lambda: "t5" not in wins(), 5)
 # the tab on show closes: the one after it comes (t2 on show, t3 after it)
@@ -422,6 +424,7 @@ until(lambda: shown() == ["t2"], 5)
 # (the bar reads sway's tree at most every 100 ms, a busy machine later: a tab shown and closed before the bar saw it
 # on show is followed by the tab the bar last saw. A person does not close a tab in the same tenth of a second.)
 time.sleep(0.5)
+os.unlink(BAR_DIR + "/t2")   # (cog takes its file away at exit; foot does not)
 sw(f"[con_id={wins()['t2']['con']}] kill")
 R["close_shows_next"] = until(lambda: "t2" not in wins() and shown() == ["t3"], 8) is not None
 time.sleep(0.5)
@@ -436,7 +439,7 @@ def ev_lines():
         c = e.get("container") or e.get("current") or {}
         out.append(f'{e.get("change")} {c.get("app_id") or c.get("name")}')
     return out
-R["close_detail"] = (shown(), hidden(), open("/home/t/state/browser-bar.err").read()[-300:], ev_lines()[-30:])
+R["close_detail"] = (shown(), hidden(), open("/home/t/state/browser-bar.err").read()[-1500:], ev_lines()[-30:])
 # a middle click closes a tab (tab 1 of two: t1)
 click(110, ws_y("2") - 4, "button2")
 R["middle_click_closes"] = until(lambda: "t1" not in wins() and shown() == ["t3"], 8) is not None
@@ -498,6 +501,7 @@ R["right_click_unpins"] = until(lambda: [(s["pin"], s.get("tab")) for s in strip
 for t in ("t11", "t10"):
     w = wins().get(t)
     if w:
+        os.unlink(f"{BAR_DIR}/{t}") if os.path.exists(f"{BAR_DIR}/{t}") else None   # (cog takes it away at exit)
         sw(f"[con_id={w['con']}] kill")
 R["closed"] = until(lambda: [(s["pin"], s["address"], s.get("tab")) for s in strip()] == [
     (True, "https://pinned.example/home", None), (False, "https://c.example/", "t3")], 10) is not None
