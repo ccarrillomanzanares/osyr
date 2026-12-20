@@ -1,0 +1,20 @@
+[Unit]
+Description=OSYR: try a new version again if the computer is stopped while it is being checked (A/B)
+Documentation=file:/usr/lib/osyr/osyr/image.py
+# A new version on trial (osyr-boot-ok) that the person stops in an orderly way (shutdown, restart) before its
+# check ends, with nothing failed so far, is tried again at the next start, up to 3 starts in all (osyr update
+# image rearm). A hang, a crash or a power cut never gets here: the previous version starts, as before.
+# Stopped before osyr-boot-ok and the model, and while /home and the boot disk are still there.
+After=multi-user.target osyr-boot-ok.service osyr-llama.service local-fs.target
+RequiresMountsFor=/home
+ConditionPathExists=/etc/osyr/install.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/bin/osyr update image rearm
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
