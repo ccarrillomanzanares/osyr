@@ -1196,6 +1196,21 @@ that tab whole for a few seconds. The bar names a slot by an id of its own, neve
 tests' stand-in for falken-tabs) exists only in a test build of the bar (`-DTB_TEST_HOOKS`). A start goes through the application's own `start_tab`, under its lock. Limit: a
 program of the person's outside the box can write the strip, as it could run the browser itself.
 
+Sleeping tabs (21 Dec 2026, BROWSER-PLAN 14.12). When memory is short (the kernel's own figures: `/proc/meminfo`
+and PSI, read by the bar without any privilege), the bar runs `falken-tabs sleep --auto`, which ends ONE tab's
+engine: under the application's lock, by the pid `tabs.json` recorded and checked as this user's cog, its process
+group, never by name or pattern. The figures it is given are for the log only; what it reads to choose (sway's tree,
+cog's file of each tab, the bar's `shown` file) are this user's regular files, never through a link, each line of
+its shape or left out; a cog file naming another pid tells nothing, and that tab stays awake. A page cannot name or
+choose a tab to sleep; it can use memory, as any program can, which brings the next sleep of the oldest eligible tab
+closer (bounded: one in 30 s, none for 10 minutes after one that freed little). A page can keep itself awake only
+as a real page does (sound, even silent, or a sign-in window open): accepted. "Typed" comes from the compositor's key
+events in cog's platform code, which a page cannot send. A tab holding a yes to a certificate request (0004) is
+never put to sleep by itself (patch 0007 marks it), so the vault is not asked again behind the person's back. What
+sleep loses (session cookies, `sessionStorage`, a POST page, the scroll) is said in help.md; nothing is written to
+disk for it. `$FALKEN_TABBAR_MEMINFO` and `$FALKEN_TABBAR_PSI` (made-up figures) exist only in a test build of the
+bar (`-DTB_TEST_HOOKS`).
+
 Site icons (20 Dec 2026, BROWSER-PLAN 14.10). The tab bar draws a site's icon: `https://<site>/favicon.ico` of a
 site a tab committed, fetched **outside the engine** by `browser_icon.py` (never by the bar): no cookie, no
 referrer, a fixed User-Agent, so the site sees the laptop's address once more but nothing ties the request to an

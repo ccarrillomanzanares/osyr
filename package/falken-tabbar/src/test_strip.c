@@ -61,13 +61,20 @@ static void strip_file(void)
 	expect("icons", S.valid && !strcmp(S.slots[0].icon, "p0123456789abcdef") &&
 	       !strcmp(S.slots[1].icon, "c0123456789abcdef") && !strcmp(S.slots[1].title, "B"), S.slots[1].title);
 
+	parse("falken-browser-strip 3\nslot 0123456789ab 3 0 - https://a.example/ A\n"
+	      "slot 0123456789ac 2 0 - https://b.example/ B\nslot 0123456789ad 0 0 - https://c.example/ C\n");
+	expect("asleep (pinned or not) and never loaded told apart", S.valid && S.slots[0].pin && S.slots[0].asleep &&
+	       !S.slots[1].pin && S.slots[1].asleep && !S.slots[2].asleep, "");
+
 	/* hostile files: any line of another shape makes the whole file not valid */
 	static const char *bad[] = {
 		"falken-browser-strip 1\nslot 0 0 https://a.example/ x\n",          /* the old shape */
 		"falken-browser-strip 3\nslot 0123456789aB 0 0 - https://a.example/ x\n", /* an id not lower-case hex */
 		"falken-browser-strip 3\nslot 0123456789a 0 0 - https://a.example/ x\n",  /* an id too short */
 		"falken-browser-strip 3\nslot 0123456789ab 1 0 - https://a.example/ x",            /* no end of line */
-		"falken-browser-strip 3\nslot 0123456789ab 2 0 - https://a.example/ x\n",          /* pin not 0/1 */
+		"falken-browser-strip 3\nslot 0123456789ab 4 0 - https://a.example/ x\n",          /* flags past 3 */
+		"falken-browser-strip 3\nslot 0123456789ab 2 5 - https://a.example/ x\n",          /* asleep and loaded */
+		"falken-browser-strip 3\nslot 0123456789ab a 0 - https://a.example/ x\n",         /* flags not a digit */
 		"falken-browser-strip 3\nslot 0123456789ab 0 01 - https://a.example/ x\n",         /* leading zero */
 		"falken-browser-strip 3\nslot 0123456789ab 0 1234567890 - https://a.example/ x\n", /* too many digits */
 		"falken-browser-strip 3\nslot 0123456789ab 0 0 - javascript:alert(1) x\n",          /* not a web address */
@@ -224,8 +231,8 @@ static int read_file(const char *path)
 	tb_parse_strip(buf, n, &S);
 	printf("valid %d slots %d\n", S.valid, S.nslots);
 	for (int i = 0; i < S.nslots; i++)
-		printf("%d %d %016llx %s|%s\n", S.slots[i].pin, S.slots[i].n, (unsigned long long)S.slots[i].check,
-		       S.slots[i].addr.host, S.slots[i].title);
+		printf("%d %d %016llx %s %s|%s\n", S.slots[i].pin, S.slots[i].n, (unsigned long long)S.slots[i].check,
+		       S.slots[i].asleep ? "asleep" : "-", S.slots[i].addr.host, S.slots[i].title);
 	return 0;
 }
 

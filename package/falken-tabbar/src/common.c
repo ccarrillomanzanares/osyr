@@ -190,6 +190,21 @@ int tb_address_on(void)
 	return n > 0 && !strcmp(buf, "address on\n");
 }
 
+int tb_sleep_off(void)
+{
+	char path[4096], buf[64];
+	if (xdg_path(path, sizeof path, "XDG_CONFIG_HOME", ".config", "falken/browser-sleep.conf") < 0)
+		return 0;
+	char *slash = strrchr(path, '/');
+	*slash = 0;
+	int d = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (d < 0)
+		return 0;
+	long n = tb_read_small(d, slash + 1, buf, sizeof buf);
+	close(d);
+	return n > 0 && !strcmp(buf, "sleep off\n");
+}
+
 int tb_set_address_on(int on)
 {
 	char path[4096], tmp[4200];

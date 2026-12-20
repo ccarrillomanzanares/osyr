@@ -6,12 +6,14 @@
  * It never takes the keyboard. Row 1: the person's pinned tabs first (their tile alone, unless on show), then the
  * others in the order they were opened (t<N>), each a letter tile and its title; the tab on show names its site.
  * Tabs not loaded (pinned, or restored at the session's start: the strip that falken-tabs keeps) are drawn dimmed,
- * "not loaded", their site from their stored address. Row 2 (Super+Shift+O, remembered): the address of the view on
+ * "not loaded" (or "asleep": ended to free memory), their site from their stored address. Row 2 (Super+Shift+O, remembered): the address of the view on
  * show, from cog's file (patch 0005). Titles and addresses are a stranger's bytes: cleaned (text.c) and drawn as
  * plain text (never markup); nothing in them is run or opened. A click shows a tab (a tab not loaded is loaded: only
  * the person's click or key does that), a middle click closes it (forgets one not loaded), a right click pins or
- * unpins it; the bar keeps workspace 2 to one tab on show (a new tab, one shown from the scratchpad by another
- * command, the tab after one that closed), and has falken-tabs note the open tabs' addresses when they change. */
+ * unpins it (held 600 ms on a loaded tab: puts it to sleep); the bar keeps workspace 2 to one tab on show (a new tab,
+ * one shown from the scratchpad by another command, the tab after one that closed), has falken-tabs note the open
+ * tabs' addresses when they change, and, when memory runs short (mem.c), asks falken-tabs to put one tab to sleep
+ * (BROWSER-PLAN 14.12). */
 #define _GNU_SOURCE
 #include <cairo.h>
 #include <errno.h>
@@ -33,6 +35,7 @@
 
 #include "bar.h"
 #include "common.h"
+#include "mem.h"
 #include "pool-buffer.h"
 #include "strip.h"
 #include "sway.h"
@@ -59,6 +62,8 @@
 #define NOTE_SOON_MS 400   /* an address or a tab that changed is noted this soon (falken-tabs sync) */
 #define NOTE_TITLE_MS 10000 /* a title that changed, at most this often (a page that changes it in a loop) */
 #define REVEAL_MS   4000   /* a tab just pinned shows its site this long (or until the pointer leaves the bar) */
+#define LONG_PRESS_MS 600  /* a right button held this long on a loaded tab puts it to sleep (a shorter one pins) */
+#define SHOWN_MAX   64     /* tabs whose last moment on show is kept (BROWSER-PLAN 14.12) */
 
 static const uint32_t tile_colours[TB_TILE_COLOURS] = {0x3d6fd1ff, 0x2f8f5bff, 0xb8661aff, 0x9446a8ff,
 						       0xb83a55ff, 0x23807fff, 0x7a6b22ff, 0x5560c0ff};
@@ -142,6 +147,15 @@ struct bar {
 	char reveal_id[TB_SLOT_ID + 1]; /* a slot just pinned: its site drawn whole until reveal_until */
 	int64_t reveal_until;
 	const char *held_why;
+	/* sleeping tabs (BROWSER-PLAN 14.12): when each tab was last on show (the "shown" file falken-tabs reads), the
+	 * memory watch, and a right button held on a loaded tab */
+	int shown_n[SHOWN_MAX];
+	long long shown_at[SHOWN_MAX];  /* seconds since 1970 */
+	int nshown_at;
+	int64_t last_switch, last_mem;
+	struct tb_sleeper sleeper;
+	long sleep_pid;
+	int64_t rpress_ms, rpress_con;
 };
 
 static int64_t now_ms(void)
@@ -470,6 +484,14 @@ static void tabs_children(struct bar *b)
 	while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
 		if (pid == b->note_pid)
 			b->note_pid = 0;
+		if (pid == b->sleep_pid) {
+			/* falken-tabs sleep --auto: 0 a tab was put to sleep, 4 none may sleep now (it says why in its log) */
+			b->sleep_pid = 0;
+			if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+				tb_sleep_none(&b->sleeper, now_ms());
+			if (WIFEXITED(status) && (WEXITSTATUS(status) == 0 || WEXITSTATUS(status) == 4))
+				continue;
+		}
 		if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
 			tb_log("falken-tabs ended with %d", WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status));
 	}
@@ -602,7 +624,8 @@ static void render(struct bar *b)
 			const char *word;
 			uint32_t colour;
 		} marks[4] = {{pc.popup, "Popup", MARK_POPUP}, {pc.blank, "blank page", MARK_BLANK},
-			      {pc.insecure, "not secure", MARK_INSECURE}, {!loaded && !alone, "not loaded", MARK_BLANK}};
+			      {pc.insecure, "not secure", MARK_INSECURE},
+			      {!loaded && !alone, sl && sl->asleep ? "asleep" : "not loaded", MARK_BLANK}};
 		for (int j = 0; j < 4; j++) {
 			if (!marks[j].on)
 				continue;
@@ -860,6 +883,120 @@ static void reconcile(struct bar *b, int64_t prev_con, int prev_n)
 	show_tab(b, target, focus, why);
 }
 
+/* --- Sleeping tabs (BROWSER-PLAN 14.12) ------------------------------------------------------------------------- */
+
+/* The tab on show changed (from t<prev> to t<now>): both noted as on show at this moment, the tabs that are gone
+ * forgotten, and the "shown" file written whole for falken-tabs (which puts to sleep the tabs that have gone longest
+ * without being on show, never one on show in the last minutes) */
+static void note_shown(struct bar *b, int prev, int now_n)
+{
+	const struct tb_model *m = &b->model;
+	long long t = (long long)time(NULL);
+	int keep = 0;
+	for (int i = 0; i < b->nshown_at; i++) {
+		int open = 0;
+		for (int j = 0; j < m->ntabs && !open; j++)
+			open = m->tabs[j].n == b->shown_n[i];
+		if (open && b->shown_n[i] != prev && b->shown_n[i] != now_n)
+			b->shown_n[keep] = b->shown_n[i], b->shown_at[keep++] = b->shown_at[i];
+	}
+	b->nshown_at = keep;
+	int seen[2] = {prev, now_n};
+	for (int k = 0; k < 2; k++)
+		if (seen[k] > 0 && (k == 0 || seen[0] != seen[1]) && b->nshown_at < SHOWN_MAX)
+			b->shown_n[b->nshown_at] = seen[k], b->shown_at[b->nshown_at++] = t;
+	if (b->run_fd < 0)
+		return;
+	char body[SHOWN_MAX * 40 + 32], tmp[64];
+	int n = snprintf(body, sizeof body, "falken-browser-shown 1\n");
+	for (int i = 0; i < b->nshown_at && n < (int)sizeof body - 40; i++)
+		n += snprintf(body + n, sizeof body - (size_t)n, "t%d %lld\n", b->shown_n[i], b->shown_at[i]);
+	snprintf(tmp, sizeof tmp, "shown.%ld.tmp", (long)getpid());
+	int fd = openat(b->run_fd, tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return;
+	int ok = write(fd, body, (size_t)n) == n;
+	ok = close(fd) == 0 && ok;
+	if (!ok || renameat(b->run_fd, tmp, b->run_fd, "shown") < 0)
+		unlinkat(b->run_fd, tmp, 0);
+}
+
+/* At the bar's start: the moments of the file a bar before this one wrote (a bar started again keeps them) */
+static void load_shown(struct bar *b)
+{
+	char buf[SHOWN_MAX * 40 + 32];
+	if (b->run_fd < 0 || tb_read_small(b->run_fd, "shown", buf, sizeof buf) <= 0 ||
+	    strncmp(buf, "falken-browser-shown 1\n", 23))
+		return;
+	for (char *p = buf + 23; *p && b->nshown_at < SHOWN_MAX;) {
+		char *eol = strchr(p, '\n');
+		if (!eol)
+			break;
+		*eol = 0;
+		int n = 0;
+		long long at = 0;
+		char extra;
+		if (sscanf(p, "t%d %lld%c", &n, &at, &extra) == 2 && n > 0 && at > 0)
+			b->shown_n[b->nshown_at] = n, b->shown_at[b->nshown_at++] = at;
+		p = eol + 1;
+	}
+}
+
+static long read_proc(const char *path, char *buf, size_t n)
+{
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	ssize_t got = read(fd, buf, n - 1);
+	close(fd);
+	if (got < 0)
+		return -1;
+	buf[got] = 0;
+	return (long)got;
+}
+
+/* Every TB_MEM_CHECK_MS: the kernel's figures; when memory is short, falken-tabs is asked to put one tab to sleep */
+static void watch_memory(struct bar *b)
+{
+	int64_t now = now_ms();
+	if (now - b->last_mem < TB_MEM_CHECK_MS)
+		return;
+	b->last_mem = now;
+	char buf[8192];
+	struct tb_mem m = {0};
+	const char *meminfo = "/proc/meminfo", *pressure = "/proc/pressure/memory";
+#ifdef TB_TEST_HOOKS
+	if (getenv("FALKEN_TABBAR_MEMINFO")) /* (tests: made-up figures) */
+		meminfo = getenv("FALKEN_TABBAR_MEMINFO");
+	if (getenv("FALKEN_TABBAR_PSI"))
+		pressure = getenv("FALKEN_TABBAR_PSI");
+#endif
+	long n = read_proc(meminfo, buf, sizeof buf);
+	if (n <= 0 || tb_parse_meminfo(buf, (size_t)n, &m) < 0)
+		return;
+	n = read_proc(pressure, buf, sizeof buf);
+	if (n > 0)
+		tb_parse_psi(buf, (size_t)n, &m);
+	int busy = now - b->last_switch < TB_SLEEP_IDLE_MS || b->retry_at || b->sleep_pid;
+	enum tb_sleep_say say = tb_sleep_look(&b->sleeper, &m, now, busy, tb_sleep_off());
+	if (say == TB_SLEEP_VAIN)
+		tb_log("sleeping tabs: the last one freed less than %d MB: none for %d minutes", TB_SLEEP_GAIN_KB / 1024,
+		       TB_SLEEP_VAIN_MS / 60000);
+	if (say != TB_SLEEP_ASK)
+		return;
+	char avail[24], swap[24], psi[24];
+	snprintf(avail, sizeof avail, "%ld", m.avail_kb / 1024);
+	snprintf(swap, sizeof swap, "%ld", m.swap_free_kb / 1024);
+	snprintf(psi, sizeof psi, "%d", m.psi_ok ? (int)(m.psi_some10 * 10) : -1);
+	const char *words[] = {"sleep", "--auto", "--avail", avail, "--swap", swap, "--psi", psi, NULL};
+	tb_sleep_asked(&b->sleeper, &m, now);
+	b->sleep_pid = tb_spawn_tabs(words);
+	if (b->sleep_pid < 0) {
+		b->sleep_pid = 0;
+		tb_sleep_none(&b->sleeper, now);
+	}
+}
+
 static void refresh(struct bar *b)
 {
 	b->need_refresh = 0;
@@ -875,6 +1012,10 @@ static void refresh(struct bar *b)
 	if (m->on_show >= 0) {
 		b->last_con = m->tabs[m->on_show].con;
 		b->last_n = m->tabs[m->on_show].n;
+		if (b->last_n != prev_n || !b->nshown_at) {
+			b->last_switch = now_ms();
+			note_shown(b, prev_n, b->last_n);
+		}
 	}
 	reconcile(b, prev_con, prev_n);
 	read_views(b);
@@ -918,10 +1059,43 @@ static void pointer_motion(void *data, struct wl_pointer *p, uint32_t time, wl_f
 	b->px = wl_fixed_to_double(x), b->py = wl_fixed_to_double(y);
 }
 
+/* A right button on a loaded tab, at its release: held LONG_PRESS_MS or more, the tab is put to sleep (falken-tabs
+ * sleep --tab: it refuses the tab on show); shorter, it is pinned or unpinned */
+static void right_release(struct bar *b)
+{
+	int64_t con = b->rpress_con, held = now_ms() - b->rpress_ms;
+	b->rpress_con = 0;
+	for (int k = 0; k < b->ndrawn; k++) {
+		if (b->drawn[k].con != con || b->px < b->drawn[k].x || b->px >= b->drawn[k].x + b->drawn[k].w ||
+		    b->py < 0 || b->py >= b->row_h)
+			continue; /* (released elsewhere: nothing) */
+		char num[16], check[24];
+		snprintf(num, sizeof num, "%d", b->drawn[k].n);
+		if (held >= LONG_PRESS_MS) {
+			const char *words[] = {"sleep", "--tab", num, NULL};
+			tb_spawn_tabs(words);
+			return;
+		}
+		/* (falken-tabs pins the address the tab's engine committed, read from cog's file of its own, and only when
+		 * it is still the one drawn here: a page that went elsewhere meanwhile is not pinned) */
+		snprintf(check, sizeof check, "%016llx", (unsigned long long)b->drawn[k].vcheck);
+		const char *words[] = {b->drawn[k].pin ? "unpin" : "pin", "--tab", num, "--check", check, NULL};
+		if (!b->drawn[k].pin && !b->drawn[k].vcheck_ok)
+			tb_log("a right click: this tab has no page address of its own to pin");
+		else
+			tb_spawn_tabs(words);
+		return;
+	}
+}
+
 static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, uint32_t time, uint32_t button,
 			   uint32_t state)
 {
 	struct bar *b = data;
+	if (state == WL_POINTER_BUTTON_STATE_RELEASED && button == BTN_RIGHT && b->rpress_con) {
+		right_release(b);
+		return;
+	}
 	if (state != WL_POINTER_BUTTON_STATE_PRESSED || b->py < 0 || b->py >= b->row_h)
 		return;
 	if (b->new_x >= 0 && b->px >= b->new_x && b->px < b->new_x + NEW_W) {
@@ -939,7 +1113,7 @@ static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, ui
 		if (b->px < b->drawn[k].x || b->px >= b->drawn[k].x + b->drawn[k].w)
 			continue;
 		int64_t con = b->drawn[k].con;
-		char num[16], check[24];
+		char check[24];
 		snprintf(check, sizeof check, "%016llx", (unsigned long long)b->drawn[k].check);
 		if (!con) {
 			/* a tab not loaded: falken-tabs loads it, pins or unpins it, or forgets it (one not pinned), the slot
@@ -952,15 +1126,8 @@ static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, ui
 			return;
 		}
 		if (button == BTN_RIGHT) {
-			/* (falken-tabs pins the address the tab's engine committed, read from cog's file of its own, and
-			 * only when it is still the one drawn here: a page that went elsewhere meanwhile is not pinned) */
-			snprintf(num, sizeof num, "%d", b->drawn[k].n);
-			snprintf(check, sizeof check, "%016llx", (unsigned long long)b->drawn[k].vcheck);
-			const char *words[] = {b->drawn[k].pin ? "unpin" : "pin", "--tab", num, "--check", check, NULL};
-			if (!b->drawn[k].pin && !b->drawn[k].vcheck_ok)
-				tb_log("a right click: this tab has no page address of its own to pin");
-			else
-				tb_spawn_tabs(words);
+			/* (what it does is decided at the release: how long it was held) */
+			b->rpress_ms = now_ms(), b->rpress_con = con;
 			return;
 		}
 		/* the window drawn where the person clicked, by its id: never the one at that place in a newer list; when
@@ -1195,6 +1362,7 @@ int bar_run(const struct bar_look *look)
 	b->need_refresh = 1;
 	b->addr_sig = b->title_sig = 0xcbf29ce484222325ull;
 	b->note_due = now_ms(); /* (the session's first sync: a new session restores the pinned and other tabs) */
+	load_shown(b);
 	while (!b->quit) {
 		if (b->run_fd >= 0 && now_ms() - b->last_prune >= PRUNE_MS) { /* (the poll wakes at least each WAIT_MS) */
 			b->last_prune = now_ms();
@@ -1203,6 +1371,7 @@ int bar_run(const struct bar_look *look)
 				b->need_draw = 1;
 		}
 		tabs_children(b);
+		watch_memory(b);
 		if (b->retry_at && now_ms() >= b->retry_at)
 			b->retry_at = 0, b->need_refresh = 1;
 		if (b->reveal_until && now_ms() >= b->reveal_until)

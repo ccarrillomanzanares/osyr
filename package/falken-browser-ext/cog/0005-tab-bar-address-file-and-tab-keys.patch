@@ -6,7 +6,10 @@ address line comes from a file this patch writes, from the engine's UI process, 
 is updated: $XDG_RUNTIME_DIR/falken/browser-bar/t<N> (N from the window's application id
 falken-browser.t<N>; any other id writes nothing). The folders are made 0700 and must be this user's and
 private, or nothing is written; the file is written under another name (O_EXCL, O_NOFOLLOW, 0600) and
-renamed over the old one. It says "view page" or "view popup" (the view on show is one a page opened, 0003)
+renamed over the old one. It says "view page" or "view popup" (the view on show is one a page opened, 0003),
+then, when this tab should not be put to sleep (BROWSER-PLAN 14.12), "keep" with fixed words: audio (a view
+plays sound), typed (the person typed into a view since its last committed load: a character, Ctrl+V,
+Backspace, Delete, Enter), popup (a page's window is open), cert (0007: a yes to a certificate request is kept),
 and the address that view has committed (0002's: never the one on its way), printable ASCII only (any other
 byte is '?'), cut to 4096 bytes. It is taken away when cog exits. A failure is said once in the engine log.
 The writer is plain C between two markers, compiled apart by OSYR's tests.
@@ -35,7 +38,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
  #include "../../core/cog.h"
  
  #include <errno.h>
-@@ -1329,6 +1337,180 @@ osyr_set_view_address(WebKitWebView *view, const char *uri)
+@@ -1329,6 +1337,270 @@ osyr_set_view_address(WebKitWebView *view, const char *uri)
          g_object_set_data_full(G_OBJECT(view), "osyr-committed-uri", g_strdup(uri), g_free);
  }
  
@@ -47,8 +50,11 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
 + * and renamed (the bar never reads half of it). It says this process's pid (a window with this tab's application id
 + * is the tab only when sway gives it the same pid: another program's window with that id is not), whether the view
 + * on show is a page a page opened (a popup) and the address that view has COMMITTED (0002's, never the one on its
-+ * way), printable ASCII only, cut to 4096 bytes. Nothing of a page's own words goes there. The block between the markers is plain C (no GLib): the tests
-+ * compile it apart (tests/data/cog_bar_file_test.c).
++ * way), printable ASCII only, cut to 4096 bytes. Nothing of a page's own words goes there. Before the address, a
++ * line "keep <words>" when this tab should not be put to sleep (BROWSER-PLAN 14.12): "audio" (a view plays sound),
++ * "typed" (the person typed into a view since its last committed load), "popup" (a page's window is open),
++ * "cert" (a yes to a site's request for a certificate is kept); fixed words, in that order, nothing else. The block
++ * between the markers is plain C (no GLib): the tests compile it apart (tests/data/cog_bar_file_test.c).
 + */
 +/* OSYR-BAR-FILE-BEGIN */
 +#define OSYR_BAR_ADDRESS_MAX 4096
@@ -87,9 +93,15 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
 +    return fd;
 +}
 +
-+/* Writes the file of this tab: 0, or -1 with *why saying which step failed (never a page's words) */
++/* Writes the file of this tab: 0, or -1 with *why saying which step failed (never a page's words). keep: a bit
++ * each, OSYR_KEEP_AUDIO and the rest (0: no "keep" line) */
++#define OSYR_KEEP_AUDIO 1u
++#define OSYR_KEEP_TYPED 2u
++#define OSYR_KEEP_POPUP 4u
++#define OSYR_KEEP_CERT  8u
 +static int
-+osyr_bar_file_write(const char *runtime_dir, const char *app_id, bool popup, const char *uri, const char **why)
++osyr_bar_file_write(const char *runtime_dir, const char *app_id, bool popup, unsigned keep, const char *uri,
++                    const char **why)
 +{
 +    char tab[16], tmp[64], body[OSYR_BAR_ADDRESS_MAX + 64];
 +    static unsigned counter;
@@ -111,8 +123,13 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
 +    if (dir < 0)
 +        return -1;
 +    /* (the pid: the bar takes a window with this tab's application id for the tab only when sway says the same pid) */
-+    int n = snprintf(body, sizeof body, "falken-browser-bar 1\npid %ld\nview %s\naddress ", (long) getpid(),
++    int n = snprintf(body, sizeof body, "falken-browser-bar 1\npid %ld\nview %s\n", (long) getpid(),
 +                     popup ? "popup" : "page");
++    if (keep & (OSYR_KEEP_AUDIO | OSYR_KEEP_TYPED | OSYR_KEEP_POPUP | OSYR_KEEP_CERT))
++        n += snprintf(body + n, sizeof body - (size_t) n, "keep%s%s%s%s\n", keep & OSYR_KEEP_AUDIO ? " audio" : "",
++                      keep & OSYR_KEEP_TYPED ? " typed" : "", keep & OSYR_KEEP_POPUP ? " popup" : "",
++                      keep & OSYR_KEEP_CERT ? " cert" : "");
++    n += snprintf(body + n, sizeof body - (size_t) n, "address ");
 +    size_t len = (size_t) n;
 +    for (const char *c = uri ? uri : ""; *c && len < (size_t) n + OSYR_BAR_ADDRESS_MAX; c++)
 +        body[len++] = (*c > 0x20 && *c < 0x7f) ? *c : '?';
@@ -155,6 +172,82 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
 +    osyr_bar_file_remove(g_getenv("XDG_RUNTIME_DIR"), app ? g_application_get_application_id(app) : NULL);
 +}
 +
++static void osyr_bar_note(WebKitWebView *view, bool popup);
++static void osyr_update_title(WebKitWebView *view);
++
++/* The view on show (a page's window on top, else the tab's page) */
++static WebKitWebView *
++osyr_view_on_show(void)
++{
++    if (s_view_on_show && s_view_on_show->web_view)
++        return s_view_on_show->web_view;
++    return s_n_views > 0 ? s_views[0]->web_view : NULL;
++}
++
++/* A view starts or stops playing sound, or commits a load (which ends what was typed into it): the file again */
++static void
++osyr_keep_audio_changed(WebKitWebView *view, GParamSpec *pspec, gpointer data)
++{
++    WebKitWebView *top = osyr_view_on_show();
++    if (top)
++        osyr_update_title(top);
++}
++
++static void
++osyr_keep_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
++{
++    if (event == WEBKIT_LOAD_COMMITTED && g_object_get_data(G_OBJECT(view), "osyr-typed")) {
++        g_object_set_data(G_OBJECT(view), "osyr-typed", NULL);
++        WebKitWebView *top = osyr_view_on_show();
++        if (top)
++            osyr_update_title(top);
++    }
++}
++
++/* A key the person typed into the page on show (a character, Ctrl+V, Backspace, Delete, Enter): its view is "typed"
++ * until its next committed load; the first one writes the file again */
++static void
++osyr_note_typed(uint32_t keysym, uint32_t unicode)
++{
++    bool typing = (unicode >= 0x20 && unicode != 0x7f) || unicode == 0x16 /* (Ctrl+V) */ ||
++                  keysym == XKB_KEY_BackSpace || keysym == XKB_KEY_Delete || keysym == XKB_KEY_Return ||
++                  keysym == XKB_KEY_KP_Enter;
++    if (!typing || !osyr_is_falken_browser())
++        return;
++    WebKitWebView *view = osyr_view_on_show();
++    if (!view || g_object_get_data(G_OBJECT(view), "osyr-typed"))
++        return;
++    g_object_set_data(G_OBJECT(view), "osyr-typed", GINT_TO_POINTER(1));
++    osyr_update_title(view);
++}
++
++/* What keeps this tab awake (the "keep" line): read from the views and from the launcher's certificate answers */
++static unsigned
++osyr_keep_now(void)
++{
++    unsigned keep = 0;
++    for (unsigned i = 0; i < s_n_views; i++) {
++        WebKitWebView *v = s_views[i]->web_view;
++        if (!v)
++            continue;
++        if (!g_object_get_data(G_OBJECT(v), "osyr-keep-watched")) {
++            g_object_set_data(G_OBJECT(v), "osyr-keep-watched", GINT_TO_POINTER(1));
++            g_signal_connect(v, "notify::is-playing-audio", G_CALLBACK(osyr_keep_audio_changed), NULL);
++            g_signal_connect(v, "load-changed", G_CALLBACK(osyr_keep_load_changed), NULL);
++        }
++        if (webkit_web_view_is_playing_audio(v))
++            keep |= OSYR_KEEP_AUDIO;
++        if (g_object_get_data(G_OBJECT(v), "osyr-typed"))
++            keep |= OSYR_KEEP_TYPED;
++    }
++    if (s_n_views > 1)
++        keep |= OSYR_KEEP_POPUP;
++    GApplication *app = g_application_get_default();
++    if (app && g_object_get_data(G_OBJECT(app), "osyr-cert-kept")) /* (0007: the launcher's kept yes answers) */
++        keep |= OSYR_KEEP_CERT;
++    return keep;
++}
++
 +/* The bar's file for the view on show (called where the window title is set) */
 +static void
 +osyr_bar_note(WebKitWebView *view, bool popup)
@@ -163,7 +256,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
 +    GApplication *app = g_application_get_default();
 +    const char *why = NULL;
 +    if (osyr_bar_file_write(g_getenv("XDG_RUNTIME_DIR"), app ? g_application_get_application_id(app) : NULL, popup,
-+                            osyr_view_address(view), &why) < 0) {
++                            osyr_keep_now(), osyr_view_address(view), &why) < 0) {
 +        if (!warned) /* (once: it is said in the engine log, the tab bar falls back to the title's site) */
 +            g_warning("the tab bar's address file was not written: %s", why);
 +        warned = true;
@@ -216,7 +309,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
  static void
  osyr_update_title(WebKitWebView *view)
  {
-@@ -1344,6 +1526,8 @@ osyr_update_title(WebKitWebView *view)
+@@ -1344,6 +1616,8 @@ osyr_update_title(WebKitWebView *view)
          title = g_strdup_printf("[%s, blank page]", s_views[i]->opener_site ? s_views[i]->opener_site : "no site");
      }
      g_free(site);
@@ -225,7 +318,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
      xdg_toplevel_set_title(win_data.xdg_toplevel, title);
      g_free(title);
      if (wl_data.display)
-@@ -1481,6 +1665,15 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
+@@ -1481,6 +1755,15 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
          return true;
      }
  
@@ -241,3 +334,13 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0004.
      /* Ctrl+R or F5, reload */
      if ((modifiers == wpe_input_keyboard_modifier_control && unicode == 0x12 && keysym == 0x72) ||
          (modifiers == 0 && unicode == 0 && keysym == XKB_KEY_F5)) {
+@@ -1516,6 +1799,9 @@ handle_key_event(CogWlPlatform *self, uint32_t key, uint32_t state, uint32_t tim
+     struct wpe_input_keyboard_event event = {time, keysym, key, state == true, xkb_data.modifiers};
+ 
+     wpe_view_backend_dispatch_keyboard_event (wpe_view_data.backend, &event);
++    /* OSYR (0005): a key typed into the page keeps the tab awake until its next load (BROWSER-PLAN 14.12) */
++    if (state == WL_KEYBOARD_KEY_STATE_PRESSED)
++        osyr_note_typed(keysym, unicode);
+ }
+ 
+ static gboolean

@@ -41,8 +41,9 @@ endif
 # address; a window a page's script opens (a sign-in popup) is a view of its own, related to its opener, on top in
 # the same window, instead of loading in place (docs/BROWSER-PLAN.md). 0004: --client-certificate-helper asks OSYR's
 # vault when a site asks for a TLS client certificate (docs/PASSWORDS-PLAN.md, section 6). 0005: the tab bar's file and
-# the tab keys; 0006: Ctrl+T, the address prompt for a new tab (docs/BROWSER-PLAN.md section 14). The patches live with the
-# extension's package, applied in order. (A cog built before a patch was added needs 'make cog-dirclean'.)
+# the tab keys, and what keeps a tab awake; 0006: Ctrl+T, the address prompt for a new tab; 0007: the launcher says when a
+# tab holds a certificate yes (docs/BROWSER-PLAN.md section 14). The patches live with the extension's package, applied
+# in order. (A cog built before a patch was added needs 'make cog-dirclean'.)
 define COG_FALKEN_SANDBOX_PATH
 	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/package/falken-browser-ext/cog \*.patch
 endef

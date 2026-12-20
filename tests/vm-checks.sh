@@ -1810,6 +1810,8 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         name = self.path.strip("/").split("/")[0].split("?")[0] or "home"
         extra = ""
+        if name == "form":     # a field with the focus (sleeping tabs: what is typed keeps the tab awake)
+            extra = '<input id="q" autofocus><a id="next" href="/next">next</a>'
         if name == "opener":   # a popup a page opens (a sign-in window)
             extra = ('<button id="go" autofocus>Go</button><script>document.getElementById("go").onclick = () => '
                      'window.open("http://127.0.0.1:8805/signin?client=x", "x", "popup");</script>')
@@ -2013,8 +2015,45 @@ if fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | gr
         || fail bar-super-t-prompt-esc "$(fbbtabs)/$fbbn $(pgrep -a wmenu)"
 else fail bar-super-t-prompt-esc "no prompt: $(pgrep -a wmenu)"; fi
 swaymsg 'workspace number 2' >/dev/null
+# Sleeping tabs (BROWSER-PLAN 14.12). This VM's memory is not short: the person's own sleep (falken-tabs sleep --tab,
+# the bar's long right press) and cog's "keep" line are what can be seen here; the bar's own decision is in
+# tests/tabbar_headless.py with made-up figures.
+falken-tabs sleep status | grep -qx 'Sleeping tabs: on.' && pass bar-sleep-default-on \
+    || fail bar-sleep-default-on "$(falken-tabs sleep status 2>&1)"
+falken-tabs sleep off >/dev/null && grep -qx 'sleep off' ~/.config/falken/browser-sleep.conf \
+    && falken-tabs sleep on >/dev/null && grep -qx 'sleep on' ~/.config/falken/browser-sleep.conf \
+    && pass bar-sleep-switch || fail bar-sleep-switch "$(cat ~/.config/falken/browser-sleep.conf 2>&1)"
+fbbtab() { fbbws | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((a.split(".")[1] for w in ("2", "__i3_scratch") for a, n in d[w] if n.endswith(sys.argv[1])), ""))' "$1"; }
+fbbkeep() { sed -n 's/^keep //p' "$XDG_RUNTIME_DIR/falken/browser-bar/$1" 2>/dev/null; }
+# cog's keep line: a key typed into the page on show keeps the tab awake until its next committed load
+timeout 120 osyr browser open http://127.0.0.1:8805/form --new-tab --json >/dev/null 2>&1
+fbbwait 40 "Bar form" fbbshown; fbbf=$(fbbtab "Bar form"); sleep 2
+fbbk0=$(fbbkeep "$fbbf"); swaymsg "[app_id=\"^falken-browser.$fbbf\$\"] focus" >/dev/null; sleep 1; wtype 'abc'
+fbbwait 20 typed fbbkeep "$fbbf" && [ -z "$fbbk0" ] && pass bar-keep-typed || fail bar-keep-typed "before '$fbbk0' after '$(fbbkeep "$fbbf")' $(cat "$XDG_RUNTIME_DIR/falken/browser-bar/$fbbf" 2>&1 | head -4)"
+timeout 60 osyr browser open http://127.0.0.1:8805/next --json >/dev/null 2>&1
+fbbwait 40 "Bar next" fbbshown; sleep 1
+[ -n "$fbbf" ] && ! fbbkeep "$fbbf" | grep -q typed && pass bar-keep-typed-ends-at-load \
+    || fail bar-keep-typed-ends-at-load "'$(fbbkeep "$fbbf")'"
+# the person puts a tab not on show to sleep: its engine ends, its slot stays ("asleep" in falken-tabs list), the
+# assistant's list no longer has it; the tab on show is refused; the log line has no address or title
+wtype -M logo -k Left -m logo; sleep 2
+fbbon=$(fbbtab "$(fbbshown)"); fbbn=$(fbbtabs); fbbpid=$(python3 -c 'import json,os,sys; print([t["pid"] for t in json.load(open(os.environ["XDG_RUNTIME_DIR"] + "/falken/browser/tabs.json"))["tabs"] if t["id"] == sys.argv[1]][0])' "$fbbf" 2>/dev/null)
+if [ -n "$fbbf" ] && [ "$fbbon" != "$fbbf" ] && falken-tabs sleep --tab "${fbbf#t}" >/dev/null 2>&1; then
+    sleep 1
+    [ "$(fbbtabs)" = $((fbbn - 1)) ] && ! timeout 60 osyr browser tabs --json | grep -q 'Bar next' \
+        && ! kill -0 "$fbbpid" 2>/dev/null && falken-tabs list | grep -q asleep && [ -z "$(fbbtab "Bar next")" ] \
+        && grep 'sleep: slot' "$fbberr" | tail -1 | grep -q 'by hand' && ! grep 'sleep:' "$fbberr" | grep -q -e 127.0.0.1 -e 'Bar ' \
+        && pass bar-sleep-by-hand || fail bar-sleep-by-hand "$(fbbtabs)/$fbbn $(falken-tabs list 2>&1 | tail -3) $(grep 'sleep:' "$fbberr" | tail -2)"
+else fail bar-sleep-by-hand "tab '$fbbf' on show '$fbbon': $(falken-tabs sleep --tab "${fbbf#t}" 2>&1)"; fi
+falken-tabs sleep --tab "${fbbon#t}" >/dev/null 2>&1; fbbrc=$?
+[ "$fbbrc" = 1 ] && [ -n "$(fbbtab "$(fbbshown)")" ] && pass bar-sleep-refuses-on-show || fail bar-sleep-refuses-on-show "rc $fbbrc"
+# selected again, it loads at its committed address
+fbbslot=$(falken-tabs list | grep -n asleep | head -1 | cut -d: -f1)
+falken-tabs load "$fbbslot" >/dev/null 2>&1
+fbbwait 60 "Bar next" fbbshown && ! falken-tabs list | grep -q asleep && pass bar-sleep-load-again \
+    || fail bar-sleep-load-again "$(fbbshown) $(falken-tabs list 2>&1 | tail -3)"
 fbbclose
-rm -f "$fbbstrip" "$fbbstrip".damaged-*
+rm -f "$fbbstrip" "$fbbstrip".damaged-* ~/.config/falken/browser-sleep.conf
 kill $FBBS 2>/dev/null
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------

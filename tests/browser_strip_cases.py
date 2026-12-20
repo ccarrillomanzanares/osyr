@@ -627,6 +627,213 @@ def privacy_and_ids():
     SWAY["tree"] = None
 
 
+def sleep_tree(on_show, scratch, elsewhere=()):
+    """A made-up sway tree: one tab on show on workspace 2, others in the scratchpad, others on workspace 5."""
+    pids = {t["id"]: t["pid"] for t in B.load_tabs()["tabs"]}
+
+    def win(t, i):
+        return {"id": 200 + i, "type": "con", "app_id": f"falken-browser.{t}", "pid": pids[t], "name": f"[s] {t}",
+                "nodes": [], "floating_nodes": []}
+    return {"id": 1, "type": "root", "nodes": [
+        {"id": 2, "type": "output", "name": "__i3", "nodes": [
+            {"id": 4, "type": "workspace", "name": "__i3_scratch", "nodes": [],
+             "floating_nodes": [win(t, 10 + i) for i, t in enumerate(scratch)]}]},
+        {"id": 3, "type": "output", "name": "HEADLESS-1", "nodes": [
+            {"id": 5, "type": "workspace", "name": "2", "nodes": [win(on_show, 0)] if on_show else [],
+             "floating_nodes": []},
+            {"id": 6, "type": "workspace", "name": "5", "nodes": [win(t, 40 + i) for i, t in enumerate(elsewhere)],
+             "floating_nodes": []}]}]}
+
+
+def write_shown(times, raw=None):
+    path = os.path.join(RUN, "falken", "browser-bar", "shown")
+    with open(path, "wb") as fh:
+        fh.write(raw if raw is not None else
+                 ("falken-browser-shown 1\n" + "".join(f"{t} {int(at)}\n" for t, at in times.items())).encode())
+
+
+def write_keep(tab, words, view="page", pid=None):
+    """cog's file for the bar with a keep line (patch 0005 writes it when something would be lost)."""
+    pid = pid or {t["id"]: t["pid"] for t in B.load_tabs()["tabs"]}[tab]
+    keep = f"keep {' '.join(words)}\n" if words else ""
+    with open(os.path.join(RUN, "falken", "browser-bar", tab), "w") as fh:
+        fh.write(f"falken-browser-bar 1\npid {pid}\nview {view}\n{keep}address https://{tab}.example/\n")
+
+
+def sleeping_tabs():
+    """BROWSER-PLAN 14.12: the tab gone longest without being on show sleeps first; every exemption; the switch; by
+    hand; loading it again; the assistant's list and its numbered actions; the log; hostile inputs."""
+    new_session()
+    write_strip({"strip": 1, "slots": []})
+    os.environ["XDG_CONFIG_HOME"] = os.path.join(HOME, "config")
+    real_started = S.engine_started
+    S.engine_started = lambda pid: time.time() - 3600   # (the engines started an hour ago)
+    try:
+        t = [open_tab(f"https://t{i}.example/") for i in range(1, 7)]
+        t1, t2, t3, t4, t5, t6 = t
+        SWAY["tree"] = sleep_tree(t1, [t2, t3, t4, t5, t6])
+        run("sync")
+        st = B.load_tabs()
+        st["current"] = t1
+        B.save_tabs(st)
+        now = time.time()
+        write_shown({t2: now - 1000, t3: now - 2000, t4: now - 60, t5: now - 3000, t6: now - 2500})
+        write_keep(t5, ["audio"])
+        write_keep(t6, ["typed"])
+        pid3 = {x["id"]: x["pid"] for x in B.load_tabs()["tabs"]}[t3]
+        code, out, err = run("sleep", "--auto", "--avail", "420", "--swap", "150", "--psi", "123")
+        slot3 = next(x for x in strip() if x["address"] == "https://t3.example/")
+        check("auto: the tab gone longest without being on show and free to sleep (t3: t5 plays sound, t6 was "
+              "typed into)", code == 0 and slot3.get("asleep") is True and "tab" not in slot3
+              and t3 not in [x["id"] for x in B.load_tabs()["tabs"]] and not B.alive(pid3)
+              and not os.path.exists(os.path.join(RUN, "falken", "browser-bar", t3)), (code, err, slot3))
+        check("auto: its log line has fixed words and numbers (slot id, why, memory), no address or title",
+              f"slot {slot3['id']} ({t3}) asleep, memory short" in err and "memory available 420 MB" in err
+              and "swap free 150 MB" in err and "pressure 12.3 %" in err and "example" not in err
+              and "[s]" not in err and out == "", (out, err))
+        lines = bar_reads()
+        row = lines[1 + strip().index(slot3)].split()
+        check("the bar's copy: the slot asleep, not loaded, its address kept",
+              lines[0].startswith("valid 1") and row[1] == "0" and row[3] == "asleep"
+              and row[4].startswith("t3.example|"), lines)
+        code, out, err = run("sleep", "--auto")
+        check("auto again: the next one (t2)", code == 0 and next(x for x in strip() if x["address"] ==
+              "https://t2.example/").get("asleep") is True, (code, err))
+        code, out, err = run("sleep", "--auto")
+        check("auto: none left (on show, recent, sound, typed): exit 4, said once in the log with how many",
+              code == 4 and "none may sleep (audio 1, on show 1, recent 1, typed 1)" in err and out == ""
+              and len(B.load_tabs()["tabs"]) == 4, (code, err))
+        # the person turns it off: remembered, read by the bar's tb_sleep_off too
+        code, out, err = run("sleep", "off")
+        conf = os.path.join(HOME, "config", "falken", "browser-sleep.conf")
+        check("sleep off: remembered", code == 0 and out.strip() == "Sleeping tabs: off."
+              and open(conf).read() == "sleep off\n" and run("sleep", "status")[1].strip() == "Sleeping tabs: off.",
+              (out, err))
+        write_keep(t6, [])
+        code, out, err = run("sleep", "--auto")
+        check("off: nothing sleeps", code == 4 and len(B.load_tabs()["tabs"]) == 4, (code, err))
+        code, out, err = run("sleep", "on")
+        check("sleep on", code == 0 and open(conf).read() == "sleep on\n"
+              and run("sleep", "status")[1].strip() == "Sleeping tabs: on.", out)
+        # by hand: never the tab on show; a tab with sound may (the person chose it)
+        NOTICES.clear()
+        code, out, err = run("sleep", "--tab", t1[1:])
+        check("by hand: the tab on show is refused, with a notice", code == 1 and "ON_SHOW" in err and NOTICES
+              and t1 in [x["id"] for x in B.load_tabs()["tabs"]], (code, err, NOTICES))
+        code, out, err = run("sleep", "--tab", t5[1:])
+        check("by hand: a tab playing sound sleeps (the person's choice)", code == 0 and out.strip() == "Asleep."
+              and "by hand" in err and t5 not in [x["id"] for x in B.load_tabs()["tabs"]], (code, out, err))
+        code, out, err = run("sleep", "--tab", "99")
+        check("by hand: a tab not open", code == 1 and "NO_SUCH_TAB" in err, err)
+        # the assistant: it read t6 (its current tab); the person puts t6 to sleep by hand
+        st = B.load_tabs()
+        st["current"], st["read"] = t6, {"tab": t6, "page": "P6"}
+        B.save_tabs(st)
+        SWAY["tree"] = sleep_tree(t1, [t4, t6])
+        real_on_show, real_ask = B.on_show, B.ask
+        B.on_show = lambda tab: (f"P{tab[1:]}", None)
+        B.ask = lambda p, req: {"ok": True}
+        try:
+            code, out, err = run("sleep", "--tab", t6[1:])
+            listed = [x["id"] for x in B.live_tabs()["tabs"]]
+            check("the assistant's list: a sleeping tab is no longer a tab for it; its current one is the tab on show",
+                  code == 0 and listed == [t1, t4] and B.live_tabs()["current"] == t1, (code, err, listed))
+            try:
+                B.call({"op": "item", "n": 1})
+                refused = None
+            except B.BrowserError as e:
+                refused = e.code
+            check("its next numbered action: the page changed (it reads again)", refused == "NO_SUCH_ITEM", refused)
+        finally:
+            B.on_show, B.ask = real_on_show, real_ask
+        # loading it again: the slot's address, the asleep mark gone
+        slots = strip()
+        n6 = next(i for i, x in enumerate(slots, 1) if x["address"] == "https://t6.example/")
+        code, out, err = run("load", str(n6), "--check", S.check_of("https://t6.example/"))
+        again = strip()[n6 - 1]
+        check("load: an asleep tab starts again at its address, no longer asleep", code == 0 and again.get("tab")
+              and "asleep" not in again and json.loads(open(os.path.join(HOME, "started.jsonl")).readlines()[-1])
+              ["url"] == "https://t6.example/", (code, err, again))
+        check("falken-tabs list says asleep", "asleep" in run("list")[1], run("list")[1])
+    finally:
+        S.engine_started = real_started
+        os.environ.pop("XDG_CONFIG_HOME", None)
+    sleep_rules()
+    sleep_inputs()
+    end_engines()
+    SWAY["tree"] = None
+
+
+def sleep_rules():
+    """sleep_choice alone, with made-up tabs: the order and each exemption."""
+    now = 10_000.0
+
+    def c(tab, last, **kw):
+        d = {"tab": tab, "on_show": False, "placed": True, "current": False, "keep": set(), "last": last,
+             "address": True, "paused": False}
+        d.update(kw)
+        return d
+    pick, kept = S.sleep_choice([c("t1", 100), c("t2", 50), c("t3", 900)], now)
+    check("order: the one gone longest without being on show", pick["tab"] == "t2" and kept == {}, pick)
+    pick, _ = S.sleep_choice([c("t9", 50), c("t2", 50)], now)
+    check("order: a tie goes to the lower tab number", pick["tab"] == "t2", pick)
+    for name, kw, word in (("on show", {"on_show": True}, "on show"), ("the assistant's current tab", {"current": True},
+                           "current"), ("not on workspace 2 or in the scratchpad", {"placed": False}, "elsewhere"),
+                           ("cog's file unknown", {"keep": None}, "unknown"), ("sound", {"keep": {"audio"}}, "audio"),
+                           ("typed into", {"keep": {"typed"}}, "typed"), ("a page's window", {"keep": {"popup"}}, "popup"),
+                           ("a certificate yes", {"keep": {"cert"}}, "cert"),
+                           ("no web address", {"address": False}, "no address"),
+                           ("history paused, not pinned", {"paused": True}, "paused")):
+        pick, kept = S.sleep_choice([c("t1", 50, **kw)], now)
+        check(f"never put to sleep: {name}", pick is None and kept == {word: 1}, (pick, kept))
+    pick, kept = S.sleep_choice([c("t1", now - S.SLEEP_RECENT + 5)], now)
+    check("never put to sleep: on show in the last 5 minutes", pick is None and kept == {"recent": 1}, (pick, kept))
+    pick, _ = S.sleep_choice([c("t1", now - S.SLEEP_RECENT - 5)], now)
+    check("5 minutes after: it may", pick and pick["tab"] == "t1", pick)
+
+
+def sleep_inputs():
+    """cog's keep line and the bar's shown file read as a stranger's bytes; the commands' arguments."""
+    new_session()
+    t = open_tab("https://k.example/")
+    pid = B.load_tabs()["tabs"][0]["pid"]
+    for words, want in ((["audio", "typed", "popup", "cert"], {"audio", "typed", "popup", "cert"}),
+                        (["cert"], {"cert"}), ([], set())):
+        write_keep(t, words)
+        check(f"keep words read: {words}", S.engine_keep(t, pid) == want, S.engine_keep(t, pid))
+    write_keep(t, [], view="popup")
+    check("a page's window on show counts as popup", S.engine_keep(t, pid) == {"popup"})
+    for bad in (["cert", "audio"], ["audio", "audio"], ["sleep"], ["audio", ""]):
+        write_keep(t, bad)
+        check(f"a keep line of another shape: nothing known, the tab stays awake ({bad})",
+              S.engine_keep(t, pid) is None and S.engine_view(t, pid) is None)
+    write_keep(t, ["audio"], pid=pid + 1)
+    check("a file naming another pid: nothing known (one tab's page cannot speak for another)",
+          S.engine_keep(t, pid) is None)
+    os.makedirs(os.path.join(RUN, "falken", "browser-bar"), exist_ok=True)
+    write_shown(None, raw=b"falken-browser-shown 1\nt1 100\nt2 x\nt3 5 6\n../t4 7\nt05 9\n\x00\nt6 200\n")
+    check("the shown file: lines of another shape left out", S.shown_times() == {"t1": 100, "t6": 200},
+          S.shown_times())
+    write_shown(None, raw=b"falken-browser-shown 2\nt1 100\n")
+    check("the shown file of another version: nothing", S.shown_times() == {})
+    write_shown(None, raw=b"falken-browser-shown 1\n" + b"t1 100\n" * 1000)
+    check("the shown file too big: nothing", S.shown_times() == {})
+    path = os.path.join(RUN, "falken", "browser-bar", "shown")
+    os.unlink(path)
+    target = os.path.join(HOME, "shown-target")
+    with open(target, "w") as fh:
+        fh.write("falken-browser-shown 1\nt1 100\n")
+    os.symlink(target, path)
+    check("the shown file as a link: not followed", S.shown_times() == {})
+    os.unlink(path)
+    for argv in (["sleep"], ["sleep", "--tab"], ["sleep", "--tab", "0"], ["sleep", "--tab", "t1"],
+                 ["sleep", "--auto", "--avail"], ["sleep", "--auto", "--avail", "x"],
+                 ["sleep", "--auto", "--avail", "1", "--avail", "2"], ["sleep", "--auto", "--tab", "1"],
+                 ["sleep", "maybe"], ["sleep", "on", "off"]):
+        check(f"falken-tabs {' '.join(argv)}: the usage", run(*argv)[0] == 2, argv)
+    end_engines()
+
+
 def main():
     try:
         hostile_files()
@@ -635,6 +842,7 @@ def main():
         restore_and_load()
         person_only()
         nothing_for_the_model()
+        sleeping_tabs()
     finally:
         end_engines()
     print(f"{TOTAL[0] - len(FAILED)}/{TOTAL[0]} passed")

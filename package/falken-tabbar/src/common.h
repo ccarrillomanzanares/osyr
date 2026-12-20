@@ -18,6 +18,9 @@ void tb_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* The address line's setting (~/.config/falken/browser-bar.conf: "address on" or "address off"); off when unset */
 int tb_address_on(void);
+/* Sleeping tabs (BROWSER-PLAN 14.12) are on unless ~/.config/falken/browser-sleep.conf says "sleep off"
+ * (falken-tabs sleep on|off writes it) */
+int tb_sleep_off(void);
 /* Writes it (whole, under another name, then renamed): 0 or -1 */
 int tb_set_address_on(int on);
 

@@ -616,11 +616,13 @@ def image():
                            shell=True, cwd=t, capture_output=True, text=True, timeout=180,
                            env=dict(os.environ, UBSAN_OPTIONS="halt_on_error=1"))
         check("the extension's refusals under ASan and UBSan", p.returncode == 0, p.stdout[-800:] + p.stderr[-800:])
-    # The tab bar's own code that reads a stranger's bytes (titles, cog's files, the strip's copy) and orders the tabs
+    # The tab bar's own code that reads a stranger's bytes (titles, cog's files, the strip's copy) and orders the tabs;
+    # whether memory is short (sleeping tabs, 14.12)
     tabbar = os.path.join(ROOT, "package", "falken-tabbar", "src")
     with tempfile.TemporaryDirectory() as t:
         for test, srcs, said in (("test_text", ["test_text.c", "text.c"], "ok text"),
-                                 ("test_strip", ["test_strip.c", "strip.c", "text.c"], "ok strip")):
+                                 ("test_strip", ["test_strip.c", "strip.c", "text.c"], "ok strip"),
+                                 ("test_mem", ["test_mem.c", "mem.c"], "ok mem")):
             for extra in ([], ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]):
                 exe = os.path.join(t, test + ("_san" if extra else ""))
                 p = subprocess.run([cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-g", "-O1",
@@ -741,7 +743,22 @@ def cog_bar_file_patch(patch_path):
     code = patch_code(patch_path)
     tabbar = os.path.join(ROOT, "package", "falken-tabbar", "src")
     check("0005 writes the engine's pid in the bar's file (the bar takes a window for a tab only with that pid)",
-          '"falken-browser-bar 1\\npid %ld\\nview %s\\naddress ", (long) getpid()' in code, "")
+          '"falken-browser-bar 1\\npid %ld\\nview %s\\n", (long) getpid()' in code, "")
+    check("0005: what keeps a tab awake (BROWSER-PLAN 14.12) from the engine's own state: sound playing in any view, "
+          "a key typed into the view on show until its next committed load, a page's window, the launcher's mark",
+          "webkit_web_view_is_playing_audio(v)" in code and '"notify::is-playing-audio"' in code
+          and "event == WEBKIT_LOAD_COMMITTED && g_object_get_data(G_OBJECT(view), \"osyr-typed\")" in code
+          and "osyr_note_typed(keysym, unicode);" in code and "if (s_n_views > 1)\n        keep |= OSYR_KEEP_POPUP;" in code
+          and 'g_object_get_data(G_OBJECT(app), "osyr-cert-kept")' in code)
+    cert = os.path.join(os.path.dirname(patch_path), "0007-launcher-certificate-kept-mark.patch")
+    cpatch = open(cert).read()
+    ccode = patch_code(cert)
+    check("0007 touches only cog's launcher, after 0006; marks the application when a certificate yes is kept and "
+          "takes the mark away when the vault locked",
+          [l for l in cpatch.split("\n") if l.startswith("+++ ")] == ["+++ b/launcher/cog-launcher.c"]
+          and "after 0001 to 0006" in cpatch and ccode.count("osyr_cert_kept_changed(); /* OSYR (0007) */") == 2
+          and 'g_object_set_data(G_OBJECT(app), "osyr-cert-kept",' in ccode
+          and "g_hash_table_size(s_certs.allowed) ? GINT_TO_POINTER(1) : NULL" in ccode)
     cc = shutil.which("cc") or shutil.which("gcc")
     if not cc:
         print("(no C compiler here: the bar file writer is not compiled)")

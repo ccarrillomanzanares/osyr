@@ -12,7 +12,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0005.
 ---
 --- a/platform/wayland/cog-platform-wl.c
 +++ b/platform/wayland/cog-platform-wl.c
-@@ -1597,6 +1597,25 @@ osyr_ask_address(WebKitWebView *view)
+@@ -1687,6 +1687,25 @@ osyr_ask_address(WebKitWebView *view)
      g_strfreev(env);
  }
  
@@ -38,7 +38,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0005.
  static bool
  capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode, uint32_t state, uint8_t modifiers)
  {
-@@ -1665,6 +1684,12 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
+@@ -1755,6 +1774,12 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
          return true;
      }
  

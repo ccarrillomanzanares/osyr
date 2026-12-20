@@ -137,6 +137,21 @@ static void addresses(void)
 	f = "falken-browser-bar 1\npid 42\nview popup\naddress http://bank.example/login\n";
 	tb_parse_address_file(f, strlen(f), &a);
 	expect("a popup on plain http", a.valid && a.popup && a.insecure && !strcmp(a.line, "bank.example/login"), a.line);
+	f = "falken-browser-bar 1\npid 42\nview page\nkeep audio cert\naddress https://k.example/\n";
+	tb_parse_address_file(f, strlen(f), &a);
+	expect("a keep line is skipped", a.valid && !strcmp(a.host, "k.example"), a.line);
+	const char *badkeep[] = {"falken-browser-bar 1\npid 42\nview page\nkeep\naddress https://k.example/\n",
+				 "falken-browser-bar 1\npid 42\nview page\nkeep \naddress https://k.example/\n",
+				 "falken-browser-bar 1\npid 42\nview page\nkeep cert audio\naddress https://k.example/\n",
+				 "falken-browser-bar 1\npid 42\nview page\nkeep audio audio\naddress https://k.example/\n",
+				 "falken-browser-bar 1\npid 42\nview page\nkeep audiox\naddress https://k.example/\n",
+				 "falken-browser-bar 1\npid 42\nview page\nkeep audio  typed\naddress https://k.example/\n",
+				 "falken-browser-bar 1\npid 42\nview page\nkeep sleep\naddress https://k.example/\n",
+				 "falken-browser-bar 1\npid 42\nview page\nkeep audio\nkeep typed\naddress https://k.example/\n"};
+	for (size_t i = 0; i < sizeof badkeep / sizeof *badkeep; i++) {
+		tb_parse_address_file(badkeep[i], strlen(badkeep[i]), &a);
+		expect("a keep line of another shape: the file is not valid", !a.valid, badkeep[i]);
+	}
 	f = "falken-browser-bar 1\npid 42\nview page\naddress \n";
 	tb_parse_address_file(f, strlen(f), &a);
 	expect("no address yet", a.valid && !a.web && !a.line[0], a.line);
