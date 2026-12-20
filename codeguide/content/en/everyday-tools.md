@@ -60,7 +60,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: af5b0301
+commit: 1904d2a0
 ---
 
 ## Why this piece exists {#why}
@@ -162,6 +162,7 @@ The vault ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) is bu
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/ossl.py}} | encryption primitives from OpenSSL's libcrypto through `ctypes` |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/daemon.py}} | the vault's own process while it is unlocked |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | the small window where the person confirms an autofill with a key |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/sendask.py}} | after a fill, the chat's question "send what the browser answered to the remote model?", in that same window |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | terminal-only input, memory that cannot be dumped |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import and export (KeePass `.kdbx`, browser CSV) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | tells screenshot tools whether a password may be on screen now |
@@ -186,6 +187,16 @@ The vault asks the page's web extension for the form, then opens its own window
 person pressing a letter fills; the password goes straight to the extension, and only on a page whose origin is
 exactly the entry's and only in the main frame. `onscreen.py` then makes screenshot tools refuse while a filled page
 may still show the password.
+
+**After a fill**, a page could write the password back in a form the browser cannot hide, so a remote model gets
+what the browser answers only after the person's yes ([[when-you-ask#wrong]]). `sendask.py` asks it in the vault's
+kind of window, through `daemon.ask_person` (`{"action": "send"}`): on the workspace on show, not in the chat's
+terminal, which the browser has just covered. `prompt.py`'s `show_send` names the site and the provider; a random
+letter is "yes, this time", another "yes for this site until the vault locks", Esc is no. `wait_alone` takes a key
+only when it is pressed alone (`ALONE`, 0.6 s with no other key), so a sentence typed for the chat answers nothing;
+closed or unanswered (`PROMPT_WAIT`, 60 s) is no. `vault_id` is the unlocked vault's process (its pid and start time
+while it holds `vault.pid`'s lock): the chat keeps a "yes for this site" with it, so the yes ends when the vault
+locks and that process ends.
 
 **Personal certificates.** Some sites (public administrations, mostly) identify a person by a certificate during the
 TLS handshake instead of a password. The vault keeps those too, in a `certificates` list beside the passwords in the
