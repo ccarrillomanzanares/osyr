@@ -1086,7 +1086,13 @@ def policy_cases():
     prefs = p.get("Preferences", {})
     check("policy-remote-debugging-locked-off", prefs.get("devtools.debugger.remote-enabled") ==
           {"Value": False, "Status": "locked"} and prefs.get("devtools.chrome.enabled") == {"Value": False, "Status": "locked"})
-    check("policy-no-extension-installed", "Extensions" not in p and "ExtensionSettings" not in p)
+    # the owner's decision of 21 Dec 2026: the person may add any extension from Mozilla's store, and one comes
+    # installed, the ad blocker, from Mozilla's store over https (Firefox checks Mozilla's signature of it);
+    # nothing is force-installed from anywhere else and no "*" rule changes what the person may add
+    check("policy-only-ublock-installed", "Extensions" not in p and p.get("ExtensionSettings") == {
+        "uBlock0@raymondhill.net": {"installation_mode": "normal_installed", "install_url":
+                                    "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"}})
+    check("policy-developer-tools-off", p.get("DisableDeveloperTools") is True)
     check("policy-history-on", "SanitizeOnShutdown" not in p and "DisableFormHistory" not in p
           and "DisablePrivateBrowsing" not in p)
     check("policy-network-defaults", "DNSOverHTTPS" not in p and "Proxy" not in p)

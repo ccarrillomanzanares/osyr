@@ -818,6 +818,9 @@ in `osyr app list`, or ask the assistant "open the other browser".
   type yours, or copy it for a moment with `osyr passwords copy`. The vault's Super+P fills the Falken browser
   only. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
   assistant's commands and from the box.
+- **Extensions.** One comes installed, the ad blocker uBlock Origin, fetched from its maker's store the first time
+  the browser opens. You may add others from that store: an extension can read the pages you see, so add only
+  what you trust. The developer tools (F12) are off.
 - **Sites that ask for your personal digital certificate** stay in the Falken browser.
 - **If it refuses to open** because a folder such as `~/.mozilla/native-messaging-hosts` holds something: those
   folders hold programs a browser would run, and the other browser uses none, so something else put it there. If you

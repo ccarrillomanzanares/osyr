@@ -20,6 +20,11 @@
     "OverrideFirstRunPage": "",
     "OverridePostUpdatePage": "",
     "EncryptedMediaExtensions": {"Enabled": false, "Locked": true},
+    "DisableDeveloperTools": true,
+    "ExtensionSettings": {
+      "uBlock0@raymondhill.net": {"installation_mode": "normal_installed",
+                                  "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"}
+    },
     "DefaultDownloadDirectory": "${home}/Downloads",
     "Preferences": {
       "devtools.debugger.remote-enabled": {"Value": false, "Status": "locked"},
