@@ -4015,9 +4015,13 @@ case "$code" in OK|OTHER_BROWSER_*) pass ob-status ;; *) fail ob-status "$code" 
 cat > /tmp/ob-gpg.sh <<'OBEOF'
 set -e
 h=$(mktemp -d); printf '# classic\n' > "$h/common.conf"
-gpg --homedir "$h" --batch --no-autostart --no-options --import /usr/share/osyr/firefox/mozilla-release-key.asc 2>/dev/null
-gpg --homedir "$h" --batch --no-autostart --no-options --with-colons --list-keys | grep -q '^fpr:::::::::14F26682D0916CDD81E37B6D61B7B526D98F0353:'
+echo "OB-STEP import"
+gpg --homedir "$h" --batch --no-autostart --no-tty --no-greeting --no-options --import /usr/share/osyr/firefox/mozilla-release-key.asc 2>&1 | tail -n 2
+echo "OB-STEP list"
+gpg --homedir "$h" --batch --no-autostart --no-tty --no-greeting --no-options --with-colons --list-keys | grep -q '^fpr:::::::::14F26682D0916CDD81E37B6D61B7B526D98F0353:'
+echo "OB-STEP keyring $(ls "$h" | tr '\n' ' ')"
 ls "$h" | grep -q pubring.kbx
+echo "OB-STEP names"
 python3 -c 'import socket; socket.getaddrinfo("archive.mozilla.org", 443)'
 echo OB-UNIT-OK
 OBEOF
@@ -4027,9 +4031,9 @@ out=$(S systemd-run --wait --pipe --quiet -p User=osyr-firefox -p ProtectSystem=
     -p PrivateTmp=yes -p PrivateDevices=yes -p CapabilityBoundingSet= -p NoNewPrivileges=yes \
     -p "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" -p IPAddressDeny=localhost -p IPAddressDeny=link-local \
     -p IPAddressDeny=multicast \
-    -p "SystemCallFilter=@system-service" -p "SystemCallFilter=~@privileged @mount" \
+    -p "SystemCallFilter=@system-service" -p "SystemCallFilter=~@privileged @mount" -p SystemCallErrorNumber=EPERM \
     sh -c "$(cat /tmp/ob-gpg.sh)" 2>&1); rm -f /tmp/ob-gpg.sh
-case "$out" in *OB-UNIT-OK*) pass ob-unit-gpg-and-names ;; *) fail ob-unit-gpg-and-names "$(echo "$out" | tail -3 | tr '\n' ' ')" ;; esac
+case "$out" in *OB-UNIT-OK*) pass ob-unit-gpg-and-names ;; *) fail ob-unit-gpg-and-names "$(echo "$out" | tail -5 | tr '\n' ' ')" ;; esac
 # the assistant's guard refuses a second copy with remote control on the person's profile
 for c in "/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port 9222 --profile $HOME/.local/share/falken/other-browser/profile" \
          "/home/.osyr/firefox/current/firefox/firefox --marionette --profile $HOME/.local/share/falken/other-browser/profile"; do
