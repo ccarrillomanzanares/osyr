@@ -223,6 +223,12 @@ Also seen in runs 6 and 7:
   list had the new tab with `active: false` after `tabs.update(active)` and 300 ms, and sway had Firefox's window in
   front. The open's answer said so (the hint above). Why Firefox does not select the tab is not known: no preference
   of ours asks for background tabs. Until it is found, the assistant is told the truth and works on the tab on show.
+  The next read says it once more ("This is the tab on show in Firefox, not the new tab the last open made (it stays
+  behind): browser.tabs switches to it."). Numbers stay bound to the document last read, in both browsers, through
+  the one path every numbered request takes (`call()`: the last read's tab and page). After an open that read the new
+  tab by its id, a number aimed at the tab on show is therefore refused (`NO_SUCH_ITEM`, "read again"), and nothing
+  reaches that tab. This held before this change as well; it is now a regression test. Known limit: a new tab the
+  assistant opens in Firefox may stay behind the tab on show; the assistant says so and switches with the tabs tool.
 - **`osyr app list` was slow.** It took 89 s with Firefox closed and did not finish within 180 s with it open, because
   it ran one `pgrep` per application. It now reads `/proc` once. Run 8: 69 s with Firefox closed and 121 s with it
   open (it passes the 180 s check). The list's own parts, timed one by one with Firefox open, took about 3.4 s
