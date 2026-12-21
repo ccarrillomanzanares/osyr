@@ -20,7 +20,7 @@ files:
   - scripts/changes-md.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py
 commands: [version, doc]
-commit: 5f6400d8
+commit: 5abb2b9f
 ---
 
 ## Why this piece exists {#why}

@@ -23,7 +23,7 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: f49f50dc
+commit: 5abb2b9f
 ---
 
 ## Why this piece exists {#why}

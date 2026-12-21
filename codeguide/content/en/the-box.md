@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: f49f50dc
+commit: 5abb2b9f
 ---
 
 ## Why this piece exists {#why}
@@ -244,7 +244,7 @@ that lets the assistant work in the browser ([[falken-apps#firefox]]), is force-
 `/usr/share/osyr/firefox/falken-browser.xpi`; it is not signed by Mozilla, so the policy also sets
 `xpinstall.signatures.required` to false (locked; this works only in the ESR release). Other extensions may be added
 by the person, but only from Mozilla's store (`install_sources`). `tests/otherbrowser_cases.py` demands exactly this:
-these two are the only installed extensions, and the developer tools are off.
+these two are the only installed extensions, and the developer tools are off. The policy also locks the preference `datareporting.policy.dataSubmissionPolicyBypassNotification` to true, so the browser's first-run welcome window (its maker's terms of use and privacy notice) is not shown: while it is open no tab can be changed, the assistant's included. The terms still apply to the program; telemetry stays off.
 
 **The installer**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, runs only inside
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, as its own account
