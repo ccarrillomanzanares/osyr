@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: 14072603
+commit: 2258e470
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -143,7 +143,7 @@ eine Person liest, sagen „Other browser“, nie das Zeichen des Herstellers.
 
 Die Einstellungen sind die Unternehmensrichtlinien (Policies) von Firefox, neben jede installierte Version kopiert. Sie schalten Updates durch den
 Browser selbst, Telemetrie, Studien, Konten und die eigene Passwortverwaltung des Browsers ab und, seit dem 21. Dez. 2026 (Entscheidung des
-Besitzers), schalten sie die Entwicklerwerkzeuge aus (`DisableDeveloperTools`) und installieren zwei Erweiterungen (`ExtensionSettings`). Den Werbeblocker uBlock Origin holt Firefox selbst aus Mozillas eigenem Store über https, wenn der Browser zum ersten Mal geöffnet wird, und Firefox prüft Mozillas Signatur. OSYRs eigene Erweiterung, die den Assistenten im Browser arbeiten lässt ([[falken-apps#firefox]]), wird zwangsweise aus einer Datei des Images installiert, `/usr/share/osyr/firefox/falken-browser.xpi`; Mozilla signiert sie nicht, deshalb setzt die Richtlinie auch `xpinstall.signatures.required` auf false (gesperrt; das wirkt nur in der ESR-Version). Weitere Erweiterungen kann die Person hinzufügen, aber nur aus Mozillas Store (`install_sources`). `tests/otherbrowser_cases.py` verlangt genau das: diese beiden sind die einzigen installierten Erweiterungen, und die Entwicklerwerkzeuge sind aus.
+Besitzers), schalten sie die Entwicklerwerkzeuge aus (`DisableDeveloperTools`) und installieren zwei Erweiterungen (`ExtensionSettings`). Den Werbeblocker uBlock Origin holt Firefox selbst aus Mozillas eigenem Store über https, wenn der Browser zum ersten Mal geöffnet wird, und Firefox prüft Mozillas Signatur. OSYRs eigene Erweiterung, die den Assistenten im Browser arbeiten lässt ([[falken-apps#firefox]]), wird zwangsweise aus einer Datei des Images installiert, `/usr/share/osyr/firefox/falken-browser.xpi`; Mozilla signiert sie nicht, deshalb setzt die Richtlinie auch `xpinstall.signatures.required` auf false (gesperrt; das wirkt nur in der ESR-Version). Weitere Erweiterungen kann die Person hinzufügen, aber nur aus Mozillas Store (`install_sources`). `tests/otherbrowser_cases.py` verlangt genau das: diese beiden sind die einzigen installierten Erweiterungen, und die Entwicklerwerkzeuge sind aus. Die Richtlinie sperrt außerdem die Einstellung `datareporting.policy.dataSubmissionPolicyBypassNotification` auf wahr, damit das Willkommensfenster des ersten Starts (Nutzungsbedingungen und Datenschutzhinweis des Herstellers) nicht erscheint: Solange es offen ist, lässt sich kein Tab wechseln, auch nicht durch den Assistenten. Die Bedingungen gelten weiter für das Programm; die Telemetrie bleibt aus.
 
 **Der Installer**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, läuft nur innerhalb von
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, als sein eigenes Konto

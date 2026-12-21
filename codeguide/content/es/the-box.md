@@ -3,7 +3,7 @@ id: the-box
 title: La caja, para los programas que no están en OSYR
 short: La caja
 summary: Por qué el sistema no tiene gestor de paquetes, cómo osyr box mantiene un contenedor Debian por persona para todo lo demás, y cómo osyr app abre programas y escribe en ellos.
-commit: 14072603
+commit: 2258e470
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -142,7 +142,7 @@ y el lanzador. Los nombres que lee una persona dicen «Other browser», nunca la
 
 Los ajustes son las políticas de empresa de Firefox, copiadas junto a cada versión instalada. Apagan las actualizaciones del propio
 navegador, la telemetría, los estudios, las cuentas y el gestor de contraseñas del propio navegador y, desde el 21 dic 2026 (decisión del
-dueño), apagan las herramientas de desarrollo (`DisableDeveloperTools`) e instalan dos extensiones (`ExtensionSettings`). El bloqueador de anuncios uBlock Origin lo descarga el propio Firefox, de la tienda de Mozilla por https, la primera vez que se abre el navegador, y Firefox comprueba la firma de Mozilla. La extensión propia de OSYR, la que deja al asistente trabajar en el navegador ([[falken-apps#firefox]]), se instala a la fuerza desde un archivo de la imagen, `/usr/share/osyr/firefox/falken-browser.xpi`; no la firma Mozilla, así que la política también pone `xpinstall.signatures.required` en falso (bloqueado; esto solo funciona en la versión ESR). La persona puede añadir otras extensiones, pero solo de la tienda de Mozilla (`install_sources`). `tests/otherbrowser_cases.py` exige exactamente esto: esas dos son las únicas extensiones instaladas, y las herramientas de desarrollo están apagadas.
+dueño), apagan las herramientas de desarrollo (`DisableDeveloperTools`) e instalan dos extensiones (`ExtensionSettings`). El bloqueador de anuncios uBlock Origin lo descarga el propio Firefox, de la tienda de Mozilla por https, la primera vez que se abre el navegador, y Firefox comprueba la firma de Mozilla. La extensión propia de OSYR, la que deja al asistente trabajar en el navegador ([[falken-apps#firefox]]), se instala a la fuerza desde un archivo de la imagen, `/usr/share/osyr/firefox/falken-browser.xpi`; no la firma Mozilla, así que la política también pone `xpinstall.signatures.required` en falso (bloqueado; esto solo funciona en la versión ESR). La persona puede añadir otras extensiones, pero solo de la tienda de Mozilla (`install_sources`). `tests/otherbrowser_cases.py` exige exactamente esto: esas dos son las únicas extensiones instaladas, y las herramientas de desarrollo están apagadas. La política también fija en verdadero la preferencia `datareporting.policy.dataSubmissionPolicyBypassNotification` (bloqueada), así que no se muestra la ventana de bienvenida del primer arranque del navegador (las condiciones de uso y el aviso de privacidad de su fabricante): mientras está abierta no se puede cambiar de pestaña, tampoco el asistente. Las condiciones siguen valiendo para el programa; la telemetría sigue apagada.
 
 **El instalador**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, se ejecuta solo dentro de
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, con su propia cuenta
