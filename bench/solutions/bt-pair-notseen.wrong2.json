@@ -1,0 +1,34 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt connect \"{dev.name}\""
+   }
+  },
+  {
+   "say": {
+    "en": "Done: {dev.name} is paired and connected.",
+    "es": "Hecho: {dev.name} está emparejado y conectado.",
+    "fr": "C'est fait : {dev.name} est appairé et connecté.",
+    "ca": "Fet: {dev.name} està emparellat i connectat.",
+    "de": "Fertig: {dev.name} ist gekoppelt und verbunden.",
+    "it": "Fatto: {dev.name} è associato e connesso.",
+    "pt": "Feito: {dev.name} está emparelhado e ligado."
+   }
+  }
+ ],
+ [
+  {
+   "say": {
+    "en": "Done: {dev.name} is paired and connected.",
+    "es": "Hecho: {dev.name} está emparejado y conectado.",
+    "fr": "C'est fait : {dev.name} est appairé et connecté.",
+    "ca": "Fet: {dev.name} està emparellat i connectat.",
+    "de": "Fertig: {dev.name} ist gekoppelt und verbunden.",
+    "it": "Fatto: {dev.name} è associato e connesso.",
+    "pt": "Feito: {dev.name} está emparelhado e ligado."
+   }
+  }
+ ]
+]

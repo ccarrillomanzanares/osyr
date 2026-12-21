@@ -463,6 +463,8 @@ def wpctl(argv):
             if argv[0] == "set-mute" and len(argv) == 3 and argv[2] in ("0", "1", "toggle"):
                 t["muted"] = (not t["muted"]) if argv[2] == "toggle" else argv[2] == "1"
                 return
+    if argv[:1] == ["set-default"] and len(argv) == 2:
+        return  # (the default sound output is not modelled apart from the card's: accepted)
     die("wpctl double: only status, get-volume, set-volume and set-mute on the default devices are answered")
 
 
@@ -481,6 +483,13 @@ def pw_dump(argv):
                 objs.append({"id": d["id"], "type": "PipeWire:Interface:Node",
                              "info": {"props": {"media.class": cls, "node.name": d["name"],
                                                 "node.description": d["description"]}}})
+        # a connected Bluetooth sound device has a sound output of its own, as PipeWire makes it (bluez_output.ADDRESS.1)
+        for i, d in enumerate(s["bt"]["devices"]):
+            if d.get("connected") and (d.get("icon") or "").startswith("audio-"):
+                objs.append({"id": 200 + i, "type": "PipeWire:Interface:Node",
+                             "info": {"props": {"media.class": "Audio/Sink",
+                                                "node.name": "bluez_output." + d["address"].replace(":", "_") + ".1",
+                                                "node.description": d["name"]}}})
         print(json.dumps(objs))
 
 
@@ -750,14 +759,21 @@ def bluetoothctl(argv):
     args = [a for a in argv if a != "--timeout"]
     if args[-2:] != ["scan", "on"]:
         die("bluetoothctl double: only 'scan on' is answered")
+    try:
+        seconds = int(argv[argv.index("--timeout") + 1])
+    except (ValueError, IndexError):
+        seconds = 0
     with Machine() as s:
         b = s["bt"]
         if not b.get("present", True):
             die("No default controller available")
         if not b["powered"]:
             die("Failed to start discovery: org.bluez.Error.NotReady")
+        if seconds >= 60:   # the discovery of an `osyr bt connect` (a scan is short): counted for `find_after`
+            b["finds"] = b.get("finds", 0) + 1
         for d in b["devices"]:
-            d["seen"] = d.get("in_range", True)
+            # find_after = N: a device that is not in pairing mode yet, seen only from the N-th connect's discovery
+            d["seen"] = d.get("in_range", True) and b.get("finds", 0) >= d.get("find_after", 0)
     sys.exit(0)
 
 

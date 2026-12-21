@@ -45,7 +45,7 @@ import unicodedata
 import uuid
 import wave
 
-from . import miclevel, voice
+from . import micpick, miclevel, voice
 
 RATE = 16000
 FRAME_MS = 20
@@ -314,13 +314,26 @@ def pick_source(inspect_text, dump_text):
     info = parse_inspect(inspect_text)
     name = info.get("node.name")
     desc = info.get("node.description") or info.get("node.nick") or name
-    if info.get("media.class") == "Audio/Source" and name and not name.startswith("osyr-talk"):
+    # (a Bluetooth headset's microphone is never picked by itself: recording from it switches the headset to
+    # the hands-free profile, which broke the link on a real laptop; micpick.py says why and where to allow it)
+    bluetooth = micpick.is_bluetooth(name) and not micpick.ALLOW_BLUETOOTH_MIC
+    if info.get("media.class") == "Audio/Source" and name and not name.startswith("osyr-talk") and not bluetooth:
         return name, desc or name, None
     try:
         nodes = json.loads(dump_text or "[]")
     except ValueError:
         nodes = []
     nodes = nodes if isinstance(nodes, list) else []
+    if bluetooth:
+        other = micpick.other_source(dump_text)
+        if other:
+            micpick.told("BT_MIC_SKIPPED")
+            for n in nodes:
+                props = ((n.get("info") or {}).get("props") or {}) if isinstance(n, dict) else {}
+                if props.get("node.name") == other:
+                    return other, props.get("node.description") or other, None
+        micpick.told("BT_MIC_ONLY")
+        return name, desc or name, None
     for n in nodes:
         props = ((n.get("info") or {}).get("props") or {}) if isinstance(n, dict) else {}
         nm = props.get("node.name") or ""

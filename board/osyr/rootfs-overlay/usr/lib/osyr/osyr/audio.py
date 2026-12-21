@@ -15,6 +15,7 @@ import tempfile
 import time
 import wave
 
+from . import micpick
 from . import miclevel as ml
 from . import voice as vc
 from .result import REPORT, Result, fail
@@ -260,7 +261,9 @@ def mic_level(args):
 def record_seconds(seconds, out):
     """Records the default microphone (16 kHz mono) for that long. None, or what went wrong."""
     try:
-        p = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16", out],
+        mic = micpick.target()
+        p = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16",
+                              *(["--target", mic] if mic else []), out],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                              start_new_session=True)
     except OSError as e:

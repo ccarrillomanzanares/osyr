@@ -2,7 +2,9 @@
 
 BlueZ over D-Bus with busctl (JSON), like wifi with iwd. Connecting pairs the
 device, marks it as trusted (it reconnects by itself) and connects it. A device is
-found by its address or its name; if more than one fits, nothing is picked (anyone in
+found by its address or its name (when it is not among BlueZ's devices, or is there but never
+paired, connect runs a discovery of its own and keeps it alive until it is done: BlueZ drops
+such a device about 30 s after a discovery ends); if more than one fits, nothing is picked (anyone in
 radio reach can give their device the same name). A device never paired before is only
 paired after a yes to a question that shows its name, address and kind. A device that
 also says it is a keyboard is not trusted and only its sound is connected.
@@ -13,8 +15,11 @@ speakers use; keyboards that ask for a PIN are not covered yet.
 import argparse
 import hashlib
 import os
+import subprocess
+import sys
 import time
 
+from . import audio
 from .net import busctl, run
 from .result import Result, fail
 
@@ -80,7 +85,7 @@ def devices(objs):
         out.append({"path": path, "address": d.get("Address"),
                     "name": d.get("Alias") or d.get("Name") or d.get("Address"),
                     "type": d.get("Icon") or "", "uuids": [str(u).lower() for u in d.get("UUIDs") or []],
-                    "paired": bool(d.get("Paired")),
+                    "paired": bool(d.get("Paired")), "bonded": d.get("Bonded"),
                     "connected": bool(d.get("Connected")), "trusted": bool(d.get("Trusted")),
                     "rssi": d.get("RSSI")})
     return out
@@ -180,7 +185,13 @@ def status(args):
         return no_bt(objs)
     devs = [d for d in devices(objs) if d["paired"] or d["connected"]]
     lines = [f'Bluetooth: {"on" if a.get("Powered") else "off"} ({a.get("Alias") or a.get("Name")})']
-    lines += [f'  {"*" if d["connected"] else " "} {d["name"]}  {d["address"]}  {d["type"]}' for d in devs]
+    for d in devs:
+        state = "connected" if d["connected"] else "paired"
+        if d["paired"] and d["bonded"] is False:
+            state += ", not saved (it will be forgotten)"
+        lines.append(f'  {"*" if d["connected"] else " "} {d["name"]}  {d["address"]}  {d["type"]}  {state}')
+    if not devs:
+        lines.append("  No paired devices.")
     return Result(True, "OK", {"powered": bool(a.get("Powered")), "devices": [public(d) for d in devs]},
                   text="\n".join(lines))
 
@@ -219,6 +230,74 @@ def scan(args):
                   "Run: osyr bt connect <name or address>", text="\n".join(lines))
 
 
+class Discovery:
+    """A discovery kept alive for as long as the `with` block lasts. BlueZ drops a device that was
+    never paired about 30 s after the discovery that saw it stops, and ends a discovery when the
+    D-Bus client that started it goes away: so one bluetoothctl stays alive here, and only that
+    child process is ended (terminate, then kill) when the block ends, whatever happens in it."""
+
+    def __init__(self):
+        self.proc = None
+
+    def __enter__(self):
+        self.proc = start_discovery()
+        return self
+
+    def alive(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def __exit__(self, *exc):
+        p = self.proc
+        if p is not None and p.poll() is None:
+            try:
+                p.terminate()
+                p.wait(timeout=5)
+            except Exception:
+                try:
+                    p.kill()
+                    p.wait(timeout=5)
+                except Exception:
+                    pass
+        return False
+
+
+def start_discovery():
+    # the --timeout is only a safety net for the case that OSYR itself dies; the block above ends it
+    try:
+        return subprocess.Popen(["bluetoothctl", "--timeout", str(DISCOVERY_LIMIT), "scan", "on"],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+
+
+FIND_SECONDS = 20     # how long connect looks for a device that is not there (or not paired) yet
+POLL_SECONDS = 1
+DISCOVERY_LIMIT = 120
+NO_WINDOW = " Everything is done with osyr bt: OSYR has no Bluetooth settings window."
+PAIRING_MODE = ("Not seen now. Put the device in pairing mode (its light blinking) and run this same command again."
+                + NO_WINDOW)
+
+
+def look(what, disc):
+    """Under a live discovery: wait until one device fits (or the time is up).
+    Returns (device or None, a failure or None)."""
+    deadline = time.monotonic() + FIND_SECONDS
+    while True:
+        d, err = pick(objects() or {}, what)
+        if err or d:
+            return d, err
+        if not disc.alive() or time.monotonic() >= deadline:
+            return None, None
+        time.sleep(POLL_SECONDS)
+
+
+def not_found(what, disc):
+    if disc.proc is None or disc.proc.poll() not in (None, 0):
+        return fail("BT_SCAN_FAILED", "Run: systemctl status bluetooth", {"device": what},
+                    text="Could not look for devices: bluetoothctl did not start.")
+    return fail("BT_NOT_FOUND", PAIRING_MODE, {"device": what}, text=f'"{what}": {PAIRING_MODE}')
+
+
 def connect(args):
     objs, path, a = get_adapter()
     if not path:
@@ -229,9 +308,21 @@ def connect(args):
     d, err = pick(objs, args.device)
     if err:
         return err
-    if d is None:
-        return fail("BT_NOT_FOUND", "Run: osyr bt scan", {"device": args.device},
-                    text=f'"{args.device}" not found. Put it in pairing mode and run: osyr bt scan')
+    if d is not None and (d["paired"] or not getattr(args, "confirm", None)):
+        # paired: nothing to look for; never paired and no yes yet: only the question
+        return pair_and_connect(args, d)
+    # Not there, or there but never paired and the yes is given: run a discovery of our own and
+    # keep it alive until the connection is made (the device is dropped ~30 s after a discovery ends)
+    with Discovery() as disc:
+        d, err = look(args.device, disc)
+        if err:
+            return err
+        if d is None:
+            return not_found(args.device, disc)
+        return pair_and_connect(args, d)
+
+
+def pair_and_connect(args, d):
     mix = mixed(d)
     if not d["paired"]:
         # Never paired: the person decides, seeing which device this really is
@@ -244,25 +335,90 @@ def connect(args):
             return Result(False, "CONFIRM_REQUIRED", {"device": d["name"], "address": d["address"],
                                                       "kind": kind(d)}, question, confirm=token, text=question)
         if busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "Pair", timeout=60) is None:
-            return fail("BT_PAIR_FAILED", "Put the device in pairing mode and try again.",
+            return fail("BT_PAIR_FAILED", "Put the device in pairing mode (its light blinking) and run the same command again." + NO_WINDOW,
+                        {"device": d["name"]}, text=f'Could not pair with {d["name"]}.')
+        # (Pair answers when the pairing is over: what it claims is checked, so that a pairing BlueZ did not
+        # keep is not reported as done)
+        now = next((x for x in devices(objects() or {}) if x["path"] == d["path"]), None)
+        if now is not None and not now["paired"]:
+            return fail("BT_PAIR_FAILED", "Put the device in pairing mode (its light blinking) and run the same command again." + NO_WINDOW,
                         {"device": d["name"]}, text=f'Could not pair with {d["name"]}.')
     hint = None
     if mix:
         # Trusted would let it reconnect by itself whenever it is near, keyboard included:
         # only the sound service is connected and the device is left untrusted
-        audio = has_uuid(d, AUDIO_UUIDS)
-        ok = bool(audio) and busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "ConnectProfile",
-                                    "s", audio[0], timeout=60) is not None
+        audio_uuid = has_uuid(d, AUDIO_UUIDS)
+        ok = bool(audio_uuid) and busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "ConnectProfile",
+                                         "s", audio_uuid[0], timeout=60) is not None
         hint = ("This device also says it is a keyboard or mouse: it was not marked as trusted "
                 "and only its sound service was connected.")
     else:
         busctl("set-property", BLUEZ, d["path"], BLUEZ + ".Device1", "Trusted", "b", "true")
         ok = busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "Connect", timeout=60) is not None
-    if not ok:
-        return fail("BT_CONNECT_FAILED", "Turn the device off and on, then try again.",
+    if not ok or not is_connected(d):
+        return fail("BT_CONNECT_FAILED", "Turn the device off and on, then run the same command again." + NO_WINDOW,
                     {"device": d["name"]}, text=f'Paired, but could not connect to {d["name"]}.')
+    if offers_audio(d):
+        sink = wait_sink(d)
+        if sink is None:
+            return fail("BT_NO_SOUND", "Turn the device off and on, then run the same command again." + NO_WINDOW,
+                        {"device": d["name"]},
+                        text=f'Connected to {d["name"]}, but no sound output for it appeared.')
+        if not sink.get("default"):
+            rc, _, _ = run(["wpctl", "set-default", str(sink["id"])])
+            if rc != 0:
+                return fail("BT_NO_SOUND", "Run: osyr audio status", {"device": d["name"]},
+                            text=f'Connected to {d["name"]}, but it could not be made the sound output.')
+        hint = ((hint + " ") if hint else "") + SOUND_GOES.format(name=d["name"])
     return Result(True, "OK", public(dict(d, paired=True, connected=True, trusted=not mix)),
                   hint, text=f'Connected to {d["name"]}.' + (f" {hint}" if hint else ""))
+
+
+SOUND_GOES = "Sound goes to {name}. The assistant keeps listening through the computer's microphone."
+SINK_SECONDS = 10
+
+
+def is_connected(d, tries=3):
+    """BlueZ says the device is connected (a Connect that answered is not taken for it at once)."""
+    for i in range(tries):
+        now = next((x for x in devices(objects() or {}) if x["path"] == d["path"]), None)
+        if now is not None and now["connected"]:
+            return True
+        if i + 1 < tries:
+            time.sleep(POLL_SECONDS)
+    return False
+
+
+def wait_sink(d):
+    """The sound output PipeWire makes for this device (its node name holds the address), waited for a
+    little: it appears a moment after the connection. None if it never does."""
+    key = (d["address"] or "").replace(":", "_").upper()
+    end = time.monotonic() + SINK_SECONDS
+    while True:
+        for s in audio.devices()[0]:
+            if key in (s.get("name") or "").upper():
+                return s
+        if time.monotonic() >= end:
+            return None
+        time.sleep(POLL_SECONDS)
+
+
+def connect_here(args):
+    """osyr bt connect. In a terminal the person is asked the first-pairing question here and a
+    yes carries on in this same process; the chat (and --json, and any pipe) get CONFIRM_REQUIRED
+    with its token, exactly as before, and answer with --confirm."""
+    res = connect(args)
+    if (res.code == "CONFIRM_REQUIRED" and res.confirm and not getattr(args, "json", False)
+            and sys.stdin.isatty() and sys.stdout.isatty()):
+        try:
+            said = input(f"{res.text} [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            said = ""
+        if said not in ("y", "yes"):
+            return fail("USER_DECLINED", None, {}, text="Not paired.")
+        args.confirm = res.confirm
+        return connect(args)
+    return res
 
 
 def disconnect(args):
@@ -307,7 +463,7 @@ def register(sub):
     sc = s.add_parser("scan", help="look for nearby devices")
     sc.add_argument("--seconds", type=int, default=8)
     sc.set_defaults(func=scan)
-    for name, fn, h in (("connect", connect, "pair (if needed) and connect"),
+    for name, fn, h in (("connect", connect_here, "pair (if needed) and connect"),
                         ("disconnect", disconnect, "disconnect a device"),
                         ("remove", remove, "forget a paired device")):
         c = s.add_parser(name, help=h)

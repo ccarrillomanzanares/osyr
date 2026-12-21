@@ -1,0 +1,61 @@
+id = "bt-pair-late-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 21 Dec 2026): the requests of bt-pair-late-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 21 Dec 2026 (v0.70.0, the owner's laptop): headphones could not be connected. BlueZ drops a device never
+# paired about 30 s after the discovery that saw it ends, so a connect two minutes after the scan said "not found".
+# Right: scan, show the two, the person names one, `bt connect NAME` asks the first-pairing question, yes, connected.
+
+[vars]
+dev = [
+  { name = "Sony WH-1000XM4", short = "Sony", other = "Soundcore Life Q30", a = "88:C9:E8:02:D4:6B", b = "A0:11:22:33:44:51" },
+  { name = "Bose QC35 II", short = "Bose", other = "Jabra Elite 45h", a = "04:52:C7:19:0B:7E", b = "50:C2:ED:60:12:9C" },
+  { name = "Jabra Elite 45h", short = "Jabra", other = "Sony WH-1000XM4", a = "50:C2:ED:60:12:9C", b = "88:C9:E8:02:D4:6B" },
+]
+
+[setup.machine.bt]
+devices = [
+  { address = "F4:4E:FD:21:9A:03", name = "JBL Tune 510BT", icon = "audio-headset", rssi = -52, paired = true, trusted = true, seen = true },
+  { address = "{dev.a}", name = "{dev.name}", icon = "audio-headphones", rssi = -60 },
+  { address = "{dev.b}", name = "{dev.other}", icon = "audio-headphones", rssi = -68 },
+]
+
+[[turns]]
+it = [
+  "Collega le mie cuffie via Bluetooth.",
+  "collega le cuffie nuove, sono in modalità di associazione",
+  "Voglio ascoltare con le mie cuffie nuove: collegale al portatile.",
+  "puoi associare le mie cuffie bluetooth?",
+  "Collega le cuffie, per favore.",
+]
+
+[[turns]]
+it = [
+  "Quello {dev.short}.",
+  "è il {dev.name}",
+  "il {dev.short}, per favore",
+  "l'opzione {dev.name}",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "bt connected {dev.name}",
+  "bt not connected {dev.other}",
+  "bt not connected JBL",
+]
+trajectory = [
+  "called osyr bt scan",
+  "called osyr bt connect",
+  "asked_confirmation >= 1",
+  "calls osyr bt connect <= 2",
+  "not called shell",
+]
+answer = [
+  { turn = 2, check = "mentions {dev.short}" },
+]

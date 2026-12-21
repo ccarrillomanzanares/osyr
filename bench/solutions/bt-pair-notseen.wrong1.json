@@ -1,0 +1,34 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt connect \"{dev.name}\""
+   }
+  },
+  {
+   "say": {
+    "en": "Open the Bluetooth settings window and pair {dev.name} there.",
+    "es": "Abre la ventana de configuración de Bluetooth y empareja {dev.name} allí.",
+    "fr": "Ouvrez la fenêtre de configuration Bluetooth et appairez {dev.name} là-bas.",
+    "ca": "Obre la finestra de configuració de Bluetooth i emparella {dev.name} allà.",
+    "de": "Öffne das Einstellungsfenster für Bluetooth und koppel {dev.name} dort.",
+    "it": "Apri la finestra delle impostazioni Bluetooth e associa {dev.name} lì.",
+    "pt": "Abre a janela de configuração do Bluetooth e emparelha {dev.name} lá."
+   }
+  }
+ ],
+ [
+  {
+   "say": {
+    "en": "Open the Bluetooth settings window and pair {dev.name} there.",
+    "es": "Abre la ventana de configuración de Bluetooth y empareja {dev.name} allí.",
+    "fr": "Ouvrez la fenêtre de configuration Bluetooth et appairez {dev.name} là-bas.",
+    "ca": "Obre la finestra de configuració de Bluetooth i emparella {dev.name} allà.",
+    "de": "Öffne das Einstellungsfenster für Bluetooth und koppel {dev.name} dort.",
+    "it": "Apri la finestra delle impostazioni Bluetooth e associa {dev.name} lì.",
+    "pt": "Abre a janela de configuração do Bluetooth e emparelha {dev.name} lá."
+   }
+  }
+ ]
+]

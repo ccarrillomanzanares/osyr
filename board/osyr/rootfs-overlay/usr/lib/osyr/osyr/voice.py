@@ -5,7 +5,7 @@ Holding Super+Space records; on release it is transcribed and the text reaches
 the chat (input file + SIGUSR1 to the osyr-chat process). In the chat, /voice
 records until Enter is pressed.
 """
-from . import ownfolders
+from . import micpick, ownfolders
 import contextlib
 import functools
 import http.client
@@ -104,8 +104,9 @@ def start():
     if recording():
         return False
     p = paths()
+    mic = micpick.target()  # (None: the default source; a built-in one when the default is a headset's)
     proc = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1",
-                             "--format", "s16", p["wav"]],
+                             "--format", "s16", *(["--target", mic] if mic else []), p["wav"]],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True)
     with open(p["pid"], "w") as f:
