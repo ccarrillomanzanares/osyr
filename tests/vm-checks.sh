@@ -4602,12 +4602,17 @@ r=$(br press "${B:-2}" --confirm "$tok"); echo "INFO obb-fx-press $(echo "$r" | 
 r=$(br tabs); echo "INFO obb-fx-tabs $(echo "$r" | tail -c 400)"
 echo "$r" | grep -q 'form.html' && ! echo "$r" | grep -q 'cog.html' && pass obb-fx-tabs-are-firefoxs || fail obb-fx-tabs-are-firefoxs "$(echo "$r" | tail -c 300)"
 r=$(br open http://127.0.0.1:8765/two.html --new-tab); echo "INFO obb-fx-open-new $(echo "$r" | tail -c 200)"
+echo "INFO obb-fx-tabs-after-new $(br tabs | tail -c 500)"
+L2=$(lines $LINKLOG); H2=$(lines $HOSTLOG)
 brwait OBB-TWO-PAGE && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(brshort)"
 [ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 2 ] && pass obb-fx-two-tabs || fail obb-fx-two-tabs "$(br tabs | tail -c 300)"
 r=$(br open http://127.0.0.1:8765/three.html); echo "INFO obb-fx-go $(echo "$r" | tail -c 200)"
 brwait OBB-THREE-PAGE && pass obb-fx-go || fail obb-fx-go "$(brshort)"
 r=$(br back); echo "INFO obb-fx-back $(echo "$r" | tail -c 200)"
 brwait OBB-TWO-PAGE && pass obb-fx-back || fail obb-fx-back "$(brshort)"
+echo "INFO obb-fx-nav-link $(since $LINKLOG $L2 | tail -25 | cut -c1-200 | tr '\n' ' ')"
+echo "INFO obb-fx-nav-host $(since $HOSTLOG $H2 | tail -10 | cut -c1-200 | tr '\n' ' ')"
+echo "INFO obb-fx-tabs-after-nav $(br tabs | tail -c 500)"
 # (7) back with no history in this tab (it was created with two.html): NO_HISTORY, answered with the page on show
 t0=$(date +%s); r=$(br back); echo "INFO obb-fx-back-no-history $(( $(date +%s) - t0 ))s $(echo "$r" | tail -c 300)"
 echo "$r" | grep -q "OBB-TWO-PAGE" && pass obb-fx-back-no-history || fail obb-fx-back-no-history "$(echo "$r" | tail -c 300)"
