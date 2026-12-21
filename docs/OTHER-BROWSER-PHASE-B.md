@@ -373,3 +373,29 @@ Firefox while cog stays as it is.
 5. **Private windows in Firefox.** (a) the assistant does not see them; (b) it may work in them too.
 6. **Super+Left / Super+Right on Firefox.** (a) change tab, as in today's browser; (b) move between windows only.
 7. **Firefox's developer tools.** (a) off (nobody can load extensions by hand); (b) on.
+
+## 8. Security review of this design (21 Dec 2026)
+
+Reviewed before any phase B code. The design is accepted with these additions, which are part of steps B3-B6:
+
+1. **Addresses are checked again in the background.** `create` and `go` take http(s) addresses only; the background
+   refuses every other scheme itself (`file:`, `about:`, `javascript:`, `data:`, `moz-extension:`, `view-source:`),
+   whatever the link sent. The app's rule 0.6 stays the first check; this is the second.
+2. **Everything a content script sends is untrusted input**, because a compromised content process can use the
+   content-script API. The background accepts only an answer to a request it sent on that port (its own request id,
+   one answer, within the timeout); it sends nothing to the host on a content script's initiative but the `docs`
+   event, whose fields it fills from its own view of the tab (tab id, the parent's URL), never from the message;
+   sizes and rates are capped in the background and again in the host.
+3. **A fill is bound to the parent's view twice.** The background checks frame 0 and the origin of
+   `tabs.get(tabId).url` before sending `autofill` and again when the answer comes; if the tab navigated in between,
+   the link is told `PAGE_CHANGED` and the vault's window says the fill may not have reached the page it showed.
+4. **The peer check of `engine.sock` proves less than it reads.** A program of the person's own can start the system
+   Python with the host's exact arguments; what holds it back is the parent check (the person's Firefox main
+   process) together with rule 1 of §1.3 (the hidden folders). Both are needed; the tests must include an impostor
+   with the right arguments and the wrong parent, and one started by a Firefox that is not under
+   `/home/.osyr/firefox/versions/`.
+5. **No phase B code reaches a laptop before phase A has run on a real image** (the updater under its unit, the
+   launcher, the hidden folders), and B3, B4 and B6 each get an independent review, as §6 says for B3, B4 and B7.
+6. **Unsigned extensions (way B of §2.6) are for the VM tests only** unless the owner chooses otherwise: with
+   signatures not required, a file dropped in the profile loads unchecked, and the profile's protection is then the
+   only one.
