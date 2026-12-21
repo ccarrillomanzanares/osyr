@@ -2,7 +2,7 @@
 id: glossary
 title: Glossaire
 summary: Les mots que ce guide emploie, chacun expliqué en une phrase ou deux, avec le chapitre où il compte le plus.
-commit: b68ce475
+commit: 43b47a45
 ---
 
 Chaque terme a sa propre ancre, si bien qu'un chapitre peut y renvoyer par `[[glossary#terme]]`. Les termes sont rangés dans l'ordre alphabétique de leur nom anglais (celui de l'ancre) ; le nom anglais est rappelé entre parenthèses quand il diffère. Quelques mots ont deux sens dans OSYR (emplacement, espace, manifeste, jeton, garde-fou) ; leurs entrées donnent les deux.

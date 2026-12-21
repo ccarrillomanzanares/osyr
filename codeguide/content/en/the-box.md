@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: 0089fc0c
+commit: 9bb15879
 ---
 
 ## Why this piece exists {#why}
@@ -142,8 +142,18 @@ Some details worth knowing:
   `MIN_FREE_MB` (500 MB) free.
 - **State** is in `~/.local/share/osyr/box/`: `installed.json` (what was asked for, not dependencies),
   `apps.json` (the applications found, see below), `lists`, `remake.lock`, and `run.out`/`run.err`.
-- **Errors carry a hint for the model**: `install` of an unknown name returns `BOX_NO_SUCH_PROGRAM` with
-  "osyr box search"; a missing Python module in `run` suggests `python3-<name>` (there is no `pip` in this path).
+- **Names people say, not Debian's.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#resolve}} runs before
+  `apt-get`. A name that is not a Debian package (`is_package`, one `apt-cache show`) but is in the reviewed table
+  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box_names.json}} (25 names, for example `firefox` for `firefox-esr`,
+  `python` for `python3`, `node` for `nodejs`) is replaced by the package the table gives. The box says so while it works
+  (`firefox: installing Debian's firefox-esr`), the result lists it under `chosen`, and `installed.json` keeps the
+  package name. `well_known` reads the table as data again: an entry whose name or target is not a valid package name is
+  dropped. When the target is not in the box's Debian either, the answer is `BOX_NO_SUCH_PROGRAM` with `debian_name` and the
+  table's note (for `telegram`, that Debian 13 does not carry `telegram-desktop` and that the web version works in the
+  browser). A name that is already a package is never replaced.
+- **Errors carry a hint for the model**: `install` of an unknown name returns `BOX_NO_SUCH_PROGRAM`. Its text lists up to
+  five close names (`similar`, from `apt-cache search --names-only` for the name and then its two longest parts, with
+  library, `-dev` and similar packages last; also in `data.similar`) and says to use "osyr box search"; a missing Python module in `run` suggests `python3-<name>` (there is no `pip` in this path).
 - **`box run` and windows.** It runs the command with files for output, not pipes, and while it runs it watches the
   [[glossary#sway|sway]] windows ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#new_windows}}). If a window of the box
   appears, the command is left running on a workspace of its own and the result says `running`; otherwise it waits

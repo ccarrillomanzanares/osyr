@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: b68ce475
+commit: 43b47a45
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -88,8 +88,7 @@ Un torn comença quan prems Intro. `main()` a `osyr-chat` gestiona primer les or
    (vegeu [[assistant#reads]]).
 5. **Esperar amb educació.** Si no arriba cap primera paraula en 8 segons (`FIRST_NOTICE_S`), `Agent.wait_notice` t'avisa, una vegada per
    torn, que el model està llegint i quant trigarà aproximadament (només quan queden com a mínim 15 segons de lectura,
-   o no es pot estimar el temps a la primera petició). Si no arriba res durant massa estona (`silent_limit()`: com a mínim 300 segons
-   abans que comenci la resposta, o 600 quan no es coneix la velocitat; 120 segons un cop flueix), el torn acaba amb un missatge a la teva llengua (`ServerSilent`).
+   o no es pot estimar el temps a la primera petició). Si no arriba res durant massa estona, el torn acaba amb un missatge a la teva llengua (`ServerSilent`). Per al model d'aquest ordinador, `silent_limit()` dóna com a mínim 300 segons abans que comenci la resposta (`SILENT_FLOOR_S`), o 600 quan no es coneix la velocitat (`SILENT_UNKNOWN_S`), i 120 segons entre trossos un cop flueix (`SILENT_ANSWER_S`). Un proveïdor remot (qualsevol sense la clau `local`, `is_remote()`) té 180 segons sense res de res abans que comenci la resposta (`REMOTE_START_S`; per a un servidor llama.cpp remot amb velocitat mesurada, l'estimació de la seva lectura si és més gran) i 120 segons entre trossos (`REMOTE_ANSWER_S`). Mentre calla, el xat t'avisa als 10, 45 i 120 segons (`REMOTE_NOTE_S`): «Continuo esperant X... n s fins ara.» (`still()` a `wait_notice`, mostrat per `UI.still_waiting`; l'avís dels 10 s s'omet si ja s'ha dit l'avís de lectura d'aquesta petició). Un avís i la primera paraula de la resposta mai no es barregen: tots dos es decideixen sota un mateix pany (`answer_began`). El torn pregunta una vegada més (`RETRYING`) només quan no ha arribat res de res (ni capçaleres, ni un byte), no s'ha mostrat res i no s'ha executat cap crida d'eina en el torn; una vegada per torn, i els avisos continuen comptant des del primer intent. Si no, es rendeix amb una frase que anomena el proveïdor i suggereix `/ai local` (`REMOTE_SILENT_SAID`). La traça té `silent` (amb `remote`, `heard`, `limit_s`), `still_waiting` i `silent_retry` ([[diagnostics]]). Una sonda del proveïdor que ha fallat (sense xarxa, un temps esgotat) no es guarda com a «no és llama.cpp»: `aiconf.llama_cpp_probe` retorna `None` i la petició següent torna a preguntar.
 6. **Crides a eines.** El model pot respondre amb crides en lloc de paraules. Per a cadascuna, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}
    l'executa i afegeix el resultat com a missatge `tool`. Un «no» teu es recorda la resta del torn; la mateixa
    crida amb el mateix resultat dues vegades (`MAX_REPEATS`) acaba el torn; després de tres fallades d'una mateixa mena

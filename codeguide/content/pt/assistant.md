@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: b68ce475
+commit: 43b47a45
 ---
 
 ## Porque existe esta peça {#why}
@@ -95,9 +95,7 @@ chama `turn()`, que é {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/
    (veja [[assistant#reads]]).
 5. **Esperar com delicadeza.** Se nenhuma primeira palavra chega em 8 segundos (`FIRST_NOTICE_S`), `Agent.wait_notice`
    diz-lhe, uma vez por turno, que o modelo está a ler e mais ou menos quanto tempo vai demorar (só quando faltam pelo
-   menos 15 segundos de leitura, ou o tempo não pode ser estimado no primeiro pedido). Se nada chega durante demasiado
-   tempo (`silent_limit()`: pelo menos 300 segundos antes de a resposta começar, ou 600 quando a velocidade não é
-   conhecida; 120 segundos quando já flui), o turno termina com uma mensagem na sua língua (`ServerSilent`).
+   menos 15 segundos de leitura, ou o tempo não pode ser estimado no primeiro pedido). Se nada chega durante demasiado tempo, o turno termina com uma mensagem na sua língua (`ServerSilent`). Para o modelo deste computador, `silent_limit()` dá pelo menos 300 segundos antes de a resposta começar (`SILENT_FLOOR_S`), ou 600 quando a velocidade não é conhecida (`SILENT_UNKNOWN_S`), e 120 segundos entre pedaços quando já flui (`SILENT_ANSWER_S`). Um fornecedor remoto (qualquer um sem a chave `local`, `is_remote()`) tem 180 segundos sem nada de nada antes de a resposta começar (`REMOTE_START_S`; para um servidor llama.cpp remoto com velocidade medida, a estimativa da sua leitura se for maior) e 120 segundos entre pedaços (`REMOTE_ANSWER_S`). Enquanto se cala, o chat avisa aos 10, 45 e 120 segundos (`REMOTE_NOTE_S`): «Continuo à espera de X... n s até agora.» (`still()` em `wait_notice`, mostrado por `UI.still_waiting`; o aviso dos 10 s é omitido se o aviso de leitura deste pedido já foi dito). Um aviso e a primeira palavra da resposta nunca se misturam: ambos são decididos sob um único trinco (`answer_began`). O turno pergunta mais uma vez (`RETRYING`) só quando não voltou nada de nada (nem cabeçalhos, nem um byte), nada foi mostrado e nenhuma chamada de ferramenta correu no turno; uma vez por turno, e os avisos continuam a contar desde a primeira tentativa. Senão, desiste com uma frase que nomeia o fornecedor e sugere `/ai local` (`REMOTE_SILENT_SAID`). O rasto tem `silent` (com `remote`, `heard`, `limit_s`), `still_waiting` e `silent_retry` ([[diagnostics]]). Uma sonda do fornecedor que falhou (sem rede, tempo esgotado) não é guardada como «não é llama.cpp»: `aiconf.llama_cpp_probe` devolve `None` e o pedido seguinte pergunta de novo.
 6. **Chamadas de ferramentas.** O modelo pode responder com chamadas em vez de palavras. Para cada uma,
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}} executa-a e acrescenta o
    resultado como uma mensagem `tool`. Um "não" seu é lembrado durante o resto do turno; a mesma chamada com o mesmo

@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: b68ce475
+commit: 43b47a45
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -123,8 +123,8 @@ Alguns detalls que val la pena conèixer:
   `MIN_FREE_MB` (500 MB) lliures.
 - **L'estat** és a `~/.local/share/osyr/box/`: `installed.json` (el que s'ha demanat, no les dependències),
   `apps.json` (les aplicacions trobades, vegeu més avall), `lists`, `remake.lock`, i `run.out`/`run.err`.
-- **Els errors porten una pista per al model**: `install` d'un nom desconegut retorna `BOX_NO_SUCH_PROGRAM` amb
-  «osyr box search»; un mòdul de Python que falta a `run` suggereix `python3-<nom>` (en aquest camí no hi ha `pip`).
+- **Noms que la gent diu i no són els de Debian.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#resolve}} s'executa abans d'`apt-get`. Un nom que no és un paquet de Debian (`is_package`, un `apt-cache show`) però és a la taula revisada {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box_names.json}} (25 noms, per exemple `firefox` per a `firefox-esr`, `python` per a `python3`, `node` per a `nodejs`) se substitueix pel paquet que dona la taula. La caixa ho diu mentre treballa (`firefox: installing Debian's firefox-esr`), el resultat ho llista a `chosen` i `installed.json` guarda el nom del paquet. `well_known` torna a llegir la taula com a dades: es descarta una entrada el nom o el destí de la qual no sigui un nom de paquet vàlid. Si el destí tampoc no és al Debian de la caixa, la resposta és `BOX_NO_SUCH_PROGRAM` amb `debian_name` i la nota de la taula (per a `telegram`, que Debian 13 no porta `telegram-desktop` i que la versió web funciona al navegador). Un nom que ja és un paquet no se substitueix mai.
+- **Els errors porten una pista per al model**: `install` d'un nom desconegut retorna `BOX_NO_SUCH_PROGRAM`. El seu text llista fins a cinc noms propers (`similar`, amb `apt-cache search --names-only` per al nom i després les seves dues parts més llargues, amb les biblioteques, els `-dev` i similars al final; també a `data.similar`) i diu que facis servir «osyr box search»; un mòdul de Python que falta a `run` suggereix `python3-<nom>` (en aquest camí no hi ha `pip`).
 - **`box run` i les finestres.** Executa l'ordre amb fitxers per a la sortida, no canonades, i mentre s'executa vigila les finestres de
   [[glossary#sway|sway]] ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#new_windows}}). Si apareix una finestra de la caixa,
   l'ordre es deixa en marxa en una àrea de treball pròpia i el resultat diu `running`; si no, espera

@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Qué ocurre cuando le pides algo al asistente
 summary: Una petición, del teclado al resultado: osyr-chat, el modelo, una llamada a una herramienta, las guardias, la orden osyr y la respuesta devuelta.
-commit: b68ce475
+commit: 43b47a45
 ---
 
 Este recorrido sigue una petición: escribes **«oscurece la pantalla, un 30 por ciento»** en la ventana del asistente. El
@@ -115,7 +115,7 @@ A las líneas de shell se les hacen más comprobaciones de las que muestra esta 
 | Dices que no | `ask` en `osyr-chat` | `USER_DECLINED`; se le dice al modelo que no vuelva a preguntar en este turno |
 | Tras un relleno de contraseña, no dejas que una respuesta del navegador vaya a un modelo remoto | `Agent.ask_send` y `Agent.not_sent` en `core.py`; la ventana de `passwords/sendask.py` | `NOT_SENT`: tras un no, si se hizo; sin respuesta, nada; nunca nada de la página, y no se vuelve a preguntar en esa petición |
 | Ctrl+C mientras escribe el modelo | `interrupted` en `Agent._turn` | la pregunta se retira, o los pasos hechos se quedan en la conversación |
-| El servidor no dice nada durante demasiado tiempo | `ServerSilent` | una frase fija en tu idioma; los pasos ya hechos se quedan |
+| El servidor no dice nada durante demasiado tiempo | `ServerSilent` | Una frase fija en tu idioma; los pasos ya hechos se quedan. Un proveedor remoto da primero avisos «Sigo esperando a X...» (10, 45, 120 s), solo se le pregunta una vez más cuando no llegó nada de nada, y su frase sugiere `/ai local` |
 | La conversación es demasiado larga para el modelo | `Agent.fit` | los turnos más antiguos se descartan o se acortan, con una nota gris |
 | La orden tarda demasiado | `subprocess.TimeoutExpired` | se devuelve `TIMEOUT` al modelo |
 | El modelo se repite | `MAX_REPEATS` | «stopped: the assistant kept repeating the same step» (detenido: el asistente repitió el mismo paso) |

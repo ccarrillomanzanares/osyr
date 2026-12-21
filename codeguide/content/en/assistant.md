@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: 0089fc0c
+commit: 9bb15879
 ---
 
 ## Why this piece exists {#why}
@@ -105,8 +105,20 @@ A turn starts when you press Enter. `main()` in `osyr-chat` first handles the sl
    (see [[assistant#reads]]).
 5. **Wait politely.** If no first word comes within 8 seconds (`FIRST_NOTICE_S`), `Agent.wait_notice` tells you, once a
    turn, that the model is reading and about how long it will take (only when at least 15 seconds of reading are left,
-   or the time cannot be estimated on the first request). If nothing arrives for too long (`silent_limit()`: at least 300 seconds
-   before the answer starts, or 600 when the speed is not known; 120 seconds once it flows), the turn ends with a message in your language (`ServerSilent`).
+   or the time cannot be estimated on the first request). If nothing arrives for too long, the turn ends with a message in your language (`ServerSilent`). For the model of this
+   computer `silent_limit()` gives at least 300 seconds before the answer starts (`SILENT_FLOOR_S`), or 600 when the speed
+   is not known (`SILENT_UNKNOWN_S`), and 120 seconds between pieces once it flows (`SILENT_ANSWER_S`). A remote provider
+   (any provider without the `local` key, `is_remote()`) gets 180 seconds with nothing at all before the answer starts
+   (`REMOTE_START_S`; for a remote llama.cpp server with a measured speed, the estimate of its read when that is longer)
+   and 120 seconds between pieces (`REMOTE_ANSWER_S`). While it is silent, the chat tells you at 10, 45 and 120 seconds
+   (`REMOTE_NOTE_S`): "Still waiting for X... n s so far." (`still()` in `wait_notice`, shown by `UI.still_waiting`; the
+   10 s note is left out when this request's reading notice has been said). A note and the first word of the answer never
+   mix: both are decided under one lock (`answer_began`). The turn asks once more (`RETRYING`) only when nothing at all
+   came back (no headers, not a byte), nothing was shown and no tool call has run in the turn; once per turn, and the
+   notes keep counting from the first attempt. Otherwise it gives up with a sentence that names the provider and
+   suggests `/ai local` (`REMOTE_SILENT_SAID`). The trace has `silent` (with `remote`, `heard`, `limit_s`), `still_waiting`
+   and `silent_retry` ([[diagnostics]]). A probe of the provider that failed (offline, a timeout) is not kept as "not
+   llama.cpp": `aiconf.llama_cpp_probe` returns `None` and the next request asks again.
 6. **Tool calls.** The model may answer with calls instead of words. For each, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}
    runs it and appends the result as a `tool` message. A "no" from you is remembered for the rest of the turn; the same
    call with the same result twice (`MAX_REPEATS`) ends the turn; after three failures of one kind

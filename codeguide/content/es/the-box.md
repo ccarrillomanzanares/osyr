@@ -3,7 +3,7 @@ id: the-box
 title: La caja, para los programas que no están en OSYR
 short: La caja
 summary: Por qué el sistema no tiene gestor de paquetes, cómo osyr box mantiene un contenedor Debian por persona para todo lo demás, y cómo osyr app abre programas y escribe en ellos.
-commit: b68ce475
+commit: 43b47a45
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -87,7 +87,8 @@ Algunos detalles que conviene conocer:
 - **«root» en la caja no es el root del ordenador.** `root()` ejecuta `podman exec --user 0`, un administrador solo dentro del contenedor.
 - **Las listas de paquetes** se descargan de nuevo cuando tienen más de un día (`LISTS_MAX_AGE`); no se instala nada con menos de `MIN_FREE_MB` (500 MB) libres.
 - **El estado** está en `~/.local/share/osyr/box/`: `installed.json` (lo que se pidió, no las dependencias), `apps.json` (las aplicaciones encontradas, mira más abajo), `lists`, `remake.lock` y `run.out`/`run.err`.
-- **Los errores llevan una pista para el modelo**: `install` de un nombre desconocido devuelve `BOX_NO_SUCH_PROGRAM` con «osyr box search»; un módulo de Python que falta en `run` sugiere `python3-<nombre>` (no hay `pip` por este camino).
+- **Nombres que la gente dice y no son los de Debian.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#resolve}} se ejecuta antes de `apt-get`. Un nombre que no es un paquete de Debian (`is_package`, un `apt-cache show`) pero está en la tabla revisada {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box_names.json}} (25 nombres, por ejemplo `firefox` para `firefox-esr`, `python` para `python3`, `node` para `nodejs`) se sustituye por el paquete que da la tabla. La caja lo dice mientras trabaja (`firefox: installing Debian's firefox-esr`), el resultado lo lista en `chosen` e `installed.json` guarda el nombre del paquete. `well_known` vuelve a leer la tabla como datos: se descarta una entrada cuyo nombre o destino no sea un nombre de paquete válido. Si el destino tampoco está en el Debian de la caja, la respuesta es `BOX_NO_SUCH_PROGRAM` con `debian_name` y la nota de la tabla (para `telegram`, que Debian 13 no lleva `telegram-desktop` y que la versión web funciona en el navegador). Un nombre que ya es un paquete nunca se sustituye.
+- **Los errores llevan una pista para el modelo**: `install` de un nombre desconocido devuelve `BOX_NO_SUCH_PROGRAM`. Su texto lista hasta cinco nombres cercanos (`similar`, con `apt-cache search --names-only` para el nombre y luego sus dos partes más largas, con las bibliotecas, los `-dev` y similares al final; también en `data.similar`) y dice que uses «osyr box search»; un módulo de Python que falta en `run` sugiere `python3-<nombre>` (no hay `pip` por este camino).
 - **`box run` y las ventanas.** Ejecuta la orden con archivos para la salida, no tuberías, y mientras funciona vigila las ventanas de [[glossary#sway|sway]] ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#new_windows}}). Si aparece una ventana de la caja, la orden se deja en marcha en un espacio de trabajo propio y el resultado dice `running`; si no, espera al final. La salida dada al modelo se corta a `OUT_MAX`.
 - **Las órdenes de lectura nunca crean la caja.** `search` sin caja dice `BOX_NOT_CREATED` y explica cómo instalar.
 
