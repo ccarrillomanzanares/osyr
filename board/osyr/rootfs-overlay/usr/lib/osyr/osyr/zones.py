@@ -43,8 +43,9 @@ HIDDEN_FILES = (".netrc", ".git-credentials", ".aws/credentials", ".lesshst", ".
                 ".python_history", ".mysql_history", ".psql_history", ".node_repl_history")
 # Folders of the session's folder ($XDG_RUNTIME_DIR)
 HIDDEN_RUNTIME = ("osyr", "falken", "bus")
-# The ones the box covers with a folder of its own ('bus' is a socket, not a folder: the
-# box cannot cover it that way)
+# The ones the box covered with a folder of its own up to its layout 3 ('bus' is a socket, not a folder: the box
+# could not cover it that way). From layout 4 the box sees none of the session's folder but a folder of its own
+# (box.VIEW): these are still made, the user's, before the box starts (box.own_runtime_folders)
 BOX_RUNTIME = ("osyr", "falken")
 # Places of the system. The second group can only be read by the administrator: a program
 # that walks /etc as the user is stopped there by the system itself.

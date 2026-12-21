@@ -3084,6 +3084,51 @@ r=$(podman exec -e X="/tmp/.X11-unix/X${dsp#:}" osyr-box perl -MIO::Socket::UNIX
 my $s = IO::Socket::UNIX->new(Peer => $ENV{X}) or die "connect: $!\n";
 print $s pack("a x v v v v x2", "l", 11, 0, 0, 0); $s->flush; read($s, my $b, 1); print ord($b);' 2>&1)
 [ "$r" = 1 ] && pass box-x11-client || fail box-x11-client "$(echo "$r" | head -c 300) dsp=$dsp"
+# The session's folder as the box sees it (layout 4, docs/SECURITY.md "The box's view of the session"): a folder of
+# its own, with the sound's socket and a sandboxed Wayland socket only. Harmless probes: a listing, the variables,
+# and connecting (no byte sent) to where the session's bus, user manager, sway socket and inbox are outside.
+RUN=/run/user/$(id -u)
+r=$(osyr box run sh -c 'ls -A "$XDG_RUNTIME_DIR"' --json | wj 'sorted(d["data"]["stdout"].split())')
+case "$r" in *bus*|*systemd*|*sway-ipc*|*inbox*|*pipewire-0*|*"'osyr'"*|*falken*|*foot.sock*|*gnupg*) fail box-view-allow-list "$r" ;;
+    *) [ -S "$RUN/bus" ] && [ -S "$RUN/systemd/private" ] && pass box-view-allow-list || fail box-view-allow-list "outside has no bus? $r" ;; esac
+r=$(osyr box run sh -c 'echo "$DBUS_SESSION_BUS_ADDRESS|$WAYLAND_DISPLAY|${SWAYSOCK:-}|${I3SOCK:-}|${SSH_AUTH_SOCK:-}"' --json | wj 'd["data"]["stdout"].strip()')
+[ "$r" = "disabled:|wayland-0|||" ] && pass box-view-env || fail box-view-env "$r"
+sw=$(basename "$(ls "$RUN"/sway-ipc.*.sock 2>/dev/null | head -1)")
+r=$(podman exec osyr-box perl -MIO::Socket::UNIX -e 'for my $p (@ARGV) { my $s = IO::Socket::UNIX->new(Peer => $p);
+    print(($s ? "REACHED:" : (-e $p ? "SEEN:" : "no:")) . "$p "); }' "$RUN/bus" "$RUN/systemd/private" "$RUN/$sw" "$RUN/osyr-chat.inbox" "$RUN/pipewire-0" 2>&1)
+case "$r" in *REACHED*|*SEEN*|"") fail box-view-session-sockets-unreachable "$r" ;; *) pass box-view-session-sockets-unreachable ;; esac
+# the tools themselves, when the box has them (Debian's base has neither busctl nor systemd-run: not installed for this)
+r=$(osyr box run sh -c 'if command -v busctl >/dev/null; then busctl --user list >/dev/null 2>&1 && echo WORKED || echo failed; else echo absent; fi
+    if command -v systemd-run >/dev/null; then systemd-run --user true >/dev/null 2>&1 && echo WORKED || echo failed; else echo absent; fi' --json | wj 'd["data"]["stdout"].split()')
+case "$r" in *WORKED*) fail box-view-user-manager-tools "$r" ;; *) pass box-view-user-manager-tools ;; esac
+# Wayland: the box's socket answers, and sway offers it none of the privileged protocols (virtual keyboard, screen
+# copy, clipboard without focus, every window, layer shell) while the session's own socket still has them
+r=$(PYTHONPATH=/usr/lib/osyr python3 -c 'import os; from osyr import wlsec
+run = "'"$RUN"'"; box = wlsec.globals_of(os.path.join(run, "osyr-box", "wayland-0"))
+full = wlsec.globals_of(os.path.join(run, os.environ.get("WAYLAND_DISPLAY") or "wayland-1"))
+bad = {"zwp_virtual_keyboard_manager_v1", "zwlr_virtual_pointer_manager_v1", "zwlr_screencopy_manager_v1",
+       "zwlr_data_control_manager_v1", "ext_data_control_manager_v1", "zwlr_foreign_toplevel_manager_v1", "zwlr_layer_shell_v1"}
+print("ok" if "xdg_wm_base" in box and not bad & box and bad <= full else f"box={sorted(bad & box)} full={sorted(bad - full)}")' 2>&1)
+[ "$r" = ok ] && pass box-view-wayland-sandboxed || fail box-view-wayland-sandboxed "$r"
+# Sound: the box's pulse/native is the session's socket (hard link) and answers; sound out works through it
+[ "$(stat -c %i "$RUN/osyr-box/pulse/native" 2>&1)" = "$(stat -c %i "$RUN/pulse/native" 2>&1)" ] \
+    && PULSE_SERVER=unix:$RUN/osyr-box/pulse/native timeout 10 pactl info >/dev/null 2>&1 && pass box-view-sound-link || fail box-view-sound-link "$(ls -li "$RUN/osyr-box/pulse" "$RUN/pulse" 2>&1 | tr '\n' ' ')"
+head -c 19200 /dev/zero | PULSE_SERVER=unix:$RUN/osyr-box/pulse/native timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
+    && pass box-view-sound-plays || fail box-view-sound-plays "pacat through the box's socket did not finish"
+# The microphone switch's mechanism (box.MICROPHONE = False, not the default): the box's socket becomes the one of
+# osyr-box-pulse.service; through it no source but outputs' monitors, no module loading, and sound out still plays.
+# The box's own link is put back after.
+PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.MICROPHONE = False; print(box.view())' >/tmp/box-mic.out 2>&1
+P=unix:$RUN/osyr-box/pulse/native
+srcs=$(PULSE_SERVER=$P timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | grep -v '\.monitor$' | tr '\n' ' ')
+lm=$(PULSE_SERVER=$P timeout 10 pactl load-module module-null-sink sink_name=boxprobe 2>&1)
+[ "$(stat -c %i "$RUN/osyr-box/pulse/native" 2>&1)" = "$(stat -c %i "$RUN/osyr-box-pulse/native" 2>&1)" ] && [ -z "$srcs" ] \
+    && echo "$lm" | grep -qi denied && pass box-view-microphone-off || fail box-view-microphone-off "$(cat /tmp/box-mic.out) sources='$srcs' load-module='$lm'"
+head -c 19200 /dev/zero | PULSE_SERVER=$P timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
+    && pass box-view-microphone-off-plays || fail box-view-microphone-off-plays "pacat through the no-capture server did not finish"
+echo "INFO box sources the session sees: $(timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | tr '\n' ' ')"
+PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.view()' >/dev/null 2>&1; systemctl --user stop osyr-box-pulse.service
+[ "$(stat -c %i "$RUN/osyr-box/pulse/native" 2>&1)" = "$(stat -c %i "$RUN/pulse/native" 2>&1)" ] && pass box-view-microphone-back || fail box-view-microphone-back "$(ls -li "$RUN/osyr-box/pulse" 2>&1 | tr '\n' ' ')"
 r=$(osyr box remove foot --json | wj 'd["ok"]'); [ "$r" = True ] && pass box-remove || fail box-remove "$r"
 r=$(osyr box reset --json); t=$(echo "$r" | wj 'd["confirm"]')
 [ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && [ "$(osyr box reset --confirm "$t" --json | wj 'd["ok"]')" = True ] && ! podman container exists osyr-box \

@@ -135,7 +135,8 @@ def real(path):
 
 def box_covers(p):
     return (any(zones.under(p, os.path.join(HOME, d)) for d in box.HIDDEN)
-            or any(zones.under(p, os.path.join(RUN, d)) for d in box.HIDDEN_RUNTIME))
+            # (the session's folder: the box sees only its own folder there, box.VIEW, layout 4)
+            or (zones.under(p, RUN) and not zones.under(p, os.path.join(RUN, box.VIEW))))
 
 
 def main():
