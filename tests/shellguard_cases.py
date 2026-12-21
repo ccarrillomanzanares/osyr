@@ -55,6 +55,18 @@ CASES = [
     ("dpkg -l firefox", B, U), ("dpkg -s firefox-esr", B, U), ("sudo apt install firefox", B, U),
     ("apt-get install -y firefox-esr", B, U), ("sudo snap install firefox", B, U), ("flatpak install flathub org.mozilla.firefox", B, U),
     ("osyr box install firefox", B, U), ("osyr box search firefox", B, U),
+    # --- the same, behind wrappers, variables, a trailing & and redirections (21 Dec 2026, the owner's first day) ---
+    ("DISPLAY=:0 firefox", B, U), ("DISPLAY=:0 firefox https://example.org/a?b=1 &", B, U),
+    ("DISPLAY=:0 firefox --new-tab 'https://example.org' > /tmp/ff.log 2>&1 &", B, U),
+    ("DISPLAY=:0 WAYLAND_DISPLAY=wayland-1 firefox-esr &", B, U), ("env DISPLAY=:0 firefox", B, U),
+    ("env -u LANG firefox", B, U), ("nohup firefox >/dev/null 2>&1 &", B, U), ("setsid -f firefox", B, U),
+    ("exec firefox", B, U), ("DISPLAY=:0 exec firefox", B, U), ("exec -a ff firefox", B, U),
+    ("firefox >> ~/ff.log", B, U), ("which firefox > ~/where.txt", B, U),
+    ("nohup env DISPLAY=:0 firefox &", B, U), ("cd /tmp && DISPLAY=:0 firefox", B, U),
+    ("DISPLAY=:0 sudo apt install firefox", B, U), ("timeout 5 firefox", B, U),
+    ("DISPLAY=:0 nohup setsid firefox https://example.org > /dev/null 2>&1 &", B, U),
+    ("DISPLAY=:0 grep firefox ~/notes.txt", C, None), ("time grep -c firefox ~/notes.txt", P, None),
+    ("nohup vlc ~/Music/firefox.mp3 &", C, None), ("env LANG=C ls ~/firefox", P, None),
     ("which vlc", P, None), ("which python3", P, None), ("ps aux | grep -i firefox | grep -v grep", P, None),
     ("echo firefox", P, None), ("ls ~/Documents/firefox-notes.txt", P, None), ("apt install vlc", B, U),
     ("dmesg | tail -n 40", B, "USE_OTHER_COMMAND"),   # (kernel.dmesg_restrict=1: the hint says journalctl -k)
