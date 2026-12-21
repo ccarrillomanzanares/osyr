@@ -251,6 +251,9 @@ if ARGS[0] == "exec":
         time.sleep(2)
         print("done")
         sys.exit(0)
+    if cmd[0] == "bash" or cmd[0] == "exits3":
+        # a terminal of the person (osyr box shell, osyr box term): nothing is typed here
+        sys.exit(3 if cmd[0] == "exits3" else 0)
     if cmd[0] == "/usr/bin/xeyes":
         print("Error: Can't open display: ", file=sys.stderr)
         sys.exit(1)
