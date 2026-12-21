@@ -69,6 +69,50 @@ def fake_run_scan(argv, timeout=15):
     return 1, "", "Failed to start discovery"
 
 
+class FakeProc:
+    """The bluetoothctl that connect keeps alive: records whether it was still running at each call."""
+    made = []
+
+    def __init__(self):
+        self.running, self.ended = True, None
+        FakeProc.made.append(self)
+
+    def poll(self):
+        return None if self.running else 0
+
+    def terminate(self):
+        self.running, self.ended = False, "terminate"
+
+    def kill(self):
+        self.running, self.ended = False, "kill"
+
+    def wait(self, timeout=None):
+        return 0
+
+
+def live():
+    return [p for p in FakeProc.made if p.running]
+
+
+# a device that BlueZ forgot after the scan and shows again only while a discovery runs
+late = {"dev": None, "polls": 0, "need": 2, "log": []}
+
+
+def fake_busctl_late(*args, timeout=15):
+    calls.append(args)
+    if args[:4] == ("call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager"):
+        if live() and late["dev"] is not None:
+            late["polls"] += 1
+            if late["polls"] >= late["need"]:
+                return [world(late["dev"])]
+        return [world()]
+    if args[0] in ("call", "set-property") and args[-1] != "" and (
+            "Pair" in args or "Connect" in args or "Trusted" in args):
+        late["log"].append((args[-1] if args[0] == "set-property" else [x for x in args if x in ("Pair", "Connect")][0],
+                            bool(live())))
+    return {}
+
+
 def old_scan(seconds):
     """The scan of v0.52.0: start, wait, stop, each a busctl call of its own."""
     bt.busctl("call", "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1", "StartDiscovery")
@@ -176,9 +220,108 @@ def main():
         r = run("Typer", confirm=r.confirm)
         check("keyboard asked for as a keyboard: trusted", r.ok and len(did("Trusted")) == 1, (r.as_dict(), calls))
 
-        # nothing fits
+        # nothing fits: no bluetoothctl to run a discovery with
+        real_start = bt.start_discovery
+        bt.POLL_SECONDS, real_find = 0, bt.FIND_SECONDS
+        bt.start_discovery = lambda: None
         r = run("Nothing")
-        check("not found", r.code == "BT_NOT_FOUND", r.as_dict())
+        check("not found, no discovery possible: said so", r.code == "BT_SCAN_FAILED", r.as_dict())
+
+        # the device is gone (BlueZ dropped it) and is seen again only under a live discovery
+        def fresh_proc():
+            return FakeProc()
+        bt.start_discovery = fresh_proc
+        bt.busctl = fake_busctl_late
+        try:
+            late.update(dev=jbl, polls=0, need=3, log=[])
+            FakeProc.made.clear()
+            token = bt.confirm_token(bt.devices(world(jbl))[0])
+            calls.clear()
+            r = bt.connect(argparse.Namespace(device="JBL Flip 5", confirm=None))
+            check("gone device, no yes yet: found under discovery, then asked",
+                  r.code == "CONFIRM_REQUIRED" and r.confirm == token and len(FakeProc.made) == 1
+                  and not live() and FakeProc.made[0].ended == "terminate", (r.as_dict(), FakeProc.made))
+            check("gone device, no yes yet: nothing paired", not any(c for c in late["log"]), late["log"])
+            late.update(polls=0, log=[])
+            FakeProc.made.clear()
+            r = bt.connect(argparse.Namespace(device="AA:00:00:00:00:01", confirm=token))
+            check("the yes: found again, paired, trusted, connected",
+                  r.ok and [x[0] for x in late["log"]] == ["Pair", "true", "Connect"], (r.as_dict(), late["log"]))
+            check("the yes: the discovery was alive for Pair and Connect, ended after",
+                  all(x[1] for x in late["log"]) and not live() and len(FakeProc.made) == 1, (late["log"], FakeProc.made))
+            # never seen: bounded, the truthful hint, the discovery ended
+            late.update(dev=None, polls=0, log=[])
+            FakeProc.made.clear()
+            bt.FIND_SECONDS = 0.05
+            bt.POLL_SECONDS = 0.01
+            r = bt.connect(argparse.Namespace(device="Ghost Buds", confirm=None))
+            check("never seen: BT_NOT_FOUND with the pairing-mode hint",
+                  r.code == "BT_NOT_FOUND" and r.hint == ("Not seen now. Put the device in pairing mode (its light "
+                                                          "blinking) and run this same command again.")
+                  and "scan" not in (r.hint + r.text), r.as_dict())
+            check("never seen: discovery ended", not live() and len(FakeProc.made) == 1, FakeProc.made)
+            # a failure inside the block still ends the discovery
+            FakeProc.made.clear()
+            real_pick = bt.pick
+            bt.pick = lambda *a: 1 / 0
+            try:
+                bt.connect(argparse.Namespace(device="Ghost Buds", confirm="x"))
+            except ZeroDivisionError:
+                pass
+            bt.pick = real_pick
+            check("an error inside: discovery still ended", not live(), FakeProc.made)
+            # a device already paired: no discovery at all
+            FakeProc.made.clear()
+            state["objs"] = world(old)
+            bt.busctl = fake_busctl
+            r = run("Old Buds")
+            check("paired device: no discovery started", r.ok and not FakeProc.made, FakeProc.made)
+            # terminal: asked there; yes carries on in the same process; no declines; not a tty or json: as before
+            state["objs"] = world(jbl)
+            import builtins
+            real_in, real_stdin, real_stdout = builtins.input, sys.stdin, sys.stdout
+
+            class Tty:
+                def __init__(self, tty):
+                    self.tty = tty
+
+                def isatty(self):
+                    return self.tty
+
+                def write(self, x):
+                    return len(x)
+
+                def flush(self):
+                    pass
+            asked = []
+            bt.start_discovery = lambda: None
+            try:
+                builtins.input = lambda q="": (asked.append(q), "y")[1]
+                sys.stdin, sys.stdout = Tty(True), Tty(True)
+                calls.clear()
+                r = bt.connect_here(argparse.Namespace(device="JBL", confirm=None, json=False))
+                sys.stdin, sys.stdout = real_stdin, real_stdout
+                check("terminal yes: asked with [y/N] and connected in one run",
+                      r.ok and len(asked) == 1 and asked[0].endswith("for the first time? [y/N] ")
+                      and len(did("Pair")) == 1 and len(did("Connect")) == 1, (r.as_dict(), asked))
+                builtins.input = lambda q="": "n"
+                sys.stdin, sys.stdout = Tty(True), Tty(True)
+                calls.clear()
+                r = bt.connect_here(argparse.Namespace(device="JBL", confirm=None, json=False))
+                sys.stdin, sys.stdout = real_stdin, real_stdout
+                check("terminal no: declined, nothing paired", r.code == "USER_DECLINED" and not did("Pair"), r.as_dict())
+                builtins.input = lambda q="": 1 / 0
+                for tty, js in ((False, False), (True, True)):
+                    sys.stdin, sys.stdout = Tty(tty), Tty(tty)
+                    r = bt.connect_here(argparse.Namespace(device="JBL", confirm=None, json=js))
+                    sys.stdin, sys.stdout = real_stdin, real_stdout
+                    check(f"tty={tty} json={js}: CONFIRM_REQUIRED as before",
+                          r.code == "CONFIRM_REQUIRED" and r.confirm, r.as_dict())
+            finally:
+                builtins.input, sys.stdin, sys.stdout = real_in, real_stdin, real_stdout
+        finally:
+            bt.start_discovery, bt.FIND_SECONDS, bt.busctl = real_start, real_find, fake_busctl
+            bt.POLL_SECONDS = 1
 
         # scan: BlueZ ends a discovery when the client that started it exits
         real_run = bt.run

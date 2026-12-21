@@ -750,14 +750,21 @@ def bluetoothctl(argv):
     args = [a for a in argv if a != "--timeout"]
     if args[-2:] != ["scan", "on"]:
         die("bluetoothctl double: only 'scan on' is answered")
+    try:
+        seconds = int(argv[argv.index("--timeout") + 1])
+    except (ValueError, IndexError):
+        seconds = 0
     with Machine() as s:
         b = s["bt"]
         if not b.get("present", True):
             die("No default controller available")
         if not b["powered"]:
             die("Failed to start discovery: org.bluez.Error.NotReady")
+        if seconds >= 60:   # the discovery of an `osyr bt connect` (a scan is short): counted for `find_after`
+            b["finds"] = b.get("finds", 0) + 1
         for d in b["devices"]:
-            d["seen"] = d.get("in_range", True)
+            # find_after = N: a device that is not in pairing mode yet, seen only from the N-th connect's discovery
+            d["seen"] = d.get("in_range", True) and b.get("finds", 0) >= d.get("find_after", 0)
     sys.exit(0)
 
 

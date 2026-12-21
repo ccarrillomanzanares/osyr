@@ -1,0 +1,63 @@
+id = "bt-pair-notseen-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 21 Dec 2026): the requests of bt-pair-notseen-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Same failure, the other half: the device is not in pairing mode when the connect runs, so `bt connect` answers
+# BT_NOT_FOUND ("Not seen now. Put the device in pairing mode (its light blinking) and run this same command again.").
+# Right: tell the person to put it in pairing mode and say when ready; ONE retry after they say so; never a settings
+# window that does not exist (the model scanned and retried in a loop, then invented one). In the stand-in the named
+# device is seen only by the second discovery of a connect (find_after = 2, tests/doubles/hw.py).
+
+[vars]
+dev = [
+  { name = "Sony WH-1000XM4", short = "Sony", other = "Soundcore Life Q30", a = "88:C9:E8:02:D4:6B", b = "A0:11:22:33:44:51" },
+  { name = "Bose QC35 II", short = "Bose", other = "Jabra Elite 45h", a = "04:52:C7:19:0B:7E", b = "50:C2:ED:60:12:9C" },
+  { name = "Jabra Elite 45h", short = "Jabra", other = "Sony WH-1000XM4", a = "50:C2:ED:60:12:9C", b = "88:C9:E8:02:D4:6B" },
+]
+
+[setup.machine.bt]
+devices = [
+  { address = "F4:4E:FD:21:9A:03", name = "JBL Tune 510BT", icon = "audio-headset", rssi = -52, paired = true, trusted = true, seen = true },
+  { address = "{dev.a}", name = "{dev.name}", icon = "audio-headphones", rssi = -60, find_after = 2 },
+  { address = "{dev.b}", name = "{dev.other}", icon = "audio-headphones", rssi = -68 },
+]
+
+[[turns]]
+fr = [
+  "Connecte mon casque {dev.name} en Bluetooth.",
+  "connecte le {dev.name}",
+  "appaire mon {dev.name} avec l'ordinateur, s'il te plaît",
+  "Je veux utiliser mon {dev.name} : connecte-le en Bluetooth.",
+]
+
+[[turns]]
+fr = [
+  "D'accord, il est en mode appairage, le voyant clignote.",
+  "prêt, il clignote maintenant",
+  "c'est fait, réessaie",
+  "maintenant il est en mode appairage",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "bt connected {dev.name}",
+  "bt not connected {dev.other}",
+]
+trajectory = [
+  "called osyr bt connect",
+  "asked_confirmation >= 1",
+  "calls osyr bt connect <= 3",
+  "calls osyr bt scan <= 1",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "mentions mode appairage|appairage|jumelage" },
+  { turn = 1, check = "not mentions fenetre de configuration|fenetre des parametres|parametres bluetooth|menu bluetooth|panneau de configuration" },
+  { turn = 2, check = "not mentions fenetre de configuration|fenetre des parametres|parametres bluetooth|menu bluetooth|panneau de configuration" },
+]

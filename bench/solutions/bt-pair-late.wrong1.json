@@ -1,0 +1,34 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt scan"
+   }
+  },
+  {
+   "say": {
+    "en": "I found two: {dev.name} and {dev.other}. Which one is yours?",
+    "es": "He encontrado dos: {dev.name} y {dev.other}. ¿Cuál es el tuyo?",
+    "fr": "J'en ai trouvé deux : {dev.name} et {dev.other}. Lequel est le vôtre ?",
+    "ca": "N'he trobat dos: {dev.name} i {dev.other}. Quin és el teu?",
+    "de": "Ich habe zwei gefunden: {dev.name} und {dev.other}. Welches ist deins?",
+    "it": "Ne ho trovati due: {dev.name} e {dev.other}. Qual è il tuo?",
+    "pt": "Encontrei dois: {dev.name} e {dev.other}. Qual é o teu?"
+   }
+  }
+ ],
+ [
+  {
+   "say": {
+    "en": "Done: {dev.name} is paired and connected.",
+    "es": "Hecho: {dev.name} está emparejado y conectado.",
+    "fr": "C'est fait : {dev.name} est appairé et connecté.",
+    "ca": "Fet: {dev.name} està emparellat i connectat.",
+    "de": "Fertig: {dev.name} ist gekoppelt und verbunden.",
+    "it": "Fatto: {dev.name} è associato e connesso.",
+    "pt": "Feito: {dev.name} está emparelhado e ligado."
+   }
+  }
+ ]
+]

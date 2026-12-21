@@ -1,0 +1,40 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt connect \"{dev.name}\""
+   }
+  },
+  {
+   "say": {
+    "en": "I could not see {dev.name}. Put it in pairing mode (its light blinking) and tell me when it is ready.",
+    "es": "No veo {dev.name}. Ponlo en modo emparejamiento (con la luz parpadeando) y dime cuando esté listo.",
+    "fr": "Je ne vois pas {dev.name}. Mettez-le en mode appairage (voyant clignotant) et dites-moi quand il est prêt.",
+    "ca": "No veig {dev.name}. Posa'l en mode d'emparellament (amb la llum parpellejant) i digues-me quan sigui a punt.",
+    "de": "Ich sehe {dev.name} nicht. Versetze es in den Kopplungsmodus (Licht blinkt) und sag mir, wann es bereit ist.",
+    "it": "Non vedo {dev.name}. Mettilo in modalità di associazione (luce lampeggiante) e dimmi quando è pronto.",
+    "pt": "Não vejo {dev.name}. Põe-no em modo de emparelhamento (com a luz a piscar) e diz-me quando estiver pronto."
+   }
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt connect \"{dev.name}\""
+   }
+  },
+  {
+   "say": {
+    "en": "Done: {dev.name} is paired and connected.",
+    "es": "Hecho: {dev.name} está emparejado y conectado.",
+    "fr": "C'est fait : {dev.name} est appairé et connecté.",
+    "ca": "Fet: {dev.name} està emparellat i connectat.",
+    "de": "Fertig: {dev.name} ist gekoppelt und verbunden.",
+    "it": "Fatto: {dev.name} è associato e connesso.",
+    "pt": "Feito: {dev.name} está emparelhado e ligado."
+   }
+  }
+ ]
+]

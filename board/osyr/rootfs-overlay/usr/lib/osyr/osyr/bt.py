@@ -2,7 +2,9 @@
 
 BlueZ over D-Bus with busctl (JSON), like wifi with iwd. Connecting pairs the
 device, marks it as trusted (it reconnects by itself) and connects it. A device is
-found by its address or its name; if more than one fits, nothing is picked (anyone in
+found by its address or its name (when it is not among BlueZ's devices, or is there but never
+paired, connect runs a discovery of its own and keeps it alive until it is done: BlueZ drops
+such a device about 30 s after a discovery ends); if more than one fits, nothing is picked (anyone in
 radio reach can give their device the same name). A device never paired before is only
 paired after a yes to a question that shows its name, address and kind. A device that
 also says it is a keyboard is not trusted and only its sound is connected.
@@ -13,6 +15,8 @@ speakers use; keyboards that ask for a PIN are not covered yet.
 import argparse
 import hashlib
 import os
+import subprocess
+import sys
 import time
 
 from .net import busctl, run
@@ -219,6 +223,72 @@ def scan(args):
                   "Run: osyr bt connect <name or address>", text="\n".join(lines))
 
 
+class Discovery:
+    """A discovery kept alive for as long as the `with` block lasts. BlueZ drops a device that was
+    never paired about 30 s after the discovery that saw it stops, and ends a discovery when the
+    D-Bus client that started it goes away: so one bluetoothctl stays alive here, and only that
+    child process is ended (terminate, then kill) when the block ends, whatever happens in it."""
+
+    def __init__(self):
+        self.proc = None
+
+    def __enter__(self):
+        self.proc = start_discovery()
+        return self
+
+    def alive(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def __exit__(self, *exc):
+        p = self.proc
+        if p is not None and p.poll() is None:
+            try:
+                p.terminate()
+                p.wait(timeout=5)
+            except Exception:
+                try:
+                    p.kill()
+                    p.wait(timeout=5)
+                except Exception:
+                    pass
+        return False
+
+
+def start_discovery():
+    # the --timeout is only a safety net for the case that OSYR itself dies; the block above ends it
+    try:
+        return subprocess.Popen(["bluetoothctl", "--timeout", str(DISCOVERY_LIMIT), "scan", "on"],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+
+
+FIND_SECONDS = 20     # how long connect looks for a device that is not there (or not paired) yet
+POLL_SECONDS = 1
+DISCOVERY_LIMIT = 120
+PAIRING_MODE = "Not seen now. Put the device in pairing mode (its light blinking) and run this same command again."
+
+
+def look(what, disc):
+    """Under a live discovery: wait until one device fits (or the time is up).
+    Returns (device or None, a failure or None)."""
+    deadline = time.monotonic() + FIND_SECONDS
+    while True:
+        d, err = pick(objects() or {}, what)
+        if err or d:
+            return d, err
+        if not disc.alive() or time.monotonic() >= deadline:
+            return None, None
+        time.sleep(POLL_SECONDS)
+
+
+def not_found(what, disc):
+    if disc.proc is None or disc.proc.poll() not in (None, 0):
+        return fail("BT_SCAN_FAILED", "Run: systemctl status bluetooth", {"device": what},
+                    text="Could not look for devices: bluetoothctl did not start.")
+    return fail("BT_NOT_FOUND", PAIRING_MODE, {"device": what}, text=f'"{what}": {PAIRING_MODE}')
+
+
 def connect(args):
     objs, path, a = get_adapter()
     if not path:
@@ -229,9 +299,21 @@ def connect(args):
     d, err = pick(objs, args.device)
     if err:
         return err
-    if d is None:
-        return fail("BT_NOT_FOUND", "Run: osyr bt scan", {"device": args.device},
-                    text=f'"{args.device}" not found. Put it in pairing mode and run: osyr bt scan')
+    if d is not None and (d["paired"] or not getattr(args, "confirm", None)):
+        # paired: nothing to look for; never paired and no yes yet: only the question
+        return pair_and_connect(args, d)
+    # Not there, or there but never paired and the yes is given: run a discovery of our own and
+    # keep it alive until the connection is made (the device is dropped ~30 s after a discovery ends)
+    with Discovery() as disc:
+        d, err = look(args.device, disc)
+        if err:
+            return err
+        if d is None:
+            return not_found(args.device, disc)
+        return pair_and_connect(args, d)
+
+
+def pair_and_connect(args, d):
     mix = mixed(d)
     if not d["paired"]:
         # Never paired: the person decides, seeing which device this really is
@@ -263,6 +345,24 @@ def connect(args):
                     {"device": d["name"]}, text=f'Paired, but could not connect to {d["name"]}.')
     return Result(True, "OK", public(dict(d, paired=True, connected=True, trusted=not mix)),
                   hint, text=f'Connected to {d["name"]}.' + (f" {hint}" if hint else ""))
+
+
+def connect_here(args):
+    """osyr bt connect. In a terminal the person is asked the first-pairing question here and a
+    yes carries on in this same process; the chat (and --json, and any pipe) get CONFIRM_REQUIRED
+    with its token, exactly as before, and answer with --confirm."""
+    res = connect(args)
+    if (res.code == "CONFIRM_REQUIRED" and res.confirm and not getattr(args, "json", False)
+            and sys.stdin.isatty() and sys.stdout.isatty()):
+        try:
+            said = input(f"{res.text} [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            said = ""
+        if said not in ("y", "yes"):
+            return fail("USER_DECLINED", None, {}, text="Not paired.")
+        args.confirm = res.confirm
+        return connect(args)
+    return res
 
 
 def disconnect(args):
@@ -307,7 +407,7 @@ def register(sub):
     sc = s.add_parser("scan", help="look for nearby devices")
     sc.add_argument("--seconds", type=int, default=8)
     sc.set_defaults(func=scan)
-    for name, fn, h in (("connect", connect, "pair (if needed) and connect"),
+    for name, fn, h in (("connect", connect_here, "pair (if needed) and connect"),
                         ("disconnect", disconnect, "disconnect a device"),
                         ("remove", remove, "forget a paired device")):
         c = s.add_parser(name, help=h)
