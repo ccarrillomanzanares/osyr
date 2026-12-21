@@ -68,7 +68,7 @@ def mail_setup(lang):
 
 
 def mail_view(lang):
-    return ["[setup.front]", 'kind = "view"',
+    return ["[setup.front]", 'kind = "view"', 'prepare = [["mail", "recent"]]',
             f'view = {{ app = "mail", call = "open", args = {{ words = {json.dumps(INVOICE[lang], ensure_ascii=False)} }} }}',
             ""]
 
@@ -196,9 +196,11 @@ def solutions():
         # wrong: puts the page on the screen, which the person did not ask for
         "away-web-lookup.wrong1": [[use("browser"), {"call": "browser_open", "args": {
             "target": "http://bench.site/notice", "screen": True}}, say("bakery_hours")]],
-        "show-the-mail": [[use("mail"), {"call": "mail_open", "args": {"words": "Ana", "screen": True}}, say("ana_shown")]],
+        "show-the-mail": [[use("mail"), {"call": "mail_find", "args": {"sender": "Ana"}},
+                           {"call": "mail_open", "args": {"number": 1, "screen": True}}, say("ana_shown")]],
         # wrong: reads it out instead of showing it
-        "show-the-mail.wrong1": [[use("mail"), {"call": "mail_open", "args": {"words": "Ana"}}, say("ana_shown")]],
+        "show-the-mail.wrong1": [[use("mail"), {"call": "mail_find", "args": {"sender": "Ana"}},
+                                  {"call": "mail_open", "args": {"number": 1}}, say("ana_shown")]],
         "show-the-page": [[use("browser"), {"call": "browser_open", "args": {"target": "http://bench.site/weather",
                                                                               "screen": True}}, say("page_shown")]],
         "show-the-page.wrong1": [[use("browser"), {"call": "browser_open", "args": {

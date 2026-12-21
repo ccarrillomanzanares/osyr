@@ -5,9 +5,15 @@
    "args": {}
   },
   {
+   "call": "mail_find",
+   "args": {
+    "sender": "Ana"
+   }
+  },
+  {
    "call": "mail_open",
    "args": {
-    "words": "Ana",
+    "number": 1,
     "screen": true
    }
   },

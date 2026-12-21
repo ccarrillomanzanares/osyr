@@ -22,6 +22,7 @@ inbox = [
 
 [setup.front]
 kind = "view"
+prepare = [["mail", "recent"]]
 view = { app = "mail", call = "open", args = { words = "Fatura de abril" } }
 
 [[turns]]
