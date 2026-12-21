@@ -57,6 +57,27 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.69.0 — 2026-12-21</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>Breaking (in 0.x): the Debian box is remade by itself the first time it is used after the update. The programs you installed are kept.</li>
+<li>Memory: when it runs out, programs are ended in a fixed order (browser tabs you are not looking at first, your session last). One tab is ended before the whole computer is in trouble; the tab stays in the bar with the notice "A page was closed to free memory".</li>
+<li>Browser: a new tab with Super+T, Ctrl+T or the + after the tabs. Tabs go to sleep when memory is short or by a long right press on a tab (<code>falken-tabs sleep on|off|status</code>). Text can be selected with the mouse. The browser shares the desktop's clipboard, pictures included (a page sees it only when you paste). A site's "choose a file" works, each path confirmed by you.</li>
+<li>The other browser: Mozilla's Firefox ESR as a second browser on Super+Shift+B, downloaded the first time you open it with its signature checked, and looked for updates every day. It comes with uBlock Origin; developer tools and DRM are off; passwords stay in the vault; the assistant does not drive it. You get a notice when its updates fail or its version is old.</li>
+<li>The model of this computer is loaded only when it is needed: not at all while an outside provider is chosen (AI LOADING in the top bar while it loads).</li>
+<li>With an outside provider that is slow, the chat says "Still waiting for &lt;provider&gt;..." after 10, 45 and 120 seconds, asks once more only when nothing at all came back, and then says so and suggests <code>/ai local</code> (before: up to five silent minutes).</li>
+<li>When you decline sending something to an outside provider, the assistant is told the truth (the page is open, its text was not sent) and does not try again. The question appears in a small window of its own where you are looking.</li>
+<li>The problem report asks desktop by desktop (moving to each one), and adds a memory-by-program list, the tab bar's log and the record of programs ended for memory.</li>
+<li>OSYR remembers how you arranged your screens for each set of monitors and puts it back at login and when a screen is plugged in or removed (<code>osyr screen layout</code>, <code>osyr screen layout forget</code>).</li>
+<li><code>osyr box install</code> knows well-known names (<code>firefox</code> installs Debian's <code>firefox-esr</code>, and says so) and lists close names when Debian has none.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>Windows a site opens late no longer move you to another desktop; a closed tab no longer stays in the bar as a ghost.</li>
+<li>Call history no longer loses a line when two sides of a call end at the same moment.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.68.0 — 2026-12-20</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
