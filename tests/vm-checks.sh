@@ -4441,7 +4441,10 @@ obb() { python3 -I $OBB/obb.py "$@"; }
 since() { tail -n +"$(( $2 + 1 ))" "$1" 2>/dev/null; }
 lines() { wc -l < "$1" 2>/dev/null || echo 0; }
 # the tools as the person (or the assistant) runs them; the answer's last line, retried while PAGE_NOT_READY (60 s)
-br() { bend=$(( $(date +%s) + 60 )); while :; do bout=$(timeout 120 osyr browser "$@" --json 2>&1 | tail -1)
+# (into a file, never a pipe: a program the command started that keeps its output open cannot hold the test; and
+# each call named in the log first, so that a stall shows where)
+br() { echo "INFO obb-step browser $* $(date +%T)" >&2; bend=$(( $(date +%s) + 60 )); while :; do
+    timeout -k 5 120 osyr browser "$@" --json > $OBB/br.out 2>&1 < /dev/null; bout=$(tail -n 1 $OBB/br.out)
     [ "$(echo "$bout" | jcode 2>/dev/null)" = PAGE_NOT_READY ] && [ "$(date +%s)" -lt $bend ] || break; sleep 2; done
     echo "$bout"; }
 # a read until its text has the words (60 s); the last read in $OBB/read.json
@@ -4451,10 +4454,10 @@ brshort() { tail -c 300 $OBB/read.json | tr '\n' ' '; }
 fxfocus() { swaymsg '[app_id="^osyr-other-browser$"] focus' >/dev/null 2>&1; sleep 2; }
 cogfocus() { swaymsg '[app_id="^falken-browser\.t[0-9]+$"] focus' >/dev/null 2>&1; sleep 2; }
 # the person's own command, in a terminal (script gives it one); it refuses with --json or with no terminal
-setting() { if command -v script >/dev/null; then script -qec "osyr browser engine firefox $1" /dev/null > $OBB/engine-$1.txt 2>&1
+setting() { if command -v script >/dev/null; then timeout -k 5 60 script -qec "osyr browser engine firefox $1" /dev/null > $OBB/engine-$1.txt 2>&1 < /dev/null
     else echo "INFO obb-no-script: the setting's file written by hand"; mkdir -p "$(dirname "$ECONF")"; chmod 700 "$(dirname "$ECONF")"
         printf 'browser.engine.firefox = %s\n' "$1" > "$ECONF"; chmod 600 "$ECONF"; fi; }
-engine_show() { osyr browser engine --json 2>&1 | tail -1; }
+engine_show() { timeout -k 5 60 osyr browser engine --json > $OBB/eng.out 2>&1 < /dev/null; tail -n 1 $OBB/eng.out; }
 ffstop() { osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
     for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -- '-contentproc' || kill "$p" 2>/dev/null; done
     i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
@@ -4501,7 +4504,7 @@ WWW=$!
 # image's policy) and starts the host; the link refuses it (setting_off); the tools work on cog as before.
 rm -f "$ECONF"
 # what `osyr app list` says of it: installed, not running (the state is the truth, not a guess)
-applist() { osyr app list --json 2>/dev/null | python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-other-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")'; }
+applist() { timeout -k 5 60 osyr app list --json > $OBB/apps.out 2>/dev/null < /dev/null; python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-other-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")' < $OBB/apps.out; }
 r=$(applist); echo "INFO obb-app-list-before $r"
 [ "$r" = "installed False Firefox" ] && pass obb-app-list-installed-not-running || fail obb-app-list-installed-not-running "$r"
 L0=$(lines $LINKLOG); H0=$(lines $HOSTLOG); F0=$(lines $FFLOG); T0=$(date +%s)
@@ -4550,9 +4553,9 @@ brwait OBB-COG-PAGE && pass obb-off-firefox-in-front-tools-on-cog || fail obb-of
 r=$(engine_show); echo "INFO obb-engine-show-off $r"
 echo "$r" | wj '(d["code"], d["data"]["firefox"], d["data"]["other_browser"])' | grep -qx "('OK', False, 'installed and running')" \
     && pass obb-engine-show-off || fail obb-engine-show-off "$r"
-r=$(osyr browser engine firefox on --json 2>&1 | tail -1)
+timeout -k 5 60 osyr browser engine firefox on --json > $OBB/e1.out 2>&1 < /dev/null; r=$(tail -n 1 $OBB/e1.out)
 [ "$(echo "$r" | jcode)" = USER_ONLY ] && pass obb-engine-json-refused || fail obb-engine-json-refused "$r"
-r=$(osyr browser engine firefox on < /dev/null 2>&1 | cat)
+timeout -k 5 60 osyr browser engine firefox on > $OBB/e2.out 2>&1 < /dev/null; r=$(cat $OBB/e2.out)
 [ "$(engine_show | wj 'd["data"]["firefox"]')" = False ] && pass obb-engine-no-terminal-refused || fail obb-engine-no-terminal-refused "$r"
 echo "INFO obb-engine-no-terminal $(echo "$r" | tail -c 200)"
 L1=$(lines $LINKLOG); H1=$(lines $HOSTLOG)
@@ -4670,7 +4673,7 @@ OBBEOF
 S install -d -m 0755 -o root -g root /run/obb-policy && S install -m 0644 -o root -g root $OBB/nopref.json /run/obb-policy/policies.json \
     && S mount --bind /run/obb-policy/policies.json /etc/firefox/policies/policies.json \
     && ! grep -q xpinstall /etc/firefox/policies/policies.json && echo "INFO obb-variant policy without the preference in place"
-r=$(osyr app run Firefox --json 2>&1 | tail -1); echo "INFO obb-app-run-firefox $r"
+timeout -k 5 300 osyr app run Firefox --json > $OBB/run.out 2>&1 < /dev/null; r=$(tail -n 1 $OBB/run.out); echo "INFO obb-app-run-firefox $r"
 i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"'; do sleep 3; i=$((i + 1)); done
 swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"' && pass obb-app-run-firefox-opens-it || fail obb-app-run-firefox-opens-it "$r"
 sleep 30
