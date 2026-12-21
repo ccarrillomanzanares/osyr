@@ -814,6 +814,11 @@ in `osyr app list`, or ask the assistant "open the other browser".
   downloads (into `~/Downloads`). The assistant does not read it, fill it or press anything in it: it can only open
   it for you, empty; you type the address. Its windows show its maker's name: that is the program as its maker
   publishes it, unchanged.
+- **Letting the assistant use it (off unless you turn it on).** In a terminal (Super+Return) run
+  `osyr browser engine firefox on`. Then the assistant can read and act on the pages of the Firefox window you
+  looked at last, from its next action; the password vault does not fill there yet. Only you can turn this on: the
+  assistant refuses, and tells you the command. `osyr browser engine` shows which browsers it may use and whether
+  Firefox is installed and running; `osyr browser engine firefox off` turns it off again.
 - **Passwords are not kept in it** (its own password store is off, so the vault stays the one place for them):
   type yours, or copy it for a moment with `osyr passwords copy`. The vault's Super+P fills the Falken browser
   only. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
