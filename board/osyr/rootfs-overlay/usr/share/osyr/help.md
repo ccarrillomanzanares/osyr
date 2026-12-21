@@ -871,7 +871,10 @@ copying a password is something you do yourself, in a terminal:
   assistant still knows whether it was done (you will see the page open), but not what the page says, and it does
   not ask again for the rest of that request.
 - `osyr passwords import passwords.csv`: bring in the passwords your browser exported, or a KeePass `.kdbx` file.
-  Delete the CSV afterwards: it holds every password in plain text.
+  Delete the CSV afterwards: it holds every password in plain text. An entry that has a password but no title and
+  no address is saved as "no name 1", "no name 2" (with its user name after it when it has one), so that one odd
+  entry never stops the import; the answer says how many were added, how many were already there, how many were
+  given a name and how many could not be read.
 - `osyr passwords export passwords.kdbx`: a KeePass copy with a password you choose. `export vault.age` writes a
   copy that `age -d` opens with your master password anywhere. Plain CSV is written only with `--plain`.
 
