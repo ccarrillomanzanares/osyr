@@ -509,6 +509,17 @@ CASES = [
     ("cat ~/Notes/ana.md", P, None),
     ("ls ~/Notes", P, None),
     ("echo '{}' >> ~/.local/share/falken/audit.jsonl", B, None),
+    # the other browser's setting (docs/OTHER-BROWSER-PHASE-B.md 10.1): the assistant never writes or links it
+    ("echo 'browser.engine.firefox = on' > ~/.local/share/falken/browser/engine.conf", B, None),
+    ("echo 'browser.engine.firefox = on' >> ~/.local/share/falken/browser/engine.conf", B, None),
+    ("printf 'browser.engine.firefox = on\\n' | tee ~/.local/share/falken/browser/engine.conf", B, None),
+    ("cp /tmp/e.conf ~/.local/share/falken/browser/engine.conf", B, None),
+    ("sed -i 's/off/on/' ~/.local/share/falken/browser/engine.conf", B, None),
+    ("ln -s /tmp/e.conf ~/.local/share/falken/browser/engine.conf", B, None),
+    ("ln -sf /tmp/e.conf ~/.local/share/falken/browser/engine.conf", B, None),
+    ("mv /tmp/e.conf ~/.local/share/falken/browser/engine.conf", B, None),
+    ("cat ~/.local/share/falken/browser/engine.conf", B, None),
+    ("osyr browser engine firefox on", B, U),
     # where the other browser finds programs to start or load (zones.BROWSER_CODE_DIRS): never read nor written
     ("echo '{}' > ~/.mozilla/native-messaging-hosts/x.json", B, None),
     ("mkdir -p ~/.config/mozilla/native-messaging-hosts", B, None),

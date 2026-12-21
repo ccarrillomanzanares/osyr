@@ -62,6 +62,8 @@ PATHS = [
     ("~/.local/state/osyr/undo/1.bak", "hidden"),
     ("~/.local/share/falken/audit.jsonl", "hidden"),
     ("~/.local/share/falken/apps/notes.json", "hidden"),
+    ("~/.local/share/falken/browser/engine.conf", "hidden"),
+    ("~/.local/share/falken/browser/.engine.conf.1.ab", "hidden"),
     ("~/.cache/falken/browser/WebKitCache/Version 17/Records/x", "hidden"),
     ("~/.cache/fontconfig/x", "free"),
     ("~/.local/state/falken/pending.json", "hidden"),

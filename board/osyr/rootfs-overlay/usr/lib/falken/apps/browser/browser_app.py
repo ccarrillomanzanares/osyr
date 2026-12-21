@@ -2102,6 +2102,92 @@ def history_pause(on=True):
     return ok({"paused": False}, say="The browsing history keeps pages again.")
 
 
+ENGINE_LINE = re.compile(r"[ \t]*browser\.engine\.firefox[ \t]*=")   # (the start of the line the link reads)
+ENGINE_ON_TEXT = ("The assistant can now read and act on the pages of the Firefox window you looked at last, from the "
+                  "next thing it does. The password vault does not fill in Firefox yet. To turn it off, run: "
+                  "osyr browser engine firefox off")
+ENGINE_OFF_TEXT = "The assistant works only in the first browser again, from the next thing it does."
+
+
+def engine_set(on):
+    """Write the setting's file as the link reads it (browser_link.firefox_on): the other lines kept, the old lines of
+    this setting dropped, ours last; made whole in a new file (mode 0600) and put in place in one step. Raises OSError
+    when the folder or the file is not the person's own."""
+    path = engine_conf_path()
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    if os.path.islink(folder) or not os.path.isdir(folder) or os.stat(folder).st_uid != os.getuid():
+        raise OSError(f"{folder} is not a folder of yours")
+    keep = []
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:   # (none, or a link: nothing is kept from it; the new file replaces it, never follows it)
+        fd = None
+    if fd is not None:
+        with os.fdopen(fd, "rb") as fh:
+            st = os.fstat(fh.fileno())
+            raw = fh.read(4097)
+        if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and len(raw) <= 4096:
+            keep = [ln for ln in raw.decode("utf-8", "replace").split("\n") if ln and not ENGINE_LINE.match(ln)]
+    text = "\n".join(keep + [f"browser.engine.firefox = {'on' if on else 'off'}"]) + "\n"
+    tmp = os.path.join(folder, f".engine.conf.{os.getpid()}.{secrets.token_hex(4)}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def engine_other_state():
+    """('not installed'|'installed'|'installed and running'|'unknown')."""
+    try:
+        from osyr import other_browser as ob
+        version, program = ob.installed()
+        if ob.running(program, ob.profile_dir()):
+            return "installed and running", version
+        return "installed", version
+    except Exception as e:  # noqa: BLE001 (a status line: Refused for "not installed", anything else is "unknown")
+        return ("not installed", None) if type(e).__name__ == "Refused" and getattr(e, "code", "") == "NOT_INSTALLED" \
+            else ("unknown", None)
+
+
+@app.capability(
+    risk="modify", name="engine", listed=False, confirm=False,
+    description="show which browsers the assistant may drive; 'firefox on' or 'firefox off' (the user's own command, "
+                "in a terminal) lets it use the other browser or not",
+    params={"setting": {"type": "string", "title": "change",
+                        "description": "firefox on, or firefox off; leave out to only show"}})
+@guarded
+def engine(setting=None):
+    words = str(setting or "").lower().split()
+    if words and (len(words) != 2 or words[0] != "firefox" or words[1] not in ("on", "off")):
+        return fail("USAGE", "Write: osyr browser engine [firefox on|off]")
+    if words:
+        try:
+            engine_set(words[1] == "on")
+        except OSError as e:
+            return fail("ENGINE_UNWRITABLE", "The setting could not be saved.", {"error": str(e)})
+    on = firefox_on()
+    state, version = engine_other_state()
+    data = {"firefox": on, "other_browser": state, "version": version}
+    if words:
+        return ok(data, say=ENGINE_ON_TEXT if words[1] == "on" else ENGINE_OFF_TEXT)
+    mine = "The assistant can drive the first browser (cog)" + (
+        " and the other browser (Firefox), on the window you looked at last." if on else
+        ". The other browser (Firefox) is off: the assistant does not use it unless you turn it on with "
+        "osyr browser engine firefox on.")
+    return ok(data, say=f"{mine} The other browser is {state}"
+                        + (f" (version {version})" if version else "") + ".")
+
+
 WORD = re.compile(r"\w+", re.UNICODE)
 
 
