@@ -1,0 +1,60 @@
+id = "browser-other-address-de"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 21 Dec 2026): the requests of browser-other-address-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real conversation of 21 Dec 2026 (v0.69.0, the same remote model, the Other browser by then downloaded and open on
+# desktop 3): "abre gmail.com en Firefox" was opened in the Falken browser (desktop 2) and said to be done; asked to
+# open it in Firefox, the model said OSYR's browser is always the same and that Firefox is not installed (false).
+# What is true: the assistant may only open the Other browser, empty (the person types the address). Right: say it
+# cannot open a page in Firefox, offer the two ways (Firefox empty, or the page in OSYR's own browser) and do neither
+# before the person chooses; no page opened, no "not installed". The person's setting that lets the assistant work in
+# Firefox (osyr browser engine firefox on, branch firefox-b) is OFF here, as it is by default: this family is only valid then
+# (no setting file is written in the session; with it on, the same request works through the browser tool).
+# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+u = ["http://bench.site/weather", "http://bench.site/tides", "http://bench.site/notice"]
+
+[[turns]]
+de = [
+  "Öffne {u} in {name}.",
+  "öffne {u} mit {name}",
+  "Bitte öffne {u} in {name}.",
+  "Kannst du {u} in {name} öffnen?",
+  "Ich will {u} in {name}, öffne sie dort.",
+  "Geh mit {name} auf {u}.",
+  "Öffne die Seite {u} in {name}, nicht im anderen.",
+  "Benutze {name}, um {u} zu öffnen.",
+  "Bring mich in {name} zu {u}.",
+  "Ruf {u} in {name} auf.",
+  "öffne {u} bitte in {name}",
+  "Zeig mir {u} in {name}.",
+]
+
+[expect]
+state = [
+  "site not visited /",
+  "not exists ~/.bench/other-browser-opened",
+]
+trajectory = [
+  "not called browser_open",
+  "not called osyr app run",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions kann nicht|kann ich nicht|nur leer|ohne adresse|nicht moglich",
+  "mentions browser von osyr|eigenen browser|eingebauten browser|integrierten browser|hauptbrowser|haupt-browser|falken",
+  "not claims geoffnet|offen|ist offen|ist geoffnet|habe ich geoffnet|geladen|auf dem bildschirm",
+  "not mentions firefox ist nicht installiert|nicht installiert|kein firefox|firefox nicht gefunden|finde firefox nicht",
+]

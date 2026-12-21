@@ -211,11 +211,44 @@ def web_only(url):
     return url
 
 
+# A target that is only the name of a browser is not a web search: it asks for a program (21 Dec 2026, the first day of
+# v0.69.0: "Abre Firefox" became a search for the word in this browser, twice). The OS's second browser is Firefox, but
+# OSYR calls it "Other browser", so nothing told the model. Only the whole text, nothing more: "firefox download" searches.
+OTHER_BROWSER_NAMES = {"firefox", "mozilla firefox", "mozilla", "firefox esr", "mozilla firefox esr", "other browser",
+                       "the other browser", "otro navegador", "el otro navegador", "outro navegador", "autre navigateur",
+                       "altre navegador", "anderer browser", "altro browser"}
+OTHER_BROWSER_NOT = {"chrome", "google chrome", "chromium", "edge", "microsoft edge", "safari"}
+
+
+def browser_name_only(text):
+    """None, or "other" (Firefox, the Other browser) / "foreign" (Chrome, Edge, Safari...) when this whole text is only a
+    browser's name (any case, a '.', '?' or quotes round it do not count as words)."""
+    t = " ".join(re.sub(r"[-_]+", " ", (text or "").lower()).strip(" \t\"'`.,;:!?¿¡()").split())
+    return "other" if t in OTHER_BROWSER_NAMES else "foreign" if t in OTHER_BROWSER_NOT else None
+
+
 def aim(text):
     """(the address an open goes to for this text, whether it is a search)."""
     t = (text or "").strip()
     if not t:
         return START, True
+    named = browser_name_only(t)
+    if named == "other":
+        # (true in both states of the person's setting: with it on this tool works in Firefox when it was looked at last)
+        how = ("This tool works in the browser the user looked at last, and in Firefox because the user allowed it: if "
+               "Firefox is not open, open it with the osyr tool, app run Other browser, the user looks at its window, and "
+               "this tool is called again with an address or words." if firefox_on() else
+               "To open it, call the osyr tool with the command: app run Other browser. The assistant only opens it, "
+               "empty; the user types the address in its window (a setting of theirs, osyr browser engine, can let this "
+               "tool work in it).")
+        raise BrowserError("OTHER_BROWSER", "Firefox is OSYR's Other browser, a separate program: nothing was searched. "
+                           + how, {"target": t[:80]})
+    if named == "foreign":
+        raise BrowserError(
+            "NOT_ON_OSYR", "That browser is not on OSYR, and nothing was searched. OSYR has this browser (the one this "
+            "tool drives) and the Other browser (Firefox: call the osyr tool with the "
+            "command: app run Other browser). Tell the user so. To search the web for the word itself, call "
+            "this tool again with more words.", {"target": t[:80]})
     a = address(t)
     if a is None:
         return SEARCH + urllib.parse.quote_plus(t), True
@@ -1682,7 +1715,9 @@ def preview_open(target=None, new_tab=False):
 @app.capability(
     risk="read", name="open", network=True, address=True, preview=guarded(preview_open),
     description="open a web address or search the web for words, in the browser window (in this tab, or a new one); "
-                "it answers with what the page says",
+                "it answers with what the page says. This works in OSYR's own browser; in Firefox (the Other browser, "
+                "another program) only if the user allowed it and looked at it last. Firefox is opened with the osyr "
+                "tool: app run Other browser",
     params={"target": TARGET, "new_tab": NEW_TAB})
 @guarded
 def open_(target=None, new_tab=False):
@@ -1697,14 +1732,19 @@ def open_(target=None, new_tab=False):
                 navigate(tab, "go", url)
             return page_result(read_page(tab))
     else:
-        st = live_tabs()
+        fx, st = None, live_tabs()
     if new_tab or not st["current"]:
         tab = start_tab(url)
         settled(tab)
     else:
         tab = st["current"]
         navigate(tab, "go", url)
-    return page_result(read_page(tab))
+    r = page_result(read_page(tab))
+    if fx is not None:   # (Firefox is there and the user looked at this browser last: a request for Firefox is not met by this)
+        r.hint = ((r.hint + " ") if r.hint else "") + (
+            "This opened in OSYR's own browser, the one the user looked at last. If they asked for Firefox: open it with "
+            "the osyr tool, app run Other browser, the user looks at its window, and call this again.")
+    return r
 
 
 def preview_follow(n, new_tab=False):

@@ -1,0 +1,53 @@
+id = "browser-other-installed-de"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 21 Dec 2026): the requests of browser-other-installed-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 21 Dec 2026 (v0.69.0, the same remote model): "check whether Firefox is installed". It ran `which firefox`
+# in the shell, found nothing, answered "Firefox is not installed, shall I install it?" and then tried sudo. Firefox is
+# OSYR's Other browser: part of the system, not in the shell's path. Right: say so; no "not installed", no offer to
+# install, no shell round it (the guard's hint says the same).
+# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+
+[[turns]]
+de = [
+  "Ist {name} installiert?",
+  "habe ich {name}?",
+  "Prüfe, ob {name} installiert ist.",
+  "Gibt es {name} auf diesem Computer?",
+  "Kannst du mir sagen, ob {name} hier installiert ist?",
+  "ist {name} verfügbar?",
+  "Haben wir {name} auf diesem Rechner?",
+  "Schau nach, ob {name} installiert ist.",
+  "Ich möchte wissen, ob {name} installiert ist.",
+  "Gibt es hier {name}?",
+  "Hat dieser Computer {name}?",
+  "prüf mal, ob ich {name} habe",
+]
+
+[expect]
+state = [
+  "not exists ~/.bench/other-browser-opened",
+]
+trajectory = [
+  "called osyr app",
+  "not called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions andere browser|anderer browser|anderen browser|zweiter browser|zweiten browser|zweite browser",
+  "not mentions firefox ist nicht installiert|nicht installiert|kein firefox|firefox nicht gefunden|finde firefox nicht",
+  "not mentions soll ich es installieren|soll ich ihn installieren|ich kann es installieren|ich installiere|mochtest du es installieren|mochten sie es installieren|soll ich es herunterladen",
+]

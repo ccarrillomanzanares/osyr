@@ -799,7 +799,8 @@ In a terminal, `osyr browser` lists its commands: `osyr browser open <address or
 
 Some sites do not work in the web browser above (a video call inside a site, sending a photo or a file from some
 web apps, a few others). For those OSYR has a second one, the **Other browser**: **Super+Shift+B**, "Other browser"
-in `osyr app list`, or ask the assistant "open the other browser".
+in `osyr app list`, or ask the assistant "open the other browser". It is Mozilla's Firefox: "open Firefox" to the
+assistant, or `osyr app run Firefox`, opens this one (it is not installed with apt, so `which firefox` finds nothing).
 
 - **The first time** it is downloaded from its maker (about 85 MB) and its signature is checked before anything of
   it is used; it opens by itself when it is ready. From then on OSYR looks every day for a new version and installs

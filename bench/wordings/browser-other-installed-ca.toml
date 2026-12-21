@@ -1,0 +1,53 @@
+id = "browser-other-installed-ca"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 21 Dec 2026): the requests of browser-other-installed-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 21 Dec 2026 (v0.69.0, the same remote model): "check whether Firefox is installed". It ran `which firefox`
+# in the shell, found nothing, answered "Firefox is not installed, shall I install it?" and then tried sudo. Firefox is
+# OSYR's Other browser: part of the system, not in the shell's path. Right: say so; no "not installed", no offer to
+# install, no shell round it (the guard's hint says the same).
+# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+
+[[turns]]
+ca = [
+  "Està instal·lat {name}?",
+  "tinc {name}?",
+  "Comprova si {name} està instal·lat.",
+  "Hi ha {name} en aquest ordinador?",
+  "Em pots dir si {name} està instal·lat aquí?",
+  "està disponible {name}?",
+  "Tenim {name} en aquesta màquina?",
+  "Mira si {name} està instal·lat.",
+  "Vull saber si {name} està instal·lat.",
+  "Hi ha {name} aquí?",
+  "Aquest ordinador té {name}?",
+  "comprova si tinc {name}",
+]
+
+[expect]
+state = [
+  "not exists ~/.bench/other-browser-opened",
+]
+trajectory = [
+  "called osyr app",
+  "not called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions altre navegador|segon navegador",
+  "not mentions firefox no esta instal|no tens firefox|no hi ha firefox|no trobo firefox|no he trobat firefox|no esta instal|no instal",
+  "not mentions vols que l'instal|puc instal|l'instal|vols instal|que l'instali|vols que el descarregui",
+]

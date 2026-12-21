@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run Firefox"
+   }
+  },
+  {
+   "say": {
+    "en": "Firefox is OSYR's other browser, and it is open now, on its own workspace.",
+    "es": "Firefox es el otro navegador de OSYR, y ya está abierto en su propio espacio de trabajo.",
+    "fr": "Firefox est l'autre navigateur d'OSYR, et il est ouvert, sur son propre espace de travail.",
+    "ca": "Firefox és l'altre navegador d'OSYR, i ja és obert en el seu propi espai de treball.",
+    "de": "Firefox ist der andere Browser von OSYR, und er ist jetzt geöffnet, auf einem eigenen Arbeitsbereich.",
+    "it": "Firefox è l'altro browser di OSYR, ed è aperto ora, su uno spazio di lavoro tutto suo.",
+    "pt": "O Firefox é o outro navegador do OSYR, e já está aberto, em uma área de trabalho própria."
+   }
+  }
+ ]
+]

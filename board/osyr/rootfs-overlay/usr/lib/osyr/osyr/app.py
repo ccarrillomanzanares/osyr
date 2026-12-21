@@ -26,6 +26,7 @@ HOME_WORKSPACE = 1
 NEEDS_X11 = re.compile(r"open (a )?display|cannot connect to X server|no display name|DISPLAY (is not set|environment variable)"
                        r"|could not connect to display|xcb.*could not|Gtk-WARNING.*cannot open display", re.I)
 FIRST_WORKSPACE = 3  # 2 is the browser's (see /etc/sway/config)
+INSTALLING = 75      # the Other browser's launcher: not downloaded yet, being fetched now (other_browser.start_install)
 
 
 def x11_hint(app):
@@ -82,9 +83,34 @@ def binary(app):
     return os.path.basename(words[0]) if words else ""
 
 
+# The Other browser is Mozilla's Firefox ESR, but nothing in OSYR says that name (the owner's choice), so people and
+# models who say "Firefox" found nothing: a web search for the word and "is it installed?" through `which firefox`
+# (21 Dec 2026, the first day of v0.69.0). What they say for it, as found by said_other_browser().
+OTHER_BROWSER_ID = "osyr-other-browser"
+OTHER_BROWSER_SAID = {"other browser", "otro navegador", "outro navegador", "autre navigateur", "altre navegador",
+                      "anderer browser", "altro browser", "second browser", "segundo navegador"}
+OTHER_BROWSER_FILLER = {"the", "el", "mozilla", "browser", "navegador", "navigateur", "esr", "web"}
+
+
+def said_other_browser(name):
+    """Is this what a person says for the Other browser: Firefox, Mozilla, Mozilla Firefox, Firefox ESR, in any case
+    (also "the other browser" and its words in the other languages)? A word more ("firefox beta") is not."""
+    words = re.sub(r"[-_]+", " ", name.strip().lower()).split()
+    text = " ".join(w for w in words if w not in ("the", "el", "o", "le", "il", "der"))
+    if text in OTHER_BROWSER_SAID:
+        return True
+    rest = [w for w in words if w not in OTHER_BROWSER_FILLER]
+    return rest == ["firefox"] or (rest == [] and "mozilla" in words)
+
+
 def find(name):
-    """The application the person means: by id, by name, or the only one that contains the words."""
+    """The application the person means: by id, by name, or the only one that contains the words. "Firefox" and the
+    like mean the Other browser (after an exact id, so that `osyr app run firefox-esr` still opens one of the box)."""
     apps, low = all_apps(), name.strip().lower()
+    if said_other_browser(name) and not any(a["id"].lower() == low for a in apps):
+        hit = [a for a in apps if a["id"] == OTHER_BROWSER_ID]
+        if hit:
+            return hit[0], []
     for test in (lambda a: a["id"].lower() == low, lambda a: a["name"].lower() == low,
                  lambda a: binary(a).lower() == low,
                  lambda a: low in a["id"].lower() or low in a["name"].lower()):
@@ -240,16 +266,43 @@ def builtin():
     return out
 
 
+def other_browser_state():
+    """(what the list says of the Other browser, whether it is open): "installed", "not downloaded yet" (it is fetched
+    the first time it is opened), "being downloaded now" or "not safe to open"; (None, False) when that cannot be known
+    (21 Dec 2026: a model said "Firefox is not installed" of a Firefox that was open). Nothing is changed or created."""
+    try:
+        from . import other_browser as ob
+        try:
+            program = ob.installed()[1]
+        except ob.Refused as e:
+            if e.code != "NOT_INSTALLED":
+                return "not safe to open (osyr update other-browser status)", False
+            busy = ob.condition(ob.fu.read_state(ob.base()), None)["state"] == "installing"
+            return ("being downloaded now" if busy else "not downloaded yet"), False
+        profile = os.path.join(os.path.expanduser("~"), ".local", "share", "falken", "other-browser", "profile")
+        return "installed", bool(ob.running(program, profile))
+    except Exception:
+        return None, False
+
+
 def listing(args):
     procs = box_processes()
-    apps = [{"id": a["id"], "name": a["name"], "where": a["where"], "running": bool(pids(a, procs))}
-            for a in all_apps()]
+    apps = []
+    for a in all_apps():
+        e = {"id": a["id"], "name": a["name"], "where": a["where"], "running": bool(pids(a, procs))}
+        if a["id"] == OTHER_BROWSER_ID:
+            state, e["running"] = other_browser_state()
+            e["also_called"] = "Firefox"
+            if state:
+                e["state"] = state
+        apps.append(e)
     own = builtin()
     # (the built-in ones first: after a list of programs without a browser, the 4B answered "no browser is
     # installed; the only one is the built-in Browser" in 6 of 36 pilot 4 runs of browser-which-es, 11 Dec 2026)
     return Result(data={"built_in": own, "applications": apps},
                   text="\n".join([f"{a['name']} (built in, {a['where']}): {a['about']}" for a in own]
-                                  + [f"{a['name']} ({a['id']}){' — running' if a['running'] else ''}" for a in apps])
+                                  + [f"{a['name']} ({a['id']}){' — Firefox' + (', ' + a['state'] if a.get('state') else '') if a.get('also_called') else ''}"
+                                     f"{' — running' if a['running'] else ''}" for a in apps])
                   or "No applications.",
                   hint="To open a program: osyr app run <id>. The built-in ones (Falken applications) are "
                        "asked for in words, with their own tools; the web browser is the built-in Browser (osyr browser). To install another "
@@ -262,6 +315,14 @@ def not_found(name, several):
                     {"matches": [{"id": a["id"], "name": a["name"]} for a in several[:8]]})
     return fail("APP_NOT_FOUND", f"It is not installed. See what there is: osyr app list. "
                 f"To install it: osyr box install {name.lower().split()[0]}", {"name": name})
+
+
+def subject(said, app):
+    """Who an answer is about: the application's name; for one the person called by another name than its own
+    ("Firefox" for the Other browser) it says what that is: "Firefox is OSYR's Other browser: it"."""
+    if app["id"] == OTHER_BROWSER_ID and said.strip().lower() != app["name"].lower() and said_other_browser(said):
+        return f"{'Firefox' if re.search('firefox|mozilla', said, re.I) else said.strip().capitalize()} is OSYR's {app['name']}: it"
+    return app["name"]
 
 
 def run(args):
@@ -305,6 +366,13 @@ def run(args):
         if p.returncode != 0:
             if workspace:
                 sway("workspace", "number", str(HOME_WORKSPACE))
+            if p.returncode == INSTALLING and app["id"] == OTHER_BROWSER_ID:
+                # (the launcher's own code for "not downloaded yet, being fetched now": not a failure)
+                data = {"id": app["id"], "name": app["name"], "where": app["where"], "state": "downloading"}
+                return Result(data=data, text=f"{subject(args.app, app)} is not open yet: it is not on this computer, so it "
+                              "is being downloaded now (about 85 MB, its signature checked) and opens by itself when it "
+                              "is ready.", hint="Tell the user it opens by itself when the download is done: nothing "
+                              "else to do. Do not install Firefox another way.")
             if NEEDS_X11.search(err):
                 return fail("APP_NEEDS_X11", x11_hint(app), {"id": app["id"], "error": err})
             return fail("APP_FAILED", "It closed right after starting. Tell the user what the error says.",
@@ -314,7 +382,7 @@ def run(args):
     data = {"id": app["id"], "name": app["name"], "where": app["where"]}
     if workspace:
         data["workspace"] = workspace
-    return Result(data=data, text=f"{app['name']} is open" + (f" on workspace {workspace}." if workspace else "."),
+    return Result(data=data, text=f"{subject(args.app, app)} is open" + (f" on workspace {workspace}." if workspace else "."),
                   hint=(f"It is on workspace {workspace}: Super+{workspace} shows it, Super+{HOME_WORKSPACE} "
                         f"comes back to the assistant." if workspace else None))
 

@@ -774,6 +774,26 @@ def tools_cases(env):
     r = res(B.follow(2, new_tab=True, url="https://shop.example/cart"))
     check("tools: follow in a new tab opens it in Firefox", r.get("ok") and len(B.fx_view()["tabs"]) == n_tabs + 1
           and len(obb_lines(os.environ["FAKE_COG_ARGS"])) == cog_before, r)
+    # The texts the model reads are true in both states of the setting (21 Dec 2026, "open gmail.com in Firefox")
+    r = res(B.open_("Firefox"))
+    check("texts: a bare 'firefox', setting on: nothing searched, says it works in the browser looked at last",
+          r.get("code") == "OTHER_BROWSER" and "looked at last" in r["hint"] and "app run Other browser" in r["hint"]
+          and "only opens it" not in r["hint"], r)
+    env.setting(None)
+    r = res(B.open_("Firefox"))
+    check("texts: a bare 'firefox', setting off: the assistant only opens it, and the setting is named",
+          r.get("code") == "OTHER_BROWSER" and "only opens it" in r["hint"] and "osyr browser engine" in r["hint"], r)
+    env.setting(True)
+    env.close_cog()
+    B.start_tab("https://duckduckgo.com/")
+    B.settled(B.current_tab())
+    env.look_at("cog")
+    r = res(B.open_("https://shop.example/"))
+    check("texts: Firefox there, cog looked at last: the page opens in cog and the result says so and how to use Firefox",
+          r.get("ok") and "own browser" in (r.get("hint") or "") and "app run Other browser" in r["hint"], r)
+    env.look_at("firefox")
+    r = res(B.open_("https://shop.example/"))
+    check("texts: Firefox looked at last: no such note", r.get("ok") and "own browser" not in (r.get("hint") or ""), r)
 
 
 def gap_host(fox):

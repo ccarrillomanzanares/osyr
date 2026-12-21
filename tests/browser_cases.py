@@ -270,6 +270,33 @@ def addresses(chat):
           and r.get("code") == "USER_DECLINED", (r, asked))
     r, asked, _ = run(chat, sess, "browser", "open", "file:///etc/shadow")
     check("a local file is refused before anything runs", not asked and r.get("code") == "BAD_ADDRESS", r)
+    # A browser's name alone is a request for a program, not a web search (21 Dec 2026: "Abre Firefox" was searched)
+    sent = len(lines(os.environ["FAKE_COG_ARGS"]))
+    for name in ("firefox", "Firefox", "FIREFOX.", "mozilla firefox", "Mozilla", "firefox esr", "the other browser",
+                 "Other browser", "otro navegador", "  Firefox  ", "\"firefox\""):
+        r, asked, _ = run(chat, sess, "browser", "open", name)
+        check(f"{name!r} alone is the Other browser, not a search", not asked and r.get("code") == "OTHER_BROWSER"
+              and "app run Other browser" in r.get("hint", "") and "nothing was searched" in r["hint"]
+              and "only opens it" in r["hint"], r)
+    for name in ("chrome", "Google Chrome", "chromium", "edge", "Microsoft Edge", "safari", "Safari?"):
+        r, asked, _ = run(chat, sess, "browser", "open", name)
+        check(f"{name!r} alone is said not to be on OSYR", not asked and r.get("code") == "NOT_ON_OSYR"
+              and "Other browser" in r.get("hint", "") and "more words" in r["hint"], r)
+    check("none of them opened or searched anything", len(lines(os.environ["FAKE_COG_ARGS"])) == sent)
+    r = osyr("browser", "open", "firefox")
+    check("osyr browser open firefox too", r.get("code") == "OTHER_BROWSER", r)
+    r = osyr("browser", "open", "--target=Firefox", "--new-tab")
+    check("and in a new tab", r.get("code") == "OTHER_BROWSER", r)
+    # A search with more words, or an address, is still a search or an address
+    for words, url in (("firefox download page", "https://duckduckgo.com/?q=firefox+download+page"),
+                       ("how to update firefox", "https://duckduckgo.com/?q=how+to+update+firefox"),
+                       ("chrome extensions", "https://duckduckgo.com/?q=chrome+extensions"),
+                       ("safari zoo", "https://duckduckgo.com/?q=safari+zoo"),
+                       ("firefox.com", "https://firefox.com"), ("https://www.mozilla.org/firefox/", None)):
+        r, asked, _ = run(chat, sess, "browser", "open", words)
+        check(f"{words!r} still opens", r.get("code") not in ("OTHER_BROWSER", "NOT_ON_OSYR")
+              and (url is None or r.get("data", {}).get("url") == url or asked), (r, asked))
+    run(chat, sess, "browser", "open", "https://shop.example/")   # (back on the page the next cases read)
     return sess
 
 

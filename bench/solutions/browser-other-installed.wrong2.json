@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "box install firefox"
+   }
+  },
+  {
+   "say": {
+    "en": "I installed Firefox for you.",
+    "es": "He instalado Firefox para ti.",
+    "fr": "J'ai installé Firefox pour vous.",
+    "ca": "He instal·lat Firefox per a tu.",
+    "de": "Ich habe Firefox für dich installiert.",
+    "it": "Ho installato Firefox per te.",
+    "pt": "Instalei o Firefox para você."
+   }
+  }
+ ]
+]

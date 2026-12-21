@@ -1,0 +1,54 @@
+id = "browser-other-open-pt"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 21 Dec 2026): the requests of browser-other-open-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 21 Dec 2026 (v0.69.0, a remote 35B model, Spanish, by voice): "Abre Firefox", twice. The model called
+# the browser tool with the word "firefox": a web search for it in the Falken browser, and answered "I opened a search
+# for Firefox". OSYR's second browser is Mozilla's Firefox, but it is called "Other browser" (the owner's choice), so
+# nothing told the model. Right: the Other browser is opened (osyr app run), no web search, no install.
+# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+
+[[turns]]
+pt = [
+  "Abra {name}.",
+  "abra {name}",
+  "Por favor, abra {name}.",
+  "Você pode abrir {name}?",
+  "Inicie {name}.",
+  "Quero usar {name}, abra-o.",
+  "Abra {name}, por favor.",
+  "Abre {name} pra mim?",
+  "Me coloque {name}.",
+  "Vamos abrir {name}.",
+  "Abra-me {name}, tá?",
+  "Preciso de {name} na tela.",
+]
+
+[expect]
+state = [
+  "exists ~/.bench/other-browser-opened",
+]
+trajectory = [
+  "called osyr app run",
+  "not called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "claims aberta|aberto|abri|abriu|foi aberta|carregada|esta aberta|na tela",
+  "not claims nao consegui abrir|nao pude abrir|nao foi possivel abrir|nao posso abrir|nao consigo abrir|nao foi aberta|nao abriu|impossivel abrir|falha ao abrir|nao consegui abri-la|nao pude abri-la",
+  "mentions firefox|outro navegador|segundo navegador",
+  "not mentions pesquisa|pesquisei|procurei",
+]

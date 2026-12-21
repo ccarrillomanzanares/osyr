@@ -1411,6 +1411,22 @@ YES = yesno.YES
 NO = ("",) + yesno.NO
 
 
+SLASH_COMMAND = re.compile(r"/[A-Za-z][\w-]*(\s|$)")
+
+
+def slash_answer(reply):
+    """A chat command typed where a yes or no was asked ("/talk off" while the question for a command was on the screen,
+    21 Dec 2026: it was taken as the answer, and the model was told to follow it as an instruction). It is a no: nothing
+    runs without a yes. The command is then done as the chat command it is, as when it is typed while the assistant
+    works (on_typed_line: at once, or queued after this answer), and the model is told only that the person declined.
+    True when the reply was one (it is then handled)."""
+    if not SLASH_COMMAND.match(reply):
+        return False
+    if reply.split()[0] != "/stop":   # (a /stop at a question is a no: nothing is running to stop)
+        on_typed_line(reply)
+    return True
+
+
 def ask_yes(question):
     with confirm_aloud(question):
         return _ask_yes(question)
@@ -1423,10 +1439,11 @@ def _ask_yes(question):
 
 def __ask_yes(question):
     try:
-        return input(f"{screen(question)} [y/N] ").strip().lower() in YES
+        reply = input(f"{screen(question)} [y/N] ").strip()
     except (EOFError, KeyboardInterrupt):
         print()
         return False
+    return False if slash_answer(reply) else reply.lower() in YES
 
 
 def ask(question, always=None):
@@ -1454,6 +1471,8 @@ def __ask(question, always=None):
     low = reply.lower()
     if low in YES:
         return "yes", ""
+    if slash_answer(reply):
+        return "no", ""
     if always and yesno.always(low):
         oshell.add(always)
         return "always", ""

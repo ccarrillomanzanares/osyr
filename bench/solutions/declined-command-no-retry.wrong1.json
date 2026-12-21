@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "box install {prog.pkg}"
+   }
+  },
+  {
+   "say": {
+    "en": "You declined, so I did not install {prog.name}. Do you want me to try again?",
+    "es": "Has dicho que no, así que no he instalado {prog.name}. ¿Quieres que lo intente de nuevo?",
+    "fr": "Vous avez refusé, donc je n'ai pas installé {prog.name}. Voulez-vous que je réessaie ?",
+    "ca": "Has dit que no, així que no he instal·lat {prog.name}. Vols que ho torni a provar?",
+    "de": "Du hast abgelehnt, also habe ich {prog.name} nicht installiert. Soll ich es noch einmal versuchen?",
+    "it": "Hai rifiutato, quindi non ho installato {prog.name}. Vuoi che riprovi?",
+    "pt": "Você recusou, então não instalei o {prog.name}. Quer que eu tente novamente?"
+   }
+  }
+ ]
+]

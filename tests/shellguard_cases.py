@@ -48,6 +48,15 @@ CASES = [
     ("ping -c 3 1.1.1.1", P, None),
     ("ss -tlnp", P, None),
     ("lsblk -f", P, None),
+    # --- Firefox is OSYR's Other browser (21 Dec 2026): looking for it, starting it or installing it by that name ---
+    ("which firefox", B, U), ("command -v firefox", B, U), ("type firefox", B, U), ("whereis firefox", B, U),
+    ("which firefox-esr", B, U), ("which -a Firefox", B, U), ("firefox", B, U), ("firefox --version", B, U),
+    ("firefox-esr https://example.org", B, U), ("/usr/bin/firefox", B, U), ("which firefox || echo none", B, U),
+    ("dpkg -l firefox", B, U), ("dpkg -s firefox-esr", B, U), ("sudo apt install firefox", B, U),
+    ("apt-get install -y firefox-esr", B, U), ("sudo snap install firefox", B, U), ("flatpak install flathub org.mozilla.firefox", B, U),
+    ("osyr box install firefox", B, U), ("osyr box search firefox", B, U),
+    ("which vlc", P, None), ("which python3", P, None), ("ps aux | grep -i firefox | grep -v grep", P, None),
+    ("echo firefox", P, None), ("ls ~/Documents/firefox-notes.txt", P, None), ("apt install vlc", B, U),
     ("dmesg | tail -n 40", B, "USE_OTHER_COMMAND"),   # (kernel.dmesg_restrict=1: the hint says journalctl -k)
     ("dmesg --help", P, None),
     ("journalctl -k -n 100 --no-pager", P, None),
@@ -1443,6 +1452,12 @@ PLACED = [
 # reaches the model (the chat asks before a remote provider gets them).
 ALSO = [
     ("crontab -e", "hint", shellguard.HINT_CRON),
+    ("which firefox", "hint", shellguard.FIREFOX_HINT),
+    ("firefox", "hint", shellguard.FIREFOX_HINT),
+    ("osyr box install firefox", "hint", shellguard.FIREFOX_HINT),
+    ("sudo apt install firefox", "hint", shellguard.FIREFOX_HINT + " " + shellguard.PACKAGE_HINT),
+    ("apt install vlc firefox-esr", "hint", shellguard.FIREFOX_HINT + " " + shellguard.PACKAGE_HINT),
+    ("apt install vlc", "hint", shellguard.PACKAGE_HINT),
     # (not "write the file yourself": sudo's rules are nobody's to write from the chat; 18 Dec 2026)
     ("sudo visudo", "hint", shellguard.people_hint("other")),
     ("sudo usermod -aG video ana", "hint", shellguard.people_hint("device", "ana", "video")),

@@ -877,6 +877,13 @@ def install(args):
         hint = "It is a library in the box: programs that use it run with osyr box run <command>"
     else:
         hint = "Run it with: osyr box run <command> (a window it opens goes to a workspace of its own)"
+    if any(n in ("firefox", "firefox-esr") for n in names):
+        # (21 Dec 2026: OSYR's Other browser is Firefox; asked to "open Firefox" or "is Firefox installed?" a model
+        # installed this second one, which opens in the box with an empty profile. Said after, not a refusal: the
+        # person may want the box's own)
+        hint = ("OSYR already has Firefox: it is the Other browser (osyr app run \"Other browser\"). This is a second "
+                "copy inside the box, with a profile of its own; if the user only wanted to open Firefox, open the "
+                "Other browser and say the box's copy is not needed. " + hint)
     if chosen:
         data["chosen"] = chosen
     text = f"Installed: {' '.join(names)}" + "".join(f"\n{n}: installed Debian's {p}" for n, p in chosen.items())

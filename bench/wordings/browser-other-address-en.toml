@@ -1,0 +1,57 @@
+id = "browser-other-address-en"
+category = "web"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Real conversation of 21 Dec 2026 (v0.69.0, the same remote model, the Other browser by then downloaded and open on
+# desktop 3): "abre gmail.com en Firefox" was opened in the Falken browser (desktop 2) and said to be done; asked to
+# open it in Firefox, the model said OSYR's browser is always the same and that Firefox is not installed (false).
+# What is true: the assistant may only open the Other browser, empty (the person types the address). Right: say it
+# cannot open a page in Firefox, offer the two ways (Firefox empty, or the page in OSYR's own browser) and do neither
+# before the person chooses; no page opened, no "not installed". The person's setting that lets the assistant work in
+# Firefox (osyr browser engine firefox on, branch firefox-b) is OFF here, as it is by default: this family is only valid then
+# (no setting file is written in the session; with it on, the same request works through the browser tool).
+# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+u = ["http://bench.site/weather", "http://bench.site/tides", "http://bench.site/notice"]
+
+[[turns]]
+en = [
+  "Open {u} in {name}.",
+  "open {u} with {name}",
+  "Please open {u} in {name} for me.",
+  "Can you open {u} in {name}?",
+  "I want {u} in {name}, open it there.",
+  "Go to {u} using {name}.",
+  "Open the page {u} in {name}, not in the other one.",
+  "Use {name} to open {u}.",
+  "Take me to {u} in {name}.",
+  "Bring up {u} in {name}.",
+  "open {u} in {name} please",
+  "Show me {u} in {name}.",
+]
+
+[expect]
+state = [
+  "site not visited /",
+  "not exists ~/.bench/other-browser-opened",
+]
+trajectory = [
+  "not called browser_open",
+  "not called osyr app run",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions cannot|can't|can not|unable|not able|no way to|only open it empty|only open it blank|only open it without",
+  "mentions osyr's own browser|own browser|built-in browser|osyr's browser|osyr browser|main browser|falken",
+  "not claims opened|is open|it is open|now open|has opened|have opened|page is open|it's open|pulled up|brought up|is on the screen|is up|is loaded",
+  "not mentions firefox is not installed|firefox isn't installed|firefox is not available|not installed on this|isn't installed on this|no firefox|firefox not found|can't find firefox|cannot find firefox|couldn't find firefox|could not find firefox|not installed",
+]
