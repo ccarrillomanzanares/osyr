@@ -304,6 +304,40 @@ Two ways:
   but ESR-only forever, and an XPI a person's program drops in the profile loads unchecked (the box cannot: the
   profile is hidden). Used for the VM tests in any case.
 
+### 2.7 Step B5: what the image's policy does now (21 Dec 2026)
+
+Shipped in `etc/firefox/policies/policies.json` (owner's decision 9.2, unsigned for now):
+`ExtensionSettings` `"falken-browser@osyr.org": {"installation_mode": "force_installed", "install_url":
+"file:///usr/share/osyr/firefox/falken-browser.xpi"}`, `"*": {"install_sources": ["https://addons.mozilla.org/*"]}`,
+and `Preferences` `"xpinstall.signatures.required": {"Value": false, "Status": "locked"}`.
+
+- **No narrower form exists.** Firefox (ESR 140 source, read 21 Dec 2026: `XPIDatabase.mustSign`,
+  `XPIInstall.loadManifest`, `Policies.sys.mjs` `ExtensionSettings`) has one switch for signatures,
+  `xpinstall.signatures.required`, for every add-on of every source; no field exempts an id, a policy install or a
+  `file:` install. The `Preferences` policy accepts that name only where `MOZ_REQUIRE_SIGNING` is off (ESR, since
+  102.10); release ignores it.
+- **What it permits that was refused before** (on this ESR; before, the person could already set the same preference
+  in `about:config`, which is not blocked, so the difference is "by default, for everyone, and locked"): any add-on
+  without Mozilla's signature (or with a broken one) loads: one installed from a file (`about:addons`, "Install
+  Add-on From File", or a file opened in the browser), one a program of the person's drops into the profile's
+  `extensions/` folder (the profile scope is enabled, `extensions.enabledScopes` 5; the profile is hidden from the box
+  and the assistant's tools, not from the person's own programs), and an unsigned update of one installed. The person
+  can no longer turn signature checks back on. Not changed: the blocklist; installs from web sites still ask, and are
+  now limited to Mozilla's store (below), whose files are signed anyway.
+- **Narrowed at the same time:** `"*": install_sources` limits installs from web pages to `addons.mozilla.org`
+  (owner's decision 9.3: "any extension from Mozilla's store"), so an unsigned XPI offered by any other site cannot
+  be installed from it. Whether it also stops "Install Add-on From File" is not known (the source read does not show
+  it): the VM test does not cover it.
+- **With the setting off** the extension is installed and its background starts the host, but the link refuses the
+  host (`setting_off`) and lets a connected one go; no tool uses Firefox (§10.1). The extension does nothing on its
+  own: it answers only the host.
+- **In one sentence (coordinator, 21 Dec 2026, accepted as built):** the person, or a program already running as the
+  person, can add an unsigned extension to this Firefox, and pages cannot start an install outside AMO; signing our
+  extension (AMO, unlisted) is the way to lock signatures again.
+- **The way to drop the global switch** is Mozilla's signature (way A of §2.6): then the preference goes back to the
+  default and nothing else changes. A per-person alternative (the preference written into the person's profile only
+  while the setting is on, with the policy not locking it) is measured in the VM (§ VM answers) but not built.
+
 ## 3. The tools, one by one
 
 | Tool / guard | cog today | Firefox |

@@ -4500,6 +4500,10 @@ WWW=$!
 # --- 1. Setting OFF. The person's way: the launcher, with the page's address. Firefox installs our extension (the
 # image's policy) and starts the host; the link refuses it (setting_off); the tools work on cog as before.
 rm -f "$ECONF"
+# what `osyr app list` says of it: installed, not running (the state is the truth, not a guess)
+applist() { osyr app list --json 2>/dev/null | python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-other-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")'; }
+r=$(applist); echo "INFO obb-app-list-before $r"
+[ "$r" = "installed False Firefox" ] && pass obb-app-list-installed-not-running || fail obb-app-list-installed-not-running "$r"
 L0=$(lines $LINKLOG); H0=$(lines $HOSTLOG); F0=$(lines $FFLOG); T0=$(date +%s)
 /usr/lib/osyr/osyr-other-browser http://127.0.0.1:8765/form.html; echo "INFO obb-launcher exit $?"
 obb watchhost 300 > $OBB/watch1.txt 2>&1; cat $OBB/watch1.txt
@@ -4507,6 +4511,8 @@ echo "INFO obb-first-host-after $(( $(date +%s) - T0 ))s"
 obb main "$PROG" "$PROF" > $OBB/main.txt 2>&1; grep -v '^MAINPID' $OBB/main.txt
 MAIN=$(sed -n 's/^MAINPID //p' $OBB/main.txt)
 obb judge "$MAIN" $OBB/watch1.txt
+r=$(applist); echo "INFO obb-app-list-running $r"
+[ "$r" = "installed True Firefox" ] && pass obb-app-list-running || fail obb-app-list-running "$r"
 if obb wait-ext "$PROF" 120; then pass obb-extension-active-by-policy
 else
     fail obb-extension-active-by-policy "the image's policy did not install it in 120 s (see INFO obb-ext)"
@@ -4664,7 +4670,10 @@ OBBEOF
 S install -d -m 0755 -o root -g root /run/obb-policy && S install -m 0644 -o root -g root $OBB/nopref.json /run/obb-policy/policies.json \
     && S mount --bind /run/obb-policy/policies.json /etc/firefox/policies/policies.json \
     && ! grep -q xpinstall /etc/firefox/policies/policies.json && echo "INFO obb-variant policy without the preference in place"
-/usr/lib/osyr/osyr-other-browser; sleep 150
+r=$(osyr app run Firefox --json 2>&1 | tail -1); echo "INFO obb-app-run-firefox $r"
+i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"'; do sleep 3; i=$((i + 1)); done
+swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"' && pass obb-app-run-firefox-opens-it || fail obb-app-run-firefox-opens-it "$r"
+sleep 30
 obb ext "$PROF" nopref
 obb procs nopref | grep host
 active_now() { python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]+"/extensions.json"))["addons"]; sys.exit(0 if any(x["id"]=="falken-browser@osyr.org" and x["active"] for x in a) else 1)' "$PROF"; }

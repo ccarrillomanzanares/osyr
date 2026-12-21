@@ -2383,6 +2383,24 @@ signature, OSYR does not pin it) and the person may disable it. The person may a
 an extension can read every page its permissions name, so that is the person's choice, not OSYR's, and the assistant's
 tools never see it. Native messaging and side-loading stay closed (below). OSYR's own extension is phase B.
 
+**Phase B: OSYR's own extension, unsigned (step B5, 21 Dec 2026; docs/OTHER-BROWSER-PHASE-B.md 2.7).** The image's
+policy also force-installs `falken-browser@osyr.org` from the image's read-only `/usr/share/osyr/firefox/falken-browser.xpi`
+and, because that file is not signed by Mozilla (the owner's decision "unsigned for now"), sets
+`xpinstall.signatures.required` to false, locked (`Preferences` policy; ESR only, release Firefox ignores it). Firefox
+has no narrower form: that preference is one switch for every add-on. What it permits that v0.69.0 did not: **the
+person, or any program already running as the person, can add an extension without Mozilla's signature to this
+Firefox** (from a file, or by dropping it into the profile's `extensions` folder; the profile is hidden from the box
+and the assistant's tools, not from the person's own programs), and nobody can turn the check back on. Before, the
+person could already do it by hand in `about:config` (not locked); the change makes it the default for every person.
+Narrowed at the same time: `ExtensionSettings` `"*": {"install_sources": ["https://addons.mozilla.org/*"]}`, so **a
+page cannot start an install from anywhere but Mozilla's store**, whose extensions are signed. The way to lock
+signatures again is to have Mozilla sign our extension (AMO, unlisted channel; §2.6 way A of the design): the
+preference then goes back to its default and nothing else changes. While the person's setting `browser.engine.firefox`
+is off (the default) the extension is installed and starts its native host, but the browser link refuses that host on
+`engine.sock` (`setting_off`) and no tool uses Firefox; the host accepted when it is on must be Firefox's main process
+started as the launcher starts it (Mozilla's `firefox` stub exec's `firefox-bin` in the same process: both names of
+that one installed folder are accepted, nothing else), with the exact launcher arguments.
+
 **The assistant and it.** In phase A the assistant does not read, fill or press anything in it: no extension of OSYR's, no
 native host, no Marionette, no remote debugging port. The launcher starts it with `--no-remote` (its remote service is off, so no other
 program, the box's included, can hand the running copy an address or a command), a cleaned environment (only the

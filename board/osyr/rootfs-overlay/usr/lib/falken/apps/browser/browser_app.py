@@ -98,7 +98,11 @@ APP_ID = "falken-browser.{tab}"  # sway puts these on workspace 2; 'osyr app typ
 DOTS = "••••••"
 LINK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "browser_link.py")
 DOWNLOADER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "browser_download.py")
-LINK_WAIT = 3        # seconds the link has to start
+# seconds the link has to start: the wait ends as soon as it answers, so the usual case costs nothing; a slow computer
+# with Firefox running needs more than the 3 s of before (VM without KVM, 21 Dec 2026: "the browser's link did not
+# start" while the link was still starting)
+LINK_WAIT = 30
+LINK_RESTART = 1.0   # a link started here that ended at once (the old one was just ending) is started again after it
 VAULT_WAIT = 100     # seconds an autofill waits for the vault (the person has 60 to press the key)
 
 
@@ -322,16 +326,20 @@ def ensure_link():
     except OSError:
         pass
     runtime_dir("browser-link")
-    try:
-        err = error_output("browser-link")
+
+    def start():
         try:
-            subprocess.Popen([sys.executable, "-I", "-B", LINK], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL if err is None else err, start_new_session=True, close_fds=True)
-        finally:
-            if err is not None:
-                os.close(err)
-    except OSError as e:
-        raise BrowserError("NOT_INSTALLED", "The browser's link did not start.", {"error": str(e)})
+            err = error_output("browser-link")
+            try:
+                return subprocess.Popen([sys.executable, "-I", "-B", LINK], stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL if err is None else err,
+                                        start_new_session=True, close_fds=True)
+            finally:
+                if err is not None:
+                    os.close(err)
+        except OSError as e:
+            raise BrowserError("NOT_INSTALLED", "The browser's link did not start.", {"error": str(e)})
+    proc = start()
     deadline = time.monotonic() + LINK_WAIT
     while time.monotonic() < deadline:
         try:
@@ -339,6 +347,11 @@ def ensure_link():
             return
         except OSError:
             time.sleep(0.05)
+        if proc.poll() is not None:
+            # It ended without answering: another link held the lock while it was ending by itself (idle). Once that
+            # one is gone a new one can start (the lock keeps two from running at once)
+            time.sleep(LINK_RESTART)
+            proc = start()
     raise BrowserError("NOT_INSTALLED", "The browser's link did not start.")
 
 
