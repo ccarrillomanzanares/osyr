@@ -2395,7 +2395,9 @@ person could already do it by hand in `about:config` (not locked); the change ma
 Narrowed at the same time: `ExtensionSettings` `"*": {"install_sources": ["https://addons.mozilla.org/*"]}`, so **a
 page cannot start an install from anywhere but Mozilla's store**, whose extensions are signed. The way to lock
 signatures again is to have Mozilla sign our extension (AMO, unlisted channel; §2.6 way A of the design): the
-preference then goes back to its default and nothing else changes. While the person's setting `browser.engine.firefox`
+preference then goes back to its default and nothing else changes. Measured in the VM (21 Dec 2026, new empty
+profiles): without the preference the policy does not install our extension at all; with it in the profile's
+`user.js` only, it does (a per-person way, not built). While the person's setting `browser.engine.firefox`
 is off (the default) the extension is installed and starts its native host, but the browser link refuses that host on
 `engine.sock` (`setting_off`) and no tool uses Firefox; the host accepted when it is on must be Firefox's main process
 started as the launcher starts it (Mozilla's `firefox` stub exec's `firefox-bin` in the same process: both names of

@@ -197,9 +197,41 @@ afternoon (images 25618016, f8f9d864, 5f00c6cf; the last one's results in `vm-ch
    exec's `firefox-bin` in the same process. The link refused it (`parent_arguments`) until the stub pair was
    accepted (option A, section 1.3).
 5. **The window's pid in sway** is the main process's (window `osyr-other-browser`, pid 2559 == the main pid).
-6. **`windows.update({focused: true})` under sway**: see the run 6 result below.
-7. **`tabs.goBack` with no history**: see the run 6 result below.
-8. **Lone surrogates**: see the run 6 result below.
+6. **`windows.update({focused: true})` under sway**: it does not move sway's focus. `osyr browser tabs --switch 1`
+   made tab 1 the active one in Firefox (the tab list then said so), but the window in front stayed the terminal the
+   checks ran from (`focus before [foot] after [foot]`, runs 6 and 7). So a switch changes the tab inside Firefox's
+   window and does not bring that window to the front.
+7. **`tabs.goBack` with no history**: not observed yet. In runs 6 and 7 the tab the check went back in still had
+   history, because a new tab opened by `open --new-tab` was listed behind the old one (below).
+8. **Lone surrogates**: a title with a lone surrogate (`A\uD800B half`) reached the tool as `A\uFFFDB half`
+   (`obb-lone-surrogate-replaced`, runs 6 and 7).
+
+Also seen in runs 6 and 7:
+
+- **A page kept for "back" kept its port open while frozen.** The tab then had two documents, one of them silent, and
+  every tool on it was refused `NO_HELLO` (go, back, and a read after 100 s idle). Now the content script lets go of its
+  port on a trusted, persisted `pagehide` and links again on `pageshow`. In run 7, go, back and the read after idle
+  passed.
+- **A new tab is listed behind the old one.** After `open --new-tab` (`tabs.create`, `active: true`), Firefox's list
+  still had the old tab as the active tab of the last focused window. The open's own read was right (it reads the new
+  tab by its id), but the next tools went to the old tab. Changed: the background makes the tab active again, waits
+  300 ms, and passes back what Firefox then says (`active`). If the tab is still behind, the open says so ("The new tab
+  opened in Firefox but stays behind the tab on show: the next browser actions work on the tab on show. To work on the
+  new one: browser.tabs to switch to it."). Also, with one normal window and a last-focused id that matches none of
+  the listed windows, that window's active tab counts as current. A private window in front still gives none.
+  Not yet verified in the VM.
+- **`osyr app list` was slow.** It took 89 s with Firefox closed and did not finish within 180 s with it open, because
+  it ran one `pgrep` per application. It now reads `/proc` once.
+- **The signature preference is needed.** In a new, empty profile without it, the policy does not install our
+  extension; uBlock Origin alone is there. With `user_pref("xpinstall.signatures.required", false)` in the profile's
+  `user.js` only (the policy without the preference), it is installed and active. Run 6 had reported "active without
+  it", but that run reused a profile where the extension was already installed: Firefox checks an installed
+  extension's signature again only when its own version changes.
+- **Firefox's cache.** The launcher's Firefox made `~/.cache/mozilla`. Its cache now goes to
+  `~/.local/share/falken/other-browser/cache` (run 7: `fontconfig`, `mesa_shader_cache` and `mozilla/firefox` there,
+  and no `~/.cache/mozilla`).
+- **Switch names are not plain text in the binary.** `grep -c no-remote libxul.so` gives 0 in ESR 153 (here, and on
+  the owner's laptop, where the launcher works). The flags check now judges the running program instead.
 
 Also seen: the image's policy installs the extension and keeps uBlock Origin (`signedState` 2, from AMO) with
 `install_sources` limited to AMO (so that limit does not stop a policy's `file:` install); with the setting off the
