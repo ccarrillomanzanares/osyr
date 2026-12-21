@@ -238,6 +238,14 @@ def main():
             r = osyr("app", verb, app, what)
             check(f"falken-window-{ident}-{verb}", r.get("code") == "TYPE_REFUSED" and "Falken" in r.get("hint", "")
                   and not wtype_calls(), r)
+    # The floating prompt (app id osyr-ask): where the person answers, refused exactly like the Falken windows
+    open(os.path.join(HOME, "apps", "ask.desktop"), "w").write("[Desktop Entry]\nName=Ask\nExec=osyr-ask\n")
+    for ident, app in (("osyr-ask", "ask"), ("OSYR-Ask", "ask")):
+        screen([CHAT, {"id": 41, "pid": 410, "app_id": ident, "name": "ask", "ws": 5, "floating": True}])
+        for verb, what in (("type", "y"), ("key", "enter")):
+            r = osyr("app", verb, app, what)
+            check(f"ask-window-{ident}-{verb}", r.get("code") == "TYPE_REFUSED" and "Falken" in r.get("hint", "")
+                  and not wtype_calls(), r)
     # The other browser's windows (Firefox): refused as the Falken browser's; the browser tools instead
     for desk, ident, props in (("osyr-other-browser", "osyr-other-browser", None), ("firefox", "firefox", None),
                                ("firefox-esr", "firefox-esr", None), ("org.mozilla.firefox", "org.mozilla.firefox", None),

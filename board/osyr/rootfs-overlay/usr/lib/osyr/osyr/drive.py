@@ -120,6 +120,7 @@ def pick(wins):
 
 # A browser's window: its title is the page's own, which a page may set to anything, a password the vault filled
 # included (docs/OTHER-BROWSER-PHASE-B.md 11.5): never given to the assistant from here
+ASK_APP_ID = "osyr-ask"   # the floating prompt's window (docs/VOICE-ANYWHERE.md 8)
 BROWSER_WINDOW = re.compile(r"(osyr-other-browser|firefox|firefox-esr|org\.mozilla\.firefox|falken-browser(\..*)?)",
                             re.IGNORECASE)
 
@@ -157,9 +158,11 @@ def target(args):
     if app.get("terminal") or TERMINAL.search(app["id"]) or TERMINAL.search(win.get("app_id") or ""):
         return None, None, fail("TYPE_REFUSED", "Terminals are not driven by keyboard: they would run commands "
                                 "without the shell's checks. Use the shell tool.", {"id": app["id"]})
-    if app["id"].lower().startswith("falken-") or any((w.get("app_id") or "").lower().startswith("falken-")
-                                                      for w in wins):
-        # (that window is where the person reads what an application will change and says yes)
+    if (app["id"].lower().startswith("falken-") or app["id"].lower() == ASK_APP_ID
+            or any((w.get("app_id") or "").lower().startswith("falken-") or (w.get("app_id") or "").lower() == ASK_APP_ID
+                   for w in wins)):
+        # (that window is where the person reads what an application will change and says yes; the floating prompt,
+        # app id osyr-ask, is where they answer too: never typed into by the assistant)
         return None, None, fail("TYPE_REFUSED", "Windows of Falken applications are not driven by keyboard: the "
                                 "user answers there. Tell the user to do it in that window.", {"id": app["id"]})
     if app["id"] == apps.OTHER_BROWSER_ID or any(
