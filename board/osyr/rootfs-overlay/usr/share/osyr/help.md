@@ -878,6 +878,9 @@ copying a password is something you do yourself, in a terminal:
 - `osyr passwords export passwords.kdbx`: a KeePass copy with a password you choose. `export vault.age` writes a
   copy that `age -d` opens with your master password anywhere. Plain CSV is written only with `--plain`.
 
+In a terminal, press Tab to complete `osyr` commands and their options (`osyr pass` and Tab gives `osyr passwords`).
+It completes only OSYR's own words and, where a command takes a file, file names: never your saved sites or any password.
+
 Ask the assistant "what passwords do I have saved?", "make a new password for shop.example" or "fill in my
 password here". If you ask it to read a password to you, it tells you the command instead.
 
