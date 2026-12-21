@@ -688,6 +688,9 @@ FX_READ_NOT_NEW = ("This is the tab on show in Firefox, not the new tab the last
                    "browser.tabs switches to it.")
 FX_BEHIND = ("The new tab opened in Firefox but stays behind the tab on show: the next browser actions work on the "
              "tab on show. To work on the new one: browser.tabs to switch to it.")
+# (Firefox changes no tab while a dialog of its own is open over its window, without an error: found 21 Dec 2026)
+FX_NO_SWITCH = ("Firefox did not switch tabs: a window of Firefox's own is likely open over its tabs. Tell the user, "
+                "then try again.")
 
 
 def new_tab_like(url):
@@ -729,7 +732,9 @@ def fx_tabs(fx, action, n):
         if not isinstance(n, int) or not 1 <= n <= len(ids):
             return fail("NO_SUCH_TAB", f"There are {len(ids)} tabs: browser.tabs lists them.", {"tab": n})
         tid = ids[n - 1]
-        fx_control(action, tab=tid)
+        done = fx_control(action, tab=tid)
+        if action == "switch" and done.get("active") is False:
+            return fail("FIREFOX_NO_SWITCH", FX_NO_SWITCH, {"tab": n})
         fx = fx_view() or {"tabs": [], "current": None}
         if action == "switch":
             fx = dict(fx, current=tid)

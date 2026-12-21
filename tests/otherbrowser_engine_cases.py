@@ -499,6 +499,12 @@ def link_op_cases(env):
         fox.tab_op = lambda msg, said=said: {"ok": True, "tab": 12, "active": said} if msg["tabs"] == "create" else saved(msg)
         out = env.world.control({"op": "firefox", "tabs": "create", "url": "https://a.example/"})
         check(f"a create answer's 'active' ({said!r}) passed on only as a boolean", out == want, out)
+    for said, want in ((False, {"ok": True, "answer": {"ok": True, "active": False}}),
+                       (True, {"ok": True, "answer": {"ok": True, "active": True}}),
+                       (1, {"ok": True, "answer": {"ok": True}})):
+        fox.tab_op = lambda msg, said=said: {"ok": True, "active": said} if msg["tabs"] == "switch" else saved(msg)
+        out = env.world.control({"op": "firefox", "tabs": "switch", "tab": f"f{t1}"})
+        check(f"a switch answer's 'active' ({said!r}) passed on only as a boolean", out == want, out)
     fox.tab_op = lambda msg: {"ok": True, "tabs": "all"} if msg["tabs"] == "list" else saved(msg)
     out = env.world.control({"op": "firefox", "tabs": "list"})
     check("a list of another shape is BAD_ANSWER", out == {"ok": False, "error": "BAD_ANSWER"}, out)
@@ -809,6 +815,28 @@ def tools_cases(env):
                  else "as before"),
               r.get("ok") and r["data"].get("url") == "https://shop.example/news"
               and (B.FX_BEHIND in hint) == want_hint, r)
+    # a dialog of Firefox's own open (its first-run welcome, found 21 Dec 2026): a switch it did not make fails,
+    # truthfully; said done, or not said (an older extension): as before
+    for said in (False, True, None):
+        def no_switch(msg, said=said):
+            if msg["tabs"] == "switch":
+                prev = fox.active
+                out = saved_op(msg)
+                if said is False:
+                    fox.active = prev   # (the tab on show stays)
+                return out if said is None else dict(out or {}, active=said)
+            return saved_op(msg)
+        fox.tab_op = no_switch
+        try:
+            r = res(B.tabs(switch=1))
+        finally:
+            fox.tab_op = saved_op
+        if said is False:
+            check("tools: a switch Firefox did not make fails FIREFOX_NO_SWITCH, with its hint",
+                  not r.get("ok") and r.get("code") == "FIREFOX_NO_SWITCH" and r.get("hint") == B.FX_NO_SWITCH, r)
+        else:
+            check(f"tools: a switch Firefox says {'it made' if said else 'nothing of'}: done, as before",
+                  r.get("ok") and r["data"]["tabs"][0]["current"] is True, r)
     # the vault is never asked on Firefox: refused here with its own code
     vault = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     vault.bind(os.environ["FALKEN_VAULT_SOCKET"])

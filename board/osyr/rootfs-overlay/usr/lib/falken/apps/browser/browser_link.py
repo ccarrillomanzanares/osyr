@@ -645,7 +645,7 @@ def fx_tab_list(a):
 
 def fx_tab_answer(op, a):
     """The extension's answer to a tab operation other than list, rebuilt: {"ok": true} ({"ok": true, "tab": "f34"}
-    for create) or {"ok": false, "code": CODE}; None when it is not one of those."""
+    for create, with "active" when said; {"ok": true, "active": bool} for a switch when said) or {"ok": false, "code": CODE}; None when it is not one of those."""
     if not isinstance(a, dict):
         return None
     if a.get("ok") is False and isinstance(a.get("code"), str) and FX_CODE.fullmatch(a["code"]):
@@ -659,6 +659,8 @@ def fx_tab_answer(op, a):
         if isinstance(a.get("active"), bool):
             out["active"] = a["active"]   # (whether Firefox has it in front a moment after; absent: not said)
         return out
+    if op == "switch" and isinstance(a.get("active"), bool):
+        return {"ok": True, "active": a["active"]}   # (whether Firefox did switch; absent: not said)
     return {"ok": True}
 
 
