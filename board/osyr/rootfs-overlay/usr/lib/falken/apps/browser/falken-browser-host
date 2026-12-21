@@ -23,7 +23,8 @@ Everything the extension's side sends is untrusted (a compromised content proces
 the first message must be the extension's hello; after it only an answer to a request of the link still in flight
 (its id, once), a refusal code for one, or a "docs" event of a bounded shape is passed on; anything else is dropped
 and counted. Requests of the link are checked too: known operations only, http(s) addresses only for create and go,
-bounded sizes, at most INFLIGHT_MAX in flight and RATE_MAX a second.
+bounded sizes, at most INFLIGHT_MAX in flight and RATE_MAX a second (a page's hello and the tab list: in flight only).
+A lone UTF-16 surrogate in what the extension says (a page's title or text) is replaced with U+FFFD on the way in.
 
 It logs fixed words only (browser-host.log in Falken's state folder), never an address, a title or what a page
 answered; a password the vault fills travels through it in memory only (no core file is written).
@@ -60,6 +61,11 @@ INT_MAX = (1 << 31) - 1
 ID_MAX = (1 << 53) - 1
 
 DOC = re.compile(r"[0-9a-f]{32}")
+# A UTF-16 surrogate left alone in a string: JSON can carry one ("\ud800", as Firefox's JSON.stringify writes a lone
+# surrogate of a page's title or text) but UTF-8 cannot, so it is replaced with U+FFFD before anything is written on
+# (after json.loads a pair is one character already: every surrogate left is a lone one)
+LONE = re.compile("[\ud800-\udfff]")
+ESCAPED_SURROGATE = re.compile(rb"\\[uU][dD][89a-fA-F]")
 CODE = re.compile(r"[A-Z][A-Z_]{0,39}")
 VERSION = re.compile(r"[0-9]{1,5}(\.[0-9]{1,5}){0,3}")
 # The same rule as the extension's background (rules.js webAddress): http or https, an address with no space, no
@@ -134,6 +140,17 @@ def read_exact(fd, n, deadline=None):
     return bytes(out)
 
 
+def whole(v):
+    """The same value with every lone surrogate replaced by U+FFFD (keys too), or the value itself."""
+    if isinstance(v, str):
+        return LONE.sub("\ufffd", v)
+    if isinstance(v, list):
+        return [whole(x) for x in v]
+    if isinstance(v, dict):
+        return {whole(k): whole(x) for k, x in v.items()}
+    return v
+
+
 def read_frame(fd, deadline=None):
     """One message of the extension (a dict). EOFError at the end; FrameError when the framing or the JSON is
     broken (the stream cannot be trusted after it)."""
@@ -143,11 +160,21 @@ def read_frame(fd, deadline=None):
     body = read_exact(fd, n, deadline)
     try:
         msg = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
+        if ESCAPED_SURROGATE.search(body):
+            msg = whole(msg)
+    except (UnicodeDecodeError, ValueError, RecursionError):
         raise FrameError("json")
     if not isinstance(msg, dict):
         raise FrameError("shape")
     return msg
+
+
+def encode_line(msg):
+    """One JSON line for the link, or None when it cannot be written (it cannot, after whole(); never fatal)."""
+    try:
+        return json.dumps(msg, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+    except (UnicodeError, ValueError, TypeError, RecursionError):
+        return None
 
 
 def encode_frame(msg):
@@ -231,6 +258,11 @@ def check_request(msg):
     return None, "UNKNOWN_OP"
 
 
+def rate_counted(req):
+    """Whether a checked request counts in RATE_MAX: all but a page's hello and the tab list."""
+    return not (req.get("tabs") == "list" or (isinstance(req.get("req"), dict) and req["req"].get("op") == "hello"))
+
+
 def check_reply(msg):
     """An answer of the extension to a request: ("answer", id, dict) or ("error", id, code), or None."""
     if not is_int(msg.get("id"), 0, ID_MAX):
@@ -272,7 +304,10 @@ class Host:
 
     # (to the link)
     def to_link(self, msg, conn=None):
-        line = json.dumps(msg, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+        line = encode_line(msg)
+        if line is None:
+            self.drop("encoding")
+            return False
         with self.link_lock:
             c = conn or self.link
             if c is None:
@@ -311,7 +346,11 @@ class Host:
             if rid not in self.pending:
                 return self.drop("not_asked")   # (an answer nobody asked for, or a second one)
             del self.pending[rid]
-        self.to_link({"id": rid, "answer": value} if kind == "answer" else {"id": rid, "error": value})
+        out = {"id": rid, "answer": value} if kind == "answer" else {"id": rid, "error": value}
+        if encode_line(out) is None:
+            self.drop("encoding")   # (counted; the link is told, rather than left to wait)
+            out = {"id": rid, "error": "BAD_ANSWER"}
+        self.to_link(out)
         return None
 
     def expire(self):
@@ -333,16 +372,21 @@ class Host:
             return
         rid = req["id"]
         now = time.monotonic()
+        # A page's hello and the tab list are bounded by the requests in flight only (the coordinator's decision of
+        # 21 Dec 2026): the application asks them at the start of every tool, and a busy second must not make the
+        # tools fail; every other request counts in RATE_MAX too
+        counted = rate_counted(req)
         with self.lock:
             self.expire()
             self.recent = [t for t in self.recent if now - t < 1.0]
             if rid in self.pending:
                 code = "BAD_REQUEST"
-            elif len(self.pending) >= INFLIGHT_MAX or len(self.recent) >= RATE_MAX:
+            elif len(self.pending) >= INFLIGHT_MAX or (counted and len(self.recent) >= RATE_MAX):
                 code = "BUSY"
             else:
                 code = None
-                self.recent.append(now)
+                if counted:
+                    self.recent.append(now)
                 self.pending[rid] = now + float(req.get("timeout", 5)) + PENDING_GRACE
         if code:
             if code == "BUSY":
@@ -453,7 +497,10 @@ class Host:
                 return "bad_frame"
             except OSError:
                 return "eof"
-            self.from_extension(msg)
+            try:
+                self.from_extension(msg)
+            except (UnicodeError, ValueError, TypeError, RecursionError):
+                self.drop("error")   # (one message dropped and counted; the host goes on)
         return "stopped"
 
 

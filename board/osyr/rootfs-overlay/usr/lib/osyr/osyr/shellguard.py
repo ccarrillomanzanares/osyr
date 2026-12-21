@@ -6082,6 +6082,12 @@ def sudo_wrappers(command, reading):
 # and the person is told why. Writes to the files read at login are the zones' LOGIN places (zones.login_note).
 OUTSIDE_REASON = "This starts a program outside the chat's fence (it runs with all your rights, now or later)"
 TYPING_REASON = "This types keys or moves the mouse in your windows, this chat's included"
+# A sway command that names a browser's window (its criteria, a focus, a move): which browser the assistant's browser
+# tools work on follows the browser window the person looked at last (docs/OTHER-BROWSER-PHASE-B.md 10.3), so moving
+# the focus between them is asked (the coordinator's decision of 21 Dec 2026)
+BROWSERS_REASON = ("This moves the focus or a window of a browser: the assistant's browser tools work on the browser "
+                   "you looked at last")
+BROWSER_WINDOWS = re.compile(r"osyr-other-browser|falken-browser", re.I)
 OUTSIDE_PROGS = {"systemd-run", "at", "batch", "swaymsg", "i3-msg", "busctl", "dbus-send", "gdbus", "qdbus",
                  "dbus-update-activation-environment", "gio", "crontab"}
 TYPING_PROGS = {"wtype", "ydotool", "dotool", "xdotool", "wlrctl"}
@@ -6114,6 +6120,8 @@ def outside(command, reading, r):
         if name == "crontab" and plain == [] and any(str(a) in ("-l", "-r") for a in words):
             continue   # (crontab -l only shows the table, -r empties it)
         if name in ("swaymsg", "i3-msg") and not any(re.search(r"(^|[\s;,])exec(_always)?\b", str(a)) for a in words):
+            if any(BROWSER_WINDOWS.search(str(a)) for a in words):
+                return BROWSERS_REASON
             continue   # (a sway command that starts no program: workspace 2, the tree)
         if name in OUTSIDE_PROGS:
             return OUTSIDE_REASON

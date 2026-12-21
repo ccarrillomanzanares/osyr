@@ -3563,6 +3563,13 @@ ROUND6_OUTSIDE = [   # a fenced line asks a program outside the fence to act: co
     ("busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit "
      "ss x.service replace", shellguard.OUTSIDE_REASON),   # (round 7: the person's own manager, not the system bus)
     ("dbus-send --session --dest=org.freedesktop.Notifications / x.y", shellguard.OUTSIDE_REASON),
+    # a sway command naming a browser's window: which browser the assistant's tools work on follows the focus (21 Dec)
+    ("swaymsg '[app_id=\"osyr-other-browser\"] focus'", shellguard.BROWSERS_REASON),
+    ("swaymsg '[app_id=\"^falken-browser\\.t1$\"]' focus", shellguard.BROWSERS_REASON),
+    ("swaymsg '[app_id=osyr-other-browser] move to workspace 2'", shellguard.BROWSERS_REASON),
+    ("i3-msg '[app_id=\"OSYR-Other-Browser\"] focus'", shellguard.BROWSERS_REASON),
+    ("swaymsg -- '[app_id=\"falken-browser.t2\"] focus'", shellguard.BROWSERS_REASON),
+    ("swaymsg exec 'falken-browser'", shellguard.OUTSIDE_REASON),
 ]
 ROUND7_SYSTEM_BUS = [   # the system bus's systemd (root): still refused as before
     "busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit ss x replace",

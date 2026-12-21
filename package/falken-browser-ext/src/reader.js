@@ -48,7 +48,13 @@
   const areaValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
 
   const str = x => (x === null || x === undefined) ? '' : String(x);
-  const clean = (s, n) => str(s).replace(/\s+/g, ' ').trim().slice(0, n || 80);
+  // <part> (a piece of a string, its ends moved in so as never to split a UTF-16 pair: half an emoji cannot be written
+  // as UTF-8, on the other browser's way)
+  const high = (s, i) => i >= 0 && i < s.length && s.charCodeAt(i) >= 0xD800 && s.charCodeAt(i) <= 0xDBFF;
+  const low = (s, i) => i >= 0 && i < s.length && s.charCodeAt(i) >= 0xDC00 && s.charCodeAt(i) <= 0xDFFF;
+  const part = (s, a, b) => s.slice(high(s, a - 1) && low(s, a) ? a + 1 : a, high(s, b - 1) && low(s, b) ? b - 1 : b);
+  // </part>
+  const clean = (s, n) => part(str(s).replace(/\s+/g, ' ').trim(), 0, n || 80);
   const attr = (e, a) => str(e.getAttribute && e.getAttribute(a));
   const tagOf = e => str(e.tagName).toLowerCase();
 
@@ -150,7 +156,7 @@
       const it = {n, kind, label: label(e, kind)};
       if (secret) it.sensitive = true;
       const rec = {el: e, kind, href: ''};
-      if (kind === 'link') it.href = rec.href = str(e.href).slice(0, 2000);  // what follow opens: as read now
+      if (kind === 'link') it.href = rec.href = part(str(e.href), 0, 2000);  // what follow opens: as read now
       if (kind === 'field') {
         it.type = fieldType(e);
         if (!secret) {
@@ -169,7 +175,7 @@
       const nav = performance.getEntriesByType('navigation')[0];
       status = nav && Number.isInteger(nav.responseStatus) ? nav.responseStatus : 0;
     } catch (e) { status = 0; }
-    return {ok: true, title: clean(document.title, 200), url: location.href, text: text.slice(0, max),
+    return {ok: true, title: clean(document.title, 200), url: location.href, text: part(text, 0, max),
             truncated: text.length > max, items, status};
   }
 
@@ -178,7 +184,7 @@
   function find(req) {
     const w = fold(clean(req.words, 200));
     if (!w) return {ok: false, code: 'BAD_REQUEST', hint: 'Say which words to look for.'};
-    const text = str(document.body ? document.body.innerText : '').slice(0, 1000000);
+    const text = part(str(document.body ? document.body.innerText : ''), 0, 1000000);
     let folded = '';
     const at = [];  // where each folded character came from
     for (let i = 0; i < text.length; i++) {
@@ -193,7 +199,7 @@
       total++;
       if (matches.length < max) {
         const a = at[i], b = at[Math.min(i + w.length, at.length - 1)];
-        matches.push({text: clean(text.slice(Math.max(0, a - 120), b + 120), 300)});
+        matches.push({text: clean(part(text, Math.max(0, a - 120), b + 120), 300)});
       }
     }
     try { if (total && typeof window.find === 'function') window.find(clean(req.words, 200)); } catch (e) {}

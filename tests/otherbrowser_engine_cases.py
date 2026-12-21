@@ -53,16 +53,42 @@ fake = load("browser_fake_double", FAKE)
 class FoxExt(obb.Ext):
     """The extension's end with Firefox's tabs: {id: {"page": browser_fake.Page, "doc", "window", "index",
     "private"}}; a new document id at every load (the background gives each document's port its own). lying: the tab
-    list also carries a private window's tab and entries of other shapes, as a lying background could."""
+    list also carries a private window's tab and entries of other shapes, as a lying background could. Each window has
+    its own active tab; the current one is the focused window's (rules.js tabList: a private window focused has none).
+    Titles are cut at 200 UTF-16 units as a plain JavaScript slice does (half an emoji can be left: what the host and
+    the link must stand), and every message is framed as Firefox frames it (obb.frame)."""
 
     def __init__(self, world, **kw):
-        self.ftabs, self.active, self.next_tab, self.next_doc = {}, None, 5, 0x500
+        self.ftabs, self.next_tab, self.next_doc = {}, 5, 0x500
+        self.win_active, self.focused = {}, 1
         self.lying = False
         self.silent_ops = set()    # page ops never answered (a page kept busy)
         self.silent_tabs = set()   # tab ops never answered
+        self.silent_docs = set()   # documents that never answer
+        self.busy = {}             # op -> how many of the next ones are refused BUSY (a page op, or a tab op)
         self.extra_list = []       # entries added to the list as they are (a lying list)
         self.flock = threading.RLock()
         super().__init__(world, **kw)
+
+    @property
+    def active(self):
+        return self.win_active.get(self.focused)
+
+    @active.setter
+    def active(self, tid):
+        """That tab active in its window, and its window focused (None: the focused window has no tab)."""
+        if tid is None:
+            self.win_active.pop(self.focused, None)
+            return
+        w = self.ftabs[tid]["window"]
+        self.win_active[w] = tid
+        self.focused = w
+
+    def refused_busy(self, op):
+        n = self.busy.get(op, 0)
+        if n:
+            self.busy[op] = n - 1
+        return n > 0
 
     # (the background's own view)
     def new_doc(self):
@@ -75,14 +101,14 @@ class FoxExt(obb.Ext):
             self.docs(tid, [], "")
         elif not t["private"]:
             url = t["page"].url
-            self.docs(tid, [t["doc"]], url if url.startswith(("http://", "https://")) else "")
+            self.docs(tid, [t["doc"]] + t["more_docs"], url if url.startswith(("http://", "https://")) else "")
 
     def add_tab(self, url, private=False, active=True):
         with self.flock:
             tid = self.next_tab
             self.next_tab += 1
             self.ftabs[tid] = {"page": fake.Page(url), "doc": self.new_doc(), "window": 2 if private else 1,
-                               "index": len(self.ftabs), "private": private}
+                               "index": len(self.ftabs), "private": private, "more_docs": []}
             if active and not private:
                 self.active = tid
             self.push_docs(tid)
@@ -100,12 +126,16 @@ class FoxExt(obb.Ext):
         for tid, t in sorted(self.ftabs.items(), key=lambda kv: (kv[1]["window"], kv[1]["index"])):
             if t["private"] and not self.lying:
                 continue
-            e = {"tab": tid, "window": t["window"], "index": t["index"], "title": t["page"].title[:200],
-                 "url": t["page"].url[:8192], "active": tid == self.active, "discarded": False}
+            title = t["page"].title.encode("utf-16-le", "surrogatepass")[:400].decode("utf-16-le", "surrogatepass")
+            e = {"tab": tid, "window": t["window"], "index": t["index"], "title": title,
+                 "url": t["page"].url[:8192], "active": self.win_active.get(t["window"]) == tid, "discarded": False}
             if t["private"]:
                 e["incognito"] = True   # (what rules.tabList never lists)
             out.append(e)
-        return {"ok": True, "tabs": out + list(self.extra_list), "current": self.active}
+        current = self.active
+        if current is not None and self.ftabs[current]["private"] and not self.lying:
+            current = None   # (rules.tabList: the focused window's active tab, never a private window's)
+        return {"ok": True, "tabs": out + list(self.extra_list), "current": current}
 
     def tab_op(self, msg):
         op, tid = msg["tabs"], msg.get("tab")
@@ -121,10 +151,15 @@ class FoxExt(obb.Ext):
                 self.active = tid
                 return {"ok": True}
             if op == "close":
+                w = t["window"]
                 del self.ftabs[tid]
                 self.push_docs(tid)
-                if self.active == tid:
-                    self.active = max((k for k, v in self.ftabs.items() if not v["private"]), default=None)
+                if self.win_active.get(w) == tid:
+                    left = max((k for k, v in self.ftabs.items() if v["window"] == w), default=None)
+                    if left is None:
+                        self.win_active.pop(w, None)
+                    else:
+                        self.win_active[w] = left
                 return {"ok": True}
             before = t["page"].stamp
             time.sleep(0.01)
@@ -132,7 +167,7 @@ class FoxExt(obb.Ext):
                 t["page"].load(msg["url"])
             elif op in ("back", "forward"):
                 if not 0 <= t["page"].at + (-1 if op == "back" else 1) < len(t["page"].history):
-                    return None   # (tabs.goBack rejects: nothing to go back to)
+                    return {"ok": False, "code": "NO_HISTORY"}   # (background.js: goBack rejected, the tab there)
                 t["page"].handle({"op": op})
             elif op == "reload":
                 t["page"].handle({"op": "reload"})
@@ -151,6 +186,9 @@ class FoxExt(obb.Ext):
                 self.tabs_answers.append(msg)
                 if msg["tabs"] in self.silent_tabs:
                     continue
+                if self.refused_busy(msg["tabs"]):
+                    self.send({"id": msg["id"], "error": "BUSY"})
+                    continue
                 out = self.tab_op(msg)
                 self.send({"id": msg["id"], "answer": out} if out is not None else {"id": msg["id"],
                                                                                   "error": "TAB_FAILED"})
@@ -158,12 +196,15 @@ class FoxExt(obb.Ext):
             if "to" not in msg:
                 continue
             req = msg["req"]
-            if req.get("op") in self.silent_ops:
+            if req.get("op") in self.silent_ops or msg["to"]["doc"] in self.silent_docs:
+                continue
+            if self.refused_busy(req.get("op")):
+                self.send({"id": msg["id"], "error": "BUSY"})
                 continue
             with self.flock:
                 tid, d = msg["to"]["tab"], msg["to"]["doc"]
                 t = self.ftabs.get(tid)
-                if t is None or t["doc"] != d:
+                if t is None or (t["doc"] != d and d not in t["more_docs"]):
                     self.send({"id": msg["id"], "error": "PAGE_GONE"})
                     continue
                 before = t["page"].stamp
@@ -183,9 +224,24 @@ class FoxExt(obb.Ext):
 class Env:
     def __init__(self):
         self.bl = obb.load("browser_link_b4", os.path.join(APP, "browser_link.py"))
+        sys.modules["browser_link"] = self.bl   # (the application imports it for the setting: this one)
         self.world = obb.World(self.bl)
         w = self.world
         self.home = w.home
+        # The setting's file: in this suite's home (never the account's own, which the link reads otherwise)
+        self.bl.ENGINE_CONF = os.path.join(self.home, ".local", "share", "falken", "browser", "engine.conf")
+        # sway, for the link's watcher (it runs SWAYMSG, never one in PATH) and the application's tree (PATH)
+        self.sway_dir = os.path.join(w.tmp, "sway")
+        os.makedirs(self.sway_dir)
+        self.sway_events = os.path.join(self.sway_dir, "events.jsonl")
+        self.sway_tree = os.path.join(self.sway_dir, "tree.json")
+        self.bl.SWAYMSG = os.path.join(self.sway_dir, "swaymsg")
+        with open(self.bl.SWAYMSG, "w") as fh:
+            fh.write(f'#!/bin/sh\nfor a in "$@"; do\n'
+                     f'  [ "$a" = subscribe ] && {{ [ -f {self.sway_events} ] && cat {self.sway_events}; exec sleep 3600; }}\n'
+                     f'  [ "$a" = get_tree ] && exec cat {self.sway_tree}\n'
+                     f'  [ "$a" = get_workspaces ] && {{ echo "[]"; exit 0; }}\ndone\nexit 1\n')
+        os.chmod(self.bl.SWAYMSG, 0o755)
         self.bin = os.path.join(w.tmp, "bin")
         os.makedirs(self.bin)
         cogctl = os.path.join(self.bin, "cogctl")
@@ -215,7 +271,7 @@ class Env:
 
     # the setting
     def setting(self, on, text=None, mode=0o600):
-        path = self.B.engine_conf_path()
+        path = self.bl.ENGINE_CONF
         os.makedirs(os.path.dirname(path), exist_ok=True)
         try:
             os.unlink(path)
@@ -258,10 +314,22 @@ class Env:
             pass
         time.sleep(0.2)
 
+    def watch(self):
+        """The link's watcher runs (the fake swaymsg: no event of its own; look_at gives them)."""
+        link = self.world.link
+        if not link.watching_now():
+            with link.lock:
+                link.watcher = None
+            link.start_watch()
+            if isinstance(link.watcher, subprocess.Popen):
+                CHILDREN.append(link.watcher)
+        return link.watching_now()
+
     def look_at(self, which):
         """The person focuses a window: "firefox" (Firefox's main process), "cog" (the current cog tab's engine),
         or another program's."""
         link = self.world.link
+        self.watch()
         if which == "firefox":
             return link.focus_event({"change": "focus", "container": {"app_id": obb.APP_ID, "pid": self.fox.fox.pid}})
         if which == "cog":
@@ -317,8 +385,34 @@ def setting_cases(env):
     os.symlink(real, B.engine_conf_path())
     check("setting: a link is not followed (off)", B.firefox_on() is False)
     os.unlink(B.engine_conf_path())
-    check("setting: in the browser's data folder, which the assistant's tools and box never see",
-          B.engine_conf_path() == os.path.join(os.environ["XDG_DATA_HOME"], "falken", "browser", "engine.conf"))
+    # (review L4: lines end at "\n" only; a file over the limit is refused whole; the path from the password database)
+    env.setting(True, "# x\u2028browser.engine.firefox = on\n")
+    check("setting: lines end at \\n only (a U+2028 does not start a line)", B.firefox_on() is False)
+    env.setting(True, "browser.engine.firefox = on\n" + "#" * 5000 + "\n")
+    check("setting: a file longer than 4096 bytes is refused whole (off)", B.firefox_on() is False)
+    env.setting(True, "browser.engine.firefox = on\n" + "#" * (4096 - 29) + "\n")
+    check("setting: a file of exactly 4096 bytes is read", B.firefox_on() is True
+          and os.path.getsize(env.bl.ENGINE_CONF) == 4096, os.path.getsize(env.bl.ENGINE_CONF))
+    env.setting(None)
+    import pwd
+    saved_conf, saved_env = env.bl.ENGINE_CONF, {k: os.environ.get(k) for k in ("XDG_DATA_HOME", "HOME")}
+    env.bl.ENGINE_CONF = None
+    try:
+        want = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "share", "falken", "browser", "engine.conf")
+        first = B.engine_conf_path()
+        os.environ.update(XDG_DATA_HOME="/tmp/elsewhere-data", HOME="/tmp/elsewhere-home")
+        check("setting: its path is built from the account's home in the password database, never from the "
+              "environment (XDG_DATA_HOME, HOME)", first == want and B.engine_conf_path() == want, (first, want))
+    finally:
+        env.bl.ENGINE_CONF = saved_conf
+        for k, v in saved_env.items():
+            os.environ[k] = v
+    app_src = open(os.path.join(APP, "browser_app.py")).read()
+    check("setting: the link and the application read the same setting (one reader, the link's)",
+          "ENGINE_SETTING" not in app_src and "return browser_link.firefox_on()" in app_src)
+    env.setting(True)
+    check("setting: on for the application when the link's reader says on", B.firefox_on() is env.bl.firefox_on() is True)
+    env.setting(None)
     sys.path.insert(0, os.path.join(obb.OVERLAY, "usr", "lib", "osyr"))
     from osyr import zones
     check("setting: zones hide it from the assistant", zones.hidden(os.path.join(
@@ -357,10 +451,41 @@ def link_op_cases(env):
                       ({"op": "firefox", "tabs": "go", "tab": f"f{t1}", "url": "view-source:https://a.b/"},
                        "BAD_ADDRESS"),
                       ({"op": "firefox", "tabs": "go", "tab": f"f{t1}"}, "BAD_ADDRESS"),
-                      ({"op": "firefox", "tabs": "list", "timeout": "5"}, "BAD_REQUEST")):
+                      ({"op": "firefox", "tabs": "list", "timeout": "5"}, "BAD_REQUEST"),
+                      # (review L5: ASCII digits only, no leading zero, as the application's rule)
+                      ({"op": "firefox", "tabs": "switch", "tab": f"f0{t1}"}, "BAD_REQUEST"),
+                      ({"op": "firefox", "tabs": "switch", "tab": "f\u0661\u0662"}, "BAD_REQUEST"),
+                      ({"op": "firefox", "tabs": "close", "tab": f"f{t1}\n"}, "BAD_REQUEST")):
         out = env.world.control(req)
         check(f"link refuses {json.dumps(req)[:80]} with {code}", out == {"ok": False, "error": code}, out)
     check("nothing the link refused reached the extension", len(fox.tabs_answers) == before, fox.tabs_answers[before:])
+    d1 = fox.ftabs[t1]["doc"]
+    for page in (f"fx.0{t1}.{d1}", f"fx.\u0661.{d1}", f"fx.{t1}.{d1}\n"):
+        out = link.answer({"op": "ask", "page": page, "req": {"op": "hello"}, "timeout": 2})
+        check(f"link: no Firefox page {page!r} (ASCII digits, no leading zero)", out.get("ok") is False, out)
+    check("link: no pages for 'f0<id>' or a tab in other digits", link.answer({"op": "pages", "tab": f"f0{t1}"})
+          == {"ok": True, "pages": []} and link.answer({"op": "pages", "tab": "f\u0661"}) == {"ok": True, "pages": []})
+    check("link: a Firefox page named rightly answers", link.answer(
+        {"op": "ask", "page": f"fx.{t1}.{d1}", "req": {"op": "hello"}, "timeout": 3}).get("ok") is True)
+    # (review L2: the link reads the setting itself: off, it refuses, and nothing reaches the extension)
+    env.setting(False)
+    n = len(fox.tabs_answers)
+    out = env.world.control({"op": "firefox", "tabs": "list"})
+    check("the setting off: the link refuses its firefox op (SETTING_OFF), nothing sent",
+          out == {"ok": False, "error": "SETTING_OFF"} and len(fox.tabs_answers) == n, out)
+    env.setting(True)
+    # (review H1: an answer the link cannot write as UTF-8, a lone surrogate in it: written with U+FFFD, never a dead
+    # control thread and an empty answer)
+    saved_answer = link.answer
+    link.answer = lambda req: {"ok": True, "answer": {"title": "a\ud83d", "text": "\udc00b"}}
+    try:
+        out = env.world.control({"op": "ask", "page": "1.1", "req": {"op": "read"}}, timeout=5)
+    except (OSError, ValueError) as e:
+        out = repr(e)
+    finally:
+        link.answer = saved_answer
+    check("control.sock: an answer with lone surrogates is written with U+FFFD in their place",
+          out == {"ok": True, "answer": {"title": "a\ufffd", "text": "\ufffdb"}}, out)
     # an answer of another shape from the extension
     fox.extra_list = []
     saved = fox.tab_op
@@ -403,35 +528,86 @@ def looked_cases(env):
         link.focus_event(bad)
     check("looked: events of another kind or shape are ignored", link.looked_at_last(host) is None)
     env.look_at("firefox")
-    check("looked: no host, no Firefox", link.looked_at_last(None) is None)
+    check("looked: no host to compare with, Firefox's window of a running process: Firefox (the tools fail on it)",
+          link.looked_at_last(None) == "firefox")
+    link.focus_event({"change": "focus", "container": {"app_id": obb.APP_ID, "pid": 999999999}})
+    check("looked: no host, a window with Firefox's app id of no running process: none",
+          link.looked_at_last(None) is None)
+    env.look_at("firefox")
+    link.focus_event({"change": "close", "container": {"app_id": "foot", "pid": 1}})
+    check("looked: another window closing changes nothing", link.looked_at_last(host) == "firefox")
+    link.focus_event({"change": "close", "container": {"app_id": obb.APP_ID, "pid": env.fox.fox.pid}})
+    check("looked: the window looked at last closed: none", link.looked_at_last(host) is None and link.looked is None)
+    env.look_at("firefox")
+    # (review M1: "last" only while a watcher runs; what it saw forgotten when it ends)
+    w = link.watcher
+    w.kill()
+    w.wait(5)
+    check("watcher gone: no browser is said looked at last (it cannot be followed any more)",
+          link.looked_at_last(host) is None and link.watching_now() is False)
+    check("watcher gone: what it saw is forgotten", wait_for(lambda: link.looked is None and link.watcher is None, 5),
+          (link.looked, link.watcher))
+    out = env.world.control({"op": "firefox", "tabs": "list"})
+    check("watcher gone: the list says so (watching false, last null)", out.get("ok") and out["answer"]["last"] is None
+          and out["answer"].get("watching") is False, out)
     env.forget_look()
 
-    # the watcher, with a fake swaymsg (sway's own events, one JSON line each)
-    script = os.path.join(env.bin, "swaymsg")
-    events = os.path.join(env.world.tmp, "events.jsonl")
-    with open(events, "w") as fh:
+    # the watcher, with a fake swaymsg (sway's own events, one JSON line each): the link's SWAYMSG, never PATH's
+    check("watcher: the system's swaymsg, never one found in PATH",
+          'SWAYMSG = "/usr/bin/swaymsg"' in open(os.path.join(APP, "browser_link.py")).read()
+          and "shutil.which" not in open(os.path.join(APP, "browser_link.py")).read())
+    with open(env.sway_events, "w") as fh:
         fh.write('{"success": true}\n')
         fh.write('{"change": "focus", "container": {"app_id": "' + "x" * (2 << 20) + '", "pid": 1}}\n')
         fh.write("not json\n")
         fh.write(json.dumps({"change": "title", "container": {"app_id": "foot", "pid": 1}}) + "\n")
         fh.write(json.dumps({"change": "focus", "container": {"app_id": obb.APP_ID, "pid": env.fox.fox.pid}}) + "\n")
         fh.write(json.dumps({"change": "focus", "container": {"app_id": "foot", "pid": 1}}) + "\n")
-    tree = os.path.join(env.world.tmp, "tree.json")
-    with open(script, "w") as fh:
-        fh.write(f'#!/bin/sh\nfor a in "$@"; do\n  [ "$a" = subscribe ] && {{ cat {events}; exec sleep 30; }}\n'
-                 f'  [ "$a" = get_tree ] && exec cat {tree}\n  [ "$a" = get_workspaces ] && {{ echo "[]"; exit 0; }}\n'
-                 f'done\nexit 1\n')
-    os.chmod(script, 0o755)
+    tree = env.sway_tree
+    in_path = os.path.join(env.bin, "swaymsg")
+    os.symlink(env.bl.SWAYMSG, in_path)   # (the application's tree: its swaymsg from PATH, as before)
     os.environ["SWAYSOCK"] = os.path.join(env.world.tmp, "sway.sock")
     try:
+        # (review L3: started only with the setting on)
+        env.setting(False)
+        link.stop_watch()
         with link.lock:
-            link.watcher = None
-        link.watch_focus()
+            link.watcher, link.watch_next, link.watch_wait = None, 0.0, env.bl.WATCH_RETRY_FIRST
+        link.tend_watch()
+        check("watcher: not started with the setting off", link.watcher is None)
+        env.setting(True)
+        link.tend_watch()
+        p = link.watcher
+        if isinstance(p, subprocess.Popen):
+            CHILDREN.append(p)
+        check("watcher: started with the setting on, the link's own swaymsg", isinstance(p, subprocess.Popen)
+              and p.args[0] == env.bl.SWAYMSG, getattr(p, "args", p))
         check("watcher: sway's focus events reach the link (a too long line and garbage skipped)",
               wait_for(lambda: link.looked_at_last(host) == "firefox", 5), link.looked)
-        p = link.watcher
-        link.stop_watch()
-        check("watcher: ended with the link (stop_watch)", p and p.poll() is not None)
+        # it ends: started again by tend_watch after its wait (it grows each time)
+        p.kill()
+        p.wait(5)
+        wait_for(lambda: link.watcher is None, 5)
+        with link.lock:
+            link.watch_next = time.monotonic() + 0.5
+        link.tend_watch()
+        check("watcher ended: not started again before its wait", link.watcher is None)
+        time.sleep(0.6)
+        link.tend_watch()
+        p2 = link.watcher
+        if isinstance(p2, subprocess.Popen):
+            CHILDREN.append(p2)
+        check("watcher ended: started again after its wait", isinstance(p2, subprocess.Popen) and p2.poll() is None
+              and p2 is not p, p2)
+        check("watcher: the wait before the next start grows (and is bounded)",
+              env.bl.WATCH_RETRY_FIRST < link.watch_wait <= env.bl.WATCH_RETRY_MAX, link.watch_wait)
+        # the setting turned off: the watcher stops and what it saw is forgotten
+        wait_for(lambda: link.looked is not None, 5)
+        env.setting(False)
+        link.tend_watch()
+        check("setting off: the watcher is stopped and the browser looked at last forgotten",
+              link.watcher is None and link.looked is None and p2.poll() is not None)
+        env.setting(True)
         # the tree, when the link has no event: sway's focus order
         ff = env.fox.fox.pid
 
@@ -456,13 +632,22 @@ def looked_cases(env):
                 json.dump(node(0, nodes=[node(1, nodes=[ws3], typ="output")], typ="root", name="root"), fh)
             check("tree: a window with Firefox's app id of another process is not Firefox", B.sway_last(ff) is None)
             check("tree: nothing without the host's Firefox pid", B.sway_last(None) is None)
+            check("tree, no host (loose): any window with Firefox's app id counts (the tool fails on it)",
+                  B.sway_last(None, loose=True) == "firefox")
         finally:
             B.engine_pids = saved
     finally:
         os.environ.pop("SWAYSOCK", None)
-        os.unlink(script)
+        os.unlink(in_path)
+        for f in (env.sway_events, tree):
+            try:
+                os.unlink(f)
+            except FileNotFoundError:
+                pass
+        link.stop_watch()
         with link.lock:
             link.watcher = None
+        env.watch()
 
 
 # --- 4. the tools on a Firefox tab ----------------------------------------------------------------------------------
@@ -591,6 +776,23 @@ def tools_cases(env):
           and len(obb_lines(os.environ["FAKE_COG_ARGS"])) == cog_before, r)
 
 
+def gap_host(fox):
+    """A second host of the same fake Firefox that never gets the extension's hello (it waits HELLO_WAIT, 10 s): while
+    it waits, Firefox runs with no host linked, as between two hosts."""
+    n = len(obb.CHILDREN)
+    fin, fout, pidfile = (os.path.join(fox.world.tmp, f"{x}-gap-{n}") for x in ("in", "out", "pid"))
+    os.mkfifo(fin)
+    os.mkfifo(fout)
+    with open(os.path.join(fox.world.tmp, f"fake-{fox.fox.pid}.second"), "w") as fh:
+        fh.write(f"{fin}\n{fout}\n{pidfile}\n")
+    import signal
+    os.kill(fox.fox.pid, signal.SIGUSR1)
+    inp = open(fin, "wb")
+    out = os.open(fout, os.O_RDONLY)
+    pid = wait_for(lambda: obb.Ext._pid(pidfile), 5)
+    return obb.Ext(fox.world, pipes=(fox.fox, pid, out, inp), hello=False)
+
+
 def obb_lines(path):
     try:
         with open(path) as fh:
@@ -613,8 +815,8 @@ def cross_cases(env):
     env.close_cog()
     env.look_at("other")
     env.forget_look()
-    B.start_tab("https://shop.example/login")
-    B.settled(B.current_tab())
+    cog_tab = B.start_tab("https://shop.example/login")
+    B.settled(cog_tab)
     wait_for(lambda: B.fx_view() and B.fx_view()["current"] == f"f{ft}", 3)
     check("in use: no window looked at yet, both open: cog (the default)", B.in_use()[0] == "cog")
     env.look_at("cog")
@@ -669,8 +871,8 @@ def cross_cases(env):
     r = res(B.guarded(B.preview_fill)(1, "x"))
     check("cross: another Firefox tab active since the read: refused", r.get("code") == "NO_SUCH_ITEM", r)
     check("cross: the tools follow Firefox's active tab", res(B.read())["data"]["title"] == "News")
-    check("cross: cog's own list of tabs is untouched by Firefox", [t["id"] for t in B.load_tabs()["tabs"]] == ["t1"]
-          or len(B.load_tabs()["tabs"]) == 1, B.load_tabs())
+    check("cross: cog's own list of tabs is untouched by Firefox", [t["id"] for t in B.load_tabs()["tabs"]] == [cog_tab],
+          (cog_tab, B.load_tabs()))
     check("cross: cog was not asked by cogctl meanwhile", len(obb_lines(os.environ["FAKE_COGCTL"])) == cog_asked)
     # Firefox's host busy or answering in another shape: an error, never the other browser's page
     saved = B.control
@@ -685,7 +887,164 @@ def cross_cases(env):
             B.control = saved
         check(f"cross: the list {label}: the tool fails (PAGE_NOT_ANSWERING), it never reads cog instead",
               r.get("code") == "PAGE_NOT_ANSWERING" and time.monotonic() - t0 < 5, r)
+    # (review H2) Firefox's extension really silent on the tab list, no stand-in for the application's control(): the
+    # tools fail, never act on cog (before: `tabs close 1` closed a cog tab while Firefox was in front)
+    env.look_at("firefox")
+    fox.silent_tabs.add("list")
+    try:
+        cog_before = [t["id"] for t in B.load_tabs()["tabs"]]
+        t0 = time.monotonic()
+        r = res(B.tabs(close=1))
+        took = time.monotonic() - t0
+        check("cross: a silent tab list: tabs close 1 fails (PAGE_NOT_ANSWERING), cog's tab is not closed",
+              r.get("code") == "PAGE_NOT_ANSWERING" and [t["id"] for t in B.load_tabs()["tabs"]] == cog_before
+              and B.engine_gone(cog_tab) is False, (r, took, B.load_tabs()))
+        r = res(B.read())
+        check("cross: a silent tab list: read fails, it never reads cog instead", r.get("code") == "PAGE_NOT_ANSWERING"
+              and r.get("data", {}).get("error") == "TIMEOUT", r)
+    finally:
+        fox.silent_tabs.discard("list")
+    time.sleep(1.1)
+    # (review H2, deterministic) the host stopped (it reads nothing) while the link writes a long request to it: the
+    # link says HOST_STALLED within its 2 s, the tool fails; before, the link waited longer than the app and the app,
+    # its socket timed out, took Firefox for gone and closed a cog tab
+    import signal
+    d_cur = fox.ftabs[fox.active]["doc"]
+    os.kill(fox.host_pid, signal.SIGSTOP)
+    try:
+        big_out = []
+        big = threading.Thread(target=lambda: big_out.append(env.world.link.answer(
+            {"op": "ask", "page": f"fx.{fox.active}.{d_cur}", "req": {"op": "fill", "n": 1, "text": "x" * (3 << 20)},
+             "timeout": 3})), daemon=True)
+        big.start()
+        time.sleep(0.3)
+        cog_before = [t["id"] for t in B.load_tabs()["tabs"]]
+        t0 = time.monotonic()
+        r = res(B.tabs(close=1))
+        took = time.monotonic() - t0
+        check("cross: a host that reads nothing: tabs close 1 fails (PAGE_NOT_ANSWERING: the link let the stalled host "
+              "go), cog's tab stays",
+              r.get("code") == "PAGE_NOT_ANSWERING" and r.get("data", {}).get("error") in ("HOST_STALLED", "HOST_GONE")
+              and [t["id"] for t in B.load_tabs()["tabs"]] == cog_before and took < 9, (r, took, B.load_tabs()))
+    finally:
+        os.kill(fox.host_pid, signal.SIGCONT)
+    big.join(10)
+    check("cross: the long request to a host that reads nothing: HOST_STALLED within the link's 2 s",
+          big_out == [{"ok": False, "error": "Connection refused: HOST_STALLED"}], big_out)
+    check("cross: the host whose stream was cut in the middle of a line connects again",
+          wait_for(lambda: env.world.host_is(fox), 10))
+    wait_for(lambda: B.fx_view() and B.pages(f"f{fox.active}"), 5)
+    time.sleep(1.1)
+    # (decision 3) the host or the extension busy for a moment: asked again, with a growing pause
+    fox.busy["switch"] = 2
+    r = res(B.tabs(switch=1))
+    check("cross: a tab switch refused BUSY twice is asked again and done", r.get("ok"), r)
+    fox.busy["hello"] = 2
+    with fox.flock:
+        fox.loaded(ft, None)   # (a new document: its hello is asked)
+    time.sleep(0.3)
+    r = res(B.read())
+    check("cross: a page's hello refused BUSY is asked again: the page is read", r.get("ok"), r)
+    fox.busy.clear()
+    # (review M3) a tab with two documents, one of which does not say hello: refused, never a guess
+    other_doc = fox.new_doc()
+    f_cur = fox.active
+    with fox.flock:
+        fox.ftabs[f_cur]["more_docs"] = [other_doc]
+        fox.silent_docs.add(other_doc)
+        fox.push_docs(f_cur)
+    wait_for(lambda: len(B.page_keys(f"f{f_cur}")) == 2, 3)
+    r = res(B.read())
+    check("cross: two documents in a Firefox tab, one silent: the tool fails (PAGE_NOT_ANSWERING), no guess",
+          r.get("code") == "PAGE_NOT_ANSWERING" and r.get("data", {}).get("error") == "NO_HELLO", r)
+    with fox.flock:
+        fox.ftabs[f_cur]["more_docs"] = []
+        fox.silent_docs.clear()
+        fox.push_docs(f_cur)
+    wait_for(lambda: len(B.page_keys(f"f{f_cur}")) == 1, 3)
+    # (review L1) the browser decided once per tool call: the person turning to cog in the middle changes nothing
+    r = res(B.read())
+    saved_show = B.on_show
+
+    def turning(*a, **kw):
+        got = saved_show(*a, **kw)
+        env.look_at("cog")
+        return got
+    B.on_show = turning
+    try:
+        r = res(B.fill(1, "ana@example.org"))
+    finally:
+        B.on_show = saved_show
+    check("cross: fill decided Firefox once: the person looking at cog meanwhile does not turn it to cog",
+          r.get("ok"), r)
+    env.look_at("firefox")
+    shop = fox.add_tab("https://shop.example/")
+    wait_for(lambda: B.fx_view()["current"] == f"f{shop}" and B.pages(f"f{shop}"), 3)
+    res(B.read())
+    cog_started = len(obb_lines(os.environ["FAKE_COG_ARGS"]))
+    n_fx = len(B.fx_view()["tabs"])
+    saved_follow = B.preview_follow
+
+    def follow_turning(*a, **kw):
+        got = saved_follow(*a, **kw)
+        env.look_at("cog")
+        return got
+    B.preview_follow = follow_turning
+    try:
+        r = res(B.follow(2, new_tab=True))
+    finally:
+        B.preview_follow = saved_follow
+    check("cross: follow in a new tab decided Firefox once: the tab opens in Firefox, no cog engine started",
+          r.get("ok") and len(B.fx_view()["tabs"]) == n_fx + 1
+          and len(obb_lines(os.environ["FAKE_COG_ARGS"])) == cog_started, r)
+    # (review L7) back with nowhere to go: the page stays, at once; a back that times out is a failure, at once
+    env.look_at("firefox")
+    nt = fox.add_tab("https://shop.example/")
+    wait_for(lambda: B.fx_view()["current"] == f"f{nt}" and B.pages(f"f{nt}"), 3)
+    t0 = time.monotonic()
+    r = res(B.moved("back")())
+    check("cross: Firefox back with nowhere to go: the page on show, at once", r.get("ok")
+          and time.monotonic() - t0 < 4, (r, time.monotonic() - t0))
+    fox.silent_tabs.add("back")
+    t0 = time.monotonic()
+    try:
+        r = res(B.moved("back")())
+    finally:
+        fox.silent_tabs.discard("back")
+    took = time.monotonic() - t0
+    check("cross: Firefox back not answered in time: a failure (PAGE_NOT_ANSWERING), not a 20 s wait then the page",
+          r.get("code") == "PAGE_NOT_ANSWERING" and took < 12, (r, took))
+    # (governing rule) Firefox between two hosts (its first host gone, the next not yet linked) and looked at last:
+    # the tools fail; they never turn to cog
+    env.look_at("firefox")
+    gap = gap_host(fox)
+    fox.silent_tabs.add("list")
+    got = []
+    t = threading.Thread(target=lambda: got.append(res(B.read())))
+    t.start()
+    time.sleep(0.8)
+    fox.kill_host()   # (in the middle of the tab list: the host crashed, Firefox still runs)
+    t.join(15)
+    fox.silent_tabs.discard("list")
+    check("cross: the host gone in the middle of the tab list, Firefox looked at last and running: the read fails, "
+          "it never reads cog", got and got[0].get("code") == "PAGE_NOT_ANSWERING", got)
+    wait_for(lambda: env.world.link.firefox() is None, 5)
+    try:
+        r = res(B.read())
+        check("cross: Firefox looked at last with no host (between two): read fails, it never reads cog",
+              r.get("code") == "PAGE_NOT_ANSWERING" and r.get("data", {}).get("error") == "HOST_GONE", r)
+        r = res(B.tabs(close=1))
+        check("cross: ... and tabs close 1 fails, cog's tab stays", r.get("code") == "PAGE_NOT_ANSWERING"
+              and [t["id"] for t in B.load_tabs()["tabs"]] == [cog_tab], (r, B.load_tabs()))
+        env.look_at("cog")
+        r = res(B.read())
+        check("cross: ... the person looks at cog: the tools work on cog", r.get("ok")
+              and r["data"]["title"] == "Sign in", r)
+    finally:
+        gap.close()
+        obb.kill_ours(gap.host_pid)
     # Firefox closed: the tools work on cog again
+    env.look_at("firefox")
     env.stop_fox()
     r = res(B.read())
     check("cross: Firefox closed, the tools work on cog", B.in_use()[0] == "cog" and r.get("ok")
@@ -866,8 +1225,9 @@ def data_cases(env):
         with fox.flock:
             fox.active = priv
         r = res(B.read())
-        check("lying list: a private tab named as current is not taken (no current Firefox tab: cog's answer)",
-              r.get("code") == "BROWSER_NOT_OPEN" and B.fx_view()["current"] is None, r)
+        check("lying list: a private tab named as current is not taken; Firefox in front with no page the assistant "
+              "may read: refused (OTHER_BROWSER_NO_PAGE), never cog's", r.get("code") == "OTHER_BROWSER_NO_PAGE"
+              and B.fx_view()["current"] is None, r)
         sw = [m for m in fox.tabs_answers if m.get("tab") in (priv, 90, 91, 92)]
         check("lying list: no request was ever sent for those tabs", not sw, sw)
     finally:
@@ -908,7 +1268,232 @@ def data_cases(env):
     r = res(B.read())
     check("a Firefox read is page_result's shape", r.get("ok") and set(r["data"]) == {
         "title", "url", "site", "text", "truncated", "items"}, r)
+    # (review M2) a private window in front, or no tab: refused, never cog's, with a cog tab running
+    B.start_tab("https://shop.example/login")
+    env.look_at("firefox")
+    priv = fox.add_tab("https://bank.example/", private=True)
+    with fox.flock:
+        fox.active = priv
+    r = res(B.read())
+    check("Firefox's private window in front, a cog tab running: refused (OTHER_BROWSER_NO_PAGE), cog not read",
+          r.get("code") == "OTHER_BROWSER_NO_PAGE" and "browser in front has no page the assistant may read" in
+          (r.get("hint") or ""), r)
+    r = res(B.tabs())
+    check("... browser.tabs still lists Firefox's normal tabs (no page is read)", r.get("ok")
+          and [t["title"] for t in r["data"]["tabs"]] == ["Shop"], r)
+    with fox.flock:
+        del fox.ftabs[priv]
+        fox.push_docs(priv)
+        fox.active = ft
+    # (review H1) a background tab's title cut at 200 UTF-16 units inside an emoji, and a page whose title is one
+    # lone surrogate: the host does not die, the link and the application go on, and the read comes from Firefox
+    bg = fox.add_tab("https://shop.example/cart", active=False)
+    with fox.flock:
+        fox.ftabs[bg]["page"].title = "a" * 199 + "\U0001F600 more"
+        fox.ftabs[ft]["page"].title = "\ud800"
+    host_pid = fox.host_pid
+    ends = len([e for e in env.world.host_events() if e.get("event") == "end"])
+    r = res(B.tabs())
+    titles = [t["title"] for t in r.get("data", {}).get("tabs", [])]
+    check("H1: a title cut inside an emoji is listed (U+FFFD for the half), the host lives",
+          r.get("ok") and any(t.endswith("\ufffd") or t.endswith("…") for t in titles) and world_host(env, host_pid),
+          (r, host_pid))
+    r = res(B.read())
+    check("H1: a page whose title is a lone surrogate is read, from Firefox (U+FFFD), never from cog",
+          r.get("ok") and r["data"]["title"] == "\ufffd" and "Welcome to the shop" in r["data"]["text"]
+          and world_host(env, host_pid), r)
+    hosts = [e for e in env.world.host_events() if e.get("event") == "end"]
+    check("H1: the host never ended meanwhile", len(hosts) == ends and world_host(env, host_pid), hosts[ends:])
     env.stop_fox()
+
+
+# --- 9. a link this command started: the host given its time (review L8) ---------------------------------------------
+
+def host_wait_cases(env):
+    B = env.B
+    env.setting(True)
+    hm = obb.load("falken_browser_host_b4", obb.HOST)
+    check("L8: the wait for the host covers two of its retries and its checks", B.FX_HOST_WAIT >= 2 * hm.RETRY_MAX + 1,
+          (B.FX_HOST_WAIT, hm.RETRY_MAX))
+    gone = {"ok": False, "error": "HOST_GONE", "last": None, "watching": False}
+    came = {"ok": True, "answer": {"tabs": [], "current": None, "last": None, "pid": 1}}
+    saved = {k: getattr(B, k) for k in ("fx_request", "sway_last", "sway_ready", "link_answers", "ensure_link")}
+    try:
+        B.sway_ready = lambda: True
+        t0 = time.monotonic()
+        B.fx_request = lambda req: gone if time.monotonic() - t0 < 3 else came
+        B.sway_last = lambda pid, loose=False: "firefox"
+        out = B.fx_host_came()
+        took = time.monotonic() - t0
+        check("L8: Firefox in front, its host 3 s late: waited for it", out == came and 2.8 < took < 5, (out, took))
+        B.fx_request = lambda req: gone
+        B.sway_last = lambda pid, loose=False: "cog"
+        t0 = time.monotonic()
+        out = B.fx_host_came()
+        check("L8: cog in front: not waited for", out == gone and time.monotonic() - t0 < 1, out)
+        # Firefox in front, the link just started, its host never came: the tool fails; no cog window opens
+        B.sway_last = lambda pid, loose=False: "firefox"
+        calls = []
+
+        def first_down(req):
+            calls.append(req)
+            if len(calls) == 1:
+                raise OSError("the link is not running")
+            return gone
+        B.fx_request, B.link_answers, B.ensure_link = first_down, (lambda: False), (lambda: None)
+        env.close_cog()
+        cog_started = len(obb_lines(os.environ["FAKE_COG_ARGS"]))
+        t0 = time.monotonic()
+        r = res(B.open_("https://shop.example/"))
+        took = time.monotonic() - t0
+        check("L8: Firefox in front, its host late past the wait: open fails (PAGE_NOT_ANSWERING), no cog window",
+              r.get("code") == "PAGE_NOT_ANSWERING" and len(obb_lines(os.environ["FAKE_COG_ARGS"])) == cog_started
+              and B.FX_HOST_WAIT - 0.5 < took < B.FX_HOST_WAIT + 3, (r, took))
+    finally:
+        for k, v in saved.items():
+            setattr(B, k, v)
+
+
+# --- 10. the person's vault key with Firefox in front (the coordinator's decision 1) --------------------------------
+
+def vault_cases(env):
+    B, link = env.B, env.world.link
+    lib = os.path.join(obb.OVERLAY, "usr", "lib", "osyr")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    try:
+        from osyr.passwords import cli, daemon
+    except Exception as e:  # noqa: BLE001
+        check("the vault's modules load", False, e)
+        return
+    env.setting(True)
+    env.close_cog()
+    if env.fox is None:
+        env.start_fox()
+    fox = env.fox
+    ft = fox.add_tab("https://shop.example/login")
+    B.start_tab("https://shop.example/login")
+    B.settled(B.current_tab())
+    wait_for(lambda: B.fx_view() and B.fx_view()["current"] == f"f{ft}", 3)
+    b = daemon.Browser()
+    asked = []
+
+    def request(req, timeout=5):
+        asked.append(req)
+        return env.world.control(req, timeout=timeout + 2)
+    b.request = request
+
+    def refusal():
+        try:
+            daemon.not_the_other_browser(b)
+            return None
+        except daemon.Refused as e:
+            return e.code, e.hint
+    refused = ("OTHER_BROWSER", "The vault does not fill in the other browser yet: type it there.")
+    env.look_at("firefox")
+    check("vault: Firefox looked at last: every fill refused (OTHER_BROWSER), with the notice's words",
+          refusal() == refused, refusal())
+    env.look_at("other")
+    check("vault: another window since (the vault's own, the chat): still Firefox's: refused", refusal() == refused)
+    env.look_at("cog")
+    check("vault: cog looked at last: the fill goes on", refusal() is None, refusal())
+    env.forget_look()
+    check("vault: no browser looked at since the link watches, a host connected: refused (cannot tell)",
+          refusal() == refused)
+    env.setting(False)
+    env.look_at("firefox")
+    check("vault: the setting off: the fill goes on as before", refusal() is None, refusal())
+    env.setting(True)
+    link.stop_watch()
+    wait_for(lambda: not link.watching_now(), 3)
+    env.look_at("cog")
+    link.stop_watch()
+    wait_for(lambda: not link.watching_now(), 3)
+    check("vault: no watcher (which browser is in front cannot be told): refused", refusal() == refused)
+    env.look_at("cog")
+    fox.silent_tabs.add("list")
+    try:
+        check("vault: the link's list does not come (a silent extension): refused", refusal() == refused)
+    finally:
+        fox.silent_tabs.discard("list")
+    # every fill comes through it first: the vault's _fill refuses before reading tabs or asking a page
+    env.look_at("firefox")
+    touched = []
+    b.tabs = lambda: touched.append("tabs") or (["t1"], "t1")
+    b.page_on_show = lambda tab: touched.append("page") or "1.1"
+    saved_browser = daemon.Browser
+    daemon.Browser = lambda: b
+    try:
+        try:
+            daemon.Vault._fill(object(), {"op": "fill"})
+            got = None
+        except daemon.Refused as e:
+            got = e.code
+    finally:
+        daemon.Browser = saved_browser
+    check("vault: _fill (Super+P, osyr passwords fill, browser.autofill) refuses first, nothing read or asked",
+          got == "OTHER_BROWSER" and not touched, (got, touched))
+    # the person's key: a notice, since nothing else shows the answer
+    shown = []
+    from osyr import notify
+    saved_send, saved_call = notify.send, cli.call
+    notify.send = lambda *a, **kw: shown.append(a)
+    cli.call = lambda req, timeout=None: {"ok": False, "code": "OTHER_BROWSER", "hint": daemon.OTHER_BROWSER_HINT}
+    try:
+        import argparse
+        r = cli.fill(argparse.Namespace(window=True, tab=None))
+        check("vault: Super+P (fill --window) with Firefox in front: refused, and a notice says why",
+              getattr(r, "code", None) == "OTHER_BROWSER" and shown
+              and shown[0][1] == "The vault does not fill in the other browser yet: type it there.", (r, shown))
+        shown.clear()
+        r = cli.fill(argparse.Namespace(window=False, tab=None))
+        check("vault: osyr passwords fill (the assistant's): refused, no notice (the answer says it)",
+              getattr(r, "code", None) == "OTHER_BROWSER" and not shown, (r, shown))
+    finally:
+        notify.send, cli.call = saved_send, saved_call
+    # with Firefox gone (no host), and cog looked at: the fill goes on; Firefox in front between two hosts: refused
+    env.look_at("firefox")
+    gap = gap_host(fox)
+    fox.kill_host()
+    wait_for(lambda: link.firefox() is None, 5)
+    try:
+        check("vault: Firefox looked at last with no host (between two): refused", refusal() == refused, refusal())
+        env.look_at("cog")
+        check("vault: ... cog looked at: the fill goes on", refusal() is None, refusal())
+    finally:
+        gap.close()
+        obb.kill_ours(gap.host_pid)
+    env.stop_fox()
+    env.close_cog()
+
+
+# --- 11. the reader's cuts never split a UTF-16 pair (review H1) ----------------------------------------------------
+
+def reader_cases(tmp):
+    src = open(os.path.join(ROOT, "package", "falken-browser-ext", "src", "reader.js")).read()
+    check("reader.js: the title, the text, a find's passages and a link's address are cut with part()",
+          "const clean = (s, n) => part(" in src and "text: part(text, 0, max)" in src
+          and "part(str(document.body ? document.body.innerText : ''), 0, 1000000)" in src
+          and "clean(part(text, Math.max(0, a - 120), b + 120), 300)" in src and "part(str(e.href), 0, 2000)" in src)
+    jsc = obb.find_jsc()
+    if not jsc:
+        obb.SKIPPED.append("reader.js part() (no JavaScript engine: build the image, or set OSYR_JSC)")
+        return
+    block = src.split("// <part>")[1].split("// </part>")[0]
+    test = os.path.join(tmp, "part-test.js")
+    with open(test, "w") as fh:
+        fh.write("const str = x => (x === null || x === undefined) ? '' : String(x);\n" + block.split("\n", 2)[2]
+                 + "\nconst e = '\\uD83D\\uDE00';\n"
+                 "print(JSON.stringify([part('a'.repeat(199) + e, 0, 200).length, part(e + 'b', 1, 3), "
+                 "part('x' + e + 'y', 0, 2), part('x' + e + 'y', 2, 4), part('ab', 0, 10), part(e, 0, 2)]));\n")
+    out = json.loads(obb.run_js(jsc, [test], tmp).strip().splitlines()[-1])
+    check("reader.js part(): a cut never leaves half an emoji, at either end", out == [199, "b", "x", "y", "ab",
+                                                                                       "\U0001F600"], out)
+
+
+def world_host(env, pid):
+    h = env.world.link.firefox()
+    return h is not None and h.pid == pid
 
 
 def main():
@@ -925,6 +1510,9 @@ def main():
         unchanged_cases(env)
         host_gone_cases(env)
         data_cases(env)
+        host_wait_cases(env)
+        vault_cases(env)
+        reader_cases(env.world.tmp)
     finally:
         if env:
             env.close_cog()
@@ -946,6 +1534,8 @@ def main():
             except (OSError, subprocess.TimeoutExpired):
                 pass
     total = obb.COUNT[0]
+    for why in obb.SKIPPED:
+        print(f"skipped: {why}")
     print(f"{total - len(obb.FAILED)}/{total} cases pass")
     return 1 if obb.FAILED else 0
 

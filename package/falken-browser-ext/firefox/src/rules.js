@@ -37,6 +37,29 @@
   const isInt = (v, lo, hi) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
   const keysIn = (o, allowed) => Object.keys(o).every(k => allowed.indexOf(k) >= 0);
 
+  // A string with every lone UTF-16 surrogate replaced by U+FFFD (UTF-8, and so the host, cannot carry one)
+  function wellFormed(s) {
+    let out = '';
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xDC00
+          && s.charCodeAt(i + 1) <= 0xDFFF) {
+        out += s[i] + s[i + 1];
+        i++;
+      } else {
+        out += (c >= 0xD800 && c <= 0xDFFF) ? '\uFFFD' : s[i];
+      }
+    }
+    return out;
+  }
+
+  // The first n UTF-16 units of a string, one fewer when the cut would split a pair (an emoji): never half of one
+  function cut(s, n) {
+    if (s.length <= n) return s;
+    const c = s.charCodeAt(n - 1);
+    return s.slice(0, (c >= 0xD800 && c <= 0xDBFF) ? n - 1 : n);
+  }
+
   // An address the extension may open: section 8 rule 1 (file:, about:, javascript:, data:, moz-extension:,
   // view-source: and every other scheme refused, whatever the link sent)
   function webAddress(url) {
@@ -183,14 +206,20 @@
     for (const t of Array.isArray(tabs) ? tabs : []) {
       if (!isObj(t) || t.incognito !== false || !isInt(t.id, 0, INT_MAX)) continue;
       if (out.length >= TABS_LISTED) break;
-      const url = typeof t.url === 'string' ? t.url.slice(0, URL_MAX) : '';
+      const url = typeof t.url === 'string' ? wellFormed(cut(t.url, URL_MAX)) : '';
       out.push({tab: t.id, window: isInt(t.windowId, 0, INT_MAX) ? t.windowId : -1, index: isInt(t.index, 0, INT_MAX) ?
-                t.index : 0, title: typeof t.title === 'string' ? t.title.slice(0, TITLE_MAX) : '', url,
+                t.index : 0, title: typeof t.title === 'string' ? wellFormed(cut(t.title, TITLE_MAX)) : '', url,
                 active: t.active === true, discarded: t.discarded === true});
       if (t.active === true && t.windowId === focusedWindow) current = t.id;
     }
     out.sort((a, b) => (a.window - b.window) || (a.index - b.index));
     return {ok: true, tabs: out, current};
+  }
+
+  // Whether a checked request of the host counts in the rate gate: all but a page's hello and the tab list, which
+  // the application asks at the start of every tool (bounded by the host's requests in flight instead)
+  function rateCounted(m) {
+    return !((m.kind === 'tabs' && m.op === 'list') || (m.kind === 'page' && isObj(m.req) && m.req.op === 'hello'));
   }
 
   // A rate gate: at most max events in any second
@@ -207,6 +236,6 @@
   root.FalkenRules = Object.freeze({
     PROTO, PORT_NAME, ANSWER_MAX, PENDING_PER_PORT, RATE_MAX, BAD_PER_PORT, DOCS_MAX,
     webAddress, originOf, contentSenderOk, checkHostMessage, contentAnswer, answerCheck, requestCheck, docsEvent,
-    docId, refusal, tabList, rateGate,
+    docId, refusal, tabList, rateGate, rateCounted, wellFormed, cut,
   });
 })(globalThis);

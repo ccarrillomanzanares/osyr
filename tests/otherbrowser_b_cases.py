@@ -97,7 +97,11 @@ def doc(n):
 # --- the native messaging framing, the extension's end ------------------------------------------------------------
 
 def frame(obj):
-    body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    """A message as Firefox frames it: JSON.stringify's text in UTF-8, a lone UTF-16 surrogate (half an emoji, or one a
+    page wrote) escaped as \\udXXX, as JSON.stringify writes it since ES2019 (UTF-8 cannot carry it)."""
+    text = json.dumps(obj, ensure_ascii=False)
+    text = re.sub("[\ud800-\udfff]", lambda m: "\\u%04x" % ord(m.group()), text)
+    body = text.encode("utf-8")
     return struct.pack("=I", len(body)) + body
 
 
@@ -754,7 +758,13 @@ def link_cases(world):
     check("an idle host stays linked (the link's requests do not put a time limit on its reader)",
           len(world.events("engine_linked")) == linked and not world.events("engine_gone") and world.host_is(ext),
           world.events("engine_gone"))
-    busy = [link.firefox_tabs({"tabs": "list"}) for _ in range(60)]
+    # (the coordinator's decision of 21 Dec 2026: the tab list and a page's hello, which the application asks at the
+    # start of every tool, are bounded by the requests in flight only; every other request counts in the 50)
+    listed = [link.firefox_tabs({"tabs": "list"}) for _ in range(60)]
+    check("60 tab lists in a second, one at a time: none BUSY (not counted in the rate)",
+          all("answer" in b for b in listed), [b.get("error") for b in listed][-15:])
+    time.sleep(1.1)
+    busy = [link.firefox_tabs({"tabs": "reload"}) for _ in range(60)]
     check("at most 50 requests a second", any(b.get("error") == "BUSY" for b in busy)
           and sum("answer" in b for b in busy) >= 40, [b.get("error") for b in busy][-15:])
     time.sleep(1.1)
@@ -1199,6 +1209,16 @@ let passed = 0;
 for (let i = 0; i < 60; i++) if (gate(1000 + i)) passed++;
 out.rate = [passed, gate(2100)];
 out.refusal = [R.refusal(3, 'PAGE_GONE'), R.refusal(3, 'not a code')];
+// (21 Dec 2026, review H1: a title cut in the middle of an emoji, and a lone surrogate, never reach the host)
+const emoji = '\uD83D\uDE00';
+const cutTitle = R.tabList([{id: 1, windowId: 1, index: 0, title: 'a'.repeat(199) + emoji, url: 'https://a.b/',
+                             active: true, incognito: false}], 1).tabs[0].title;
+const lone = R.tabList([{id: 1, windowId: 1, index: 0, title: '\uD800x\uDC00', url: 'https://a.b/\uDBFF',
+                         active: true, incognito: false}], 1).tabs[0];
+out.surrogates = [cutTitle.length, cutTitle.charCodeAt(198), lone.title, lone.url, R.cut('ab' + emoji, 3),
+                  R.cut('ab' + emoji, 4), R.wellFormed('x' + emoji + '\uDE00'), R.cut('abc', 5)];
+out.counted = [R.rateCounted({kind: 'tabs', op: 'list'}), R.rateCounted({kind: 'page', req: {op: 'hello'}}),
+               R.rateCounted({kind: 'tabs', op: 'switch'}), R.rateCounted({kind: 'page', req: {op: 'read'}})];
 out.frozen = Object.isFrozen(R);
 print(JSON.stringify(out));
 '''
@@ -1271,6 +1291,11 @@ def js_rule_cases(jsc, tmp):
     check("rules.js tabList: no private window's tab, sorted, titles cut, the current one",
           [x["tab"] for x in t["tabs"]] == [1, 3] and len(t["tabs"][1]["title"]) == 200 and t["current"] == 3, t)
     check("rules.js rateGate: 50 a second", out["rate"] == [50, True], out["rate"])
+    check("rules.js tabList: a title cut at 200 never splits an emoji; lone surrogates become U+FFFD (title, url)",
+          out.get("surrogates") == [199, ord("a"), "\ufffdx\ufffd", "https://a.b/\ufffd", "ab", "ab\U0001F600",
+                                    "x\U0001F600\ufffd", "abc"], out.get("surrogates"))
+    check("rules.js rateCounted: a page's hello and the tab list are not counted in the rate, the rest are",
+          out.get("counted") == [False, False, True, True], out.get("counted"))
     check("rules.js refusal codes", out["refusal"] == [{"id": 3, "error": "PAGE_GONE"},
                                                        {"id": 3, "error": "PAGE_ERROR"}])
     check("rules.js: frozen", out["frozen"] is True)

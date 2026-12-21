@@ -112,7 +112,7 @@ async function onHost(msg) {
     if (typeof m.id === 'number') toHost(R.refusal(m.id, m.error));
     return;
   }
-  if (!hostRate(Date.now())) {
+  if (R.rateCounted(m) && !hostRate(Date.now())) {
     toHost(R.refusal(m.id, 'BUSY'));
     return;
   }
@@ -182,9 +182,18 @@ async function tabRequest(m) {
     case 'reload': {
       const id = m.tab !== undefined ? m.tab : (await browser.tabs.query({active: true, lastFocusedWindow: true}))[0].id;
       await normalTab(id);
-      if (m.op === 'back') await browser.tabs.goBack(id);
-      else if (m.op === 'forward') await browser.tabs.goForward(id);
-      else await browser.tabs.reload(id);
+      if (m.op === 'reload') {
+        await browser.tabs.reload(id);
+        return {ok: true};
+      }
+      // (the tab is there, a normal window's: a refusal here is nothing to go back or forward to, said as such so
+      // that the application tells it from a failure)
+      try {
+        if (m.op === 'back') await browser.tabs.goBack(id);
+        else await browser.tabs.goForward(id);
+      } catch (e) {
+        return {ok: false, code: 'NO_HISTORY'};
+      }
       return {ok: true};
     }
     case 'discard':
