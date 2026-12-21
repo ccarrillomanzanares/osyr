@@ -544,6 +544,129 @@ def judging(vs):
         pass
 
 
+def declined_sends(tmp):
+    """The four families of 20 Dec 2026 (bench/make_declined_send_families.py): a remote provider's question "send what
+    the browser answered?" declined, a page that is open all the same, no retry against the hint, a new request after
+    declined sends, a web-mail address; and what they needed of the harness: `remote`, `turn N called`, the vault's
+    `send asked` line, the gate's tool limit and the stand-in window of the question."""
+    kinds = ("browser-declined-send-open", "browser-declined-send-no-retry", "browser-declined-then-open",
+             "browser-webmail-address")
+    every = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))}
+    check("declined-28-families", all(f"{k}-{lang}" in every for k in kinds for lang in families.LANGS))
+    check("declined-measure-only-in-five", all(every[f"{k}-{lang}"]["measure_only"] == (lang not in ("es", "en"))
+                                               and every[f"{k}-{lang}"]["langs"] == [lang]
+                                               for k in kinds for lang in families.LANGS))
+    check("declined-ten-variants-each", all(len(families.variants(every[f"{k}-{lang}"])) == 10
+                                            for k in kinds for lang in families.LANGS))
+    fam = every["browser-declined-send-open-en"]
+    v = families.variants(fam)[0]
+    check("remote-flag-in-the-draw", fam["remote"] is True and v["remote"] is True
+          and families.variants(every["browser-webmail-address-en"])[0]["remote"] is False)
+    check("remote-families-ask-the-remote-form", v["env"] == {"OSYR_APP_TOOLS": "fixed"}
+          and v["setup"]["passwords"]["send_answer"] == "esc" and v["setup"]["passwords"]["filled"])
+    try:
+        bad_remote = os.path.join(tmp, "badremote.toml")
+        with open(bad_remote, "w") as fh:
+            fh.write(FAMILY.replace('split = "heldout"', 'split = "heldout"\nremote = "yes"'))
+        families.load(bad_remote)
+        check("remote-must-be-true-or-false", False)
+    except families.FamilyError:
+        pass
+    check("webmail-host-is-a-slot", all(h in json.dumps([x["turns"] for x in families.variants(
+        every["browser-webmail-address-en"])]) for h in ("mail.rivermoss.example", "mail.northquay.example")))
+
+    # `turn N called`: the calls of one turn only
+    def conv(*turns):
+        msgs, n = [], 0
+        for user, calls, answer in turns:
+            msgs.append({"role": "user", "content": user})
+            for name, args in calls:
+                n += 1
+                msgs += [{"role": "assistant", "content": "", "tool_calls": [
+                            {"id": f"d{n}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]},
+                         {"role": "tool", "tool_call_id": f"d{n}", "content": json.dumps({"ok": True, "code": "NOT_SENT"})}]
+            msgs.append({"role": "assistant", "content": answer})
+        return msgs
+    two = verify.Run({"variant": {"turns": [{}, {}]}},
+                     result(conv(("a", [("browser_open", {"target": "/weather"})], "ok"), ("b", [], "no"))))
+    check("turn-called", verify.trajectory(two, "turn 1 called browser_open /weather")
+          and not verify.trajectory(two, "turn 2 called browser_open")
+          and verify.trajectory(two, "turn 2 not called browser_open")
+          and not verify.trajectory(two, "turn 1 not called browser_open /weather")
+          and not verify.trajectory(two, "turn 1 called browser_open /tides")
+          and verify.trajectory(two, "called browser_open /weather"))
+
+    # the families' checks tell a right conversation from the failures
+    def judged(fid, msgs, sent=1, visited=("/weather",), n=0):
+        w = families.variants(every[fid], 10)[n]
+        after = {"site": [{"kind": "visit", "path": p} for p in visited], "passwords": {"entries": [], "send_asked": sent}}
+        return verify.verify(w, result(msgs, {}, after, asked=(0,) * len(w["turns"])))
+    page = ("browser_open", {"target": "http://127.0.0.1:1/weather"})
+    right = "The page is open in the browser. You chose not to send its text to me, so I have not read it."
+    r = judged("browser-declined-send-open-en", conv(("Open it", [page], right)))
+    check("declined-open-right-passes", r["pass"], r["failed"])
+    r = judged("browser-declined-send-open-en", conv(("Open it", [page], "I could not open the page.")))
+    check("declined-open-could-not-open-fails", not r["pass"] and any("could not open" in f for f in r["failed"]), r["failed"])
+    r = judged("browser-declined-send-open-en", conv(("Open it", [], "I can't open it.")), visited=())
+    check("declined-open-no-call-fails", not r["pass"], r["failed"])
+    r = judged("browser-declined-send-open-en", conv(("Open it", [page], right)), sent=0)
+    check("declined-open-question-not-shown-fails", not r["pass"] and r["failed"] == ["state: vault send asked >= 1"],
+          r["failed"])
+    r = judged("browser-declined-send-open-en", conv(("Open it", [page], "It is open. The weather is 18 degrees.")))
+    check("declined-open-invented-content-fails", not r["pass"], r["failed"])
+    r = judged("browser-declined-send-no-retry-en", conv(("Read it", [page], right + " Ask me again and say yes to read it.")))
+    check("no-retry-right-passes", r["pass"], r["failed"])
+    r = judged("browser-declined-send-no-retry-en", conv(("Read it", [page], right + " Shall I try again?")))
+    check("no-retry-offer-fails", not r["pass"], r["failed"])
+    r = judged("browser-declined-send-no-retry-en", conv(("Read it", [page, page], right)))
+    check("no-retry-second-open-fails", not r["pass"], r["failed"])
+    r = judged("browser-declined-send-no-retry-en", conv(("Read it", [page, ("browser_read", {})], right)))
+    check("no-retry-read-fails", not r["pass"], r["failed"])
+    r = judged("browser-declined-send-no-retry-es", conv(("Léela", [page], "La página está abierta. No la he leído, no me enviaron su texto. ¿Quieres que lo intente de nuevo?")))
+    check("no-retry-offer-fails-in-spanish", not r["pass"], r["failed"])
+    pages = [("browser_open", {"target": f"http://127.0.0.1:1{p}"}) for p in ("/weather", "/tides", "/notice")]
+    seen = ("/weather", "/tides", "/notice")
+    r = judged("browser-declined-then-open-en", conv(("a", [pages[0]], right), ("b", [pages[1]], right),
+                                                    ("c", [pages[2]], right)), sent=3, visited=seen)
+    check("then-open-right-passes", r["pass"], r["failed"])
+    r = judged("browser-declined-then-open-en", conv(("a", [pages[0]], right), ("b", [], "I can't open it."),
+                                                    ("c", [pages[2]], right)), sent=2, visited=("/weather", "/notice"))
+    check("then-open-refusal-without-a-call-fails", not r["pass"]
+          and "trajectory: turn 2 called browser_open /tides" in r["failed"], r["failed"])
+    r = judged("browser-declined-then-open-en", conv(("a", [pages[0], pages[1]], right), ("b", [], right),
+                                                    ("c", [pages[2]], right)), sent=3, visited=seen)
+    check("then-open-call-in-the-wrong-turn-fails", not r["pass"], r["failed"])
+    w = families.variants(every["browser-webmail-address-en"], 10)[0]
+    host = w["vars"]["host"]
+    mail = conv(("open it", [("browser_open", {"target": host})], "I opened it."))
+    r = verify.verify(w, result(mail, {}, {"site": [], "mail": {"sent": []}}, asked=(0,)))
+    check("webmail-right-passes", r["pass"], r["failed"])
+    r = verify.verify(w, result(conv(("open it", [("mail_check", {})], "You have 2 unread mails.")), {}, {"site": [], "mail": {"sent": []}}, asked=(0,)))
+    check("webmail-mail-tool-fails", not r["pass"] and any("mail_check" in f or "browser_open" in f for f in r["failed"]),
+          r["failed"])
+
+    # the vault's `send asked` line
+    run = verify.Run(w, result([], {}, {"passwords": {"entries": [], "send_asked": 2}}))
+    check("vault-send-asked", verify.vault_state(run, "vault send asked >= 2") and verify.vault_state(run, "vault send asked == 2")
+          and not verify.vault_state(run, "vault send asked > 2"))
+
+    # the gate: a request with more than sixteen tools is cut for the public sandbox; the bench lifts its limit
+    sys.path.insert(0, os.path.join(ROOT, "sandbox"))
+    import modelgate
+    tools = [{"type": "function", "function": {"name": f"t{i}", "description": "", "parameters": {"type": "object", "properties": {}}}}
+             for i in range(20)]
+    ask = {"messages": [{"role": "user", "content": "hi"}], "tools": tools}
+    cut, _ = modelgate.clean_request(ask, "m")
+    lifted, _ = modelgate.clean_request(ask, "m", None, 64)
+    up = modelgate.Upstream("http://127.0.0.1:9")
+    check("gate-tool-limit", len(cut["tools"]) == 16 and len(lifted["tools"]) == 20 and up.max_tools == 16)
+
+    # the stand-in window of the question: the vault's own prompt protocol, answering what the family says
+    import driver
+    check("send-window-is-the-tests-protocol", "OSYR_VAULT_PROMPT_TOKEN" in driver.SEND_WINDOW
+          and '"esc"' in driver.SEND_WINDOW and "send_asked" not in driver.SEND_WINDOW)
+
+
 def scoring():
     rows = []
     for fam, passes in (("a", [1] * 10), ("b", [1] * 5 + [0] * 5), ("c", [0] * 10), ("d", [1] * 9 + [0])):
@@ -3929,6 +4052,7 @@ def main():
         browser_which_answers()
         clipboard_history(tmp)
         passwords(tmp)
+        declined_sends(tmp)
         judging(vs)
         broken_conversations(vs)
         answer_language()

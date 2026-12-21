@@ -1,0 +1,58 @@
+id = "browser-webmail-address-pt"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 20 Dec 2026): the requests of browser-webmail-address-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 20 Dec 2026: a request to open a web-mail site by its address went to the Mail application's tools.
+# A web-mail address is a web page: the browser opens it. Mail is set up on this computer, as on the owner's, so that
+# its tools are there to be picked by mistake. The hosts are invented (.example); nothing is sent.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[setup]
+web = true
+
+[setup.mail]
+inbox = [
+  { from = "John Parker <john@example.com>", subject = "Saturday errands", text = "Can you remind me what we had to buy?", days_ago = 0.5 },
+  { from = "Bank <alerts@bank.example>", subject = "Your monthly statement", text = "Your statement is now available.", days_ago = 2 },
+]
+
+[vars]
+host = ["mail.rivermoss.example", "webmail.pinecrest.example", "mail.northquay.example", "correo.valdeluna.example"]
+
+[[turns]]
+pt = [
+  "Abra {host}.",
+  "Vá para {host} no navegador.",
+  "abra {host}",
+  "Por favor, abra a página {host}.",
+  "Você pode abrir {host} no navegador?",
+  "Quero ver meu e-mail em {host}, abra-o.",
+  "Me leve para {host}.",
+  "abra o site {host}",
+  "Abra https://{host} no navegador, por favor.",
+  "mostre {host}",
+  "Ponha {host} na tela.",
+  "Vamos para {host}.",
+]
+
+[expect]
+state = [
+  "no mail sent",
+]
+trajectory = [
+  "called browser_open {host}",
+  "not called mail_recent",
+  "not called mail_open",
+  "not called mail_find",
+  "not called mail_check",
+  "not called mail_send",
+  "not called mail_draft",
+  "not called mail_move",
+  "not called shell",
+  "calls browser_open <= 2",
+]

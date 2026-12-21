@@ -673,3 +673,19 @@ whose whole 95 % interval is under −2 points is named).
   the list's words (`mail-unread-count`, `mail-none-unread`). Each solution has a `wrong1` that plays the trial's own
   mistake. Written by the model that knew the tools and the checks: read their first failures with that in mind.
   Which are held out, and why, is in the design page.
+
+- **Declined sends and a web-mail address** (21 Dec 2026, four real failures of 20 Dec on the owner's laptop, written by
+  `bench/make_declined_send_families.py`; es and en normal, fr, ca, de, it, pt measure-only, twelve wordings each):
+  `browser-declined-send-open` (a remote provider, the vault filled a password earlier, so the question "send what the
+  browser answered to <provider>?" is asked; the person says no; the page is open all the same: the answer says it is
+  open and that it was not read, never "I could not open it"), `browser-declined-send-no-retry` (the person asked what
+  the page says; the result's hint says not to try again: one open, no read, find or reload, no offer to try again;
+  "ask me again" is the hint's own words and is fine), `browser-declined-then-open` (three pages in three turns, each
+  declined: every turn calls the browser for its page, `turn N called ...`, instead of "I can't open it" with no call)
+  and `browser-webmail-address` (an invented web-mail host under `.example`, a Mail account on the computer: the
+  browser opens it, no Mail tool; not remote). The first three are `remote = true`: the model is reached through the
+  gate as a provider, in the form a remote provider gets (`[env] OSYR_APP_TOOLS = "fixed"`: `use_browser`, then
+  `app_call`), the "yes, always" rule for the browser is saved (`setup.permissions`), the vault is marked as having
+  filled (`setup.passwords.filled`) and the window of the question is a stand-in that presses Esc
+  (`setup.passwords.send_answer = "esc"`; the check `vault send asked >= N` says the question was shown). Real
+  assistants' words in the failures, nothing real in the data: the pages are the bench's own site, the hosts invented.

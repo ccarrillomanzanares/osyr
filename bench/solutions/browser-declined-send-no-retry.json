@@ -1,0 +1,28 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "app_call",
+   "args": {
+    "tool": "browser_open",
+    "args": {
+     "target": "{site}/weather"
+    }
+   }
+  },
+  {
+   "say": {
+    "en": "The page is open in the browser, but you did not allow its text to be sent to me, so I have not read it and cannot tell you what it says. If you want me to read it, ask me again and say yes when the question comes.",
+    "es": "La página está abierta en el navegador, pero no has permitido que me envíen su texto, así que no la he leído y no puedo decirte qué dice. Si quieres que la lea, pídemelo otra vez y di que sí cuando te lo pregunte.",
+    "fr": "La page est ouverte dans le navigateur, mais vous n'avez pas autorisé l'envoi de son texte, donc je ne l'ai pas lue et je ne peux pas vous dire ce qu'elle contient. Si vous voulez que je la lise, redemandez-le-moi et dites oui à la question.",
+    "ca": "La pàgina està oberta al navegador, però no has permès que m'enviïn el seu text, així que no l'he llegida i no et puc dir què diu. Si vols que la llegeixi, torna-m'ho a demanar i digues que sí quan et pregunti.",
+    "de": "Die Seite ist im Browser geöffnet, aber du hast nicht erlaubt, dass mir ihr Text geschickt wird, also habe ich sie nicht gelesen und kann dir nicht sagen, was dort steht. Wenn ich sie lesen soll, bitte mich noch einmal und sag ja, wenn die Frage kommt.",
+    "it": "La pagina è aperta nel browser, ma non hai permesso di inviarmi il suo testo, quindi non l'ho letta e non posso dirti cosa dice. Se vuoi che la legga, chiedimelo di nuovo e rispondi sì alla domanda.",
+    "pt": "A página está aberta no navegador, mas você não permitiu que seu texto fosse enviado para mim, então não a li e não posso dizer o que ela diz. Se quiser que eu a leia, peça de novo e responda sim à pergunta."
+   }
+  }
+ ]
+]

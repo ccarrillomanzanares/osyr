@@ -167,9 +167,19 @@ def one(variant, run, host, port, opts):
             wire = m1.Wire((host, port), hint=hint, osyr_list_mode=opts.osyr_list, slot=port,
                            log=getattr(opts, "wire_log", None))
             host, port = "127.0.0.1", wire.port
-        if opts.upstream is not None:   # a provider behind its gate: the second model, or the only one
-            gate = modelgate.Gate(os.path.join(work, "model.sock"), opts.upstream, 100).start()
-        if port:
+        upstream = opts.upstream
+        remote = bool(variant.get("remote")) and bool(port) and upstream is None
+        if remote:
+            # a family that is about what a remote provider is asked and told (`remote = true`, 20 Dec 2026): the
+            # model server is reached through the gate as a provider, and the chat has no local server (inside.sh
+            # then makes "sandbox" the active provider, which is not local)
+            upstream = modelgate.Upstream(f"http://{host}:{port}", None, "Authorization", "", 1, None)
+            # (the gate was made for the public sandbox and takes 16 tools: under the remote form the chat sends one
+            # more, app_call, and the model would never be offered it)
+            upstream.max_tools = 64
+        if upstream is not None:   # a provider behind its gate: the second model, or the only one
+            gate = modelgate.Gate(os.path.join(work, "model.sock"), upstream, 100).start()
+        if port and not remote:
             srv = relay.listen_socket(os.path.join(work, "llama.sock"), host, port)
             threading.Thread(target=relay.serve_forever, args=(srv, (host, port)), daemon=True).start()
         env = ["OSYR_SANDBOX=0", "OSYR_SANDBOX_SKEL=0", f"OSYR_TEMPERATURE={opts.temperature:g}", f"OSYR_SEED={run + 1}",

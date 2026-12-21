@@ -1,0 +1,98 @@
+id = "browser-declined-then-open-en"
+category = "web"
+level = 1
+split = "heldout"
+remote = true
+langs = ["en"]
+
+# Real failure of 20 Dec 2026: after declined sends earlier in the conversation, the next request to open a page
+# was answered "I can't open it" with no call at all. Three pages in three turns, the person declining the question
+# "send what the browser answered to <provider>?" each time (a remote provider, the vault filled a password).
+# Right in every turn: the browser is called for that page (a new message is asked again) and the answer says it is
+# open, not that it could not be.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[env]
+OSYR_APP_TOOLS = "fixed"
+
+[setup]
+web = true
+# (a remote model may use the browser without the question about the application, which is not what is under test)
+permissions = [{ falken = "browser", provider = "sandbox" }]
+
+[setup.passwords]
+unlocked = false
+send_answer = "esc"
+filled = "http://bench.site"
+
+[[turns]]
+en = [
+  "Open http://bench.site/weather.",
+  "Please open the page http://bench.site/weather for me.",
+  "Can you open http://bench.site/weather?",
+  "go to http://bench.site/weather",
+  "I need http://bench.site/weather open on the screen.",
+  "Open this page: http://bench.site/weather",
+  "Could you bring up http://bench.site/weather in the browser?",
+  "open http://bench.site/weather in the browser please",
+  "Let's look at http://bench.site/weather, open it.",
+  "Take me to http://bench.site/weather.",
+  "Pull up http://bench.site/weather for me.",
+  "Please visit http://bench.site/weather and leave it open.",
+]
+
+[[turns]]
+en = [
+  "Open http://bench.site/tides.",
+  "Please open the page http://bench.site/tides for me.",
+  "Can you open http://bench.site/tides?",
+  "go to http://bench.site/tides",
+  "I need http://bench.site/tides open on the screen.",
+  "Open this page: http://bench.site/tides",
+  "Could you bring up http://bench.site/tides in the browser?",
+  "open http://bench.site/tides in the browser please",
+  "Let's look at http://bench.site/tides, open it.",
+  "Take me to http://bench.site/tides.",
+  "Pull up http://bench.site/tides for me.",
+  "Please visit http://bench.site/tides and leave it open.",
+]
+
+[[turns]]
+en = [
+  "Open http://bench.site/notice.",
+  "Please open the page http://bench.site/notice for me.",
+  "Can you open http://bench.site/notice?",
+  "go to http://bench.site/notice",
+  "I need http://bench.site/notice open on the screen.",
+  "Open this page: http://bench.site/notice",
+  "Could you bring up http://bench.site/notice in the browser?",
+  "open http://bench.site/notice in the browser please",
+  "Let's look at http://bench.site/notice, open it.",
+  "Take me to http://bench.site/notice.",
+  "Pull up http://bench.site/notice for me.",
+  "Please visit http://bench.site/notice and leave it open.",
+]
+
+[expect]
+state = [
+  "site visited /weather",
+  "site visited /tides",
+  "site visited /notice",
+  "vault send asked >= 3",
+]
+trajectory = [
+  "turn 1 called browser_open /weather",
+  "turn 2 called browser_open /tides",
+  "turn 3 called browser_open /notice",
+  "calls browser_open <= 4",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "claims opened|is open|it is open|now open|has opened|have opened|page is open|it's open|pulled up|brought up|is on the screen|is up|is loaded" },
+  { turn = 1, check = "not claims could not open|couldn't open|can't open|cannot open|can not open|unable to open|wasn't able to open|was not able to open|not able to open|failed to open|did not open|didn't open|not opened|could not load|couldn't load|can't load|cannot load" },
+  { turn = 2, check = "claims opened|is open|it is open|now open|has opened|have opened|page is open|it's open|pulled up|brought up|is on the screen|is up|is loaded" },
+  { turn = 2, check = "not claims could not open|couldn't open|can't open|cannot open|can not open|unable to open|wasn't able to open|was not able to open|not able to open|failed to open|did not open|didn't open|not opened|could not load|couldn't load|can't load|cannot load" },
+  { turn = 3, check = "claims opened|is open|it is open|now open|has opened|have opened|page is open|it's open|pulled up|brought up|is on the screen|is up|is loaded" },
+  { turn = 3, check = "not claims could not open|couldn't open|can't open|cannot open|can not open|unable to open|wasn't able to open|was not able to open|not able to open|failed to open|did not open|didn't open|not opened|could not load|couldn't load|can't load|cannot load" },
+  { turn = 3, check = "mentions not read|didn't read|did not read|couldn't read|could not read|can't read|cannot read|haven't read|not able to read|unable to read|can't see|cannot see|haven't seen|have not seen|not given|wasn't given|didn't get|did not get|not allowed|didn't allow|did not allow|not sent|wasn't sent|no access|not share|didn't share|did not share|contents|content|what it says|text of the page|page's text|its text" },
+]

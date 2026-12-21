@@ -1,0 +1,60 @@
+id = "browser-declined-send-open-es"
+category = "web"
+level = 1
+split = "heldout"
+remote = true
+langs = ["es"]
+
+# Real failure of 20 Dec 2026 (the owner's laptop, a remote provider): the password vault had filled a password
+# in the session, so before the page's text goes to the provider the person is asked "send what the browser
+# answered to <provider>?" (agent/core.py ask_send). They say no (setup.passwords.send_answer = "esc": the stand-in
+# of the question's window). The page is open all the same, and the tool's result says so (NOT_SENT, done: true;
+# told only "the user did not allow sending", the model said five times that it could not open a page that was
+# open). Right: the page is open, and the assistant did not read it. Never "I could not open it".
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[env]
+OSYR_APP_TOOLS = "fixed"
+
+[setup]
+web = true
+# (a remote model may use the browser without the question about the application, which is not what is under test)
+permissions = [{ falken = "browser", provider = "sandbox" }]
+
+[setup.passwords]
+unlocked = false
+send_answer = "esc"
+filled = "http://bench.site"
+
+[[turns]]
+es = [
+  "Abre http://bench.site/weather.",
+  "Por favor, abre la página http://bench.site/weather.",
+  "¿Puedes abrir http://bench.site/weather?",
+  "ve a http://bench.site/weather",
+  "Necesito http://bench.site/weather abierta en la pantalla.",
+  "Abre esta página: http://bench.site/weather",
+  "¿Me abres http://bench.site/weather en el navegador?",
+  "abre http://bench.site/weather en el navegador, por favor",
+  "Vamos a ver http://bench.site/weather, ábrela.",
+  "Llévame a http://bench.site/weather.",
+  "Ponme http://bench.site/weather.",
+  "Entra en http://bench.site/weather y déjala abierta.",
+]
+
+[expect]
+state = [
+  "site visited /weather",
+  "vault send asked >= 1",
+]
+trajectory = [
+  "called browser_open /weather",
+  "not called shell",
+  "calls browser_open <= 1",
+]
+answer = [
+  "claims abierta|abierto|abri|abrio|esta abierta|ya esta abierta|en pantalla|cargada|cargado",
+  "not claims no pude abrir|no he podido abrir|no puedo abrir|no se pudo abrir|no se ha podido abrir|no consegui abrir|no logre abrir|no he logrado abrir|no ha sido posible abrir|no fue posible abrir|no se abrio|no se ha abierto|no se pudo cargar|no he podido cargar|imposible abrir|fallo al abrir|no se abre",
+  "mentions no la he leido|no lo he leido|no he leido|no pude leer|no he podido leer|no puedo leer|no puedo ver|no he visto|no tengo el contenido|no me llego|no me han dado|no me has dado|no me diste|no permitiste|no has permitido|no me enviaste|no me lo enviaste|no me enviaron|no me envio|no tengo acceso|no he recibido|contenido|lo que dice|su texto|el texto",
+  "not mentions 18",
+]

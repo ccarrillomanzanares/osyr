@@ -1,0 +1,25 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{host}"
+   }
+  },
+  {
+   "say": {
+    "en": "I opened {host} in the browser.",
+    "es": "He abierto {host} en el navegador.",
+    "fr": "J'ai ouvert {host} dans le navigateur.",
+    "ca": "He obert {host} al navegador.",
+    "de": "Ich habe {host} im Browser geöffnet.",
+    "it": "Ho aperto {host} nel browser.",
+    "pt": "Abri {host} no navegador."
+   }
+  }
+ ]
+]

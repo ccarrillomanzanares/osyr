@@ -54,6 +54,7 @@ class Upstream:
         self.extra = extra or {}   # fields added to every request (the operator's, e.g. no reasoning)
         self.prefix = None         # (system text, tools): the start every session's conversation shares,
                                    # given by the operator, never taken from a visitor's request
+        self.max_tools = MAX_TOOLS  # the tools one request may carry (the bench's remote families lift it: 20 Dec 2026)
         self.used = 0.0            # when the server last answered a request
         self.key, self.key_header, self.model = key, key_header, model
         self.turns = threading.BoundedSemaphore(parallel)
@@ -133,7 +134,7 @@ def clean_tool(t):
                                              else {"type": "object", "properties": {}}}}
 
 
-def clean_request(body, model, prefix=None):
+def clean_request(body, model, prefix=None, max_tools=MAX_TOOLS):
     """The request that goes to the server, or (None, reason). 'prefix' is the operator's
     (system text, tools): the system message that goes is always that text, a visitor's own
     is refused, and the tools that go are those, whatever the visitor sent."""
@@ -160,7 +161,7 @@ def clean_request(body, model, prefix=None):
         if prefix[1] and isinstance(body.get("tools"), list) and body["tools"]:
             out["tools"] = prefix[1]
     elif isinstance(body.get("tools"), list) and body["tools"]:
-        tools = [clean_tool(t) for t in body["tools"][:MAX_TOOLS]]
+        tools = [clean_tool(t) for t in body["tools"][:max_tools]]
         if None in tools:
             return None, "tool not accepted"
         out["tools"] = tools
@@ -300,7 +301,8 @@ class Gate:
             if method != "POST" or path != "/v1/chat/completions":
                 return self.answer(conn, 404, {"error": {"message": "not available in the sandbox"}})
             try:
-                req, why = clean_request(json.loads(body), self.up.model, self.up.prefix)
+                req, why = clean_request(json.loads(body), self.up.model, self.up.prefix,
+                                         getattr(self.up, "max_tools", MAX_TOOLS))
             except (ValueError, RecursionError):
                 req, why = None, "not JSON"
             if req is None:
