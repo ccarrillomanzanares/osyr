@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: b68ce475
+commit: 43b47a45
 ---
 
 ## Porque existe esta peça {#why}
@@ -131,8 +131,8 @@ Alguns pormenores que vale a pena conhecer:
   menos de `MIN_FREE_MB` (500 MB) livres.
 - **O estado** está em `~/.local/share/osyr/box/`: `installed.json` (o que foi pedido, não as dependências),
   `apps.json` (as aplicações encontradas, veja abaixo), `lists`, `remake.lock`, e `run.out`/`run.err`.
-- **Os erros levam uma sugestão para o modelo**: `install` de um nome desconhecido devolve `BOX_NO_SUCH_PROGRAM` com
-  "osyr box search"; um módulo Python em falta em `run` sugere `python3-<nome>` (não há `pip` neste caminho).
+- **Nomes que as pessoas dizem e que não são os do Debian.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#resolve}} corre antes de `apt-get`. Um nome que não é um pacote do Debian (`is_package`, um `apt-cache show`) mas está na tabela revista {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box_names.json}} (25 nomes, por exemplo `firefox` para `firefox-esr`, `python` para `python3`, `node` para `nodejs`) é substituído pelo pacote que a tabela dá. A caixa di-lo enquanto trabalha (`firefox: installing Debian's firefox-esr`), o resultado lista-o em `chosen` e `installed.json` guarda o nome do pacote. `well_known` volta a ler a tabela como dados: uma entrada cujo nome ou destino não seja um nome de pacote válido é descartada. Se o destino também não existir no Debian da caixa, a resposta é `BOX_NO_SUCH_PROGRAM` com `debian_name` e a nota da tabela (para `telegram`, que o Debian 13 não leva `telegram-desktop` e que a versão web funciona no navegador). Um nome que já é um pacote nunca é substituído.
+- **Os erros levam uma sugestão para o modelo**: `install` de um nome desconhecido devolve `BOX_NO_SUCH_PROGRAM`. O seu texto lista até cinco nomes próximos (`similar`, com `apt-cache search --names-only` para o nome e depois as suas duas partes mais longas, com as bibliotecas, os `-dev` e semelhantes no fim; também em `data.similar`) e diz para usar "osyr box search"; um módulo Python em falta em `run` sugere `python3-<nome>` (não há `pip` neste caminho).
 - **`box run` e janelas.** Executa o comando com ficheiros para a saída, não pipes, e enquanto corre vigia as janelas do
   [[glossary#sway|sway]] ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#new_windows}}). Se aparece uma
   janela da caixa, o comando é deixado a correr num espaço de trabalho próprio e o resultado diz `running`; caso

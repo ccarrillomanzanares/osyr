@@ -3,7 +3,7 @@ id: the-box
 title: Il box: i programmi che non sono in OSYR
 short: Il box
 summary: Perché il sistema non ha un gestore di pacchetti, come osyr box tiene un container Debian per persona per tutto il resto, e come osyr app apre i programmi e ci scrive dentro.
-commit: b68ce475
+commit: 43b47a45
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -123,8 +123,8 @@ Alcuni dettagli utili:
   `MIN_FREE_MB` (500 MB) liberi.
 - **Lo stato** è in `~/.local/share/osyr/box/`: `installed.json` (ciò che è stato richiesto, non le dipendenze),
   `apps.json` (le applicazioni trovate, vedi sotto), `lists`, `remake.lock`, e `run.out`/`run.err`.
-- **Gli errori portano un suggerimento per il modello**: `install` di un nome sconosciuto restituisce `BOX_NO_SUCH_PROGRAM` con
-  "osyr box search"; un modulo Python mancante in `run` suggerisce `python3-<name>` (in questo percorso non c'è `pip`).
+- **Nomi che la gente dice e che non sono quelli di Debian.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#resolve}} viene eseguito prima di `apt-get`. Un nome che non è un pacchetto Debian (`is_package`, un `apt-cache show`) ma è nella tabella rivista {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box_names.json}} (25 nomi, per esempio `firefox` per `firefox-esr`, `python` per `python3`, `node` per `nodejs`) è sostituito dal pacchetto che dà la tabella. La scatola lo dice mentre lavora (`firefox: installing Debian's firefox-esr`), il risultato lo elenca in `chosen` e `installed.json` tiene il nome del pacchetto. `well_known` rilegge la tabella come dati: una voce il cui nome o destinazione non è un nome di pacchetto valido viene scartata. Se la destinazione non è nemmeno nel Debian della scatola, la risposta è `BOX_NO_SUCH_PROGRAM` con `debian_name` e la nota della tabella (per `telegram`, che Debian 13 non porta `telegram-desktop` e che la versione web funziona nel browser). Un nome che è già un pacchetto non viene mai sostituito.
+- **Gli errori portano un suggerimento per il modello**: `install` di un nome sconosciuto restituisce `BOX_NO_SUCH_PROGRAM`. Il suo testo elenca fino a cinque nomi vicini (`similar`, con `apt-cache search --names-only` per il nome e poi le sue due parti più lunghe, con le librerie, i `-dev` e simili in fondo; anche in `data.similar`) e dice di usare "osyr box search"; un modulo Python mancante in `run` suggerisce `python3-<name>` (in questo percorso non c'è `pip`).
 - **`box run` e le finestre.** Esegue il comando con file per l'output, non pipe, e mentre gira controlla le
   finestre di [[glossary#sway|sway]] ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#new_windows}}). Se compare una finestra del box,
   il comando viene lasciato in esecuzione in uno spazio di lavoro suo e il risultato dice `running`; altrimenti aspetta
