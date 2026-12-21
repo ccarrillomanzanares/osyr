@@ -918,7 +918,8 @@ against the person's own programs only as long as none of them asks for the mode
   conversation lets the microphone go and comes back after the call. Super+Alt+A and Super+Alt+H answer and hang
   up also with the screen locked (like a phone).
 - **What is kept.** The history of calls (`~/.local/share/osyr/call/history.jsonl`, 0600) has the numbers and
-  names, for the person only. The traces sent with a problem report (`tools.log`) record what happened, its code
+  names, for the person only; adding a line is done under a lock (the process's threads) and a lock of the folder
+  (another process of the same person), so two calls that end together do not lose a line. The traces sent with a problem report (`tools.log`) record what happened, its code
   and how long it took; never a number, an address or a name (checked by `tests/call_cases.py`).
 - **Later, when the passwords vault exists** (the `passwords` branch), the account's password moves there from
   `secrets/`: `store.read_password` and `store.save_password` are the only two places to change.
@@ -2012,6 +2013,15 @@ What it changes for security:
   upstream unit, unchanged). It acts only on units that ask for it, here only the browser's tabs (`osyr-web.slice`).
 - **The report's `oom.txt`** carries program names (the kernel's 15-character names, cleaned), sizes and numbers,
   never a command line, a path or a user's name; the list of live programs is a fixed one.
+- **The remembered layout of the screens** (21 Dec 2026, `osyr/screenlayout.py`) is the person's own file,
+  `~/.config/osyr/screen-layouts.json` (0600, in a folder the assistant's file tools and the box never see, so a
+  program of the box cannot plant a layout). It ends up in `swaymsg` commands, so every field is checked when it is
+  read (known keys, kinds and ranges; at most 16 sets, 8 screens, 64 desktops, 256 kB; opened without following a
+  link, and it must be a regular file of the person's); a file that fails is set aside as `.bad` and the screens go on
+  as they come. The commands are argument lists built from numbers and words of fixed lists, never through a shell,
+  and a connector name that is not a plain word is never used. It never turns every screen off. The log
+  (`tools.log`, `screen layout`) has counts and each screen's make and model, never a serial number, a window or a
+  desktop's name; the serial is in the file only, as the screen's identity.
 
 ### 15. What holds on this computer: `osyr security status` (13 Dec 2026, released in v0.59.0, [HARDENING-SPEC.md](HARDENING-SPEC.md))
 
@@ -2360,15 +2370,20 @@ the installer copies it into the engine's `distribution` folder too). Off: its o
 OSYR's installer is the only one), telemetry, studies and remote rollouts, feedback, the default-browser question,
 the account sign-in (and so its sync), **its password manager and saved cards** (the OSYR vault stays the only
 place for passwords; layer 13), sponsored tiles, stories and suggestions, recommendations and onboarding, DRM
-(Google's Widevine module would be downloaded: an earlier decision keeps OSYR without DRM), and remote debugging
-(locked off). Downloads go to `~/Downloads`. On, as Mozilla ships them: its own history (the owner's choice), its
+(Google's Widevine module would be downloaded: an earlier decision keeps OSYR without DRM), the developer tools
+(`DisableDeveloperTools`, the owner's decision of 21 Dec 2026) and remote debugging (locked off). Downloads go to `~/Downloads`. On, as Mozilla ships them: its own history (the owner's choice), its
 sandbox (the kernel has user namespaces, as WebKit's bubblewrap needs), DNS (no DNS over HTTPS is forced on or off:
 OSYR sets nothing for DNS but systemd-resolved, so its default does not conflict), Safe Browsing, the captive-portal
 check, certificate revocation and Remote Settings (security lists and blocklists come through it). Each of the last
 contacts Mozilla or Google as it does on any computer; they are left on because they protect the person.
-No extension is installed (phase B adds OSYR's own).
+**One extension comes with it: uBlock Origin** (the owner's decision of 21 Dec 2026), `ExtensionSettings` with
+`normal_installed` for `uBlock0@raymondhill.net` from `addons.mozilla.org`: the browser itself fetches it the first
+time it opens (not the installer; not in the image; the extension is signed by Mozilla and the browser checks that
+signature, OSYR does not pin it) and the person may disable it. The person may add others from that store;
+an extension can read every page its permissions name, so that is the person's choice, not OSYR's, and the assistant's
+tools never see it. Native messaging and side-loading stay closed (below). OSYR's own extension is phase B.
 
-**The assistant and it.** In phase A the assistant does not read, fill or press anything in it: no extension, no
+**The assistant and it.** In phase A the assistant does not read, fill or press anything in it: no extension of OSYR's, no
 native host, no Marionette, no remote debugging port. The launcher starts it with `--no-remote` (its remote service is off, so no other
 program, the box's included, can hand the running copy an address or a command), a cleaned environment (only the
 session's own variables; no `MOZ_*` automation or sandbox switches, no `LD_PRELOAD`, no X11 display) and
