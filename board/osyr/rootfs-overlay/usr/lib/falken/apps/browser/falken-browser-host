@@ -15,6 +15,10 @@ use), trying again every half second to every two, and relays both ways:
   connects again).
 - the link's side, engine.sock: one JSON line each way (the link's own protocol, section 1.2).
 
+Of the link it checks only that the socket's other end has the person's uid (as cog's extension does): the socket's
+folder is private (0700) and hidden from the box and the assistant's tools, and the /proc identity of a same-user
+process is forgeable by that process, so checking it would prove nothing more.
+
 Everything the extension's side sends is untrusted (a compromised content process can use the content-script API):
 the first message must be the extension's hello; after it only an answer to a request of the link still in flight
 (its id, once), a refusal code for one, or a "docs" event of a bounded shape is passed on; anything else is dropped

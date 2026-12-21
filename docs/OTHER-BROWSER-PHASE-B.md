@@ -116,15 +116,43 @@ link itself):
 - `/proc/<pid>/exe` is the system Python and `argv` is exactly `[python3, -IB, <host file>, <system manifest>,
   falken-browser@osyr.org]`;
 - its parent is **the person's running Firefox main process**: `/proc/<ppid>/exe` under
-  `/home/.osyr/firefox/versions/`, that folder owned by `osyr-firefox` (the launcher's own trust check,
-  `OB/other_browser.py:73-113`), our profile in its arguments, not a `-contentproc` (the launcher's `running()`,
-  `OB/other_browser.py:296-313`), with the parent's start time recorded at accept and checked on every request (no
-  pid reuse).
-- One host at a time; a second accepted one replaces the first (Firefox restarted).
+  `/home/.osyr/firefox/versions/`, that folder and everything below it owned by `osyr-firefox` and writable by nobody
+  else (the launcher's own trust check, `OB/other_browser.py:73-113`), and its arguments **exactly the launcher's**
+  (`OB/other_browser.py` `command()`): `[<program>, --no-remote, --profile, <profile>, --name, osyr-other-browser,
+  --class, osyr-other-browser]` plus at most one address that passes the launcher's own rule, `argv[0]` the same path
+  as `/proc/<ppid>/exe` (the launcher runs `versions/<version>/firefox/firefox`, never the `current` link). Any other
+  switch (`--marionette`, `--remote-debugging-port`, `-start-debugger-server`, `-jsconsole`, a content process's
+  `-contentproc`) is refused (`parent_arguments`); a test ties the link's list to `command()`. The parent's start time
+  is recorded at accept and checked on every request (no pid reuse).
+- A Firefox updated while it runs has a `/proc/<ppid>/exe` ending in ` (deleted)`: its host is refused
+  (`parent_program_replaced`) until Firefox is started again (fails closed).
+- One host at a time. A new host whose Firefox is the **same** process (pid and start time) as the connected host's
+  replaces it (the extension connected again); a new host of **another** Firefox while the connected one lives is
+  refused (`second_browser`) and the connected one stays.
+- The host checks only that the link's end of `engine.sock` has the person's uid: the socket's folder is private
+  (0700) and hidden from the box and the assistant's tools, and the `/proc` identity of a same-user process is
+  forgeable by that process, so checking it would prove nothing more.
+
+**The `docs` event** (host → link; the background fills it from its own view, never from a content script's
+message): `{"event": "docs", "tab": <tab id, 0..2^31-1>, "docs": [<document ids, 32 lower-case hex, at most 16,
+distinct>], "url": "<the parent's URL of the tab, at most 8192, '' when not http(s)>"}`. An empty `docs` removes the
+tab. The link keeps at most 2000 tabs.
 
 Still not proven: that the Firefox main process is honest (a person's own program can start the real Firefox with
 the real profile), the limit the vault already names for the link (`PW/daemon.py:268-269`). The box cannot: it
 does not see the profile and cannot write `/home/.osyr/firefox`.
+
+### To verify in the VM (B1)
+
+1. **Firefox's fork server**: whether Firefox ESR starts native messaging hosts from its main process or through its
+   fork server. The link requires the host's parent to be the main process with the launcher's arguments; through
+   the fork server every real host would be refused (check the host's ppid and that process's arguments).
+2. **The manifest's path**: Firefox passes the path where it found the manifest as the host's first argument; the
+   image links `/usr/lib64` to `/usr/lib`, and if Firefox looks in `/usr/lib64/mozilla/native-messaging-hosts` first
+   the host refuses that path. Check the argument Firefox gives.
+3. **MV3 event page**: whether an open native port keeps the extension's MV3 event page alive (§1.1); the fallback is
+   MV2 with a persistent background.
+4. **Firefox's own arguments**: that Firefox does not rewrite its command line (the link compares it exactly).
 
 ### 1.4 Cases
 

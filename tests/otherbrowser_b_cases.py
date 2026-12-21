@@ -101,35 +101,63 @@ def frame(obj):
     return struct.pack("=I", len(body)) + body
 
 
-class Ext:
-    """The extension's end of one host: a fake Firefox (the copied Python) started with the profile, which starts
-    the host file as Firefox does, the host's stdin and stdout being this end's pipes."""
+APP_ID = "osyr-other-browser"   # (the launcher's: osyr/other_browser.py APP_ID; tied to it in launcher_tie_cases)
 
-    def __init__(self, world, program=None, extra=(), profile=True, hello=True, answer=True):
+
+def GENUINE(world):
+    """The arguments after the program's path that the launcher gives Firefox (no address)."""
+    return ["--no-remote", "--profile", world.profile, "--name", APP_ID, "--class", APP_ID]
+
+
+class Ext:
+    """The extension's end of one host: a fake Firefox (a small C program put where an installed Firefox would be)
+    started with the launcher's exact arguments, which starts the host file as Firefox does, the host's stdin and
+    stdout being this end's pipes. pipes: for a second host of the same fake Firefox (Ext.second)."""
+
+    def __init__(self, world, program=None, args=None, argv0=None, delay_ms=0, hello=True, answer=True, pipes=None):
         self.world = world
         self.pages = {}           # (tab, doc) -> fn(req) -> answer, or None (never answers)
         self.got = []             # every message the host sent here
         self.tabs_answers = []    # tab requests seen
         self.answer = answer
         self.lock = threading.Lock()
-        pidfile = os.path.join(world.tmp, f"host-{len(CHILDREN)}.pid")
-        args = [program or world.firefox, "-B", world.fakefox]
-        if profile:
-            args += ["--no-remote", "--profile", world.profile]
-        args += list(extra)
-        env = dict(os.environ, FAKE_HOST=HOST, FAKE_MANIFEST=MANIFEST, FAKE_EXT=EXT_ID, FAKE_PIDFILE=pidfile)
-        self.fox = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
-        CHILDREN.append(self.fox)
-        self.host_pid = wait_for(lambda: self._pid(pidfile), 5)
+        if pipes:
+            self.fox, self.host_pid, self.out, self.inp = pipes
+        else:
+            pidfile = os.path.join(world.tmp, f"host-{len(CHILDREN)}.pid")
+            program = program or world.firefox
+            if args is None:
+                args = ["--no-remote", "--profile", world.profile, "--name", APP_ID, "--class", APP_ID]
+            env = dict(os.environ, FAKE_HOST=HOST, FAKE_MANIFEST=MANIFEST, FAKE_EXT=EXT_ID, FAKE_PIDFILE=pidfile,
+                       FAKE_DELAY_MS=str(delay_ms))
+            self.fox = subprocess.Popen([argv0 or program] + list(args), executable=program, stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, env=env)
+            CHILDREN.append(self.fox)
+            self.host_pid = wait_for(lambda: self._pid(pidfile), 5 + delay_ms / 1000)
+            self.out = self.fox.stdout.fileno()
+            self.inp = self.fox.stdin
         if self.host_pid:
             CHILDREN.append(self.host_pid)
-        self.out = self.fox.stdout.fileno()
-        self.inp = self.fox.stdin
         self.stop = False
         if hello:
             self.send({"hello": "falken-browser", "proto": 1, "version": "0.1"})
         self.thread = threading.Thread(target=self.loop, daemon=True)
         self.thread.start()
+
+    def second(self):
+        """A second host started by this same fake Firefox (the extension connected again), on two named pipes."""
+        n = len(CHILDREN)
+        fin, fout, pidfile = (os.path.join(self.world.tmp, f"{x}-{n}") for x in ("in2", "out2", "pid2"))
+        os.mkfifo(fin)
+        os.mkfifo(fout)
+        env_file = os.path.join(self.world.tmp, f"fake-{self.fox.pid}.second")
+        with open(env_file, "w") as fh:
+            fh.write(f"{fin}\n{fout}\n{pidfile}\n")
+        os.kill(self.fox.pid, signal.SIGUSR1)
+        inp = open(fin, "wb")
+        out = os.open(fout, os.O_RDONLY)
+        pid = wait_for(lambda: self._pid(pidfile), 5)
+        return Ext(self.world, pipes=(self.fox, pid, out, inp))
 
     @staticmethod
     def _pid(path):
@@ -214,24 +242,77 @@ class Ext:
             return None
 
 
-FAKEFOX = r'''
-import os, signal, subprocess, sys
-# A stand-in for Firefox's main process: starts the host as Firefox does (the manifest's path, the add-on's id),
-# its stdin and stdout this process's own (the suite's pipes), and exits with the host's code.
-argv = [os.environ["FAKE_HOST"], os.environ["FAKE_MANIFEST"], os.environ["FAKE_EXT"]]
-if os.environ.get("FAKE_ARGS"):
-    argv = [os.environ["FAKE_HOST"]] + os.environ["FAKE_ARGS"].split("\x1f")
-p = subprocess.Popen(argv)
-with open(os.environ["FAKE_PIDFILE"], "w") as fh:
-    fh.write(str(p.pid))
-def end(*_):
-    try:
-        p.kill()
-    except OSError:
-        pass
-    sys.exit(1)
-signal.signal(signal.SIGTERM, end)
-sys.exit(p.wait())
+FAKEFOX_C = r'''
+/* A stand-in for Firefox's main process: its argv is what the suite gives it (as the launcher's command() would),
+ * it starts the host as Firefox does (the manifest's path, the add-on's id) on this process's stdin and stdout, and
+ * exits with the host's code. SIGUSR1: one more host, on the named pipes listed in <FAKE_PIDFILE dir>/fake-<pid>.second
+ * (the extension connected again). FAKE_DELAY_MS: waits that long before the first host. */
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+static volatile sig_atomic_t more;
+static void on_usr1(int s) { (void) s; more = 1; }
+static pid_t spawn(int in, int out) {
+    pid_t p = fork();
+    if (p == 0) {
+        if (in != 0) dup2(in, 0);
+        if (out != 1) dup2(out, 1);
+        const char *h = getenv("FAKE_HOST");
+        execl(h, h, getenv("FAKE_MANIFEST"), getenv("FAKE_EXT"), (char *) NULL);
+        _exit(127);
+    }
+    return p;
+}
+static void put(const char *path, pid_t p) {
+    FILE *f = fopen(path, "w");
+    if (f) { fprintf(f, "%d", (int) p); fclose(f); }
+}
+int main(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_usr1;
+    sigaction(SIGUSR1, &sa, NULL);
+    const char *d = getenv("FAKE_DELAY_MS");
+    if (d && atoi(d) > 0) usleep((useconds_t) atoi(d) * 1000);
+    pid_t p1 = spawn(0, 1);
+    put(getenv("FAKE_PIDFILE"), p1);
+    int live = 1, last = 1;
+    for (;;) {
+        int st = 0;
+        pid_t r = waitpid(-1, &st, 0);
+        if (r > 0) {
+            last = WIFEXITED(st) ? WEXITSTATUS(st) : 1;
+            if (--live == 0) return last;
+            continue;
+        }
+        if (r < 0 && errno == EINTR && more) {
+            more = 0;
+            char listp[4096], fin[4096], fout[4096], pidf[4096];
+            snprintf(listp, sizeof listp, "%s", getenv("FAKE_PIDFILE"));
+            char *slash = strrchr(listp, '/');
+            if (!slash) continue;
+            snprintf(slash + 1, sizeof listp - (size_t) (slash + 1 - listp), "fake-%d.second", (int) getpid());
+            FILE *f = fopen(listp, "r");
+            if (!f) continue;
+            if (fscanf(f, "%4095s %4095s %4095s", fin, fout, pidf) == 3) {
+                int in = open(fin, O_RDONLY), out = open(fout, O_WRONLY);
+                pid_t p2 = spawn(in, out);
+                close(in);
+                close(out);
+                put(pidf, p2);
+                live++;
+            }
+            fclose(f);
+        } else if (r < 0 && errno != EINTR) {
+            return last;
+        }
+    }
+}
 '''
 
 
@@ -254,18 +335,22 @@ class World:
         os.makedirs(prog_dir)
         for d in (self.base, self.versions, os.path.dirname(prog_dir), prog_dir):
             os.chmod(d, 0o755)
+        src = os.path.join(self.tmp, "fakefox.c")
+        with open(src, "w") as fh:
+            fh.write(FAKEFOX_C)
+        self.fake_bin = os.path.join(self.tmp, "fakefox")
+        subprocess.run(["cc", "-O2", "-o", self.fake_bin, src], check=True)
         self.firefox = os.path.join(prog_dir, "firefox")
-        shutil.copy(os.path.realpath(PYTHON), self.firefox)
+        shutil.copy(self.fake_bin, self.firefox)
         os.chmod(self.firefox, 0o755)
         # The same program outside the installer's folder
         other = os.path.join(self.tmp, "elsewhere")
         os.mkdir(other)
         self.stray_firefox = os.path.join(other, "firefox")
-        shutil.copy(os.path.realpath(PYTHON), self.stray_firefox)
+        shutil.copy(self.fake_bin, self.stray_firefox)
         os.chmod(self.stray_firefox, 0o755)
-        self.fakefox = os.path.join(self.tmp, "fakefox.py")
-        with open(self.fakefox, "w") as fh:
-            fh.write(FAKEFOX)
+        self.firefox_link = os.path.join(self.tmp, "firefox-link")
+        os.symlink(self.firefox, self.firefox_link)
         # The link, its paths pointed at this tree and this made-up installation
         bl.HOST_FILE = HOST
         bl.FIREFOX_BASE = self.base
@@ -639,18 +724,34 @@ def link_cases(world):
     ext.close()
     framing_cases(world)
 
-    # 10. A second host replaces the first
+    # 10. A second host: of the same Firefox it replaces the first (the extension connected again); of another
+    # Firefox while the first one lives, it is refused ("second_browser") and the first stays
     a = Ext(world)
-    wait_for(lambda: world.host_is(a), 8)
+    check("a genuine host is accepted", wait_for(lambda: world.host_is(a), 8))
     a.docs(1, [doc(1)])
-    b = Ext(world)
-    check("a second host replaces the first", wait_for(lambda: world.host_is(b), 8))
-    b.docs(2, [doc(2)])
-    a.close()
-    check("the first host ends when its Firefox closes the port", a.host_exit(5) == 0)
+    wait_for(lambda: link.answer({"op": "pages", "tab": "f1"})["pages"], 3)
+    k = len(world.events("engine_refused"))
+    b = Ext(world, args=GENUINE(world) + ["https://example.org/"])
+    check("a host of another live Firefox is refused while the first lives (second_browser)",
+          wait_for(lambda: [e for e in world.events("engine_refused")[k:] if e.get("why") == "second_browser"], 5)
+          and world.host_is(a), world.events("engine_refused")[k:])
+    a2 = a.second()
+    check("a new host of the same Firefox replaces the connected one", wait_for(lambda: world.host_is(a2), 8))
+    a2.docs(2, [doc(2)])
+    a.close()   # (Firefox closes the old port: the old host ends)
+    check("the old host of that Firefox ends when its port closes",
+          wait_for(lambda: not os.path.exists(f"/proc/{a.host_pid}") or
+                   open(f"/proc/{a.host_pid}/stat").read().split(")")[1].split()[0] == "Z", 5))
     time.sleep(2.5)
-    check("the second stays", world.host_is(b) and link.answer({"op": "pages", "tab": "f2"})["pages"]
-          == [f"fx.2.{doc(2)}"] and link.answer({"op": "pages", "tab": "f1"})["pages"] == [])
+    check("the new host stays; the other Firefox's host is still refused",
+          world.host_is(a2) and link.answer({"op": "pages", "tab": "f2"})["pages"] == [f"fx.2.{doc(2)}"]
+          and link.answer({"op": "pages", "tab": "f1"})["pages"] == [])
+    a2.close()
+    check("the first Firefox gone, the other one's host is accepted (with the launcher's one address)",
+          wait_for(lambda: world.host_is(b), 8))
+    a.kill_fox()
+    b.docs(2, [doc(2)])
+    wait_for(lambda: link.answer({"op": "pages", "tab": "f2"})["pages"], 3)
 
     # 11. The host dies in the middle of a request
     b.pages[(2, doc(2))] = lambda req: None
@@ -713,14 +814,40 @@ def impostor_cases(world, real):
     p.stdin.close()
     p.kill()
     p.wait()
-    # the same, started by a Firefox program outside the installer's folder
+    # the same, started by a Firefox program outside the installer's folder, or with other arguments than the
+    # launcher's (osyr/other_browser.py command())
+    G = GENUINE(world)
     for label, kw, why in (
             ("a Firefox not under /home/.osyr/firefox/versions/", {"program": world.stray_firefox}, "parent_program"),
-            ("a content process", {"extra": ["-contentproc", "-isForBrowser"]}, "parent_profile"),
-            ("a Firefox without the person's profile", {"profile": False}, "parent_profile"),
-            ("a Firefox with another profile", {"profile": False,
-                                                "extra": ["--profile", os.path.join(world.tmp, "other")]},
-             "parent_profile")):
+            ("a content process", {"args": G + ["-contentproc", "-isForBrowser"]}, "parent_arguments"),
+            ("a Firefox without the person's profile", {"args": ["--no-remote", "--name", APP_ID, "--class", APP_ID]},
+             "parent_arguments"),
+            ("a Firefox with another profile", {"args": ["--no-remote", "--profile", os.path.join(world.tmp, "other"),
+                                                         "--name", APP_ID, "--class", APP_ID]}, "parent_arguments"),
+            ("--marionette", {"args": G + ["--marionette"]}, "parent_arguments"),
+            ("--marionette first", {"args": ["--marionette"] + G}, "parent_arguments"),
+            ("--remote-debugging-port 9222", {"args": G + ["--remote-debugging-port", "9222"]}, "parent_arguments"),
+            ("--remote-debugging-port=9222", {"args": G + ["--remote-debugging-port=9222"]}, "parent_arguments"),
+            ("-start-debugger-server 6000", {"args": G + ["-start-debugger-server", "6000"]}, "parent_arguments"),
+            ("--remote-allow-system-access", {"args": G + ["--remote-allow-system-access"]}, "parent_arguments"),
+            ("-jsconsole", {"args": G + ["-jsconsole"]}, "parent_arguments"),
+            ("-devtools", {"args": G + ["-devtools"]}, "parent_arguments"),
+            ("two addresses", {"args": G + ["https://a.example/", "https://b.example/"]}, "parent_arguments"),
+            ("a file: address", {"args": G + ["file:///etc/passwd"]}, "parent_arguments"),
+            ("a javascript: address", {"args": G + ["javascript:alert(1)"]}, "parent_arguments"),
+            ("an address with a user name", {"args": G + ["https://u@a.example/"]}, "parent_arguments"),
+            ("a switch where the address goes", {"args": G + ["--marionette"]}, "parent_arguments"),
+            ("another --name", {"args": ["--no-remote", "--profile", world.profile, "--name", "x", "--class", APP_ID]},
+             "parent_arguments"),
+            ("another --class", {"args": ["--no-remote", "--profile", world.profile, "--name", APP_ID, "--class", "x"]},
+             "parent_arguments"),
+            ("no --no-remote", {"args": G[1:]}, "parent_arguments"),
+            ("argv[0] not the program's path", {"argv0": "firefox"}, "parent_arguments"),
+            ("argv[0] through a link", {"argv0": world.firefox_link}, "parent_arguments"),
+            # (these pass the argument check: refused only because a host of another Firefox is connected)
+            ("the launcher's exact arguments, from another Firefox", {}, "second_browser"),
+            ("the launcher's arguments with one address, from another Firefox", {"args": G + ["https://a.example/x"]},
+             "second_browser")):
         k = len(world.events("engine_refused"))
         x = Ext(world, **kw)
         check(f"impostor: {label} is refused", wait_for(lambda: [e for e in refused_since(k) if e.get("why") == why], 5)
@@ -728,6 +855,25 @@ def impostor_cases(world, real):
         x.close()
         x.kill_fox()
         x.kill_host()
+    # Firefox updated while it runs: its program file was replaced (its /proc exe says "(deleted)")
+    k = len(world.events("engine_refused"))
+    vdir = os.path.join(world.versions, "154.0esr", "firefox")
+    os.makedirs(vdir)
+    os.chmod(os.path.dirname(vdir), 0o755)
+    os.chmod(vdir, 0o755)
+    prog = os.path.join(vdir, "firefox")
+    shutil.copy(world.fake_bin, prog)
+    os.chmod(prog, 0o755)
+    x = Ext(world, program=prog, delay_ms=1500)
+    os.unlink(prog)
+    shutil.copy(world.fake_bin, prog)   # (the new version's file where the old one was)
+    os.chmod(prog, 0o755)
+    check("a Firefox whose program was replaced while it runs is refused (parent_program_replaced)",
+          wait_for(lambda: [e for e in refused_since(k) if e.get("why") == "parent_program_replaced"], 6)
+          and world.host_is(real), refused_since(k))
+    x.close()
+    x.kill_fox()
+    x.kill_host()
     # the installed Firefox when its folder is not the installer's alone
     for label, change, undo in (
             ("versions/ writable by the group", lambda: os.chmod(world.versions, 0o775),
@@ -751,6 +897,120 @@ def impostor_cases(world, real):
         x.kill_fox()
         x.kill_host()
     check("the real host is still the one connected after every impostor", world.host_is(real))
+
+
+def hello_deadline_cases(world):
+    """The whole hello on engine.sock within HELLO_WAIT, however it is cut: a peer dripping a byte at a time is
+    dropped at the deadline. (The peer check is passed for this case only: the hello comes after it.)"""
+    bl = world.bl
+    saved = bl.host_peer, bl.HELLO_WAIT
+    bl.host_peer = lambda pid, uid: (None, (bl.proc_stat(os.getpid())[1], os.getpid(), bl.proc_stat(os.getpid())[1]))
+    bl.HELLO_WAIT = 1.5
+    k = len(world.events("engine_refused"))
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(world.engine_path)
+    t0 = time.monotonic()
+    closed_at = None
+    hello = json.dumps({"hello": "firefox", "proto": 1, "ext": EXT_ID, "version": "0.1"}).encode()
+    try:
+        for ch in hello:
+            s.send(bytes([ch]))
+            r, _, _ = select.select([s], [], [], 0.5)
+            if r and s.recv(10) == b"":
+                closed_at = time.monotonic() - t0
+                break
+    except OSError:
+        closed_at = time.monotonic() - t0
+    finally:
+        s.close()
+        bl.host_peer, bl.HELLO_WAIT = saved
+    check("a hello dripped a byte every half second is dropped at the deadline", closed_at is not None
+          and 1.3 < closed_at < 3.0 and [e for e in world.events("engine_refused")[k:] if e.get("why") == "no_hello"],
+          closed_at)
+
+
+def launcher_tie_cases(world):
+    """The link expects of Firefox's arguments exactly what the launcher gives it (osyr/other_browser.py)."""
+    bl = world.bl
+    sys.path.insert(0, os.path.join(OVERLAY, "usr", "lib", "osyr"))
+    from osyr import other_browser as ob
+    prog = world.firefox
+    check("tie: the window name is the launcher's", APP_ID == ob.APP_ID == bl.FIREFOX_APP_ID)
+    check("tie: the link's expected arguments are the launcher's command()",
+          bl.firefox_command(prog, world.profile) == ob.command(prog, world.profile))
+    check("tie: the launcher's command() is accepted", bl.firefox_args_ok(
+        [os.fsencode(a) for a in ob.command(prog, world.profile)], prog))
+    for url in ("https://example.org/", "http://a.b:8080/x?y=1#z", "https://[::1]/", "https://u@a.b/",
+                "javascript:alert(1)", "file:///etc/passwd", "https://a.b/" + "x" * 2100, "https://a b/",
+                "--marionette", "-jsconsole", "about:config", "https://a.b/\\x"):
+        try:
+            launcher_ok = ob.check_address(url, {}) is None
+        except ob.Refused:
+            launcher_ok = False
+        args = [os.fsencode(a) for a in ob.command(prog, world.profile, url)]
+        check(f"tie: an address {url[:40]!r} is accepted by the link as by the launcher",
+              bl.firefox_args_ok(args, prog) is launcher_ok, launcher_ok)
+
+
+def exposed_unchanged_cases(world):
+    """With no host connected, the link answers byte for byte as the link before phase B (1da672aa), with a cog
+    tab and its pages: exposed in every case of Link.exposed, pages, ask, forget."""
+    bl = world.bl
+    old_src = subprocess.run(["git", "-C", ROOT, "show",
+                              "1da672aa:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py"],
+                             capture_output=True, check=True).stdout
+    old_path = os.path.join(world.tmp, "browser_link_before.py")
+    with open(old_path, "wb") as fh:
+        fh.write(old_src)
+    old = load("browser_link_before", old_path)
+    me = os.getpid()
+    tabs_path = os.path.join(bl.browser_dir(), "tabs.json")
+
+    def page(link, mod, behaviour):
+        a, b = socket.socketpair()
+        b.sendall(b'{"page": 7}\n')
+
+        def serve():
+            f = b.makefile("rwb")
+            for line in f:
+                if behaviour == "silent":
+                    continue
+                o = {"ok": True, "url": "https://bank.example/", "origin": "https://bank.example",
+                     "hidden": behaviour == "hidden", "shown": behaviour != "hidden", "stamp": 1, "title": "t"}
+                if behaviour == "other":
+                    o.update(url="https://other.example/", origin="https://other.example")
+                f.write(json.dumps(o).encode() + b"\n")
+                f.flush()
+        threading.Thread(target=serve, daemon=True).start()
+        link.page_came(a)
+        return b
+
+    scenarios = [("no tab, nothing filled", None, [], set()), ("no tab, a filled site", None, [], {"https://bank.example"}),
+                 ("a tab with no page", "none", ["https://bank.example"], set()),
+                 ("a page of the filled site", "shown", ["https://bank.example"], set()),
+                 ("a page of the filled site, the vault's list", "shown", [], {"https://bank.example"}),
+                 ("a page of another site", "other", ["https://bank.example"], set()),
+                 ("a page kept for back", "hidden", ["https://bank.example"], set()),
+                 ("a page that does not answer", "silent", ["https://bank.example"], set())]
+    for label, behaviour, origins, filled in scenarios:
+        outs = []
+        for mod in (old, bl):
+            with open(tabs_path, "w") as fh:
+                json.dump({"tabs": [{"id": "t1", "pid": me, "start": bl.proc_stat(me)[1]}] if behaviour else []}, fh)
+            link = mod.Link()
+            link.filled = set(filled)
+            ends = [page(link, mod, behaviour)] if behaviour not in (None, "none") else []
+            time.sleep(0.05)
+            res = [link.answer({"op": "exposed", "origins": origins}),
+                   link.answer({"op": "pages", "tab": "t1"}),
+                   link.answer({"op": "pages", "tab": "f1"}),
+                   link.answer({"op": "ask", "page": "fx.1." + doc(1), "req": {"op": "hello"}, "timeout": 1}),
+                   link.answer({"op": "forget"}), link.answer({"op": "exposed", "origins": []})]
+            outs.append(json.dumps(res).replace(str(me), "PID"))
+            for e in ends:
+                e.close()
+        check(f"no host: answers identical to the link before phase B: {label}", outs[0] == outs[1], outs)
+    os.unlink(tabs_path)
 
 
 def framing_cases(world):
@@ -1162,6 +1422,9 @@ def main():
         file_cases()
         world = World(bl)
         link_unchanged_cases(bl)
+        launcher_tie_cases(world)
+        exposed_unchanged_cases(world)
+        hello_deadline_cases(world)
         link_cases(world)
         jsc = find_jsc()
         if jsc:

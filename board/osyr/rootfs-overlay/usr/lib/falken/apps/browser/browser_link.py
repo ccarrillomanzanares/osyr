@@ -32,9 +32,10 @@ $XDG_RUNTIME_DIR/falken/browser/engine.sock, in the same private folder as contr
 host of our Firefox extension (falken-browser-host) is accepted there, as the kernel and /proc show it: this user's
 process, the system Python running exactly [python3, -IB, <host file>, <system manifest>, falken-browser@osyr.org],
 whose parent is this person's running Firefox main process (its program under /home/.osyr/firefox/versions/, that
-folder the installer account's and writable by nobody else, our profile in its arguments, not a content process).
-The parent's and the host's start times are kept at accept and checked again on every request (no pid reuse). One
-host at a time: a second one accepted replaces the first (Firefox started again). A Firefox page is
+folder the installer account's and writable by nobody else, not replaced since it started, and its arguments exactly
+the launcher's: no debugging or automation switch). The parent's and the host's start times are kept at accept and
+checked again on every request (no pid reuse). One host at a time: a new host of the same Firefox replaces the
+connected one (the extension connected again); a host of another Firefox is refused while the connected one lives. A Firefox page is
 "fx.<tabId>.<doc>" (doc: the id the extension's background gave the document); its tab is "f<tabId>". The app's
 requests (pages, ask) work on them unchanged; every answer is masked (hide_all) as a cog page's. Nothing here is used
 until the extension is installed: with no host connected the link behaves as before.
@@ -69,6 +70,9 @@ HOST_MANIFEST = "/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser
 EXT_ID = "falken-browser@osyr.org"
 FIREFOX_BASE = "/home/.osyr/firefox"   # (osyr/firefox_update.py BASE: the installer's, outside the image)
 FIREFOX_ACCOUNT = "osyr-firefox"
+FIREFOX_APP_ID = "osyr-other-browser"   # (the launcher's window name: osyr/other_browser.py APP_ID)
+# The one address the launcher may give Firefox (osyr/other_browser.py SITE and check_address; the tests tie them)
+FIREFOX_SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")
 HOST_LINE_MAX = 8 << 20    # bytes of one line from the host (an answer to a read)
 HOST_HELLO_MAX = 1024
 FX_PAGE = re.compile(r"fx\.(\d{1,10})\.([0-9a-f]{32})")
@@ -405,6 +409,32 @@ def firefox_program_ok(path, uid):
     return True
 
 
+def firefox_command(program, profile):
+    """The arguments the launcher starts Firefox with, with no address (osyr/other_browser.py command())."""
+    return [program, "--no-remote", "--profile", profile, "--name", FIREFOX_APP_ID, "--class", FIREFOX_APP_ID]
+
+
+def firefox_args_ok(args, program):
+    """Whether a Firefox main process's arguments (its /proc cmdline, bytes) are exactly the launcher's: argv[0] the
+    program's own path (/proc/<pid>/exe; the launcher runs versions/<version>/firefox/firefox, never the 'current'
+    link), our profile, our window name, and at most one plain http(s) address the launcher's rule allows. Any other
+    switch (--marionette, --remote-debugging-port, -start-debugger-server, -jsconsole...) is refused: a program of
+    the person's could start the real Firefox with them."""
+    if not isinstance(args, list) or not program:
+        return False
+    want = [os.fsencode(a) for a in firefox_command(program, firefox_profile())]
+    if args == want:
+        return True
+    if len(args) != len(want) + 1 or args[:-1] != want:
+        return False
+    try:
+        url = args[-1].decode("ascii")
+    except UnicodeDecodeError:
+        return False
+    return len(url) <= 2000 and FIREFOX_SITE.fullmatch(url) is not None \
+        and "@" not in url.partition("//")[2].split("/", 1)[0]
+
+
 def host_peer(pid, uid):
     """(None, (host start, Firefox pid, Firefox start)) when the process at the other end of engine.sock is our
     native host started by this person's Firefox; (why, None) otherwise (why: fixed words, for the log)."""
@@ -422,13 +452,14 @@ def host_peer(pid, uid):
     fps = proc_stat(ff)
     if ff <= 1 or fps is None or proc_uid(ff) != os.getuid():
         return "parent", None
-    if not firefox_program_ok(exe(ff), firefox_uid()):
+    program = exe(ff)
+    if program and program.endswith(" (deleted)"):
+        # (Firefox updated while it runs: its program file was replaced; refused until it is started again)
+        return "parent_program_replaced", None
+    if not firefox_program_ok(program, firefox_uid()):
         return "parent_program", None
-    args = cmdline(ff) or []
-    profile = os.fsencode(firefox_profile())
-    if b"-contentproc" in args or not any(args[i] == b"--profile" and args[i + 1] == profile
-                                          for i in range(len(args) - 1)):
-        return "parent_profile", None
+    if not firefox_args_ok(cmdline(ff), program):
+        return "parent_arguments", None
     # (read again: the parent is still the same process, and so is the host)
     ps2, fps2 = proc_stat(pid), proc_stat(ff)
     if ps2 != ps or fps2 != fps:
@@ -594,9 +625,12 @@ class Link:
             if why:
                 raise OSError(why)
             why = "no_hello"
-            conn.settimeout(HELLO_WAIT)
-            buf = b""
+            buf, deadline = b"", time.monotonic() + HELLO_WAIT   # (the whole hello in that time, however it is cut)
             while b"\n" not in buf:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise OSError("no hello in time")
+                conn.settimeout(left)
                 chunk = conn.recv(256)
                 if not chunk:
                     raise OSError("no hello")
@@ -621,10 +655,21 @@ class Link:
             conn.close()
             return
         host.buf = rest
+        # One host at a time. A new host of the same Firefox (pid and start time) replaces the connected one: the
+        # extension connected again. A host of another Firefox while the connected one lives is refused: the
+        # connected one stays (a second Firefox on the profile is not the person's own).
         with self.lock:
-            old, self.host = self.host, host
+            old = self.host
+            if old is not None and old.alive() and (old.ff, old.ff_start) != (host.ff, host.ff_start):
+                old = False
+            else:
+                self.host = host
+        if old is False:
+            note("engine_refused", "second_browser")
+            conn.close()
+            return
         if old:
-            old.close()   # (one host at a time: Firefox started again)
+            old.close()
         note("engine_linked")
         host.reader(self)
 
