@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 61c23e6b
+commit: 4983fa2a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -259,6 +259,17 @@ paraules fixes, mai contingut ni noms. El món aïllat de l'extensió és a cada
 marc que té el focus, sigui del lloc que sigui; una tecla mantinguda enganxa una vegada. Una casella marcada, una
 opció triada o un fitxer donat marquen la pestanya com a "typed", de manera que no s'adorm ([[falken-apps#tabbar]]).
 
+## L'altre navegador, Firefox {#firefox}
+
+L'assistent també pot treballar a l'altre navegador (el Firefox de Mozilla, [[the-box#other-browser]]), però només quan la persona ho activa. L'ajust és `browser.engine.firefox`, apagat per defecte, desat a `~/.local/share/falken/browser/engine.conf` (una carpeta que ni la caixa ni les eines de fitxers veuen). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} el dona per activat només quan aquest fitxer és un fitxer normal de la mateixa persona que ningú més pot escriure, de no més de 4.096 bytes, i l'última línia sobre l'ajust diu `on`. La persona el canvia amb `osyr browser engine firefox on` o `off`; `osyr browser engine` tot sol mostra l'estat. Aquesta ordre és només seva: `falkencli.py` respon `USER_ONLY` quan arriba amb `--json` o sense terminal, i `osyr-chat` refusa qualsevol paraula de més després de `browser engine` ([[assistant]]), perquè una pàgina podria convèncer l'assistent d'ampliar el seu propi abast. Amb l'ajust apagat res del que segueix s'executa i totes les eines funcionen com abans.
+
+- **L'extensió** és a {{dir:package/falken-browser-ext/firefox/src/}}: id `falken-browser@osyr.org`, sense finestres privades, un script de fons que manté obert un port natiu i un port per pàgina. A cada pàgina amb adreça http(s) (només el marc principal) s'executen `policy.js` (un port de `policy.c`, de manera que es refusen els mateixos camps de contrasenya, codi i targeta), `reader.js` (el mateix fitxer que fa servir l'extensió de cog) i `content.js`. `rules.js` guarda les comprovacions com a funcions simples perquè les proves les puguin executar. `firefox/pack.py` les empaqueta en un sol fitxer, `/usr/share/osyr/firefox/falken-browser.xpi`, que instal·la la política de l'altre navegador ([[the-box#other-browser]]).
+- **L'amfitrió natiu**, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}}, l'arrenca el mateix Firefox mitjançant el manifest {{file:board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json}}, que només permet aquesta extensió. No escolta enlloc: es connecta cap enfora amb l'enllaç i retransmet un missatge JSON en cada sentit. Tot el que envia l'extensió es tracta com a no fiable: només passa una forma coneguda, una resposta a una petició que encara espera o una llista de documents, i les adreces han de ser http(s).
+- **L'enllaç** rep un tercer sòcol, `engine.sock`, a la mateixa carpeta privada que els altres. `Link.engine_came` refusa qualsevol amfitrió mentre l'ajust és apagat. Si no, `host_peer` accepta un procés només si té l'id d'usuari de la persona, és el Python del sistema executant exactament el fitxer de l'amfitrió amb el manifest i l'id de l'extensió com a arguments, i el seu pare és el Firefox de la persona: un programa a `/home/.osyr/firefox` que només posseeix el compte de l'instal·lador, arrencat amb exactament els arguments que dona el llançador. El fitxer `firefox` de Mozilla és un petit stub que es converteix en `firefox-bin` en el mateix procés, així que `firefox_launched_as` accepta el programa tal qual, o l'stub al costat del seu `firefox-bin`. Una pàgina de Firefox es coneix com `fx.<pestanya>.<document>`, la seva pestanya com `f<número>`, i l'enllaç emmascara el que ha omplert la caixa forta igual que amb cog.
+- **Quin navegador.** L'enllaç segueix els esdeveniments de finestra de sway (`Link.focus_event`) per saber quina finestra de navegador va mirar la persona per última vegada. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} tria el navegador un cop per crida a una eina: Firefox quan va ser l'últim que es va mirar, si no cog. La regla que mana és a {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: només dues coses signifiquen cog, l'ajust apagat, o cap amfitrió connectat mentre Firefox no era l'últim mirat. Tota la resta (una resposta lenta, ocupada o il·legible, o Firefox mirat en últim lloc sense amfitrió) falla amb un codi com `PAGE_NOT_ANSWERING`, i l'eina **mai passa a cog**. Firefox al davant sense pàgina d'una finestra normal dona `OTHER_BROWSER_NO_PAGE`.
+- **Noms.** `browser open` amb només el nom d'un navegador no és una cerca web: `browser_name_only` respon `OTHER_BROWSER` per a Firefox i `NOT_ON_OSYR` per a Chrome, Edge o Safari, i la pista diu que s'obri amb `app run Other browser`. Amb més paraules («firefox download») continua sent una cerca.
+- **La caixa forta encara no omple allà.** Una pestanya de Firefox rep `OTHER_BROWSER_NO_AUTOFILL` de l'eina del navegador, i l'ompliment de la caixa forta es nega amb `OTHER_BROWSER` tret que cog fos l'últim mirat ([[everyday-tools#passwords]]).
+
 ## La barra de pestanyes del navegador {#tabbar}
 
 El disseny en pestanyes de sway només podia mostrar títols de finestra, i no sabia distingir una finestra emergent d'inici de sessió d'una pàgina. Per això el navegador té una
@@ -377,5 +388,6 @@ treballen les aplicacions **sense dir mai què contenen**. Té dues meitats:
   passa per el mateix amfitrió i rep la mateixa resposta `CONFIRM_REQUIRED`, però `falkencli.py` no hi fa cap pregunta de sí/no:
   la resposta en text pla mostra què passaria, i el testimoni només és al camp `confirm` de la resposta
   `--json`.
+- L'altre navegador només es maneja amb l'ajust de la persona activat i només la finestra que va mirar per última vegada; la caixa forta de contrasenyes no omple allà.
 - Una aplicació és codi de confiança de la imatge. L'amfitrió no la tanca en un sandbox; la regla és que fa el que declara.
 - El risc el declara cada aplicació; l'amfitrió se'n fia (excepte per a `risk_by_preview`, on decideix la vista prèvia).

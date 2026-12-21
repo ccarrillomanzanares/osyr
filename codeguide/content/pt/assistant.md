@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 ## Porque existe esta peça {#why}
@@ -247,7 +247,7 @@ As linhas que começam por `/` são só para si; o modelo não as pode executar.
 `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`,
 `/look` e `/pair`. Os arriscados (`/install` apaga um disco, `/update` aplica uma versão, veja [[updates]]) são
 comandos com barra para que seja uma pessoa, não um modelo, a iniciá-los, e o prompt do sistema diz ao modelo para o
-dizer.
+dizer. Um comando com barra escrito onde se pede um sim ou um não (a pergunta por um comando) é tratado como um não e depois feito como o comando do chat que é (`slash_answer`); antes de 21 de dezembro de 2026 era tomado como a resposta e dizia-se ao modelo que o seguisse como uma instrução.
 
 ## Acrescentar um fornecedor remoto: /pair {#pair}
 

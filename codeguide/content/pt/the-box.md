@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 ## Porque existe esta peça {#why}
@@ -219,11 +219,7 @@ pessoa lê dizem "Other browser", nunca a marca do fabricante.
 As definições são as políticas empresariais do Firefox, copiadas ao lado de cada versão instalada. Desligam as
 atualizações feitas pelo próprio navegador, a telemetria, os estudos, as contas e o gestor de palavras-passe do próprio
 navegador e, desde 21 de dez. de 2026 (decisão do dono), desligam as ferramentas de programador
-(`DisableDeveloperTools`) e instalam uma extensão, o bloqueador de anúncios uBlock Origin (`ExtensionSettings`). Essa é
-obtida pelo próprio Firefox, da loja da própria Mozilla por https, na primeira vez que o navegador abre, e o Firefox
-verifica a assinatura da Mozilla; nada é instalado à força de outro sítio, e a pessoa pode acrescentar outras extensões
-da mesma loja. O `tests/otherbrowser_cases.py` exige exatamente isto: o bloqueador de anúncios é a única extensão
-instalada, e as ferramentas de programador estão desligadas.
+(`DisableDeveloperTools`) e instalam duas extensões (`ExtensionSettings`). O bloqueador de anúncios uBlock Origin é obtido pelo próprio Firefox, da loja da Mozilla por https, da primeira vez que o navegador abre, e o Firefox verifica a assinatura da Mozilla. A extensão própria do OSYR, a que deixa o assistente trabalhar no navegador ([[falken-apps#firefox]]), é instalada à força a partir de um ficheiro da imagem, `/usr/share/osyr/firefox/falken-browser.xpi`; não é assinada pela Mozilla, por isso a política também põe `xpinstall.signatures.required` a falso (bloqueado; isto só funciona na versão ESR). A pessoa pode acrescentar outras extensões, mas só da loja da Mozilla (`install_sources`). `tests/otherbrowser_cases.py` exige exatamente isto: estas duas são as únicas extensões instaladas, e as ferramentas de programador estão desligadas.
 
 **O instalador**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, corre só dentro de
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, com a sua própria conta
@@ -252,8 +248,9 @@ através de uma só regra sudo e espera; verifica que cada ficheiro instalado pe
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); limpa o ambiente, usa um
 perfil em `~/.local/share/falken/` que as ferramentas de ficheiros nunca veem ([[guards]]) e coloca a janela num espaço de trabalho
 livre pelo seu pid. Iniciado pelo assistente, abre vazio:
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} recusa então um endereço. Recusa também arrancar enquanto uma das pastas onde o navegador encontraria programas para executar tiver alguma coisa ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): o outro navegador não traz nenhum. O assistente
-não tem ferramentas lá dentro. `osyr update other-browser status|now|rollback` mostra e conduz o mesmo estado.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} recusa então um endereço. Recusa também arrancar enquanto uma das pastas onde o navegador encontraria programas para executar tiver alguma coisa ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): o outro navegador não traz nenhum. O assistente não tem ferramentas lá dentro, a não ser que a pessoa ligue uma definição ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` mostra e conduz o mesmo estado.
+
+**Os nomes.** Nada no OSYR diz «Firefox» nas suas próprias etiquetas, mas as pessoas e os modelos dizem. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} reconhece Firefox, Mozilla, Mozilla Firefox e Firefox ESR em qualquer caixa (e «other browser» nas sete línguas; uma palavra a mais, como «firefox beta», não é reconhecida), e `find` escolhe então o outro navegador, a não ser que exista uma aplicação com exatamente esse id. `osyr app list` mostra a sua linha como «Firefox» com o seu estado: instalado, ainda por descarregar, a ser descarregado agora ou não seguro para abrir (`other_browser_state`, que não muda nada). Quando o lançador responde com o código 75 (`INSTALLING`, está a ser descarregado) `osyr app run` diz-o e não é uma falha. `osyr box install firefox` continua a funcionar, mas a sua pista diz que o OSYR já tem o Firefox como o outro navegador ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}).
 
 ## O que isto não faz {#limits}
 
@@ -262,4 +259,4 @@ não tem ferramentas lá dentro. `osyr update other-browser status|now|rollback`
 - `osyr app type` não consegue saber se uma janela pede um segredo a não ser pelo seu título.
 - Os programas da caixa não são atualizados pela atualização do OSYR ([[updates]]); `osyr box update` fá-lo, e só
   quando pedido.
-- O outro navegador não é lido nem conduzido pelo assistente; a sua cadeia de confiança está descrita em `docs/SECURITY.md`, camada 17.
+- O assistente não lê nem controla o outro navegador, a não ser que a pessoa o ligue; a sua cadeia de confiança está descrita em `docs/SECURITY.md`, camada 17.

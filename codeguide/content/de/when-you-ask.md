@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Was passiert, wenn man den Assistenten bittet, etwas zu tun
 summary: Eine Bitte von der Tastatur bis zum Ergebnis: osyr-chat, das Modell, ein Werkzeugaufruf, die Wächter, der osyr-Befehl und die zurückgelesene Antwort.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 Dieser Ablauf folgt einer Bitte: Man tippt **„Mach den Bildschirm dunkler, 30 Prozent“** in das Fenster des Assistenten. Der
@@ -54,7 +54,7 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
    - eine Option, die „die Person hat zugestimmt“ bedeutet (`--confirm`, `--elevated`), vom Modell geschrieben, wird abgelehnt
      (`rules.gives_consent`); nur der Chat fügt sie hinzu, nach dem Ja der Person;
    - Befehle, die nur der Person gehören (`people`, `sync`, `passwords show`, `backup key`, `clipboard`), antworten
-     `USER_ONLY` und sagen dem Modell, es solle der Person sagen, welchen Befehl sie in einem Terminal tippen soll;
+     `USER_ONLY` und sagen dem Modell, es solle der Person sagen, welchen Befehl sie in einem Terminal tippen soll (`osyr browser engine` mit einem beliebigen Wort dahinter gehört dazu: nur du entscheidest, ob der Assistent den anderen Browser benutzen darf, [[falken-apps#firefox]]);
    - ein Befehl, den der Parser nicht kennt, geht mit seiner Hilfe zurück (`osyr_cli.validate`, `osyr_cli.help_for`),
      ohne die Person zu belästigen. Siehe [[osyr-cli]].
 
@@ -67,7 +67,7 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
 10. Die Antwort ist eine von dreien. **y** führt es einmal aus. **a** (always, immer) speichert eine Regel in der eigenen Datei der Person
     (`shell.add`); die Regel wird von `always_key` gebildet, das bei `ui` und `audio` die Stufe weglässt, sodass „immer“ für
     Helligkeit 30 auch Helligkeit 60 abdeckt. Alles andere ist **nein**; die getippten Worte werden dem Modell als
-    „was stattdessen zu tun ist“ übergeben. Bei manchen Befehlen ist nie ein „immer“ erlaubt (`NO_ALWAYS`: Updates, Programme installieren,
+    „was stattdessen zu tun ist“ übergeben. Tippst du stattdessen einen Chat-Befehl wie `/talk off`, ist das ein Nein, und der Befehl wird als der Chat-Befehl ausgeführt, der er ist (`slash_answer` in `osyr-chat`); dem Modell wird nur gesagt, dass du abgelehnt hast. Bei manchen Befehlen ist nie ein „immer“ erlaubt (`NO_ALWAYS`: Updates, Programme installieren,
     Drucken, `screen record` ...), und `sys sudo` sowie das Ausschalten der Sperre werden jedes Mal gefragt. Die vollständige Liste
     dieser Regeln steht in [[guards]].
 11. Hätte das Modell stattdessen das Werkzeug `shell` benutzt (zum Beispiel `df -h`), würde `run_shell` zuerst

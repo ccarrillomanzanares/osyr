@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: 9bb15879
+commit: d98ffcaf
 ---
 
 ## Why this piece exists {#why}
@@ -237,11 +237,14 @@ and the launcher. The names a person reads say "Other browser", never the maker'
 
 The settings are Firefox's enterprise policies, copied next to each installed version. They switch off updates by the
 browser itself, telemetry, studies, accounts and the browser's own password manager, and, since 21 Dec 2026 (the
-owner's decision), they turn the developer tools off (`DisableDeveloperTools`) and install one extension, the ad
-blocker uBlock Origin (`ExtensionSettings`). That one is fetched by Firefox itself, from Mozilla's own store over
-https, the first time the browser opens, and Firefox checks Mozilla's signature of it; nothing is force-installed
-from anywhere else, and the person may add other extensions from the same store. `tests/otherbrowser_cases.py`
-demands exactly this: the ad blocker is the only installed extension, and the developer tools are off.
+owner's decision), they turn the developer tools off (`DisableDeveloperTools`) and install two extensions
+(`ExtensionSettings`). The ad blocker uBlock Origin is fetched by Firefox itself, from Mozilla's own store over
+https, the first time the browser opens, and Firefox checks Mozilla's signature of it. OSYR's own extension, the one
+that lets the assistant work in the browser ([[falken-apps#firefox]]), is force-installed from a file of the image,
+`/usr/share/osyr/firefox/falken-browser.xpi`; it is not signed by Mozilla, so the policy also sets
+`xpinstall.signatures.required` to false (locked; this works only in the ESR release). Other extensions may be added
+by the person, but only from Mozilla's store (`install_sources`). `tests/otherbrowser_cases.py` demands exactly this:
+these two are the only installed extensions, and the developer tools are off.
 
 **The installer**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, runs only inside
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, as its own account
@@ -273,11 +276,13 @@ workspace by its pid. Started by the assistant, it opens empty:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} refuses an address then. It also refuses to start while one of the folders where the browser
 would find programs to run holds anything
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): the other browser ships none. The
-assistant has no tools inside it. `osyr update other-browser status|now|rollback` shows and drives the same state.
+assistant has no tools inside it unless the person turns on a setting ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` shows and drives the same state.
+
+**Names.** Nothing in OSYR says "Firefox" in its own labels, but people and models do. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} recognises Firefox, Mozilla, Mozilla Firefox and Firefox ESR in any case (and "other browser" in the seven languages; a word more, such as "firefox beta", is not recognised), and `find` then picks the Other browser, unless an application with exactly that id exists. `osyr app list` shows its line as "Firefox" with its state: installed, not downloaded yet, being downloaded now, or not safe to open (`other_browser_state`, which changes nothing). When the launcher answers with code 75 (`INSTALLING`, it is being fetched) `osyr app run` says so and is not a failure. `osyr box install firefox` still works but its hint says OSYR already has Firefox as the Other browser ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}).
 
 ## What this does not do {#limits}
 
 - The box is a convenience, not a security wall: a program in it runs as the person and can change their documents.
 - `osyr app type` cannot know whether a window asks for a secret except by its title.
 - Programs in the box are not updated by OSYR's update ([[updates]]); `osyr box update` does it, and only when asked.
-- The other browser is not read or driven by the assistant; its trust chain is described in `docs/SECURITY.md`, layer 17.
+- The other browser is not read or driven by the assistant unless the person turns that on; its trust chain is described in `docs/SECURITY.md`, layer 17.

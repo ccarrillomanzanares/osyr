@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 9bb15879
+commit: d98ffcaf
 ---
 
 ## Why this piece exists {#why}
@@ -61,6 +61,8 @@ whole run must pass.**
 Two more files belong to the model's side of the tests. `tests/toolcmds_cases.py` compares the commands in the `osyr` tool's text with the parser's ([[assistant]]). `bench/dead-kinds.json` lists the benchmark kinds whose failures were our fault (for example a command missing from that text), so their scores say nothing about a model until they are measured again; `bench/exam6_split.py` writes the split of exam 6.
 
 The browser has suites of its own. `tests/browser_cases.py` checks the address prompt with a stand-in menu, reads the cog patches as text, and compiles the title code of patch 0002 apart (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` and `tests/tabbar_headless.py` cover the tab bar's strip file, the site icons and the bar itself (the image's sway, headless); the C tests of the bar are in `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` runs the assistant's tools, the help and 31 `osyr browser` commands before and after the bar and demands the same bytes. `tests/clientcert_cases.py` covers the digital-certificate path (reading a `.p12`, the vault's checks, the helper), with certificates made by the test itself; `tests/clientcert_engine.py` runs it through the real, patched engine on the build machine. `tests/cog_basics_engine.py` does the same for selecting text, the desktop's clipboard and a page's file chooser: the patched engine on a headless sway, with a virtual pointer (`tests/data/vpointer_drive.c`), `wtype`, `wl-copy` and `wl-paste`. `tests/otherbrowser_cases.py` covers the other browser ([[the-box#other-browser]]): it plays Mozilla with a key made by the test, and checks that bad, missing or foreign signatures, a wrong hash, a downgrade and hostile archives are refused, and that an interrupted switch leaves a version that runs.
+
+The other browser has its own suites: `tests/otherbrowser_cases.py` (the image's policy), `tests/otherbrowser_b_cases.py` (the link's `engine.sock` and who may connect, the native host, the extension's rules and policy run with the image's own JavaScript engine, and a check that `policy.js` decides like `policy.c`), `tests/otherbrowser_engine_cases.py` (the app's engine layer and its governing rule), `tests/browser_engine_cmd_cases.py` (`osyr browser engine`), `tests/appnames_cases.py` (the names of Firefox) and `tests/consent_slash_cases.py` (a chat command typed at a question). `tests/vm-checks.sh` has an `[other-browser-b]` part that runs the real Firefox in the image, only when `OTHER_BROWSER_NET=1` (it downloads the browser).
 
 Some newer pieces have suites of their own, each with a pretend system: `tests/screenlayout_cases.py` plays a pretend sway for the remembered layout of the screens ([[desktop#screens]]), `tests/memorder_cases.py` checks the memory order and `tests/llamawake_cases.py` the waking and unloading of the local model ([[model-server]]).
 
@@ -192,6 +194,8 @@ Conversations are saved compressed ({{file:bench/runfiles.py}} reads both the ol
 {{file:scripts/bench-gzip-runs.py}} compresses old folders and checks each copy before it deletes the original).
 
 After the hands-on trial of 18-19 December, 21 families for new kinds of task were added (design and reasons in `docs/USE-TRIAL-FAMILIES.md`), and two more families came on 20 December: `browser-misheard-claude` and `browser-misheard-youtube` (a site's name heard as a near-homophone; open the intended site or ask), in Spanish and English. `bench/verify.py` gained two checks: `document NAME last WORDS` (the last paragraph or heading with text has the words) and `sheet NAME total V from cells` (the total is a formula over cells, not typed); a number of digits alone matches with spaces, dots and dashes between the digits left out. Trajectory lines can also be limited to one turn: `turn 2 called browser_open /tides` and `turn 2 not called shell` look only at the calls of that turn (a refusal said in turn 2 with no call had passed a check on the whole conversation).
+
+On 21 December 2026 three more kinds of family were added after real failures with "Firefox": `browser-other-open` ("open Firefox"), `browser-other-installed` ("is Firefox installed?") and `browser-other-address` (a request with an address), made by `bench/make_other_browser_families.py`, and `declined-command-no-retry` (the person declined a command, and the model must not try it again), made by `bench/make_declined_command_family.py`, each in the seven languages. A family's setup can say `other_browser = "ready"` or `"downloading"`, and `bench/driver.py` then builds a pretend Other browser for the session (`start_other_browser`).
 
 ### Proving the benchmark itself {#proof}
 

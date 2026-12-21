@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -138,7 +138,7 @@ L'outil `look` et `/look` appellent {{file:board/osyr/rootfs-overlay/usr/lib/osy
 
 ## Les commandes à barre oblique {#slash}
 
-Les lignes qui commencent par `/` sont pour vous seul ; le modèle ne peut pas les exécuter. Elles comprennent `/clear` (une nouvelle conversation), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` et `/pair`. Les risquées (`/install` efface un disque, `/update` applique une version, voir [[updates]]) sont des commandes à barre oblique pour que ce soit une personne, pas un modèle, qui les lance, et le prompt système dit au modèle de le dire.
+Les lignes qui commencent par `/` sont pour vous seul ; le modèle ne peut pas les exécuter. Elles comprennent `/clear` (une nouvelle conversation), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` et `/pair`. Les risquées (`/install` efface un disque, `/update` applique une version, voir [[updates]]) sont des commandes à barre oblique pour que ce soit une personne, pas un modèle, qui les lance, et le prompt système dit au modèle de le dire. Une commande à barre oblique tapée là où l'on attend un oui ou un non (la question pour une commande) est traitée comme un non, puis faite comme la commande du chat qu'elle est (`slash_answer`) ; avant le 21 décembre 2026 elle était prise pour la réponse et l'on disait au modèle de la suivre comme une instruction.
 
 ## Ajouter un fournisseur distant : /pair {#pair}
 

@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Què passa quan demanes a l'assistent que faci alguna cosa
 summary: Una petició del teclat al resultat: osyr-chat, el model, una crida a una eina, les guardes, l'ordre osyr i la resposta que torna.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 Aquest recorregut segueix una petició: escrius **«fes la pantalla més fosca, un 30 per cent»** a la finestra de l'assistent. L'
@@ -54,7 +54,7 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
    - una opció que vol dir «la persona ha acceptat» (`--confirm`, `--elevated`) escrita pel model es refusa
      (`rules.gives_consent`); només les afegeix el xat, després del teu sí;
    - les ordres que són només teves (`people`, `sync`, `passwords show`, `backup key`, `clipboard`) responen
-     `USER_ONLY` i diuen al model que et digui quina ordre has d'escriure en un terminal;
+     `USER_ONLY` i diuen al model que et digui quina ordre has d'escriure en un terminal (`osyr browser engine`, amb qualsevol paraula al darrere, n'és una: només tu decideixes si l'assistent pot fer servir l'altre navegador, [[falken-apps#firefox]]);
    - una ordre que l'analitzador no coneix es retorna amb la seva ajuda (`osyr_cli.validate`, `osyr_cli.help_for`),
      sense molestar-te. Vegeu [[osyr-cli]].
 
@@ -67,7 +67,7 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
 10. La teva resposta és una de tres. **y** l'executa una vegada. **a** (always, sempre) desa una regla al fitxer propi de la persona
     (`shell.add`); la regla la fa `always_key`, que per a `ui` i `audio` deixa fora el nivell, de manera que «sempre» per a
     lluminositat 30 també cobreix lluminositat 60. Qualsevol altra cosa és **no**; les paraules que has escrit es passen al model com a
-    «què fer en lloc d'això». A algunes ordres no se'ls permet mai un «sempre» (`NO_ALWAYS`: actualitzacions, instal·lar programes,
+    «què fer en lloc d'això». Si en lloc d'això escrius una ordre del xat com `/talk off`, és un no i l'ordre es fa com l'ordre del xat que és (`slash_answer` a `osyr-chat`); al model només se li diu que has refusat. A algunes ordres no se'ls permet mai un «sempre» (`NO_ALWAYS`: actualitzacions, instal·lar programes,
     imprimir, `screen record`...), i `sys sudo` i apagar el bloqueig es pregunten cada vegada. La llista completa d'aquestes
     regles és a [[guards]].
 11. Si el model hagués fet servir l'eina `shell` en comptes (per exemple `df -h`), `run_shell` cridaria primer

@@ -8,6 +8,7 @@ kind: piece
 files:
   - board/osyr/rootfs-overlay/usr/lib/falken/
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py
+  - board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diag-apps
   - scripts/falken-sync.sh
@@ -19,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: e0d5bbb1
+commit: d98ffcaf
 ---
 
 ## Why this piece exists {#why}
@@ -279,6 +280,17 @@ words, never content or names. The extension's isolated world is in every frame,
 has the focus, whatever its site; a held key pastes once. A box ticked, a choice made or a file given marks the tab
 "typed", so it is not put to sleep ([[falken-apps#tabbar]]).
 
+## The other browser, Firefox {#firefox}
+
+The assistant can also work in the Other browser (Mozilla's Firefox, [[the-box#other-browser]]), but only when the person turns it on. The setting is `browser.engine.firefox`, off by default, kept in `~/.local/share/falken/browser/engine.conf` (a folder the box and the file tools never see). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} counts it as on only when that file is a plain file of the person's own that nobody else can write, no longer than 4,096 bytes, and the last line about the setting says `on`. The person changes it with `osyr browser engine firefox on` or `off`; plain `osyr browser engine` shows the state. This command is theirs alone: `falkencli.py` answers `USER_ONLY` when it comes with `--json` or without a terminal, and `osyr-chat` refuses any extra word after `browser engine` ([[assistant]]), because a page could talk the assistant into widening its own reach. With the setting off nothing below runs and every tool works as before.
+
+- **The extension** is in {{dir:package/falken-browser-ext/firefox/src/}}: id `falken-browser@osyr.org`, no private windows, one background script that keeps a native port open and one port per page. In each page of an http(s) address (main frame only) run `policy.js` (a port of `policy.c`, so the same password, code and card fields are refused), `reader.js` (the very file cog's extension uses) and `content.js`. `rules.js` holds the checks as plain functions so that the tests can run them. `firefox/pack.py` packs them into one file, `/usr/share/osyr/firefox/falken-browser.xpi`, which the other browser's policy installs ([[the-box#other-browser]]).
+- **The native host**, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}}, is started by Firefox itself through the manifest {{file:board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json}}, which allows only that extension. It listens on nothing: it connects out to the link and relays one JSON message each way. Whatever the extension sends is treated as untrusted: only a known shape, an answer to a request still waiting, or a list of documents is passed on, and addresses must be http(s).
+- **The link** gets a third socket, `engine.sock`, in the same private folder as the others. `Link.engine_came` refuses every host while the setting is off. Otherwise `host_peer` accepts a process only if it has the person's user id, is the system Python running exactly the host file with the manifest and the extension id as its arguments, and its parent is the person's Firefox: a program in `/home/.osyr/firefox` that only the installer's account owns, started with exactly the arguments the launcher gives. Mozilla's `firefox` file is a small stub that turns into `firefox-bin` in the same process, so `firefox_launched_as` accepts the program as itself, or the stub next to its `firefox-bin`. A page of Firefox is known as `fx.<tab>.<document>`, its tab as `f<number>`, and the link masks what a vault filled in the same way as for cog.
+- **Which browser.** The link follows sway's window events (`Link.focus_event`) to know which browser window the person looked at last. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} chooses the browser once per tool call: Firefox when it was looked at last, otherwise cog. The governing rule is in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: only two things mean cog, the setting off, or no host connected while Firefox was not the one looked at last. Everything else (a slow, busy or unreadable answer, or Firefox looked at last with no host) fails with a code such as `PAGE_NOT_ANSWERING`, and the tool **never turns to cog** instead. Firefox in front with no page of a normal window gives `OTHER_BROWSER_NO_PAGE`.
+- **Names.** `browser open` with only a browser's name is not a web search: `browser_name_only` answers `OTHER_BROWSER` for Firefox and `NOT_ON_OSYR` for Chrome, Edge or Safari, and the hint says to open it with `app run Other browser`. More words ("firefox download") are still a search.
+- **The vault does not fill there yet.** A Firefox tab gets `OTHER_BROWSER_NO_AUTOFILL` from the browser tool, and the vault's own fill refuses with `OTHER_BROWSER` unless cog was looked at last ([[everyday-tools#passwords]]).
+
 ## The browser's own tab bar {#tabbar}
 
 Sway's tabbed layout could only show window titles, and it could not tell a sign-in popup from a page. So the browser has
@@ -421,5 +433,6 @@ applications work **without ever saying what they hold**. It has two halves:
   goes through the same host and gets the same `CONFIRM_REQUIRED` answer, but `falkencli.py` asks no yes/no question
   there: the plain-text answer shows what would happen, and the token is only in the `confirm` field of the `--json`
   answer.
+- The other browser is driven only with the person's setting on and only the window they looked at last; the password vault does not fill there.
 - An application is trusted code of the image. The host does not sandbox it; the rule is that it does what it declares.
 - Risk is declared by each application; the host believes it (except for `risk_by_preview`, where the preview decides).

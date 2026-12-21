@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Cosa succede quando chiedi all'assistente di fare qualcosa
 summary: Una richiesta dalla tastiera al risultato: osyr-chat, il modello, una chiamata di strumento, le guardie, il comando osyr e la risposta riletta.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 Questo percorso segue una richiesta: digiti **"rendi lo schermo più scuro, al 30 percento"** nella finestra dell'assistente. L'
@@ -54,7 +54,7 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
    - un'opzione che significa "la persona ha accettato" (`--confirm`, `--elevated`) scritta dal modello viene rifiutata
      (`rules.gives_consent`); solo la chat le aggiunge, dopo il tuo sì;
    - i comandi che sono solo tuoi (`people`, `sync`, `passwords show`, `backup key`, `clipboard`) rispondono
-     `USER_ONLY` e dicono al modello di dirti quale comando digitare in un terminale;
+     `USER_ONLY` e dicono al modello di dirti quale comando digitare in un terminale (`osyr browser engine`, con qualsiasi parola dopo, è uno di questi: solo tu decidi se l'assistente può usare l'altro browser, [[falken-apps#firefox]]);
    - un comando che il parser non conosce viene rimandato indietro con il suo aiuto (`osyr_cli.validate`, `osyr_cli.help_for`),
      senza disturbarti. Vedi [[osyr-cli]].
 
@@ -67,7 +67,7 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
 10. La tua risposta è una di tre. **y** lo esegue una volta. **a** (always, sempre) salva una regola nel file proprio della persona
     (`shell.add`); la regola è creata da `always_key`, che per `ui` e `audio` lascia fuori il livello, così "sempre" per
     la luminosità 30 copre anche la luminosità 60. Qualunque altra cosa è **no**; le parole che hai digitato vengono passate al modello come
-    "cosa fare invece". Per alcuni comandi non è mai ammesso un "sempre" (`NO_ALWAYS`: aggiornamenti, installazione di programmi,
+    "cosa fare invece". Se invece scrivi un comando della chat come `/talk off`, è un no e il comando è fatto come il comando della chat che è (`slash_answer` in `osyr-chat`); al modello si dice solo che hai rifiutato. Per alcuni comandi non è mai ammesso un "sempre" (`NO_ALWAYS`: aggiornamenti, installazione di programmi,
     stampa, `screen record`...), e `sys sudo` e lo spegnimento del blocco vengono chiesti ogni volta. L'elenco completo di
     queste regole è in [[guards]].
 11. Se il modello avesse usato invece lo strumento `shell` (per esempio `df -h`), `run_shell` chiamerebbe per prima cosa
