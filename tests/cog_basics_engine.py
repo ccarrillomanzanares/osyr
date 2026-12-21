@@ -13,7 +13,9 @@ Buildroot's dl folder, bwrap and patch. It:
    virtual pointer, the keyboard wtype (sway's virtual keyboard), the desktop's clipboard wl-copy and wl-paste;
 3. checks: text selected by dragging, by double and triple click, extended by Shift+click, all by Ctrl+A (0008);
    text pasted from the desktop (UTF-8), text copied out by Ctrl+C, by a button's Clipboard API and execCommand
-   (0009), a PNG picture pasted as a file (the web extension), a page's script never reading the clipboard by
+   (0009), a page's "copy" buttons (a click, Enter, a busy page, the 100000-character limit, the notice "Copied from
+   <site>", the assistant's press copying nothing, a copy coming after 10 s not taken), a PNG picture pasted as a
+   file (the web extension), a page's script never reading the clipboard by
    itself (a secret put there with --sensitive), a frame of another site pasted into (any text), Ctrl+V held down
    pasting once, a box ticked or a file given keeping the tab awake ("typed"); a page's file button opening OSYR's picker (with a stand-in menu answering), the file
    read by the page and sent by its form, several files, Esc, and a script's click() opening nothing (0010).
@@ -138,6 +140,27 @@ parent.postMessage("\u0001","*");</script></body></html>""",
     "form": """<!DOCTYPE html><html><head><title>READY</title></head><body style="margin:0">
 <input id="c" type="checkbox" style="width:80px;height:80px;margin:0;display:block">
 <script>document.getElementById("c").onchange=e=>{document.title="TICK:"+e.target.checked+"|";};</script></body></html>""",
+    # A page's "copy" buttons (0009, 21 Dec 2026): after a click, Enter, while the page is busy, too long, at the
+    # most, by the copy event, and a copy that comes 11 s after the click
+    "copy": """<!DOCTYPE html><html><head><title>READY</title><style>button{display:block;font-size:20px;height:50px;
+width:300px;margin:0 0 10px 0}body{margin:0}</style></head><body>
+<button id=b1>copy one</button><button id=b9>busy</button><button id=bb>copy busy</button><button id=bk>copy key</button>
+<button id=big>copy big</button><button id=max>copy max</button><button id=b6>copy exec</button><button id=late>copy late</button>
+<script>
+const say=s=>{document.title=s+'|'};
+const rep=(n,p)=>p.then(()=>say('OK'+n),e=>say('ERR'+n+':'+e.name));
+let k=0;
+b1.onclick=()=>rep(1,navigator.clipboard.writeText('from button \\u20ac'));
+b9.onclick=()=>setTimeout(()=>{const t=Date.now();while(Date.now()-t<2500);},150);
+bb.onclick=()=>rep('B',navigator.clipboard.writeText('busy button'));
+bk.onclick=()=>{k++;rep('K'+k,navigator.clipboard.writeText('key button '+k));};
+big.onclick=()=>rep('G',navigator.clipboard.writeText('y'.repeat(100001)));
+max.onclick=()=>rep('M',navigator.clipboard.writeText('\\u00e9'.repeat(100000)));
+b6.onclick=()=>{const h=e=>{e.clipboardData.setData('text/plain','exec button');e.preventDefault();};
+ document.addEventListener('copy',h);const ok=document.execCommand('copy');document.removeEventListener('copy',h);say('EXEC6:'+ok);};
+late.onclick=()=>{try{rep('L',navigator.clipboard.write([new ClipboardItem({'text/plain':new Promise(r=>setTimeout(
+ ()=>r(new Blob(['LATE copy'],{type:'text/plain'})),11000))})]));}catch(e){say('THROWL:'+e.name)}};
+</script></body></html>""",
     "up": """<!DOCTYPE html><html><head><title>READY</title></head><body style="margin:0">
 <form id="f" method="post" action="/upload" enctype="multipart/form-data">
 <input id="i" type="file" name="up" accept="image/*" style="width:400px;height:60px;display:block">
@@ -273,6 +296,45 @@ run("wtype", "-s", "200", "-M", "ctrl", "-P", "v", "-s", "1500", "-p", "v", "-m"
 R["held_paste"] = title()
 stop(p)
 
+# A page's "copy" buttons (0009): the first write within 10 s of the person's click, Enter or Space; text only, at
+# most 100000 characters; a notice "Copied from <site>" (a notification service of the build machine, when it has
+# one: /tmp/w/bus); never the assistant's press (reader.js e.click(), through a stand-in for the browser's link)
+if os.path.exists("/tmp/w/nsrv-ready"):
+    env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/tmp/w/bus"
+import socket
+ld = RUN + "/falken/browser-link"
+os.makedirs(ld, mode=0o700); os.chmod(RUN + "/falken", 0o700)
+lsock = socket.socket(socket.AF_UNIX); lsock.bind(ld + "/link.sock"); lsock.listen(4); lsock.settimeout(20)
+p = page("copy")
+try:
+    lconn, _ = lsock.accept(); lin = lconn.makefile("r"); lin.readline()
+except OSError:
+    lconn = None
+def ask(req):
+    lconn.sendall((json.dumps(req) + "\n").encode()); return json.loads(lin.readline())
+def clip(): return run("wl-paste", "-n").stdout
+def mark(s): subprocess.run(["wl-copy", s]); time.sleep(0.6)
+Y = lambda i: 25 + 60 * i
+mark("BEFORE"); click(150, Y(0)); time.sleep(1.2); R["c_click"] = (title(), clip())
+mark("BEFORE"); click(150, Y(1)); time.sleep(0.4); click(150, Y(2)); time.sleep(4); R["c_busy"] = (title(), clip())
+click(150, Y(3)); time.sleep(1.2); mark("BEFORE"); key("-k", "Return"); time.sleep(1.5); R["c_enter"] = (title(), clip())
+mark("BEFORE"); click(150, Y(4)); time.sleep(1.5); R["c_big"] = (title(), clip()[:20])
+mark("BEFORE"); click(150, Y(5)); time.sleep(1.5); c = clip(); R["c_max"] = (title(), len(c), c[:3])
+if lconn:
+    num = {it.get("label"): it.get("n") for it in ask({"op": "read"}).get("items", [])}
+    for lab, tag in (("copy one", "c_press_api"), ("copy exec", "c_press_exec")):
+        mark("BEFORE")
+        click(900, 700); time.sleep(0.3)   # (the person's click on nothing just before: the clipboard is waiting)
+        t = ask({"op": "press", "n": num.get(lab)}).get("ticket")
+        R[tag + "_answer"] = ask({"op": "press", "n": num.get(lab), "ticket": t})
+        time.sleep(1.5); R[tag] = (title(), clip())
+mark("BEFORE"); click(150, Y(7)); time.sleep(12.5); R["c_late"] = (title(), clip())
+click(900, 700); time.sleep(0.5)
+R["c_notices"] = open("/tmp/w/notices").read() if os.path.exists("/tmp/w/notices") else None
+stop(p)
+lsock.close(); os.unlink(ld + "/link.sock")
+env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+
 # Work not sent keeps the tab awake: a box ticked with the pointer (no key)
 p = page("form")
 R["form_keep_before"] = keep()
@@ -308,10 +370,55 @@ answers("ESC")
 p = page("up", "esc")
 click(100, 30); time.sleep(2); R["esc"] = title()
 stop(p)
-R["logs"] = {n: open(f"/tmp/w/cog-{n}.log").read() for n in ("sel", "shift", "clip", "form", "xo", "up", "esc")}
+R["logs"] = {n: open(f"/tmp/w/cog-{n}.log").read() for n in ("sel", "shift", "clip", "copy", "form", "xo", "up",
+                                                             "esc")}
 print("RESULT " + json.dumps(R))
 vp.stdin.close(); sway.terminate()
 '''
+
+
+NOTICE_SERVICE = r"""
+import os, sys, time
+from gi.repository import Gio, GLib
+w = sys.argv[1]
+conn = Gio.DBusConnection.new_for_address_sync("unix:path=" + os.path.join(w, "bus"),
+    Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+XML = ('<node><interface name="org.freedesktop.Notifications"><method name="Notify">'
+       + "".join('<arg type="%s" direction="in"/>' % t for t in ("s", "u", "s", "s", "s", "as", "a{sv}", "i"))
+       + '<arg type="u" direction="out"/></method></interface></node>')
+n = [40]
+def call(c, sender, path, iface, method, params, inv):
+    a = params.unpack(); n[0] += 1
+    with open(os.path.join(w, "notices"), "a") as f:
+        f.write(repr((a[0], a[1], a[3], a[4])) + "\n")
+    inv.return_value(GLib.Variant("(u)", (n[0],)))
+conn.register_object("/org/freedesktop/Notifications", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], call, None, None)
+conn.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+               GLib.Variant("(su)", ("org.freedesktop.Notifications", 4)), None, 0, -1, None)
+open(os.path.join(w, "nsrv-ready"), "w").close()
+loop = GLib.MainLoop(); GLib.timeout_add_seconds(900, loop.quit); loop.run()
+"""
+
+
+def notice_service(w):
+    """A session bus and a stand-in notification service of the build machine for the engine (the image's root has no
+    user database for a dbus-daemon of its own): their pids, or [] when this machine lacks them (the notice is then
+    not checked)."""
+    if not shutil.which("dbus-daemon"):
+        return []
+    p = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-pid", f"--address=unix:path={w}/bus"],
+                       capture_output=True, text=True)
+    if p.returncode:
+        return []
+    pids = [int(p.stdout.split()[0])]
+    srv = subprocess.Popen([sys.executable, "-c", NOTICE_SERVICE, w], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+    pids.append(srv.pid)
+    for _ in range(50):
+        if os.path.exists(os.path.join(w, "nsrv-ready")) or srv.poll() is not None:
+            break
+        subprocess.run(["sleep", "0.1"])
+    return pids
 
 
 def main():
@@ -345,13 +452,21 @@ def main():
         with open(os.path.join(w, "driver.py"), "w") as fh:
             fh.write(DRIVER)
         uid = os.getuid()
+        pids = notice_service(w)
         cmd = ["bwrap", "--ro-bind", target, "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs",
                "/run", "--tmpfs", "/home", "--bind", w, "/tmp/w", "--ro-bind", LIB, "/usr/lib/osyr",
                "--dir", f"/run/user/{uid}", "--chmod", "0700", f"/run/user/{uid}", "--clearenv",
                "--setenv", "HOME", "/home/t", "--setenv", "XDG_RUNTIME_DIR", f"/run/user/{uid}",
                "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "LANG", "C.UTF-8", "--die-with-parent",
                "--unshare-pid", "--new-session", "python3", "/tmp/w/driver.py"]
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        finally:
+            for pid in pids:   # (only the two this test started)
+                try:
+                    os.kill(pid, 15)
+                except OSError:
+                    pass
         line = [l for l in p.stdout.splitlines() if l.startswith("RESULT ")]
         if not line:
             check("the engine ran in the headless sway", False, p.stdout[-800:] + p.stderr[-800:])
@@ -389,6 +504,36 @@ def main():
               R["frame_paste"] == "IN:caf?" and R["frame_euro"] == "IN:caf? euro ?"
               and logs["xo"].count("Clipboard: text pasted into the page") == 2, (R["frame_paste"], R["frame_euro"]))
         check("0009: Ctrl+V held down (the key repeating) pastes once", R["held_paste"] == "VAL:1:Z", R["held_paste"])
+        # A page's "copy" buttons (21 Dec 2026)
+        check("0009: a page's copy button (writeText, a click) reaches the desktop's clipboard",
+              R["c_click"] == ["OK1", "from button €"], R["c_click"])
+        check("0009: a copy button clicked while the page is busy 2.5 s still reaches it (the owner's failure: the "
+              "wait was 1 s)", R["c_busy"] == ["OKB", "busy button"], R["c_busy"])
+        check("0009: Enter on a focused copy button copies", R["c_enter"] == ["OKK2", "key button 2"], R["c_enter"])
+        check("0009: a copy of more than 100000 characters after a click is not taken",
+              R["c_big"] == ["OKG", "BEFORE"] and "more than 100000 characters after a click (127.0.0.1)"
+              in logs["copy"], R["c_big"])
+        check("0009: a copy of exactly 100000 characters after a click is taken", R["c_max"] == ["OKM", 100000, "ééé"],
+              R["c_max"])
+        check("0009: the assistant's press of a copy button (reader.js e.click()) copies nothing, even right after "
+              "the person's click: WebKit refuses the write", R.get("c_press_api") == ["ERR1:NotAllowedError", "BEFORE"]
+              and (R.get("c_press_api_answer") or {}).get("ok") is True, (R.get("c_press_api"),
+                                                                        R.get("c_press_api_answer")))
+        check("0009: the assistant's press of a button using the copy event and execCommand copies nothing",
+              R.get("c_press_exec") == ["EXEC6:false", "BEFORE"], R.get("c_press_exec"))
+        check("0009: a copy that comes more than 10 s after the click is not taken, and the log says so at the next "
+              "click", R["c_late"] == ["OKL", "BEFORE"] and "a copy by the page outside the person's click or copy "
+              "key, not taken" in logs["copy"], (R["c_late"], logs["copy"][-500:]))
+        # (five copies after a click: the button, the busy page, the click and Enter on the key button, the most)
+        check("0009: the log names the site and the gesture of each page's copy",
+              logs["copy"].count("Clipboard: text copied from the page (a click, 127.0.0.1)") == 5, logs["copy"][-900:])
+        if R["c_notices"] is not None:
+            nl = R["c_notices"].splitlines()
+            check("0009: each copy after a click shows the notice 'Copied from <site>', each in the place of the last",
+                  len(nl) == 5 and nl[0] == "('OSYR browser', 0, 'Copied from 127.0.0.1', '')"
+                  and nl[4] == "('OSYR browser', 44, 'Copied from 127.0.0.1', '')", nl)
+        else:
+            print("note: the notice is not checked (no dbus-daemon or no python3-gi on this machine)")
         check("0010: a box ticked with the pointer (no key) keeps the tab awake: 'typed' in its keep line",
               R["tick"] and R["form_keep_before"] is not None and "typed" not in R["form_keep_before"]
               and "typed" in (R["form_keep_after"] or ""), (R["form_keep_before"], R["form_keep_after"]))
@@ -415,7 +560,8 @@ def main():
               and "Files: the person chose none" in all_logs, all_logs[-1500:])
         check("the engine's log holds no clipboard content and no file name",
               not any(w in all_logs for w in ("SECRET", "from foot", "from api", "café", "euro", "shot.png", "a.txt",
-                                              "Screenshots")), all_logs[-1500:])
+                                              "Screenshots", "from button", "busy button", "key button", "yyyy",
+                                              "ééé", "exec button", "LATE copy")), all_logs[-1500:])
     finally:
         if args.keep:
             print(f"kept: {work}")

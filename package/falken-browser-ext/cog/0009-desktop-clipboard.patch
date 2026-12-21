@@ -14,16 +14,21 @@ take; the key itself is not sent. The extension gives it in the frame that has t
 pasteboard never holds the desktop's clipboard, so no script reads it without the person's paste. One paste at a
 time: the key's repeats, and a press while the last paste is on its way, are dropped.
 
-Copy: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert or a mouse button in the view;
-what the page writes in it within a second after (its copy, or a button's script with the Clipboard API or
-execCommand) becomes the desktop's selection, a wl_data_source offering text/plain (and text/html when the page
-gave it), and the pasteboard is emptied again; a program that asks for it and does not read it is given up after
-10 seconds. Nothing written at another moment goes out. WPE WebKit runs the
+Copy: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert, Enter or Space, or a mouse
+button, in the view; the first thing the page writes in it within 10 seconds after (its copy, or a button's script
+with the Clipboard API or execCommand, which WebKit allows only while the page handles the person's own click or
+key, never from a script's click() such as the assistant's press) becomes the desktop's selection, a
+wl_data_source, and the pasteboard is emptied again; a program that asks for it and does not read it is given up
+after 10 seconds. After a copy key: text/plain (and text/html when the page gave it), at most 4 MiB. After a click,
+Enter or Space (a page's "copy" button): text/plain only, at most 100000 characters, and a desktop notice "Copied
+from <site>" (the site the window title shows; no other word of the page). Nothing written at another moment goes
+out: found at the next gesture, it is said in the log. (The first version waited 1 second from the release: on
+the owner's 2014 laptop a page busy for longer said "copied" and nothing went out, 21 Dec 2026.) WPE WebKit runs the
 editing keys only where the focus can be edited, so Ctrl+C on a page's text and Ctrl+A on a page did nothing: after
 those keys the web extension ("osyr-key-command") says whether the engine should run its own Copy or Select All (the
 focus cannot be edited and the page did not take the key with preventDefault).
 
-The engine's log says what happened in fixed words, never the content.
+The engine's log says what happened in fixed words and the page's site, never the content.
 
 Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 ---
@@ -39,20 +44,21 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  
  #include "../../core/cog.h"
  
-@@ -310,6 +313,12 @@ static struct {
+@@ -310,6 +313,13 @@ static struct {
      uint8_t modifiers;
  } xkb_data = {NULL, };
  
 +/* OSYR (0009): the clipboard, defined below */
 +static struct wl_data_device_manager *osyr_clip_manager;
 +static void osyr_clip_gesture_start(void);
-+static void osyr_clip_watch_start(void);
++enum { OSYR_CLIP_BY_KEY = 1, OSYR_CLIP_BY_CLICK = 2 }; /* the person's gesture a page's copy follows */
++static void osyr_clip_watch_start(int by);
 +static bool osyr_clip_on_show_is_browser(void);
 +
  static struct {
      struct wpe_view_backend_exportable_fdo *exportable;
  } wpe_host_data;
-@@ -855,6 +864,8 @@ registry_global (void               *data,
+@@ -855,6 +865,8 @@ registry_global (void               *dat
          wl_data.fshell = wl_registry_bind(registry, name, &zwp_fullscreen_shell_v1_interface, 1);
      } else if (strcmp(interface, wl_seat_interface.name) == 0) {
          wl_data.seat = wl_registry_bind(registry, name, &wl_seat_interface, MAX(3, MIN(version, 7)));
@@ -61,7 +67,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  #if COG_ENABLE_WESTON_DIRECT_DISPLAY
      } else if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0) {
          if (version < 3) {
-@@ -1038,7 +1049,12 @@ pointer_on_button(void *data,
+@@ -1038,7 +1050,12 @@ pointer_on_button(void *data,
          }
      }
  
@@ -70,11 +76,11 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +        osyr_clip_gesture_start();
      wpe_view_backend_dispatch_pointer_event(wpe_view_data.backend, &event);
 +    if (!state && osyr_clip_on_show_is_browser())
-+        osyr_clip_watch_start();
++        osyr_clip_watch_start(OSYR_CLIP_BY_CLICK);
  }
  
  static void
-@@ -1181,6 +1197,9 @@ keyboard_on_enter (void *data,
+@@ -1181,6 +1198,9 @@ keyboard_on_enter (void *data,
      wl_data.event_serial = serial;
  }
  
@@ -84,7 +90,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  static void
  keyboard_on_leave (void *data,
                     struct wl_keyboard *wl_keyboard,
-@@ -1188,6 +1207,7 @@ keyboard_on_leave (void *data,
+@@ -1188,6 +1208,7 @@ keyboard_on_leave (void *data,
                     struct wl_surface *surface)
  {
      wl_data.event_serial = serial;
@@ -92,7 +98,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  }
  
  /*
-@@ -1669,6 +1689,8 @@ osyr_on_load_changed(WebKitWebView *view, WebKitLoadEvent event, gpointer data)
+@@ -1677,6 +1698,8 @@ osyr_on_load_changed(WebKitWebView *view
  }
  
  /* Every change that can move the title: the page's title, its address, each step of a load */
@@ -101,7 +107,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  static void
  osyr_watch_view(WebKitWebView *view)
  {
-@@ -1817,6 +1839,539 @@ capture_app_key_bindings(CogWlPlatform *self, uint32_t keysym, uint32_t unicode,
+@@ -1825,6 +1848,635 @@ capture_app_key_bindings(CogWlPlatform *
      return false;
  }
  
@@ -115,18 +121,27 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 + *    is not sent. The extension gives it in the frame that has the focus, of any site. The pasteboard never holds
 + *    the desktop's clipboard, so no script reads it without the person's paste. One paste at a time: the key's
 + *    repeats, and a press while the last paste is on its way, are dropped.
-+ *  - Copy: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert or a mouse button in the
-+ *    view; what the page writes into it within a second after (its copy, a "copy" button's script with the
-+ *    Clipboard API or execCommand) becomes the desktop's clipboard (text/plain, and text/html when the page gave
-+ *    it). Nothing written at another moment goes out. A program that asks for it and does not read it is given
-+ *    up after 10 seconds.
-+ * Limits: text 4 MiB, an image 16 MiB, UTF-8 only. The engine's log says what happened in fixed words: never the
-+ * content.
++ *  - Copy: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert, Enter or Space, or a
++ *    mouse button, in the view; the first thing the page writes into it within 10 seconds after (its copy, a "copy"
++ *    button's script with the Clipboard API or execCommand: WebKit lets a page write only while it handles the
++ *    person's own click or key, never from a script's click() such as the assistant's press) becomes the desktop's
++ *    clipboard, and the pasteboard is emptied again. After a copy key: text/plain, and text/html when the page gave
++ *    it, at most 4 MiB. After a click, Enter or Space (a page's "copy" button): text/plain only, at most
++ *    OSYR_CLIP_CLICK_MAX characters, and a desktop notice "Copied from <site>" (the site the window title shows:
++ *    the only words of the page in it). (Until 21 Dec 2026 the wait was 1 second from the release: a page busy
++ *    for longer, as a heavy page on an old laptop, said "copied" and nothing went out.) Nothing written at another
++ *    moment goes out: found at the next gesture, it is only said in the log. A program that asks for it and does
++ *    not read it is given up after 10 seconds.
++ * Limits: text 4 MiB, an image 16 MiB, UTF-8 only. The engine's log says what happened in fixed words and the site:
++ * never the content.
 + */
 +#define OSYR_CLIP_TEXT_MAX  (4u << 20)
 +#define OSYR_CLIP_IMAGE_MAX (16u << 20)
 +#define OSYR_CLIP_TYPES_MAX 64
 +#define OSYR_CLIP_PLAIN     "text/plain;charset=utf-8"
++#define OSYR_CLIP_CLICK_MAX 100000 /* characters a page's copy after a click, Enter or Space may have */
++#define OSYR_CLIP_WAIT_MS   10000  /* how long after the person's gesture the page's copy is taken */
++#define OSYR_CLIP_TICK_MS   50
 +
 +static struct {
 +    struct wl_data_device *device;
@@ -136,6 +151,9 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +    GBytes                *own_text, *own_html;
 +    guint                  watch_id;
 +    int                    watch_left;
++    int                    watch_by;   /* OSYR_CLIP_BY_KEY (a copy key) or OSYR_CLIP_BY_CLICK */
++    char                  *watch_site; /* the site of the page on show at the gesture (osyr_site_of), or NULL */
++    guint32                notice_id;  /* the last "Copied from" notice, replaced by the next one */
 +    bool                   paste_busy; /* a paste sent to the page, its answer not back yet */
 +} osyr_clip;
 +
@@ -528,18 +546,67 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +    .cancelled = osyr_clip_source_cancelled,
 +};
 +
++/* The desktop notice of a page's copy after a click: "Copied from <site>", the site as the window title shows it
++ * (plain characters, cut from the left; "?" for any other host): no other word of the page. Through the session
++ * bus (org.freedesktop.Notifications, mako), each one in the place of the last. */
 +static void
-+osyr_clip_export(GBytes *text, GBytes *html)
++osyr_clip_notice_done(GObject *source, GAsyncResult *result, gpointer data)
++{
++    g_autoptr(GError)   error = NULL;
++    g_autoptr(GVariant) reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
++    if (reply)
++        g_variant_get(reply, "(u)", &osyr_clip.notice_id);
++    else
++        g_message("Clipboard: the notice could not be shown");
++}
++
++static void
++osyr_clip_notice_bus(GObject *source, GAsyncResult *result, gpointer data)
++{
++    g_autofree char         *summary = data;
++    g_autoptr(GDBusConnection) bus = g_bus_get_finish(result, NULL);
++    if (!bus) {
++        g_message("Clipboard: the notice could not be shown");
++        return;
++    }
++    const char     *no_actions[] = {NULL};
++    GVariantBuilder hints;
++    g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
++    g_variant_builder_add(&hints, "{sv}", "urgency", g_variant_new_byte(1));
++    g_dbus_connection_call(bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
++                           "org.freedesktop.Notifications", "Notify",
++                           g_variant_new("(susss^asa{sv}i)", "OSYR browser", osyr_clip.notice_id, "", summary, "",
++                                         no_actions, &hints, 4000),
++                           G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 3000, NULL, osyr_clip_notice_done, NULL);
++}
++
++static void
++osyr_clip_notice(const char *site)
++{
++    char *summary = g_strdup_printf("Copied from %s", site && strcmp(site, "?") ? site : "a page");
++    g_bus_get(G_BUS_TYPE_SESSION, NULL, osyr_clip_notice_bus, summary);
++}
++
++static void
++osyr_clip_export(GBytes *text, GBytes *html, int by, const char *site)
 +{
 +    gsize len = 0, hlen = 0;
 +    const char *d = g_bytes_get_data(text, &len);
++    if (by == OSYR_CLIP_BY_CLICK)
++        html = NULL; /* (a page's button: text only) */
 +    const char *h = html ? g_bytes_get_data(html, &hlen) : NULL;
++    const char *where = site ? site : "no site";
 +    if (len > OSYR_CLIP_TEXT_MAX || hlen > OSYR_CLIP_TEXT_MAX) {
-+        g_message("Clipboard: the page's copy not taken: too big");
++        g_message("Clipboard: the page's copy not taken: too big (%s)", where);
 +        return;
 +    }
 +    if (!g_utf8_validate(d, (gssize) len, NULL) || (h && !g_utf8_validate(h, (gssize) hlen, NULL))) {
-+        g_message("Clipboard: the page's copy not taken: not UTF-8");
++        g_message("Clipboard: the page's copy not taken: not UTF-8 (%s)", where);
++        return;
++    }
++    if (by == OSYR_CLIP_BY_CLICK && g_utf8_strlen(d, (gssize) len) > OSYR_CLIP_CLICK_MAX) {
++        g_message("Clipboard: the page's copy not taken: more than %d characters after a click (%s)",
++                  OSYR_CLIP_CLICK_MAX, where);
 +        return;
 +    }
 +    if (!osyr_clip.device || !osyr_clip_manager)
@@ -559,41 +626,68 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +        wl_data_source_offer(osyr_clip.source, "text/html");
 +    wl_data_device_set_selection(osyr_clip.device, osyr_clip.source, wl_data.event_serial);
 +    wl_display_flush(wl_data.display);
-+    g_message("Clipboard: text copied from the page");
++    g_message("Clipboard: text copied from the page (%s, %s)", by == OSYR_CLIP_BY_CLICK ? "a click" : "a copy key",
++              where);
++    if (by == OSYR_CLIP_BY_CLICK)
++        osyr_clip_notice(site);
++}
++
++/* What the page wrote for the gesture watched, if anything: it goes out, and the pasteboard is emptied (the watch's
++ * source is ended by the caller) */
++static bool
++osyr_clip_take(void)
++{
++    g_autoptr(GBytes) text = osyr_clip_pasteboard_get(OSYR_CLIP_PLAIN);
++    if (!text)
++        return false;
++    g_autoptr(GBytes) html = osyr_clip_pasteboard_get("text/html");
++    osyr_clip_pasteboard_set(NULL, NULL);
++    g_autofree char *site = g_steal_pointer(&osyr_clip.watch_site);
++    osyr_clip_export(text, html, osyr_clip.watch_by, site);
++    return true;
 +}
 +
 +static gboolean
 +osyr_clip_watch_tick(gpointer data)
 +{
-+    g_autoptr(GBytes) text = osyr_clip_pasteboard_get(OSYR_CLIP_PLAIN);
-+    if (text) {
-+        g_autoptr(GBytes) html = osyr_clip_pasteboard_get("text/html");
-+        osyr_clip_pasteboard_set(NULL, NULL);
-+        osyr_clip.watch_id = 0;
-+        osyr_clip_export(text, html);
-+        return G_SOURCE_REMOVE;
-+    }
-+    if (--osyr_clip.watch_left > 0)
++    if (!osyr_clip_take() && --osyr_clip.watch_left > 0)
 +        return G_SOURCE_CONTINUE;
-+    osyr_clip.watch_id = 0;
++    osyr_clip.watch_id = 0; /* (one copy per gesture: the first write) */
++    g_clear_pointer(&osyr_clip.watch_site, g_free);
 +    return G_SOURCE_REMOVE;
 +}
 +
-+/* A copy key or a mouse button in the view: the pasteboard emptied first (what was in it, nothing goes out) */
++/* A copy key, Enter, Space or a mouse button in the view: a copy the page made for the last gesture and not taken yet
++ * goes out first; then the pasteboard is emptied (anything else in it, written at another moment, never goes out:
++ * only said in the log) */
 +static void
 +osyr_clip_gesture_start(void)
 +{
-+    g_clear_handle_id(&osyr_clip.watch_id, g_source_remove);
++    if (osyr_clip.watch_id) {
++        g_clear_handle_id(&osyr_clip.watch_id, g_source_remove);
++        bool taken = osyr_clip_take();
++        g_clear_pointer(&osyr_clip.watch_site, g_free);
++        if (taken)
++            return;
++    }
++    g_autoptr(GBytes) stale = osyr_clip_pasteboard_get(OSYR_CLIP_PLAIN);
++    if (stale)
++        g_message("Clipboard: a copy by the page outside the person's click or copy key, not taken");
 +    osyr_clip_pasteboard_set(NULL, NULL);
 +}
 +
-+/* ... then, for a second, what the page writes into it goes to the desktop's clipboard */
++/* ... then, for OSYR_CLIP_WAIT_MS, the first thing the page writes into it goes to the desktop's clipboard */
 +static void
-+osyr_clip_watch_start(void)
++osyr_clip_watch_start(int by)
 +{
 +    g_clear_handle_id(&osyr_clip.watch_id, g_source_remove);
-+    osyr_clip.watch_left = 20;
-+    osyr_clip.watch_id = g_timeout_add(50, osyr_clip_watch_tick, NULL);
++    g_clear_pointer(&osyr_clip.watch_site, g_free);
++    bool secure;
++    WebKitWebView *view = osyr_view_on_show();
++    osyr_clip.watch_by = by;
++    osyr_clip.watch_site = view ? osyr_site_of(osyr_view_address(view), &secure) : NULL;
++    osyr_clip.watch_left = OSYR_CLIP_WAIT_MS / OSYR_CLIP_TICK_MS;
++    osyr_clip.watch_id = g_timeout_add(OSYR_CLIP_TICK_MS, osyr_clip_watch_tick, NULL);
 +}
 +
 +/* WPE WebKit runs the editing keys only where the focus can be edited: Ctrl+C on a page's text, and Ctrl+A on a
@@ -630,6 +724,14 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +           (modifiers == shift && keysym == XKB_KEY_Insert);
 +}
 +
++/* Enter or Space alone: they press a page's focused button (its "copy" button too) */
++static bool
++osyr_clip_is_activate(uint32_t keysym, uint8_t modifiers)
++{
++    return modifiers == 0 && (keysym == XKB_KEY_Return || keysym == XKB_KEY_KP_Enter || keysym == XKB_KEY_space ||
++                              keysym == XKB_KEY_KP_Space);
++}
++
 +static bool
 +osyr_clip_is_copy(uint32_t keysym, uint8_t modifiers)
 +{
@@ -641,14 +743,14 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  static void
  handle_key_event(CogWlPlatform *self, uint32_t key, uint32_t state, uint32_t time)
  {
-@@ -1841,7 +2396,37 @@ handle_key_event(CogWlPlatform *self, uint32_t key, uint32_t state, uint32_t tim
+@@ -1849,7 +2501,38 @@ handle_key_event(CogWlPlatform *self, ui
  
      struct wpe_input_keyboard_event event = {time, keysym, key, state == true, xkb_data.modifiers};
  
 +    /* OSYR (0009): the desktop's clipboard for a paste key, and the page's copy for a copy key */
 +    if (state != WL_KEYBOARD_KEY_STATE_PRESSED && key == osyr_paste_key)
 +        osyr_paste_key = 0;
-+    bool        copy = false;
++    bool        copy = false, activate = false;
 +    const char *command = NULL;
 +    if (state == WL_KEYBOARD_KEY_STATE_PRESSED && osyr_clip_on_show_is_browser()) {
 +        if (osyr_clip_is_paste(keysym, xkb_data.modifiers)) {
@@ -663,7 +765,8 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +            }
 +        }
 +        copy = osyr_clip_is_copy(keysym, xkb_data.modifiers);
-+        if (copy)
++        activate = !copy && osyr_clip_is_activate(keysym, xkb_data.modifiers);
++        if (copy || activate)
 +            osyr_clip_gesture_start();
 +        command = osyr_key_command(keysym, xkb_data.modifiers);
 +    }
@@ -674,12 +777,12 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
 +                                             webkit_user_message_new("osyr-key-command", g_variant_new_string(word)),
 +                                             NULL, osyr_key_command_replied, (gpointer) command);
 +    }
-+    if (copy)
-+        osyr_clip_watch_start();
++    if (copy || activate)
++        osyr_clip_watch_start(copy ? OSYR_CLIP_BY_KEY : OSYR_CLIP_BY_CLICK);
      /* OSYR (0005): a key typed into the page keeps the tab awake until its next load (BROWSER-PLAN 14.12) */
      if (state == WL_KEYBOARD_KEY_STATE_PRESSED)
          osyr_note_typed(keysym, unicode);
-@@ -2179,6 +2764,7 @@ seat_on_capabilities (void* data, struct wl_seat* seat, uint32_t capabilities)
+@@ -2187,6 +2870,7 @@ seat_on_capabilities (void* data, struct
      }
  
      g_debug ("Done enumerating seat capabilities.");
@@ -687,7 +790,7 @@ Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0008.
  }
  
  #ifdef WL_SEAT_NAME_SINCE_VERSION
-@@ -2714,6 +3300,7 @@ init_wayland (GError **error)
+@@ -2722,6 +3406,7 @@ init_wayland (GError **error)
                                &registry_listener,
                                NULL);
      wl_display_roundtrip (wl_data.display);

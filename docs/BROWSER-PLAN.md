@@ -849,8 +849,9 @@ the rest of the desktop did nothing, and a page's "choose a file" button did not
   another site (the engine pasting Latin-1 text from the pasteboard for 2 seconds): the pasteboard never holds the
   desktop's clipboard now. It also found the tab's own copy pasted back as a C string from bytes with no nul after
   them (a read past their end): now a string of exactly their length.
-  *Copy*: the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X, Ctrl+Insert or a mouse button in the
-  view; what the page writes into it in the next second (its copy, a button's Clipboard API `writeText` or
+  *Copy* (as changed on 21 Dec 2026, below): the pasteboard is emptied when the person presses Ctrl+C, Ctrl+X,
+  Ctrl+Insert, Enter or Space, or a mouse button, in the view; what the page writes into it next (its copy, a
+  button's Clipboard API `writeText` or
   `execCommand('copy')`) becomes the desktop's selection (`text/plain;charset=utf-8`, `text/plain`, `UTF8_STRING`,
   `TEXT`, `STRING`, and `text/html` when the page gave it), the pasteboard emptied again; cog serves it without
   blocking (a program that asks and never reads is given up after 10 seconds, its pipe closed) and pastes its own
@@ -874,9 +875,24 @@ the rest of the desktop did nothing, and a page's "choose a file" button did not
   paths nul-ended; cog takes only absolute paths of regular files, at most 100, or cancels. The shell refuses
   `osyr-file-pick` to the assistant (USER_ONLY), named anywhere in the line (`python3 /usr/bin/osyr-file-pick`,
   `swaymsg exec`, `sh -c`, a glob).
+- **A page's "copy" button** (21 Dec 2026, the owner's failure: a sign-in page's "copy code" said "copied" and
+  nothing reached the desktop). Cause: cog took the page's write only within **1 second** of the button's release;
+  a page busy for longer (a heavy page on the 2014 laptop) wrote it later, and it was dropped without a word
+  (reproduced in the real engine: a page busy 2.5 s at the click resolved `writeText` and the clipboard kept the
+  old text). Now the first write within **10 seconds** of the person's click, Enter or Space (or copy key) goes
+  out; WebKit's own rule still decides whether the page may write at all (only while it handles the person's real
+  input: the assistant's `press`, `element.click()` from the isolated world, is refused). After a click, Enter or
+  Space: text/plain only, at most 100000 characters, and a desktop notice "Copied from <site>" (the window title's
+  site; org.freedesktop.Notifications from cog, app "OSYR browser", each in the place of the last). A write
+  outside that (after 10 s, or a second one) is dropped and said in the log at the next gesture. Tested in
+  `tests/cog_basics_engine.py` (busy page, Enter, the limit, the notice through a stand-in service, the
+  assistant's press through a stand-in link, a ClipboardItem resolving after 11 s).
 - **Logs** (cog's stderr, `browser-engine.err`, fixed words): `Clipboard: text pasted into the page`, `... an image
   pasted into the page`, `... text copied from the page`, `... nothing to paste`, `... text not pasted: <why>` (too
-  big, not UTF-8, not given in time), `... not pasted: no place in the page has the focus`, `Files: the picker
+  big, not UTF-8, not given in time), `... not pasted: no place in the page has the focus`, `... text copied from
+  the page (a click|a copy key, <site>)`, `... the page's copy not taken: <why> (<site>)` (too big, not UTF-8, more
+  than 100000 characters after a click), `... a copy by the page outside the person's click or copy key, not
+  taken`, `... the notice could not be shown`, `Files: the picker
   opened for the page`, `Files: <N>
   chosen by the person, given to the page`, `Files: the person chose none`, `Files: the picker's answer was not
   taken`. Never clipboard content, a file name or a path.

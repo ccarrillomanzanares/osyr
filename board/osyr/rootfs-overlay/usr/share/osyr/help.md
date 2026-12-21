@@ -697,7 +697,10 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   anywhere: text, or a picture such as a screenshot, which a site that takes pictures (a chat, a mail) receives as an
   image. A page gets your clipboard only when you paste into it, never by itself, so a password copied from the
   password vault stays out of reach of the pages until you paste it. A page can put text on the clipboard only when
-  you click or press a key in it.
+  you click or press a key in it, never when the assistant presses its buttons for you. When a site's "copy" button
+  puts text there, a short notice says "Copied from" and the site's name (as the window title shows it), so you
+  know your clipboard changed; such a copy is text only, at most 100000 characters, and it still arrives if the
+  page is slow, up to 10 seconds after your click.
 - **Sending a file to a site.** A site's "choose a file" or "attach" button opens a list in the look of the
   launcher: it starts in your folder with Downloads, Documents and Pictures/Screenshots first; type to filter, Enter
   opens a folder ("../" goes back up) or chooses a file, and before anything is sent you see its whole path and say

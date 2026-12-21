@@ -856,16 +856,38 @@ def cog_basics_patches():
           "#define OSYR_CLIP_TEXT_MAX  (4u << 20)" in c9 and "#define OSYR_CLIP_IMAGE_MAX (16u << 20)" in c9
           and "g_utf8_validate(d, (gssize) len, NULL)" in c9 and "0x89, 'P', 'N', 'G'" in c9
           and "osyr_clip_receive(text_types[i], OSYR_CLIP_TEXT_MAX, 1000, &why)" in c9)
-    check("0009: the page's copy goes out only within a second of the person's copy key or click, the pasteboard "
-          "emptied before", "osyr_clip.watch_left = 20;" in c9 and "g_timeout_add(50, osyr_clip_watch_tick, NULL)" in c9
-          and "osyr_clip_gesture_start();" in c9 and "if (state && osyr_clip_on_show_is_browser())" in c9)
+    check("0009: the page's copy goes out only after the person's copy key, Enter, Space or click: the first write "
+          "within 10 s (21 Dec 2026: 1 s was too short for a busy page), the pasteboard emptied before",
+          "#define OSYR_CLIP_WAIT_MS   10000" in c9 and "osyr_clip.watch_left = OSYR_CLIP_WAIT_MS / OSYR_CLIP_TICK_MS;" in c9
+          and "g_timeout_add(OSYR_CLIP_TICK_MS, osyr_clip_watch_tick, NULL)" in c9
+          and "if (!osyr_clip_take() && --osyr_clip.watch_left > 0)" in c9
+          and "osyr_clip_gesture_start();" in c9 and "if (state && osyr_clip_on_show_is_browser())" in c9
+          and "osyr_clip_watch_start(OSYR_CLIP_BY_CLICK);" in c9
+          and "osyr_clip_watch_start(copy ? OSYR_CLIP_BY_KEY : OSYR_CLIP_BY_CLICK);" in c9
+          and "return modifiers == 0 && (keysym == XKB_KEY_Return" in c9)
+    check("0009: a page's copy after a click is text only and at most 100000 characters",
+          "#define OSYR_CLIP_CLICK_MAX 100000" in c9 and "html = NULL; /* (a page's button: text only) */" in c9
+          and "g_utf8_strlen(d, (gssize) len) > OSYR_CLIP_CLICK_MAX" in c9)
+    check("0009: a write at any other moment never goes out (said in the log at the next gesture)",
+          'g_message("Clipboard: a copy by the page outside the person\'s click or copy key, not taken");' in c9)
+    check("0009: the notice of a copy after a click says only 'Copied from <site>' (the window title's site, from the "
+          "committed address), through the session bus, each in the place of the last",
+          'g_strdup_printf("Copied from %s", site && strcmp(site, "?") ? site : "a page")' in c9
+          and "osyr_site_of(osyr_view_address(view), &secure)" in c9 and '"OSYR browser", osyr_clip.notice_id' in c9
+          and "if (by == OSYR_CLIP_BY_CLICK)\n        osyr_clip_notice(site);" in c9)
     import re as _re
     logs9 = _re.findall(r'g_message\("([^"]*)"', c9)
     check("0009: the log's words are fixed (never the clipboard's content)",
           logs9 and all("%s" not in m or m in ("Clipboard: %s pasted into the page",
                                                 "Clipboard: %s not pasted: the page did not take it",
                                                 "Clipboard: %s not pasted: no place in the page has the focus",
-                                                "Clipboard: text not pasted: %s", "Clipboard: image not pasted: %s")
+                                                "Clipboard: text not pasted: %s", "Clipboard: image not pasted: %s",
+                                                # (the page's site, from osyr_site_of: the window title's)
+                                                "Clipboard: the page's copy not taken: too big (%s)",
+                                                "Clipboard: the page's copy not taken: not UTF-8 (%s)",
+                                                "Clipboard: the page's copy not taken: more than %d characters after a "
+                                                "click (%s)",
+                                                "Clipboard: text copied from the page (%s, %s)")
                         for m in logs9) and "g_message(\"Clipboard: text not pasted: %s\", why)" in c9, logs9)
     c10 = one("0010-file-chooser.patch", "0009")
     check("0010: run-file-chooser answered by osyr-file-pick, fixed words on its command line, the tab on show only, "

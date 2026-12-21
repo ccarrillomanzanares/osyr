@@ -1287,9 +1287,29 @@ Ctrl+Insert or a mouse button in the view; whatever the page writes into it in t
 button's `navigator.clipboard.writeText`) becomes the desktop's selection (text/plain, and text/html when given,
 4 MiB at most, UTF-8 only; a program that asks for it and never reads is given up after 10 seconds), and the table
 is emptied again; writes at any other moment never leave the process. A
-page can still replace the clipboard when the person clicks in it, as in any browser. The engine's log
-(`browser-engine.err`) says what happened in fixed words, never the content, and no clipboard content is kept on
-disk by cog. The assistant gains no way to read the clipboard (CLIPBOARD_READERS unchanged). **The file chooser**
+page can still replace the clipboard when the person clicks in it, as in any browser. **What a page can do to the
+clipboard since 21 Dec 2026** (the owner's failure: a sign-in page's "copy code" button said "copied" and nothing
+went out, on the 2014 laptop, because the page was busy for more than the 1 second cog waited; reproduced in the
+real engine with a page busy 2.5 s): it can **write** text only as the result of the person's own click, Enter or
+Space (or copy key) in the tab on show, and only the first write that reaches cog within 10 seconds of that gesture
+goes out. Two rules hold together: WebKit's own (a page's `writeText`, `write` or `execCommand('copy')` is refused
+unless the page is handling a real input event of the person, or a timer that event set within a second, in the
+frame that got it, whatever its site), and cog's (only real Wayland input in the view arms the clipboard, so a tab
+not on show, a timer alone or a frame by itself never does). The assistant's `browser.press` clicks with
+`element.click()` from the extension's isolated world, which WebKit never counts as the person's gesture: tested in
+the real engine through the extension, right after a click of the person (the page's write is refused,
+`NotAllowedError`; `execCommand('copy')` returns false; the clipboard is unchanged). A copy after a click, Enter or
+Space is text only (no HTML), at most 100000 characters, and shows a desktop notice "Copied from <site>" (the site
+as the window title shows it, the committed address's host in plain characters, else "a page"; the notice carries
+no other word of the page; for a frame of another site it names the tab's site). A page can never **read** the
+clipboard: unchanged, tested again with the same page polling `readText()` while a secret sat on the clipboard. A
+write after the 10 seconds, or a second one for the same gesture, is dropped and said in the log at the next
+gesture. Pages where the vault filled a password: a page's button may still copy (the person's click, and the
+field's value is the page's own already; selecting and Ctrl+C in a password field copies nothing, so this is the
+only way, and the page could send the value anywhere without the clipboard); the notice and the log line show it,
+never the content. The clipboard history keeps such a copy unless it looks like a password (its usual rule). The engine's log
+(`browser-engine.err`) says what happened in fixed words and the page's site, never the content, and no clipboard
+content is kept on disk by cog. The assistant gains no way to read the clipboard (CLIPBOARD_READERS unchanged). **The file chooser**
 (0010): a page's `<input type=file>` (WebKit asks only on the person's click or key; a script's `click()` without one
 opens nothing, tested) starts `osyr-file-pick` for the tab on show only, one at a time, with fixed words on its
 command line (`--multiple`, `--accept` and the page's MIME types if made of plain characters: a hint for the order,
