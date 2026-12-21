@@ -183,8 +183,12 @@ async function tabRequest(m) {
     case 'switch': {
       const t = await normalTab(m.tab);
       await browser.tabs.update(t.id, {active: true});
-      await browser.windows.update(t.windowId, {focused: true});
-      return {ok: true};
+      try { await browser.windows.update(t.windowId, {focused: true}); } catch (e) { /* (sway may refuse: said by the tab) */ }
+      // (Firefox refuses every change of tab while a window-modal dialog of its own is open, without an error: the
+      // answer says what Firefox says of the tab afterwards)
+      let now = null;
+      try { now = await browser.tabs.get(t.id); } catch (e) { /* (gone: not active) */ }
+      return {ok: true, active: !!(now && now.active === true)};
     }
     case 'close':
       await normalTab(m.tab);
