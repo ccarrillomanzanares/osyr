@@ -4090,12 +4090,14 @@ if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
     nf=$(for f in "$FF"/firefox-bin "$FF"/*.so; do LD_LIBRARY_PATH="$FF" /lib/ld-linux-x86-64.so.2 --list "$f" 2>&1 | grep 'not found'; done | sort -u | tr '\n' ' ')
     [ -z "$nf" ] && pass ob-engine-libraries || fail ob-engine-libraries "$nf"
     "$FF"/firefox --version 2>&1 | grep -q 'Mozilla Firefox 1[0-9][0-9]\.' && pass ob-engine-runs || fail ob-engine-runs "$("$FF"/firefox --version 2>&1 | tail -1)"
-    # the launcher's flags are accepted (an unknown one would end the program at once, as in ob-window-app-id-workspace)
-    # (the program keeps a switch's name without its dashes)
-    grep -a -q -- 'no-remote' "$FF"/libxul.so 2>/dev/null && grep -a -q -- 'remote-debugging-port' "$FF"/libxul.so && pass ob-engine-knows-flags || fail ob-engine-knows-flags "flags not found in libxul.so"
+    # (the switch names are not in ESR 153's libxul.so as plain text: 0 matches there, here and on the owner's laptop
+    # where the launcher works, 21 Dec 2026; so whether the launcher's flags are accepted is judged by the running
+    # program below, ob-engine-knows-flags; this line only records where the names are found)
+    echo "INFO ob-flag-names libxul:$(grep -a -c -- 'no-remote' "$FF"/libxul.so 2>/dev/null) other:$(grep -a -l -- 'no-remote' "$FF"/*.so "$FF"/firefox-bin "$FF"/omni.ja "$FF"/browser/omni.ja 2>/dev/null | tr '\n' ' ')"
     [ -z "$(find /home/.osyr/firefox -perm /022 ! -type l 2>/dev/null | head -1)" ] && [ -z "$(find /home/.osyr/firefox ! -user osyr-firefox 2>/dev/null | head -1)" ] \
         && pass ob-files-owned || fail ob-files-owned "$(find /home/.osyr/firefox \( -perm /022 ! -type l \) -o ! -user osyr-firefox | head -3 | tr '\n' ' ')"
     rm -rf "$HOME/.cache/mozilla" "$HOME/.mozilla"
+    [ -e "$HOME/.cache/mozilla" ] && echo "INFO ob-cache-before present" || echo "INFO ob-cache-before absent"
     /usr/lib/osyr/osyr-other-browser; echo "INFO ob-launcher exit $?"
     # (without KVM its first window takes about two minutes)
     i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"'; do sleep 3; i=$((i + 1)); done
@@ -4108,6 +4110,16 @@ def walk(n, ws=None):
     if n.get("app_id") == "osyr-other-browser": out.append(ws)
     for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
 walk(t); sys.exit(0 if out and all(w and w >= 3 for w in out) else 1)' && pass ob-window-app-id-workspace || fail ob-window-app-id-workspace "$(echo "$tree" | grep -o '"app_id": "[^"]*"' | sort -u | tr '\n' ' ')"
+    # the launcher's flags are accepted: an unknown one would end the program at once (as in ob-window-app-id-workspace
+    # before 9 Dec); its window carries --name/--class, and its main process lives with exactly the launcher's words
+    sleep 10
+    fpid=$(pgrep -u "$(id -u)" -o -f "$FF/firefox(-bin)? --no-remote --profile" 2>/dev/null)
+    fargs=$(tr '\0' ' ' < /proc/${fpid:-0}/cmdline 2>/dev/null)
+    echo "$fargs" | grep -q -- "--no-remote --profile $HOME/.local/share/falken/other-browser/profile --name osyr-other-browser --class osyr-other-browser" \
+        && swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"' && pass ob-engine-knows-flags || fail ob-engine-knows-flags "main: ${fpid:-none} $fargs"
+    # where its cache went (Firefox keeps a folder in $XDG_CACHE_HOME/mozilla; the launcher points it into the hidden place)
+    echo "INFO ob-cache-env $(tr '\0' '\n' < /proc/${fpid:-0}/environ 2>/dev/null | grep '^XDG_CACHE_HOME=')"
+    echo "INFO ob-cache-files $(ls -la --time-style=+%T "$HOME/.cache/mozilla" "$HOME/.cache/mozilla"/* 2>&1 | head -8 | tr '\n' ' ') hidden: $(ls "$HOME/.local/share/falken/other-browser/cache" "$HOME/.local/share/falken/other-browser/cache/mozilla" 2>&1 | tr '\n' ' ')"
     [ -d "$HOME/.local/share/falken/other-browser/profile" ] && [ "$(stat -c %a "$HOME/.local/share/falken/other-browser")" = 700 ] \
         && pass ob-profile-hidden-place || fail ob-profile-hidden-place "$(ls -la "$HOME/.local/share/falken" 2>&1 | tr '\n' ' ')"
     [ ! -e "$HOME/.cache/mozilla" ] && [ ! -e "$HOME/.mozilla/firefox/Crash Reports" ] && pass ob-nothing-outside-profile \
@@ -4504,7 +4516,8 @@ WWW=$!
 # image's policy) and starts the host; the link refuses it (setting_off); the tools work on cog as before.
 rm -f "$ECONF"
 # what `osyr app list` says of it: installed, not running (the state is the truth, not a guess)
-applist() { timeout -k 5 180 osyr app list --json > $OBB/apps.out 2>/dev/null < /dev/null; python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-other-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")' < $OBB/apps.out 2>/dev/null \
+applist() { t0=$(date +%s); timeout -k 5 180 osyr app list --json > $OBB/apps.out 2> $OBB/apps.err < /dev/null; arc=$?
+    echo "INFO obb-app-list-call exit $arc in $(( $(date +%s) - t0 ))s err: $(tail -c 400 $OBB/apps.err | tr '\n' ' ')" >&2; python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-other-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")' < $OBB/apps.out 2>/dev/null \
     || echo "no answer: $(tail -c 300 $OBB/apps.out | tr '\n' ' ')"; }
 r=$(applist); echo "INFO obb-app-list-before $r"
 [ "$r" = "installed False Firefox" ] && pass obb-app-list-installed-not-running || fail obb-app-list-installed-not-running "$r"

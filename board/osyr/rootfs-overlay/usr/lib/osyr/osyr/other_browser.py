@@ -300,7 +300,29 @@ def check_address(url, environ):
 def clean_env(environ):
     env = {k: v for k, v in environ.items() if k in KEEP_ENV or (k.startswith("LC_") and k[3:].isalpha())}
     env.update(SET_ENV)
+    # Its cache in the hidden place, beside the profile: Firefox keeps a folder of it in $XDG_CACHE_HOME/mozilla
+    # (~/.cache/mozilla, seen in the VM on 21 Dec 2026 right after the launcher's start), where the assistant's file
+    # tools and the box could read it. (cache_dir() makes it.)
+    env["XDG_CACHE_HOME"] = cache_dir(environ.get("HOME") or os.path.expanduser("~"), make=False)
     return env
+
+
+def cache_dir(home, make=True):
+    """~/.local/share/falken/other-browser/cache (made 0700 inside the profile's private folder, by profile_dir's
+    rules: a real folder of this person's, never a link)."""
+    path = os.path.join(home, ".local", "share", "falken", "other-browser", "cache")
+    if make:
+        os.makedirs(os.path.dirname(path), 0o700, exist_ok=True)   # (profile_dir has made and checked them already)
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            pass
+        st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+            raise Refused("OTHER_BROWSER_BAD_FOLDER", f"{path} is not a folder of yours: {NAME} is not started")
+        if st.st_mode & 0o077:
+            os.chmod(path, 0o700)
+    return path
 
 
 def command(program, profile, url=None):
@@ -461,6 +483,7 @@ def launch(argv):
         if c["state"] in ("failed", "late"):
             say(NAME, words(c), urgent=True)
         profile = profile_dir()
+        cache_dir(os.path.expanduser("~"))
         foreign = foreign_files(clean_env(os.environ))
         if foreign:
             raise Refused("OTHER_BROWSER_FOREIGN_FILES",
