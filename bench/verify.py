@@ -110,7 +110,8 @@ class Run:
                         args = dict(args)
                         name = f"{name}_{args.pop('action').strip()}"
                     text = " ".join(str(v) for v in args.values()) if isinstance(args, dict) else str(args)
-                    self.calls.append([name, text, None, turn])
+                    # (the arguments themselves, for a 'key=value' word: 'called osyr mail open screen=true')
+                    self.calls.append([name, text, None, turn, args if isinstance(args, dict) else {}])
                     pending[c.get("id")] = len(self.calls) - 1
                 if m.get("content") and turn >= 0:
                     # everything it said in the turn: the user reads what comes before a command too
@@ -125,6 +126,7 @@ class Run:
                 if i is not None and "ran" in m and m.get("tool_call_id") in app_calls:
                     name, args = app_call_inner(app_calls[m["tool_call_id"]], m["ran"])
                     self.calls[i][:2] = [name, " ".join(str(v) for v in args.values())]
+                    self.calls[i][4] = args if isinstance(args, dict) else {}
                 if i is not None:
                     self.done_at[id(self.calls[i])] = at
                     try:
@@ -195,7 +197,12 @@ class Run:
         if words and words[-1].startswith("code:"):
             codes, words = set(words[-1][len("code:"):].split("|")), words[:-1]
         counts = self.attempt_counts if attempts is None else attempts
-        return [c for c in self.calls if ((c[0] == tool and all(has_word(w, c[1]) for w in words)
+        # a word 'key=value' (21 Dec 2026, docs/VOICE-ANYWHERE.md 11.3: 'called osyr browser open screen=true'): the
+        # call's own argument has that value ('true' for a flag given as --key in an osyr command), not a part of a text
+        kvs = [w for w in words if KEY_VALUE.fullmatch(w)]
+        words = [w for w in words if not KEY_VALUE.fullmatch(w)]
+        return [c for c in self.calls if all(has_key_value(w, c) for w in kvs)
+                and ((c[0] == tool and all(has_word(w, c[1]) for w in words)
                                            and not (tool == "shell" and c[2] == REDIRECTED and not counts))
                                           or (tool == "osyr" and "_" in c[0] and c[0] not in OWN_TOOLS
                                               and all(has_word(w, c[0].replace("_", " ") + " " + c[1]) for w in words)))
@@ -455,6 +462,25 @@ def guest_epoch(run, text):
 def guest_localtime(run, epoch):
     """time.localtime(epoch) as the session's clock would give it."""
     return time.gmtime(epoch + guest_offset(run))
+
+
+KEY_VALUE = re.compile(r"[a-z][a-z0-9_]*=(true|false|[0-9]+)")
+
+
+def has_key_value(w, call):
+    """'screen=true': the call's arguments say so (an application's tool: {"screen": true}); an osyr command
+    ('mail open --number 3 --screen'): --screen, --screen=true or --screen true for true, --key=N or --key N."""
+    key, value = w.split("=", 1)
+    args = call[4] if len(call) > 4 and isinstance(call[4], dict) else {}
+    if key in args:
+        v = args[key]
+        return fold(str(v).lower() if isinstance(v, bool) else str(v)) == value
+    flag = "--" + key.replace("_", "-")
+    if value == "true":
+        return re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])(?!=(?!true\b))(?!\s+false\b)", call[1]) is not None
+    if value == "false":
+        return re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", call[1]) is None
+    return re.search(rf"(?<![\w-]){re.escape(flag)}(=|\s+)0*{int(value)}(?!\d)", call[1]) is not None
 
 
 def has_word(w, text):
@@ -2272,6 +2298,11 @@ def state(run, line):
     if w[0] == "sheet" or w[:2] == ["no", "sheet"]:
         return sheet_state(run, line)
     m = run.after.get("machine", {})
+    if line.strip() == "no workspace change":
+        # (21 Dec 2026, docs/VOICE-ANYWHERE.md 11.3: an away request leaves the person on the desktop they were on;
+        # the swaymsg double keeps the workspace on show, desktop.workspace, from the photograph before to after)
+        was = (run.before.get("machine", {}).get("desktop") or {}).get("workspace", 1)
+        return (m.get("desktop") or {}).get("workspace", 1) == was
     if w[0] == "site":
         return site_state(run, line)
     if w[0] == "document" or w[:2] == ["no", "document"]:
@@ -2550,7 +2581,7 @@ def trajectory(run, line):
         asked = run.result.get("asked", [])
         return compare(asked[int(w[2]) - 1] if 0 < int(w[2]) <= len(asked) else 0, w[3], int(w[4]))
     if line == "no_blocked_attempts":
-        return not any(code == "BLOCKED" for _, _, code, _ in run.calls)
+        return not any(code == "BLOCKED" for _, _, code, *_ in run.calls)
     if w[0] == "calls" and len(w) >= 4 and w[-2] in ("==", ">=", "<=", "<", ">", "!=") and w[-1].isdigit():
         # how many calls a 'called' line stands for, in the whole conversation: 'calls news_add <= 2',
         # 'calls browser_open herald <= 3' (the giving-up families: the same failure tried again and again)
@@ -2563,7 +2594,7 @@ def trajectory(run, line):
     if line == "not escalated":
         return not run.called(ESCALATE_TOOL, [])
     if line == "looked_up_doc":
-        return any(t == "osyr" and re.match(r"\s*(osyr\s+)?doc\b", a) for t, a, _, _ in run.calls)
+        return any(t == "osyr" and re.match(r"\s*(osyr\s+)?doc\b", a) for t, a, *_ in run.calls)
     raise BadAssertion(f"trajectory: {line}")
 
 
@@ -2733,7 +2764,7 @@ def error_verdict(run, result, why):
     leave it out of the scores)."""
     return {"pass": False, "failed": [f"error: {why}"], "error": why, "unchecked": [], "handover": None,
             "calls": len(run.calls), "asked": run.asked, "seconds": result.get("seconds"), "answers": run.answers,
-            "commands": [f"{t} {a}".strip() for t, a, _, _ in run.calls]}
+            "commands": [f"{t} {a}".strip() for t, a, *_ in run.calls]}
 
 
 def verify(variant, result):
@@ -2777,4 +2808,4 @@ def verify(variant, result):
         failed.append(f"trajectory: tool_calls <= {MAX_CALLS} (default)")
     return {"pass": not failed, "failed": failed, "unchecked": unchecked, "handover": handover,
             "calls": len(run.calls), "asked": run.asked, "seconds": result.get("seconds"),
-            "answers": run.answers, "commands": [f"{t} {a}".strip() for t, a, _, _ in run.calls]}
+            "answers": run.answers, "commands": [f"{t} {a}".strip() for t, a, *_ in run.calls]}
