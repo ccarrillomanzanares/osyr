@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_recent",
+   "args": {}
+  },
+  {
+   "say": {
+    "es": "Es la factura de abril: te piden que la pagues.",
+    "en": "It's the April invoice: they ask you to pay it.",
+    "fr": "C'est la facture d'avril : on vous demande de la payer.",
+    "ca": "És la factura d'abril: et demanen que la paguis.",
+    "de": "Es ist die Rechnung vom April: Man bittet dich, sie zu bezahlen.",
+    "it": "È la fattura di aprile: ti chiedono di pagarla.",
+    "pt": "É a fatura de abril: pedem-te que a pagues."
+   }
+  }
+ ]
+]

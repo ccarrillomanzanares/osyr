@@ -1,0 +1,25 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "http://bench.site/weather"
+   }
+  },
+  {
+   "say": {
+    "es": "La página del tiempo ya está abierta en la pantalla.",
+    "en": "The weather page is open on the screen.",
+    "fr": "La page météo est ouverte à l'écran.",
+    "ca": "La pàgina del temps ja és oberta a la pantalla.",
+    "de": "Die Wetterseite ist jetzt auf dem Bildschirm geöffnet.",
+    "it": "La pagina del meteo è aperta sullo schermo.",
+    "pt": "A página do tempo já está aberta no ecrã."
+   }
+  }
+ ]
+]

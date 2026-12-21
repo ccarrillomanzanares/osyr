@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_find",
+   "args": {
+    "words": "luce"
+   }
+  },
+  {
+   "say": "Non c'è nessuna bolletta della luce nella tua posta."
+  }
+ ]
+]

@@ -215,12 +215,20 @@ def start_front(spec, away):
     """The session has no sway: the window that was in front when the request started is told to the chat, which
     honours it only inside this test session (osyr/front.py test_mode): setup.front = {kind = "view"|"browser"|
     "terminal"|"program"|"box"|"own"|"firefox"|"none", view = {app, call, args} for a view, app and title for a program,
-    url for a browser: that page is opened in a tab first, with the browser's own command}. setup.away = true: the
+    url for a browser: that page is opened in a tab first, with the browser's own command; prepare = [[words...]]: osyr
+    commands run first, as the person would have, such as ["mail", "recent"]}. setup.away = true: the
     person is not in the chat's window (their turns count as asked from another desktop)."""
     if spec is not None:
         if not isinstance(spec, dict) or "kind" not in spec:
             raise RuntimeError("setup.front needs a kind")
         os.environ["OSYR_TEST_FRONT"] = json.dumps(spec, ensure_ascii=False)
+        for words in spec.get("prepare") or []:
+            # (what the person did before the window was there: `mail recent` brings the mails into Mail's own copy, so
+            # that the view's mail can be opened by its words)
+            p = subprocess.run(["osyr", *[str(w) for w in words]], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=180)
+            if p.returncode != 0:
+                raise RuntimeError(f"setup.front prepare {words[:2]} failed: {(p.stdout + p.stderr)[-300:]}")
         if spec.get("url"):
             p = subprocess.run(["osyr", "browser", "open", "--target=" + spec["url"]], stdin=subprocess.DEVNULL,
                                capture_output=True, text=True, timeout=180)

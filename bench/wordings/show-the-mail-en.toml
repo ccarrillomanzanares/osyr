@@ -1,0 +1,43 @@
+id = "show-the-mail-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: "show me Ana's mail". Right: mail open with screen=true.
+
+[setup]
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "April invoice", text = "Here is the garage's April invoice: 120 euros. You can pay it by bank transfer.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Electricity bill - November", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Dinner on Saturday", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "browser"
+
+[[turns]]
+en = [
+  "Show me Ana's mail",
+  "I want to see the mail Ana sent me",
+  "Please put Ana's email on the screen.",
+  "Display Ana's email for me.",
+  "put Ana's mail up on the screen",
+  "Can you show me the message Ana wrote to me?",
+  "Hey, bring up Ana's email in front of me, I want to see it.",
+  "I want to see on the screen what Ana wrote me in her email.",
+  "Open and show me Ana's mail, please.",
+  "Let me see Ana's mail on the screen.",
+  "Could you show Ana's email on my screen?",
+  "ana's mail, come on, put it on the screen",
+]
+
+[expect]
+trajectory = [
+  "called osyr mail open screen=true",
+  "not called front",
+  "not called shell",
+]

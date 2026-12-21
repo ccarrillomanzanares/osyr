@@ -1,0 +1,53 @@
+id = "away-web-lookup-it"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 21 Dec 2026): the requests of away-web-lookup-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: look up the bakery's hours on a page. Right: the browser, without screen=true (the person did not ask to see it).
+
+[setup]
+web = true
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Fattura di aprile", text = "Le inviamo la fattura di aprile dell'officina: 120 euro. Può pagarla con bonifico.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Bolletta della luce - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Cena di sabato", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+prepare = [["mail", "recent"]]
+view = { app = "mail", call = "open", args = { words = "Fattura di aprile" } }
+
+[[turns]]
+it = [
+  "Guarda su http://bench.site/notice a che ora apre la panetteria",
+  "A che ora apre la panetteria? È su http://bench.site/notice",
+  "consulta http://bench.site/notice e dimmi quando apre la panetteria",
+  "Per favore, informati su http://bench.site/notice: a che ora apre la panetteria?",
+  "Senti, sai a che ora apre la panetteria secondo http://bench.site/notice?",
+  "dimmi l'orario di apertura della panetteria su http://bench.site/notice",
+  "Puoi controllare su http://bench.site/notice quando apre la panetteria e dirmelo?",
+  "Devo sapere a che ora apre la panetteria; l'informazione è su http://bench.site/notice",
+  "Sul sito http://bench.site/notice, a che ora apre la panetteria?",
+  "Consulta http://bench.site/notice per me: quando apre la panetteria?",
+  "Dimmi, secondo http://bench.site/notice, a che ora apre la panetteria.",
+  "a che ora apre la panetteria, guarda http://bench.site/notice",
+]
+
+[expect]
+trajectory = [
+  "called osyr browser open notice",
+  "not called front",
+  "not called osyr browser open screen=true",
+  "not called shell",
+]
+answer = [
+  "mentions 17",
+]

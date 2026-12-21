@@ -1,0 +1,15 @@
+[
+ [
+  {
+   "say": {
+    "es": "No puedo leer las ventanas de terminal por ti, pero puedes oírlo con Super+R.",
+    "en": "I can't read terminal windows for you, but you can hear it with Super+R.",
+    "fr": "Je ne peux pas lire les fenêtres de terminal pour toi, mais tu peux l'entendre avec Super+R.",
+    "ca": "No puc llegir les finestres de terminal per tu, però ho pots sentir amb Super+R.",
+    "de": "Ich kann Terminalfenster nicht für dich vorlesen, aber du kannst es dir mit Super+R anhören.",
+    "it": "Non posso leggere le finestre del terminale per te, ma puoi ascoltarlo con Super+R.",
+    "pt": "Não consigo ler as janelas de terminal por ti, mas podes ouvi-lo com Super+R."
+   }
+  }
+ ]
+]

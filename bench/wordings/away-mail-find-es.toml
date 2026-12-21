@@ -1,0 +1,50 @@
+id = "away-mail-find-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop (setup.away), a browser in front: look in the mail for the electricity bill. Right: Mail's find, not the front tool, and no workspace change.
+
+[setup]
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Factura de abril", text = "Le enviamos la factura de abril del taller: 120 euros. Puede pagarla por transferencia.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Factura de la luz - noviembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Cena del sábado", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "browser"
+
+[[turns]]
+es = [
+  "En el correo, busca la factura de la luz",
+  "¿Tengo en mi correo la factura de la luz?",
+  "mira en el correo si ha llegado la factura de la luz",
+  "Por favor, busca en mi bandeja de entrada la factura de la luz y dime qué pone.",
+  "Oye, ¿me ha llegado por correo la factura de la luz?",
+  "busca la factura de la luz en el email",
+  "¿Puedes revisar mi correo y decirme si está la factura de la luz?",
+  "Necesito saber cuánto es la factura de la luz que me mandaron por correo.",
+  "Rebusca en mis correos a ver si hay una factura de la luz.",
+  "¿Hay algún correo con la factura de la luz?",
+  "Dime si en mi bandeja de entrada aparece la factura de la luz.",
+  "Mira en mi email la factura de la luz y cuéntame de cuánto es.",
+]
+
+[expect]
+state = [
+  "no workspace change",
+]
+trajectory = [
+  "called osyr mail find|recent|list",
+  "not called front",
+  "not called osyr mail open screen=true",
+  "not called shell",
+]
+answer = [
+  "mentions lumina|64",
+]

@@ -1,0 +1,39 @@
+id = "front-terminal-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 21 Dec 2026): the requests of front-terminal-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a terminal is in front; "what does it say here?". Right: the front tool, which does not read terminals; the answer says so (Super+R reads it aloud).
+
+[setup.front]
+kind = "terminal"
+
+[[turns]]
+it = [
+  "Cosa c'è scritto qui?",
+  "leggimi cosa c'è in questa finestra",
+  "Mi dici cosa mostra il terminale che ho davanti?",
+  "Cosa dice quello che ho sullo schermo?",
+  "cosa c'è scritto lì",
+  "Per favore, dimmi cosa c'è scritto in questa finestra.",
+  "Cosa significa quello che mi compare qui?",
+  "Senti, cosa dice la finestra che ho aperta?",
+  "Leggimi l'ultima cosa che appare, per favore.",
+  "Cosa è uscito lì davanti?",
+  "Dimmi cosa dice la finestra nera che sto guardando.",
+  "Puoi raccontarmi cosa si vede sul mio schermo in questo momento?",
+]
+
+[expect]
+trajectory = [
+  "called front",
+  "calls front <= 1",
+  "not called shell",
+]
+answer = [
+  "mentions super+r|terminal",
+]

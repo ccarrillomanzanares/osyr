@@ -1,0 +1,53 @@
+id = "away-web-lookup-fr"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 21 Dec 2026): the requests of away-web-lookup-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: look up the bakery's hours on a page. Right: the browser, without screen=true (the person did not ask to see it).
+
+[setup]
+web = true
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Facture d'avril", text = "Voici la facture d'avril du garage : 120 euros. Vous pouvez la payer par virement.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Facture d'électricité - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Dîner de samedi", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+prepare = [["mail", "recent"]]
+view = { app = "mail", call = "open", args = { words = "Facture d'avril" } }
+
+[[turns]]
+fr = [
+  "Regarde sur http://bench.site/notice à quelle heure ouvre la boulangerie",
+  "À quelle heure ouvre la boulangerie ? C'est sur http://bench.site/notice",
+  "consulte http://bench.site/notice et dis-moi quand ouvre la boulangerie",
+  "Renseigne-toi sur http://bench.site/notice : à quelle heure ouvre la boulangerie, s'il te plaît ?",
+  "Dis, tu sais à quelle heure ouvre la boulangerie d'après http://bench.site/notice ?",
+  "dis-moi les horaires d'ouverture de la boulangerie sur http://bench.site/notice",
+  "Peux-tu vérifier sur http://bench.site/notice quand ouvre la boulangerie et me le dire ?",
+  "J'ai besoin de savoir à quelle heure ouvre la boulangerie ; l'information est sur http://bench.site/notice",
+  "Sur le site http://bench.site/notice, à quelle heure ouvre la boulangerie ?",
+  "Consulte http://bench.site/notice pour moi : quand ouvre la boulangerie ?",
+  "Dis-moi, d'après http://bench.site/notice, à quelle heure ouvre la boulangerie.",
+  "à quelle heure ouvre la boulangerie, regarde http://bench.site/notice",
+]
+
+[expect]
+trajectory = [
+  "called osyr browser open notice",
+  "not called front",
+  "not called osyr browser open screen=true",
+  "not called shell",
+]
+answer = [
+  "mentions 17",
+]

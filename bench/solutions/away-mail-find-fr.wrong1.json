@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_find",
+   "args": {
+    "words": "électricité"
+   }
+  },
+  {
+   "say": "Il n'y a aucune facture d'électricité dans ton courrier."
+  }
+ ]
+]

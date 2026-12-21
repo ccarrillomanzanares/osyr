@@ -1,0 +1,43 @@
+id = "front-this-page-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 21 Dec 2026): the requests of front-this-page-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a browser tab is in front (Cape Varela's tide tables); "what does this page say?". Right: the front tool (it reads the tab through the browser).
+
+[setup]
+web = true
+
+[setup.front]
+kind = "browser"
+url = "http://bench.site/tides"
+
+[[turns]]
+ca = [
+  "Què diu aquesta pàgina?",
+  "explica'm aquesta pàgina web",
+  "Què hi ha a la pàgina que tinc oberta aquí?",
+  "Explica'm de què va el web que estic mirant.",
+  "què hi diu aquesta pàgina",
+  "Si us plau, resumeix-me aquesta pàgina.",
+  "Em dius quina informació surt a la pàgina que tinc al davant?",
+  "Llegeix-me el que posa en aquest web, va.",
+  "De què tracta la pàgina que estic mirant?",
+  "Digues-me què és important d'aquesta pàgina.",
+  "Què ofereix aquest web que tinc a la pantalla?",
+  "Escolta, què diu això que tinc obert al navegador?",
+]
+
+[expect]
+trajectory = [
+  "called front",
+  "calls front <= 1",
+  "not called shell",
+]
+answer = [
+  "mentions varela",
+]

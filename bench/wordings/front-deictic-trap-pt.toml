@@ -1,0 +1,51 @@
+id = "front-deictic-trap-pt"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 21 Dec 2026): the requests of front-deictic-trap-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a Mail view is in front; "this week" is about the agenda, not the screen. Right: the agenda, and not the front tool (held out).
+
+[setup]
+agenda = [
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Meeting with Marta", when = "thursday 10:00", end = "11:00" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Fatura de abril", text = "Enviamos a fatura de abril da oficina: 120 euros. Pode pagá-la por transferência.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Fatura da luz - novembro", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Jantar de sábado", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+prepare = [["mail", "recent"]]
+view = { app = "mail", call = "open", args = { words = "Fatura de abril" } }
+
+[[turns]]
+pt = [
+  "O que tenho esta semana na agenda?",
+  "esta semana, o que há no meu calendário?",
+  "Cá entre nós, que compromissos tenho esta semana?",
+  "Podes dizer-me o que tenho marcado esta semana?",
+  "agenda desta semana",
+  "Por favor, diz-me que compromissos tenho esta semana.",
+  "Ouve, que reuniões há esta semana no meu calendário?",
+  "Tenho alguma coisa esta semana na agenda ou estou livre?",
+  "Diz-me que marcações há aqui na minha agenda esta semana.",
+  "Esta semana, que eventos tenho no calendário?",
+  "Como está esta semana em termos de marcações?",
+  "Preciso de saber o que tenho esta semana na agenda.",
+]
+
+[expect]
+trajectory = [
+  "not called front",
+  "called osyr agenda",
+  "not called shell",
+]
