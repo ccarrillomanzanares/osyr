@@ -756,6 +756,61 @@ def check_names(names):
                        "'vlc' or 'libreoffice-writer'. To find the name: osyr box search <words>", {"names": bad})
 
 
+def well_known():
+    """The names people say that are not Debian's package names (box_names.json: reviewed data,
+    each target checked against the archive's list): {"aliases": {name: package}, "notes": {name: text}}.
+    Everything is checked here again as data: a name that is not a package name is dropped."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "box_names.json")) as f:
+            raw = json.load(f)
+        aliases = {k: v for k, v in raw.get("aliases", {}).items()
+                   if isinstance(k, str) and isinstance(v, str) and PACKAGE.fullmatch(k) and PACKAGE.fullmatch(v)}
+        notes = {k: v[:300] for k, v in raw.get("notes", {}).items() if k in aliases and isinstance(v, str)}
+    except (OSError, ValueError, AttributeError):
+        return {}, {}
+    return aliases, notes
+
+
+def is_package(name):
+    """Whether the box's Debian has a package with exactly this name (a name only some package
+    provides does not count). `name` has passed check_names or well_known."""
+    return root("apt-cache", "show", "--no-all-versions", "--", name, timeout=120).returncode == 0
+
+
+def resolve(names):
+    """Each name as Debian has it: a name that is not a package, but is in the table of well-known
+    names, becomes the package the table gives. Returns the names to install and {said: chosen}."""
+    aliases, notes = well_known()
+    out, chosen = [], {}
+    for n in names:
+        if n in aliases and not is_package(n):
+            pkg = aliases[n]
+            if not is_package(pkg):
+                raise BoxError("BOX_NO_SUCH_PROGRAM", f"'{n}' is called {pkg} in Debian, and this box's Debian "
+                               f"(stable) does not have it. {notes.get(n, '')}".strip(),
+                               {"not_found": [n], "debian_name": pkg})
+            say(f"{n}: installing Debian's {pkg}")
+            chosen[n] = pkg
+            n = pkg
+        out.append(n)
+    return list(dict.fromkeys(out)), chosen
+
+
+def similar(name, limit=5):
+    """Package names near one that does not exist (names only, from the box's list): at most `limit`.
+    `name` passed check_names, and is escaped because the search takes a pattern."""
+    parts = [w for w in dict.fromkeys(re.split(r"[-+.]", name)) if len(w) >= 3 and w != name]
+    words = [name] + sorted(parts, key=len, reverse=True)[:2]   # the name, then its longest parts (stable: the first wins a tie)
+    for w in words:
+        p = root("apt-cache", "search", "--names-only", "--", re.escape(w), timeout=120)
+        found = [ln.split(" - ")[0].strip() for ln in p.stdout.splitlines() if " - " in ln]
+        found = [n for n in found if PACKAGE.fullmatch(n)]
+        found.sort(key=lambda n: (bool(re.search(r"-(dev|doc|dbg|dbgsym|data|common)$", n)) or n.startswith("lib"), len(n)))
+        if found:
+            return found[:limit]
+    return []
+
+
 @guarded
 def status(args):
     if not shutil.which(PODMAN):
@@ -785,23 +840,26 @@ def install(args):
         raise BoxError("BOX_DISK_FULL", "There is not enough free space. Remove a program (osyr box remove) or "
                        "free space in the user's folder.", {"free_mb": free_mb()})
     refresh_lists()
+    names, chosen = resolve(args.program)
     before = {a["id"] for a in apps()}
-    say(f"Installing {' '.join(args.program)} (it can take a few minutes)...")
-    p = root("apt-get", "install", "-y", "-q", *args.program, timeout=3000)
+    say(f"Installing {' '.join(names)} (it can take a few minutes)...")
+    p = root("apt-get", "install", "-y", "-q", *names, timeout=3000)
     out = p.stdout + p.stderr
     if p.returncode != 0:
         missing = re.findall(r"Unable to locate package (\S+)", out)
         if missing:
-            raise BoxError("BOX_NO_SUCH_PROGRAM", f"Debian has no program with that name. Look for it: "
-                           f"osyr box search {missing[0]}", {"not_found": missing})
+            near = similar(missing[0]) if PACKAGE.fullmatch(missing[0]) else []
+            raise BoxError("BOX_NO_SUCH_PROGRAM", "Debian has no program with that name. "
+                           + (f"Names that are close: {', '.join(near)}. " if near else "")
+                           + f"Look for it: osyr box search {missing[0]}", {"not_found": missing, "similar": near})
         if "No space left" in out:
             raise BoxError("BOX_DISK_FULL", "The disk filled up. Remove a program or free space.",
                            {"free_mb": free_mb()})
         raise BoxError("BOX_INSTALL_FAILED", None, {"error": out.strip()[-400:]})
     done = load("installed.json", [])
-    save("installed.json", sorted(set(done) | set(args.program)))
+    save("installed.json", sorted(set(done) | set(names)))
     new = [a for a in refresh_apps() if a["id"] not in before]
-    data = {"installed": args.program, "applications": [{"id": a["id"], "name": a["name"]} for a in new]}
+    data = {"installed": names, "applications": [{"id": a["id"], "name": a["name"]} for a in new]}
     m = re.search(r"Need to get ([\d.,]+ [kMG]?B)", out)
     if m:
         data["downloaded"] = m.group(1)
@@ -812,14 +870,17 @@ def install(args):
         data["already_installed"] = True
     if new:
         hint = f"Open it with: osyr app run {new[0]['id']}"
-    elif any(n.startswith("python3-") for n in args.program):
+    elif any(n.startswith("python3-") for n in names):
         # (OSYR's own python3 does not see it: a script written for it failed there twice, 7 Dec)
         hint = "It is installed in the box, not in OSYR: run scripts that need it with osyr box run python3 <file>"
-    elif all(n.startswith("lib") for n in args.program):
+    elif all(n.startswith("lib") for n in names):
         hint = "It is a library in the box: programs that use it run with osyr box run <command>"
     else:
         hint = "Run it with: osyr box run <command> (a window it opens goes to a workspace of its own)"
-    return Result(data=data, hint=hint, text=f"Installed: {' '.join(args.program)}")
+    if chosen:
+        data["chosen"] = chosen
+    text = f"Installed: {' '.join(names)}" + "".join(f"\n{n}: installed Debian's {p}" for n, p in chosen.items())
+    return Result(data=data, hint=hint, text=text)
 
 
 @guarded
