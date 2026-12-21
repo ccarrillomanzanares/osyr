@@ -4080,19 +4080,25 @@ for c in "/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port 92
     [ "$cls" = block ] && pass ob-guard-remote-control || fail ob-guard-remote-control "$cls: $c"
 done
 if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
+    # (the serial console's login has no session variables: the launcher refuses to start without WAYLAND_DISPLAY)
+    export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
     sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@person.service && pass ob-install-asked || fail ob-install-asked "sudo refused"
     i=0; while [ $i -lt 120 ] && [ ! -L /home/.osyr/firefox/current ]; do sleep 5; i=$((i + 1)); done
     [ -L /home/.osyr/firefox/current ] && pass ob-installed || fail ob-installed "$(cat /home/.osyr/firefox/state.json 2>&1 | tr '\n' ' ' | cut -c1-300)"
     FF=/home/.osyr/firefox/current/firefox
-    nf=$(for f in "$FF"/firefox "$FF"/*.so; do LD_LIBRARY_PATH="$FF" ldd "$f" 2>&1 | grep 'not found'; done | sort -u | tr '\n' ' ')
+    # (the image has no ldd: the loader lists what a file needs)
+    nf=$(for f in "$FF"/firefox-bin "$FF"/*.so; do LD_LIBRARY_PATH="$FF" /lib/ld-linux-x86-64.so.2 --list "$f" 2>&1 | grep 'not found'; done | sort -u | tr '\n' ' ')
     [ -z "$nf" ] && pass ob-engine-libraries || fail ob-engine-libraries "$nf"
     "$FF"/firefox --version 2>&1 | grep -q 'Mozilla Firefox 1[0-9][0-9]\.' && pass ob-engine-runs || fail ob-engine-runs "$("$FF"/firefox --version 2>&1 | tail -1)"
     # the launcher's flags are accepted (an unknown one would end the program at once, as in ob-window-app-id-workspace)
-    grep -q -- '--no-remote' "$FF"/libxul.so 2>/dev/null && grep -q -- 'remote-debugging-port' "$FF"/libxul.so && pass ob-engine-knows-flags || fail ob-engine-knows-flags "flags not found in libxul.so"
+    # (the program keeps a switch's name without its dashes)
+    grep -a -q -- 'no-remote' "$FF"/libxul.so 2>/dev/null && grep -a -q -- 'remote-debugging-port' "$FF"/libxul.so && pass ob-engine-knows-flags || fail ob-engine-knows-flags "flags not found in libxul.so"
     [ -z "$(find /home/.osyr/firefox -perm /022 ! -type l 2>/dev/null | head -1)" ] && [ -z "$(find /home/.osyr/firefox ! -user osyr-firefox 2>/dev/null | head -1)" ] \
         && pass ob-files-owned || fail ob-files-owned "$(find /home/.osyr/firefox \( -perm /022 ! -type l \) -o ! -user osyr-firefox | head -3 | tr '\n' ' ')"
     rm -rf "$HOME/.cache/mozilla" "$HOME/.mozilla"
-    /usr/lib/osyr/osyr-other-browser; sleep 20
+    /usr/lib/osyr/osyr-other-browser; echo "INFO ob-launcher exit $?"
+    # (without KVM its first window takes about two minutes)
+    i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"'; do sleep 3; i=$((i + 1)); done
     tree=$(swaymsg -t get_tree)
     echo "$tree" | python3 -c '
 import json, sys
@@ -4210,10 +4216,35 @@ def cmd_watchhost(secs, want_parent=None):
     return 0 if seen else 1
 
 
+def ensure_link():
+    """The link runs: started as the app starts it (it ends by itself 15 s after its last host, tab or page)."""
+    path = os.path.join(RUN, "falken", "browser", "control.sock")
+    for i in range(100):
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.connect(path)
+            s.close()
+            return path
+        except OSError:
+            s.close()
+            if i == 0:
+                subprocess.Popen([sys.executable, "-I", "-B", "/usr/lib/falken/apps/browser/browser_link.py"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            time.sleep(0.1)
+    return path
+
+
+def cmd_link():
+    ensure_link()
+    return 0
+
+
 def ctl(req, timeout=40):
+    path = ensure_link()
     s = socket.socket(socket.AF_UNIX)
     s.settimeout(timeout)
-    s.connect(os.path.join(RUN, "falken", "browser", "control.sock"))
+    s.connect(path)
     s.sendall(json.dumps(req).encode() + b"\n")
     buf = b""
     while not buf.endswith(b"\n"):
@@ -4411,7 +4442,7 @@ sys.exit({"procs": lambda: cmd_procs(sys.argv[2]), "watchhost": lambda: cmd_watc
           "pages": lambda: cmd_pages(sys.argv[2]), "e2e": cmd_e2e, "impostor-host": cmd_impostor_host,
           "impostor-sock": cmd_impostor_sock, "ext": lambda: cmd_ext(sys.argv[2]),
           "wait-ext": lambda: cmd_wait_ext(*sys.argv[2:]),
-          "main-cmdline": lambda: cmd_main_cmdline(*sys.argv[2:]), "judge": lambda: cmd_judge(*sys.argv[2:])}[cmd]())
+          "main-cmdline": lambda: cmd_main_cmdline(*sys.argv[2:]), "judge": lambda: cmd_judge(*sys.argv[2:]), "link": cmd_link}[cmd]())
 OBBEOF
 obb() { python3 -I $OBB/obb.py "$@"; }
 # newest lines of a log since a mark (a line count)
@@ -4472,75 +4503,95 @@ cat > $OBB/www/form.html <<'OBBEOF'
 OBBEOF
 python3 -m http.server 8765 --bind 127.0.0.1 --directory $OBB/www >/dev/null 2>&1 &
 WWW=$!
-# the link (as the app starts it), then Firefox by its launcher with the page's address (the person's way)
-python3 -I -B /usr/lib/falken/apps/browser/browser_link.py >/dev/null 2>&1 &
-sleep 3
+# --- 1. The person's way: the launcher, with the page's address. Firefox starts the host; is it accepted?
 L0=$(lines $LINKLOG); H0=$(lines $HOSTLOG); F0=$(lines $FFLOG)
 T0=$(date +%s)
 /usr/lib/osyr/osyr-other-browser http://127.0.0.1:8765/form.html; echo "INFO obb-launcher exit $?"
 obb watchhost 300 > $OBB/watch1.txt 2>&1; cat $OBB/watch1.txt
 echo "INFO obb-first-host-after $(( $(date +%s) - T0 ))s"
+obb link
 obb main-cmdline "$PROG" "$PROF" > $OBB/main.txt 2>&1; grep -v '^MAINPID' $OBB/main.txt
 MAIN=$(sed -n 's/^MAINPID //p' $OBB/main.txt)
+since $FFLOG $F0 | grep '"ev"' | sed 's/^/INFO obb-launcher-log /'
 obb wait-ext "$PROF" 120 && pass obb-extension-active || fail obb-extension-active "see INFO obb-ext"
-obb ext "$PROF"
-obb procs start
+obb ext "$PROF" | grep falken-browser
+obb procs launcher
 # (1) the host's parent; (2) the manifest path Firefox gives
 obb judge "$MAIN" $OBB/watch1.txt
-# the link accepted it
 i=0; while [ $i -lt 60 ] && ! since $LINKLOG $L0 | grep -q 'engine_linked\|engine_refused'; do sleep 2; i=$((i + 1)); done
-since $LINKLOG $L0 | sed 's/^/INFO obb-link-log /'
-since $HOSTLOG $H0 | sed 's/^/INFO obb-host-log /'
-since $LINKLOG $L0 | grep -q engine_linked && pass obb-link-accepted-host || fail obb-link-accepted-host "$(since $LINKLOG $L0 | tail -3)"
-# (3, 4 of B1) the page's documents reach the link; read, fill, press
-obb pages 120
+since $LINKLOG $L0 | sed 's/^/INFO obb-link-log-launcher /'
+since $HOSTLOG $H0 | sed 's/^/INFO obb-host-log-launcher /'
+# (Known on 21 Dec 2026: Firefox's 'firefox' runs 'firefox-bin' in the same process, so /proc/<pid>/exe is firefox-bin
+# while argv[0] stays 'firefox'; the link wants them equal: refused as parent_arguments. An open point, not loosened.)
+since $LINKLOG $L0 | grep -q engine_linked && pass obb-link-accepted-launcher-host \
+    || fail obb-link-accepted-launcher-host "$(since $LINKLOG $L0 | grep engine_ | tail -2 | tr '\n' ' ')"
+since $FFLOG $F0 | grep -iE 'falken|xpi|signature|polic|native|manifest|permission' | head -40 | cut -c1-300 | sed 's/^/INFO obb-ff-log /'
+osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 5
+i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
+# --- 2. For this test only: the same program file the launcher's process ends up running (firefox-bin), started with
+# argv[0] = that file and the launcher's exact arguments and cleaned environment, so that the rest of the chain is
+# tried as the link's rule stands: read, fill, press, the background's lifetime, impostors
+BIN=$FFB/versions/$VER/firefox/firefox-bin
+ffenv() { env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" LANG="${LANG:-C.UTF-8}" PATH=/usr/bin:/bin \
+    XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_DISPLAY" SWAYSOCK="$SWAYSOCK" \
+    DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}" \
+    MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland MOZ_CRASHREPORTER_DISABLE=1 "$@"; }
+L1=$(lines $LINKLOG); H1=$(lines $HOSTLOG)
+ffenv "$BIN" --no-remote --profile "$PROF" --name osyr-other-browser --class osyr-other-browser \
+    http://127.0.0.1:8765/form.html >> $OBB/bin.log 2>&1 &
+FPID=$!
+obb watchhost 300 "$FPID" > $OBB/watch2.txt 2>&1; sed 's/^INFO obb-host-seen/INFO obb-host-seen-bin/' $OBB/watch2.txt
+obb link
+obb main-cmdline "$BIN" "$PROF" | sed 's/^\(PASS\|FAIL\) obb-/\1 obb-bin-/'
+i=0; while [ $i -lt 60 ] && ! since $LINKLOG $L1 | grep -q 'engine_linked\|engine_refused'; do sleep 2; i=$((i + 1)); done
+since $LINKLOG $L1 | sed 's/^/INFO obb-link-log-bin /'
+since $LINKLOG $L1 | grep -q engine_linked && pass obb-link-accepted-host || fail obb-link-accepted-host "$(since $LINKLOG $L1 | tail -3 | tr '\n' ' ')"
+obb pages 180
 obb e2e
-# (MV3 event page) does the open native port keep the background alive: 100 s with nothing asked
-HP=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1); H1=$(lines $HOSTLOG)
+# does the background stay (and its native port, so the host) with nothing asked for 100 s
+HP=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1); H2=$(lines $HOSTLOG)
 sleep 100
 HP2=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1)
-echo "INFO obb-idle host before $HP after $HP2; host log since: $(since $HOSTLOG $H1 | tr '\n' ' ')"
-[ -n "$HP" ] && [ "$HP" = "$HP2" ] && ! since $HOSTLOG $H1 | grep -q '"end"' && pass obb-event-page-stays-100s \
-    || fail obb-event-page-stays-100s "host $HP then $HP2; $(since $HOSTLOG $H1 | tr '\n' ' ')"
+echo "INFO obb-idle host before $HP after $HP2; host log since: $(since $HOSTLOG $H2 | tr '\n' ' ')"
+[ -n "$HP" ] && [ "$HP" = "$HP2" ] && ! since $HOSTLOG $H2 | grep -q '"end"' && pass obb-background-stays-100s \
+    || fail obb-background-stays-100s "host $HP then $HP2; $(since $HOSTLOG $H2 | tr '\n' ' ')"
 obb pages 30 >/dev/null && pass obb-pages-after-idle || fail obb-pages-after-idle "no page after 100 s idle"
 # impostors: the real host file with the right arguments but started by a program of the person's; a program that
 # connects to engine.sock itself
-L1=$(lines $LINKLOG)
+L2=$(lines $LINKLOG)
 obb impostor-host
 sleep 2
-since $LINKLOG $L1 | sed 's/^/INFO obb-link-log-impostor-host /'
-since $LINKLOG $L1 | grep -q '"engine_refused", "why": "parent' && pass obb-impostor-host-refused \
-    || fail obb-impostor-host-refused "$(since $LINKLOG $L1 | tr '\n' ' ')"
-L2=$(lines $LINKLOG)
+since $LINKLOG $L2 | sed 's/^/INFO obb-link-log-impostor-host /'
+since $LINKLOG $L2 | grep -q '"engine_refused", "why": "parent' && pass obb-impostor-host-refused \
+    || fail obb-impostor-host-refused "$(since $LINKLOG $L2 | tr '\n' ' ')"
+L3=$(lines $LINKLOG)
 obb impostor-sock
 sleep 1
-since $LINKLOG $L2 | sed 's/^/INFO obb-link-log-impostor-sock /'
-since $LINKLOG $L2 | grep -q '"engine_refused"' && pass obb-impostor-sock-refused || fail obb-impostor-sock-refused "$(since $LINKLOG $L2 | tr '\n' ' ')"
+since $LINKLOG $L3 | sed 's/^/INFO obb-link-log-impostor-sock /'
+since $LINKLOG $L3 | grep -q '"engine_refused"' && pass obb-impostor-sock-refused || fail obb-impostor-sock-refused "$(since $LINKLOG $L3 | tr '\n' ' ')"
 obb pages 10 >/dev/null && pass obb-real-host-kept || fail obb-real-host-kept "the real host's pages are gone"
-# what Firefox said (the console, for the extension and the policy)
-since $FFLOG $F0 | grep -iE 'falken|xpi|signature|polic|extension|native|manifest|error' | grep -v '^\s*$' | head -80 | cut -c1-300 | sed 's/^/INFO obb-ff-log /'
+since $HOSTLOG $H1 | sort | uniq -c | sed 's/^/INFO obb-host-log-bin /' | head -20
 ss -ltnpH 2>/dev/null | grep -q '"firefox' && fail obb-no-listening-port "$(ss -ltnpH | grep firefox)" || pass obb-no-listening-port
-# a Firefox started by hand with --marionette (the real program, the real profile, the launcher's arguments and one
-# more) starts the real host: the link must refuse it as the host's parent
-osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 5
-i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
-python3 -I -B /usr/lib/falken/apps/browser/browser_link.py >/dev/null 2>&1 &
-sleep 3
-L3=$(lines $LINKLOG)
-env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
-    MOZ_ENABLE_WAYLAND=1 MOZ_CRASHREPORTER_DISABLE=1 \
-    "$PROG" --no-remote --profile "$PROF" --name osyr-other-browser --class osyr-other-browser --marionette \
+grep -iE 'falken|xpi|signature|polic|native|manifest|permission|error' $OBB/bin.log | head -40 | cut -c1-300 | sed 's/^/INFO obb-bin-log /'
+kill "$FPID" 2>/dev/null; sleep 5
+i=0; while [ $i -lt 30 ] && kill -0 "$FPID" 2>/dev/null; do sleep 2; i=$((i + 1)); done
+for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do echo "INFO obb-left-after-bin $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-120)"; done
+# --- 3. The same, plus --marionette (a program of the person's starting the real Firefox, real profile, automation
+# on): the link must refuse its host for that switch alone
+L4=$(lines $LINKLOG)
+ffenv "$BIN" --no-remote --profile "$PROF" --name osyr-other-browser --class osyr-other-browser --marionette \
     >> $OBB/marionette.log 2>&1 &
 MPID=$!
-obb watchhost 300 "$MPID" > $OBB/watch2.txt 2>&1; cat $OBB/watch2.txt | sed 's/^INFO obb-host-seen/INFO obb-host-seen-marionette/'
-i=0; while [ $i -lt 40 ] && ! since $LINKLOG $L3 | grep -q 'engine_linked\|engine_refused'; do sleep 2; i=$((i + 1)); done
-since $LINKLOG $L3 | sed 's/^/INFO obb-link-log-marionette /'
-since $LINKLOG $L3 | grep -q '"why": "parent_arguments"' && ! since $LINKLOG $L3 | grep -q engine_linked \
-    && pass obb-marionette-parent-refused || fail obb-marionette-parent-refused "$(since $LINKLOG $L3 | tr '\n' ' ')"
-obb procs marionette
-kill "$MPID" 2>/dev/null; sleep 8
-for p in $(pgrep -u "$(id -u)" -P "$MPID" 2>/dev/null); do kill "$p" 2>/dev/null; done
-grep -ci marionette $OBB/marionette.log | sed 's/^/INFO obb-marionette-log-lines /'
+obb watchhost 300 "$MPID" > $OBB/watch3.txt 2>&1; sed 's/^INFO obb-host-seen/INFO obb-host-seen-marionette/' $OBB/watch3.txt
+obb link
+i=0; while [ $i -lt 40 ] && ! since $LINKLOG $L4 | grep -q 'engine_linked\|engine_refused'; do sleep 2; i=$((i + 1)); done
+since $LINKLOG $L4 | sed 's/^/INFO obb-link-log-marionette /'
+since $LINKLOG $L4 | grep -q '"why": "parent_arguments"' && ! since $LINKLOG $L4 | grep -q engine_linked \
+    && pass obb-marionette-parent-refused || fail obb-marionette-parent-refused "$(since $LINKLOG $L4 | tr '\n' ' ')"
+ss -ltnpH 2>/dev/null | grep firefox | sed 's/^/INFO obb-marionette-listens /'
+kill "$MPID" 2>/dev/null; sleep 5
+i=0; while [ $i -lt 30 ] && kill -0 "$MPID" 2>/dev/null; do sleep 2; i=$((i + 1)); done
+for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do echo "INFO obb-left-after-marionette $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-120)"; done
 # tidy: the page server, the test policy
 kill $WWW 2>/dev/null
 S umount /etc/firefox/policies/policies.json && pass obb-policy-removed || fail obb-policy-removed "still mounted"

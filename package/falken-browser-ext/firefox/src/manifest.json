@@ -1,5 +1,5 @@
 {
-  "manifest_version": 3,
+  "manifest_version": 2,
   "name": "Falken (OSYR)",
   "version": "0.1",
   "description": "OSYR's assistant reads and works on the pages of this browser, as it does in the Falken browser.",
@@ -8,8 +8,7 @@
   },
   "incognito": "not_allowed",
   "permissions": ["nativeMessaging", "tabs", "webNavigation"],
-  "host_permissions": ["http://*/*", "https://*/*"],
-  "background": {"scripts": ["rules.js", "background.js"]},
+  "background": {"scripts": ["rules.js", "background.js"], "persistent": true},
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],

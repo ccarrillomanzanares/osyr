@@ -514,7 +514,14 @@ def file_cases():
     check("extension: permissions nativeMessaging, tabs, webNavigation only",
           sorted(em.get("permissions", [])) == ["nativeMessaging", "tabs", "webNavigation"])
     check("extension: no storage permission", "storage" not in json.dumps(em))
-    check("extension: hosts http(s) only", em.get("host_permissions") == ["http://*/*", "https://*/*"])
+    # (B1, 21 Dec 2026: Firefox ESR 153 grants a policy-installed Manifest V3 extension none of its host_permissions,
+    # so its content script never runs; Manifest V2 with a persistent background, the design's fallback, and no host
+    # permission at all: the content script's own matches let it into http(s) pages, and nothing else is asked)
+    check("extension: Manifest V2, persistent background", em.get("manifest_version") == 2
+          and em.get("background") == {"scripts": ["rules.js", "background.js"], "persistent": True})
+    check("extension: no host permission (the content script's matches only)", "host_permissions" not in em
+          and not any("/" in p or p == "<all_urls>" for p in em.get("permissions", []))
+          and "optional_permissions" not in em)
     check("extension: no externally_connectable", "externally_connectable" not in em)
     check("extension: no web_accessible_resources", "web_accessible_resources" not in em)
     cs = em.get("content_scripts") or []
