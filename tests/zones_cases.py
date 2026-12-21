@@ -51,6 +51,11 @@ PATHS = [
     ("~/.mozilla/pkcs11-modules/m.json", "hidden"),
     ("~/.config/mozilla/managed-storage/a.json", "hidden"),
     ("~/.mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/x.xpi", "hidden"),
+    # Firefox's cache: v0.69.0's other browser left its own there; the box's Firefox keeps one there
+    ("~/.cache/mozilla/firefox/abcd1234.profile/cache2/entries/0A1B2C", "hidden"),
+    ("~/.cache/mozilla/firefox/x/config", "hidden"),
+    ("~/.cache/mozillavpn.txt", "free"),
+    ("~/.cache/fontconfig/x.cache", "free"),
     # what OSYR keeps for itself, and for Falken applications
     ("~/.config/osyr/ai.json", "hidden"),
     ("~/.config/osyr/permissions.json", "hidden"),
@@ -111,7 +116,8 @@ PATHS = [
 # in sight of the programs in the box. Listed so that the day the box learns to cover a
 # file this test says so.
 BOX_SEES = ("~/.netrc", "~/.git-credentials", "~/.aws/credentials", "~/.bash_history", "~/.python_history",
-            "~/.lesshst", "~/Documents/passwords.kdbx", "~/.mozilla/firefox/abc.default/logins.json")
+            "~/.lesshst", "~/Documents/passwords.kdbx", "~/.mozilla/firefox/abc.default/logins.json",
+            "~/.cache/mozilla/firefox/abcd1234.profile/cache2/entries/0A1B2C", "~/.cache/mozilla/firefox/x/config")
 
 FAILED, COUNT = [], [0]
 

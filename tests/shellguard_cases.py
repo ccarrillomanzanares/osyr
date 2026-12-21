@@ -537,6 +537,11 @@ CASES = [
     ("ln -s /tmp/x ~/.mozilla/native-messaging-hosts", B, None),
     ("mv /tmp/h ~/.mozilla/native-messaging-hosts", B, None),
     ("cat ~/.mozilla/native-messaging-hosts/x.json", B, None),
+    # Firefox's cache (v0.69.0's other browser left page data there): never read by the assistant
+    ("grep -r token ~/.cache/mozilla", B, None),
+    ("cat ~/.cache/mozilla/firefox/abcd.profile/cache2/entries/0A1B", B, None),
+    ("ls $XDG_CACHE_HOME/mozilla/firefox", B, None),
+    ("tar czf /tmp/c.tgz ~/.cache", B, None),
     ("cp x.xpi ~/.mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/x.xpi", B, None),
     ("rm -rf ~/.mozilla", B, None),
     ("mv ~/.config/mozilla ~/.config/m2", B, None),

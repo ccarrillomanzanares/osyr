@@ -74,7 +74,10 @@ SECRET = re.compile(
     r"|\.mozilla/[^\s]*(logins\.json|key4\.db|cookies\.sqlite)|\.password-store|\.aws/credentials"
     r"|/etc/ssh/ssh_host_[a-z0-9_]+_key(?!\.pub)\b|\.local/share/keyrings|\.kdbx\b"
     r"|/proc/[^/\s]+/environ\b|/proc/kcore\b|/dev/(mem|kmem|port)\b"
-    r"|\.(bash|zsh|python|mysql|psql|node_repl)_history\b|\.lesshst\b")
+    r"|\.(bash|zsh|python|mysql|psql|node_repl)_history\b|\.lesshst\b"
+    # Firefox's cache ($XDG_CACHE_HOME/mozilla): pages seen, whoever made it (the other browser of v0.69.0 kept its
+    # cache there; the box's Firefox does). The box still sees it: its Firefox needs it.
+    r"|/\.cache/mozilla\b|\$\{?XDG_CACHE_HOME\}?/mozilla\b")
 # Folders whose files are secret unless they are one of the open ones
 SECRET_DIRS = re.compile(r"(^|/)(" + _alt(KEY_DIRS) + r")(/|$)|^/var/lib/iwd(/|$)|^/home/\.osyr-state(/|$)"
                          r"|/\.mozilla/firefox/[^/]+(/|$)|^/etc/ssh(/|$)")
@@ -149,7 +152,7 @@ def hidden_inside(folder, home, root=False):
     going to walk it; None when it holds none. root: the program runs as administrator."""
     if re.match(r"^/proc/[^/]+$", folder):
         return folder + "/environ"
-    places = [os.path.join(home, d) for d in HIDDEN_DIRS + HIDDEN_FILES + (".mozilla/firefox",)]
+    places = [os.path.join(home, d) for d in HIDDEN_DIRS + HIDDEN_FILES + (".mozilla/firefox", ".cache/mozilla")]
     places += [os.path.join(runtime_dir(), d) for d in HIDDEN_RUNTIME]
     places += HIDDEN_SYSTEM + (HIDDEN_SYSTEM_ROOT if root else ())
     return next((p for p in places if under(p, folder)), None)
