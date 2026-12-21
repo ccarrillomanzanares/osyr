@@ -4603,6 +4603,7 @@ r=$(br tabs); echo "INFO obb-fx-tabs $(echo "$r" | tail -c 400)"
 echo "$r" | grep -q 'form.html' && ! echo "$r" | grep -q 'cog.html' && pass obb-fx-tabs-are-firefoxs || fail obb-fx-tabs-are-firefoxs "$(echo "$r" | tail -c 300)"
 r=$(br open http://127.0.0.1:8765/two.html --new-tab); echo "INFO obb-fx-open-new $(echo "$r" | tail -c 200)"
 echo "INFO obb-fx-tabs-after-new $(br tabs | tail -c 500)"
+obb pages 1
 L2=$(lines $LINKLOG); H2=$(lines $HOSTLOG)
 brwait OBB-TWO-PAGE && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(brshort)"
 [ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 2 ] && pass obb-fx-two-tabs || fail obb-fx-two-tabs "$(br tabs | tail -c 300)"
@@ -4613,6 +4614,7 @@ brwait OBB-TWO-PAGE && pass obb-fx-back || fail obb-fx-back "$(brshort)"
 echo "INFO obb-fx-nav-link $(since $LINKLOG $L2 | tail -25 | cut -c1-200 | tr '\n' ' ')"
 echo "INFO obb-fx-nav-host $(since $HOSTLOG $H2 | tail -10 | cut -c1-200 | tr '\n' ' ')"
 echo "INFO obb-fx-tabs-after-nav $(br tabs | tail -c 500)"
+obb pages 1
 # (7) back with no history in this tab (it was created with two.html): NO_HISTORY, answered with the page on show
 t0=$(date +%s); r=$(br back); echo "INFO obb-fx-back-no-history $(( $(date +%s) - t0 ))s $(echo "$r" | tail -c 300)"
 echo "$r" | grep -q "OBB-TWO-PAGE" && pass obb-fx-back-no-history || fail obb-fx-back-no-history "$(echo "$r" | tail -c 300)"
@@ -4648,7 +4650,8 @@ sleep 100
 HP2=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1)
 [ -n "$HP" ] && [ "$HP" = "$HP2" ] && ! since $HOSTLOG $H3 | grep -q '"end"' && pass obb-background-stays-100s \
     || fail obb-background-stays-100s "host $HP then $HP2; $(since $HOSTLOG $H3 | tr '\n' ' ')"
-fxfocus; brwait OBB-MARKER-7731 && pass obb-fx-read-after-idle || fail obb-fx-read-after-idle "$(brshort)"
+fxfocus; brwait OBB-MARKER-7731 && pass obb-fx-read-after-idle || { fail obb-fx-read-after-idle "$(brshort)"; obb pages 1
+    echo "INFO obb-idle-tabs $(br tabs | tail -c 500)"; echo "INFO obb-idle-link $(since $LINKLOG $L2 | tail -15 | cut -c1-200 | tr '\n' ' ')"; }
 # impostors: the real host file with the right arguments started by a program of the person's; a program that
 # connects to engine.sock itself
 L2=$(lines $LINKLOG)
@@ -4695,6 +4698,9 @@ OBBEOF
 S install -d -m 0755 -o root -g root /run/obb-policy && S install -m 0644 -o root -g root $OBB/nopref.json /run/obb-policy/policies.json \
     && S mount --bind /run/obb-policy/policies.json /etc/firefox/policies/policies.json \
     && ! grep -q xpinstall /etc/firefox/policies/policies.json && echo "INFO obb-variant policy without the preference in place"
+# (each variant in a new, empty profile: in the one used so far the extension is installed already, and Firefox looks at
+# an installed extension's signature again only when its own version changes; run 6 of 21 Dec measured that one)
+mv "$PROF" "$PROF.obb-keep"
 timeout -k 5 300 osyr app run Firefox --json > $OBB/run.out 2>&1 < /dev/null; r=$(tail -n 1 $OBB/run.out); echo "INFO obb-app-run-firefox $r"
 i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"'; do sleep 3; i=$((i + 1)); done
 swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"' && pass obb-app-run-firefox-opens-it || fail obb-app-run-firefox-opens-it "$r"
@@ -4704,12 +4710,13 @@ obb procs nopref | grep host
 active_now() { python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]+"/extensions.json"))["addons"]; sys.exit(0 if any(x["id"]=="falken-browser@osyr.org" and x["active"] for x in a) else 1)' "$PROF"; }
 active_now && echo "INFO obb-variant-nopref: our extension ACTIVE without the preference" || echo "INFO obb-variant-nopref: our extension NOT active without the preference"
 ffstop nopref
+rm -rf "$PROF"; mkdir -m 700 "$PROF"
 echo 'user_pref("xpinstall.signatures.required", false);' >> "$PROF/user.js"
 /usr/lib/osyr/osyr-other-browser; sleep 150
 obb ext "$PROF" userjs
 active_now && echo "INFO obb-variant-userjs: our extension ACTIVE with the preference in user.js only" || echo "INFO obb-variant-userjs: our extension NOT active with the preference in user.js only"
 ffstop userjs
-sed -i '/xpinstall.signatures.required/d' "$PROF/user.js"
+rm -rf "$PROF"; mv "$PROF.obb-keep" "$PROF"
 S umount /etc/firefox/policies/policies.json && pass obb-policy-variant-removed || fail obb-policy-variant-removed "still mounted"
 kill $WWW 2>/dev/null
 rm -f "$ECONF"

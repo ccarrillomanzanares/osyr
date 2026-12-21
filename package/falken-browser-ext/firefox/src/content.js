@@ -3,7 +3,10 @@
 // falken-browser-ext/src/reader.js, copied in when the extension is packed), then this, in the main frame of http(s)
 // pages only (manifest: all_frames false, matches http/https). The page's own scripts see none of it (Xray
 // wrappers). It listens to nothing of the page: it answers only the lines its port brings, with reader.js's
-// handleLine, as the Falken browser's web extension does (extension.c answer()).
+// handleLine, as the Falken browser's web extension does (extension.c answer()). It also follows the browser's own
+// pagehide and pageshow (trusted only) for a page kept for "back": in the VM (21 Dec 2026, ESR 153) such a page kept
+// its port open while frozen, so the tab had two documents, one silent, and every tool on it was refused (NO_HELLO);
+// now it lets go of its port while kept, and links again when shown.
 (function () {
   'use strict';
   if (window.top !== window) return;
@@ -23,21 +26,45 @@
     try { port.postMessage({id: msg.id, answer}); } catch (e) { /* (the port went) */ }
   }
 
+  let current = null;   // this document's port, while it has one
+  let kept = false;     // kept for "back" (pagehide, persisted): no port then
+
+  function again() {
+    if (kept) return;
+    setTimeout(link, wait);
+    wait = Math.min(wait * 2, 2000);
+  }
+
   function link() {
+    if (kept || current) return;
     let port;
     try {
       port = browser.runtime.connect({name: NAME});
     } catch (e) {
-      setTimeout(link, wait);
-      wait = Math.min(wait * 2, 2000);
+      again();
       return;
     }
+    current = port;
     port.onMessage.addListener(msg => onMessage(port, msg));
     port.onDisconnect.addListener(() => {
-      setTimeout(link, wait);
-      wait = Math.min(wait * 2, 2000);
+      if (current === port) current = null;
+      again();
     });
   }
+
+  window.addEventListener('pagehide', e => {
+    if (!e.isTrusted || !e.persisted) return;
+    kept = true;
+    const port = current;
+    current = null;
+    if (port) { try { port.disconnect(); } catch (e2) { /* (gone already) */ } }
+  });
+  window.addEventListener('pageshow', e => {
+    if (!e.isTrusted || !e.persisted) return;
+    kept = false;
+    wait = 500;
+    link();
+  });
 
   link();
 })();
