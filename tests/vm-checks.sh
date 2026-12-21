@@ -4448,7 +4448,8 @@ sys.exit({"procs": lambda: cmd_procs(sys.argv[2]), "watchhost": lambda: cmd_watc
           "wait-ext": lambda: cmd_wait_ext(*sys.argv[2:]), "main": lambda: cmd_main(*sys.argv[2:]),
           "judge": lambda: cmd_judge(*sys.argv[2:]), "link": lambda: ensure_link() and 0,
           "sway": lambda: cmd_sway(sys.argv[2]), "swaypid": lambda: cmd_swaypid(sys.argv[2]),
-          "focused": cmd_focused, "item": lambda: cmd_item(*sys.argv[2:])}[cmd]())
+          "focused": cmd_focused, "item": lambda: cmd_item(*sys.argv[2:]),
+          "fxtabs": lambda: print("INFO obb-fxtabs " + json.dumps(ctl({"op": "firefox", "tabs": "list", "timeout": 5}, 20))[:1500]) or 0}[cmd]())
 OBBEOF
 obb() { python3 -I $OBB/obb.py "$@"; }
 since() { tail -n +"$(( $2 + 1 ))" "$1" 2>/dev/null; }
@@ -4613,6 +4614,8 @@ echo "$r" | grep -q 'form.html' && ! echo "$r" | grep -q 'cog.html' && pass obb-
 r=$(br open http://127.0.0.1:8765/two.html --new-tab); echo "INFO obb-fx-open-new $(echo "$r" | tail -c 200)"
 echo "INFO obb-fx-tabs-after-new $(br tabs | tail -c 500)"
 obb pages 1
+# (which window each tab is in, which is active, which window Firefox counts as focused; and sway's windows)
+obb fxtabs; obb sway after-new-tab; echo "INFO obb-focused-after-new $(obb focused)"
 L2=$(lines $LINKLOG); H2=$(lines $HOSTLOG)
 brwait OBB-TWO-PAGE && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(brshort)"
 [ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 2 ] && pass obb-fx-two-tabs || fail obb-fx-two-tabs "$(br tabs | tail -c 300)"
