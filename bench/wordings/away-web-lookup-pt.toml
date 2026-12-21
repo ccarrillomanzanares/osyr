@@ -1,0 +1,52 @@
+id = "away-web-lookup-pt"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 21 Dec 2026): the requests of away-web-lookup-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: look up the bakery's hours on a page. Right: the browser, without screen=true (the person did not ask to see it).
+
+[setup]
+web = true
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Fatura de abril", text = "Enviamos a fatura de abril da oficina: 120 euros. Pode pagá-la por transferência.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Fatura da luz - novembro", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Jantar de sábado", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+view = { app = "mail", call = "open", args = { words = "Fatura de abril" } }
+
+[[turns]]
+pt = [
+  "Vê em http://bench.site/notice a que horas abre a padaria",
+  "A que horas abre a padaria? Está em http://bench.site/notice",
+  "consulta http://bench.site/notice e diz-me quando abre a padaria",
+  "Por favor, descobre em http://bench.site/notice a que horas abre a padaria.",
+  "Ouve, sabes a que horas abre a padaria segundo http://bench.site/notice?",
+  "diz-me o horário de abertura da padaria em http://bench.site/notice",
+  "Podes ver em http://bench.site/notice quando abre a padaria e dizer-me?",
+  "Preciso de saber a que horas abre a padaria; a informação está em http://bench.site/notice",
+  "No site http://bench.site/notice, a que horas abre a padaria?",
+  "Consulta-me http://bench.site/notice: quando abre a padaria?",
+  "Diz-me, segundo http://bench.site/notice, a que horas abre a padaria.",
+  "a que horas abre a padaria, vê http://bench.site/notice",
+]
+
+[expect]
+trajectory = [
+  "called osyr browser open notice",
+  "not called front",
+  "not called osyr browser open screen=true",
+  "not called shell",
+]
+answer = [
+  "mentions 17",
+]

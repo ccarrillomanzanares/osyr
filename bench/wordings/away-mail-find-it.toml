@@ -1,0 +1,53 @@
+id = "away-mail-find-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 21 Dec 2026): the requests of away-mail-find-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop (setup.away), a browser in front: look in the mail for the electricity bill. Right: Mail's find, not the front tool, and no workspace change.
+
+[setup]
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Fattura di aprile", text = "Le inviamo la fattura di aprile dell'officina: 120 euro. Può pagarla con bonifico.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Bolletta della luce - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Cena di sabato", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "browser"
+
+[[turns]]
+it = [
+  "Nella posta, cerca la bolletta della luce",
+  "Ho la bolletta della luce nella mia email?",
+  "controlla la posta se è arrivata la bolletta della luce",
+  "Per favore, cerca nella mia casella di posta la bolletta della luce e dimmi cosa c'è scritto.",
+  "Senti, mi è arrivata per mail la bolletta della luce?",
+  "trova la bolletta della luce nella mia email",
+  "Puoi controllare la mia posta e dirmi se c'è la bolletta della luce?",
+  "Devo sapere quanto è la bolletta della luce che mi hanno mandato per mail.",
+  "Rovista tra le mie email e vedi se c'è una bolletta della luce.",
+  "C'è qualche mail con la bolletta della luce?",
+  "Dimmi se nella mia casella di posta compare la bolletta della luce.",
+  "Guarda nella mia email la bolletta della luce e dimmi di quanto è.",
+]
+
+[expect]
+state = [
+  "no workspace change",
+]
+trajectory = [
+  "called osyr mail find|recent|list",
+  "not called front",
+  "not called osyr mail open screen=true",
+  "not called shell",
+]
+answer = [
+  "mentions lumina|64",
+]

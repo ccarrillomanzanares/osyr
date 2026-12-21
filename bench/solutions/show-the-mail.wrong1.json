@@ -1,0 +1,25 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_open",
+   "args": {
+    "words": "Ana"
+   }
+  },
+  {
+   "say": {
+    "es": "Ya tienes el correo de Ana en la pantalla.",
+    "en": "Ana's mail is now on the screen.",
+    "fr": "Le mail d'Ana est maintenant à l'écran.",
+    "ca": "Ja tens el correu de l'Ana a la pantalla.",
+    "de": "Anas Mail ist jetzt auf dem Bildschirm.",
+    "it": "La mail di Ana è ora sullo schermo.",
+    "pt": "O e-mail da Ana já está no ecrã."
+   }
+  }
+ ]
+]

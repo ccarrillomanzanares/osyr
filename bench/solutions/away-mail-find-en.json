@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_find",
+   "args": {
+    "words": "electricity"
+   }
+  },
+  {
+   "say": "The electricity bill is in your mail: it's from Lumina Energía, for 64.20 euros."
+  }
+ ]
+]

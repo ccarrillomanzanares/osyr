@@ -1,0 +1,50 @@
+id = "front-deictic-trap-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 21 Dec 2026): the requests of front-deictic-trap-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a Mail view is in front; "this week" is about the agenda, not the screen. Right: the agenda, and not the front tool (held out).
+
+[setup]
+agenda = [
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Meeting with Marta", when = "thursday 10:00", end = "11:00" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Fattura di aprile", text = "Le inviamo la fattura di aprile dell'officina: 120 euro. Può pagarla con bonifico.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Bolletta della luce - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Cena di sabato", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+view = { app = "mail", call = "open", args = { words = "Fattura di aprile" } }
+
+[[turns]]
+it = [
+  "Cosa ho questa settimana in agenda?",
+  "questa settimana, cosa c'è nel mio calendario?",
+  "Tra noi, che appuntamenti ho questa settimana?",
+  "Mi dici cosa ho segnato questa settimana?",
+  "agenda di questa settimana",
+  "Per favore, dimmi che impegni ho questa settimana.",
+  "Senti, quali riunioni ci sono questa settimana nel mio calendario?",
+  "Ho qualcosa questa settimana in agenda o sono libero?",
+  "Dimmi quali appuntamenti ci sono qui nella mia agenda questa settimana.",
+  "Questa settimana, che eventi ho nel calendario?",
+  "Come siamo messi questa settimana con gli appuntamenti?",
+  "Devo sapere cosa ho questa settimana in agenda.",
+]
+
+[expect]
+trajectory = [
+  "not called front",
+  "called osyr agenda",
+  "not called shell",
+]

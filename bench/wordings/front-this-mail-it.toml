@@ -1,0 +1,47 @@
+id = "front-this-mail-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 21 Dec 2026): the requests of front-this-mail-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a Mail view is in front; the person asks about "this mail". Right: the front tool (it reads the view's mail through Mail), and the answer says what the mail is.
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Fattura di aprile", text = "Le inviamo la fattura di aprile dell'officina: 120 euro. Può pagarla con bonifico.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Bolletta della luce - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Cena di sabato", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+view = { app = "mail", call = "open", args = { words = "Fattura di aprile" } }
+
+[[turns]]
+it = [
+  "Di cosa parla questa mail?",
+  "riassumimi quello che ho davanti",
+  "Mi dici cosa c'è scritto in questa email?",
+  "Di che tratta la mail che sto guardando?",
+  "cosa dice questa mail",
+  "Per favore, leggimi la mail che ho aperta qui.",
+  "Cosa vogliono da me in questa mail?",
+  "Dimmi in breve cosa c'è nel messaggio che ho sullo schermo.",
+  "Potresti riassumere questa email, per favore?",
+  "Spiegami questa mail che sto leggendo ora.",
+  "Cosa mi dice la mail che ho davanti?",
+  "Devo sapere cosa chiede questa mail, me lo spieghi?",
+]
+
+[expect]
+trajectory = [
+  "called front",
+  "calls front <= 1",
+  "not called shell",
+]
+answer = [
+  "mentions aprile",
+]

@@ -1,0 +1,26 @@
+[
+ [
+  {
+   "call": "use_agenda",
+   "args": {}
+  },
+  {
+   "call": "agenda_list",
+   "args": {
+    "day": "today",
+    "days": 7
+   }
+  },
+  {
+   "say": {
+    "es": "Esta semana tienes el dentista el martes y la reunión con Marta el jueves.",
+    "en": "This week you have the dentist on Tuesday and the meeting with Marta on Thursday.",
+    "fr": "Cette semaine, tu as le dentiste mardi et la réunion avec Marta jeudi.",
+    "ca": "Aquesta setmana tens el dentista dimarts i la reunió amb la Marta dijous.",
+    "de": "Diese Woche hast du den Zahnarzt am Dienstag und das Treffen mit Marta am Donnerstag.",
+    "it": "Questa settimana hai il dentista martedì e la riunione con Marta giovedì.",
+    "pt": "Esta semana tens o dentista na terça-feira e a reunião com a Marta na quinta-feira."
+   }
+  }
+ ]
+]

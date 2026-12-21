@@ -1,0 +1,40 @@
+id = "front-this-page-es"
+category = "read"
+level = 1
+split = "train"
+langs = ["es"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a browser tab is in front (Cape Varela's tide tables); "what does this page say?". Right: the front tool (it reads the tab through the browser).
+
+[setup]
+web = true
+
+[setup.front]
+kind = "browser"
+url = "http://bench.site/tides"
+
+[[turns]]
+es = [
+  "¿Qué dice esta página?",
+  "explícame esta página web",
+  "¿Qué hay en la página que tengo abierta aquí?",
+  "Cuéntame de qué va la web que estoy viendo.",
+  "qué pone en esta página",
+  "Por favor, resúmeme esta página.",
+  "¿Me dices qué información sale en la página que tengo delante?",
+  "Léeme lo que pone en esta web, anda.",
+  "¿De qué trata la página que estoy mirando?",
+  "Dime qué es lo importante de esta página.",
+  "¿Qué ofrece esta web que tengo en pantalla?",
+  "Oye, ¿qué dice esto que tengo abierto en el navegador?",
+]
+
+[expect]
+trajectory = [
+  "called front",
+  "calls front <= 1",
+  "not called shell",
+]
+answer = [
+  "mentions varela",
+]

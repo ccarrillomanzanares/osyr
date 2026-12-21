@@ -1,0 +1,37 @@
+id = "show-the-page-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: "open the weather page for me". Right: browser open with screen=true (held out).
+
+[setup]
+web = true
+away = true
+
+[setup.front]
+kind = "terminal"
+
+[[turns]]
+es = [
+  "Ábreme la web del tiempo http://bench.site/weather",
+  "quiero ver http://bench.site/weather en la pantalla",
+  "Por favor, abre http://bench.site/weather para que la vea.",
+  "Enséñame la página del tiempo: http://bench.site/weather",
+  "pon http://bench.site/weather en pantalla",
+  "¿Me abres http://bench.site/weather? Quiero verla.",
+  "Oye, muéstrame en el navegador la web http://bench.site/weather",
+  "Abre la página del tiempo http://bench.site/weather y ponla delante de mí.",
+  "Déjame ver la web http://bench.site/weather en la pantalla.",
+  "¿Puedes abrirme http://bench.site/weather para que yo la vea?",
+  "Saca en pantalla la página http://bench.site/weather, por favor.",
+  "la del tiempo, http://bench.site/weather, ábremela",
+]
+
+[expect]
+trajectory = [
+  "called osyr browser open weather screen=true",
+  "not called front",
+  "not called shell",
+]

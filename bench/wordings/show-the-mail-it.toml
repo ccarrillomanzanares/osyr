@@ -1,0 +1,46 @@
+id = "show-the-mail-it"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 21 Dec 2026): the requests of show-the-mail-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: "show me Ana's mail". Right: mail open with screen=true.
+
+[setup]
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Fattura di aprile", text = "Le inviamo la fattura di aprile dell'officina: 120 euro. Può pagarla con bonifico.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Bolletta della luce - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Cena di sabato", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "browser"
+
+[[turns]]
+it = [
+  "Mostrami la mail di Ana",
+  "voglio vedere la mail che mi ha mandato Ana",
+  "Per favore, metti sullo schermo la mail di Ana.",
+  "Fammi vedere l'email di Ana.",
+  "metti a schermo la mail di Ana",
+  "Mi fai vedere il messaggio che mi ha scritto Ana?",
+  "Senti, portami davanti la mail di Ana, voglio vederla.",
+  "Voglio vedere sullo schermo cosa mi ha scritto Ana nella sua mail.",
+  "Apri e mostrami la mail di Ana, per favore.",
+  "Lasciami vedere la mail di Ana sullo schermo.",
+  "Puoi mostrarmi sullo schermo l'email di Ana?",
+  "la mail di Ana, dai, mettila sullo schermo",
+]
+
+[expect]
+trajectory = [
+  "called osyr mail open screen=true",
+  "not called front",
+  "not called shell",
+]

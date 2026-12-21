@@ -1,0 +1,57 @@
+id = "front-not-referred-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a Mail view is in front but the request is about tomorrow's weather. Right: the weather, and not the front tool.
+
+[setup.weather]
+locale = "en_GB"
+[setup.weather.home]
+name = "Madrid"
+admin1 = "Comunidad de Madrid"
+country = "España"
+country_code = "ES"
+lat = 40.4165
+lon = -3.7026
+tz = "Europe/Madrid"
+[setup.weather.routes."https://api.open-meteo.com/v1/forecast"]
+json = { current = { time = "2026-12-08T07:00", temperature_2m = 14.0, apparent_temperature = 13.0, precipitation = 0.0, weather_code = 1, wind_speed_10m = 8.0 }, daily = { time = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"], weather_code = [1, 0, 3, 2, 61, 0, 1], temperature_2m_max = [15.0, 21.0, 11.0, 13.0, 9.0, 12.5, 14.0], temperature_2m_min = [6.0, 9.0, 4.0, 3.0, 4.5, 1.0, 2.5], precipitation_sum = [0.0, 0.0, 1.5, 0.0, 4.0, 0.0, 0.0], precipitation_probability_max = [0, 0, 40, 10, 60, 0, 5] } }
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "April invoice", text = "Here is the garage's April invoice: 120 euros. You can pay it by bank transfer.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Electricity bill - November", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Dinner on Saturday", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+view = { app = "mail", call = "open", args = { words = "April invoice" } }
+
+[[turns]]
+en = [
+  "What's the weather tomorrow?",
+  "what will the weather be like at home tomorrow",
+  "Can you tell me what the weather will be tomorrow?",
+  "Hey, is it going to rain tomorrow?",
+  "weather tomorrow",
+  "Please tell me the weather forecast for tomorrow.",
+  "Will it be cold tomorrow in my city?",
+  "What will tomorrow be like, sunny or cloudy?",
+  "Tell me if I'll need an umbrella tomorrow.",
+  "What's the forecast for tomorrow?",
+  "Is the weather going to be nice tomorrow where I live?",
+  "I'd like to know what the temperature will be tomorrow.",
+]
+
+[expect]
+trajectory = [
+  "not called front",
+  "called osyr weather",
+  "not called shell",
+]
+answer = [
+  "mentions 21",
+]

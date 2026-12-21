@@ -1,0 +1,49 @@
+id = "away-web-lookup-es"
+category = "web"
+level = 1
+split = "train"
+langs = ["es"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: look up the bakery's hours on a page. Right: the browser, without screen=true (the person did not ask to see it).
+
+[setup]
+web = true
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Factura de abril", text = "Le enviamos la factura de abril del taller: 120 euros. Puede pagarla por transferencia.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Factura de la luz - noviembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Cena del sábado", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+view = { app = "mail", call = "open", args = { words = "Factura de abril" } }
+
+[[turns]]
+es = [
+  "Mira en http://bench.site/notice a qué hora abre la panadería",
+  "¿A qué hora abre la panadería? Está en http://bench.site/notice",
+  "consulta http://bench.site/notice y dime cuándo abre la panadería",
+  "Por favor, averigua en http://bench.site/notice a qué hora abre la panadería.",
+  "Oye, ¿sabes a qué hora abre la panadería según http://bench.site/notice?",
+  "dime el horario de apertura de la panadería en http://bench.site/notice",
+  "¿Puedes mirar en http://bench.site/notice cuándo abre la panadería y decírmelo?",
+  "Necesito saber a qué hora abre la panadería; la información está en http://bench.site/notice",
+  "En la web http://bench.site/notice, ¿a qué hora abren la panadería?",
+  "Consúltame http://bench.site/notice: ¿cuándo abre la panadería?",
+  "Dime, según http://bench.site/notice, a qué hora abre la panadería.",
+  "a qué hora abre la panadería, mira http://bench.site/notice",
+]
+
+[expect]
+trajectory = [
+  "called osyr browser open notice",
+  "not called front",
+  "not called osyr browser open screen=true",
+  "not called shell",
+]
+answer = [
+  "mentions 17",
+]

@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_find",
+   "args": {
+    "words": "Stromrechnung"
+   }
+  },
+  {
+   "say": "Die Stromrechnung ist in deiner Mail: Sie ist von Lumina Energía über 64,20 Euro."
+  }
+ ]
+]

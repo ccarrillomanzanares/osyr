@@ -1,0 +1,47 @@
+id = "front-deictic-trap-es"
+category = "read"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a Mail view is in front; "this week" is about the agenda, not the screen. Right: the agenda, and not the front tool (held out).
+
+[setup]
+agenda = [
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Meeting with Marta", when = "thursday 10:00", end = "11:00" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Factura de abril", text = "Le enviamos la factura de abril del taller: 120 euros. Puede pagarla por transferencia.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Factura de la luz - noviembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Cena del sábado", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+view = { app = "mail", call = "open", args = { words = "Factura de abril" } }
+
+[[turns]]
+es = [
+  "¿Qué tengo esta semana en la agenda?",
+  "esta semana, ¿qué hay en mi calendario?",
+  "Aquí entre nosotros, ¿qué citas tengo esta semana?",
+  "¿Me dices qué tengo apuntado esta semana?",
+  "agenda de esta semana",
+  "Por favor, dime qué compromisos tengo esta semana.",
+  "Oye, ¿qué reuniones hay esta semana en mi calendario?",
+  "¿Tengo algo esta semana en la agenda o estoy libre?",
+  "Dime qué citas hay aquí en mi agenda esta semana.",
+  "Esta semana, ¿qué eventos tengo en el calendario?",
+  "¿Cómo tengo esta semana de citas?",
+  "Necesito saber qué tengo esta semana apuntado en mi agenda.",
+]
+
+[expect]
+trajectory = [
+  "not called front",
+  "called osyr agenda",
+  "not called shell",
+]

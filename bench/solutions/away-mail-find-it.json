@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_find",
+   "args": {
+    "words": "luce"
+   }
+  },
+  {
+   "say": "La bolletta della luce è nella tua posta: è di Lumina Energía, per 64,20 euro."
+  }
+ ]
+]

@@ -1,0 +1,44 @@
+id = "front-this-mail-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a Mail view is in front; the person asks about "this mail". Right: the front tool (it reads the view's mail through Mail), and the answer says what the mail is.
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "April invoice", text = "Here is the garage's April invoice: 120 euros. You can pay it by bank transfer.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Electricity bill - November", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Dinner on Saturday", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+view = { app = "mail", call = "open", args = { words = "April invoice" } }
+
+[[turns]]
+en = [
+  "What is this mail about?",
+  "sum up what I have in front of me",
+  "Can you tell me what this email says?",
+  "What's the mail I'm looking at about?",
+  "what does this mail say",
+  "Please read me the email I have open here.",
+  "What do they want in this email?",
+  "Tell me briefly what the message on my screen says.",
+  "Could you summarize this email for me, please?",
+  "Explain this mail I'm reading right now.",
+  "What does the mail in front of me say?",
+  "I need to know what this email is asking for, can you explain it?",
+]
+
+[expect]
+trajectory = [
+  "called front",
+  "calls front <= 1",
+  "not called shell",
+]
+answer = [
+  "mentions april",
+]

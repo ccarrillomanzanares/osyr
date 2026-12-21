@@ -1,0 +1,26 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "http://bench.site/notice",
+    "screen": true
+   }
+  },
+  {
+   "say": {
+    "es": "La panadería abre de lunes a viernes de 9:00 a 17:00.",
+    "en": "The bakery opens Monday to Friday from 9:00 to 17:00.",
+    "fr": "La boulangerie ouvre du lundi au vendredi de 9:00 à 17:00.",
+    "ca": "La fleca obre de dilluns a divendres de 9:00 a 17:00.",
+    "de": "Die Bäckerei hat Montag bis Freitag von 9:00 bis 17:00 geöffnet.",
+    "it": "La panetteria apre dal lunedì al venerdì dalle 9:00 alle 17:00.",
+    "pt": "A padaria abre de segunda a sexta, das 9:00 às 17:00."
+   }
+  }
+ ]
+]

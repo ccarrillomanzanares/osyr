@@ -1,0 +1,46 @@
+id = "show-the-mail-ca"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 21 Dec 2026): the requests of show-the-mail-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: "show me Ana's mail". Right: mail open with screen=true.
+
+[setup]
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Factura d'abril", text = "Us enviem la factura d'abril del taller: 120 euros. La podeu pagar per transferència.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Factura de la llum - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Sopar de dissabte", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "browser"
+
+[[turns]]
+ca = [
+  "Ensenya'm el correu de l'Ana",
+  "vull veure el correu que m'ha enviat l'Ana",
+  "Si us plau, posa a la pantalla el correu de l'Ana.",
+  "Mostra'm l'email de l'Ana.",
+  "treu per pantalla el correu de l'Ana",
+  "Em ensenyes el missatge que m'ha escrit l'Ana?",
+  "Escolta, posa'm al davant el correu de l'Ana, que el vull veure.",
+  "Vull veure a la pantalla el que m'ha escrit l'Ana per correu.",
+  "Obre i ensenya'm el correu de l'Ana, si et plau.",
+  "Deixa'm veure el mail de l'Ana a la pantalla.",
+  "Pots mostrar-me a la pantalla el correu de l'Ana?",
+  "el correu de l'Ana, va, posa'l a la pantalla",
+]
+
+[expect]
+trajectory = [
+  "called osyr mail open screen=true",
+  "not called front",
+  "not called shell",
+]
