@@ -27,10 +27,25 @@ may be on the screen (nothing then takes a picture of the screen for the agent).
 from the vault's list (vault_filled_path) when the link starts, so a restart does not forget them; "forget"
 empties the link's own list (the person's `osyr passwords forget-fills`).
 
+The other browser (Firefox ESR, docs/OTHER-BROWSER-PHASE-B.md, phase B): a third socket,
+$XDG_RUNTIME_DIR/falken/browser/engine.sock, in the same private folder as control.sock. Only the native messaging
+host of our Firefox extension (falken-browser-host) is accepted there, as the kernel and /proc show it: this user's
+process, the system Python running exactly [python3, -IB, <host file>, <system manifest>, falken-browser@osyr.org],
+whose parent is this person's running Firefox main process (its program under /home/.osyr/firefox/versions/, that
+folder the installer account's and writable by nobody else, our profile in its arguments, not a content process).
+The parent's and the host's start times are kept at accept and checked again on every request (no pid reuse). One
+host at a time: a second one accepted replaces the first (Firefox started again). A Firefox page is
+"fx.<tabId>.<doc>" (doc: the id the extension's background gave the document); its tab is "f<tabId>". The app's
+requests (pages, ask) work on them unchanged; every answer is masked (hide_all) as a cog page's. Nothing here is used
+until the extension is installed: with no host connected the link behaves as before.
+
 Run as a program: python3 browser_link.py
 """
 import json
 import os
+import pwd
+import re
+import select
 import socket
 import stat
 import sys
@@ -44,7 +59,27 @@ HELLO_WAIT = 5       # seconds a page has to say which page it is
 DEPTH = 8            # parents walked up from a page's process to its tab's cog
 OWED_MAX = 8         # late answers a page may owe before its link is closed (it links again by itself)
 LOG_MAX = 64 * 1024  # bytes of browser-link.log (then .old)
-EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed"}
+EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed", "engine_linked", "engine_refused",
+          "engine_gone", "engine_dropped"}
+
+# --- The other browser's host (docs/OTHER-BROWSER-PHASE-B.md 1.3) ---
+PYTHON = "/usr/bin/python3"
+HOST_FILE = "/usr/lib/falken/apps/browser/falken-browser-host"
+HOST_MANIFEST = "/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json"
+EXT_ID = "falken-browser@osyr.org"
+FIREFOX_BASE = "/home/.osyr/firefox"   # (osyr/firefox_update.py BASE: the installer's, outside the image)
+FIREFOX_ACCOUNT = "osyr-firefox"
+HOST_LINE_MAX = 8 << 20    # bytes of one line from the host (an answer to a read)
+HOST_HELLO_MAX = 1024
+FX_PAGE = re.compile(r"fx\.(\d{1,10})\.([0-9a-f]{32})")
+FX_TAB = re.compile(r"f(\d{1,10})")
+FX_DOC = re.compile(r"[0-9a-f]{32}")
+FX_TABS_MAX = 2000
+FX_DOCS_MAX = 16
+FX_URL_MAX = 8192
+FX_INT_MAX = (1 << 31) - 1
+FX_VERSION = re.compile(r"[0-9]{1,5}(\.[0-9]{1,5}){0,3}")
+FX_CODE = re.compile(r"[A-Z][A-Z_]{0,39}")
 EXPOSED_WAIT = 1.5   # seconds for each page's hello when the vault asks whether a filled site is on show
 SECRETS_KEPT = 20    # passwords the vault filled, hidden in every answer while the link lives
 HIDDEN_MARK = "[hidden]"
@@ -303,6 +338,242 @@ class Page:
             pass
 
 
+# --- The other browser's host: who may connect to engine.sock ------------------------------------------------------
+
+def firefox_uid():
+    """The installer account's uid (the owner of /home/.osyr/firefox), or None."""
+    try:
+        return pwd.getpwnam(FIREFOX_ACCOUNT).pw_uid
+    except KeyError:
+        return None
+
+
+def firefox_profile():
+    """The person's profile of the other browser, as its launcher gives it (osyr/other_browser.py profile_dir)."""
+    return os.path.join(os.path.expanduser("~"), ".local", "share", "falken", "other-browser", "profile")
+
+
+def cmdline(pid):
+    """The arguments of a process (its /proc cmdline), or None."""
+    try:
+        with open(f"/proc/{int(pid)}/cmdline", "rb") as fh:
+            raw = fh.read(1 << 16)
+    except (OSError, ValueError):
+        return None
+    if raw.endswith(b"\0"):
+        raw = raw[:-1]
+    return raw.split(b"\0") if raw else []
+
+
+def exe(pid):
+    try:
+        return os.readlink(f"/proc/{int(pid)}/exe")
+    except (OSError, ValueError):
+        return None
+
+
+def proc_uid(pid):
+    try:
+        return os.stat(f"/proc/{int(pid)}").st_uid
+    except (OSError, ValueError):
+        return None
+
+
+def firefox_program_ok(path, uid):
+    """Whether a program path is an installed Firefox's: a real file under FIREFOX_BASE/versions/, and that folder
+    and every folder and the file under it belong to the installer account and are writable by nobody else (the
+    launcher's own trust check, osyr/other_browser.py installed(), on the one path that matters here)."""
+    if uid is None or not path or not path.startswith("/"):
+        return False
+    versions = os.path.join(os.path.realpath(FIREFOX_BASE), "versions")
+    if not path.startswith(versions + "/") or "/../" in path or "/./" in path:
+        return False
+    here = versions
+    parts = path[len(versions) + 1:].split("/")
+    for i, part in enumerate([None] + parts):
+        if part is not None:
+            here = os.path.join(here, part)
+        try:
+            st = os.lstat(here)
+        except OSError:
+            return False
+        last = i == len(parts)
+        if not (stat.S_ISREG(st.st_mode) if last else stat.S_ISDIR(st.st_mode)):
+            return False
+        if st.st_uid != uid or st.st_mode & 0o7022:
+            return False
+    return True
+
+
+def host_peer(pid, uid):
+    """(None, (host start, Firefox pid, Firefox start)) when the process at the other end of engine.sock is our
+    native host started by this person's Firefox; (why, None) otherwise (why: fixed words, for the log)."""
+    if uid != os.getuid():
+        return "not_user", None
+    ps = proc_stat(pid)
+    if ps is None:
+        return "gone", None
+    if exe(pid) != os.path.realpath(PYTHON):
+        return "not_python", None
+    want = [os.fsencode(a) for a in (PYTHON, "-IB", HOST_FILE, HOST_MANIFEST, EXT_ID)]
+    if cmdline(pid) != want:
+        return "arguments", None
+    ff = ps[0]
+    fps = proc_stat(ff)
+    if ff <= 1 or fps is None or proc_uid(ff) != os.getuid():
+        return "parent", None
+    if not firefox_program_ok(exe(ff), firefox_uid()):
+        return "parent_program", None
+    args = cmdline(ff) or []
+    profile = os.fsencode(firefox_profile())
+    if b"-contentproc" in args or not any(args[i] == b"--profile" and args[i + 1] == profile
+                                          for i in range(len(args) - 1)):
+        return "parent_profile", None
+    # (read again: the parent is still the same process, and so is the host)
+    ps2, fps2 = proc_stat(pid), proc_stat(ff)
+    if ps2 != ps or fps2 != fps:
+        return "gone", None
+    return None, (ps[1], ff, fps[1])
+
+
+class FirefoxHost:
+    """The connected host: requests to it by id, its answers, the documents of each tab it said."""
+
+    def __init__(self, conn, pid, start, ff, ff_start, version):
+        self.conn, self.pid, self.start, self.ff, self.ff_start = conn, pid, start, ff, ff_start
+        self.version = version
+        self.wlock = threading.Lock()
+        self.lock = threading.Lock()
+        self.waiting = {}   # id -> [threading.Event, reply]
+        self.next_id = 1
+        self.docs = {}      # tab id -> set of doc ids
+        self.urls = {}      # tab id -> the parent's URL the background gave (page-derived: data only)
+        self.closed = False
+        self.buf = b""
+
+    def alive(self):
+        """The host and its Firefox are still the processes accepted (pid and start time), and the host is still
+        Firefox's child."""
+        if self.closed:
+            return False
+        ps, fps = proc_stat(self.pid), proc_stat(self.ff)
+        return ps is not None and fps is not None and ps[1] == self.start and ps[0] == self.ff \
+            and fps[1] == self.ff_start
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            waiting = list(self.waiting.values())
+            self.waiting.clear()
+        for w in waiting:
+            w[1] = {"error": "HOST_GONE"}
+            w[0].set()
+        try:
+            self.conn.close()
+        except OSError:
+            pass
+
+    def request(self, msg, timeout):
+        """Sends one request ({"to": ...} or {"tabs": ...}) and waits for its reply: {"answer": {...}} or
+        {"error": CODE}. A reply that comes after the time is dropped (the id is forgotten)."""
+        with self.lock:
+            if self.closed:
+                return {"error": "HOST_GONE"}
+            rid = self.next_id
+            self.next_id += 1
+            w = [threading.Event(), None]
+            self.waiting[rid] = w
+        line = json.dumps(dict(msg, id=rid), ensure_ascii=False).encode("utf-8") + b"\n"
+        try:
+            # (not settimeout: the socket is shared with the reader thread, which waits on it with no time limit)
+            with self.wlock:
+                view, end = memoryview(line), time.monotonic() + 5
+                while view:
+                    left = end - time.monotonic()
+                    if left <= 0 or not select.select([], [self.conn], [], left)[1]:
+                        raise OSError("the host does not read")
+                    try:
+                        view = view[self.conn.send(view, socket.MSG_DONTWAIT):]
+                    except BlockingIOError:
+                        pass
+        except (OSError, ValueError):
+            with self.lock:
+                self.waiting.pop(rid, None)
+            return {"error": "HOST_GONE"}
+        w[0].wait(timeout)
+        with self.lock:
+            self.waiting.pop(rid, None)
+        return w[1] if w[1] is not None else {"error": "TIMEOUT"}
+
+    def reader(self, link):
+        """Reads the host's lines until it goes: replies to requests, and "docs" events."""
+        try:
+            while True:
+                while b"\n" not in self.buf:
+                    chunk = self.conn.recv(65536)
+                    if not chunk:
+                        raise OSError("the host closed")
+                    self.buf += chunk
+                    if len(self.buf) > HOST_LINE_MAX:
+                        raise OSError("too long a line")
+                line, self.buf = self.buf.split(b"\n", 1)
+                try:
+                    msg = json.loads(line.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError):
+                    raise OSError("a line that is not JSON")
+                if not self.take(msg):
+                    note("engine_dropped", "shape")
+        except OSError:
+            pass
+        link.host_gone(self)
+
+    def take(self, msg):
+        """One message of the host (already checked there; checked again here). False when it is not understood."""
+        if not isinstance(msg, dict):
+            return False
+        if msg.get("event") == "docs":
+            tab, docs, url = msg.get("tab"), msg.get("docs"), msg.get("url", "")
+            if isinstance(tab, bool) or not isinstance(tab, int) or not 0 <= tab <= FX_INT_MAX \
+                    or not isinstance(docs, list) or len(docs) > FX_DOCS_MAX \
+                    or not all(isinstance(d, str) and FX_DOC.fullmatch(d) for d in docs) \
+                    or not isinstance(url, str) or len(url) > FX_URL_MAX or set(msg) - {"event", "tab", "docs", "url"}:
+                return False
+            with self.lock:
+                if docs:
+                    if tab not in self.docs and len(self.docs) >= FX_TABS_MAX:
+                        return False
+                    self.docs[tab] = set(docs)
+                    self.urls[tab] = url
+                else:
+                    self.docs.pop(tab, None)
+                    self.urls.pop(tab, None)
+            return True
+        rid = msg.get("id")
+        if isinstance(rid, bool) or not isinstance(rid, int):
+            return False
+        if set(msg) == {"id", "answer"} and isinstance(msg["answer"], dict):
+            reply = {"answer": msg["answer"]}
+        elif set(msg) == {"id", "error"} and isinstance(msg["error"], str) and FX_CODE.fullmatch(msg["error"]):
+            reply = {"error": msg["error"]}
+        else:
+            return False
+        with self.lock:
+            w = self.waiting.pop(rid, None)
+        if w is None:
+            return True   # (late: its asker gave up)
+        w[1] = reply
+        w[0].set()
+        return True
+
+    def pages(self, tab):
+        with self.lock:
+            return sorted(f"fx.{tab}.{d}" for d in self.docs.get(tab, ()))
+
+    def has(self, tab, doc):
+        with self.lock:
+            return doc in self.docs.get(tab, ())
+
+
 class Link:
     def __init__(self):
         self.pages = {}
@@ -310,6 +581,113 @@ class Link:
         self.last_busy = time.monotonic()
         self.secrets = []  # the passwords the vault filled (only the vault's autofill gives them)
         self.filled = vault_filled()  # the origins the vault filled into: its list at start, and every fill since
+        self.host = None   # the other browser's host (FirefoxHost), while one is connected
+        self.fx_locks = {}  # a Firefox page's key -> its lock (one request at a time per page, as Page.ask)
+
+    # --- The other browser's host (engine.sock) ---
+    def engine_came(self, conn):
+        """A process connected to engine.sock: kept as the host if host_peer says it is ours and it says hello."""
+        why = "not_user"
+        try:
+            pid, uid = peer(conn)
+            why, info = host_peer(pid, uid)
+            if why:
+                raise OSError(why)
+            why = "no_hello"
+            conn.settimeout(HELLO_WAIT)
+            buf = b""
+            while b"\n" not in buf:
+                chunk = conn.recv(256)
+                if not chunk:
+                    raise OSError("no hello")
+                buf += chunk
+                if len(buf) > HOST_HELLO_MAX:
+                    raise OSError("too long a hello")
+            line, rest = buf.split(b"\n", 1)
+            why = "bad_hello"
+            said = json.loads(line.decode("utf-8"))
+            if not isinstance(said, dict) or set(said) != {"hello", "proto", "ext", "version"} \
+                    or said.get("hello") != "firefox" or said.get("proto") != 1 or said.get("ext") != EXT_ID \
+                    or not isinstance(said.get("version"), str) or not FX_VERSION.fullmatch(said["version"]):
+                raise OSError("bad hello")
+            # (and once more after the hello: the same processes)
+            why = "gone"
+            host = FirefoxHost(conn, pid, info[0], info[1], info[2], said["version"])
+            if not host.alive():
+                raise OSError("gone")
+            conn.settimeout(None)
+        except (OSError, ValueError, UnicodeDecodeError):
+            note("engine_refused", why)
+            conn.close()
+            return
+        host.buf = rest
+        with self.lock:
+            old, self.host = self.host, host
+        if old:
+            old.close()   # (one host at a time: Firefox started again)
+        note("engine_linked")
+        host.reader(self)
+
+    def host_gone(self, host):
+        with self.lock:
+            if self.host is host:
+                self.host = None
+        if not host.closed:
+            note("engine_gone")
+        host.close()
+
+    def firefox(self):
+        """The connected host, if it and its Firefox are still the ones accepted; else None (and it is let go)."""
+        with self.lock:
+            host = self.host
+        if host is None:
+            return None
+        if not host.alive():
+            self.host_gone(host)
+            return None
+        return host
+
+    def firefox_tabs(self, msg, timeout=5):
+        """A tab request to the other browser ({"tabs": "list"|...}, docs/OTHER-BROWSER-PHASE-B.md 1.2): its
+        reply, {"answer": ...} or {"error": CODE}. (For the app's engine layer, step B4: no control request uses it
+        yet.)"""
+        host = self.firefox()
+        if host is None:
+            return {"error": "HOST_GONE"}
+        return host.request(msg, max(0.1, min(float(timeout or 5), 30)))
+
+    def fx_ask(self, page, inner, timeout):
+        """ask for a Firefox page ("fx.<tab>.<doc>"): the same answers as Page.ask gives the app."""
+        m = FX_PAGE.fullmatch(page)
+        host = self.firefox()
+        if not m or host is None or not host.has(int(m.group(1)), m.group(2)):
+            note("ask_failed", "gone")
+            return {"ok": False, "error": "No such file or directory: the page is gone"}
+        if inner.get("op") == "autofill":
+            self.keep(inner.get("password"), inner.get("origin"))
+        wait = max(0.1, min(float(timeout or 5), 30))
+        with self.lock:
+            lock = self.fx_locks.setdefault(page, threading.Lock())
+            if len(self.fx_locks) > 4 * FX_TABS_MAX:
+                self.fx_locks = {page: lock}
+        if not lock.acquire(timeout=wait):
+            note("ask_failed", "timeout")
+            return {"ok": False, "error": "Connection refused: the page is still answering another request"}
+        try:
+            reply = host.request({"to": {"tab": int(m.group(1)), "doc": m.group(2)}, "req": inner, "timeout": wait},
+                                 wait + 1)
+        finally:
+            lock.release()
+        if "answer" in reply:
+            with self.lock:
+                secrets = list(self.secrets)
+            return {"ok": True, "answer": hide_all(reply["answer"], secrets)}
+        note("ask_failed", "timeout" if reply.get("error") == "TIMEOUT" else "closed")
+        return {"ok": False, "error": f"Connection refused: {reply.get('error')}"}
+
+    def busy(self):
+        """Whether the link has work: a tab of the app's, a page, or the other browser's host connected."""
+        return bool(tabs() or self.pages or self.host is not None)
 
     # --- The pages' side ---
     def page_came(self, conn):
@@ -349,6 +727,12 @@ class Link:
     # --- The application's side ---
     def answer(self, req):
         op = req.get("op") if isinstance(req, dict) else None
+        if op == "pages" and isinstance(req.get("tab"), str) and FX_TAB.fullmatch(req["tab"]):
+            host = self.firefox()
+            return {"ok": True, "pages": host.pages(int(req["tab"][1:])) if host else []}
+        if op == "ask" and isinstance(req.get("page"), str) and req["page"].startswith("fx."):
+            return self.fx_ask(req["page"], req.get("req") if isinstance(req.get("req"), dict) else {},
+                               req.get("timeout"))
         if op == "pages":
             cogs = tabs()
             with self.lock:
@@ -409,6 +793,10 @@ class Link:
             pages = list(self.pages.values())
         if not origins:
             return {"ok": True, "exposed": False}
+        if self.host is not None:
+            # The other browser's host is connected: which of its tabs is on show is step B6's (the active tab's
+            # origin from the parent); until then a filled site counts as shown there (fails closed)
+            return {"ok": True, "exposed": True, "why": "other_browser"}
         cogs = tabs()
         shown = {tab: 0 for tab in cogs.values()}
         for p in pages:
@@ -519,12 +907,14 @@ def main():
     pages_sock = listen(os.path.join(link_dir(), "link.sock"))
     control_path = os.path.join(browser_dir(), "control.sock")
     control_sock = listen(control_path)
+    engine_sock = listen(os.path.join(browser_dir(), "engine.sock"))
     mine = os.stat(control_path).st_ino
     with open(os.path.join(browser_dir(), "link.pid.tmp"), "w") as fh:
         fh.write(str(os.getpid()))
     os.replace(os.path.join(browser_dir(), "link.pid.tmp"), os.path.join(browser_dir(), "link.pid"))
     accepting(pages_sock, link.page_came)
     accepting(control_sock, link.control)
+    accepting(engine_sock, link.engine_came)
     note("start")
     while True:
         time.sleep(1)
@@ -535,12 +925,12 @@ def main():
         except OSError:
             note("end", "gone")
             return 0  # the folder went (logged out, or a test ended)
-        if tabs() or link.pages:
+        if link.busy():
             link.last_busy = time.monotonic()
         elif time.monotonic() - link.last_busy > IDLE_END:
             for p in list(link.pages.values()):
                 p.close()
-            for path in (control_path, os.path.join(link_dir(), "link.sock")):
+            for path in (control_path, os.path.join(link_dir(), "link.sock"), os.path.join(browser_dir(), "engine.sock")):
                 try:
                     os.unlink(path)
                 except OSError:

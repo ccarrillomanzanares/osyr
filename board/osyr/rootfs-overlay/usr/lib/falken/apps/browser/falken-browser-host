@@ -1,0 +1,496 @@
+#!/usr/bin/python3 -IB
+"""falken-browser-host: the native messaging host of the other browser's Falken extension
+(docs/OTHER-BROWSER-PHASE-B.md, sections 1.1 to 1.3 and 8).
+
+Firefox starts it, as its own child, when the extension falken-browser@osyr.org calls
+runtime.connectNative("org.osyr.falken_browser"), with two arguments: the manifest's full path and the add-on's id.
+The manifest is in the system folder only (/usr/lib/mozilla/native-messaging-hosts, read-only image) and allows only
+our extension. It runs as the person, outside Firefox's sandbox, and listens on nothing: it connects out to the
+browser's link, $XDG_RUNTIME_DIR/falken/browser/engine.sock (a folder only this person can enter, checked before
+use), trying again every half second to every two, and relays both ways:
+
+- the extension's side, stdin/stdout: native messaging framing, a 32-bit length in this machine's byte order and that
+  many bytes of UTF-8 JSON. At most IN_MAX bytes a message in, OUT_MAX out (Firefox's own limit for a host's
+  messages is 1 MB). A message that breaks the framing ends the host (Firefox then closes the port; the extension
+  connects again).
+- the link's side, engine.sock: one JSON line each way (the link's own protocol, section 1.2).
+
+Everything the extension's side sends is untrusted (a compromised content process can use the content-script API):
+the first message must be the extension's hello; after it only an answer to a request of the link still in flight
+(its id, once), a refusal code for one, or a "docs" event of a bounded shape is passed on; anything else is dropped
+and counted. Requests of the link are checked too: known operations only, http(s) addresses only for create and go,
+bounded sizes, at most INFLIGHT_MAX in flight and RATE_MAX a second.
+
+It logs fixed words only (browser-host.log in Falken's state folder), never an address, a title or what a page
+answered; a password the vault fills travels through it in memory only (no core file is written).
+"""
+import json
+import os
+import re
+import select
+import socket
+import stat
+import struct
+import sys
+import threading
+import time
+
+NAME = "org.osyr.falken_browser"
+MANIFEST = "/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json"
+EXT_ID = "falken-browser@osyr.org"
+PROTO = 1
+IN_MAX = 8 << 20          # bytes of one message from the extension (its answers to a read can be long)
+OUT_MAX = 1 << 20         # bytes of one message to the extension (Firefox refuses more than 1 MB from a host)
+LINE_MAX = 4 << 20        # bytes of one line from the link
+HELLO_WAIT = 10           # seconds the extension has to say hello
+INFLIGHT_MAX = 8          # requests of the link waiting for the extension at once
+RATE_MAX = 50             # requests of the link in one second
+PENDING_GRACE = 5         # seconds a request is waited for after its own timeout
+TABS_MAX = 2000           # tabs whose documents are kept
+DOCS_MAX = 16             # documents of one tab
+URL_MAX = 8192
+BAD_MAX = 1000            # messages of the extension dropped before the host ends
+LOG_MAX = 64 * 1024
+RETRY_FIRST, RETRY_MAX = 0.5, 2.0
+INT_MAX = (1 << 31) - 1
+ID_MAX = (1 << 53) - 1
+
+DOC = re.compile(r"[0-9a-f]{32}")
+CODE = re.compile(r"[A-Z][A-Z_]{0,39}")
+VERSION = re.compile(r"[0-9]{1,5}(\.[0-9]{1,5}){0,3}")
+# The same rule as the extension's background (rules.js webAddress): http or https, an address with no space, no
+# control character, no backslash and no user name in it
+WEB = re.compile(r"[hH][tT][tT][pP][sS]?://[^\x00-\x20\x7f\\/?#@]+([/?#][^\x00-\x20\x7f\\]*)?")
+# The reader's operations (reader.js OPS)
+PAGE_OPS = {"hello", "url", "title", "read", "find", "item", "fill", "press", "go", "login", "autofill", "revealed",
+            "back", "forward", "reload"}
+# The tab operations (section 1.2), and which take a tab and an address
+TAB_OPS = {"list", "switch", "close", "create", "go", "back", "forward", "reload", "discard"}
+TAB_NEEDS_TAB = {"switch", "close", "go", "discard"}
+TAB_MAY_TAKE_TAB = {"back", "forward", "reload"}
+TAB_NEEDS_URL = {"create", "go"}
+EVENTS = {"start", "end", "refused", "linked", "unlinked", "dropped", "busy", "too_big", "bad_frame"}
+
+
+def web_address(url):
+    return isinstance(url, str) and 0 < len(url) <= URL_MAX and WEB.fullmatch(url) is not None
+
+
+def is_int(v, lo, hi):
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+# --- the log: fixed words only ----------------------------------------------------------------------------------
+
+def log_path():
+    return os.path.join(os.environ.get("FALKEN_STATE") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "falken"), "browser-host.log")
+
+
+def note(event, why=None):
+    if event not in EVENTS:
+        return
+    try:
+        path = log_path()
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        try:
+            if os.lstat(path).st_size > LOG_MAX:
+                os.replace(path, path + ".old")
+        except FileNotFoundError:
+            pass
+        entry = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event}
+        if why:
+            entry["why"] = why
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a") as fh:
+            fh.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass
+
+
+# --- the extension's side: native messaging framing -------------------------------------------------------------
+
+class FrameError(Exception):
+    pass
+
+
+def read_exact(fd, n, deadline=None):
+    out = bytearray()
+    while len(out) < n:
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([fd], [], [], left)[0]:
+                raise FrameError("timeout")
+        chunk = os.read(fd, min(n - len(out), 1 << 16))
+        if not chunk:
+            if not out:
+                raise EOFError
+            raise FrameError("cut")
+        out += chunk
+    return bytes(out)
+
+
+def read_frame(fd, deadline=None):
+    """One message of the extension (a dict). EOFError at the end; FrameError when the framing or the JSON is
+    broken (the stream cannot be trusted after it)."""
+    (n,) = struct.unpack("=I", read_exact(fd, 4, deadline))
+    if n == 0 or n > IN_MAX:
+        raise FrameError("size")
+    body = read_exact(fd, n, deadline)
+    try:
+        msg = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise FrameError("json")
+    if not isinstance(msg, dict):
+        raise FrameError("shape")
+    return msg
+
+
+def encode_frame(msg):
+    """The bytes of one message to the extension, or None when it is longer than Firefox takes."""
+    body = json.dumps(msg, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(body) > OUT_MAX:
+        return None
+    return struct.pack("=I", len(body)) + body
+
+
+# --- what is checked ------------------------------------------------------------------------------------------
+
+def check_hello(msg):
+    """The extension's first message: {"hello": "falken-browser", "proto": 1, "version": "1.0"}; its version, or
+    None."""
+    if set(msg) != {"hello", "proto", "version"} or msg.get("hello") != "falken-browser" or msg.get("proto") != PROTO:
+        return None
+    v = msg.get("version")
+    return v if isinstance(v, str) and VERSION.fullmatch(v) else None
+
+
+def check_docs(msg):
+    """A "docs" event (the documents of a tab, as the background sees them): the same, rebuilt, or None."""
+    if set(msg) - {"event", "tab", "docs", "url"} or msg.get("event") != "docs":
+        return None
+    tab, docs, url = msg.get("tab"), msg.get("docs"), msg.get("url", "")
+    if not is_int(tab, 0, INT_MAX) or not isinstance(docs, list) or len(docs) > DOCS_MAX:
+        return None
+    if not all(isinstance(d, str) and DOC.fullmatch(d) for d in docs) or len(set(docs)) != len(docs):
+        return None
+    if not isinstance(url, str) or len(url) > URL_MAX:
+        return None
+    return {"event": "docs", "tab": tab, "docs": list(docs), "url": url}
+
+
+def check_request(msg):
+    """A request of the link, rebuilt with only what is known; (request, None) or (None, refusal code)."""
+    if not isinstance(msg, dict) or not is_int(msg.get("id"), 0, ID_MAX):
+        return None, "BAD_REQUEST"
+    rid = msg["id"]
+    if "to" in msg:
+        if set(msg) - {"id", "to", "req", "timeout"}:
+            return None, "BAD_REQUEST"
+        to, req, timeout = msg.get("to"), msg.get("req"), msg.get("timeout", 5)
+        if not isinstance(to, dict) or set(to) != {"tab", "doc"} or not is_int(to.get("tab"), 0, INT_MAX) \
+                or not isinstance(to.get("doc"), str) or not DOC.fullmatch(to["doc"]):
+            return None, "BAD_REQUEST"
+        if not isinstance(req, dict) or req.get("op") not in PAGE_OPS:
+            return None, "UNKNOWN_OP"
+        if not all(isinstance(k, str) for k in req):
+            return None, "BAD_REQUEST"
+        if req["op"] == "go" and not web_address(req.get("url")):
+            return None, "BAD_ADDRESS"
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 30:
+            return None, "BAD_REQUEST"
+        return {"id": rid, "to": {"tab": to["tab"], "doc": to["doc"]}, "req": req, "timeout": timeout}, None
+    if "tabs" in msg:
+        if set(msg) - {"id", "tabs", "tab", "url", "active"}:
+            return None, "BAD_REQUEST"
+        op = msg.get("tabs")
+        if op not in TAB_OPS:
+            return None, "UNKNOWN_OP"
+        out = {"id": rid, "tabs": op}
+        if op in TAB_NEEDS_TAB or (op in TAB_MAY_TAKE_TAB and "tab" in msg):
+            if not is_int(msg.get("tab"), 0, INT_MAX):
+                return None, "BAD_REQUEST"
+            out["tab"] = msg["tab"]
+        elif "tab" in msg:
+            return None, "BAD_REQUEST"
+        if op in TAB_NEEDS_URL:
+            if not web_address(msg.get("url")):
+                return None, "BAD_ADDRESS"
+            out["url"] = msg["url"]
+        elif "url" in msg:
+            return None, "BAD_REQUEST"
+        if "active" in msg:
+            if op != "create" or not isinstance(msg["active"], bool):
+                return None, "BAD_REQUEST"
+            out["active"] = msg["active"]
+        return out, None
+    return None, "UNKNOWN_OP"
+
+
+def check_reply(msg):
+    """An answer of the extension to a request: ("answer", id, dict) or ("error", id, code), or None."""
+    if not is_int(msg.get("id"), 0, ID_MAX):
+        return None
+    if set(msg) == {"id", "answer"} and isinstance(msg["answer"], dict):
+        return "answer", msg["id"], msg["answer"]
+    if set(msg) == {"id", "error"} and isinstance(msg["error"], str) and CODE.fullmatch(msg["error"]):
+        return "error", msg["id"], msg["error"]
+    return None
+
+
+# --- the host ---------------------------------------------------------------------------------------------------
+
+class Host:
+    def __init__(self, version, out_fd=1):
+        self.version = version
+        self.out_fd = out_fd
+        self.out_lock = threading.Lock()
+        self.lock = threading.Lock()
+        self.pending = {}      # id of the link's request -> deadline
+        self.recent = []       # times of the link's last requests (the rate)
+        self.docs = {}         # tab -> its last "docs" event
+        self.link = None       # the link's socket, while connected
+        self.link_lock = threading.Lock()
+        self.bad = 0
+        self.stop = threading.Event()
+
+    # (to the extension)
+    def to_extension(self, msg):
+        frame = encode_frame(msg)
+        if frame is None:
+            return False
+        with self.out_lock:
+            view = memoryview(frame)
+            while view:
+                n = os.write(self.out_fd, view)
+                view = view[n:]
+        return True
+
+    # (to the link)
+    def to_link(self, msg, conn=None):
+        line = json.dumps(msg, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+        with self.link_lock:
+            c = conn or self.link
+            if c is None:
+                return False
+            try:
+                c.sendall(line)
+                return True
+            except OSError:
+                return False
+
+    def drop(self, why):
+        note("dropped", why)
+        self.bad += 1
+        if self.bad > BAD_MAX:
+            self.stop.set()
+
+    # --- what the extension sends
+    def from_extension(self, msg):
+        docs = check_docs(msg) if "event" in msg else None
+        if docs is not None:
+            with self.lock:
+                if docs["docs"]:
+                    if docs["tab"] not in self.docs and len(self.docs) >= TABS_MAX:
+                        return self.drop("tabs")
+                    self.docs[docs["tab"]] = docs
+                else:
+                    self.docs.pop(docs["tab"], None)
+            self.to_link(docs)
+            return None
+        reply = check_reply(msg)
+        if reply is None:
+            return self.drop("shape")
+        kind, rid, value = reply
+        with self.lock:
+            self.expire()
+            if rid not in self.pending:
+                return self.drop("not_asked")   # (an answer nobody asked for, or a second one)
+            del self.pending[rid]
+        self.to_link({"id": rid, "answer": value} if kind == "answer" else {"id": rid, "error": value})
+        return None
+
+    def expire(self):
+        now = time.monotonic()
+        for rid in [r for r, d in self.pending.items() if d < now]:
+            del self.pending[rid]
+
+    # --- what the link sends
+    def from_link(self, raw):
+        try:
+            msg = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            msg = None
+        req, code = check_request(msg)
+        if req is None:
+            rid = msg.get("id") if isinstance(msg, dict) and is_int(msg.get("id"), 0, ID_MAX) else None
+            if rid is not None:
+                self.to_link({"id": rid, "error": code})
+            return
+        rid = req["id"]
+        now = time.monotonic()
+        with self.lock:
+            self.expire()
+            self.recent = [t for t in self.recent if now - t < 1.0]
+            if rid in self.pending:
+                code = "BAD_REQUEST"
+            elif len(self.pending) >= INFLIGHT_MAX or len(self.recent) >= RATE_MAX:
+                code = "BUSY"
+            else:
+                code = None
+                self.recent.append(now)
+                self.pending[rid] = now + float(req.get("timeout", 5)) + PENDING_GRACE
+        if code:
+            if code == "BUSY":
+                note("busy")
+            self.to_link({"id": rid, "error": code})
+            return
+        if not self.to_extension(req):
+            note("too_big")
+            with self.lock:
+                self.pending.pop(rid, None)
+            self.to_link({"id": rid, "error": "TOO_BIG"})
+
+    # --- the link's socket
+    def link_path(self):
+        run = os.environ.get("XDG_RUNTIME_DIR")
+        if not run or not run.startswith("/"):
+            return None
+        for d in (os.path.join(run, "falken"), os.path.join(run, "falken", "browser")):
+            try:
+                st = os.lstat(d)
+            except OSError:
+                return None
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
+                return None
+        path = os.path.join(run, "falken", "browser", "engine.sock")
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return None
+        if not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.getuid():
+            return None
+        return path
+
+    def connect(self):
+        path = self.link_path()
+        if not path:
+            return None
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.settimeout(5)
+            s.connect(path)
+            pid, uid, _ = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                                                           struct.calcsize("3i")))
+            if uid != os.getuid():
+                raise OSError("not this person's link")
+            s.settimeout(None)
+            return s
+        except OSError:
+            s.close()
+            return None
+
+    def link_loop(self):
+        wait = RETRY_FIRST
+        while not self.stop.is_set():
+            conn = self.connect()
+            if conn is None:
+                self.stop.wait(wait)
+                wait = min(wait * 2, RETRY_MAX)
+                continue
+            wait = RETRY_FIRST
+            hello = {"hello": "firefox", "proto": PROTO, "ext": EXT_ID, "version": self.version}
+            with self.lock:
+                known = list(self.docs.values())
+            ok = self.to_link(hello, conn) and all(self.to_link(d, conn) for d in known)
+            if ok:
+                with self.link_lock:
+                    self.link = conn
+                note("linked")
+                self.read_link(conn)
+                note("unlinked")
+            with self.link_lock:
+                if self.link is conn:
+                    self.link = None
+            with self.lock:
+                self.pending.clear()   # (the link that asked is gone)
+            try:
+                conn.close()
+            except OSError:
+                pass
+            self.stop.wait(wait)
+
+    def read_link(self, conn):
+        buf = b""
+        while not self.stop.is_set():
+            try:
+                chunk = conn.recv(65536)
+            except OSError:
+                return
+            if not chunk:
+                return
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                if line:
+                    self.from_link(line)
+            if len(buf) > LINE_MAX:
+                return
+
+    # --- the extension's stdin
+    def read_extension(self, fd=0):
+        while not self.stop.is_set():
+            try:
+                msg = read_frame(fd)
+            except EOFError:
+                return "eof"
+            except FrameError as e:
+                note("bad_frame", str(e))
+                return "bad_frame"
+            except OSError:
+                return "eof"
+            self.from_extension(msg)
+        return "stopped"
+
+
+def no_core():
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ImportError, ValueError, OSError):
+        pass
+
+
+def main(argv):
+    no_core()
+    # Firefox gives the manifest's path and our add-on's id: anything else is not Firefox starting us for our
+    # extension through the system manifest (a manifest of the person's own folders points elsewhere)
+    if len(argv) != 3 or argv[1] != MANIFEST or argv[2] != EXT_ID:
+        note("refused", "arguments")
+        return 2
+    try:
+        hello = read_frame(0, time.monotonic() + HELLO_WAIT)
+    except (EOFError, FrameError, OSError):
+        note("refused", "no_hello")
+        return 2
+    version = check_hello(hello)
+    if version is None:
+        note("refused", "bad_hello")
+        return 2
+    note("start")
+    host = Host(version)
+    threading.Thread(target=host.link_loop, daemon=True).start()
+    why = host.read_extension(0)
+    host.stop.set()
+    with host.link_lock:
+        if host.link is not None:
+            try:
+                host.link.close()
+            except OSError:
+                pass
+    note("end", why)
+    return 0 if why == "eof" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

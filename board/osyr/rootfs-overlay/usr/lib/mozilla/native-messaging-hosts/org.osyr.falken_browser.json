@@ -1,0 +1,7 @@
+{
+  "name": "org.osyr.falken_browser",
+  "description": "OSYR: the Falken assistant's link to the other browser (docs/OTHER-BROWSER-PHASE-B.md)",
+  "path": "/usr/lib/falken/apps/browser/falken-browser-host",
+  "type": "stdio",
+  "allowed_extensions": ["falken-browser@osyr.org"]
+}

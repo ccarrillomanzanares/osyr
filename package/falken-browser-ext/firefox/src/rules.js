@@ -1,0 +1,212 @@
+// The rules of the other browser's Falken extension (docs/OTHER-BROWSER-PHASE-B.md, sections 1.2, 2.1 and 8),
+// kept as small pure functions with no browser API in them, so that the build machine tests them with a plain
+// JavaScript engine (tests/otherbrowser_b_cases.py). background.js does what they decide.
+//
+// Who is trusted: the native host (it speaks for the browser's link, which the app asks) is the only source of
+// requests; every message of a content script is untrusted input (a compromised content process can use the
+// content-script API, section 2.1), and so is a page's address as the page says it. The background's own view of a
+// tab (the parent process's tab.url, tab.id) is what decides.
+(function (root) {
+  'use strict';
+  const PROTO = 1;
+  const PORT_NAME = 'falken-reader';
+  const URL_MAX = 8192;
+  const ANSWER_MAX = 1000000;   // characters of one content script answer, as JSON
+  const PENDING_PER_PORT = 8;   // requests waiting for one document at once
+  const RATE_MAX = 50;          // requests of the host in one second
+  const BAD_PER_PORT = 20;      // unasked or broken messages of one document before its port is closed
+  const DOCS_MAX = 16;          // documents of one tab
+  const TITLE_MAX = 200;
+  const TABS_LISTED = 500;
+  const INT_MAX = 2147483647;
+  const ID_MAX = 9007199254740991;
+  // The same rule as the host's (falken-browser-host WEB): http or https, no space, no control character, no
+  // backslash, no user name
+  const WEB = /^[hH][tT][tT][pP][sS]?:\/\/[^\x00-\x20\x7f\\/?#@]+([/?#][^\x00-\x20\x7f\\]*)?$/;
+  const DOC = /^[0-9a-f]{32}$/;
+  const CODE = /^[A-Z][A-Z_]{0,39}$/;
+  const PAGE_OPS = ['hello', 'url', 'title', 'read', 'find', 'item', 'fill', 'press', 'go', 'login', 'autofill',
+                    'revealed', 'back', 'forward', 'reload'];
+  const TAB_OPS = ['list', 'switch', 'close', 'create', 'go', 'back', 'forward', 'reload', 'discard'];
+  const TAB_NEEDS_TAB = ['switch', 'close', 'go', 'discard'];
+  const TAB_MAY_TAKE_TAB = ['back', 'forward', 'reload'];
+  const TAB_NEEDS_URL = ['create', 'go'];
+
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const isInt = (v, lo, hi) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+  const keysIn = (o, allowed) => Object.keys(o).every(k => allowed.indexOf(k) >= 0);
+
+  // An address the extension may open: section 8 rule 1 (file:, about:, javascript:, data:, moz-extension:,
+  // view-source: and every other scheme refused, whatever the link sent)
+  function webAddress(url) {
+    return typeof url === 'string' && url.length > 0 && url.length <= URL_MAX && WEB.test(url);
+  }
+
+  // The origin of an http(s) address as the parent gives it (tab.url, already normalized by the browser):
+  // "scheme://host[:port]", the default port left out; '' for anything else (then nothing matches it).
+  function originOf(url) {
+    if (!webAddress(url)) return '';
+    const m = /^([hH][tT][tT][pP][sS]?):\/\/([^/?#]*)/.exec(url);
+    if (!m) return '';
+    const scheme = m[1].toLowerCase();
+    const auth = m[2];
+    let host, port = '';
+    if (auth.charAt(0) === '[') {
+      const end = auth.indexOf(']');
+      if (end < 0) return '';
+      host = auth.slice(0, end + 1);
+      const rest = auth.slice(end + 1);
+      if (rest) {
+        if (rest.charAt(0) !== ':') return '';
+        port = rest.slice(1);
+      }
+    } else {
+      const at = auth.lastIndexOf(':');
+      host = at >= 0 ? auth.slice(0, at) : auth;
+      port = at >= 0 ? auth.slice(at + 1) : '';
+    }
+    if (!host || (port && !/^[0-9]{1,5}$/.test(port))) return '';
+    host = host.toLowerCase();
+    if (port) {
+      const n = Number(port);
+      if (n > 65535) return '';
+      port = String(n);
+      if ((scheme === 'http' && n === 80) || (scheme === 'https' && n === 443)) port = '';
+    }
+    return scheme + '://' + host + (port ? ':' + port : '');
+  }
+
+  // A content script's port: ours (sender.id), the main frame of a tab of a normal window, an http(s) document,
+  // with our port's name. Nothing in the message is looked at: only what the browser says of the sender.
+  function contentSenderOk(sender, myId, name) {
+    if (!isObj(sender) || typeof myId !== 'string' || !myId || sender.id !== myId || name !== PORT_NAME) return false;
+    const tab = sender.tab;
+    if (!isObj(tab) || !isInt(tab.id, 0, INT_MAX) || tab.incognito !== false) return false;
+    if (sender.frameId !== 0) return false;
+    return webAddress(sender.url);
+  }
+
+  // A request of the host: {kind: 'page'|'tabs', ...} rebuilt with what is known, or {error: CODE}
+  function checkHostMessage(msg) {
+    if (!isObj(msg) || !isInt(msg.id, 0, ID_MAX)) return {error: 'BAD_REQUEST'};
+    const id = msg.id;
+    if (own(msg, 'to')) {
+      if (!keysIn(msg, ['id', 'to', 'req', 'timeout'])) return {id, error: 'BAD_REQUEST'};
+      const to = msg.to, req = msg.req;
+      if (!isObj(to) || !keysIn(to, ['tab', 'doc']) || !isInt(to.tab, 0, INT_MAX) || typeof to.doc !== 'string' ||
+          !DOC.test(to.doc)) return {id, error: 'BAD_REQUEST'};
+      if (!isObj(req) || typeof req.op !== 'string' || PAGE_OPS.indexOf(req.op) < 0) return {id, error: 'UNKNOWN_OP'};
+      if (req.op === 'go' && !webAddress(req.url)) return {id, error: 'BAD_ADDRESS'};
+      const timeout = own(msg, 'timeout') ? msg.timeout : 5;
+      if (typeof timeout !== 'number' || !(timeout > 0 && timeout <= 30)) return {id, error: 'BAD_REQUEST'};
+      return {kind: 'page', id, tab: to.tab, doc: to.doc, req, timeout};
+    }
+    if (own(msg, 'tabs')) {
+      if (!keysIn(msg, ['id', 'tabs', 'tab', 'url', 'active'])) return {id, error: 'BAD_REQUEST'};
+      const op = msg.tabs;
+      if (typeof op !== 'string' || TAB_OPS.indexOf(op) < 0) return {id, error: 'UNKNOWN_OP'};
+      const out = {kind: 'tabs', id, op};
+      if (TAB_NEEDS_TAB.indexOf(op) >= 0 || (TAB_MAY_TAKE_TAB.indexOf(op) >= 0 && own(msg, 'tab'))) {
+        if (!isInt(msg.tab, 0, INT_MAX)) return {id, error: 'BAD_REQUEST'};
+        out.tab = msg.tab;
+      } else if (own(msg, 'tab')) return {id, error: 'BAD_REQUEST'};
+      if (TAB_NEEDS_URL.indexOf(op) >= 0) {
+        if (!webAddress(msg.url)) return {id, error: 'BAD_ADDRESS'};
+        out.url = msg.url;
+      } else if (own(msg, 'url')) return {id, error: 'BAD_REQUEST'};
+      if (own(msg, 'active')) {
+        if (op !== 'create' || typeof msg.active !== 'boolean') return {id, error: 'BAD_REQUEST'};
+        out.active = msg.active;
+      }
+      return out;
+    }
+    return {id, error: 'UNKNOWN_OP'};
+  }
+
+  // A message of a content script: accepted only as the one answer to a request the background sent on that port
+  // and still waits for (pending: a Map of the background's own request ids). {ok: true, id, answer} or {ok: false,
+  // why}. The caller deletes the id at once, so a second answer is "not_asked".
+  function contentAnswer(msg, pending) {
+    if (!isObj(msg) || !keysIn(msg, ['id', 'answer'])) return {ok: false, why: 'shape'};
+    if (!isInt(msg.id, 0, ID_MAX) || !pending || !pending.has(msg.id)) return {ok: false, why: 'not_asked'};
+    if (!isObj(msg.answer)) return {ok: false, why: 'shape'};
+    let size;
+    try { size = JSON.stringify(msg.answer).length; } catch (e) { return {ok: false, why: 'shape'}; }
+    if (size > ANSWER_MAX) return {ok: false, why: 'too_big'};
+    return {ok: true, id: msg.id, answer: msg.answer};
+  }
+
+  // Whether an answer may go to the host, from the parent's view before the request and after the answer (section
+  // 2.1 and section 8 rule 3): the tab still shows the origin it showed when the request was sent, and the answer
+  // says that same origin. For login and autofill the request must also name it (the vault's origin). Returns
+  // null (it may go) or a refusal code.
+  function answerCheck(op, req, before, after, answer) {
+    if (!before || !after || before !== after) return 'PAGE_CHANGED';
+    if (!isObj(answer) || typeof answer.origin !== 'string' || answer.origin !== before) return 'PAGE_CHANGED';
+    if (op === 'autofill' && (!isObj(req) || req.origin !== before)) return 'ORIGIN_CHANGED';
+    return null;
+  }
+
+  // Whether a request may be sent to a document now: login and autofill only when the parent's origin is the one
+  // the vault names (autofill) and the port is the main frame (always, see contentSenderOk); every request only to a
+  // tab whose parent address is a web page. null or a refusal code.
+  function requestCheck(req, parentOrigin) {
+    if (!parentOrigin) return 'PAGE_NOT_READABLE';
+    if (req.op === 'autofill' && req.origin !== parentOrigin) return 'ORIGIN_CHANGED';
+    return null;
+  }
+
+  // The "docs" event the host gets: everything from the background's own view (tab id, the parent's URL, the
+  // document ids it gave), never from a content script's message
+  function docsEvent(tabId, parentUrl, docIds) {
+    const docs = Array.from(docIds || []).filter(d => typeof d === 'string' && DOC.test(d)).slice(0, DOCS_MAX);
+    return {event: 'docs', tab: tabId, docs, url: webAddress(parentUrl) ? parentUrl : ''};
+  }
+
+  // A new document id: 16 random bytes in hex (bytes: a Uint8Array the caller filled with crypto.getRandomValues)
+  function docId(bytes) {
+    let s = '';
+    for (let i = 0; i < 16; i++) s += (bytes[i] & 255).toString(16).padStart(2, '0');
+    return s;
+  }
+
+  // A reply to the host for a refusal
+  function refusal(id, code) {
+    return {id, error: CODE.test(code) ? code : 'PAGE_ERROR'};
+  }
+
+  // The tab list the host gets: normal windows only, bounded, titles cut
+  function tabList(tabs, focusedWindow) {
+    const out = [];
+    let current = null;
+    for (const t of Array.isArray(tabs) ? tabs : []) {
+      if (!isObj(t) || t.incognito !== false || !isInt(t.id, 0, INT_MAX)) continue;
+      if (out.length >= TABS_LISTED) break;
+      const url = typeof t.url === 'string' ? t.url.slice(0, URL_MAX) : '';
+      out.push({tab: t.id, window: isInt(t.windowId, 0, INT_MAX) ? t.windowId : -1, index: isInt(t.index, 0, INT_MAX) ?
+                t.index : 0, title: typeof t.title === 'string' ? t.title.slice(0, TITLE_MAX) : '', url,
+                active: t.active === true, discarded: t.discarded === true});
+      if (t.active === true && t.windowId === focusedWindow) current = t.id;
+    }
+    out.sort((a, b) => (a.window - b.window) || (a.index - b.index));
+    return {ok: true, tabs: out, current};
+  }
+
+  // A rate gate: at most max events in any second
+  function rateGate(max) {
+    const times = [];
+    return function (now) {
+      while (times.length && now - times[0] >= 1000) times.shift();
+      if (times.length >= max) return false;
+      times.push(now);
+      return true;
+    };
+  }
+
+  root.FalkenRules = Object.freeze({
+    PROTO, PORT_NAME, ANSWER_MAX, PENDING_PER_PORT, RATE_MAX, BAD_PER_PORT, DOCS_MAX,
+    webAddress, originOf, contentSenderOk, checkHostMessage, contentAnswer, answerCheck, requestCheck, docsEvent,
+    docId, refusal, tabList, rateGate,
+  });
+})(globalThis);

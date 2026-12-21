@@ -1,6 +1,10 @@
 # The other browser, phase B: the assistant works in Firefox (design, 20 Dec 2026)
 
-Status: design only, nothing built. Branch `firefox-b` (from `firefox-a`). Follows
+Status: first steps of B2/B3 built and tested natively (21 Dec 2026), nothing wired into the image's behaviour: the
+link's `engine.sock` with the §1.3 peer check and `fx.<tab>.<doc>` pages (`APP/browser_link.py`), the host
+`APP/falken-browser-host`, its system manifest, and the extension's sources in `package/falken-browser-ext/firefox/src/`
+(rules.js and policy.js tested with the image's jsc; background.js and content.js written only, not run: B1/B4).
+Tests: `tests/otherbrowser_b_cases.py`. Branch `firefox-b` (from `firefox-a`). Follows
 [BROWSER-ENGINE-STUDY.md](BROWSER-ENGINE-STUDY.md) sections 4 and 6 and [SECURITY.md](SECURITY.md) layer 17 (phase A).
 Goal: Falken's browser tools work on the person's Firefox (official ESR, unchanged) exactly as they work on cog,
 mainly by voice, under the same rules. cog stays the default until the owner says otherwise; both run side by side.
