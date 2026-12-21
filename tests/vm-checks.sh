@@ -2033,7 +2033,9 @@ for p in $(pgrep -x cog); do kill -9 "$p"; done
 sleep 1
 rm -rf "$XDG_RUNTIME_DIR/falken/browser" "$XDG_RUNTIME_DIR/falken/browser-bar"   # (a new session: these are empty)
 swaymsg 'workspace number 2' >/dev/null
-/usr/lib/osyr/osyr-tabbar >/dev/null 2>&1 &
+# (started by sway, as at login: from this console it would keep the console's place when memory runs out, 0, and
+# not the session's, -100, which [memorder] checks)
+swaymsg exec /usr/lib/osyr/osyr-tabbar >/dev/null
 fbbwait 30 '[[true, "http://127.0.0.1:8805/one", false], [false, "http://127.0.0.1:8805/three", false]]' fbbslots \
     && i=0 && while [ $i -lt 20 ] && [ "$(fbby 2)" -le "$fbby1" ]; do sleep 0.5; i=$((i+1)); done
 [ "$(fbby 2)" -gt "$fbby1" ] && [ "$(pgrep -cx cog)" = 0 ] && [ -z "$(fbbws | wj 'd["2"]')" -o "$(fbbws | wj 'len(d["2"])')" = 0 ] \
@@ -2342,11 +2344,26 @@ grep -q '^/dev/zram0' /proc/swaps && [ "$(cat /proc/sys/vm/swappiness)" = 150 ] 
 # The table's values on the live processes, the pressure killer running, then a memory hog in a tab's own scope
 # (osyr-web.slice, OOMPolicy=kill, at 900 as a tab not on show): it is ended (by systemd-oomd or the kernel) and the
 # session's bus, the sound and sway are the same processes afterwards; oom.txt names it.
+# (the serial console's login has no SWAYSOCK; and it is at 0 and cannot go lower: what is started from it here is
+# never below 0. The session's programs are started through sway, as the login on tty1 starts them)
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 moadj() { for p in $(pgrep -x -u "$(id -u)" "$1" 2>/dev/null); do cat "/proc/$p/oom_score_adj"; done | sort -u | tr '\n' ' '; }
-for want in "sway -100" "pipewire -100" "wireplumber -100" "dbus-daemon -100" "mako -100" "falken-tabbar -100"; do
+# (who started a process, for a failure's detail: "pid:name:adj" up the parents, to the first one not the person's)
+moup() { p=$1; i=0; while [ -n "$p" ] && [ "$p" -gt 1 ] && [ $i -lt 8 ]; do
+    printf '%s:%s:%s ' "$p" "$(cat /proc/$p/comm 2>/dev/null)" "$(cat /proc/$p/oom_score_adj 2>/dev/null)"
+    p=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status" 2>/dev/null); i=$((i+1)); done; }
+for want in "sway -100" "pipewire -100" "wireplumber -100" "mako -100" "falken-tabbar -100"; do
     n=${want% *}; v=${want#* }; got=$(moadj "$n")
-    [ "$got" = "$v " ] && pass "memorder-$n" || fail "memorder-$n" "want $v, got '$got'"
+    [ "$got" = "$v " ] && pass "memorder-$n" || fail "memorder-$n" "want $v, got '$got' [$(moup "$(pgrep -x -u "$(id -u)" "$n" | head -1)")]"
 done
+# the session's message bus (dbus.service): -100. The accessibility bus (at-spi-dbus-bus.service, a dbus-daemon too)
+# is an ordinary user service, at 100: nothing in the image reads it (docs/ACCESSIBILITY-PLAN.md)
+mobus=$(systemctl --user show -p MainPID --value dbus.service 2>/dev/null)
+[ -n "$mobus" ] && [ "$mobus" != 0 ] && [ "$(cat "/proc/$mobus/oom_score_adj" 2>/dev/null)" = -100 ] && pass memorder-dbus-daemon || \
+    fail memorder-dbus-daemon "session bus pid '$mobus' at '$(cat "/proc/$mobus/oom_score_adj" 2>/dev/null)'; all: $(for p in $(pgrep -x -u "$(id -u)" dbus-daemon); do
+        printf '%s:%s:%s ' "$p" "$(cat /proc/$p/oom_score_adj)" "$(tr '\0' ' ' </proc/$p/cmdline | cut -c1-80)"; done)"
+for p in $(pgrep -x -u "$(id -u)" dbus-daemon); do [ "$p" = "$mobus" ] && continue
+    echo "INFO memorder: another dbus-daemon $p at $(cat /proc/$p/oom_score_adj 2>/dev/null): $(tr '\0' ' ' </proc/$p/cmdline 2>/dev/null | cut -c1-100)"; done
 um=$(pgrep -x -u "$(id -u)" systemd | head -1)
 [ -n "$um" ] && [ "$(cat /proc/$um/oom_score_adj)" = -100 ] && pass memorder-user-manager || \
     fail memorder-user-manager "$(cat /proc/$um/oom_score_adj 2>/dev/null)"
@@ -2355,17 +2372,24 @@ um=$(pgrep -x -u "$(id -u)" systemd | head -1)
 [ "$(systemctl show -p OOMScoreAdjust --value osyr-llama 2>/dev/null)" = 500 ] && pass memorder-llama || \
     fail memorder-llama "$(systemctl show -p OOMScoreAdjust --value osyr-llama 2>&1)"
 systemctl is-active -q systemd-oomd && pass memorder-oomd-runs || fail memorder-oomd-runs "$(systemctl is-active systemd-oomd 2>&1)"
-# the locker: started by the lock key's own path, then unlocked by ending it (as [idle] does)
-osyr-idle lock-now >/dev/null 2>&1 &
+# the locker: started by the lock key's own path (sway runs `osyr-idle lock-now`), then unlocked by ending it (as
+# [idle] does)
+swaymsg exec 'osyr-idle lock-now' >/dev/null 2>&1
 sleep 4
-[ "$(moadj swaylock)" = "-200 " ] && pass memorder-swaylock || fail memorder-swaylock "'$(moadj swaylock)'"
+[ "$(moadj swaylock)" = "-200 " ] && pass memorder-swaylock || \
+    fail memorder-swaylock "'$(moadj swaylock)' [$(moup "$(pgrep -x -u "$(id -u)" swaylock | head -1)")] sway=${SWAYSOCK:-none}"
 for p in $(pgrep -x -u "$(id -u)" swaylock); do kill -USR1 "$p"; done; sleep 2
-# two tabs opened by the browser, each engine in its own scope: the one on show at 800 with its WebKit processes, the
-# other at 900; the bar shows the other one and the two change places. oomctl lists only units that are active: with
-# the tabs open, osyr-web.slice is there
-ftbclose 2>/dev/null
-timeout 120 osyr browser open "data:text/html,<title>mo1</title>mo1" --json >/dev/null 2>&1
-timeout 120 osyr browser open "data:text/html,<title>mo2</title>mo2" --new-tab --json >/dev/null 2>&1
+# two tabs opened by the browser (http only: it refuses data: and file: addresses), each engine in its own scope: the
+# one on show at 800 with its WebKit processes, the other at 900; the bar shows the other one and the two change
+# places. oomctl lists only units that are active: with the tabs open, osyr-web.slice is there
+moclose() { for k in $(seq 1 "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0)"); do
+    timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done; }
+rm -rf /tmp/mo && mkdir /tmp/mo && printf '<title>mo1</title>mo1' > /tmp/mo/1.html && printf '<title>mo2</title>mo2' > /tmp/mo/2.html
+python3 -m http.server 8809 --bind 127.0.0.1 -d /tmp/mo >/dev/null 2>&1 & MOSRV=$!
+sleep 1
+moclose
+moo1=$(timeout 120 osyr browser open http://127.0.0.1:8809/1.html --json 2>/dev/null | jcode 2>/dev/null)
+moo2=$(timeout 120 osyr browser open http://127.0.0.1:8809/2.html --new-tab --json 2>/dev/null | jcode 2>/dev/null)
 sleep 4
 oomctl 2>/dev/null | grep -q 'osyr-web.slice' && pass memorder-oomd-watches-tabs || \
     fail memorder-oomd-watches-tabs "$(oomctl 2>&1 | head -5 | tr '\n' ' ')"
@@ -2376,15 +2400,22 @@ mocogs() { for p in $(pgrep -x -u "$(id -u)" cog); do t=$(tr '\0' '\n' <"/proc/$
 mowpe() { cg=$(cut -d: -f3 "/proc/$1/cgroup" 2>/dev/null)
     for p in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null); do
         [ "$(cat /proc/$p/comm 2>/dev/null)" = WPEWebProcess ] && cat "/proc/$p/oom_score_adj"; done | sort -u | tr '\n' ' '; }
+# (for a failure's detail: every member of an engine's cgroup, "name:adj:owner")
+momem() { cg=$(cut -d: -f3 "/proc/$1/cgroup" 2>/dev/null); printf '%s=' "${cg##*/}"
+    for p in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null | head -12); do
+        printf '%s:%s:%s ' "$(cat /proc/$p/comm 2>/dev/null)" "$(cat /proc/$p/oom_score_adj 2>/dev/null)" "$(stat -c %u /proc/$p 2>/dev/null)"; done; }
+moerr() { tail -n 4 "${XDG_STATE_HOME:-$HOME/.local/state}/falken/browser-engine.err" 2>/dev/null | sed -E 's/\?[^ >]*//g' | tr '\n' ' ' | cut -c1-300; }
 motabs=$(mocogs); mo1=$(echo "$motabs" | cut -d" " -f1); mo2=$(echo "$motabs" | cut -d" " -f2)
 cg=$(cut -d: -f3 "/proc/$mo2/cgroup" 2>/dev/null)
-case "$cg" in */osyr-web.slice/osyr-web-t*.scope) pass memorder-tab-scope ;; *) fail memorder-tab-scope "$cg" ;; esac
+case "$cg" in */osyr-web.slice/osyr-web-t*.scope) pass memorder-tab-scope ;;
+    *) fail memorder-tab-scope "cgroup '$cg' (opens ${moo1:-none} ${moo2:-none}; engines '$motabs'; cog: $(pgrep -ax cog | cut -c1-60 | tr '\n' ' ')) engine=[$(moerr)]" ;; esac
 [ "$(mowpe "$mo2")" = "800 " ] && [ "$(mowpe "$mo1")" = "900 " ] && pass memorder-webprocess-shown-hidden || \
-    fail memorder-webprocess-shown-hidden "shown '$(mowpe "$mo2")' hidden '$(mowpe "$mo1")' (tabs $motabs)"
+    fail memorder-webprocess-shown-hidden "shown '$(mowpe "$mo2")' hidden '$(mowpe "$mo1")' (tabs $motabs) [$(momem "$mo2")] [$(momem "$mo1")]"
 falken-tabbar --send left >/dev/null 2>&1; sleep 3
 [ "$(mowpe "$mo1")" = "800 " ] && [ "$(mowpe "$mo2")" = "900 " ] && pass memorder-webprocess-switch || \
-    fail memorder-webprocess-switch "shown '$(mowpe "$mo1")' hidden '$(mowpe "$mo2")'"
-ftbclose 2>/dev/null
+    fail memorder-webprocess-switch "shown '$(mowpe "$mo1")' hidden '$(mowpe "$mo2")' [$(momem "$mo1")] [$(momem "$mo2")]"
+moclose
+kill "$MOSRV" 2>/dev/null; rm -rf /tmp/mo
 # the hog: grows until something is ended; it must be the hog, never the bus or the sound
 before="$(pgrep -x -u "$(id -u)" dbus-daemon) $(pgrep -x -u "$(id -u)" pipewire) $(pgrep -x -u "$(id -u)" sway)"
 timeout 600 systemd-run --user --scope --quiet --slice=osyr-web.slice --unit=osyr-web-t999-0a0b0c \
@@ -3913,8 +3944,29 @@ id -u osyr-firefox 2>/dev/null | grep -qx 971 && [ "$(id -nG osyr-firefox)" = os
     && pass ob-folder || fail ob-folder "$(stat -c '%n %U:%G %a' /home/.osyr /home/.osyr/firefox 2>&1 | tr '\n' ' ')"
 [ "$(systemctl is-enabled osyr-firefox-update.timer)" = enabled ] && pass ob-timer || fail ob-timer "$(systemctl is-enabled osyr-firefox-update.timer 2>&1)"
 [ "$(systemctl show -p User --value osyr-firefox-update@timer.service)" = osyr-firefox ] && pass ob-unit-user || fail ob-unit-user "$(systemctl show -p User osyr-firefox-update@timer.service)"
-lvl=$(systemd-analyze security osyr-firefox-update@timer.service 2>/dev/null | sed -n 's/.*exposure level for [^:]*: \([0-9.]*\).*/\1/p')
-python3 -c "import sys; sys.exit(0 if float(sys.argv[1] or 9) <= 2.0 else 1)" "$lvl" 2>/dev/null && pass ob-unit-exposure || fail ob-unit-exposure "level $lvl"
+# The unit's confinement as systemd loaded it. The image has no systemd-analyze (its `security` score, <= 2.0, is
+# taken where it exists); without it, the settings the score weighs most, read back from the manager
+if command -v systemd-analyze >/dev/null; then
+    lvl=$(systemd-analyze security osyr-firefox-update@timer.service 2>/dev/null | sed -n 's/.*exposure level for [^:]*: \([0-9.]*\).*/\1/p')
+    python3 -c "import sys; sys.exit(0 if float(sys.argv[1] or 9) <= 2.0 else 1)" "$lvl" 2>/dev/null && pass ob-unit-exposure || fail ob-unit-exposure "level $lvl"
+else
+    obwant="NoNewPrivileges=yes ProtectSystem=strict ProtectHome=tmpfs PrivateTmp=yes PrivateDevices=yes CapabilityBoundingSet=
+AmbientCapabilities= ProtectKernelTunables=yes ProtectKernelModules=yes ProtectKernelLogs=yes ProtectControlGroups=yes
+ProtectClock=yes ProtectHostname=yes ProtectProc=invisible ProcSubset=pid RestrictRealtime=yes RestrictSUIDSGID=yes
+LockPersonality=yes MemoryDenyWriteExecute=yes SystemCallArchitectures=native User=osyr-firefox"
+    obgot=$(systemctl show osyr-firefox-update@timer.service -p NoNewPrivileges -p ProtectSystem -p ProtectHome -p PrivateTmp \
+        -p PrivateDevices -p CapabilityBoundingSet -p AmbientCapabilities -p ProtectKernelTunables -p ProtectKernelModules \
+        -p ProtectKernelLogs -p ProtectControlGroups -p ProtectClock -p ProtectHostname -p ProtectProc -p ProcSubset \
+        -p RestrictRealtime -p RestrictSUIDSGID -p LockPersonality -p MemoryDenyWriteExecute -p SystemCallArchitectures -p User 2>&1)
+    obmiss=""; for w in $obwant; do echo "$obgot" | grep -qxF "$w" || obmiss="$obmiss $w"; done
+    # (and no namespaces, a system call filter, and only the Internet's address families)
+    obrest=$(systemctl show osyr-firefox-update@timer.service -p RestrictNamespaces -p SystemCallFilter -p RestrictAddressFamilies 2>&1)
+    echo "$obrest" | grep -qx 'RestrictNamespaces=yes' || obmiss="$obmiss $(echo "$obrest" | grep '^RestrictNamespaces=')"
+    echo "$obrest" | grep -q '^SystemCallFilter=.' || obmiss="$obmiss SystemCallFilter(empty)"
+    [ "$(echo "$obrest" | sed -n 's/^RestrictAddressFamilies=//p' | tr ' ' '\n' | sort | tr '\n' ' ')" = "AF_INET AF_INET6 AF_UNIX " ] \
+        || obmiss="$obmiss $(echo "$obrest" | grep '^RestrictAddressFamilies=')"
+    [ -z "$obmiss" ] && pass ob-unit-exposure || fail ob-unit-exposure "no systemd-analyze; not as wanted:$obmiss"
+fi
 python3 -c 'import json; p=json.load(open("/etc/firefox/policies/policies.json"))["policies"]; assert p["DisableAppUpdate"] and not p["PasswordManagerEnabled"]' \
     && pass ob-policies || fail ob-policies "$(head -c 200 /etc/firefox/policies/policies.json)"
 # the libraries GTK 3 brings, which the engine links (docs: defconfig comment)
@@ -3939,11 +3991,13 @@ ls "$h" | grep -q pubring.kbx
 python3 -c 'import socket; socket.getaddrinfo("archive.mozilla.org", 443)'
 echo OB-UNIT-OK
 OBEOF
-out=$(sudo -n systemd-run --wait --pipe --quiet -p User=osyr-firefox -p ProtectSystem=strict -p ProtectHome=tmpfs \
+# (as the administrator, the password typed to sudo: sudo -n alone is refused, the person has no rule for this. The
+# script goes as an argument: the unit's /tmp is its own, the file is not there)
+out=$(S systemd-run --wait --pipe --quiet -p User=osyr-firefox -p ProtectSystem=strict -p ProtectHome=tmpfs \
     -p PrivateTmp=yes -p PrivateDevices=yes -p CapabilityBoundingSet= -p NoNewPrivileges=yes \
     -p "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" -p "IPAddressDeny=localhost link-local multicast" \
     -p "SystemCallFilter=@system-service" -p "SystemCallFilter=~@privileged @mount" \
-    sh /tmp/ob-gpg.sh 2>&1); rm -f /tmp/ob-gpg.sh
+    sh -c "$(cat /tmp/ob-gpg.sh)" 2>&1); rm -f /tmp/ob-gpg.sh
 case "$out" in *OB-UNIT-OK*) pass ob-unit-gpg-and-names ;; *) fail ob-unit-gpg-and-names "$(echo "$out" | tail -3 | tr '\n' ' ')" ;; esac
 # the assistant's guard refuses a second copy with remote control on the person's profile
 for c in "/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port 9222 --profile $HOME/.local/share/falken/other-browser/profile" \
