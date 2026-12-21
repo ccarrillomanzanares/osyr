@@ -8,7 +8,7 @@ import sys
 
 STATE = os.environ["FAKE_PODMAN_STATE"]
 ARGS = sys.argv[1:]
-KNOWN = {"hello": [], "vlc": ["vlc"], "ffmpeg": [], "xeyes": ["xeyes"], "python3-pygame": []}  # package: its .desktop files
+KNOWN = {"hello": [], "vlc": ["vlc"], "ffmpeg": [], "xeyes": ["xeyes"], "python3-pygame": [], "firefox-esr": [], "yt-dlp": [], "vlc-plugin-base": []}  # package: its .desktop files
 
 
 def get(name, default=None):
@@ -185,6 +185,20 @@ if ARGS[0] == "exec":
             sys.exit(0)
         if script.startswith("apt-get upgrade"):
             print("3 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.")
+            sys.exit(0)
+        if script.startswith("apt-cache show"):
+            name = script.split()[-1]
+            if name in KNOWN:
+                print(f"Package: {name}")
+                sys.exit(0)
+            print("E: No packages found", file=sys.stderr)
+            sys.exit(100)
+        if script.startswith("apt-cache search --names-only"):
+            import re
+            pat = script.split(" -- ", 1)[1]
+            for n in ("vlc", "vlc-data", "vlc-plugin-base", "libvlc-dev", "mpv", "yt-dlp"):
+                if re.search(pat, n):
+                    print(f"{n} - stand-in description")
             sys.exit(0)
         if script.startswith("apt-cache search"):
             print("libvlc-dev - development files for libvlc\nvlc - multimedia player and streamer\n"

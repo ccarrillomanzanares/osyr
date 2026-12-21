@@ -1,0 +1,33 @@
+{
+  "release": "Debian 13 (trixie), main, amd64; checked against the archive's package list on 21 Dec 2026",
+  "aliases": {
+    "telegram": "telegram-desktop",
+    "firefox": "firefox-esr",
+    "chrome": "chromium",
+    "google-chrome": "chromium",
+    "chromium-browser": "chromium",
+    "python": "python3",
+    "pip": "python3-pip",
+    "pip3": "python3-pip",
+    "node": "nodejs",
+    "go": "golang-go",
+    "java": "default-jre",
+    "jdk": "default-jdk",
+    "nvim": "neovim",
+    "obs": "obs-studio",
+    "youtube-dl": "yt-dlp",
+    "ytdlp": "yt-dlp",
+    "7z": "7zip",
+    "postgres": "postgresql",
+    "pdftk": "pdftk-java",
+    "pygame": "python3-pygame",
+    "numpy": "python3-numpy",
+    "pandas": "python3-pandas",
+    "matplotlib": "python3-matplotlib",
+    "scipy": "python3-scipy",
+    "requests": "python3-requests"
+  },
+  "notes": {
+    "telegram": "Debian 13 does not carry it (only the testing release and the backports do). Telegram's web version works in OSYR's browser: web.telegram.org"
+  }
+}

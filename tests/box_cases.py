@@ -15,6 +15,8 @@ import sys
 import tempfile
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
+import re
+PKGNAME = re.compile(r"[a-z0-9][a-z0-9+.-]{1,80}")
 LAYOUT = "3"   # osyr/box.py LAYOUT: what a box made now is labelled with
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -577,6 +579,45 @@ def main():
              if "match(" in line and "fullmatch(" not in line and "$\"" in line]
     check("whole-word-tests", not loose and "PACKAGE.match(" not in open(os.path.join(LIB, "osyr", "box.py")).read(), loose)
 
+    # A well-known name that is not Debian's package name (box_names.json), checked against the box's own list
+    r = osyr("box", "install", "firefox")
+    check("alias-installs-debian-name", r.get("ok") and r["data"].get("installed") == ["firefox-esr"]
+          and r["data"].get("chosen") == {"firefox": "firefox-esr"}, r)
+    last = next((c for c in reversed(calls()) if c[0] == "exec" and "install" in c), [])
+    check("alias-install-argument-list", last[-5:] == ["apt-get", "install", "-y", "-q", "firefox-esr"] and "sh" not in last, last)
+    r = osyr("box", "list")
+    check("alias-recorded-as-package", "firefox-esr" in r["data"]["programs"] and "firefox" not in r["data"]["programs"], r)
+    r = osyr("box", "install", "yt-dlp", "ytdlp")   # the exact name and its alias together: once
+    check("alias-and-exact-together", r.get("ok") and r["data"]["installed"] == ["yt-dlp"], r)
+    r = osyr("box", "install", "telegram")   # in the table, but its package is not in this Debian
+    check("alias-package-missing", r.get("code") == "BOX_NO_SUCH_PROGRAM" and "telegram-desktop" in r.get("hint", "")
+          and "web.telegram.org" in r.get("hint", "") and r["data"].get("debian_name") == "telegram-desktop", r)
+    last = next((c for c in reversed(calls()) if c[0] == "exec" and "install" in c), [])
+    check("alias-missing-installs-nothing", "telegram-desktop" not in last and "telegram" not in last, last)
+    r = osyr("box", "install", "vlc-foo")   # nothing by that name: near names (programs first) from the box's list
+    check("no-match-suggests", r.get("code") == "BOX_NO_SUCH_PROGRAM"
+          and r["data"].get("similar") == ["vlc", "vlc-plugin-base", "vlc-data", "libvlc-dev"]
+          and "Names that are close: vlc, vlc-plugin-base, vlc-data, libvlc-dev." in r.get("hint", "")
+          and "box search vlc-foo" in r.get("hint", ""), r)
+    r = osyr("box", "install", "zzzqqq")
+    check("no-match-no-suggestions", r.get("code") == "BOX_NO_SUCH_PROGRAM" and not r["data"].get("similar")
+          and "close" not in r.get("hint", "") and "box search zzzqqq" in r.get("hint", ""), r)
+    # Hostile names are data: refused before any command is run
+    n = len(calls())
+    for bad in ("firefox;reboot", "$(reboot)", "-o=APT::x", "telegram\n", "Telegram", "a" * 90):
+        r = osyr("box", "install", bad)
+        check(f"alias-hostile-{bad[:12]!r}", r.get("code") in ("BOX_BAD_NAME", "USAGE"), r)
+    check("alias-hostile-no-call", len(calls()) == n, calls()[n:])
+    # A pattern character in a name is escaped for the search, which takes a pattern
+    r = osyr("box", "install", "c++x..")
+    last = next((c for c in reversed(calls()) if c[0] == "exec" and "--names-only" in c), [])
+    check("similar-escapes-pattern", r.get("code") == "BOX_NO_SUCH_PROGRAM" and last[-1] == r"c\+\+x\.\." and "sh" not in last, (r, last))
+    # The table itself: every name and package is a package name; no name is its own package; notes only for names in it
+    names = json.load(open(os.path.join(LIB, "osyr", "box_names.json")))
+    ok = all(PKGNAME.fullmatch(k) and PKGNAME.fullmatch(v) and k != v for k, v in names["aliases"].items()) \
+        and set(names["notes"]) <= set(names["aliases"])
+    check("alias-table-valid", ok and len(names["aliases"]) >= 20 and names["aliases"]["telegram"] == "telegram-desktop", names)
+
     # --- Making an older box again, cut at every step -------------------------------------------
     # Whatever stops it and wherever, the next command finds the box under its name, with every
     # program, made again, and nothing is left over. Each step is cut in every way (being asked
@@ -757,7 +798,7 @@ def main():
     r = osyr("box", "remove", "ffmpeg")
     check("remove-not-installed", r.get("code") == "BOX_NOT_INSTALLED", r)
     r = osyr("box", "remove", "vlc")
-    check("remove", r.get("ok") and osyr("box", "list")["data"] == {"programs": ["hello"], "applications": []}, r)
+    check("remove", r.get("ok") and osyr("box", "list")["data"] == {"programs": ["firefox-esr", "hello", "yt-dlp"], "applications": []}, r)
     r = osyr("box", "update")
     check("update", r.get("ok") and r["data"]["upgraded"] == 3, r)
     r = osyr("box", "reset")
