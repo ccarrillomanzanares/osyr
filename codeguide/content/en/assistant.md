@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: 9bb15879
+commit: d98ffcaf
 ---
 
 ## Why this piece exists {#why}
@@ -256,7 +256,7 @@ the picture only after a question, every time. The assistant looks at most once 
 Lines that start with `/` are for you only; the model cannot run them. They include `/clear` (a new conversation),
 `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`,
 `/look` and `/pair`. The risky ones (`/install` erases a disk, `/update` applies a version, see [[updates]]) are slash
-commands so that a person, not a model, starts them, and the system prompt tells the model to say so.
+commands so that a person, not a model, starts them, and the system prompt tells the model to say so. A slash command typed where a yes or no is asked (the question for a command) is treated as a no and then done as the chat command it is (`slash_answer`); before 21 December 2026 it was taken as the answer and the model was told to follow it as an instruction.
 
 ## Adding a remote provider: /pair {#pair}
 

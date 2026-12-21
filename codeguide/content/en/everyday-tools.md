@@ -60,7 +60,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: e0d5bbb1
+commit: d98ffcaf
 ---
 
 ## Why this piece exists {#why}
@@ -186,7 +186,7 @@ The vault asks the page's web extension for the form, then opens its own window
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) showing the site and user names, each with a random letter. Only the
 person pressing a letter fills; the password goes straight to the extension, and only on a page whose origin is
 exactly the entry's and only in the main frame. `onscreen.py` then makes screenshot tools refuse while a filled page
-may still show the password.
+may still show the password. The vault fills only the Falken browser's pages for now: every fill (the person's Super+P, `osyr passwords fill` and the assistant's autofill) first goes through `not_the_other_browser` in `daemon.py`, which refuses with `OTHER_BROWSER` ("type it there") when the browser the person looked at last may be Firefox, so a password can never be filled into a page they are not looking at ([[falken-apps#firefox]]).
 
 **After a fill**, a page could write the password back in a form the browser cannot hide, so a remote model gets
 what the browser answers only after the person's yes ([[when-you-ask#wrong]]). `sendask.py` asks it in the vault's

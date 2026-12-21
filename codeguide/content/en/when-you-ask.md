@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
 pieces: [assistant, model-server, guards, osyr-cli]
-commit: 9bb15879
+commit: d98ffcaf
 ---
 
 This journey follows one request: you type **"make the screen darker, 30 percent"** in the assistant's window. The
@@ -62,7 +62,7 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
    - an option that means "the person agreed" (`--confirm`, `--elevated`) written by the model is refused
      (`rules.gives_consent`); only the chat adds them, after your yes;
    - commands that are yours alone (`people`, `sync`, `passwords show`, `backup key`, `clipboard`) answer
-     `USER_ONLY` and tell the model to tell you which command to type in a terminal;
+     `USER_ONLY` and tell the model to tell you which command to type in a terminal (`osyr browser engine`, with any word after it, is one of them: only you decide whether the assistant may use the other browser, [[falken-apps#firefox]]);
    - a command the parser does not know is sent back with its help (`osyr_cli.validate`, `osyr_cli.help_for`),
      without bothering you. See [[osyr-cli]].
 
@@ -75,7 +75,8 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
 10. Your answer is one of three. **y** runs it once. **a** (always) saves a rule in the person's own file
     (`shell.add`); the rule is made by `always_key`, which for `ui` and `audio` leaves out the level, so "always" for
     brightness 30 also covers brightness 60. Anything else is **no**; the words you typed are handed to the model as
-    "what to do instead". Some commands are never allowed an "always" (`NO_ALWAYS`: updates, installing programs,
+    "what to do instead". If you type a chat command such as `/talk off` instead, it is a no and the command is done as
+    the chat command it is (`slash_answer` in `osyr-chat`); the model is told only that you declined. Some commands are never allowed an "always" (`NO_ALWAYS`: updates, installing programs,
     printing, `screen record`...), and `sys sudo` and turning the lock off are asked every time. The full list of
     these rules is in [[guards]].
 11. If the model had used the `shell` tool instead (for example `df -h`), `run_shell` would call
