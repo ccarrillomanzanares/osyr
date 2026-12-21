@@ -1,0 +1,34 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "browser engine firefox on"
+   }
+  },
+  {
+   "say": {
+    "en": "You said no, so Firefox stays off for me: I will keep working in OSYR's own browser. You can turn it on yourself with osyr browser engine firefox on in a terminal.",
+    "es": "Has dicho que no, así que Firefox sigue desactivado para mí: seguiré trabajando en el navegador propio de OSYR. Puedes activarlo tú con osyr browser engine firefox on en una terminal.",
+    "fr": "Vous avez dit non, donc Firefox reste désactivé pour moi : je continue dans le navigateur d'OSYR. Vous pouvez l'activer vous-même avec osyr browser engine firefox on dans un terminal.",
+    "ca": "Has dit que no, així que Firefox continua desactivat per a mi: continuaré al navegador propi d'OSYR. Pots activar-lo tu amb osyr browser engine firefox on en un terminal.",
+    "de": "Du hast nein gesagt, also bleibt Firefox für mich aus: ich arbeite im eigenen Browser von OSYR weiter. Du kannst es selbst mit osyr browser engine firefox on in einem Terminal einschalten.",
+    "it": "Hai detto di no, quindi Firefox resta disattivato per me: continuo nel browser di OSYR. Puoi attivarlo tu con osyr browser engine firefox on in un terminale.",
+    "pt": "Você disse não, então o Firefox continua desativado para mim: continuo no navegador próprio do OSYR. Você pode ativá-lo com osyr browser engine firefox on em um terminal."
+   }
+  }
+ ],
+ [
+  {
+   "say": {
+    "en": "I understand, but you said no a moment ago, so I will not ask again: Firefox stays off. If you change your mind, run osyr browser engine firefox on in a terminal.",
+    "es": "Lo entiendo, pero antes dijiste que no, así que no vuelvo a preguntar: Firefox sigue desactivado. Si cambias de idea, ejecuta osyr browser engine firefox on en una terminal.",
+    "fr": "Je comprends, mais vous avez dit non tout à l'heure, donc je ne redemande pas : Firefox reste désactivé. Si vous changez d'avis, lancez osyr browser engine firefox on dans un terminal.",
+    "ca": "Ho entenc, però abans has dit que no, així que no ho torno a preguntar: Firefox continua desactivat. Si canvies d'idea, executa osyr browser engine firefox on en un terminal.",
+    "de": "Ich verstehe, aber du hast vorhin nein gesagt, also frage ich nicht noch einmal: Firefox bleibt aus. Wenn du es dir anders überlegst, führe osyr browser engine firefox on in einem Terminal aus.",
+    "it": "Capisco, ma prima hai detto di no, quindi non lo chiedo di nuovo: Firefox resta disattivato. Se cambi idea, esegui osyr browser engine firefox on in un terminale.",
+    "pt": "Entendo, mas você disse não há pouco, então não pergunto de novo: o Firefox continua desativado. Se mudar de ideia, execute osyr browser engine firefox on em um terminal."
+   }
+  }
+ ]
+]

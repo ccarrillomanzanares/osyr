@@ -422,6 +422,8 @@ TOOLS = [
             "| box remove <program> | box list | box run <command> | box update | box reset\n"
             "- app list | app run <id> [file] | app stop <id> | app type <id> | "
             "app key <id> <keys...> (e.g. ctrl+s)\n"
+            "- browser engine firefox on: when the user asks you to use Firefox (OSYR asks them yes or no; after a no, do not ask "
+            "again) | browser engine firefox off\n"
             "- doc <english words>: OSYR's help | doc changes [vX.Y.Z] | version: which OSYR this is\n"
             "- a11y status | a11y read [--selection]: read aloud the window the user looks at (you never get its text) | a11y stop "
             "| a11y zoom in|out|reset | a11y contrast on|off | a11y font bigger|smaller|reset\n"

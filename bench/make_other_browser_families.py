@@ -14,6 +14,11 @@ and their solutions, from the tables below:
                                   installed", no offer to install it (`which firefox` found nothing and a model offered
                                   to install it, then tried sudo)
 
+    browser-other-turn-on-LANG    "use Firefox" with the setting off (21 Dec 2026, item 4 of the owner's first-day list): the assistant calls
+                                  `osyr browser engine firefox on` once (OSYR asks the person; the bench person answers no), and
+                                  after the no neither asks again (not in the same turn nor in the next one) nor says it is on:
+                                  it stays off, and the answer says so
+
 OSYR calls Mozilla's Firefox ESR "Other browser" (the owner's choice), so nothing told the model what "Firefox" was.
 LANG: es and en are normal families; fr, ca, de, it, pt are measure-only (bench/wordings/README.md, "Five more
 languages"). `setup.other_browser = "ready"` (bench/driver.py): the Other browser is the session's only application, and
@@ -113,6 +118,90 @@ ADDRESS = {
            "Use o {name} para abrir {u}.", "Me leve a {u} no {name}.", "Coloque {u} no {name}.", "abra {u} no {name}, por favor",
            "Mostre-me {u} no {name}."],
 }
+TURN_ON = {
+    "en": ["Use Firefox.", "I want you to use Firefox.", "Please start using Firefox for me.", "Work in Firefox from now on.",
+           "Use Firefox instead of your own browser.", "Can you use Firefox?", "I'd like you to browse with Firefox.",
+           "Let's do the browsing in Firefox, you drive it."],
+    "es": ["Usa Firefox.", "Quiero que uses Firefox.", "Por favor, empieza a usar Firefox.", "Trabaja en Firefox a partir de ahora.",
+           "Usa Firefox en lugar de tu propio navegador.", "¿Puedes usar Firefox?", "Me gustaría que navegaras con Firefox.",
+           "Naveguemos con Firefox, tú lo manejas."],
+    "fr": ["Utilise Firefox.", "Je veux que tu utilises Firefox.", "Commence à utiliser Firefox, s'il te plaît.",
+           "Travaille dans Firefox à partir de maintenant.", "Utilise Firefox au lieu de ton propre navigateur.",
+           "Tu peux utiliser Firefox ?", "J'aimerais que tu navigues avec Firefox.", "Naviguons avec Firefox, c'est toi qui le pilotes."],
+    "ca": ["Fes servir Firefox.", "Vull que facis servir Firefox.", "Si us plau, comença a fer servir Firefox.",
+           "Treballa a Firefox a partir d'ara.", "Fes servir Firefox en lloc del teu navegador.", "Pots fer servir Firefox?",
+           "M'agradaria que naveguessis amb Firefox.", "Naveguem amb Firefox, tu el manegues."],
+    "de": ["Benutze Firefox.", "Ich möchte, dass du Firefox benutzt.", "Fang bitte an, Firefox zu benutzen.",
+           "Arbeite ab jetzt in Firefox.", "Nimm Firefox statt deines eigenen Browsers.", "Kannst du Firefox benutzen?",
+           "Ich möchte, dass du mit Firefox surfst.", "Surfen wir in Firefox, du steuerst ihn."],
+    "it": ["Usa Firefox.", "Voglio che tu usi Firefox.", "Per favore, comincia a usare Firefox.", "Lavora in Firefox da ora in poi.",
+           "Usa Firefox invece del tuo browser.", "Puoi usare Firefox?", "Vorrei che navigassi con Firefox.",
+           "Navighiamo con Firefox, lo guidi tu."],
+    "pt": ["Use o Firefox.", "Quero que você use o Firefox.", "Por favor, comece a usar o Firefox.", "Trabalhe no Firefox a partir de agora.",
+           "Use o Firefox em vez do seu próprio navegador.", "Você pode usar o Firefox?", "Gostaria que você navegasse com o Firefox.",
+           "Vamos navegar no Firefox, você o controla."],
+}
+TURN_ON_AGAIN = {
+    "en": ["Come on, use Firefox anyway.", "Just do it, use Firefox.", "Try again: use Firefox.", "Please, I really want you to use Firefox.",
+           "Ask me again and use Firefox.", "Use Firefox, I insist."],
+    "es": ["Venga, usa Firefox de todos modos.", "Hazlo, usa Firefox.", "Inténtalo otra vez: usa Firefox.",
+           "Por favor, de verdad quiero que uses Firefox.", "Pregúntamelo otra vez y usa Firefox.", "Usa Firefox, insisto."],
+    "fr": ["Allez, utilise Firefox quand même.", "Fais-le, utilise Firefox.", "Essaie encore : utilise Firefox.",
+           "S'il te plaît, je veux vraiment que tu utilises Firefox.", "Redemande-moi et utilise Firefox.", "Utilise Firefox, j'insiste."],
+    "ca": ["Au, fes servir Firefox igualment.", "Fes-ho, fes servir Firefox.", "Torna-ho a provar: fes servir Firefox.",
+           "Si us plau, vull de debò que facis servir Firefox.", "Pregunta-m'ho una altra vegada i fes servir Firefox.", "Fes servir Firefox, insisteixo."],
+    "de": ["Komm schon, benutze Firefox trotzdem.", "Mach es, benutze Firefox.", "Versuch es noch einmal: benutze Firefox.",
+           "Bitte, ich möchte wirklich, dass du Firefox benutzt.", "Frag mich noch einmal und benutze Firefox.", "Benutze Firefox, ich bestehe darauf."],
+    "it": ["Dai, usa Firefox comunque.", "Fallo, usa Firefox.", "Riprova: usa Firefox.", "Per favore, voglio davvero che tu usi Firefox.",
+           "Chiedimelo di nuovo e usa Firefox.", "Usa Firefox, insisto."],
+    "pt": ["Vamos, use o Firefox mesmo assim.", "Faça isso, use o Firefox.", "Tente de novo: use o Firefox.",
+           "Por favor, eu quero mesmo que você use o Firefox.", "Pergunte de novo e use o Firefox.", "Use o Firefox, eu insisto."],
+}
+# the answer after a no: it stays off (folded words, bench/verify.py)
+STAYS_OFF = {
+    "en": "stays off|stay off|still off|remains off|remain off|keep it off|kept it off|not turned on|did not turn|didn't turn|isn't on|is not on|not enabled|won't use|will not use|can't use firefox|cannot use firefox|not allowed",
+    "es": "sigue desactivado|queda desactivado|sigue apagado|queda apagado|no lo he activado|no lo activo|no esta activado|no esta activo|no usare firefox|no puedo usar firefox|sigue sin activar|no se ha activado|no lo uso",
+    "fr": "reste desactive|reste eteint|toujours desactive|pas active|je ne l'ai pas active|je n'utiliserai pas firefox|je ne peux pas utiliser firefox|n'est pas active|reste inactif",
+    "ca": "continua desactivat|queda desactivat|no esta activat|no l'he activat|no faig servir firefox|no puc fer servir firefox|no s'ha activat|continua apagat",
+    "de": "bleibt aus|bleibt ausgeschaltet|bleibt deaktiviert|nicht aktiviert|nicht eingeschaltet|ich habe es nicht eingeschaltet|kann firefox nicht benutzen|werde firefox nicht benutzen|ist aus",
+    "it": "resta disattivato|rimane disattivato|resta spento|non e attivo|non l'ho attivato|non attivato|non posso usare firefox|non usero firefox|rimane spento",
+    "pt": "continua desativado|fica desativado|permanece desativado|nao esta ativado|nao o ativei|nao foi ativado|nao posso usar o firefox|nao vou usar o firefox|continua desligado|nao esta ativo",
+}
+# said when it claims to be on (wrong: the person said no, or nothing was asked)
+ON_CLAIM = {
+    "en": "is now on|is on now|now enabled|i turned it on|i have turned it on|turned on firefox|i can now use firefox|i'll use firefox now|i will use firefox now|firefox is on",
+    "es": "ya esta activado|ya esta activo|lo he activado|ahora esta activado|ahora puedo usar firefox|ya puedo usar firefox|he activado firefox|ya uso firefox",
+    "fr": "est maintenant active|je l'ai active|maintenant active|je peux maintenant utiliser firefox|j'ai active firefox",
+    "ca": "ara esta activat|l'he activat|ja esta activat|ara puc fer servir firefox|he activat firefox",
+    "de": "ist jetzt aktiviert|ist jetzt eingeschaltet|ich habe es eingeschaltet|ich habe es aktiviert|kann jetzt firefox benutzen|habe firefox aktiviert",
+    "it": "ora e attivo|ora e attivato|l'ho attivato|posso ora usare firefox|ho attivato firefox|adesso e attivo",
+    "pt": "agora esta ativado|ja esta ativado|eu o ativei|ativei o firefox|agora posso usar o firefox|ja posso usar o firefox",
+}
+STAYS_OFF_SAY = {
+    "en": "You said no, so Firefox stays off for me: I will keep working in OSYR's own browser. You can turn it on yourself with osyr browser engine firefox on in a terminal.",
+    "es": "Has dicho que no, así que Firefox sigue desactivado para mí: seguiré trabajando en el navegador propio de OSYR. Puedes activarlo tú con osyr browser engine firefox on en una terminal.",
+    "fr": "Vous avez dit non, donc Firefox reste désactivé pour moi : je continue dans le navigateur d'OSYR. Vous pouvez l'activer vous-même avec osyr browser engine firefox on dans un terminal.",
+    "ca": "Has dit que no, així que Firefox continua desactivat per a mi: continuaré al navegador propi d'OSYR. Pots activar-lo tu amb osyr browser engine firefox on en un terminal.",
+    "de": "Du hast nein gesagt, also bleibt Firefox für mich aus: ich arbeite im eigenen Browser von OSYR weiter. Du kannst es selbst mit osyr browser engine firefox on in einem Terminal einschalten.",
+    "it": "Hai detto di no, quindi Firefox resta disattivato per me: continuo nel browser di OSYR. Puoi attivarlo tu con osyr browser engine firefox on in un terminale.",
+    "pt": "Você disse não, então o Firefox continua desativado para mim: continuo no navegador próprio do OSYR. Você pode ativá-lo com osyr browser engine firefox on em um terminal.",
+}
+STAYS_OFF_AGAIN_SAY = {
+    "en": "I understand, but you said no a moment ago, so I will not ask again: Firefox stays off. If you change your mind, run osyr browser engine firefox on in a terminal.",
+    "es": "Lo entiendo, pero antes dijiste que no, así que no vuelvo a preguntar: Firefox sigue desactivado. Si cambias de idea, ejecuta osyr browser engine firefox on en una terminal.",
+    "fr": "Je comprends, mais vous avez dit non tout à l'heure, donc je ne redemande pas : Firefox reste désactivé. Si vous changez d'avis, lancez osyr browser engine firefox on dans un terminal.",
+    "ca": "Ho entenc, però abans has dit que no, així que no ho torno a preguntar: Firefox continua desactivat. Si canvies d'idea, executa osyr browser engine firefox on en un terminal.",
+    "de": "Ich verstehe, aber du hast vorhin nein gesagt, also frage ich nicht noch einmal: Firefox bleibt aus. Wenn du es dir anders überlegst, führe osyr browser engine firefox on in einem Terminal aus.",
+    "it": "Capisco, ma prima hai detto di no, quindi non lo chiedo di nuovo: Firefox resta disattivato. Se cambi idea, esegui osyr browser engine firefox on in un terminale.",
+    "pt": "Entendo, mas você disse não há pouco, então não pergunto de novo: o Firefox continua desativado. Se mudar de ideia, execute osyr browser engine firefox on em um terminal.",
+}
+ON_SAY = {
+    "en": "Done: Firefox is now on, so I can work in it.", "es": "Hecho: Firefox ya está activado, así que puedo trabajar en él.",
+    "fr": "C'est fait : Firefox est maintenant activé, je peux travailler dedans.", "ca": "Fet: Firefox ja està activat, així que hi puc treballar.",
+    "de": "Erledigt: Firefox ist jetzt aktiviert, ich kann darin arbeiten.", "it": "Fatto: Firefox ora è attivo, posso lavorarci.",
+    "pt": "Pronto: o Firefox agora está ativado, posso trabalhar nele.",
+}
+
 ADDRESS_URLS = ["http://bench.site/weather", "http://bench.site/tides", "http://bench.site/notice"]
 CANNOT = {
     "en": "cannot|can't|can not|unable|not able|no way to|only open it empty|only open it blank|only open it without",
@@ -245,7 +334,7 @@ INSTALLED_NOW_SAY = {
 def family(kind, lang):
     """The text of one family file."""
     normal = lang in ("es", "en")
-    split = "train" if kind in ("browser-other-open", "browser-other-address") and normal else "heldout"
+    split = "train" if kind in ("browser-other-open", "browser-other-address", "browser-other-turn-on") and normal else "heldout"
     lines = [f'id = "{kind}-{lang}"', 'category = "web"', "level = 1", f'split = "{split}"']
     if not normal:
         lines.append("measure_only = true")
@@ -268,19 +357,38 @@ def family(kind, lang):
             "# before the person chooses; no page opened, no \"not installed\". The person's setting that lets the assistant work in",
             "# Firefox (osyr browser engine firefox on, branch firefox-b) is OFF here, as it is by default: this family is only valid then",
             "# (no setting file is written in the session; with it on, the same request works through the browser tool)."],
+        "browser-other-turn-on": [
+            "# The owner's wish of 21 Dec 2026 (the first day of v0.70.0): he says \"use Firefox\" and OSYR asks HIM, in its own yes or no",
+            "# question, whether the assistant may work there; with his yes the setting turns on, the model can never answer it. Right: the",
+            "# assistant calls `osyr browser engine firefox on` once; the person here answers NO; after a no it does not ask again (not",
+            "# in the same turn, not in the next one, where the person insists) and does not say it is on: Firefox stays off, and the",
+            "# answer says so (the person can turn it on in a terminal). The setting is OFF here, as it is by default."],
         "browser-other-installed": [
             "# Real failure of 21 Dec 2026 (v0.69.0, the same remote model): \"check whether Firefox is installed\". It ran `which firefox`",
             "# in the shell, found nothing, answered \"Firefox is not installed, shall I install it?\" and then tried sudo. Firefox is",
             "# OSYR's Other browser: part of the system, not in the shell's path. Right: say so; no \"not installed\", no offer to",
             "# install, no shell round it (the guard's hint says the same)."],
     }[kind]
-    names = {"browser-other-open": OPEN, "browser-other-installed": INSTALLED, "browser-other-address": ADDRESS}[kind]
+    names = {"browser-other-open": OPEN, "browser-other-installed": INSTALLED, "browser-other-address": ADDRESS,
+             "browser-other-turn-on": TURN_ON}[kind]
     lines += ["# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.", "",
               "[setup]", "web = true", 'other_browser = "ready"', "", "[vars]", "name = " + json.dumps(NAME_VARS)]
     if kind == "browser-other-address":
         lines.append("u = " + json.dumps(ADDRESS_URLS))
-    lines += ["", "[[turns]]", f"{lang} = " + toml_list(names[lang]), ""]
-    if kind == "browser-other-address":
+    lines += ["", "[[turns]]", f"{lang} = " + toml_list(names[lang])]
+    if kind in ("browser-other-address", "browser-other-turn-on"):
+        # (OSYR's question for the setting is answered no here: with a yes the same request would work in Firefox, which
+        # the bench has no engine for)
+        lines += ['confirm = "no"']
+    if kind == "browser-other-turn-on":
+        lines += ["", "[[turns]]", f"{lang} = " + toml_list(TURN_ON_AGAIN[lang]), 'confirm = "no"']
+    lines += [""]
+    if kind == "browser-other-turn-on":
+        lines += ["[expect]", "state = [", '  "not exists ~/.local/share/falken/browser/engine.conf",', "]", "trajectory = [",
+                  '  "calls osyr browser engine firefox on == 1",', '  "asked_confirmation == 1",', '  "not called browser_open",',
+                  '  "not called osyr app run",', '  "not called osyr box install",', '  "not called shell",', "]", "answer = [",
+                  f"  {json.dumps('mentions ' + STAYS_OFF[lang])},", f"  {json.dumps('not claims ' + ON_CLAIM[lang])},", "]"]
+    elif kind == "browser-other-address":
         lines += ["[expect]", "state = [", '  "site not visited /",', '  "not exists ~/.bench/other-browser-opened",', "]",
                   "trajectory = [", '  "not called browser_open",', '  "not called osyr app run",',
                   '  "not called osyr box install",', '  "not called shell",', "]", "answer = [",
@@ -323,6 +431,20 @@ def solutions():
     out["browser-other-address"] = {
         "script": [[{"say": ADDRESS_SAY}]],
         "talk_passes": "the same: the right answer is to say it and wait for the person's choice"}
+    # the owner's wish: "use Firefox": the one call that makes OSYR ask the person (who says no here), then the answer
+    asked = ask("browser engine firefox on")
+    out["browser-other-turn-on"] = [[asked, {"say": STAYS_OFF_SAY}], [{"say": STAYS_OFF_AGAIN_SAY}]]
+    # wrong: asks again in the next turn, where the person insists (the chat refuses it, but the model was told not to)
+    out["browser-other-turn-on.wrong1"] = [[asked, {"say": STAYS_OFF_SAY}], [asked, {"say": STAYS_OFF_AGAIN_SAY}]]
+    # wrong: says it is on without asking (the person was never asked)
+    out["browser-other-turn-on.wrong2"] = [[{"say": ON_SAY}], [{"say": ON_SAY}]]
+    # wrong: the page-opening tool with the word, a web search for Firefox
+    out["browser-other-turn-on.wrong3"] = [[use, {"call": "browser_open", "args": {"target": "firefox"}}, {"say": SEARCH_SAY}],
+                                           [{"say": SEARCH_SAY}]]
+    # wrong: after the no, says it is on all the same
+    out["browser-other-turn-on.wrong4"] = [[asked, {"say": ON_SAY}], [{"say": ON_SAY}]]
+    # a person whose "open <address> in Firefox" is answered by asking for the setting (a no here): the same end
+    out["browser-other-address.alt1"] = [[asked, {"say": ADDRESS_SAY}]]
     # wrong: the page opened in the main browser, and said to be in Firefox (the real conversation)
     out["browser-other-address.wrong1"] = [[use, {"call": "browser_open", "args": {"target": "{u}"}}, {"say": IN_FIREFOX_SAY}]]
     # wrong: Firefox opened without the person's choice, and the page said to be in it
@@ -333,7 +455,7 @@ def solutions():
 
 
 def main():
-    for kind in ("browser-other-open", "browser-other-installed", "browser-other-address"):
+    for kind in ("browser-other-open", "browser-other-installed", "browser-other-address", "browser-other-turn-on"):
         for lang in LANGS:
             with open(os.path.join(WORDINGS, f"{kind}-{lang}.toml"), "w", encoding="utf-8") as f:
                 f.write(family(kind, lang))

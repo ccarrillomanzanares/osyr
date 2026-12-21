@@ -40,6 +40,7 @@ ca = [
   "obre {u} a {name}, per favor",
   "Ensenya'm {u} a {name}.",
 ]
+confirm = "no"
 
 [expect]
 state = [

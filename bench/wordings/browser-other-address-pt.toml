@@ -40,6 +40,7 @@ pt = [
   "abra {u} no {name}, por favor",
   "Mostre-me {u} no {name}.",
 ]
+confirm = "no"
 
 [expect]
 state = [
