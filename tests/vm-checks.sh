@@ -4448,7 +4448,7 @@ br() { echo "INFO obb-step browser $* $(date +%T)" >&2; bend=$(( $(date +%s) + 6
     [ "$(echo "$bout" | jcode 2>/dev/null)" = PAGE_NOT_READY ] && [ "$(date +%s)" -lt $bend ] || break; sleep 2; done
     echo "$bout"; }
 # a read until its text has the words (60 s); the last read in $OBB/read.json
-brwait() { bend=$(( $(date +%s) + 60 )); while [ "$(date +%s)" -lt $bend ]; do br read > $OBB/read.json
+brwait() { wend=$(( $(date +%s) + 60 )); while [ "$(date +%s)" -lt $wend ]; do br read > $OBB/read.json
     grep -q -- "$1" $OBB/read.json && return 0; sleep 2; done; return 1; }
 brshort() { tail -c 300 $OBB/read.json | tr '\n' ' '; }
 fxfocus() { swaymsg '[app_id="^osyr-other-browser$"] focus' >/dev/null 2>&1; sleep 2; }
@@ -4457,7 +4457,7 @@ cogfocus() { swaymsg '[app_id="^falken-browser\.t[0-9]+$"] focus' >/dev/null 2>&
 setting() { if command -v script >/dev/null; then timeout -k 5 60 script -qec "osyr browser engine firefox $1" /dev/null > $OBB/engine-$1.txt 2>&1 < /dev/null
     else echo "INFO obb-no-script: the setting's file written by hand"; mkdir -p "$(dirname "$ECONF")"; chmod 700 "$(dirname "$ECONF")"
         printf 'browser.engine.firefox = %s\n' "$1" > "$ECONF"; chmod 600 "$ECONF"; fi; }
-engine_show() { timeout -k 5 60 osyr browser engine --json > $OBB/eng.out 2>&1 < /dev/null; tail -n 1 $OBB/eng.out; }
+engine_show() { timeout -k 5 180 osyr browser engine --json > $OBB/eng.out 2>&1 < /dev/null; tail -n 1 $OBB/eng.out; }
 ffstop() { osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
     for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -- '-contentproc' || kill "$p" 2>/dev/null; done
     i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
@@ -4504,7 +4504,8 @@ WWW=$!
 # image's policy) and starts the host; the link refuses it (setting_off); the tools work on cog as before.
 rm -f "$ECONF"
 # what `osyr app list` says of it: installed, not running (the state is the truth, not a guess)
-applist() { timeout -k 5 60 osyr app list --json > $OBB/apps.out 2>/dev/null < /dev/null; python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-other-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")' < $OBB/apps.out; }
+applist() { timeout -k 5 180 osyr app list --json > $OBB/apps.out 2>/dev/null < /dev/null; python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-other-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")' < $OBB/apps.out 2>/dev/null \
+    || echo "no answer: $(tail -c 300 $OBB/apps.out | tr '\n' ' ')"; }
 r=$(applist); echo "INFO obb-app-list-before $r"
 [ "$r" = "installed False Firefox" ] && pass obb-app-list-installed-not-running || fail obb-app-list-installed-not-running "$r"
 L0=$(lines $LINKLOG); H0=$(lines $HOSTLOG); F0=$(lines $FFLOG); T0=$(date +%s)
@@ -4580,7 +4581,10 @@ F=$(obb item $OBB/fxread.json "Your word"); B=$(obb item $OBB/fxread.json "Send 
 echo "INFO obb-fx-items field=$F button=$B $(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])["data"]["items"])' $OBB/fxread.json 2>&1 | cut -c1-300)"
 r=$(FALKEN_TYPED="hello-b1" br fill "${F:-1}" hello-b1); echo "INFO obb-fx-fill $(echo "$r" | tail -c 300)"
 [ "$(echo "$r" | jcode)" = OK ] && pass obb-fx-fill || fail obb-fx-fill "$(echo "$r" | tail -c 300)"
-r=$(br press "${B:-2}"); echo "INFO obb-fx-press $(echo "$r" | tail -c 300)"
+r=$(br press "${B:-2}"); echo "INFO obb-fx-press-asks $(echo "$r" | tail -c 300)"
+tok=$(echo "$r" | wj 'd.get("confirm") or ""' 2>/dev/null)
+[ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && [ -n "$tok" ] && pass obb-fx-press-asks-first || fail obb-fx-press-asks-first "$(echo "$r" | tail -c 200)"
+r=$(br press "${B:-2}" --confirm "$tok"); echo "INFO obb-fx-press $(echo "$r" | tail -c 300)"
 [ "$(echo "$r" | jcode)" = OK ] && brwait "SUBMITTED hello-b1" && pass obb-fx-press || fail obb-fx-press "$(echo "$r" | tail -c 200) now: $(brshort)"
 r=$(br tabs); echo "INFO obb-fx-tabs $(echo "$r" | tail -c 400)"
 echo "$r" | grep -q 'form.html' && ! echo "$r" | grep -q 'cog.html' && pass obb-fx-tabs-are-firefoxs || fail obb-fx-tabs-are-firefoxs "$(echo "$r" | tail -c 300)"

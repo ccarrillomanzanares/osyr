@@ -2202,14 +2202,23 @@ def engine_set(on):
 def engine_other_state():
     """('not installed'|'installed'|'installed and running'|'unknown')."""
     try:
-        from osyr import other_browser as ob
+        try:
+            from osyr import other_browser as ob
+        except ImportError:
+            # (the application can run where OSYR's own modules are not on the path: /usr/lib/osyr, beside falken)
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))), "osyr"))
+            from osyr import other_browser as ob
         version, program = ob.installed()
         if ob.running(program, ob.profile_dir()):
             return "installed and running", version
         return "installed", version
     except Exception as e:  # noqa: BLE001 (a status line: Refused for "not installed", anything else is "unknown")
-        return ("not installed", None) if type(e).__name__ == "Refused" and getattr(e, "code", "") == "NOT_INSTALLED" \
-            else ("unknown", None)
+        if type(e).__name__ == "Refused" and getattr(e, "code", "") == "NOT_INSTALLED":
+            return "not installed", None
+        # (why, in the program's log: the status line itself stays "unknown")
+        print(f"browser engine: the other browser's state is unknown: {type(e).__name__}: {e}"[:300], file=sys.stderr)
+        return "unknown", None
 
 
 @app.capability(
