@@ -446,7 +446,7 @@ class Host:
                 self.stop.wait(wait)
                 wait = min(wait * 2, RETRY_MAX)
                 continue
-            wait = RETRY_FIRST
+            since = time.monotonic()
             hello = {"hello": "firefox", "proto": PROTO, "ext": EXT_ID, "version": self.version}
             with self.lock:
                 known = list(self.docs.values())
@@ -466,6 +466,9 @@ class Host:
                 conn.close()
             except OSError:
                 pass
+            # A link that closes at once (it refuses this host: the person's setting is off, VM 21 Dec 2026) is tried
+            # again more and more slowly, as a missing one; one that kept the host a while, soon
+            wait = RETRY_FIRST if time.monotonic() - since > 5 else min(wait * 2, RETRY_MAX)
             self.stop.wait(wait)
 
     def read_link(self, conn):
