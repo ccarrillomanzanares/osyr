@@ -38,6 +38,38 @@ OTHER_LINES = (" | screen layout show|forget: the arrangement of the screens OSY
 # where it appears (the tools in every form, the help of `osyr browser`). Nothing else of the description may differ.
 OTHER_SENTENCES = (". This works in OSYR's own browser; in Firefox (the Other browser, another program) only if the user "
                    "allowed it and looked at it last. Firefox is opened with the osyr tool: app run Other browser",)
+# The one parameter added to the browser's open and tabs (22 Dec 2026, "voice anywhere", docs/VOICE-ANYWHERE.md 7.3 items
+# 3 and 4: `screen`, the quiet mode's way to ask for the screen): taken out of this tree's tools (the tools in the
+# forms that list parameters) and of the help of `osyr browser` before the comparison. Nothing else of them may differ.
+SCREEN_PARAM = {"type": "boolean", "description": "true only when the user asks to see it on the screen"}
+SCREEN_PLACES = 4 + 2   # (the "each" form, first and later: open and tabs) + (the help's two lines)
+
+
+def strip_screen(doc):
+    """Takes the `screen` parameter of the browser's open and tabs out of the parsed run (tools and help); how many
+    places it was taken from."""
+    n = 0
+    for key, value in doc.items():
+        if key.startswith("tools ") and isinstance(value, list):
+            for tool in value:
+                fn = tool.get("function") if isinstance(tool, dict) else None
+                if not isinstance(fn, dict) or "browser" not in str(fn.get("name")):
+                    continue
+                props = (fn.get("parameters") or {}).get("properties")
+                if isinstance(props, dict) and props.get("screen") == SCREEN_PARAM and str(fn["name"]).endswith(
+                        ("open", "tabs")):
+                    del props["screen"]
+                    n += 1
+        elif key == "help browser":
+            out = value["out"]
+            for line in ("browser open [<address or words>] [--new-tab] [--screen]:",
+                         "browser tabs [--switch <tab>] [--close <tab>] [--screen]:"):
+                if line in out:
+                    value["out"] = out = out.replace(line, line.replace(" [--screen]", ""))
+                    n += 1
+    return n
+
+
 PATHS = ["board/osyr/rootfs-overlay/usr", "tests/doubles", "package/falken-browser-ext"]
 
 # The run, made inside one tree (argv: the tree, a fresh home); prints one JSON document
@@ -192,6 +224,11 @@ def main():
                 return 1
             after = after.replace(sentence, "")
         a, b = json.loads(before), json.loads(after)
+        removed = strip_screen(b)
+        if removed != SCREEN_PLACES:
+            print(f"FAIL the deliberate `screen` parameter of browser open and tabs: {removed} places found, "
+                  f"{SCREEN_PLACES} expected")
+            return 1
         bad = [k for k in a if a[k] != b.get(k) and k not in DELIBERATE] + [k for k in b if k not in a]
         for k in sorted(DELIBERATE):
             print(f"(deliberate, the help's text: {k} {'differs' if a.get(k) != b.get(k) else 'is the same'})")

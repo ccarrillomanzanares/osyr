@@ -684,6 +684,25 @@ def fx_create(url):
     return a["tab"], front if isinstance(front, bool) else None
 
 
+# The quiet mode (docs/VOICE-ANYWHERE.md 7): the chat sets FALKEN_STAY=1 in the environment of an application call when
+# the person is not at the chat (it is not an argument: the model cannot set it). With it, and without the call's
+# `screen`, nothing here moves the person to workspace 2 or takes the focus; without the flag, as always.
+SCREEN = {"type": "boolean", "description": "true only when the user asks to see it on the screen"}
+STAY_HINT = "It is open on workspace 2 (Super+2 shows it); the user stayed where they were."
+FX_STAY_HINT = ("It is open in Firefox. Whether Firefox moved the user's screen to it cannot be known from here: do "
+                "not tell the user they stayed where they were.")
+
+
+def quiet(screen=False):
+    """True when the person is not to be moved: FALKEN_STAY=1 and the call did not ask for the screen."""
+    return os.environ.get("FALKEN_STAY") == "1" and not screen
+
+
+def with_hint(out, text):
+    """The result with this hint after the one it has."""
+    return ok(out.data, say=out.say, hint=" ".join(h for h in (out.hint, text) if h))
+
+
 FX_READ_NOT_NEW = ("This is the tab on show in Firefox, not the new tab the last open made (it stays behind): "
                    "browser.tabs switches to it.")
 FX_BEHIND = ("The new tab opened in Firefox but stays behind the tab on show: the next browser actions work on the "
@@ -722,7 +741,7 @@ def fx_hello(p):
     return None
 
 
-def fx_tabs(fx, action, n):
+def fx_tabs(fx, action, n, stay=False):
     """browser.tabs on the other browser: the same answers as cog's, numbered over Firefox's tabs of normal windows
     (window, then place), its own list only (tab numbers never mix the two browsers). A title and an address are the
     page's words: cut and spaced as cog's are (shown), and masked by the link."""
@@ -748,7 +767,7 @@ def fx_tabs(fx, action, n):
     now = next((t for t in listed if t["current"]), None)
     say = {"switch": f"Now on tab {n}: {now['title'] if now else ''}.", "close": f"Tab {n} closed."}.get(
         action, f"{len(listed)} tab{'s' if len(listed) != 1 else ''} open.")
-    return ok({"tabs": listed}, say=say)
+    return ok({"tabs": listed}, say=say, hint=FX_STAY_HINT if stay and action == "switch" else None)
 
 
 NUMBERED = ("item", "fill", "press")   # requests that name an element by the number a read gave it
@@ -1038,16 +1057,16 @@ def current_tab():
     return st["current"]
 
 
-def start_tab(url):
+def start_tab(url, switch=True):
     if not os.environ.get("WAYLAND_DISPLAY"):
         raise BrowserError("NO_SCREEN", "Run it from the graphical session.")
     if not shutil.which(cog()):
         raise BrowserError("NOT_INSTALLED", "This system has no browser engine (cog).")
     with tabs_lock():
-        return start_tab_locked(url)
+        return start_tab_locked(url, switch)
 
 
-def start_tab_locked(url):
+def start_tab_locked(url, switch=True):
     st = live_tabs()
     tab = f"t{int(st.get('next') or 1)}"
     bar_file(tab)   # (a file of an engine that ended without taking it away: never this tab's address)
@@ -1087,7 +1106,7 @@ def start_tab_locked(url):
     placed = not sway_ready()
     while not engine_gone(tab):
         if not placed:
-            placed = place_new_tab(tab, proc.pid)
+            placed = place_new_tab(tab, proc.pid, switch)
         linked = bool(page_keys(tab))
         waited = time.monotonic() - started
         if (linked or waited >= ENGINE_WAIT) and (placed or waited >= WINDOW_WAIT):
@@ -1394,9 +1413,10 @@ def window_of(tree, tab, pid):
     return None
 
 
-def place_new_tab(tab, pid):
+def place_new_tab(tab, pid, switch=True):
     """A new tab's window, if it is there: moved to workspace 2 (from wherever it opened) and put on show, the person
-    with it (as the browser always did), the tab before it to the scratchpad. Left alone when it is in the
+    with it (as the browser always did; not with switch=False, the quiet mode: they stay where they are), the tab
+    before it to the scratchpad. Left alone when it is in the
     scratchpad already (the person changed tab meanwhile). True once done (or nothing to do)."""
     tree = sway_get("get_tree")
     found = window_of(tree, tab, pid) if isinstance(tree, dict) else None
@@ -1407,7 +1427,7 @@ def place_new_tab(tab, pid):
         return True
     if ws != WORKSPACE:
         sway_run(f"[con_id={int(con)}] move container to workspace number {WORKSPACE}")
-    show_tab(tab, switch=True)
+    show_tab(tab, switch=switch)
     return True
 
 
@@ -1748,10 +1768,11 @@ def preview_open(target=None, new_tab=False):
                 "it answers with what the page says. This works in OSYR's own browser; in Firefox (the Other browser, "
                 "another program) only if the user allowed it and looked at it last. Firefox is opened with the osyr "
                 "tool: app run Other browser",
-    params={"target": TARGET, "new_tab": NEW_TAB})
+    params={"target": TARGET, "new_tab": NEW_TAB, "screen": SCREEN})
 @guarded
-def open_(target=None, new_tab=False):
+def open_(target=None, new_tab=False, screen=False):
     url, _ = aim(target or "")
+    stay = quiet(screen)
     if firefox_on():
         engine, fx, st = in_use()
         if engine == "firefox":
@@ -1767,6 +1788,8 @@ def open_(target=None, new_tab=False):
                 # (this call read the new tab by its id; the next ones go by the tab on show: said, never hidden; and
                 # said once more by the next read, while that tab is still behind)
                 out = ok(out.data, say=out.say, hint=" ".join(h for h in (FX_BEHIND, out.hint) if h))
+            if stay and new_tab:
+                out = with_hint(out, FX_STAY_HINT)
             with tabs_lock():
                 st = load_tabs()
                 if front is False:
@@ -1777,13 +1800,16 @@ def open_(target=None, new_tab=False):
             return out
     else:
         fx, st = None, live_tabs()
-    if new_tab or not st["current"]:
-        tab = start_tab(url)
+    started = new_tab or not st["current"]
+    if started:
+        tab = start_tab(url, switch=not stay)
         settled(tab)
     else:
         tab = st["current"]
         navigate(tab, "go", url)
     r = page_result(read_page(tab))
+    if stay and started:
+        r.hint = ((r.hint + " ") if r.hint else "") + STAY_HINT
     if fx is not None:   # (Firefox is there and the user looked at this browser last: a request for Firefox is not met by this)
         r.hint = ((r.hint + " ") if r.hint else "") + (
             "This opened in OSYR's own browser, the one the user looked at last. If they asked for Firefox: open it with "
@@ -1884,14 +1910,15 @@ for _name, _what in (("back", "go back to the previous page"), ("forward", "go f
     risk="read", name="tabs",
     description="the open tabs (each with its number, title and site); or switch to one, or close one, by its number",
     params={"switch": {"type": "integer", "title": "tab", "description": "the number of the tab to switch to"},
-            "close": {"type": "integer", "title": "tab", "description": "the number of the tab to close"}})
+            "close": {"type": "integer", "title": "tab", "description": "the number of the tab to close"},
+            "screen": SCREEN})
 @guarded
-def tabs(switch=None, close=None):
+def tabs(switch=None, close=None, screen=False):
     action, tab = ("switch", switch) if switch is not None else ("close", close) if close is not None else ("list", None)
     if firefox_on():
         engine, fx, _ = in_use(need_page=False)
         if engine == "firefox":
-            return fx_tabs(fx, action, tab)
+            return fx_tabs(fx, action, tab, stay=quiet(screen))
     with tabs_lock():
         st = live_tabs()
         ids = [t["id"] for t in st["tabs"]]
@@ -1902,7 +1929,7 @@ def tabs(switch=None, close=None):
             if action == "switch":
                 st["current"] = tid
                 save_tabs(st)
-                focus(tid)
+                show_tab(tid, switch=not quiet(screen))
             else:
                 end_engine(next(t["pid"] for t in st["tabs"] if t["id"] == tid))
                 bar_file(tid)
@@ -1928,7 +1955,7 @@ def tabs(switch=None, close=None):
     now = next((t for t in listed if t["current"]), None)
     say = {"switch": f"Now on tab {tab}: {now['title'] if now else ''}.", "close": f"Tab {tab} closed."}.get(
         action, f"{len(listed)} tab{'s' if len(listed) != 1 else ''} open.")
-    return ok({"tabs": listed}, say=say)
+    return ok({"tabs": listed}, say=say, hint=STAY_HINT if action == "switch" and quiet(screen) else None)
 
 
 # --- Bookmarks and history: plain files of the person's, in formats other browsers read -------------------------

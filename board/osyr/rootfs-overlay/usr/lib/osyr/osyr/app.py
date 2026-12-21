@@ -208,6 +208,29 @@ def free_workspace():
     return n if sway("workspace", "number", str(n)) is not None else None
 
 
+def focused_workspace():
+    """The workspace the person is on now: (number, name), or None (no sway, or no focused workspace)."""
+    out = sway("-t", "get_workspaces")
+    try:
+        for w in json.loads(out or ""):
+            if isinstance(w, dict) and w.get("focused"):
+                return w.get("num"), w.get("name")
+    except ValueError:
+        pass
+    return None
+
+
+def back_to(before):
+    """Goes back to the workspace the person was on (or, when it is not known, to the assistant's)."""
+    num, name = before if before else (None, None)
+    if isinstance(num, int) and num > 0:
+        sway("workspace", "number", str(num))
+    elif isinstance(name, str) and name:
+        sway("workspace", name)
+    else:
+        sway("workspace", "number", str(HOME_WORKSPACE))
+
+
 def sway_windows():
     """Every window of the session: {id: {"pid", "shell", "ws"}}, or None without sway."""
     out = sway("-t", "get_tree")
@@ -381,11 +404,14 @@ def run(args):
     if app["terminal"]:
         from . import a11y  # (the system's settings, and the person's contrast and font size)
         cmd = [*a11y.foot_command(), "--title", app["name"], "-e", *cmd]
+    before = focused_workspace()   # (where the person is: a failed start brings them back here)
     workspace = free_workspace()
     try:
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                              start_new_session=True, cwd=box.home())
     except OSError as e:
+        if workspace:
+            back_to(before)
         return fail("APP_FAILED", None, {"error": str(e)})
     # A program that cannot start says so within a moment; one that opened keeps running
     try:
@@ -393,7 +419,7 @@ def run(args):
         err = (p.stderr.read() or b"").decode(errors="replace").strip()[-300:]
         if p.returncode != 0:
             if workspace:
-                sway("workspace", "number", str(HOME_WORKSPACE))
+                back_to(before)
             if p.returncode == INSTALLING and app["id"] == OTHER_BROWSER_ID:
                 # (the launcher's own code for "not downloaded yet, being fetched now": not a failure)
                 data = {"id": app["id"], "name": app["name"], "where": app["where"], "state": "downloading"}
