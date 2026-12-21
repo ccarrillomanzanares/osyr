@@ -4472,6 +4472,9 @@ ls $FFB/versions/$VER/firefox/ | tr '\n' ' ' | sed 's/^/INFO obb-files /'; echo
 # a clean start: no Firefox of mine, no link
 osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
 for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do echo "INFO obb-left-before $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-200)"; done
+# (the Firefox [other-browser] started, if app stop left it: its main process, by its pid)
+for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -- '-contentproc' || kill "$p" 2>/dev/null; done
+i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
 # the test's policy: the image's, plus our extension force-installed from the image's XPI and signatures not required
 python3 -I - > $OBB/policies.json <<'OBBEOF'
 import json
@@ -4526,8 +4529,13 @@ since $HOSTLOG $H0 | sed 's/^/INFO obb-host-log-launcher /'
 since $LINKLOG $L0 | grep -q engine_linked && pass obb-link-accepted-launcher-host \
     || fail obb-link-accepted-launcher-host "$(since $LINKLOG $L0 | grep engine_ | tail -2 | tr '\n' ' ')"
 since $FFLOG $F0 | grep -iE 'falken|xpi|signature|polic|native|manifest|permission' | head -40 | cut -c1-300 | sed 's/^/INFO obb-ff-log /'
-osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 5
+echo "INFO obb-sway-app-ids $(swaymsg -t get_tree | grep -o '"app_id": "[^"]*"' | sort -u | tr '\n' ' ')"
+# (run 1, 21 Dec: `osyr app stop "Other browser" --force` left this Firefox running: phase A, osyr/app.py)
+osyr app stop "Other browser" --force; echo "INFO obb-app-stop exit $?"; sleep 5
+kill -0 "$MAIN" 2>/dev/null && fail obb-app-stop-stops-it "pid $MAIN still runs" || pass obb-app-stop-stops-it
+kill "$MAIN" 2>/dev/null
 i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
+for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do echo "INFO obb-left-after-launcher $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-120)"; done
 # --- 2. For this test only: the same program file the launcher's process ends up running (firefox-bin), started with
 # argv[0] = that file and the launcher's exact arguments and cleaned environment, so that the rest of the chain is
 # tried as the link's rule stands: read, fill, press, the background's lifetime, impostors
