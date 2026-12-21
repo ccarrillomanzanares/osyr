@@ -60,7 +60,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: d98ffcaf
+commit: f49f50dc
 ---
 
 ## Why this piece exists {#why}
@@ -186,7 +186,7 @@ The vault asks the page's web extension for the form, then opens its own window
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) showing the site and user names, each with a random letter. Only the
 person pressing a letter fills; the password goes straight to the extension, and only on a page whose origin is
 exactly the entry's and only in the main frame. `onscreen.py` then makes screenshot tools refuse while a filled page
-may still show the password. The vault fills only the Falken browser's pages for now: every fill (the person's Super+P, `osyr passwords fill` and the assistant's autofill) first goes through `not_the_other_browser` in `daemon.py`, which refuses with `OTHER_BROWSER` ("type it there") when the browser the person looked at last may be Firefox, so a password can never be filled into a page they are not looking at ([[falken-apps#firefox]]).
+may still show the password. The vault fills only the Falken browser's pages for now: every fill (the person's Super+P, `osyr passwords fill` and the assistant's autofill) first goes through `not_the_other_browser` in `daemon.py`, which refuses with `OTHER_BROWSER` ("type it there") when the browser the person looked at last may be Firefox, so a password can never be filled into a page they are not looking at ([[falken-apps#firefox]]). It asks sway first (`focused_app_id`): a Firefox window in front refuses at once, even with the setting off, whatever the link says. Every refusal of the person's key shows a notice with the reason (`fill_notice` in `passwords/cli.py`); their own no shows nothing.
 
 **After a fill**, a page could write the password back in a form the browser cannot hide, so a remote model gets
 what the browser answers only after the person's yes ([[when-you-ask#wrong]]). `sendask.py` asks it in the vault's
