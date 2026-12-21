@@ -6,7 +6,7 @@ order: 910
 kind: reference
 files:
   - docs/ARCHITECTURE.md
-commit: e0d5bbb1
+commit: 0089fc0c
 ---
 
 Each term has its own anchor, so a chapter can link to it as `[[glossary#term]]`. The terms are in alphabetical order.
@@ -408,6 +408,11 @@ files of the last code update (`osyr update code rollback`). See [[updates#trial
 
 Said of containers that run as an ordinary person, not as root. They need ranges of spare user ids, kept in
 `/etc/subuid` and `/etc/subgid`. See [[the-box]].
+
+### Screen layout {#screen-layout}
+
+What OSYR remembers about a set of connected screens: which are on, their mode, scale, rotation and position, and which
+desktops are on which. It is put back at login and when a screen is plugged in or removed. See [[desktop#screens]].
 
 ### Sealed {#sealed}
 

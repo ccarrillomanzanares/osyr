@@ -29,7 +29,7 @@ files:
   - package/baresip/
   - package/libre/
 commands: [call]
-commit: 75c6adc7
+commit: 0089fc0c
 ---
 
 ## Why this piece exists {#why}
@@ -103,7 +103,10 @@ files in `~/Contacts`).
 
 What is kept is described at the top of {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}}: accounts and the history are in the person's own folder
 (`~/.config/osyr`, `~/.local/share/osyr`), which the assistant's tools do not read. The tool log only has codes and
-durations, never a number or a name.
+durations, never a number or a name. Adding a line to the history (`add_history`) is done under a lock: the two sides of a
+call and the mail watcher can write at about the same moment, in threads of one process or in two processes of the
+same person, and the file is rewritten whole. So the read, the new line and the write go under a lock of the process
+(`_HISTORY_LOCK`) and a `flock` of the folder; where `flock` is not available the lock of the process is all there is.
 
 ## Private calls: the link {#link}
 

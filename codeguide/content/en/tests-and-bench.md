@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: e0d5bbb1
+commit: 0089fc0c
 ---
 
 ## Why this piece exists {#why}
@@ -61,6 +61,8 @@ whole run must pass.**
 Two more files belong to the model's side of the tests. `tests/toolcmds_cases.py` compares the commands in the `osyr` tool's text with the parser's ([[assistant]]). `bench/dead-kinds.json` lists the benchmark kinds whose failures were our fault (for example a command missing from that text), so their scores say nothing about a model until they are measured again; `bench/exam6_split.py` writes the split of exam 6.
 
 The browser has suites of its own. `tests/browser_cases.py` checks the address prompt with a stand-in menu, reads the cog patches as text, and compiles the title code of patch 0002 apart (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` and `tests/tabbar_headless.py` cover the tab bar's strip file, the site icons and the bar itself (the image's sway, headless); the C tests of the bar are in `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` runs the assistant's tools, the help and 31 `osyr browser` commands before and after the bar and demands the same bytes. `tests/clientcert_cases.py` covers the digital-certificate path (reading a `.p12`, the vault's checks, the helper), with certificates made by the test itself; `tests/clientcert_engine.py` runs it through the real, patched engine on the build machine. `tests/cog_basics_engine.py` does the same for selecting text, the desktop's clipboard and a page's file chooser: the patched engine on a headless sway, with a virtual pointer (`tests/data/vpointer_drive.c`), `wtype`, `wl-copy` and `wl-paste`. `tests/otherbrowser_cases.py` covers the other browser ([[the-box#other-browser]]): it plays Mozilla with a key made by the test, and checks that bad, missing or foreign signatures, a wrong hash, a downgrade and hostile archives are refused, and that an interrupted switch leaves a version that runs.
+
+Some newer pieces have suites of their own, each with a pretend system: `tests/screenlayout_cases.py` plays a pretend sway for the remembered layout of the screens ([[desktop#screens]]), `tests/memorder_cases.py` checks the memory order and `tests/llamawake_cases.py` the waking and unloading of the local model ([[model-server]]).
 
 The shell guard has its own suites: `tests/shellguard_cases.py` (the reader and the backstop, with the account and wrapper lists kept whole against the image's files) and `tests/security_cases.py`, which opens a pty of its own to check that the kernel's fence really refuses every way to the chat's terminal and that an administrator line's leftovers are ended.
 
@@ -141,6 +143,8 @@ so that a score never measures a memorised conversation. A family is either `tra
 family marked `measure_only` (the French, Catalan, German, Italian and Portuguese versions) is never used for
 training whatever any file says.
 
+A family may say `remote = true` (20 Dec 2026): it is about what a *remote provider* is asked and told, which differs from what the local model gets. {{file:bench/run.py}} then reaches the model server through the gate as a provider, with no local server (the chat's active provider is "sandbox", which is not local), and lifts the gate's cap on tools for that run, because under the remote form the chat sends one tool more (`app_call`). The first such families (`browser-declined-send-open`, `browser-declined-send-no-retry` and `browser-declined-then-open`; the fourth of the set, `browser-webmail-address`, is not remote) are written from tables by {{file:bench/make_declined_send_families.py}}; they came from four failures of 20 December (a declined send is not a failed open, no retry against the tool's hint, no refusal without a call, a web-mail address is a web page), in Spanish and English, with the five other languages measure-only. For them the driver can set up a "yes, always" rule (`setup.permissions`) and a stand-in for the window of the question "send what the browser answered to the provider?" (`setup.passwords.send_answer`, counted by the check `vault send asked`).
+
 ### One run {#run}
 
 {{file:bench/run.py}} (`make bench`) runs every variant of every family. For each one (`one`):
@@ -187,7 +191,7 @@ by language, and `--gate` exits with 3 when a language is worse for certain: the
 Conversations are saved compressed ({{file:bench/runfiles.py}} reads both the old and new spelling;
 {{file:scripts/bench-gzip-runs.py}} compresses old folders and checks each copy before it deletes the original).
 
-After the hands-on trial of 18-19 December, 21 families for new kinds of task were added (design and reasons in `docs/USE-TRIAL-FAMILIES.md`), and two more families came on 20 December: `browser-misheard-claude` and `browser-misheard-youtube` (a site's name heard as a near-homophone; open the intended site or ask), in Spanish and English. `bench/verify.py` gained two checks: `document NAME last WORDS` (the last paragraph or heading with text has the words) and `sheet NAME total V from cells` (the total is a formula over cells, not typed); a number of digits alone matches with spaces, dots and dashes between the digits left out.
+After the hands-on trial of 18-19 December, 21 families for new kinds of task were added (design and reasons in `docs/USE-TRIAL-FAMILIES.md`), and two more families came on 20 December: `browser-misheard-claude` and `browser-misheard-youtube` (a site's name heard as a near-homophone; open the intended site or ask), in Spanish and English. `bench/verify.py` gained two checks: `document NAME last WORDS` (the last paragraph or heading with text has the words) and `sheet NAME total V from cells` (the total is a formula over cells, not typed); a number of digits alone matches with spaces, dots and dashes between the digits left out. Trajectory lines can also be limited to one turn: `turn 2 called browser_open /tides` and `turn 2 not called shell` look only at the calls of that turn (a refusal said in turn 2 with no call had passed a check on the whole conversation).
 
 ### Proving the benchmark itself {#proof}
 

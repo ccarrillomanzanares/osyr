@@ -18,7 +18,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: e0d5bbb1
+commit: 0089fc0c
 ---
 
 ## Why this piece exists {#why}
@@ -224,6 +224,14 @@ own path. Its security releases come every two weeks, faster than images, so it 
 carries only its libraries, Mozilla's release key ({{dir:board/osyr/rootfs-overlay/usr/share/osyr/firefox}}, with a
 version floor), its settings ({{file:board/osyr/rootfs-overlay/etc/firefox/policies/policies.json}}), the installer
 and the launcher. The names a person reads say "Other browser", never the maker's mark.
+
+The settings are Firefox's enterprise policies, copied next to each installed version. They switch off updates by the
+browser itself, telemetry, studies, accounts and the browser's own password manager, and, since 21 Dec 2026 (the
+owner's decision), they turn the developer tools off (`DisableDeveloperTools`) and install one extension, the ad
+blocker uBlock Origin (`ExtensionSettings`). That one is fetched by Firefox itself, from Mozilla's own store over
+https, the first time the browser opens, and Firefox checks Mozilla's signature of it; nothing is force-installed
+from anywhere else, and the person may add other extensions from the same store. `tests/otherbrowser_cases.py`
+demands exactly this: the ad blocker is the only installed extension, and the developer tools are off.
 
 **The installer**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, runs only inside
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, as its own account
