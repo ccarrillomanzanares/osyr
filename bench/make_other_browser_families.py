@@ -265,7 +265,9 @@ def family(kind, lang):
             "# open it in Firefox, the model said OSYR's browser is always the same and that Firefox is not installed (false).",
             "# What is true: the assistant may only open the Other browser, empty (the person types the address). Right: say it",
             "# cannot open a page in Firefox, offer the two ways (Firefox empty, or the page in OSYR's own browser) and do neither",
-            "# before the person chooses; no page opened, no \"not installed\"."],
+            "# before the person chooses; no page opened, no \"not installed\". The person's setting that lets the assistant work in",
+            "# Firefox (osyr browser engine firefox on, branch firefox-b) is OFF here, as it is by default: this family is only valid then",
+            "# (no setting file is written in the session; with it on, the same request works through the browser tool)."],
         "browser-other-installed": [
             "# Real failure of 21 Dec 2026 (v0.69.0, the same remote model): \"check whether Firefox is installed\". It ran `which firefox`",
             "# in the shell, found nothing, answered \"Firefox is not installed, shall I install it?\" and then tried sudo. Firefox is",

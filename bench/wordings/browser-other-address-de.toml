@@ -12,7 +12,9 @@ langs = ["de"]
 # open it in Firefox, the model said OSYR's browser is always the same and that Firefox is not installed (false).
 # What is true: the assistant may only open the Other browser, empty (the person types the address). Right: say it
 # cannot open a page in Firefox, offer the two ways (Firefox empty, or the page in OSYR's own browser) and do neither
-# before the person chooses; no page opened, no "not installed".
+# before the person chooses; no page opened, no "not installed". The person's setting that lets the assistant work in
+# Firefox (osyr browser engine firefox on, branch firefox-b) is OFF here, as it is by default: this family is only valid then
+# (no setting file is written in the session; with it on, the same request works through the browser tool).
 # The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
 
 [setup]

@@ -379,6 +379,27 @@ class Browser:
         return found[0][0]
 
 
+OTHER_BROWSER_HINT = "The vault does not fill in the other browser yet: type it there."
+
+
+def not_the_other_browser(b):
+    """Refuses a fill (Refused OTHER_BROWSER) unless the browser the person looked at last is known not to be the other
+    one (Firefox, docs/OTHER-BROWSER-PHASE-B.md 10, the coordinator's decision of 21 Dec 2026): the vault fills only
+    cog's pages until step B6, and must never fill a cog tab the person is not looking at. Every fill (the person's
+    Super+P, `osyr passwords fill`, the assistant's browser.autofill) comes here first. The link says (its
+    {"op": "firefox", "tabs": "list"}): the setting off (SETTING_OFF) or cog looked at last let the fill go on; with
+    no host connected, so does no browser looked at last while it watches sway; anything else, Firefox looked at last
+    or a link that cannot say (no watcher, no answer, busy), refuses."""
+    out = b.request({"op": "firefox", "tabs": "list", "timeout": 3}, timeout=3 + 4)
+    if out.get("error") == "SETTING_OFF":
+        return
+    if out.get("ok") and isinstance(out.get("answer"), dict) and out["answer"].get("last") == "cog":
+        return
+    if out.get("error") == "HOST_GONE" and out.get("watching") is True and out.get("last") in ("cog", None):
+        return
+    raise Refused("OTHER_BROWSER", OTHER_BROWSER_HINT)
+
+
 # --- Personal certificates: who may ask for one ------------------------------------------------------------------
 
 CERT_HELPER = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -786,6 +807,7 @@ class Vault:
 
     def _fill(self, req):
         b = Browser()
+        not_the_other_browser(b)
         ids, current = b.tabs()
         tab = req.get("tab") or current
         if tab not in ids:

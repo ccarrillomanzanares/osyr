@@ -496,6 +496,14 @@ def fill(args):
             return Result(data={"unlock_window": True}, text="Type the master password in the vault's window.")
         if out is None:
             return fail("LOCKED", UNLOCK_HINT)
+    if isinstance(out, dict) and out.get("code") == "OTHER_BROWSER" and (getattr(args, "window", False)
+                                                                        or getattr(args, "fill", False)):
+        # (the person's key, Super+P, or the vault's own window after it: nothing shows the answer but a notice)
+        try:
+            from .. import notify
+            notify.send("OSYR passwords", daemon.OTHER_BROWSER_HINT, "normal", app="OSYR passwords")
+        except Exception:  # noqa: BLE001 (a notice is a help: the answer says it too)
+            pass
     return as_result(out, lambda o: f"Filled the sign-in for {o['site']} ({o['user']}). Nothing was sent: the "
                                     "page's button signs in.")
 

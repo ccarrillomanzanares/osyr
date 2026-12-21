@@ -1,0 +1,234 @@
+// The other browser's Falken extension: its background (docs/OTHER-BROWSER-PHASE-B.md, sections 1.1, 1.2, 2.1,
+// 2.3 and 8). It keeps one native port to falken-browser-host (Firefox starts the host; the host connects to the
+// browser's link) and one runtime.Port per document of a web page (the content script, reader.js, connects).
+//
+// What it trusts: the host's requests (checked again here: rules.js checkHostMessage, http(s) only for create and
+// go); the browser's own view of a tab (tabs.get: its id, the parent process's URL). What it does not trust:
+// anything a content script sends (rules.js contentAnswer: only the one answer to a request it sent on that port,
+// within the time, bounded); it sends the host nothing on a content script's initiative but the "docs" event,
+// filled from its own view. No other extension can reach it: there is no runtime.onMessageExternal and no
+// externally_connectable in the manifest, and runtime.onConnect takes only our own content scripts' ports
+// (sender.id). It keeps nothing in storage. It is not allowed in private windows (manifest "incognito").
+//
+// The logic is in rules.js (tested on the build machine); this file only wires it to the browser's API.
+'use strict';
+const R = globalThis.FalkenRules;
+const HOST = 'org.osyr.falken_browser';
+const RETRY_FIRST = 500, RETRY_MAX = 2000;
+
+let native = null;
+let retry = RETRY_FIRST;
+const hostRate = R.rateGate(R.RATE_MAX);
+// tab id -> Map(doc id -> {port, pending: Map(local id -> {hostId, op, req, before, timer}), bad})
+const tabsDocs = new Map();
+let localNext = 1;
+
+function newDoc() {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return R.docId(b);
+}
+
+function toHost(msg) {
+  if (!native) return;
+  try { native.postMessage(msg); } catch (e) { /* (the port went: onDisconnect connects again) */ }
+}
+
+async function parentOrigin(tabId) {
+  try {
+    const t = await browser.tabs.get(tabId);
+    if (!t || t.incognito !== false) return '';
+    return R.originOf(t.url);
+  } catch (e) {
+    return '';
+  }
+}
+
+async function sendDocs(tabId) {
+  const docs = tabsDocs.get(tabId);
+  let url = '';
+  try { url = (await browser.tabs.get(tabId)).url; } catch (e) { url = ''; }
+  toHost(R.docsEvent(tabId, url, docs ? docs.keys() : []));
+}
+
+// --- the content scripts' ports ---------------------------------------------------------------------------------
+
+browser.runtime.onConnect.addListener(port => {
+  if (!R.contentSenderOk(port.sender, browser.runtime.id, port.name)) {
+    port.disconnect();
+    return;
+  }
+  const tabId = port.sender.tab.id;
+  let docs = tabsDocs.get(tabId);
+  if (!docs) {
+    docs = new Map();
+    tabsDocs.set(tabId, docs);
+  }
+  if (docs.size >= R.DOCS_MAX) {
+    port.disconnect();
+    return;
+  }
+  const doc = newDoc();
+  const entry = {port, pending: new Map(), bad: 0};
+  docs.set(doc, entry);
+  port.onMessage.addListener(msg => onContent(tabId, doc, entry, msg));
+  port.onDisconnect.addListener(() => {
+    for (const p of entry.pending.values()) {
+      clearTimeout(p.timer);
+      toHost(R.refusal(p.hostId, 'PAGE_GONE'));
+    }
+    entry.pending.clear();
+    const d = tabsDocs.get(tabId);
+    if (d && d.get(doc) === entry) {
+      d.delete(doc);
+      if (!d.size) tabsDocs.delete(tabId);
+    }
+    sendDocs(tabId);
+  });
+  sendDocs(tabId);
+});
+
+async function onContent(tabId, doc, entry, msg) {
+  const got = R.contentAnswer(msg, entry.pending);
+  if (!got.ok) {
+    entry.bad += 1;
+    if (entry.bad > R.BAD_PER_PORT) entry.port.disconnect();
+    return;
+  }
+  const p = entry.pending.get(got.id);
+  entry.pending.delete(got.id);
+  clearTimeout(p.timer);
+  // (bound to the parent's view twice: the origin the tab showed when the request went, and the one it shows now)
+  const after = await parentOrigin(tabId);
+  const why = R.answerCheck(p.op, p.req, p.before, after, got.answer);
+  toHost(why ? R.refusal(p.hostId, why) : {id: p.hostId, answer: got.answer});
+}
+
+// --- the host's requests ------------------------------------------------------------------------------------------
+
+async function onHost(msg) {
+  const m = R.checkHostMessage(msg);
+  if (m.error) {
+    if (typeof m.id === 'number') toHost(R.refusal(m.id, m.error));
+    return;
+  }
+  if (R.rateCounted(m) && !hostRate(Date.now())) {
+    toHost(R.refusal(m.id, 'BUSY'));
+    return;
+  }
+  if (m.kind === 'page') return pageRequest(m);
+  return tabRequest(m).then(answer => toHost({id: m.id, answer}),
+                            () => toHost(R.refusal(m.id, 'TAB_FAILED')));
+}
+
+async function pageRequest(m) {
+  const docs = tabsDocs.get(m.tab);
+  const entry = docs && docs.get(m.doc);
+  if (!entry) return toHost(R.refusal(m.id, 'PAGE_GONE'));
+  if (entry.pending.size >= R.PENDING_PER_PORT) return toHost(R.refusal(m.id, 'BUSY'));
+  const before = await parentOrigin(m.tab);
+  const why = R.requestCheck(m.req, before);
+  if (why) return toHost(R.refusal(m.id, why));
+  if (docs.get(m.doc) !== entry) return toHost(R.refusal(m.id, 'PAGE_GONE'));
+  const local = localNext++;
+  const timer = setTimeout(() => entry.pending.delete(local), m.timeout * 1000 + 500);
+  entry.pending.set(local, {hostId: m.id, op: m.req.op, req: m.req, before, timer});
+  try {
+    entry.port.postMessage({id: local, req: m.req});
+  } catch (e) {
+    clearTimeout(timer);
+    entry.pending.delete(local);
+    toHost(R.refusal(m.id, 'PAGE_GONE'));
+  }
+}
+
+async function normalTab(tabId) {
+  const t = await browser.tabs.get(tabId);
+  if (!t || t.incognito !== false) throw new Error('no such tab');
+  return t;
+}
+
+async function tabRequest(m) {
+  switch (m.op) {
+    case 'list': {
+      const all = await browser.tabs.query({});
+      let focused = null;
+      try { focused = (await browser.windows.getLastFocused({windowTypes: ['normal']})).id; } catch (e) {}
+      return R.tabList(all, focused);
+    }
+    case 'switch': {
+      const t = await normalTab(m.tab);
+      await browser.tabs.update(t.id, {active: true});
+      await browser.windows.update(t.windowId, {focused: true});
+      return {ok: true};
+    }
+    case 'close':
+      await normalTab(m.tab);
+      await browser.tabs.remove(m.tab);
+      return {ok: true};
+    case 'create': {
+      // (rules.js checked the address again: http(s) only, section 8 rule 1)
+      if (!R.webAddress(m.url)) return {ok: false, code: 'BAD_ADDRESS'};
+      const t = await browser.tabs.create({url: m.url, active: m.active !== false});
+      return {ok: true, tab: t.id};
+    }
+    case 'go':
+      if (!R.webAddress(m.url)) return {ok: false, code: 'BAD_ADDRESS'};
+      await normalTab(m.tab);
+      await browser.tabs.update(m.tab, {url: m.url});
+      return {ok: true};
+    case 'back':
+    case 'forward':
+    case 'reload': {
+      const id = m.tab !== undefined ? m.tab : (await browser.tabs.query({active: true, lastFocusedWindow: true}))[0].id;
+      await normalTab(id);
+      if (m.op === 'reload') {
+        await browser.tabs.reload(id);
+        return {ok: true};
+      }
+      // (the tab is there, a normal window's: a refusal here is nothing to go back or forward to, said as such so
+      // that the application tells it from a failure)
+      try {
+        if (m.op === 'back') await browser.tabs.goBack(id);
+        else await browser.tabs.goForward(id);
+      } catch (e) {
+        return {ok: false, code: 'NO_HISTORY'};
+      }
+      return {ok: true};
+    }
+    case 'discard':
+      await normalTab(m.tab);
+      await browser.tabs.discard(m.tab);
+      return {ok: true};
+  }
+  return {ok: false, code: 'UNKNOWN_OP'};
+}
+
+// --- the native port ---------------------------------------------------------------------------------------------
+
+function connectHost() {
+  let port;
+  try {
+    port = browser.runtime.connectNative(HOST);
+  } catch (e) {
+    setTimeout(connectHost, retry);
+    retry = Math.min(retry * 2, RETRY_MAX);
+    return;
+  }
+  native = port;
+  port.onMessage.addListener(msg => { onHost(msg); });
+  port.onDisconnect.addListener(() => {
+    if (native === port) native = null;
+    setTimeout(connectHost, retry);
+    retry = Math.min(retry * 2, RETRY_MAX);
+  });
+  toHost({hello: 'falken-browser', proto: R.PROTO, version: browser.runtime.getManifest().version});
+  retry = RETRY_FIRST;
+  for (const tabId of tabsDocs.keys()) sendDocs(tabId);
+}
+
+browser.tabs.onRemoved.addListener(tabId => {
+  if (tabsDocs.delete(tabId)) toHost(R.docsEvent(tabId, '', []));
+});
+
+connectHost();

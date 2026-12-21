@@ -4080,19 +4080,25 @@ for c in "/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port 92
     [ "$cls" = block ] && pass ob-guard-remote-control || fail ob-guard-remote-control "$cls: $c"
 done
 if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
+    # (the serial console's login has no session variables: the launcher refuses to start without WAYLAND_DISPLAY)
+    export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
     sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@person.service && pass ob-install-asked || fail ob-install-asked "sudo refused"
     i=0; while [ $i -lt 120 ] && [ ! -L /home/.osyr/firefox/current ]; do sleep 5; i=$((i + 1)); done
     [ -L /home/.osyr/firefox/current ] && pass ob-installed || fail ob-installed "$(cat /home/.osyr/firefox/state.json 2>&1 | tr '\n' ' ' | cut -c1-300)"
     FF=/home/.osyr/firefox/current/firefox
-    nf=$(for f in "$FF"/firefox "$FF"/*.so; do LD_LIBRARY_PATH="$FF" ldd "$f" 2>&1 | grep 'not found'; done | sort -u | tr '\n' ' ')
+    # (the image has no ldd: the loader lists what a file needs)
+    nf=$(for f in "$FF"/firefox-bin "$FF"/*.so; do LD_LIBRARY_PATH="$FF" /lib/ld-linux-x86-64.so.2 --list "$f" 2>&1 | grep 'not found'; done | sort -u | tr '\n' ' ')
     [ -z "$nf" ] && pass ob-engine-libraries || fail ob-engine-libraries "$nf"
     "$FF"/firefox --version 2>&1 | grep -q 'Mozilla Firefox 1[0-9][0-9]\.' && pass ob-engine-runs || fail ob-engine-runs "$("$FF"/firefox --version 2>&1 | tail -1)"
     # the launcher's flags are accepted (an unknown one would end the program at once, as in ob-window-app-id-workspace)
-    grep -q -- '--no-remote' "$FF"/libxul.so 2>/dev/null && grep -q -- 'remote-debugging-port' "$FF"/libxul.so && pass ob-engine-knows-flags || fail ob-engine-knows-flags "flags not found in libxul.so"
+    # (the program keeps a switch's name without its dashes)
+    grep -a -q -- 'no-remote' "$FF"/libxul.so 2>/dev/null && grep -a -q -- 'remote-debugging-port' "$FF"/libxul.so && pass ob-engine-knows-flags || fail ob-engine-knows-flags "flags not found in libxul.so"
     [ -z "$(find /home/.osyr/firefox -perm /022 ! -type l 2>/dev/null | head -1)" ] && [ -z "$(find /home/.osyr/firefox ! -user osyr-firefox 2>/dev/null | head -1)" ] \
         && pass ob-files-owned || fail ob-files-owned "$(find /home/.osyr/firefox \( -perm /022 ! -type l \) -o ! -user osyr-firefox | head -3 | tr '\n' ' ')"
     rm -rf "$HOME/.cache/mozilla" "$HOME/.mozilla"
-    /usr/lib/osyr/osyr-other-browser; sleep 20
+    /usr/lib/osyr/osyr-other-browser; echo "INFO ob-launcher exit $?"
+    # (without KVM its first window takes about two minutes)
+    i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"'; do sleep 3; i=$((i + 1)); done
     tree=$(swaymsg -t get_tree)
     echo "$tree" | python3 -c '
 import json, sys
@@ -4111,6 +4117,571 @@ walk(t); sys.exit(0 if out and all(w and w >= 3 for w in out) else 1)' && pass o
     OSYR_CHAT_SESSION=/tmp/x /usr/lib/osyr/osyr-other-browser https://example.org 2>/dev/null && fail ob-no-address-from-assistant "accepted" || pass ob-no-address-from-assistant
     osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
     pgrep -u "$(id -u)" -f "$FF/firefox" >/dev/null && fail ob-app-stop "still running" || pass ob-app-stop
+fi
+
+# --- [other-browser-b] The other browser, phase B (B1 + B5): the real Firefox, our extension, its host, the link, the tools
+# (docs/OTHER-BROWSER-PHASE-B.md, "To verify in the VM (B1)" and section 10). Only with OTHER_BROWSER_NET=1 (the real
+# Firefox ESR is downloaded by OSYR's own updater when [other-browser] has not done it). The image's own policy
+# force-installs the image's unsigned XPI (signatures not required, ESR only); the person's setting
+# browser.engine.firefox (~/.local/share/falken/browser/engine.conf) is off first, then on, then off again. The tools
+# are the real ones (osyr browser ...); which browser they act on follows sway's focus ("looked at last"). At the end,
+# two variants of the policy (bind-mounted by root over the image's file, gone at the next boot): without the
+# signature preference, and with it in the profile's user.js only. Many INFO lines: process tree, arguments, logs.
+if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+OBB=/tmp/obb; rm -rf $OBB; mkdir -p $OBB/www
+FFB=/home/.osyr/firefox
+PROF=$HOME/.local/share/falken/other-browser/profile
+LINKLOG=$HOME/.local/state/falken/browser-link.log
+HOSTLOG=$HOME/.local/state/falken/browser-host.log
+FFLOG=$HOME/.local/state/osyr/other-browser.log
+ECONF=$HOME/.local/share/falken/browser/engine.conf
+cat > $OBB/obb.py <<'OBBEOF'
+import json, os, socket, struct, subprocess, sys, time
+MAN = "/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json"
+HOST = "/usr/lib/falken/apps/browser/falken-browser-host"
+EXT = "falken-browser@osyr.org"
+RUN = os.environ["XDG_RUNTIME_DIR"]
+
+
+def proc(pid):
+    d = {"pid": pid}
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            st = f.read()
+        d["ppid"] = int(st.rsplit(")", 1)[1].split()[1])
+        d["uid"] = os.stat(f"/proc/{pid}").st_uid
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            d["argv"] = [a.decode("utf-8", "replace") for a in f.read().rstrip(b"\0").split(b"\0")]
+        try:
+            d["exe"] = os.readlink(f"/proc/{pid}/exe")
+        except OSError as e:
+            d["exe"] = f"?{e.errno}"
+    except (OSError, ValueError, IndexError):
+        return None
+    return d
+
+
+def short(d, n=12):
+    if not d:
+        return None
+    return {"pid": d["pid"], "ppid": d.get("ppid"), "uid": d.get("uid"), "exe": d.get("exe"),
+            "argv": [a[:120] for a in d.get("argv", [])[:n]] + (["..."] if len(d.get("argv", [])) > n else [])}
+
+
+def pids():
+    return [int(n) for n in os.listdir("/proc") if n.isdigit()]
+
+
+def mine():
+    return [d for d in (proc(p) for p in pids()) if d and d["uid"] == os.getuid()]
+
+
+def firefoxes():
+    return [d for d in mine() if d["exe"].startswith("/home/.osyr/firefox/")]
+
+
+def res(name, ok, detail=""):
+    print(f"PASS {name}" if ok else f"FAIL {name}: " + str(detail).replace("\n", " ")[:400])
+
+
+def cmd_procs(tag):
+    for d in firefoxes():
+        print(f"INFO obb-proc[{tag}] " + json.dumps(short(d, 40)))
+    for d in mine():
+        if HOST in d["argv"][:3]:
+            print(f"INFO obb-proc[{tag}] host " + json.dumps(short(d)))
+    return 0
+
+
+def cmd_watchhost(secs, want_parent=None):
+    """Polls /proc for the host's processes; for each new one: its argv, exe, parent, grandparent."""
+    seen, end, first = {}, time.time() + float(secs), None
+    while time.time() < end:
+        for p in pids():
+            if p in seen:
+                continue
+            d = proc(p)
+            if not d or HOST not in d["argv"][:3]:
+                continue
+            par = proc(d["ppid"])
+            gp = proc(par["ppid"]) if par else None
+            seen[p] = 1
+            print("INFO obb-host-seen " + json.dumps({"host": short(d), "parent": short(par, 40),
+                                                      "grandparent": short(gp, 40)}))
+            if first is None and (want_parent is None or d["ppid"] == int(want_parent)):
+                first = time.time()
+        if first is not None and time.time() - first > 3:
+            break
+        time.sleep(0.05)
+    print(f"INFO obb-host-seen count {len(seen)}")
+    return 0 if seen else 1
+
+
+def ensure_link():
+    """The link runs: started as the app starts it (it ends by itself 15 s after its last host, tab or page)."""
+    path = os.path.join(RUN, "falken", "browser", "control.sock")
+    for i in range(100):
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.connect(path)
+            s.close()
+            return path
+        except OSError:
+            s.close()
+            if i == 0:
+                subprocess.Popen([sys.executable, "-I", "-B", "/usr/lib/falken/apps/browser/browser_link.py"],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            time.sleep(0.1)
+    return path
+
+
+def ctl(req, timeout=40):
+    path = ensure_link()
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(timeout)
+    s.connect(path)
+    s.sendall(json.dumps(req).encode() + b"\n")
+    buf = b""
+    while not buf.endswith(b"\n"):
+        c = s.recv(1 << 20)
+        if not c:
+            break
+        buf += c
+    s.close()
+    return json.loads(buf.decode())
+
+
+def find_pages():
+    found = {}
+    for t in range(0, 80):
+        r = ctl({"op": "pages", "tab": f"f{t}"}, 5)
+        if r.get("pages"):
+            found[t] = r["pages"]
+    return found
+
+
+def cmd_pages(secs):
+    end = time.time() + float(secs)
+    while time.time() < end:
+        try:
+            f = find_pages()
+        except OSError as e:
+            f = {}
+            print("INFO obb-pages control: " + str(e))
+        if f:
+            print("INFO obb-pages " + json.dumps(f))
+            return 0
+        time.sleep(3)
+    print("INFO obb-pages none")
+    return 1
+
+
+def hello_frame():
+    b = json.dumps({"hello": "falken-browser", "proto": 1, "version": "0.1"}).encode()
+    return struct.pack("=I", len(b)) + b
+
+
+def cmd_impostor_host():
+    """The real host file with the right arguments, started by this program (not Firefox), saying the right hello."""
+    p = subprocess.Popen([HOST, MAN, EXT], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    p.stdin.write(hello_frame())
+    p.stdin.flush()
+    time.sleep(10)
+    print("INFO obb-impostor-host " + json.dumps(short(proc(p.pid))))
+    p.stdin.close()
+    try:
+        p.wait(10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+    return 0
+
+
+def cmd_impostor_sock():
+    """A program of the person's that connects to engine.sock itself and says the host's hello."""
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(15)
+    try:
+        s.connect(os.path.join(RUN, "falken", "browser", "engine.sock"))
+        s.sendall(json.dumps({"hello": "firefox", "proto": 1, "ext": EXT, "version": "0.1"}).encode() + b"\n")
+        s.sendall(json.dumps({"event": "docs", "tab": 9999, "docs": ["a" * 32], "url": "http://127.0.0.1:8765/"}).encode() + b"\n")
+        got = s.recv(100)
+        print("INFO obb-impostor-sock closed by the link" if not got else "INFO obb-impostor-sock got " + repr(got[:100]))
+    except OSError as e:
+        print("INFO obb-impostor-sock " + str(e))
+    time.sleep(1)
+    r = ctl({"op": "pages", "tab": "f9999"}, 5)
+    res("obb-impostor-sock-no-pages", not r.get("pages"), r)
+    return 0
+
+
+def addons(profile):
+    try:
+        with open(os.path.join(profile, "extensions.json")) as f:
+            return json.load(f).get("addons", [])
+    except (OSError, ValueError):
+        return None
+
+
+def cmd_ext(profile, tag="ext"):
+    a = addons(profile)
+    if a is None:
+        print(f"INFO obb-{tag} no extensions.json")
+        return 1
+    for x in a:
+        if x.get("location", "").startswith("app-builtin"):
+            continue
+        keep = {k: x.get(k) for k in ("id", "version", "location", "active", "userDisabled", "appDisabled",
+                                      "signedState", "manifestVersion", "sourceURI", "installTelemetryInfo",
+                                      "incognito")}
+        print(f"INFO obb-{tag} " + json.dumps(keep)[:900])
+    return 0
+
+
+def active(profile, ext):
+    return any(x.get("id") == ext and x.get("active") for x in (addons(profile) or []))
+
+
+def cmd_wait_ext(profile, secs, ext=EXT):
+    end = time.time() + float(secs)
+    while time.time() < end:
+        if active(profile, ext):
+            return 0
+        time.sleep(3)
+    return 1
+
+
+def cmd_main(prog, profile):
+    """The main process of the Firefox on this profile: its argv (the launcher's, unchanged: check 4) and its exe."""
+    mains = [d for d in firefoxes() if "-contentproc" not in d["argv"] and any(a == profile for a in d["argv"])]
+    for d in mains:
+        print("INFO obb-main " + json.dumps(short(d, 40)))
+    if len(mains) != 1:
+        res("obb-main-cmdline-unchanged", False, f"{len(mains)} main processes")
+        return 1
+    m = mains[0]
+    want = [prog, "--no-remote", "--profile", profile, "--name", "osyr-other-browser", "--class", "osyr-other-browser"]
+    res("obb-main-cmdline-unchanged", m["argv"][:len(want)] == want and len(m["argv"]) <= len(want) + 1,
+        json.dumps(m["argv"])[:400])
+    print(f"INFO obb-main-exe {m['exe']} argv0 {m['argv'][0]}")
+    print(f"MAINPID {m['pid']}")
+    return 0
+
+
+def cmd_judge(main, path):
+    with open(path) as f:
+        hosts = [json.loads(l.split(" ", 2)[2]) for l in f if l.startswith("INFO obb-host-seen {")]
+    if not hosts:
+        res("obb-host-started", False, "Firefox started no host")
+        return 1
+    res("obb-host-started", True)
+    h = hosts[0]
+    res("obb-host-argv", h["host"]["argv"] == ["/usr/bin/python3", "-IB", HOST, MAN, EXT], json.dumps(h["host"]["argv"]))
+    par = h["parent"] or {}
+    res("obb-host-parent-is-main", str(par.get("pid")) == main, f"parent {json.dumps(par)[:300]} main {main}")
+    return 0
+
+
+def sway_windows():
+    t = json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True, text=True).stdout)
+    out = []
+    def walk(n):
+        if n.get("app_id"):
+            out.append({"app_id": n["app_id"], "pid": n.get("pid"), "focused": n.get("focused"), "name": (n.get("name") or "")[:80]})
+        for c in n.get("nodes", []) + n.get("floating_nodes", []):
+            walk(c)
+    walk(t)
+    return out
+
+
+def cmd_sway(tag):
+    for w in sway_windows():
+        print(f"INFO obb-sway[{tag}] " + json.dumps(w))
+    return 0
+
+
+def cmd_swaypid(main):
+    ws = [w for w in sway_windows() if w["app_id"] == "osyr-other-browser"]
+    print("INFO obb-sway-firefox " + json.dumps(ws))
+    res("obb-sway-pid-is-main", bool(ws) and all(str(w["pid"]) == main for w in ws), json.dumps(ws))
+    return 0
+
+
+def cmd_focused():
+    f = [w["app_id"] for w in sway_windows() if w["focused"]]
+    print(f[0] if f else "")
+    return 0
+
+
+def cmd_item(path, word):
+    """The number of the read's item whose line has these words (the read's JSON in a file), or nothing."""
+    try:
+        d = json.loads(open(path).read().strip().splitlines()[-1])
+        for line in d["data"]["items"]:
+            if word in line:
+                print(line.split(" ", 1)[0])
+                return 0
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        pass
+    return 1
+
+
+cmd = sys.argv[1]
+sys.exit({"procs": lambda: cmd_procs(sys.argv[2]), "watchhost": lambda: cmd_watchhost(*sys.argv[2:]),
+          "pages": lambda: cmd_pages(sys.argv[2]), "impostor-host": cmd_impostor_host,
+          "impostor-sock": cmd_impostor_sock, "ext": lambda: cmd_ext(*sys.argv[2:]),
+          "wait-ext": lambda: cmd_wait_ext(*sys.argv[2:]), "main": lambda: cmd_main(*sys.argv[2:]),
+          "judge": lambda: cmd_judge(*sys.argv[2:]), "link": lambda: ensure_link() and 0,
+          "sway": lambda: cmd_sway(sys.argv[2]), "swaypid": lambda: cmd_swaypid(sys.argv[2]),
+          "focused": cmd_focused, "item": lambda: cmd_item(*sys.argv[2:])}[cmd]())
+OBBEOF
+obb() { python3 -I $OBB/obb.py "$@"; }
+since() { tail -n +"$(( $2 + 1 ))" "$1" 2>/dev/null; }
+lines() { wc -l < "$1" 2>/dev/null || echo 0; }
+# the tools as the person (or the assistant) runs them; the answer's last line, retried while PAGE_NOT_READY (60 s)
+br() { bend=$(( $(date +%s) + 60 )); while :; do bout=$(timeout 120 osyr browser "$@" --json 2>&1 | tail -1)
+    [ "$(echo "$bout" | jcode 2>/dev/null)" = PAGE_NOT_READY ] && [ "$(date +%s)" -lt $bend ] || break; sleep 2; done
+    echo "$bout"; }
+# a read until its text has the words (60 s); the last read in $OBB/read.json
+brwait() { bend=$(( $(date +%s) + 60 )); while [ "$(date +%s)" -lt $bend ]; do br read > $OBB/read.json
+    grep -q -- "$1" $OBB/read.json && return 0; sleep 2; done; return 1; }
+brshort() { tail -c 300 $OBB/read.json | tr '\n' ' '; }
+fxfocus() { swaymsg '[app_id="^osyr-other-browser$"] focus' >/dev/null 2>&1; sleep 2; }
+cogfocus() { swaymsg '[app_id="^falken-browser\.t[0-9]+$"] focus' >/dev/null 2>&1; sleep 2; }
+# the person's own command, in a terminal (script gives it one); it refuses with --json or with no terminal
+setting() { if command -v script >/dev/null; then script -qec "osyr browser engine firefox $1" /dev/null > $OBB/engine-$1.txt 2>&1
+    else echo "INFO obb-no-script: the setting's file written by hand"; mkdir -p "$(dirname "$ECONF")"; chmod 700 "$(dirname "$ECONF")"
+        printf 'browser.engine.firefox = %s\n' "$1" > "$ECONF"; chmod 600 "$ECONF"; fi; }
+engine_show() { osyr browser engine --json 2>&1 | tail -1; }
+ffstop() { osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
+    for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -- '-contentproc' || kill "$p" 2>/dev/null; done
+    i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
+    for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do echo "INFO obb-left-$1 $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-120)"; done; }
+echo "INFO obb-lib64 /usr/lib64 -> $(readlink /usr/lib64) /lib64 -> $(readlink /lib64); manifest $(ls -l /usr/lib/mozilla/native-messaging-hosts/ 2>&1 | tail -1)"
+[ -f /usr/share/osyr/firefox/falken-browser.xpi ] && [ "$(stat -c '%U %a' /usr/share/osyr/firefox/falken-browser.xpi)" = "root 644" ] \
+    && pass obb-xpi-in-image || fail obb-xpi-in-image "$(ls -l /usr/share/osyr/firefox/ 2>&1 | tr '\n' ' ')"
+python3 -I -c 'import json; p=json.load(open("/etc/firefox/policies/policies.json"))["policies"]
+assert p["ExtensionSettings"]["falken-browser@osyr.org"]["install_url"] == "file:///usr/share/osyr/firefox/falken-browser.xpi"
+assert p["Preferences"]["xpinstall.signatures.required"] == {"Value": False, "Status": "locked"}' \
+    && pass obb-policy-installs-it || fail obb-policy-installs-it "$(head -c 300 /etc/firefox/policies/policies.json)"
+[ "$(stat -c %a /usr/lib/falken/apps/browser/falken-browser-host)" = 755 ] && pass obb-host-mode || fail obb-host-mode "$(ls -l /usr/lib/falken/apps/browser/falken-browser-host)"
+if [ ! -L $FFB/current ]; then
+    sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@person.service
+    i=0; while [ $i -lt 360 ] && [ ! -L $FFB/current ]; do sleep 5; i=$((i + 1)); done
+fi
+echo "INFO obb-state $(cat $FFB/state.json 2>&1 | tr '\n' ' ' | cut -c1-600)"
+if [ -L $FFB/current ]; then
+pass obb-engine-installed
+VER=$(readlink $FFB/current); VER=${VER##*/}
+PROG=$FFB/versions/$VER/firefox/firefox
+echo "INFO obb-version $VER $($PROG --version 2>&1 | tail -1)"
+ffstop before
+# diagnostics only (the profile's user.js; nothing about extensions' signatures): the browser's console to its output
+mkdir -p "$PROF"; chmod 700 "$HOME/.local/share/falken" "$HOME/.local/share/falken/other-browser" "$PROF"
+cat > "$PROF/user.js" <<'OBBEOF'
+user_pref("devtools.console.stdout.chrome", true);
+user_pref("devtools.console.stdout.content", false);
+user_pref("extensions.logging.enabled", true);
+OBBEOF
+# the test pages, served inside the VM
+cat > $OBB/www/form.html <<'OBBEOF'
+<!doctype html><html><head><meta charset="utf-8"><title>OBB form</title></head><body>
+<h1>B1 test page</h1><p>OBB-MARKER-7731 a page served inside the VM.</p>
+<form onsubmit="return false"><label for="q">Your word</label> <input id="q" name="q" type="text">
+<button type="button" id="go" onclick="document.getElementById('out').textContent='SUBMITTED '+document.getElementById('q').value">Send it</button></form>
+<p id="out">nothing yet</p></body></html>
+OBBEOF
+for n in two three cog; do printf '<!doctype html><html><head><meta charset="utf-8"><title>OBB %s</title></head><body><p>OBB-%s-PAGE here.</p><p><a href="form.html">to the form</a></p></body></html>\n' $n $(echo $n | tr a-z A-Z) > $OBB/www/$n.html; done
+printf '<!doctype html><html><head><meta charset="utf-8"><title>x</title></head><body><p>OBB-SUR-PAGE</p><script>document.title = "A\\uD800B half";</script></body></html>\n' > $OBB/www/sur.html
+python3 -m http.server 8765 --bind 127.0.0.1 --directory $OBB/www >/dev/null 2>&1 &
+WWW=$!
+# --- 1. Setting OFF. The person's way: the launcher, with the page's address. Firefox installs our extension (the
+# image's policy) and starts the host; the link refuses it (setting_off); the tools work on cog as before.
+rm -f "$ECONF"
+L0=$(lines $LINKLOG); H0=$(lines $HOSTLOG); F0=$(lines $FFLOG); T0=$(date +%s)
+/usr/lib/osyr/osyr-other-browser http://127.0.0.1:8765/form.html; echo "INFO obb-launcher exit $?"
+obb watchhost 300 > $OBB/watch1.txt 2>&1; cat $OBB/watch1.txt
+echo "INFO obb-first-host-after $(( $(date +%s) - T0 ))s"
+obb main "$PROG" "$PROF" > $OBB/main.txt 2>&1; grep -v '^MAINPID' $OBB/main.txt
+MAIN=$(sed -n 's/^MAINPID //p' $OBB/main.txt)
+obb judge "$MAIN" $OBB/watch1.txt
+if obb wait-ext "$PROF" 120; then pass obb-extension-active-by-policy
+else
+    fail obb-extension-active-by-policy "the image's policy did not install it in 120 s (see INFO obb-ext)"
+    obb ext "$PROF" not-installed
+    # (is it the "*" install_sources? the rest of the run goes on with a policy without it, for this boot only)
+    python3 -I -c 'import json; p=json.load(open("/etc/firefox/policies/policies.json")); p["policies"]["ExtensionSettings"].pop("*"); print(json.dumps(p))' > $OBB/nostar.json
+    S install -d -m 0755 -o root -g root /run/obb-policy && S install -m 0644 -o root -g root $OBB/nostar.json /run/obb-policy/nostar.json \
+        && S mount --bind /run/obb-policy/nostar.json /etc/firefox/policies/policies.json && echo "INFO obb-fallback policy without install_sources"
+    ffstop fallback
+    /usr/lib/osyr/osyr-other-browser http://127.0.0.1:8765/form.html
+    obb watchhost 300 > $OBB/watch1.txt 2>&1; cat $OBB/watch1.txt
+    obb main "$PROG" "$PROF" > $OBB/main.txt 2>&1; grep -v '^MAINPID' $OBB/main.txt
+    MAIN=$(sed -n 's/^MAINPID //p' $OBB/main.txt)
+    obb wait-ext "$PROF" 120 && echo "INFO obb-fallback: active without install_sources" || echo "INFO obb-fallback: still not active"
+    S umount /etc/firefox/policies/policies.json
+fi
+obb wait-ext "$PROF" 60 uBlock0@raymondhill.net && pass obb-ublock-still-installed || fail obb-ublock-still-installed "not active"
+obb ext "$PROF"
+obb procs launcher
+since $FFLOG $F0 | grep -iE 'falken|xpi|signature|polic|native|install' | head -30 | cut -c1-300 | sed 's/^/INFO obb-ff-log /'
+obb link
+sleep 6
+since $LINKLOG $L0 | sed 's/^/INFO obb-link-log-off /'
+since $HOSTLOG $H0 | sort | uniq -c | sed 's/^/INFO obb-host-log-off /' | head
+since $LINKLOG $L0 | grep -q '"engine_refused", "why": "setting_off"' && ! since $LINKLOG $L0 | grep -q engine_linked \
+    && pass obb-off-host-refused || fail obb-off-host-refused "$(since $LINKLOG $L0 | tr '\n' ' ' | cut -c1-300)"
+[ "$(since $LINKLOG $L0 | grep -c setting_off)" -le 1 ] && pass obb-off-said-once || fail obb-off-said-once "$(since $LINKLOG $L0 | grep -c setting_off) lines"
+obb pages 6 >/dev/null && fail obb-off-no-pages "the link lists Firefox pages" || pass obb-off-no-pages
+r=$(br open http://127.0.0.1:8765/cog.html); echo "INFO obb-off-open $(echo "$r" | tail -c 200)"
+brwait OBB-COG-PAGE && pass obb-off-open-is-cog || fail obb-off-open-is-cog "$(brshort)"
+fxfocus; echo "INFO obb-focused $(obb focused)"
+brwait OBB-COG-PAGE && pass obb-off-firefox-in-front-tools-on-cog || fail obb-off-firefox-in-front-tools-on-cog "$(brshort)"
+[ "$(br tabs | wj 'd["code"]')" = OK ] && ! br tabs | grep -q 'form.html' && pass obb-off-tabs-are-cogs || fail obb-off-tabs-are-cogs "$(br tabs | tail -c 300)"
+# --- 2. Setting ON: the host connects again by itself (every 2 s) and is accepted
+r=$(engine_show); echo "INFO obb-engine-show-off $r"
+echo "$r" | wj '(d["code"], d["data"]["firefox"], d["data"]["other_browser"])' | grep -qx "('OK', False, 'installed and running')" \
+    && pass obb-engine-show-off || fail obb-engine-show-off "$r"
+r=$(osyr browser engine firefox on --json 2>&1 | tail -1)
+[ "$(echo "$r" | jcode)" = USER_ONLY ] && pass obb-engine-json-refused || fail obb-engine-json-refused "$r"
+r=$(osyr browser engine firefox on < /dev/null 2>&1 | cat)
+[ "$(engine_show | wj 'd["data"]["firefox"]')" = False ] && pass obb-engine-no-terminal-refused || fail obb-engine-no-terminal-refused "$r"
+echo "INFO obb-engine-no-terminal $(echo "$r" | tail -c 200)"
+L1=$(lines $LINKLOG); H1=$(lines $HOSTLOG)
+setting on
+echo "INFO obb-engine-on $(tail -c 300 $OBB/engine-on.txt | tr '\n\r' '  ')"
+r=$(engine_show); echo "INFO obb-engine-show-on $r"
+[ "$(echo "$r" | wj 'd["data"]["firefox"]')" = True ] && pass obb-engine-on-by-command || fail obb-engine-on-by-command "$r $(cat $ECONF 2>&1)"
+i=0; while [ $i -lt 30 ] && ! since $LINKLOG $L1 | grep -q 'engine_linked\|engine_refused'; do sleep 1; i=$((i + 1)); done
+since $LINKLOG $L1 | sed 's/^/INFO obb-link-log-on /'
+since $LINKLOG $L1 | grep -q engine_linked && pass obb-link-accepted-launcher-host \
+    || fail obb-link-accepted-launcher-host "$(since $LINKLOG $L1 | grep engine_ | tail -2 | tr '\n' ' ')"
+obb pages 30
+# (5) sway's pid of the Firefox window is the main process
+obb swaypid "$MAIN"
+obb sway on
+# --- 3. Firefox looked at last: the tools act on Firefox
+fxfocus; echo "INFO obb-focused $(obb focused)"
+brwait OBB-MARKER-7731 && pass obb-fx-read || fail obb-fx-read "$(brshort)"
+grep -q '127.0.0.1:8765/form.html' $OBB/read.json && pass obb-fx-read-url || fail obb-fx-read-url "$(brshort)"
+cp $OBB/read.json $OBB/fxread.json
+F=$(obb item $OBB/fxread.json "Your word"); B=$(obb item $OBB/fxread.json "Send it")
+echo "INFO obb-fx-items field=$F button=$B $(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])["data"]["items"])' $OBB/fxread.json 2>&1 | cut -c1-300)"
+r=$(FALKEN_TYPED="hello-b1" br fill "${F:-1}" hello-b1); echo "INFO obb-fx-fill $(echo "$r" | tail -c 300)"
+[ "$(echo "$r" | jcode)" = OK ] && pass obb-fx-fill || fail obb-fx-fill "$(echo "$r" | tail -c 300)"
+r=$(br press "${B:-2}"); echo "INFO obb-fx-press $(echo "$r" | tail -c 300)"
+[ "$(echo "$r" | jcode)" = OK ] && brwait "SUBMITTED hello-b1" && pass obb-fx-press || fail obb-fx-press "$(echo "$r" | tail -c 200) now: $(brshort)"
+r=$(br tabs); echo "INFO obb-fx-tabs $(echo "$r" | tail -c 400)"
+echo "$r" | grep -q 'form.html' && ! echo "$r" | grep -q 'cog.html' && pass obb-fx-tabs-are-firefoxs || fail obb-fx-tabs-are-firefoxs "$(echo "$r" | tail -c 300)"
+r=$(br open http://127.0.0.1:8765/two.html --new-tab); echo "INFO obb-fx-open-new $(echo "$r" | tail -c 200)"
+brwait OBB-TWO-PAGE && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(brshort)"
+[ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 2 ] && pass obb-fx-two-tabs || fail obb-fx-two-tabs "$(br tabs | tail -c 300)"
+r=$(br open http://127.0.0.1:8765/three.html); echo "INFO obb-fx-go $(echo "$r" | tail -c 200)"
+brwait OBB-THREE-PAGE && pass obb-fx-go || fail obb-fx-go "$(brshort)"
+r=$(br back); echo "INFO obb-fx-back $(echo "$r" | tail -c 200)"
+brwait OBB-TWO-PAGE && pass obb-fx-back || fail obb-fx-back "$(brshort)"
+# (7) back with no history in this tab (it was created with two.html): NO_HISTORY, answered with the page on show
+t0=$(date +%s); r=$(br back); echo "INFO obb-fx-back-no-history $(( $(date +%s) - t0 ))s $(echo "$r" | tail -c 300)"
+echo "$r" | grep -q "OBB-TWO-PAGE" && pass obb-fx-back-no-history || fail obb-fx-back-no-history "$(echo "$r" | tail -c 300)"
+since $HOSTLOG $H1 | grep -c '"bad_frame"\|"encoding"' | sed 's/^/INFO obb-host-bad-frames-so-far /'
+# (6) tabs switch: does Firefox raise its own window under sway? The focus is put on a window that is no browser
+# first (the person's terminal or chat; "looked at last" stays Firefox)
+swaymsg '[app_id="^(?!osyr-other-browser$|falken-browser).*"] focus' >/dev/null 2>&1; sleep 2
+before=$(obb focused)
+r=$(br tabs --switch 1); after=$(obb focused)
+echo "INFO obb-fx-switch focus before [$before] after [$after]: $(echo "$r" | tail -c 200)"
+[ "$(echo "$r" | jcode)" = OK ] && [ "$(br tabs | wj '[t["current"] for t in d["data"]["tabs"]]')" = "[True, False]" ] && pass obb-fx-switch || fail obb-fx-switch "$(br tabs | tail -c 300)"
+r=$(br tabs --close 2); echo "INFO obb-fx-close $(echo "$r" | tail -c 200)"
+[ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 1 ] && pass obb-fx-close || fail obb-fx-close "$(br tabs | tail -c 300)"
+# a numbered item read in Firefox is refused on cog, and the other way round
+fxfocus; brwait OBB-MARKER-7731 >/dev/null
+cogfocus; echo "INFO obb-focused $(obb focused)"
+r=$(FALKEN_TYPED=x br fill 1 x); echo "INFO obb-cross-fx-to-cog $(echo "$r" | tail -c 300)"
+[ "$(echo "$r" | jcode)" != OK ] && pass obb-cross-fx-read-refused-on-cog || fail obb-cross-fx-read-refused-on-cog "$(echo "$r" | tail -c 300)"
+brwait OBB-COG-PAGE && pass obb-cog-last-tools-on-cog || fail obb-cog-last-tools-on-cog "$(brshort)"
+fxfocus
+r=$(br press 1); echo "INFO obb-cross-cog-to-fx $(echo "$r" | tail -c 300)"
+[ "$(echo "$r" | jcode)" != OK ] && pass obb-cross-cog-read-refused-on-fx || fail obb-cross-cog-read-refused-on-fx "$(echo "$r" | tail -c 300)"
+# (8) a lone surrogate in a page's title
+r=$(br open http://127.0.0.1:8765/sur.html --new-tab); brwait OBB-SUR-PAGE >/dev/null
+H2=$(lines $HOSTLOG); sleep 2
+r=$(br tabs); echo "INFO obb-sur-tabs $(echo "$r" | tail -c 300)"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); t=[x for x in d["data"]["tabs"] if "B half" in json.dumps(x, ensure_ascii=False)]; print(t); sys.exit(0 if t and "�" in json.dumps(t, ensure_ascii=False) else 1)' "$r" \
+    && pass obb-lone-surrogate-replaced || fail obb-lone-surrogate-replaced "$(echo "$r" | tail -c 300) host: $(since $HOSTLOG $H2 | tr '\n' ' ')"
+br tabs --close 2 >/dev/null
+# the background stays (Manifest V2, persistent) with nothing asked for 100 s
+HP=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1); H3=$(lines $HOSTLOG)
+sleep 100
+HP2=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1)
+[ -n "$HP" ] && [ "$HP" = "$HP2" ] && ! since $HOSTLOG $H3 | grep -q '"end"' && pass obb-background-stays-100s \
+    || fail obb-background-stays-100s "host $HP then $HP2; $(since $HOSTLOG $H3 | tr '\n' ' ')"
+fxfocus; brwait OBB-MARKER-7731 && pass obb-fx-read-after-idle || fail obb-fx-read-after-idle "$(brshort)"
+# impostors: the real host file with the right arguments started by a program of the person's; a program that
+# connects to engine.sock itself
+L2=$(lines $LINKLOG)
+obb impostor-host; sleep 2
+since $LINKLOG $L2 | sed 's/^/INFO obb-link-log-impostor-host /'
+since $LINKLOG $L2 | grep -q '"engine_refused", "why": "parent' && pass obb-impostor-host-refused \
+    || fail obb-impostor-host-refused "$(since $LINKLOG $L2 | tr '\n' ' ')"
+L3=$(lines $LINKLOG)
+obb impostor-sock; sleep 1
+since $LINKLOG $L3 | grep -q '"engine_refused"' && pass obb-impostor-sock-refused || fail obb-impostor-sock-refused "$(since $LINKLOG $L3 | tr '\n' ' ')"
+obb pages 10 >/dev/null && pass obb-real-host-kept || fail obb-real-host-kept "the real host's pages are gone"
+since $HOSTLOG $H1 | sort | uniq -c | sed 's/^/INFO obb-host-log-on /' | head -20
+ss -ltnpH 2>/dev/null | grep -q '"firefox' && fail obb-no-listening-port "$(ss -ltnpH | grep firefox)" || pass obb-no-listening-port
+# --- 4. Setting OFF again: the host is let go at once, the tools are cog's again with Firefox in front
+L4=$(lines $LINKLOG)
+setting off; sleep 4
+since $LINKLOG $L4 | sed 's/^/INFO obb-link-log-off-again /'
+obb pages 4 >/dev/null && fail obb-off-again-no-pages "Firefox pages still listed" || pass obb-off-again-no-pages
+fxfocus; brwait OBB-COG-PAGE && pass obb-off-again-tools-on-cog || fail obb-off-again-tools-on-cog "$(brshort)"
+br tabs --close 1 >/dev/null
+setting on
+ffstop after-launcher
+# --- 5. A program of the person's starting the real Firefox (the stub, as the launcher does) on the real profile with
+# --marionette: the link refuses its host for that switch alone
+L5=$(lines $LINKLOG)
+env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" LANG="${LANG:-C.UTF-8}" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+    WAYLAND_DISPLAY="$WAYLAND_DISPLAY" MOZ_ENABLE_WAYLAND=1 MOZ_CRASHREPORTER_DISABLE=1 \
+    "$PROG" --no-remote --profile "$PROF" --name osyr-other-browser --class osyr-other-browser --marionette >> $OBB/marionette.log 2>&1 &
+MPID=$!
+obb watchhost 300 "$MPID" > $OBB/watch3.txt 2>&1; sed 's/^INFO obb-host-seen/INFO obb-host-seen-marionette/' $OBB/watch3.txt
+obb link
+i=0; while [ $i -lt 40 ] && ! since $LINKLOG $L5 | grep -q 'engine_linked\|engine_refused'; do sleep 2; i=$((i + 1)); done
+since $LINKLOG $L5 | sort | uniq -c | sed 's/^/INFO obb-link-log-marionette /' | head -5
+since $LINKLOG $L5 | grep -q '"why": "parent_arguments"' && ! since $LINKLOG $L5 | grep -q engine_linked \
+    && pass obb-marionette-parent-refused || fail obb-marionette-parent-refused "$(since $LINKLOG $L5 | tail -3 | tr '\n' ' ')"
+ffstop after-marionette
+# --- 6. The policy: is the signature preference needed, and is the profile's user.js enough (a per-person way)?
+python3 -I - > $OBB/nopref.json <<'OBBEOF'
+import json
+p = json.load(open("/etc/firefox/policies/policies.json"))
+p["policies"]["Preferences"].pop("xpinstall.signatures.required")
+print(json.dumps(p, indent=1))
+OBBEOF
+S install -d -m 0755 -o root -g root /run/obb-policy && S install -m 0644 -o root -g root $OBB/nopref.json /run/obb-policy/policies.json \
+    && S mount --bind /run/obb-policy/policies.json /etc/firefox/policies/policies.json \
+    && ! grep -q xpinstall /etc/firefox/policies/policies.json && echo "INFO obb-variant policy without the preference in place"
+/usr/lib/osyr/osyr-other-browser; sleep 150
+obb ext "$PROF" nopref
+obb procs nopref | grep host
+active_now() { python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]+"/extensions.json"))["addons"]; sys.exit(0 if any(x["id"]=="falken-browser@osyr.org" and x["active"] for x in a) else 1)' "$PROF"; }
+active_now && echo "INFO obb-variant-nopref: our extension ACTIVE without the preference" || echo "INFO obb-variant-nopref: our extension NOT active without the preference"
+ffstop nopref
+echo 'user_pref("xpinstall.signatures.required", false);' >> "$PROF/user.js"
+/usr/lib/osyr/osyr-other-browser; sleep 150
+obb ext "$PROF" userjs
+active_now && echo "INFO obb-variant-userjs: our extension ACTIVE with the preference in user.js only" || echo "INFO obb-variant-userjs: our extension NOT active with the preference in user.js only"
+ffstop userjs
+sed -i '/xpinstall.signatures.required/d' "$PROF/user.js"
+S umount /etc/firefox/policies/policies.json && pass obb-policy-variant-removed || fail obb-policy-variant-removed "still mounted"
+kill $WWW 2>/dev/null
+rm -f "$ECONF"
+else
+fail obb-engine-installed "$(cat $FFB/state.json 2>&1 | tr '\n' ' ' | cut -c1-300)"
+fi
 fi
 
 # --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------

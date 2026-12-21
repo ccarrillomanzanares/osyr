@@ -35,8 +35,8 @@ OTHER_LINES = (" | screen layout show|forget: the arrangement of the screens OSY
 # The one sentence added to the open capability's description (21 Dec 2026: "open gmail.com in Firefox" was opened in this
 # browser and said to be done, and then "Firefox is not installed"): taken out of this tree's texts before the comparison,
 # where it appears (the tools in every form, the help of `osyr browser`). Nothing else of the description may differ.
-OTHER_SENTENCES = (". This is OSYR's own browser: Firefox (the Other browser) is another program, and no page can be "
-                   "opened in it from here",)
+OTHER_SENTENCES = (". This works in OSYR's own browser; in Firefox (the Other browser, another program) only if the user "
+                   "allowed it and looked at it last. Firefox is opened with the osyr tool: app run Other browser",)
 PATHS = ["board/osyr/rootfs-overlay/usr", "tests/doubles", "package/falken-browser-ext"]
 
 # The run, made inside one tree (argv: the tree, a fresh home); prints one JSON document

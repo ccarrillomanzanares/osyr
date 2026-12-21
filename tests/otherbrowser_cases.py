@@ -1086,12 +1086,17 @@ def policy_cases():
     prefs = p.get("Preferences", {})
     check("policy-remote-debugging-locked-off", prefs.get("devtools.debugger.remote-enabled") ==
           {"Value": False, "Status": "locked"} and prefs.get("devtools.chrome.enabled") == {"Value": False, "Status": "locked"})
-    # the owner's decision of 21 Dec 2026: the person may add any extension from Mozilla's store, and one comes
-    # installed, the ad blocker, from Mozilla's store over https (Firefox checks Mozilla's signature of it);
-    # nothing is force-installed from anywhere else and no "*" rule changes what the person may add
-    check("policy-only-ublock-installed", "Extensions" not in p and p.get("ExtensionSettings") == {
+    # the owner's decisions of 21 Dec 2026: the person may add any extension from Mozilla's store, and one comes
+    # installed, the ad blocker, from Mozilla's store over https; OSYR's own extension (unsigned for now, so only with
+    # signature checks off, ESR only) is force-installed from the image's read-only file; installs come from Mozilla's
+    # store only ("*" install_sources: an unsigned file from a web site is not installable)
+    check("policy-extensions", "Extensions" not in p and p.get("ExtensionSettings") == {
+        "*": {"install_sources": ["https://addons.mozilla.org/*"]},
+        "falken-browser@osyr.org": {"installation_mode": "force_installed",
+                                    "install_url": "file:///usr/share/osyr/firefox/falken-browser.xpi"},
         "uBlock0@raymondhill.net": {"installation_mode": "normal_installed", "install_url":
                                     "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"}})
+    check("policy-unsigned-locked", prefs.get("xpinstall.signatures.required") == {"Value": False, "Status": "locked"})
     check("policy-developer-tools-off", p.get("DisableDeveloperTools") is True)
     check("policy-history-on", "SanitizeOnShutdown" not in p and "DisableFormHistory" not in p
           and "DisablePrivateBrowsing" not in p)
@@ -1146,12 +1151,14 @@ def doc_cases():
     help_md = read(os.path.join(OVERLAY, "usr/share/osyr/help.md"))
     sect = help_md.split("## The other browser", 1)[1].split("\n## ", 1)[0] if "## The other browser" in help_md else ""
     check("help-section", bool(sect))
-    # (a folder path may name it; and the ONE sentence of 21 Dec 2026 that tells the assistant and the person that "Firefox"
-    # means this browser: people and models ask for it by that name, and nothing else in OSYR said so)
+    # (a folder path may name it, and so may the person's own command that names the engine; and the ONE sentence of 21 Dec
+    # 2026 that tells the assistant and the person that "Firefox" means this browser: people and models ask for it by that
+    # name, and nothing else in OSYR said so)
     said = ("It is Mozilla's Firefox: \"open Firefox\" to the\nassistant, or `osyr app run Firefox`, opens this one "
             "(it is not installed with apt, so `which firefox` finds nothing).")
-    check("help-says-firefox-once", sect.count(said) == 1 and sect.count("Firefox") == 3, "")
-    check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla", sect.replace(said, ""), re.I), "")
+    check("help-says-firefox-once", sect.count(said) == 1, "")
+    check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla", re.sub(
+        r"`osyr browser engine firefox (on|off)`", "", sect.replace(said, "")), re.I), "")
     check("help-key", "| Super+Shift+B |" in help_md)
     check("help-says-assistant-does-not-drive", "does not read it" in sect)
     check("help-says-certificates-stay", "certificate" in sect)
