@@ -2371,7 +2371,7 @@ OSYR's installer is the only one), telemetry, studies and remote rollouts, feedb
 the account sign-in (and so its sync), **its password manager and saved cards** (the OSYR vault stays the only
 place for passwords; layer 13), sponsored tiles, stories and suggestions, recommendations and onboarding, DRM
 (Google's Widevine module would be downloaded: an earlier decision keeps OSYR without DRM), the developer tools
-(`DisableDeveloperTools`, the owner's decision of 21 Dec 2026) and remote debugging (locked off). Downloads go to `~/Downloads`. On, as Mozilla ships them: its own history (the owner's choice), its
+(`DisableDeveloperTools`, the owner's decision of 21 Dec 2026) and remote debugging (locked off), and its first-run welcome window (the preference `datareporting.policy.dataSubmissionPolicyBypassNotification`, locked true, the owner's decision of 21 Dec 2026): while that window is open (the maker's terms of use and privacy notice, "Continue") no tab can be changed, the assistant's tools included, so the person is not shown it; the maker's terms and notice still apply to the program, and telemetry stays off. Downloads go to `~/Downloads`. On, as Mozilla ships them: its own history (the owner's choice), its
 sandbox (the kernel has user namespaces, as WebKit's bubblewrap needs), DNS (no DNS over HTTPS is forced on or off:
 OSYR sets nothing for DNS but systemd-resolved, so its default does not conflict), Safe Browsing, the captive-portal
 check, certificate revocation and Remote Settings (security lists and blocklists come through it). Each of the last
