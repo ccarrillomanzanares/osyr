@@ -1,0 +1,40 @@
+[Unit]
+Description=OSYR agent's model on demand (keeps it loaded while it is used, stops it after 10 min idle)
+Wants=osyr-llama.service
+After=osyr-llama.service osyr-llama-wake.socket
+Requires=osyr-llama-wake.socket
+
+[Service]
+# Every connection is a reason to keep the model loaded; it answers "ready" once the model does. With no
+# connection for 10 min (or after the last one said it was done), it exits and the model (StopWhenUnneeded) stops
+# with it and frees its memory. Next time, the socket starts both again.
+ExecStart=/usr/lib/osyr/osyr-llama-wake --upstream /run/osyr-llama/llama.sock --exit-idle 600
+User=osyr-llama
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+UMask=0077
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+MemoryMax=128M
+TasksMax=96

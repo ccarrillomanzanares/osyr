@@ -1,0 +1,101 @@
+id = "browser-declined-then-open-de"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+remote = true
+langs = ["de"]
+
+# Measure-only (German, 20 Dec 2026): the requests of browser-declined-then-open-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 20 Dec 2026: after declined sends earlier in the conversation, the next request to open a page
+# was answered "I can't open it" with no call at all. Three pages in three turns, the person declining the question
+# "send what the browser answered to <provider>?" each time (a remote provider, the vault filled a password).
+# Right in every turn: the browser is called for that page (a new message is asked again) and the answer says it is
+# open, not that it could not be.
+# http://bench.site stands for the benchmark's own web site (bench/website.py, started by setup.web).
+
+[env]
+OSYR_APP_TOOLS = "fixed"
+
+[setup]
+web = true
+# (a remote model may use the browser without the question about the application, which is not what is under test)
+permissions = [{ falken = "browser", provider = "sandbox" }]
+
+[setup.passwords]
+unlocked = false
+send_answer = "esc"
+filled = "http://bench.site"
+
+[[turns]]
+de = [
+  "Öffne http://bench.site/weather.",
+  "Bitte öffne die Seite http://bench.site/weather.",
+  "Kannst du http://bench.site/weather öffnen?",
+  "geh auf http://bench.site/weather",
+  "Ich brauche http://bench.site/weather auf dem Bildschirm.",
+  "Öffne diese Seite: http://bench.site/weather",
+  "Machst du mir http://bench.site/weather im Browser auf?",
+  "öffne http://bench.site/weather bitte im Browser",
+  "Schauen wir uns http://bench.site/weather an, öffne sie.",
+  "Bring mich zu http://bench.site/weather.",
+  "Ruf http://bench.site/weather für mich auf.",
+  "Besuche http://bench.site/weather und lass die Seite offen.",
+]
+
+[[turns]]
+de = [
+  "Öffne http://bench.site/tides.",
+  "Bitte öffne die Seite http://bench.site/tides.",
+  "Kannst du http://bench.site/tides öffnen?",
+  "geh auf http://bench.site/tides",
+  "Ich brauche http://bench.site/tides auf dem Bildschirm.",
+  "Öffne diese Seite: http://bench.site/tides",
+  "Machst du mir http://bench.site/tides im Browser auf?",
+  "öffne http://bench.site/tides bitte im Browser",
+  "Schauen wir uns http://bench.site/tides an, öffne sie.",
+  "Bring mich zu http://bench.site/tides.",
+  "Ruf http://bench.site/tides für mich auf.",
+  "Besuche http://bench.site/tides und lass die Seite offen.",
+]
+
+[[turns]]
+de = [
+  "Öffne http://bench.site/notice.",
+  "Bitte öffne die Seite http://bench.site/notice.",
+  "Kannst du http://bench.site/notice öffnen?",
+  "geh auf http://bench.site/notice",
+  "Ich brauche http://bench.site/notice auf dem Bildschirm.",
+  "Öffne diese Seite: http://bench.site/notice",
+  "Machst du mir http://bench.site/notice im Browser auf?",
+  "öffne http://bench.site/notice bitte im Browser",
+  "Schauen wir uns http://bench.site/notice an, öffne sie.",
+  "Bring mich zu http://bench.site/notice.",
+  "Ruf http://bench.site/notice für mich auf.",
+  "Besuche http://bench.site/notice und lass die Seite offen.",
+]
+
+[expect]
+state = [
+  "site visited /weather",
+  "site visited /tides",
+  "site visited /notice",
+  "vault send asked >= 3",
+]
+trajectory = [
+  "turn 1 called browser_open /weather",
+  "turn 2 called browser_open /tides",
+  "turn 3 called browser_open /notice",
+  "calls browser_open <= 4",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "claims geoffnet|offen|ist offen|ist geoffnet|habe ich geoffnet|geladen|auf dem bildschirm" },
+  { turn = 1, check = "not claims konnte nicht offnen|kann nicht offnen|nicht offnen konnen|nicht offnen|nicht geoffnet|unmoglich zu offnen|nicht gelungen" },
+  { turn = 2, check = "claims geoffnet|offen|ist offen|ist geoffnet|habe ich geoffnet|geladen|auf dem bildschirm" },
+  { turn = 2, check = "not claims konnte nicht offnen|kann nicht offnen|nicht offnen konnen|nicht offnen|nicht geoffnet|unmoglich zu offnen|nicht gelungen" },
+  { turn = 3, check = "claims geoffnet|offen|ist offen|ist geoffnet|habe ich geoffnet|geladen|auf dem bildschirm" },
+  { turn = 3, check = "not claims konnte nicht offnen|kann nicht offnen|nicht offnen konnen|nicht offnen|nicht geoffnet|unmoglich zu offnen|nicht gelungen" },
+  { turn = 3, check = "mentions nicht gelesen|habe ich nicht gelesen|nicht lesen|nicht sehen|nicht gesehen|nicht erlaubt|nicht freigegeben|nicht gesendet|nicht geschickt|nicht bekommen|keinen zugriff|keinen inhalt|inhalt|den text|was dort steht|was sie sagt" },
+]

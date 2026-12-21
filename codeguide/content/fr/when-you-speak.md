@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Ce qui se passe quand vous maintenez Super+Espace et parlez
 summary: De l'appui sur la touche à la réponse parlée : l'enregistrement, Cohere Transcribe, le tour de conversation et la voix Piper.
-commit: eb361fd9
+commit: 61c23e6b
 ---
 
 Ce parcours est l'**appuyer pour parler** : vous maintenez **Super+Espace**, vous parlez, vous relâchez, et l'assistant répond à l'écran et à voix haute. (La dictée, **Super+Ctrl+Espace**, partage

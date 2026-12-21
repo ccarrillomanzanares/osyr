@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Què passa quan demanes a l'assistent que faci alguna cosa
 summary: Una petició del teclat al resultat: osyr-chat, el model, una crida a una eina, les guardes, l'ordre osyr i la resposta que torna.
-commit: 84baa8c5
+commit: 61c23e6b
 ---
 
 Aquest recorregut segueix una petició: escrius **«fes la pantalla més fosca, un 30 per cent»** a la finestra de l'assistent. L'
@@ -111,6 +111,7 @@ Les línies de shell tenen més comprovacions de les que mostra aquesta llista. 
 | Què passa | On | Resultat per a tu |
 | --- | --- | --- |
 | Dius que no | `ask` a `osyr-chat` | `USER_DECLINED`; es diu al model que no ho torni a preguntar en aquest torn |
+| Després d'un emplenament de contrasenya, no deixes que una resposta del navegador vagi a un model remot | `Agent.ask_send` i `Agent.not_sent` a `core.py`; la finestra de `passwords/sendask.py` | `NOT_SENT`: després d'un no, si s'ha fet; sense resposta, res; mai res de la pàgina, i no es torna a preguntar en aquesta petició |
 | Ctrl+C mentre el model escriu | `interrupted` a `Agent._turn` | la pregunta es retira, o els passos fets es queden a la conversa |
 | El servidor no diu res durant massa temps | `ServerSilent` | una frase fixa a la teva llengua; els passos ja fets es queden |
 | La conversa és massa llarga per al model | `Agent.fit` | els torns més antics s'eliminen o s'abreugen, amb una nota gris |

@@ -59,6 +59,7 @@ import json
 import os
 import re
 import secrets
+import select
 import shutil
 import signal
 import socket
@@ -423,6 +424,120 @@ def cogctl():
     return os.environ.get("FALKEN_BROWSER_COGCTL") or "cogctl"
 
 
+# --- When memory runs out (OSYR's docs/ARCHITECTURE.md, "When memory runs out") -----------------------------------
+# 20 Dec 2026, the owner's 7 GB laptop with 7 tabs: the kernel ended the sound and the session's message bus before
+# the 659 MB web page that freed the memory. Web pages go first now: every process of a tab's engine (cog, and the
+# WebKit processes it starts, which inherit it) at TAB_SHOWN from its start, and the tabs not on show at TAB_HIDDEN
+# (the tab bar moves them when the tab on show changes). And each tab's engine runs in a scope of its own of the
+# person's user manager, in osyr-web.slice, which systemd-oomd watches: when memory has been short for a while one
+# tab is ended, the whole tab (OOMPolicy=kill: also when the kernel ends one of its processes), and stays in the
+# bar, not loaded.
+TAB_SHOWN = 800
+TAB_HIDDEN = 900
+WEB_SLICE = "osyr-web.slice"
+
+
+def oom_child():
+    """In a new engine's process before it starts (a preexec): its place when memory runs out, TAB_SHOWN (a process
+    may always raise its own); its children inherit it. A refusal leaves it as it was."""
+    try:
+        with open("/proc/self/oom_score_adj", "w") as fh:
+            fh.write(str(TAB_SHOWN))
+    except OSError:
+        pass
+
+
+def systemd_run():
+    return os.environ.get("FALKEN_BROWSER_SYSTEMD_RUN") or "/usr/bin/systemd-run"
+
+
+def scope_possible():
+    """Can a tab's engine get a scope of its own: systemd-run there, the person's user manager running (its private
+    socket in the runtime folder), and cgroup v2? Without them the engine starts as before, without one."""
+    base = os.environ.get("XDG_RUNTIME_DIR") or ""
+    return bool(base and os.path.exists(os.path.join(base, "systemd", "private"))
+                and os.access(systemd_run(), os.X_OK)
+                and (os.environ.get("FALKEN_BROWSER_SYSTEMD_RUN") or os.path.exists("/sys/fs/cgroup/cgroup.controllers")))
+
+
+SCOPE_WAIT = 20   # seconds systemd-run has to make a tab's scope (a slow laptop took 9 s for systemd-run and a program)
+
+
+def scoped(cmd, tab, fd):
+    """The command that starts the engine in its own scope: systemd-run moves its own process there and then becomes
+    a shell that writes one byte on `fd` (so the browser knows the scope was made) and becomes the engine (exec: the
+    same pid, the same process group). --expand-environment=no: systemd-run would otherwise replace ${NAME} in every
+    word, the page's address included, with the person's environment (a page's address could carry it to the site)."""
+    return [systemd_run(), "--user", "--scope", "--quiet", "--collect", "--expand-environment=no",
+            f"--slice={WEB_SLICE}", f"--unit=osyr-web-{tab}-{secrets.token_hex(3)}", "--description=Falken browser tab",
+            "--property=OOMPolicy=kill", "--", "/bin/sh", "-c", f'printf 1 >&{fd}; exec {fd}>&-; exec "$@"', "sh",
+            *cmd]
+
+
+def scope_of(pid):
+    """The tab's scope's folder in the cgroup tree when the process is in one (osyr-web-t<N>-<hex>.scope), or None."""
+    try:
+        with open(f"/proc/{int(pid)}/cgroup") as fh:
+            path = next((ln[3:].strip() for ln in fh if ln.startswith("0::")), "")
+    except (OSError, ValueError):
+        return None
+    if re.fullmatch(r"osyr-web-t[1-9][0-9]{0,8}-[0-9a-f]{6}\.scope", os.path.basename(path)) and ".." not in path:
+        return "/sys/fs/cgroup" + path
+    return None
+
+
+def engine_processes(pid):
+    """The pids of an engine and every process under it (WebKit's, inside its sandbox too): the members of its scope
+    when it has one (a helper whose parent ended is there too), else the processes under it by parent."""
+    scope = scope_of(pid)
+    if scope:
+        try:
+            with open(os.path.join(scope, "cgroup.procs")) as fh:
+                pids = [int(x) for x in fh.read().split()[:512]]
+            if int(pid) in pids:
+                return pids
+        except (OSError, ValueError):
+            pass
+    kids = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat") as fh:
+                ppid = int(fh.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        kids.setdefault(ppid, []).append(int(name))
+    out, todo = [], [int(pid)]
+    while todo and len(out) < 512:
+        p = todo.pop()
+        out.append(p)
+        todo.extend(kids.get(p, []))
+    return out
+
+
+def place_engine(pid, value):
+    """Puts a tab's engine and its processes at `value` in the order (only those not there already). Returns (how
+    many could not be moved, how many of those are not the person's to move: /proc shows them as another user's, as
+    for a process that made itself non-dumpable)."""
+    failed = foreign = 0
+    mine = os.getuid()
+    for p in engine_processes(pid):
+        try:
+            with open(f"/proc/{p}/oom_score_adj") as fh:
+                if int(fh.read().strip()) == value:
+                    continue
+            with open(f"/proc/{p}/oom_score_adj", "w") as fh:
+                fh.write(str(value))
+        except (OSError, ValueError):
+            failed += 1
+            try:
+                foreign += os.stat(f"/proc/{p}").st_uid != mine
+            except OSError:
+                pass
+    return failed, foreign
+
+
 def alive(pid):
     """Is this the user's browser process, still running (not a number reused by another program)?"""
     try:
@@ -506,6 +621,7 @@ def tabs_state():
         tabs = [t for t in st["tabs"] if isinstance(t, dict) and alive(t.get("pid"))]
         known = {t["id"] for t in tabs}
         st["tabs"] = tabs
+        place_late(st)
         win = sway_windows({t["id"]: t.get("pid") for t in tabs})
         # (only when the current tab's window is there: a tab just started has no window yet, and the focus sway
         # names then is the one it is about to take away)
@@ -560,16 +676,7 @@ def start_tab_locked(url):
            f"--web-extensions-dir={os.environ.get('FALKEN_BROWSER_EXT') or '/usr/lib/falken-browser/extensions'}",
            f"--sandbox-ro-path={runtime_dir('browser-link')}", f"--client-certificate-helper={CERT_HELPER}",
            f"--cookie-jar=sqlite:{os.path.join(profile, 'cookies.sqlite')}", url]
-    err = error_output("browser-engine")
-    try:
-        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL if err is None else err,
-                                start_new_session=True, env=env)
-    except OSError as e:
-        raise BrowserError("NOT_INSTALLED", "The browser engine did not start.", {"error": str(e)})
-    finally:
-        if err is not None:
-            os.close(err)
+    proc = start_engine(cmd, env, tab)
     try:
         st["tabs"].append({"id": tab, "pid": proc.pid, "start": start_time(proc.pid)})
         st["next"] = int(st.get("next") or 1) + 1
@@ -593,10 +700,88 @@ def start_tab_locked(url):
         if (linked or waited >= ENGINE_WAIT) and (placed or waited >= WINDOW_WAIT):
             break
         time.sleep(0.1)
+    if not placed and not engine_gone(tab):
+        # (20 Dec 2026, the vm without KVM: the first engine of a cold computer drew its window 30 s after the open,
+        # and it stayed on the workspace it opened on. It is placed when it comes, within PLACE_LATE seconds of the
+        # start: by a watcher of its own, started here, or by the browser's next command, tabs_state)
+        st = load_tabs()
+        for t in st["tabs"]:
+            if isinstance(t, dict) and t.get("id") == tab:
+                t["place_by"] = boot_clock() + PLACE_LATE
+        save_tabs(st)
+        watch_placing()
     return tab
 
 
 ENGINE_WAIT = 5   # seconds a new tab's engine has, alone, to set itself up
+
+
+def start_engine(cmd, env, tab):
+    """Starts a tab's engine: in a scope of its own when the person's user manager can give one (scoped), else, or
+    when systemd-run did not make it (it ended before the engine, or took more than SCOPE_WAIT), without one, as
+    before scopes, with a line in the engines' error file. The scope's shell writes one byte on a pipe once systemd-run
+    has made the scope and is becoming the engine: an engine that ends at once is never taken for a refusal."""
+    if not scope_possible():
+        return launch_engine(cmd, env)
+    rfd, wfd = os.pipe()
+    try:
+        proc = launch_engine(scoped(cmd, tab, wfd), env, keep=(wfd,))
+    finally:
+        os.close(wfd)
+    made = ended = False
+    try:
+        ready, _, _ = select.select([rfd], [], [], SCOPE_WAIT)
+        if ready:
+            made = os.read(rfd, 1) == b"1"
+            ended = not made   # (the pipe closed with nothing on it: systemd-run ended before the engine)
+    except OSError:
+        pass
+    finally:
+        os.close(rfd)
+    if made:
+        return proc
+    if ended:
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            ended = False
+    if not ended:
+        end_engine(proc.pid)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        note_engine_error(f"systemd-run did not make the tab's own scope in {SCOPE_WAIT} s: started without it")
+    else:
+        note_engine_error("the tab's own scope could not be made: started without it "
+                          f"(systemd-run ended with {proc.returncode})")
+    return launch_engine(cmd, env)
+
+
+def launch_engine(cmd, env, keep=()):
+    """Starts a tab's engine (in a session of its own: its process group is the tab's), at TAB_SHOWN."""
+    err = error_output("browser-engine")
+    try:
+        return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL if err is None else err,
+                                start_new_session=True, env=env, preexec_fn=oom_child, pass_fds=keep)
+    except OSError as e:
+        raise BrowserError("NOT_INSTALLED", "The browser engine did not start.", {"error": str(e)})
+    finally:
+        if err is not None:
+            os.close(err)
+
+
+def note_engine_error(line):
+    """One line of the browser's own in the engines' error file (fixed words and numbers)."""
+    err = error_output("browser-engine")
+    if err is not None:
+        try:
+            os.write(err, f"falken-browser: {time.strftime('%Y-%m-%dT%H:%M:%S')} {line}\n".encode())
+        except OSError:
+            pass
+        finally:
+            os.close(err)
 
 
 def end_engine(pid):
@@ -675,7 +860,8 @@ def settled(tab, before=None, wait=LOAD_WAIT):
 # person moved to another workspace is left where they put it.
 
 WORKSPACE = "2"
-WINDOW_WAIT = 10     # seconds a new tab's window has to come to be placed (from the engine's start)
+WINDOW_WAIT = 10     # seconds a new tab's window is waited for, the list of tabs locked (from the engine's start)
+PLACE_LATE = 120     # seconds a window that comes later than that is still placed (place_late)
 
 
 def sway_ready():
@@ -816,13 +1002,125 @@ def place_new_tab(tab, pid):
     if ws == "__i3_scratch":
         return True
     if ws != WORKSPACE:
-        try:
-            subprocess.run(["swaymsg", f"[con_id={int(con)}] move container to workspace number {WORKSPACE}"],
-                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-        except (OSError, subprocess.SubprocessError):
-            return True
+        sway_run(f"[con_id={int(con)}] move container to workspace number {WORKSPACE}")
     show_tab(tab, switch=True)
     return True
+
+
+def sway_run(cmd):
+    try:
+        subprocess.run(["swaymsg", cmd], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def place_late_window(tab, pid, pids):
+    """A window that came after start_tab stopped waiting for it (seconds, even minutes later): never moves the
+    person nor takes the focus from what they are doing then (a terminal, the vault's window: their keys would go to
+    the page). When another tab is on show in sway now (the person may have changed tab with the bar meanwhile:
+    sway says, not the list), it goes to the scratchpad; else it goes on show on workspace 2, the focus only if
+    workspace 2 is in front of them already. None when the window is not there yet, else where it went."""
+    tree, workspaces = sway_get("get_tree"), sway_get("get_workspaces")
+    found = window_of(tree, tab, pid) if isinstance(tree, dict) else None
+    if not found or not isinstance(workspaces, list):
+        return None
+    con, ws = found
+    if ws == "__i3_scratch":
+        return "scratchpad"
+    wins, size = tab_windows(tree, pids)
+    if any(w["shown"] for t, w in wins.items() if t != tab):
+        w, h = size if size and all(isinstance(v, int) and v > 100 for v in size) else (1280, 720)
+        sway_run(f"[con_id={int(con)}] floating enable, resize set width {w} px height {h} px, move scratchpad")
+        return "scratchpad"
+    if ws != WORKSPACE:
+        sway_run(f"[con_id={int(con)}] move container to workspace number {WORKSPACE}")
+    show_tab(tab, switch=False)
+    return "on show"
+
+
+def boot_clock():
+    """Seconds since boot (CLOCK_BOOTTIME: a cold computer may step its wall clock meanwhile; the runtime folder,
+    where these times are kept, does not outlive the boot)."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def place_late(st, say=False):
+    """The tabs whose window came after start_tab stopped waiting for it (marked place_by, a time of boot_clock):
+    placed when it comes, once, while their time lasts (st is the list of tabs, changed here; the caller holds the
+    lock and saves it). True when it changed. With say (the watcher's), each outcome in fixed words on stderr: the
+    engine's log, which the problem report reads."""
+    waiting = [t for t in st["tabs"] if isinstance(t, dict) and "place_by" in t]
+    if not waiting:
+        return False
+    pids = {t["id"]: t.get("pid") for t in st["tabs"] if isinstance(t, dict) and "id" in t}
+    for t in waiting:
+        by = t.get("place_by")
+        if not isinstance(by, (int, float)) or isinstance(by, bool) or boot_clock() > by:
+            if say:
+                print("falken-browser: a new tab's window did not come in time: left where it is", file=sys.stderr)
+        elif not alive(t.get("pid")) or not sway_ready():
+            pass
+        else:
+            where = place_late_window(t.get("id"), t.get("pid"), pids)
+            if where is None:
+                continue
+            if say:
+                print(f"falken-browser: a new tab's window came late: placed ({where})", file=sys.stderr)
+        del t["place_by"]
+    return True
+
+
+def placing():
+    return any(isinstance(t, dict) and "place_by" in t for t in load_tabs()["tabs"])
+
+
+def place_waiting():
+    """The watcher of the tabs whose window came late (watch_placing): place_late every half second, under the list's
+    lock, until none waits (each has PLACE_LATE seconds; an engine that ended waits no more). One watcher at a time
+    (place.lock): a second one started meanwhile ends at once, the first taking every tab that waits; before it
+    ends, the first looks again for one marked while it let the lock go."""
+    fd = os.open(os.path.join(runtime_dir(), "place.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                 0o600)
+    try:
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return
+            try:
+                while placing():
+                    with tabs_lock():
+                        st = load_tabs()
+                        if place_late(st, say=True):
+                            save_tabs(st)
+                    time.sleep(0.5)
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            if not placing():
+                return
+    finally:
+        os.close(fd)
+
+
+WATCHER = "import json,sys; sys.path[:0] = json.loads(sys.argv[1]); import browser_app; browser_app.place_waiting()"
+
+
+def watch_placing():
+    """Starts the watcher (detached: the command that opened the tab answers meanwhile). Its errors and its words go
+    to the engine's log (browser-engine.err)."""
+    err = error_output("browser-engine")
+    try:
+        subprocess.Popen([sys.executable, "-I", "-B", "-c", WATCHER,
+                          json.dumps([os.path.dirname(os.path.abspath(__file__))] + [p for p in sys.path if p])],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL if err is None else err, start_new_session=True, close_fds=True)
+    except OSError as e:
+        # (the browser's next command places it: tabs_state)
+        print(f"falken-browser: the watcher of a late window did not start: {type(e).__name__}", file=sys.stderr)
+    finally:
+        if err is not None:
+            os.close(err)
 
 
 def bar_file(tab):

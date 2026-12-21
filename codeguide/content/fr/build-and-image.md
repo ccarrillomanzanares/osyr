@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: eb361fd9
+commit: 61c23e6b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -85,7 +85,7 @@ Deux fichiers font voir les dossiers à Buildroot. {{file:Config.in}} liste le `
 - **llama.cpp** (le programme qui fait tourner le modèle) est construit avec `GGML_CPU_ALL_VARIANTS` et `GGML_BACKEND_DL` : au lieu d'un seul programme, il fournit une famille de petites bibliothèques, une par génération de processeur (AVX1 sur un vieil AMD, AVX-512 sur un Intel récent). Au démarrage, le programme choisit la plus rapide que le processeur sait exécuter. C'est ainsi qu'une construction de base reste rapide. Le moteur Vulkan (carte graphique) a besoin du compilateur de shaders `host-shaderc`, que `external.mk` commande aussi. [[model-server]] explique comment le modèle tourne ensuite.
 - **SQLite** avec la recherche en texte intégral (`-DSQLITE_ENABLE_FTS5`), dont la recherche de documents a besoin et que Buildroot ne propose pas.
 - **CUPS et SANE** (impression et numérisation) sont allégés après l'installation : les pages web, les moteurs et le démon de numérisation réseau sont supprimés, ne laissant que l'impression et la numérisation sans pilote.
-- **Le navigateur Falken :** les correctifs du navigateur `cog` (`package/falken-browser-ext/cog/*.patch`, dans l'ordre : le chemin du bac à sable, le titre de la fenêtre, les fenêtres surgissantes comme vues à part) sont appliqués quand `falken-browser-ext` est activé.
+- **Le navigateur Falken :** les correctifs du navigateur `cog` (`package/falken-browser-ext/cog/*.patch`, dans l'ordre : le chemin du bac à sable, le titre de la fenêtre, les fenêtres surgissantes comme vues à part, le certificat client, le fichier et les touches de la barre d'onglets, Ctrl+T pour un nouvel onglet, la marque d'un oui à un certificat gardé, les boutons enfoncés dans les événements du pointeur, le presse-papiers du bureau, le sélecteur de fichiers d'une page) sont appliqués quand `falken-browser-ext` est activé.
 - **Le micrologiciel** d'une puce wifi est ajouté à la liste de Buildroot.
 
 ## La surcouche et les deux tables {#overlay}

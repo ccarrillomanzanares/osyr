@@ -39,6 +39,8 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-chat")
+    from osyr import memorder  # noqa: E402  (the session's place when memory runs out: -100, after the web pages)
+    memorder.own(memorder.SESSION)
 from osyr import clipboard as clipboard_history  # noqa: E402  (the history of copies: only what is asked for)
 from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
 from osyr import yesno  # noqa: E402  (a yes or a no in the seven languages)
@@ -362,7 +364,7 @@ TOOLS = [
             "- ui display list|extend|mirror | "
             "ui display mode <name> <1920x1080> | ui display off|on <name> | ui screenshot\n"
             "- camera photo|status: the webcam | screen record start [--area|--window] [--sound] [--mic: asked each time] [--max <minutes>] | "
-            "screen record stop|status\n"
+            "screen record stop|status | screen layout show|forget: the arrangement of the screens OSYR remembers\n"
             "- meeting start [--call] | meeting stop|status|list | meeting show|delete [id] | meeting agenda [numbers]: "
             "record a meeting or call (summary and action items come after)\n"
             "- bt status|scan|on|off | bt connect|disconnect|remove <name>\n"
@@ -582,7 +584,7 @@ READ_ONLY = [("net", "status"), ("net", "firewall"),
              # which safety settings hold (a score and what fails): reads only, changes nothing (docs/HARDENING-SPEC.md)
              ("security", "status"), ("security", "list"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
-             ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("meeting", "stop"), ("meeting", "status"), ("meeting", "list"), ("meeting", "show"), ("meeting", "pause"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
+             ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("screen", "layout", "show"), ("meeting", "stop"), ("meeting", "status"), ("meeting", "list"), ("meeting", "show"), ("meeting", "pause"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"), ("sys", "time", "zones"), ("sys", "diagnose"),
              ("remind", "add"), ("remind", "list"), ("remind", "cancel"), ("routine", "list"), ("routine", "last"), ("routine", "run-now"), ("routine", "drafts"), ("brief",), ("schedule", "list"), ("schedule", "logs"), ("doc",), ("version",), ("files",), ("disk", "list"),
              ("memory", "list"), ("memory", "add"), ("memory", "chats"), ("memory", "chat"), ("backup", "status"),
@@ -697,14 +699,43 @@ class NoEcho:
 
 def server_ready():
     try:
-        with llamaclient.urlopen(BASE + "/health", timeout=2) as r:
+        # (poll: a mere look; the hold already asked for the model, and a look must not leave a request waiting for it)
+        with llamaclient.urlopen(BASE + "/health", timeout=2, poll=True) as r:
             return r.status == 200
     except (urllib.error.URLError, OSError):
         return False
 
 
+MODEL_HOLD = []   # the connection that keeps the local model loaded while this chat uses it (osyr-llama-wake)
+
+
+def hold_model():
+    """The local model is not started at boot and stops after 10 min with nothing using it: while this chat talks to
+    it, it asks for it to be loaded and keeps it so (until the chat ends). Never waits."""
+    if MODEL_HOLD and MODEL_HOLD[0].alive():
+        return
+    MODEL_HOLD[:] = [h for h in [llamaclient.hold()] if h]
+
+
+def release_model():
+    """The chat no longer talks to the local model (a remote provider is in use): let it go, so it stops unless
+    something else uses it."""
+    for h in MODEL_HOLD:
+        h.release()
+    MODEL_HOLD.clear()
+
+
+def sync_model_hold(local):
+    """Keeps the hold in step with the provider the chat really uses (local, or the local model as a fallback)."""
+    if local:
+        hold_model()
+    else:
+        release_model()
+
+
 def wait_for_server():
     """Waits for llama-server to finish loading the model."""
+    hold_model()
     if server_ready():
         return True
     sys.stdout.write("LOADING MODEL  ")  # the spinner rewrites the last character
@@ -1092,6 +1123,30 @@ class Terminal(agent.UI):
     def ask_yes(self, question):
         return ask_yes(question)
 
+    def ask_send(self, question):
+        """After a fill of the vault (agent.UI.ask_send): asked in a window of its own, on the workspace on show, not
+        in this terminal (20 Dec 2026: the browser had just taken the screen; the person never saw the question here,
+        and the next sentence they typed answered it "no"). Without a screen, here, as before."""
+        from osyr.passwords import sendask
+        if not interactive():
+            return "none"   # (nobody to ask: no window pops up for a run without a person)
+        if sendask.can_show():
+            print(f"{DIM}[a question waits in a window on your screen: send what the browser answered to "
+                  f"{question['provider']}?]{RESET}", flush=True)
+            t = talking()
+            if t:   # (conversation mode: said aloud that a question waits on the screen; fixed words, nothing else)
+                t.window_aloud()
+            try:
+                return sendask.ask(question["provider"], question.get("site"), question.get("via"),
+                                   question.get("offer_site"))
+            except sendask.NoWindow:
+                print(f"{DIM}[the window did not open: asked here]{RESET}")
+            finally:
+                if t:
+                    t.speaker.cut()
+                    t.resume()
+        return "yes" if ask_yes(question["text"]) else "no"
+
     def interactive(self):
         return interactive()
 
@@ -1250,6 +1305,14 @@ class Chat(agent.Agent):
     def run_command(self, args, sess=None, text=None):
         return run_osyr_args(args, sess, text)
 
+    def tab_state(self, sess):
+        # (its own `browser tabs` call must not take the place of the real call's errors in the log)
+        kept = APP_STDERR[0]
+        try:
+            return super().tab_state(sess)
+        finally:
+            APP_STDERR[0] = kept
+
     def exec_app(self, args, sess, shown):
         """An application's command, run as the osyr command (the person's words go with it)."""
         timeout = 180
@@ -1288,7 +1351,14 @@ class Session(agent.Session):
         super().__init__(provider, AGENT)
 
     def follow_active(self):
-        """If the active provider changed (/pair, /ai or the agent), switch to it."""
+        """If the active provider changed (/pair, /ai or the agent), switch to it. The local model is kept loaded only
+        while the chat really uses it (osyr-llama-wake)."""
+        try:
+            Session._follow_active(self)   # (by the class: the tests call follow_active with a stand-in self)
+        finally:
+            sync_model_hold(bool(self.provider.get("local")))
+
+    def _follow_active(self):
         p = aiconf.provider()
         if (p["name"], p.get("model")) == (self.provider["name"], self.provider.get("model")):
             if p["local"] and LOCAL_FALLBACK[0]:
@@ -2715,8 +2785,8 @@ def report(words=""):
           f"It takes about a minute (you will hear a short beep). Ctrl+C cancels.{RESET}")
     try:
         if screen:
-            print(f"{DIM}A picture of the screen is taken now and goes in the report (this window steps "
-                  f"aside for a moment).{RESET}")
+            print(f"{DIM}Pictures of your desktops are offered for the report: it moves to each desktop that has "
+                  f"windows, asks yes or no for it, and comes back (this window steps aside for a moment).{RESET}")
         slash("/report", ["osyr-diag"] + (["--chats"] if chats else []) + (["--shot-now"] if screen else []))
     except KeyboardInterrupt:
         print("\nCancelled.")

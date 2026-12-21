@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: 9ed0654f
+commit: 61c23e6b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -210,11 +210,14 @@ Les contrôles médias du navigateur (`web-video`, `web-audio`) n'attendent pas 
 bureau n'a pas démarré. Il collecte dans un dossier temporaire privé (`umask 077`) et emballe un `.tar.gz`.
 
 **Ce qu'il collecte.** Les données du système et de l'image (`system.txt`, `build-info.txt`, le journal de mise à jour), le matériel (`cpu.txt`,
-`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), l'énergie et la température, le graphisme, le son (y compris le codec et
+`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), qui occupe la mémoire (`memory-by-program.txt`, de
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}} : seulement des noms de programme, jamais une ligne de commande, avec le nombre, la RAM et le swap), l'énergie et la température, le graphisme, le son (y compris le codec et
 les tests d'annulation d'écho), les fichiers de voix et leurs tailles, le journal systemd et les unités en échec, l'état du serveur du modèle et une
 courte mesure de vitesse, le réseau, l'état d'installation de l'autre navigateur et le journal de son installateur
 (`other-browser.txt`, et le journal du lanceur, avec des codes seulement, [[the-box#other-browser]]), le résultat de `osyr sys selftest` et le dernier `osyr-hwtest`. Chaque commande s'exécute
 par `run`, qui la limite à `RUN_TIMEOUT` secondes (20 par défaut) pour que rien ne puisse bloquer la collecte.
+
+**Mémoire.** `oom.txt` dit quels programmes ont été terminés parce que la mémoire manquait, à ce démarrage et au précédent, par nom et par taille, et la place qu'occupent maintenant les programmes de la session ([[login-and-session#memory]]).
 
 **Ce qu'il ne collecte jamais.** Il ne prend pas les clés des fournisseurs d'IA, les mots de passe wifi (`/var/lib/iwd` est laissé tranquille), le texte
 des rappels (seulement combien il y en a), ni `shell.log` (chaque commande que l'assistant a lancée). Les journaux du
@@ -224,11 +227,13 @@ nouveau journal n'est pas envoyé tant que quelqu'un n'a pas décidé qu'il deva
 `osyr-diag-apps` lance chacune à part et rapporte des nombres et des réponses oui/non, jamais une note, un courriel ou un titre.
 
 **Ce qu'il demande.** Avec un terminal, il demande d'abord ce qui s'est passé ; le texte va dans `description.txt`, la première chose que
-voit un lecteur. Puis, chacune facultative et éteinte par défaut : une image de l'écran maintenant (`--shot-now`), lesquelles des
+voit un lecteur. Puis, chacune facultative et éteinte par défaut : des images des bureaux, lesquelles des
 trois dernières captures d'écran inclure (4 Mo chacune au maximum et 12 Mo ensemble), et les cinq dernières conversations des
 sept derniers jours (`SEND_CHATS`, jusqu'à 2 Mo). Enfin il **liste chaque fichier avec sa taille et demande « Send this
 report? »** (Envoyer ce rapport ?). Sans terminal, il n'envoie rien du tout, sauf si `--yes` a été donné par un programme que la personne a lancé
 en sachant qu'il envoie un rapport.
+
+**Les bureaux, un par un.** La panne est souvent sur un autre bureau que celui qu'on voit. Quand le terminal est une fenêtre de sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} va à chaque espace de travail qui a des fenêtres, pour que la personne voie ce qui serait capturé, demande oui ou non pour celui-là (aussi avec `--shot-now`), ne prend la capture qu'avec un oui et, à la fin, revient à l'espace de travail et à la fenêtre que la personne avait ; le terminal du rapport s'écarte dans le scratchpad pendant la capture. Un bureau avec une fenêtre du coffre ou d'un secret (sa demande de clé aussi), la vidéo d'un appel ou un écran verrouillé n'est même pas montré ; un mot de passe rempli dans une page ne refuse pas (cette règle ne vaut que pour la capture de l'assistant) : la personne voit le bureau, reçoit un rappel de le vérifier s'il y a eu un remplissage, et décide. Sans sway, sans terminal ou quand le terminal n'est pas une fenêtre de sway, il demande une seule fois pour l'écran en vue, comme avant.
 
 | Option | Sens |
 | --- | --- |

@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: ab3c277e
+commit: 61c23e6b
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -105,6 +105,7 @@ La bóveda ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) se c
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/ossl.py}} | primitivas de cifrado de la libcrypto de OpenSSL mediante `ctypes` |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/daemon.py}} | el proceso propio de la bóveda mientras está desbloqueada |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | la ventana pequeña donde la persona confirma con una tecla un autorrelleno |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/sendask.py}} | tras un relleno, la pregunta del chat «¿enviar lo que respondió el navegador al modelo remoto?», en esa misma ventana |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | entrada solo por terminal, memoria que no se puede volcar |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importar y exportar (KeePass `.kdbx`, CSV del navegador) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | dice a las herramientas de capturas si ahora puede haber una contraseña en pantalla |
@@ -129,6 +130,18 @@ La bóveda pide el formulario a la extensión web de la página y luego abre su 
 la persona que pulsa una letra; la contraseña va directamente a la extensión, y solo a una página cuyo origen sea
 exactamente el de la entrada y solo en el marco principal. Después `onscreen.py` hace que las herramientas de capturas se nieguen mientras una página rellenada
 pueda seguir mostrando la contraseña.
+
+**Tras un relleno**, una página podría devolver la contraseña de una forma que el navegador no puede ocultar, así que un
+modelo remoto recibe lo que responde el navegador solo tras el sí de la persona ([[when-you-ask#wrong]]). `sendask.py`
+lo pregunta en el mismo tipo de ventana que la bóveda, con `daemon.ask_person` (`{"action": "send"}`): en el
+escritorio que se ve, no en el terminal del chat, que el navegador acaba de tapar. `show_send` de `prompt.py` nombra
+el sitio y el proveedor; una letra aleatoria es «sí, esta vez», otra «sí para este sitio hasta que la bóveda se
+bloquee», Esc es no. `wait_alone` acepta una letra solo cuando la ventana tiene el foco (`sway_focused`, o el aviso de
+foco del terminal) y han pasado `ARM` (2 s) sin ninguna tecla, y solo pulsada sola (`ALONE`, 0,6 s): una frase escrita
+para el chat no responde nada y vuelve a empezar la espera. Cerrada o sin respuesta (`PROMPT_WAIT`, 60 s) es no
+responder, y eso no le dice nada al modelo. `marker_hold` mantiene `prompt.up` mientras haya alguna ventana de este tipo.
+`vault_id` es el proceso de la bóveda abierta (su pid y su hora de inicio mientras tiene el cierre de `vault.pid`): el
+chat guarda con él un «sí para este sitio», así que el sí acaba cuando la bóveda se bloquea y ese proceso termina.
 
 **Certificados personales.** Algunos sitios (sobre todo administraciones públicas) identifican a una persona con un certificado durante el saludo TLS en lugar de con una contraseña. La bóveda también los guarda, en una lista `certificates` junto a las contraseñas, en el mismo archivo cifrado, y el navegador pide uno solo a través de la ventana de la bóveda:
 

@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: df828ce9
+commit: e0d5bbb1
 ---
 
 ## Why this piece exists {#why}

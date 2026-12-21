@@ -24,6 +24,7 @@ import json
 import os
 import pwd
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -49,6 +50,40 @@ KEEP_ENV = {"HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "PATH", "SHELL"
             "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "DBUS_SESSION_BUS_ADDRESS",
             "XCURSOR_THEME", "XCURSOR_SIZE", "XKB_DEFAULT_LAYOUT", "XKB_DEFAULT_VARIANT", "SWAYSOCK"}
 SET_ENV = {"MOZ_ENABLE_WAYLAND": "1", "GDK_BACKEND": "wayland", "MOZ_CRASHREPORTER_DISABLE": "1"}
+
+
+CODE_DIRS = ("native-messaging-hosts", "pkcs11-modules", "managed-storage", "extensions")
+
+
+def foreign_files(env=None):
+    """What lies in the folders where the browser would find programs to start or load for an extension (and
+    extensions to side-load): in ~/.mozilla and in $XDG_CONFIG_HOME/mozilla (zones.BROWSER_CODE_DIRS). The other
+    browser ships none, so anything there was put by someone else. Returns their paths (at most 5)."""
+    env = os.environ if env is None else env
+    home = env.get("HOME") or os.path.expanduser("~")
+    xdg = env.get("XDG_CONFIG_HOME") or ""
+    roots = [os.path.join(home, ".mozilla"), os.path.join(xdg if xdg.startswith("/") else os.path.join(home, ".config"),
+                                                         "mozilla")]
+    found = []
+    for root in roots:
+        for d in CODE_DIRS:
+            path = os.path.join(root, d)
+            try:
+                st = os.lstat(path)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                found.append(path)
+                continue
+            if not stat.S_ISDIR(st.st_mode):
+                found.append(path)            # (a link or a file where a folder goes)
+                continue
+            try:
+                if os.listdir(path):
+                    found.append(path)
+            except OSError:
+                found.append(path)
+    return found[:5]
 
 
 class Refused(Exception):
@@ -394,6 +429,12 @@ def wait_install(url):
     return 1
 
 
+def memory_place():
+    """In the browser's process before it starts: memorder.TAB_SHOWN (osyr/memorder.py). A refusal leaves it as it was."""
+    from . import memorder
+    memorder.own(memorder.TAB_SHOWN)
+
+
 def launch(argv):
     """The launcher's work. Exit codes: 0 open (or shown), 75 being installed, 1 refused or failed."""
     if argv[:1] == ["--after-install"]:
@@ -420,6 +461,12 @@ def launch(argv):
         if c["state"] in ("failed", "late"):
             say(NAME, words(c), urgent=True)
         profile = profile_dir()
+        foreign = foreign_files(clean_env(os.environ))
+        if foreign:
+            raise Refused("OTHER_BROWSER_FOREIGN_FILES",
+                          f"{NAME} was not opened: {foreign[0]} holds something a browser would start or load as a "
+                          f"program, and {NAME} uses nothing there. OSYR did not put it there. If you did not either, "
+                          f"remove it (rm -r {shlex.quote(foreign[0])}) and open it again.")
         pid = running(program, profile)
         if pid:
             from . import app
@@ -431,8 +478,11 @@ def launch(argv):
         from . import app
         ws = app.free_workspace()
         with open(log_path(), "a", encoding="utf-8") as log:
+            # (its place when memory runs out: a web browser's, like the Falken browser's tab on show, never the
+            # session's -100 that Super+Shift+B's sway exec would give it; its processes inherit it)
             child = subprocess.Popen(command(program, profile, url), env=clean_env(os.environ), cwd=os.path.expanduser("~"),
-                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+                                     preexec_fn=memory_place)
         trace("start", version=version, pid=child.pid, workspace=ws, address=bool(url))
         try:
             child.wait(timeout=2)
@@ -447,5 +497,5 @@ def launch(argv):
         return 0
     except Refused as e:
         trace("refused", code=e.code)
-        say(NAME, e.text, urgent=e.code == "UNSAFE_INSTALL")
+        say(NAME, e.text, urgent=e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES"))
         return 1

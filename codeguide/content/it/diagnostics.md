@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostica: tracce, autotest e segnalazioni di problemi
 short: Diagnostica
 summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del computer lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
-commit: 9ed0654f
+commit: 61c23e6b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -211,11 +211,14 @@ I controlli multimediali del browser (`web-video`, `web-audio`) non aspettano un
 desktop non è partito. Raccoglie in una cartella temporanea privata (`umask 077`) e impacchetta un `.tar.gz`.
 
 **Cosa raccoglie.** Dati del sistema e dell'immagine (`system.txt`, `build-info.txt`, il log degli aggiornamenti), hardware (`cpu.txt`,
-`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), alimentazione e temperatura, grafica, suono (inclusi il codec e i
+`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), chi occupa la memoria (`memory-by-program.txt`, da
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: solo nomi di programma, mai una riga di comando, con numero, RAM e swap), alimentazione e temperatura, grafica, suono (inclusi il codec e i
 test dell'eliminazione dell'eco), file e dimensioni della voce, il journal di systemd e le unità fallite, lo stato del server del modello e una
 breve misura di velocità, la rete, lo stato di installazione dell'altro browser e il journal del suo installatore
 (`other-browser.txt`, e il registro del lanciatore, solo con codici, [[the-box#other-browser]]), il risultato di `osyr sys selftest` e l'ultimo `osyr-hwtest`. Ogni comando gira
 attraverso `run`, che lo limita a `RUN_TIMEOUT` secondi (20 per impostazione predefinita) così nulla può bloccare la raccolta.
+
+**Memoria.** `oom.txt` dice quali programmi sono stati terminati perché la memoria era finita, in questo avvio e in quello precedente, per nome e dimensione, e il posto che occupano ora i programmi della sessione ([[login-and-session#memory]]).
 
 **Cosa non raccoglie mai.** Non prende le chiavi dei fornitori di IA, le password del wifi (`/var/lib/iwd` viene lasciata stare), il testo
 dei promemoria (solo quanti sono), né `shell.log` (ogni comando che l'assistente ha eseguito). I log dalla cartella di stato della persona
@@ -225,11 +228,13 @@ scrivere un log che non sta in nessuno dei due elenchi. Le applicazioni Falken (
 funzionano: `osyr-diag-apps` ne avvia ciascuna a parte e riporta conteggi e risposte sì/no, mai una nota, una email o un titolo.
 
 **Cosa chiede.** Con un terminale chiede prima cosa è successo; il testo va in `description.txt`, la prima cosa che
-vede chi legge. Poi, ognuna facoltativa e spenta per impostazione predefinita: un'immagine dello schermo adesso (`--shot-now`), quali delle
+vede chi legge. Poi, ognuna facoltativa e spenta per impostazione predefinita: immagini dei desktop, quali delle
 ultime tre schermate includere (al massimo 4 MB ciascuna e 12 MB in tutto), e le ultime cinque conversazioni degli
 ultimi sette giorni (`SEND_CHATS`, fino a 2 MB). Infine **elenca ogni file con la sua dimensione e chiede "Send this
 report?"** (Inviare questa segnalazione?). Senza un terminale non carica affatto, a meno che `--yes` non sia stato dato da un programma che la persona ha avviato
 sapendo che invia una segnalazione.
+
+**I desktop, uno alla volta.** Il guasto è spesso su un altro desktop da quello in vista. Quando il terminale è una finestra di sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} va a ogni spazio di lavoro che ha finestre, perché la persona veda ciò che verrebbe catturato, chiede sì o no per quello (anche con `--shot-now`), scatta solo con un sì e alla fine torna allo spazio di lavoro e alla finestra che la persona aveva; il terminale del rapporto si sposta nello scratchpad mentre si scatta. Un desktop con una finestra della cassaforte o di un segreto (anche la sua richiesta di chiave), il video di una chiamata o lo schermo bloccato non viene nemmeno mostrato; una password compilata in una pagina non lo impedisce (quella regola vale solo per la cattura dell'assistente): la persona vede il desktop, riceve un promemoria per controllarlo se c'è stata una compilazione, e decide. Senza sway, senza terminale o quando il terminale non è una finestra di sway, chiede una volta per lo schermo in vista, come prima.
 
 | Opzione | Significato |
 | --- | --- |

@@ -13,6 +13,8 @@ try:
     from osyr import procname, theme  # noqa: E402
     procname.own("osyr-menu")
     look = theme.menu_args()
+    from osyr import memorder  # noqa: E402  (the programs it starts are ordinary ones when memory runs out: 100)
+    memorder.at_least(memorder.PROGRAMS)
 except Exception:  # noqa: BLE001 (the menu opens whatever happens)
     look = ["-f", "DejaVu Sans Mono 10", "-N", "000000", "-n", "00ff66", "-S", "00ff66", "-s", "000000"]
 os.execvp(prog, [prog, *look, *args])

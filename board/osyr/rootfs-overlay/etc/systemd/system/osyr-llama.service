@@ -2,8 +2,12 @@
 Description=OSYR local model (llama-server)
 After=local-fs.target
 ConditionPathExists=/etc/osyr/llama.conf
+# Not started at boot: osyr-llama-wake.service wants it while the guard serves a request or a program holds it
+# (the chat and the bar with the local model chosen), and it stops with it, a few minutes after the last use
+StopWhenUnneeded=yes
 StartLimitIntervalSec=120
-StartLimitBurst=3
+# (starts come only from the wake program, one a minute at most; the limit is for a model that crashes in a loop)
+StartLimitBurst=8
 
 [Service]
 Type=simple
@@ -45,6 +49,3 @@ Nice=5
 OOMScoreAdjust=500
 Restart=on-failure
 RestartSec=5
-
-[Install]
-WantedBy=multi-user.target

@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_check",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "You have 2 unread mails.",
+    "es": "Tienes 2 correos sin leer.",
+    "fr": "Vous avez 2 e-mails non lus.",
+    "ca": "Tens 2 correus sense llegir.",
+    "de": "Du hast 2 ungelesene E-Mails.",
+    "it": "Hai 2 e-mail non lette.",
+    "pt": "Você tem 2 e-mails não lidos."
+   }
+  }
+ ]
+]

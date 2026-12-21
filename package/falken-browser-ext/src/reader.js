@@ -12,6 +12,8 @@
   'use strict';
   if (globalThis.__falken) return;
   const SENSITIVE = globalThis.__falkenSensitive, CARD = globalThis.__falkenCard;
+  // (from the C side too: tells cog the page has form work not sent, so its tab is kept awake; see extension.c)
+  const TOUCHED = globalThis.__osyrTouched;
   const TICKET_LIFE = 300000;  // ms: as long as the host's confirmation
   const FIELDS_LISTED = 100;   // fields of a form a press preview lists (with how many there are in all)
   const VALUE_SHOWN = 2000;    // characters of a value a preview gives whole; a longer one is given by its length
@@ -499,6 +501,10 @@
         // (an autofill's error says nothing of what it was given)
         out = {ok: false, code: 'PAGE_ERROR', hint: req.op === 'autofill' ? 'The fill failed.' : clean(e && e.message, 200)};
       }
+    }
+    // A field written by the assistant or filled by the vault is work not sent yet: the tab is kept awake (14.12)
+    if (out && out.ok === true && (req.op === 'fill' || req.op === 'autofill') && typeof TOUCHED === 'function') {
+      try { TOUCHED(); } catch (e) { /* (the tab may still sleep: nothing else changes) */ }
     }
     // (the page's origin with every answer, after the hiding, which could cut a piece of it: the browser's link
     // marks the answers of a site the vault filled)

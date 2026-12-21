@@ -113,6 +113,10 @@ rm -f "$LOGOUT_MARK"
 QUICK=${OSYR_SESSION_QUICK:-10}
 
 [ -f "$LOG_DIR/sway.log" ] && mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway.log.old"
+# The session's place when memory runs out (osyr/memorder.py): sway and what it starts at -100, after the web pages,
+# the box, the models and the user services; the login on tty1 lets it go that low (getty@tty1.service.d). Elsewhere
+# (a login over SSH) the kernel refuses, and the session keeps the value it had.
+{ echo -100 > /proc/self/oom_score_adj; } 2>/dev/null
 started=$(date +%s)
 sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
 rc=$?

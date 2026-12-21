@@ -15,7 +15,10 @@
 #   osyr-diag --no-screenshots  no screenshots and no picture of the screen, without asking
 #   osyr-diag --shot-now        take a picture of the screen now and include it, without asking
 #                               (the chat's '/report screen': the person typed it); this
-#                               terminal steps aside for it when it is a sway window
+#                               terminal steps aside for it when it is a sway window. In a sway
+#                               session with a terminal it goes desktop by desktop: it moves to each
+#                               desktop that has windows, asks yes/no for it (even with --shot-now),
+#                               and goes back to the desktop and window it started from
 #   osyr-diag --quick           no self-test or model measurement (osyr-hwtest
 #                               has just done them, and calls it this way)
 #   osyr-diag --message TEXT    the problem description, without asking for it
@@ -144,6 +147,27 @@ for n, floating in walk(tree):
         print(n["id"], "floating" if floating else "tiled")
         break' 2>/dev/null
 }
+# With several desktops (sway workspaces) the fault is often on another one than the one in view: when the
+# terminal is a sway window, osyr/diagdesks.py moves to each desktop that has windows, so that the person SEES it,
+# asks yes/no for that one (default no), takes it only on yes and goes back to the desktop and window it started
+# from. Where that is not possible (no sway, no terminal, the terminal is not a sway window), or the desktops'
+# helper says so (exit 3), what follows is the picture of the screen in view, as before.
+if [ "$shotnow" != no ] && [ -t 0 ] && graphical; then
+    win=$(own_window)
+    if [ -n "$win" ]; then
+        desklib="${0%/*}/../lib/osyr"
+        [ -d "$desklib/osyr" ] || desklib=/usr/lib/osyr
+        mkdir -p "$dir/screenshots"
+        [ -n "$WAYLAND_DISPLAY" ] || export WAYLAND_DISPLAY=wayland-1
+        [ -n "$XDG_RUNTIME_DIR" ] || export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+        python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from osyr import diagdesks; sys.exit(diagdesks.main(sys.argv[2:]))' \
+            "$desklib" "$dir/screenshots" "$win"
+        rc=$?
+        [ $rc -eq 130 ] && exit 130
+        if [ $rc -eq 0 ]; then shotnow=no; fi
+        [ -z "$(ls -A "$dir/screenshots" 2>/dev/null)" ] && rm -rf "$dir/screenshots"
+    fi
+fi
 if [ "$shotnow" = ask ]; then
     shotnow=no
     if [ -t 0 ] && graphical; then
@@ -198,6 +222,10 @@ run other-browser.txt sh -c 'osyr update other-browser status --json; echo; cat 
 run cpu.txt lscpu
 run memory.txt sh -c 'free -h; echo; cat /proc/swaps; echo; cat /sys/block/zram0/mm_stat 2>/dev/null;
     echo; cat /proc/meminfo'
+# Who holds the memory: program names only (comm), counts, RAM and swap (osyr/diagmem.py); never a command line
+memlib="${0%/*}/../lib/osyr"
+[ -d "$memlib/osyr" ] || memlib=/usr/lib/osyr
+run memory-by-program.txt python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from osyr import diagmem; print(diagmem.text())' "$memlib"
 # Temperature, throttling and power profile (the model heats up the CPU)
 run power.txt sh -c 'osyr sys thermal; echo; osyr sys power; echo;
     for p in /sys/devices/system/cpu/cpufreq/policy0/*; do printf "%s: " "${p##*/}"; cat "$p" 2>/dev/null || echo; done;
@@ -396,11 +424,15 @@ run journal-boot.txt journalctl -b --no-pager -o short-monotonic
 run journal-prev-boot.txt journalctl -b -1 --no-pager -o short-monotonic -n 3000
 run journal-errors.txt journalctl -b --no-pager -p warning
 run systemd-failed.txt systemctl --failed --no-pager
+# Programs ended because memory ran out (the kernel's OOM killer, systemd-oomd), this start and the one before, and
+# the place of the session's programs now: names, sizes and numbers only (osyr/memorder.py)
+run oom.txt python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import memorder; print(memorder.diag_text())'
 # The model is reached only through its guard's socket (docs/MULTIUSER-PLAN.md 2.5)
 GUARD=/run/osyr-llama-guard/llama.sock
 run llama.txt sh -c 'systemctl status osyr-llama osyr-llama-guard --no-pager; echo;
     journalctl -b -u osyr-llama -u osyr-llama-guard --no-pager -n 300; echo;
-    curl -s -m 5 --unix-socket '"$GUARD"' http://llama/health; echo'
+    echo "(the local model loads on demand; this report only looks, it does not load it. An answer that says the model is not running means it is not loaded now.)";
+    curl -s -m 5 -H "X-OSYR-Poll: 1" --unix-socket '"$GUARD"' http://llama/health; echo'
 copy /etc/osyr/llama.conf llama.conf
 
 # Model speed on this machine: one short answer; "timings" carries
@@ -415,7 +447,7 @@ bench_prompt() {
     done
     echo "$p Explain in three sentences what an operating system does."
 }
-if [ "$quick" = no ] && curl -s -m 5 --unix-socket "$GUARD" http://llama/health 2>/dev/null | grep -q '"ok"'; then
+if [ "$quick" = no ] && curl -s -m 5 -H "X-OSYR-Poll: 1" --unix-socket "$GUARD" http://llama/health 2>/dev/null | grep -q '"ok"'; then
     echo "OSYR diag: measuring model speed (up to 3 min)..."
     RUN_TIMEOUT=200
     run bench.txt curl -s -m 180 --unix-socket "$GUARD" http://llama/completion \

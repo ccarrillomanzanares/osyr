@@ -14,8 +14,23 @@
  * policy.c (tested on the build machine).
  *
  * Only a cog the Falken application started links (FALKEN_BROWSER_TAB is set, a plain name).
+ *
+ * A paste (cog's patch 0009): when the person presses Ctrl+V in the tab on show, cog reads the desktop's clipboard
+ * and sends it here as a WebKit user message, "osyr-paste-text" (UTF-8) or "osyr-paste-image" (a PNG picture); only
+ * cog can send those (a page cannot). The focused element of the frame that has the focus, of any site (this world
+ * is in every frame of the page, see focused_frame), gets a "paste" event carrying it (a DataTransfer: the text, or
+ * the picture as a file); when the page does not take it, text is typed in as an edit (insertText). The answer says
+ * "done", or "nowhere" when no frame has the focus: nothing is pasted any other way.
+ * "osyr-key-command" (after the person's Ctrl+C or Ctrl+A): whether the engine should copy or select all itself
+ * (KEY_COMMAND_JS below), asked in that same frame.
+ *
+ * Work not sent (cog's sleeping tabs, BROWSER-PLAN 14.12): a trusted "input" or "change" event in any frame (a box
+ * ticked, a choice in a list, a slider, a file chosen, text typed), and a field the assistant wrote or the vault
+ * filled (reader.js), send "osyr-form-touched" to cog, once per document: cog marks the tab "typed", kept awake until
+ * its next page.
  */
 #include <errno.h>
+#include <stdbool.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +52,7 @@
 typedef struct {
     WebKitWebPage *page;  /* weak */
     WebKitFrame *frame;   /* weak: the page's main frame, as its last document set it up */
+    GPtrArray *frames;    /* GWeakRef *: every frame of the page this world was set up in (the main one too) */
     guint64 id;
     GSocketConnection *connection;
     GDataInputStream *in;
@@ -94,23 +110,136 @@ static JSCContext *reader_context(WebKitFrame *frame)
     return ctx;
 }
 
+/* cog's 0009: WPE WebKit runs the editing keys (Ctrl+C, Ctrl+A) only where the focus can be edited; for a page's
+ * text, cog asks here after the key, and runs the engine's own Copy or Select All when the answer is "do": the focus
+ * cannot be edited (else WebKit did it already) and the page did not take the key itself (preventDefault on its
+ * keydown, as a web terminal does for Ctrl+C). The last trusted keydown of the document is kept for that. */
+static const char KEY_WATCH_JS[] =
+    "window.addEventListener('keydown', function (e) { if (e.isTrusted) window.__osyrKey = e; }, true);";
+
+static const char KEY_COMMAND_JS[] =
+    "(function (cmd) {\n"
+    "  let doc = document, t = doc.activeElement, inner = false;\n"
+    "  for (let i = 0; t && t.tagName === 'IFRAME' && i < 8; i++) {\n"
+    "    let d = null;\n"
+    "    try { d = t.contentDocument; } catch (e) { d = null; }\n"
+    "    if (!d) return 'do';\n"
+    "    doc = d; t = doc.activeElement; inner = true;\n"
+    "  }\n"
+    "  const field = t && (t.isContentEditable || t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' &&\n"
+    "    !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/i.test(t.type)));\n"
+    "  if (field) return 'skip';\n"
+    "  if (inner) return 'do';\n"
+    "  const e = window.__osyrKey;\n"
+    "  const keys = cmd === 'copy' ? ['c', 'C', 'Insert'] : ['a', 'A'];\n"
+    "  if (!e || !e.ctrlKey || e.defaultPrevented || keys.indexOf(e.key) < 0) return 'skip';\n"
+    "  return 'do';\n"
+    "})";
+
+/* Work not sent in this document: the person's own input or change (a trusted event: a page's script cannot make
+ * one), told once */
+static const char FORM_WATCH_JS[] =
+    "(function () {\n"
+    "  const told = globalThis.__osyrTouched;\n"
+    "  let said = false;\n"
+    "  const touched = function (e) {\n"
+    "    if (said || !e.isTrusted || typeof told !== 'function') return;\n"
+    "    said = true;\n"
+    "    told();\n"
+    "  };\n"
+    "  window.addEventListener('input', touched, true);\n"
+    "  window.addEventListener('change', touched, true);\n"
+    "})();";
+
+/* __osyrTouched() in this world: "osyr-form-touched" to cog (the page by its id: it may be gone) */
+static void js_touched(gpointer user_data)
+{
+    guint64 id = *(guint64 *) user_data;
+    GHashTableIter it;
+    gpointer key, value;
+    g_hash_table_iter_init(&it, s_pages);
+    while (g_hash_table_iter_next(&it, &key, &value)) {
+        PageSocket *ps = value;
+        if (ps->page && ps->id == id) {
+            webkit_web_page_send_message_to_view(ps->page, webkit_user_message_new("osyr-form-touched", NULL), NULL,
+                                                 NULL, NULL);
+            return;
+        }
+    }
+}
+
+static void remember_frame(PageSocket *ps, WebKitFrame *frame)
+{
+    for (guint i = ps->frames->len; i-- > 0;) {
+        g_autoptr(WebKitFrame) f = g_weak_ref_get(g_ptr_array_index(ps->frames, i));
+        if (f == frame)
+            return;
+        if (!f)
+            g_ptr_array_remove_index_fast(ps->frames, i); /* (a frame gone) */
+    }
+    GWeakRef *ref = g_new0(GWeakRef, 1);
+    g_weak_ref_init(ref, frame);
+    g_ptr_array_add(ps->frames, ref);
+}
+
+static void free_frame_ref(gpointer data)
+{
+    g_weak_ref_clear(data);
+    g_free(data);
+}
+
 static void on_window_object_cleared(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *frame,
                                      gpointer user_data)
 {
     (void) world;
     (void) user_data;
-    if (!webkit_frame_is_main_frame(frame))
-        return;
     PageSocket *ps = g_hash_table_lookup(s_pages, page);
-    if (ps && ps->frame != frame) {
+    if (!ps)
+        return; /* (not a page of a tab: no link, no paste, nothing kept) */
+    remember_frame(ps, frame);
+    bool is_main = webkit_frame_is_main_frame(frame);
+    if (is_main && ps->frame != frame) {
         if (ps->frame)
             g_object_remove_weak_pointer(G_OBJECT(ps->frame), (gpointer *) &ps->frame);
         ps->frame = frame;
         g_object_add_weak_pointer(G_OBJECT(frame), (gpointer *) &ps->frame);
     }
-    JSCContext *ctx = reader_context(frame);
-    if (ctx)
-        g_object_unref(ctx);
+    g_autoptr(JSCContext) ctx = webkit_frame_get_js_context_for_script_world(frame, s_world);
+    if (!ctx)
+        return;
+    guint64 *id = g_new(guint64, 1);
+    *id = ps->id;
+    g_autoptr(JSCValue) fn = jsc_value_new_function(ctx, "__osyrTouched", G_CALLBACK(js_touched), id, g_free,
+                                                    G_TYPE_NONE, 0);
+    jsc_context_set_value(ctx, "__osyrTouched", fn);
+    /* (the person's last key in this document, for a copy or select-all key; and work not sent: see above) */
+    g_autoptr(JSCValue) r1 = jsc_context_evaluate(ctx, KEY_WATCH_JS, -1);
+    g_autoptr(JSCValue) r2 = jsc_context_evaluate(ctx, FORM_WATCH_JS, -1);
+    if (jsc_context_get_exception(ctx))
+        jsc_context_clear_exception(ctx);
+    if (is_main) {
+        g_autoptr(JSCContext) reader = reader_context(frame); /* (the reader: the main frame's alone) */
+    }
+}
+
+/* The frame that has the person's focus: its document has the focus and its focused element is no frame (a frame
+ * of any site: this world is in each). NULL when none says so. A new reference. */
+static WebKitFrame *focused_frame(PageSocket *ps)
+{
+    static const char FOCUS_JS[] =
+        "document.hasFocus() && !(document.activeElement && /^(IFRAME|FRAME)$/.test(document.activeElement.tagName))";
+    for (guint i = 0; ps && i < ps->frames->len; i++) {
+        g_autoptr(WebKitFrame) f = g_weak_ref_get(g_ptr_array_index(ps->frames, i));
+        g_autoptr(JSCContext) ctx = f ? webkit_frame_get_js_context_for_script_world(f, s_world) : NULL;
+        if (!ctx)
+            continue;
+        g_autoptr(JSCValue) yes = jsc_context_evaluate(ctx, FOCUS_JS, -1);
+        if (jsc_context_get_exception(ctx))
+            jsc_context_clear_exception(ctx);
+        else if (yes && jsc_value_to_boolean(yes))
+            return g_steal_pointer(&f);
+    }
+    return NULL;
 }
 
 static char *error_line(const char *code, const char *hint)
@@ -266,6 +395,7 @@ static void link_later(PageSocket *ps)
 
 static void page_socket_free(PageSocket *ps)
 {
+    g_ptr_array_unref(ps->frames);
     if (ps->frame)
         g_object_remove_weak_pointer(G_OBJECT(ps->frame), (gpointer *) &ps->frame);
     if (ps->retry)
@@ -282,6 +412,95 @@ static void on_page_gone(gpointer data, GObject *was)
     page_socket_free(ps);
 }
 
+/* --- A paste from the person (cog's 0009) --------------------------------------------------------- */
+
+#define PASTE_TEXT_MAX (4u << 20)
+#define PASTE_IMAGE_MAX (16u << 20)
+
+static const char PASTE_JS[] =
+    "(function (kind, data) {\n"
+    "  let doc = document, t = doc.activeElement;\n"
+    "  for (let i = 0; t && t.tagName === 'IFRAME' && i < 8; i++) {\n"
+    "    let inner = null;\n"
+    "    try { inner = t.contentDocument; } catch (e) { inner = null; }\n"
+    "    if (!inner) return 'elsewhere';\n"
+    "    doc = inner; t = doc.activeElement;\n"
+    "  }\n"
+    "  t = t || doc.body || doc.documentElement;\n"
+    "  if (!t) return 'nothing';\n"
+    "  const win = doc.defaultView || window;\n"
+    "  const dt = new win.DataTransfer();\n"
+    "  if (kind === 'text') dt.setData('text/plain', data);\n"
+    "  else dt.items.add(new win.File([data], 'pasted-image.png', {type: 'image/png'}));\n"
+    "  const ev = new win.ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true, composed: true});\n"
+    "  const go = t.dispatchEvent(ev);\n"
+    "  if (go && kind === 'text') doc.execCommand('insertText', false, data);\n"
+    "  return 'done';\n"
+    "})";
+
+static gboolean on_user_message(WebKitWebPage *page, WebKitUserMessage *message, gpointer user_data)
+{
+    PageSocket *ps = user_data;
+    (void) page;
+    const char *name = webkit_user_message_get_name(message);
+    bool text = !g_strcmp0(name, "osyr-paste-text"), image = !g_strcmp0(name, "osyr-paste-image");
+    bool key = !g_strcmp0(name, "osyr-key-command");
+    if (!text && !image && !key)
+        return FALSE;
+    GVariant *param = webkit_user_message_get_parameters(message);
+    const char *said = "refused";
+    /* (the frame that has the focus; else the main frame, whose script finds a frame of the same site in it, and
+     * answers 'elsewhere' for one of another site: none had the focus, nothing is pasted) */
+    g_autoptr(WebKitFrame) frame = focused_frame(ps);
+    if (!frame && ps && ps->frame)
+        frame = g_object_ref(ps->frame);
+    g_autoptr(JSCContext) ctx = frame ? webkit_frame_get_js_context_for_script_world(frame, s_world) : NULL;
+    if (ctx && param && key && g_variant_is_of_type(param, G_VARIANT_TYPE_STRING)) {
+        const char *cmd = g_variant_get_string(param, NULL);
+        said = "skip";
+        if (!strcmp(cmd, "copy") || !strcmp(cmd, "select-all")) {
+            g_autoptr(JSCValue) fn = jsc_context_evaluate(ctx, KEY_COMMAND_JS, -1);
+            g_autoptr(JSCValue) out = fn ? jsc_value_function_call(fn, G_TYPE_STRING, cmd, G_TYPE_NONE) : NULL;
+            g_autofree char *got = out && jsc_value_is_string(out) ? jsc_value_to_string(out) : NULL;
+            said = !g_strcmp0(got, "do") ? "do" : "skip";
+        }
+    } else if (ctx && param && text && g_variant_is_of_type(param, G_VARIANT_TYPE_STRING)) {
+        gsize len = 0;
+        const char *s = g_variant_get_string(param, &len);
+        if (len <= PASTE_TEXT_MAX) {
+            g_autoptr(JSCValue) fn = jsc_context_evaluate(ctx, PASTE_JS, -1);
+            g_autoptr(JSCValue) out = fn ? jsc_value_function_call(fn, G_TYPE_STRING, "text", G_TYPE_STRING, s,
+                                                                   G_TYPE_NONE) : NULL;
+            g_autofree char *got = out && jsc_value_is_string(out) ? jsc_value_to_string(out) : NULL;
+            said = !g_strcmp0(got, "elsewhere") ? "nowhere" : got ? "done" : "refused";
+        }
+    } else if (ctx && param && image && g_variant_is_of_type(param, G_VARIANT_TYPE_BYTESTRING)) {
+        GBytes *png = g_variant_get_data_as_bytes(param);
+        gsize len = g_bytes_get_size(png);
+        static const guint8 magic[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+        if (len >= 8 && len <= PASTE_IMAGE_MAX && !memcmp(g_bytes_get_data(png, NULL), magic, 8)) {
+            g_autoptr(JSCValue) fn = jsc_context_evaluate(ctx, PASTE_JS, -1);
+            /* (copied into memory of JavaScriptCore's own: an outside buffer would end the process, JSC's Gigacage) */
+            g_autoptr(JSCValue) buf = jsc_value_new_typed_array(ctx, JSC_TYPED_ARRAY_UINT8, len);
+            gsize room = 0;
+            guint8 *into = buf ? jsc_value_typed_array_get_data(buf, &room) : NULL;
+            if (into && room == len)
+                memcpy(into, g_bytes_get_data(png, NULL), len);
+            else
+                g_clear_object(&buf);
+            g_autoptr(JSCValue) out = fn && buf ? jsc_value_function_call(fn, G_TYPE_STRING, "image", JSC_TYPE_VALUE,
+                                                                          buf, G_TYPE_NONE) : NULL;
+            g_autofree char *got = out && jsc_value_is_string(out) ? jsc_value_to_string(out) : NULL;
+            said = !g_strcmp0(got, "elsewhere") ? "nowhere" : got ? "done" : "refused";
+        }
+        g_bytes_unref(png);
+    }
+    if (ctx && jsc_context_get_exception(ctx))
+        jsc_context_clear_exception(ctx);
+    webkit_user_message_send_reply(message, webkit_user_message_new(said, NULL));
+    return TRUE;
+}
+
 static void on_page_created(WebKitWebProcessExtension *extension, WebKitWebPage *page, gpointer user_data)
 {
     (void) extension;
@@ -292,8 +511,10 @@ static void on_page_created(WebKitWebProcessExtension *extension, WebKitWebPage 
     ps->page = page;
     ps->id = webkit_web_page_get_id(page);
     ps->wait_ms = RETRY_FIRST_MS;
+    ps->frames = g_ptr_array_new_with_free_func(free_frame_ref);
     g_hash_table_insert(s_pages, page, ps);
     g_object_weak_ref(G_OBJECT(page), on_page_gone, ps);
+    g_signal_connect(page, "user-message-received", G_CALLBACK(on_user_message), ps);
     if (!link_now(ps))
         link_later(ps);
 }

@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: ab3c277e
+commit: 61c23e6b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -104,6 +104,7 @@ Le coffre ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) est c
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/ossl.py}} | les primitives de chiffrement de la libcrypto d'OpenSSL par `ctypes` |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/daemon.py}} | le processus propre du coffre tant qu'il est déverrouillé |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | la petite fenêtre où la personne confirme un remplissage automatique avec une touche |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/sendask.py}} | après un remplissage, la question du chat « envoyer ce que le navigateur a répondu au modèle distant ? », dans cette même fenêtre |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | saisie réservée au terminal, mémoire qui ne peut pas être copiée sur disque |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import et export (KeePass `.kdbx`, CSV du navigateur) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | dit aux outils de capture d'écran si un mot de passe peut être à l'écran en ce moment |
@@ -128,6 +129,19 @@ Le coffre demande le formulaire à l'extension web de la page, puis ouvre sa pro
 personne qui appuie sur une lettre remplit ; le mot de passe va directement à l'extension, et seulement sur une page dont l'origine est
 exactement celle de l'entrée et seulement dans le cadre principal. `onscreen.py` fait ensuite refuser les outils de capture d'écran tant qu'une page remplie
 peut encore montrer le mot de passe.
+
+**Après un remplissage**, une page pourrait réécrire le mot de passe sous une forme que le navigateur ne peut pas
+cacher : un modèle distant ne reçoit donc ce que répond le navigateur qu'après le oui de la personne
+([[when-you-ask#wrong]]). `sendask.py` le demande dans le même genre de fenêtre que le coffre, par `daemon.ask_person`
+(`{"action": "send"}`) : sur l'espace de travail affiché, pas dans le terminal du chat, que le navigateur vient de
+couvrir. `show_send` de `prompt.py` nomme le site et le fournisseur ; une lettre au hasard veut dire « oui, cette
+fois », une autre « oui pour ce site jusqu'au verrouillage du coffre », Échap veut dire non. `wait_alone` ne prend une
+lettre qu'une fois que la fenêtre a le focus (`sway_focused`, ou le signal de focus du terminal) et que `ARM` (2 s) se
+sont écoulées sans aucune touche, et seulement pressée seule (`ALONE`, 0,6 s) : une phrase tapée pour le chat ne
+répond rien et fait recommencer l'attente. Fermée ou sans réponse (`PROMPT_WAIT`, 60 s), c'est une absence de réponse,
+qui ne dit rien au modèle. `marker_hold` garde `prompt.up` tant qu'une fenêtre de ce genre est ouverte. `vault_id` est
+le processus du coffre ouvert (son pid et son heure de démarrage tant qu'il tient le verrou de `vault.pid`) : le chat
+garde avec lui un « oui pour ce site », qui prend donc fin quand le coffre se verrouille et que ce processus s'arrête.
 
 **Certificats personnels.** Certains sites (surtout des administrations publiques) identifient une personne par un certificat pendant la poignée de main TLS, au lieu d'un mot de passe. Le coffre les garde aussi, dans une liste `certificates` à côté des mots de passe, dans le même fichier chiffré, et le navigateur n'en demande un que par la fenêtre du coffre :
 

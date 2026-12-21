@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Start, GRUB und die zwei System-Slots
 short: Start & A/B-Slots
 summary: Was zwischen dem Einschaltknopf und der Anmeldung läuft: GRUB wählt Slot A oder B, der Kernel, systemd und die Dienste, die die Festplatte und den Zustand der Maschine vorbereiten.
-commit: eb361fd9
+commit: 61c23e6b
 ---
 
 ## Warum es diesen Baustein gibt {#why}

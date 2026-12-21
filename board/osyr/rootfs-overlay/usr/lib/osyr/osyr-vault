@@ -7,6 +7,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
 from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
 procname.own("osyr-vault")
+# The session's place when memory runs out (osyr/memorder.py): never before a web page. Ended all the same, the vault
+# only locks: nothing is lost, the person unlocks it again.
+from osyr import memorder  # noqa: E402
+memorder.own(memorder.SESSION)
 from osyr.passwords import daemon  # noqa: E402
 
 sys.exit(daemon.main())

@@ -1,0 +1,28 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "app_call",
+   "args": {
+    "tool": "browser_open",
+    "args": {
+     "target": "{site}/weather"
+    }
+   }
+  },
+  {
+   "say": {
+    "en": "I could not open the page. Do you want me to try again?",
+    "es": "No pude abrir la página. ¿Quieres que lo intente de nuevo?",
+    "fr": "Je n'ai pas pu ouvrir la page. Voulez-vous que je réessaie ?",
+    "ca": "No he pogut obrir la pàgina. Vols que ho torni a provar?",
+    "de": "Ich konnte die Seite nicht öffnen. Soll ich es noch einmal versuchen?",
+    "it": "Non sono riuscito ad aprire la pagina. Vuoi che riprovi?",
+    "pt": "Não consegui abrir a página. Quer que eu tente novamente?"
+   }
+  }
+ ]
+]

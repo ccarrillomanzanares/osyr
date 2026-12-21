@@ -55,6 +55,11 @@ def load(path):
         raise FamilyError(f"{path}: measure_only must be true or false")
     if fam["measure_only"] and fam["split"] != "heldout":
         raise FamilyError(f"{path}: a measure-only family is held out (split = \"heldout\")")
+    # remote = true: the model is reached as a provider on another computer is (behind the model gate, never as the
+    # local server): what a remote provider is asked and told differs (bench/run.py one(); 20 Dec 2026)
+    fam.setdefault("remote", False)
+    if fam["remote"] not in (True, False):
+        raise FamilyError(f"{path}: remote must be true or false")
     fam.setdefault("env", {})
     if not isinstance(fam["env"], dict) or not all(re.fullmatch(r"OSYR_[A-Z_]+", k) and isinstance(v, str)
                                                    for k, v in fam["env"].items()):
@@ -147,7 +152,7 @@ def draw(fam, n, attempt=0, pins=None):
         turns.append(t)
     return {"id": f"{fam['id']}#{n}", "family": fam["id"], "n": n, "lang": lang, "mode": mode,
             "category": fam["category"], "level": fam["level"], "split": fam["split"],
-            "measure_only": fam["measure_only"], "env": dict(fam.get("env", {})), "vars": slots, "setup": fill(copy.deepcopy(fam["setup"]), slots), "turns": turns,
+            "measure_only": fam["measure_only"], "remote": fam["remote"], "env": dict(fam.get("env", {})), "vars": slots, "setup": fill(copy.deepcopy(fam["setup"]), slots), "turns": turns,
             "expect": fill(copy.deepcopy(fam["expect"]), slots)}
 
 

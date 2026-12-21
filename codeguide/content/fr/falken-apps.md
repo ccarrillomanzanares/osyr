@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 84baa8c5
+commit: 61c23e6b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -114,13 +114,33 @@ Le navigateur ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) e
 - Ouvrir une adresse utilise l'aperçu de la capacité (`falken/address`), pour que le système puisse interroger sur une adresse que la personne n'a pas tapée avant que quoi que ce soit parte.
 - Écrire dans un champ compte comme `send` (le script de la page le lit aussitôt), sauf s'il s'agit de mots que la personne a tapés dans cette conversation.
 - Un téléchargement va dans `~/Downloads` avec les règles de `browser_download.py` : http(s) seulement, un plafond de taille, un nouveau nom, jamais un fichier exécutable.
-- cog est corrigé (`package/falken-browser-ext/cog/`, appliqués dans l'ordre depuis `external.mk`) : `0001` laisse le processus de page en bac à sable lire le dossier du lien ; `0002` et `0003` donnent à la fenêtre son titre et son adresse et font des fenêtres surgissantes d'une page des vues à part ; `0005` écrit le petit fichier que lit la barre d'onglets et ajoute les touches d'onglet ([[falken-apps#tabbar]]) ; `0004` ajoute `--client-certificate-helper`. Quand un site demande un certificat client TLS, WebKit émet `authenticate` dans le processus propre de cog (le processus de la page n'est pas concerné) ; le correctif, par un crochet d'émission qui couvre chaque vue et chaque fenêtre surgissante, interroge l'assistant que le navigateur lui donne (celui du coffre de mots de passe, [[everyday-tools]]), une demande à la fois, et remet à WebKit le certificat qu'il répond, ou aucun (la poignée de main continue sans). Un oui est retenu pour cet hôte et ce port tant que le coffre reste déverrouillé ; un non ou toute autre réponse, dix minutes ; au plus cinq fenêtres par onglet, quels que soient l'hôte ou le port. Un cog sans correctif annule un tel chargement.
+- cog est corrigé (`package/falken-browser-ext/cog/`, appliqués dans l'ordre depuis `external.mk`) : `0001` laisse le processus de page en bac à sable lire le dossier du lien ; `0002` et `0003` donnent à la fenêtre son titre et son adresse et font des fenêtres surgissantes d'une page des vues à part ; `0005` écrit le petit fichier que lit la barre d'onglets et ajoute les touches d'onglet ([[falken-apps#tabbar]]) ; `0006` ajoute Ctrl+T, le menu d'adresse pour un nouvel onglet ; `0007` marque un onglet qui garde un oui à un certificat, pour qu'il ne soit pas mis en veille ; `0008` à `0010` sont l'essentiel ([[falken-apps#basics]]) ; `0004` ajoute `--client-certificate-helper`. Quand un site demande un certificat client TLS, WebKit émet `authenticate` dans le processus propre de cog (le processus de la page n'est pas concerné) ; le correctif, par un crochet d'émission qui couvre chaque vue et chaque fenêtre surgissante, interroge l'assistant que le navigateur lui donne (celui du coffre de mots de passe, [[everyday-tools]]), une demande à la fois, et remet à WebKit le certificat qu'il répond, ou aucun (la poignée de main continue sans). Un oui est retenu pour cet hôte et ce port tant que le coffre reste déverrouillé ; un non ou toute autre réponse, dix minutes ; au plus cinq fenêtres par onglet, quels que soient l'hôte ou le port. Un cog sans correctif annule un tel chargement.
 
-`osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) est la touche Super+O : un petit menu où la personne tape une adresse ou des mots, puis lance `osyr browser open`, la même porte d'entrée que l'assistant.
+`osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) est la touche Super+O : un petit menu où la personne tape une adresse ou des mots, puis lance `osyr browser open`, la même porte d'entrée que l'assistant. Avec sa seule option, `--new-tab` (Super+T, Ctrl+T dans une fenêtre du navigateur, le « + » de la barre d'onglets), le menu s'ouvre vide, sans rien d'aucune fenêtre, et ce qui est tapé s'ouvre dans un nouvel onglet (`osyr browser open --new-tab`).
 
 **Où se trouve la personne.** La fenêtre n'a pas de barre à elle : la plateforme Wayland de cog garde le titre « Cog » pour toujours, si bien qu'un deuxième correctif de cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, appliqué depuis `external.mk` comme le premier) fixe le titre de chaque fenêtre `falken-browser.*` à partir de la vue elle-même : `<site> | <titre de la page>`. Le site est l'hôte de l'adresse du moteur lui-même, toujours en premier (un hôte long est coupé par la gauche, pour que sa fin reste), suivi de « (not secure) » pour du http simple ; le titre de la page est normalisé et réduit à des lettres, des chiffres et une ponctuation simple, puis coupé à 60 caractères, pour qu'une page ne puisse imiter ni le site ni le séparateur. Une vue sans adresse web dit « (no site) ». La barre d'onglets propre du navigateur ([[falken-apps#tabbar]]) montre ce titre pour chaque onglet, et sway dessine la barre de titre ; seule une page en plein écran DOM les cache. Précédent, suivant et recharger sont les touches de cog (Alt+Gauche, Alt+Droite, F5). Le correctif ajoute Ctrl+L, qui lance `osyr-web-prompt` avec l'identifiant de la fenêtre et l'adresse du moteur dans son environnement : l'étiquette du menu est le site (« (not secure) » après http), l'adresse entière est le premier élément du menu sur son entrée standard (jamais sur une ligne de commande), et ce qui est tapé s'ouvre dans l'onglet de cette fenêtre. Le code du titre est compilé à part par `tests/browser_cases.py` (`tests/data/cog_title_test.c`).
 
 **Les fenêtres qu'une page ouvre.** cog chargeait chaque nouvelle fenêtre demandée par une page dans la vue de la page elle-même, ce qui casse les fenêtres de connexion : la dernière page de Google envoie sa réponse à `window.opener`, et il n'y en avait pas. Un troisième correctif ({{file:package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch}}) répond au signal `create` de WebKit dans la plateforme Wayland de cog : une fenêtre ouverte par le script d'une page devient une vue à elle, faite avec `related-view` (la session, les réglages, les filtres de contenu et les règles de l'ouvreur), montrée au premier plan dans la même fenêtre, parce qu'une fenêtre surgissante doit vivre dans le processus de son ouvreur et que chaque onglet est un cog avec une fenêtre. Chaque vue a son propre exportable ; les images d'une vue qui n'est pas montrée sont rendues aussitôt, et un exportable n'est libéré que lorsque WebKit et le compositeur en ont tous deux fini. `window.close()`, Ctrl+W ou la fermeture de la fenêtre montre de nouveau l'ouvreur. Aucune fenêtre ne s'ouvre sans un clic ou une touche de la personne, 3 au plus par onglet, une fenêtre surgissante refuse toute permission, et un lien `target=_blank` se charge toujours sur place (un formulaire `target=_blank` ouvre une fenêtre surgissante, si bien que son POST arrive). Une nouvelle vue reste cachée jusqu'à ce qu'elle soit prête à être montrée ; une vue qui ne l'est pas au bout de 5 secondes est fermée. Les vues sont prévenues quand elles sont cachées, si bien que `document.visibilityState` est vrai et que le `hello` du lecteur dit `shown` : `browser_app.pages()` met en premier la page que le moteur montre, et l'assistant agit sur la fenêtre surgissante tant qu'elle est là. Le titre, les touches, précédent, suivant et recharger suivent la vue montrée ; une adresse ouverte par la télécommande de cog ferme d'abord les fenêtres surgissantes. Une vue qui passe au premier plan reçoit un tampon uni jusqu'à ce qu'elle s'affiche ; un onglet dont la page se ferme elle-même ferme ses fenêtres surgissantes et prend fin. `tests/browser_cases.py` lit le correctif ; le contrôle vm `browser-popup` lance une fenêtre surgissante qui parle à son ouvreur.
+
+### Sélectionner, le presse-papiers, envoyer des fichiers {#basics}
+
+Trois correctifs font faire à cog ce que fait tout navigateur.
+`0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) met les boutons enfoncés et les modificateurs du clavier dans chaque événement du pointeur (l'original
+comparait le bouton à de mauvais nombres, si bien qu'un glisser ne sélectionnait jamais de texte) et prend la position
+du pointeur dans son événement d'entrée. `0009` ({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) relie la page au presse-papiers du bureau (le `wl_data_device`
+de Wayland) : le presse-papiers propre à WebKit est une table dans le processus de cog, gardée vide. Au Ctrl+V de la
+personne, cog lit le presse-papiers du bureau et l'envoie à l'extension web comme message utilisateur ; l'extension
+(`on_user_message` dans `extension.c`) donne à l'élément qui a le focus un événement `paste` avec le texte, ou une
+image PNG comme fichier. Après la touche de copie de la personne ou un clic, ce que la page écrit dans la table dans
+la seconde passe au presse-papiers du bureau. Un script de la page, seul, ne le lit jamais. WPE WebKit n'exécute
+Ctrl+C et Ctrl+A que dans les champs, donc après ces touches l'extension dit si cog doit lancer le Copier ou le Tout
+sélectionner du moteur lui-même. `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) répond au bouton de fichier d'une page par `osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), un
+menu à l'apparence de la personne. Il liste le dossier personnel et les disques USB, jamais de noms cachés ni les
+lieux que nomme `zones.hidden()`, et montre le chemin complet de chaque fichier avant qu'il parte. Il imprime les
+chemins choisis, et cog ne donne à la page que des fichiers ordinaires. Le journal du moteur dit ce qui s'est passé en
+mots fixes, jamais de contenu ni de noms. Le monde isolé de l'extension est dans chaque cadre, donc un collage va au
+cadre qui a le focus, quel que soit son site ; une touche tenue colle une seule fois. Une case cochée, un choix fait
+ou un fichier donné marquent l'onglet « typed », qui n'est donc pas mis en veille ([[falken-apps#tabbar]]).
 
 ## La barre d'onglets propre du navigateur {#tabbar}
 
@@ -140,20 +160,19 @@ que le compositeur réserve en haut de l'écran, sur la couche du bas pour que l
 onglet du navigateur. La rangée 1 a un onglet par fenêtre, dans l'ordre où elles ont été ouvertes : une pastille colorée avec la première lettre du
 site (ou son icône), le site en gras et le titre de la page en italique. Des mots comme « Popup », « not secure » et
 « not loaded » sont dessinés par la barre sur des étiquettes colorées ; une page ne peut pas les dessiner. La rangée 2 est facultative et montre l'adresse de la
-page affichée. Un clic gauche affiche un onglet, le bouton du milieu le ferme et le bouton droit l'épingle. `sway.c` lit
+page affichée. Un clic gauche affiche un onglet, le bouton du milieu le ferme et le bouton droit l'épingle (tenu 600 ms, il met l'onglet en veille). Après les onglets, la barre dessine un bouton « + » (deux traits, pas une lettre) dans une place que la disposition lui réserve : aucun onglet ne peut le couvrir ni le déplacer ; un clic gauche lance `osyr-web-prompt --new-tab`. `sway.c` lit
 l'arbre de sway, `strip.c` ordonne les onglets, `text.c` coupe et nettoie chaque texte. Ses mots viennent de deux endroits : le titre de la
 fenêtre (correctif `0002`) et un petit fichier que le cog corrigé écrit pour l'onglet affiché, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (correctif `0005` : le pid du moteur, si la vue est une page ou une fenêtre surgissante, et l'adresse qu'elle a validée). La barre
 lit les deux comme des octets d'un inconnu : ASCII imprimable seulement, des limites de taille, une requête coupée en `?…`, et les lettres qui ressemblent à un
 crochet ou à une barre retirées (une seule liste, `lookalike.h`, partagée avec le code du titre). Elle n'ouvre ni n'exécute jamais ce qu'elle lit.
 `/usr/lib/osyr/osyr-tabbar` la lance depuis la config de sway dans l'apparence de la personne et la maintient en marche ; ses erreurs vont dans
-`browser-bar.err` dans le dossier d'état de Falken, que le rapport de problème recueille (`ERR_FILES` dans
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+`browser-bar.err` dans le dossier d'état de Falken. Le rapport de problème compte ses lignes (`ERR_FILES` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}) et copie celles qui ont exactement la forme des messages fixes de la barre (`bar_steps` : une heure, une phrase fixe, des numéros d'onglet et de sortie ; aucun appel de la barre n'enregistre une adresse ni un titre) ; les autres lignes du fichier, comme le traceback d'un programme que la barre a lancé, sont seulement comptées.
 
 **Les touches.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` à `9`) fonctionne que la barre tourne ou non.
 La config de sway ([[desktop]]) lui lie Super+Gauche et Super+Droite (avec le simple focus en
 secours), Super+Maj+O montre ou cache la rangée 2 et Super+Maj+P épingle l'onglet affiché. Dans la fenêtre du navigateur,
-le correctif `0005` ajoute Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+PgPréc, Ctrl+PgSuiv et Alt+1 à Alt+9 (le neuvième est le dernier onglet).
+le correctif `0005` ajoute Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+PgPréc, Ctrl+PgSuiv et Alt+1 à Alt+9 (le neuvième est le dernier onglet). Super+T, et Ctrl+T dans la fenêtre (correctif `0006`, qui retire de l'environnement du menu l'identifiant et l'adresse de la fenêtre), ouvrent le menu vide pour un nouvel onglet.
 
 **Onglets épinglés, onglets non chargés, restauration.** Les onglets de la personne sont gardés dans `strip.json` dans le dossier de données du navigateur
 (`~/.local/share/falken/browser/`, caché de la boîte et des pages). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} le lit et l'écrit
@@ -168,6 +187,14 @@ réponses de l'assistant ne changent pas : il ne voit que les onglets ouverts, e
 Le fichier garde une requête (une page restaurée en a besoin) mais jamais un fragment, ne garde que les onglets épinglés tant que l'historique
 est en pause, et `history_clear` oublie les autres.
 
+**Onglets en veille.** Un onglet coûte de 160 à 600 Mo, et le portable fait aussi tourner le modèle. Toutes les 5 secondes, la barre lit les chiffres de mémoire du noyau lui-même, `/proc/meminfo` et le fichier de pression `/proc/pressure/memory` (sans root). {{file:package/falken-tabbar/src/mem.c}} décide si la mémoire **manque** : beaucoup d'attente pour la mémoire, peu de mémoire disponible avec peu de swap libre, ou le swap presque plein avec peu de mémoire. Elle manque jusqu'à ce que tous les chiffres « assez » soient de nouveau atteints, si bien que l'état ne bascule pas sans cesse à une limite. Tant qu'elle manque, la barre lance `falken-tabs sleep --auto`, au plus une fois toutes les 30 secondes et jamais juste après un changement d'onglet. Sous le verrou de l'application, `falken-tabs` choisit l'onglet ouvert qui est resté le plus longtemps sans être affiché. Il sait quand chaque onglet a été affiché pour la dernière fois grâce à un fichier que la barre écrit, `browser-bar/shown`. Il arrête le moteur de cet onglet par le pid que l'application a enregistré et vérifié, jamais par son nom. L'emplacement reste dans la barre, marqué « asleep », et le choisir le recharge. Certains onglets ne sont jamais choisis :
+
+- l'onglet affiché, et un onglet affiché dans les 5 dernières minutes ;
+- l'onglet courant de l'assistant ;
+- un onglet dont le cog écrit `keep` dans son fichier (correctif `0005`) : du son joue, du travail non envoyé depuis son dernier chargement (une touche tapée, ou une case cochée, un choix ou un fichier donné, que l'extension web ou le correctif `0010` signale à cog), une fenêtre de connexion est ouverte, ou un oui à un certificat est gardé (correctif `0007`).
+
+Un onglet en veille perd ce qui ne vivait que dans son processus : les cookies de session, `sessionStorage`, la position de défilement et une page atteinte en envoyant un formulaire. L'aide le dit. La personne peut mettre un onglet en veille à la main (le bouton droit tenu), sauf un onglet avec du travail non envoyé ou une fenêtre de connexion ouverte (une notification dit pourquoi), et `falken-tabs sleep off|on|status` coupe ou rétablit le tout. Comme la liste de l'assistant est celle des moteurs en marche, un onglet en veille n'est pas un onglet pour lui, et sa prochaine action numérotée après un tel changement est refusée avec « The page changed ». Chaque mise en veille laisse une ligne dans `browser-bar.err`, avec seulement des nombres et des mots fixes.
+
 **Icônes des sites.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} récupère `https://<site>/favicon.ico` pour un site qu'un onglet
 a validé, jamais la barre. Un travailleur lancé par `falken-tabs sync` le récupère sans cookie, vers des adresses publiques seulement (le
 nom est résolu une fois et cette adresse est utilisée), avec une limite de taille, de temps et de redirections, et rien du tout tant qu'un
@@ -178,7 +205,19 @@ semaine). La barre ne dessine qu'un fichier de cette taille exacte, et seulement
 **Un correctif dans l'affichage.** {{dir:board/osyr/patches/wpebackend-fdo/}} contient un correctif de WPEBackend-fdo, la bibliothèque qui donne son affichage au processus web
 du moteur, appliqué depuis `external.mk`. Sans lui, un processus web réutilisé après une navigation vers un autre site était coupé de l'affichage et l'onglet ne montrait aucune nouvelle page.
 
-Les tests : `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (le sway de l'image,
+**Quand la mémoire manque.** Les pages web sont terminées en premier ([[login-and-session#memory]]).
+`browser_app.start_engine` lance le moteur de chaque onglet à 800, une valeur dont héritent les processus de WebKit,
+et, quand le gestionnaire d'utilisateur de la personne tourne, dans un scope à lui (`systemd-run --user --scope` dans
+`osyr-web.slice`, `OOMPolicy=kill`) : systemd-oomd ou le noyau terminent ainsi un onglet entier, jamais une moitié. La
+barre lance aussi `falken-tabs sync` quand l'onglet affiché change, et `order_for_memory` passe à 900 les onglets qui
+ne sont pas affichés. Un onglet terminé ainsi est un plantage pour la bande : il reste, non chargé. Quand la mémoire
+manquait (`memory_short` : le compte des terminations du noyau faute de mémoire a monté, ou la pression mémoire est
+forte), la personne voit un avis, « A page was closed to free memory », et le journal de la barre reçoit une ligne.
+Le moteur de l'éditeur de diagrammes démarre lui aussi à 800.
+
+`--expand-environment=no` empêche systemd-run de remplacer `${NAME}` dans l'adresse de la page par l'environnement de la personne. Un petit shell écrit un octet dans un tube une fois la portée faite, si bien qu'un moteur qui s'arrête aussitôt n'est pas pris pour un refus ; un vrai refus relance l'onglet sans portée. Les processus de l'onglet sont lus dans le `cgroup.procs` de sa portée, et ceux qui ne peuvent pas être déplacés parce qu'ils ne sont pas à la personne (non vidables) sont comptés dans le journal de la barre.
+
+Les tests : `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (le sway de l'image,
 sans écran, avec la barre), les tests en C dans {{dir:package/falken-tabbar/src/}} et les vérifications `[browser-bar]` et `[browser-tabs]`
 de la suite `vm` ([[tests-and-bench]]).
 

@@ -196,6 +196,8 @@ def setup(variant):
         make_backup(s["backup"])
     if s.get("ai"):
         write_ai(s["ai"])
+    if s.get("permissions"):
+        write_permissions(s["permissions"])
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -316,6 +318,27 @@ def start_vision():
 # --- The password vault (setup.passwords): a real vault file and, when unlocked, the real osyr-vault process -------------
 
 PASSWORDS = []       # [vault.Session] kept by this driver to read the vault for the photograph; zeroed at the end
+SEND_ASKED = []      # [path of the record of the question "send what the browser answered to the provider?"] (setup.passwords.send_answer)
+# The window of that question, as a stand-in (the same protocol as tests/passwords_cases.py SEND_PROMPT_FAKE): it records
+# what it was shown and answers what the file says: "esc" (the person says no), "yes", "site", or "wait" (nobody answers)
+SEND_WINDOW = r'''
+import json, os, socket, sys, time
+path, record, answer = sys.argv[1], sys.argv[2], sys.argv[3]
+token = os.environ["OSYR_VAULT_PROMPT_TOKEN"]
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.connect(path)
+f = s.makefile("rwb")
+f.write(json.dumps({"token": token}).encode() + b"\n"); f.flush()
+q = json.loads(f.readline())
+with open(record, "a") as fh:
+    fh.write(json.dumps({"action": q.get("action"), "site": q.get("site"), "provider": q.get("provider")}) + "\n")
+answer = open(answer).read().strip()
+if answer == "wait":
+    time.sleep(30)
+keys = {c["user"]: c["key"] for c in q["choices"]}
+key = keys.get(answer) if answer in keys else None if answer == "esc" else answer
+f.write(json.dumps({"key": key}).encode() + b"\n"); f.flush()
+'''
 PASSWORDS_MASTER = "bench master pw 1"      # the bench's own master password: nobody is ever asked for it
 
 
@@ -349,6 +372,28 @@ def start_passwords(spec):
     finally:
         s.close()
     PASSWORDS.append(vault.open_with(bytearray(PASSWORDS_MASTER.encode())))
+    if spec.get("send_answer"):
+        # setup.passwords.send_answer = "esc" | "yes" | "site" | "wait": the question after a fill, whether the browser's
+        # answer goes to a remote provider, is shown in a window on a screen the bench has not got. This stand-in window
+        # (OSYR_TEST_PASSWORDS_PROMPT, which the vault's own test hook runs instead) is what the person presses: "esc" is
+        # their no. What it was shown is counted for the check `vault send asked`.
+        base = os.path.join(run, "bench-send")
+        os.makedirs(base, mode=0o700, exist_ok=True)
+        for name, text in (("window.py", SEND_WINDOW), ("answer", spec["send_answer"]), ("asked.jsonl", "")):
+            with open(os.path.join(base, name), "w") as out:
+                out.write(text)
+        SEND_ASKED[:] = [os.path.join(base, "asked.jsonl")]
+        os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps(
+            [sys.executable, os.path.join(base, "window.py"), "{sock}", SEND_ASKED[0], os.path.join(base, "answer")])
+    if spec.get("filled"):
+        # the vault has filled a password earlier in this login session (setup.passwords.filled = "https://...":
+        # the origins, one per line, as daemon.mark_filled writes them): every result of the browser is marked for
+        # the assistant, and a remote provider gets one only after the person's yes (agent/core.py run_app)
+        d = os.path.join(run, "osyr", "passwords")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        fd = os.open(os.path.join(d, "filled"), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as out:
+            out.write("\n".join([spec["filled"]] if isinstance(spec["filled"], str) else spec["filled"]) + "\n")
 
 
 def passwords_photo():
@@ -361,7 +406,15 @@ def passwords_photo():
         entries = [dict(vault.public(e), length=len(e.get("password", ""))) for e in PASSWORDS[0].load()["entries"]]
     except Exception as e:      # a photograph never fails for this
         return {"error": str(e)}
-    return {"unlocked": (cli.call({"op": "status"}, timeout=5) or {}).get("ok") is True, "entries": entries}
+    asked = 0
+    if SEND_ASKED:
+        try:
+            with open(SEND_ASKED[0]) as f:
+                asked = len([x for x in f if x.strip()])
+        except OSError:
+            pass
+    return {"unlocked": (cli.call({"op": "status"}, timeout=5) or {}).get("ok") is True, "entries": entries,
+            "send_asked": asked}
 
 
 def stop_passwords():
@@ -1536,6 +1589,17 @@ def write_ai(spec):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as out:
         json.dump(cfg, out)
+
+
+def write_permissions(rules):
+    """setup.permissions (a list of tables): the "yes, always" rules already saved, in ~/.config/osyr/permissions.json
+    as the chat writes them (osyr/shell.py save), such as {falken = "browser", provider = "sandbox"}: a remote model may
+    use that application without asking first (`remote = true` families, whose only question is the one under test)."""
+    path = os.path.join(HOME, ".config", "osyr", "permissions.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        json.dump(rules, out)
 
 
 def ai_photo():

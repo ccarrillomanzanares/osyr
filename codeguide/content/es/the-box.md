@@ -3,7 +3,7 @@ id: the-box
 title: La caja, para los programas que no están en OSYR
 short: La caja
 summary: Por qué el sistema no tiene gestor de paquetes, cómo osyr box mantiene un contenedor Debian por persona para todo lo demás, y cómo osyr app abre programas y escribe en ellos.
-commit: c57e5684
+commit: 61c23e6b
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -34,7 +34,7 @@ Los tres son órdenes del único programa `osyr` ([[osyr-cli]]) y responden con 
 - la carpeta de ejecución de la sesión (`$XDG_RUNTIME_DIR`), que contiene la pantalla de [[glossary#wayland|Wayland]], el sonido y el bus de la sesión;
 - `/etc/localtime`, solo lectura; `/dev/dri` (gráficos) si existe; y la carpeta de los sockets de X11 (`X11_DIR`, `/tmp/.X11-unix`) para que los programas que solo hablan X11 puedan llegar al Xwayland de la sesión.
 
-Se le **oculta** la lista `HIDDEN` de `box.py`, que viene de `HIDDEN_DIRS` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, los llaveros, los ajustes, conversaciones y registros de OSYR, los registros de Falken, el propio almacenamiento de la caja. Cada una está cubierta por una carpeta vacía en memoria (`COVER`, un pequeño `tmpfs` montado con `notmpcopyup`, de modo que lo que hay debajo no se copia dentro). Lo mismo se hace con dos carpetas de la carpeta de ejecución de la sesión (`HIDDEN_RUNTIME`).
+Se le **oculta** la lista `HIDDEN` de `box.py`, que viene de `HIDDEN_DIRS` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, los llaveros, los ajustes, conversaciones y registros de OSYR, los registros de Falken, el propio almacenamiento de la caja y las carpetas donde el otro navegador encuentra programas que ejecutar o cargar (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` y sus parientes, [[the-box#other-browser]]). Cada una está cubierta por una carpeta vacía en memoria (`COVER`, un pequeño `tmpfs` montado con `notmpcopyup`, de modo que lo que hay debajo no se copia dentro). Lo mismo se hace con dos carpetas de la carpeta de ejecución de la sesión (`HIDDEN_RUNTIME`).
 
 Dos detalles hacen que la cobertura aguante:
 
@@ -49,7 +49,9 @@ La caja recibe además el entorno de la sesión (`env_args`: `WAYLAND_DISPLAY`, 
 
 ### El número de disposición {#layout}
 
-Lo que oculta la caja puede cambiar entre versiones de OSYR. La caja lleva una etiqueta, `osyr.box.layout`, y `box.py` tiene `LAYOUT` (ahora 2). No se puede añadir un montaje a una caja que ya existe, así que cuando la etiqueta es menor que `LAYOUT`, la siguiente orden que use la caja la vuelve a crear con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, conservando sus programas (`ensure`). Una caja a la que solo le falta la carpeta de X11 no se vuelve a crear sola: `osyr box status` y `osyr app run` apuntan a `osyr box upgrade`, que la vuelve a crear a mano.
+Lo que oculta la caja puede cambiar entre versiones de OSYR. La caja lleva una etiqueta, `osyr.box.layout`, y `box.py` tiene `LAYOUT` (ahora 3: el layout 3 añadió las carpetas del otro navegador). No se puede añadir un montaje a una caja que ya existe, así que cuando la etiqueta es menor que `LAYOUT`, la siguiente orden que use la caja la vuelve a crear con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, conservando sus programas (`ensure`). Una caja a la que solo le falta la carpeta de X11 no se vuelve a crear sola: `osyr box status` y `osyr app run` apuntan a `osyr box upgrade`, que la vuelve a crear a mano.
+
+Una caja recibe su sitio cuando se acaba la memoria al hacerse (`--oom-score-adj=700`, [[login-and-session#memory]]). El layout 3 llegó en la misma versión, así que una caja más antigua que se rehace sola también recibe ese sitio. Una caja de layout 3 hecha sin él (solo de una compilación entre los dos cambios) nunca se rehace en silencio: `memory_place` lee el valor con `podman inspect`, y el arranque de la caja y `osyr box status` dicen que `osyr box upgrade` la vuelve a crear.
 
 ## Volver a crear la caja, con seguridad {#remake}
 
@@ -163,7 +165,7 @@ con una regla de sudo y espera; comprueba que cada archivo instalado pertenece a
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); limpia el entorno, usa un
 perfil bajo `~/.local/share/falken/` que las herramientas de archivos nunca ven ([[guards]]) y coloca la ventana en un
 espacio de trabajo libre según su pid. Si lo arranca el asistente, se abre vacío:
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} rechaza entonces una dirección. El
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} rechaza entonces una dirección. También se niega a arrancar mientras una de las carpetas donde el navegador encontraría programas que ejecutar contenga algo ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): el otro navegador no trae ninguno. El
 asistente no tiene herramientas dentro de él. `osyr update other-browser status|now|rollback` muestra y maneja el mismo estado.
 
 ## Lo que esto no hace {#limits}

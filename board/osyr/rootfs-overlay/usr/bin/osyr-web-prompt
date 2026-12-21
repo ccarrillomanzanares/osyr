@@ -7,6 +7,8 @@
 # first item, given on its standard input, never on a command line (/proc/*/cmdline is readable by every process):
 # Enter opens the address again, Tab copies it into the input to edit, Shift+Enter opens exactly what was typed.
 # What is typed opens in that tab. A page cannot reach this.
+# --new-tab (Super+T, Ctrl+T in a browser window, the tab bar's "+"): the prompt is empty, whatever the window, and
+# what is typed opens in a new tab. That is its only option: nothing else on its command line is taken.
 MENU="${OSYR_MENU:-/usr/lib/osyr/osyr-menu}"   # (the tests point it at a stand-in)
 # From Ctrl+L this runs in the engine's environment, whose XDG_DATA_HOME and XDG_CACHE_HOME are the browser profile's
 # (browser_app.start_tab): the person's come back (FALKEN_BROWSER_HOME_* when the application kept them, else the
@@ -18,7 +20,14 @@ if [ -n "${FALKEN_BROWSER_TAB+x}" ]; then
     else unset XDG_CACHE_HOME; fi
     unset FALKEN_BROWSER_TAB FALKEN_BROWSER_HOME_XDG_DATA_HOME FALKEN_BROWSER_HOME_XDG_CACHE_HOME
 fi
+new=
+case "$*" in
+"") ;;
+--new-tab) new=1 ;;
+*) echo "usage: osyr-web-prompt [--new-tab]" >&2; exit 2 ;;
+esac
 label="Open or search:"
+[ -n "$new" ] && { label="New tab   Open or search:"; OSYR_WEB_TAB=; OSYR_WEB_ADDRESS=; }
 case "${OSYR_WEB_TAB:-}" in
 falken-browser.t[0-9]*)
     tab=${OSYR_WEB_TAB#falken-browser.}
@@ -74,6 +83,10 @@ try:
 except (OSError, ValueError, KeyError, TypeError):
     pass' "$tab"
 # (--target=: what is typed is the address or the words whole, even when it starts with '--')
-out=$(osyr browser open "--target=$q" --json 2>&1) && exit 0
+if [ -n "$new" ]; then
+    out=$(osyr browser open "--target=$q" --new-tab --json 2>&1) && exit 0
+else
+    out=$(osyr browser open "--target=$q" --json 2>&1) && exit 0
+fi
 python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import notify
 notify.send("Browser", sys.argv[1][-200:])' "$out"

@@ -201,7 +201,14 @@ def display(args):
         return fail("UI_BAD_ACTION", "Run: osyr ui display --help")
     if not ok:
         return fail("UI_DISPLAY_FAILED", "Run: osyr ui display list", {"error": msg}, text=msg)
+    note_layout()
     return Result(True, "OK", {"displays": outputs()}, text=show(outputs()))
+
+
+def note_layout():
+    """The change is remembered for this set of screens at once (osyr/screenlayout.py; its watcher would see it too)."""
+    from . import screenlayout
+    screenlayout.note_change()
 
 
 def extend(outs, where):
@@ -222,6 +229,7 @@ def extend(outs, where):
                "above": (0, -h), "below": (0, main["height"])}.get(where, (main["width"], 0))
         apply(o, f"position {pos[0]} {pos[1]}")
     apply(main, "position 0 0")
+    note_layout()
     return Result(True, "OK", {"displays": outputs()}, text=show(outputs()))
 
 

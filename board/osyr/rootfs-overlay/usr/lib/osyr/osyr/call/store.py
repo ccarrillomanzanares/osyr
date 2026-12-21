@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import stat
+import threading
 import time
 import urllib.parse
 
@@ -336,19 +337,36 @@ def token(risk, account, uri):
 
 # --- History ----------------------------------------------------------------------------------------
 
+_HISTORY_LOCK = threading.Lock()
+
+
 def add_history(entry):
-    """One line per call ended. Kept to the last HISTORY_MAX calls."""
+    """One line per call ended. Kept to the last HISTORY_MAX calls. The read, the new line and the write go under a
+    lock (this process's threads: the two sides of a call and the mail watcher write at about the same moment, and
+    their temporary file has the same name) and a flock of the folder (another process of the same person)."""
     path = history_file()
     try:
         private_dir(os.path.dirname(path))
-        lines = []
-        try:
-            with open(path) as f:
-                lines = f.read().splitlines()[-(HISTORY_MAX - 1):]
-        except OSError:
-            pass
-        lines.append(json.dumps(entry, ensure_ascii=False))
-        write_private(path, "\n".join(lines) + "\n")
+        with _HISTORY_LOCK:
+            fd = None
+            try:
+                import fcntl
+                fd = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            except (ImportError, OSError):
+                pass   # (no flock here: the lock of this process is all there is)
+            try:
+                lines = []
+                try:
+                    with open(path) as f:
+                        lines = f.read().splitlines()[-(HISTORY_MAX - 1):]
+                except OSError:
+                    pass
+                lines.append(json.dumps(entry, ensure_ascii=False))
+                write_private(path, "\n".join(lines) + "\n")
+            finally:
+                if fd is not None:
+                    os.close(fd)
     except OSError:
         pass
 

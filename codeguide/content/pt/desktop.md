@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: eb361fd9
+commit: 61c23e6b
 ---
 
 ## Porque existe esta peça {#why}
@@ -52,7 +52,7 @@ a repetição de teclas), o touchpad e o Xwayland (um auxiliar que deixa correr 
 quando algum o pede). Depois inclui o aspeto, associa as teclas e arranca os auxiliares da sessão:
 
 - **Teclas.** Super+Enter abre um terminal; Super+C o assistente; Super+D um lançador (`osyr-menu`); Super+O o
-  navegador; Super+Shift+B o outro navegador ([[the-box#other-browser]]); Super+V o histórico da área de transferência; Super+F1 a ajuda; Print Screen uma captura de ecrã;
+  navegador (Super+T um separador novo); Super+Shift+B o outro navegador ([[the-box#other-browser]]); Super+V o histórico da área de transferência; Super+F1 a ajuda; Print Screen uma captura de ecrã;
   Super+Espaço (mantido) fala ao assistente; Super+Esquerda e Super+Direita mudam o separador do navegador (e movem o foco em qualquer outra janela), Super+Shift+O mostra
   ou esconde a linha de endereço da barra de separadores e Super+Shift+P fixa o separador que está à vista ([[falken-apps#tabbar]]); Super+Ctrl+L bloqueia o ecrã; Super+Shift+E termina a sessão
   (`osyr-logout`, que pergunta primeiro e lista as janelas abertas, [[login-and-session#logout]]); as teclas de volume
@@ -155,9 +155,9 @@ só as afirmações que são verdadeiras neste computador (uma pasta pessoal cif
 
 | Programa | O que faz |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arranca o foot com `/etc/xdg/foot/foot.ini` e o contraste e o tamanho de letra da pessoa (`a11y.foot_command`); se algo falhar, abre mesmo assim o foot simples |
+| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arranca o foot com `/etc/xdg/foot/foot.ini` e o contraste e o tamanho de letra da pessoa (`a11y.foot_command`); se algo falhar, abre mesmo assim o foot simples. Os seus programas são normais quando a memória acaba (100, [[login-and-session#memory]]), exceto no terminal do próprio chat |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | as definições do foot: tipo de letra, margens, histórico de 5000 linhas, a paleta escura; `pipe-visible` associado a uma tecla que nenhum teclado tem (para ler em voz alta) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (ou `wmenu-run` com `--run`) com as cores e o tipo de letra do aspeto vindos de `theme.menu_args`; se falhar, as cores clássicas |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (ou `wmenu-run` com `--run`) com as cores e o tipo de letra do aspeto vindos de `theme.menu_args`; se falhar, as cores clássicas. O que arranca toma o lugar de um programa normal quando a memória acaba (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` para `~/Pictures/Screenshots`, guarda as 50 mais recentes, regista o resultado no rasto |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | as teclas do editor de linha do assistente, lido em vez de `~/.inputrc` para que um ficheiro no home não possa mudar o que uma tecla escreve |
 | `usr/share/X11/locale/` | a tabela Compose da libX11 (licença MIT), sem a qual as teclas mortas (acentos) não funcionam com a disposição espanhola |

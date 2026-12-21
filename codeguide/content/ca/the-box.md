@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: c57e5684
+commit: 61c23e6b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -48,7 +48,7 @@ Hi munta:
 
 **Amagada** n'és la llista `HIDDEN` de `box.py`, que ve de `HIDDEN_DIRS` a
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, els clauers,
-els ajustos, converses i registres d'OSYR, els registres de Falken, l'emmagatzematge propi de la caixa. Cadascuna es cobreix amb una carpeta
+els ajustos, converses i registres d'OSYR, els registres de Falken, l'emmagatzematge propi de la caixa i les carpetes on l'altre navegador troba programes per executar o carregar (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` i les seves parentes, [[the-box#other-browser]]). Cadascuna es cobreix amb una carpeta
 buida a la memòria (`COVER`, un petit `tmpfs` muntat amb `notmpcopyup`, de manera que el que hi ha a sota no es copia a dins). El mateix
 es fa per a dues carpetes de la carpeta d'execució de la sessió (`HIDDEN_RUNTIME`).
 
@@ -71,10 +71,12 @@ de manera que una finestra s'obri al mateix escriptori. A dins és la identitat 
 ### El número de disposició {#layout}
 
 El que amaga la caixa pot canviar entre versions d'OSYR. La caixa porta una etiqueta, `osyr.box.layout`, i `box.py` té
-`LAYOUT` (ara 2). No es pot afegir un muntatge a una caixa que ja existeix, de manera que quan l'etiqueta és inferior a `LAYOUT`, la propera
+`LAYOUT` (ara 3: el layout 3 va afegir les carpetes de l'altre navegador). No es pot afegir un muntatge a una caixa que ja existeix, de manera que quan l'etiqueta és inferior a `LAYOUT`, la propera
 ordre que fa servir la caixa la torna a fer amb {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
 conservant-ne els programes (`ensure`). Una caixa que només no té la carpeta X11 no es torna a fer per si mateixa: `osyr box status`
 i `osyr app run` apunten a `osyr box upgrade`, que la refà a mà.
+
+Una caixa rep el seu lloc quan s'acaba la memòria en el moment de fer-la (`--oom-score-adj=700`, [[login-and-session#memory]]). El layout 3 va arribar a la mateixa versió, de manera que una caixa més antiga que es refà sola també rep aquest lloc. Una caixa de layout 3 feta sense ell (només d'una compilació entre tots dos canvis) mai no es refà en silenci: `memory_place` llegeix el valor amb `podman inspect`, i l'arrencada de la caixa i `osyr box status` diuen que `osyr box upgrade` la refà.
 
 ## Refer la caixa, amb seguretat {#remake}
 
@@ -230,7 +232,7 @@ amb una regla de sudo i espera; comprova que cada fitxer instal·lat pertany a `
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); neteja l'entorn, fa servir un
 perfil sota `~/.local/share/falken/` que les eines de fitxers no veuen mai ([[guards]]) i col·loca la finestra en una
 àrea de treball lliure segons el seu pid. Si l'arrenca l'assistent, s'obre buit:
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} hi rebutja llavors una adreça. L'
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} hi rebutja llavors una adreça. També es nega a arrencar mentre una de les carpetes on el navegador trobaria programes per executar contingui res ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): l'altre navegador no en porta cap. L'
 assistent no té eines a dins. `osyr update other-browser status|now|rollback` mostra i maneja el mateix estat.
 
 ## El que això no fa {#limits}

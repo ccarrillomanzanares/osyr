@@ -11,7 +11,7 @@ The screen locks after 20 minutes without use, when you press Super+Ctrl+L, and 
 - Black screen: press any key or move the mouse.
 - The ring (grey, or green in the classic look): the screen is locked. Type your password (nothing is shown, the ring lights up with each key) and press Enter.
 - Red ring: wrong password. Type it again; check Caps Lock and the keyboard layout.
-- If the password is never accepted or the screen stays black: press Ctrl+Alt+F2, log in as yourself with your password, type `pkill swaylock` and press Enter, then press Ctrl+Alt+F1 to go back. Until you lock and unlock once more (Super+Ctrl+L), Super+R keeps saying the screen is locked.
+- If the password is never accepted or the screen stays black or red: press Ctrl+Alt+F2, log in as yourself with your password, type `pkill -x sway` and press Enter: your desktop ends (what is not saved in its windows is lost); then press Ctrl+Alt+F1 and log in again (on the USB stick, type `exec osyr-session` there). Ending only the lock screen (`pkill swaylock`) does not unlock anything: the screen stays locked and OSYR shows a new lock screen, up to 3 times.
 - If nothing reacts at all, hold the power button for 5 seconds. Then run `osyr-diag` so we can see what happened.
 
 ## The assistant
@@ -61,7 +61,7 @@ the prompt is plain bold, without a colour.
 | `/mail account` | set up your mail account: a window of its own opens where you type your address and password (the assistant never sees them) |
 | `/report` | send a problem report to the OSYR team: it asks what happened, then shows the files it will send (logs and hardware data, never the commands the assistant ran) and asks before sending; it also asks before including your last conversations or screenshots |
 | `/report chats` | the same, including your last conversations with the assistant without asking: they help us see what went wrong |
-| `/report screen` | the same, with a picture of the screen taken now (the chat window steps aside for a moment): for a problem you can see. `/report chats screen` does both |
+| `/report screen` | the same, with pictures of your desktops: it moves to each desktop that has windows, so that you see what would be taken, asks yes or no for that one (Enter is no), takes it only on yes, and at the end comes back to the desktop and window you were in (the chat window steps aside for a moment). A desktop with a password-vault window or a call's video, or a locked screen, is not offered; after a password was filled you are reminded to check the desktop before saying yes. For a problem you can see. `/report chats screen` does both |
 | `/help` | every chat command, your last conversation, and the notice below |
 | `/exit` | close the chat (a normal terminal stays open) |
 
@@ -690,6 +690,21 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   (it opens in the browser's current tab). Ctrl+W closes the tab, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom. A page that
   cannot open shows a notice. Super+1 goes back to the chat. What you do by hand is seen by the assistant at its next
   read: it always reads the page now on show.
+- **Selecting, copying and pasting.** Drag with the mouse to select text, double click for a word, triple click
+  for a paragraph, Shift+click to extend a selection, Ctrl+A for everything; in a field, Shift with the arrows
+  selects from the keyboard. Ctrl+C (or Ctrl+X in a field) copies to the clipboard you use everywhere else, so you can paste it in
+  the terminal or any program, and a site's "copy" button works too. Ctrl+V (or Shift+Insert) pastes what you copied
+  anywhere: text, or a picture such as a screenshot, which a site that takes pictures (a chat, a mail) receives as an
+  image. A page gets your clipboard only when you paste into it, never by itself, so a password copied from the
+  password vault stays out of reach of the pages until you paste it. A page can put text on the clipboard only when
+  you click or press a key in it.
+- **Sending a file to a site.** A site's "choose a file" or "attach" button opens a list in the look of the
+  launcher: it starts in your folder with Downloads, Documents and Pictures/Screenshots first; type to filter, Enter
+  opens a folder ("../" goes back up) or chooses a file, and before anything is sent you see its whole path and say
+  "Send". When the site takes several files, each one you choose is marked with "* " and "Send the N chosen files"
+  ends; Esc sends nothing. Only your folder and your USB disks are shown, never hidden files (names that start with a
+  dot) nor where your passwords and keys are kept. The site gets only the files you chose, never the list of a
+  folder.
 - **Sign-in windows.** A window a site opens when you click, like "Continue with Google", shows on top in the same
   tab, with its own site in the title bar; when it finishes it closes by itself and you are back on the site, signed
   in. While it is up, the page under it is hidden, and the assistant reads and uses the sign-in window. Ctrl+W (or
@@ -702,7 +717,9 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   all, in the order they were opened, each with a coloured square and the first letter of its site, then its site in
   bold (the whole site for the tab on show, its main part for the others) and the page's title in italics. Coloured
   labels drawn by the bar say "not secure" for a plain `http://` page and "Popup" for a sign-in window on show; a
-  page cannot draw them. Click a tab to show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). **Super+Left** and
+  page cannot draw them. Click a tab to show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). To open a
+  new tab, click the **+** after the tabs, press **Ctrl+T** in the browser window or **Super+T** from anywhere: the
+  address bar comes empty, and what you type opens in a new tab (Esc opens nothing). **Super+Left** and
   **Super+Right** go to the tab before and after (at the first and the last tab they move to the next window, as
   anywhere else), and in the browser window **Ctrl+Tab**, **Ctrl+Shift+Tab**, **Ctrl+PgUp**, **Ctrl+PgDn** and
   **Alt+1** to **Alt+9** (the ninth is the last tab) do the same. **Super+Shift+O** shows or hides a second line
@@ -711,13 +728,28 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   pinned tabs come first, as their square alone, keep the address they had when pinned, and come back at your next
   session. The tabs that were open when the computer stopped (at most 30) come back too. Both come back dimmed and
   marked "not loaded": nothing is loaded, and no memory used, until you click one or go to it with the keys; the
-  middle button forgets one that is not pinned. A tab whose page stopped by a fault stays there, not loaded. The
+  middle button forgets one that is not pinned. A tab whose page stopped by a fault stays there, not loaded. When
+  the computer runs out of memory, the pages in tabs you are not looking at are closed first (before the sound, the
+  desktop or the assistant; a tab playing sound or with something you typed and not sent goes with the one on
+  show, after them): a notice says "A page was closed to free memory", and its tab stays, not loaded. The
   list of open tabs keeps their addresses, query included (never what follows a `#`), in your data folder; while
   the browsing history is paused it keeps only the pinned tabs, and clearing the history forgets the others. A
   site's small icon is shown on its tab when the site has one (asked for once a week, without your cookies; not
-  while the history is paused or a proxy is set). The
+  while the history is paused or a proxy is set). When the computer runs short of memory, the browser puts to sleep
+  the tab that has gone longest without being on show, one at a time, until there is enough again: the tab stays in
+  the bar, dimmed and marked "asleep", and loads again (its last address) when you select it. Never the tab on show,
+  one shown in the last 5 minutes, one playing sound, one where you typed, ticked, chose or attached something
+  since it last loaded (or the assistant or the password vault filled a field), one with a sign-in window open, or one where you allowed your digital certificate. A sleeping tab loses what lived only in it: where
+  you were on the page, what a page keeps for the visit (its "session storage", such as a basket on some shops),
+  a page reached by sending a form (it loads its address again without sending the form again, so it may show
+  something else), and session cookies, so some
+  sites may ask you to sign in again (cookies a site keeps stay). Hold the right button on a tab (more than half a
+  second) to put it to sleep yourself; a tab with something you have not sent yet, or with a sign-in window open,
+  stays awake, and a notice says why. It is on by default; the tab bar's own command in a terminal turns it off
+  and on again, remembered (the browser's plan, section 14.12, names it). The
   assistant always acts on the tab on show; "close the second
-  tab" counts the open tabs in the order they were opened (pinned tabs and tabs not loaded do not change it). The
+  tab" counts the open tabs in the order they were opened (pinned tabs, tabs not loaded and tabs asleep do not
+  change it). The
   bar is the browser's, not the page's: what it says comes from the browser, never from what a page draws.
 - Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
   microphone. It does not check your spelling as you type, and pages cannot read text aloud. It does show web fonts
@@ -786,7 +818,13 @@ in `osyr app list`, or ask the assistant "open the other browser".
   type yours, or copy it for a moment with `osyr passwords copy`. The vault's Super+P fills the Falken browser
   only. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
   assistant's commands and from the box.
+- **Extensions.** One comes installed, the ad blocker uBlock Origin, fetched from its maker's store the first time
+  the browser opens. You may add others from that store: an extension can read the pages you see, so add only
+  what you trust. The developer tools (F12) are off.
 - **Sites that ask for your personal digital certificate** stay in the Falken browser.
+- **If it refuses to open** because a folder such as `~/.mozilla/native-messaging-hosts` holds something: those
+  folders hold programs a browser would run, and the other browser uses none, so something else put it there. If you
+  did not, remove it as the notice says.
 - It opens on a workspace of its own (3 and up), never on the Falken browser's workspace 2. Sharing your screen
   from it does not work yet.
 
@@ -807,7 +845,13 @@ copying a password is something you do yourself, in a terminal:
 - **Super+P** on a sign-in page: fill your user name and password. Then press the page's sign-in button.
   After a fill, until you log out, the assistant does not look at the screen while the browser has any tab
   open, and with a remote model it asks you before sending anything the browser answers (also through News). `osyr passwords forget-fills`
-  ends that sooner.
+  ends that sooner. That question comes in a small window of its own, on the screen you are looking at (also
+  when the browser has just come to the front): it names the site and the provider. Take your hands off the
+  keyboard for 2 seconds, then press the letter it shows to send it this time, the other letter to send pages of
+  that site to that provider until the vault locks, or Esc not to send it. Only one key pressed alone answers:
+  what you were typing does not. Left unanswered for a minute, or closed, nothing is sent. After a no, the
+  assistant still knows whether it was done (you will see the page open), but not what the page says, and it does
+  not ask again for the rest of that request.
 - `osyr passwords import passwords.csv`: bring in the passwords your browser exported, or a KeePass `.kdbx` file.
   Delete the CSV afterwards: it holds every password in plain text.
 - `osyr passwords export passwords.kdbx`: a KeePass copy with a password you choose. `export vault.age` writes a
@@ -1185,6 +1229,7 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+Enter | open a terminal |
 | Super+D | run a program by name |
 | Super+O | open a web address or search the web in the browser |
+| Super+T | the same in a new browser tab (in the browser window, Ctrl+T or the + after the tabs) |
 | Super+Shift+B | open the other browser (see The other browser) |
 | Super+V | pick one of the last 30 texts you copied and put it back on the clipboard |
 | Super+P | fill the sign-in page from your password vault (you press the letter it shows) |
@@ -1254,6 +1299,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr translate text --to <language> <text>`, `osyr translate file <file> --to <language>`, `osyr translate list` | translate with no Internet (see Translating above) |
 | `osyr passwords unlock`, `osyr passwords list`, `osyr passwords add <site>` | your password vault (see Passwords above) |
 | `osyr screen record start`, `osyr screen record stop` | record the screen (see Screen recording below) |
+| `osyr screen layout`, `osyr screen layout forget` | the arrangement of your screens that OSYR remembers; forget it (see Your screens below) |
 | `osyr meeting start`, `stop`, `status`, `show`, `agenda`, `delete` | record a meeting or a call and make its notes (see Meeting and call notes below) |
 | `osyr a11y read`, `osyr a11y zoom in`, `osyr a11y contrast on` | read aloud, zoom, high contrast (see Accessibility above) |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
@@ -1275,7 +1321,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr version` (`--json`) | which OSYR this is: version, commit, build date, system slot (A or B), commit of the last code update, AI model in use |
 | `sudo osyr update code check` | look for OSYR updates (see Updates above) |
 | `sudo osyr-install` | install OSYR on the disk (erases the whole disk; same as `/install` in the chat) |
-| `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It shows the files and asks before sending (`--yes` sends without asking, for a program that runs it alone). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`). In the graphical session it asks whether to take a picture of the screen now (`--shot-now` takes it without asking), and lets you pick by number which of your last 3 screenshots go (`--screenshots` all of them, `--no-screenshots` none and no picture). Of the applications (notes, agenda, music, photos, mail, contacts, the browser, documents...) it sends only how they work: whether each one starts, how many notes, events, songs, photos, contacts or files there are, whether mail has an account, which actions the assistant asked for, with their result and time, and where an application failed. Never what they hold: no note, event, contact, mail, address, web history, password, title or file name |
+| `osyr-diag` | send a problem report: logs and hardware (same as `/report` in the chat). It shows the files and asks before sending (`--yes` sends without asking, for a program that runs it alone). It asks before including your conversations (`--chats` / `--no-chats` without asking, or `SEND_CHATS=yes`/`no` in `~/.config/osyr/diag.conf`). In the graphical session, from a terminal that is a window of the desktop, it goes desktop by desktop: it moves to each one that has windows, so that you see it, and asks whether to take a picture of that one (default no; `--shot-now` still asks for each, it only skips the first question; a desktop with a password-vault window or a call's video is not offered; after a password was filled a line reminds you to check), then comes back to where you were; anywhere else it asks once about the screen in view. It also lists, in `memory-by-program.txt`, the programs that hold the most memory (name, how many, RAM and swap; never their command lines), and lets you pick by number which of your last 3 screenshots go (`--screenshots` all of them, `--no-screenshots` none and no picture). Of the applications (notes, agenda, music, photos, mail, contacts, the browser, documents...) it sends only how they work: whether each one starts, how many notes, events, songs, photos, contacts or files there are, whether mail has an account, which actions the assistant asked for, with their result and time, and where an application failed. Never what they hold: no note, event, contact, mail, address, web history, password, title or file name |
 
 ## Screen recording
 
@@ -1286,6 +1332,17 @@ Ask the assistant ("graba la pantalla", "record the screen") or type `osyr scree
 - `osyr screen record status`: whether it is recording, for how long, how big.
 - While it records, a red band with "REC" is shown at the edge of the screen; nothing but stopping takes it away, and the recording stops if the desktop stops showing it. A window in fullscreen can cover the band.
 - On slow computers it records at 10 to 15 frames a second and at most 1280 pixels wide. Nothing is uploaded; the problem report only knows how long it lasted and how big it was.
+
+<!-- search: screens monitor second screen external hdmi desktops workspaces layout remember arrangement position plug unplug pantallas monitor segunda pantalla escritorios recordar disposición enchufar desenchufar écrans moniteur bureaux disposition mémoriser pantalles escriptoris Bildschirme Monitor Arbeitsflächen Anordnung schermi monitor scrivanie disposizione ecrãs monitor áreas de trabalho disposição -->
+
+## Your screens: OSYR remembers how you arranged them
+
+When you plug in a monitor, move a desktop (workspace) to it, change its size, scale or position, or turn a screen off, OSYR remembers it for that set of screens. The next time you log in, or plug that monitor in again, the same arrangement comes back by itself: which screens are on, their resolution, scale, rotation, where they sit, and which desktops are on which screen. A screen is recognised by its maker, model and serial number, so the same monitor on another socket is still the same one. The laptop alone and the laptop with a monitor are two different sets, each with its own layout.
+
+- Nothing to do: change the screens as usual (`osyr ui display ...`, or move a desktop with sway's `move workspace to output`), and it is kept a moment later.
+- `osyr screen layout`: shows what is remembered for the screens connected now.
+- `osyr screen layout forget`: forgets it for these screens; the next change you make is remembered again.
+- OSYR never puts back an arrangement that would leave you with every screen off. Up to 16 sets of screens are kept, the oldest are dropped. It is saved in `~/.config/osyr/screen-layouts.json`, only for you; a file that is damaged is set aside as `screen-layouts.json.bad` and OSYR goes on with the screens as they come.
 
 ## Meeting and call notes
 

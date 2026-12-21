@@ -523,8 +523,10 @@ def positive(text):
 
 
 def register(sub):
-    p = sub.add_parser("screen", help="screen recording")
+    p = sub.add_parser("screen", help="screen recording, and the layout of the screens OSYR remembers")
     s = p.add_subparsers(dest="action", required=True)
+    from . import screenlayout
+    screenlayout.register(s)
     r = s.add_parser("record", help="record the screen to a video in Videos (osyr screen record start [--max MINUTES])")
     rs = r.add_subparsers(dest="op", required=True)
     st = rs.add_parser("start", help="start recording (a red mark shows on screen until it stops)")

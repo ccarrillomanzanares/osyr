@@ -3,7 +3,7 @@ id: model-server
 title: Il server del modello locale e la sua guardia
 short: Server del modello e guardia
 summary: Come llama-server fa girare il modello locale con un account proprio, perché ogni programma lo raggiunge attraverso osyr-llama-guard e come i modelli vengono scelti, scaricati e misurati.
-commit: 1bdfbf54
+commit: 61c23e6b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -80,7 +80,7 @@ Le impostazioni dell'unità rendono il server piccolo e cieco:
 - `DevicePolicy=closed` con `DeviceAllow=char-drm rw`: nessun dispositivo tranne i nodi di rendering delle schede grafiche, nel caso
   `GPU=on`.
 - `Nice=5` e `OOMScoreAdjust=500`: l'agente e il desktop vengono prima, e se la memoria finisce il kernel ferma il
-  modello, non i tuoi file. Il servizio riparte da solo (`Restart=on-failure`).
+  modello, non i tuoi file. Il servizio riparte da solo (`Restart=on-failure`). Non viene avviato all'accensione (vedi «Il modello dell'agente su richiesta»).
 
 ## La guardia: osyr-llama-guard {#guard}
 
@@ -134,6 +134,20 @@ Come la raggiungono i client: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr
 `http://llama.osyr-guard`, un nome che non si risolve mai. Un piccolo gestore di urllib (`GuardHandler`) invia qualunque richiesta per
 quel nome al socket Unix della guardia invece che alla rete, così il codice che costruisce richieste HTTP ordinarie non ha dovuto
 cambiare. `urlopen(..., kind="chat")` aggiunge l'intestazione dello slot.
+
+## Il modello dell'agente su richiesta {#on-demand}
+
+Il llama-server dell'agente **non viene avviato all'accensione**, e non ha un timer di inattività proprio (il «si ferma dopo 10 min di inattività» di `llama.conf` riguarda il server di visione). Con un fornitore esterno scelto, terrebbe altrimenti caricato per niente un modello da 2 GB. Tre piccoli pezzi lo caricano quando serve e poi lo lasciano andare.
+
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-llama-wake}} è un programma che fa solo questo: risponde a ogni connessione con una riga, `ready`, quando llama-server risponde a `/health`, e poi mantiene la connessione. Resta in esecuzione finché c'è una connessione aperta e termina 600 secondi dopo la chiusura dell'ultima (`Waker.idle`). Chi tiene la connessione e invia `R` prima di chiudere dice di aver finito, e se era l'ultimo il programma termina dopo almeno 60 secondi (`MIN_KEEP`), così il modello viene avviato al massimo una volta al minuto, comunque i programmi si colleghino e lascino andare. Un account può tenere al massimo 8 connessioni (`MAX_PER_UID`, lette con `SO_PEERCRED`); l'account del modello stesso, la guardia, è esentato. Se il programma sta terminando proprio mentre la guardia si collega, non risponde nulla: la guardia riprova una volta, poi rifiuta la richiesta con 503 invece di inviarla a un modello che si ferma.
+- {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} ascolta su `/run/osyr-llama-guard/wake.sock`. Il suo servizio (`osyr-llama-wake.service`) ha `Wants=osyr-llama.service`, mentre `osyr-llama.service` ha `StopWhenUnneeded=yes` e nessuna sezione `[Install]`: il modello gira esattamente finché gira il programma di risveglio.
+- Chi si connette: la guardia (`--wake`, `wake_model`), una volta per ogni richiesta che ha bisogno del modello, mantenendo la connessione fino alla fine della risposta; e, con il modello locale come fornitore scelto, la chat (`hold_model` in `osyr-chat`) e la barra di stato (`model_hold` in `osyr-status`) tramite `llamaclient.hold()`. La barra lascia andare la connessione quando il fornitore diventa uno esterno, e il modello si ferma.
+
+Ciò che non lo risveglia: `GET /slots` e `GET /health` con l'intestazione `X-OSYR-Poll` (`urlopen(..., poll=True)`, usata dalla barra). Ricevono 502 finché il modello non gira e non mantengono mai una connessione con il programma di risveglio, quindi un programma che si limita a guardare il modello non può tenerlo caricato. Un compito che deve restare su questo computer (leggere uno schermo con il modello locale, `osyr ai advise`) lo chiama semplicemente: la guardia lo risveglia e 10 minuti dopo l'ultimo uso sparisce. `osyr ai local use` e il profilo batteria riavviano il modello solo se è in esecuzione (`try-restart`; `power.llama_busy` restituisce `None`), quindi un modello fermo non viene avviato per una modifica; legge le nuove impostazioni al prossimo caricamento.
+
+:::why
+I server di visione e di embedding si fermavano già da soli, con la loro guardia in attesa dell'inattività. Il modello dell'agente non poteva, perché la barra e la chat lo interrogano di continuo e la sua guardia c'è sempre. Separare «qualcuno lo usa» (una connessione mantenuta) da «qualcuno lo guarda soltanto» (un sondaggio) è ciò che gli permette di fermarsi.
+:::
 
 ## I server di visione e di embedding {#others}
 

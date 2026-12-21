@@ -3,7 +3,7 @@ id: model-server
 title: El servidor del model local i la seva guarda
 short: Servidor del model i guarda
 summary: Com llama-server executa el model local sota un compte propi, per què cada programa hi arriba mitjançant osyr-llama-guard, i com es trien, es baixen i es mesuren els models.
-commit: 1bdfbf54
+commit: 61c23e6b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -80,7 +80,7 @@ Els ajustos de la unitat fan el servidor petit i cec:
 - `DevicePolicy=closed` amb `DeviceAllow=char-drm rw`: cap dispositiu excepte els nodes de renderització de les targetes gràfiques, per si
   `GPU=on`.
 - `Nice=5` i `OOMScoreAdjust=500`: l'agent i l'escriptori van primer, i si la memòria s'acaba el kernel atura el
-  model, no els teus fitxers. El servei es reinicia per si mateix (`Restart=on-failure`).
+  model, no els teus fitxers. El servei es reinicia per si mateix (`Restart=on-failure`). No s'arrenca en encendre l'ordinador (vegeu «El model de l'agent a demanda»).
 
 ## La guarda: osyr-llama-guard {#guard}
 
@@ -134,6 +134,20 @@ Com hi arriben els clients: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/l
 `http://llama.osyr-guard`, un nom que mai no es resol. Un petit gestor d'urllib (`GuardHandler`) envia qualsevol petició per a
 aquest nom al sòcol unix de la guarda en lloc de la xarxa, de manera que el codi que construeix peticions HTTP normals no ha hagut de
 canviar. `urlopen(..., kind="chat")` afegeix la capçalera de ranura.
+
+## El model de l'agent a demanda {#on-demand}
+
+El llama-server de l'agent **no s'arrenca en encendre l'ordinador**, i no té un temporitzador d'inactivitat propi (el «s'atura als 10 min sense ús» de `llama.conf` parla del servidor de visió). Amb un proveïdor extern triat, mantindria carregat un model de 2 GB per a res. Tres peces petites el carreguen quan alguna cosa el necessita i el deixen anar després.
+
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-llama-wake}} és un programa que només fa això: respon a cada connexió amb una línia, `ready`, quan llama-server contesta a `/health`, i després manté la connexió. Funciona mentre hi hagi alguna connexió oberta i acaba 600 segons després que es tanqui l'última (`Waker.idle`). Qui sosté la connexió i envia `R` abans de tancar diu que ha acabat, i si era l'últim, el programa acaba passats almenys 60 segons (`MIN_KEEP`), de manera que el model s'arrenca com a molt una vegada per minut, sigui com sigui que els programes es connectin i deixin anar. Un compte pot sostenir com a molt 8 connexions (`MAX_PER_UID`, llegida amb `SO_PEERCRED`); el compte del propi model, la guàrdia, n'està exempt. Si el programa està acabant just quan la guàrdia es connecta, no respon res: la guàrdia ho prova una vegada més i després rebutja la petició amb 503 en lloc d'enviar-la a un model que s'atura.
+- {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} escolta a `/run/osyr-llama-guard/wake.sock`. El seu servei (`osyr-llama-wake.service`) té `Wants=osyr-llama.service`, mentre que `osyr-llama.service` té `StopWhenUnneeded=yes` i cap secció `[Install]`: el model funciona exactament mentre funciona el programa de desvetllament.
+- Qui es connecta: la guàrdia (`--wake`, `wake_model`), una vegada per cada petició que necessita el model, i manté la connexió fins que acaba la resposta; i, amb el model local com a proveïdor triat, el xat (`hold_model` a `osyr-chat`) i la barra d'estat (`model_hold` a `osyr-status`) mitjançant `llamaclient.hold()`. La barra deixa anar la connexió quan el proveïdor passa a ser un d'extern, i aleshores el model s'atura.
+
+El que no el desperta: `GET /slots` i `GET /health` amb la capçalera `X-OSYR-Poll` (`urlopen(..., poll=True)`, que fa servir la barra). Es contesten amb 502 mentre el model no funciona i mai sostenen una connexió amb el programa de desvetllament, de manera que un programa que només mira el model no el pot mantenir carregat. Una tasca que s'ha de quedar en aquest ordinador (llegir una pantalla amb el model local, `osyr ai advise`) simplement el crida: la guàrdia el desperta i 10 minuts després de l'últim ús desapareix. `osyr ai local use` i el perfil de bateria reinicien el model només si està funcionant (`try-restart`; `power.llama_busy` retorna `None`), de manera que un model aturat no s'arrenca per a un canvi; llegeix els ajustos nous quan es carregui de nou.
+
+:::why
+Els servidors de visió i d'embeddings ja s'aturaven sols, amb la seva guàrdia esperant que no hi hagués connexions. El model de l'agent no podia, perquè la barra i el xat el consulten tot el temps i la seva guàrdia sempre hi és. Separar «algú l'està fent servir» (una connexió sostinguda) d'«algú només el mira» (un sondeig) és el que permet que s'aturi.
+:::
 
 ## Els servidors de visió i d'embeddings {#others}
 

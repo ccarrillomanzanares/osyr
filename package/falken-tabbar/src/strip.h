@@ -35,11 +35,12 @@ struct tb_widths {
 	int tab_max_w;
 	int tab_min_w;
 	int more_w;     /* room kept for "+N" when not every entry is drawn */
+	int new_w;      /* the new tab button's, always kept at the end */
 };
 
 /* Where each entry is drawn in `width` pixels: x[i], w[i] (w 0: not drawn). The entry on show is always drawn.
  * Returns how many are not drawn (the bar says "+N", with `more`, the tabs past the model's room). */
 int tb_layout(int width, const struct tb_entry *e, int n, int on_show, int more, const struct tb_widths *wd,
-	      int *x, int *w);
+	      int *x, int *w, int *new_x);
 
 #endif

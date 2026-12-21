@@ -322,7 +322,7 @@ echo "post-build: sound: $(ls "$TARGET_DIR/etc/alsa/conf.d" 2>/dev/null | tr '\n
 # --- Services -----------------------------------------------------------------
 WANTS="$TARGET_DIR/etc/systemd/system/multi-user.target.wants"
 mkdir -p "$WANTS"
-ln -sf /etc/systemd/system/osyr-llama.service "$WANTS/osyr-llama.service"
+# (the agent's model is not wanted at boot: osyr-llama-wake.socket starts it on demand, osyr-llama.service)
 # No person lingers: their linger files are removed at every start, before logind (osyr/people.py)
 mkdir -p "$TARGET_DIR/etc/systemd/system/sysinit.target.wants"
 ln -sf /etc/systemd/system/osyr-linger-clear.service \

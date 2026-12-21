@@ -46,7 +46,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 81f88ac1
+commit: e0d5bbb1
 ---
 
 ## Why this piece exists {#why}
@@ -92,7 +92,7 @@ touchpad, and Xwayland (a helper that lets old X11-only programs run; it starts 
 includes the look, binds the keys, and starts the session's helpers:
 
 - **Keys.** Super+Enter opens a terminal; Super+C the assistant; Super+D a launcher (`osyr-menu`); Super+O the
-  browser; Super+Shift+B the other browser ([[the-box#other-browser]]); Super+V the clipboard history; Super+F1 the help; Print Screen a screenshot; Super+Space (held) speaks to
+  browser (Super+T a new tab); Super+Shift+B the other browser ([[the-box#other-browser]]); Super+V the clipboard history; Super+F1 the help; Print Screen a screenshot; Super+Space (held) speaks to
   the assistant; Super+Left and Super+Right change the browser's tab (and move the focus on any other window), Super+Shift+O shows
   or hides the address line of the tab bar and Super+Shift+P pins the tab on show ([[falken-apps#tabbar]]); Super+Ctrl+L locks the screen; Super+Shift+E logs out (`osyr-logout`, which asks first and lists
   the open windows, [[login-and-session#logout]]); the volume and brightness keys call `osyr audio` and `osyr ui`. Keys
@@ -209,9 +209,9 @@ only the claims that are true on this computer (an encrypted home, no online acc
 
 | Program | What it does |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | starts foot with `/etc/xdg/foot/foot.ini` and the person's contrast and font size (`a11y.foot_command`); if anything fails it still opens plain foot |
+| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | starts foot with `/etc/xdg/foot/foot.ini` and the person's contrast and font size (`a11y.foot_command`); if anything fails it still opens plain foot. Its programs are ordinary ones when memory runs out (100, [[login-and-session#memory]]), except in the chat's own terminal |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | foot's settings: font, padding, scrollback of 5000 lines, the dark palette; `pipe-visible` bound to a key no keyboard has (for reading aloud) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (or `wmenu-run` with `--run`) with the look's colours and font from `theme.menu_args`; if that fails, the classic colours |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (or `wmenu-run` with `--run`) with the look's colours and font from `theme.menu_args`; if that fails, the classic colours. What it starts takes an ordinary program's place when memory runs out (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` into `~/Pictures/Screenshots`, keeps the 50 newest, traces the result |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | the keys of the assistant's line editor, read instead of `~/.inputrc` so a file in the home cannot change what a key types |
 | `usr/share/X11/locale/` | the Compose table of libX11 (MIT licence), without which dead keys (accents) do not work with the Spanish layout |

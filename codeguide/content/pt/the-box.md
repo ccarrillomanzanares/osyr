@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: c57e5684
+commit: 61c23e6b
 ---
 
 ## Porque existe esta peça {#why}
@@ -53,7 +53,7 @@ Montados nela:
 
 **Escondida** dela está a lista `HIDDEN` em `box.py`, que vem de `HIDDEN_DIRS` em
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, os chaveiros, as
-definições, conversas e registos do OSYR, os registos do Falken, o armazenamento da própria caixa. Cada uma é coberta
+definições, conversas e registos do OSYR, os registos do Falken, o armazenamento da própria caixa e as pastas onde o outro navegador encontra programas para executar ou carregar (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` e as suas parentes, [[the-box#other-browser]]). Cada uma é coberta
 por uma pasta vazia em memória (`COVER`, um pequeno `tmpfs` montado com `notmpcopyup`, para que o que está por baixo
 não seja copiado para dentro). O mesmo é feito a duas pastas da pasta de execução da sessão (`HIDDEN_RUNTIME`).
 
@@ -77,11 +77,13 @@ que uma janela abra no mesmo ambiente de trabalho. A identidade lá dentro é a 
 ### O número da disposição {#layout}
 
 O que a caixa esconde pode mudar entre versões do OSYR. A caixa leva uma etiqueta, `osyr.box.layout`, e `box.py` tem
-`LAYOUT` (agora 2). Uma montagem não pode ser acrescentada a uma caixa que existe, por isso, quando a etiqueta é
+`LAYOUT` (agora 3: o layout 3 acrescentou as pastas do outro navegador). Uma montagem não pode ser acrescentada a uma caixa que existe, por isso, quando a etiqueta é
 inferior a `LAYOUT`, o comando seguinte que usa a caixa faz-a outra vez com
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, mantendo os seus programas (`ensure`). Uma caixa a
 que só falta a pasta X11 não é refeita sozinha: `osyr box status` e `osyr app run` apontam para `osyr box upgrade`, que
 a refaz à mão.
+
+Uma caixa recebe o seu lugar quando a memória acaba no momento em que é feita (`--oom-score-adj=700`, [[login-and-session#memory]]). O layout 3 chegou na mesma versão, por isso uma caixa mais antiga refeita sozinha também recebe esse lugar. Uma caixa de layout 3 feita sem ele (só de uma compilação entre as duas alterações) nunca é refeita em silêncio: `memory_place` lê o valor com `podman inspect`, e o arranque da caixa e `osyr box status` dizem que `osyr box upgrade` a refaz.
 
 ## Refazer a caixa, com segurança {#remake}
 
@@ -241,7 +243,7 @@ através de uma só regra sudo e espera; verifica que cada ficheiro instalado pe
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); limpa o ambiente, usa um
 perfil em `~/.local/share/falken/` que as ferramentas de ficheiros nunca veem ([[guards]]) e coloca a janela num espaço de trabalho
 livre pelo seu pid. Iniciado pelo assistente, abre vazio:
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} recusa então um endereço. O assistente
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} recusa então um endereço. Recusa também arrancar enquanto uma das pastas onde o navegador encontraria programas para executar tiver alguma coisa ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): o outro navegador não traz nenhum. O assistente
 não tem ferramentas lá dentro. `osyr update other-browser status|now|rollback` mostra e conduz o mesmo estado.
 
 ## O que isto não faz {#limits}

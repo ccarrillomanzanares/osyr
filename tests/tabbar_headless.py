@@ -211,7 +211,16 @@ os.makedirs("/home/t", exist_ok=True)
 # writes cog's file for the bar (patch 0005) with its own pid, then becomes foot. falken-tabs: this tree's.
 env = dict(os.environ, WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1",
            WLR_HEADLESS_OUTPUTS="1", FALKEN_STATE="/home/t/state", FALKEN_BROWSER_COG="/tmp/w/fakebin/foot",
-           FALKEN_TABS="/tmp/w/falken-tabs", FALKEN_TABBAR_TRACE="1")
+           FALKEN_TABS="/tmp/w/falken-tabs", FALKEN_TABBAR_TRACE="1", OSYR_WEB_PROMPT="/tmp/w/fakeprompt",
+           FALKEN_TABBAR_MEMINFO="/tmp/w/meminfo", FALKEN_TABBAR_PSI="/tmp/w/psi")
+# (the bar's memory figures: made up here, plenty until the sleeping tabs' part)
+def figures(avail_mb, swap_free_mb, psi):
+    open("/tmp/w/meminfo.tmp", "w").write(f"MemTotal: {7000 * 1024} kB\nMemAvailable: {avail_mb * 1024} kB\n"
+                                          f"SwapTotal: {3450 * 1024} kB\nSwapFree: {swap_free_mb * 1024} kB\n")
+    os.rename("/tmp/w/meminfo.tmp", "/tmp/w/meminfo")
+    open("/tmp/w/psi.tmp", "w").write(f"some avg10={psi:.2f} avg60=0.00 avg300=0.00 total=0\n")
+    os.rename("/tmp/w/psi.tmp", "/tmp/w/psi")
+figures(5000, 3400, 0.0)
 open("/tmp/sway.conf", "w").write("""font pango:Inter 10
 default_border pixel 2
 output HEADLESS-1 resolution 1280x800
@@ -608,6 +617,87 @@ shot("bar-pinned-icon-http")
 R["pinned_icon_http_greens"] = greens("bar-pinned-icon-http")
 bar_note(n_on, "page", "https://c.example/again", pid=pid_on)
 time.sleep(1)
+# the new tab button ("+"): drawn by the bar after the tabs, in room no tab takes (t3's title is 3000 letters); a
+# left click starts the person's prompt for a new tab (osyr-web-prompt --new-tab), any other button nothing
+import re as _re
+def button_x():
+    at = _re.findall(r"the new tab button at x (-?\d+) of (\d+)", open("/home/t/state/browser-bar.err").read())
+    return (int(at[-1][0]), int(at[-1][1])) if at else (None, None)
+nx, bw = button_x()
+shot("bar-new-tab")
+def prompts():
+    try:
+        return open("/tmp/w/prompt.txt").read().splitlines()
+    except OSError:
+        return []
+R["new_tab_button_at"] = (nx, bw)
+if nx is not None and nx >= 0:
+    from PIL import Image
+    im = Image.open("/tmp/w/bar-new-tab.png").convert("RGB")
+    row = (ws_y("2") - 26) // 2
+    R["new_tab_button_drawn"] = max(sum(im.getpixel((nx + 14, row + d))) for d in range(-3, 4)) > 450
+    R["new_tab_shown_before"] = shown()
+    click(nx + 14, ws_y("2") - 4, "button3")
+    click(nx + 14, ws_y("2") - 4, "button2")
+    time.sleep(1)
+    R["new_tab_other_buttons"] = prompts()
+    click(nx + 14, ws_y("2") - 4, "button1")
+    R["new_tab_click"] = until(lambda: prompts() or None, 5)
+    R["new_tab_shown_after"] = shown()
+# --- sleeping tabs (BROWSER-PLAN 14.12) ---------------------------------------------------------------------------
+# the bar writes when each tab was last on show (falken-tabs reads it)
+def shown_file():
+    try:
+        return open(BAR_DIR + "/shown").read()
+    except OSError:
+        return ""
+R["shown_file"] = shown_file()
+R["shown_file_ok"] = shown_file().startswith("falken-browser-shown 1\n") and f"\n{T_ON} " in shown_file()
+# a second tab of the application's (the person's address prompt would start it so), then T_ON on show again
+subprocess.run(["/usr/bin/python3", "-I", "-c", "import sys; sys.path[:0] = ['/tmp/src/board/osyr/rootfs-overlay/usr/lib/"
+                "falken', '/tmp/src/board/osyr/rootfs-overlay/usr/lib/falken/apps/browser']; sys.dont_write_bytecode = "
+                "True; import browser_app as B; B.ENGINE_WAIT = 0.5; B.ensure_link = lambda: None; "
+                "B.start_tab('https://sleepy.example/')"], env=env, capture_output=True, timeout=60)
+T_SL = until(lambda: next((t for t in app_pids() if t != T_ON and t in wins()), None), 20)
+until(lambda: T_SL and shown() == [T_SL] and strip() and any(s.get("tab") == T_SL for s in strip()), 15)
+time.sleep(1)
+send("1")
+R["sleepy_hidden"] = until(lambda: shown() == [T_ON] and T_SL in hidden(), 8) is not None
+time.sleep(1.5)
+# memory short: the bar asks falken-tabs, which keeps both awake (one on show, one started a moment ago), says why
+figures(300, 100, 25.0)
+R["auto_none"] = until(lambda: "sleep: none may sleep (" in open("/home/t/state/browser-bar.err").read(), 15)
+R["auto_none_line"] = [l for l in open("/home/t/state/browser-bar.err").read().splitlines() if "sleep:" in l][-1:]
+figures(5000, 3400, 0.0)
+# a right button held on T_SL (after the pinned tab on show, drawn whole: 220 px each): it sleeps; its slot stays
+sw("seat", "seat0", "cursor", "set", str(220 + 110), str(ws_y("2") - 4))
+sw("seat", "seat0", "cursor", "press", "button3")
+time.sleep(0.9)
+sw("seat", "seat0", "cursor", "release", "button3")
+R["long_press_sleeps"] = until(lambda: T_SL not in app_pids() and T_SL not in wins()
+                               and any(s.get("asleep") and s["address"] == "https://sleepy.example/"
+                                       for s in strip()), 10) is not None
+R["long_press_copy"] = until(lambda: any(l.split()[2] == "2" and l.split()[3] == "0"
+                                         for l in open(BAR_DIR + "/strip").read().splitlines()[1:]), 5) is not None
+R["long_press_detail"] = (app_pids(), [(s.get("tab"), s.get("asleep")) for s in strip()],
+                          open("/home/t/state/browser-bar.err").read()[-500:])
+time.sleep(0.5)
+shot("bar-asleep")
+R["still_on_show"] = shown() == [T_ON]
+# a click on the asleep tab loads it again, at its address
+n_loaded = len(loaded())
+click(220 + 110, ws_y("2") - 4, "button1")
+R["asleep_click_loads"] = R["long_press_sleeps"] and until(
+    lambda: len(loaded()) > n_loaded and loaded()[-1] == "https://sleepy.example/" and
+    any(s["address"] == "https://sleepy.example/" and s.get("tab") and not s.get("asleep") for s in strip()), 30) \
+    is not None
+# (that tab closes again, as cog: the rest goes on with T_ON alone)
+T_AG = next((s.get("tab") for s in strip() if s["address"] == "https://sleepy.example/" and s.get("tab")), None)
+w = until(lambda: wins().get(T_AG), 10) if T_AG else None
+if w:
+    os.unlink(f"{BAR_DIR}/{T_AG}") if os.path.exists(f"{BAR_DIR}/{T_AG}") else None
+    sw(f"[con_id={w['con']}] kill")
+until(lambda: shown() == [T_ON] and T_AG not in app_pids(), 10)
 # the bar dies: started again
 old = bar_pid()
 os.kill(old, signal.SIGKILL)
@@ -621,6 +711,32 @@ time.sleep(0.5)
 R["without_bar_both_shown"] = shown()
 p = send("left")
 R["without_bar_keys"] = until(lambda: shown() == [T_ON] and "t4" in hidden(), 5) is not None
+# A new session (a reboot): no engine, the runtime folders empty, workspace 2 empty; the bar started fresh restores
+# the tabs not loaded, and a click on the pinned one loads it (20 Dec 2026, the vm: a click did nothing, a key did)
+import shutil
+for pid in app_pids().values():
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+FOOTS[4].kill()
+until(lambda: not shown() and not hidden(), 10)
+shutil.rmtree(RUN + "/falken/browser", ignore_errors=True)
+shutil.rmtree(BAR_DIR, ignore_errors=True)
+sw("workspace number 2")
+sup = subprocess.Popen(["falken-tabbar", *look], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+R["fresh_restored"] = until(lambda: bar_pid() and strip() and strip()[0].get("pin") and not any(
+    s.get("tab") for s in strip()) and (ws_y("2") or 0) > 26, 15) is not None
+time.sleep(1)
+shot("bar-fresh")
+click(14, ws_y("2") - 4, "button1")
+R["fresh_click_loads"] = until(lambda: (strip() or [{}])[0].get("tab") and shown() == [strip()[0]["tab"]], 30) \
+    is not None
+R["fresh_detail"] = (shown(), [(s["pin"], s.get("tab")) for s in strip()], ws_y("2"),
+                     open("/home/t/state/browser-bar.err").read()[-300:])
+sup.terminate()
+if bar_pid():
+    os.kill(bar_pid(), signal.SIGTERM)
 log = open("/home/t/state/browser-bar.err").read()
 R["log"] = log[-600:]
 R["log_has_no_titles"] = not any(w in log for w in ("Page", "bank", "a.example", "b.example", "pinned.example",
@@ -654,6 +770,10 @@ host = url.split("/")[2]
 os.execv("/usr/bin/foot", ["foot", "-a", app, "-T", f"[{host}] Loaded", "sh", "-c", "sleep 600"])
 '''
 
+FAKE_PROMPT = """#!/bin/sh
+printf '%s\\n' "$*" >>/tmp/w/prompt.txt
+"""
+
 FALKEN_TABS = r'''#!/usr/bin/python3 -I
 import sys
 sys.path[:0] = ["/tmp/src/board/osyr/rootfs-overlay/usr/lib/falken",
@@ -668,7 +788,8 @@ def session(out, work):
     open(os.path.join(work, "scenario.py"), "w").write(SCENARIO)
     os.makedirs(os.path.join(work, "fakebin"))
     for path, text in ((os.path.join(work, "fakebin", "foot"), FAKE_FOOT), (os.path.join(work, "falken-tabs"),
-                                                                           FALKEN_TABS)):
+                                                                           FALKEN_TABS),
+                       (os.path.join(work, "fakeprompt"), FAKE_PROMPT)):
         open(path, "w").write(text)
         os.chmod(path, 0o755)
     p = in_image(out, work, ["python3", "-I", "/tmp/w/scenario.py"], timeout=480)
@@ -698,6 +819,14 @@ def session(out, work):
     check("a popup is drawn as such (the bar draws again from cog's file), and back", r["popup_drawn"] == [True, True],
           r["popup_drawn"])
     check("other workspaces have no bar", r["ws1_y"] == 26, r["ws1_y"])
+    nx, bw = r["new_tab_button_at"]
+    check("the new tab button is drawn after the tabs, inside the bar, whatever a tab's title (one of 3000 letters)",
+          nx is not None and 0 < nx and nx + 28 <= bw and r.get("new_tab_button_drawn"), r["new_tab_button_at"])
+    check("a left click on it starts the person's prompt for a new tab (osyr-web-prompt --new-tab, nothing else); "
+          "a right or middle click does nothing, and the tab on show stays",
+          r.get("new_tab_other_buttons") == [] and r.get("new_tab_click") == ["--new-tab"]
+          and r.get("new_tab_shown_after") == r.get("new_tab_shown_before") and r.get("new_tab_shown_before"),
+          (r.get("new_tab_other_buttons"), r.get("new_tab_click"), r.get("new_tab_shown_after")))
     check("a hostile title does not stop the bar", r["hostile_title_bar_alive"])
     alive, ticks, lines = r["storm"]
     check("a page that changes its title in a loop: the bar keeps up without spinning (sway read at most 10 times a "
@@ -717,6 +846,14 @@ def session(out, work):
     check("strip: a right click unpins", r["right_click_unpins"])
     check("strip: a pinned tab that closes is not loaded again; another is forgotten", r["closed"])
     check("strip: a start that fails leaves the tab not loaded and says so in the log", r["failed_start"])
+    check("sleep: the bar writes when the tab on show was shown (the shown file)", r.get("shown_file_ok"),
+          r.get("shown_file"))
+    check("sleep: memory short (made-up figures), the bar asks falken-tabs, which keeps the tabs on show and just "
+          "started awake and says why", r.get("auto_none"), r.get("auto_none_line"))
+    check("sleep: a right button held on a tab puts it to sleep (engine ended, slot kept asleep, flag 2 in the "
+          "bar's copy), the tab on show stays", r.get("long_press_sleeps") and r.get("long_press_copy")
+          and r.get("still_on_show") and r.get("sleepy_hidden"), r.get("long_press_detail"))
+    check("sleep: a click on the asleep tab loads it again at its address", r.get("asleep_click_loads"))
     check("strip: a hostile strip.json is set aside, a hostile copy for the bar ignored; the bar goes on",
           r["hostile_strip"] and r["hostile_copy"])
     check("strip: the assistant's tabs are the loaded ones only", r["assistant_tabs"] == ["t3"], r["assistant_tabs"])
@@ -736,6 +873,8 @@ def session(out, work):
     check("a middle click closes a tab", r["middle_click_closes"])
     check("the bar is started again when it dies", r["bar_restarted"] and "started again" in r["log"], r["log"])
     check("without the bar the keys still change tab", r["without_bar_keys"], r["without_bar_both_shown"])
+    check("strip: a new session's fresh bar, with only tabs not loaded on an empty workspace 2: a click loads one",
+          r["fresh_restored"] and r["fresh_click_loads"], r["fresh_detail"])
     check("the bar's log names no page (titles and addresses stay out of it)", r["log_has_no_titles"], r["log"])
 
 

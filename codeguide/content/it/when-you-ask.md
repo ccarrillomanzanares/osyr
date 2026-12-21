@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Cosa succede quando chiedi all'assistente di fare qualcosa
 summary: Una richiesta dalla tastiera al risultato: osyr-chat, il modello, una chiamata di strumento, le guardie, il comando osyr e la risposta riletta.
-commit: 84baa8c5
+commit: 61c23e6b
 ---
 
 Questo percorso segue una richiesta: digiti **"rendi lo schermo più scuro, al 30 percento"** nella finestra dell'assistente. L'
@@ -113,6 +113,7 @@ Le righe di shell hanno più controlli di quelli che mostra questo elenco. Una r
 | Cosa succede | Dove | Risultato per te |
 | --- | --- | --- |
 | Dici no | `ask` in `osyr-chat` | `USER_DECLINED`; al modello viene detto di non chiedere di nuovo in questo turno |
+| Dopo il riempimento di una password, non lasci che una risposta del browser vada a un modello remoto | `Agent.ask_send` e `Agent.not_sent` in `core.py`; la finestra di `passwords/sendask.py` | `NOT_SENT`: dopo un no, se è stato fatto; senza risposta, nulla; mai nulla della pagina, e nessuna nuova domanda in quella richiesta |
 | Ctrl+C mentre il modello scrive | `interrupted` in `Agent._turn` | la domanda viene ritirata, oppure i passi fatti restano nella conversazione |
 | Il server non dice nulla per troppo tempo | `ServerSilent` | una frase fissa nella tua lingua; i passi già fatti restano |
 | La conversazione è troppo lunga per il modello | `Agent.fit` | i turni più vecchi vengono scartati o accorciati, con una nota grigia |

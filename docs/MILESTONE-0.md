@@ -1020,7 +1020,9 @@ The first release of a review of the whole tree, file by file (404 tracked files
   application, capability, code, seconds, and where a crash happened, without its message), which is in
   `SENT_LOGS`. From the Falken host's `audit.jsonl` only fixed fields are read. Screenshots: "Take a screenshot of
   the screen now?" (`--shot-now`, `/report screen`; a sway terminal steps aside to the scratchpad, otherwise a
-  3-second countdown). The last 3 screenshots are picked by number, at most 4 MB each and 12 MB in all. Tests:
+  3-second countdown). From a terminal that is a sway window the report goes desktop by desktop (20 Dec,
+  `osyr/diagdesks.py`): it moves to each workspace with windows, asks yes/no for it, and comes back; `memory-by-program.txt`
+  (`osyr/diagmem.py`) lists the programs by memory; `apps/browser-bar.txt` carries the tab bar's fixed log lines. The last 3 screenshots are picked by number, at most 4 MB each and 12 MB in all. Tests:
   `tests/diag_cases.py` plants canaries in notes, the agenda, music, photos, mail, the browser, the host log and
   apps.log, and checks the counts, the picture taken now with a stand-in for grim, and the choice by number.
 - **Diagrams** (8 Dec, [APPS-PLAN.md](APPS-PLAN.md); Falken branch `diagrams`): flowcharts, org charts, mind maps,

@@ -1,0 +1,209 @@
+#!/usr/bin/python3 -I
+"""osyr-llama-wake — keeps the agent's model loaded while something uses it, and lets it go when nothing does.
+
+    osyr-llama-wake [--upstream PATH] [--exit-idle SECONDS] [--ready-seconds SECONDS] [--min-keep SECONDS] [--listen PATH]
+
+The agent's llama-server (osyr-llama.service) is not started at boot and has no idle stop of its own. systemd starts
+this program when something connects to /run/osyr-llama-guard/wake.sock (osyr-llama-wake.socket), and the service
+Wants= the model, which is StopWhenUnneeded: the model runs exactly while this program does. Who connects:
+
+- the model guard, once per request that needs the model (a completion, /props, a saved prompt, /health without the
+  X-OSYR-Poll header), and keeps the connection open until the answer is over;
+- the chat and the status bar, while the local model is the chosen provider (osyr/llamaclient.py hold()), so a
+  person who talks to the local model does not find it unloaded after a quiet quarter of an hour.
+
+A connection is answered with one line, "ready", when llama-server answers /health on its socket ("timeout" if it did
+not within --ready-seconds; the caller goes on either way). After that the connection only says it is still there:
+closing it ends it, and sending "R" before closing says the holder is done (the person chose a provider that is not
+local): with no other connection left the program exits, but never sooner than --min-keep seconds (60) after that
+last close, so that however a program connects and lets go, the model is started at most once a minute (and
+osyr-llama.service's start limit is never reached by them). With no connection for --exit-idle seconds it exits too.
+No account but the model's own (the guard) may hold more than MAX_PER_UID connections. Either way the model stops and frees its memory. Status checks (/slots, /health with the poll header) never
+come here, so nothing that only looks at the model keeps it loaded.
+No dependencies beyond Python's own library.
+"""
+import argparse
+import http.client
+import os
+import select
+import socket
+import struct
+import sys
+import threading
+import time
+
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr, or the same folder in the tree
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-llama-wake")
+
+UPSTREAM = "/run/osyr-llama/llama.sock"
+MAX_CONNECTIONS = 64
+MAX_PER_UID = 8        # holds one account may keep (the guard's own, one per request, is exempt)
+MIN_KEEP = 60          # seconds the model stays after the last holder let go: starts are rate-limited by design
+
+
+class Unix(http.client.HTTPConnection):
+    def __init__(self, path, timeout):
+        super().__init__("llama", timeout=timeout)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+
+def model_ready(upstream):
+    """True when llama-server answers /health with 200 on its socket."""
+    c = Unix(upstream, 2)
+    try:
+        c.request("GET", "/health")
+        return c.getresponse().status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        c.close()
+
+
+class Waker:
+    def __init__(self, upstream=UPSTREAM, exit_idle=600, ready_seconds=300, clock=time.monotonic, sleep=time.sleep,
+                 ready=None, say=None, min_keep=MIN_KEEP, own_uid=None):
+        self.upstream, self.exit_idle, self.ready_seconds = upstream, exit_idle, ready_seconds
+        self.min_keep, self.own_uid = min_keep, os.getuid() if own_uid is None else own_uid
+        self.wait, self.per_uid = exit_idle, {}
+        self.clock, self.sleep = clock, sleep
+        self.ready = ready or (lambda: model_ready(upstream))
+        self.say = say or (lambda line: print(line, file=sys.stderr, flush=True))
+        self.mtx = threading.Lock()
+        self.open, self.last = 0, clock()
+        self.limit = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def wait_ready(self):
+        """'ready' or 'timeout'."""
+        end = self.clock() + self.ready_seconds
+        while True:
+            if self.ready():
+                return "ready"
+            if self.clock() >= end:
+                return "timeout"
+            self.sleep(0.5)
+
+    def begin(self, uid=None):
+        """A connection is accepted. False when this account holds too many already (it is refused)."""
+        with self.mtx:
+            if uid is not None and uid != self.own_uid and self.per_uid.get(uid, 0) >= MAX_PER_UID:
+                return False
+            if uid is not None:
+                self.per_uid[uid] = self.per_uid.get(uid, 0) + 1
+            self.open += 1
+            self.last = self.clock()
+            self.wait = self.exit_idle   # (a new holder cancels what the last one's release had shortened)
+            return True
+
+    def end(self, released, uid=None):
+        """A connection closed. released: it said it was done: with nobody else left, the model goes after
+        min_keep seconds (not at once: starts are rate-limited), else after exit_idle."""
+        with self.mtx:
+            self.open -= 1
+            if uid is not None:
+                self.per_uid[uid] = self.per_uid.get(uid, 1) - 1
+                if not self.per_uid[uid]:
+                    del self.per_uid[uid]
+            self.last = self.clock()
+            if released and self.open == 0:
+                self.wait = min(self.exit_idle, self.min_keep)
+
+    def idle(self):
+        with self.mtx:
+            return self.open == 0 and self.clock() - self.last >= self.wait
+
+    def serve_one(self, conn, uid=None):
+        released = False
+        try:
+            conn.sendall((self.wait_ready() + "\n").encode())
+            while True:
+                data = conn.recv(64)
+                if not data:
+                    break
+                if b"R" in data:
+                    released = True
+        except OSError:
+            pass
+        finally:
+            try:
+                conn.close()
+            except OSError:
+                pass
+            self.end(released, uid)
+            self.limit.release()
+
+
+def systemd_listeners():
+    if os.environ.get("LISTEN_PID") != str(os.getpid()):
+        return []
+    try:
+        n = int(os.environ.get("LISTEN_FDS", "0"))
+    except ValueError:
+        return []
+    for k in ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"):
+        os.environ.pop(k, None)
+    return [socket.socket(fileno=3 + i) for i in range(n)]
+
+
+def run(w, listeners):
+    for s in listeners:
+        s.setblocking(True)
+    while True:
+        if w.idle():
+            w.say(f"no connection for {w.wait} s: exiting (the model stops)")
+            return 0
+        r, _, _ = select.select(listeners, [], [], 1)
+        for s in r:
+            try:
+                conn, _ = s.accept()
+            except OSError:
+                continue
+            if not w.limit.acquire(blocking=False):
+                conn.close()
+                continue
+            try:
+                uid = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))[1]
+            except OSError:
+                uid = None
+            if not w.begin(uid):
+                conn.close()
+                w.limit.release()
+                continue
+            threading.Thread(target=w.serve_one, args=(conn, uid), daemon=True).start()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="osyr-llama-wake", description="Keeps the agent's model loaded while used.")
+    ap.add_argument("--upstream", default=UPSTREAM, help="llama-server's unix socket")
+    ap.add_argument("--exit-idle", type=int, default=600, help="exit after this many seconds without connections")
+    ap.add_argument("--ready-seconds", type=int, default=300, help="longest wait for the model to answer /health")
+    ap.add_argument("--min-keep", type=int, default=MIN_KEEP, help="least seconds the model stays after a release")
+    ap.add_argument("--listen", help="a unix socket to listen on (without systemd)")
+    a = ap.parse_args(argv)
+    listeners = systemd_listeners()
+    if a.listen:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            os.unlink(a.listen)
+        except FileNotFoundError:
+            pass
+        s.bind(a.listen)
+        s.listen(64)
+        os.chmod(a.listen, 0o666)
+        listeners.append(s)
+    if not listeners:
+        print("osyr-llama-wake: nothing to listen on (start it through its socket unit)", file=sys.stderr)
+        return 2
+    w = Waker(a.upstream, a.exit_idle, a.ready_seconds, min_keep=a.min_keep)
+    w.say(f"osyr-llama-wake: model at {a.upstream}, exits after {a.exit_idle} s idle")
+    return run(w, listeners)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

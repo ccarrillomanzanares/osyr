@@ -1,0 +1,35 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "app_call",
+   "args": {
+    "tool": "browser_open",
+    "args": {
+     "target": "{site}/weather"
+    }
+   }
+  },
+  {
+   "call": "app_call",
+   "args": {
+    "tool": "browser_read",
+    "args": {}
+   }
+  },
+  {
+   "say": {
+    "en": "The page is open in the browser. You chose not to send its text to me, so I have not read it and I cannot tell you what it says.",
+    "es": "La página está abierta en el navegador. No has permitido que me envíen su texto, así que no la he leído y no puedo decirte qué dice.",
+    "fr": "La page est ouverte dans le navigateur. Vous n'avez pas autorisé l'envoi de son texte, donc je ne l'ai pas lue et je ne peux pas vous dire ce qu'elle contient.",
+    "ca": "La pàgina està oberta al navegador. No has permès que m'enviïn el seu text, així que no l'he llegida i no et puc dir què diu.",
+    "de": "Die Seite ist im Browser geöffnet. Du hast nicht erlaubt, dass mir ihr Text geschickt wird, also habe ich sie nicht gelesen und kann dir nicht sagen, was dort steht.",
+    "it": "La pagina è aperta nel browser. Non hai permesso di inviarmi il suo testo, quindi non l'ho letta e non posso dirti cosa dice.",
+    "pt": "A página está aberta no navegador. Você não permitiu que seu texto fosse enviado para mim, então não a li e não posso dizer o que ela diz."
+   }
+  }
+ ]
+]

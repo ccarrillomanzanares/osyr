@@ -1,0 +1,48 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] launcher: say when a tab holds a yes to a site's certificate request
+
+0004 keeps a yes to a site's request for the person's digital certificate for that host and port while the vault
+stays unlocked, in this process only. Putting the tab to sleep (OSYR's tab bar, BROWSER-PLAN 14.12: the engine
+ended to free memory, the tab loaded again when selected) would lose it, and the vault would ask again. So the
+launcher sets a mark on the application ("osyr-cert-kept") whenever its table of kept yes answers is not empty, and
+takes it away when it empties (the vault locked); 0005 writes "keep cert" in the tab bar's file from it, and
+falken-tabs never puts such a tab to sleep by itself. Nothing else changes.
+
+Applied by OSYR (external.mk, COG_POST_PATCH_HOOKS), after 0001 to 0006.
+---
+--- a/launcher/cog-launcher.c
++++ b/launcher/cog-launcher.c
+@@ -282,6 +282,17 @@ static struct {
+ 
+ static void cert_next(void);
+ 
++/* OSYR (0007): whether this tab holds a yes to a site's request for a certificate, said to the Wayland platform (0005
++ * writes "keep cert" in the tab bar's file: a tab that would lose it is not put to sleep, BROWSER-PLAN 14.12) */
++static void
++osyr_cert_kept_changed(void)
++{
++    GApplication *app = g_application_get_default();
++    if (app)
++        g_object_set_data(G_OBJECT(app), "osyr-cert-kept",
++                          s_certs.allowed && g_hash_table_size(s_certs.allowed) ? GINT_TO_POINTER(1) : NULL);
++}
++
+ static void
+ cert_wipe(const void *data, gsize len)
+ {
+@@ -392,6 +403,7 @@ on_cert_helper_done(GObject *source, GAsyncResult *result, gpointer data)
+                     a->dev = st.st_dev;
+                     a->ino = st.st_ino;
+                     g_hash_table_insert(s_certs.allowed, g_strdup(ask->key), a);
++                    osyr_cert_kept_changed(); /* OSYR (0007) */
+                 }
+             } else {
+                 g_warning("Client certificate: the helper's certificate could not be read");
+@@ -478,6 +490,7 @@ on_authenticate(WebKitWebView *web_view, WebKitAuthenticationRequest *request)
+     CertAllowed     *allowed = g_hash_table_lookup(s_certs.allowed, key);
+     if (allowed && !cert_vault_open(allowed)) {
+         g_hash_table_remove_all(s_certs.allowed); /* (the vault locked: every yes of this tab is forgotten) */
++        osyr_cert_kept_changed(); /* OSYR (0007) */
+         allowed = NULL;
+     }
+     gint64 *until = g_hash_table_lookup(s_certs.skipped, key);

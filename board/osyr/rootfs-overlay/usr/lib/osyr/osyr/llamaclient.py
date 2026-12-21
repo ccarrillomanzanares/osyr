@@ -78,17 +78,69 @@ def install():
         urllib.request.install_opener(urllib.request.build_opener(GuardHandler()))
 
 
-def urlopen(req, data=None, timeout=60, kind=None):
+def urlopen(req, data=None, timeout=60, kind=None, poll=False):
     """urllib.request.urlopen for the local model servers, with the kind of request in the X-OSYR-Slot header
-    ("chat" or "side"; None: no header, which the guard takes as side)."""
+    ("chat" or "side"; None: no header, which the guard takes as side). poll: a mere look at GET /health (the status
+    bar): the guard answers it without loading the model, and without keeping it loaded."""
     if isinstance(req, str):
         req = urllib.request.Request(req, data=data)
     elif data is not None:
         req.data = data
     if kind is not None:
         req.add_header(mu.SLOT_HEADER, kind if kind in KINDS else mu.SLOT_DEFAULT)
+    if poll:
+        req.add_header(mu.POLL_HEADER, "1")
     install()
     return urllib.request.urlopen(req, timeout=timeout)
+
+
+class Hold:
+    """The agent's model kept loaded for as long as this object is open (osyr-llama-wake: it is not started at boot
+    and stops after 10 min with nothing using it). One per program that talks to the local model for a while."""
+
+    def __init__(self, sock):
+        self.sock = sock
+
+    def alive(self):
+        """False once the wake program is gone (it exited, or the model was restarted)."""
+        if self.sock is None:
+            return False
+        try:
+            self.sock.setblocking(False)
+            try:
+                return self.sock.recv(16) != b""   # (its "ready" line, or nothing yet)
+            finally:
+                self.sock.setblocking(True)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+
+    def release(self):
+        """Done with the local model: with no other holder and no request, it stops now, not 10 min later."""
+        s, self.sock = self.sock, None
+        if s is not None:
+            try:
+                s.sendall(b"R")
+            except OSError:
+                pass
+            s.close()
+
+
+def hold(path=None):
+    """Asks for the agent's model to be loaded and kept so (does not wait for it to be ready: /health says when).
+    None when there is no wake socket (tests with OSYR_LLAMA_PORT, an image from before) or it cannot be reached."""
+    if os.environ.get(_ENV["llama"], "").strip():
+        return None
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(5)
+        s.connect(path or mu.GUARD_WAKE_SOCKET)
+        s.settimeout(None)
+    except OSError:
+        s.close()
+        return None
+    return Hold(s)
 
 
 install()

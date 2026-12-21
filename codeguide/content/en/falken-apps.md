@@ -14,11 +14,12 @@ files:
   - package/drawio/
   - package/falken-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
+  - board/osyr/rootfs-overlay/usr/bin/osyr-file-pick
   - board/osyr/rootfs-overlay/usr/bin/falken-tabs
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: 3750019c
+commit: e0d5bbb1
 ---
 
 ## Why this piece exists {#why}
@@ -212,7 +213,7 @@ assistant reads and acts through a **web extension** that runs inside each page,
   executable file.
 - cog is patched (`package/falken-browser-ext/cog/`, applied in order from `external.mk`): `0001` lets the sandboxed
   page process read the link's folder; `0002` and `0003` give the window its title and address and make a page's
-  popups views of their own; `0005` writes the small file the tab bar reads and adds the tab keys ([[falken-apps#tabbar]]); `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
+  popups views of their own; `0005` writes the small file the tab bar reads and adds the tab keys ([[falken-apps#tabbar]]); `0006` adds Ctrl+T, the address prompt for a new tab; `0007` marks a tab that holds a certificate yes, so it is not put to sleep; `0008` to `0010` are the basics ([[falken-apps#basics]]); `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
   certificate, WebKit emits `authenticate` in cog's own process (the page's process is not involved); the patch,
   through an emission hook that covers every view and popup, asks the helper the browser gives it (the password
   vault's, [[everyday-tools]]), one request at a time, and hands WebKit the certificate it answers, or none (the
@@ -220,7 +221,9 @@ assistant reads and acts through a **web extension** that runs inside each page,
   else ten minutes; at most five windows per tab, whatever the host or port. Unpatched cog cancels such a load.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) is the Super+O key: a small menu where the person types an address
-or words, then runs `osyr browser open`, the same entry point as the assistant.
+or words, then runs `osyr browser open`, the same entry point as the assistant. With its one option, `--new-tab`
+(Super+T, Ctrl+T in a browser window, the tab bar's "+"), the menu comes empty, ignoring any window, and what is
+typed opens in a new tab (`osyr browser open --new-tab`).
 
 **Where the person is.** The window has no bar of its own: cog's Wayland platform keeps the title "Cog" for good, so a
 second patch to cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applied from
@@ -255,6 +258,27 @@ opened through cog's remote control closes the popups first. A view coming on sh
 paints; a tab whose own page closes itself closes its popups and ends. `tests/browser_cases.py` reads the patch; the `browser-popup` vm check runs a popup
 that talks to its opener.
 
+### Selecting, the clipboard, sending files {#basics}
+
+Three patches make cog do what any browser does.
+`0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) puts the buttons held and the
+keyboard's modifiers in every pointer event (upstream compared the button with the wrong numbers, so a drag never
+selected text) and takes the pointer's place from its enter event. `0009`
+({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) joins the page to the desktop's clipboard
+(Wayland's `wl_data_device`): WebKit's own clipboard is a table inside cog's process, kept empty. On the person's
+Ctrl+V cog reads the desktop's clipboard and sends it to the web extension as a user message; the extension
+(`on_user_message` in `extension.c`) gives the focused element a `paste` event with the text, or a PNG picture as a
+file. After the person's copy key or a click, what the page writes in the table within a second becomes the desktop's
+clipboard. A page's script alone never reads it. WPE WebKit runs Ctrl+C and Ctrl+A only in fields, so after those keys
+the extension says whether cog should run the engine's own Copy or Select All. `0010`
+({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) answers a page's file button with `osyr-file-pick`
+({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), a menu in the person's look. It lists the home and the
+USB disks, never hidden names or the places `zones.hidden()` names, and shows each file's full path before it goes.
+It prints the chosen paths, and cog gives the page only regular files. The engine's log says what happened in fixed
+words, never content or names. The extension's isolated world is in every frame, so a paste goes to the frame that
+has the focus, whatever its site; a held key pastes once. A box ticked, a choice made or a file given marks the tab
+"typed", so it is not put to sleep ([[falken-apps#tabbar]]).
+
 ## The browser's own tab bar {#tabbar}
 
 Sway's tabbed layout could only show window titles, and it could not tell a sign-in popup from a page. So the browser has
@@ -274,20 +298,27 @@ keyboard focus. It is drawn with cairo and pango on the output of workspace 2, o
 browser tab. Row 1 has one tab per window, in the order they were opened: a coloured tile with the first letter of the
 site (or its icon), the site in bold and the page's title in italics. Words such as "Popup", "not secure" and
 "not loaded" are drawn by the bar on coloured labels; a page cannot draw them. Row 2 is optional and shows the address of the
-page on show. A left click shows a tab, the middle button closes it and the right button pins it. `sway.c` reads
+page on show. A left click shows a tab, the middle button closes it and the right button pins it (held for 600 ms,
+it puts the tab to sleep). After the tabs
+the bar draws a "+" button (two lines, not a letter) in room the layout keeps for it, so no tab can cover or move
+it; a left click starts `osyr-web-prompt --new-tab`. `sway.c` reads
 sway's tree, `strip.c` orders the tabs, `text.c` cuts and cleans every text. Its words come from two places: the window
 title (patch `0002`) and a small file the patched cog writes for the tab on show, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (patch `0005`: the engine's pid, whether the view is a page or a popup, and the address it has committed). The bar
 reads both as a stranger's bytes: printable ASCII only, size limits, a query cut to `?…`, and letters that look like a
 bracket or a bar removed (one list, `lookalike.h`, shared with the title code). It never opens or runs what it reads.
 `/usr/lib/osyr/osyr-tabbar` starts it from the sway config in the person's look and keeps it running; its errors go to
-`browser-bar.err` in Falken's state folder, which the problem report collects (`ERR_FILES` in
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+`browser-bar.err` in Falken's state folder. The problem report counts its lines (`ERR_FILES` in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}) and copies the ones that have the exact shape of the bar's own fixed messages
+(`bar_steps`: a time, a fixed sentence, tab and exit numbers; no call of the bar logs an address or a title); other lines in the
+file, such as a traceback of a program the bar started, are only counted.
 
 **The keys.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` to `9`) works with or without
 the bar running. The sway config ([[desktop]]) binds Super+Left and Super+Right to it (with plain focus as the
 fallback), Super+Shift+O shows or hides row 2 and Super+Shift+P pins the tab on show. Inside the browser window,
 patch `0005` adds Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp, Ctrl+PgDn and Alt+1 to Alt+9 (the ninth is the last tab).
+Super+T, and Ctrl+T inside the window (patch `0006`, which takes the window's id and address out of the prompt's
+environment), open the empty prompt for a new tab.
 
 **Pinned tabs, tabs not loaded, restore.** The person's tabs are kept in `strip.json` in the browser's data folder
 (`~/.local/share/falken/browser/`, hidden from the box and from the pages). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} reads and writes it
@@ -302,6 +333,28 @@ answers are unchanged: it sees only the open tabs, and "the second tab" counts t
 The strip keeps a query (a restored page needs it) but never a fragment, keeps only the pinned tabs while the history
 is paused, and `history_clear` forgets the others.
 
+**Sleeping tabs.** A tab costs 160 to 600 MB, and the laptop also runs the model. Every 5 seconds the bar reads the
+kernel's own memory figures, `/proc/meminfo` and the pressure file `/proc/pressure/memory` (no root needed).
+{{file:package/falken-tabbar/src/mem.c}} decides whether memory is **short**: much waiting for memory, little memory
+available with little swap free, or swap nearly full with little memory. It stays short until all the "enough"
+figures hold again, so the state does not flip at one edge. While it is short, the bar runs `falken-tabs sleep
+--auto`, at most once every 30 seconds and never just after a tab switch. Under the application's lock, `falken-tabs`
+picks the open tab that has gone longest without being on show. It knows when each tab was last on show from a file
+the bar writes, `browser-bar/shown`. It ends that tab's engine by the pid the application recorded and checked, never
+by name. The slot stays in the bar, marked "asleep", and selecting it loads it again. Some tabs are never chosen:
+
+- the tab on show, and one on show in the last 5 minutes;
+- the assistant's current tab;
+- a tab whose cog says `keep` in its file (patch `0005`): sound playing, work not sent since its last load (a
+  key typed, or a box ticked, a choice or a file given, which the web extension or patch `0010` tells cog), a sign-in window open, or a certificate yes kept (patch `0007`).
+
+A sleeping tab loses what lived only in its process: session cookies, `sessionStorage`, the scroll position and a
+page reached by a form. The help says so. The person can put a tab to sleep by hand (the right button held), but not one with work not sent or a sign-in
+window open (a notice says why), and
+`falken-tabs sleep off|on|status` turns the whole thing off or on. Because the assistant's list is the running
+engines, a sleeping tab is not a tab for it, and its next numbered action after such a change is refused with "The
+page changed". Each sleep is one line in `browser-bar.err`, with numbers and fixed words only.
+
 **Site icons.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} fetches `https://<site>/favicon.ico` for a site a tab
 committed, never the bar. A worker started by `falken-tabs sync` fetches with no cookie, to public addresses only (the
 name is resolved once and that address is used), with a size, time and redirect limit, and nothing at all while a
@@ -313,7 +366,20 @@ week). The bar draws only a file of exactly that size, and only when the origin 
 web process its display, applied from `external.mk`. Without it, a web process used again after a cross-site
 navigation was cut from the display and the tab showed no new page.
 
-The tests: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (the image's sway,
+**When memory runs out.** Web pages are ended first ([[login-and-session#memory]]). `browser_app.start_engine` starts
+each tab's engine at 800, a value WebKit's processes inherit, and, when the person's user manager runs, in a scope of
+its own (`systemd-run --user --scope` in `osyr-web.slice`, `OOMPolicy=kill`), so systemd-oomd or the kernel ends a
+whole tab, never half of one. `--expand-environment=no` keeps systemd-run from replacing `${NAME}` in the page's
+address with the person's environment. A small shell writes one byte on a pipe once the scope is made, so an engine
+that ends at once is not taken for a refusal; a real refusal starts the tab again without a scope. The tab's
+processes are read from its scope's `cgroup.procs`, and the ones that cannot be moved because they are not the
+person's (non-dumpable) are counted in the bar's log. The bar also runs `falken-tabs sync` when the tab on show changes, and
+`order_for_memory` moves the tabs not on show to 900. A tab ended this way is a crash to the strip: it stays, not
+loaded. When memory was short (`memory_short`: the kernel's count of OOM kills went up, or memory pressure is high),
+the person sees one notice, "A page was closed to free memory", and the bar's log gets a line. The diagrams
+editor's engine starts at 800 too.
+
+The tests: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/memorder_cases.py`, `tests/tabbar_headless.py` (the image's sway,
 headless, with the bar), the C tests in {{dir:package/falken-tabbar/src/}} and the `[browser-bar]` and `[browser-tabs]`
 checks of the `vm` suite ([[tests-and-bench]]).
 

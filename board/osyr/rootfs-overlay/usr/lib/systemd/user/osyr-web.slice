@@ -1,0 +1,11 @@
+# OSYR — the browser's tabs: each tab's engine (cog and its WebKit processes) runs in a scope of its own here
+# (osyr-web-t<N>-<random>.scope, made by the browser with systemd-run --scope and OOMPolicy=kill). systemd-oomd
+# watches this slice only: when memory is short for long (oomd.conf.d/osyr-memorder.conf) it ends the one tab that
+# makes the most memory pressure, or holds the most swap; nothing else of the person's.
+# docs/ARCHITECTURE.md, "When memory runs out".
+[Unit]
+Description=Falken browser tabs
+
+[Slice]
+ManagedOOMMemoryPressure=kill
+ManagedOOMSwap=kill

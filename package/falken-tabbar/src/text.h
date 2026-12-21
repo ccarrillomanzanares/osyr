@@ -66,7 +66,8 @@ struct tb_address {
 void tb_parse_url(const char *p, size_t n, struct tb_address *out);
 
 /* Reads an address file of cog's patch 0005:
- *     falken-browser-bar 1\npid <N>\nview page|popup\naddress <printable ASCII>\n
+ *     falken-browser-bar 1\npid <N>\nview page|popup\n[keep <words>\n]address <printable ASCII>\n
+ * (keep: audio typed popup cert, in that order, each at most once; falken-tabs reads them, the bar skips them)
  * Anything else (another shape, a byte outside printable ASCII, a file too long) is not valid. */
 void tb_parse_address_file(const char *buf, size_t len, struct tb_address *out);
 
@@ -113,9 +114,10 @@ int tb_send_word(const char *word, int *digit);
  * (browser_strip.py) keeps it in ~/.local/share/falken/browser/strip.json and writes this copy for the bar into the
  * bar's runtime folder ("strip"), one line a slot:
  *     falken-browser-strip 3
- *     slot <id: 12 hex> <pin 0|1> <tab N, or 0: not loaded> <icon> <address, or "-" for a loaded tab with none yet>
+ *     slot <id: 12 hex> <flags 0..3> <tab N, or 0: not loaded> <icon> <address, or "-" for a loaded tab with none yet>
  *          <title>
- * (the id is the slot's own: the bar names a slot to falken-tabs by it, never by its place; the icon is "-" or the
+ * (flags: 1 pinned, 2 asleep: put to sleep to free memory, BROWSER-PLAN 14.12, only for a tab not loaded; the id is
+ * the slot's own: the bar names a slot to falken-tabs by it, never by its place; the icon is "-" or the
  * name of the site's icon file: "c" and 16 hex in the icon cache, "p" and 16 hex in the pinned tabs' copies)
  * The address is printable ASCII of an http(s) site (at most TB_ADDR_MAX bytes); the title any bytes to the line's end
  * (cleaned here). Any line of another shape makes the whole file not valid: the bar then shows the loaded tabs alone. */
@@ -129,6 +131,7 @@ struct tb_slot {
 	char id[TB_SLOT_ID + 1];  /* its id (lower-case hex) */
 	char icon[TB_ICON_NAME + 1]; /* its icon's file name ("c"/"p" and 16 hex), or "" */
 	int pin;
+	int asleep;               /* a tab not loaded that was put to sleep (its engine ended to free memory) */
 	int n;                    /* the loaded tab t<n> it is, or 0: not loaded (a placeholder) */
 	uint64_t check;           /* tb_address_check of its address (falken-tabs refuses a slot that changed) */
 	struct tb_address addr;   /* its address in pieces (addr.valid 0: none yet) */

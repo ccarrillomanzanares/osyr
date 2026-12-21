@@ -1,5 +1,6 @@
 """The vault's window: where the person confirms an autofill with a key (docs/PASSWORDS-PLAN.md, section 2), or
-chooses whether to send a personal certificate to a site that asks for one (section 6).
+chooses whether to send a personal certificate to a site that asks for one (section 6), or, after a fill, whether
+the chat sends what the browser answered to a remote model (sendask.py; there a key counts only pressed alone).
 
 The vault (daemon.py) starts it in a terminal window of its own (foot, app id falken-passwords: sway floats it, a
 web page cannot draw over another window, and `osyr app type` never types into a falken- window nor while this
@@ -70,9 +71,34 @@ def show_certificate(question):
     sys.stdout.flush()
 
 
+def show_send(question):
+    """The chat's question after a fill of the vault (sendask.py): whether what the browser answered goes to the remote
+    model. Default: no (Esc, the window closed, 60 seconds). Keys count only pressed alone (wait_alone)."""
+    site = "".join(c for c in str(question.get("site") or "").lower() if c in HOST_SAFE)
+    provider = plain(question.get("provider"), 60) or "the remote model"
+    via = plain(question.get("via"), 30)
+    what = f"the page on  {site}" if site else "what the browser answered"
+    lines = ["", "  OSYR — the assistant asks", "",
+             f"  Send {what}" + (f"  (through {via})" if via else ""), f"  to  {provider}  (on the internet)?", "",
+             "  The password vault filled a password in this session: the page's text, title and links",
+             "  could show it. If you say no, the assistant is told only whether it was done.", ""]
+    keys = {c.get("user"): c.get("key") for c in question.get("choices") or []}
+    if keys.get("yes"):
+        lines.append(f"    press  {keys['yes']}   to send it, this time")
+    if keys.get("site"):
+        lines.append(f"    press  {keys['site']}   to send pages of {site} until the vault locks")
+    lines += ["    Esc    not to send it", "",
+              "  Keys count 2 seconds after your last key: press one key alone, typing does not answer.",
+              "  The assistant cannot press these keys.", ""]
+    sys.stdout.write("\x1b[2J\x1b[H" + "\n".join(lines))
+    sys.stdout.flush()
+
+
 def show(question):
     if question.get("action") == "certificate":
         return show_certificate(question)
+    if question.get("action") == "send":
+        return show_send(question)
     site = plain(question.get("site"))
     lines = ["", "  OSYR passwords", "", f"  Fill your sign-in on  {site}", ""]
     for c in question.get("choices") or []:
@@ -103,6 +129,116 @@ def wait_key(keys, fd=0):
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
+ALONE = 0.6   # seconds with no other key, before and after, for a key to count in wait_alone
+ARM = 2.0     # seconds with the focus and no key at all before wait_alone takes a letter
+FOCUS_IN, FOCUS_OUT = b"\x1b[I", b"\x1b[O"   # the terminal's focus reports (DECSET 1004, which foot sends)
+
+
+def sway_focused():
+    """Whether sway's focused window is this window (the terminal this program runs in: its process is one of this
+    process's parents). None when sway cannot be asked."""
+    import subprocess
+    try:
+        p = subprocess.run(["swaymsg", "-t", "get_tree", "-r"], capture_output=True, text=True, timeout=2)
+        tree = json.loads(p.stdout) if p.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    if not isinstance(tree, dict):
+        return None
+    stack, pid = [tree], None
+    while stack:
+        n = stack.pop()
+        if n.get("focused") and isinstance(n.get("pid"), int):
+            pid = n["pid"]
+            break
+        stack.extend(c for c in (n.get("nodes") or []) + (n.get("floating_nodes") or []) if isinstance(c, dict))
+    me = os.getpid()
+    for _ in range(8):
+        if me == pid:
+            return True
+        try:
+            with open(f"/proc/{me}/stat") as fh:
+                me = int(fh.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return False
+        if me <= 1:
+            return False
+    return False
+
+
+def wait_alone(keys, fd=0, focused=None, arm=None, out=None):
+    """The letter pressed alone (one of keys), or None for Esc, Ctrl+C, Ctrl+D or the end of input.
+
+    A letter counts only once the window is ARMED: it has the focus (focused(): sway's focused window is this one, or
+    the terminal reported the focus coming in), and ARM seconds have passed since with no key at all. A key before that
+    restarts the wait, and the window says so ("wait..."): keys a person was typing for the chat when the window came
+    up never count. Losing the focus disarms it. Then keys come in bursts (a burst ends after ALONE seconds with no
+    key): a burst of exactly one letter is an answer; a longer one is typing, answers nothing and restarts the wait. A
+    key held down repeats within ALONE, so it is a burst of several and does not count: the letter must be pressed and
+    let go. Esc alone is a no at any time (never part of typing); an arrow or a function key is not an Esc."""
+    import select
+    focused = focused or sway_focused
+    arm = ARM if arm is None else arm
+    old = termios.tcgetattr(fd)
+    out = out or sys.stdout
+
+    def say(text):
+        try:
+            out.write("\r\n  " + text + "\r\n")
+            out.flush()
+        except (OSError, ValueError):
+            pass
+    try:
+        tty.setraw(fd)
+        termios.tcflush(fd, termios.TCIFLUSH)
+        try:
+            out.write("\x1b[?1004h")   # (the terminal reports the focus: ESC [ I in, ESC [ O out)
+            out.flush()
+        except (OSError, ValueError):
+            pass
+        has_focus = bool(focused())
+        quiet_since = time.monotonic()
+        told = False
+        while True:
+            now = time.monotonic()
+            if not has_focus and focused():
+                has_focus, quiet_since = True, now
+            if not select.select([fd], [], [], 0.25)[0]:
+                continue
+            burst = os.read(fd, 64)
+            began = time.monotonic()
+            if not burst:
+                return None
+            while select.select([fd], [], [], ALONE)[0]:
+                more = os.read(fd, 64)
+                if not more:
+                    return None
+                burst += more
+            if FOCUS_OUT in burst:
+                has_focus = False
+            if FOCUS_IN in burst and FOCUS_OUT not in burst.split(FOCUS_IN)[-1]:
+                has_focus, quiet_since = True, began
+            keys_pressed = burst.replace(FOCUS_IN, b"").replace(FOCUS_OUT, b"")
+            if not keys_pressed:
+                continue
+            if keys_pressed in (b"\x1b", b"\x03", b"\x04"):
+                return None
+            armed = has_focus and began - quiet_since >= arm
+            if armed and len(keys_pressed) == 1 and keys_pressed.decode("ascii", "replace").upper() in keys:
+                return keys_pressed.decode("ascii").upper()
+            quiet_since = time.monotonic()   # (typing, or a key before the window was ready: the wait starts again)
+            if not told:
+                told = True
+                say("wait... typing does not answer here: take your hands off the keys, then press one key alone")
+    finally:
+        try:
+            out.write("\x1b[?1004l")
+            out.flush()
+        except (OSError, ValueError):
+            pass
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
 TOKEN_ENV = "OSYR_VAULT_PROMPT_TOKEN"   # (daemon.PROMPT_TOKEN_ENV: the token comes in the environment, not argv)
 
 
@@ -120,7 +256,7 @@ def main(argv):
         question = json.loads(f.readline(65536).decode("utf-8"))
         show(question)
         keys = {str(c["key"]) for c in question.get("choices") or []}
-        key = wait_key(keys)
+        key = wait_alone(keys) if question.get("action") == "send" else wait_key(keys)
         f.write(json.dumps({"key": key}).encode() + b"\n")
         f.flush()
     except (OSError, ValueError, KeyError, termios.error):

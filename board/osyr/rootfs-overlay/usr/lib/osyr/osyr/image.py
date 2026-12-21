@@ -2243,11 +2243,16 @@ def sway_answers():
 
 
 def model_ok(shown=None):
-    """The model has not failed and is not restarting after a failure. shown: what systemctl show says."""
+    """The model has not failed and is not restarting after a failure. shown: what systemctl show says. The agent's
+    model is on demand (osyr-llama-wake): "inactive" because nothing needs it is fine, and so is a start limit
+    that a burst of requests reached (Result=start-limit-hit: nobody crashed it; it starts again by itself when
+    the limit window passes). A failed model that crashed (any other Result) or one waiting to restart is not."""
     if shown is None:
-        shown = subprocess.run(["systemctl", "show", "-p", "ActiveState,SubState,NRestarts", "osyr-llama.service"],
+        shown = subprocess.run(["systemctl", "show", "-p", "ActiveState,SubState,NRestarts,Result", "osyr-llama.service"],
                                capture_output=True, text=True).stdout
     kv = dict(l.split("=", 1) for l in shown.splitlines() if "=" in l)
+    if kv.get("ActiveState") == "failed" and kv.get("Result") == "start-limit-hit":
+        return True
     return not (kv.get("ActiveState") == "failed" or kv.get("SubState") == "auto-restart"
                 or kv.get("NRestarts", "0") not in ("", "0"))
 

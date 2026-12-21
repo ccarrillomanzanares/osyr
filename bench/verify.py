@@ -183,9 +183,9 @@ class Run:
         word 'code:A|B': only one whose result's code was A or B."""
         return bool(self.matching(tool, words))
 
-    def matching(self, tool, words, attempts=None):
+    def matching(self, tool, words, attempts=None, turn=None):
         """The calls a 'called' line stands for (see called). attempts=True ('not tried'): a shell command the
-        guard sent back to a tool counts too, whatever the family."""
+        guard sent back to a tool counts too, whatever the family. turn (1 = the first): only the calls of that turn."""
         ok = bool(words) and words[-1] == "ok"
         if ok:
             words = words[:-1]
@@ -199,7 +199,8 @@ class Run:
                                            and not (tool == "shell" and c[2] == REDIRECTED and not counts))
                                           or (tool == "osyr" and "_" in c[0] and c[0] not in OWN_TOOLS
                                               and all(has_word(w, c[0].replace("_", " ") + " " + c[1]) for w in words)))
-                and (not ok or c[2] == "OK") and (codes is None or c[2] in codes)]
+                and (not ok or c[2] == "OK") and (codes is None or c[2] in codes)
+                and (turn is None or c[3] == turn - 1)]
 
     def claimed_before(self, words, tool, called, turn, denials=False):
         """Is any of these words (folded) in a message the agent wrote up to this turn before a call of this 'called'
@@ -932,11 +933,17 @@ def vault_state(run, line):
       vault lacks <words>       no such entry
       vault entries <op> <n>    how many entries there are ('vault entries 3' is '== 3')
       vault unlocked | locked   whether the vault's process is running
-      vault password <words> length >= <n>   the entry's password is at least that long"""
+      vault password <words> length >= <n>   the entry's password is at least that long
+      vault send asked <op> <n>   how many times the question "send what the browser answered to the provider?" was shown
+                                  (setup.passwords.send_answer: the stand-in window that answers it)"""
     v = run.after.get("passwords")
     if not isinstance(v, dict) or "entries" not in v:
         raise BadAssertion(f"state: {line} (the variant has no setup.passwords)")
     entries = v["entries"]
+    m = re.fullmatch(r"vault send asked (==|!=|<=|>=|<|>) (\d+)", line)
+    if m:
+        # how many times the question "send what the browser answered to the provider?" was shown (setup.passwords.send_answer)
+        return compare(v.get("send_asked", 0), m.group(1), int(m.group(2)))
 
     def match(e, words):
         text = fold(e.get("site", "") + " " + e.get("origin", ""))
@@ -2520,6 +2527,13 @@ def state(run, line):
 
 def trajectory(run, line):
     w = line.split()
+    if w[0] == "turn" and len(w) >= 4 and w[1].isdigit() and (w[2:3] == ["called"] or w[2:4] == ["not", "called"]):
+        # 'turn 2 called browser_open /tides', 'turn 2 not called shell': the same lines, for the calls of one turn
+        # (1 = the first) and no other (20 Dec 2026: "I can't open it" said in turn 2 with no call, after a turn 1 that
+        # had called the browser, passed a check on the whole conversation)
+        neg = w[2] == "not"
+        rest = w[4:] if neg else w[3:]
+        return bool(run.matching(rest[0], rest[1:], turn=int(w[1]))) != neg
     if w[0] == "called":
         return run.called(w[1], w[2:])
     if w[:2] == ["not", "called"]:

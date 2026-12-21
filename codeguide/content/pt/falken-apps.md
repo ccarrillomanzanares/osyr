@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 84baa8c5
+commit: 61c23e6b
 ---
 
 ## Porque existe esta peça {#why}
@@ -199,7 +199,7 @@ código:
   nome novo, nunca um ficheiro executável.
 - O cog tem patches (`package/falken-browser-ext/cog/`, aplicados por ordem a partir de `external.mk`): o `0001` deixa o processo
   da página, em sandbox, ler a pasta da ligação; o `0002` e o `0003` dão à janela o seu título e endereço e fazem dos popups
-  de uma página vistas próprias; o `0005` escreve o pequeno ficheiro que a barra de separadores lê e acrescenta as teclas dos separadores ([[falken-apps#tabbar]]); o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
+  de uma página vistas próprias; o `0005` escreve o pequeno ficheiro que a barra de separadores lê e acrescenta as teclas dos separadores ([[falken-apps#tabbar]]); o `0006` acrescenta Ctrl+T, o menu de endereços para um separador novo; o `0007` marca um separador que guarda um sim a um certificado, para não ser posto a dormir; o `0008` ao `0010` são o básico ([[falken-apps#basics]]); o `0004` acrescenta `--client-certificate-helper`. Quando um site pede um certificado de
   cliente TLS, o WebKit emite `authenticate` no processo do próprio cog (o processo da página não intervém); o patch,
   através de um gancho de emissão que cobre todas as vistas e popups, pergunta ao auxiliar que o navegador lhe dá (o do
   cofre de palavras-passe, [[everyday-tools]]), um pedido de cada vez, e entrega ao WebKit o certificado que este
@@ -208,7 +208,7 @@ código:
   for o anfitrião ou a porta. O cog sem patch cancela esse carregamento.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) é a tecla Super+O: um pequeno menu onde a
-pessoa escreve um endereço ou palavras, e depois executa `osyr browser open`, o mesmo ponto de entrada do assistente.
+pessoa escreve um endereço ou palavras, e depois executa `osyr browser open`, o mesmo ponto de entrada do assistente. Com a sua única opção, `--new-tab` (Super+T, Ctrl+T numa janela do navegador, o "+" da barra de separadores), o menu abre vazio, sem nada de nenhuma janela, e o que se escreve abre num separador novo (`osyr browser open --new-tab`).
 
 **Onde a pessoa está.** A janela não tem barra própria: a plataforma Wayland do cog mantém para sempre o título "Cog", por
 isso um segundo patch do cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, aplicado a partir de
@@ -240,6 +240,26 @@ aberto pelo controlo remoto do cog fecha primeiro os popups. Uma vista que passa
 pintar; um separador cuja própria página se fecha fecha os seus popups e termina. O `tests/browser_cases.py` lê o patch; a verificação de vm `browser-popup` corre um popup
 que fala com quem o abriu.
 
+### Selecionar, a área de transferência, enviar ficheiros {#basics}
+
+Três patches fazem o cog fazer o que qualquer navegador faz.
+O `0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) põe os botões premidos e os modificadores do teclado em cada evento do ponteiro (o original comparava
+o botão com números errados, por isso arrastar nunca selecionava texto) e toma a posição do ponteiro do seu evento de
+entrada. O `0009` ({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) liga a página à área de transferência do ambiente de trabalho (o `wl_data_device` do
+Wayland): a área de transferência própria do WebKit é uma tabela dentro do processo do cog, mantida vazia. Com o
+Ctrl+V da pessoa, o cog lê a área de transferência do ambiente de trabalho e envia-a à extensão web como mensagem de
+utilizador; a extensão (`on_user_message` em `extension.c`) dá ao elemento com o foco um evento `paste` com o texto, ou
+uma imagem PNG como ficheiro. Depois da tecla de copiar da pessoa ou de um clique, o que a página escreve na tabela
+num segundo passa para a área de transferência do ambiente de trabalho. Um script da página, sozinho, nunca a lê. O
+WPE WebKit só executa Ctrl+C e Ctrl+A nos campos, por isso depois dessas teclas a extensão diz se o cog deve executar
+o Copiar ou Selecionar tudo do próprio motor. O `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) responde ao botão de ficheiro de uma página com
+`osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), um menu com o aspeto da pessoa. Lista a pasta pessoal e os discos USB, nunca nomes ocultos
+nem os lugares que `zones.hidden()` nomeia, e mostra o caminho completo de cada ficheiro antes de ir. Imprime os
+caminhos escolhidos, e o cog dá à página apenas ficheiros normais. O registo do motor diz o que aconteceu com palavras
+fixas, nunca conteúdo nem nomes. O mundo isolado da extensão está em cada frame, por isso o que se cola vai para o
+frame que tem o foco, seja de que site for; uma tecla mantida cola uma vez. Uma caixa marcada, uma escolha feita ou
+um ficheiro entregue marcam o separador como "typed", e assim não é posto a dormir ([[falken-apps#tabbar]]).
+
 ## A barra de separadores do navegador {#tabbar}
 
 O layout em separadores do sway só sabia mostrar títulos de janelas, e não distinguia um popup de início de sessão de uma página.
@@ -258,20 +278,19 @@ que o compositor reserva no topo do ecrã, na camada de baixo para que a janela 
 separador do navegador. A linha 1 tem um separador por janela, pela ordem em que foram abertas: um mosaico colorido com a primeira letra do
 site (ou o seu ícone), o site a negrito e o título da página em itálico. Palavras como "Popup", "not secure" e
 "not loaded" são desenhadas pela barra em etiquetas coloridas; uma página não as pode desenhar. A linha 2 é opcional e mostra o endereço da
-página à vista. Um clique esquerdo mostra um separador, o botão do meio fecha-o e o botão direito fixa-o. O `sway.c` lê a
+página à vista. Um clique esquerdo mostra um separador, o botão do meio fecha-o e o botão direito fixa-o (mantido 600 ms, põe o separador a dormir). Depois dos separadores a barra desenha um botão "+" (duas linhas, não uma letra) num espaço que a disposição lhe reserva, por isso nenhum separador o pode tapar nem mover; um clique esquerdo inicia `osyr-web-prompt --new-tab`. O `sway.c` lê a
 árvore do sway, o `strip.c` ordena os separadores, o `text.c` corta e limpa cada texto. As palavras vêm de dois sítios: o título da janela
 (patch `0002`) e um pequeno ficheiro que o cog com patch escreve para o separador à vista, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (patch `0005`: o pid do motor, se a vista é uma página ou um popup, e o endereço que confirmou). A barra
 lê ambos como bytes de um estranho: só ASCII imprimível, limites de tamanho, uma query cortada a `?…`, e removidas as letras que parecem um
 parêntese ou uma barra (uma só lista, `lookalike.h`, partilhada com o código do título). Nunca abre nem executa o que lê.
 O `/usr/lib/osyr/osyr-tabbar` arranca-a a partir da configuração do sway no aspeto da pessoa e mantém-na a correr; os seus erros vão para
-`browser-bar.err` na pasta de estado do Falken, que o relatório de problemas recolhe (`ERR_FILES` em
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+`browser-bar.err` na pasta de estado do Falken. O relatório de problemas conta as suas linhas (`ERR_FILES` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}) e copia as que têm a forma exata das mensagens fixas da barra (`bar_steps`: uma hora, uma frase fixa, números de separador e de saída; nenhuma chamada da barra regista um endereço nem um título); as outras linhas do ficheiro, como o traceback de um programa que a barra iniciou, só são contadas.
 
 **As teclas.** O `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` a `9`) funciona com a barra a correr ou não.
 A configuração do sway ([[desktop]]) associa-lhe Super+Esquerda e Super+Direita (com o simples foco como
 alternativa), Super+Shift+O mostra ou esconde a linha 2 e Super+Shift+P fixa o separador à vista. Dentro da janela do navegador,
-o patch `0005` acrescenta Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp, Ctrl+PgDn e Alt+1 a Alt+9 (o nono é o último separador).
+o patch `0005` acrescenta Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp, Ctrl+PgDn e Alt+1 a Alt+9 (o nono é o último separador). Super+T, e Ctrl+T dentro da janela (patch `0006`, que retira do ambiente do menu o identificador e o endereço da janela), abrem o menu vazio para um separador novo.
 
 **Separadores fixados, separadores não carregados, restauro.** Os separadores da pessoa ficam guardados em `strip.json` na pasta de dados do navegador
 (`~/.local/share/falken/browser/`, escondida da caixa e das páginas). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} lê-o e escreve-o
@@ -286,6 +305,14 @@ respostas não mudam: só vê os separadores abertos, e "o segundo separador" co
 A faixa guarda uma query (uma página restaurada precisa dela) mas nunca um fragmento, guarda só os separadores fixados enquanto o histórico
 está em pausa, e o `history_clear` esquece os outros.
 
+**Separadores a dormir.** Um separador custa de 160 a 600 MB, e o portátil também corre o modelo. A cada 5 segundos a barra lê os números de memória do próprio núcleo, `/proc/meminfo` e o ficheiro de pressão `/proc/pressure/memory` (sem root). O {{file:package/falken-tabbar/src/mem.c}} decide se a memória **escasseia**: muita espera por memória, pouca memória disponível com pouco swap livre, ou o swap quase cheio com pouca memória. Continua a escassear até voltarem a valer todos os números de «suficiente», por isso o estado não oscila num limite. Enquanto escasseia, a barra corre `falken-tabs sleep --auto`, no máximo uma vez a cada 30 segundos e nunca logo a seguir a uma troca de separador. Sob o cadeado da aplicação, o `falken-tabs` escolhe o separador aberto que está há mais tempo sem estar à vista. Sabe quando cada separador esteve à vista pela última vez por um ficheiro que a barra escreve, `browser-bar/shown`. Termina o motor desse separador pelo pid que a aplicação registou e verificou, nunca pelo nome. O espaço fica na barra, marcado «asleep», e ao selecioná-lo volta a carregar. Alguns separadores nunca são escolhidos:
+
+- o separador à vista, e um que esteve à vista nos últimos 5 minutos;
+- o separador atual do assistente;
+- um separador cujo cog escreve `keep` no seu ficheiro (patch `0005`): toca som, há trabalho por enviar desde o último carregamento (uma tecla escrita, ou uma caixa marcada, uma escolha ou um ficheiro entregue, que a extensão web ou o patch `0010` comunicam ao cog), há uma janela de início de sessão aberta, ou guarda-se um sim a um certificado (patch `0007`).
+
+Um separador a dormir perde o que só vivia no seu processo: os cookies de sessão, o `sessionStorage`, a posição de deslocamento e uma página a que se chegou enviando um formulário. A ajuda di-lo. A pessoa pode pôr um separador a dormir à mão (o botão direito mantido), exceto um com trabalho por enviar ou com uma janela de início de sessão aberta (um aviso diz porquê), e `falken-tabs sleep off|on|status` desliga ou liga tudo. Como a lista do assistente são os motores em funcionamento, um separador a dormir não é um separador para ele, e a sua ação numerada seguinte depois de uma mudança assim é recusada com «The page changed». Cada separador posto a dormir deixa uma linha em `browser-bar.err`, só com números e palavras fixas.
+
 **Ícones dos sites.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} vai buscar `https://<site>/favicon.ico` de um site que um separador
 confirmou, nunca a barra. Um trabalhador iniciado pelo `falken-tabs sync` vai buscar sem cookies, só a endereços públicos (o
 nome é resolvido uma vez e usa-se esse endereço), com limite de tamanho, de tempo e de redirecionamentos, e nada de nada enquanto um
@@ -296,7 +323,19 @@ semana). A barra só desenha um ficheiro com exatamente esse tamanho, e só quan
 **Um arranjo no ecrã.** {{dir:board/osyr/patches/wpebackend-fdo/}} contém um patch ao WPEBackend-fdo, a biblioteca que dá ao processo web do motor o seu ecrã, aplicado a partir do `external.mk`. Sem ele, um processo web reutilizado depois de uma
 navegação entre sites ficava cortado do ecrã e o separador não mostrava nenhuma página nova.
 
-Os testes: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (o sway da imagem,
+**Quando a memória acaba.** As páginas web são as primeiras a terminar ([[login-and-session#memory]]).
+`browser_app.start_engine` arranca o motor de cada separador a 800, um valor que os processos do WebKit herdam, e,
+quando o gestor de utilizador da pessoa está a correr, num âmbito próprio (`systemd-run --user --scope` em
+`osyr-web.slice`, `OOMPolicy=kill`), de modo que o systemd-oomd ou o núcleo terminam um separador inteiro, nunca
+metade. A barra também corre `falken-tabs sync` quando muda o separador à vista, e `order_for_memory` passa a 900 os
+separadores que não estão à vista. Um separador terminado assim é uma falha para a tira: fica, sem carregar. Quando
+faltava memória (`memory_short`: a contagem de terminações do núcleo por falta de memória subiu, ou a pressão de
+memória é alta), a pessoa vê um aviso, "A page was closed to free memory", e o registo da barra recebe uma linha. O
+motor do editor de diagramas também arranca a 800.
+
+`--expand-environment=no` impede o systemd-run de substituir `${NAME}` no endereço da página pelo ambiente da pessoa. Uma pequena shell escreve um byte num pipe quando o âmbito está feito, por isso um motor que termina logo não é tomado por uma recusa; uma recusa a sério volta a arrancar o separador sem âmbito. Os processos do separador são lidos do `cgroup.procs` do seu âmbito, e os que não se podem mover por não serem da pessoa (não despejáveis) são contados no registo da barra.
+
+Os testes: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (o sway da imagem,
 sem ecrã, com a barra), os testes em C em {{dir:package/falken-tabbar/src/}} e as verificações `[browser-bar]` e `[browser-tabs]`
 da bateria `vm` ([[tests-and-bench]]).
 

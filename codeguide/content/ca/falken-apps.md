@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 84baa8c5
+commit: 61c23e6b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -193,7 +193,7 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
   fitxer executable.
 - cog porta pedaços (`package/falken-browser-ext/cog/`, aplicats en ordre des de `external.mk`): `0001` deixa que el
   procés de la pàgina, dins del sandbox, llegeixi la carpeta de l'enllaç; `0002` i `0003` donen a la finestra el títol i
-  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0005` escriu el fitxer petit que llegeix la barra de pestanyes i afegeix les tecles de pestanya ([[falken-apps#tabbar]]); `0004` afegeix
+  l'adreça i fan que els elements emergents d'una pàgina siguin vistes pròpies; `0005` escriu el fitxer petit que llegeix la barra de pestanyes i afegeix les tecles de pestanya ([[falken-apps#tabbar]]); `0006` afegeix Ctrl+T, el menú d'adreces per a una pestanya nova; `0007` marca una pestanya que guarda un sí a un certificat, perquè no s'adormi; `0008` a `0010` són el bàsic ([[falken-apps#basics]]); `0004` afegeix
   `--client-certificate-helper`. Quan un lloc demana un certificat de client TLS, WebKit emet `authenticate` al procés
   propi de cog (el procés de la pàgina no hi intervé); el pedaç, mitjançant un ganxo d'emissió que cobreix totes les
   vistes i els elements emergents, pregunta a l'ajudant que li dona el navegador (el de la caixa de contrasenyes,
@@ -203,7 +203,7 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
   pedaç cancel·la aquesta càrrega.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) és la tecla Súper+O: un menú petit on la persona escriu una adreça
-o paraules, i després executa `osyr browser open`, el mateix punt d'entrada que l'assistent.
+o paraules, i després executa `osyr browser open`, el mateix punt d'entrada que l'assistent. Amb la seva única opció, `--new-tab` (Súper+T, Ctrl+T en una finestra del navegador, el "+" de la barra de pestanyes), el menú surt buit, sense res de cap finestra, i el que s'escriu s'obre en una pestanya nova (`osyr browser open --new-tab`).
 
 **On és la persona.** La finestra no té barra pròpia: la plataforma Wayland de cog manté el títol «Cog» per sempre, així que
 un segon pedaç de cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, aplicat des de
@@ -239,6 +239,26 @@ emergents. Una vista que passa a mostrar-se rep un buffer llis fins que pinta; u
 es tanca tanca els seus elements emergents i acaba. `tests/browser_cases.py` llegeix el pedaç; la comprovació de vm
 `browser-popup` executa un element emergent que parla amb qui l'ha obert.
 
+### Seleccionar, el porta-retalls, enviar fitxers {#basics}
+
+Tres pedaços fan que cog faci el que fa qualsevol navegador.
+`0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) posa els botons premuts i els modificadors del teclat a cada esdeveniment del punter (l'original
+comparava el botó amb números equivocats, així que arrossegar mai no seleccionava text) i pren la posició del punter
+del seu esdeveniment d'entrada. `0009` ({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) uneix la pàgina al porta-retalls de l'escriptori (el `wl_data_device` de
+Wayland): el porta-retalls propi de WebKit és una taula dins del procés de cog, que es manté buida. Amb el Ctrl+V de
+la persona, cog llegeix el porta-retalls de l'escriptori i l'envia a l'extensió web com a missatge d'usuari;
+l'extensió (`on_user_message` a `extension.c`) dona a l'element amb el focus un esdeveniment `paste` amb el text, o
+una imatge PNG com a fitxer. Després de la tecla de copiar de la persona o d'un clic, el que la pàgina escriu a la
+taula en un segon passa al porta-retalls de l'escriptori. Un script de la pàgina, tot sol, mai no el llegeix. WPE
+WebKit executa Ctrl+C i Ctrl+A només als camps, així que després d'aquestes tecles l'extensió diu si cog ha
+d'executar el Copia o Selecciona-ho tot del motor mateix. `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) respon al botó de fitxer d'una pàgina amb
+`osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), un menú amb l'aspecte de la persona. Llista la carpeta personal i els discos USB, mai noms
+ocults ni els llocs que anomena `zones.hidden()`, i mostra el camí complet de cada fitxer abans d'enviar-lo. Imprimeix
+els camins triats, i cog dona a la pàgina només fitxers normals. El registre del motor diu el que ha passat amb
+paraules fixes, mai contingut ni noms. El món aïllat de l'extensió és a cada marc, així que el que s'enganxa va al
+marc que té el focus, sigui del lloc que sigui; una tecla mantinguda enganxa una vegada. Una casella marcada, una
+opció triada o un fitxer donat marquen la pestanya com a "typed", de manera que no s'adorm ([[falken-apps#tabbar]]).
+
 ## La barra de pestanyes del navegador {#tabbar}
 
 El disseny en pestanyes de sway només podia mostrar títols de finestra, i no sabia distingir una finestra emergent d'inici de sessió d'una pàgina. Per això el navegador té una
@@ -257,20 +277,19 @@ que el compositor reserva a dalt de la pantalla, a la capa de sota perquè la fi
 pestanya del navegador. La fila 1 té una pestanya per finestra, en l'ordre en què es van obrir: una rajola de color amb la primera lletra del
 lloc (o la seva icona), el lloc en negreta i el títol de la pàgina en cursiva. Paraules com «Popup», «not secure» i
 «not loaded» les dibuixa la barra en etiquetes de color; una pàgina no les pot dibuixar. La fila 2 és opcional i mostra l'adreça de la
-pàgina visible. Un clic esquerre mostra una pestanya, el botó del mig la tanca i el botó dret la fixa. `sway.c` llegeix
+pàgina visible. Un clic esquerre mostra una pestanya, el botó del mig la tanca i el botó dret la fixa (mantingut 600 ms, adorm la pestanya). Després de les pestanyes la barra dibuixa un botó "+" (dues línies, no una lletra) en un espai que la disposició li reserva, de manera que cap pestanya no el pot tapar ni moure; un clic esquerre engega `osyr-web-prompt --new-tab`. `sway.c` llegeix
 l'arbre de sway, `strip.c` ordena les pestanyes, `text.c` talla i neteja cada text. Les seves paraules vénen de dos llocs: el títol de la finestra
 (pedaç `0002`) i un fitxer petit que el cog amb pedaços escriu per a la pestanya visible, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
 (pedaç `0005`: el pid del motor, si la vista és una pàgina o un element emergent, i l'adreça que ha confirmat). La barra
 llegeix tots dos com a bytes d'un desconegut: només ASCII imprimible, límits de mida, una consulta tallada a `?…`, i les lletres que s'assemblen a un
 parèntesi o a una barra eliminades (una sola llista, `lookalike.h`, compartida amb el codi del títol). Mai no obre ni executa el que llegeix.
 `/usr/lib/osyr/osyr-tabbar` l'inicia des de la configuració de sway dins l'aspecte de la persona i el manté en marxa; els seus errors van a
-`browser-bar.err` a la carpeta d'estat de Falken, que l'informe de problemes recull (`ERR_FILES` a
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}).
+`browser-bar.err` a la carpeta d'estat de Falken. L'informe de problemes compta les seves línies (`ERR_FILES` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}) i copia les que tenen la forma exacta dels missatges fixos de la barra (`bar_steps`: una hora, una frase fixa, nombres de pestanya i de sortida; cap crida de la barra registra una adreça ni un títol); les altres línies del fitxer, com el traceback d'un programa que la barra ha engegat, només es compten.
 
 **Les tecles.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` a `9`) funciona amb la barra en marxa o sense.
 La configuració de sway ([[desktop]]) hi lliga Súper+Esquerra i Súper+Dreta (amb el focus normal com a
 alternativa), Súper+Maj+O mostra o amaga la fila 2 i Súper+Maj+P fixa la pestanya visible. Dins de la finestra del navegador, el
-pedaç `0005` afegeix Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+AvPàg, Ctrl+RePàg i Alt+1 a Alt+9 (la novena és l'última pestanya).
+pedaç `0005` afegeix Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+AvPàg, Ctrl+RePàg i Alt+1 a Alt+9 (la novena és l'última pestanya). Súper+T, i Ctrl+T dins la finestra (pedaç `0006`, que treu de l'entorn del menú l'identificador i l'adreça de la finestra), obren el menú buit per a una pestanya nova.
 
 **Pestanyes fixades, pestanyes no carregades, restaurar.** Les pestanyes de la persona es guarden a `strip.json` a la carpeta de dades del navegador
 (`~/.local/share/falken/browser/`, amagada de la caixa i de les pàgines). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} el llegeix i l'escriu
@@ -285,6 +304,14 @@ respostes de l'assistent no canvien: només veu les pestanyes obertes, i «la se
 La franja conserva una consulta (una pàgina restaurada la necessita) però mai un fragment, només conserva les pestanyes fixades mentre l'historial
 està en pausa, i `history_clear` oblida les altres.
 
+**Pestanyes adormides.** Una pestanya costa de 160 a 600 MB, i el portàtil també executa el model. Cada 5 segons la barra llegeix les xifres de memòria del mateix nucli, `/proc/meminfo` i el fitxer de pressió `/proc/pressure/memory` (no cal root). {{file:package/falken-tabbar/src/mem.c}} decideix si la memòria **escasseja**: molta espera per memòria, poca memòria disponible amb poc swap lliure, o el swap gairebé ple amb poca memòria. Continua escassejant fins que tornen a complir-se totes les xifres de «prou», de manera que l'estat no oscil·la en una vora. Mentre escasseja, la barra executa `falken-tabs sleep --auto`, com a molt un cop cada 30 segons i mai just després d'un canvi de pestanya. Sota el pany de l'aplicació, `falken-tabs` tria la pestanya oberta que fa més temps que no és visible. Sap quan va ser visible cada pestanya per última vegada gràcies a un fitxer que escriu la barra, `browser-bar/shown`. Acaba el motor d'aquesta pestanya pel pid que l'aplicació va registrar i comprovar, mai pel nom. L'espai es queda a la barra, marcat «asleep», i en seleccionar-lo es torna a carregar. Algunes pestanyes no s'escullen mai:
+
+- la pestanya visible, i una que ha estat visible en els últims 5 minuts;
+- la pestanya actual de l'assistent;
+- una pestanya el cog de la qual diu `keep` al seu fitxer (pedaç `0005`): sona àudio, hi ha feina sense enviar des de l'última càrrega (una tecla escrita, o una casella marcada, una opció o un fitxer donat, que l'extensió web o el pedaç `0010` comuniquen a cog), hi ha una finestra d'inici de sessió oberta, o es guarda un sí a un certificat (pedaç `0007`).
+
+Una pestanya adormida perd el que només vivia en el seu procés: les galetes de sessió, `sessionStorage`, la posició de desplaçament i una pàgina a la qual s'havia arribat enviant un formulari. L'ajuda ho diu. La persona pot adormir una pestanya a mà (el botó dret mantingut), excepte una amb feina sense enviar o amb una finestra d'inici de sessió oberta (un avís diu per què), i `falken-tabs sleep off|on|status` ho apaga o ho encén tot. Com que la llista de l'assistent són els motors en marxa, una pestanya adormida no és una pestanya per a ell, i la seva acció numerada següent després d'un canvi així es rebutja amb «The page changed». Cada vegada que una pestanya s'adorm queda una línia a `browser-bar.err`, només amb números i paraules fixes.
+
 **Icones dels llocs.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} obté `https://<lloc>/favicon.ico` d'un lloc que una pestanya
 ha confirmat, mai la barra. Un treballador que inicia `falken-tabs sync` ho obté sense cap galeta, només d'adreces públiques (el
 nom es resol una vegada i es fa servir aquella adreça), amb un límit de mida, de temps i de redireccions, i no fa res mentre hi ha
@@ -296,7 +323,19 @@ setmana). La barra només dibuixa un fitxer d'exactament aquesta mida, i només 
 procés web del motor, aplicat des d'`external.mk`. Sense ell, un procés web reutilitzat després d'una navegació entre llocs
 quedava tallat de la pantalla i la pestanya no mostrava cap pàgina nova.
 
-Les proves: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (el sway de la imatge,
+**Quan s'acaba la memòria.** Les pàgines web són el primer que s'acaba ([[login-and-session#memory]]).
+`browser_app.start_engine` engega el motor de cada pestanya a 800, un valor que hereten els processos de WebKit, i,
+quan corre el gestor d'usuari de la persona, en un àmbit propi (`systemd-run --user --scope` a `osyr-web.slice`,
+`OOMPolicy=kill`), de manera que systemd-oomd o el nucli acaben una pestanya sencera, mai mitja. La barra també
+executa `falken-tabs sync` quan canvia la pestanya a la vista, i `order_for_memory` passa a 900 les pestanyes que no
+són a la vista. Una pestanya acabada així és una fallada per a la tira: s'hi queda, sense carregar. Quan faltava
+memòria (`memory_short`: ha pujat el compte d'acabaments del nucli per manca de memòria, o la pressió de memòria és
+alta), la persona veu un avís, "A page was closed to free memory", i el registre de la barra rep una línia. El motor
+de l'editor de diagrames també engega a 800.
+
+`--expand-environment=no` impedeix que systemd-run substitueixi `${NAME}` a l'adreça de la pàgina per l'entorn de la persona. Un petit shell escriu un byte en una canonada quan l'àmbit està fet, així que un motor que acaba de seguida no es pren per un refús; un refús de debò torna a engegar la pestanya sense àmbit. Els processos de la pestanya es llegeixen del `cgroup.procs` del seu àmbit, i els que no es poden moure perquè no són de la persona (no bolcables) es compten al registre de la barra.
+
+Les proves: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (el sway de la imatge,
 sense pantalla, amb la barra), les proves en C a {{dir:package/falken-tabbar/src/}} i les comprovacions `[browser-bar]` i `[browser-tabs]`
 de la bateria `vm` ([[tests-and-bench]]).
 

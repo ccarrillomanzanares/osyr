@@ -183,10 +183,95 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 - **The model.** One `llama-server` for everyone (a 16 GB laptop cannot hold two), listening on a socket that only
   the guard (`osyr-llama-guard`) reaches; the person's session talks to the guard, which forwards the call without
   the slot and cache controls. The saved prompt cache is off when there is more than one person.
+  The agent's `llama-server` is not started at boot: `osyr-llama-wake` (socket-activated) keeps it loaded while the
+  guard serves a request that needs it, or while the chat or the status bar hold a connection to it with the local
+  model chosen, and exits 10 minutes after the last one (`osyr-llama.service` is `StopWhenUnneeded`). Looks that
+  must not load it (`GET /slots`, `GET /health` with `X-OSYR-Poll`) never connect to it. With an outside provider
+  chosen the model is not loaded at all, until a task that must stay on this computer calls it.
+
+  *Checklist for a test on a real laptop* (after boot, nothing loaded; `ps` is `pgrep -a llama-server`):
+  1. With an outside provider chosen (`osyr ai use <name>`): `systemctl is-active osyr-llama osyr-llama-wake` shows
+     `inactive inactive` and `pgrep llama-server` shows nothing, also after 30 min of browsing; `free -m` has the
+     2 GB back. `osyr sys status` and the diag report (`osyr-diag --save`) do not change that.
+  2. `osyr ai use local`: within a few seconds the bar shows `AI LOADING`, then `AI ONLINE`; `pgrep llama-server`
+     shows it; `systemctl is-active osyr-llama-wake` is `active`.
+  3. `osyr ai use <outside>` again: the bar shows `AI REMOTE ...`; a minute later `pgrep llama-server` shows nothing
+     (the bar released it; the model stays 60 s at least). With a chat open on the outside provider, the same.
+  4. Outside provider chosen, ask the assistant for something that must stay local (`osyr ai advise --measure`, or
+     "read my screen" with `osyr ai look`): it loads (a wait), answers, and 10 min later it is gone
+     (`journalctl -u osyr-llama-wake -n 3` says "no connection for 600 s: exiting").
+  5. Local chosen, chat open and quiet for 15 min: the model is still loaded (the chat and the bar hold it); close
+     the chat and the bar (or switch provider) and it goes.
+  6. `osyr ai status` with local chosen and the model not loaded prints "The model is still loading." and loads it.
 - **Updates.** The key files live in the `/home` volume's state folder, shared by both slots; `apply` refuses an
   image without the home-key pieces on a machine that has key files, and `rollback` and `keep` copy the account files
   to the target slot. Every account change is written down on `/home` before it is made and carried to the other
   slot, also at the next start after a power cut (MULTIUSER-PLAN.md 2.3.5).
+
+### When memory runs out (20 Dec 2026)
+
+On the owner's 7 GB laptop with 7 browser tabs the kernel's OOM killer ended, in this order, PipeWire, its Pulse
+server, WirePlumber, the session's message bus and the diagnostic tunnel (each 0.1-3 MB, all at `oom_score_adj` 200,
+what systemd's user manager gives its services by default) and only then a 659 MB web process at 0, which is what
+freed the memory. Since then each kind of program has its place, and a pressure killer acts before the kernel has to.
+The kernel ends the program with the highest score: its size plus `oom_score_adj` thousandths of the memory, so a
+value of 900 puts a program far ahead of one of the same size at -100. A program may raise its own value at any time
+and lower it again down to the lowest value root gave one of its parents (the floor); the floors are set from the
+system side, below. `osyr/memorder.py` holds the values and the problem report's `oom.txt`.
+
+| Who (first ended at the top) | Value | Where it is set | Why |
+| --- | --- | --- | --- |
+| Browser tabs not on show: `cog`, `WPEWebProcess`, `WPENetworkProcess` | 900 | the tab bar's sync (`browser_strip.order_for_memory`), when the tab on show changes | a page loads again from its address; one not looked at goes first. A tab not on show that cog's file says to keep awake (sound, something typed and not sent, a page's window, a certificate yes: the same `keep` words that keep it from being put to sleep) stays at 800 |
+| The browser's tab on show; the other browser (Firefox) | 800 | at the engine's start (`browser_app.oom_child`, inherited by WebKit's processes through its sandbox launcher); for Firefox, its launcher (`other_browser.memory_place`, before it starts: Super+Shift+B's exec from sway would leave it at the session's -100) | the page being read, still before anything else |
+| The diagrams editor's engine (`cog`) | 800 | at its start (`diagrams_editor`) | an embedded web page; the editor keeps a recovery file |
+| The embedding model (`osyr-embed.service`) | 800 | its unit (already) | started again on demand |
+| The Debian box's programs (podman) | 700 | `podman create --oom-score-adj` (and the document converter's `podman run`); `podman exec` takes it from the box | the person's own choice of programs, above the essentials; a box made before this has 0. The same release raised the box's `LAYOUT` to 3 (the other browser's folders hidden), so an older box is made again by itself at its next use (its programs kept) and gets 700 with it; a box that has layout 3 and still 0 (only from a build between the two) is not remade silently: `osyr box status` says so and `osyr box upgrade` makes it again |
+| The vision model (`osyr-llama-vision`) | 600 | its unit (already) | loads again when asked |
+| The language model (`osyr-llama`), the speech recogniser | 500 | its unit; `talk.py` (already) | large (2-5 GB) and loads again when asked: ended after the web and the box, before anything of the session. The model is loaded on demand (`osyr-llama-wake`, `StopWhenUnneeded`): ended for memory, it is started again (`Restart=on-failure`, at most 8 starts in 2 min) only while the wake program runs, that is while something uses it; the wake program itself (a small system service) keeps 0 |
+| Ordinary user services: the call service, sync, the document index, reminders and routines | 100 | `DefaultOOMScoreAdjust=100` in `/etc/systemd/user.conf.d/osyr-memorder.conf` | started again by their manager or the next timer |
+| What the person or the assistant runs: terminals (`osyr-term`) and their programs, the launcher's programs (`osyr-menu`), `osyr` commands, the assistant's command lines, the Falken applications | 100 | raised from the session's -100 at their start: `memorder.at_least(PROGRAMS)` in `osyr-term`, `osyr-menu`, `osyr` and the chat's command runner (`shell._child`); `falken.app.App.run` for an application's own process | one runaway program must not be outlived by the session alone: it is ended before the models and the session |
+| System services | 0 | systemd's default | |
+| The person's user manager (`systemd --user`) and its floor | -100 | `/etc/systemd/system/user@.service.d/osyr-memorder.conf` (systemd's own unit says 100) | if it goes, every user service goes |
+| The session's message bus, PipeWire, its Pulse server, WirePlumber | -100 | drop-ins `/etc/systemd/user/{dbus,pipewire,pipewire-pulse,wireplumber}.service.d/osyr-memorder.conf` | without them there is no sound and the session's programs cannot talk |
+| sway, the chat and its terminal, the bars, the notices, the idle watcher | -100 | `osyr-session` writes it before starting sway; the chat (`osyr-chat`) also sets it itself; `osyr-term` keeps it only when it runs the chat (`osyr-chat`, `osyr-console`) | the session; what is started from it takes 100 at its start (the row above) |
+| The vault (`osyr-vault`) | -100 | itself, at its start | it holds the unlocked vault; if it is ended the vault only locks (nothing is lost, the person unlocks it again) |
+| The diagnostic tunnel (`scripts/bench-setup.sh`'s two user units, on the test laptop only) | -100 | `OOMScoreAdjust=-100` in its units (an older image keeps its default: systemd ignores the refusal) | the way to repair the laptop from afar |
+| The screen locker (`swaylock`) | -200 | `osyr-idle`, before it starts swaylock; the floor comes from `/etc/systemd/system/getty@tty1.service.d/osyr-memorder.conf` (the login on tty1 and everything it starts) | last of all. If it is ended anyway, sway keeps the screen locked (the protocol's abandoned lock, a red screen, never an open session) and `osyr-idle` starts a new locker, which takes the lock over (up to 3 times, a `LOCKER_ENDED` trace each) |
+
+**Before the kernel: systemd-oomd** (`BR2_PACKAGE_SYSTEMD_OOMD=y`, enabled by the image's preset). It needs cgroup v2
+and PSI, both in the kernel. Each browser tab's engine runs in a transient scope of its own of the person's user
+manager (`systemd-run --user --scope --expand-environment=no --slice=osyr-web.slice --property=OOMPolicy=kill`, about
+a tenth of a second per tab; systemd-run moves its own process into the scope and becomes `cog`, so the tab keeps its
+pid and its process group, and WebKit's sandbox, which makes namespaces but not cgroups, stays inside).
+`--expand-environment=no` matters: by default systemd-run replaces `${NAME}` in every word of the command, the page's
+address included, with the person's environment. Between the two, a shell writes one byte on a pipe once the scope
+is made, so a `cog` that ends at once is never taken for a refusal. The bar's sync reads a tab's processes from its
+scope's `cgroup.procs` (a helper whose parent ended is there too), and counts in its log the ones it could not move
+because `/proc` shows them as another user's (a non-dumpable process). Only `osyr-web.slice` asks oomd
+for anything (`ManagedOOMMemoryPressure=kill`, `ManagedOOMSwap=kill`): when the tabs have stalled waiting for memory
+40 % of the time for 15 s, or the zram swap is 90 % full (`/etc/systemd/oomd.conf.d/osyr-memorder.conf`), oomd ends the
+one tab with the most memory pressure (or swap), whole; nothing else of the person's is ever its choice. If the kernel
+gets there first, `OOMPolicy=kill` (the scope's `memory.oom.group`) ends the whole tab too, never a web process alone
+under a living `cog`. Without the person's user manager (no private socket) the engine starts as before, without a
+scope, and if systemd-run refuses (it ends before the byte) or does not answer in 20 s, the tab is started again
+without one (a line in `browser-engine.err`). The
+browser's own sleeping of idle tabs (docs/BROWSER-PLAN.md 14.12: the tab bar, when its own figures say memory is
+short, ends the engine of the tab longest out of sight that nothing keeps awake) acts earlier still; this is the
+safety net. A tab put to sleep has no processes left and is out of the list of open tabs, so the sync neither places
+it nor takes it for one ended by memory (no notice).
+
+**A tab ended this way is not lost.** `cog` ended by a signal never takes its file for the bar away, so the strip keeps
+the tab, not loaded, with its last address (`browser_strip.crashed`), as after any crash; the person selects it to load
+it again. When memory was short (the kernel's `oom_kill` count went up since the last sync, or memory pressure is
+still at 10 % or more), the person gets one notice: "A page was closed to free memory", with the site when the tab
+had an address, and the bar's log has a line with the tab's number, the new kernel kills and the pressure. (Without
+a scope, a web process ended alone leaves `cog` showing its error page: the tab is still there, and reloading it
+works.)
+
+**The trace.** The problem report has `oom.txt` (`memorder.diag_text`): every kill of this start and the one before
+from the journal (time, who ended it, the program's kernel name, its size and its value; for oomd, a browser tab by
+its number or the unit's name, and the pressure), then the values of a fixed list of the session's programs as they
+run now, and the kernel's count. Names, sizes and numbers only: never a command line or a path.
 
 ## The osyr CLI and its JSON contract
 
@@ -217,6 +302,7 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 | `osyr ai` | `status`, `list`, `add`, `use`, `rename <old> <new>`, `models`, `model`, `server`, `temperature [0-2\|default]` | Local model, remote providers; `temperature` shows or sets how varied the chat's answers are (0 to 2, default 0, saved as one key of `ai.json`, read when the chat starts; `OSYR_TEMPERATURE` wins over it; never sent to Anthropic) (a name is letters, digits, `-` and `_`, at most 24; renaming keeps the key and the active and second roles; `/pair` names a server it does not know from its address), voice |
 | `osyr ui` | `brightness`, `lock`, `screen-off`, `suspend` (also `suspend now`), `lid`, `keyboard`, `clock`, `display`, `screenshot`, `theme`, `accent` | Brightness, when the screen locks, turns off and the laptop sleeps, the lid, the desktop's keyboard layout, the bar's clock, displays, screenshot, the look and its accent colour |
 | `osyr a11y` | `read [--selection]`, `stop`, `zoom`, `contrast`, `font` | Accessibility: the screen read aloud (its text never reaches the model), zoom, high contrast, font size ([ACCESSIBILITY-PLAN.md](ACCESSIBILITY-PLAN.md)) |
+| `osyr screen` | `record start\|stop\|status`, `layout [show\|forget]` | Screen recording; the layout of the screens OSYR remembers (below) |
 | `osyr doc` | `osyr doc wifi` | OSYR documentation as short text, the RAG source |
 | `osyr print`, `osyr scan` | `print list`, `print file`, `print queue`; `scan page`, `scan add`, `scan read` | Driverless printers and scanners, network and USB (8 Dec 2026; printing always asks first) |
 | `osyr files` | `find`, `list`, `read`, `search`, `index`, `archive` | The person's files; `search` finds a document by its words and meaning through a local index (v0.51.0, [DOCSEARCH-PLAN.md](DOCSEARCH-PLAN.md)) |
@@ -228,6 +314,8 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 | `osyr call` | `<contact\|number\|sip:address>`, `answer`, `hangup`, `mute`, `hold`, `dtmf`, `status`, `history`, `account`, `private`, `link`, `mylink`, `card`, `listen`, `window`, `verify`, `unverify`, `say-code`, `group`, `camera`, `share`, `video` | SIP calls with baresip (v0.47.0); private calls with no account or phone number by a link or a ring, voice end to end with post-quantum keys (v0.54.0, [CALLS-PLAN.md](CALLS-PLAN.md) and "Private calls" below); group calls (v0.55.0); video and screen sharing in 1:1 private calls (v0.57.0, [VIDEO-CALLS-PLAN.md](VIDEO-CALLS-PLAN.md)) |
 | `osyr people` | `list`, `add`, `remove`, `admin`, `password`, `recovery` | Who uses this computer and who administers it (v0.60.0, [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md)); the agent may only run `list`, the rest are the people's own, in a terminal, with the administrator's password through `sudo` |
 | `osyr meeting` | `start`, `stop`, `status`, `list`, `show`, `process`, `pause`, `agenda`, `delete` | Record a meeting or a call, transcribe it locally and summarise it into Notes (v0.51.0, [MEETINGS-PLAN.md](MEETINGS-PLAN.md)) |
+
+**The layout of the screens (21 Dec 2026, `osyr/screenlayout.py`, `tests/screenlayout_cases.py`).** OSYR remembers, for each *set* of connected screens, what the person made: each screen on or off, mode, scale, transform and position, and which workspaces live on which screen. A screen is known by make, model and serial from `swaymsg -t get_outputs` (the connector name when those are empty or "Unknown"; two identical screens without a serial are told apart by connector), the set by the sorted list. `osyr screen layout watch`, started by `etc/sway/config`, applies the remembered layout of the present set at the start and then follows sway's `output` and `workspace` events (`swaymsg -t subscribe`): after 1.5 s of quiet it looks once; if the set of screens changed (a plug or an unplug), or sway reloaded its configuration (a `swaymsg reload`, which OSYR itself does for the theme, the zoom and the live mode, throws away every output setting made at run time), it applies the layout of the set and saves nothing; otherwise it saves what the person changed. A watcher was chosen over saving at set points because a workspace moved by hand with a plain sway command, or a session that ends badly, would otherwise be lost; `osyr ui display` also saves at once. It subscribes before it applies, and looks at the set of screens again after every new subscription. It never leaves no screen on: a remembered layout that does is ignored in that part, and after every apply (also for a set not seen before, an unplug, or a stale `disable` from the older config file) the internal screen, else the first, is turned on if none is; never asks for a mode the screen does not offer, and keeps the accessibility zoom out of the saved scale. State: `~/.config/osyr/screen-layouts.json` (0600, atomic, at most 16 sets, the one used longest ago dropped (applied or saved counts as use), a desktop that does not exist at the moment of a save keeps its remembered screen, every field checked on reading; a file that is damaged or not ours is set aside as `.bad`); swaymsg gets argument lists built from numbers and fixed words, and a connector name that is not a plain word is never used. Steps and errors go to `tools.log` as `screen layout` (counts and each screen's make and model, never its serial number). The older per-monitor file `~/.config/sway/config.d/50-osyr-displays.conf` (`osyr ui display`) stays; the layout is applied on top of it. Known limit: a lid binding the person wrote themselves (`bindswitch lid:on/off output ... disable`) is not coordinated with the remembered layout.
 
 The CLI is written in Python and is also the basis of the verifiers: each test case checks the final state with `osyr ... --json`.
 

@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 9ed0654f
+commit: 61c23e6b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -214,11 +214,14 @@ Les comprovacions de mitjans del navegador (`web-video`, `web-audio`) no esperen
 l'escriptori no hagi arrencat. Recull en una carpeta temporal privada (`umask 077`) i empaqueta un `.tar.gz`.
 
 **Què recull.** Dades del sistema i de la imatge (`system.txt`, `build-info.txt`, el registre d'actualitzacions), maquinari (`cpu.txt`,
-`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), energia i temperatura, gràfics, so (incloent-hi les proves del còdec i de
+`memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), qui ocupa la memòria (`memory-by-program.txt`, de
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: només noms de programa, mai una línia d'ordres, amb nombre, RAM i swap), energia i temperatura, gràfics, so (incloent-hi les proves del còdec i de
 cancel·lació d'eco), fitxers de veu i mides, el diari de systemd i les unitats fallides, l'estat del servidor del model i una
 mesura curta de velocitat, la xarxa, l'estat d'instal·lació de l'altre navegador i el diari del seu instal·lador
 (`other-browser.txt`, i el registre propi del llançador, només amb codis, [[the-box#other-browser]]), el resultat d'`osyr sys selftest` i l'últim `osyr-hwtest`. Cada ordre s'executa
 mitjançant `run`, que la limita a `RUN_TIMEOUT` segons (20 per defecte) perquè res no pugui penjar la recollida.
+
+**Memòria.** `oom.txt` diu quins programes s'han acabat perquè s'ha acabat la memòria, en aquesta arrencada i en l'anterior, per nom i mida, i el lloc que ocupen ara els programes de la sessió ([[login-and-session#memory]]).
 
 **Què no recull mai.** No agafa les claus dels proveïdors d'IA, les contrasenyes de wifi (`/var/lib/iwd` es deixa estar), el text
 dels recordatoris (només quants n'hi ha), ni `shell.log` (cada ordre que ha executat l'assistent). Els registres de la carpeta
@@ -228,10 +231,12 @@ escriure un registre que no és a cap de les dues llistes. Les aplicacions de Fa
 `osyr-diag-apps` en inicia cadascuna a part i informa de recomptes i respostes sí/no, mai d'una nota, un correu ni un títol.
 
 **Què pregunta.** Amb terminal primer pregunta què ha passat; el text va a `description.txt`, el primer que veu un
-lector. Després, cadascun opcional i apagat per defecte: una imatge de la pantalla ara (`--shot-now`), quina de les
+lector. Després, cadascun opcional i apagat per defecte: imatges dels escriptoris, quina de les
 tres últimes captures s'inclou (màxim 4 MB cadascuna i 12 MB en total), i les cinc últimes converses dels
 últims set dies (`SEND_CHATS`, fins a 2 MB). Finalment **llista cada fitxer amb la seva mida i pregunta «Send this
 report?»** (Enviar aquest informe?). Sense terminal no puja res, tret que un programa que la persona ha iniciat sabent que envia un informe doni `--yes`.
+
+**Els escriptoris, un per un.** L'error sol ser en un altre escriptori que el que es veu. Quan el terminal és una finestra de sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} va a cada espai de treball que té finestres, perquè la persona vegi el que es capturaria, pregunta sí o no per aquest (també amb `--shot-now`), fa la captura només amb un sí i al final torna a l'espai de treball i a la finestra que la persona tenia; el terminal de l'informe s'aparta al scratchpad mentre es fa la captura. Un escriptori amb una finestra de la caixa forta o d'un secret (també la seva petició de clau), el vídeo d'una trucada o la pantalla bloquejada ni tan sols es mostra; una contrasenya omplerta en una pàgina no ho impedeix (aquesta regla és només per a la captura de l'assistent): la persona veu l'escriptori, rep un recordatori de revisar-lo si hi ha hagut un farciment, i decideix. Sense sway, sense terminal o quan el terminal no és una finestra de sway, pregunta una vegada per la pantalla a la vista, com abans.
 
 | Opció | Significat |
 | --- | --- |

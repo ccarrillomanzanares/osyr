@@ -16,7 +16,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
 commands: [sys sudo, files undo]
-commit: 3750019c
+commit: e0d5bbb1
 ---
 
 ## Why this piece exists {#why}
@@ -90,7 +90,7 @@ names it would send to the network that the person did not type (`sends`).
    peeled off (`strip_wrappers`; `sudo` sets `root`; an assignment other than a language or terminal setting makes the
    command ask). Then a long chain of checks, among them: editors and other
    programs that need a keyboard; shells with `-c` (the inner command is classified); people and sync
-   commands, `osyr-diag`, the browser's tab bar and pinned tabs (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]) and the call's camera and screen share (`USER_ONLY`); `osyr` itself (it goes through the
+   commands, `osyr-diag`, the browser's tab bar and pinned tabs (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]), the browser's file chooser (`osyr-file-pick`, [[falken-apps#basics]]) and the call's camera and screen share (`USER_ONLY`); `osyr` itself (it goes through the
    `osyr` tool); package managers (OSYR has no `apt`; the hint says to use `/update` and the box, [[the-box]]); the
    clipboard and the screen (each has its own tool); disks, boot and `cryptsetup`; `kill`; `systemctl`; [[glossary#setuid|setuid]] bits;
    archives, printing, scanning, PDF forms and opening a file (redirected to the `osyr` tools).
@@ -125,7 +125,7 @@ It has three sets:
 
 | Set | Examples | What happens |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, password stores, `/etc/shadow`, `/etc/ssh`, Wi-Fi keys, shell histories, OSYR's own settings and conversations (`~/.config/osyr`, `~/.local/state/osyr`), the session's `/run/user/<uid>/osyr` | never read, never changed by the assistant |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, password stores, `/etc/shadow`, `/etc/ssh`, Wi-Fi keys, shell histories, OSYR's own settings and conversations (`~/.config/osyr`, `~/.local/state/osyr`), the session's `/run/user/<uid>/osyr`, the folders where the other browser finds programs to run (`~/.mozilla/native-messaging-hosts` and its kin, [[the-box#other-browser]]) | never read, never changed by the assistant |
 | **LOGIN** | `~/.bashrc`, `~/.bash_profile`, sway and systemd user config, `~/.local/bin`, `~/.ssh/config` | read freely; a write always asks, with a warning line |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | writes are blocked |
 

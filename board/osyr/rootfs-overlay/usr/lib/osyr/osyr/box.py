@@ -42,6 +42,7 @@ import sys
 import tempfile
 import time
 
+from . import memorder
 from . import ownfolders
 from . import zones
 from . import yesno
@@ -67,7 +68,12 @@ HIDDEN_RUNTIME = zones.BOX_RUNTIME + ("containers", "libpod", "crun")
 # and 'ensure' makes an older box again (keeping its programs). A box with no label is layout 0.
 #   1  every hidden folder made before the box, and every folder above one a mount point
 #   2  ~/.cache/falken/browser hidden too (WebKit's cache of the Falken browser was there before 7 Dec)
-LAYOUT = 2
+#   3  the folders the other browser loads programs from (zones.BROWSER_CODE_DIRS: native messaging hosts and the
+#      like in ~/.mozilla and ~/.config/mozilla); a Firefox in the box keeps its profile in ~/.mozilla/firefox.
+#      Made in the same release as the box's place when memory runs out (--oom-score-adj, memorder.BOX): a box of
+#      layout 2 or lower is made again by itself and gets both; memory_place_ok() then only catches a box of layout 3
+#      made by a build that had the folders and not the value (osyr box upgrade, by hand)
+LAYOUT = 3
 LAYOUT_LABEL = "osyr.box.layout"
 # Where sway's Xwayland listens (wlroots makes the folder when sway starts, even though Xwayland
 # itself is started only when the first X11 program asks)
@@ -195,6 +201,26 @@ def has_x11():
     return p.returncode == 0 and X11_DIR in p.stdout.split()
 
 
+def memory_place():
+    """The oom_score_adj the box was made with (podman inspect), or None when it cannot be read. A box made before
+    20 Dec 2026 has 0: its programs are then ended after the models when memory runs out, not before (osyr/memorder.py).
+    The value of a box that exists cannot be changed: `osyr box upgrade` makes it again (never done silently)."""
+    p = pm("inspect", "--type", "container", "--format", "{{.HostConfig.OomScoreAdj}}", NAME)
+    try:
+        return int(p.stdout.strip()) if p.returncode == 0 else None
+    except ValueError:
+        return None
+
+
+OLD_MEMORY_PLACE = ("This box was made before OSYR ended the box's programs before the models when memory runs out: "
+                    "osyr box upgrade makes it again (your programs are kept)")
+
+
+def memory_place_ok():
+    place = memory_place()
+    return place is None or place >= memorder.BOX
+
+
 def layout():
     """The LAYOUT the box was made with (0 if it has none: made before layouts existed)."""
     try:
@@ -290,8 +316,11 @@ def make_container(image, name=None):
     # after, the assistant's first start) would be seen. The folders above them are made too,
     # to be mounted on themselves.
     check_folders()
+    # --oom-score-adj: the box's programs (the person's own choice) are ended when memory runs out after the web pages
+    # and before the models and the session (osyr/memorder.py); `podman exec` takes it from the box
     args = ["create", "--name", name or NAME, "--hostname", "box", "--init", "--userns=keep-id",
-            "--security-opt", "label=disable", "--workdir", h, "--label", f"{LAYOUT_LABEL}={LAYOUT}"]
+            "--security-opt", "label=disable", f"--oom-score-adj={memorder.BOX}", "--workdir", h,
+            "--label", f"{LAYOUT_LABEL}={LAYOUT}"]
     if image == KEEP_IMAGE:
         args += ["--label", f"{REMADE_LABEL}=1"]
     args += ["-v", f"{h}:{h}", "-v", f"{run}:{run}", "-v", "/etc/localtime:/etc/localtime:ro"]
@@ -344,6 +373,8 @@ def start(name=None):
     x11_folder()   # the engine does not start a box whose mount's source is missing (/tmp emptied by a reboot)
     pm("start", name or NAME, timeout=120, check=True)
     open(os.path.join(runtime_dir(), "osyr", "box-started"), "w").close()
+    if not memory_place_ok():
+        say(OLD_MEMORY_PLACE)
 
 
 # --- making the box again, and what a remake that was cut leaves behind -----------------------
@@ -667,7 +698,7 @@ def convert(args):
         cname = f"osyr-convert-{os.getpid()}-{int(time.time() * 1000) % 100000}"
         cmd = ["run", "--rm", "--name", cname, "--network=none", "--userns=keep-id", "--security-opt", "label=disable",
                "--security-opt", "no-new-privileges", "--cap-drop=all", "--read-only",
-               f"--memory={CONVERT_MEMORY}", f"--pids-limit={CONVERT_PIDS}",
+               f"--memory={CONVERT_MEMORY}", f"--pids-limit={CONVERT_PIDS}", f"--oom-score-adj={memorder.BOX}",
                "--tmpfs", "/tmp:rw,size=256m,mode=1777", "--tmpfs", f"/work/made:rw,size={CONVERT_OUT_TMPFS},mode=1777",
                "-e", "HOME=/work/profile", "-e", "LC_ALL=C.UTF-8",
                "-v", f"{work}/in:/work/in:ro", "-v", f"{work}/out:/work/out", "-v", f"{work}/profile:/work/profile",
@@ -734,12 +765,16 @@ def status(args):
             "programs": load("installed.json", []), "applications": [a["id"] for a in apps()], "free_mb": free_mb()}
     if made:
         data["x11"] = has_x11()
+        data["memory_place_ok"] = memory_place_ok()
     text = ("The box has not been created yet: it is created when the first program is installed."
             if not made else
             f"Box with Debian stable, {'running' if data['running'] else 'stopped'}.\n"
             f"Programs installed: {', '.join(data['programs']) or 'none'}"
-            + ("" if data["x11"] else "\nThis box was made before OSYR had X11 support: osyr box upgrade"))
-    return Result(data=data, text=text, hint=None if made else "To install a program: osyr box install <program>")
+            + ("" if data["x11"] else "\nThis box was made before OSYR had X11 support: osyr box upgrade")
+            + ("" if data["memory_place_ok"] else "\n" + OLD_MEMORY_PLACE))
+    hint = (None if data.get("memory_place_ok", True) else OLD_MEMORY_PLACE) if made else \
+        "To install a program: osyr box install <program>"
+    return Result(data=data, text=text, hint=hint)
 
 
 @guarded
@@ -1062,7 +1097,7 @@ def upgrade(args):
     """'osyr box upgrade': remake() by hand (an ordinary command does it by itself for an old layout)."""
     if not exists():
         raise BoxError("BOX_NOT_CREATED", "There is no box yet: it is created when the first program is installed.")
-    if has_x11() and layout() >= LAYOUT:
+    if has_x11() and layout() >= LAYOUT and memory_place_ok():
         return Result(data={"upgraded": False}, text="The box is up to date.")
     remake()
     return Result(data={"upgraded": True, "programs": load("installed.json", [])},
