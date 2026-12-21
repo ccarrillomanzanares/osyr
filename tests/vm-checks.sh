@@ -4113,6 +4113,442 @@ walk(t); sys.exit(0 if out and all(w and w >= 3 for w in out) else 1)' && pass o
     pgrep -u "$(id -u)" -f "$FF/firefox" >/dev/null && fail ob-app-stop "still running" || pass ob-app-stop
 fi
 
+# --- [other-browser-b] The other browser, phase B step B1: the real Firefox, our extension, its host and the link ----
+# (docs/OTHER-BROWSER-PHASE-B.md, "To verify in the VM (B1)"). Only with OTHER_BROWSER_NET=1 (the real Firefox ESR is
+# downloaded by OSYR's own updater when [other-browser] has not done it). The extension is NOT installed by the image:
+# for this run only, a policy written by root (bind-mounted over the image's policies.json, gone at the next boot)
+# force-installs the image's unsigned XPI (/usr/share/osyr/firefox/falken-browser.xpi) and sets
+# xpinstall.signatures.required to false (honoured by ESR only). Many INFO lines: the process tree, the host's
+# arguments and parent, Firefox's own command line, the extension's state, what Firefox logged.
+if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+OBB=/tmp/obb; rm -rf $OBB; mkdir -p $OBB/www
+FFB=/home/.osyr/firefox
+PROF=$HOME/.local/share/falken/other-browser/profile
+LINKLOG=$HOME/.local/state/falken/browser-link.log
+HOSTLOG=$HOME/.local/state/falken/browser-host.log
+FFLOG=$HOME/.local/state/osyr/other-browser.log
+cat > $OBB/obb.py <<'OBBEOF'
+import json, os, socket, struct, subprocess, sys, time
+MAN = "/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json"
+HOST = "/usr/lib/falken/apps/browser/falken-browser-host"
+EXT = "falken-browser@osyr.org"
+RUN = os.environ["XDG_RUNTIME_DIR"]
+
+
+def proc(pid):
+    d = {"pid": pid}
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            st = f.read()
+        d["ppid"] = int(st.rsplit(")", 1)[1].split()[1])
+        d["uid"] = os.stat(f"/proc/{pid}").st_uid
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            d["argv"] = [a.decode("utf-8", "replace") for a in f.read().rstrip(b"\0").split(b"\0")]
+        try:
+            d["exe"] = os.readlink(f"/proc/{pid}/exe")
+        except OSError as e:
+            d["exe"] = f"?{e.errno}"
+    except (OSError, ValueError, IndexError):
+        return None
+    return d
+
+
+def short(d, n=12):
+    if not d:
+        return None
+    return {"pid": d["pid"], "ppid": d.get("ppid"), "uid": d.get("uid"), "exe": d.get("exe"),
+            "argv": [a[:120] for a in d.get("argv", [])[:n]] + (["..."] if len(d.get("argv", [])) > n else [])}
+
+
+def pids():
+    return [int(n) for n in os.listdir("/proc") if n.isdigit()]
+
+
+def mine():
+    out = []
+    for p in pids():
+        d = proc(p)
+        if d and d["uid"] == os.getuid():
+            out.append(d)
+    return out
+
+
+def firefoxes():
+    return [d for d in mine() if d["exe"].startswith("/home/.osyr/firefox/")]
+
+
+def cmd_procs(tag):
+    for d in firefoxes():
+        print(f"INFO obb-proc[{tag}] " + json.dumps(short(d, 40)))
+    for d in mine():
+        if HOST in d["argv"][:3]:
+            print(f"INFO obb-proc[{tag}] host " + json.dumps(short(d)))
+
+
+def cmd_watchhost(secs, want_parent=None):
+    """Polls /proc for the host's processes; for each new one: its argv, exe, parent, grandparent."""
+    seen, end, first = {}, time.time() + float(secs), None
+    while time.time() < end:
+        for p in pids():
+            if p in seen:
+                continue
+            d = proc(p)
+            if not d or not HOST in d["argv"][:3]:
+                continue
+            par = proc(d["ppid"])
+            gp = proc(par["ppid"]) if par else None
+            seen[p] = 1
+            print("INFO obb-host-seen " + json.dumps({"host": short(d), "parent": short(par, 40),
+                                                      "grandparent": short(gp, 40)}))
+            if first is None and (want_parent is None or d["ppid"] == int(want_parent)):
+                first = time.time()
+        if first is not None and time.time() - first > 3:
+            break
+        time.sleep(0.05)
+    print(f"INFO obb-host-seen count {len(seen)}")
+    return 0 if seen else 1
+
+
+def ctl(req, timeout=40):
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(timeout)
+    s.connect(os.path.join(RUN, "falken", "browser", "control.sock"))
+    s.sendall(json.dumps(req).encode() + b"\n")
+    buf = b""
+    while not buf.endswith(b"\n"):
+        c = s.recv(1 << 20)
+        if not c:
+            break
+        buf += c
+    s.close()
+    return json.loads(buf.decode())
+
+
+def find_pages():
+    found = {}
+    for t in range(0, 80):
+        r = ctl({"op": "pages", "tab": f"f{t}"}, 5)
+        if r.get("pages"):
+            found[t] = r["pages"]
+    return found
+
+
+def cmd_pages(secs):
+    end = time.time() + float(secs)
+    while time.time() < end:
+        try:
+            f = find_pages()
+        except OSError as e:
+            f = {}
+            print("INFO obb-pages control: " + str(e))
+        if f:
+            print("INFO obb-pages " + json.dumps(f))
+            return 0
+        time.sleep(3)
+    print("INFO obb-pages none")
+    return 1
+
+
+def res(name, ok, detail=""):
+    print(f"PASS {name}" if ok else f"FAIL {name}: " + str(detail).replace("\n", " ")[:400])
+
+
+def ask(page, req, timeout=20):
+    return ctl({"op": "ask", "page": page, "req": req, "timeout": timeout}, timeout + 10)
+
+
+def cmd_e2e():
+    f = find_pages()
+    pages = [p for ps in f.values() for p in ps]
+    res("obb-page-listed", bool(pages), f)
+    if not pages:
+        return 1
+    page = pages[0]
+    t0 = time.time()
+    r = ask(page, {"op": "read", "max": 2200, "items": 30})
+    print(f"INFO obb-read {time.time() - t0:.1f}s " + json.dumps(r)[:1500])
+    a = r.get("answer") or {}
+    text = json.dumps(a)
+    res("obb-read-answer", r.get("ok") and a.get("ok") and "OBB-MARKER-7731" in text, json.dumps(r)[:300])
+    res("obb-read-origin", a.get("origin") == "http://127.0.0.1:8765", a.get("origin"))
+    items = a.get("items") or []
+    field = next((i["n"] for i in items if i.get("kind") == "field"), None)
+    button = next((i["n"] for i in items if "Send it" in str(i.get("label"))), None)
+    if field is None or button is None:
+        res("obb-items", False, json.dumps(items)[:300])
+        return 1
+    r = ask(page, {"op": "fill", "n": field, "text": "hello-b1"})
+    print("INFO obb-fill " + json.dumps(r)[:500])
+    res("obb-fill", r.get("ok") and (r.get("answer") or {}).get("ok"), json.dumps(r)[:300])
+    r = ask(page, {"op": "press", "n": button})
+    print("INFO obb-press-preview " + json.dumps(r)[:800])
+    ticket = (r.get("answer") or {}).get("ticket")
+    res("obb-press-preview", bool(ticket), json.dumps(r)[:300])
+    if ticket:
+        r = ask(page, {"op": "press", "n": button, "ticket": ticket})
+        print("INFO obb-press " + json.dumps(r)[:500])
+        res("obb-press", r.get("ok") and (r.get("answer") or {}).get("ok"), json.dumps(r)[:300])
+        time.sleep(2)
+        r = ask(page, {"op": "read", "max": 2200, "items": 30})
+        res("obb-press-took-effect", "SUBMITTED hello-b1" in json.dumps(r), json.dumps(r)[:300])
+    # a page key that is not there, and one of a made-up document of the same tab
+    tab = page.split(".")[1]
+    r = ask(page.rsplit(".", 1)[0] + "." + "0" * 32, {"op": "read"}, 5)
+    res("obb-unknown-doc-refused", not r.get("ok"), json.dumps(r)[:200])
+    print(f"INFO obb-page {page} tab {tab}")
+    return 0
+
+
+def hello_frame():
+    b = json.dumps({"hello": "falken-browser", "proto": 1, "version": "0.1"}).encode()
+    return struct.pack("=I", len(b)) + b
+
+
+def cmd_impostor_host():
+    """The real host file with the right arguments, started by this program (not Firefox), saying the right hello."""
+    p = subprocess.Popen([HOST, MAN, EXT], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    p.stdin.write(hello_frame())
+    p.stdin.flush()
+    time.sleep(10)
+    print("INFO obb-impostor-host " + json.dumps(short(proc(p.pid))))
+    p.stdin.close()
+    try:
+        p.wait(10)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+    return 0
+
+
+def cmd_impostor_sock():
+    """A program of the person's that connects to engine.sock itself and says the host's hello."""
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(15)
+    try:
+        s.connect(os.path.join(RUN, "falken", "browser", "engine.sock"))
+        s.sendall(json.dumps({"hello": "firefox", "proto": 1, "ext": EXT, "version": "0.1"}).encode() + b"\n")
+        s.sendall(json.dumps({"event": "docs", "tab": 9, "docs": ["a" * 32], "url": "http://127.0.0.1:8765/"}).encode() + b"\n")
+        got = s.recv(100)
+        print("INFO obb-impostor-sock closed by the link" if not got else "INFO obb-impostor-sock got " + repr(got[:100]))
+    except OSError as e:
+        print("INFO obb-impostor-sock " + str(e))
+    time.sleep(1)
+    r = ctl({"op": "pages", "tab": "f9"}, 5)
+    res("obb-impostor-sock-no-pages", not r.get("pages"), r)
+    return 0
+
+
+def cmd_ext(profile):
+    try:
+        with open(os.path.join(profile, "extensions.json")) as f:
+            j = json.load(f)
+    except (OSError, ValueError) as e:
+        print("INFO obb-ext no extensions.json: " + str(e))
+        return 1
+    ok = 1
+    for a in j.get("addons", []):
+        keep = {k: a.get(k) for k in ("id", "version", "type", "location", "active", "userDisabled", "appDisabled",
+                                         "signedState", "softDisabled", "embedderDisabled", "manifestVersion",
+                                         "path", "sourceURI", "installTelemetryInfo", "incognito")}
+        keep["perms"] = (a.get("userPermissions") or {})
+        keep["optional"] = (a.get("optionalPermissions") or {})
+        keep["requested"] = (a.get("requestedPermissions") or {})
+        print("INFO obb-ext " + json.dumps(keep)[:1500])
+        if a.get("id") == EXT and a.get("active"):
+            ok = 0
+    return ok
+
+
+def cmd_wait_ext(profile, secs):
+    end = time.time() + float(secs)
+    while time.time() < end:
+        try:
+            with open(os.path.join(profile, "extensions.json")) as f:
+                j = json.load(f)
+            if any(a.get("id") == EXT and a.get("active") for a in j.get("addons", [])):
+                return 0
+        except (OSError, ValueError):
+            pass
+        time.sleep(3)
+    return 1
+
+
+def cmd_main_cmdline(prog, profile):
+    want = [prog, "--no-remote", "--profile", profile, "--name", "osyr-other-browser", "--class", "osyr-other-browser"]
+    mains = [d for d in firefoxes() if "-contentproc" not in d["argv"] and "-forkserver" not in d["argv"]
+             and any(a == profile for a in d["argv"])]
+    for d in mains:
+        print("INFO obb-main " + json.dumps(short(d, 40)))
+    if len(mains) != 1:
+        res("obb-main-cmdline-unchanged", False, f"{len(mains)} main processes")
+        return 1
+    got = mains[0]["argv"]
+    res("obb-main-cmdline-unchanged", got[:len(want)] == want and len(got) <= len(want) + 1, json.dumps(got)[:400])
+    res("obb-main-exe-is-argv0", mains[0]["exe"] == got[0], f'{mains[0]["exe"]} vs {got[0]}')
+    print(f"MAINPID {mains[0]['pid']}")
+    return 0
+
+
+def cmd_judge(main, path):
+    with open(path) as f:
+        hosts = [json.loads(l.split(" ", 2)[2]) for l in f if l.startswith("INFO obb-host-seen {")]
+    if not hosts:
+        res("obb-host-started", False, "Firefox started no host")
+        return 1
+    res("obb-host-started", True)
+    h = hosts[0]
+    argv = h["host"]["argv"]
+    want = ["/usr/bin/python3", "-IB", HOST, MAN, EXT]
+    res("obb-host-argv", argv == want, json.dumps(argv))
+    par = h["parent"] or {}
+    res("obb-host-parent-is-main", str(par.get("pid")) == main, f"parent {json.dumps(par)[:300]} main {main}")
+    return 0
+
+
+cmd = sys.argv[1]
+sys.exit({"procs": lambda: cmd_procs(sys.argv[2]), "watchhost": lambda: cmd_watchhost(*sys.argv[2:]),
+          "pages": lambda: cmd_pages(sys.argv[2]), "e2e": cmd_e2e, "impostor-host": cmd_impostor_host,
+          "impostor-sock": cmd_impostor_sock, "ext": lambda: cmd_ext(sys.argv[2]),
+          "wait-ext": lambda: cmd_wait_ext(*sys.argv[2:]),
+          "main-cmdline": lambda: cmd_main_cmdline(*sys.argv[2:]), "judge": lambda: cmd_judge(*sys.argv[2:])}[cmd]())
+OBBEOF
+obb() { python3 -I $OBB/obb.py "$@"; }
+# newest lines of a log since a mark (a line count)
+since() { tail -n +"$(( $2 + 1 ))" "$1" 2>/dev/null; }
+lines() { wc -l < "$1" 2>/dev/null || echo 0; }
+# the image's facts the questions need
+echo "INFO obb-lib64 /usr/lib64 -> $(readlink /usr/lib64) /lib64 -> $(readlink /lib64); manifest $(ls -l /usr/lib/mozilla/native-messaging-hosts/ 2>&1 | tail -1)"
+[ -f /usr/share/osyr/firefox/falken-browser.xpi ] && [ "$(stat -c '%U %a' /usr/share/osyr/firefox/falken-browser.xpi)" = "root 644" ] \
+    && pass obb-xpi-in-image || fail obb-xpi-in-image "$(ls -l /usr/share/osyr/firefox/ 2>&1 | tr '\n' ' ')"
+grep -q 'falken-browser@osyr.org' /etc/firefox/policies/policies.json && fail obb-not-installed-by-default "the image's policy names it" \
+    || pass obb-not-installed-by-default
+[ "$(stat -c %a /usr/lib/falken/apps/browser/falken-browser-host)" = 755 ] && pass obb-host-mode || fail obb-host-mode "$(ls -l /usr/lib/falken/apps/browser/falken-browser-host)"
+# the engine: installed by [other-browser], or now
+if [ ! -L $FFB/current ]; then
+    sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@person.service
+    i=0; while [ $i -lt 360 ] && [ ! -L $FFB/current ]; do sleep 5; i=$((i + 1)); done
+fi
+echo "INFO obb-state $(cat $FFB/state.json 2>&1 | tr '\n' ' ' | cut -c1-600)"
+S journalctl -u 'osyr-firefox-update@*' --no-pager -n 30 2>&1 | sed 's/^/INFO obb-updater-journal /' | cut -c1-300
+if [ -L $FFB/current ]; then
+pass obb-engine-installed
+VER=$(readlink $FFB/current); VER=${VER##*/}
+PROG=$FFB/versions/$VER/firefox/firefox
+echo "INFO obb-version $VER $($PROG --version 2>&1 | tail -1) current -> $(readlink $FFB/current)"
+grep -E '^(Version|BuildID|SourceRepository)=' $FFB/versions/$VER/firefox/application.ini 2>/dev/null | sed 's/^/INFO obb-appini /'
+ls $FFB/versions/$VER/firefox/ | tr '\n' ' ' | sed 's/^/INFO obb-files /'; echo
+# a clean start: no Firefox of mine, no link
+osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
+for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do echo "INFO obb-left-before $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-200)"; done
+# the test's policy: the image's, plus our extension force-installed from the image's XPI and signatures not required
+python3 -I - > $OBB/policies.json <<'OBBEOF'
+import json
+p = json.load(open("/etc/firefox/policies/policies.json"))
+pol = p["policies"]
+pol.setdefault("ExtensionSettings", {})["falken-browser@osyr.org"] = {
+    "installation_mode": "force_installed", "install_url": "file:///usr/share/osyr/firefox/falken-browser.xpi"}
+pol.setdefault("Preferences", {})["xpinstall.signatures.required"] = {"Value": False, "Status": "locked"}
+print(json.dumps(p, indent=1))
+OBBEOF
+S install -d -m 0755 -o root -g root /run/obb-policy && S install -m 0644 -o root -g root $OBB/policies.json /run/obb-policy/policies.json \
+    && S mount --bind /run/obb-policy/policies.json /etc/firefox/policies/policies.json \
+    && grep -q falken-browser@osyr.org /etc/firefox/policies/policies.json && pass obb-test-policy || fail obb-test-policy "not in place"
+# diagnostics only (the profile's user.js; nothing about extensions' signatures): the browser's console to its output
+mkdir -p "$PROF"; chmod 700 "$HOME/.local/share/falken" "$HOME/.local/share/falken/other-browser" "$PROF"
+cat > "$PROF/user.js" <<'OBBEOF'
+user_pref("devtools.console.stdout.chrome", true);
+user_pref("devtools.console.stdout.content", false);
+user_pref("extensions.logging.enabled", true);
+user_pref("browser.dom.window.dump.enabled", true);
+OBBEOF
+# the test page, served inside the VM
+cat > $OBB/www/form.html <<'OBBEOF'
+<!doctype html><html><head><meta charset="utf-8"><title>OBB form</title></head><body>
+<h1>B1 test page</h1><p>OBB-MARKER-7731 a page served inside the VM.</p>
+<form onsubmit="return false"><label for="q">Your word</label> <input id="q" name="q" type="text">
+<button type="button" id="go" onclick="document.getElementById('out').textContent='SUBMITTED '+document.getElementById('q').value">Send it</button></form>
+<p id="out">nothing yet</p></body></html>
+OBBEOF
+python3 -m http.server 8765 --bind 127.0.0.1 --directory $OBB/www >/dev/null 2>&1 &
+WWW=$!
+# the link (as the app starts it), then Firefox by its launcher with the page's address (the person's way)
+python3 -I -B /usr/lib/falken/apps/browser/browser_link.py >/dev/null 2>&1 &
+sleep 3
+L0=$(lines $LINKLOG); H0=$(lines $HOSTLOG); F0=$(lines $FFLOG)
+T0=$(date +%s)
+/usr/lib/osyr/osyr-other-browser http://127.0.0.1:8765/form.html; echo "INFO obb-launcher exit $?"
+obb watchhost 300 > $OBB/watch1.txt 2>&1; cat $OBB/watch1.txt
+echo "INFO obb-first-host-after $(( $(date +%s) - T0 ))s"
+obb main-cmdline "$PROG" "$PROF" > $OBB/main.txt 2>&1; grep -v '^MAINPID' $OBB/main.txt
+MAIN=$(sed -n 's/^MAINPID //p' $OBB/main.txt)
+obb wait-ext "$PROF" 120 && pass obb-extension-active || fail obb-extension-active "see INFO obb-ext"
+obb ext "$PROF"
+obb procs start
+# (1) the host's parent; (2) the manifest path Firefox gives
+obb judge "$MAIN" $OBB/watch1.txt
+# the link accepted it
+i=0; while [ $i -lt 60 ] && ! since $LINKLOG $L0 | grep -q 'engine_linked\|engine_refused'; do sleep 2; i=$((i + 1)); done
+since $LINKLOG $L0 | sed 's/^/INFO obb-link-log /'
+since $HOSTLOG $H0 | sed 's/^/INFO obb-host-log /'
+since $LINKLOG $L0 | grep -q engine_linked && pass obb-link-accepted-host || fail obb-link-accepted-host "$(since $LINKLOG $L0 | tail -3)"
+# (3, 4 of B1) the page's documents reach the link; read, fill, press
+obb pages 120
+obb e2e
+# (MV3 event page) does the open native port keep the background alive: 100 s with nothing asked
+HP=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1); H1=$(lines $HOSTLOG)
+sleep 100
+HP2=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1)
+echo "INFO obb-idle host before $HP after $HP2; host log since: $(since $HOSTLOG $H1 | tr '\n' ' ')"
+[ -n "$HP" ] && [ "$HP" = "$HP2" ] && ! since $HOSTLOG $H1 | grep -q '"end"' && pass obb-event-page-stays-100s \
+    || fail obb-event-page-stays-100s "host $HP then $HP2; $(since $HOSTLOG $H1 | tr '\n' ' ')"
+obb pages 30 >/dev/null && pass obb-pages-after-idle || fail obb-pages-after-idle "no page after 100 s idle"
+# impostors: the real host file with the right arguments but started by a program of the person's; a program that
+# connects to engine.sock itself
+L1=$(lines $LINKLOG)
+obb impostor-host
+sleep 2
+since $LINKLOG $L1 | sed 's/^/INFO obb-link-log-impostor-host /'
+since $LINKLOG $L1 | grep -q '"engine_refused", "why": "parent' && pass obb-impostor-host-refused \
+    || fail obb-impostor-host-refused "$(since $LINKLOG $L1 | tr '\n' ' ')"
+L2=$(lines $LINKLOG)
+obb impostor-sock
+sleep 1
+since $LINKLOG $L2 | sed 's/^/INFO obb-link-log-impostor-sock /'
+since $LINKLOG $L2 | grep -q '"engine_refused"' && pass obb-impostor-sock-refused || fail obb-impostor-sock-refused "$(since $LINKLOG $L2 | tr '\n' ' ')"
+obb pages 10 >/dev/null && pass obb-real-host-kept || fail obb-real-host-kept "the real host's pages are gone"
+# what Firefox said (the console, for the extension and the policy)
+since $FFLOG $F0 | grep -iE 'falken|xpi|signature|polic|extension|native|manifest|error' | grep -v '^\s*$' | head -80 | cut -c1-300 | sed 's/^/INFO obb-ff-log /'
+ss -ltnpH 2>/dev/null | grep -q '"firefox' && fail obb-no-listening-port "$(ss -ltnpH | grep firefox)" || pass obb-no-listening-port
+# a Firefox started by hand with --marionette (the real program, the real profile, the launcher's arguments and one
+# more) starts the real host: the link must refuse it as the host's parent
+osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 5
+i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
+python3 -I -B /usr/lib/falken/apps/browser/browser_link.py >/dev/null 2>&1 &
+sleep 3
+L3=$(lines $LINKLOG)
+env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
+    MOZ_ENABLE_WAYLAND=1 MOZ_CRASHREPORTER_DISABLE=1 \
+    "$PROG" --no-remote --profile "$PROF" --name osyr-other-browser --class osyr-other-browser --marionette \
+    >> $OBB/marionette.log 2>&1 &
+MPID=$!
+obb watchhost 300 "$MPID" > $OBB/watch2.txt 2>&1; cat $OBB/watch2.txt | sed 's/^INFO obb-host-seen/INFO obb-host-seen-marionette/'
+i=0; while [ $i -lt 40 ] && ! since $LINKLOG $L3 | grep -q 'engine_linked\|engine_refused'; do sleep 2; i=$((i + 1)); done
+since $LINKLOG $L3 | sed 's/^/INFO obb-link-log-marionette /'
+since $LINKLOG $L3 | grep -q '"why": "parent_arguments"' && ! since $LINKLOG $L3 | grep -q engine_linked \
+    && pass obb-marionette-parent-refused || fail obb-marionette-parent-refused "$(since $LINKLOG $L3 | tr '\n' ' ')"
+obb procs marionette
+kill "$MPID" 2>/dev/null; sleep 8
+for p in $(pgrep -u "$(id -u)" -P "$MPID" 2>/dev/null); do kill "$p" 2>/dev/null; done
+grep -ci marionette $OBB/marionette.log | sed 's/^/INFO obb-marionette-log-lines /'
+# tidy: the page server, the test policy
+kill $WWW 2>/dev/null
+S umount /etc/firefox/policies/policies.json && pass obb-policy-removed || fail obb-policy-removed "still mounted"
+else
+fail obb-engine-installed "$(cat $FFB/state.json 2>&1 | tr '\n' ' ' | cut -c1-300)"
+fi
+fi
+
 # --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------
 # NOT part of the USB-stick run: tests/run.py multiuser() installs on a second disk, adds a second person and runs this
 # section over the serial console once as each of them: ROLE=admin (the first person, wheel) and ROLE=other, with

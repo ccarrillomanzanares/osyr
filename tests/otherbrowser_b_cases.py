@@ -543,6 +543,46 @@ def file_cases():
           "toHost(R.docsEvent(" in src and "port.onMessage.addListener(msg => onContent(" in src)
 
 
+# --- the XPI the image carries (package/falken-browser-ext) -------------------------------------------------------
+
+def xpi_cases(tmp):
+    import zipfile
+    pkg = os.path.join(ROOT, "package", "falken-browser-ext")
+    reader = os.path.join(pkg, "src", "reader.js")
+    outs = []
+    for n in (1, 2):
+        out = os.path.join(tmp, f"x{n}.xpi")
+        p = subprocess.run([sys.executable, "-I", "-B", os.path.join(pkg, "firefox", "pack.py"), FX_SRC, reader, out],
+                           capture_output=True, text=True)
+        check(f"xpi: packed ({n})", p.returncode == 0, p.stderr[-300:])
+        outs.append(out)
+        time.sleep(1.1)   # (a different second: the date in the archive must not follow the clock)
+    with open(outs[0], "rb") as a, open(outs[1], "rb") as b:
+        check("xpi: reproducible (the same sources give the same bytes)", a.read() == b.read())
+    with open(os.path.join(FX_SRC, "manifest.json")) as fh:
+        em = json.load(fh)
+    want = ["manifest.json"] + em["background"]["scripts"] + [
+        f for f in em["content_scripts"][0]["js"] if f not in em["background"]["scripts"]]
+    with zipfile.ZipFile(outs[0]) as z:
+        names = z.namelist()
+        check("xpi: the manifest and exactly the scripts it names", names == want, names)
+        for name in names:
+            src = reader if name == "reader.js" else os.path.join(FX_SRC, name)
+            with open(src, "rb") as fh:
+                check(f"xpi: {name} is the tree's file", z.read(name) == fh.read())
+        check("xpi: one fixed date, mode 0644", all(i.date_time == (1980, 1, 1, 0, 0, 0)
+                                                    and (i.external_attr >> 16) & 0o777 == 0o644 for i in z.infolist()))
+    with open(os.path.join(pkg, "falken-browser-ext.mk")) as fh:
+        mk = fh.read()
+    check("xpi: the package packs it and installs it in /usr/share/osyr/firefox",
+          "firefox/pack.py" in mk and "$(TARGET_DIR)/usr/share/osyr/firefox/falken-browser.xpi" in mk)
+    # Not installed by the image yet (B1: the VM test turns it on with its own policy; shipping it is step B5)
+    with open(os.path.join(OVERLAY, "etc", "firefox", "policies", "policies.json")) as fh:
+        pol = fh.read()
+    check("xpi: the image's policy does not install it", EXT_ID not in pol and "falken-browser.xpi" not in pol)
+    check("xpi: the image's policy keeps signatures required", "xpinstall.signatures.required" not in pol)
+
+
 # --- the link and the host, with a fake Firefox ------------------------------------------------------------------
 
 def hostile_read():
@@ -1420,6 +1460,7 @@ def main():
     try:
         host_rule_cases(hm)
         file_cases()
+        xpi_cases(tmp)
         world = World(bl)
         link_unchanged_cases(bl)
         launcher_tie_cases(world)
