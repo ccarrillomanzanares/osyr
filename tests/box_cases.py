@@ -17,7 +17,7 @@ import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at e
 
 import re
 PKGNAME = re.compile(r"[a-z0-9][a-z0-9+.-]{1,80}")
-LAYOUT = "3"   # osyr/box.py LAYOUT: what a box made now is labelled with
+LAYOUT = "4"   # osyr/box.py LAYOUT: what a box made now is labelled with
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")
@@ -307,6 +307,124 @@ os.chmod(os.path.join(HOME, "bin", "busctl"), 0o755)
 CAM = {"OSYR_SYSFS": CAM_SYS, "OSYR_DEV": CAM_DEV, "PATH": os.path.join(HOME, "bin") + ":" + os.environ["PATH"]}
 
 
+def make_socket(path):
+    """A listening socket at path (what a session's server leaves in its folder)."""
+    import socket
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with __import__("contextlib").suppress(FileNotFoundError):
+        os.unlink(path)
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.bind(path)
+    s.listen(1)
+    SOCKETS.append(s)
+    return path
+
+
+SOCKETS = []
+# box.wlsec.sandboxed_socket, for the cases: a socket made where it is asked, as sway's listener would be
+FAKE_WAYLAND = ("import socket\nkept = []\n"
+                "def fake(compositor, path, app_id='osyr-box', timeout=5):\n"
+                "    s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1); kept.append(s)\n"
+                "    open(os.path.join(os.environ['FAKE_PODMAN_STATE'], 'wayland-asked'), 'w').write(compositor)\n"
+                "box.wlsec.sandboxed_socket = fake")
+
+
+def tree(top):
+    """Every name under top, relative, links not followed."""
+    out = []
+    for d, dirs, files in os.walk(top):
+        out += [os.path.relpath(os.path.join(d, n), top) for n in dirs + files]
+    return sorted(out)
+
+
+def view_cases(check):
+    """The session's folder as the box sees it (layout 4): an allow-list. What the session's folder holds is never
+    seen from the box but the sound's socket (and a sandboxed Wayland socket), not even what appears there later."""
+    run = os.path.join(HOME, "run")
+    view = os.path.join(run, "osyr-box")
+    # what a real session's folder holds: the bus, the user manager, sway's socket, the assistant's inbox, PipeWire's
+    for name in ("bus", "systemd/private", "sway-ipc.1001.42.sock", "pipewire-0", "pipewire-0-manager", "pulse/native",
+                 "foot.sock", "gnupg/S.gpg-agent", "osyr/passwords/vault.sock", "falken/browser/control.sock"):
+        make_socket(os.path.join(run, name))
+    for name in ("osyr-chat.inbox", "osyr-voice-1.wav"):
+        open(os.path.join(run, name), "w").write("x")
+    new_session()
+    n = len(calls())
+    r = osyr("box", "run", "hello", env={"SWAYSOCK": os.path.join(run, "sway-ipc.1001.42.sock"), "I3SOCK": "x",
+                                         "SSH_AUTH_SOCK": os.path.join(run, "gnupg", "S.gpg-agent"), "DISPLAY": ":0"})
+    ex = next((c for c in calls()[n:] if c[0] == "exec" and "hello" in c), [])
+    env = {a.split("=", 1)[0]: a.split("=", 1)[1] for i, a in enumerate(ex) if i and ex[i - 1] == "-e"}
+    check("view-holds-only-the-sound", r.get("ok") and tree(view) == ["pulse", "pulse/native"], (r, tree(view)))
+    st, st2 = os.stat(os.path.join(run, "pulse", "native")), os.stat(os.path.join(view, "pulse", "native"))
+    check("view-sound-is-the-sessions", (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev))
+    check("view-env-no-bus", env.get("DBUS_SESSION_BUS_ADDRESS") == "disabled:", env)
+    check("view-env-no-control-sockets", not {"SWAYSOCK", "I3SOCK", "SSH_AUTH_SOCK", "GPG_AGENT_INFO"} & set(env)
+          and env.get("DISPLAY") == ":0" and env.get("PULSE_SERVER") == f"unix:{run}/pulse/native"
+          and env.get("XDG_RUNTIME_DIR") == run, env)
+    check("view-env-no-wayland-without-sandbox", "WAYLAND_DISPLAY" not in env, env)
+    # something that appears in the session's folder later is not seen (the box is running: its folder is the same)
+    make_socket(os.path.join(run, "late.sock"))
+    osyr("box", "run", "hello")
+    check("view-new-socket-not-seen", "late.sock" not in tree(view), tree(view))
+    # pipewire-pulse started again (a new socket): the box's link follows at the next command
+    make_socket(os.path.join(run, "pulse", "native"))
+    osyr("box", "run", "hello")
+    st, st2 = os.stat(os.path.join(run, "pulse", "native")), os.stat(os.path.join(view, "pulse", "native"))
+    check("view-sound-follows-restart", (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev))
+    # The box's programs write in their folder: a link put where OSYR puts the sound's folder is taken away, never followed
+    outside = os.path.join(HOME, "outside-target")
+    os.makedirs(outside, exist_ok=True)
+    shutil.rmtree(os.path.join(view, "pulse"))
+    os.symlink(outside, os.path.join(view, "pulse"))
+    r = osyr("box", "run", "hello")
+    check("view-link-not-followed", r.get("ok") and os.listdir(outside) == [] and not os.path.islink(os.path.join(view, "pulse"))
+          and os.path.exists(os.path.join(view, "pulse", "native")), (r, os.listdir(outside)))
+    # at the next start the folder is emptied: what the box's programs left there goes
+    open(os.path.join(view, "left-by-a-program"), "w").write("x")
+    new_session()
+    osyr("box", "run", "hello")
+    check("view-emptied-at-start", tree(view) == ["pulse", "pulse/native"], tree(view))
+    # Wayland: a socket sway treats as sandboxed (here a stand-in), WAYLAND_DISPLAY its name; never the session's own
+    make_socket(os.path.join(run, "wayland-test"))
+    new_session()
+    n = len(calls())
+    r = osyr("box", "run", "hello", patch=FAKE_WAYLAND)
+    ex = next((c for c in calls()[n:] if c[0] == "exec" and "hello" in c), [])
+    asked = open(os.path.join(STATE, "wayland-asked")).read() if os.path.exists(os.path.join(STATE, "wayland-asked")) else ""
+    check("view-wayland-sandboxed", r.get("ok") and tree(view) == ["pulse", "pulse/native", "wayland-0"]
+          and asked == os.path.join(run, "wayland-test") and "WAYLAND_DISPLAY=wayland-0" in ex, (r, tree(view), asked, ex))
+    # sway refuses (or is not sway): no Wayland for the box, the command still works, never the session's socket
+    new_session()
+    n = len(calls())
+    r = osyr("box", "run", "hello", patch="def no(*a, **k):\n    raise box.wlsec.WaylandError('no security contexts')\n"
+                                         "box.wlsec.sandboxed_socket = no")
+    ex = next((c for c in calls()[n:] if c[0] == "exec" and "hello" in c), [])
+    check("view-wayland-refused", r.get("ok") and "wayland-0" not in tree(view)
+          and not any(a.startswith("WAYLAND_DISPLAY") for a in ex), (r, tree(view), ex))
+    # The microphone switch: off, the box gets the socket of the server without capture under the usual name; when
+    # that server is not there it is asked for, and without it the box gets no sound (never the session's own)
+    nocap = make_socket(os.path.join(run, "osyr-box-pulse", "native"))
+    new_session()
+    r = osyr("box", "run", "hello", patch="box.MICROPHONE = False")
+    st, st2 = os.stat(nocap), os.stat(os.path.join(view, "pulse", "native"))
+    check("view-microphone-off", r.get("ok") and (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev), r)
+    os.unlink(nocap)
+    systemctl = os.path.join(HOME, "bin", "systemctl")
+    with open(systemctl, "w") as f:
+        f.write(f"#!/bin/sh\necho \"$*\" >> {STATE}/systemctl.log\n")
+    os.chmod(systemctl, 0o755)
+    new_session()
+    r = osyr("box", "run", "hello", patch="box.MICROPHONE = False",
+             env={"PATH": os.path.join(HOME, "bin") + ":" + os.environ["PATH"]})
+    asked = open(os.path.join(STATE, "systemctl.log")).read() if os.path.exists(os.path.join(STATE, "systemctl.log")) else ""
+    check("view-microphone-off-no-server", r.get("ok") and "pulse/native" not in tree(view)
+          and "--user start osyr-box-pulse.service" in asked, (r, tree(view), asked))
+    os.unlink(systemctl)
+    new_session()
+    osyr("box", "run", "hello")
+    check("view-back-to-normal", tree(view) == ["pulse", "pulse/native"], tree(view))
+
+
 def camera_cases(check, atty):
     """osyr box camera and osyr box term --camera: the person's alone; one program, by its file; its own container."""
     boxdir = os.path.join(HOME, ".local", "share", "osyr", "box")
@@ -494,8 +612,11 @@ def main():
     made = next((c for c in calls() if c[0] == "create"), [])
     text = " ".join(made)
     check("box-sees-home", f"{HOME}:{HOME}" in made and "--userns=keep-id" in made, text)
-    check("box-hides-secrets", all(f"destination={HOME}/{d}," in text for d in (".ssh", ".gnupg", ".config/osyr"))
-          and f"destination={HOME}/run/osyr," in text, text)
+    check("box-hides-secrets", all(f"destination={HOME}/{d}," in text for d in (".ssh", ".gnupg", ".config/osyr")), text)
+    # The session's folder: the box's own in its place (an allow-list), never the session's own, nothing mounted in it
+    run = os.path.join(HOME, "run")
+    check("box-runtime-is-its-own", f"{run}/osyr-box:{run}" in made and f"{run}:{run}" not in made
+          and f"destination={run}/" not in text and os.path.isdir(os.path.join(run, "osyr-box")), text)
     covers = [c for c in made if c.startswith("type=tmpfs,")]
     check("box-hidden-not-copied", covers and all(c.endswith(",notmpcopyup") for c in covers), text)
     # X11: the folder of Xwayland's sockets is made if sway has not (the engine cannot mount a missing
@@ -509,8 +630,7 @@ def main():
                                                             for c in calls()), calls()[-3:])
     # The Falken folders are hidden like the assistant's own: the log and the pending confirmations
     check("box-hides-falken", all(f"destination={HOME}/{d}," in text for d in (".local/share/falken", ".local/state/falken",
-                                                                                ".cache/falken/browser"))
-          and f"destination={HOME}/run/falken," in text, text)
+                                                                                ".cache/falken/browser")), text)
     # Every hidden folder is made before the box (one that appears later is never covered), private
     box = json.load(open(os.path.join(STATE, "box.json")))
     homes = [m[1].split("=", 1)[1] for m in box["mounts"] if m[0] == "type=tmpfs" and m[1].split("=", 1)[1].startswith(HOME + "/.")]
@@ -544,8 +664,8 @@ def main():
     # box: the engine would make a missing one as a uid of the box, and OSYR could not write there
     run = os.path.join(HOME, "run")
     box = json.load(open(os.path.join(STATE, "box.json")))
-    check("runtime-folders-made-first", box["made_by_engine"] == [] and f"{run}/osyr" in box["covered"]
-          and all(os.stat(d).st_uid == os.getuid() for d in box["covered"]), box)
+    check("runtime-folders-made-first", box["made_by_engine"] == [] and not any(d.startswith(run + "/") for d in box["covered"])
+          and os.stat(os.path.join(run, "osyr")).st_uid == os.getuid(), box)
     check("started-mark", os.path.exists(os.path.join(run, "osyr", "box-started")))
     check("runtime-folder-private", oct(os.stat(os.path.join(run, "osyr")).st_mode & 0o777) == "0o700")
     check("language-set-up", any(c[0] == "exec" and c[-1] == "locale-gen" for c in calls())
@@ -612,6 +732,7 @@ def main():
     r = osyr("box", "term", "hello")
     check("term-refused-no-terminal", r.get("code") == "USER_ONLY", r)
     camera_cases(check, ATTY)
+    view_cases(check)
 
     # 'box run' of a program with a window (7 Dec: a pygame game blocked the chat until the time
     # limit and covered the chat's workspace): back at once, the program left running, its window on
@@ -664,7 +785,7 @@ def main():
                         "os.unlink(os.path.join(box.runtime_dir(), 'osyr', 'box-started'))\n"
                         "seen = []\nreal = os.rmdir\nos.rmdir = lambda p: (seen.append(p), real(p))\n"
                         "os.getuid = lambda: mine + 1\nbox.own_runtime_folders()\nos.getuid = lambda: mine\n"
-                        "box.start()\nprint(len(seen) == len(box.HIDDEN_RUNTIME))"], capture_output=True, text=True, env=ENV, cwd=HOME)
+                        "os.rmdir = real\nbox.start()\nprint(len(seen) == len(box.HIDDEN_RUNTIME))"], capture_output=True, text=True, env=ENV, cwd=HOME)
     check("foreign-folder-replaced", p.stdout.strip() == "True" and os.path.exists(os.path.join(run, "osyr", "box-started")),
           p.stdout + p.stderr)
 
@@ -676,7 +797,7 @@ def main():
     check("app-run-box", r.get("ok") and r["data"]["id"] == "vlc", r)
     last = next((c for c in reversed(calls()) if c[0] == "exec" and "/usr/bin/vlc" in c), [])
     check("app-run-arguments", last[-3:] == ["/usr/bin/vlc", "--started-from-file", os.path.join(HOME, "photo.png")]
-          and "WAYLAND_DISPLAY=wayland-test" in last and "%U" not in last, last)
+          and not any(a.startswith("WAYLAND_DISPLAY=") for a in last) and "%U" not in last, last)
     r = osyr("app", "list")
     check("app-running", any(a["id"] == "vlc" and a["running"] for a in r.get("data", {}).get("applications", [])), r)
     r = osyr("app", "stop", "vlc")
@@ -750,6 +871,27 @@ def main():
     check("upgrade-up-to-date", r.get("ok") and r["data"]["upgraded"] is False, r)
     check("upgrade-gives-the-memory-place", osyr("box", "status")["data"]["memory_place_ok"] is True)
     osyr("box", "remove", "xeyes")
+
+    # A box of an older layout is not made again while a program of it runs (making it again stops the box, and the
+    # program with it): the command says which and what to do, and nothing is stopped or saved
+    sleeper = subprocess.Popen(["sleep", "60"])
+    open(os.path.join(STATE, "vlc-running"), "w").write(str(sleeper.pid))
+    box = json.load(open(os.path.join(STATE, "box.json")))
+    box["layout"], box["running"] = "3", True
+    json.dump(box, open(os.path.join(STATE, "box.json"), "w"))
+    n = len(calls())
+    r = osyr("box", "run", "hello")
+    names = [c[0] for c in calls()[n:]]
+    check("remake-waits-for-open-programs", r.get("code") == "BOX_PROGRAMS_OPEN" and r["data"].get("programs") == ["vlc"]
+          and "vlc" in str(r.get("hint")) and not {"stop", "commit", "create"} & set(names)
+          and read_box()["layout"] == "3", (r, names))
+    r = osyr("box", "upgrade")
+    check("upgrade-waits-for-open-programs", r.get("code") == "BOX_PROGRAMS_OPEN", r)
+    sleeper.kill()
+    sleeper.wait()
+    os.unlink(os.path.join(STATE, "vlc-running"))
+    r = osyr("box", "run", "hello")
+    check("remake-once-programs-closed", r.get("ok") and read_box()["layout"] == LAYOUT, r)
 
     # A box made before layouts (its label is missing, as in one made by the version before) is made
     # again by the next ordinary command, keeping its programs; one with the current layout is not
