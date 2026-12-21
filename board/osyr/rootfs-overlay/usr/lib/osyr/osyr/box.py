@@ -18,7 +18,7 @@ and how).
 
 Graphical programs installed here are opened with 'osyr app'; programs
 without a window, and scripts that need the box's programs (python3 <file>), with
-'osyr box run'. A command of 'box run' that opens a window is left running, its window
+'osyr box run'; the person's own terminal in the box is 'osyr box shell' and 'osyr box term' (see there). A command of 'box run' that opens a window is left running, its window
 on a workspace of its own (see run).
 
 State, in ~/.local/share/osyr/box/:
@@ -1065,6 +1065,104 @@ def run(args):
                   text=(stdout + stderr).rstrip(), hint=hint)
 
 
+# --- a terminal inside the box (osyr box shell, osyr box term) ----------------------------------
+# The person's own: a terminal attached (podman exec -it), no time limit, as them (same uid:gid, home,
+# language, working folder). Never the assistant's: it gets USER_ONLY (here, from the chat's marker or
+# a missing terminal; osyr-chat also refuses it before it starts). Chosen: 'box term PROGRAM', not
+# 'box run -i': 'run' is the one the assistant uses (no terminal, 120 s), and a command that can be
+# run by the assistant with one option and by the person with another is easy to mix up in a rule.
+BOX_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # Debian's own, as 'box run' has it
+# What bash reads at start instead of ~/.bashrc: the person's own file, then the prompt that says it is the box
+# (an environment variable and a file made on the spot: nothing is written in the home)
+BOX_PS1 = "(box) \\w $ "
+BOX_RC = '[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"; PS1=$OSYR_BOX_PS1'
+BOX_SHELL = ["bash", "-c", 'exec bash --rcfile <(printf "%s\\n" "$OSYR_BOX_RC") -i']
+CHAT_ENV = "OSYR_CHAT_SESSION"   # set by osyr-chat for its tools (memory.py)
+
+
+def at_terminal():
+    """Whether a person is typing here: the input and the output are a terminal."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def person_only(what):
+    """None for the person at a terminal, else the refusal (USER_ONLY)."""
+    if os.environ.get(CHAT_ENV) or not at_terminal():
+        return fail("USER_ONLY", f"Only the user opens a terminal in the box, in a terminal of their own (Super+Return): "
+                    f"osyr box {what}. Tell them; do not try another way. To run a command without a window "
+                    f"yourself: osyr box run <command>.")
+    return None
+
+
+def terminal_folder(folder):
+    """The working folder of a terminal in the box: FOLDER if it is a folder inside the home (the box sees the
+    home at the same path), else the current folder if that is inside the home, else the home itself."""
+    root = os.path.realpath(home())
+    if folder:
+        path = os.path.realpath(os.path.expanduser(folder))
+        if not os.path.isdir(path):
+            raise BoxError("BOX_NO_SUCH_FOLDER", f"{folder} is not a folder.")
+        if path != root and not path.startswith(root + "/"):
+            raise BoxError("BOX_FOLDER_OUTSIDE_HOME", "The box sees only your own folder (and what is inside it), not "
+                           f"{folder}. Use a folder inside {home()}.")
+        top = os.path.relpath(path, root)
+        if any(top == d or top.startswith(d + "/") for d in HIDDEN):
+            raise BoxError("BOX_FOLDER_HIDDEN", "The box does not see that folder (it holds keys or OSYR's own "
+                           "settings). Use another one.")
+        return path
+    cwd = os.path.realpath(os.getcwd())
+    return cwd if (cwd == root or cwd.startswith(root + "/")) else root
+
+
+def terminal_env():
+    """The session's variables (env_args) and a PATH that also finds what a program's own installer put in
+    ~/.local/bin of the home (the person's folder, put last: it never hides a system program)."""
+    return [*env_args(), "-e", f"PATH={BOX_PATH}:{os.path.join(home(), '.local', 'bin')}", "-e", "OSYR_BOX=1"]
+
+
+def terminal_session(tool, folder, command, extra_env=()):
+    """Run `command` in the box with a terminal, until it ends. Logs its start and, as every command, its end
+    (result code and seconds, in tools.log). Returns the Result."""
+    from . import trace
+    ensure()
+    cwd = terminal_folder(folder)
+    argv = [PODMAN, "exec", "-it", "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *terminal_env(),
+            *[x for e in extra_env for x in ("-e", e)], NAME, *command]
+    trace.record(tool, "start")
+    t0 = time.monotonic()
+    old = signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl+C is for the program in the box, not for this
+    try:
+        code = subprocess.run(argv).returncode
+    except FileNotFoundError:
+        raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot install programs (no container engine).")
+    finally:
+        signal.signal(signal.SIGINT, old)
+    data = {"exit": code, "seconds": round(time.monotonic() - t0, 1)}
+    if code == 0:
+        return Result(data=data, text="")
+    return Result(ok=False, code=f"EXIT_{code}" if 0 < code < 256 else "EXIT_NONZERO", data=data,
+                  text=f"It ended with code {code}.")
+
+
+@guarded
+def shell(args):
+    refused = person_only("shell [folder]")
+    if refused:
+        return refused
+    return terminal_session("box shell", args.folder, BOX_SHELL, [f"OSYR_BOX_PS1={BOX_PS1}", f"OSYR_BOX_RC={BOX_RC}"])
+
+
+@guarded
+def term(args):
+    refused = person_only("term <program> [arguments]")
+    if refused:
+        return refused
+    if not args.command:
+        raise BoxError("USAGE", "Give the program: osyr box term claude   (to work in a folder: cd there first, "
+                       "or use osyr box shell <folder>)")
+    return terminal_session("box term", None, args.command)
+
+
 @guarded
 def update(args):
     ensure()
@@ -1217,6 +1315,12 @@ def register(sub):
     x.add_argument("--timeout", type=int, default=120)
     x.add_argument("command", nargs="...")
     x.set_defaults(func=run)
+    sh = b.add_parser("shell", help="a terminal inside the box, for you (not the assistant)")
+    sh.add_argument("folder", nargs="?", help="the folder to work in (inside your home; default: the current one)")
+    sh.set_defaults(func=shell)
+    t = b.add_parser("term", help="run one program of the box with a terminal, for you (not the assistant)")
+    t.add_argument("command", nargs="...")
+    t.set_defaults(func=term)
     b.add_parser("update", help="update the programs in the box").set_defaults(func=update)
     b.add_parser("upgrade", help="make a box from an older OSYR again, keeping its programs").set_defaults(func=upgrade)
     c = b.add_parser("convert", help="convert a document with LibreOffice in a box of its own (to pdf, docx, "

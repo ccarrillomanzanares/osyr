@@ -927,6 +927,7 @@ Ask the assistant: "install VLC", "is there a program to edit photos?", "open VL
 - The programs in the box see your folder (Documents, Downloads...), the screen and the sound. They do not see your keys and passwords (`.ssh`, `.gnupg`), the assistant's settings and conversations, or the system itself. Because of that, "move to the trash" does not work in some programs of the box (they say they cannot); deleting the file does.
 - Programs that only know the X11 display system (Blender, for one) also open: OSYR starts the X11 support when one asks. A box made with an older OSYR is made again by itself the next time you use it, and keeps your programs (this takes a few minutes and closes the box's windows; `osyr box upgrade` does it by hand).
 - From the USB stick there is little room for programs: install OSYR on the disk first (`/install`).
+- To type commands in the box yourself, in a terminal (Super+Return): `osyr box shell` opens a terminal inside the box (the prompt starts with `(box)`; `exit` leaves it), and `osyr box term <program>` runs one program of the box that needs a terminal, with no time limit (for example a tool whose own installer script put it in `~/.local/bin`: install it from `osyr box shell`, then `osyr box term <name>`). Work in a project folder, not in the home itself: `cd` there first, or `osyr box shell <folder>`; the box only sees what is inside your home. These two are yours alone: the assistant never opens them, it uses `osyr box run <command>`.
 - `osyr box reset` deletes the box and everything installed in it; your own files are not touched.
 
 ## Sending files to your phone
@@ -1336,6 +1337,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr memory chats [words]`, `osyr memory chat <n>` | your earlier conversations with the assistant (those with these words), and one of them as short text |
 | `osyr backup now <disk>`, `osyr backup list`, `osyr backup status`, `osyr backup files <disk> <words>`, `osyr backup restore <disk> [--only <path>]`, `osyr backup verify <disk>`, `osyr backup schedule <disk> --at HH:MM`, `osyr backup forget <disk> <date>`, `osyr backup key show\|enter` | encrypted backups of your folder on a USB or external disk, and bringing files back |
 | `osyr box install <program>`, `osyr box search <words>`, `osyr box list` | install programs (see Installing programs above) |
+| `osyr box shell [folder]`, `osyr box term <program>` | your own terminal in the box (you only) |
 | `osyr app list`, `osyr app run <name>`, `osyr app stop <name>` | open and close applications |
 | `osyr app type <name> <text>`, `osyr app key <name> ctrl+s enter` | type and press keys in an open application (asks first) |
 | `osyr ai rename <old> <new>` | give a provider another name (letters, digits, - and _; its key stays) |

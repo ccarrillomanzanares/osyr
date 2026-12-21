@@ -390,6 +390,48 @@ def main():
     r = osyr("box", "run", "nothere", "--version")
     check("run-missing", r.get("code") == "BOX_NO_SUCH_COMMAND" and "box install nothere" in r.get("hint", ""), r)
 
+    # The person's own terminal in the box (osyr box shell / term): never the assistant's
+    r = osyr("box", "shell")
+    check("shell-refused-no-terminal", r.get("code") == "USER_ONLY" and "Super+Return" in r.get("hint", ""), r)
+    r = osyr("box", "term", "hello", patch="box.at_terminal = lambda: True", env={"OSYR_CHAT_SESSION": "/x/chat.json"})
+    check("term-refused-from-chat", r.get("code") == "USER_ONLY" and "box run" in r.get("hint", ""), r)
+    check("term-refused-did-not-exec", not any(c[:2] == ["exec", "-it"] for c in calls()), calls()[-3:])
+    ATTY = "box.at_terminal = lambda: True\n"
+    proj = os.path.join(HOME, "project")
+    os.makedirs(proj)
+    n = len(calls())
+    r = osyr("box", "shell", proj, patch=ATTY)
+    ex = next((c for c in calls()[n:] if c[:2] == ["exec", "-it"]), [])
+    uid = f"{os.getuid()}:{os.getgid()}"
+    envs = [ex[i + 1] for i, a in enumerate(ex[:-1]) if a == "-e"]
+    check("shell-argv", r.get("ok") and ex[:6] == ["exec", "-it", "--user", uid, "-w", proj]
+          and ex[ex.index("osyr-box") + 1:ex.index("osyr-box") + 3] == ["bash", "-c"]
+          and "--rcfile" in ex[-1] and r["data"]["exit"] == 0, (r, ex))
+    check("shell-env", f"HOME={HOME}" in envs and "LANG=es_ES.UTF-8" in envs and "OSYR_BOX_PS1=(box) \\w $ " in envs
+          and "OSYR_BOX=1" in envs and any(e.startswith("OSYR_BOX_RC=") for e in envs)
+          and f"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:{HOME}/.local/bin" in envs, envs)
+    check("shell-no-file-written", not os.path.exists(os.path.join(HOME, ".bashrc")), os.listdir(HOME))
+    n = len(calls())
+    r = osyr("box", "shell", patch=ATTY)   # the current folder is the home
+    ex = next((c for c in calls()[n:] if c[:2] == ["exec", "-it"]), [])
+    check("shell-default-folder-home", r.get("ok") and ex[ex.index("-w") + 1] == HOME, (r, ex))
+    r = osyr("box", "shell", "/etc", patch=ATTY)
+    check("shell-folder-outside-home", r.get("code") == "BOX_FOLDER_OUTSIDE_HOME", r)
+    r = osyr("box", "shell", os.path.join(HOME, "nothing-here"), patch=ATTY)
+    check("shell-folder-missing", r.get("code") == "BOX_NO_SUCH_FOLDER", r)
+    os.makedirs(os.path.join(HOME, ".ssh"), exist_ok=True)
+    r = osyr("box", "shell", os.path.join(HOME, ".ssh"), patch=ATTY)
+    check("shell-folder-hidden", r.get("code") == "BOX_FOLDER_HIDDEN", r)
+    n = len(calls())
+    r = osyr("box", "term", "exits3", "--flag", "x y", patch=ATTY)
+    ex = next((c for c in calls()[n:] if c[:2] == ["exec", "-it"]), [])
+    check("term-argv", ex[ex.index("osyr-box") + 1:] == ["exits3", "--flag", "x y"] and r.get("code") == "EXIT_3"
+          and r["data"]["exit"] == 3 and ex[ex.index("-w") + 1] == HOME, (r, ex))
+    r = osyr("box", "term", patch=ATTY)
+    check("term-needs-program", r.get("code") == "USAGE", r)
+    r = osyr("box", "term", "hello")
+    check("term-refused-no-terminal", r.get("code") == "USER_ONLY", r)
+
     # 'box run' of a program with a window (7 Dec: a pygame game blocked the chat until the time
     # limit and covered the chat's workspace): back at once, the program left running, its window on
     # a workspace of its own. A command without one still runs to its end, a window of the system
