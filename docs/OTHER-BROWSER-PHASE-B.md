@@ -399,3 +399,15 @@ Reviewed before any phase B code. The design is accepted with these additions, w
 6. **Unsigned extensions (way B of §2.6) are for the VM tests only** unless the owner chooses otherwise: with
    signatures not required, a file dropped in the profile loads unchecked, and the profile's protection is then the
    only one.
+
+## 9. The owner's decisions (21 Dec 2026)
+
+The questions of section 7 are answered:
+
+1. With both browsers open, the assistant uses the one the person looked at last.
+2. The extension goes unsigned for now (the ESR accepts it by policy); signing by Mozilla is decided later.
+3. The person may install any extension from Mozilla's store; uBlock Origin comes installed. Consequence for this design: an extension the person adds can read the pages they see, so nothing here may trust another extension — the native host accepts only our extension's id (`allowed_extensions`), and our extension accepts no message from another one (`onMessageExternal` not handled).
+4. The assistant may read the whole history of this browser, not only the pages it opened. Titles and addresses of the history are page-derived data: they reach a remote provider only through the same send question as page text.
+5. Private windows are not seen by the assistant (the extension is not allowed in private windows).
+6. Super+Left and Super+Right change tab, as in the browser of today.
+7. Developer tools stay off.
