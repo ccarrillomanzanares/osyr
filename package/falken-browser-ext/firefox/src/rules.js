@@ -212,6 +212,14 @@
                 active: t.active === true, discarded: t.discarded === true});
       if (t.active === true && t.windowId === focusedWindow) current = t.id;
     }
+    // (one normal window only, and the last focused window said to be none of the windows listed: its active tab. A
+    // private window in front stays no current tab: the tools never turn to a tab that is not on show)
+    const windows = new Set(out.map(t => t.window));
+    const known = new Set((Array.isArray(tabs) ? tabs : []).filter(isObj).map(t => t.windowId));
+    if (current === null && windows.size === 1 && !known.has(focusedWindow)) {
+      const front = out.find(t => t.active);
+      if (front) current = front.tab;
+    }
     out.sort((a, b) => (a.window - b.window) || (a.index - b.index));
     return {ok: true, tabs: out, current};
   }

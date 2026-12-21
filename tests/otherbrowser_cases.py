@@ -914,13 +914,26 @@ def launcher_cases(tmp, moz_key):
                         "LD_PRELOAD": "/x.so", "LD_LIBRARY_PATH": "/x", "GTK_MODULES": "x", "GTK_PATH": "/x",
                         "MOZ_HEADLESS": "1", "OSYR_CHAT_SESSION": "x", "PYTHONPATH": "/x", "GDK_BACKEND": "x11",
                         "LC_BAD-NAME": "x"})
-    check("env-cleaned", set(env) == {"HOME", "WAYLAND_DISPLAY", "LC_ALL"} | set(ob.SET_ENV), str(sorted(env)))
+    check("env-cleaned", set(env) == {"HOME", "WAYLAND_DISPLAY", "LC_ALL", "XDG_CACHE_HOME"} | set(ob.SET_ENV), str(sorted(env)))
+    # its cache never in ~/.cache (the VM, 21 Dec 2026: ~/.cache/mozilla made by the launcher's Firefox), even when the
+    # session names another cache folder
+    check("env-cache-hidden", env["XDG_CACHE_HOME"] == "/h/.local/share/falken/other-browser/cache", env.get("XDG_CACHE_HOME"))
+    env2 = ob.clean_env({"HOME": "/h", "XDG_CACHE_HOME": "/h/.cache"})
+    check("env-cache-hidden-over-session", env2["XDG_CACHE_HOME"] == "/h/.local/share/falken/other-browser/cache")
     check("env-wayland", env["MOZ_ENABLE_WAYLAND"] == "1" and env["GDK_BACKEND"] == "wayland"
           and env["MOZ_CRASHREPORTER_DISABLE"] == "1")
 
     # the profile folder: made private, never through a link
     home = tempfile.mkdtemp(dir=tmp)
     p = ob.profile_dir(home)
+    c = ob.cache_dir(home)
+    check("cache-dir-made-private", c == os.path.join(home, ".local/share/falken/other-browser/cache")
+          and stat.S_IMODE(os.stat(c).st_mode) == 0o700)
+    h2 = tempfile.mkdtemp(dir=tmp); ob.profile_dir(h2); os.symlink(tmp, os.path.join(h2, ".local/share/falken/other-browser/cache"))
+    try:
+        ob.cache_dir(h2); check("cache-dir-link-refused", False)
+    except ob.Refused as e:
+        check("cache-dir-link-refused", e.code == "OTHER_BROWSER_BAD_FOLDER")
     check("profile-made", p == os.path.join(home, ".local/share/falken/other-browser/profile")
           and stat.S_IMODE(os.stat(p).st_mode) == 0o700
           and stat.S_IMODE(os.stat(os.path.dirname(p)).st_mode) == 0o700)

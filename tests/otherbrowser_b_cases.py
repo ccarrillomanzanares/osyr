@@ -590,6 +590,14 @@ def file_cases():
           not re.search(r"addEventListener\s*\(\s*['\"]message|onmessage|postMessage\s*\(\s*[^)]*\*", src))
     check("content script: talks to the background only by its port", "connectNative" not in src
           and "runtime.connect(" in src)
+    # a page kept for "back" lets go of its port (the VM, ESR 153: a frozen page kept it, and the tab had a silent
+    # document: NO_HELLO for every tool), only on the browser's own events
+    check("content script: a page kept for back lets go of its port, linked again when shown, trusted events only",
+          re.search(r"addEventListener\('pagehide', e => \{\s*if \(!e\.isTrusted \|\| !e\.persisted\) return;\s*kept = true;", src)
+          and re.search(r"addEventListener\('pageshow', e => \{\s*if \(!e\.isTrusted \|\| !e\.persisted\) return;\s*kept = false;", src)
+          and "port.disconnect()" in src and "if (kept || current) return;" in src)
+    check("content script: no other event of the page listened to",
+          sorted(re.findall(r"addEventListener\('([a-z]+)'", src)) == ["pagehide", "pageshow"])
     with open(os.path.join(FX_SRC, "background.js")) as fh:
         src = re.sub(r"//[^\n]*", "", fh.read())
     check("background: every host message goes through rules.checkHostMessage", "R.checkHostMessage(msg)" in src)
@@ -1312,6 +1320,54 @@ def run_js(jsc, files, tmp, timeout=300):
     return p.stdout
 
 
+CONTENT_PRE = r'''
+var timers = [], ports = [], listeners = {};
+globalThis.setTimeout = function (f) { timers.push(f); };
+globalThis.window = {addEventListener: function (n, f) { listeners[n] = f; }};
+window.top = window;
+globalThis.__falken = {handleLine: function (l) { return JSON.stringify({ok: true, said: JSON.parse(l)}); }};
+globalThis.browser = {runtime: {connect: function () {
+  var p = {gone: false, onMessage: {addListener: function (f) { p.msg = f; }},
+           onDisconnect: {addListener: function (f) { p.disc = f; }},
+           disconnect: function () { p.gone = true; }, postMessage: function () {}};
+  ports.push(p); return p; }}};
+'''
+
+CONTENT_TEST = r'''
+function fire(n, trusted, persisted) { listeners[n]({isTrusted: trusted, persisted: persisted}); }
+function run() { var t = timers; timers = []; t.forEach(function (f) { f(); }); }
+var out = {};
+out.first = ports.length;
+fire('pagehide', false, true); out.untrusted_kept = !ports[0].gone;
+fire('pagehide', true, false); out.unload_kept = !ports[0].gone;
+fire('pagehide', true, true); out.kept_let_go = ports[0].gone; out.after_hide = ports.length;
+run(); out.no_link_while_kept = ports.length === 1;
+fire('pageshow', false, true); out.untrusted_show = ports.length === 1;
+fire('pageshow', true, true); out.linked_again = ports.length === 2 && !ports[1].gone;
+fire('pageshow', true, true); out.one_port_only = ports.length === 2;
+ports[1].disc(); run(); out.reconnects = ports.length === 3;
+fire('pagehide', true, true); ports[2].disc && ports[2].disc(); run(); out.lost_while_kept_waits = ports.length === 3;
+print(JSON.stringify(out));
+'''
+
+
+def content_js_cases(jsc, tmp):
+    """content.js itself, in the jsc shell with a stand-in browser: a page kept for "back" (pagehide, persisted,
+    trusted) lets go of its port and links again when shown (the VM, ESR 153: a frozen page kept its port)."""
+    pre = os.path.join(tmp, "content-pre.js")
+    test = os.path.join(tmp, "content-test.js")
+    with open(pre, "w") as fh:
+        fh.write(CONTENT_PRE)
+    with open(test, "w") as fh:
+        fh.write(CONTENT_TEST)
+    out = json.loads(run_js(jsc, [pre, os.path.join(FX_SRC, "content.js"), test], tmp).strip().splitlines()[-1])
+    want = {"first": 1, "untrusted_kept": True, "unload_kept": True, "kept_let_go": True, "after_hide": 1,
+            "no_link_while_kept": True, "untrusted_show": True, "linked_again": True, "one_port_only": True,
+            "reconnects": True, "lost_while_kept_waits": True}
+    for k, v in want.items():
+        check(f"content.js: {k.replace('_', ' ')}", out.get(k) == v, out)
+
+
 RULES_TEST = r'''
 const R = globalThis.FalkenRules;
 const cases = JSON.parse(readFile(CASES));
@@ -1384,6 +1440,11 @@ out.surrogates = [cutTitle.length, cutTitle.charCodeAt(198), lone.title, lone.ur
                   R.cut('ab' + emoji, 4), R.wellFormed('x' + emoji + '\uDE00'), R.cut('abc', 5)];
 out.counted = [R.rateCounted({kind: 'tabs', op: 'list'}), R.rateCounted({kind: 'page', req: {op: 'hello'}}),
                R.rateCounted({kind: 'tabs', op: 'switch'}), R.rateCounted({kind: 'page', req: {op: 'read'}})];
+// (the VM, ESR 153: a last focused window id that is none of the tabs' windows)
+const N = (id, w, a, inc) => ({id, windowId: w, index: id, title: 't', url: 'https://a.b/', active: a, incognito: !!inc});
+out.oneWindow = [R.tabList([N(1, 7, false), N(2, 7, true)], 99).current, R.tabList([N(1, 7, false), N(2, 7, true)], null).current,
+                 R.tabList([N(1, 7, true), N(2, 8, true)], 99).current, R.tabList([N(1, 7, true), N(5, 9, true, true)], 9).current,
+                 R.tabList([N(1, 7, true), N(2, 7, false)], 7).current];
 out.frozen = Object.isFrozen(R);
 print(JSON.stringify(out));
 '''
@@ -1455,6 +1516,8 @@ def js_rule_cases(jsc, tmp):
     t = out["tabs"]
     check("rules.js tabList: no private window's tab, sorted, titles cut, the current one",
           [x["tab"] for x in t["tabs"]] == [1, 3] and len(t["tabs"][1]["title"]) == 200 and t["current"] == 3, t)
+    check("rules.js tabList: one normal window and a focused id that is none of them: its active tab; two windows, or "
+          "a private window in front: none", out.get("oneWindow") == [2, 2, None, None, 1], out.get("oneWindow"))
     check("rules.js rateGate: 50 a second", out["rate"] == [50, True], out["rate"])
     check("rules.js tabList: a title cut at 200 never splits an emoji; lone surrogates become U+FFFD (title, url)",
           out.get("surrogates") == [199, ord("a"), "\ufffdx\ufffd", "https://a.b/\ufffd", "ab", "ab\U0001F600",
@@ -1668,6 +1731,7 @@ def main():
         if jsc:
             js_rule_cases(jsc, tmp)
             policy_cases(jsc, tmp)
+            content_js_cases(jsc, tmp)
         else:
             SKIPPED.append("rules.js and policy.js (no JavaScript engine: build the image, or set OSYR_JSC)")
     finally:

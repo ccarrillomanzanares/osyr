@@ -170,7 +170,14 @@ async function tabRequest(m) {
       // (rules.js checked the address again: http(s) only, section 8 rule 1)
       if (!R.webAddress(m.url)) return {ok: false, code: 'BAD_ADDRESS'};
       const t = await browser.tabs.create({url: m.url, active: m.active !== false});
-      return {ok: true, tab: t.id};
+      if (m.active === false) return {ok: true, tab: t.id};
+      // (in the VM, ESR 153, 21 Dec 2026, a tab created "active" was listed behind the one on show: asked again, and
+      // the answer says what Firefox says of it a moment later, so that the application never reads another tab)
+      try { await browser.tabs.update(t.id, {active: true}); } catch (e) { /* (said below) */ }
+      await new Promise(done => setTimeout(done, 300));
+      let now = null;
+      try { now = await browser.tabs.get(t.id); } catch (e) { /* (gone: not active) */ }
+      return {ok: true, tab: t.id, active: !!(now && now.active === true)};
     }
     case 'go':
       if (!R.webAddress(m.url)) return {ok: false, code: 'BAD_ADDRESS'};

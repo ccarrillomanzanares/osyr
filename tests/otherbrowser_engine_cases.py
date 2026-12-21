@@ -493,6 +493,12 @@ def link_op_cases(env):
     out = env.world.control({"op": "firefox", "tabs": "create", "url": "https://a.example/"})
     check("a create answer with no tab id of the right type is BAD_ANSWER", out == {"ok": False, "error": "BAD_ANSWER"},
           out)
+    for said, want in ((False, {"ok": True, "answer": {"ok": True, "tab": "f12", "active": False}}),
+                       (True, {"ok": True, "answer": {"ok": True, "tab": "f12", "active": True}}),
+                       ("yes", {"ok": True, "answer": {"ok": True, "tab": "f12"}})):
+        fox.tab_op = lambda msg, said=said: {"ok": True, "tab": 12, "active": said} if msg["tabs"] == "create" else saved(msg)
+        out = env.world.control({"op": "firefox", "tabs": "create", "url": "https://a.example/"})
+        check(f"a create answer's 'active' ({said!r}) passed on only as a boolean", out == want, out)
     fox.tab_op = lambda msg: {"ok": True, "tabs": "all"} if msg["tabs"] == "list" else saved(msg)
     out = env.world.control({"op": "firefox", "tabs": "list"})
     check("a list of another shape is BAD_ANSWER", out == {"ok": False, "error": "BAD_ANSWER"}, out)
@@ -753,6 +759,26 @@ def tools_cases(env):
     created = [m for m in fox.tabs_answers if m["tabs"] == "create"]
     check("tools: a new tab is created active, with the address the open decided",
           [(m["url"], m.get("active")) for m in created] == [("https://shop.example/cart", True)], created)
+    # Firefox says the new tab is still behind (the VM, ESR 153): this call reads the new tab by its id and says the
+    # next actions go to the tab on show; said in front, or not said (an older extension): as before
+    saved_op = fox.tab_op
+    for said, want_hint in ((False, True), (True, False), (None, False)):
+        def behind(msg, said=said):
+            if msg["tabs"] == "create":
+                tid = fox.add_tab(msg["url"], active=said is not False)
+                return {"ok": True, "tab": tid} if said is None else {"ok": True, "tab": tid, "active": said}
+            return saved_op(msg)
+        fox.tab_op = behind
+        try:
+            r = res(B.open_("https://shop.example/news", new_tab=True))
+        finally:
+            fox.tab_op = saved_op
+        hint = (r.get("hint") or "")
+        check(f"tools: a new tab Firefox says is {'behind' if said is False else 'in front' if said else 'nothing of'}: "
+              + ("read by its id, and the answer says the next actions go to the tab on show" if want_hint
+                 else "as before"),
+              r.get("ok") and r["data"].get("url") == "https://shop.example/news"
+              and (B.FX_BEHIND in hint) == want_hint, r)
     # the vault is never asked on Firefox: refused here with its own code
     vault = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     vault.bind(os.environ["FALKEN_VAULT_SOCKET"])
@@ -1422,7 +1448,35 @@ def vault_cases(env):
           refusal() == refused)
     env.setting(False)
     env.look_at("firefox")
-    check("vault: the setting off: the fill goes on as before", refusal() is None, refusal())
+    check("vault: the setting off, no Firefox window in front (sway): the fill goes on as before", refusal() is None,
+          refusal())
+    # the window sway has in front now: a Firefox window refuses with the setting off too (no host to ask), and before
+    # the link is asked at all (cog not running: NO_BROWSER no longer wins); any other window changes nothing
+    saved_focus = daemon.focused_app_id
+    try:
+        for app_id in ("osyr-other-browser", "firefox", "org.mozilla.firefox"):
+            daemon.focused_app_id = lambda a=app_id: a
+            check(f"vault: the setting off, a Firefox window in front ({app_id}): refused", refusal() == refused, refusal())
+        daemon.focused_app_id = lambda: "foot"
+        check("vault: the setting off, a terminal in front: the fill goes on", refusal() is None, refusal())
+        daemon.focused_app_id = lambda: "osyr-other-browser"
+        saved_request = b.request
+
+        def no_link(req, timeout=5):
+            raise daemon.Refused("NO_BROWSER", "The browser is not open.")
+        b.request = no_link
+        try:
+            check("vault: no cog at all (no link), Firefox in front: the other browser's reason, not NO_BROWSER",
+                  refusal() == refused, refusal())
+            daemon.focused_app_id = lambda: None
+            check("vault: no cog at all, nothing known in front: NO_BROWSER as before",
+                  refusal() == ("NO_BROWSER", "The browser is not open."), refusal())
+        finally:
+            b.request = saved_request
+    finally:
+        daemon.focused_app_id = saved_focus
+    os.environ.pop("SWAYSOCK", None)
+    check("vault: without sway, nothing is in front", daemon.focused_app_id() is None)
     env.setting(True)
     link.stop_watch()
     wait_for(lambda: not link.watching_now(), 3)
@@ -1457,18 +1511,57 @@ def vault_cases(env):
     shown = []
     from osyr import notify
     saved_send, saved_call = notify.send, cli.call
-    notify.send = lambda *a, **kw: shown.append(a)
+    notify.send = lambda *a, **kw: shown.append(a + (kw.get("replace"),)) or True
     cli.call = lambda req, timeout=None: {"ok": False, "code": "OTHER_BROWSER", "hint": daemon.OTHER_BROWSER_HINT}
     try:
         import argparse
+        rt = tempfile.mkdtemp()
+        saved_rt = os.environ.get("XDG_RUNTIME_DIR")
+        os.environ["XDG_RUNTIME_DIR"] = rt
+        fx_text = ("The vault does not fill in the other browser yet: type it there. To copy a password: osyr "
+                   "passwords copy NAME in a terminal.")
         r = cli.fill(argparse.Namespace(window=True, tab=None))
         check("vault: Super+P (fill --window) with Firefox in front: refused, and a notice says why",
-              getattr(r, "code", None) == "OTHER_BROWSER" and shown
-              and shown[0][1] == "The vault does not fill in the other browser yet: type it there.", (r, shown))
+              getattr(r, "code", None) == "OTHER_BROWSER" and shown and shown[0][1] == fx_text, (r, shown))
+        check("vault: the notice takes the place of the one before (one tag)", shown and shown[0][-1] == "passwords-fill", shown)
+        shown.clear()
+        r = cli.fill(argparse.Namespace(window=True, tab=None))
+        check("vault: the key held (the same refusal within 3 s): no second notice", not shown, shown)
         shown.clear()
         r = cli.fill(argparse.Namespace(window=False, tab=None))
         check("vault: osyr passwords fill (the assistant's): refused, no notice (the answer says it)",
               getattr(r, "code", None) == "OTHER_BROWSER" and not shown, (r, shown))
+        # every other refusal of the key's fill: a notice in plain words; the person's own no: none
+        for code, data, want in (
+                ("PAGE_NOT_READY", None, "Nothing was filled: the page is not ready yet. Wait until it has loaded "
+                                         "and press the key again."),
+                ("NO_BROWSER", None, "Nothing was filled: the vault fills in OSYR's browser, and it is not open."),
+                ("PAGE_NOT_ANSWERING", None, "Nothing was filled: the page does not answer. It may still be loading: "
+                                             "try again in a moment."),
+                ("NO_LOGIN_FORM", None, "Nothing was filled: this page has no sign-in form the vault can fill."),
+                ("NO_ENTRY_FOR_SITE", {"site": "shop.example"}, "Nothing was filled: the vault has no password for "
+                                                                "shop.example. To add one: osyr passwords add in a terminal."),
+                ("BUSY", None, "Nothing was filled: the vault is already asking you something. Answer its window first."),
+                ("NOT_FILLED", None, "Nothing was filled: the page changed before the fill."),
+                ("SOMETHING_NEW", None, "Nothing was filled: a reason."),
+                ("CANCELLED", None, None), ("DECLINED", None, None)):
+            shown.clear()
+            cli.call = lambda req, timeout=None, c=code, d=data: {"ok": False, "code": c, "hint": "a reason.", "data": d}
+            r = cli.fill(argparse.Namespace(window=True, tab=None))
+            got = shown[0][1] if shown else None
+            check(f"vault: Super+P refused {code}: " + ("a notice in plain words" if want else "no notice (their own no)"),
+                  got == want and getattr(r, "code", None) == code, (got, r))
+        # the vault's own window after its master password (unlock --fill) takes the same way
+        shown.clear()
+        cli.call = lambda req, timeout=None: {"ok": False, "code": "PAGE_NOT_READY", "hint": "x"}
+        os.unlink(os.path.join(rt, f"osyr-passwords-notice-{os.getuid()}"))
+        r = cli.fill(argparse.Namespace(window=False, fill=True, tab=None))
+        check("vault: unlock --fill refused: the same notice", shown and shown[0][1].startswith("Nothing was filled: the "
+                                                                                              "page is not ready"), shown)
+        if saved_rt is None:
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+        else:
+            os.environ["XDG_RUNTIME_DIR"] = saved_rt
     finally:
         notify.send, cli.call = saved_send, saved_call
     # with Firefox gone (no host), and cog looked at: the fill goes on; Firefox in front between two hosts: refused
