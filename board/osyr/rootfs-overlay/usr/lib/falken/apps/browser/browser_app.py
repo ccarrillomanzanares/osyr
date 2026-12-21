@@ -684,6 +684,8 @@ def fx_create(url):
     return a["tab"], front if isinstance(front, bool) else None
 
 
+FX_READ_NOT_NEW = ("This is the tab on show in Firefox, not the new tab the last open made (it stays behind): "
+                   "browser.tabs switches to it.")
 FX_BEHIND = ("The new tab opened in Firefox but stays behind the tab on show: the next browser actions work on the "
              "tab on show. To work on the new one: browser.tabs to switch to it.")
 
@@ -1757,8 +1759,16 @@ def open_(target=None, new_tab=False):
                 navigate(tab, "go", url)
             out = page_result(read_page(tab))
             if front is False:
-                # (this call read the new tab by its id; the next ones go by the tab on show: said, never hidden)
+                # (this call read the new tab by its id; the next ones go by the tab on show: said, never hidden; and
+                # said once more by the next read, while that tab is still behind)
                 out = ok(out.data, say=out.say, hint=" ".join(h for h in (FX_BEHIND, out.hint) if h))
+            with tabs_lock():
+                st = load_tabs()
+                if front is False:
+                    st["fx_behind"] = tab
+                else:
+                    st.pop("fx_behind", None)
+                save_tabs(st)
             return out
     else:
         fx, st = None, live_tabs()
@@ -1818,7 +1828,17 @@ def follow(n, new_tab=False, url=None):
     params={"more": {"type": "boolean", "title": "more", "description": "a longer part of the text"}})
 @guarded
 def read(more=False):
-    return page_result(read_page(more=more), extra_say="")
+    out = page_result(read_page(more=more), extra_say="")
+    behind = load_tabs().get("fx_behind") if firefox_on() else None
+    if behind:
+        with tabs_lock():
+            st = load_tabs()
+            st.pop("fx_behind", None)
+            save_tabs(st)
+        read_tab = (load_tabs().get("read") or {}).get("tab")
+        if read_tab != behind:
+            out = ok(out.data, say=out.say, hint=" ".join(h for h in (FX_READ_NOT_NEW, out.hint) if h))
+    return out
 
 
 @app.capability(

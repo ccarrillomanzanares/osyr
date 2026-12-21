@@ -218,9 +218,21 @@ Also seen in runs 6 and 7:
   opened in Firefox but stays behind the tab on show: the next browser actions work on the tab on show. To work on the
   new one: browser.tabs to switch to it."). Also, with one normal window and a last-focused id that matches none of
   the listed windows, that window's active tab counts as current. A private window in front still gives none.
-  Not yet verified in the VM.
+  Run 8 (image bc64ec01) used these changes. The tab still stayed behind: both tabs were in window 1, Firefox's own
+  list had the new tab with `active: false` after `tabs.update(active)` and 300 ms, and sway had Firefox's window in
+  front. The open's answer said so (the hint above). Why Firefox does not select the tab is not known: no preference
+  of ours asks for background tabs. Until it is found, the assistant is told the truth and works on the tab on show.
+  The next read says it once more ("This is the tab on show in Firefox, not the new tab the last open made (it stays
+  behind): browser.tabs switches to it."). Numbers stay bound to the document last read, in both browsers, through
+  the one path every numbered request takes (`call()`: the last read's tab and page). After an open that read the new
+  tab by its id, a number aimed at the tab on show is therefore refused (`NO_SUCH_ITEM`, "read again"), and nothing
+  reaches that tab. This held before this change as well; it is now a regression test. Known limit: a new tab the
+  assistant opens in Firefox may stay behind the tab on show; the assistant says so and switches with the tabs tool.
 - **`osyr app list` was slow.** It took 89 s with Firefox closed and did not finish within 180 s with it open, because
-  it ran one `pgrep` per application. It now reads `/proc` once.
+  it ran one `pgrep` per application. It now reads `/proc` once. Run 8: 69 s with Firefox closed and 121 s with it
+  open (it passes the 180 s check). The list's own parts, timed one by one with Firefox open, took about 3.4 s
+  together (applications 0.0, processes 0.2, the box 1.6, the other browser's state 1.6), so the rest is the
+  `osyr` command's own start-up on this machine without KVM.
 - **The signature preference is needed.** In a new, empty profile without it, the policy does not install our
   extension; uBlock Origin alone is there. With `user_pref("xpinstall.signatures.required", false)` in the profile's
   `user.js` only (the policy without the preference), it is installed and active. Run 6 had reported "active without

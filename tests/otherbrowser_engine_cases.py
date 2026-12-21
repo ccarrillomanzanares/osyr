@@ -762,6 +762,36 @@ def tools_cases(env):
     # Firefox says the new tab is still behind (the VM, ESR 153): this call reads the new tab by its id and says the
     # next actions go to the tab on show; said in front, or not said (an older extension): as before
     saved_op = fox.tab_op
+    # Binding (design 8, L1): numbers belong to the document last read. Read the tab on show, open a new tab that
+    # Firefox keeps behind (the open reads the new tab by its id), then every numbered tool is refused, and nothing
+    # reaches the tab on show; the next read says it is the tab on show, once
+    def behind_op(msg):
+        if msg["tabs"] == "create":
+            return {"ok": True, "tab": fox.add_tab(msg["url"], active=False), "active": False}
+        return saved_op(msg)
+    old_read = res(B.read())
+    old_url = old_read.get("data", {}).get("url")
+    fox.tab_op = behind_op
+    try:
+        opened = res(B.open_("https://shop.example/login", new_tab=True))
+    finally:
+        fox.tab_op = saved_op
+    sent = lambda: len(fox.seen(lambda m: "to" in m and m["req"].get("op") in ("item", "fill", "press")))
+    before = sent()
+    numbered = {"fill 1": lambda: B.fill(1, "ana@example.org"), "press 1": lambda: B.press(1),
+                "follow 1": lambda: B.follow(1), "preview fill 1": lambda: g(B.preview_fill)(1, "x"),
+                "preview press 1": lambda: g(B.preview_press)(1)}
+    g = B.guarded
+    for name, f in numbered.items():
+        r = res(f())
+        check(f"binding: after a new tab read by id stays behind, '{name}' is refused (read again), nothing done",
+              not r.get("ok") and r.get("code") in (("NO_SUCH_ITEM", "PREVIEW_FIRST") if name == "press 1"
+                                                   else ("NO_SUCH_ITEM",)), r)
+    check("binding: nothing numbered reached the tab on show", sent() == before, sent() - before)
+    r1, r2 = res(B.read()), res(B.read())
+    check("binding: the next read is of the tab on show and says so once",
+          r1.get("ok") and r1["data"].get("url") == old_url and B.FX_READ_NOT_NEW in (r1.get("hint") or "")
+          and B.FX_READ_NOT_NEW not in (r2.get("hint") or ""), (r1.get("hint"), r2.get("hint"), opened.get("hint")))
     for said, want_hint in ((False, True), (True, False), (None, False)):
         def behind(msg, said=said):
             if msg["tabs"] == "create":
