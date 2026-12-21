@@ -662,3 +662,23 @@ then fixes; then the release's docs and the code guide as usual.
 - Consent from a push-to-talk turn while typing in a page: the prompt takes the focus; no typed letter answers it.
 - The notices' length and timing with the person's real voice answers; how calm it feels in a day of use.
 - Conversation mode behind the lock screen: `front` refuses; the prompt cannot open (Super+A is not `--locked`).
+
+## 15. Coordinator's decisions (22 Dec 2026)
+
+Open questions of section 13, decided:
+
+1. `front` is always offered, at most once per turn, and every call prints its visible line. Yes.
+2. The screen guard's `browser` code does not refuse `front`: the readers' own fill rules apply. The other five codes refuse. `look` unchanged.
+3. Titles of programs with no reader: local provider only, marked as outside content; never for box windows; a remote provider gets OSYR's own name for the program only.
+4. Consent while away: in the floating prompt, with the vault's key rule (random letter, pressed alone, after focus and 2 s without keys). Never `y` + Enter there.
+5. Away voice turns: two calm notices; their content is hidden during a screen share, a recording, and behind the lock.
+6. Super+A. 7. Sticky. 8. No chat running: a notice only. 9. Quiet only in away turns. 10. Prompt turns are not spoken unless `/speak on`.
+11. The voice inbox is a security item of this work, not a later one: it moves into the hidden runtime folder, and WP4 must prove with tests which ways a line run by the assistant could deliver words as the person's (writing the inbox, signalling the chat) and that each is refused or asked; anything that cannot be closed is reported, not left.
+12. Shell `swaymsg` stays as today. 13. Firefox focus: measured on the laptop later.
+
+Added requirements:
+
+- Firefox as the window in front: besides the title check, the link's own "last looked" window must be the frozen window (same pid); otherwise `FRONT_MISMATCH`.
+- The frozen window is identified by sway's container id AND pid AND app id; if any differs at read time it is `FRONT_GONE`.
+- The floating prompt never shows or accepts anything while the screen is locked, and closes when the lock comes up.
+- A line typed in the prompt is the person's own words (typed), but text mirrored INTO the prompt is cleaned twice as designed; the prompt never renders markup, links or control sequences from an answer.
