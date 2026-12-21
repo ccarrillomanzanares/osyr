@@ -1110,6 +1110,13 @@ def policy_cases():
         "uBlock0@raymondhill.net": {"installation_mode": "normal_installed", "install_url":
                                     "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"}})
     check("policy-unsigned-locked", prefs.get("xpinstall.signatures.required") == {"Value": False, "Status": "locked"})
+    # Firefox's "Welcome to Firefox" window (the Terms of Use notice, window-modal, on every new profile until someone
+    # presses Continue) makes Firefox refuse every change of tab, an extension's included: tabs.create(active) opened
+    # the tab behind and tabs.update(active) did nothing (VM runs 6-8; reproduced on ESR 153.9.0 under sway, 21 Dec
+    # 2026). The notice's bypass, the one preference of it the Preferences policy may set; not SkipTermsOfUse, which
+    # says the Terms are accepted on the person's behalf
+    check("policy-welcome-window-off", prefs.get("datareporting.policy.dataSubmissionPolicyBypassNotification") ==
+          {"Value": True, "Status": "locked"} and "SkipTermsOfUse" not in p)
     check("policy-developer-tools-off", p.get("DisableDeveloperTools") is True)
     check("policy-history-on", "SanitizeOnShutdown" not in p and "DisableFormHistory" not in p
           and "DisablePrivateBrowsing" not in p)

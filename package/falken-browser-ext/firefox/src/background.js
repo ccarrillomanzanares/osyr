@@ -171,8 +171,11 @@ async function tabRequest(m) {
       if (!R.webAddress(m.url)) return {ok: false, code: 'BAD_ADDRESS'};
       const t = await browser.tabs.create({url: m.url, active: m.active !== false});
       if (m.active === false) return {ok: true, tab: t.id};
-      // (in the VM, ESR 153, 21 Dec 2026, a tab created "active" was listed behind the one on show: asked again, and
-      // the answer says what Firefox says of it a moment later, so that the application never reads another tab)
+      if (t.active === true) return {ok: true, tab: t.id, active: true};
+      // (Firefox refuses every change of tab while a window-modal dialog is open over the window: in the VM, ESR 153,
+      // 21 Dec 2026, its "Welcome to Firefox" notice on a new profile, now kept away by the policies; a tab created
+      // "active" then stays behind the one on show. Asked once more, and the answer says what Firefox says of it a
+      // moment later, so that the application never reads another tab)
       try { await browser.tabs.update(t.id, {active: true}); } catch (e) { /* (said below) */ }
       await new Promise(done => setTimeout(done, 300));
       let now = null;

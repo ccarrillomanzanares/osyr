@@ -33,7 +33,8 @@
       "devtools.debugger.remote-enabled": {"Value": false, "Status": "locked"},
       "devtools.chrome.enabled": {"Value": false, "Status": "locked"},
       "extensions.enabledScopes": {"Value": 5, "Status": "locked"},
-      "xpinstall.signatures.required": {"Value": false, "Status": "locked"}
+      "xpinstall.signatures.required": {"Value": false, "Status": "locked"},
+      "datareporting.policy.dataSubmissionPolicyBypassNotification": {"Value": true, "Status": "locked"}
     }
   }
 }
