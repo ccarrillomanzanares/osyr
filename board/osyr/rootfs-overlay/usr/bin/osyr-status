@@ -21,7 +21,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-status")
-from osyr import ai as aiconf, audio, camera, llamaclient, net, notify, security, talk, theme, thermal, ui, voice  # noqa: E402
+from osyr import ai as aiconf, ask, audio, camera, llamaclient, net, notify, security, talk, theme, thermal, ui, voice  # noqa: E402
 from osyr.call import store as calls  # noqa: E402
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
@@ -251,6 +251,15 @@ def mic():
     return "● REC" if voice.recording() else ""
 
 
+def asking():
+    """● ASK while the floating prompt the chat started is up (Super+A; osyr/ask.py): only for the real one, its
+    holder file naming a live window under the live chat. A window that only calls itself osyr-ask gets no mark."""
+    try:
+        return "● ASK" if ask.live_window() else ""
+    except Exception:  # noqa: BLE001 (the bar never fails for this)
+        return ""
+
+
 CAMERA = {"watch": None, "text": ""}
 
 
@@ -380,7 +389,7 @@ def clock():
 def line():
     """The classic bar (osyr ui theme classic): one line of text, as it was until December 2026."""
     CAMERA["text"] = cam()
-    parts = [CAMERA["text"], call(), mic(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(),
+    parts = [CAMERA["text"], call(), mic(), asking(), ai(), context(), network(), sound(), battery(), cpu_heat(), mem_free(),
              clock()]
     return " | ".join(p for p in parts if p)
 
@@ -432,7 +441,7 @@ def blocks(look, words, s):
         green = amber = None
     dim = None if contrast else p["dim"]
     out = []
-    for key in ("cam", "call", "mic"):          # what watches or listens: never quiet
+    for key in ("cam", "call", "mic", "ask"):   # what watches or listens, and the real prompt: never quiet
         if s.get(key):
             out.append(block(key, s[key] if key == "call" else privacy_text(s[key], words), red, bold=True))
     kind, label, up = s["ai"]
@@ -464,7 +473,7 @@ def blocks(look, words, s):
 
 def states():
     CAMERA["text"] = cam()
-    return {"cam": CAMERA["text"], "call": call(), "mic": mic(), "ai": ai_state(), "second": not aiconf.local_only(), "ctx": context_percent(),
+    return {"cam": CAMERA["text"], "call": call(), "mic": mic(), "ask": asking(), "ai": ai_state(), "second": not aiconf.local_only(), "ctx": context_percent(),
             "net": network_state(), "vol": volume(), "bat": battery_state(), "heat": heat_state(), "ram": mem_gb(),
             "clock": clock()}
 

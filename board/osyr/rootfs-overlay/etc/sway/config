@@ -61,7 +61,8 @@ bindsym $mod+Shift+b exec /usr/lib/osyr/osyr-other-browser
 # on the clipboard. The service that keeps them starts with the session.
 bindsym $mod+v exec osyr-clipboard-pick
 exec osyr clipboard watch
-for_window [app_id="(?i)cog"] move container to workspace number 2, workspace number 2
+# A window of cog goes to workspace 2; the person stays where they are (docs/VOICE-ANYWHERE.md F10)
+for_window [app_id="(?i)cog"] move container to workspace number 2
 # The Falken browser (apps/browser): one cog window per tab, app id falken-browser.t<N>. No rule here: any program
 # can give its window that id, so the application itself moves its engine's window (known by its pid) to workspace 2
 # and puts the tab before in the scratchpad; a window of another program with that id stays where it opened
@@ -146,6 +147,12 @@ bindsym $mod+Mod1+space exec osyr-voice talk
 # Dictate into any application: hold Super+Ctrl+Space, speak and release
 bindsym --no-repeat $mod+Ctrl+space exec osyr-voice start
 bindsym --release $mod+Ctrl+space exec osyr-voice dictate
+
+# Ask OSYR in writing over any window (for when you cannot speak or hear): Super+A opens it, Escape closes it.
+# The rule only places it: which window is the real prompt is known by its pid (osyr/ask.py), and the bar shows
+# ● ASK only for that one. Not --locked: it never opens on the locked screen.
+bindsym $mod+a exec osyr-voice ask
+for_window [app_id="^osyr-ask$"] floating enable, sticky enable, move position center, focus
 
 # Calls (osyr call): Super+Alt+A answers the call that rings, Super+Alt+H hangs up or refuses it.
 # --locked: a call is answered or ended with the screen locked too (only these two, nothing else)
