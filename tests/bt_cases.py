@@ -7,6 +7,8 @@ calls, so nothing here needs an adapter. What a real BlueZ does with a trusted d
 offers sound and a keyboard was not tried (see the report of this change).
 """
 import argparse
+import copy
+import json
 import os
 import sys
 
@@ -38,7 +40,7 @@ def dev(n, name, icon, uuids, paired=False):
 
 def world(*devices):
     objs = {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": True, "Alias": "box"}}}
-    objs.update(dict(devices))
+    objs.update(copy.deepcopy(dict(devices)))
     return objs
 
 
@@ -46,6 +48,11 @@ def fake_busctl(*args, timeout=15):
     calls.append(args)
     if args[:4] == ("call", "org.bluez", "/", "org.freedesktop.DBus.ObjectManager"):
         return [state["objs"]]
+    dev1 = state["objs"].get(args[2], {}).get("org.bluez.Device1") if len(args) > 2 else None
+    if dev1 is not None and args[0] == "call" and args[4] == "Pair":
+        dev1["Paired"] = True
+    if dev1 is not None and args[0] == "call" and args[4] in ("Connect", "ConnectProfile") and not state.get("dead"):
+        dev1["Connected"] = True
     return {}
 
 
@@ -104,8 +111,15 @@ def fake_busctl_late(*args, timeout=15):
         if live() and late["dev"] is not None:
             late["polls"] += 1
             if late["polls"] >= late["need"]:
-                return [world(late["dev"])]
+                w = world(late["dev"])
+                w[late["dev"][0]]["org.bluez.Device1"].update(Paired=late.get("paired", False),
+                                                              Connected=late.get("connected", False))
+                return [w]
         return [world()]
+    if args[0] == "call" and "Pair" in args:
+        late["paired"] = True
+    if args[0] == "call" and ("Connect" in args or "ConnectProfile" in args):
+        late["connected"] = True
     if args[0] in ("call", "set-property") and args[-1] != "" and (
             "Pair" in args or "Connect" in args or "Trusted" in args):
         late["log"].append((args[-1] if args[0] == "set-property" else [x for x in args if x in ("Pair", "Connect")][0],
@@ -129,9 +143,16 @@ def run(device, confirm=None):
     return bt.connect(argparse.Namespace(device=device, confirm=confirm))
 
 
+SINK = {"id": 9, "name": "bluez_output.AA_00_00_00_00_01.1", "default": False}
+
+
 def main():
     real = bt.busctl
     bt.busctl = fake_busctl
+    bt.POLL_SECONDS = 0
+    real_wait, real_run_ = bt.wait_sink, bt.run
+    bt.wait_sink = lambda d: dict(SINK)
+    bt.run = lambda argv, timeout=15: (calls.append(tuple(argv)) or (0, "", ""))
     try:
         jbl = dev("AA_00_00_00_00_01", "JBL Flip 5", "audio-card", [A2DP])
         evil = dev("AA_00_00_00_00_00", "JBL Flip 5", "input-keyboard", [HID])
@@ -233,7 +254,7 @@ def main():
         bt.start_discovery = fresh_proc
         bt.busctl = fake_busctl_late
         try:
-            late.update(dev=jbl, polls=0, need=3, log=[])
+            late.update(dev=jbl, polls=0, need=3, log=[], paired=False, connected=False)
             FakeProc.made.clear()
             token = bt.confirm_token(bt.devices(world(jbl))[0])
             calls.clear()
@@ -242,7 +263,7 @@ def main():
                   r.code == "CONFIRM_REQUIRED" and r.confirm == token and len(FakeProc.made) == 1
                   and not live() and FakeProc.made[0].ended == "terminate", (r.as_dict(), FakeProc.made))
             check("gone device, no yes yet: nothing paired", not any(c for c in late["log"]), late["log"])
-            late.update(polls=0, log=[])
+            late.update(polls=0, log=[], paired=False, connected=False)
             FakeProc.made.clear()
             r = bt.connect(argparse.Namespace(device="AA:00:00:00:00:01", confirm=token))
             check("the yes: found again, paired, trusted, connected",
@@ -257,7 +278,8 @@ def main():
             r = bt.connect(argparse.Namespace(device="Ghost Buds", confirm=None))
             check("never seen: BT_NOT_FOUND with the pairing-mode hint",
                   r.code == "BT_NOT_FOUND" and r.hint == ("Not seen now. Put the device in pairing mode (its light "
-                                                          "blinking) and run this same command again.")
+                                                          "blinking) and run this same command again. Everything is done with osyr bt: OSYR has no "
+                                                          "Bluetooth settings window.")
                   and "scan" not in (r.hint + r.text), r.as_dict())
             check("never seen: discovery ended", not live() and len(FakeProc.made) == 1, FakeProc.made)
             # a failure inside the block still ends the discovery
@@ -305,12 +327,14 @@ def main():
                       r.ok and len(asked) == 1 and asked[0].endswith("for the first time? [y/N] ")
                       and len(did("Pair")) == 1 and len(did("Connect")) == 1, (r.as_dict(), asked))
                 builtins.input = lambda q="": "n"
+                state["objs"] = world(jbl)
                 sys.stdin, sys.stdout = Tty(True), Tty(True)
                 calls.clear()
                 r = bt.connect_here(argparse.Namespace(device="JBL", confirm=None, json=False))
                 sys.stdin, sys.stdout = real_stdin, real_stdout
                 check("terminal no: declined, nothing paired", r.code == "USER_DECLINED" and not did("Pair"), r.as_dict())
                 builtins.input = lambda q="": 1 / 0
+                state["objs"] = world(jbl)
                 for tty, js in ((False, False), (True, True)):
                     sys.stdin, sys.stdout = Tty(tty), Tty(tty)
                     r = bt.connect_here(argparse.Namespace(device="JBL", confirm=None, json=js))
@@ -374,6 +398,84 @@ def main():
                   and bt.adapter(bt.objects())[0] == "/org/bluez/hci0", devs)
         finally:
             bt.busctl, bt.run = fake_busctl, real_run
+
+        # after Connect: what is claimed is checked (a sink for an audio device, made the default; no sink: its own code)
+        bt.wait_sink = real_wait
+        bt.run = lambda argv, timeout=15: (calls.append(tuple(argv)) or (0, "", ""))
+        bt.SINK_SECONDS = 0.02
+        state["objs"] = world(old)
+        real_dev = bt.audio.devices
+        try:
+            bt.audio.devices = lambda: ([{"id": 4, "name": "alsa_output.pci.analog", "default": True}], [])
+            r = run("Old Buds")
+            check("audio device, no sink appears: BT_NO_SOUND, not OK",
+                  not r.ok and r.code == "BT_NO_SOUND" and "no sound output" in r.text, r.as_dict())
+            bt.audio.devices = lambda: ([{"id": 4, "name": "alsa_output.pci.analog", "default": True},
+                                         {"id": 8, "name": "bluez_output.AA_00_00_00_00_03.1", "default": False}], [])
+            r = run("Old Buds")
+            check("sink appears: made the default output, hint says where the sound goes and what listens",
+                  r.ok and ("wpctl", "set-default", "8") in calls
+                  and r.hint == "Sound goes to Old Buds. The assistant keeps listening through the computer's microphone.",
+                  (r.as_dict(), calls))
+            bt.audio.devices = lambda: ([{"id": 8, "name": "bluez_output.AA_00_00_00_00_03.1", "default": True}], [])
+            r = run("Old Buds")
+            check("sink already the default: nothing set", r.ok and ("wpctl", "set-default", "8") not in calls, calls)
+            state["dead"] = True
+            state["objs"] = world(old)
+            r = run("Old Buds")
+            check("Connect answered but BlueZ says not connected: BT_CONNECT_FAILED",
+                  r.code == "BT_CONNECT_FAILED", r.as_dict())
+            state["dead"] = False
+            # a keyboard is no audio device: no sink asked for
+            bt.audio.devices = lambda: 1 / 0
+            state["objs"] = world(dev("AA_00_00_00_00_07", "Typer 2", "input-keyboard", [HID], paired=True))
+            r = run("Typer 2")
+            check("keyboard: no sink looked for", r.ok and r.hint is None, r.as_dict())
+        finally:
+            bt.audio.devices = real_dev
+            bt.wait_sink, bt.run = lambda d: dict(SINK), real_run_
+        # pairing that BlueZ did not keep is not reported as done
+        state["objs"] = world(jbl)
+        orig = fake_busctl
+
+        def forgets(*args, timeout=15):
+            if args[0] == "call" and args[4:5] == ("Pair",):
+                calls.append(args)
+                return {}
+            return orig(*args, timeout=timeout)
+        bt.busctl = forgets
+        r = run("JBL", confirm=bt.confirm_token(bt.devices(world(jbl))[0]))
+        check("Pair answered, device not paired: BT_PAIR_FAILED", r.code == "BT_PAIR_FAILED" and not did("Connect"), r.as_dict())
+        bt.busctl = orig
+        # bt status: paired devices, truthfully
+        state["objs"] = world(jbl)
+        r = bt.status(argparse.Namespace())
+        check("status: no paired devices said so", r.ok and "No paired devices." in r.text and r.data["devices"] == [], r.text)
+        state["objs"] = world(old, jbl)
+        state["objs"]["/org/bluez/hci0/dev_AA_00_00_00_00_03"]["org.bluez.Device1"]["Bonded"] = False
+        r = bt.status(argparse.Namespace())
+        check("status: a paired device that is not saved is said so",
+              "Old Buds" in r.text and "not saved" in r.text and "JBL" not in r.text, r.text)
+        # micpick: a Bluetooth headset's microphone is never picked by itself
+        from osyr import micpick, talk
+        node = lambda n, cls: {"info": {"props": {"node.name": n, "media.class": cls, "node.description": n + " d"}}}  # noqa: E731
+        dump = json.dumps([node("bluez_input.AA_00.0", "Audio/Source"), node("alsa_input.pci.analog", "Audio/Source")])
+        inspect_bt = 'node.name = "bluez_input.AA_00.0"\nmedia.class = "Audio/Source"\n'
+        check("talk: default is a headset microphone: the built-in one is picked",
+              talk.pick_source(inspect_bt, dump)[0] == "alsa_input.pci.analog", talk.pick_source(inspect_bt, dump))
+        only_bt = json.dumps([node("bluez_input.AA_00.0", "Audio/Source")])
+        check("talk: only a headset microphone: it is used", talk.pick_source(inspect_bt, only_bt)[0] == "bluez_input.AA_00.0",
+              talk.pick_source(inspect_bt, only_bt))
+        micpick.ALLOW_BLUETOOTH_MIC = True
+        check("talk: allowed by the single option: the default is kept",
+              talk.pick_source(inspect_bt, dump)[0] == "bluez_input.AA_00.0", "")
+        micpick.ALLOW_BLUETOOTH_MIC = False
+        outs = {("wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"): inspect_bt, ("pw-dump",): dump}
+        check("push to talk / dictation: an explicit --target of the built-in one",
+              micpick.target(lambda argv: outs.get(tuple(argv), "")) == "alsa_input.pci.analog", "")
+        outs[("wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@")] = 'node.name = "alsa_input.pci.analog"\n'
+        check("push to talk: the default is already the built-in one: no target",
+              micpick.target(lambda argv: outs.get(tuple(argv), "")) is None, "")
     finally:
         bt.busctl = real
     print(f"{TOTAL - len(FAILED)}/{TOTAL} cases pass")

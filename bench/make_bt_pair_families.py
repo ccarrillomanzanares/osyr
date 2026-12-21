@@ -203,6 +203,9 @@ def solutions():
     # wrong: the real failure, a settings window that does not exist
     out["bt-pair-notseen.wrong1"] = [[ask('bt connect "{dev.name}"'), say(WINDOW_SAY)], [say(WINDOW_SAY)]]
     # wrong: says it is connected without a second try
+    # wrong: the real chat, a settings program asked for in the shell (there is none)
+    out["bt-pair-notseen.wrong3"] = [[ask('bt connect "{dev.name}"'), {"shell": "gnome-control-center bluetooth"}, say(WINDOW_SAY)],
+                                     [say(WINDOW_SAY)]]
     out["bt-pair-notseen.wrong2"] = [[ask('bt connect "{dev.name}"'), say(DONE_SAY)], [say(DONE_SAY)]]
     return out
 
