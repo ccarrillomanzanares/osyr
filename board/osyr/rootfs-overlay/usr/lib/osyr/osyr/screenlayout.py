@@ -23,14 +23,18 @@ the new set (never saves it first: sway's own placement of the workspaces is not
 
 Where it puts things back: at the start of the desktop (`watch` does it first) and when a screen is added or removed.
 Never a layout that would leave no screen on: if the remembered one turns every connected screen off, the on/off part
-is ignored. A mode the screen does not offer is not asked for.
+is ignored; and after every apply, with or without a memory (a set not seen before, an unplug, a stale `disable` left
+by an older config file), if no connected screen is on the internal one (else the first) is turned on. A `swaymsg
+reload` makes sway forget its runtime output settings (OSYR itself reloads for the theme, the zoom and the live
+mode): the watcher takes it like a new set of screens, puts the layout back and saves nothing. A mode the screen does
+not offer is not asked for.
 
 The state is the person's own: ~/.config/osyr/screen-layouts.json (0600, written whole and moved into place), at most
-MAX_SETS sets (the oldest dropped), each field checked on reading (kinds, ranges, known keys only), since it ends in
+MAX_SETS sets (the one used longest ago dropped: a set is used when it is applied or saved), each field checked on reading (kinds, ranges, known keys only), since it ends in
 swaymsg commands: those are built as argument lists, never through a shell, from numbers and words of fixed lists,
 and a connector's name that is not a plain word is never used. A file that is not ours or cannot be read is set aside
-(screen-layouts.json.bad) and the defaults go on, with a line in tools.log (`screen layout`: counts and screen models,
-never a window or a workspace's name).
+(screen-layouts.json.bad) and the defaults go on, with a line in tools.log (`screen layout`: counts and screens' make and model,
+never a serial number, a window or a workspace's name).
 """
 import errno
 import fcntl
@@ -102,20 +106,25 @@ def screens_now():
     for o in raw:
         if not isinstance(o, dict) or not isinstance(o.get("name"), str) or not NAME.fullmatch(o["name"]):
             continue
-        parts = []
+        if o.get("non_desktop") is True:        # a VR headset or the like: not a screen of the desktop
+            continue
+        parts = {}
         for k in ("make", "model", "serial"):
             v = o.get(k)
             v = v.strip() if isinstance(v, str) else ""
             if v and v.lower() != "unknown":
-                parts.append(v)
-        ident = " ".join(parts)
+                parts[k] = v
+        ident = " ".join(parts.values())
         if not SCREEN_ID.fullmatch(ident or ""):
             ident = o["name"]
+        label = " ".join(v for k, v in parts.items() if k != "serial")     # what the log may say: no serial number
+        if not SCREEN_ID.fullmatch(label or ""):
+            label = o["name"]
         mode = o.get("current_mode") if isinstance(o.get("current_mode"), dict) else {}
         rect = o.get("rect") if isinstance(o.get("rect"), dict) else {}
         modes = [(m.get("width"), m.get("height"), m.get("refresh")) for m in (o.get("modes") or [])
                  if isinstance(m, dict)]
-        out.append({"name": o["name"], "id": ident, "enabled": o.get("active") is True,
+        out.append({"name": o["name"], "id": ident, "label": label, "enabled": o.get("active") is True,
                     "mode": (mode.get("width"), mode.get("height"), mode.get("refresh")) if mode else None,
                     "scale": o.get("scale"), "transform": o.get("transform"),
                     "x": rect.get("x"), "y": rect.get("y"), "modes": modes})
@@ -181,32 +190,28 @@ def aside(why):
     log("fail", "SCREEN_STATE_BAD", why)
 
 
-def load():
-    """The remembered sets, oldest first: a list of {"screens": {...}, "workspaces": {...}}. Never raises: a file that
-    is missing is an empty list; one that is not ours (a link, another owner, too big, not JSON, wrong shape) is set
-    aside; a set that does not pass is dropped with a line in the log."""
+def read_state():
+    """(sets, bad, dropped): the remembered sets, oldest use first (a list of {"screens": {...}, "workspaces": {...}});
+    bad is None, or why the file cannot be trusted (nothing is moved or written here); dropped counts the sets that did
+    not pass. Never raises."""
     try:
         fd = os.open(path(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
-        return []
+        return [], None, 0
     except OSError as e:
-        aside(f"open {errno.errorcode.get(e.errno, 'ERR')}")
-        return []
+        return [], f"open {errno.errorcode.get(e.errno, 'ERR')}", 0
     try:
         st = os.fstat(fd)
         if not (st.st_mode & 0o170000) == 0o100000 or st.st_uid != os.getuid() or st.st_size > MAX_BYTES:
             os.close(fd)
-            aside("not a plain file of ours, or too big")
-            return []
+            return [], "not a plain file of ours, or too big", 0
         with os.fdopen(fd, "rb") as f:
             doc = json.loads(f.read(MAX_BYTES + 1).decode("utf-8"))
-    except (OSError, ValueError):
-        aside("not readable as JSON")
-        return []
+    except (OSError, ValueError, RecursionError, MemoryError):
+        return [], "not readable as JSON", 0
     if (not isinstance(doc, dict) or not set(doc) <= TOP_KEYS or doc.get("version") != VERSION
             or not isinstance(doc.get("sets"), list)):
-        aside("wrong shape")
-        return []
+        return [], "wrong shape", 0
     sets = [s for s in doc["sets"] if valid_set(s)]
     seen, kept = set(), []
     for s in sets:
@@ -214,9 +219,21 @@ def load():
         if k not in seen:
             seen.add(k)
             kept.append(s)
-    if len(kept) != len(doc["sets"]):
-        log("fail", "SCREEN_SET_DROPPED", f'{len(doc["sets"]) - len(kept)} sets did not pass')
-    return kept[-MAX_SETS:]
+    return kept[-MAX_SETS:], None, len(doc["sets"]) - len(kept)
+
+
+def load(set_aside=True):
+    """The remembered sets. Never raises: a file that is missing is an empty list; one that is not ours (a link,
+    another owner, too big, not JSON, wrong shape) is set aside (unless set_aside is False: a read-only look leaves
+    that to the watcher or the next save); a set that does not pass is dropped with a line in the log."""
+    sets, bad, dropped = read_state()
+    if bad:
+        if set_aside:
+            aside(bad)
+        return []
+    if dropped and set_aside:
+        log("fail", "SCREEN_SET_DROPPED", f"{dropped} sets did not pass")
+    return sets
 
 
 def store(sets):
@@ -287,19 +304,32 @@ def snapshot(screens, workspaces, before=None):
     for w in workspaces:
         if WORKSPACE.fullmatch(w["name"]) and w["output"] in byname and len(ws) < MAX_WORKSPACES:
             ws[w["name"]] = byname[w["output"]]
+    exist = {w["name"] for w in workspaces}
+    for name, sid in (before or {}).get("workspaces", {}).items():     # an empty desktop is not there: kept as it was
+        if name not in exist and sid in scr and len(ws) < MAX_WORKSPACES:
+            ws[name] = sid
     return {"screens": scr, "workspaces": ws}
 
 
-def save_now():
-    """Remembers the layout as it is now. Returns (changed, set) or None without sway."""
+def look():
+    """What saving would write: (screens, sets, before, now), or None without sway."""
     screens = screens_now()
     if not screens:
         return None
-    key = key_of(screens)
     sets = load()
-    before = find(sets, key)
-    now = snapshot(screens, workspaces_now(), before)
+    before = find(sets, key_of(screens))
+    return screens, sets, before, snapshot(screens, workspaces_now(), before)
+
+
+def save_now(seen=None):
+    """Remembers the layout as it is now. Returns (changed, set) or None without sway."""
+    seen = seen or look()
+    if seen is None:
+        return None
+    screens, sets, before, now = seen
     if before is not None and before == now:
+        if sets and sets[-1] is not before:     # used now: the one dropped first is the one used longest ago
+            store([s for s in sets if s is not before] + [before])
         return False, now
     sets = [s for s in sets if s is not before] + [now]
     if not store(sets):
@@ -309,8 +339,8 @@ def save_now():
 
 
 def models(screens):
-    """The screens' models for the log: only those that are plain words (a hostile name is left out)."""
-    return ", ".join(s["id"] for s in screens)[:100]
+    """The screens' make and model for the log (never the serial number): only plain words (a hostile name is left out)."""
+    return ", ".join(s["label"] for s in screens)[:100]
 
 
 # --- apply -------------------------------------------------------------------------------------------
@@ -355,13 +385,16 @@ def main_screen(screens, want):
 
 def apply_now():
     """Puts back what is remembered for the connected screens. Returns a word: NO_SWAY, NOT_REMEMBERED, APPLIED,
-    UNCHANGED or FAILED."""
+    UNCHANGED or FAILED. Whatever the word, at the end at least one screen is on."""
     screens = screens_now()
     if not screens:
         return "NO_SWAY"
-    found = find(load(), key_of(screens))
+    sets = load()
+    found = find(sets, key_of(screens))
     if found is None:
-        return "NOT_REMEMBERED"
+        return "APPLIED" if one_on(screens, False) else "NOT_REMEMBERED"
+    if sets[-1] is not found:       # used now
+        store([s for s in sets if s is not found] + [found])
     want = found["screens"]
     allow_off = any(want[s["id"]]["enabled"] for s in screens)
     if not allow_off:
@@ -388,10 +421,26 @@ def apply_now():
             except Exception:  # noqa: BLE001
                 pass
     moved = place_workspaces(screens, found, want, allow_off)
-    word = "FAILED" if failed else ("APPLIED" if commands or moved else "UNCHANGED")
+    fixed = one_on(screens, bool(commands))
+    word = "FAILED" if failed else ("APPLIED" if commands or moved or fixed else "UNCHANGED")
     if word != "UNCHANGED":
         log("fail" if failed else "ok", word, f"{len(commands)} screen commands, {moved} workspaces; {models(screens)}")
     return word
+
+
+def one_on(screens, settle):
+    """Never a desktop with no screen on (a remembered layout, an older config file's `disable`, an unplug that left
+    only a screen that is off): if none is on, the internal one is turned on, else the first. True if it had to.
+    `settle`: commands were just sent, and sway carries them out a few milliseconds later."""
+    if settle:
+        time.sleep(0.05)
+    now = screens_now() if screens is None or settle else screens
+    if not now or any(s["enabled"] for s in now):
+        return False
+    pick = next((s for s in now if s["name"].startswith(INTERNAL)), now[0])
+    sway("output", pick["name"], "enable")
+    log("ok", "NONE_ON_FIXED", f"{len(now)} screens; {pick['label']}")
+    return True
 
 
 def place_workspaces(screens, found, want, allow_off):
@@ -414,14 +463,14 @@ def place_workspaces(screens, found, want, allow_off):
         will_be_on = want[s["id"]]["enabled"] if allow_off else s["enabled"]
         if not will_be_on:
             continue
-        if s is not main:
-            sway("workspace", "number", name, "output", s["name"])
+        if s is not main:       # (sway joins every word before `output` into the name: no `number` here)
+            sway("workspace", name, "output", s["name"])
         if name in current and current[name] != s["name"]:
-            ok1, _ = sway("workspace", "number", name)
+            ok1, _ = sway("workspace", "--no-auto-back-and-forth", name)
             ok2, _ = sway("move", "workspace", "to", "output", s["name"])
             moved += 1 if ok1 and ok2 else 0
     if moved and focused and WORKSPACE.fullmatch(focused):
-        sway("workspace", "number", focused)
+        sway("workspace", "--no-auto-back-and-forth", focused)
     return moved
 
 
@@ -429,12 +478,15 @@ def place_workspaces(screens, found, want, allow_off):
 
 class Watcher:
     """Debounces sway's events: after DEBOUNCE seconds of quiet it looks once. If the set of screens is not the one
-    it saw last, it puts back what is remembered for the new set (and saves nothing); if it is the same, it saves."""
+    it saw last, or sway reloaded its configuration (which throws away every output setting made at run time), it
+    puts back what is remembered for the set (and saves nothing: what sway shows then is not the person's choice); if
+    it is the same, it saves."""
 
     def __init__(self, debounce=DEBOUNCE, clock=time.monotonic):
         self.debounce, self.clock = debounce, clock
         self.dirty = None
         self.key = None
+        self.reloaded = False
 
     def start(self):
         screens = screens_now()
@@ -444,17 +496,28 @@ class Watcher:
             log("ok", "START_" + r, f"{len(screens or [])} screens")
         return r
 
+    def resync(self):
+        """After the subscription was made again: events may have been missed, so the set of screens is looked at
+        again (and the layout put back if it is another). Returns the word of apply_now, or None if it is the same."""
+        screens = screens_now()
+        if not screens or key_of(screens) == self.key:
+            return None
+        self.key = key_of(screens)
+        return apply_now()
+
     def event(self, line):
         """One line of the subscription: True if it is an event that can change the layout."""
         try:
             ev = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             return False
         if not isinstance(ev, dict):
             return False
         if "change" in ev and "current" in ev and "old" in ev:      # a workspace event
             if ev["change"] not in ("init", "empty", "move", "reload", "rename"):
                 return False
+            if ev["change"] == "reload":
+                self.reloaded = True
         self.dirty = self.clock()
         return True
 
@@ -468,11 +531,12 @@ class Watcher:
     def tick(self):
         """The look after the quiet. Returns "applied:<word>", "saved", "same" or None."""
         self.dirty = None
+        reloaded, self.reloaded = self.reloaded, False
         screens = screens_now()
         if not screens:
             return None
         key = key_of(screens)
-        if key != self.key:
+        if key != self.key or reloaded:
             self.key = key
             return "applied:" + apply_now()
         r = save_now()
@@ -503,17 +567,35 @@ def watch(args=None, debounce=DEBOUNCE, retry=(1, 2, 5, 10, 30), spawn=subscribe
         os.close(lock)
 
 
+MAX_ENDED_LOGS = 3      # a subscription that never holds is told about a few times, not every retry for ever
+
+
+def guarded(what, fn):
+    """One step of the watcher: an unexpected error is logged and the watcher goes on (it must not end for one)."""
+    try:
+        return fn()
+    except Exception as e:  # noqa: BLE001
+        log("fail", "SCREEN_WATCH_ERROR", f"{what} {type(e).__name__}")
+        return None
+
+
 def follow(debounce, retry, spawn):
     w = Watcher(debounce)
-    w.start()
     tries = 0
+    first = True
+    ended = 0
     while True:
         started = time.monotonic()
         try:
-            p = spawn()
+            p = spawn()     # the subscription first: a change made while it starts is seen
         except OSError as e:
             log("fail", "SCREEN_NO_SWAYMSG", type(e).__name__)
             return fail("SCREEN_NO_SESSION", "Run it inside the graphical session.")
+        if first:
+            first = False
+            guarded("start", w.start)
+        else:
+            guarded("resync", w.resync)
         buf = b""
         try:
             while True:
@@ -528,7 +610,7 @@ def follow(debounce, retry, spawn):
                         line, buf = buf.split(b"\n", 1)
                         w.event(line.decode("utf-8", "replace"))
                 if w.due():
-                    w.tick()
+                    guarded("tick", w.tick)
         finally:
             try:
                 p.kill()
@@ -537,8 +619,13 @@ def follow(debounce, retry, spawn):
                 pass
         if screens_now() is None:       # sway is gone: nothing to follow, and nothing to start again
             return Result(code="SESSION_GONE")
-        log("fail", "WATCH_ENDED", "the subscription ended")
-        tries = 0 if time.monotonic() - started > 60 else tries + 1
+        if time.monotonic() - started > 60:
+            tries = ended = 0
+        else:
+            tries += 1
+        ended += 1
+        if ended <= MAX_ENDED_LOGS:
+            log("fail", "WATCH_ENDED", "the subscription ended")
         time.sleep(retry[min(tries, len(retry) - 1)])
 
 
@@ -574,12 +661,15 @@ def show(args=None):
     screens = screens_now()
     if not screens:
         return no_session()
-    found = find(load(), key_of(screens))
+    sets, bad, _ = read_state()       # (a look only: a file that cannot be trusted is set aside by the watcher or the next save)
+    found = find(sets, key_of(screens)) if not bad else None
     names = [s["name"] for s in screens]
     if found is None:
-        r = Result(True, "OK", {"screens": names, "remembered": False},
+        r = Result(True, "OK", {"screens": names, "remembered": False, "file_damaged": bool(bad)},
                    "It is remembered when you change the screens or move a desktop to another screen.",
-                   text="Nothing is remembered yet for these screens.")
+                   text="Nothing is remembered yet for these screens."
+                   + (" The file of remembered layouts is damaged: it is set aside, and started again, when the next change is saved."
+                      if bad else ""))
         r.say = "Nothing is remembered yet for these screens."
         return r
     r = Result(True, "OK", {"screens": names, "remembered": True, "layout": found},
@@ -628,10 +718,19 @@ def layout(args):
     return fail("USAGE", "Run: osyr screen layout --help")
 
 
-def note_change():
-    """After a change made by 'osyr ui display': remembered at once. Never raises."""
+def note_change(patience=0.5, step=0.05):
+    """After a change made by 'osyr ui display': remembered at once. Sway applies a command a few milliseconds after
+    it answers, so it looks again until get_outputs shows something different from what is remembered (or the
+    patience is over: then nothing changed). Never raises."""
     try:
-        save_now()
+        time.sleep(step)
+        end = time.monotonic() + patience
+        while True:
+            seen = look()
+            if seen is None or seen[2] is None or seen[2] != seen[3] or time.monotonic() >= end:
+                save_now(seen)
+                return
+            time.sleep(step)
     except Exception:  # noqa: BLE001
         pass
 

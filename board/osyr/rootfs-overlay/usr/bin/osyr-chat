@@ -364,7 +364,7 @@ TOOLS = [
             "- ui display list|extend|mirror | "
             "ui display mode <name> <1920x1080> | ui display off|on <name> | ui screenshot\n"
             "- camera photo|status: the webcam | screen record start [--area|--window] [--sound] [--mic: asked each time] [--max <minutes>] | "
-            "screen record stop|status | screen layout show|forget: the arrangement of the screens OSYR remembers\n"
+            "screen record stop|status\n"
             "- meeting start [--call] | meeting stop|status|list | meeting show|delete [id] | meeting agenda [numbers]: "
             "record a meeting or call (summary and action items come after)\n"
             "- bt status|scan|on|off | bt connect|disconnect|remove <name>\n"

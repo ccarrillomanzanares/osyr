@@ -780,20 +780,34 @@ export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) W
 sl_out=$(swaymsg -r -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])')
 sl_scale=$(swaymsg -r -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["scale"])')
 pgrep -u "$(id -u)" -f 'screen layout watch' >/dev/null && pass screenlayout-service || fail screenlayout-service "the session's watcher is not running"
+# The watcher is paused (SIGSTOP; its own pids, found by pgrep) while the checks change things by hand: else it would
+# save a half-way state (the scale put back to 1 before `apply` runs) and the checks would race it.
+sl_pids=$(pgrep -u "$(id -u)" -f 'screen layout watch' | tr '\n' ' ')
+[ -n "$sl_pids" ] && kill -STOP $sl_pids 2>/dev/null
+sl_scale_is() {   # wait up to 3 s for sway to show scale $1 (it carries a command out a few ms after it answers)
+    local i
+    for i in $(seq 1 30); do
+        swaymsg -r -t get_outputs | python3 -c 'import json,sys; sys.exit(0 if abs(json.load(sys.stdin)[0]["scale"] - float(sys.argv[1])) < 0.001 else 1)' "$1" && return 0
+        sleep 0.1
+    done
+    return 1
+}
 osyr screen layout forget >/dev/null
 [ "$(osyr --json screen layout | wj 'd["data"]["remembered"]')" = False ] && pass screenlayout-none || fail screenlayout-none "$(osyr --json screen layout)"
 osyr ui display scale "$sl_out" 1.25 >/dev/null
 f=$HOME/.config/osyr/screen-layouts.json
+for i in $(seq 1 30); do grep -q '"scale": 1.25' "$f" 2>/dev/null && break; sleep 0.1; done
 [ "$(stat -c %a "$f" 2>/dev/null)" = 600 ] && [ "$(python3 -c 'import json,sys; print(list(json.load(open(sys.argv[1]))["sets"][0]["screens"].values())[0]["scale"])' "$f" 2>/dev/null)" = 1.25 ] \
     && pass screenlayout-saved || fail screenlayout-saved "$(ls -l "$f" 2>&1) $(head -c 300 "$f" 2>/dev/null | tr '\n' ' ')"
 swaymsg "output $sl_out scale 1" >/dev/null
+sl_scale_is 1 >/dev/null
 osyr screen layout apply >/dev/null
-sl_now=$(swaymsg -r -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["scale"])')
-[ "$sl_now" = 1.25 ] && pass screenlayout-applied || fail screenlayout-applied "scale is $sl_now, not 1.25"
+sl_scale_is 1.25 && pass screenlayout-applied || fail screenlayout-applied "scale is not 1.25: $(swaymsg -r -t get_outputs | head -c 200)"
 [ "$(osyr --json screen layout | wj 'd["data"]["remembered"]')" = True ] && pass screenlayout-show || fail screenlayout-show "$(osyr --json screen layout)"
 osyr screen layout forget >/dev/null
 [ "$(osyr --json screen layout | wj 'd["data"]["remembered"]')" = False ] && pass screenlayout-forget || fail screenlayout-forget "$(osyr --json screen layout)"
 osyr ui display scale "$sl_out" "$sl_scale" >/dev/null
+[ -n "$sl_pids" ] && kill -CONT $sl_pids 2>/dev/null
 sleep 4; osyr screen layout forget >/dev/null    # (the watcher saved the scale put back: nothing is left of this check)
 
 # --- [look] The look (osyr ui theme / accent, 10 Dec; docs/LOOK-PLAN.md): Inter, foot's options, the bar ------------

@@ -12,6 +12,7 @@ import re
 import stat
 import sys
 import tempfile
+import time
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-screenlayout-"))
@@ -40,6 +41,9 @@ class Sway:
     def __init__(self):
         self.sent = []
         self.down = False
+        self.assign = {}        # workspace name -> output, from `workspace <name> output <output>`
+        self.delay = 0          # seconds before an `output` command shows (real sway: a few ms after it answers)
+        self.pending = []
         self.outputs = []
         self.workspaces = []
         self.plug_laptop()
@@ -51,10 +55,11 @@ class Sway:
         self.outputs = [self.out("eDP-1", "BOE", "0x07C9", "0", 1366, 768, 0)]
         self.workspaces = [{"name": "1", "output": "eDP-1", "focused": True}]
 
-    def out(self, name, make, model, serial, w, h, x, active=True, scale=1.0, transform="normal", extra=()):
+    def out(self, name, make, model, serial, w, h, x, active=True, scale=1.0, transform="normal", extra=(),
+            **more):
         modes = [self.mode(w, h), *extra]
         o = {"name": name, "make": make, "model": model, "serial": serial, "active": active, "scale": scale,
-             "transform": transform, "modes": modes}
+             "transform": transform, "modes": modes, "non_desktop": False, **more}
         if active:
             o["current_mode"] = self.mode(w, h)
             o["rect"] = {"x": x, "y": 0, "width": w, "height": h}
@@ -79,48 +84,72 @@ class Sway:
             return False, "no sway"
         if args[:1] == ("-t",):
             if args[1] == "get_outputs":
+                now = time.monotonic()
+                for t, a in [p for p in self.pending if p[0] <= now]:
+                    self.output(a)
+                self.pending = [p for p in self.pending if p[0] > now]
                 return True, json.dumps(self.outputs)
             if args[1] == "get_workspaces":
                 return True, json.dumps(self.workspaces)
             return True, "[]"
         self.sent.append(list(args))
         if args[0] == "output":
-            o = self.get(args[1])
-            i = 2
-            while i < len(args):
-                w = args[i]
-                if w == "enable":
-                    o["active"] = True
-                    o.setdefault("current_mode", dict(o["modes"][0]))
-                    o.setdefault("rect", {"x": 0, "y": 0, "width": o["modes"][0]["width"],
-                                          "height": o["modes"][0]["height"]})
-                elif w == "disable":
-                    o["active"] = False
-                    o.pop("current_mode", None)
-                    o.pop("rect", None)
-                elif w == "mode":
-                    m = re.fullmatch(r"(\d+)x(\d+)@([\d.]+)Hz", args[i + 1])
-                    o["current_mode"] = self.mode(int(m[1]), int(m[2]), round(float(m[3]) * 1000))
-                    o["rect"].update(width=int(m[1]), height=int(m[2]))
-                    i += 1
-                elif w == "scale":
-                    o["scale"] = float(args[i + 1])
-                    i += 1
-                elif w == "transform":
-                    o["transform"] = args[i + 1]
-                    i += 1
-                elif w == "position":
-                    o["rect"].update(x=int(args[i + 1]), y=int(args[i + 2]))
-                    i += 2
-                i += 1
-        elif args[:2] == ("workspace", "number") and len(args) == 3:
-            for w in self.workspaces:
-                w["focused"] = w["name"] == args[2]
-            if not any(w["name"] == args[2] for w in self.workspaces):
-                self.workspaces.append({"name": args[2], "output": self.outputs[0]["name"], "focused": True})
+            if self.delay:
+                self.pending.append((time.monotonic() + self.delay, args))
+            else:
+                self.output(args)
+        elif args[0] == "workspace":
+            a = list(args[1:])
+            if "output" in a:       # sway/commands/workspace.c: every word before `output` is the name
+                k = a.index("output")
+                self.assign[" ".join(a[:k])] = a[k + 1]
+            else:
+                while a[:1] == ["--no-auto-back-and-forth"]:
+                    a = a[1:]
+                if a[:1] == ["number"] and len(a) == 2:
+                    name = a[1]
+                elif len(a) == 1:
+                    name = a[0]
+                else:
+                    return False, "bad workspace command"
+                for w in self.workspaces:
+                    w["focused"] = w["name"] == name
+                if not any(w["name"] == name for w in self.workspaces):
+                    self.workspaces.append({"name": name, "output": self.assign.get(name, self.outputs[0]["name"]),
+                                            "focused": True})
         elif args[:2] == ("move", "workspace"):
             next(w for w in self.workspaces if w["focused"])["output"] = args[4]
         return True, ""
+
+    def output(self, args):
+        o = self.get(args[1])
+        i = 2
+        while i < len(args):
+            w = args[i]
+            if w == "enable":
+                o["active"] = True
+                o.setdefault("current_mode", dict(o["modes"][0]))
+                o.setdefault("rect", {"x": 0, "y": 0, "width": o["modes"][0]["width"],
+                                      "height": o["modes"][0]["height"]})
+            elif w == "disable":
+                o["active"] = False
+                o.pop("current_mode", None)
+                o.pop("rect", None)
+            elif w == "mode":
+                m = re.fullmatch(r"(\d+)x(\d+)@([\d.]+)Hz", args[i + 1])
+                o["current_mode"] = self.mode(int(m[1]), int(m[2]), round(float(m[3]) * 1000))
+                o["rect"].update(width=int(m[1]), height=int(m[2]))
+                i += 1
+            elif w == "scale":
+                o["scale"] = float(args[i + 1])
+                i += 1
+            elif w == "transform":
+                o["transform"] = args[i + 1]
+                i += 1
+            elif w == "position":
+                o["rect"].update(x=int(args[i + 1]), y=int(args[i + 2]))
+                i += 2
+            i += 1
 
 
 SWAY = Sway()
@@ -230,10 +259,15 @@ def main():
     check("apply-two-screens", SWAY.get("HDMI-A-1")["scale"] == 1.5 and SWAY.get("HDMI-A-1")["rect"]["x"] == -1920,
           str(SWAY.outputs))
     check("apply-two-workspaces", ws.get("1") == "HDMI-A-1" and "2" not in ws, str(SWAY.workspaces))   # (2 is not made)
-    check("apply-assigns-future-workspace", ["workspace", "number", "2", "output", "HDMI-A-1"] in SWAY.sent
-          and not any(c[:3] == ["workspace", "number", "3"] and "output" in c for c in SWAY.sent), str(SWAY.sent))
-    check("apply-focus-back", SWAY.sent[-1] == ["workspace", "number", "1"], str(SWAY.sent))
+    check("apply-assigns-future-workspace", ["workspace", "2", "output", "HDMI-A-1"] in SWAY.sent
+          and SWAY.assign.get("2") == "HDMI-A-1" and not any(" " in k for k in SWAY.assign)
+          and "3" not in SWAY.assign, f"{SWAY.sent} {SWAY.assign}")
+    check("apply-focus-back", ["workspace", "--no-auto-back-and-forth", "1"] in SWAY.sent
+          and not any(c[:2] == ["workspace", "number"] for c in SWAY.sent), str(SWAY.sent))
     check("apply-argv-safe", only_safe(SWAY.sent), str(SWAY.sent))
+    SWAY.swaymsg("workspace", "2")      # the person opens desktop 2 later: sway puts it on the assigned screen
+    check("apply-future-workspace-lands", {w["name"]: w["output"] for w in SWAY.workspaces}.get("2") == "HDMI-A-1",
+          str(SWAY.workspaces))
     # the same two screens on other connectors are the same set
     fresh_session()
     SWAY.outputs[1]["name"] = "DP-3"
@@ -481,18 +515,6 @@ def main():
     sl.save_now()
     fresh_session()
 
-    class Pipe:
-        def __init__(self):
-            self.r, self.w = os.pipe()
-            self.stdout = os.fdopen(self.r, "rb", buffering=0)
-            os.write(self.w, b'{"change": "unspecified"}\n{"change": "move", "current": {}, "old": null}\n')
-
-        def kill(self):
-            pass
-
-        def wait(self, timeout=None):
-            pass
-
     pipes = []
 
     def spawn():
@@ -515,6 +537,214 @@ def main():
     if os.geteuid() != 0:
         log = tools_log()
         check("log-has-no-workspace-names", "SAVED" in log and "APPLIED" in log and "exec" not in log, log[-400:])
+        check("log-has-no-serial", "H4ZN800123" not in log and "S99" not in log and "Dell U2415" in log, log[-600:])
+    more()
+
+
+def more():
+    """The review of 21 Dec 2026 (screens-remember): each case here failed before its fix."""
+    import threading
+    clock = [500.0]
+    mon = "Dell U2415 H4ZN800123"
+
+    # reload: sway throws the run-time settings away; that is put back, never saved as the person's choice
+    desk()
+    sl.save_now()
+    w = sl.Watcher(debounce=1.5, clock=lambda: clock[0])
+    w.start()
+    SWAY.swaymsg("output", "HDMI-A-1", "scale", "1")
+    SWAY.swaymsg("output", "HDMI-A-1", "position", "1366", "0")
+    check("reload-event-seen", w.event('{"change": "reload", "current": null, "old": null}'))
+    check("reload-then-output-events", w.event('{"change": "unspecified"}'))
+    clock[0] += 2
+    r = w.tick()
+    two = next(x for x in state()["sets"] if len(x["screens"]) == 2)
+    check("reload-puts-back-not-saves", r.startswith("applied:") and SWAY.get("HDMI-A-1")["scale"] == 1.5
+          and two["screens"][mon]["scale"] == 1.5 and two["screens"][mon]["x"] == -1920, f"{r} {json.dumps(two)}")
+    clock[0] += 2
+    w.event('{"change": "unspecified"}')
+    clock[0] += 2
+    check("after-reload-saves-again", w.tick() in ("same", "saved"))
+
+    # never all off: a remembered {laptop off, TV on}, the TV unplugged, nothing remembered for the laptop alone
+    reset(laptop_only=False)
+    put({"version": 1, "sets": [{"screens": {"BOE 0x07C9 0": {"enabled": False}, mon: {"enabled": True}},
+                                 "workspaces": {}}]})
+    w = sl.Watcher(debounce=1.5, clock=lambda: clock[0])
+    w.start()
+    check("tv-only-on", not SWAY.get("eDP-1")["active"] and SWAY.get("HDMI-A-1")["active"], str(SWAY.outputs))
+    SWAY.unplug("HDMI-A-1")
+    SWAY.sent.clear()
+    w.event('{"change": "unspecified"}')
+    clock[0] += 2
+    r = w.tick()
+    check("unplug-never-all-off", SWAY.get("eDP-1")["active"] and ["output", "eDP-1", "enable"] in SWAY.sent
+          and r == "applied:APPLIED" and "NONE_ON_FIXED" in tools_log() or os.geteuid() == 0, f"{r} {SWAY.sent}")
+    check("unplug-never-all-off-on", SWAY.get("eDP-1")["active"], str(SWAY.outputs))
+    # a stale `disable` (the old per-monitor config file) at the start, nothing remembered
+    reset()
+    SWAY.swaymsg("output", "eDP-1", "disable")
+    w = sl.Watcher(debounce=1.5, clock=lambda: clock[0])
+    r = w.start()
+    check("stale-disable-start", SWAY.get("eDP-1")["active"] and r == "APPLIED", f"{r} {SWAY.outputs}")
+    reset(laptop_only=False)        # with two screens, both off: the internal one comes on
+    SWAY.swaymsg("output", "eDP-1", "disable")
+    SWAY.swaymsg("output", "HDMI-A-1", "disable")
+    SWAY.sent.clear()
+    sl.apply_now()
+    check("stale-disable-two-internal-first", SWAY.sent == [["output", "eDP-1", "enable"]]
+          and not SWAY.get("HDMI-A-1")["active"], str(SWAY.sent))
+
+    # saving keeps a desktop that is not there at the moment (an empty desktop vanishes in sway)
+    desk()
+    sl.save_now()
+    SWAY.workspaces = [x for x in SWAY.workspaces if x["name"] != "2"]
+    SWAY.swaymsg("output", "HDMI-A-1", "scale", "1.25")
+    sl.save_now()
+    two = next(x for x in state()["sets"] if len(x["screens"]) == 2)
+    check("save-keeps-missing-workspace", two["workspaces"].get("2") == mon and two["screens"][mon]["scale"] == 1.25,
+          json.dumps(two))
+    desk()
+    sl.save_now()       # the person moves desktop 2 to the laptop: that is kept, not the old place
+    SWAY.swaymsg("workspace", "number", "2")
+    SWAY.swaymsg("move", "workspace", "to", "output", "eDP-1")
+    sl.save_now()
+    two = next(x for x in state()["sets"] if len(x["screens"]) == 2)
+    check("save-moved-workspace-wins", two["workspaces"].get("2") == "BOE 0x07C9 0", json.dumps(two))
+
+    # the log never has a serial number
+    log = tools_log()
+    check("log-no-serial", "H4ZN800123" not in log and "OTHER1" not in log, log[-300:])
+
+    # a screen that is not for the desktop (a VR headset) is not one of the set
+    reset()
+    SWAY.outputs.append(SWAY.out("DP-9", "Valve", "Index", "V1", 800, 600, 1366, non_desktop=True))
+    check("non-desktop-left-out", [s["name"] for s in sl.screens_now()] == ["eDP-1"], str(sl.screens_now()))
+
+    # `show` writes nothing, even when the file is bad (RecursionError too); the next save sets it aside
+    reset()
+    put("[" * 100000)
+    check("deep-json-set-aside", sl.load() == [] and os.path.exists(sl.path() + ".bad"))
+    reset()
+    put("[" * 100000)
+    r = cli_run(["screen", "layout"])
+    check("show-bad-file-writes-nothing", r["ok"] and not r["data"]["remembered"] and r["data"]["file_damaged"]
+          and os.path.exists(sl.path()) and not os.path.exists(sl.path() + ".bad"), str(r))
+    r = sl.save_now()
+    check("save-after-bad-sets-aside", r and r[0] and os.path.exists(sl.path() + ".bad") and state()["version"] == 1)
+    check("event-deep-json", sl.Watcher().event("[" * 100000) is False)
+
+    # the watcher does not end because of one unexpected error
+    reset()
+    desk()
+    sl.save_now()
+    fresh_session()
+    real_save = sl.save_now
+    sl.save_now = lambda *a, **k: 1 / 0
+    n0 = count("SCREEN_WATCH_ERROR")
+
+    def spawn_err():
+        p = Pipe(b'{"change": "move", "current": {}, "old": null}\n')
+        threading.Timer(0.7, lambda: (setattr(SWAY, "down", True), os.close(p.w))).start()
+        return p
+    try:
+        # the first look is the plugged set already seen at the start, so it saves: and that raises
+        res = sl.watch(debounce=0.2, retry=(0.01,), spawn=spawn_err)
+    finally:
+        sl.save_now = real_save
+        SWAY.down = False
+    check("watch-survives-error", res.code == "SESSION_GONE" and (count("SCREEN_WATCH_ERROR") > n0
+                                                                 or os.geteuid() == 0), res.code)
+
+    # a subscription that never holds is told about a few times, not at every retry
+    reset()
+    ends = [0]
+    n0 = count("WATCH_ENDED")
+
+    def spawn_dead():
+        ends[0] += 1
+        if ends[0] > 8:
+            SWAY.down = True
+        p = Pipe(b"")
+        os.close(p.w)
+        return p
+    res = sl.watch(debounce=0.2, retry=(0.001,), spawn=spawn_dead)
+    SWAY.down = False
+    check("watch-ended-few-lines", res.code == "SESSION_GONE" and ends[0] > 8
+          and (count("WATCH_ENDED") - n0 <= sl.MAX_ENDED_LOGS or os.geteuid() == 0), f"{ends[0]} {count('WATCH_ENDED') - n0}")
+
+    # the subscription comes first, then the look; after a new subscription the set is looked at again
+    reset()
+    order = []
+    real_start = sl.Watcher.start
+    sl.Watcher.start = lambda self: order.append("start")
+    real_resync = sl.Watcher.resync
+    sl.Watcher.resync = lambda self: order.append("resync")
+    spawned = [0]
+
+    def spawn_order():
+        spawned[0] += 1
+        order.append("spawn")
+        if spawned[0] > 1:
+            SWAY.down = True
+        p = Pipe(b"")
+        os.close(p.w)
+        return p
+    try:
+        sl.watch(debounce=0.2, retry=(0.001,), spawn=spawn_order)
+    finally:
+        sl.Watcher.start, sl.Watcher.resync = real_start, real_resync
+        SWAY.down = False
+    check("subscribe-before-start", order[:3] == ["spawn", "start", "spawn"] and "resync" in order[2:], str(order))
+    desk()
+    sl.save_now()
+    fresh_session()
+    w = sl.Watcher()
+    w.key = ["BOE 0x07C9 0"]        # the watcher last saw the laptop alone; an event was missed while it was away
+    check("resync-sees-new-set", w.resync() == "APPLIED" and SWAY.get("HDMI-A-1")["scale"] == 1.5 and w.resync() is None)
+
+    # sway applies a command a moment after it answers: the change from `osyr ui display` is still the one saved
+    reset(laptop_only=False)
+    display.stop_mirror = lambda: None
+    import types
+    SWAY.delay = 0.03
+    r = display.display(types.SimpleNamespace(action="scale", name="HDMI-A-1", value="1.75"))
+    SWAY.delay = 0
+    two = next((x for x in state()["sets"] if len(x["screens"]) == 2), None)
+    check("display-save-waits-for-sway", r.ok and two and two["screens"][mon]["scale"] == 1.75,
+          json.dumps(two))
+
+    # sets age by use: the one applied last is not the one dropped
+    reset()
+    sets = [good_set("BOE 0x07C9 0", b=f"Dell U2415 S{i:02d}") for i in range(16)]
+    put({"version": 1, "sets": sets})
+    SWAY.plug_hdmi(serial="S00")        # the oldest saved set, now in use
+    sl.apply_now()
+    SWAY.unplug("HDMI-A-1")
+    SWAY.plug_hdmi(serial="S99")
+    sl.save_now()
+    keys = [sorted(k for k in x["screens"] if k != "BOE 0x07C9 0")[0] for x in state()["sets"]]
+    check("sets-age-by-use", len(keys) == 16 and "Dell U2415 S00" in keys and "Dell U2415 S01" not in keys, str(keys))
+
+
+class Pipe:
+    """A pretend `swaymsg -m` subscription: a pipe with what sway said so far."""
+
+    def __init__(self, data=b'{"change": "unspecified"}\n{"change": "move", "current": {}, "old": null}\n'):
+        self.r, self.w = os.pipe()
+        self.stdout = os.fdopen(self.r, "rb", buffering=0)
+        if data:
+            os.write(self.w, data)
+
+    def kill(self):
+        pass
+
+    def wait(self, timeout=None):
+        pass
+
+
+def count(word):
+    return tools_log().count(word)
 
 
 def cli_run(words):

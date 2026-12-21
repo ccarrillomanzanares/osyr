@@ -29,9 +29,6 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "89b1f2a2"
 # shell guard's answer to the tab bar's own programs (a command no training example has: its own refusal, 20 Dec 2026)
 # The list of osyr doc's topics may grow with the help: the other browser's section (docs/SECURITY.md 17) added one
 DELIBERATE = {"doc web browser tabs", "guard tab bar", "doc topics"}
-# The one line of the chat's command list that is not the browser's, added on purpose (21 Dec 2026, the screens'
-# remembered layout: `screen layout show|forget`): taken out of this tree's tools before the comparison
-OTHER_LINES = (" | screen layout show|forget: the arrangement of the screens OSYR remembers",)
 PATHS = ["board/osyr/rootfs-overlay/usr", "tests/doubles", "package/falken-browser-ext"]
 
 # The run, made inside one tree (argv: the tree, a fresh home); prints one JSON document
@@ -178,8 +175,6 @@ def main():
         if rc0 or rc1 or not before.strip() or not after.strip():
             print(f"FAIL the run did not finish: {rc0} {e0} {rc1} {e1}")
             return 1
-        for line in OTHER_LINES:
-            after = after.replace(line, "")
         a, b = json.loads(before), json.loads(after)
         bad = [k for k in a if a[k] != b.get(k) and k not in DELIBERATE] + [k for k in b if k not in a]
         for k in sorted(DELIBERATE):
