@@ -1316,7 +1316,8 @@ JS_WEB = re.compile(r"[hH][tT][tT][pP][sS]?://[^\x00-\x20\x7f\\/?#@]+([/?#][^\x0
 
 def origin_of(url):
     """rules.js originOf, in Python (tied to it in fill_js_cases: the same answers on the same table)."""
-    if not isinstance(url, str) or not 0 < len(url) <= 8192 or not JS_WEB.fullmatch(url):
+    if not isinstance(url, str) or not 0 < len(url.encode("utf-16-le", "surrogatepass")) // 2 <= 8192 \
+            or not JS_WEB.fullmatch(url):
         return ""
     m = re.match(r"([hH][tT][tT][pP][sS]?)://([^/?#]*)", url)
     scheme, auth, port = m.group(1).lower(), m.group(2), ""
@@ -1412,6 +1413,13 @@ FILL_SHAPES = [
     (dict(FILL_REQ, origin=SHOP + ":8443"), True), (dict(FILL_REQ, origin="http://shop.example:80"), False),
     (dict(FILL_REQ, origin="javascript:alert(1)"), False), (dict(FILL_REQ, origin="https://u@shop.example"), False),
     (dict(FILL_REQ, origin="https://[::1]:8080"), True), (dict(FILL_REQ, origin=""), False),
+    # (L1: one rule for both sides: what originOf gives back unchanged, lengths in UTF-16 units)
+    (dict(FILL_REQ, origin="https://\u00f1and\u00fa.example"), True), (dict(FILL_REQ, origin="https://\u00d1.example"), False),
+    (dict(FILL_REQ, origin="https://a_b.example"), True), (dict(FILL_REQ, origin="https://a.b:0"), True),
+    (dict(FILL_REQ, origin="https://a.b:0443"), False), (dict(FILL_REQ, origin="https://a.b."), True),
+    (dict(FILL_REQ, origin="https://" + "a" * 292), True), (dict(FILL_REQ, origin="https://" + "a" * 293), False),
+    (dict(FILL_REQ, password="\U0001F600" * 2048), True), (dict(FILL_REQ, password="\U0001F600" * 2049), False),
+    (dict(FILL_REQ, user="\U0001F600" * 2049), False),
 ]
 
 
@@ -1500,8 +1508,11 @@ def content_js_cases(jsc, tmp):
 FILL_PRE = r"""
 var SCENARIO = %(scenario)s, MARKER = %(marker)s;
 var hostOut = [], nativeListeners = [], queue = [], onConnect = [], delivered = [], contentPorts = [];
-globalThis.setTimeout = function (f, ms) { return 1; };
-globalThis.clearTimeout = function () {};
+// timers: the short ones (up to 1 s: the content script's wait after a fill) run when nothing else is left, in
+// order; the long ones (a request's life in the background, 5.5 s) never do here
+var timers = [], timerId = 0, clock = 0;
+globalThis.setTimeout = function (f, ms) { timerId++; timers.push({id: timerId, at: clock + (ms || 0), f: f}); return timerId; };
+globalThis.clearTimeout = function (id) { timers = timers.filter(function (t) { return t.id !== id; }); };
 var seed = 7;
 globalThis.crypto = {getRandomValues: function (b) {
   for (var i = 0; i < b.length; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; b[i] = (seed >> 8) & 255; }
@@ -1544,14 +1555,24 @@ globalThis.browser = {
       return c;
     }},
   tabs: {get: function (id) { return TABS[id] ? Promise.resolve(clone(TABS[id])) : Promise.reject(new Error('no tab')); },
-         onRemoved: {addListener: function () {}}, query: function () { return Promise.resolve([]); }},
+         onRemoved: {addListener: function () {}},
+         query: function () { return Promise.resolve(Object.keys(TABS).map(function (k) { return clone(TABS[k]); })); }},
   windows: {getLastFocused: function () {
     return LAST_REJECTS ? Promise.reject(new Error('Invalid window')) : Promise.resolve(clone(LAST)); }}
 };
 function pump() {
   for (var i = 0; i < 1000; i++) {
     drainMicrotasks();
-    if (!queue.length) return;
+    if (!queue.length) {
+      var short = timers.filter(function (t) { return t.at - clock <= 1000; });
+      if (!short.length) return;
+      short.sort(function (a, b) { return a.at - b.at || a.id - b.id; });
+      var t = short[0];
+      timers = timers.filter(function (x) { return x !== t; });
+      clock = Math.max(clock, t.at);
+      t.f();
+      continue;
+    }
     var q = queue; queue = [];
     q.forEach(function (f) { f(); });
   }
@@ -1571,7 +1592,20 @@ class El {
       mutationCbs.forEach(function (cb) { cb([{attributeName: 'type', oldValue: old, target: t}]); }); }); }
   getBoundingClientRect() { return {width: 100, height: 20}; }
   focus() {}
-  dispatchEvent(e) { this.fired.push(e.type); return true; }
+  dispatchEvent(e) {
+    this.fired.push(e.type);
+    if (this.attrs.type === 'password' && e.type === 'change') {
+      var me = this;
+      // (pages that throw away a value they did not see typed, at once or a moment later; a tab that moves, or a
+      // document that goes, while the fill is under way)
+      if (SCENARIO === 'resets_now') me.v = '';
+      if (SCENARIO === 'resets_later') setTimeout(function () { me.v = ''; }, 0);
+      if (SCENARIO === 'user_resets') user.v = '';
+      if (SCENARIO === 'moved_after_fill') TABS[4].url = 'https://evil.example/login';
+      if (SCENARIO === 'gone_after_post') contentPorts[0].disconnect();
+    }
+    return true;
+  }
   click() { this.clicked = true; }
   querySelector() { return null; }
   get type() { return (this.attrs.type || (this.tagName === 'BUTTON' ? 'submit' : 'text')).toLowerCase(); }
@@ -1617,6 +1651,11 @@ globalThis.document = Object.assign(new Document(), {title: 'Sign in', readyStat
 FILL_DRIVE = r"""
 pump();
 var out = {scenario: SCENARIO, ports: contentPorts.length};
+// the tab list the tools and the vault use: with getLastFocused rejecting (a private window in front), no current tab
+if (SCENARIO === 'list_private') LAST_REJECTS = true;
+toBackground({id: 90, tabs: 'list'});
+out.list = (hostOut.filter(function (m) { return m.id === 90; }).pop() || {}).answer || null;
+LAST_REJECTS = false;
 var ev = hostOut.filter(function (m) { return m.event === 'docs' && m.docs.length; }).pop();
 out.docs = ev ? ev.docs.length : 0;
 var DOC = ev ? ev.docs[0] : '0'.repeat(32);
@@ -1699,7 +1738,9 @@ def fill_js_cases(jsc, tmp):
     table = os.path.join(tmp, "fill-table.json")
     origins = [u for u, _ in WEB_CASES] + ["https://Example.ORG/x", "http://a.b:80/", "https://a.b:443/",
                                            "https://a.b:8443/x", "http://[::1]:8080/", "https://a.b:99999/",
-                                           "https://a.b:x/", "https://a.b.", "https://a.b:0080/", "HTTP://A.B:80"]
+                                           "https://a.b:x/", "https://a.b.", "https://a.b:0080/", "HTTP://A.B:80",
+                                           "https://\u00d1and\u00fa.example/", "https://a_b.example/", "https://a.b:0/",
+                                           "https://a.b:00443/x", "http://[::1]:80/", "https://\U0001F600.example/"]
     with open(table, "w") as fh:
         json.dump({"fill": [[r, t, w] for r, t, w, _ in FILL_TABLE], "shapes": [r for r, _ in FILL_SHAPES],
                    "origins": origins}, fh)
@@ -1720,6 +1761,9 @@ def fill_js_cases(jsc, tmp):
     check("originOf: the Python mirror answers as rules.js on every address",
           [origin_of(u) for u in origins] == out["origins"], list(zip(origins, out["origins"])))
     hm = load("falken_browser_host_fill", HOST)
+    check("originOf: the host's origin_of answers as rules.js on every address (L1)",
+          [hm.origin_of(u) for u in origins] == out["origins"], [(u, hm.origin_of(u), o) for u, o in
+                                                                 zip(origins, out["origins"]) if hm.origin_of(u) != o])
     for (r, want), got, host_err in zip(FILL_SHAPES, out["shapes"], out["host"]):
         label = json.dumps({k: (v[:12] + "..." if isinstance(v, str) and len(v) > 12 else v) for k, v in r.items()})
         check(f"fill shape {label}: {want} in rules.js, the host and checkHostMessage",
@@ -1747,6 +1791,12 @@ def fill_js_cases(jsc, tmp):
         ("field_changed", {"ok": False, "user_filled": None, "code": "PAGE_CHANGED"}, False,
          "the password field is no longer a password field"),
         ("bad_shape", {"error": "BAD_REQUEST"}, False, "an autofill with a key more"),
+        # (M3: the page throws the values away, or the fill's outcome cannot be known)
+        ("resets_now", {"ok": False, "code": "NOT_KEPT"}, False, "the page empties the password field in its handler"),
+        ("resets_later", {"ok": False, "code": "NOT_KEPT"}, False, "the page empties the password field a moment later"),
+        ("user_resets", {"ok": False, "code": "NOT_KEPT"}, True, "the page empties the user name field"),
+        ("moved_after_fill", {"error": "FILL_UNKNOWN"}, True, "the tab moves to another site while the page fills"),
+        ("gone_after_post", {"error": "FILL_UNKNOWN"}, True, "the document goes with the fill posted to it"),
     ]
     for name, want, filled, label in scenarios:
         out = fill_js_run(jsc, tmp, name)
@@ -1782,6 +1832,13 @@ def fill_js_cases(jsc, tmp):
             check("... the sign-in button's preview: a form sent to the site, the password field only 'filled'",
                   press.get("kind") == "submit" and pwf.get("sensitive") is True and pwf.get("filled") is True
                   and "value" not in pwf, press)
+    for name, want in (("happy", "f"), ("list_private", None)):
+        out = fill_js_run(jsc, tmp, name)
+        lst = out.get("list") or {}
+        check("background.js list: " + ("the active tab of the focused window is current" if want else
+              "getLastFocused rejects (a private window in front): no current tab, not the one hidden behind (M1)"),
+              lst.get("ok") and [t["tab"] for t in lst.get("tabs", [])] == [4]
+              and lst.get("current") == (4 if want else None), lst)
     for name, label in (("subframe", "a document in a frame (frame id 3): the background drops its port"),
                         ("not_top", "the content script in a frame: it never connects")):
         out = fill_js_run(jsc, tmp, name)
@@ -1866,7 +1923,7 @@ out.counted = [R.rateCounted({kind: 'tabs', op: 'list'}), R.rateCounted({kind: '
 const N = (id, w, a, inc) => ({id, windowId: w, index: id, title: 't', url: 'https://a.b/', active: a, incognito: !!inc});
 out.oneWindow = [R.tabList([N(1, 7, false), N(2, 7, true)], 99).current, R.tabList([N(1, 7, false), N(2, 7, true)], null).current,
                  R.tabList([N(1, 7, true), N(2, 8, true)], 99).current, R.tabList([N(1, 7, true), N(5, 9, true, true)], 9).current,
-                 R.tabList([N(1, 7, true), N(2, 7, false)], 7).current];
+                 R.tabList([N(1, 7, true), N(2, 7, false)], 7).current, R.tabList([N(1, 7, false), N(2, 7, true)], -1).current];
 out.frozen = Object.isFrozen(R);
 print(JSON.stringify(out));
 '''
@@ -1938,8 +1995,9 @@ def js_rule_cases(jsc, tmp):
     t = out["tabs"]
     check("rules.js tabList: no private window's tab, sorted, titles cut, the current one",
           [x["tab"] for x in t["tabs"]] == [1, 3] and len(t["tabs"][1]["title"]) == 200 and t["current"] == 3, t)
-    check("rules.js tabList: one normal window and a focused id that is none of them: its active tab; two windows, or "
-          "a private window in front: none", out.get("oneWindow") == [2, 2, None, None, 1], out.get("oneWindow"))
+    check("rules.js tabList: one normal window and a resolved focused id that is none of them: its active tab; "
+          "getLastFocused rejected (a private window in front, ESR 153), two windows, or a private tab: none (M1)",
+          out.get("oneWindow") == [2, None, None, None, 1, 2], out.get("oneWindow"))
     check("rules.js rateGate: 50 a second", out["rate"] == [50, True], out["rate"])
     check("rules.js tabList: a title cut at 200 never splits an emoji; lone surrogates become U+FFFD (title, url)",
           out.get("surrogates") == [199, ord("a"), "\ufffdx\ufffd", "https://a.b/\ufffd", "ab", "ab\U0001F600",

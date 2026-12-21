@@ -118,13 +118,27 @@ def pick(wins):
     return next((w for w in wins if w.get("focused")), dialogs[-1] if dialogs else wins[0])
 
 
+# A browser's window: its title is the page's own, which a page may set to anything, a password the vault filled
+# included (docs/OTHER-BROWSER-PHASE-B.md 11.5): never given to the assistant from here
+BROWSER_WINDOW = re.compile(r"(osyr-other-browser|firefox|firefox-esr|org\.mozilla\.firefox|falken-browser(\..*)?)",
+                            re.IGNORECASE)
+
+
+def told_title(app, win):
+    """The window's title as the assistant may be told it: "" for a browser's window (the other browser's)."""
+    if app.get("id") == apps.OTHER_BROWSER_ID or BROWSER_WINDOW.fullmatch(str(win.get("app_id") or "")) \
+            or BROWSER_WINDOW.fullmatch(str((win.get("window_properties") or {}).get("class") or "")):
+        return ""
+    return win.get("name") or ""
+
+
 def after(app, win, before_ids):
     """What the keys left behind, read after them: the window's title now, and the title of a
     window of the application that was not there before (a dialog the keys opened), or None."""
     wins = apps.window_nodes(app)
-    now = next((w.get("name") or "" for w in wins if w.get("id") == win["id"]), None)
+    now = next((told_title(app, w) for w in wins if w.get("id") == win["id"]), None)
     new = [w for w in wins if w.get("id") not in before_ids]
-    return now, ((pick(new).get("name") or "a window with no title") if new else None)
+    return now, ((told_title(app, pick(new)) or "a window with no title") if new else None)
 
 
 def target(args):
@@ -153,7 +167,7 @@ def target(args):
     if SECRET.search(title):
         return None, None, fail("TYPE_REFUSED", "The window looks like it asks for a password or a login "
                                 "(by its title). Tell the user to type it themselves.",
-                                {"id": app["id"], "title": title})
+                                {"id": app["id"], "title": told_title(app, win)})
     return app, win, None
 
 
@@ -205,7 +219,7 @@ def act(args, what, wargs, secret, done, hint_of):
     if bad:
         return bad
     ws = win.get("ws")
-    title = win.get("name") or ""
+    title = told_title(app, win)
     question = what.format(name=app["name"]) + f" ({'workspace ' + str(ws) if ws else 'its window'}" \
         + (f", «{title}»)" if title else ")")
     token = hashlib.sha1(f"{app['id']}\0{secret}".encode()).hexdigest()[:12]

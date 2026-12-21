@@ -2509,7 +2509,19 @@ tools answer as they did before and nothing connects. What protects what when it
   the extension has no storage); refusals are codes, and every answer the link passes on is masked, so an extension that
   echoes its input gives back `[hidden]`. After a fill the cog rules hold unchanged (same reader, same masking, same send
   question, `/look` refused while Firefox runs). Limits: Python and JavaScript strings cannot be wiped, only dropped; the
-  reader keeps the password for the life of the page to mask copies (as on cog); not yet checked against a real Firefox.
+  reader keeps the password for the life of the page to mask copies (as on cog). Checked against Firefox ESR 153.9.0
+  under a headless sway (21 Dec 2026): filled on a plain form and on React 18; refused with a private window in front
+  (`getLastFocused` rejects then), in a frame, after a tab switch, after a navigation or a redirect; nothing of the
+  password in any answer; no "save password?" prompt. When the fill's outcome cannot be known (no answer in time, the
+  document gone with the fill posted) the person is told the page may have been filled, never "nothing was filled";
+  a page that throws away a value it did not see typed is told apart (copy the password instead). After a Firefox
+  fill `/look` refuses only while a Firefox tab on show is on a filled site (or that cannot be told), no longer
+  whenever Firefox runs. **Accepted risk:** a page that copies the password into its own title makes Firefox store
+  that title in its history and its session files, in the other browser's own folder
+  (`~/.local/share/falken/other-browser`). No tool of the assistant's reads that folder (it is hidden from its
+  commands and from the box), and the title is left out where an `osyr` command gives window titles to the assistant
+  (`osyr app type`/`key`); the assistant's shell can still list window titles with `swaymsg -t get_tree`, only after
+  the person's yes.
 - **A failure never changes browser.** The tools work on the browser the person looked at last (sway's focus events,
   followed by the link only while the setting is on). When that is Firefox, no timeout, busy or crashed host, unreadable
   answer or private window in front makes a tool act on the Falken browser instead: it fails with a code. The only two

@@ -1222,7 +1222,8 @@ class Link:
             return {"ok": True}
         if op == "exposed":
             got = req.get("origins")
-            return self.exposed(got if isinstance(got, list) else [])
+            # ("browser": "firefox": the other browser's part only; "exposed" is null when its host is not connected)
+            return self.exposed(got if isinstance(got, list) else [], "firefox" if req.get("browser") == "firefox" else None)
         if op == "ask":
             with self.lock:
                 p = self.pages.get(str(req.get("page")))
@@ -1254,7 +1255,25 @@ class Link:
             if isinstance(origin, str) and origin:
                 self.filled.add(origin)
 
-    def exposed(self, origins):
+    def fx_exposed(self, origins):
+        """The other browser's part of exposed (docs/OTHER-BROWSER-PHASE-B.md 11.5): with its host connected, every
+        active tab of its windows, from the parent's view (the tab list); one whose origin is a filled one or not a web
+        origin, or no list in time, counts as showing it (fails closed). Private windows are never listed: the vault
+        never fills there. False with no host (the caller decides: onscreen.firefox_exposed)."""
+        if self.host is None:
+            return False
+        reply = self.firefox_tabs({"tabs": "list"}, EXPOSED_WAIT)
+        listed = fx_tab_list(reply.get("answer")) if "answer" in reply else None
+        if listed is None:
+            return True
+        for t in listed["tabs"]:
+            if t["active"]:
+                o = page_origin({"url": t["url"]})
+                if not o or o in origins:
+                    return True
+        return False
+
+    def exposed(self, origins, browser=None):
         """Whether a page of a site the vault filled may be on the screen: some tab shows (or may show) a page
         whose origin is one the vault filled into (the link's own list, and the ones the vault gives). The DOM
         cannot prove a password is not drawn (a canvas, an image, a frame), so the whole site counts, until the
@@ -1265,20 +1284,10 @@ class Link:
             pages = list(self.pages.values())
         if not origins:
             return {"ok": True, "exposed": False}
-        if self.host is not None:
-            # The other browser's host is connected (docs/OTHER-BROWSER-PHASE-B.md 11.5): every active tab of its normal
-            # windows, from the parent's view (the tab list); one whose origin is a filled one or not a web origin, or
-            # no list in time, counts as showing it (fails closed). Private windows are never listed: the vault never
-            # fills there.
-            reply = self.firefox_tabs({"tabs": "list"}, EXPOSED_WAIT)
-            listed = fx_tab_list(reply.get("answer")) if "answer" in reply else None
-            if listed is None:
-                return {"ok": True, "exposed": True, "why": "other_browser"}
-            for t in listed["tabs"]:
-                if t["active"]:
-                    o = page_origin({"url": t["url"]})
-                    if not o or o in origins:
-                        return {"ok": True, "exposed": True, "why": "other_browser"}
+        if self.fx_exposed(origins):
+            return {"ok": True, "exposed": True, "why": "other_browser"}
+        if browser == "firefox":
+            return {"ok": True, "exposed": False if self.host is not None else None}
         cogs = tabs()
         shown = {tab: 0 for tab in cogs.values()}
         for p in pages:

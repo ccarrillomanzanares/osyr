@@ -269,6 +269,7 @@ class Browser:
     def __init__(self):
         base = os.environ.get("XDG_RUNTIME_DIR") or ""
         self.dir = os.path.join(base, "falken", "browser")
+        self.sent = False
 
     def private(self):
         for d in (os.path.dirname(self.dir), self.dir):
@@ -342,6 +343,7 @@ class Browser:
             line = bytearray(json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n")
             try:
                 s.sendall(line)
+                self.sent = True   # (from here on, the request may have done its work: ask_code)
             finally:
                 line[:] = bytes(len(line))
             buf = b""
@@ -372,10 +374,11 @@ class Browser:
         """(the page's answer, None) or (None, the refusal's code): the link's own code for a Firefox page
         ({"code"}), PAGE_GONE for a page the link no longer has, else PAGE_NOT_ANSWERING. Nothing of the request is in
         what comes back."""
+        self.sent = False
         try:
             out = self.request({"op": "ask", "page": page, "req": req, "timeout": timeout}, timeout)
         except Refused as e:
-            return None, e.code
+            return None, ("LINK_LOST" if self.sent else e.code)
         if out.get("ok") and isinstance(out.get("answer"), dict):
             return out["answer"], None
         code = out.get("code")
@@ -443,7 +446,7 @@ OTHER_BROWSER_OFF = ("Nothing was filled: the vault fills in the other browser (
 OTHER_BROWSER_NOT_LINKED = ("Nothing was filled: Firefox is not connected to OSYR yet. Wait a moment and press the key "
                             "again.")
 OTHER_BROWSER_NO_PAGE = ("Nothing was filled: the Firefox window in front is a private window or shows no page. The "
-                         "vault fills only a page of a normal Firefox window.")
+                         "vault never fills a private window.")
 OTHER_BROWSER_NOTICES = (OTHER_BROWSER_UNSURE, OTHER_BROWSER_OFF, OTHER_BROWSER_NOT_LINKED, OTHER_BROWSER_NO_PAGE)
 OTHER_BROWSER_HINT = OTHER_BROWSER_UNSURE   # (the name earlier versions used)
 
@@ -569,7 +572,10 @@ def browser_in_front(b):
         view = out["answer"]
         last = view.get("last")
         if last not in ("cog", "firefox"):
-            last = sway_last_browser(tree, view.get("pid"))
+            # (a link with no focus event yet, as one the vault just started: sway's focus order may name Firefox's
+            # window, with the connected host's Firefox pid. Never cog this way: cog needs the link's own word, as
+            # before step B6)
+            last = "firefox" if sway_last_browser(tree, view.get("pid")) == "firefox" else None
         if last == "firefox" and not cog_front and (not ff_front or front_pid == view.get("pid")):
             if view.get("current") is None:
                 raise Refused("OTHER_BROWSER", OTHER_BROWSER_NO_PAGE)
@@ -607,6 +613,14 @@ def fx_entry(view, tab):
 
 # The background's and the link's refusals of a Firefox page that mean "not the page shown when the person chose"
 FX_CHANGED = {"NOT_ON_SHOW", "PRIVATE_WINDOW", "ORIGIN_CHANGED", "PAGE_CHANGED", "PAGE_NOT_READABLE", "STALE_TICKET"}
+# ...and the ones that come after the autofill went on its way: the page may have been filled (section 11.2 step 6):
+# no answer in time (the host's or the link's TIMEOUT), the host or the link gone or stalled meanwhile, the document
+# gone with the fill posted to it or the tab moved after the page filled (the background's FILL_UNKNOWN), an answer
+# too big or malformed
+FX_SENT_UNSURE = {"TIMEOUT", "HOST_GONE", "HOST_STALLED", "FILL_UNKNOWN", "LINK_LOST", "BAD_ANSWER", "TOO_BIG"}
+MAYBE_FILLED = "The page may have been filled: it stopped answering during the fill. Look at the page."
+NOT_KEPT = ("The page did not keep what the vault wrote (it only accepts typing): copy it instead with osyr passwords "
+            "copy NAME.")
 
 
 def fx_refusal(code, at_fill):
@@ -1127,13 +1141,18 @@ class Vault:
         if entry is None:
             raise Refused("NOT_FOUND", "That entry was deleted meanwhile.")
         mark_filled(page_origin)   # (before the page gets it, as for cog)
+        mark_filled(page_origin, FX_FILLED)   # (and that it was Firefox: onscreen.firefox_exposed)
         done, code = b.ask_code(page, {"op": "autofill", "ticket": str(login.get("ticket") or ""),
                                        "origin": page_origin, "user": entry.get("user") or "",
                                        "password": entry.get("password") or ""})
         entry = None
         if done is None:
+            if code in FX_SENT_UNSURE:
+                raise Refused("MAYBE_FILLED", MAYBE_FILLED, {"site": site})
             raise fx_refusal(code, at_fill=True)
         if not done.get("ok"):
+            if done.get("code") == "NOT_KEPT":
+                raise Refused("NOT_KEPT", NOT_KEPT, {"site": site})
             raise Refused(page_code(done.get("code"), "NOT_FILLED"),
                           "The page changed before the fill: nothing was filled.")
         note("fill")
@@ -1144,11 +1163,14 @@ def filled_path():
     return os.path.join(runtime(), "filled")
 
 
-def mark_filled(origin):
+FX_FILLED = "filled-fx"   # (the sites filled in the other browser: the screen guard asks its link, onscreen.py)
+
+
+def mark_filled(origin, name="filled"):
     """Adds the origin to the list of sites the vault filled in this session (one per line; the session's runtime
     folder empties at logout). Refuses the fill if it cannot be written: the screen guard depends on it."""
     try:
-        fd = os.open(filled_path(), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        fd = os.open(os.path.join(runtime(), name), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         try:
             os.write(fd, (json.dumps(origin) + "\n").encode("utf-8"))
         finally:

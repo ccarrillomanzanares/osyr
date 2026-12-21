@@ -261,11 +261,13 @@
                 active: t.active === true, discarded: t.discarded === true});
       if (t.active === true && t.windowId === focusedWindow) current = t.id;
     }
-    // (one normal window only, and the last focused window said to be none of the windows listed: its active tab. A
-    // private window in front stays no current tab: the tools never turn to a tab that is not on show)
+    // (one normal window only, and the last focused window resolved to an id that is none of the windows listed: its
+    // active tab. focusedWindow null means windows.getLastFocused rejected, which is what Firefox does for an
+    // extension without private access when a private window is in front (ESR 153, 21 Dec 2026): no current tab then,
+    // so the tools never turn to the tab hidden behind it)
     const windows = new Set(out.map(t => t.window));
     const known = new Set((Array.isArray(tabs) ? tabs : []).filter(isObj).map(t => t.windowId));
-    if (current === null && windows.size === 1 && !known.has(focusedWindow)) {
+    if (current === null && isInt(focusedWindow, -1, INT_MAX) && windows.size === 1 && !known.has(focusedWindow)) {
       const front = out.find(t => t.active);
       if (front) current = front.tab;
     }

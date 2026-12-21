@@ -835,7 +835,9 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   also fills the sign-in page you are looking at in the other browser, in the same way as in the Falken browser:
   only a page of exactly the site the password was saved for, never a private window, and nothing if the page or
   the tab changes before the fill. With the setting off it fills nothing there and tells you the command that turns
-  it on. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
+  it on. If the page stops answering during the fill, the vault says the page may have been filled: look at it. If
+  the page throws away what the vault wrote (some accept only typing), copy the password with
+  `osyr passwords copy` instead. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
   assistant's commands and from the box.
 - **Extensions.** Two come installed: OSYR's own (it lets the assistant work in the browser, and does nothing
   while the setting above is off) and the ad blocker uBlock Origin, fetched from its maker's store the first time

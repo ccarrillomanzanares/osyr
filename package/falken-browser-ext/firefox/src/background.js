@@ -78,7 +78,8 @@ browser.runtime.onConnect.addListener(port => {
   port.onDisconnect.addListener(() => {
     for (const p of entry.pending.values()) {
       clearTimeout(p.timer);
-      toHost(R.refusal(p.hostId, 'PAGE_GONE'));
+      // (an autofill already posted to the document: it may have been filled before it went, section 11.2 step 6)
+      toHost(R.refusal(p.hostId, p.op === 'autofill' ? 'FILL_UNKNOWN' : 'PAGE_GONE'));
     }
     entry.pending.clear();
     const d = tabsDocs.get(tabId);
@@ -104,7 +105,9 @@ async function onContent(tabId, doc, entry, msg) {
   // (bound to the parent's view twice: the origin the tab showed when the request went, and the one it shows now)
   const after = await parentOrigin(tabId);
   const why = R.answerCheck(p.op, p.req, p.before, after, got.answer);
-  toHost(why ? R.refusal(p.hostId, why) : {id: p.hostId, answer: got.answer});
+  // (an autofill the page says it did, refused only because the tab moved meanwhile: filled, but not trusted)
+  const filled = p.op === 'autofill' && typeof got.answer === 'object' && got.answer !== null && got.answer.ok === true;
+  toHost(why ? R.refusal(p.hostId, filled ? 'FILL_UNKNOWN' : why) : {id: p.hostId, answer: got.answer});
 }
 
 // --- the host's requests ------------------------------------------------------------------------------------------
@@ -176,8 +179,12 @@ async function tabRequest(m) {
   switch (m.op) {
     case 'list': {
       const all = await browser.tabs.query({});
+      // (null: getLastFocused rejected, a private window in front; -1: it resolved without a usable id)
       let focused = null;
-      try { focused = (await browser.windows.getLastFocused({windowTypes: ['normal']})).id; } catch (e) {}
+      try {
+        const w = await browser.windows.getLastFocused({windowTypes: ['normal']});
+        focused = w && Number.isInteger(w.id) && w.id >= 0 ? w.id : -1;
+      } catch (e) { focused = null; }
       return R.tabList(all, focused);
     }
     case 'switch': {

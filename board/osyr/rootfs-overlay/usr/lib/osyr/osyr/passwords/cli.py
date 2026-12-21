@@ -257,6 +257,10 @@ def forget_fills(args):
         return fail("CANCELLED", "Nothing was forgotten.")
     os.unlink(path)
     try:
+        os.unlink(os.path.join(d, "filled-fx"))   # (the other browser's: daemon.FX_FILLED)
+    except OSError:
+        pass
+    try:
         from .daemon import Browser
         Browser().request({"op": "forget"}, timeout=5)
     except Exception:  # noqa: BLE001  (no browser open: nothing to tell)
@@ -483,6 +487,8 @@ FILL_NOTICES = {
                          "in a terminal.",
     "BUSY": "Nothing was filled: the vault is already asking you something. Answer its window first.",
     "NOT_FILLED": "Nothing was filled: the page changed before the fill.",
+    "MAYBE_FILLED": daemon.MAYBE_FILLED,
+    "NOT_KEPT": daemon.NOT_KEPT,
     "NOT_FOUND": "Nothing was filled: that entry was deleted meanwhile.",
     "LOCKED": "Nothing was filled: the vault is locked. To open it: osyr passwords unlock in a terminal.",
 }

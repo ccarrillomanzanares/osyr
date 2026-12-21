@@ -2722,7 +2722,11 @@ def autofill():
         hint = {"CANCELLED": "The user did not confirm: nothing was filled.",
                 "NO_ENTRY_FOR_SITE": "The vault has no password for this exact site. The user adds one in a terminal "
                                      "(osyr passwords add), or types it in the window.",
-                "NO_LOGIN_FORM": "This page has no sign-in form to fill: open the sign-in page first."}.get(
+                "NO_LOGIN_FORM": "This page has no sign-in form to fill: open the sign-in page first.",
+                "MAYBE_FILLED": "The page may have been filled: it stopped answering during the fill. The user looks "
+                                "at the page.",
+                "NOT_KEPT": "The page did not keep what the vault wrote (it only accepts typing): the user copies the "
+                            "password in a terminal (osyr passwords copy NAME) and pastes it."}.get(
             code, "Nothing was filled. The user can type the password in the window.")
         data.update({k: (out.get("data") or {}).get(k) for k in ("site",) if (out.get("data") or {}).get(k)})
         return fail(code, hint, data)

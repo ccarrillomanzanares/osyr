@@ -37,7 +37,7 @@ VERSION = 1
 MASTER_MIN = 10          # characters of a master password
 GEN_LENGTH = 20
 GEN_MIN, GEN_MAX = 8, 128
-FIELD_MAX = 4096         # characters of a site, user, password or otp
+FIELD_MAX = 4096         # UTF-16 units (units()) of a site, user, password or otp
 NOTES_MAX = 64 * 1024
 ENTRIES_MAX = 20000
 CERTIFICATES_MAX = 50
@@ -328,9 +328,15 @@ def now():
     return time.strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def units(v):
+    """The length of a string in UTF-16 units, as JavaScript counts it (the other browser's extension checks the same
+    limits: docs/OTHER-BROWSER-PHASE-B.md 11.3)."""
+    return len(v.encode("utf-16-le", "surrogatepass")) // 2
+
+
 def clean(value, limit=FIELD_MAX):
     v = str(value or "")
-    if len(v) > limit or "\x00" in v:
+    if units(v) > limit or "\x00" in v:
         raise VaultError("BAD_ENTRY", "A value is too long.")
     return v
 

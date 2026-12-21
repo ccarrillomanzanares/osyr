@@ -276,6 +276,21 @@ def main():
     r = sure("app", "key", "mousepad", "enter", FAKE_WTYPE_EFFECT=json.dumps({"closes": [30]}))
     check("accepted-dialog-reported-closed", r.get("code") == "OK" and r["data"].get("closed") is True, r)
 
+    # A browser's window title is the page's own (a page can copy a password the vault filled into it): never told
+    if LIB not in sys.path:
+        sys.path.insert(0, LIB)
+    from osyr import drive, app as apps
+    pad = {"id": "mousepad"}
+    fx = {"id": apps.OTHER_BROWSER_ID}
+    secret_title = "Fx-Title-Marker-3kq - Mozilla Firefox"
+    for a, w, want in ((pad, PAD, PAD["name"]), (fx, {"app_id": "osyr-other-browser", "name": secret_title}, ""),
+                       (pad, {"app_id": "firefox", "name": secret_title}, ""),
+                       (pad, {"app_id": "org.mozilla.firefox", "name": secret_title}, ""),
+                       (pad, {"window_properties": {"class": "Firefox-ESR"}, "name": secret_title}, ""),
+                       (pad, {"app_id": "falken-browser.t3", "name": secret_title}, "")):
+        check(f"told-title-{w.get('app_id') or w.get('window_properties')}", drive.told_title(a, w) == want,
+              drive.told_title(a, w))
+
     chat_cases(check)
     print(f"{count[0] - len(failed)} of {count[0]} passed" if failed else f"all {count[0]} passed")
     return 1 if failed else 0

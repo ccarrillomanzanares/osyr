@@ -422,7 +422,20 @@
     t.pw.focus();
     inputValue.set.call(t.pw, str(req.password));
     fire(t.pw);
+    // (for `kept`, asked once by the other browser's content script after the page's handlers ran)
+    state.lastFill = {pw: t.pw, pwValue: secret, user: userFilled ? t.user : null, userValue: user};
     return {ok: true, user_filled: userFilled};
+  }
+
+  // Whether both fields of the last autofill still hold what it wrote (the page may throw away a value it did not see
+  // typed). Asked once; the values are not given, only yes or no.
+  function kept() {
+    const f = state.lastFill;
+    state.lastFill = null;
+    if (!f) return {ok: false, code: 'NOT_ASKED', hint: 'No fill to check.'};
+    const same = (e, v) => !!e && e.isConnected && inputValue.get.call(e) === v;
+    if (same(f.pw, f.pwValue) && (!f.user || same(f.user, f.userValue))) return {ok: true, kept: true};
+    return {ok: false, code: 'NOT_KEPT', hint: 'The page did not keep what was written.'};
   }
 
   // Every copy of a filled password, whole or a piece of PIECE characters or more, in any case, is replaced by
@@ -490,7 +503,7 @@
   }
 
   const OPS = {
-    hello, url: hello, title: hello, read, find, item, fill, press, go, login, autofill, revealed,
+    hello, url: hello, title: hello, read, find, item, fill, press, go, login, autofill, kept, revealed,
     back: () => { history.back(); return {ok: true}; },
     forward: () => { history.forward(); return {ok: true}; },
     reload: () => { location.reload(); return {ok: true}; },

@@ -15,7 +15,20 @@
   const NAME = 'falken-reader';
   let wait = 500;
 
-  function onMessage(port, msg) {
+  // The next animation frame, or 100 ms when none comes (a tab behind draws none), then the next task: after the
+  // page's own handlers of the fill's input and change events have run
+  function settled() {
+    return new Promise(done => {
+      let once = false;
+      const go = () => { if (!once) { once = true; setTimeout(done, 0); } };
+      if (typeof requestAnimationFrame === 'function') {
+        try { requestAnimationFrame(go); } catch (e) { /* (none: the timer below) */ }
+      }
+      setTimeout(go, 100);
+    });
+  }
+
+  async function onMessage(port, msg) {
     if (!msg || typeof msg !== 'object' || !Number.isInteger(msg.id) || !msg.req || typeof msg.req !== 'object') return;
     let answer;
     try {
@@ -23,8 +36,19 @@
     } catch (e) {
       answer = {ok: false, code: 'PAGE_ERROR', hint: 'The page could not be read.'};
     }
+    const fill = msg.req.op === 'autofill';
     // (the vault's password, in an autofill, is not kept in the message once the reader has it: docs section 11.4)
     for (const k of ['password', 'user', 'ticket']) delete msg.req[k];
+    if (fill && answer && answer.ok === true) {
+      // Did the page keep what was written? Some pages throw a value away that was not typed (docs section 11.2)
+      await settled();
+      let k = null;
+      try { k = JSON.parse(reader.handleLine('{"op":"kept"}')); } catch (e) { k = null; }
+      if (!k || k.ok !== true) {
+        answer = {ok: false, code: 'NOT_KEPT', hint: 'The page did not keep what was written.',
+                  origin: (k && typeof k.origin === 'string') ? k.origin : answer.origin};
+      }
+    }
     try { port.postMessage({id: msg.id, answer}); } catch (e) { /* (the port went) */ }
   }
 

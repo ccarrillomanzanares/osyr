@@ -212,28 +212,60 @@ def check_docs(msg):
 
 
 FILL_KEYS = {"op", "ticket", "origin", "user", "password"}
-FIELD_MAX = 4096          # characters of a user name or a password (the vault's FIELD_MAX)
+FIELD_MAX = 4096          # UTF-16 units of a user name or a password (the vault's FIELD_MAX; JavaScript's length)
 TICKET = re.compile(r"[0-9a-f]{32}")
-ORIGIN = re.compile(r"(https?)://([a-z0-9.-]+|\[[0-9a-f:.]+\])(:[1-9][0-9]{0,4})?")
+AUTHORITY = re.compile(r"([hH][tT][tT][pP][sS]?)://([^/?#]*)")
+
+
+def units(s):
+    """A string's length in UTF-16 units, as JavaScript's length counts it."""
+    return len(s.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def origin_of(url):
+    """The extension's rules.js originOf, line by line: "scheme://host[:port]" of an http(s) address (the scheme and
+    the host in lower case, the default port left out, the port as a number), or ""."""
+    if not isinstance(url, str) or not 0 < units(url) <= URL_MAX or not WEB.fullmatch(url):
+        return ""
+    m = AUTHORITY.match(url)
+    scheme, auth, port = m.group(1).lower(), m.group(2), ""
+    if auth.startswith("["):
+        end = auth.find("]")
+        if end < 0:
+            return ""
+        host, rest = auth[:end + 1], auth[end + 1:]
+        if rest:
+            if rest[0] != ":":
+                return ""
+            port = rest[1:]
+    else:
+        at = auth.rfind(":")
+        host, port = (auth[:at], auth[at + 1:]) if at >= 0 else (auth, "")
+    if not host or (port and not re.fullmatch(r"[0-9]{1,5}", port)):
+        return ""
+    host = host.lower()
+    if port:
+        n = int(port)
+        if n > 65535:
+            return ""
+        port = "" if (scheme, n) in (("http", 80), ("https", 443)) else str(n)
+    return f"{scheme}://{host}" + (f":{port}" if port else "")
 
 
 def fill_shape_ok(req):
     """The vault's requests (docs/OTHER-BROWSER-PHASE-B.md 11.3): login with nothing but its op, autofill with exactly
-    its five keys, all strings, a ticket of 32 hex, a canonical http(s) origin, a user name and a password of at most
-    FIELD_MAX characters. Every other op: True. (What it carries is never logged nor put in a refusal.)"""
+    its five keys, all strings, a ticket of 32 hex, an origin that is its own origin_of (rules.js fillShapeOk: the same
+    rule), a user name and a password of at most FIELD_MAX UTF-16 units. Every other op: True. (What it carries is
+    never logged nor put in a refusal.)"""
     if req.get("op") == "login":
         return set(req) == {"op"}
     if req.get("op") != "autofill":
         return True
     if set(req) != FILL_KEYS or not all(isinstance(req[k], str) for k in FILL_KEYS):
         return False
-    if not TICKET.fullmatch(req["ticket"]) or len(req["user"]) > FIELD_MAX or len(req["password"]) > FIELD_MAX:
+    if not TICKET.fullmatch(req["ticket"]) or units(req["user"]) > FIELD_MAX or units(req["password"]) > FIELD_MAX:
         return False
-    m = ORIGIN.fullmatch(req["origin"]) if len(req["origin"]) <= 300 else None
-    if not m:
-        return False
-    port = m.group(3)
-    return not port or (int(port[1:]) <= 65535 and port != {"http": ":80", "https": ":443"}[m.group(1)])
+    return 0 < units(req["origin"]) <= 300 and origin_of(req["origin"]) == req["origin"]
 
 
 def check_request(msg):

@@ -11,10 +11,12 @@ The screen may hold a password while:
   people's faces and what is shared are not the person's to send to a model): the call's state file says a camera
   (own or another's) or a share is on, or the call's video window (app id osyr-call-video) is open,
 - the vault filled a password in this session (the list "filled", written before the page gets the password)
-  and the browser has any tab running, or the other browser (Firefox) runs, whatever site it shows: a page can draw
-  the password (a canvas, an image)
+  and the browser has any tab running, whatever site it shows: a page can draw the password (a canvas, an image)
   and can move its tab to another site with it encoded. Until the browser closes, the person logs out, or
   `osyr passwords forget-fills`. Fails closed: a list of tabs that cannot be read counts as a tab running.
+- the same, for the other browser (Firefox) while it runs: some active tab of it shows a site filled in this session
+  or no web page (the link's `exposed`, Firefox's part); the link not reachable or its host not connected count as
+  showing it when the vault filled in Firefox in this session (docs/OTHER-BROWSER-PHASE-B.md 11.5).
 
 reason() gives None, or a short word for why; the caller refuses then. Cheap when nothing was ever filled.
 """
@@ -114,13 +116,49 @@ def firefox_running():
     return False
 
 
+def filled_list(name="filled"):
+    """The origins in one of the vault's lists of fills (strings only)."""
+    d = folder()
+    out = []
+    try:
+        with open(os.path.join(d, name), encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(o, str) and o not in out:
+                    out.append(o)
+    except (OSError, TypeError):
+        pass
+    return out
+
+
+def firefox_exposed():
+    """After a fill: whether the other browser may show a filled site now. Only while a Firefox of OSYR's runs; then
+    the link (the vault's own check of it, link_ok) is asked for Firefox's part of `exposed` with this session's filled
+    origins. Any answer but a plain false counts as showing it. The link not reachable, or its host not connected,
+    counts only when the vault filled in Firefox in this session (list "filled-fx", written before Firefox gets the
+    password): a Firefox that never got one cannot draw it, and the link may well not run (no cog tab, no assistant)."""
+    if not firefox_running():
+        return False
+    from .daemon import Browser, Refused
+    try:
+        out = Browser().request({"op": "exposed", "browser": "firefox", "origins": filled_list()}, timeout=4)
+    except (Refused, OSError, ValueError):
+        return bool(filled_list("filled-fx"))
+    if out.get("ok") is True and out.get("exposed") is False:
+        return False
+    if out.get("ok") is True and "exposed" in out and out["exposed"] is None:
+        return bool(filled_list("filled-fx"))
+    return True
+
+
 def browser_open():
-    """Whether the Falken browser has a tab running, or the other browser (Firefox) runs: True also when that cannot
-    be told (its folder is not a private one of this user's, or its list of tabs cannot be read). False only when
-    Firefox does not run and there is no browser folder, no list, or every tab in it has ended."""
+    """Whether the Falken browser (cog) has a tab running: True also when that cannot be told (its folder is not a
+    private one of this user's, or its list of tabs cannot be read). False only when there is no browser folder, no
+    list, or every tab in it has ended. (The other browser: firefox_exposed.)"""
     from .daemon import Browser, start_time
-    if firefox_running():
-        return True
     b = Browser()
     if not os.path.lexists(b.dir) and not os.path.lexists(os.path.dirname(b.dir)):
         return False   # the browser never ran in this session
@@ -189,7 +227,7 @@ def reason(apps=None):
     code = window_code(apps)
     if code:
         return code
-    if fills_noted() and browser_open():
+    if fills_noted() and (browser_open() or firefox_exposed()):
         return "browser"
     return None
 

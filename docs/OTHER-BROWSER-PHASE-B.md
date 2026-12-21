@@ -218,7 +218,8 @@ Also seen in runs 6 and 7:
   300 ms, and passes back what Firefox then says (`active`). If the tab is still behind, the open says so ("The new tab
   opened in Firefox but stays behind the tab on show: the next browser actions work on the tab on show. To work on the
   new one: browser.tabs to switch to it."). Also, with one normal window and a last-focused id that matches none of
-  the listed windows, that window's active tab counts as current. A private window in front still gives none.
+  the listed windows, that window's active tab counts as current. A private window in front still gives none (since
+  review M1 for real: `getLastFocused` rejects then, and a rejection gives no current tab; section 11.2).
   Run 8 (image bc64ec01) used these changes. The tab still stayed behind: both tabs were in window 1, Firefox's own
   list had the new tab with `active: false` after `tabs.update(active)` and 300 ms, and sway had Firefox's window in
   front. The open's answer said so (the hint above).
@@ -785,9 +786,10 @@ Firefox tab fX", or refuses. THE GOVERNING RULE holds: a fill that cannot be don
    Firefox's host up to 5 s to connect.
    - `SETTING_OFF`: cog, unless a Firefox window is in front: refused (`OTHER_BROWSER`, the "turned on" notice).
    - a list: Firefox when its `last` is `firefox`, or `last` is null and sway's focus order names Firefox's window first
-     with the host's Firefox pid (the application's own `sway_last` rule: a link started a moment ago has seen no focus
-     event); cog when it says cog; anything else refused. Firefox with no `current` tab (a private window in front, no
-     tab) is refused (`OTHER_BROWSER`, the "private window" notice).
+     with the host's Firefox pid (kept for Firefox only: a link the vault started a moment ago has seen no focus event);
+     cog only when the link's `last` says cog (review L3: sway's focus order is never used to choose cog, as before
+     step B6); anything else refused. Firefox with no `current` tab (a private window in front, no tab) is refused
+     (`OTHER_BROWSER`, the "private window" notice).
    - `HOST_GONE`: cog as before (the link watches, and cog or no browser was looked at last), unless a Firefox window is in
      front or Firefox was looked at last: refused (the "not connected" notice).
    - anything else (no watcher, no answer, busy): refused (the "cannot tell" notice).
@@ -806,23 +808,47 @@ The tab is the list's `current` (`fN`); a `tab` in the request (the assistant's 
    document id). Any difference: `NOT_FILLED` ("Nothing was filled: the page changed before the fill."). Then
    `mark_filled(origin)` (before the page gets it, as cog) and `autofill` to that page key.
 4. **Check 2, by the background, at fill time** (`rules.js` `fillCheck`, for `login` and `autofill`): `tabs.get(tab)` is
-   in a normal window (`incognito` false), is the active tab, its window is `windows.getLastFocused({windowTypes:
-   ["normal"]})` (not private; a rejection refuses), and the origin of its parent URL (`originOf`) equals the request's
-   `origin` (autofill) or is a web origin (login). Codes: `PRIVATE_WINDOW`, `NOT_ON_SHOW`, `ORIGIN_CHANGED`,
-   `PAGE_NOT_READABLE`. After the answer, `answerCheck` as before: the tab's origin before and after and the answer's
-   origin all equal, else `PAGE_CHANGED`. The port is the document's own (`fx.<tab>.<doc>`): another document of the tab
-   is `PAGE_GONE`. Firefox's own "focused" flag is not required: with the vault's window up (`unlock --fill`) Firefox
-   is not focused, though its window is still the last focused one.
+   not private (`incognito` false), is the active tab, its window is `windows.getLastFocused(...)` (a rejection
+   refuses), and the origin of its parent URL (`originOf`) equals the request's `origin` (autofill) or is a web origin
+   (login). Codes: `PRIVATE_WINDOW`, `NOT_ON_SHOW`, `ORIGIN_CHANGED`, `PAGE_NOT_READABLE`. After the answer,
+   `answerCheck` as before: the tab's origin before and after and the answer's origin all equal, else `PAGE_CHANGED`
+   (for an autofill the page says it did, `FILL_UNKNOWN`: step 6). The port is the document's own (`fx.<tab>.<doc>`):
+   another document of the tab is `PAGE_GONE`. Firefox's own "focused" flag is not required: with the vault's window up
+   (`unlock --fill`) Firefox is not focused, though its window is still the last focused one.
+
+   **Facts measured on Firefox ESR 153.9.0 under a headless sway (21 Dec 2026)**, which replace the guesses of the first
+   version: `windows.getLastFocused` **rejects** ("Invalid window") for an extension without private access when a
+   private window is in front, with or without `windowTypes` (so a private window in front always refuses the fill);
+   `windowTypes` is ignored: a popup window on top counts as the window in front; Firefox reported `focused: false`
+   for its windows under a seatless sway, so "really focused" cannot be told from "last focused" there. **A popup
+   window on show** (a site's sign-in popup) is filled like a tab of a normal window: it is the window on show, its
+   origin is checked the same three times, and the person chose; only private windows are never filled.
+   The tab list used the same call: with a private window in front it rejected and `tabList` fell back to the normal
+   window's active tab, so the tools (and the vault) acted on the tab hidden behind the private window (review M1, a bug
+   also in v0.70.0). Now the background tells "rejected" (no current tab) from "resolved to an id none of the listed
+   windows has" (the one-window fallback, kept for that case only).
 5. **Check 3, by the content script** (the shared `reader.js`, unchanged, the cog path's code): `content.js` runs only in
    the top document (`all_frames` false and `window.top !== window` returns), the port is accepted only from frame 0;
    `autofill` needs the `login` ticket (one use, 2 minutes, bound to the two fields and to `location.origin`),
    `window.top === window`, `location.origin === ticket origin === request origin`, and the password field still a
    usable `type=password` field; it sets the values with the prototype's setter, fires `input` and `change`, never
    submits.
-6. The vault maps every refusal of the background or the link at the autofill to `NOT_FILLED`, except `PAGE_GONE`.
-   A tab closed meanwhile can come back as either (`PAGE_GONE` when its port went first, `PAGE_NOT_READABLE` when
-   `tabs.get` fails first): both fill nothing. A `TIMEOUT` (no answer in 5 s) is `NOT_FILLED` too, though the page may
-   have been filled after all; the fill was noted for the screen guard before it was sent, as on cog.
+6. The vault maps a refusal that comes before the autofill is posted to the document to `NOT_FILLED` ("Nothing was
+   filled"), except `PAGE_GONE`. A tab closed meanwhile can come back as either (`PAGE_GONE` when its port went first,
+   `PAGE_NOT_READABLE` when `tabs.get` fails first): both fill nothing. Once the autofill has gone on its way, "nothing
+   was filled" may be untrue (review M3), so these are `MAYBE_FILLED`, "The page may have been filled: it stopped
+   answering during the fill. Look at the page.": no answer in time (`TIMEOUT`), the host or the link gone or stalled
+   (`HOST_GONE`, `HOST_STALLED`, the vault's own `LINK_LOST` when its socket fails after the request was written), an
+   answer too big or malformed (`TOO_BIG`, `BAD_ANSWER`), and the background's `FILL_UNKNOWN` (the document went with
+   the fill posted to it, or the page said it filled and the tab had moved meanwhile). The fill was noted for the screen
+   guard before it was sent, as on cog.
+7. **Did the page keep it?** After the reader writes and fires `input` and `change`, the content script waits for the
+   next animation frame (or 100 ms in a tab that draws none) and the next task, then asks the reader's `kept` (new, one
+   use: whether both fields still hold exactly what was written; it gives yes or no, never the values). A page that
+   threw a value away (it only accepts typing) answers `NOT_KEPT`: "The page did not keep what the vault wrote (it only
+   accepts typing): copy it instead with osyr passwords copy NAME." Limit: a page that replaces the field with a new
+   element holding the same value reads as not kept. `kept` is not one of the host's page operations, so only the
+   content script asks it; cog's path never asks it (its reader answers it, unused). Tickets stay single-use.
 
 ### 11.3 Messages (new and changed)
 
@@ -834,7 +860,11 @@ vault -> link   (unchanged ops) {"op": "firefox", "tabs": "list"} | {"op": "page
 link -> vault   a Firefox page's refusal now also says its code: {"ok": false, "error": "Connection refused: CODE",
                 "code": "CODE"} (CODE: the host's or the background's, [A-Z_]{1,40}; cog's answers unchanged)
 host, background: `login` must carry nothing but "op"; `autofill` exactly the five keys above, all strings, the ticket
-                32 hex, the origin a canonical http(s) origin, user and password at most 4096 characters; else BAD_REQUEST
+                32 hex, the origin one that `originOf` gives back unchanged (at most 300), user and password at most 4096
+                UTF-16 units; else BAD_REQUEST. One rule on both sides (review L1): the host's `origin_of` is
+                `originOf` line by line, lengths are counted in UTF-16 units in Python too (host and vault, whose
+                `FIELD_MAX` now counts them), and a shared table runs through both
+background -> host  new codes: FILL_UNKNOWN (above); the content script's answer {ok: false, code: NOT_KEPT}
 ```
 
 ### 11.4 The secret's path
@@ -863,10 +893,20 @@ The same code serves both engines, so each rule holds in Firefox as in cog:
   (`agent/core.py` `run_app`, engine-blind);
 - a press of the sign-in form is `send` (the form has a sensitive field), named with where it sends, the password as dots,
   and asked (`press_risk`, `press_words`); an open or follow goes through the address previews as always;
-- `/look` and screenshots: `onscreen.browser_open()` is true while the person's Firefox runs (a process under
-  `/home/.osyr/firefox/versions/`), so after a fill they refuse while Firefox is open, as with a cog tab;
-- the link's `exposed` (no caller in the tree today) asks the host's tab list: an active tab whose parent origin is a
-  filled one or not a web origin, or no answer, counts as showing it.
+- `/look` and screenshots after a fill: cog as before (any cog tab running). For Firefox (review M2; the first version
+  refused while any Firefox process ran, all session long): while a Firefox of OSYR's runs (a process under
+  `/home/.osyr/firefox/versions/`), `onscreen.firefox_exposed` asks the link for Firefox's part of `exposed`
+  (`{"op": "exposed", "browser": "firefox", "origins": [...]}`: an active tab whose parent origin is one filled in this
+  session or no web origin, or no tab list in time, counts as showing it). The link not reachable, or its host not
+  connected, counts as showing it when the vault filled in Firefox in this session (a second list, `filled-fx`, written
+  before Firefox gets the password; `forget-fills` clears both): a Firefox that never got a password cannot draw one,
+  and the link may not run at all (no cog tab, no assistant).
+- Window titles: a page can copy the password into its title, which becomes Firefox's window title. `osyr app type`
+  and `osyr app key` (`drive.py`) gave window titles to the assistant; they now leave out the title of a browser's
+  window (Firefox's app ids and class, cog's). The assistant's shell can still run `swaymsg -t get_tree` after the
+  person's yes (the guard asks: "not known to be read-only"), which shows every window's title, cog's included (as
+  before step B6). Firefox keeps such a title in its history and session files, in the other browser's own folder,
+  which no tool of the assistant's reads (SECURITY.md).
 
 ### 11.6 Who starts it
 
@@ -883,26 +923,44 @@ The person (notices after the key; `passwords/cli.py`; the code is `OTHER_BROWSE
   password instead: osyr passwords copy NAME."
 - no host: "Nothing was filled: Firefox is not connected to OSYR yet. Wait a moment and press the key again."
 - private window or no tab: "Nothing was filled: the Firefox window in front is a private window or shows no page. The
-  vault fills only a page of a normal Firefox window."
+  vault never fills a private window."
+- the page may have been filled (code `MAYBE_FILLED`): "The page may have been filled: it stopped answering during the
+  fill. Look at the page."
+- the page did not keep it (code `NOT_KEPT`): "The page did not keep what the vault wrote (it only accepts typing):
+  copy it instead with osyr passwords copy NAME."
 - cannot tell: "Nothing was filled: the vault cannot tell which browser you are looking at. Click in the browser's window
   and press the key again."
 - the others as before (`PAGE_GONE`, `NOT_FILLED`, `NO_LOGIN_FORM`...).
 `osyr browser engine firefox on` now says: "The assistant can now read and act on the pages of the Firefox window you
 looked at last, from the next thing it does, and the password vault (Super+P) fills its sign-in forms. To turn it off,
 run: osyr browser engine firefox off".
-The model: no new text; `browser.autofill` on a Firefox tab answers as on cog (its hints for `CANCELLED`,
+The model: `browser.autofill` gets two new hints, for `MAYBE_FILLED` ("The page may have been filled: it stopped
+answering during the fill. The user looks at the page.") and `NOT_KEPT` ("The page did not keep what the vault wrote
+(it only accepts typing): the user copies the password in a terminal (osyr passwords copy NAME) and pastes it."); else
+on a Firefox tab it answers as on cog (its hints for `CANCELLED`,
 `NO_ENTRY_FOR_SITE`, `NO_LOGIN_FORM`, else "Nothing was filled. The user can type the password in the window.").
+
+### 11.7b Left as they are (review L2, L4, L5)
+
+- L2: a tab on an IPv6 address or a host with a trailing dot never fills: `vault.origin` and `originOf` write them
+  differently, so the exact comparison fails (refused, never the wrong site).
+- L4: a Firefox not started by OSYR's launcher (one in the box, one the person started by hand) is never filled: the
+  link accepts no host from it, and in front it gets the `OTHER_BROWSER` refusal.
+- L5: pre-existing before step B6 (the review's item; left as it was).
 
 ### 11.8 To verify in the VM (B6)
 
 1. A real sign-in page (a local page with a plain form, and one built with a framework that reads input events, such as
    React): the user name and password are accepted after the fill (`input`/`change` from a content script are untrusted
    events; most sites accept them, some may not).
-2. `windows.getLastFocused({windowTypes: ["normal"]})` with a private window in front, for an extension not allowed in
-   private windows: it must reject or name the private window (then the fill is refused); if it names the normal window
-   behind, a private window in front would not stop the fill (the vault's window still names the site).
+2. Done on ESR 153.9.0 (headless sway): `getLastFocused` rejects with a private window in front; fill refused. Still to
+   see on a seat: the tab list with a private window in front gives no current tab (M1), and the tools answer
+   `OTHER_BROWSER_NO_PAGE`.
 3. With the vault's window up (`unlock --fill`) and after it closes: `getLastFocused` still names Firefox's window, so the
-   fill passes.
+   fill passes. A site's sign-in popup is filled.
+8. `NOT_KEPT` on a page that clears a value it did not see typed, and no false `NOT_KEPT` on React and plain forms;
+   `MAYBE_FILLED` when the page hangs during the fill (a script spinning in the input handler).
+9. `/look` after a Firefox fill: refused on the filled site, allowed on another site, refused again when back.
 4. Firefox's own password manager and `about:logins` play no part (its store is off by policy): no "save password?" bar
    after the fill, nothing in `about:logins`.
 5. A read after the fill shows the password field as sensitive with no value, also after the page's "show password" eye;
