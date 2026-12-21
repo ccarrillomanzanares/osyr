@@ -470,6 +470,56 @@ def copy(args):
         session.close()
 
 
+# What the person sees when a fill they asked for with the key (Super+P) does not happen: every refusal, in plain
+# words (the owner's laptop, 21 Dec 2026: refusals with nothing on screen). Their own no (Esc) shows nothing.
+FILL_NOTICES = {
+    "OTHER_BROWSER": daemon.OTHER_BROWSER_HINT + " To copy a password: osyr passwords copy NAME in a terminal.",
+    "NO_BROWSER": "Nothing was filled: the vault fills in OSYR's browser, and it is not open.",
+    "PAGE_NOT_READY": "Nothing was filled: the page is not ready yet. Wait until it has loaded and press the key again.",
+    "PAGE_NOT_ANSWERING": "Nothing was filled: the page does not answer. It may still be loading: try again in a moment.",
+    "PAGE_GONE": "Nothing was filled: the page was closed or changed.",
+    "NO_LOGIN_FORM": "Nothing was filled: this page has no sign-in form the vault can fill.",
+    "NO_ENTRY_FOR_SITE": "Nothing was filled: the vault has no password for {site}. To add one: osyr passwords add "
+                         "in a terminal.",
+    "BUSY": "Nothing was filled: the vault is already asking you something. Answer its window first.",
+    "NOT_FILLED": "Nothing was filled: the page changed before the fill.",
+    "NOT_FOUND": "Nothing was filled: that entry was deleted meanwhile.",
+    "LOCKED": "Nothing was filled: the vault is locked. To open it: osyr passwords unlock in a terminal.",
+}
+FILL_NOTICE_QUIET = {"CANCELLED", "DECLINED", "UNANSWERED"}   # (the person's own no, or the vault locked meanwhile)
+FILL_NOTICE_GAP = 3.0   # seconds: the same notice again within it (a held key) is not shown again
+
+
+def fill_notice(out):
+    """Shows the notice for a refused fill; one at a time (it takes the place of the one before), and the same one
+    not again within FILL_NOTICE_GAP seconds. True if shown."""
+    code = str(out.get("code") or "ERROR")
+    if code in FILL_NOTICE_QUIET:
+        return False
+    site = str((out.get("data") or {}).get("site") or "this site")[:200]
+    text = FILL_NOTICES.get(code, "Nothing was filled" + (f": {out['hint']}" if out.get("hint") else f" ({code}).")
+                            ).replace("{site}", site)
+    stamp = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"osyr-passwords-notice-{os.getuid()}")
+    try:
+        with open(stamp, encoding="utf-8") as fh:
+            last_text, last_t = fh.read().rsplit("\n", 1)
+        if last_text == text and 0 <= time.time() - float(last_t) < FILL_NOTICE_GAP:
+            return False
+    except (OSError, ValueError):
+        pass
+    try:
+        fd = os.open(stamp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(f"{text}\n{time.time()}")
+    except OSError:
+        pass
+    try:
+        from .. import notify
+        return bool(notify.send("OSYR passwords", text, "normal", replace="passwords-fill", app="OSYR passwords"))
+    except Exception:  # noqa: BLE001 (a notice is a help: the answer says it too)
+        return False
+
+
 def fill(args):
     out = call({"op": "fill", "tab": getattr(args, "tab", None)})
     if out is None:
@@ -492,18 +542,14 @@ def fill(args):
                                                "unlock", "--fill"), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
             except OSError:
+                fill_notice({"code": "LOCKED"})
                 return fail("LOCKED", UNLOCK_HINT)
             return Result(data={"unlock_window": True}, text="Type the master password in the vault's window.")
         if out is None:
             return fail("LOCKED", UNLOCK_HINT)
-    if isinstance(out, dict) and out.get("code") == "OTHER_BROWSER" and (getattr(args, "window", False)
-                                                                        or getattr(args, "fill", False)):
+    if isinstance(out, dict) and not out.get("ok") and (getattr(args, "window", False) or getattr(args, "fill", False)):
         # (the person's key, Super+P, or the vault's own window after it: nothing shows the answer but a notice)
-        try:
-            from .. import notify
-            notify.send("OSYR passwords", daemon.OTHER_BROWSER_HINT, "normal", app="OSYR passwords")
-        except Exception:  # noqa: BLE001 (a notice is a help: the answer says it too)
-            pass
+        fill_notice(out)
     return as_result(out, lambda o: f"Filled the sign-in for {o['site']} ({o['user']}). Nothing was sent: the "
                                     "page's button signs in.")
 

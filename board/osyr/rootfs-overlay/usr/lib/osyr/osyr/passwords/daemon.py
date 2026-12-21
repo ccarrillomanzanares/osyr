@@ -382,6 +382,33 @@ class Browser:
 OTHER_BROWSER_HINT = "The vault does not fill in the other browser yet: type it there."
 
 
+# The other browser's window as sway names it: OSYR's launcher's (--name/--class), and Firefox's own names
+FIREFOX_APP_IDS = {"osyr-other-browser", "firefox", "firefox-esr", "org.mozilla.firefox"}
+
+
+def focused_app_id():
+    """The app_id (or X11 class) of the window sway has in front now, or None (no sway, no answer)."""
+    if not os.environ.get("SWAYSOCK"):
+        return None
+    try:
+        p = subprocess.run(["swaymsg", "-t", "get_tree", "-r"], capture_output=True, timeout=3)
+        tree = json.loads(p.stdout or b"{}")
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    todo, seen = [tree], 0
+    while todo and seen < 10000:
+        n = todo.pop()
+        seen += 1
+        if not isinstance(n, dict):
+            continue
+        if n.get("focused") is True and n.get("type") in ("con", "floating_con"):
+            app = n.get("app_id") or (n.get("window_properties") or {}).get("class")
+            return app if isinstance(app, str) else None
+        todo.extend(n.get("nodes") or [])
+        todo.extend(n.get("floating_nodes") or [])
+    return None
+
+
 def not_the_other_browser(b):
     """Refuses a fill (Refused OTHER_BROWSER) unless the browser the person looked at last is known not to be the other
     one (Firefox, docs/OTHER-BROWSER-PHASE-B.md 10, the coordinator's decision of 21 Dec 2026): the vault fills only
@@ -390,6 +417,12 @@ def not_the_other_browser(b):
     {"op": "firefox", "tabs": "list"}): the setting off (SETTING_OFF) or cog looked at last let the fill go on; with
     no host connected, so does no browser looked at last while it watches sway; anything else, Firefox looked at last
     or a link that cannot say (no watcher, no answer, busy), refuses."""
+    # The window in front first (sway): a Firefox window there refuses, whatever the link says or whether it runs at
+    # all; with the setting off there is no host to ask, and v0.69.0 then went on to cog's page behind it (the
+    # owner's laptop, 21 Dec 2026: PAGE_NOT_READY, then NO_BROWSER, and nothing on screen). A window's name can only
+    # make the vault refuse, never fill.
+    if focused_app_id() in FIREFOX_APP_IDS:
+        raise Refused("OTHER_BROWSER", OTHER_BROWSER_HINT)
     out = b.request({"op": "firefox", "tabs": "list", "timeout": 3}, timeout=3 + 4)
     if out.get("error") == "SETTING_OFF":
         return
