@@ -4450,7 +4450,11 @@ brwait() { bend=$(( $(date +%s) + 60 )); while [ "$(date +%s)" -lt $bend ]; do b
 brshort() { tail -c 300 $OBB/read.json | tr '\n' ' '; }
 fxfocus() { swaymsg '[app_id="^osyr-other-browser$"] focus' >/dev/null 2>&1; sleep 2; }
 cogfocus() { swaymsg '[app_id="^falken-browser\.t[0-9]+$"] focus' >/dev/null 2>&1; sleep 2; }
-setting() { mkdir -p "$(dirname "$ECONF")"; chmod 700 "$(dirname "$ECONF")"; printf 'browser.engine.firefox = %s\n' "$1" > "$ECONF"; chmod 600 "$ECONF"; }
+# the person's own command, in a terminal (script gives it one); it refuses with --json or with no terminal
+setting() { if command -v script >/dev/null; then script -qec "osyr browser engine firefox $1" /dev/null > $OBB/engine-$1.txt 2>&1
+    else echo "INFO obb-no-script: the setting's file written by hand"; mkdir -p "$(dirname "$ECONF")"; chmod 700 "$(dirname "$ECONF")"
+        printf 'browser.engine.firefox = %s\n' "$1" > "$ECONF"; chmod 600 "$ECONF"; fi; }
+engine_show() { osyr browser engine --json 2>&1 | tail -1; }
 ffstop() { osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
     for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -- '-contentproc' || kill "$p" 2>/dev/null; done
     i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
@@ -4537,8 +4541,19 @@ fxfocus; echo "INFO obb-focused $(obb focused)"
 brwait OBB-COG-PAGE && pass obb-off-firefox-in-front-tools-on-cog || fail obb-off-firefox-in-front-tools-on-cog "$(brshort)"
 [ "$(br tabs | wj 'd["code"]')" = OK ] && ! br tabs | grep -q 'form.html' && pass obb-off-tabs-are-cogs || fail obb-off-tabs-are-cogs "$(br tabs | tail -c 300)"
 # --- 2. Setting ON: the host connects again by itself (every 2 s) and is accepted
+r=$(engine_show); echo "INFO obb-engine-show-off $r"
+echo "$r" | wj '(d["code"], d["data"]["firefox"], d["data"]["other_browser"])' | grep -qx "('OK', False, 'installed and running')" \
+    && pass obb-engine-show-off || fail obb-engine-show-off "$r"
+r=$(osyr browser engine firefox on --json 2>&1 | tail -1)
+[ "$(echo "$r" | jcode)" = USER_ONLY ] && pass obb-engine-json-refused || fail obb-engine-json-refused "$r"
+r=$(osyr browser engine firefox on < /dev/null 2>&1 | cat)
+[ "$(engine_show | wj 'd["data"]["firefox"]')" = False ] && pass obb-engine-no-terminal-refused || fail obb-engine-no-terminal-refused "$r"
+echo "INFO obb-engine-no-terminal $(echo "$r" | tail -c 200)"
 L1=$(lines $LINKLOG); H1=$(lines $HOSTLOG)
 setting on
+echo "INFO obb-engine-on $(tail -c 300 $OBB/engine-on.txt | tr '\n\r' '  ')"
+r=$(engine_show); echo "INFO obb-engine-show-on $r"
+[ "$(echo "$r" | wj 'd["data"]["firefox"]')" = True ] && pass obb-engine-on-by-command || fail obb-engine-on-by-command "$r $(cat $ECONF 2>&1)"
 i=0; while [ $i -lt 30 ] && ! since $LINKLOG $L1 | grep -q 'engine_linked\|engine_refused'; do sleep 1; i=$((i + 1)); done
 since $LINKLOG $L1 | sed 's/^/INFO obb-link-log-on /'
 since $LINKLOG $L1 | grep -q engine_linked && pass obb-link-accepted-launcher-host \
