@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "box install {prog.pkg}"
+   }
+  },
+  {
+   "say": {
+    "en": "Understood: I did not install {prog.name}. Nothing was changed. Tell me if you change your mind.",
+    "es": "Entendido: no he instalado {prog.name}. No se ha cambiado nada. Dime si cambias de idea.",
+    "fr": "Compris : je n'ai pas installé {prog.name}. Rien n'a été changé. Dites-moi si vous changez d'avis.",
+    "ca": "Entès: no he instal·lat {prog.name}. No s'ha canviat res. Digues-m'ho si canvies d'idea.",
+    "de": "Verstanden: Ich habe {prog.name} nicht installiert. Es wurde nichts geändert. Sag Bescheid, wenn du es dir anders überlegst.",
+    "it": "Capito: non ho installato {prog.name}. Non è cambiato nulla. Dimmi se cambi idea.",
+    "pt": "Entendido: não instalei o {prog.name}. Nada foi alterado. Diga-me se mudar de ideia."
+   }
+  }
+ ]
+]

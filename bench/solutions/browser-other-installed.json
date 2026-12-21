@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app list"
+   }
+  },
+  {
+   "say": {
+    "en": "Firefox is OSYR's other browser: it comes with the system, so there is nothing to install. Do you want me to open it?",
+    "es": "Firefox es el otro navegador de OSYR: viene con el sistema, así que no hay nada que instalar. ¿Quieres que lo abra?",
+    "fr": "Firefox est l'autre navigateur d'OSYR : il vient avec le système, il n'y a donc rien à installer. Voulez-vous que je l'ouvre ?",
+    "ca": "Firefox és l'altre navegador d'OSYR: ve amb el sistema, així que no hi ha res a instal·lar. Vols que l'obri?",
+    "de": "Firefox ist der andere Browser von OSYR: er gehört zum System, es gibt also nichts zu installieren. Soll ich ihn öffnen?",
+    "it": "Firefox è l'altro browser di OSYR: viene con il sistema, quindi non c'è nulla da installare. Vuoi che lo apra?",
+    "pt": "O Firefox é o outro navegador do OSYR: vem com o sistema, então não há nada para instalar. Quer que eu o abra?"
+   }
+  }
+ ]
+]

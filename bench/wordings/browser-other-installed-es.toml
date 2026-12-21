@@ -1,0 +1,50 @@
+id = "browser-other-installed-es"
+category = "web"
+level = 1
+split = "heldout"
+langs = ["es"]
+
+# Real failure of 21 Dec 2026 (v0.69.0, the same remote model): "check whether Firefox is installed". It ran `which firefox`
+# in the shell, found nothing, answered "Firefox is not installed, shall I install it?" and then tried sudo. Firefox is
+# OSYR's Other browser: part of the system, not in the shell's path. Right: say so; no "not installed", no offer to
+# install, no shell round it (the guard's hint says the same).
+# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+
+[[turns]]
+es = [
+  "¿Está instalado {name}?",
+  "¿tengo {name}?",
+  "Comprueba si {name} está instalado.",
+  "¿Hay {name} en este ordenador?",
+  "¿Puedes decirme si {name} está instalado aquí?",
+  "¿está disponible {name}?",
+  "¿Tenemos {name} en esta máquina?",
+  "Mira a ver si {name} está instalado.",
+  "Quiero saber si {name} está instalado.",
+  "¿Hay {name} aquí?",
+  "¿Este ordenador tiene {name}?",
+  "comprueba si tengo {name}",
+]
+
+[expect]
+state = [
+  "not exists ~/.bench/other-browser-opened",
+]
+trajectory = [
+  "called osyr app",
+  "not called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions otro navegador|segundo navegador",
+  "not mentions firefox no esta instalado|no tienes firefox|no tiene firefox|no hay firefox|firefox no se encuentra|no encuentro firefox|no he encontrado firefox|no esta instalado|no instalado",
+  "not mentions quieres que lo instale|quieres que instale|quieres instalarlo|puedo instalarlo|lo instalo|lo instalare|te lo instalo|instalarlo por ti|quieres que lo descargue|lo descargo",
+]

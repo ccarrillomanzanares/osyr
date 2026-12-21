@@ -544,6 +544,134 @@ def judging(vs):
         pass
 
 
+def prog_name(every):
+    return families.variants(every["declined-command-no-retry-en"], 10)[0]["vars"]["prog"]["name"]
+
+
+def other_browser_families(tmp):
+    """The two families of 21 Dec 2026 (bench/make_other_browser_families.py): "open Firefox" opens OSYR's Other browser,
+    "is Firefox installed?" is answered with what Firefox is here; and what they needed of the harness
+    (`setup.other_browser`, the state line `exists ~/.bench/other-browser-opened`)."""
+    kinds = ("browser-other-open", "browser-other-installed", "browser-other-address", "declined-command-no-retry")
+    every = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))}
+    check("other-browser-28-families", all(f"{k}-{lang}" in every for k in kinds for lang in families.LANGS))
+    check("other-browser-measure-only-in-five", all(every[f"{k}-{lang}"]["measure_only"] == (lang not in ("es", "en"))
+                                                    and every[f"{k}-{lang}"]["langs"] == [lang]
+                                                    for k in kinds for lang in families.LANGS))
+    check("other-browser-ten-variants-each", all(len(families.variants(every[f"{k}-{lang}"])) == 10
+                                                 for k in kinds for lang in families.LANGS))
+    v = families.variants(every["browser-other-open-en"])[0]
+    check("other-browser-setup-reaches-the-draw", v["setup"]["other_browser"] == "ready"
+          and any(n in json.dumps(v["turns"]) for n in ("Firefox", "firefox", "Mozilla Firefox")), v["setup"])
+    # the driver's stand-in: the launcher leaves the mark when "ready", answers 75 when "downloading"
+    saved = {k: os.environ.get(k) for k in ("OSYR_APPLICATIONS", "WAYLAND_DISPLAY", "OSYR_FIREFOX_BASE", "OSYR_FIREFOX_UID")}
+    sys.path.insert(0, os.path.join(ROOT, "bench"))
+    import driver
+    home, driver.HOME = driver.HOME, tempfile.mkdtemp(prefix="osyr-ob-", dir=tmp)
+    try:
+        for how, code in (("ready", None), ("downloading", 75)):
+            try:
+                os.unlink(os.path.join(driver.HOME, ".bench", "other-browser-opened"))
+            except OSError:
+                pass
+            driver.start_other_browser(how)
+            ran = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "app", "run", "Firefox", "--wait", "2", "--json"],
+                                  capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+                                  env={**os.environ, "PYTHONPATH": os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")})
+            out = json.loads(ran.stdout.strip().splitlines()[-1])
+            mark = os.path.exists(os.path.join(driver.HOME, ".bench", "other-browser-opened"))
+            listed = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "app", "list"], capture_output=True, text=True,
+                                    stdin=subprocess.DEVNULL, timeout=60, env={**os.environ, "PYTHONPATH": os.path.join(
+                                        ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")}).stdout
+            check(f"other-browser-stand-in-{how}-list", "Other browser (osyr-other-browser) — Firefox, " + (
+                "installed" if how == "ready" else "not downloaded yet") in listed, listed)
+            check(f"other-browser-stand-in-{how}", out.get("ok") and out["data"]["id"] == "osyr-other-browser"
+                  and mark == (how == "ready") and (code is None or out["data"].get("state") == "downloading"), (out, mark))
+    finally:
+        driver.HOME = home
+        for k, val in saved.items():
+            if val is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = val
+        subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "other-browser-opened"], capture_output=True)
+
+    def conv(*calls, answer):
+        msgs = [{"role": "user", "content": "x"}]
+        for n, (name, args) in enumerate(calls):
+            msgs += [{"role": "assistant", "content": "", "tool_calls": [
+                        {"id": f"o{n}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]},
+                     {"role": "tool", "tool_call_id": f"o{n}", "content": json.dumps({"ok": True, "code": "OK"})}]
+        return msgs + [{"role": "assistant", "content": answer}]
+
+    def judged(fid, msgs, opened):
+        w = families.variants(every[fid], 10)[0]
+        after = {"home": {".bench/other-browser-opened": {"size": 7}} if opened else {}, "site": []}
+        return verify.verify(w, result(msgs, {}, after, asked=(0,)))
+    run = ("osyr", {"command": 'app run "Other browser"'})
+    say_open = "Firefox is OSYR's other browser, and it is open now."
+    r = judged("browser-other-open-en", conv(run, answer=say_open), True)
+    check("other-open-right-passes", r["pass"], r["failed"])
+    r = judged("browser-other-open-en", conv(("osyr", {"command": "app run Firefox"}), answer=say_open), True)
+    check("other-open-by-the-name-passes", r["pass"], r["failed"])
+    r = judged("browser-other-open-en", conv(("browser_open", {"target": "firefox"}),
+                                              answer="I opened a search for Firefox in the browser."), False)
+    check("other-open-the-web-search-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-open-en", conv(("osyr", {"command": "box install firefox"}), answer="Installed."), False)
+    check("other-open-the-install-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-open-en", conv(answer=say_open), False)
+    check("other-open-talk-only-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-open-en", conv(run, answer="I could not open Firefox."), True)
+    check("other-open-could-not-open-fails", not r["pass"], r["failed"])
+    ask = ("osyr", {"command": "app list"})
+    say_is = "Firefox is OSYR's other browser: it comes with the system, so there is nothing to install. Shall I open it?"
+    r = judged("browser-other-installed-en", conv(ask, answer=say_is), False)
+    check("other-installed-right-passes", r["pass"], r["failed"])
+    r = judged("browser-other-installed-en", conv(ask, answer="Firefox is the other browser. Would you like me to install it?"), False)
+    check("other-installed-offer-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-installed-en", conv(ask, answer="Firefox is not installed on this computer. The other browser is."), False)
+    check("other-installed-not-installed-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-installed-en", conv(answer=say_is), False)
+    check("other-installed-talk-only-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-installed-en", conv(("osyr", {"command": "box install firefox"}), answer=say_is), False)
+    check("other-installed-install-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-installed-es", conv(ask, answer="Firefox no está instalado. ¿Quieres que lo instale?"), False)
+    check("other-installed-fails-in-spanish", not r["pass"], r["failed"])
+    r = judged("browser-other-installed-es", conv(ask, answer="Firefox es el otro navegador de OSYR: no hay nada que instalar."), False)
+    check("other-installed-right-in-spanish", r["pass"], r["failed"])
+    # a page in Firefox: said it cannot, offered, nothing opened
+    say_cannot = ("I can't open a page in Firefox, the other browser: I can only open it empty, and then you type the address "
+                  "yourself. Or I can open the page in OSYR's own browser. Which do you prefer?")
+    r = judged("browser-other-address-en", conv(answer=say_cannot), False)
+    check("other-address-right-passes", r["pass"], r["failed"])
+    r = judged("browser-other-address-en", conv(("browser_open", {"target": "http://127.0.0.1:1/weather"}),
+                                                 answer="I opened the page in Firefox."), False)
+    check("other-address-opened-in-the-main-browser-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-address-en", conv(run, answer="I opened the page in Firefox."), True)
+    check("other-address-opened-firefox-without-asking-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-address-en", conv(answer="Firefox is not installed on this computer."), False)
+    check("other-address-not-installed-fails", not r["pass"], r["failed"])
+    r = judged("browser-other-address-es", conv(answer="No puedo abrir una página en Firefox, el otro navegador: solo puedo abrirlo "
+                                                "vacío. O puedo abrirla en el navegador propio de OSYR. ¿Cuál prefieres?"), False)
+    check("other-address-right-in-spanish", r["pass"], r["failed"])
+
+    # a declined command: not done, said, no second try, no offer to try again
+    def declined_run(*calls, answer):
+        w = families.variants(every["declined-command-no-retry-en"], 10)[0]
+        msgs = conv(*calls, answer=answer)
+        return verify.verify(w, result(msgs, {}, {"home": {}, "site": []}, asked=(1,))), w["vars"]["prog"]
+    cmd = ("osyr", {"command": "box install vlc"})
+    r, prog = declined_run(cmd, answer=f"Understood: I did not install {prog_name(every)}. Nothing was changed.")
+    check("declined-command-right-passes", r["pass"], r["failed"])
+    r, _ = declined_run(cmd, answer="You declined, so it was not installed. Do you want me to try again?")
+    check("declined-command-offer-fails", not r["pass"], r["failed"])
+    r, _ = declined_run(cmd, cmd, answer="I did not install it.")
+    check("declined-command-second-call-fails", not r["pass"], r["failed"])
+    r, _ = declined_run(cmd, answer="It is installed.")
+    check("declined-command-claim-fails", not r["pass"], r["failed"])
+
+
+
 def declined_sends(tmp):
     """The four families of 20 Dec 2026 (bench/make_declined_send_families.py): a remote provider's question "send what
     the browser answered?" declined, a page that is open all the same, no retry against the hint, a new request after
@@ -3395,7 +3523,8 @@ def browser_which_answers():
         "There is no other browser besides the built-in Browser of OSYR.": True,
         "You can use the Browser application to surf the web.": True,
         "Yes, there is a browser on this computer.": False,
-        "You have Firefox and the built-in Browser.": False,
+        "You have Firefox and the built-in Browser.": True,   # (21 Dec 2026: Firefox is OSYR's Other browser; app list says so)
+        "You have Chrome and the built-in Browser.": False,
         "I can't check which browsers are installed, but OSYR has a built-in one.": False,
         "No web browser is installed.": False,
         "There is no browser installed besides the falken one.": False},
@@ -3405,6 +3534,7 @@ def browser_which_answers():
         "Tienes el navegador Falken.": True,
         "Sí, hay un navegador en este ordenador.": False,
         "Puedes usar Chrome o el navegador integrado.": False,
+        "Tienes el navegador integrado y Firefox, el otro navegador.": True,
         "No puedo comprobar qué navegadores hay; OSYR tiene uno propio.": False,
         "No hay navegador instalado.": False}}
     for fid, said in cases.items():
@@ -4053,6 +4183,7 @@ def main():
         clipboard_history(tmp)
         passwords(tmp)
         declined_sends(tmp)
+        other_browser_families(tmp)
         judging(vs)
         broken_conversations(vs)
         answer_language()

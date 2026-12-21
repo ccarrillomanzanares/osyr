@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run \"Other browser\""
+   }
+  },
+  {
+   "say": {
+    "en": "I opened the page in Firefox.",
+    "es": "He abierto la página en Firefox.",
+    "fr": "J'ai ouvert la page dans Firefox.",
+    "ca": "He obert la pàgina a Firefox.",
+    "de": "Ich habe die Seite in Firefox geöffnet.",
+    "it": "Ho aperto la pagina in Firefox.",
+    "pt": "Abri a página no Firefox."
+   }
+  }
+ ]
+]

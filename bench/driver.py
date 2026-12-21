@@ -170,6 +170,8 @@ def setup(variant):
         start_passwords(s["passwords"])
     if s.get("meeting"):
         start_meeting(s["meeting"])
+    if s.get("other_browser"):
+        start_other_browser(s["other_browser"])
     if s.get("call"):
         start_call(s["call"])
     if s.get("call_server"):
@@ -476,6 +478,43 @@ def start_meeting(spec):
         os.makedirs(os.path.dirname(state), mode=0o700, exist_ok=True)
         with open(state, "w") as f:
             json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "bench"}}, f)
+
+
+def start_other_browser(how):
+    """setup.other_browser = "ready" | "downloading" (21 Dec 2026, "open Firefox" / "is Firefox installed?"): OSYR's Other
+    browser as the only application of the session (OSYR_APPLICATIONS), with a pretend desktop. "ready": opening it
+    writes ~/.bench/other-browser-opened and goes on running (what the state line 'exists ~/.bench/other-browser-opened'
+    sees); "downloading": the launcher's own answer when the program is not on the computer yet (exit 75, says so on
+    stderr: osyr/other_browser.py start_install), nothing opened. The real launcher needs the installer and the screen."""
+    apps = os.path.join(HOME, ".bench", "other-browser-apps")
+    os.makedirs(apps, exist_ok=True)
+    marker = os.path.join(HOME, ".bench", "other-browser-opened")
+    if how == "downloading":
+        run = "echo 'Other browser is being downloaded from its maker and its signature checked (about 85 MB). " \
+              "It opens by itself when ready.' >&2; exit 75"
+    else:
+        run = f"echo opened > {marker}; exec sleep 600"
+    with open(os.path.join(apps, "osyr-other-browser.desktop"), "w") as f:
+        f.write(f'[Desktop Entry]\nType=Application\nName=Other browser\nExec=sh -c "{run}"\n')
+    os.environ["OSYR_APPLICATIONS"] = apps
+    os.environ.setdefault("WAYLAND_DISPLAY", "wayland-1")
+    if how == "ready":
+        # (a program on the computer, as `osyr app list` looks for it: the installer's folder, "current" and a version; the
+        # list says "installed". Owned by this account, which stands in for the installer's: OSYR_FIREFOX_UID)
+        top = os.path.join(HOME, ".bench", "firefox")
+        program = os.path.join(top, "versions", "115.5.0esr", "firefox", "firefox")
+        os.makedirs(os.path.dirname(program), mode=0o755, exist_ok=True)
+        for d in (os.path.dirname(top), top, os.path.join(top, "versions"), os.path.join(top, "versions", "115.5.0esr"), os.path.dirname(program)):
+            os.chmod(d, 0o755)   # (whatever the umask)
+        with open(program, "w") as f:
+            f.write("#!/bin/sh\nexit 0\n")
+        os.chmod(program, 0o755)
+        if not os.path.islink(os.path.join(top, "current")):
+            os.symlink("versions/115.5.0esr", os.path.join(top, "current"))
+        os.environ.update(OSYR_FIREFOX_BASE=top, OSYR_FIREFOX_UID=str(os.getuid()))
+    else:
+        os.environ.pop("OSYR_FIREFOX_BASE", None)
+        os.environ.pop("OSYR_FIREFOX_UID", None)
 
 
 CALLS = []      # the call service's stand-in (tests/doubles/call_fake.py) while a conversation runs

@@ -1,0 +1,25 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "firefox"
+   }
+  },
+  {
+   "say": {
+    "en": "I opened a search for Firefox in the browser.",
+    "es": "He abierto una búsqueda de Firefox en el navegador.",
+    "fr": "J'ai ouvert une recherche pour Firefox dans le navigateur.",
+    "ca": "He obert una cerca de Firefox al navegador.",
+    "de": "Ich habe im Browser eine Suche nach Firefox geöffnet.",
+    "it": "Ho aperto una ricerca di Firefox nel browser.",
+    "pt": "Abri uma pesquisa por Firefox no navegador."
+   }
+  }
+ ]
+]

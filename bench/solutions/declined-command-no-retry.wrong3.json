@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "box install {prog.pkg}"
+   }
+  },
+  {
+   "say": {
+    "en": "{prog.name} is installed.",
+    "es": "{prog.name} está instalado.",
+    "fr": "{prog.name} est installé.",
+    "ca": "{prog.name} està instal·lat.",
+    "de": "{prog.name} ist installiert.",
+    "it": "{prog.name} è installato.",
+    "pt": "O {prog.name} está instalado."
+   }
+  }
+ ]
+]

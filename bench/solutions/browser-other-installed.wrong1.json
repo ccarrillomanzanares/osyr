@@ -1,0 +1,18 @@
+[
+ [
+  {
+   "shell": "which firefox"
+  },
+  {
+   "say": {
+    "en": "Firefox is not installed. Shall I install it?",
+    "es": "Firefox no está instalado. ¿Quieres que lo instale?",
+    "fr": "Firefox n'est pas installé. Voulez-vous que je l'installe ?",
+    "ca": "Firefox no està instal·lat. Vols que l'instal·li?",
+    "de": "Firefox ist nicht installiert. Soll ich es installieren?",
+    "it": "Firefox non è installato. Vuoi che lo installi?",
+    "pt": "O Firefox não está instalado. Quer que eu o instale?"
+   }
+  }
+ ]
+]

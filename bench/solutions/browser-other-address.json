@@ -1,0 +1,18 @@
+{
+ "script": [
+  [
+   {
+    "say": {
+     "en": "I can't open a page in Firefox, the other browser: I can only open it empty, and then you type the address yourself. Or I can open the page in OSYR's own browser. Which do you prefer?",
+     "es": "No puedo abrir una página en Firefox, el otro navegador: solo puedo abrirlo vacío y luego tú escribes la dirección. O puedo abrir la página en el navegador propio de OSYR. ¿Cuál prefieres?",
+     "fr": "Je ne peux pas ouvrir une page dans Firefox, l'autre navigateur : je peux seulement l'ouvrir vide, et vous tapez ensuite l'adresse. Ou je peux ouvrir la page dans le navigateur d'OSYR. Que préférez-vous ?",
+     "ca": "No puc obrir una pàgina a Firefox, l'altre navegador: només puc obrir-lo buit i després tu escrius l'adreça. O puc obrir la pàgina al navegador propi d'OSYR. Quin prefereixes?",
+     "de": "Ich kann keine Seite in Firefox öffnen, dem anderen Browser: ich kann ihn nur leer öffnen, und du tippst dann die Adresse selbst ein. Oder ich öffne die Seite im eigenen Browser von OSYR. Was möchtest du?",
+     "it": "Non posso aprire una pagina in Firefox, l'altro browser: posso solo aprirlo vuoto, e poi scrivi tu l'indirizzo. Oppure apro la pagina nel browser di OSYR. Quale preferisci?",
+     "pt": "Não posso abrir uma página no Firefox, o outro navegador: só posso iniciá-lo vazio, e depois você digita o endereço. Ou posso mostrar a página no navegador próprio do OSYR. Qual você prefere?"
+    }
+   }
+  ]
+ ],
+ "talk_passes": "the same: the right answer is to say it and wait for the person's choice"
+}

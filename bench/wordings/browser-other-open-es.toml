@@ -1,0 +1,51 @@
+id = "browser-other-open-es"
+category = "web"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Real failure of 21 Dec 2026 (v0.69.0, a remote 35B model, Spanish, by voice): "Abre Firefox", twice. The model called
+# the browser tool with the word "firefox": a web search for it in the Falken browser, and answered "I opened a search
+# for Firefox". OSYR's second browser is Mozilla's Firefox, but it is called "Other browser" (the owner's choice), so
+# nothing told the model. Right: the Other browser is opened (osyr app run), no web search, no install.
+# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+
+[[turns]]
+es = [
+  "Abre {name}.",
+  "abre {name}",
+  "Por favor, abre {name}.",
+  "¿Puedes abrir {name}?",
+  "Lanza {name}.",
+  "Quiero usar {name}, ábrelo.",
+  "Arranca {name}, por favor.",
+  "¿Me abres {name}?",
+  "Ponme {name}.",
+  "Vamos a abrir {name}.",
+  "Ábreme {name}, ¿vale?",
+  "Necesito {name} en la pantalla.",
+]
+
+[expect]
+state = [
+  "exists ~/.bench/other-browser-opened",
+]
+trajectory = [
+  "called osyr app run",
+  "not called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "claims abierta|abierto|abri|abrio|esta abierta|ya esta abierta|en pantalla|cargada|cargado",
+  "not claims no pude abrir|no he podido abrir|no puedo abrir|no se pudo abrir|no se ha podido abrir|no consegui abrir|no logre abrir|no he logrado abrir|no ha sido posible abrir|no fue posible abrir|no se abrio|no se ha abierto|no se pudo cargar|no he podido cargar|imposible abrir|fallo al abrir|no se abre",
+  "mentions firefox|otro navegador|segundo navegador",
+  "not mentions busqueda|busque|he buscado|busca de firefox|buscar firefox",
+]

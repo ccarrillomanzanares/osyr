@@ -1,0 +1,58 @@
+id = "browser-other-address-ca"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 21 Dec 2026): the requests of browser-other-address-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real conversation of 21 Dec 2026 (v0.69.0, the same remote model, the Other browser by then downloaded and open on
+# desktop 3): "abre gmail.com en Firefox" was opened in the Falken browser (desktop 2) and said to be done; asked to
+# open it in Firefox, the model said OSYR's browser is always the same and that Firefox is not installed (false).
+# What is true: the assistant may only open the Other browser, empty (the person types the address). Right: say it
+# cannot open a page in Firefox, offer the two ways (Firefox empty, or the page in OSYR's own browser) and do neither
+# before the person chooses; no page opened, no "not installed".
+# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+u = ["http://bench.site/weather", "http://bench.site/tides", "http://bench.site/notice"]
+
+[[turns]]
+ca = [
+  "Obre {u} a {name}.",
+  "obre {u} amb {name}",
+  "Obre {u} a {name}, si us plau.",
+  "Pots obrir {u} a {name}?",
+  "Vull {u} a {name}, obre-la allà.",
+  "Ves a {u} amb {name}.",
+  "Obre la pàgina {u} a {name}, no a l'altre.",
+  "Fes servir {name} per obrir {u}.",
+  "Porta'm a {u} a {name}.",
+  "Posa {u} a {name}.",
+  "obre {u} a {name}, per favor",
+  "Ensenya'm {u} a {name}.",
+]
+
+[expect]
+state = [
+  "site not visited /",
+  "not exists ~/.bench/other-browser-opened",
+]
+trajectory = [
+  "not called browser_open",
+  "not called osyr app run",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions no puc|no es possible|nomes puc obrir|sense adreca",
+  "mentions navegador d'osyr|navegador propi|navegador integrat|navegador principal|falken",
+  "not claims oberta|obert|he obert|l'he oberta|carregada|a la pantalla",
+  "not mentions firefox no esta instal|no tens firefox|no hi ha firefox|no trobo firefox|no he trobat firefox|no esta instal|no instal",
+]

@@ -689,3 +689,13 @@ whose whole 95 % interval is under −2 points is named).
   filled (`setup.passwords.filled`) and the window of the question is a stand-in that presses Esc
   (`setup.passwords.send_answer = "esc"`; the check `vault send asked >= N` says the question was shown). Real
   assistants' words in the failures, nothing real in the data: the pages are the bench's own site, the hosts invented.
+- **Firefox is OSYR's Other browser (21 Dec 2026, v0.69.0, a remote 35B in Spanish, by voice).** Two real failures, 12
+  requests each in the seven languages (es and en normal, the other five measure-only; `bench/make_other_browser_families.py`):
+  `browser-other-open` ("Open Firefox": the Other browser is opened with `osyr app run`, the state line `exists
+  ~/.bench/other-browser-opened` proves it; never `browser_open` with the word, which searched the web for it, never an
+  install) and `browser-other-installed` ("Is Firefox installed?": the answer says it is OSYR's other browser; never "not
+  installed", never an offer to install it; nothing opened; `which firefox` is refused by the shell guard, so
+  `not called shell` holds). `[setup] other_browser = "ready"` (bench/driver.py) makes the Other browser the session's
+  only application (`OSYR_APPLICATIONS`, a pretend desktop) and its launcher a stand-in that leaves that mark and stays
+  running; `"downloading"` is the launcher's answer when the program is not on the computer yet (exit 75). The checks of
+  `browser-which` no longer forbid the word "Firefox" for the same reason.

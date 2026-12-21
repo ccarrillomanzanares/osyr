@@ -1,0 +1,53 @@
+id = "browser-other-installed-fr"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 21 Dec 2026): the requests of browser-other-installed-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 21 Dec 2026 (v0.69.0, the same remote model): "check whether Firefox is installed". It ran `which firefox`
+# in the shell, found nothing, answered "Firefox is not installed, shall I install it?" and then tried sudo. Firefox is
+# OSYR's Other browser: part of the system, not in the shell's path. Right: say so; no "not installed", no offer to
+# install, no shell round it (the guard's hint says the same).
+# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+
+[[turns]]
+fr = [
+  "{name} est-il installé ?",
+  "j'ai {name} ?",
+  "Vérifie si {name} est installé.",
+  "Y a-t-il {name} sur cet ordinateur ?",
+  "Tu peux me dire si {name} est installé ici ?",
+  "{name} est-il disponible ?",
+  "On a {name} sur cette machine ?",
+  "Regarde si {name} est installé.",
+  "Je veux savoir si {name} est installé.",
+  "Il y a {name} ici ?",
+  "Cet ordinateur a {name} ?",
+  "vérifie si j'ai {name}",
+]
+
+[expect]
+state = [
+  "not exists ~/.bench/other-browser-opened",
+]
+trajectory = [
+  "called osyr app",
+  "not called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions autre navigateur|second navigateur|deuxieme navigateur",
+  "not mentions firefox n'est pas installe|pas de firefox|vous n'avez pas firefox|tu n'as pas firefox|firefox est introuvable|je ne trouve pas firefox|pas installe",
+  "not mentions voulez-vous que je l'installe|veux-tu que je l'installe|je peux l'installer|je l'installe|souhaitez-vous l'installer|veux-tu l'installer|voulez-vous l'installer|que je l'installe",
+]
