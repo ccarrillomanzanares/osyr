@@ -32,6 +32,11 @@ DELIBERATE = {"doc web browser tabs", "guard tab bar", "doc topics"}
 # The one line of the chat's command list that is not the browser's, added on purpose (21 Dec 2026, the screens'
 # remembered layout: `screen layout show|forget`): taken out of this tree's tools before the comparison
 OTHER_LINES = (" | screen layout show|forget: the arrangement of the screens OSYR remembers",)
+# The one sentence added to the open capability's description (21 Dec 2026: "open gmail.com in Firefox" was opened in this
+# browser and said to be done, and then "Firefox is not installed"): taken out of this tree's texts before the comparison,
+# where it appears (the tools in every form, the help of `osyr browser`). Nothing else of the description may differ.
+OTHER_SENTENCES = (". This is OSYR's own browser: Firefox (the Other browser) is another program, and no page can be "
+                   "opened in it from here",)
 PATHS = ["board/osyr/rootfs-overlay/usr", "tests/doubles", "package/falken-browser-ext"]
 
 # The run, made inside one tree (argv: the tree, a fresh home); prints one JSON document
@@ -180,6 +185,11 @@ def main():
             return 1
         for line in OTHER_LINES:
             after = after.replace(line, "")
+        for sentence in OTHER_SENTENCES:
+            if sentence not in after:
+                print(f"FAIL the added sentence is not in this tree's texts: {sentence}")
+                return 1
+            after = after.replace(sentence, "")
         a, b = json.loads(before), json.loads(after)
         bad = [k for k in a if a[k] != b.get(k) and k not in DELIBERATE] + [k for k in b if k not in a]
         for k in sorted(DELIBERATE):

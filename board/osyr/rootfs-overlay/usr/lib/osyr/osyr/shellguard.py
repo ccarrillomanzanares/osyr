@@ -469,6 +469,25 @@ def package_change(c, prog, opts, ops):
     return verb in PKG_VERBS
 
 
+# 21 Dec 2026, the first day of v0.69.0: asked "is Firefox installed?" the model ran `which firefox`, found nothing, offered
+# to install it and then tried sudo. Firefox is OSYR's Other browser (a program of the system outside the PATH, whose
+# name says nothing of its maker): any command that looks for it, starts it or installs it by that name is not run, and
+# the hint says what it is and how it is opened.
+FIREFOX_NAME = re.compile(r"(mozilla[- ])?firefox([- ]esr)?(-bin)?", re.I)
+FIREFOX_LOOKERS = {"which", "whereis", "type", "command", "hash", "dpkg", "dpkg-query", "apt", "apt-get", "aptitude",
+                   "snap", "flatpak"}
+FIREFOX_HINT = ("Not run, and nothing is missing. In OSYR, Firefox is the Other browser: a program of the system "
+                "that is not in the shell's path, so which, apt and dpkg do not find it. To open it, call the osyr "
+                "tool with the command: app run \"Other browser\" (app list shows it). Do not install Firefox, "
+                "do not offer to, and do not say it is not installed without looking: osyr app list shows the Other "
+                "browser's line, with whether it is installed or not downloaded yet (it is downloaded the first time "
+                "it is opened) and whether it is running.")
+
+
+def firefox_words(words):
+    return any(FIREFOX_NAME.fullmatch(os.path.basename(w)) for w in words)
+
+
 def is_update_command(command):
     """Did this command try to update something (for the hint when the administrator's password was not given)?"""
     # the program in a command's place: at the start, after ; & | ( or after sudo/doas and their options
@@ -5177,7 +5196,14 @@ def classify_simple(c, cwd, home):
         # Who is in the person's sync, its keys and its timer are theirs alone (osyr sync, in a terminal)
         return block("syncing devices is the user's own and the chat refuses it on purpose: tell the user to open a "
                      "terminal with Super+Return and run the osyr sync command there", "USER_ONLY")
+    if (FIREFOX_NAME.fullmatch(prog) or (prog in FIREFOX_LOOKERS and firefox_words(ops)
+                                         and not package_change(c, prog, opts, ops))) and not c.writes:
+        return block("Firefox is OSYR's Other browser: it is opened with the osyr tool, not with a shell command",
+                     "USE_OSYR_TOOL", hint=FIREFOX_HINT)
     if prog == "osyr":
+        if firefox_words(ops) and ("install" in ops or "search" in ops):
+            return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL",
+                         hint=FIREFOX_HINT)
         if "update" in ops or "upgrade" in ops:
             # 10 Dec 2026, the owner's laptop: "update the system" became 'osyr box update' in the shell. The box's
             # programs are not OSYR, and OSYR itself is updated by the person (it needs the administrator password)
@@ -5186,7 +5212,7 @@ def classify_simple(c, cwd, home):
         return block("osyr commands go through the osyr tool, not the shell", "USE_OSYR_TOOL")
     if package_change(c, prog, opts, ops):
         return block("OSYR is updated with /update and its programs are installed in the box, not with "
-                     f"{prog}", "USE_OSYR_TOOL", hint=PACKAGE_HINT)
+                     f"{prog}", "USE_OSYR_TOOL", hint=(FIREFOX_HINT + " " if firefox_words(ops) else "") + PACKAGE_HINT)
     if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and (
             FALKEN_HOST.search(raw) or falken_code(c, cwd, home))):
         return falken_block()

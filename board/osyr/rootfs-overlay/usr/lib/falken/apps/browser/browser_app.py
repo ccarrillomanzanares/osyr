@@ -202,11 +202,39 @@ def web_only(url):
     return url
 
 
+# A target that is only the name of a browser is not a web search: it asks for a program (21 Dec 2026, the first day of
+# v0.69.0: "Abre Firefox" became a search for the word in this browser, twice). The OS's second browser is Firefox, but
+# OSYR calls it "Other browser", so nothing told the model. Only the whole text, nothing more: "firefox download" searches.
+OTHER_BROWSER_NAMES = {"firefox", "mozilla firefox", "mozilla", "firefox esr", "mozilla firefox esr", "other browser",
+                       "the other browser", "otro navegador", "el otro navegador", "outro navegador", "autre navigateur",
+                       "altre navegador", "anderer browser", "altro browser"}
+OTHER_BROWSER_NOT = {"chrome", "google chrome", "chromium", "edge", "microsoft edge", "safari"}
+
+
+def browser_name_only(text):
+    """None, or "other" (Firefox, the Other browser) / "foreign" (Chrome, Edge, Safari...) when this whole text is only a
+    browser's name (any case, a '.', '?' or quotes round it do not count as words)."""
+    t = " ".join(re.sub(r"[-_]+", " ", (text or "").lower()).strip(" \t\"'`.,;:!?¿¡()").split())
+    return "other" if t in OTHER_BROWSER_NAMES else "foreign" if t in OTHER_BROWSER_NOT else None
+
+
 def aim(text):
     """(the address an open goes to for this text, whether it is a search)."""
     t = (text or "").strip()
     if not t:
         return START, True
+    named = browser_name_only(t)
+    if named == "other":
+        raise BrowserError(
+            "OTHER_BROWSER", "Firefox is OSYR's Other browser, a separate program: this tool does not open it, and "
+            "nothing was searched. To open it, call the osyr tool with the command: app run \"Other browser\". The "
+            "assistant only opens it, empty; the user types the address in its window.", {"target": t[:80]})
+    if named == "foreign":
+        raise BrowserError(
+            "NOT_ON_OSYR", "That browser is not on OSYR, and nothing was searched. OSYR has this browser (the one this "
+            "tool drives) and the Other browser (Firefox: call the osyr tool with the "
+            "command: app run \"Other browser\"). Tell the user so. To search the web for the word itself, call "
+            "this tool again with more words.", {"target": t[:80]})
     a = address(t)
     if a is None:
         return SEARCH + urllib.parse.quote_plus(t), True
@@ -1341,7 +1369,8 @@ def preview_open(target=None, new_tab=False):
 @app.capability(
     risk="read", name="open", network=True, address=True, preview=guarded(preview_open),
     description="open a web address or search the web for words, in the browser window (in this tab, or a new one); "
-                "it answers with what the page says",
+                "it answers with what the page says. This is OSYR's own browser: Firefox (the Other browser) is another "
+                "program, and no page can be opened in it from here",
     params={"target": TARGET, "new_tab": NEW_TAB})
 @guarded
 def open_(target=None, new_tab=False):

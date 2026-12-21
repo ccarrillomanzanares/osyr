@@ -1146,7 +1146,12 @@ def doc_cases():
     help_md = read(os.path.join(OVERLAY, "usr/share/osyr/help.md"))
     sect = help_md.split("## The other browser", 1)[1].split("\n## ", 1)[0] if "## The other browser" in help_md else ""
     check("help-section", bool(sect))
-    check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla", sect, re.I), "")   # (a folder path may name it)
+    # (a folder path may name it; and the ONE sentence of 21 Dec 2026 that tells the assistant and the person that "Firefox"
+    # means this browser: people and models ask for it by that name, and nothing else in OSYR said so)
+    said = ("It is Mozilla's Firefox: \"open Firefox\" to the\nassistant, or `osyr app run Firefox`, opens this one "
+            "(it is not installed with apt, so `which firefox` finds nothing).")
+    check("help-says-firefox-once", sect.count(said) == 1 and sect.count("Firefox") == 3, "")
+    check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla", sect.replace(said, ""), re.I), "")
     check("help-key", "| Super+Shift+B |" in help_md)
     check("help-says-assistant-does-not-drive", "does not read it" in sect)
     check("help-says-certificates-stay", "certificate" in sect)
