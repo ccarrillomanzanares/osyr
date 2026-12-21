@@ -177,6 +177,36 @@ does not see the profile and cannot write `/home/.osyr/firefox`.
 8. **Lone surrogates**: that Firefox's native messaging writes a lone surrogate of a page's title as `\udXXX`
    (JSON.stringify), as the tests' stand-in does.
 
+### Answers from the VM (21 Dec 2026, Firefox ESR 153.9.0 from OSYR's updater, no KVM)
+
+Runs: `build/test-results/vm-b1-run1-checks.txt` (10:12, image c9c7c6a9) and the [other-browser-b] runs of the
+afternoon (images 25618016, f8f9d864, 5f00c6cf; the last one's results in `vm-checks.txt`).
+
+1. **Fork server: the main process starts the host.** Host pid 2300, ppid 1867; 1867 is the main process
+   (`argv` the launcher's, ppid 1); the fork server exists (pid 2051, `-contentproc ... forkserver`, child of 1867)
+   and is the parent of the content processes only. The link's rule (parent = main process) holds as written.
+2. **The manifest's path**: Firefox passes `/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json`
+   (not `/usr/lib64/...`, though `/usr/lib64 -> lib`) and `falken-browser@osyr.org`; the host's `argv` is exactly
+   `[/usr/bin/python3, -IB, <host>, <that path>, falken-browser@osyr.org]`, `exe` `/usr/bin/python3.14`.
+3. **MV3 event page**: with the MV3 build (run 1) an open native port kept it: the same host pid after 100 s with
+   nothing asked. The extension is now MV2 with a persistent background anyway (commit b0a09dd5: no lifetime
+   question at all); Firefox lists it `manifestVersion` 2, `signedState` 0, `incognito` `not_allowed`, installed by
+   `enterprise-policy` from `file:///usr/share/osyr/firefox/falken-browser.xpi`.
+4. **Firefox's own arguments**: not rewritten: `/proc/<main>/cmdline` is exactly the launcher's (with its address).
+   But `/proc/<main>/exe` is `.../firefox/firefox-bin` while `argv[0]` is `.../firefox/firefox`: Mozilla's stub
+   exec's `firefox-bin` in the same process. The link refused it (`parent_arguments`) until the stub pair was
+   accepted (option A, section 1.3).
+5. **The window's pid in sway** is the main process's (window `osyr-other-browser`, pid 2559 == the main pid).
+6. **`windows.update({focused: true})` under sway**: see the run 6 result below.
+7. **`tabs.goBack` with no history**: see the run 6 result below.
+8. **Lone surrogates**: see the run 6 result below.
+
+Also seen: the image's policy installs the extension and keeps uBlock Origin (`signedState` 2, from AMO) with
+`install_sources` limited to AMO (so that limit does not stop a policy's `file:` install); with the setting off the
+link refuses the host once in its log and the host keeps trying (now 0.5 s doubling to 2 s); the tools then act on cog
+with Firefox in front, as before. A press on a form's button asks the person first in Firefox as in cog
+(`CONFIRM_REQUIRED`, risk `send`).
+
 ### 1.4 Cases
 
 - **Several people logged in.** Each has their own runtime folder, link, Firefox, host and profile; the uid check
@@ -263,6 +293,13 @@ whatever the engine. Two places must learn about Firefox: `exposed` (`APP/browse
 Firefox tab as showing a filled site when its active tab's origin (parent's URL) is filled, or the host does not
 answer while Firefox runs (fails closed); and `browser_open()` (`PW/onscreen.py:90-118`) is true while the person's
 Firefox runs, so `/look` refuses a screenshot then, as it does with cog (`:161`).
+
+Until step B6 the vault fills only cog's pages. Since 21 Dec 2026 it first asks sway which window is in front: a
+Firefox window (app id `osyr-other-browser`, `firefox`, `firefox-esr`, `org.mozilla.firefox`) refuses the fill
+(`OTHER_BROWSER`) before the link is asked, so also with the setting off (no host) and with no cog running (v0.69.0 on
+the owner's laptop answered PAGE_NOT_READY, then NO_BROWSER, and showed nothing). A fill started by the person's key
+shows a notice for every refusal (`passwords/cli.py` `FILL_NOTICES`); for this one: "The vault does not fill in the
+other browser yet: type it there. To copy a password: osyr passwords copy NAME in a terminal."
 
 ### 2.4 Other extensions
 

@@ -2401,6 +2401,22 @@ is off (the default) the extension is installed and starts its native host, but 
 started as the launcher starts it (Mozilla's `firefox` stub exec's `firefox-bin` in the same process: both names of
 that one installed folder are accepted, nothing else), with the exact launcher arguments.
 
+**Its cache, and Firefox's cache folder (21 Dec 2026).** Firefox keeps a folder in `$XDG_CACHE_HOME/mozilla`
+(`~/.cache/mozilla`); the VM showed the launcher's Firefox making it there, outside the hidden place, where the
+assistant's file tools could read it. The launcher now sets `XDG_CACHE_HOME` to `~/.local/share/falken/other-browser/cache`
+(0700, made like the profile's folders: a real folder of the person's, never a link), so nothing of it lands in
+`~/.cache`. And `~/.cache/mozilla` itself, whoever made it (a v0.69.0 other browser's leftovers; the box's own Firefox
+keeps its cache there), is now never read by the assistant's tools and shell (`zones.SECRET`); the box still sees it,
+since its Firefox needs it. Leftovers of v0.69.0 are not deleted: which folder there was the other browser's cannot be
+told without doubt from the box's Firefox's.
+
+**The vault with Firefox in front (21 Dec 2026).** Before anything else, a fill (Super+P, `osyr passwords fill`, the
+assistant's `browser.autofill`) is refused when the window sway has in front is a Firefox window (app id
+`osyr-other-browser`, `firefox`, `firefox-esr` or `org.mozilla.firefox`), also with the setting off or no cog running:
+a window's name can only make the vault refuse, never fill. Every refusal of a fill the person asked for with the key
+(Super+P, or the vault's own window after its master password) shows a notice in plain words, one at a time (each takes
+the place of the one before) and the same one not again within 3 s; their own no (Esc) shows nothing.
+
 **The assistant and it.** In phase A the assistant does not read, fill or press anything in it: no extension of OSYR's, no
 native host, no Marionette, no remote debugging port. The launcher starts it with `--no-remote` (its remote service is off, so no other
 program, the box's included, can hand the running copy an address or a command), a cleaned environment (only the
