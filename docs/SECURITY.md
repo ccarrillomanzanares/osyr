@@ -2586,6 +2586,75 @@ tools answer as they did before and nothing connects. What protects what when it
   extension the person installs must come from Mozilla's store (`install_sources`). Decided by the owner on 21 Dec 2026,
   to be reconsidered with signing by Mozilla.
 
+### 17b. The window in front and the floating prompt ("voice anywhere", v0.71.0; [VOICE-ANYWHERE.md](VOICE-ANYWHERE.md))
+
+Push to talk, conversation mode and a new floating prompt (Super+A, for a person who cannot speak or hear) work over any
+window. Four things could go wrong: the assistant reading a window the person did not mean, another program choosing
+which window is read, words reaching the chat as the person's own when they are not, and a consent question answered by
+something other than the person. Code: `osyr/front.py`, `osyr/ask.py`, `usr/bin/osyr-ask`, the chat (`osyr-chat`:
+`tool_front`, `read_message`, `where_person`, `ask_in_prompt`); tests: `tests/front_cases.py`, `tests/ask_cases.py`,
+`tests/anywhere_chat_cases.py`, `tests/stay_cases.py`.
+
+- **The window in front is frozen by the system only.** The chat follows sway's focus (a `swaymsg subscribe` thread) and,
+  when a request starts (the push-to-talk key press, the start of speech, Super+A, Enter), copies the window then in
+  front into that request. A program can at most make the chat take sway's real focus at that moment (the press's
+  signal, `FRONT_SIGNAL`); nothing can write a window into it, and the model never names one (the `front` tool has no
+  arguments). The window is identified by sway's container id, its pid with the pid's start time, and its app id: any
+  of them different when it is read is `FRONT_GONE`.
+- **What `front` reads goes through every application gate.** It reads sway's tree, `/proc` and a Falken view's request
+  file only to know which window it is; the content comes from that application's own reader through `run_app` (F.6 for
+  a remote provider, the send question after a vault fill, the outside-content mark at the end of the result, which taints
+  the turn). Never read: the vault's and OSYR's own windows (a floating prompt the chat did not start included), the
+  lock (`FRONT_LOCKED`), the screen guard's codes other than `browser` (`FRONT_GUARDED`), terminals, the box's windows.
+  A program's title only for the local model, marked as outside content; a remote provider gets OSYR's own name for the
+  program. Firefox is read only when the browser works on Firefox, the person looked at that very Firefox last (the
+  link's last-looked window, the same notion the vault's fill uses: `browser tabs` gives its pid only to the front tool,
+  through the chat's own `FALKEN_FRONT=1`, and the chat strips it before anything reaches the model) and the current
+  tab's title is the start of the window's; a private window has no current tab: `FRONT_MISMATCH`. At most once a turn,
+  and every call prints its line (`[looked at: Mail]`), also in the prompt and the away notice: a look the person did
+  not ask for is seen.
+- **The floating prompt is the person's typing, and only that.** The chat starts it (a foot window) with a random token in
+  its environment, listens on a socket in the hidden runtime folder, and takes one peer: this user, a process under the
+  window it started, saying the token. Its lines are queued as `prompt` and treated as typed. A line that looks like a
+  password is refused; secrets (`ask_secret`, sudo) are never asked there: the prompt says to use the chat's window.
+  Nothing is shown or taken while the screen is locked, and it closes when the lock comes up. Mirrored text is cleaned
+  twice (chat and window) and never drawn as markup or control sequences. Super+A ends a fullscreen window first and the
+  bar shows `● ASK` while the real one is up, so a page cannot pass a drawing for it.
+- **Consent goes where the person is, with the vault's key rule.** With the chat's window in front, questions are asked in
+  its terminal as before; otherwise in the floating prompt: one random letter per choice, counted only pressed alone after
+  the window had the focus and 2 s without keys, Esc is no, 60 s without an answer is no. Never a yes by voice (conversation
+  mode says the fixed words "A question is waiting in a window on the screen."), typed text, a page or a tool result.
+- **Away turns stay put.** A request whose person is not in the chat gives the applications `FALKEN_STAY=1` (the chat's
+  environment, never an argument): nothing changes desktop or focus unless the call says the person asked to see it
+  (`screen=true`); `browser follow --new-tab` too. Its two notices ("You said", the answer) carry nothing of the
+  conversation during a screen share, a recording or behind the lock.
+
+**The voice inbox (decision 11 of VOICE-ANYWHERE.md 15).** Push to talk hands its words to the chat in a file and a
+signal; words that arrive that way count as the person's own (not heard, not tainted). Until v0.70.0 the file was
+`$XDG_RUNTIME_DIR/osyr-chat.inbox`, outside the hidden zone: a line the assistant runs could write it and send SIGUSR1,
+and the chat would take the words as the person's. Now:
+
+| Way in | How it is closed | Proven by |
+|---|---|---|
+| A shell line writing the inbox (`echo/printf/tee/dd/cp/mv/ln/install/rsync > …/osyr/chat.inbox`, through `cd`, `.`, `//`, `/proc/self/cwd`) | The inbox and the chat's pidfile are in `$XDG_RUNTIME_DIR/osyr/` (0700, hidden zone): the shell guard refuses every one | `anywhere_chat_cases` guard-block |
+| The box (`osyr box run`) | The hidden runtime folders are covered in the box, and its own pid namespace cannot signal the chat | `zones.BOX_RUNTIME` |
+| A planted inbox (a link, a hard link, a FIFO, a file open to others, too big, not an object; the folder replaced by a link) | `voice.inbox_take`: renamed to a private name, opened without following links, only a plain file of this user with one link, mode 0600-like, at most 64 KB, then removed; the folder is opened without following a link and made 0700 again if an older program left it open | inbox-refuses-* |
+| SIGUSR1 to the chat (anyone's `kill`) | Harmless by design: it only makes the chat look at its in-memory queue and the hidden inbox | sigusr1-alone-delivers-nothing |
+| `FRONT_SIGNAL`, `ASK_SIGNAL` | Harmless: the first records sway's real focus (and only for the next dictation, within 5 minutes), the second opens the real prompt, visible, whose lines still need the person's keys; caught before anything else in `main()` and kept blocked through a relaunch, so a real-time signal's default can never end the chat | signals-caught-* |
+| SIGUSR2 | Turns conversation mode on or off: what it hears is heard (tainted), never the person's typed words; the bar shows `● TALK` | (by design) |
+| `pkill`/`killall` by the chat's name | Refused by the guard | guard-block |
+| `kill -<signal> <pid>`, an interpreter's code (`python3 -c`, `perl -e`), a script, `bash -c`, `osyr-voice …`, `setsid`/`systemd-run`/`swaymsg exec` of it, `wtype` | Asked: the guard never lets them pass without the person's yes | guard-confirm |
+
+What remains, plainly: (1) a line the person **says yes to** that runs code (an interpreter, a script, `swaymsg exec`,
+`systemd-run`) runs as the person and can do what the person can: write the hidden inbox, signal the chat, or type with
+`wtype` into the chat or the prompt. The guard's question for `kill` says "it stops a process", which does not tell the
+person it could deliver words; a rule that refuses signals to the chat's pid and `osyr-voice` from a line is the next
+step (shellguard). (2) The recording itself is `$XDG_RUNTIME_DIR/osyr-voice*.wav`, outside the hidden folder: a line said
+yes to could replace it during a press (the guard asks for it: "it creates or changes files"); moving it into the hidden
+folder is the next step (ptt.py). (3) The box mounts the whole runtime folder except the covered ones, so sway's IPC
+socket (`sway-ipc.*.sock`) is reachable from a program in the box, and `swaymsg exec` from there runs on the host,
+outside the box and outside the guard; to be checked on a laptop and covered (box.py).
+
 ## Priorities
 
 The sound (PipeWire and WirePlumber, and the echo canceller of conversation mode) may lower its niceness to -11,

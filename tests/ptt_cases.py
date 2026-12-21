@@ -234,13 +234,21 @@ def stop_keepers():
 def reset(**env):
     """A clean runtime folder and logs; env: the doubles' settings for this case."""
     stop_keepers()
-    for name in ("osyr-voice.pid", "osyr-voice.press", "osyr-voice.wav", "osyr-chat.inbox", "notified"):
+    for name in ("osyr-voice.pid", "osyr-voice.press", "osyr-voice.wav", "notified"):
         for base in (RUN, TMP):
             try:
                 os.unlink(os.path.join(base, name))
             except OSError:
                 pass
+    try:   # (the chat's pidfile is in the hidden runtime folder now: a fake chat started before the reset keeps it)
+        pinned = open(voice.paths()["chat"]).read()
+    except OSError:
+        pinned = None
     shutil.rmtree(os.path.join(RUN, "osyr"), ignore_errors=True)
+    if pinned is not None:
+        voice.private_dir()
+        with open(voice.paths()["chat"], "w") as f:
+            f.write(pinned)
     shutil.rmtree(STATE, ignore_errors=True)
     for f in glob.glob(os.path.join(RUN, "osyr-voice-*.wav")) + [FAKE_LOG]:
         try:
@@ -580,7 +588,7 @@ def server_cases():
 
     # Conversation mode's server, when it runs, is used (no second model in memory)
     reset(FAKE_LOAD_S=0)
-    os.makedirs(os.path.join(RUN, "osyr"), exist_ok=True)
+    os.makedirs(os.path.join(RUN, "osyr"), mode=0o700, exist_ok=True)
     talk_sock = os.path.join(RUN, "osyr", "asr-4242-1.sock")
     srv = subprocess.Popen([os.path.join(BIN, "asr-server"), "-m", "x", "--host", talk_sock])
     try:
@@ -653,6 +661,7 @@ def inbox_cases():
         chat = subprocess.Popen([exe, "-c", "import signal, time; signal.signal(signal.SIGUSR1, lambda *a: None); "
                                  "time.sleep(30)"])
         time.sleep(0.3)
+        voice.private_dir()
         with open(voice.paths()["chat"], "w") as f:
             f.write(str(chat.pid))
         ok1 = voice.deliver("pon el volumen al cincuenta", "es")
@@ -758,7 +767,7 @@ def review_cases():
     reset()
     saved = ptt.SERVER, ptt.keeper_running
     try:
-        os.makedirs(os.path.join(RUN, "osyr"), exist_ok=True)
+        os.makedirs(os.path.join(RUN, "osyr"), mode=0o700, exist_ok=True)
         with open(os.path.join(RUN, "osyr", "ptt-asr.starting"), "w"):
             pass
         ptt.keeper_running = lambda: False
@@ -780,7 +789,7 @@ def review_cases():
                     pass
     # ...and the keeper takes its lock although a probe holds it for a moment
     reset(FAKE_LOAD_S=0.1)
-    os.makedirs(os.path.join(RUN, "osyr"), exist_ok=True)
+    os.makedirs(os.path.join(RUN, "osyr"), mode=0o700, exist_ok=True)
     probe = open(os.path.join(RUN, "osyr", "ptt-asr.lock"), "a")
     fcntl.flock(probe, fcntl.LOCK_SH)
     keeper = osyr_voice("serve", wait=False)
@@ -847,6 +856,7 @@ def review_cases():
     holder = subprocess.Popen([exe, "-c", "import signal, time; signal.signal(signal.SIGUSR1, lambda *a: None); "
                                "time.sleep(60)"])
     time.sleep(0.3)
+    voice.private_dir()
     with open(voice.paths()["chat"], "w") as f:
         f.write(str(holder.pid))
     chat = chat_module()
@@ -911,6 +921,7 @@ def anywhere_cases():
             body += (f"signal.signal({n}, lambda s, f: open({got!r}, 'a').write(str(s) + chr(10)))\n")
         body += "time.sleep(60)\n"
         p = subprocess.Popen([exe, "-c", body])
+        voice.private_dir()
         with open(voice.paths()["chat"], "w") as f:
             f.write(str(p.pid))
         wait_for(lambda: all(ask.handles(p.pid, n) for n in handled), 5)

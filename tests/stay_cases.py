@@ -195,6 +195,35 @@ def firefox_cases():
           getattr(r, "code", "") == "FIREFOX_NO_SWITCH" and STAY_HINT not in hint_of(r), r)
 
 
+def follow_cases():
+    # browser.follow --new-tab: the same quiet rule as browser.open (WP4's one change in browser_app.py)
+    import types
+    real = (B.preview_follow, B.current_tab, B.fx_new_tab)
+    B.preview_follow = lambda n, new_tab=False: types.SimpleNamespace(data={"url": "https://example.org/next"})
+    B.current_tab = lambda: STATE["current"]
+    B.fx_new_tab = lambda url: CALLS.append(("fx_new_tab", url)) or "fx3"
+    try:
+        for env, switch, hint in ((None, True, False), ("1", False, True), ("0", True, False)):
+            reset()
+            r = call(B.follow, env, n=3, new_tab=True)
+            check(f"follow --new-tab env={env!r}: the engine starts with switch={switch}",
+                  [c for c in CALLS if c[0] == "start_tab"] == [("start_tab", "https://example.org/next", switch)],
+                  CALLS)
+            check(f"follow --new-tab env={env!r}: the hint {'says' if hint else 'does not say'} the person stayed",
+                  (STAY_HINT in hint_of(r)) is hint, hint_of(r))
+        reset()
+        r = call(B.follow, "1", n=3)
+        check("follow in the same tab, quiet: nothing started or shown, no hint",
+              not [c for c in CALLS if c[0] in ("start_tab", "show_tab", "focus")] and not hint_of(r), (CALLS, hint_of(r)))
+        reset(firefox=True)
+        r = call(B.follow, "1", n=3, new_tab=True)
+        check("follow --new-tab in Firefox, quiet: the unsure note, never the stay hint",
+              ("fx_new_tab", "https://example.org/next") in CALLS and FX_HINT in hint_of(r)
+              and STAY_HINT not in hint_of(r), (CALLS, hint_of(r)))
+    finally:
+        B.preview_follow, B.current_tab, B.fx_new_tab = real
+
+
 def placing_cases():
     # place_new_tab: the person goes with the new tab only without the quiet mode (real show_command on a made-up tree)
     said = []
@@ -304,6 +333,7 @@ def config_cases():
 def main():
     cog_cases()
     firefox_cases()
+    follow_cases()
     placing_cases()
     app_run_cases()
     config_cases()

@@ -59,9 +59,106 @@ def runtime_dir():
 
 def paths():
     d = runtime_dir()
+    # The chat's inbox and pidfile are in the hidden runtime folder ($XDG_RUNTIME_DIR/osyr, 0700; zones.HIDDEN_RUNTIME,
+    # covered in the box): a line the assistant runs is refused when it writes there (shellguard), so it cannot leave
+    # words in the inbox that the chat would take as the person's push to talk (docs/VOICE-ANYWHERE.md 1.8, 15.11)
     return {"wav": os.path.join(d, "osyr-voice.wav"), "pid": os.path.join(d, "osyr-voice.pid"),
-            "inbox": os.path.join(d, "osyr-chat.inbox"), "chat": os.path.join(d, "osyr-chat.pid"),
+            "inbox": os.path.join(d, "osyr", "chat.inbox"), "chat": os.path.join(d, "osyr", "chat.pid"),
             "status": os.path.join(d, "osyr-status.pid")}
+
+
+INBOX_MAX = 64 * 1024   # bytes of one inbox (a dictation is a few hundred)
+
+
+def private_dir():
+    """$XDG_RUNTIME_DIR/osyr, made 0700 if it is not there (and made 0700 again when an older program of this user left
+    it open to others); OSError when it is not a folder of this user's (a link, another owner): then nothing is written
+    there or read from it."""
+    import stat
+    d = os.path.join(runtime_dir(), "osyr")
+    try:
+        os.mkdir(d, 0o700)
+    except FileExistsError:
+        pass
+    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+            raise OSError(f"{d} is not a folder of this user's")
+        if stat.S_IMODE(st.st_mode) & 0o077:
+            os.fchmod(fd, 0o700)
+    finally:
+        os.close(fd)
+    return d
+
+
+def inbox_take(path=None):
+    """Takes the inbox, if there is one: renamed first to a name of its own (whoever renames it has it: a push to talk
+    delivering at this moment either is in what is read here or makes the next inbox, never both nor lost), then read
+    without following a link, only a plain file of this user's with one name, not open to others, at most INBOX_MAX
+    bytes, and removed. {"text", "lang"} or None (none there, or one refused)."""
+    import stat
+    import secrets
+    path = path or paths()["inbox"]
+    try:
+        private_dir()
+    except OSError:
+        return None
+    mine = f"{path}.read-{os.getpid()}-{secrets.token_hex(4)}"
+    try:
+        os.rename(path, mine)
+    except OSError:
+        return None
+    try:
+        fd = os.open(mine, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        _unlink(mine)
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1 \
+                or stat.S_IMODE(st.st_mode) & 0o077 or st.st_size > INBOX_MAX:
+            return None
+        raw = os.read(fd, INBOX_MAX + 1)
+        if len(raw) > INBOX_MAX:
+            return None
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    finally:
+        os.close(fd)
+        _unlink(mine)
+    if not isinstance(data, dict) or not isinstance(data.get("text"), str):
+        return None
+    lang = data.get("lang") if isinstance(data.get("lang"), str) and len(data["lang"]) <= 8 else None
+    return {"text": data["text"].strip(), "lang": lang}
+
+
+def inbox_put(data, path=None):
+    """Writes the inbox: a new file of this user's (0600, never through a link: O_EXCL) renamed into place."""
+    import secrets
+    path = path or paths()["inbox"]
+    private_dir()
+    tmp = f"{path}.new-{os.getpid()}-{secrets.token_hex(4)}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except BaseException:
+        _unlink(tmp)
+        raise
+
+
+def inbox_waiting(path=None):
+    return os.path.lexists(path or paths()["inbox"])
+
+
+def _unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 def alive(pidfile, name):
@@ -429,29 +526,21 @@ def remember_heard(lang, text):
 
 
 def deliver(text, lang):
-    """Hands the text to the open chat. False if there is no chat."""
+    """Hands the text to the open chat (the inbox in the hidden runtime folder, then SIGUSR1). False if there is
+    no chat."""
     p = paths()
     pid = alive(p["chat"], "osyr-chat")
     if not pid:
         return False
-    # One the chat has not read yet (it was busy) is kept: the new words go after it. Taken by renaming it
-    # first (the chat does the same): whoever renames it has it, so nothing is read twice or lost.
-    mine = f"{p['inbox']}.{os.getpid()}"
+    # One the chat has not read yet (it was busy) is kept: the new words go after it (taken by renaming it, as the
+    # chat does: inbox_take)
+    before = inbox_take(p["inbox"])
+    if before and before["text"]:
+        text = before["text"] + " " + text
     try:
-        os.rename(p["inbox"], mine)
-        with open(mine) as f:
-            before = json.load(f)
-        if isinstance(before, dict) and isinstance(before.get("text"), str) and before["text"].strip():
-            text = before["text"].strip() + " " + text
-    except (OSError, ValueError):
-        pass
-    try:
-        os.unlink(mine)
+        inbox_put({"text": text, "lang": lang}, p["inbox"])
     except OSError:
-        pass
-    with open(mine + ".tmp", "w") as f:
-        json.dump({"text": text, "lang": lang}, f)
-    os.replace(mine + ".tmp", p["inbox"])
+        return False
     try:
         os.kill(pid, signal.SIGUSR1)
     except OSError:
@@ -502,7 +591,7 @@ def _voices():
 
 def _save(groups):
     f = speaking_file()
-    os.makedirs(os.path.dirname(f), exist_ok=True)
+    private_dir()
     with open(f + ".tmp", "w") as out:
         out.write(" ".join(map(str, groups)))
     os.replace(f + ".tmp", f)
@@ -632,7 +721,7 @@ def mark_failure(code):
     """Leaves the word that says why the voice did not sound (the next take_failure tells it)."""
     try:
         f = failure_file()
-        os.makedirs(os.path.dirname(f), exist_ok=True)
+        private_dir()
         with open(f, "w") as out:
             out.write(code)
     except OSError:
@@ -732,8 +821,7 @@ def speak(text, lang=None, wait=False, limit=2000, reader=False):
         lines = sentences(text)
         if not lines:
             return None
-        d = os.path.join(runtime_dir(), "osyr")
-        os.makedirs(d, exist_ok=True)
+        d = private_dir()
         lst = os.path.join(d, f"say-{os.getpid()}-{time.monotonic_ns()}.txt")
         with open(lst, "w") as f:
             f.write("\n".join(lines) + "\n")
@@ -744,8 +832,7 @@ def speak(text, lang=None, wait=False, limit=2000, reader=False):
         # /proc/PID/cmdline): it is written to a 0600 file, opened, and the file is deleted before the voice
         # starts; the voice reads it from the open descriptor (its fd 3), so nothing is left behind, whether the
         # voice ends, is stopped or never starts
-        d = os.path.join(runtime_dir(), "osyr")
-        os.makedirs(d, exist_ok=True)
+        d = private_dir()
         said = os.path.join(d, f"say-{os.getpid()}-{time.monotonic_ns()}.txt")
         try:
             with os.fdopen(os.open(said, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w") as f:
@@ -755,8 +842,7 @@ def speak(text, lang=None, wait=False, limit=2000, reader=False):
             with contextlib.suppress(OSError):
                 os.unlink(said)
         cmd, args = f'espeak -v {voice} -s 165 --stdout --stdin <&3 | pw-play -', []
-    d = os.path.join(runtime_dir(), "osyr")
-    os.makedirs(d, exist_ok=True)
+    d = private_dir()
     err = os.path.join(d, f"say-err-{os.getpid()}-{time.monotonic_ns()}.txt")
     prefix = ""
     if wait:

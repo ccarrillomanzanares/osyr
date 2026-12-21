@@ -3517,3 +3517,26 @@ No version is decided yet. The work waits for a release; details in the plan doc
 - **Build check:** `post-build.sh` stops the build when the target's `/home` holds anything but `osyr`.
 - **Bench:** the families `browser-misheard-claude` (held out) and `browser-misheard-youtube`, es and en
   (docs/USE-TRIAL-FAMILIES.md).
+
+## Voice anywhere, WP4: the chat's wiring (22 Dec 2026, branch `va-chat`, for v0.71.0; docs/VOICE-ANYWHERE.md)
+
+- **Done.** The window in front is frozen with every request (key press: `FRONT_SIGNAL`; start of speech: Talk's
+  `on_speech`; Super+A; Enter) and carried in the queue (`chatline.Queue` items `(text, kind, lang, front)`, new kind
+  `prompt`) to `turn(..., front, away)` (`agent/core.py`: `sess.front`, `sess.away`, `sess.front_called`;
+  `application_env` gives `FALKEN_STAY=1` only when away, never inherited). The `front` tool (no arguments, once a turn,
+  its line `[looked at: …]` every time) and one sentence at the end of `look`'s description. The floating prompt
+  (`ask.Server`) started by the chat with sway; its lines are the person's typed words; the turn is mirrored there
+  (raw pieces, plain lines); questions go where the person is (`where_person`: the terminal when the chat's window has
+  the focus, else the prompt with the vault's key rule; conversation mode says only the fixed "window" words); the
+  password note; two calm notices for an away voice turn with the prompt closed. Signals caught first in `main()` and
+  kept blocked through a relaunch. `box camera` is the person's own command (USER_ONLY). `browser follow --new-tab`
+  obeys the quiet mode. `browser tabs` says `engine`, `firefox` and `looked_pid` only to the front tool
+  (`FALKEN_FRONT=1`), stripped before the model.
+- **The voice inbox** moved into `$XDG_RUNTIME_DIR/osyr/` with the chat's pidfile, written and taken safely
+  (`voice.inbox_put`, `inbox_take`, `private_dir`); the analysis of what a line can still do is in docs/SECURITY.md 17b.
+- **Tests:** `tests/anywhere_chat_cases.py` (new), `tests/front_cases.py` (engine cases), `tests/stay_cases.py` (follow),
+  `tests/ptt_cases.py` and `tests/voice_cases.py` (the new places), `tests/browser_sealed_cases.py` (the `front` tool and
+  the look sentence registered as deliberate), `tests/security_cases.py` (`osyr-ask` an entry point).
+- **Needs a real desktop:** VOICE-ANYWHERE.md 14, and: a question routed to the prompt while the person types in a page;
+  the mirror's look in the prompt during a long answer; Firefox in front read after "this page" with the setting on;
+  the update relaunch with Super+Space pressed during it.

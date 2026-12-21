@@ -1061,7 +1061,7 @@ def automount_cases():
 
 EXPECT_I = "#!/usr/bin/python3 -I"
 ENTRY_POINTS = ["usr/bin/" + n for n in ("osyr", "osyr-chat", "osyr-firstboot", "osyr-gpu-probe", "osyr-help",
-                                          "osyr-hwtest", "osyr-install", "osyr-status", "osyr-voice")] \
+                                          "osyr-hwtest", "osyr-install", "osyr-status", "osyr-voice", "osyr-ask")] \
     + ["usr/lib/osyr/osyr-automount", "usr/lib/osyr/osyr-diskwatch", "usr/lib/osyr/osyr-wififind"]
 # Safe to start here, and quick: (script, arguments). The others are only read (the first line).
 STARTABLE = [("usr/bin/osyr", ["--help"]), ("usr/bin/osyr-install", ["--help"]), ("usr/bin/osyr-hwtest", ["--help"]),

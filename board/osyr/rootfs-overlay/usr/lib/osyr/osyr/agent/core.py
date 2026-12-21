@@ -1036,6 +1036,9 @@ class Session:
         self.tainted = False    # this turn read outside content (1.2): see turn()
         self.changed = []       # what the applications changed in a tainted turn (F.5)
         self.from_app = None    # the application that answered the call being run, and its capability
+        self.front = None       # the window in front frozen for the request running (turn(front=)); never the model's
+        self.away = False       # the person was away from the chat when it started (turn(away=)): FALKEN_STAY
+        self.front_called = False   # the front tool was called in this turn (once a turn)
         self.applications = set()  # (application, provider) a remote provider may read in this conversation (F.6)
         self.withheld = set()      # and those the person said no to
         self.warm = None        # thread that prepares the fixed prompt in the model
@@ -1880,6 +1883,12 @@ class Agent:
         typed = getattr(sess, "typed", "")
         if typed:
             env["FALKEN_TYPED"] = typed[-TYPED_KEPT:]
+        # The person is away from the chat (the system says so, never the model): the applications change no desktop
+        # and no focus unless the call has screen=true (docs/VOICE-ANYWHERE.md 7.1). Never inherited from the chat's own
+        # environment.
+        env.pop("FALKEN_STAY", None)
+        if getattr(sess, "away", False) is True:
+            env["FALKEN_STAY"] = "1"
         return env
 
     def typed_env(self, sess):
@@ -2943,8 +2952,14 @@ class Agent:
 
     # --- One turn ------------------------------------------------------------------------
 
-    def turn(self, messages, sess, text, spoken_lang=None, heard=False):
+    def turn(self, messages, sess, text, spoken_lang=None, heard=False, front=None, away=False):
         """User question -> answer, with whatever tools are needed.
+
+        front: the window in front, frozen by the system when the request started (the laptop's osyr/front.py
+        Snapshot; None on the phone or with no other window): the front tool reads only that one, once a turn.
+        away=True: the person was not in the chat when the request started (push to talk, conversation mode or the
+        floating prompt over another window): the applications get FALKEN_STAY=1 and change no desktop or focus
+        unless the call says the person asked to see it (screen=true); docs/VOICE-ANYWHERE.md 3.3, 7.
 
         heard=True: the words came from a microphone left open (the laptop's conversation mode), which
         hears whatever sounds in the room (a video, a podcast, another person, OSYR's own voice reading a
@@ -2953,6 +2968,7 @@ class Agent:
         are not added to what the person said (sess.said: the names and sites looked up or opened without
         asking) nor typed (FALKEN_TYPED: the addresses Mail sends to)."""
         messages.append({"role": "user", "content": text, "sent": sent_stamp()})
+        sess.front, sess.away, sess.front_called = front, bool(away), False
         self.turn_begins(sess, text)
         if not heard:
             # (the names the person typed: a lookup of one of them, or opening its site, is not asked about)
@@ -2996,6 +3012,7 @@ class Agent:
             self.voice("turn_ends")
             self.report_changes(sess)
             self.turn_ends(sess)
+            sess.front, sess.away = None, False   # (the next request freezes its own)
             if sess.handover is not None:
                 sess.provider, sess.ctx, sess.tools = home  # the next turn is the local model's again
                 sess.handover = None

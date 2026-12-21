@@ -712,14 +712,14 @@ FX_NO_SWITCH = ("Firefox did not switch tabs: a window of Firefox's own is likel
                 "then try again.")
 
 
-def new_tab_like(url):
+def new_tab_like(url, switch=True):
     """A new tab with this address in the browser the tools work on in this call (cog's start_tab, as before, unless
-    that is the other browser)."""
+    that is the other browser). switch=False: cog's tab goes on show on workspace 2 without moving the person."""
     if firefox_on():
         engine, _, _ = in_use(need_page=False)
         if engine == "firefox":
             return fx_new_tab(url)
-    return start_tab(url)
+    return start_tab(url, switch=switch)
 
 
 def fx_hello(p):
@@ -1844,13 +1844,17 @@ def follow(n, new_tab=False, url=None):
         raise BrowserError("PAGE_CHANGED", f"Link [{n}] no longer goes where it did when it was looked at: nothing "
                                            "was opened. browser.read shows the page as it is now.", {"n": n})
     url = href
+    stay = quiet()   # (the quiet mode, as browser.open: a new tab never moves a person who is away from the chat)
     if new_tab:
-        tab = new_tab_like(url)
+        tab = new_tab_like(url, switch=not stay)
         settled(tab)
     else:
         tab = current_tab()
         navigate(tab, "go", url)
-    return page_result(read_page(tab))
+    out = page_result(read_page(tab))
+    if stay and new_tab:
+        out = with_hint(out, FX_STAY_HINT if is_fx(tab) else STAY_HINT)
+    return out
 
 
 @app.capability(
@@ -1906,6 +1910,26 @@ for _name, _what in (("back", "go back to the previous page"), ("forward", "go f
     app.capability(risk="read", name=_name, network=True, description=_what + "; it answers with the page")(moved(_name))
 
 
+# The chat's front tool (docs/VOICE-ANYWHERE.md 4.2, 15) asks `browser tabs` with FALKEN_FRONT=1 in the environment (the
+# chat's own, never an argument the model can give): then the list also says which browser the tools work on
+# ("engine"), whether the setting lets them work in Firefox ("firefox"), and the pid of the Firefox the person looked at
+# last ("looked_pid", the same notion the vault's browser_in_front uses: the link's "last" or sway's focus order, and the
+# connected host's Firefox pid). Without the flag the answer is exactly as before; the chat never hands these fields to
+# the model (tool_front).
+def front_probe():
+    return os.environ.get("FALKEN_FRONT") == "1"
+
+
+def with_engine(out, engine, fx=None):
+    if not front_probe() or not isinstance(getattr(out, "data", None), dict):
+        return out
+    out.data["engine"] = engine
+    out.data["firefox"] = bool(firefox_on())
+    if engine == "firefox" and fx is not None and fx.get("pid") and (fx.get("last") or sway_last(fx["pid"])) == "firefox":
+        out.data["looked_pid"] = fx["pid"]
+    return out
+
+
 @app.capability(
     risk="read", name="tabs",
     description="the open tabs (each with its number, title and site); or switch to one, or close one, by its number",
@@ -1918,7 +1942,11 @@ def tabs(switch=None, close=None, screen=False):
     if firefox_on():
         engine, fx, _ = in_use(need_page=False)
         if engine == "firefox":
-            return fx_tabs(fx, action, tab, stay=quiet(screen))
+            return with_engine(fx_tabs(fx, action, tab, stay=quiet(screen)), "firefox", fx)
+    return with_engine(cog_tabs(action, tab, screen), "cog")
+
+
+def cog_tabs(action, tab, screen):
     with tabs_lock():
         st = live_tabs()
         ids = [t["id"] for t in st["tabs"]]

@@ -41,7 +41,31 @@ OTHER_LINES = (" | screen layout show|forget: the arrangement of the screens OSY
 # browser and said to be done, and then "Firefox is not installed"): taken out of this tree's texts before the comparison,
 # where it appears (the tools in every form, the help of `osyr browser`). Nothing else of the description may differ.
 OTHER_SENTENCES = (". This works in OSYR's own browser; in Firefox (the Other browser, another program) only if the user "
-                   "allowed it and looked at it last. Firefox is opened with the osyr tool: app run Other browser",)
+                   "allowed it and looked at it last. Firefox is opened with the osyr tool: app run Other browser",
+                   # (22 Dec 2026, "voice anywhere", docs/VOICE-ANYWHERE.md 7.3 item 2: the one sentence added at the end
+                   # of the look tool's description, in both its variants)
+                   " For 'this' or 'here' (the window in front), use front first.")
+# The one tool added (22 Dec 2026, "voice anywhere", docs/VOICE-ANYWHERE.md 4.1 and 7.3 item 1): `front`, exactly this
+# definition, taken out of this tree's tool lists (every form, first and later) before the comparison
+FRONT_TOOL = {"type": "function", "function": {
+    "name": "front",
+    "description": ("Only when the user's words point at what they have in front of them ('this', 'this mail', "
+                    "'this page', 'here', 'what I'm looking at'): what that window is and, when OSYR can read it, "
+                    "what it says. Not for anything else: for their mail, notes or the web use those tools."),
+    "parameters": {"type": "object", "properties": {}}}}
+FRONT_PLACES = 3 * 2   # (each, named, choose) x (first, later)
+
+
+def strip_front(doc):
+    """Takes the `front` tool out of the parsed run's tool lists; how many lists had it exactly once, as defined."""
+    n = 0
+    for key, value in doc.items():
+        if key.startswith("tools ") and isinstance(value, list):
+            mine = [t for t in value if isinstance(t, dict) and (t.get("function") or {}).get("name") == "front"]
+            if len(mine) == 1 and mine[0] == FRONT_TOOL:
+                value.remove(mine[0])
+                n += 1
+    return n
 # The one parameter added to the browser's open and tabs (22 Dec 2026, "voice anywhere", docs/VOICE-ANYWHERE.md 7.3 items
 # 3 and 4: `screen`, the quiet mode's way to ask for the screen): taken out of this tree's tools (the tools in the
 # forms that list parameters) and of the help of `osyr browser` before the comparison. Nothing else of them may differ.
@@ -228,6 +252,10 @@ def main():
                 return 1
             after = after.replace(sentence, "")
         a, b = json.loads(before), json.loads(after)
+        fronts = strip_front(b)
+        if fronts != FRONT_PLACES:
+            print(f"FAIL the deliberate `front` tool: {fronts} tool lists had it as defined, {FRONT_PLACES} expected")
+            return 1
         removed = strip_screen(b)
         if removed != SCREEN_PLACES:
             print(f"FAIL the deliberate `screen` parameter of browser open and tabs: {removed} places found, "
