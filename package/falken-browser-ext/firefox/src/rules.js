@@ -31,6 +31,11 @@
   const TAB_NEEDS_TAB = ['switch', 'close', 'go', 'discard'];
   const TAB_MAY_TAKE_TAB = ['back', 'forward', 'reload'];
   const TAB_NEEDS_URL = ['create', 'go'];
+  // The vault's fill (docs/OTHER-BROWSER-PHASE-B.md section 11): login carries nothing but its op; autofill exactly
+  // these keys, all strings (the vault's FIELD_MAX for the user name and the password)
+  const FILL_KEYS = ['op', 'ticket', 'origin', 'user', 'password'];
+  const FIELD_MAX = 4096;
+  const TICKET = /^[0-9a-f]{32}$/;
 
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -121,6 +126,7 @@
           !DOC.test(to.doc)) return {id, error: 'BAD_REQUEST'};
       if (!isObj(req) || typeof req.op !== 'string' || PAGE_OPS.indexOf(req.op) < 0) return {id, error: 'UNKNOWN_OP'};
       if (req.op === 'go' && !webAddress(req.url)) return {id, error: 'BAD_ADDRESS'};
+      if (!fillShapeOk(req)) return {id, error: 'BAD_REQUEST'};
       const timeout = own(msg, 'timeout') ? msg.timeout : 5;
       if (typeof timeout !== 'number' || !(timeout > 0 && timeout <= 30)) return {id, error: 'BAD_REQUEST'};
       return {kind: 'page', id, tab: to.tab, doc: to.doc, req, timeout};
@@ -145,6 +151,49 @@
       return out;
     }
     return {id, error: 'UNKNOWN_OP'};
+  }
+
+  // The shape of the vault's requests (login, autofill); true for every other op
+  function fillShapeOk(req) {
+    if (req.op === 'login') return keysIn(req, ['op']);
+    if (req.op !== 'autofill') return true;
+    if (Object.keys(req).length !== FILL_KEYS.length || !keysIn(req, FILL_KEYS)) return false;
+    if (!FILL_KEYS.every(k => typeof req[k] === 'string')) return false;
+    if (!TICKET.test(req.ticket) || req.user.length > FIELD_MAX || req.password.length > FIELD_MAX) return false;
+    return req.origin.length > 0 && req.origin.length <= 300 && originOf(req.origin) === req.origin;
+  }
+
+  // The vault's fill, at the moment it is sent to the document (section 11.2, check 2), from the parent's view only:
+  // the tab (tabs.get) is in a normal window, is that window's active tab, and that window is the last focused normal
+  // window (windows.getLastFocused; null when it rejected); its address's origin is a web origin, and for autofill the
+  // one the vault names. Firefox's own "focused" flag is not asked: the vault's window may be in front. null or a code.
+  function fillCheck(req, tab, lastFocused) {
+    if (!isObj(req) || (req.op !== 'login' && req.op !== 'autofill')) return null;
+    if (!isObj(tab) || !isInt(tab.id, 0, INT_MAX)) return 'PAGE_GONE';
+    if (tab.incognito !== false) return 'PRIVATE_WINDOW';
+    if (!isObj(lastFocused) || lastFocused.incognito !== false) return 'PRIVATE_WINDOW';
+    if (tab.active !== true || !isInt(tab.windowId, 0, INT_MAX) || lastFocused.id !== tab.windowId) return 'NOT_ON_SHOW';
+    const origin = originOf(tab.url);
+    if (!origin) return 'PAGE_NOT_READABLE';
+    if (req.op === 'autofill' && req.origin !== origin) return 'ORIGIN_CHANGED';
+    return null;
+  }
+
+  // What the background keeps of a request while its answer is awaited: the op and, for the vault's fill, the origin;
+  // never the password, the user name or the ticket
+  function kept(req) {
+    const out = {op: isObj(req) ? req.op : undefined};
+    if (isObj(req) && typeof req.origin === 'string') out.origin = req.origin;
+    return out;
+  }
+
+  // Drops the secret parts of a request object once it is posted (or refused): strings cannot be wiped in
+  // JavaScript, so the object holds them no longer than the call
+  function dropSecret(req) {
+    if (!isObj(req)) return;
+    for (const k of ['password', 'user', 'ticket']) {
+      if (own(req, k)) delete req[k];
+    }
   }
 
   // A message of a content script: accepted only as the one answer to a request the background sent on that port
@@ -244,6 +293,6 @@
   root.FalkenRules = Object.freeze({
     PROTO, PORT_NAME, ANSWER_MAX, PENDING_PER_PORT, RATE_MAX, BAD_PER_PORT, DOCS_MAX,
     webAddress, originOf, contentSenderOk, checkHostMessage, contentAnswer, answerCheck, requestCheck, docsEvent,
-    docId, refusal, tabList, rateGate, rateCounted, wellFormed, cut,
+    docId, refusal, tabList, rateGate, rateCounted, wellFormed, cut, fillShapeOk, fillCheck, kept, dropSecret,
   });
 })(globalThis);

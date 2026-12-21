@@ -23,6 +23,8 @@
     } catch (e) {
       answer = {ok: false, code: 'PAGE_ERROR', hint: 'The page could not be read.'};
     }
+    // (the vault's password, in an autofill, is not kept in the message once the reader has it: docs section 11.4)
+    for (const k of ['password', 'user', 'ticket']) delete msg.req[k];
     try { port.postMessage({id: msg.id, answer}); } catch (e) { /* (the port went) */ }
   }
 

@@ -9,6 +9,9 @@
 // filled from its own view. No other extension can reach it: there is no runtime.onMessageExternal and no
 // externally_connectable in the manifest, and runtime.onConnect takes only our own content scripts' ports
 // (sender.id). It keeps nothing in storage. It is not allowed in private windows (manifest "incognito").
+// The vault's fill (login, autofill; section 11): sent to a document only when its tab is, in the parent's view, the
+// active tab of the last focused normal window and shows the origin the vault names (rules.js fillCheck); the password
+// is dropped from the request object once posted or refused, and never kept for the answer (rules.js kept).
 //
 // The logic is in rules.js (tested on the build machine); this file only wires it to the browser's API.
 'use strict';
@@ -110,10 +113,12 @@ async function onHost(msg) {
   const m = R.checkHostMessage(msg);
   if (m.error) {
     if (typeof m.id === 'number') toHost(R.refusal(m.id, m.error));
+    if (msg && typeof msg === 'object') R.dropSecret(msg.req);   // (a refused autofill: its password goes too)
     return;
   }
   if (R.rateCounted(m) && !hostRate(Date.now())) {
     toHost(R.refusal(m.id, 'BUSY'));
+    R.dropSecret(m.req);
     return;
   }
   if (m.kind === 'page') return pageRequest(m);
@@ -122,17 +127,36 @@ async function onHost(msg) {
 }
 
 async function pageRequest(m) {
+  // (the vault's password, in an autofill, is dropped from the request object whatever happens: dropSecret)
+  try {
+    await sendToPage(m);
+  } finally {
+    R.dropSecret(m.req);
+  }
+}
+
+// The vault's fill (login, autofill): the parent's view of the tab now, section 11.2 check 2 (rules.js fillCheck)
+async function fillView(m) {
+  if (m.req.op !== 'login' && m.req.op !== 'autofill') return null;
+  let tab = null, last = null;
+  try { tab = await browser.tabs.get(m.tab); } catch (e) { tab = null; }
+  try { last = await browser.windows.getLastFocused({windowTypes: ['normal']}); } catch (e) { last = null; }
+  return R.fillCheck(m.req, tab, last);
+}
+
+async function sendToPage(m) {
   const docs = tabsDocs.get(m.tab);
   const entry = docs && docs.get(m.doc);
   if (!entry) return toHost(R.refusal(m.id, 'PAGE_GONE'));
   if (entry.pending.size >= R.PENDING_PER_PORT) return toHost(R.refusal(m.id, 'BUSY'));
   const before = await parentOrigin(m.tab);
-  const why = R.requestCheck(m.req, before);
+  const why = R.requestCheck(m.req, before) || await fillView(m);
   if (why) return toHost(R.refusal(m.id, why));
   if (docs.get(m.doc) !== entry) return toHost(R.refusal(m.id, 'PAGE_GONE'));
   const local = localNext++;
   const timer = setTimeout(() => entry.pending.delete(local), m.timeout * 1000 + 500);
-  entry.pending.set(local, {hostId: m.id, op: m.req.op, req: m.req, before, timer});
+  // (kept for the answer: its op and origin only, never the password: rules.js kept)
+  entry.pending.set(local, {hostId: m.id, op: m.req.op, req: R.kept(m.req), before, timer});
   try {
     entry.port.postMessage({id: local, req: m.req});
   } catch (e) {

@@ -715,7 +715,8 @@ class FirefoxHost:
             self.next_id += 1
             w = [threading.Event(), None]
             self.waiting[rid] = w
-        line = json_line(dict(msg, id=rid))
+        # (a bytearray, zeroed once written: a request may carry the password the vault fills, docs section 11.4)
+        line = bytearray(json_line(dict(msg, id=rid)))
         stalled = False
         view = memoryview(line)
         try:
@@ -740,6 +741,12 @@ class FirefoxHost:
                 self.close()
             # (a host that is connected but does not read is not a host gone: the tools fail, never turn to cog)
             return {"error": "HOST_STALLED" if stalled else "HOST_GONE"}
+        finally:
+            view.release()
+            try:
+                line[:] = bytes(len(line))
+            except BufferError:
+                pass
         w[0].wait(timeout)
         with self.lock:
             self.waiting.pop(rid, None)
@@ -1140,7 +1147,11 @@ class Link:
                 secrets = list(self.secrets)
             return {"ok": True, "answer": hide_all(reply["answer"], secrets)}
         note("ask_failed", "timeout" if reply.get("error") == "TIMEOUT" else "closed")
-        return {"ok": False, "error": f"Connection refused: {reply.get('error')}"}
+        code = reply.get("error")
+        out = {"ok": False, "error": f"Connection refused: {code}"}
+        if isinstance(code, str) and FX_CODE.fullmatch(code):
+            out["code"] = code   # (the host's or the extension's own code: the vault tells a refusal apart, section 11)
+        return out
 
     def busy(self):
         """Whether the link has work: a tab of the app's, a page, or the other browser's host connected."""
@@ -1253,9 +1264,19 @@ class Link:
         if not origins:
             return {"ok": True, "exposed": False}
         if self.host is not None:
-            # The other browser's host is connected: which of its tabs is on show is step B6's (the active tab's
-            # origin from the parent); until then a filled site counts as shown there (fails closed)
-            return {"ok": True, "exposed": True, "why": "other_browser"}
+            # The other browser's host is connected (docs/OTHER-BROWSER-PHASE-B.md 11.5): every active tab of its normal
+            # windows, from the parent's view (the tab list); one whose origin is a filled one or not a web origin, or
+            # no list in time, counts as showing it (fails closed). Private windows are never listed: the vault never
+            # fills there.
+            reply = self.firefox_tabs({"tabs": "list"}, EXPOSED_WAIT)
+            listed = fx_tab_list(reply.get("answer")) if "answer" in reply else None
+            if listed is None:
+                return {"ok": True, "exposed": True, "why": "other_browser"}
+            for t in listed["tabs"]:
+                if t["active"]:
+                    o = page_origin({"url": t["url"]})
+                    if not o or o in origins:
+                        return {"ok": True, "exposed": True, "why": "other_browser"}
         cogs = tabs()
         shown = {tab: 0 for tab in cogs.values()}
         for p in pages:

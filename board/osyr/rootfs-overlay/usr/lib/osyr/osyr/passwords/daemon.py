@@ -39,6 +39,7 @@ asks; it answers the certificate and its key as PEM, which the helper hands to t
 """
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -337,8 +338,12 @@ class Browser:
             pid, uid = peer(s)
             if uid != os.getuid() or not self.link_ok(pid):
                 raise Refused("NO_BROWSER", "The browser's link is not the one OSYR ships: nothing is sent to it.")
-            line = json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n"
-            s.sendall(line)
+            # (a bytearray, zeroed once sent: an autofill carries the password, docs/OTHER-BROWSER-PHASE-B.md 11.4)
+            line = bytearray(json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n")
+            try:
+                s.sendall(line)
+            finally:
+                line[:] = bytes(len(line))
             buf = b""
             while not buf.endswith(b"\n"):
                 chunk = s.recv(65536)
@@ -363,6 +368,55 @@ class Browser:
             raise Refused("PAGE_NOT_ANSWERING", "The page does not answer: it may still be loading.")
         return out["answer"]
 
+    def ask_code(self, page, req, timeout=PAGE_WAIT):
+        """(the page's answer, None) or (None, the refusal's code): the link's own code for a Firefox page
+        ({"code"}), PAGE_GONE for a page the link no longer has, else PAGE_NOT_ANSWERING. Nothing of the request is in
+        what comes back."""
+        try:
+            out = self.request({"op": "ask", "page": page, "req": req, "timeout": timeout}, timeout)
+        except Refused as e:
+            return None, e.code
+        if out.get("ok") and isinstance(out.get("answer"), dict):
+            return out["answer"], None
+        code = out.get("code")
+        if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z_]{0,39}", code):
+            return None, code
+        if "the page is gone" in str(out.get("error") or ""):
+            return None, "PAGE_GONE"
+        return None, "PAGE_NOT_ANSWERING"
+
+    def pages(self, tab):
+        out = self.request({"op": "pages", "tab": tab})
+        return [str(p) for p in out.get("pages") or [] if isinstance(p, str)]
+
+    def start_link(self):
+        """Starts the browser's link as the browser application starts it (python3 -I -B <the link's file>, in the
+        background): the vault then checks it as always (link_ok). For a Firefox window in front with no link running
+        (the assistant not used since login, docs/OTHER-BROWSER-PHASE-B.md 11.1)."""
+        try:
+            proc = subprocess.Popen([sys.executable, "-I", "-B", link_program()], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                                    close_fds=True)
+        except OSError:
+            return False
+        threading.Thread(target=proc.wait, daemon=True).start()   # (reaped when it ends)
+        return True
+
+    def firefox_wait(self, start):
+        """The link's Firefox tab list once Firefox's host is connected, waiting up to HOST_WAIT seconds (after
+        starting the link when start); the last answer otherwise ({"ok": false, "error": "NO_LINK"} with no link)."""
+        if start and not self.start_link():
+            return {"ok": False, "error": "NO_LINK"}
+        deadline = time.monotonic() + HOST_WAIT + (LINK_START_WAIT if start else 0)
+        while True:
+            try:
+                out = self.request(FX_LIST, timeout=FX_LIST["timeout"] + 4)
+            except Refused:
+                out = {"ok": False, "error": "NO_LINK"}
+            if out.get("error") not in ("HOST_GONE", "NO_LINK") or time.monotonic() >= deadline:
+                return out
+            time.sleep(0.25)
+
     def page_on_show(self, tab):
         out = self.request({"op": "pages", "tab": tab})
         found = []
@@ -379,22 +433,51 @@ class Browser:
         return found[0][0]
 
 
-OTHER_BROWSER_HINT = "The vault does not fill in the other browser yet: type it there."
+# The notices of a fill refused for the other browser (code OTHER_BROWSER; passwords/cli.py shows the hint after the
+# person's key): docs/OTHER-BROWSER-PHASE-B.md 11.7
+OTHER_BROWSER_UNSURE = ("Nothing was filled: the vault cannot tell which browser you are looking at. Click in the "
+                        "browser's window and press the key again.")
+OTHER_BROWSER_OFF = ("Nothing was filled: the vault fills in the other browser (Firefox) only while the assistant's use "
+                     "of it is turned on. To turn it on, run in a terminal: osyr browser engine firefox on. To copy the "
+                     "password instead: osyr passwords copy NAME.")
+OTHER_BROWSER_NOT_LINKED = ("Nothing was filled: Firefox is not connected to OSYR yet. Wait a moment and press the key "
+                            "again.")
+OTHER_BROWSER_NO_PAGE = ("Nothing was filled: the Firefox window in front is a private window or shows no page. The "
+                         "vault fills only a page of a normal Firefox window.")
+OTHER_BROWSER_NOTICES = (OTHER_BROWSER_UNSURE, OTHER_BROWSER_OFF, OTHER_BROWSER_NOT_LINKED, OTHER_BROWSER_NO_PAGE)
+OTHER_BROWSER_HINT = OTHER_BROWSER_UNSURE   # (the name earlier versions used)
 
 
 # The other browser's window as sway names it: OSYR's launcher's (--name/--class), and Firefox's own names
 FIREFOX_APP_IDS = {"osyr-other-browser", "firefox", "firefox-esr", "org.mozilla.firefox"}
+FIREFOX_APP_ID = "osyr-other-browser"   # (the launcher's: the one the link and the application follow)
+COG_APP = re.compile(r"falken-browser\.(t[1-9][0-9]{0,8})")   # (a cog tab's window: browser_app.tab_of)
+FX_TAB = re.compile(r"f(0|[1-9][0-9]{0,9})")
+FX_LIST = {"op": "firefox", "tabs": "list", "timeout": 3}
+HOST_WAIT = 5      # seconds Firefox's host is given to connect to a link the vault found without one
+LINK_START_WAIT = 3
 
 
-def focused_app_id():
-    """The app_id (or X11 class) of the window sway has in front now, or None (no sway, no answer)."""
+def sway_tree():
+    """sway's tree (a dict), or None (no sway, no answer)."""
     if not os.environ.get("SWAYSOCK"):
         return None
     try:
         p = subprocess.run(["swaymsg", "-t", "get_tree", "-r"], capture_output=True, timeout=3)
         tree = json.loads(p.stdout or b"{}")
-    except (OSError, subprocess.TimeoutExpired, ValueError):
+    except (OSError, subprocess.TimeoutExpired, ValueError, RecursionError):
         return None
+    return tree if isinstance(tree, dict) else None
+
+
+def sway_nodes(n):
+    return [c for c in (n.get("nodes") or []) + (n.get("floating_nodes") or []) if isinstance(c, dict)]
+
+
+def focused_window(tree=False):
+    """(app_id or X11 class, pid) of the window sway has in front now, or (None, None). tree: sway's tree, or False to
+    ask sway now."""
+    tree = sway_tree() if tree is False else tree
     todo, seen = [tree], 0
     while todo and seen < 10000:
         n = todo.pop()
@@ -403,34 +486,136 @@ def focused_app_id():
             continue
         if n.get("focused") is True and n.get("type") in ("con", "floating_con"):
             app = n.get("app_id") or (n.get("window_properties") or {}).get("class")
-            return app if isinstance(app, str) else None
-        todo.extend(n.get("nodes") or [])
-        todo.extend(n.get("floating_nodes") or [])
-    return None
+            pid = n.get("pid")
+            return (app if isinstance(app, str) else None,
+                    pid if isinstance(pid, int) and not isinstance(pid, bool) else None)
+        todo.extend(sway_nodes(n))
+    return None, None
+
+
+def focused_app_id():
+    """The app_id (or X11 class) of the window sway has in front now, or None (no sway, no answer)."""
+    return focused_window()[0]
+
+
+def sway_last_browser(tree, ff_pid):
+    """Which browser's window sway's focus order names first: "firefox" (the launcher's app id and the connected host's
+    Firefox pid), "cog" (a cog tab's window whose pid is that tab's engine in tabs.json), or None. The browser
+    application's own rule (browser_app.sway_last), for a link that has seen no focus event yet. Its limit: sway
+    orders focus by container."""
+    if not isinstance(tree, dict):
+        return None
+    engines = {tab: pid for tab, pid, start in Browser().tab_engines() if start_time(pid) == start}
+
+    def kind(n):
+        pid = n.get("pid")
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+            return None
+        m = COG_APP.fullmatch(str(n.get("app_id") or ""))
+        if m and engines.get(m.group(1)) == pid:
+            return "cog"
+        if n.get("app_id") == FIREFOX_APP_ID and isinstance(ff_pid, int) and pid == ff_pid:
+            return "firefox"
+        return None
+
+    def last(n, depth=0):
+        if n.get("name") in ("__i3", "__i3_scratch") or depth > 64:
+            return None
+        k = kind(n)
+        if k:
+            return k
+        kids = {c.get("id"): c for c in sway_nodes(n)}
+        for cid in n.get("focus") or []:
+            if cid in kids:
+                found = last(kids[cid], depth + 1)
+                if found:
+                    return found
+        return None
+
+    return last(tree)
+
+
+def fx_view_ok(view):
+    """The link's tab list of the other browser, as it rebuilt it (browser_link.fx_tab_list): its shape."""
+    return isinstance(view, dict) and isinstance(view.get("tabs"), list) \
+        and (view.get("current") is None or (isinstance(view.get("current"), str) and FX_TAB.fullmatch(view["current"])))
+
+
+def browser_in_front(b):
+    """Which browser a fill goes to (docs/OTHER-BROWSER-PHASE-B.md 11.1): None for cog (the fill goes on as it always
+    did), or the other browser's tab list (Firefox, the link's {"op": "firefox", "tabs": "list"} answer) whose
+    "current" tab is the one to fill. Refused (OTHER_BROWSER, with the notice's words) whenever it cannot be told, so a
+    fill never goes to cog while the person looks at Firefox (THE GOVERNING RULE, section 10), nor to Firefox while they
+    look at cog. Every fill (the person's key, osyr passwords fill, the assistant's browser.autofill) comes here first."""
+    tree = sway_tree()
+    app, front_pid = focused_window(tree)
+    ff_front = app in FIREFOX_APP_IDS
+    cog_front = isinstance(app, str) and COG_APP.fullmatch(app) is not None
+    try:
+        out = b.request(FX_LIST, timeout=FX_LIST["timeout"] + 4)
+    except Refused:
+        if not ff_front:
+            raise   # (no link, nothing of Firefox's in front: cog's NO_BROWSER, as before)
+        out = None
+    if ff_front and (out is None or out.get("error") == "HOST_GONE"):
+        # A Firefox window in front and no host on the link (none running yet, or the host not connected yet): the link
+        # is started as the browser application starts it, and Firefox's host is given HOST_WAIT seconds
+        out = b.firefox_wait(start=out is None)
+    if out.get("error") == "SETTING_OFF":
+        if ff_front:
+            raise Refused("OTHER_BROWSER", OTHER_BROWSER_OFF)
+        return None
+    if out.get("ok") and fx_view_ok(out.get("answer")):
+        view = out["answer"]
+        last = view.get("last")
+        if last not in ("cog", "firefox"):
+            last = sway_last_browser(tree, view.get("pid"))
+        if last == "firefox" and not cog_front and (not ff_front or front_pid == view.get("pid")):
+            if view.get("current") is None:
+                raise Refused("OTHER_BROWSER", OTHER_BROWSER_NO_PAGE)
+            return view
+        if last == "cog" and not ff_front:
+            return None
+        raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE)
+    if out.get("error") in ("HOST_GONE", "NO_LINK"):
+        if ff_front or out.get("last") == "firefox":
+            raise Refused("OTHER_BROWSER", OTHER_BROWSER_NOT_LINKED)
+        if out.get("error") == "HOST_GONE" and out.get("watching") is True and out.get("last") in ("cog", None):
+            return None
+    raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE)
 
 
 def not_the_other_browser(b):
-    """Refuses a fill (Refused OTHER_BROWSER) unless the browser the person looked at last is known not to be the other
-    one (Firefox, docs/OTHER-BROWSER-PHASE-B.md 10, the coordinator's decision of 21 Dec 2026): the vault fills only
-    cog's pages until step B6, and must never fill a cog tab the person is not looking at. Every fill (the person's
-    Super+P, `osyr passwords fill`, the assistant's browser.autofill) comes here first. The link says (its
-    {"op": "firefox", "tabs": "list"}): the setting off (SETTING_OFF) or cog looked at last let the fill go on; with
-    no host connected, so does no browser looked at last while it watches sway; anything else, Firefox looked at last
-    or a link that cannot say (no watcher, no answer, busy), refuses."""
-    # The window in front first (sway): a Firefox window there refuses, whatever the link says or whether it runs at
-    # all; with the setting off there is no host to ask, and v0.69.0 then went on to cog's page behind it (the
-    # owner's laptop, 21 Dec 2026: PAGE_NOT_READY, then NO_BROWSER, and nothing on screen). A window's name can only
-    # make the vault refuse, never fill.
-    if focused_app_id() in FIREFOX_APP_IDS:
-        raise Refused("OTHER_BROWSER", OTHER_BROWSER_HINT)
-    out = b.request({"op": "firefox", "tabs": "list", "timeout": 3}, timeout=3 + 4)
-    if out.get("error") == "SETTING_OFF":
-        return
-    if out.get("ok") and isinstance(out.get("answer"), dict) and out["answer"].get("last") == "cog":
-        return
-    if out.get("error") == "HOST_GONE" and out.get("watching") is True and out.get("last") in ("cog", None):
-        return
-    raise Refused("OTHER_BROWSER", OTHER_BROWSER_HINT)
+    """Refuses a fill (Refused OTHER_BROWSER) unless it goes to cog (browser_in_front); kept for its callers."""
+    if browser_in_front(b) is not None:
+        raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE)
+
+
+def web_origin(url):
+    """The origin of an http(s) address as the vault's entries have it (vault.origin), or ""."""
+    if not isinstance(url, str) or not re.match(r"[hH][tT][tT][pP][sS]?://", url):
+        return ""
+    return vault.origin(url)
+
+
+def fx_entry(view, tab):
+    for t in view.get("tabs") or []:
+        if isinstance(t, dict) and t.get("tab") == tab:
+            return t
+    return None
+
+
+# The background's and the link's refusals of a Firefox page that mean "not the page shown when the person chose"
+FX_CHANGED = {"NOT_ON_SHOW", "PRIVATE_WINDOW", "ORIGIN_CHANGED", "PAGE_CHANGED", "PAGE_NOT_READABLE", "STALE_TICKET"}
+
+
+def fx_refusal(code, at_fill):
+    """What a refusal of the Firefox page at login or at the fill says (section 11.2 step 6)."""
+    if code == "PAGE_GONE":
+        return Refused("PAGE_GONE", "The page was closed or changed: nothing was filled.")
+    if at_fill or code in FX_CHANGED:
+        return Refused("NOT_FILLED", "The page changed before the fill: nothing was filled.")
+    return Refused("PAGE_NOT_ANSWERING", "The page does not answer: it may still be loading.")
 
 
 # --- Personal certificates: who may ask for one ------------------------------------------------------------------
@@ -840,7 +1025,9 @@ class Vault:
 
     def _fill(self, req):
         b = Browser()
-        not_the_other_browser(b)
+        view = browser_in_front(b)
+        if view is not None:
+            return self._fill_firefox(b, req, view)
         ids, current = b.tabs()
         tab = req.get("tab") or current
         if tab not in ids:
@@ -876,6 +1063,76 @@ class Vault:
         done = b.ask(page, {"op": "autofill", "ticket": str(login.get("ticket") or ""), "origin": page_origin,
                             "user": entry.get("user") or "", "password": entry.get("password") or ""})
         entry = content = None
+        if not done.get("ok"):
+            raise Refused(page_code(done.get("code"), "NOT_FILLED"),
+                          "The page changed before the fill: nothing was filled.")
+        note("fill")
+        return {"ok": True, "site": site, "user": users[choice], "user_filled": bool(done.get("user_filled"))}
+
+
+    def _fill_firefox(self, b, req, view):
+        """The fill in the other browser (docs/OTHER-BROWSER-PHASE-B.md 11.2): the active tab of the Firefox window the
+        person looked at last, its top document only, and only on an entry of exactly its origin. The origin is
+        checked three times with fresh facts: here (the tab's parent address in the link's list, before and after the
+        person's choice), by the extension's background when the fill is sent (rules.js fillCheck) and by the page's
+        reader (its ticket, its origin, the top document)."""
+        tab = view["current"]
+        if req.get("tab") and req.get("tab") != tab:
+            raise Refused("PAGE_GONE", "The tab asked about is not the one on show in the other browser: nothing was "
+                                       "filled.")
+        shown = fx_entry(view, tab)
+        if not shown or shown.get("active") is not True:
+            raise Refused("PAGE_GONE", "The page was closed or changed: nothing was filled.")
+        tab_origin = web_origin(shown.get("url"))
+        if not tab_origin:
+            raise Refused("NO_LOGIN_FORM", "This page has no sign-in form in the main page that the vault fills.")
+        page = b.page_on_show(tab)
+        login, code = b.ask_code(page, {"op": "login"})
+        if login is None:
+            raise fx_refusal(code, at_fill=False)
+        if not login.get("ok"):
+            raise Refused(page_code(login.get("code"), "NO_LOGIN_FORM"),
+                          "This page has no sign-in form in the main page that the vault fills.")
+        page_origin = str(login.get("origin") or "")
+        if page_origin != tab_origin:
+            raise Refused("PAGE_GONE", "The page was closed or changed: nothing was filled.")
+        with self.lock:
+            content = self.session.load()
+        found = vault.for_origin(content, page_origin)
+        content = None
+        site = page_origin.split("://", 1)[-1]
+        if not found:
+            raise Refused("NO_ENTRY_FOR_SITE", f"The vault has no password for {site} (exactly this address). "
+                                               "The person adds one: osyr passwords add.", {"site": site})
+        users = [e.get("user") or "(no user name)" for e in found][:len(KEYS)]
+        choice = ask_person({"action": "fill", "site": page_origin, "choices": users})
+        if choice is None:
+            return {"ok": False, "code": "CANCELLED", "hint": "The person did not confirm: nothing was filled.",
+                    "data": {"site": site}}
+        entry_id = found[choice]["id"]
+        # Check 1, with fresh facts: Firefox is still the browser looked at, the same tab is on show with the same
+        # origin, and the page is the same document (a navigation gives a new one)
+        try:
+            again = browser_in_front(b)
+        except Refused:
+            again = None
+        now = fx_entry(again, tab) if again is not None else None
+        if again is None or again.get("current") != tab or not now or now.get("active") is not True \
+                or web_origin(now.get("url")) != page_origin or page not in b.pages(tab):
+            raise Refused("NOT_FILLED", "The page changed before the fill: nothing was filled.")
+        with self.lock:
+            content = self.session.load()
+        entry = next((e for e in content["entries"] if e["id"] == entry_id), None)
+        content = None
+        if entry is None:
+            raise Refused("NOT_FOUND", "That entry was deleted meanwhile.")
+        mark_filled(page_origin)   # (before the page gets it, as for cog)
+        done, code = b.ask_code(page, {"op": "autofill", "ticket": str(login.get("ticket") or ""),
+                                       "origin": page_origin, "user": entry.get("user") or "",
+                                       "password": entry.get("password") or ""})
+        entry = None
+        if done is None:
+            raise fx_refusal(code, at_fill=True)
         if not done.get("ok"):
             raise Refused(page_code(done.get("code"), "NOT_FILLED"),
                           "The page changed before the fill: nothing was filled.")

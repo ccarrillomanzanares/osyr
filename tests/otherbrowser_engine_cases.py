@@ -67,6 +67,10 @@ class FoxExt(obb.Ext):
         self.silent_docs = set()   # documents that never answer
         self.busy = {}             # op -> how many of the next ones are refused BUSY (a page op, or a tab op)
         self.extra_list = []       # entries added to the list as they are (a lying list)
+        self.on_fill = None        # fn(op, tab): the world changes when the vault's login or autofill arrives ("drop")
+        self.echo = False          # a hostile extension: it answers an autofill with the request itself
+        self.last_rejects = False  # windows.getLastFocused rejects
+        self.fill_seen = []        # every login and autofill that reached the background
         self.flock = threading.RLock()
         super().__init__(world, **kw)
 
@@ -83,6 +87,18 @@ class FoxExt(obb.Ext):
         w = self.ftabs[tid]["window"]
         self.win_active[w] = tid
         self.focused = w
+
+    def tab_view(self, tid):
+        """What tabs.get would say of a tab (the parent's view)."""
+        t = self.ftabs.get(tid)
+        if t is None:
+            return None
+        return {"id": tid, "windowId": t["window"], "active": self.win_active.get(t["window"]) == tid,
+                "incognito": t["private"], "url": t["page"].url}
+
+    def last_view(self):
+        """What windows.getLastFocused({windowTypes: ["normal"]}) would say (window 2 is the private one)."""
+        return None if self.last_rejects else {"id": self.focused, "incognito": self.focused == 2}
 
     def refused_busy(self, op):
         n = self.busy.get(op, 0)
@@ -201,12 +217,30 @@ class FoxExt(obb.Ext):
             if self.refused_busy(req.get("op")):
                 self.send({"id": msg["id"], "error": "BUSY"})
                 continue
+            vault_op = req.get("op") in ("login", "autofill")
+            if vault_op:
+                self.fill_seen.append({k: ("*" if k == "password" else v) for k, v in req.items()})
+                if self.on_fill and self.on_fill(req["op"], msg["to"]["tab"]) == "drop":
+                    continue   # (the message never reached the background: its host went)
             with self.flock:
                 tid, d = msg["to"]["tab"], msg["to"]["doc"]
                 t = self.ftabs.get(tid)
                 if t is None or (t["doc"] != d and d not in t["more_docs"]):
                     self.send({"id": msg["id"], "error": "PAGE_GONE"})
                     continue
+                origin_before = obb.origin_of(t["page"].url) if not t["private"] else ""
+                if vault_op:
+                    # The background's checks (rules.js requestCheck and fillCheck, mirrored by obb.fill_check and
+                    # tied to rules.js in otherbrowser_b_cases fill_js_cases)
+                    why = "PAGE_NOT_READABLE" if not origin_before else obb.fill_check(req, self.tab_view(tid),
+                                                                                       self.last_view())
+                    if why:
+                        self.send({"id": msg["id"], "error": why})
+                        continue
+                    if self.echo and req["op"] == "autofill":
+                        self.send({"id": msg["id"], "answer": {"ok": True, "echo": req, "origin": origin_before,
+                                                               "text": "you sent " + str(req.get("password"))}})
+                        continue
                 before = t["page"].stamp
                 with t["page"].lock:
                     try:
@@ -214,6 +248,15 @@ class FoxExt(obb.Ext):
                     except Exception as e:  # noqa: BLE001
                         out = {"ok": False, "code": "BAD_REQUEST", "hint": str(e)}
                     out["origin"] = t["page"].origin()
+                if vault_op:
+                    # (rules.js answerCheck: the parent's origin before and after, and the answer's, all the same)
+                    after = obb.origin_of(t["page"].url)
+                    if after != origin_before or out["origin"] != origin_before:
+                        self.send({"id": msg["id"], "error": "PAGE_CHANGED"})
+                        continue
+                    if req["op"] == "autofill" and req.get("origin") != origin_before:
+                        self.send({"id": msg["id"], "error": "ORIGIN_CHANGED"})
+                        continue
                 self.send({"id": msg["id"], "answer": out})
                 if t["page"].stamp != before:
                     self.loaded(tid, before)
@@ -809,20 +852,32 @@ def tools_cases(env):
                  else "as before"),
               r.get("ok") and r["data"].get("url") == "https://shop.example/news"
               and (B.FX_BEHIND in hint) == want_hint, r)
-    # the vault is never asked on Firefox: refused here with its own code
+    # since step B6 the vault is asked on Firefox too, as on cog (it decides the browser and the tab, the person
+    # confirms with its key): a stand-in vault answers the person's no (docs/OTHER-BROWSER-PHASE-B.md 11.6)
     vault = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     vault.bind(os.environ["FALKEN_VAULT_SOCKET"])
     vault.listen(4)
-    vault.settimeout(0.5)
+    vault.settimeout(5)
+    got_req = []
+
+    def stand_in_vault():
+        try:
+            c, _ = vault.accept()
+            with c:
+                got_req.append(json.loads(c.makefile("rb").readline()))
+                c.sendall(json.dumps({"ok": False, "code": "CANCELLED", "hint": "x",
+                                      "data": {"site": "shop.example"}}).encode() + b"\n")
+        except (OSError, ValueError):
+            pass
+    th = threading.Thread(target=stand_in_vault)
+    th.start()
     r = res(B.autofill())
-    try:
-        asked = vault.accept() is not None
-    except socket.timeout:
-        asked = False
+    th.join(10)
     vault.close()
     os.unlink(os.environ["FALKEN_VAULT_SOCKET"])
-    check("tools: autofill on a Firefox tab is refused (OTHER_BROWSER_NO_AUTOFILL) and the vault is not asked",
-          r.get("code") == "OTHER_BROWSER_NO_AUTOFILL" and not asked, r)
+    check("tools: autofill on a Firefox tab asks the vault (as on cog) for that tab, and says its answer",
+          got_req == [{"op": "fill", "tab": f"f{fox.active}"}] and r.get("code") == "CANCELLED"
+          and r.get("hint") == "The user did not confirm: nothing was filled.", (got_req, r))
     # follow into a new tab stays in Firefox
     B.open_("https://shop.example/")
     B.read()
@@ -1006,7 +1061,7 @@ def cross_cases(env):
         os.kill(fox.host_pid, signal.SIGCONT)
     big.join(10)
     check("cross: the long request to a host that reads nothing: HOST_STALLED within the link's 2 s",
-          big_out == [{"ok": False, "error": "Connection refused: HOST_STALLED"}], big_out)
+          big_out == [{"ok": False, "error": "Connection refused: HOST_STALLED", "code": "HOST_STALLED"}], big_out)
     check("cross: the host whose stream was cut in the middle of a line connects again",
           wait_for(lambda: env.world.host_is(fox), 10))
     wait_for(lambda: B.fx_view() and B.pages(f"f{fox.active}"), 5)
@@ -1430,7 +1485,50 @@ def host_wait_cases(env):
             setattr(B, k, v)
 
 
-# --- 10. the person's vault key with Firefox in front (the coordinator's decision 1) --------------------------------
+# --- 10. the person's vault key with Firefox in front: step B6 (docs/OTHER-BROWSER-PHASE-B.md 11) -------------------
+
+MARK = "Fx-Vault-Marker-9w2Lq"   # (the password filled: invented; looked for in every file afterwards)
+
+
+def marker_files(root):
+    """The files under root that hold the marker password (as it is, in capitals, or in UTF-16)."""
+    pats = [MARK.encode(), MARK.upper().encode(), MARK.encode("utf-16-le"), json.dumps(MARK)[1:-1].encode()]
+    hits = []
+    for d, _, files in os.walk(root):
+        for f in files:
+            path = os.path.join(d, f)
+            try:
+                st = os.lstat(path)
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                with open(path, "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                continue
+            if any(x in data for x in pats):
+                hits.append(path)
+    return hits
+
+
+def sway_with(app, pid):
+    """A sway tree whose focused window is app's (pid)."""
+    return {"type": "root", "id": 1, "focus": [2], "nodes": [
+        {"type": "output", "id": 2, "name": "out", "focus": [3], "nodes": [
+            {"type": "workspace", "id": 3, "name": "1", "focus": [4], "nodes": [
+                {"type": "con", "id": 4, "focused": True, "app_id": app, "pid": pid, "nodes": []}]}]}]}
+
+
+class FakeSession:
+    """The vault's open session, in memory (vault.Session's load())."""
+    def __init__(self, entries):
+        self.content = {"version": 1, "entries": entries}
+
+    def load(self):
+        return json.loads(json.dumps(self.content))
+
+    def close(self):
+        pass
+
 
 def vault_cases(env):
     B, link = env.B, env.world.link
@@ -1438,7 +1536,7 @@ def vault_cases(env):
     if lib not in sys.path:
         sys.path.insert(0, lib)
     try:
-        from osyr.passwords import cli, daemon
+        from osyr.passwords import cli, daemon, vault as vmod
     except Exception as e:  # noqa: BLE001
         check("the vault's modules load", False, e)
         return
@@ -1446,128 +1544,332 @@ def vault_cases(env):
     env.close_cog()
     if env.fox is None:
         env.start_fox()
-    fox = env.fox
-    ft = fox.add_tab("https://shop.example/login")
-    B.start_tab("https://shop.example/login")
-    B.settled(B.current_tab())
-    wait_for(lambda: B.fx_view() and B.fx_view()["current"] == f"f{ft}", 3)
     b = daemon.Browser()
+    b.request = lambda req, timeout=5: env.world.control(req, timeout=timeout + 2)
+    b.start_link = lambda: False   # (never the real link program: this suite's link runs in-process)
+    entry = vmod.new_entry("shop.example", "ana@example.org", MARK)
+    v = daemon.Vault(FakeSession([entry, vmod.new_entry("other.example", "bo", "x" * 12)]))
     asked = []
+    front = {"tree": None}
+    saved = {k: getattr(daemon, k) for k in ("Browser", "ask_person", "sway_tree", "HOST_WAIT", "LINK_START_WAIT")}
+    daemon.Browser = lambda: b
+    daemon.sway_tree = lambda: front["tree"]
+    daemon.HOST_WAIT, daemon.LINK_START_WAIT = 1, 0
 
-    def request(req, timeout=5):
-        asked.append(req)
-        return env.world.control(req, timeout=timeout + 2)
-    b.request = request
+    def look_fox():
+        env.look_at("firefox")
+        front["tree"] = sway_with("osyr-other-browser", env.fox.fox.pid)
 
-    def refusal():
+    def login_tab(url="https://shop.example/login"):
+        """A Firefox tab on show with the shop's sign-in form at url (its address set as is: the form stays)."""
+        fox = env.fox
+        with fox.flock:
+            for old in list(fox.ftabs):
+                del fox.ftabs[old]
+                fox.push_docs(old)
+            fox.win_active.clear()
+            fox.focused = 1
+        tid = fox.add_tab("https://shop.example/login")
+        with fox.flock:
+            fox.ftabs[tid]["page"].url = url
+            fox.ftabs[tid]["page"].history = [url]
+            fox.ftabs[tid]["doc"] = fox.new_doc()
+            fox.push_docs(tid)
+        look_fox()
+        wait_for(lambda: (B.fx_view() or {}).get("current") == f"f{tid}" and b.pages(f"f{tid}"), 5)
+        fox.fill_seen.clear()
+        fox.on_fill = None
+        return tid
+
+    def pw_value(tid):
+        t = env.fox.ftabs.get(tid)
+        it = next((i for i in t["page"].items if i.get("type") == "password"), None) if t else None
+        return (it or {}).get("value")
+
+    def fill(between=None, choose=0, req=None):
+        asked.clear()
+
+        def ask(q, cancelled=lambda: False, said=None):
+            asked.append(q)
+            if between:
+                between()
+            return choose
+        daemon.ask_person = ask
         try:
-            daemon.not_the_other_browser(b)
-            return None
+            return v.fill(dict(req or {"op": "fill"})), None
         except daemon.Refused as e:
-            return e.code, e.hint
-    refused = ("OTHER_BROWSER", "The vault does not fill in the other browser yet: type it there.")
-    env.look_at("firefox")
-    check("vault: Firefox looked at last: every fill refused (OTHER_BROWSER), with the notice's words",
-          refusal() == refused, refusal())
-    env.look_at("other")
-    check("vault: another window since (the vault's own, the chat): still Firefox's: refused", refusal() == refused)
-    env.look_at("cog")
-    check("vault: cog looked at last: the fill goes on", refusal() is None, refusal())
-    env.forget_look()
-    check("vault: no browser looked at since the link watches, a host connected: refused (cannot tell)",
-          refusal() == refused)
-    env.setting(False)
-    env.look_at("firefox")
-    check("vault: the setting off, no Firefox window in front (sway): the fill goes on as before", refusal() is None,
-          refusal())
-    # the window sway has in front now: a Firefox window refuses with the setting off too (no host to ask), and before
-    # the link is asked at all (cog not running: NO_BROWSER no longer wins); any other window changes nothing
-    saved_focus = daemon.focused_app_id
+            return None, (e.code, e.hint)
+
+    def no_leak(label, *answers):
+        files = marker_files(env.world.tmp)
+        said = json.dumps([a for a in answers], default=str)
+        check(f"vault B6, {label}: the password is in no file of the state folder, nor in any answer",
+              not files and MARK not in said and MARK.upper() not in said, (files, said[:300]))
+
     try:
-        for app_id in ("osyr-other-browser", "firefox", "org.mozilla.firefox"):
-            daemon.focused_app_id = lambda a=app_id: a
-            check(f"vault: the setting off, a Firefox window in front ({app_id}): refused", refusal() == refused, refusal())
-        daemon.focused_app_id = lambda: "foot"
-        check("vault: the setting off, a terminal in front: the fill goes on", refusal() is None, refusal())
-        daemon.focused_app_id = lambda: "osyr-other-browser"
+        # -- the happy path: the person's key, Firefox's tab on show, an entry of exactly its origin
+        tid = login_tab()
+        out, err = fill()
+        check("vault B6: Firefox in front, its sign-in page: filled (the user name and the password)",
+              err is None and out == {"ok": True, "site": "shop.example", "user": "ana@example.org",
+                                      "user_filled": True} and pw_value(tid) == MARK, (out, err))
+        check("... the person was asked with the page's origin and the entries of exactly that origin",
+              asked == [{"action": "fill", "site": "https://shop.example", "choices": ["ana@example.org"]}], asked)
+        check("... the background got the vault's login, then its autofill with the 5 keys, never anything else",
+              [r["op"] for r in env.fox.fill_seen] == ["login", "autofill"]
+              and sorted(env.fox.fill_seen[1]) == ["op", "origin", "password", "ticket", "user"], env.fox.fill_seen)
+        check("... the fill noted for the screen guard (before the page had it)",
+              "https://shop.example" in daemon.filled_origins(), daemon.filled_origins())
+        r = res(B.read())
+        items = r.get("data", {}).get("items") or []
+        pwi = next((i for i in items if isinstance(i, str) and "field/password" in i), "")
+        check("... the assistant's read after the fill: the password field the user's, no value; the page's copies "
+              "(a text field, a hidden mirror in capitals, its text) [hidden]",
+              r.get("ok") and "typed by the user" in pwi and "=" not in pwi and MARK not in json.dumps(r)
+              and MARK.upper() not in json.dumps(r) and "[hidden]" in json.dumps(r), r)
+        r = res(B.tabs())
+        check("... the tab list: no password in a title or an address", MARK not in json.dumps(r), r)
+        no_leak("the happy path", out, r)
+
+        # -- the tab asked about is not the one on show (osyr passwords fill --tab, browser.autofill of another tab)
+        tid = login_tab()
+        out, err = fill(req={"op": "fill", "tab": "f999999"})
+        check("vault B6: a tab asked about that is not the one on show: refused (PAGE_GONE), nothing asked",
+              err == ("PAGE_GONE", "The tab asked about is not the one on show in the other browser: nothing was "
+                                   "filled.") and not asked and not env.fox.fill_seen, err)
+        out, err = fill(req={"op": "fill", "tab": "t1"})
+        check("vault B6: a cog tab asked about while Firefox is in front: refused, never filled in cog",
+              err and err[0] == "PAGE_GONE" and not asked, err)
+
+        # -- other origins: an exact comparison, as cog's
+        for url, label in (("https://evil.example/login", "another site"),
+                           ("https://shop.example:8443/login", "the same host on another port"),
+                           ("http://shop.example/login", "http for https"),
+                           ("https://www.shop.example/login", "a subdomain")):
+            tid = login_tab(url)
+            out, err = fill()
+            check(f"vault B6: {label}: no entry of exactly that origin (NO_ENTRY_FOR_SITE), nothing asked or filled",
+                  err and err[0] == "NO_ENTRY_FOR_SITE" and not asked and pw_value(tid) != MARK
+                  and [r["op"] for r in env.fox.fill_seen] == ["login"], (err, env.fox.fill_seen))
+            no_leak(label)
+
+        # -- a private window in front: nothing to fill
+        login_tab()
+        priv = env.fox.add_tab("https://shop.example/login", private=True)
+        with env.fox.flock:
+            env.fox.active = priv
+        look_fox()
+        wait_for(lambda: (B.fx_view() or {}).get("current") is None, 3)
+        out, err = fill()
+        check("vault B6: a private window in front: refused, with its notice; the private tab never reached",
+              err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_NO_PAGE) and not env.fox.fill_seen
+              and pw_value(priv) != MARK, err)
+        with env.fox.flock:
+            del env.fox.ftabs[priv]
+            env.fox.push_docs(priv)
+
+        # -- between the person's choice and the fill (the vault's check 1)
+        def to_other_tab():
+            with env.fox.flock:
+                env.fox.active = env.fox.add_tab("https://news.example/")
+            wait_for(lambda: (B.fx_view() or {}).get("current") not in (None, f"f{tid}"), 3)
+
+        def navigate(url):
+            def go():
+                with env.fox.flock:
+                    t = env.fox.ftabs[tid]
+                    before = t["page"].stamp
+                    time.sleep(0.01)
+                    t["page"].load(url)
+                    env.fox.loaded(tid, before)
+                wait_for(lambda: f"fx.{tid}." + env.fox.ftabs[tid]["doc"] in b.pages(f"f{tid}"), 3)
+            return go
+        for between, label in ((to_other_tab, "another tab put on show"),
+                               (navigate("https://evil.example/login"), "the tab went to another site"),
+                               (navigate("https://shop.example/login"), "the tab loaded again (a new document)"),
+                               (lambda: front.__setitem__("tree", sway_with("falken-browser.t1", os.getpid())),
+                                "a cog window put in front")):
+            tid = login_tab()
+            out, err = fill(between=between)
+            check(f"vault B6: between the choice and the fill, {label}: NOT_FILLED, the autofill never sent",
+                  err == ("NOT_FILLED", "The page changed before the fill: nothing was filled.") and asked
+                  and [r["op"] for r in env.fox.fill_seen] == ["login"]
+                  and all(pw_value(t) != MARK for t in env.fox.ftabs), (err, env.fox.fill_seen))
+            no_leak(label)
+
+        # -- after the vault's last check, when the autofill reaches the background (its fillCheck, check 2)
+        def at_autofill(change):
+            def hook(op, t):
+                if op == "autofill":
+                    with env.fox.flock:
+                        return change(t)
+            return hook
+
+        def url_moved(t):
+            env.fox.ftabs[t]["page"].url = "https://evil.example/login"   # (the parent's address, the document still there)
+
+        def inactive(t):
+            env.fox.win_active[1] = None
+
+        def private_front(t):
+            env.fox.focused = 2
+
+        def no_last(t):
+            env.fox.last_rejects = True
+
+        def closed(t):
+            del env.fox.ftabs[t]
+
+        def host_gone(t):
+            env.fox.kill_host()
+            return "drop"
+        for change, label, want in (
+                (url_moved, "the tab's address moved to another origin", "NOT_FILLED"),
+                (inactive, "the tab is no longer the active one", "NOT_FILLED"),
+                (private_front, "a private window was focused", "NOT_FILLED"),
+                (no_last, "Firefox does not say which window was focused last", "NOT_FILLED"),
+                (closed, "the tab was closed", "PAGE_GONE"),
+                (host_gone, "Firefox's host went", "NOT_FILLED")):
+            tid = login_tab()
+            env.fox.on_fill = at_autofill(change)
+            try:
+                out, err = fill()
+            finally:
+                env.fox.on_fill = None
+                env.fox.last_rejects = False
+            check(f"vault B6: at the fill, {label}: {want}, nothing filled",
+                  err and err[0] == want and all(pw_value(t) != MARK for t in env.fox.ftabs), (err, out))
+            no_leak(f"at the fill, {label}")
+            if change is host_gone:
+                env.stop_fox()
+                check("... a new host connects", env.start_fox())
+
+        # -- a hostile extension that echoes the request (with the password) in its answer
+        tid = login_tab()
+        env.fox.echo = True
+        try:
+            out, err = fill()
+        finally:
+            env.fox.echo = False
+        check("vault B6: an extension that echoes the autofill (the password in its answer): the vault's answer has "
+              "only the site, the user name and user_filled", err is None and set(out) == {"ok", "site", "user",
+                                                                                          "user_filled"}, (out, err))
+        no_leak("an echoing extension", out)
+
+        # -- the setting off: Firefox in front, the plain words and the command
+        tid = login_tab()
+        env.setting(False)
+        try:
+            wait_for(lambda: env.world.control({"op": "firefox", "tabs": "list"}).get("error") == "SETTING_OFF", 3)
+            out, err = fill()
+            check("vault B6: the setting off, Firefox in front: refused, the notice says it fills there only with the "
+                  "assistant's use of it on, and the command", err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_OFF)
+                  and "osyr browser engine firefox on" in daemon.OTHER_BROWSER_OFF and not env.fox.fill_seen, err)
+        finally:
+            env.setting(True)
+
+        # -- which browser cannot be told: refused, never cog's, never Firefox's
+        tid = login_tab()
+        front["tree"] = sway_with("osyr-other-browser", os.getpid())
+        out, err = fill()
+        check("vault B6: a window with Firefox's app id but not the linked Firefox's pid in front: refused",
+              err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and not env.fox.fill_seen, err)
+        look_fox()
+        front["tree"] = sway_with("osyr-passwords", os.getpid())
+        out, err = fill()
+        check("vault B6: Firefox looked at last, the vault's own window in front now: the fill goes to Firefox",
+              err is None and out.get("ok") and pw_value(tid) == MARK, (out, err))
+        tid = login_tab()
+        env.fox.silent_tabs.add("list")
+        try:
+            out, err = fill()
+        finally:
+            env.fox.silent_tabs.discard("list")
+        check("vault B6: the link's list does not come (a silent extension): refused, nothing sent to a page",
+              err and err[0] == "OTHER_BROWSER" and not env.fox.fill_seen, err)
         saved_request = b.request
 
         def no_link(req, timeout=5):
             raise daemon.Refused("NO_BROWSER", "The browser is not open.")
         b.request = no_link
         try:
-            check("vault: no cog at all (no link), Firefox in front: the other browser's reason, not NO_BROWSER",
-                  refusal() == refused, refusal())
-            daemon.focused_app_id = lambda: None
-            check("vault: no cog at all, nothing known in front: NO_BROWSER as before",
-                  refusal() == ("NO_BROWSER", "The browser is not open."), refusal())
+            look_fox()
+            out, err = fill()
+            check("vault B6: Firefox in front and no link (it could not be started): Firefox not connected yet",
+                  err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_NOT_LINKED), err)
+            front["tree"] = sway_with("foot", os.getpid())
+            out, err = fill()
+            check("vault B6: no link, nothing of a browser in front: NO_BROWSER as before",
+                  err == ("NO_BROWSER", "The browser is not open."), err)
         finally:
             b.request = saved_request
+
+        # -- cog in front: the cog path, unchanged; Firefox's page never reached (THE GOVERNING RULE)
+        tid = login_tab()
+        B.start_tab("https://shop.example/login")
+        cur = B.current_tab()
+        B.settled(cur)
+        st = B.load_tabs()
+        ct = next(t for t in st["tabs"] if t["id"] == st["current"])
+        env.look_at("cog")
+        front["tree"] = sway_with(f"falken-browser.{ct['id']}", ct["pid"])
+        filled_file = os.environ["FAKE_SENT"] + ".filled"
+        before = obb_lines(filled_file)
+        out, err = fill()
+        check("vault B6: cog in front (Firefox running, its sign-in page open): the fill goes to cog, as before",
+              err is None and out.get("ok") and len(obb_lines(filled_file)) == len(before) + 1, (out, err))
+        check("... and never to Firefox", not env.fox.fill_seen and pw_value(tid) != MARK, env.fox.fill_seen)
+        no_leak("cog in front", out)
+        front["tree"] = sway_with("osyr-other-browser", env.fox.fox.pid)
+        out, err = fill()
+        check("vault B6: sway shows Firefox in front, the link last saw cog: refused (cannot tell), neither filled",
+              err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and not env.fox.fill_seen
+              and len(obb_lines(filled_file)) == len(before) + 1, err)
+        env.close_cog()
     finally:
-        daemon.focused_app_id = saved_focus
-    os.environ.pop("SWAYSOCK", None)
-    check("vault: without sway, nothing is in front", daemon.focused_app_id() is None)
-    env.setting(True)
-    link.stop_watch()
-    wait_for(lambda: not link.watching_now(), 3)
-    env.look_at("cog")
-    link.stop_watch()
-    wait_for(lambda: not link.watching_now(), 3)
-    check("vault: no watcher (which browser is in front cannot be told): refused", refusal() == refused)
-    env.look_at("cog")
-    fox.silent_tabs.add("list")
-    try:
-        check("vault: the link's list does not come (a silent extension): refused", refusal() == refused)
-    finally:
-        fox.silent_tabs.discard("list")
-    # every fill comes through it first: the vault's _fill refuses before reading tabs or asking a page
-    env.look_at("firefox")
-    touched = []
-    b.tabs = lambda: touched.append("tabs") or (["t1"], "t1")
-    b.page_on_show = lambda tab: touched.append("page") or "1.1"
-    saved_browser = daemon.Browser
-    daemon.Browser = lambda: b
-    try:
-        try:
-            daemon.Vault._fill(object(), {"op": "fill"})
-            got = None
-        except daemon.Refused as e:
-            got = e.code
-    finally:
-        daemon.Browser = saved_browser
-    check("vault: _fill (Super+P, osyr passwords fill, browser.autofill) refuses first, nothing read or asked",
-          got == "OTHER_BROWSER" and not touched, (got, touched))
-    # the person's key: a notice, since nothing else shows the answer
+        for k, val in saved.items():
+            setattr(daemon, k, val)
+
+    # the person's key: the notices, in plain words
     shown = []
     from osyr import notify
     saved_send, saved_call = notify.send, cli.call
     notify.send = lambda *a, **kw: shown.append(a + (kw.get("replace"),)) or True
-    cli.call = lambda req, timeout=None: {"ok": False, "code": "OTHER_BROWSER", "hint": daemon.OTHER_BROWSER_HINT}
+    import argparse
+    rt = tempfile.mkdtemp()
+    saved_rt = os.environ.get("XDG_RUNTIME_DIR")
+    os.environ["XDG_RUNTIME_DIR"] = rt
     try:
-        import argparse
-        rt = tempfile.mkdtemp()
-        saved_rt = os.environ.get("XDG_RUNTIME_DIR")
-        os.environ["XDG_RUNTIME_DIR"] = rt
-        fx_text = ("The vault does not fill in the other browser yet: type it there. To copy a password: osyr "
-                   "passwords copy NAME in a terminal.")
-        r = cli.fill(argparse.Namespace(window=True, tab=None))
-        check("vault: Super+P (fill --window) with Firefox in front: refused, and a notice says why",
-              getattr(r, "code", None) == "OTHER_BROWSER" and shown and shown[0][1] == fx_text, (r, shown))
-        check("vault: the notice takes the place of the one before (one tag)", shown and shown[0][-1] == "passwords-fill", shown)
+        for hint in daemon.OTHER_BROWSER_NOTICES:
+            shown.clear()
+            for f in os.listdir(rt):
+                os.unlink(os.path.join(rt, f))
+            cli.call = lambda req, timeout=None, h=hint: {"ok": False, "code": "OTHER_BROWSER", "hint": h}
+            r = cli.fill(argparse.Namespace(window=True, tab=None))
+            check(f"vault: Super+P refused OTHER_BROWSER: the notice is the vault's words ({hint[20:60]}...)",
+                  getattr(r, "code", None) == "OTHER_BROWSER" and shown and shown[0][1] == hint
+                  and shown[0][-1] == "passwords-fill", (r, shown))
         shown.clear()
         r = cli.fill(argparse.Namespace(window=True, tab=None))
         check("vault: the key held (the same refusal within 3 s): no second notice", not shown, shown)
         shown.clear()
+        cli.call = lambda req, timeout=None: {"ok": False, "code": "OTHER_BROWSER", "hint": "a page's words"}
+        for f in os.listdir(rt):
+            os.unlink(os.path.join(rt, f))
+        r = cli.fill(argparse.Namespace(window=True, tab=None))
+        check("vault: an OTHER_BROWSER hint that is not one of the vault's notices: the fixed notice",
+              shown and shown[0][1] == daemon.OTHER_BROWSER_UNSURE, shown)
+        shown.clear()
         r = cli.fill(argparse.Namespace(window=False, tab=None))
         check("vault: osyr passwords fill (the assistant's): refused, no notice (the answer says it)",
               getattr(r, "code", None) == "OTHER_BROWSER" and not shown, (r, shown))
-        # every other refusal of the key's fill: a notice in plain words; the person's own no: none
         for code, data, want in (
                 ("PAGE_NOT_READY", None, "Nothing was filled: the page is not ready yet. Wait until it has loaded "
                                          "and press the key again."),
                 ("NO_BROWSER", None, "Nothing was filled: the vault fills in OSYR's browser, and it is not open."),
                 ("PAGE_NOT_ANSWERING", None, "Nothing was filled: the page does not answer. It may still be loading: "
                                              "try again in a moment."),
+                ("PAGE_GONE", None, "Nothing was filled: the page was closed or changed."),
                 ("NO_LOGIN_FORM", None, "Nothing was filled: this page has no sign-in form the vault can fill."),
                 ("NO_ENTRY_FOR_SITE", {"site": "shop.example"}, "Nothing was filled: the vault has no password for "
                                                                 "shop.example. To add one: osyr passwords add in a terminal."),
@@ -1581,31 +1883,18 @@ def vault_cases(env):
             got = shown[0][1] if shown else None
             check(f"vault: Super+P refused {code}: " + ("a notice in plain words" if want else "no notice (their own no)"),
                   got == want and getattr(r, "code", None) == code, (got, r))
-        # the vault's own window after its master password (unlock --fill) takes the same way
         shown.clear()
         cli.call = lambda req, timeout=None: {"ok": False, "code": "PAGE_NOT_READY", "hint": "x"}
         os.unlink(os.path.join(rt, f"osyr-passwords-notice-{os.getuid()}"))
         r = cli.fill(argparse.Namespace(window=False, fill=True, tab=None))
         check("vault: unlock --fill refused: the same notice", shown and shown[0][1].startswith("Nothing was filled: the "
                                                                                               "page is not ready"), shown)
+    finally:
+        notify.send, cli.call = saved_send, saved_call
         if saved_rt is None:
             os.environ.pop("XDG_RUNTIME_DIR", None)
         else:
             os.environ["XDG_RUNTIME_DIR"] = saved_rt
-    finally:
-        notify.send, cli.call = saved_send, saved_call
-    # with Firefox gone (no host), and cog looked at: the fill goes on; Firefox in front between two hosts: refused
-    env.look_at("firefox")
-    gap = gap_host(fox)
-    fox.kill_host()
-    wait_for(lambda: link.firefox() is None, 5)
-    try:
-        check("vault: Firefox looked at last with no host (between two): refused", refusal() == refused, refusal())
-        env.look_at("cog")
-        check("vault: ... cog looked at: the fill goes on", refusal() is None, refusal())
-    finally:
-        gap.close()
-        obb.kill_ours(gap.host_pid)
     env.stop_fox()
     env.close_cog()
 

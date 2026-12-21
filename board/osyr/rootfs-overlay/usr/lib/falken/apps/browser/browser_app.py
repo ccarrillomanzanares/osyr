@@ -2193,7 +2193,7 @@ def history_pause(on=True):
 
 ENGINE_LINE = re.compile(r"[ \t]*browser\.engine\.firefox[ \t]*=")   # (the start of the line the link reads)
 ENGINE_ON_TEXT = ("The assistant can now read and act on the pages of the Firefox window you looked at last, from the "
-                  "next thing it does. The password vault does not fill in Firefox yet. To turn it off, run: "
+                  "next thing it does, and the password vault (Super+P) fills its sign-in forms. To turn it off, run: "
                   "osyr browser engine firefox off")
 ENGINE_OFF_TEXT = "The assistant works only in the first browser again, from the next thing it does."
 
@@ -2704,11 +2704,9 @@ VAULT_SAID = ("site", "user", "user_filled")
                 "the password); then browser.press presses the sign-in button")
 @guarded
 def autofill():
+    # (a Firefox tab too, since step B6: the vault decides which browser and tab it fills, and the person confirms with
+    # the key in its own window, as on cog; docs/OTHER-BROWSER-PHASE-B.md 11.6)
     tab = current_tab()
-    if is_fx(tab):
-        # The vault fills only cog's pages until step B6 (docs/OTHER-BROWSER-PHASE-B.md 2.3): nothing is asked of it
-        return fail("OTHER_BROWSER_NO_AUTOFILL", "The password vault does not fill in the other browser (Firefox) "
-                                                 "yet: the user types the password in its window.")
     out = ask_vault({"op": "fill", "tab": tab})
     if out is None:
         return fail("VAULT_LOCKED", "The password vault is locked or not there. The user unlocks it in a terminal "

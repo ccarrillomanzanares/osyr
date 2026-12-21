@@ -185,7 +185,7 @@ class Page:
                 return {"ok": False, "code": "NO_LOGIN_FORM"}
             user = next((it for it in self.items if it.get("form") == pw.get("form") and it["n"] < pw["n"]
                          and it.get("type") in ("text", "email")), None)
-            t = secrets.token_hex(8)
+            t = secrets.token_hex(16)   # (32 hex, as the reader's hex(16))
             p = urllib.parse.urlsplit(self.url)
             origin = f"{p.scheme}://{p.netloc}"
             self.tickets["login-" + t] = (origin, pw["n"], user["n"] if user else None)

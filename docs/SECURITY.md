@@ -2412,10 +2412,12 @@ keeps its cache there), is now never read by the assistant's tools and shell (`z
 since its Firefox needs it. Leftovers of v0.69.0 are not deleted: which folder there was the other browser's cannot be
 told without doubt from the box's Firefox's.
 
-**The vault with Firefox in front (21 Dec 2026).** Before anything else, a fill (Super+P, `osyr passwords fill`, the
-assistant's `browser.autofill`) is refused when the window sway has in front is a Firefox window (app id
-`osyr-other-browser`, `firefox`, `firefox-esr` or `org.mozilla.firefox`), also with the setting off or no cog running:
-a window's name can only make the vault refuse, never fill. Every refusal of a fill the person asked for with the key
+**The vault with Firefox in front (21 Dec 2026; step B6 after v0.70.0).** Before anything else, a fill (Super+P,
+`osyr passwords fill`, the assistant's `browser.autofill`) decides which browser it goes to: a Firefox window in front
+(app id `osyr-other-browser`, `firefox`, `firefox-esr` or `org.mozilla.firefox`) never lets it go to cog, also with the
+setting off or no cog running; with the setting off it is refused, with the setting on it goes to Firefox only when the
+link names Firefox as the browser looked at last and the window's pid is the connected host's Firefox (below). A window's
+name alone can only make the vault refuse, never fill. Every refusal of a fill the person asked for with the key
 (Super+P, or the vault's own window after its master password) shows a notice in plain words, one at a time (each takes
 the place of the one before) and the same one not again within 3 s; their own no (Esc) shows nothing.
 
@@ -2459,7 +2461,7 @@ program can take an app id); never on workspace 2, so the Falken browser's tab b
 **Not yet** (later phases, or the laptop): screen sharing (needs xdg-desktop-portal and its wlroots backend, which
 Buildroot does not package), the camera through PipeWire (Firefox's own V4L2 path may work: to be measured), web
 notifications through the desktop's (no libnotify in the image: Firefox shows its own), the personal certificates
-(PKCS#11: those sites stay in the Falken browser), the vault's fill in it (phase B, step B6). The trademark question for
+(PKCS#11: those sites stay in the Falken browser). The trademark question for
 the extension's name, now that OSYR's extension is force-installed, is still open (study, section 3.2).
 
 **Phase B: the assistant uses it (v0.70.0; design and decisions in [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md)).**
@@ -2494,7 +2496,20 @@ tools answer as they did before and nothing connects. What protects what when it
 - **Data from Firefox pages is data.** Everything a page gives passes through the link's masking (what the vault filled is
   hidden) and, in the assistant's core, the same send question as the Falken browser's: with an outside provider the
   person is asked before page text is sent, and after any fill every browser result is held and asked again. There is no
-  second path. The password vault does not fill in the other browser (it refuses, with a notice to the person) until B6.
+  second path.
+- **The vault's fill in Firefox (step B6, after v0.70.0; design in OTHER-BROWSER-PHASE-B.md section 11).** Only with the
+  setting on, only by the person's key in the vault's own window (as on cog), only into the active tab of the normal
+  Firefox window looked at last, its top document, and only an entry of exactly that tab's origin. The origin is checked
+  three times with fresh facts: by the vault after the person's choice (the link's tab list: same tab, active, same
+  origin, same document), by the extension's background when the fill arrives (`tabs.get`: active, not private, in the
+  last focused normal window, the parent address's origin equal to the request's), and by the content script (the
+  `login` ticket, `location.origin`, the top document only, the field still a password field). Any difference fills
+  nothing. The password goes vault → link → host → background → content script → field in memory only (the vault's and
+  the link's lines are zeroed byte arrays; the background and the content script delete it from the message once used;
+  the extension has no storage); refusals are codes, and every answer the link passes on is masked, so an extension that
+  echoes its input gives back `[hidden]`. After a fill the cog rules hold unchanged (same reader, same masking, same send
+  question, `/look` refused while Firefox runs). Limits: Python and JavaScript strings cannot be wiped, only dropped; the
+  reader keeps the password for the life of the page to mask copies (as on cog); not yet checked against a real Firefox.
 - **A failure never changes browser.** The tools work on the browser the person looked at last (sway's focus events,
   followed by the link only while the setting is on). When that is Firefox, no timeout, busy or crashed host, unreadable
   answer or private window in front makes a tool act on the Falken browser instead: it fails with a code. The only two

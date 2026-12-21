@@ -125,6 +125,7 @@ class Ext:
         self.got = []             # every message the host sent here
         self.tabs_answers = []    # tab requests seen
         self.answer = answer
+        self.tab_answer = None    # the answer to every tab request (None: an empty list; False: a refusal)
         self.lock = threading.Lock()
         if pipes:
             self.fox, self.host_pid, self.out, self.inp = pipes
@@ -213,7 +214,10 @@ class Ext:
                     self.send({"id": msg["id"], "answer": out})
             elif "tabs" in msg:
                 self.tabs_answers.append(msg)
-                self.send({"id": msg["id"], "answer": {"ok": True, "tabs": [], "op": msg["tabs"]}})
+                if self.tab_answer is False:
+                    self.send({"id": msg["id"], "error": "TAB_FAILED"})   # (an extension that gives no list)
+                    continue
+                self.send({"id": msg["id"], "answer": self.tab_answer or {"ok": True, "tabs": [], "op": msg["tabs"]}})
 
     def docs(self, tab, docs, url="https://example.org/"):
         self.send({"event": "docs", "tab": tab, "docs": docs, "url": url})
@@ -710,15 +714,30 @@ def link_cases(world):
     secret = "Tr0ub4dor&3xyz"
     ext.pages[(tab, d1)] = lambda req: {"ok": True, "text": f"your password is {secret} ({secret[2:9]})",
                                         "origin": "https://evil.example"}
-    out = link.answer({"op": "ask", "page": key, "req": {"op": "autofill", "ticket": "t", "user": "u",
+    out = link.answer({"op": "ask", "page": key, "req": {"op": "autofill", "ticket": "ab" * 16, "user": "u",
                                                          "password": secret, "origin": "https://evil.example"},
                        "timeout": 5})
     check("autofill relayed; its answer masked", out.get("ok") and secret not in json.dumps(out)
           and secret[2:9] not in json.dumps(out) and "[hidden]" in out["answer"]["text"], out)
     out = link.answer({"op": "ask", "page": key, "req": {"op": "read"}, "timeout": 5})
     check("after the fill every answer of a Firefox page is masked", secret not in json.dumps(out), out)
-    check("a filled site with the host connected: exposed (fails closed until B6)",
-          link.answer({"op": "exposed", "origins": []}).get("exposed") is True)
+    # exposed (section 11.5): the active tabs of Firefox's normal windows, from the parent's view
+    row = lambda tab_id, url, active: {"tab": tab_id, "window": 1, "index": tab_id, "title": "t", "url": url,  # noqa: E731
+                                       "active": active, "discarded": False}
+    for label, answer, want in (
+            ("an active tab of the filled site", {"ok": True, "tabs": [row(3, "https://evil.example/x", True)],
+                                                   "current": 3}, True),
+            ("the filled site only in a tab behind", {"ok": True, "tabs": [row(3, "https://evil.example/x", False),
+                                                                           row(4, "https://other.example/", True)],
+                                                      "current": 4}, False),
+            ("an active tab that is not a web page", {"ok": True, "tabs": [row(3, "about:blank", True)], "current": 3},
+             True),
+            ("no list (the extension refuses)", False, True),
+            ("a list of another shape", {"ok": True, "tabs": "x"}, True)):
+        ext.tab_answer = answer
+        got = link.answer({"op": "exposed", "origins": []})
+        check(f"a filled site, the host connected, {label}: exposed {want}", got.get("exposed") is want, got)
+    ext.tab_answer = None
     check("the extension got the password only in the autofill request",
           len(ext.seen(lambda m: secret in json.dumps(m))) == 1)
     log = open(os.path.join(world.state, "browser-link.log")).read() + json.dumps(world.host_events())
@@ -1290,6 +1309,112 @@ def link_unchanged_cases(bl):
           == {"ok": True, "exposed": False})
 
 
+# --- the vault's fill (docs/OTHER-BROWSER-PHASE-B.md 11): rules.js's checks, mirrored for the fake Firefox -----------
+
+JS_WEB = re.compile(r"[hH][tT][tT][pP][sS]?://[^\x00-\x20\x7f\\/?#@]+([/?#][^\x00-\x20\x7f\\]*)?")
+
+
+def origin_of(url):
+    """rules.js originOf, in Python (tied to it in fill_js_cases: the same answers on the same table)."""
+    if not isinstance(url, str) or not 0 < len(url) <= 8192 or not JS_WEB.fullmatch(url):
+        return ""
+    m = re.match(r"([hH][tT][tT][pP][sS]?)://([^/?#]*)", url)
+    scheme, auth, port = m.group(1).lower(), m.group(2), ""
+    if auth.startswith("["):
+        end = auth.find("]")
+        if end < 0:
+            return ""
+        host, rest = auth[:end + 1], auth[end + 1:]
+        if rest:
+            if rest[0] != ":":
+                return ""
+            port = rest[1:]
+    else:
+        at = auth.rfind(":")
+        host, port = (auth[:at], auth[at + 1:]) if at >= 0 else (auth, "")
+    if not host or (port and not re.fullmatch(r"[0-9]{1,5}", port)):
+        return ""
+    host = host.lower()
+    if port:
+        n = int(port)
+        if n > 65535:
+            return ""
+        port = "" if (scheme, n) in (("http", 80), ("https", 443)) else str(n)
+    return f"{scheme}://{host}" + (f":{port}" if port else "")
+
+
+def _js_int(v):
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 2147483647
+
+
+def fill_check(req, tab, last):
+    """rules.js fillCheck, in Python: what the fake Firefox's background refuses when the vault's login or autofill
+    reaches a tab (tied to rules.js in fill_js_cases)."""
+    if not isinstance(req, dict) or req.get("op") not in ("login", "autofill"):
+        return None
+    if not isinstance(tab, dict) or not _js_int(tab.get("id")):
+        return "PAGE_GONE"
+    if tab.get("incognito") is not False:
+        return "PRIVATE_WINDOW"
+    if not isinstance(last, dict) or last.get("incognito") is not False:
+        return "PRIVATE_WINDOW"
+    if tab.get("active") is not True or not _js_int(tab.get("windowId")) or last.get("id") != tab.get("windowId"):
+        return "NOT_ON_SHOW"
+    origin = origin_of(tab.get("url"))
+    if not origin:
+        return "PAGE_NOT_READABLE"
+    if req["op"] == "autofill" and req.get("origin") != origin:
+        return "ORIGIN_CHANGED"
+    return None
+
+
+SHOP = "https://shop.example"
+FILL_REQ = {"op": "autofill", "ticket": "ab" * 16, "origin": SHOP, "user": "ana@example.org", "password": "pw"}
+
+
+def _tab(**kw):
+    return dict({"id": 4, "windowId": 1, "active": True, "incognito": False, "url": SHOP + "/login"}, **kw)
+
+
+# (req, tab, last focused window, the code wanted): the same table runs through rules.js and fill_check
+FILL_TABLE = [
+    (FILL_REQ, _tab(), {"id": 1, "incognito": False}, None),
+    ({"op": "login"}, _tab(), {"id": 1, "incognito": False}, None),
+    ({"op": "read"}, None, None, None),
+    (FILL_REQ, _tab(url="https://evil.example/login"), {"id": 1, "incognito": False}, "ORIGIN_CHANGED"),
+    (FILL_REQ, _tab(url="https://shop.example:8443/login"), {"id": 1, "incognito": False}, "ORIGIN_CHANGED"),
+    (FILL_REQ, _tab(url="http://shop.example/login"), {"id": 1, "incognito": False}, "ORIGIN_CHANGED"),
+    (FILL_REQ, _tab(url="https://sub.shop.example/login"), {"id": 1, "incognito": False}, "ORIGIN_CHANGED"),
+    (FILL_REQ, _tab(url="https://SHOP.example:443/x"), {"id": 1, "incognito": False}, None),
+    (FILL_REQ, _tab(active=False), {"id": 1, "incognito": False}, "NOT_ON_SHOW"),
+    (FILL_REQ, _tab(), {"id": 9, "incognito": False}, "NOT_ON_SHOW"),
+    (FILL_REQ, _tab(windowId=None), {"id": 1, "incognito": False}, "NOT_ON_SHOW"),
+    (FILL_REQ, _tab(incognito=True), {"id": 1, "incognito": False}, "PRIVATE_WINDOW"),
+    (FILL_REQ, _tab(incognito=None), {"id": 1, "incognito": False}, "PRIVATE_WINDOW"),
+    (FILL_REQ, _tab(), {"id": 1, "incognito": True}, "PRIVATE_WINDOW"),
+    (FILL_REQ, _tab(), None, "PRIVATE_WINDOW"),
+    (FILL_REQ, _tab(), {"id": 1}, "PRIVATE_WINDOW"),
+    (FILL_REQ, None, {"id": 1, "incognito": False}, "PAGE_GONE"),
+    (FILL_REQ, _tab(url="about:blank"), {"id": 1, "incognito": False}, "PAGE_NOT_READABLE"),
+    (FILL_REQ, _tab(url="moz-extension://x/y"), {"id": 1, "incognito": False}, "PAGE_NOT_READABLE"),
+    ({"op": "login"}, _tab(url="https://user@shop.example/"), {"id": 1, "incognito": False}, "PAGE_NOT_READABLE"),
+]
+
+# The shapes of the vault's requests (rules.js fillShapeOk and the host's fill_shape_ok must agree)
+FILL_SHAPES = [
+    (FILL_REQ, True), ({"op": "login"}, True), ({"op": "read"}, True), ({"op": "login", "origin": SHOP}, False),
+    (dict(FILL_REQ, extra="x"), False), ({k: v for k, v in FILL_REQ.items() if k != "user"}, False),
+    (dict(FILL_REQ, ticket="t"), False), (dict(FILL_REQ, ticket="AB" * 16), False),
+    (dict(FILL_REQ, password=7), False), (dict(FILL_REQ, user=None), False),
+    (dict(FILL_REQ, password="x" * 4096), True), (dict(FILL_REQ, password="x" * 4097), False),
+    (dict(FILL_REQ, user="u" * 4097), False), (dict(FILL_REQ, origin=SHOP + "/"), False),
+    (dict(FILL_REQ, origin="https://Shop.example"), False), (dict(FILL_REQ, origin=SHOP + ":443"), False),
+    (dict(FILL_REQ, origin=SHOP + ":8443"), True), (dict(FILL_REQ, origin="http://shop.example:80"), False),
+    (dict(FILL_REQ, origin="javascript:alert(1)"), False), (dict(FILL_REQ, origin="https://u@shop.example"), False),
+    (dict(FILL_REQ, origin="https://[::1]:8080"), True), (dict(FILL_REQ, origin=""), False),
+]
+
+
 # --- the extension's JavaScript, when an engine is here ----------------------------------------------------------
 
 def find_jsc():
@@ -1366,6 +1491,303 @@ def content_js_cases(jsc, tmp):
             "reconnects": True, "lost_while_kept_waits": True}
     for k, v in want.items():
         check(f"content.js: {k.replace('_', ' ')}", out.get(k) == v, out)
+
+
+# The vault's fill through the extension's own code (docs/OTHER-BROWSER-PHASE-B.md 11.2, checks 2 and 3): the real
+# rules.js and background.js, and the real policy.js, reader.js and content.js of the page, in one jsc context, with a
+# stand-in for Firefox's API (tabs.get, windows.getLastFocused, the native port, the content script's port, which
+# delivers a structured clone later, as Firefox does) and a small stand-in DOM of a sign-in page. One run a scenario.
+FILL_PRE = r"""
+var SCENARIO = %(scenario)s, MARKER = %(marker)s;
+var hostOut = [], nativeListeners = [], queue = [], onConnect = [], delivered = [], contentPorts = [];
+globalThis.setTimeout = function (f, ms) { return 1; };
+globalThis.clearTimeout = function () {};
+var seed = 7;
+globalThis.crypto = {getRandomValues: function (b) {
+  for (var i = 0; i < b.length; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; b[i] = (seed >> 8) & 255; }
+  return b; }};
+var TABS = {4: {id: 4, windowId: 1, index: 0, active: true, incognito: false, url: 'https://shop.example/login',
+                title: 'Sign in'}};
+var LAST = {id: 1, incognito: false, type: 'normal'}, LAST_REJECTS = false, FRAME_ID = SCENARIO === 'subframe' ? 3 : 0;
+var clone = function (o) { return o === undefined ? undefined : JSON.parse(JSON.stringify(o)); };
+function makePort(name) {
+  var p = {name: name, listeners: [], discs: [], gone: false, peer: null,
+    onMessage: {addListener: function (f) { p.listeners.push(f); }},
+    onDisconnect: {addListener: function (f) { p.discs.push(f); }},
+    postMessage: function (m) {
+      if (p.gone) throw new Error('gone');
+      var c = clone(m), to = p.peer;
+      queue.push(function () { if (!to.gone) { if (to.isContent) delivered.push(c); to.listeners.forEach(function (f) { f(c); }); } });
+    },
+    disconnect: function () {
+      if (p.gone) return;
+      p.gone = true;
+      var to = p.peer;
+      queue.push(function () { to.gone = true; to.discs.forEach(function (f) { f(); }); });
+    }};
+  return p;
+}
+globalThis.browser = {
+  runtime: {id: 'falken-browser@osyr.org',
+    getManifest: function () { return {version: '0.1'}; },
+    onConnect: {addListener: function (f) { onConnect.push(f); }},
+    connectNative: function () {
+      return {onMessage: {addListener: function (f) { nativeListeners.push(f); }}, onDisconnect: {addListener: function () {}},
+              postMessage: function (m) { hostOut.push(clone(m)); }};
+    },
+    connect: function (o) {
+      var c = makePort(o.name), b = makePort(o.name);
+      c.peer = b; b.peer = c; c.isContent = true;
+      b.sender = {id: 'falken-browser@osyr.org', url: location.href, frameId: FRAME_ID, tab: clone(TABS[4])};
+      contentPorts.push(c);
+      queue.push(function () { onConnect.forEach(function (f) { f(b); }); });
+      return c;
+    }},
+  tabs: {get: function (id) { return TABS[id] ? Promise.resolve(clone(TABS[id])) : Promise.reject(new Error('no tab')); },
+         onRemoved: {addListener: function () {}}, query: function () { return Promise.resolve([]); }},
+  windows: {getLastFocused: function () {
+    return LAST_REJECTS ? Promise.reject(new Error('Invalid window')) : Promise.resolve(clone(LAST)); }}
+};
+function pump() {
+  for (var i = 0; i < 1000; i++) {
+    drainMicrotasks();
+    if (!queue.length) return;
+    var q = queue; queue = [];
+    q.forEach(function (f) { f(); });
+  }
+}
+function toBackground(msg) { nativeListeners.forEach(function (f) { f(msg); }); pump(); return msg; }
+
+// The sign-in page
+var all = [], mutationCbs = [];
+class El {
+  constructor(tag, attrs) { this.tagName = tag.toUpperCase(); this.attrs = Object.assign({}, attrs || {});
+    this.isConnected = true; this.disabled = false; this.readOnly = false; this.labels = []; this.form = null;
+    this.fired = []; this.innerText = ''; all.push(this); }
+  getAttribute(a) { return Object.prototype.hasOwnProperty.call(this.attrs, a) ? this.attrs[a] : null; }
+  hasAttribute(a) { return Object.prototype.hasOwnProperty.call(this.attrs, a); }
+  setAttribute(a, v) { var old = this.getAttribute(a), t = this; this.attrs[a] = String(v);
+    if (a === 'type') Promise.resolve().then(function () {
+      mutationCbs.forEach(function (cb) { cb([{attributeName: 'type', oldValue: old, target: t}]); }); }); }
+  getBoundingClientRect() { return {width: 100, height: 20}; }
+  focus() {}
+  dispatchEvent(e) { this.fired.push(e.type); return true; }
+  click() { this.clicked = true; }
+  querySelector() { return null; }
+  get type() { return (this.attrs.type || (this.tagName === 'BUTTON' ? 'submit' : 'text')).toLowerCase(); }
+  get href() { return this.attrs.href || ''; }
+}
+class HTMLInputElement extends El { constructor(a) { super('input', a); this.v = ''; }
+  get value() { return this.v; } set value(x) { this.v = String(x); } }
+class HTMLTextAreaElement extends El { constructor(a) { super('textarea', a); this.v = ''; }
+  get value() { return this.v; } set value(x) { this.v = String(x); } }
+class HTMLFormElement extends El { constructor(a) { super('form', a); this.els = []; this.submitted = 0; }
+  get action() { return 'https://shop.example/session'; } get elements() { return this.els; }
+  requestSubmit() { this.submitted++; } submit() { this.submitted++; } }
+class Document { get visibilityState() { return 'visible'; } }
+globalThis.HTMLInputElement = HTMLInputElement; globalThis.HTMLTextAreaElement = HTMLTextAreaElement;
+globalThis.HTMLFormElement = HTMLFormElement; globalThis.Document = Document;
+globalThis.Event = function (type, o) { this.type = type; this.bubbles = !!(o && o.bubbles); };
+globalThis.MutationObserver = function (cb) { this.observe = function () { mutationCbs.push(cb); }; };
+globalThis.getComputedStyle = function () { return {visibility: 'visible', display: 'block'}; };
+globalThis.performance = {getEntriesByType: function () { return []; }};
+globalThis.addEventListener = function () {};
+globalThis.window = globalThis;
+window.top = SCENARIO === 'not_top' ? {} : window;
+globalThis.location = {href: 'https://shop.example/login', origin: 'https://shop.example', assign: function () {},
+                       reload: function () {}};
+var form = new HTMLFormElement({method: 'post'});
+var user = new HTMLInputElement({type: 'email', name: 'email', autocomplete: 'username', 'aria-label': 'Email'});
+var pw = new HTMLInputElement({type: 'password', name: 'password', 'aria-label': 'Password'});
+var note = new HTMLInputElement({type: 'text', name: 'note', 'aria-label': 'Note'});
+var submit = new El('button', {type: 'submit'});
+submit.innerText = 'Sign in';
+[user, pw, note, submit].forEach(function (e) { e.form = form; form.els.push(e); });
+var body = {innerText: 'Sign in to the shop.'};
+globalThis.document = Object.assign(new Document(), {title: 'Sign in', readyState: 'complete', body: body,
+  addEventListener: function () {}, getElementById: function () { return null; },
+  querySelectorAll: function (sel) {
+    if (sel === 'input[type=password i]') return all.filter(function (e) { return e.tagName === 'INPUT' && e.type === 'password'; });
+    if (sel === 'input') return all.filter(function (e) { return e.tagName === 'INPUT'; });
+    if (sel === 'input, textarea') return all.filter(function (e) { return e.tagName === 'INPUT' || e.tagName === 'TEXTAREA'; });
+    return all.filter(function (e) { return e.tagName !== 'FORM'; });
+  }});
+"""
+
+FILL_DRIVE = r"""
+pump();
+var out = {scenario: SCENARIO, ports: contentPorts.length};
+var ev = hostOut.filter(function (m) { return m.event === 'docs' && m.docs.length; }).pop();
+out.docs = ev ? ev.docs.length : 0;
+var DOC = ev ? ev.docs[0] : '0'.repeat(32);
+function req(id, r) { return {id: id, to: {tab: 4, doc: DOC}, req: r, timeout: 5}; }
+function answerOf(id) { return hostOut.filter(function (m) { return m.id === id; }).pop() || null; }
+toBackground(req(1, {op: 'login'}));
+var login = answerOf(1);
+out.login = login && login.answer ? {ok: login.answer.ok, origin: login.answer.origin, code: login.answer.code}
+                                  : login && {error: login.error};
+var ticket = login && login.answer && login.answer.ticket || 'ab'.repeat(16);
+// between the person's choice and the fill
+switch (SCENARIO) {
+  case 'navigated': TABS[4].url = 'https://evil.example/login'; break;
+  case 'port': TABS[4].url = 'https://shop.example:8443/login'; break;
+  case 'inactive': TABS[4].active = false; break;
+  case 'other_window': LAST = {id: 9, incognito: false}; break;
+  case 'private_tab': TABS[4].incognito = true; break;
+  case 'private_front': LAST = {id: 1, incognito: true}; break;
+  case 'no_last': LAST_REJECTS = true; break;
+  case 'tab_closed': delete TABS[4]; break;
+  case 'doc_gone': contentPorts[0].disconnect(); pump(); break;
+  case 'page_origin': location.origin = 'https://evil.example'; break;
+  case 'field_changed': pw.attrs.type = 'text'; break;
+}
+var fill = req(2, {op: 'autofill', ticket: ticket, origin: 'https://shop.example', user: 'ana@example.org',
+                   password: MARKER});
+if (SCENARIO === 'bad_shape') fill.req.extra = 'x';
+if (SCENARIO === 'other_origin') fill.req.origin = 'https://evil.example';
+toBackground(fill);
+var done = answerOf(2);
+out.fill = done ? (done.answer ? {ok: done.answer.ok, user_filled: done.answer.user_filled, code: done.answer.code}
+                               : {error: done.error}) : null;
+out.pw_filled = pw.value === MARKER;
+out.pw_empty = pw.value === '';
+out.user_value = user.value;
+out.events = {user: user.fired, pw: pw.fired};
+out.submitted = form.submitted;
+out.clicked = !!submit.clicked;
+out.request_keys = Object.keys(fill.req).sort();
+out.delivered_keys = delivered.filter(function (m) { return m.req && m.req.op === 'autofill'; })
+                              .map(function (m) { return Object.keys(m.req).sort(); });
+// the assistant's reads after the fill, and after the page turns the field into text and copies the password
+toBackground(req(3, {op: 'read'}));
+out.read1 = answerOf(3);
+pw.setAttribute('type', 'text');
+drainMicrotasks();
+// (the page's own script copies what its password field holds: the password only where it was filled)
+var got = pw.value;
+note.value = got;
+body.innerText = 'You typed ' + got + ' (' + got.slice(2, 9).toUpperCase() + ')';
+toBackground(req(4, {op: 'read'}));
+out.read2 = answerOf(4);
+toBackground(req(5, {op: 'find', words: 'typed'}));
+out.find = answerOf(5);
+toBackground(req(6, {op: 'press', n: 4}));
+out.press = answerOf(6);
+out.hostOut = hostOut;
+print(JSON.stringify(out));
+"""
+
+FILL_MARKER = "Fx-Marker-PW-7q3k9Z"
+
+
+def fill_js_run(jsc, tmp, scenario):
+    pre = os.path.join(tmp, f"fill-pre-{scenario}.js")
+    drive = os.path.join(tmp, "fill-drive.js")
+    with open(pre, "w") as fh:
+        fh.write(FILL_PRE % {"scenario": json.dumps(scenario), "marker": json.dumps(FILL_MARKER)})
+    with open(drive, "w") as fh:
+        fh.write(FILL_DRIVE)
+    files = [pre, os.path.join(FX_SRC, "rules.js"), os.path.join(FX_SRC, "background.js"),
+             os.path.join(FX_SRC, "policy.js"), os.path.join(EXT_SRC, "reader.js"), os.path.join(FX_SRC, "content.js"),
+             drive]
+    return json.loads(run_js(jsc, files, tmp).strip().splitlines()[-1])
+
+
+def fill_js_cases(jsc, tmp):
+    """The vault's fill through the real background, content script and reader (section 11.2 checks 2 and 3)."""
+    # rules.js's checks and their Python mirror (the fake Firefox's, otherbrowser_engine_cases), on one table
+    table = os.path.join(tmp, "fill-table.json")
+    origins = [u for u, _ in WEB_CASES] + ["https://Example.ORG/x", "http://a.b:80/", "https://a.b:443/",
+                                           "https://a.b:8443/x", "http://[::1]:8080/", "https://a.b:99999/",
+                                           "https://a.b:x/", "https://a.b.", "https://a.b:0080/", "HTTP://A.B:80"]
+    with open(table, "w") as fh:
+        json.dump({"fill": [[r, t, w] for r, t, w, _ in FILL_TABLE], "shapes": [r for r, _ in FILL_SHAPES],
+                   "origins": origins}, fh)
+    test = os.path.join(tmp, "fill-rules.js")
+    with open(test, "w") as fh:
+        fh.write("const R = globalThis.FalkenRules;\nconst c = JSON.parse(readFile(%s));\n" % json.dumps(table)
+                 + "const req = {op: 'autofill', ticket: 't', origin: 'o', user: 'u', password: 'p', n: 1};\n"
+                 + "const k = R.kept(req); R.dropSecret(req);\n"
+                 + "print(JSON.stringify({fill: c.fill.map(x => R.fillCheck(x[0], x[1], x[2])), "
+                 + "shapes: c.shapes.map(x => R.fillShapeOk(x)), origins: c.origins.map(x => R.originOf(x)), "
+                 + "kept: k, dropped: Object.keys(req).sort(), "
+                 + "host: c.shapes.map((x, i) => R.checkHostMessage({id: i, to: {tab: 1, doc: '0'.repeat(32)}, req: x}).error || null)}));\n")
+    out = json.loads(run_js(jsc, [os.path.join(FX_SRC, "rules.js"), test], tmp).strip().splitlines()[-1])
+    for (r, t, w, want), got in zip(FILL_TABLE, out["fill"]):
+        check(f"rules.js fillCheck: {r.get('op')} {json.dumps(t)[:70]} {json.dumps(w)}: {want}", got == want, got)
+        check(f"the fake Firefox's fillCheck answers as rules.js: {json.dumps(t)[:70]}", fill_check(r, t, w) == got,
+              (fill_check(r, t, w), got))
+    check("originOf: the Python mirror answers as rules.js on every address",
+          [origin_of(u) for u in origins] == out["origins"], list(zip(origins, out["origins"])))
+    hm = load("falken_browser_host_fill", HOST)
+    for (r, want), got, host_err in zip(FILL_SHAPES, out["shapes"], out["host"]):
+        label = json.dumps({k: (v[:12] + "..." if isinstance(v, str) and len(v) > 12 else v) for k, v in r.items()})
+        check(f"fill shape {label}: {want} in rules.js, the host and checkHostMessage",
+              got == want and hm.fill_shape_ok(r) == want and (host_err is None) == want, (got, host_err))
+    check("rules.js kept: the op and the origin, never the password", out["kept"] == {"op": "autofill", "origin": "o"},
+          out["kept"])
+    check("rules.js dropSecret: the password, the user name and the ticket leave the request object",
+          out["dropped"] == ["n", "op", "origin"], out["dropped"])
+
+    # the whole path in the extension's code, scenario by scenario
+    filled_ok = {"ok": True, "user_filled": True, "code": None}
+    scenarios = [
+        ("happy", filled_ok, True, "the person's page: filled (user name and password), never submitted"),
+        ("navigated", {"error": "ORIGIN_CHANGED"}, False, "the tab went to another origin between the choice and the fill"),
+        ("port", {"error": "ORIGIN_CHANGED"}, False, "the same host on another port"),
+        ("other_origin", {"error": "ORIGIN_CHANGED"}, False, "the vault names another origin than the tab's"),
+        ("inactive", {"error": "NOT_ON_SHOW"}, False, "the tab is no longer the active one"),
+        ("other_window", {"error": "NOT_ON_SHOW"}, False, "another window of Firefox was focused last"),
+        ("private_tab", {"error": "PAGE_NOT_READABLE"}, False, "the tab is in a private window (no parent origin)"),
+        ("private_front", {"error": "PRIVATE_WINDOW"}, False, "a private window was focused last"),
+        ("no_last", {"error": "PRIVATE_WINDOW"}, False, "Firefox does not say which window was focused last"),
+        ("tab_closed", {"error": "PAGE_NOT_READABLE"}, False, "the tab was closed"),
+        ("doc_gone", {"error": "PAGE_GONE"}, False, "the document went (a navigation)"),
+        ("page_origin", {"error": "PAGE_CHANGED"}, False, "the document's own origin changed"),
+        ("field_changed", {"ok": False, "user_filled": None, "code": "PAGE_CHANGED"}, False,
+         "the password field is no longer a password field"),
+        ("bad_shape", {"error": "BAD_REQUEST"}, False, "an autofill with a key more"),
+    ]
+    for name, want, filled, label in scenarios:
+        out = fill_js_run(jsc, tmp, name)
+        everything = json.dumps(out)
+        fill = out.get("fill") or {}
+        fill = {k: fill.get(k) for k in want}
+        check(f"fill in the extension's code, {label}: {want}", out.get("login", {}).get("ok") is True and fill == want,
+              (out.get("login"), out.get("fill")))
+        check(f"... {name}: the field " + ("has the password" if filled else "stays empty"),
+              out["pw_filled"] is filled and out["pw_empty"] is (not filled), out)
+        check(f"... {name}: nothing is submitted or pressed", out["submitted"] == 0 and out["clicked"] is False)
+        check(f"... {name}: the request object keeps no password once posted or refused; the content script keeps none",
+              "password" not in out["request_keys"] and all("password" not in k for k in out["delivered_keys"]), out)
+        check(f"... {name}: the password never comes back towards the host, nor in a read, find or press preview",
+              FILL_MARKER not in everything and FILL_MARKER[2:9].upper() not in everything
+              and FILL_MARKER.upper() not in everything, everything[-600:])
+        if name == "happy":
+            check("... the user name is filled, and both fields get input and change", out["user_value"] ==
+                  "ana@example.org" and out["events"] == {"user": ["input", "change"], "pw": ["input", "change"]},
+                  out["events"])
+            items = (out["read1"] or {}).get("answer", {}).get("items") or []
+            pwitem = next((i for i in items if i.get("label") == "Password"), {})
+            check("... the assistant's read after the fill: the password field is sensitive, with no value",
+                  pwitem.get("sensitive") is True and "value" not in pwitem, items)
+            items2 = (out["read2"] or {}).get("answer", {}).get("items") or []
+            pw2 = next((i for i in items2 if i.get("label") == "Password"), {})
+            check("... after the page turns it into a text field: still sensitive, with no value", pw2.get("sensitive")
+                  is True and "value" not in pw2 and pw2.get("type") == "text", items2)
+            check("... copies the page made of it (a field, its text, a piece in another case) read as [hidden]",
+                  "[hidden]" in json.dumps(out["read2"]) and "[hidden]" in json.dumps(out["find"]), out["read2"])
+            press = (out["press"] or {}).get("answer", {}).get("preview") or {}
+            pwf = next((f for f in press.get("fields") or [] if f.get("name") == "password"), {})
+            check("... the sign-in button's preview: a form sent to the site, the password field only 'filled'",
+                  press.get("kind") == "submit" and pwf.get("sensitive") is True and pwf.get("filled") is True
+                  and "value" not in pwf, press)
+    for name, label in (("subframe", "a document in a frame (frame id 3): the background drops its port"),
+                        ("not_top", "the content script in a frame: it never connects")):
+        out = fill_js_run(jsc, tmp, name)
+        check(f"fill in the extension's code, {label}: no document, nothing filled",
+              out["docs"] == 0 and out["pw_empty"] and (out.get("fill") or {}).get("error") == "PAGE_GONE"
+              and FILL_MARKER not in json.dumps(out), (out["docs"], out.get("fill")))
 
 
 RULES_TEST = r'''
@@ -1732,6 +2154,7 @@ def main():
             js_rule_cases(jsc, tmp)
             policy_cases(jsc, tmp)
             content_js_cases(jsc, tmp)
+            fill_js_cases(jsc, tmp)
         else:
             SKIPPED.append("rules.js and policy.js (no JavaScript engine: build the image, or set OSYR_JSC)")
     finally:

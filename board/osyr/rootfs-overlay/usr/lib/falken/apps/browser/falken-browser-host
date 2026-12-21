@@ -23,6 +23,7 @@ Everything the extension's side sends is untrusted (a compromised content proces
 the first message must be the extension's hello; after it only an answer to a request of the link still in flight
 (its id, once), a refusal code for one, or a "docs" event of a bounded shape is passed on; anything else is dropped
 and counted. Requests of the link are checked too: known operations only, http(s) addresses only for create and go,
+the vault's login and autofill by their exact shape (fill_shape_ok),
 bounded sizes, at most INFLIGHT_MAX in flight and RATE_MAX a second (a page's hello and the tab list: in flight only).
 A lone UTF-16 surrogate in what the extension says (a page's title or text) is replaced with U+FFFD on the way in.
 
@@ -210,6 +211,31 @@ def check_docs(msg):
     return {"event": "docs", "tab": tab, "docs": list(docs), "url": url}
 
 
+FILL_KEYS = {"op", "ticket", "origin", "user", "password"}
+FIELD_MAX = 4096          # characters of a user name or a password (the vault's FIELD_MAX)
+TICKET = re.compile(r"[0-9a-f]{32}")
+ORIGIN = re.compile(r"(https?)://([a-z0-9.-]+|\[[0-9a-f:.]+\])(:[1-9][0-9]{0,4})?")
+
+
+def fill_shape_ok(req):
+    """The vault's requests (docs/OTHER-BROWSER-PHASE-B.md 11.3): login with nothing but its op, autofill with exactly
+    its five keys, all strings, a ticket of 32 hex, a canonical http(s) origin, a user name and a password of at most
+    FIELD_MAX characters. Every other op: True. (What it carries is never logged nor put in a refusal.)"""
+    if req.get("op") == "login":
+        return set(req) == {"op"}
+    if req.get("op") != "autofill":
+        return True
+    if set(req) != FILL_KEYS or not all(isinstance(req[k], str) for k in FILL_KEYS):
+        return False
+    if not TICKET.fullmatch(req["ticket"]) or len(req["user"]) > FIELD_MAX or len(req["password"]) > FIELD_MAX:
+        return False
+    m = ORIGIN.fullmatch(req["origin"]) if len(req["origin"]) <= 300 else None
+    if not m:
+        return False
+    port = m.group(3)
+    return not port or (int(port[1:]) <= 65535 and port != {"http": ":80", "https": ":443"}[m.group(1)])
+
+
 def check_request(msg):
     """A request of the link, rebuilt with only what is known; (request, None) or (None, refusal code)."""
     if not isinstance(msg, dict) or not is_int(msg.get("id"), 0, ID_MAX):
@@ -228,6 +254,8 @@ def check_request(msg):
             return None, "BAD_REQUEST"
         if req["op"] == "go" and not web_address(req.get("url")):
             return None, "BAD_ADDRESS"
+        if not fill_shape_ok(req):
+            return None, "BAD_REQUEST"
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 30:
             return None, "BAD_REQUEST"
         return {"id": rid, "to": {"tab": to["tab"], "doc": to["doc"]}, "req": req, "timeout": timeout}, None

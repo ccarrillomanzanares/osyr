@@ -473,7 +473,7 @@ def copy(args):
 # What the person sees when a fill they asked for with the key (Super+P) does not happen: every refusal, in plain
 # words (the owner's laptop, 21 Dec 2026: refusals with nothing on screen). Their own no (Esc) shows nothing.
 FILL_NOTICES = {
-    "OTHER_BROWSER": daemon.OTHER_BROWSER_HINT + " To copy a password: osyr passwords copy NAME in a terminal.",
+    "OTHER_BROWSER": daemon.OTHER_BROWSER_UNSURE,   # (or the vault's own words for the case: OTHER_BROWSER_NOTICES)
     "NO_BROWSER": "Nothing was filled: the vault fills in OSYR's browser, and it is not open.",
     "PAGE_NOT_READY": "Nothing was filled: the page is not ready yet. Wait until it has loaded and press the key again.",
     "PAGE_NOT_ANSWERING": "Nothing was filled: the page does not answer. It may still be loading: try again in a moment.",
@@ -499,6 +499,8 @@ def fill_notice(out):
     site = str((out.get("data") or {}).get("site") or "this site")[:200]
     text = FILL_NOTICES.get(code, "Nothing was filled" + (f": {out['hint']}" if out.get("hint") else f" ({code}).")
                             ).replace("{site}", site)
+    if code == "OTHER_BROWSER" and out.get("hint") in daemon.OTHER_BROWSER_NOTICES:
+        text = out["hint"]   # (the other browser's case, in the vault's own words: docs/OTHER-BROWSER-PHASE-B.md 11.7)
     stamp = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"osyr-passwords-notice-{os.getuid()}")
     try:
         with open(stamp, encoding="utf-8") as fh:

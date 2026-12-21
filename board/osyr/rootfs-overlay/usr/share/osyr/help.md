@@ -817,7 +817,8 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   program as its maker publishes it, unchanged.
 - **Letting the assistant use it (off unless you turn it on).** In a terminal (Super+Return) run
   `osyr browser engine firefox on`. Then the assistant can read and act on the pages of the other browser when its
-  window is the one you looked at last, from its next action; the password vault does not fill there yet. Only you
+  window is the one you looked at last, from its next action, and the password vault's Super+P fills its sign-in
+  pages (below). Only you
   can turn this on: the assistant refuses, and tells you the command. `osyr browser engine` shows which browsers it
   may use and whether the other browser is installed and running; `osyr browser engine firefox off` turns it off
   again. With it on, the assistant reads, fills in and presses buttons there the way it does in the Falken browser
@@ -830,8 +831,11 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   Switching a tab does not bring the window to the front, and if the browser shows another window of its own, the
   assistant says a new tab stayed behind.
 - **Passwords are not kept in it** (its own password store is off, so the vault stays the one place for them):
-  type yours, or copy it for a moment with `osyr passwords copy`. The vault's Super+P fills the Falken browser
-  only. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
+  type yours, or copy it for a moment with `osyr passwords copy`. With the setting above on, the vault's Super+P
+  also fills the sign-in page you are looking at in the other browser, in the same way as in the Falken browser:
+  only a page of exactly the site the password was saved for, never a private window, and nothing if the page or
+  the tab changes before the fill. With the setting off it fills nothing there and tells you the command that turns
+  it on. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
   assistant's commands and from the box.
 - **Extensions.** Two come installed: OSYR's own (it lets the assistant work in the browser, and does nothing
   while the setting above is off) and the ad blocker uBlock Origin, fetched from its maker's store the first time

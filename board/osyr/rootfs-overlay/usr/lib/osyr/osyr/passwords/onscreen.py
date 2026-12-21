@@ -11,7 +11,8 @@ The screen may hold a password while:
   people's faces and what is shared are not the person's to send to a model): the call's state file says a camera
   (own or another's) or a share is on, or the call's video window (app id osyr-call-video) is open,
 - the vault filled a password in this session (the list "filled", written before the page gets the password)
-  and the browser has any tab running, whatever site it shows: a page can draw the password (a canvas, an image)
+  and the browser has any tab running, or the other browser (Firefox) runs, whatever site it shows: a page can draw
+  the password (a canvas, an image)
   and can move its tab to another site with it encoded. Until the browser closes, the person logs out, or
   `osyr passwords forget-fills`. Fails closed: a list of tabs that cannot be read counts as a tab running.
 
@@ -87,11 +88,39 @@ def vault_window():
     return False
 
 
+FIREFOX_BASE = "/home/.osyr/firefox"   # (the other browser's installation: osyr/firefox_update.py BASE)
+
+
+def firefox_running():
+    """Whether a program of this person's runs from the other browser's installation (Firefox's main process or any
+    of its own): the vault fills there too (docs/OTHER-BROWSER-PHASE-B.md 11.5). True when /proc cannot be read."""
+    versions = os.path.join(os.path.realpath(FIREFOX_BASE), "versions") + "/"
+    uid = os.getuid()
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return True
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{n}").st_uid != uid:
+                continue
+            exe = os.readlink(f"/proc/{n}/exe")
+        except OSError:
+            continue
+        if exe.startswith(versions):
+            return True
+    return False
+
+
 def browser_open():
-    """Whether the Falken browser has a tab running: True also when that cannot be told (its folder is not a
-    private one of this user's, or its list of tabs cannot be read). False only when there is no browser folder,
-    no list, or every tab in it has ended."""
+    """Whether the Falken browser has a tab running, or the other browser (Firefox) runs: True also when that cannot
+    be told (its folder is not a private one of this user's, or its list of tabs cannot be read). False only when
+    Firefox does not run and there is no browser folder, no list, or every tab in it has ended."""
     from .daemon import Browser, start_time
+    if firefox_running():
+        return True
     b = Browser()
     if not os.path.lexists(b.dir) and not os.path.lexists(os.path.dirname(b.dir)):
         return False   # the browser never ran in this session
