@@ -824,7 +824,8 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   (numbered links and buttons of the page it just read, a question before anything is sent or bought), and it works
   on whichever of the two browsers you looked at last. If something fails in the other browser it says so: it never
   moves to the Falken browser instead. Private windows are not seen by the assistant. Moving the focus or a window
-  between the two browsers with a `swaymsg` command asks you first.
+  between the two browsers with a `swaymsg` command asks you first. A new tab the assistant opens there may stay
+  behind the tab on show: it says so and switches to it with its tabs tool, which does not bring the window to the front.
 - **Passwords are not kept in it** (its own password store is off, so the vault stays the one place for them):
   type yours, or copy it for a moment with `osyr passwords copy`. The vault's Super+P fills the Falken browser
   only. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the

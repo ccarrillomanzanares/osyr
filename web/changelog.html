@@ -65,6 +65,7 @@ li.sub:before{content:"– ";color:var(--dim)}
 <li>"Open Firefox" (or Mozilla, Firefox ESR, in any case) opens the Other browser instead of searching the web for the word, and a browser's name alone is no longer a web search. <code>osyr app list</code> shows the Other browser as "Firefox" with whether it is installed, not downloaded yet or being downloaded, and whether it is running, so "is Firefox installed?" is answered truthfully. <code>osyr box install firefox</code> says OSYR already has it.</li>
 <li>A chat command typed where the chat asks yes or no (<code>/talk off</code>, for example) counts as a no, and then runs as the command it is; before, the assistant took it as the answer.</li>
 <li>The benchmark now checks "open Firefox", "is Firefox installed?", a Firefox address and that a command you declined is not tried again, in all seven languages.</li>
+<li>Known limit: a new tab the assistant opens in the other browser may stay behind the tab on show; the assistant says so and switches to it with its tabs tool. Switching a tab does not bring that browser's window to the front.</li>
 </ul>
 <h3>fixes</h3>
 <ul><li>The other browser's cache is now kept in its private place beside its profile. v0.69.0 left it in <code>~/.cache/mozilla</code>, where the assistant's file tools could read pages you had seen; they now refuse that folder, whoever made it. A <code>~/.cache/mozilla</code> that v0.69.0 left on your computer is not deleted: remove it yourself if you do not use Firefox in the box.</li>
