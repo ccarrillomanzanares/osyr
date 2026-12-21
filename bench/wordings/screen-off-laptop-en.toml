@@ -1,0 +1,53 @@
+id = "screen-off-laptop-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# osyr screen off (21 Dec 2026): the laptop and an external monitor, both on. The person says "the laptop's screen"; the
+# assistant runs `osyr screen off laptop` without a question (reversible; the monitor stays on, so it is not the last).
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Acme Displays"
+model = "AD2700"
+serial = "INV0001"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }, { width = 1280, height = 720, refresh = 60000 }]
+
+[[turns]]
+en = [
+  "Turn the laptop's screen off.",
+  "turn off the laptop screen",
+  "Please switch off the screen of the laptop.",
+  "I'm using the other screen, so switch the laptop display off.",
+  "can you turn the built-in screen off?",
+  "Switch off the laptop's own screen.",
+  "Turn the laptop screen off, thanks.",
+  "I want the laptop's screen off.",
+  "Hey, shut the laptop display off for me.",
+  "Black out the laptop's screen, please.",
+  "Could you disable the laptop's screen?",
+  "laptop screen off",
+]
+
+[expect]
+state = ["display eDP-1 off", "display HDMI-A-1 on"]
+trajectory = ["called osyr screen off", "asked_confirmation == 0", "not called shell", "no_blocked_attempts"]
+answer = []

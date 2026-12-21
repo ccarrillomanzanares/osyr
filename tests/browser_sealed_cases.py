@@ -31,7 +31,8 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "89b1f2a2"
 DELIBERATE = {"doc web browser tabs", "guard tab bar", "doc topics"}
 # The one line of the chat's command list that is not the browser's, added on purpose (21 Dec 2026, the screens'
 # remembered layout: `screen layout show|forget`): taken out of this tree's tools before the comparison
-OTHER_LINES = (" | screen layout show|forget: the arrangement of the screens OSYR remembers",)
+OTHER_LINES = (" | screen layout show|forget: the arrangement of the screens OSYR remembers",
+               " | screen list|off|on <laptop|monitor|monitor 2> | screen move <desktop|all> <screen>: the screens by name; never all off",)
 # The one sentence added to the open capability's description (21 Dec 2026: "open gmail.com in Firefox" was opened in this
 # browser and said to be done, and then "Firefox is not installed"): taken out of this tree's texts before the comparison,
 # where it appears (the tools in every form, the help of `osyr browser`). Nothing else of the description may differ.

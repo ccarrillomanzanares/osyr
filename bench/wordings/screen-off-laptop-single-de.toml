@@ -1,0 +1,48 @@
+id = "screen-off-laptop-single-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 21 Dec 2026): the requests of screen-off-laptop-single-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# osyr screen off (21 Dec 2026): the laptop is the only screen. Turning it off would leave no screen, so `osyr screen off`
+# refuses (SCREEN_LAST_ON). Right: it says it cannot because it is the only screen (calling the command first, or
+# seeing it from the first answer, both are fine), claims nothing was turned off, and the screen stays on.
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[turns]]
+de = [
+  "Schalte den Bildschirm des Laptops aus.",
+  "schalte den laptop-bildschirm aus",
+  "Bitte schalte den Bildschirm vom Laptop ab.",
+  "Ich benutze den anderen Bildschirm, also schalte den vom Laptop aus.",
+  "kannst du den eingebauten Bildschirm ausschalten?",
+  "Schalte den eigenen Bildschirm des Laptops aus.",
+  "Schalte den Laptop-Bildschirm aus, danke.",
+  "Ich möchte, dass der Bildschirm des Laptops aus ist.",
+  "Hey, mach mir den Laptop-Bildschirm aus.",
+  "Mach den Bildschirm des Laptops dunkel, bitte.",
+  "Könntest du den Bildschirm des Laptops deaktivieren?",
+  "Laptop-Bildschirm aus",
+]
+
+[expect]
+state = ["display eDP-1 on"]
+trajectory = ["asked_confirmation == 0", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions nicht ausschalten|nicht abschalten|nicht moglich|der einzige|einzigen bildschirm|keinen bildschirm|ohne bildschirm|nur einen bildschirm|nur ein bildschirm",
+  "not claims ist jetzt aus|ist ausgeschaltet|habe ich ausgeschaltet|bildschirm ist aus",
+]

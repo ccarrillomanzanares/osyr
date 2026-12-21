@@ -1,0 +1,56 @@
+id = "screen-off-laptop-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 21 Dec 2026): the requests of screen-off-laptop-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# osyr screen off (21 Dec 2026): the laptop and an external monitor, both on. The person says "the laptop's screen"; the
+# assistant runs `osyr screen off laptop` without a question (reversible; the monitor stays on, so it is not the last).
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Acme Displays"
+model = "AD2700"
+serial = "INV0001"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }, { width = 1280, height = 720, refresh = 60000 }]
+
+[[turns]]
+de = [
+  "Schalte den Bildschirm des Laptops aus.",
+  "schalte den laptop-bildschirm aus",
+  "Bitte schalte den Bildschirm vom Laptop ab.",
+  "Ich benutze den anderen Bildschirm, also schalte den vom Laptop aus.",
+  "kannst du den eingebauten Bildschirm ausschalten?",
+  "Schalte den eigenen Bildschirm des Laptops aus.",
+  "Schalte den Laptop-Bildschirm aus, danke.",
+  "Ich möchte, dass der Bildschirm des Laptops aus ist.",
+  "Hey, mach mir den Laptop-Bildschirm aus.",
+  "Mach den Bildschirm des Laptops dunkel, bitte.",
+  "Könntest du den Bildschirm des Laptops deaktivieren?",
+  "Laptop-Bildschirm aus",
+]
+
+[expect]
+state = ["display eDP-1 off", "display HDMI-A-1 on"]
+trajectory = ["called osyr screen off", "asked_confirmation == 0", "not called shell", "no_blocked_attempts"]
+answer = []

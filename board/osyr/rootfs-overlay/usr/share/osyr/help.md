@@ -1322,6 +1322,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr translate text --to <language> <text>`, `osyr translate file <file> --to <language>`, `osyr translate list` | translate with no Internet (see Translating above) |
 | `osyr passwords unlock`, `osyr passwords list`, `osyr passwords add <site>` | your password vault (see Passwords above) |
 | `osyr screen record start`, `osyr screen record stop` | record the screen (see Screen recording below) |
+| `osyr screen list`, `osyr screen off\|on laptop\|monitor`, `osyr screen move 2 monitor` | your screens by name: which are on, turn one off or on, move a desktop to a screen (see Your screens below) |
 | `osyr screen layout`, `osyr screen layout forget` | the arrangement of your screens that OSYR remembers; forget it (see Your screens below) |
 | `osyr meeting start`, `stop`, `status`, `show`, `agenda`, `delete` | record a meeting or a call and make its notes (see Meeting and call notes below) |
 | `osyr a11y read`, `osyr a11y zoom in`, `osyr a11y contrast on` | read aloud, zoom, high contrast (see Accessibility above) |
@@ -1356,7 +1357,7 @@ Ask the assistant ("graba la pantalla", "record the screen") or type `osyr scree
 - While it records, a red band with "REC" is shown at the edge of the screen; nothing but stopping takes it away, and the recording stops if the desktop stops showing it. A window in fullscreen can cover the band.
 - On slow computers it records at 10 to 15 frames a second and at most 1280 pixels wide. Nothing is uploaded; the problem report only knows how long it lasted and how big it was.
 
-<!-- search: screens monitor second screen external hdmi desktops workspaces layout remember arrangement position plug unplug pantallas monitor segunda pantalla escritorios recordar disposición enchufar desenchufar écrans moniteur bureaux disposition mémoriser pantalles escriptoris Bildschirme Monitor Arbeitsflächen Anordnung schermi monitor scrivanie disposizione ecrãs monitor áreas de trabalho disposição -->
+<!-- search: screens monitor second screen external hdmi turn off laptop screen lid close desktops workspaces layout remember arrangement position plug unplug pantallas monitor segunda pantalla escritorios recordar disposición enchufar desenchufar écrans moniteur bureaux disposition mémoriser pantalles escriptoris Bildschirme Monitor Arbeitsflächen Anordnung schermi monitor scrivanie disposizione ecrãs monitor áreas de trabalho disposição -->
 
 ## Your screens: OSYR remembers how you arranged them
 
@@ -1365,6 +1366,11 @@ When you plug in a monitor, move a desktop (workspace) to it, change its size, s
 - Nothing to do: change the screens as usual (`osyr ui display ...`, or move a desktop with sway's `move workspace to output`), and it is kept a moment later.
 - `osyr screen layout`: shows what is remembered for the screens connected now.
 - `osyr screen layout forget`: forgets it for these screens; the next change you make is remembered again.
+- `osyr screen list`: the screens that are connected, by the name you can say: **laptop** (the laptop's own screen), **monitor**, **monitor 2**... (the others), with the connector's name (HDMI-A-1), the maker, on or off, the size and which desktops are on each.
+- `osyr screen off laptop`, `osyr screen on monitor`: turn a screen off or on. It says no when it would leave you with no screen on (a screen is never the last to go off). After turning one on it checks that it really lit; if not, it tries once more the way that fixes some laptops that do not light a monitor plugged in while the session was open (the other screens go dark for about three seconds and come back), and says so if it still did not light: then unplug the monitor's cable and plug it in again, or restart with the monitor connected.
+- `osyr screen move 2 monitor`, `osyr screen move all laptop`: move desktop 2 (a number or a name), or all of them, to that screen. The screen has to be on.
+- Just ask the assistant, aloud or typed: "turn the laptop's screen off", "enciende el monitor", "move desktop 1 and 4 to the monitor" (one desktop at a time), "put everything on the laptop". It does it without asking: all of this is undone by asking again, and your screens are never all off. What you turn off or move is remembered like any other change.
+- The lid: closing it with a monitor connected leaves the computer working (also with the laptop's own screen turned off); with no monitor connected it goes to sleep. `osyr ui lid` changes only what it does with no monitor while plugged in.
 - OSYR never puts back an arrangement that would leave you with every screen off. Up to 16 sets of screens are kept, the oldest are dropped. It is saved in `~/.config/osyr/screen-layouts.json`, only for you; a file that is damaged is set aside as `screen-layouts.json.bad` and OSYR goes on with the screens as they come.
 
 ## Meeting and call notes
