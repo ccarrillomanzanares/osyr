@@ -275,9 +275,10 @@ class Reply:
         return self.stop_reason == "tool_use" and not self.calls and not self.cut
 
 
-def read_stream(lines, on_text=None):
+def read_stream(lines, on_text=None, on_event=None):
     """The server-sent events of a streamed answer -> Reply. Text is passed to on_text as it
-    arrives; thinking is kept (not shown); tool_use input comes as pieces of JSON."""
+    arrives; thinking is kept (not shown); tool_use input comes as pieces of JSON. on_event gets
+    each event's type (a ping too) before it is read, and before its text reaches on_text."""
     rep, blocks, partial, done = Reply(), {}, {}, False
     for raw in lines:
         line = raw.decode("utf-8", "replace").strip() if isinstance(raw, bytes) else raw.strip()
@@ -285,6 +286,8 @@ def read_stream(lines, on_text=None):
             continue
         ev = json.loads(line[5:].strip())
         kind = ev.get("type")
+        if on_event:
+            on_event(kind)
         if kind == "message_start":
             rep.usage.update((ev.get("message") or {}).get("usage") or {})
         elif kind == "content_block_start":

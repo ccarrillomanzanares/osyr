@@ -238,6 +238,31 @@ def chat_cases():
     pct, left = chat.waiting_left()
     check("chat-estimate-from-progress", 46 < pct < 47 and 380 < left < 385, (pct, left))
 
+    # A remote provider's "still waiting" note (Terminal.still_waiting, from the wait's timer thread): with the status
+    # line it goes above it as one line and the status is drawn again under it; never over a question (paused)
+    out = io.StringIO()
+    st = chatline.StatusLine(out, dim="", reset="", width=80)
+    real, real_status = sys.stdout, list(chat.STATUS)
+    chat.STATUS[:] = [st]
+    sys.stdout = st
+    try:
+        st.set("reading 40%")
+        term = chat.Terminal()
+        term.still_waiting("Still waiting for vps... 10 s so far.", "en")
+        shown_free = out.getvalue()
+        st.pause()
+        out.seek(0)
+        out.truncate()
+        term.still_waiting("Still waiting for vps... 45 s so far.", "en")
+        shown_paused = out.getvalue()
+        st.resume()
+    finally:
+        sys.stdout = real
+        chat.STATUS[:] = real_status
+    check("chat-still-waiting-above-the-status-line", shown_free.endswith(
+          f"\n{chat.DIM}[Still waiting for vps... 10 s so far.]{chat.RESET}\nreading 40%") and "\r\033[K\n" in shown_free, repr(shown_free))
+    check("chat-still-waiting-never-over-a-question", "Still waiting" not in shown_paused, repr(shown_paused))
+
     # The status line's language is the chat's (v0.55.0 test: Spanish words in an English chat, voice.json said "es")
     chat.WAIT.clear()
     old_lang, old_usual = os.environ.get("LANG"), chat.voice.usual_language

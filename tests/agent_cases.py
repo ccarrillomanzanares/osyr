@@ -1049,7 +1049,7 @@ class FakeLlama:
     """A llama.cpp server on 127.0.0.1 that streams an answer after `delay` seconds, with its timings
     (prompt_n, cache_n, prompt_ms), or answers with `status`. Keeps every request body."""
 
-    def __init__(self, delay=0.0, status=200, read=12000, cached=0, ms=360000.0, text="Hola.", stall=None):
+    def __init__(self, delay=0.0, status=200, read=12000, cached=0, ms=360000.0, text="Hola.", stall=None, before=0.0):
         import http.server
         import threading
         me = self
@@ -1062,6 +1062,7 @@ class FakeLlama:
             def do_POST(self):
                 import time as t
                 me.bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                t.sleep(before)  # (a cold read with nothing sent back, not even the headers)
                 if status != 200:
                     self.send_response(status)
                     self.end_headers()
@@ -1105,12 +1106,15 @@ class FakeLlama:
 
 
 class ScriptedProvider:
-    """A provider on 127.0.0.1 whose n-th request does what script[n] says (the last one repeats): "never" (accepts,
-    sends nothing, not even headers), "silent" (headers and a progress chunk, then nothing), "tokens" (some tokens,
-    then nothing), "tool" (a tool call, whole), "answer" ("Hola."). api "anthropic" speaks the Messages API
-    ("never", "answer" only). `hold` is how long the quiet lasts."""
+    """A provider on 127.0.0.1 whose n-th request does what script[n] says (the last one repeats). OpenAI-compatible:
+    "never" (accepts, sends nothing, not even headers), "role" (headers and a role chunk, as any server's first, then
+    nothing), "silent" (headers and llama.cpp's role+progress chunk, then nothing), "tokens" (some tokens, then
+    nothing), "gap" (some tokens, `gap` s of nothing, the rest), "tool" (a tool call, whole), "answer" ("Hola.").
+    api "anthropic" speaks the Messages API: "never", "answer", "headers" (the headers, then nothing), "pings"
+    (message_start, a ping every `beat` s for `hold` s, then the answer), "thinking" and "tooluse" (a block begun
+    and one piece of it, then nothing). `hold` is how long the quiet lasts."""
 
-    def __init__(self, script, api="openai", hold=3.0):
+    def __init__(self, script, api="openai", hold=3.0, gap=0.0, beat=0.0):
         import http.server
         import threading
         me = self
@@ -1140,23 +1144,54 @@ class ScriptedProvider:
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
+                self.wfile.flush()
                 if api == "anthropic":
-                    self.send({"type": "message_start", "message": {"usage": {"input_tokens": 5}}},
-                              {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                    start = {"type": "message_start", "message": {"usage": {"input_tokens": 5}}}
+                    answer = ({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
                               {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hola."}},
                               {"type": "content_block_stop", "index": 0},
                               {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}},
                               {"type": "message_stop"})
+                    if what == "headers":
+                        t.sleep(hold)
+                    elif what == "pings":
+                        self.send(start)
+                        end = t.monotonic() + hold
+                        while t.monotonic() < end:
+                            t.sleep(beat)
+                            self.send({"type": "ping"})
+                        self.send(*answer)
+                    elif what == "thinking":
+                        self.send(start, {"type": "content_block_start", "index": 0, "content_block": {
+                            "type": "thinking", "thinking": ""}}, {"type": "content_block_delta", "index": 0, "delta": {
+                                "type": "thinking_delta", "thinking": "Let me"}})
+                        t.sleep(hold)
+                    elif what == "tooluse":
+                        self.send(start, {"type": "content_block_start", "index": 0, "content_block": {
+                            "type": "tool_use", "id": "t1", "name": "notes_list", "input": {}}},
+                            {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta",
+                                                                                  "partial_json": "{"}})
+                        t.sleep(hold)
+                    else:
+                        self.send(start, *answer)
                     return
-                progress = {"choices": [{"index": 0, "delta": {"role": "assistant", "content": None}}],
-                            "prompt_progress": {"total": 100, "cache": 0, "processed": 0, "time_ms": 0}}
+                role = {"choices": [{"index": 0, "delta": {"role": "assistant", "content": None}}]}
+                progress = dict(role, prompt_progress={"total": 100, "cache": 0, "processed": 0, "time_ms": 0})
                 end = {"choices": [{"delta": {}}], "usage": {"prompt_tokens": 100, "completion_tokens": 2}}
-                if what == "silent":
+                if what == "role":
+                    self.send(role)
+                    t.sleep(hold)
+                elif what == "silent":
                     self.send(progress)
                     t.sleep(hold)
                 elif what == "tokens":
                     self.send(progress, {"choices": [{"delta": {"content": "Un mo"}}]})
                     t.sleep(hold)
+                elif what == "gap":
+                    self.send(progress, {"choices": [{"delta": {"content": "Un mo"}}]})
+                    t.sleep(gap)
+                    self.send({"choices": [{"delta": {"content": "mento."}}]}, end)
+                    self.wfile.write(b"data: [DONE]\n\n")
                 elif what == "tool":
                     self.send(progress, {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {
                         "name": "notes_list", "arguments": "{}"}}]}}]}, end)
@@ -1181,13 +1216,15 @@ class ScriptedProvider:
 
 def remote_silence_cases(check, agent):
     """A remote provider that does not answer (21 Dec 2026, the owner's laptop: the first message after an update got
-    no answer for 5 minutes and nothing said so): its own shorter limits, a note while waiting, one retry only when
-    nothing of the answer was shown and no tool call ran, a clear last message, a trace of every step. The model of
-    this computer keeps its limits."""
+    no answer for 5 minutes and nothing said so): notes while waiting, generous limits that do not cut a healthy
+    request (review of 21 Dec: a shared server's gaps, a queued request, a thinking model), one retry only when nothing
+    at all came back and no tool call ran, a clear last message, a trace of every step. The model of this computer
+    keeps its limits."""
     core = agent.core
     named = agent.Applications("named")
     traces = []
-    kept = (core.REMOTE_START_S, core.REMOTE_ANSWER_S, core.REMOTE_NOTE_S, core.SILENT_UNKNOWN_S, core.SILENT_ANSWER_S)
+    kept = (core.REMOTE_START_S, core.REMOTE_ANSWER_S, core.REMOTE_NOTE_S, core.SILENT_UNKNOWN_S, core.SILENT_ANSWER_S,
+            core.FIRST_NOTICE_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S)
 
     class Traced(agent.Agent):
         def trace(self, event, **kw):
@@ -1201,11 +1238,11 @@ def remote_silence_cases(check, agent):
         def still_waiting(self, line, lang=None):
             self.waiting.append((line, lang))
 
-    def run(script, lang="en", api="openai", provider=None, text="what is the weather like?", **kw):
-        srv = ScriptedProvider(script, api=api)
+    def run(script, lang="en", api="openai", provider=None, text="what is the weather like?", apps=named, **kw):
+        srv = ScriptedProvider(script, api=api, **kw)
         try:
             ui = UI()
-            me = Traced(ui, named, system="fixed", tools=named.definitions)
+            me = Traced(ui, apps, system="fixed", tools=apps.definitions)
             me.speeds = core.Speeds(os.path.join(tempfile.mkdtemp(), "prefill.json"))
             me.exec_app = lambda args, sess, shown: ({"ok": True, "code": "OK", "data": {}}, True)
             sess = me.session(provider(srv) if provider else srv.provider())
@@ -1217,56 +1254,123 @@ def remote_silence_cases(check, agent):
         finally:
             srv.close()
 
+    def retries(ev):
+        return [(k["outcome"], k.get("why")) for e, k in ev if e == "silent_retry"]
+
+    # The limits themselves (the real values): remote start 180 s or the estimated read, gaps 120 s as the local model,
+    # notes at 10, 45 and 120 s; a provider without "local" is remote everywhere (is_remote, wait_notice)
+    def S(p):
+        return types.SimpleNamespace(provider=p)
+    check("remote-silence-limits", core.REMOTE_START_S == 180 and core.REMOTE_ANSWER_S == core.SILENT_ANSWER_S == 120
+          and core.REMOTE_NOTE_S == (10, 45, 120) and core.silent_limit(None, None, remote=True) == 180
+          and core.silent_limit(5000, None, remote=True) == 180 and core.silent_limit(100, 50.0, remote=True) == 180
+          and core.silent_limit(22500, 33.0, remote=True) > 1700 and core.silent_limit(None, None) == 600
+          and core.answer_limit(S({"local": True})) == core.answer_limit(S({"local": False})) == 120,
+          kept)
+    check("remote-silence-is-remote-default", core.is_remote(S({"local": False})) and core.is_remote(S({"name": "x"}))
+          and not core.is_remote(S({"local": True})) and not core.is_remote(S(None))
+          and not core.is_remote(types.SimpleNamespace()))
+    me = Traced(UI(), named, system="fixed", tools=named.definitions)
+    me.speeds = core.Speeds(os.path.join(tempfile.mkdtemp(), "prefill.json"))
+    sess = me.session({"name": "nokey", "url": "http://127.0.0.1:1/v1", "llama_cpp": False, "context": 65536})
+    timers = me.wait_notice([{"role": "system", "content": "fixed"}, {"role": "user", "content": "hi"}], sess, None)
+    timers.cancel()
+    check("remote-silence-wait-notice-agrees-with-is-remote", core.is_remote(sess)
+          and sess.silent_s == core.REMOTE_START_S and len(timers.timers) == 1 + len(core.REMOTE_NOTE_S),
+          (sess.silent_s, len(timers.timers)))
     try:
-        core.REMOTE_START_S, core.REMOTE_ANSWER_S, core.REMOTE_NOTE_S = 1.0, 1.0, (0.3, 0.7)
-        # the limits themselves: remote shorter, the local model's untouched
-        check("remote-silence-limits", core.REMOTE_START_S < core.SILENT_UNKNOWN_S and kept[0] == 90 and kept[1] == 45
-              and kept[0] < core.SILENT_FLOOR_S and kept[1] < kept[4] and core.silent_limit(22500, 33.0, remote=True) == core.REMOTE_START_S
-              and core.silent_limit(None, None) == 600 and core.silent_limit(22500, 33.0) > 1700
-              and core.answer_limit(types.SimpleNamespace(provider={"local": True})) == core.SILENT_ANSWER_S
-              and core.answer_limit(types.SimpleNamespace(provider={"local": False})) == core.REMOTE_ANSWER_S
-              and not core.is_remote(types.SimpleNamespace(provider={"local": True})), kept)
-        # never answers, and accepts then stays silent: one retry, then the clear last message
-        for label, script in (("never", ["never"]), ("silent", ["silent"])):
+        # H1: a gap in the middle of an answer of 60 s (a shared server batching another client's long prompt)
+        # survives: the remote gap limit is the real one (120 s), the time scaled down by 60
+        k = 1 / 60
+        core.REMOTE_ANSWER_S, core.REMOTE_START_S = kept[1] * k, kept[0] * k
+        n, ui, messages, took, ev = run(["gap"], gap=60 * k)
+        check("remote-silence-60s-gap-mid-answer-survives", n == 1 and "".join(ui.pieces).strip() == "Un momento."
+              and not any(e == "silent" for e, kw in ev), (n, ui.pieces, ev))
+
+        core.REMOTE_START_S, core.REMOTE_ANSWER_S, core.REMOTE_NOTE_S = 1.0, 1.0, (0.3, 0.6, 0.85)
+        # nothing at all came back (no headers): one retry, then the clear last message
+        n, ui, messages, took, ev = run(["never"])
+        said = "".join(ui.pieces)
+        sil = [k for e, k in ev if e == "silent"]
+        check("remote-silence-never-one-retry", n == 2 and retries(ev) == [("again", None), ("gave up", "")]
+              and len(sil) == 2 and all(k["remote"] and k["phase"] == "start" and not k.get("heard") and k["limit_s"] == 1
+                                        for k in sil) and not any(e == "reply" for e, kw in ev), (n, retries(ev), sil))
+        check("remote-silence-never-ends-fast", took < 6, took)
+        check("remote-silence-never-says-what-to-do", "vps did not answer in time" in said and "/ai local" in said
+              and any("trying once more" in l for l in ui.lines) and messages == [{"role": "system", "content": "fixed"}],
+              (said, ui.lines, messages))
+        check("remote-silence-note-while-waiting", ui.waiting and ui.waiting[0][0].startswith("Still waiting for vps...")
+              and len([e for e, kw in ev if e == "still_waiting"]) == 2 * len(core.REMOTE_NOTE_S), (ui.waiting, ev))
+        # M2/M3: the headers and a first chunk came (a queued request, a proxy, a model that thinks in silence): the
+        # server has the request, so it is never sent again; the last message at once
+        for label, script in (("role-chunk", ["role"]), ("progress-chunk", ["silent"])):
             n, ui, messages, took, ev = run(script)
-            said = "".join(ui.pieces)
-            names = [e for e, k in ev]
             sil = [k for e, k in ev if e == "silent"]
-            ret = [k["outcome"] for e, k in ev if e == "silent_retry"]
-            check(f"remote-silence-{label}-one-retry", n == 2 and ret == ["again", "gave up"] and len(sil) == 2
-                  and all(k["remote"] and k["phase"] == "start" for k in sil) and names.count("reply") == 0, (n, ret, sil))
-            check(f"remote-silence-{label}-ends-fast", took < 6, took)
-            check(f"remote-silence-{label}-says-what-to-do", "vps did not answer in time" in said and "/ai local" in said
-                  and any("trying once more" in l for l in ui.lines) and messages == [{"role": "system", "content": "fixed"}],
-                  (said, ui.lines, messages))
-            check(f"remote-silence-{label}-note-while-waiting", ui.waiting and ui.waiting[0][0].startswith("Still waiting for vps...")
-                  and any(e == "still_waiting" for e, k in ev), ui.waiting)
+            check(f"remote-silence-{label}-then-silence-not-retried", n == 1
+                  and retries(ev) == [("not retried", "data arrived")] and sil and sil[0].get("heard") and sil[0]["phase"] == "start"
+                  and "vps did not answer in time" in "".join(ui.pieces) and not any("trying once more" in l for l in ui.lines),
+                  (n, retries(ev), sil))
         # tokens, then a stall: the answer began and was shown, so no retry
         n, ui, messages, took, ev = run(["tokens"])
-        ret = [(k["outcome"], k["why"]) for e, k in ev if e == "silent_retry"]
-        check("remote-silence-after-tokens-no-retry", n == 1 and ret == [("not retried", "answer begun")]
-              and "Un mo" in "".join(ui.pieces) and [k["phase"] for e, k in ev if e == "silent"] == ["answer"], (n, ret))
+        check("remote-silence-after-tokens-no-retry", n == 1 and retries(ev) == [("not retried", "answer begun")]
+              and "Un mo" in "".join(ui.pieces) and [k["phase"] for e, k in ev if e == "silent"] == ["answer"], (n, retries(ev)))
         # fails once, then answers: one retry, the answer is shown, traced as answered, no final message
         n, ui, messages, took, ev = run(["never", "answer"], lang="es")
-        check("remote-silence-fails-once-then-answers", n == 2 and "Hola." in "".join(ui.pieces) and "no ha respondido a tiempo" not in "".join(ui.pieces)
-              and any("lo intento una vez más" in l for l in ui.lines)
-              and [k["outcome"] for e, k in ev if e == "silent_retry"] == ["again", "answered"]
-              and messages[-1]["content"] == "Hola.", (n, ui.lines, ev))
-        # a stall after a tool call came back: never asked again
-        n, ui, messages, took, ev = run(["tool", "silent"])
-        ret = [(k["outcome"], k["why"]) for e, k in ev if e == "silent_retry"]
-        check("remote-silence-after-tool-no-retry", n == 2 and ret == [("not retried", "steps done")]
-              and "vps did not answer in time" in "".join(ui.pieces) and any(m["role"] == "tool" for m in messages)
-              and not any("trying once more" in l for l in ui.lines), (n, ret, ui.lines))
-        # only one retry per turn, and the next turn starts clean
+        check("remote-silence-fails-once-then-answers", n == 2 and "Hola." in "".join(ui.pieces)
+              and "no ha respondido a tiempo" not in "".join(ui.pieces) and any("lo intento una vez más" in l for l in ui.lines)
+              and [o for o, w in retries(ev)] == ["again", "answered"] and messages[-1]["content"] == "Hola.", (n, ui.lines, ev))
+        # a stall after a tool call came back: never asked again, whether something came back or not
+        for label, script in (("silent", ["tool", "silent"]), ("never", ["tool", "never"])):
+            n, ui, messages, took, ev = run(script)
+            check(f"remote-silence-after-tool-no-retry-{label}", n == 2 and retries(ev) == [("not retried", "steps done")]
+                  and "vps did not answer in time" in "".join(ui.pieces) and any(m["role"] == "tool" for m in messages)
+                  and not any("trying once more" in l for l in ui.lines), (n, retries(ev), ui.lines))
+        # L3: after the retry answered with a call, a later stall says the steps are why
+        n, ui, messages, took, ev = run(["never", "tool", "never"])
+        check("remote-silence-after-retry-and-steps-says-steps", n == 3
+              and retries(ev) == [("again", None), ("answered", None), ("not retried", "steps done")], (n, retries(ev)))
+        # only one retry per turn
         n, ui, messages, took, ev = run(["never", "never", "answer"])
         check("remote-silence-one-retry-at-most", n == 2 and "vps did not answer in time" in "".join(ui.pieces), n)
-        # Anthropic's Messages API: the same
+        # L6: under "fixed", the listing written after the person's words is not a step: the retry still happens
+        fixed = agent.Applications("fixed")
+        n, ui, messages, took, ev = run(["never", "answer"], apps=fixed, text="add milk to my notes")
+        listed = [m for m in messages if m.get("role") == "tool" and m.get("listing")]
+        check("remote-silence-fixed-listing-is-not-a-step", listed and n == 2 and "Hola." in "".join(ui.pieces)
+              and [o for o, w in retries(ev)] == ["again", "answered"], (n, len(listed), retries(ev)))
+        # L4: the notes of the retry count from the turn's first attempt, and its first note is said even when the
+        # first attempt's reading notice silenced the first one there
+        core.FIRST_NOTICE_S = 0.1
+        n, ui, messages, took, ev = run(["never"])
+        waited = [k["waited"] for e, k in ev if e == "still_waiting"]
+        check("remote-silence-retry-notes-count-from-the-start", n == 2
+              and len(waited) == 2 * len(core.REMOTE_NOTE_S) - 1 and waited == sorted(waited) and waited[-1] >= 2
+              and waited[len(core.REMOTE_NOTE_S) - 1] >= 1, waited)
+        core.FIRST_NOTICE_S = kept[5]
+
+        # The Messages API (Anthropic): the start limit until the first content delta, then the gap limit; any event
+        # (a ping) keeps the stream alive; the trace has the limit that applied
+        core.REMOTE_START_S, core.REMOTE_ANSWER_S = 2.0, 1.0
         n, ui, messages, took, ev = run(["never", "answer"], api="anthropic")
         check("remote-silence-messages-api-retries", n == 2 and "Hola." in "".join(ui.pieces)
-              and [k["outcome"] for e, k in ev if e == "silent_retry"] == ["again", "answered"], (n, ui.lines, ev))
+              and [o for o, w in retries(ev)] == ["again", "answered"], (n, ui.lines, ev))
         n, ui, messages, took, ev = run(["never"], api="anthropic")
         check("remote-silence-messages-api-gives-up", n == 2 and "/ai local" in "".join(ui.pieces) and took < 8, (n, took))
+        n, ui, messages, took, ev = run(["headers"], api="anthropic")
+        sil = [k for e, k in ev if e == "silent"]
+        check("remote-silence-messages-api-stall-after-headers", n == 1 and retries(ev) == [("not retried", "data arrived")]
+              and sil and sil[0]["phase"] == "start" and sil[0]["limit_s"] == 2 and sil[0]["seconds"] >= 2
+              and "/ai local" in "".join(ui.pieces), (n, retries(ev), sil))
+        n, ui, messages, took, ev = run(["pings"], api="anthropic", hold=2.6, beat=0.6)
+        check("remote-silence-messages-api-pings-keep-it-alive", n == 1 and "Hola." in "".join(ui.pieces)
+              and not any(e == "silent" for e, kw in ev) and ui.waiting, (n, ui.pieces, ev))
+        for what in ("thinking", "tooluse"):
+            n, ui, messages, took, ev = run([what], api="anthropic")
+            sil = [k for e, k in ev if e == "silent"]
+            check(f"remote-silence-messages-api-{what}-stall", n == 1 and retries(ev) == [("not retried", "answer begun")]
+                  and sil and sil[0]["phase"] == "answer" and sil[0]["limit_s"] == 1 and 1 <= sil[0]["seconds"] < 2
+                  and not ui.waiting[1:], (n, retries(ev), sil, ui.waiting))
+
         # the model of this computer: its own limits (here shrunk to be testable), no retry, the old line
         core.SILENT_UNKNOWN_S, core.SILENT_ANSWER_S = 1.0, 1.0
         n, ui, messages, took, ev = run(["silent"], provider=lambda srv: srv.provider(local=True, name="local"))
@@ -1278,7 +1382,97 @@ def remote_silence_cases(check, agent):
         check("remote-silence-trace-has-no-words", "secret-question" not in json.dumps(ev, ensure_ascii=False)
               and "sk-12345" not in json.dumps(ev), ev)
     finally:
-        core.REMOTE_START_S, core.REMOTE_ANSWER_S, core.REMOTE_NOTE_S, core.SILENT_UNKNOWN_S, core.SILENT_ANSWER_S = kept
+        (core.REMOTE_START_S, core.REMOTE_ANSWER_S, core.REMOTE_NOTE_S, core.SILENT_UNKNOWN_S, core.SILENT_ANSWER_S,
+         core.FIRST_NOTICE_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S) = kept
+
+    # M1: a cold read on a remote llama.cpp server with a measured speed: nothing at all (not even the headers) for
+    # longer than the floor but within its estimate is not cut, and not asked again
+    srv = FakeLlama(before=1.5)
+    try:
+        core.REMOTE_START_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S = 0.5, 0.0, 3.0
+        ui = UI()
+        me = Traced(ui, named, system="fixed", tools=named.definitions)
+        me.speeds = core.Speeds(os.path.join(tempfile.mkdtemp(), "prefill.json"))
+        p = srv.provider()
+        me.speeds.record(p, 4096, 4096 * 1000 / 33.0)
+        sess = me.session(p)
+        traces.clear()
+        me.turn([{"role": "system", "content": "fixed"}], sess, "hola", spoken_lang="es")
+        check("remote-silence-cold-read-within-its-estimate", "Hola." in "".join(ui.pieces) and len(srv.bodies) == 1
+              and sess.silent_s >= 3.0 and not any(e == "silent" for e, kw in traces), (ui.pieces, len(srv.bodies), traces))
+    finally:
+        srv.close()
+        core.REMOTE_START_S, core.SILENT_FACTOR, core.SILENT_EXTRA_S = kept[0], kept[6], kept[7]
+
+    # M1: whether a remote server is llama.cpp is kept for the session once known, never a failed probe
+    import urllib.error
+    asked = []
+    real_get = core.aiconf.get_json
+
+    def get_json(url, p, timeout=None):
+        if url.endswith("/models"):
+            asked.append(url)
+            if p.get("_up"):
+                return {"data": [{"id": "m", "meta": {"n_ctx_train": 1}}]}
+            raise urllib.error.URLError(TimeoutError("timed out"))
+        return real_get(url, p, timeout=timeout)
+    core.aiconf.get_json = get_json
+    try:
+        me = Traced(UI(), named, system="fixed", tools=named.definitions)
+        p = {"local": False, "name": "vps", "url": "http://127.0.0.1:1/v1", "context": 65536}
+        sess = me.session(p)
+        sess.silent_s = 1
+        for _ in range(2):
+            try:
+                me.request([{"role": "system", "content": "fixed"}, {"role": "user", "content": "hi"}], sess)
+            except Exception:  # noqa: BLE001 (nothing listens there: the probe is what is looked at)
+                pass
+        failed_twice = len(asked) == 2 and p.get("llama_cpp") is None
+        p["_up"] = True
+        for _ in range(2):
+            try:
+                me.request([{"role": "system", "content": "fixed"}, {"role": "user", "content": "hi"}], sess)
+            except Exception:  # noqa: BLE001
+                pass
+        check("remote-silence-failed-probe-not-cached", failed_twice and len(asked) == 3 and p.get("llama_cpp") is True,
+              (asked, p.get("llama_cpp")))
+    finally:
+        core.aiconf.get_json = real_get
+
+    # L5: a note and the answer's first word are decided under one lock: a note is never printed into an answer that
+    # has begun, and the answer waits for a note being printed
+    core.REMOTE_NOTE_S = (0.05, 0.1, 5.0)
+    try:
+        class SlowUI(UI):
+            def still_waiting(self, line, lang=None):
+                time.sleep(0.3)
+                super().still_waiting(line, lang)
+        ui = SlowUI()
+        me = Traced(ui, named, system="fixed", tools=named.definitions)
+        me.speeds = core.Speeds(os.path.join(tempfile.mkdtemp(), "prefill.json"))
+        sess = me.session({"local": False, "name": "vps", "url": "http://127.0.0.1:1/v1", "llama_cpp": False})
+        timers = me.wait_notice([{"role": "system", "content": "fixed"}, {"role": "user", "content": "hi"}], sess, None)
+        time.sleep(0.08)  # (the first note is being printed now; the second waits for the lock)
+        t0 = time.monotonic()
+        core.answer_began(sess)
+        waited_for_note = time.monotonic() - t0
+        time.sleep(0.5)
+        timers.cancel()
+        check("remote-silence-note-and-answer-under-one-lock", waited_for_note > 0.1 and 1 <= len(ui.waiting) <= 2
+              and sess.arrived, (waited_for_note, ui.waiting))
+        ui = UI()
+        me.ui = ui
+        sess.arrived = False
+        timers = me.wait_notice([{"role": "system", "content": "fixed"}, {"role": "user", "content": "hi"}], sess, None)
+        with sess.wait_lock:  # (the stream is deciding: the timers wait, then see the answer begun)
+            time.sleep(0.3)
+            sess.arrived = True
+        time.sleep(0.1)
+        timers.cancel()
+        check("remote-silence-no-note-once-the-answer-began", ui.waiting == [], ui.waiting)
+    finally:
+        core.REMOTE_NOTE_S = kept[2]
+
     langs = ("es", "en", "fr", "ca", "de", "it", "pt")
     for name in ("STILL_WAITING", "RETRYING", "REMOTE_SILENT_SAID"):
         d = getattr(core, name)
