@@ -220,8 +220,18 @@ Also seen in runs 6 and 7:
   the listed windows, that window's active tab counts as current. A private window in front still gives none.
   Run 8 (image bc64ec01) used these changes. The tab still stayed behind: both tabs were in window 1, Firefox's own
   list had the new tab with `active: false` after `tabs.update(active)` and 300 ms, and sway had Firefox's window in
-  front. The open's answer said so (the hint above). Why Firefox does not select the tab is not known: no preference
-  of ours asks for background tabs. Until it is found, the assistant is told the truth and works on the tab on show.
+  front. The open's answer said so (the hint above).
+  **Cause (found 21 Dec 2026, reproduced off the VM):** Firefox's "Welcome to Firefox" window (the Terms of Use and
+  privacy notice, window-modal, shown on every new profile until someone presses Continue). While a window-modal
+  dialog is open, Firefox's `gBrowser.selectedTab` setter returns without doing anything, so `tabs.create(active)`
+  opens the tab behind and `tabs.update(active)` changes nothing, for any tab (the `switch` of runs 6 and 7 only
+  "passed" because it switched to the tab already on show). Reproduced with ESR 153.9.0 under a headless sway, the
+  window focused, with the shipped policies, with and without uBlock Origin, and in `--headless`: every create and
+  update stayed behind. Fixed by the policy preference `datareporting.policy.dataSubmissionPolicyBypassNotification`
+  (true, locked; `termsofuse.*` cannot be set by the Preferences policy): no welcome window, and every create, update
+  and switch made the tab active. Not chosen: the `SkipTermsOfUse` policy (also works) states that the Terms are
+  accepted on the person's behalf. The background's second try and the open's "stays behind" answer remain for any
+  other dialog of that kind.
   The next read says it once more ("This is the tab on show in Firefox, not the new tab the last open made (it stays
   behind): browser.tabs switches to it."). Numbers stay bound to the document last read, in both browsers, through
   the one path every numbered request takes (`call()`: the last read's tab and page). After an open that read the new
