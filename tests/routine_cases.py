@@ -753,20 +753,22 @@ def drafts_cases():
     model_server()
     battery(80, plugged=True)
     r = make("mira mi agenda y apunta el dentista el lunes a las 10")
-    Model.replies[:] = [("", [call("agenda_add", title="Dentista", when="2026-12-21 10:00")]),
+    # (a day ahead of the real clock: the agenda answers with its own "today", so no fixed date may be compared)
+    day = (datetime.now() + timedelta(days=3)).date().isoformat()
+    Model.replies[:] = [("", [call("agenda_add", title="Dentista", when=f"{day} 10:00")]),
                         ("Dentista preparado para que lo apruebes.", [])]
     res = R.fire(ns(id=r["id"]))
     check("draft-kept", res.ok and len(res.data.get("drafts") or []) == 1 and "Preparado para que lo apruebes: 1"
           in TOLD[-1][1], (res.code, res.data, TOLD[-1:]))
     entries = json.dumps(falkencli.run("agenda", ["find", "Dentista"], as_json=True).data)
-    check("draft-not-done", "2026-12-21" not in entries, entries[:300])
+    check("draft-not-done", "Dentista" not in entries, entries[:300])
     listed = R.drafts(ns())
     did = (res.data.get("drafts") or ["-"])[0]
     check("drafts-listed", listed.ok and [d["id"] for d in listed.data["drafts"]] == [did]
           and "agenda add: title: Dentista" in listed.data["drafts"][0]["what"], listed.data)
     res = R.approve(ns(id=did))
     check("approve-asks-first", res.code == "CONFIRM_REQUIRED" and "Dentista" in res.hint
-          and "2026-12-21 10:00" in res.hint, res.hint)
+          and f"{day} 10:00" in res.hint, res.hint)
     bad = R.approve(ns(id=did, confirm="ap-wrong"))
     check("approve-token-is-for-that-draft", bad.code == "CONFIRM_REQUIRED", bad.code)
     res = R.approve(ns(id=did, confirm=res.confirm))
