@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -141,7 +141,7 @@ Mozilla ({{dir:board/osyr/rootfs-overlay/usr/share/osyr/firefox}}, avec un planc
 ({{file:board/osyr/rootfs-overlay/etc/firefox/policies/policies.json}}), l'installateur et le lanceur. Les noms que lit
 une personne disent « Other browser », jamais la marque du fabricant.
 
-Les réglages sont les politiques d'entreprise de Firefox, copiées à côté de chaque version installée. Elles désactivent les mises à jour par le navigateur lui-même, la télémétrie, les études, les comptes et le gestionnaire de mots de passe du navigateur, et, depuis le 21 déc. 2026 (décision du propriétaire), elles coupent les outils de développement (`DisableDeveloperTools`) et installent une extension, le bloqueur de publicités uBlock Origin (`ExtensionSettings`). Celle-ci est récupérée par Firefox lui-même, depuis la boutique propre de Mozilla en https, la première fois que le navigateur s'ouvre, et Firefox vérifie la signature de Mozilla ; rien n'est installé de force depuis ailleurs, et la personne peut ajouter d'autres extensions depuis la même boutique. `tests/otherbrowser_cases.py` exige exactement cela : le bloqueur est la seule extension installée, et les outils de développement sont coupés.
+Les réglages sont les politiques d'entreprise de Firefox, copiées à côté de chaque version installée. Elles désactivent les mises à jour par le navigateur lui-même, la télémétrie, les études, les comptes et le gestionnaire de mots de passe du navigateur, et, depuis le 21 déc. 2026 (décision du propriétaire), elles coupent les outils de développement (`DisableDeveloperTools`) et installent deux extensions (`ExtensionSettings`). Le bloqueur de publicités uBlock Origin est récupéré par Firefox lui-même, dans la boutique de Mozilla en https, la première fois que le navigateur s'ouvre, et Firefox vérifie la signature de Mozilla. L'extension propre d'OSYR, celle qui laisse l'assistant travailler dans le navigateur ([[falken-apps#firefox]]), est installée de force depuis un fichier de l'image, `/usr/share/osyr/firefox/falken-browser.xpi` ; Mozilla ne la signe pas, donc la politique met aussi `xpinstall.signatures.required` à faux (verrouillé ; cela ne marche que dans la version ESR). La personne peut ajouter d'autres extensions, mais seulement depuis la boutique de Mozilla (`install_sources`). `tests/otherbrowser_cases.py` exige exactement cela : ces deux-là sont les seules extensions installées, et les outils de développement sont désactivés.
 
 **L'installateur**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, ne s'exécute que dans
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, avec son propre compte
@@ -170,12 +170,13 @@ par une seule règle sudo et attend ; il vérifie que chaque fichier installé a
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}) ; il nettoie l'environnement, utilise un
 profil sous `~/.local/share/falken/` que les outils de fichiers ne voient jamais ([[guards]]) et place la fenêtre sur un espace de travail
 libre d'après son pid. Lancé par l'assistant, il s'ouvre vide :
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} refuse alors une adresse. Il refuse aussi de démarrer tant que l'un des dossiers où le navigateur trouverait des programmes à lancer contient quelque chose ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}) : l'autre navigateur n'en apporte aucun. L'assistant
-n'a aucun outil à l'intérieur. `osyr update other-browser status|now|rollback` montre et pilote le même état.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} refuse alors une adresse. Il refuse aussi de démarrer tant que l'un des dossiers où le navigateur trouverait des programmes à lancer contient quelque chose ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}) : l'autre navigateur n'en apporte aucun. L'assistant n'a pas d'outils dedans, sauf si la personne active un réglage ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` montre et pilote le même état.
+
+**Les noms.** Rien dans OSYR ne dit « Firefox » dans ses propres libellés, mais les gens et les modèles le disent. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} reconnaît Firefox, Mozilla, Mozilla Firefox et Firefox ESR en toute casse (et « other browser » dans les sept langues ; un mot de plus, comme « firefox beta », n'est pas reconnu), et `find` choisit alors l'autre navigateur, sauf s'il existe une application avec exactement cet id. `osyr app list` montre sa ligne comme « Firefox » avec son état : installé, pas encore téléchargé, en cours de téléchargement ou pas sûr à ouvrir (`other_browser_state`, qui ne change rien). Quand le lanceur répond avec le code 75 (`INSTALLING`, il est en train d'être récupéré), `osyr app run` le dit et ce n'est pas un échec. `osyr box install firefox` marche toujours, mais son indice dit qu'OSYR a déjà Firefox comme autre navigateur ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}).
 
 ## Ce que cela ne fait pas {#limits}
 
 - La boîte est une commodité, pas un mur de sécurité : un programme qui s'y trouve s'exécute en tant que la personne et peut modifier ses documents.
 - `osyr app type` ne peut savoir si une fenêtre demande un secret que par son titre.
 - Les programmes de la boîte ne sont pas mis à jour par la mise à jour d'OSYR ([[updates]]) ; `osyr box update` le fait, et seulement quand on le demande.
-- L'autre navigateur n'est ni lu ni piloté par l'assistant ; sa chaîne de confiance est décrite dans `docs/SECURITY.md`, couche 17.
+- L'assistant ne lit ni ne pilote l'autre navigateur, sauf si la personne l'active ; sa chaîne de confiance est décrite dans `docs/SECURITY.md`, couche 17.

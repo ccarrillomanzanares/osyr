@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 61c23e6b
+commit: 4983fa2a
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -253,6 +253,17 @@ Il mondo isolato dell'estensione è in ogni frame, quindi ciò che si incolla va
 sito sia; un tasto tenuto incolla una volta. Una casella spuntata, una scelta fatta o un file dato segnano la scheda
 come "typed", così non viene addormentata ([[falken-apps#tabbar]]).
 
+## L'altro browser, Firefox {#firefox}
+
+L'assistente può lavorare anche nell'altro browser (il Firefox di Mozilla, [[the-box#other-browser]]), ma solo quando la persona lo attiva. L'impostazione è `browser.engine.firefox`, spenta di default, tenuta in `~/.local/share/falken/browser/engine.conf` (una cartella che né la scatola né gli strumenti per i file vedono). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} la considera attiva solo quando quel file è un file normale della persona stessa che nessun altro può scrivere, lungo al massimo 4.096 byte, e l'ultima riga su questa impostazione dice `on`. La persona la cambia con `osyr browser engine firefox on` oppure `off`; `osyr browser engine` da solo mostra lo stato. Questo comando è solo suo: `falkencli.py` risponde `USER_ONLY` quando arriva con `--json` o senza terminale, e `osyr-chat` rifiuta qualsiasi parola in più dopo `browser engine` ([[assistant]]), perché una pagina potrebbe convincere l'assistente ad ampliare la propria portata. Con l'impostazione spenta nulla di quanto segue gira e tutti gli strumenti funzionano come prima.
+
+- **L'estensione** è in {{dir:package/falken-browser-ext/firefox/src/}}: id `falken-browser@osyr.org`, niente finestre private, uno script di sfondo che tiene aperta una porta nativa e una porta per pagina. In ogni pagina con indirizzo http(s) (solo il frame principale) girano `policy.js` (un porting di `policy.c`, quindi si rifiutano gli stessi campi di password, codice e carta), `reader.js` (lo stesso file usato dall'estensione di cog) e `content.js`. `rules.js` tiene i controlli come semplici funzioni, così i test possono eseguirli. `firefox/pack.py` li impacchetta in un unico file, `/usr/share/osyr/firefox/falken-browser.xpi`, che la policy dell'altro browser installa ([[the-box#other-browser]]).
+- **L'host nativo**, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}}, è avviato da Firefox stesso tramite il manifesto {{file:board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json}}, che permette solo quell'estensione. Non ascolta da nessuna parte: si collega verso l'esterno al collegamento e inoltra un messaggio JSON per verso. Tutto ciò che l'estensione invia è trattato come non fidato: passano solo una forma nota, una risposta a una richiesta ancora in attesa o un elenco di documenti, e gli indirizzi devono essere http(s).
+- **Il collegamento** riceve un terzo socket, `engine.sock`, nella stessa cartella privata degli altri. `Link.engine_came` rifiuta qualsiasi host mentre l'impostazione è spenta. Altrimenti `host_peer` accetta un processo solo se ha l'id utente della persona, è il Python di sistema che esegue esattamente il file dell'host con il manifesto e l'id dell'estensione come argomenti, e il suo genitore è il Firefox della persona: un programma in `/home/.osyr/firefox` posseduto solo dall'account dell'installatore, avviato con esattamente gli argomenti che dà il lanciatore. Il file `firefox` di Mozilla è un piccolo stub che diventa `firefox-bin` nello stesso processo, quindi `firefox_launched_as` accetta il programma così com'è, oppure lo stub accanto al suo `firefox-bin`. Una pagina di Firefox si chiama `fx.<scheda>.<documento>`, la sua scheda `f<numero>`, e il collegamento maschera ciò che la cassaforte ha compilato come per cog.
+- **Quale browser.** Il collegamento segue gli eventi di finestra di sway (`Link.focus_event`) per sapere quale finestra di browser la persona ha guardato per ultima. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} sceglie il browser una volta per chiamata a uno strumento: Firefox quando è stato l'ultimo guardato, altrimenti cog. La regola che comanda è in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: solo due cose significano cog, l'impostazione spenta, o nessun host collegato mentre Firefox non era l'ultimo guardato. Tutto il resto (una risposta lenta, occupata o illeggibile, o Firefox guardato per ultimo senza host) fallisce con un codice come `PAGE_NOT_ANSWERING`, e lo strumento **non passa mai a cog**. Firefox davanti senza pagina di una finestra normale dà `OTHER_BROWSER_NO_PAGE`.
+- **Nomi.** `browser open` con solo il nome di un browser non è una ricerca sul web: `browser_name_only` risponde `OTHER_BROWSER` per Firefox e `NOT_ON_OSYR` per Chrome, Edge o Safari, e il suggerimento dice di aprirlo con `app run Other browser`. Con più parole («firefox download») resta una ricerca.
+- **La cassaforte non compila ancora lì.** Una scheda di Firefox riceve `OTHER_BROWSER_NO_AUTOFILL` dallo strumento del browser, e la compilazione della cassaforte stessa rifiuta con `OTHER_BROWSER` a meno che cog fosse l'ultimo guardato ([[everyday-tools#passwords]]).
+
 ## La barra delle schede del browser {#tabbar}
 
 Il layout a schede di sway sapeva mostrare solo i titoli delle finestre, e non distingueva un popup di accesso da una pagina. Perciò il browser ha
@@ -371,5 +382,6 @@ applicazioni **senza mai dire che cosa contengono**. Ha due metà:
   passa per lo stesso host e riceve la stessa risposta `CONFIRM_REQUIRED`, ma `falkencli.py` non fa lì alcuna domanda sì/no:
   la risposta in testo semplice mostra che cosa succederebbe, e il token è solo nel campo `confirm` della risposta
   `--json`.
+- L'altro browser si usa solo con l'impostazione della persona attiva e solo nella finestra che ha guardato per ultima; la cassaforte delle password non compila lì.
 - Un'applicazione è codice fidato dell'immagine. L'host non la mette in una sandbox; la regola è che fa ciò che dichiara.
 - Il rischio lo dichiara ogni applicazione; l'host le crede (tranne per `risk_by_preview`, dove decide l'anteprima).

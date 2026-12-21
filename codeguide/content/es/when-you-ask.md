@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Qué ocurre cuando le pides algo al asistente
 summary: Una petición, del teclado al resultado: osyr-chat, el modelo, una llamada a una herramienta, las guardias, la orden osyr y la respuesta devuelta.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 Este recorrido sigue una petición: escribes **«oscurece la pantalla, un 30 por ciento»** en la ventana del asistente. El
@@ -54,7 +54,7 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
    - una opción que significa «la persona estuvo de acuerdo» (`--confirm`, `--elevated`) escrita por el modelo se rechaza
      (`rules.gives_consent`); solo el chat las añade, después de tu sí;
    - las órdenes que son solo tuyas (`people`, `sync`, `passwords show`, `backup key`, `clipboard`) responden
-     `USER_ONLY` y le dicen al modelo que te diga qué orden escribir en una terminal;
+     `USER_ONLY` y le dicen al modelo que te diga qué orden escribir en una terminal (`osyr browser engine`, con cualquier palabra detrás, es una de ellas: solo tú decides si el asistente puede usar el otro navegador, [[falken-apps#firefox]]);
    - una orden que el analizador no conoce se devuelve con su ayuda (`osyr_cli.validate`, `osyr_cli.help_for`),
      sin molestarte. Véase [[osyr-cli]].
 
@@ -67,7 +67,7 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
 10. Tu respuesta es una de tres. **y** la ejecuta una vez. **a** (siempre) guarda una regla en el archivo propio de la persona
     (`shell.add`); la regla la hace `always_key`, que para `ui` y `audio` deja fuera el nivel, de modo que «siempre» para
     brillo 30 también cubre brillo 60. Cualquier otra cosa es **no**; las palabras que escribiste se le pasan al modelo como
-    «qué hacer en su lugar». A algunas órdenes nunca se les permite un «siempre» (`NO_ALWAYS`: actualizaciones, instalar programas,
+    «qué hacer en su lugar». Si en su lugar escribes una orden del chat como `/talk off`, es un no y la orden se hace como la orden del chat que es (`slash_answer` en `osyr-chat`); al modelo solo se le dice que rechazaste. A algunas órdenes nunca se les permite un «siempre» (`NO_ALWAYS`: actualizaciones, instalar programas,
     imprimir, `screen record`...), y `sys sudo` y apagar el bloqueo se preguntan cada vez. La lista completa de
     estas reglas está en [[guards]].
 11. Si el modelo hubiera usado en su lugar la herramienta `shell` (por ejemplo `df -h`), `run_shell` llamaría primero a

@@ -3,7 +3,7 @@ id: assistant
 title: "El asistente: el bucle del chat, sus herramientas y sus proveedores"
 short: El asistente
 summary: osyr-chat y el núcleo del agente: un turno desde tus palabras hasta el modelo y vuelta, las herramientas fijas, las herramientas de las aplicaciones, la memoria, el modelo local y los proveedores remotos.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -138,7 +138,7 @@ La herramienta `look` y `/look` llaman a {{file:board/osyr/rootfs-overlay/usr/li
 
 ## Órdenes con barra {#slash}
 
-Las líneas que empiezan por `/` son solo para ti; el modelo no puede ejecutarlas. Incluyen `/clear` (una conversación nueva), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` y `/pair`. Las arriesgadas (`/install` borra un disco, `/update` aplica una versión, mira [[updates]]) son órdenes con barra para que las inicie una persona, no un modelo, y el prompt del sistema le dice al modelo que lo diga.
+Las líneas que empiezan por `/` son solo para ti; el modelo no puede ejecutarlas. Incluyen `/clear` (una conversación nueva), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` y `/pair`. Las arriesgadas (`/install` borra un disco, `/update` aplica una versión, mira [[updates]]) son órdenes con barra para que las inicie una persona, no un modelo, y el prompt del sistema le dice al modelo que lo diga. Una orden con barra escrita donde se pide un sí o un no (la pregunta por una orden) se trata como un no y luego se hace como la orden del chat que es (`slash_answer`); antes del 21 de diciembre de 2026 se tomaba como la respuesta y se le decía al modelo que la siguiera como una instrucción.
 
 ## Añadir un proveedor remoto: /pair {#pair}
 

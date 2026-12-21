@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -138,7 +138,7 @@ Das Werkzeug `look` und `/look` rufen {{file:board/osyr/rootfs-overlay/usr/lib/o
 
 ## Slash-Befehle {#slash}
 
-Zeilen, die mit `/` beginnen, sind nur für einen selbst; das Modell kann sie nicht ausführen. Dazu gehören `/clear` (ein neues Gespräch), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` und `/pair`. Die riskanten (`/install` löscht eine Festplatte, `/update` wendet eine Version an, siehe [[updates]]) sind Slash-Befehle, damit eine Person, nicht ein Modell, sie startet, und der System-Prompt sagt dem Modell, das zu sagen.
+Zeilen, die mit `/` beginnen, sind nur für einen selbst; das Modell kann sie nicht ausführen. Dazu gehören `/clear` (ein neues Gespräch), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` und `/pair`. Die riskanten (`/install` löscht eine Festplatte, `/update` wendet eine Version an, siehe [[updates]]) sind Slash-Befehle, damit eine Person, nicht ein Modell, sie startet, und der System-Prompt sagt dem Modell, das zu sagen. Ein Schrägstrich-Befehl, der dort getippt wird, wo ein Ja oder Nein gefragt ist (die Frage zu einem Befehl), gilt als Nein und wird dann als der Chat-Befehl ausgeführt, der er ist (`slash_answer`); vor dem 21. Dezember 2026 wurde er als Antwort genommen und dem Modell gesagt, ihm als Anweisung zu folgen.
 
 ## Einen entfernten Anbieter hinzufügen: /pair {#pair}
 

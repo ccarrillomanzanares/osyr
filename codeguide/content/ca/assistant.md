@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -223,7 +223,7 @@ la imatge només després d'una pregunta, cada vegada. L'assistent mira com a m�
 Les línies que comencen per `/` són només teves; el model no les pot executar. Inclouen `/clear` (una conversa nova),
 `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`,
 `/look` i `/pair`. Les arriscades (`/install` esborra un disc, `/update` aplica una versió, vegeu [[updates]]) són ordres
-amb barra perquè les arrenqui una persona, no un model, i el prompt del sistema diu al model que ho digui.
+amb barra perquè les arrenqui una persona, no un model, i el prompt del sistema diu al model que ho digui. Una ordre amb barra escrita on es demana un sí o un no (la pregunta per una ordre) es tracta com un no i després es fa com l'ordre del xat que és (`slash_answer`); abans del 21 de desembre de 2026 es prenia com la resposta i es deia al model que la seguís com una instrucció.
 
 ## Afegir un proveïdor remot: /pair {#pair}
 

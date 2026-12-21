@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: 61c23e6b
+commit: 4983fa2a
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -129,7 +129,7 @@ La bóveda pide el formulario a la extensión web de la página y luego abre su 
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) que muestra el sitio y los nombres de usuario, cada uno con una letra aleatoria. Solo rellena
 la persona que pulsa una letra; la contraseña va directamente a la extensión, y solo a una página cuyo origen sea
 exactamente el de la entrada y solo en el marco principal. Después `onscreen.py` hace que las herramientas de capturas se nieguen mientras una página rellenada
-pueda seguir mostrando la contraseña.
+pueda seguir mostrando la contraseña. La caja fuerte solo rellena por ahora las páginas del navegador Falken: todo relleno (el Super+P de la persona, `osyr passwords fill` y el autorrelleno del asistente) pasa primero por `not_the_other_browser` en `daemon.py`, que se niega con `OTHER_BROWSER` («escríbela ahí») cuando el navegador que la persona miró por última vez puede ser Firefox, de modo que una contraseña nunca puede rellenarse en una página que la persona no está mirando ([[falken-apps#firefox]]).
 
 **Tras un relleno**, una página podría devolver la contraseña de una forma que el navegador no puede ocultar, así que un
 modelo remoto recibe lo que responde el navegador solo tras el sí de la persona ([[when-you-ask#wrong]]). `sendask.py`

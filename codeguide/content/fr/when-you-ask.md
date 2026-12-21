@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Ce qui se passe quand vous demandez à l'assistant de faire quelque chose
 summary: Une demande, du clavier au résultat : osyr-chat, le modèle, un appel d'outil, les garde-fous, la commande osyr et la réponse relue.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 Ce parcours suit une demande : vous tapez **« rends l'écran plus sombre, 30 pour cent »** dans la fenêtre de l'assistant. L'
@@ -54,7 +54,7 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
    - une option qui veut dire « la personne a accepté » (`--confirm`, `--elevated`) écrite par le modèle est refusée
      (`rules.gives_consent`) ; seule la conversation les ajoute, après votre oui ;
    - les commandes qui sont à vous seul (`people`, `sync`, `passwords show`, `backup key`, `clipboard`) répondent
-     `USER_ONLY` et disent au modèle de vous dire quelle commande taper dans un terminal ;
+     `USER_ONLY` et disent au modèle de vous dire quelle commande taper dans un terminal  (`osyr browser engine`, avec n'importe quel mot derrière, en fait partie : vous seul décidez si l'assistant peut utiliser l'autre navigateur, [[falken-apps#firefox]]);
    - une commande que l'analyseur ne connaît pas est renvoyée avec son aide (`osyr_cli.validate`, `osyr_cli.help_for`),
      sans vous déranger. Voir [[osyr-cli]].
 
@@ -67,7 +67,7 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
 10. Votre réponse est l'une de trois. **y** l'exécute une fois. **a** (toujours) enregistre une règle dans le fichier propre à la personne
     (`shell.add`) ; la règle est faite par `always_key`, qui pour `ui` et `audio` omet le niveau, si bien que « toujours » pour
     une luminosité de 30 couvre aussi une luminosité de 60. Tout le reste est **non** ; les mots que vous avez tapés sont remis au modèle comme
-    « quoi faire à la place ». Certaines commandes n'ont jamais droit à un « toujours » (`NO_ALWAYS` : mises à jour, installation de programmes,
+    « quoi faire à la place ». Si vous tapez à la place une commande du chat comme `/talk off`, c'est un non et la commande est faite comme la commande du chat qu'elle est (`slash_answer` dans `osyr-chat`) ; on dit seulement au modèle que vous avez refusé. Certaines commandes n'ont jamais droit à un « toujours » (`NO_ALWAYS` : mises à jour, installation de programmes,
     impression, `screen record`...), et `sys sudo` et désactiver le verrouillage sont demandés à chaque fois. La liste complète de
     ces règles est dans [[guards]].
 11. Si le modèle avait utilisé l'outil `shell` à la place (par exemple `df -h`), `run_shell` appellerait d'abord

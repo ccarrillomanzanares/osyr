@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 61c23e6b
+commit: 4983fa2a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -127,7 +127,7 @@ Buildroot llegeix {{file:external.mk}} després de totes les receptes de paquets
 - **SQLite** amb cerca de text complet (`-DSQLITE_ENABLE_FTS5`), que la cerca de documents necessita i Buildroot no ofereix.
 - **CUPS i SANE** (impressió i escaneig) es redueixen després d'instal·lar-los: s'esborren les pàgines web, els
   backends i el dimoni d'escàner de xarxa, i només queden la impressió i l'escaneig sense controlador.
-- **El navegador Falken:** s'apliquen els pedaços del navegador `cog` (`package/falken-browser-ext/cog/*.patch`, en ordre: la ruta del sandbox, el títol de la finestra, els elements emergents com a vistes pròpies, el certificat de client, el fitxer i les tecles de la barra de pestanyes, Ctrl+T per a una pestanya nova, la marca d'un sí a un certificat guardat, els botons premuts als esdeveniments del punter, el porta-retalls de l'escriptori, el selector de fitxers d'una pàgina) quan `falken-browser-ext` està activat.
+- **El navegador Falken:** s'apliquen els pedaços del navegador `cog` (`package/falken-browser-ext/cog/*.patch`, en ordre: la ruta del sandbox, el títol de la finestra, els elements emergents com a vistes pròpies, el certificat de client, el fitxer i les tecles de la barra de pestanyes, Ctrl+T per a una pestanya nova, la marca d'un sí a un certificat guardat, els botons premuts als esdeveniments del punter, el porta-retalls de l'escriptori, el selector de fitxers d'una pàgina) quan `falken-browser-ext` està activat. El mateix paquet també empaqueta l'extensió de l'altre navegador: `falken-browser-ext.mk` executa `firefox/pack.py` sobre `firefox/src` i `reader.js`, i instal·la l'únic fitxer `falken-browser.xpi` a `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).
 - **Microprogramari** (*firmware*) d'un xip wifi s'afegeix a la llista de Buildroot.
 
 ## La superposició i les dues taules {#overlay}

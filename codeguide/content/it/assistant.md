@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 43b47a45
+commit: 4983fa2a
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -225,7 +225,7 @@ l'immagine solo dopo una domanda, ogni volta. L'assistente guarda al massimo una
 Le righe che iniziano con `/` sono solo per te; il modello non può eseguirle. Comprendono `/clear` (una nuova conversazione),
 `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`,
 `/look` e `/pair`. Quelli rischiosi (`/install` cancella un disco, `/update` applica una versione, vedi [[updates]]) sono comandi
-con barra perché a iniziarli sia una persona e non un modello, e il prompt di sistema dice al modello di dirlo.
+con barra perché a iniziarli sia una persona e non un modello, e il prompt di sistema dice al modello di dirlo. Un comando con barra scritto dove si chiede un sì o un no (la domanda per un comando) è trattato come un no e poi fatto come il comando della chat che è (`slash_answer`); prima del 21 dicembre 2026 era preso come la risposta e al modello si diceva di seguirlo come un'istruzione.
 
 ## Aggiungere un fornitore remoto: /pair {#pair}
 
