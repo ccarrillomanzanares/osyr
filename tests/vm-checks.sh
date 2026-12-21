@@ -4617,7 +4617,23 @@ obb pages 1
 # (which window each tab is in, which is active, which window Firefox counts as focused; and sway's windows)
 obb fxtabs; obb sway after-new-tab; echo "INFO obb-focused-after-new $(obb focused)"
 L2=$(lines $LINKLOG); H2=$(lines $HOSTLOG)
-brwait OBB-TWO-PAGE && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(brshort)"
+# Firefox may keep the new tab behind the one on show (runs 6-8: it did, whatever the extension asked). Either way
+# the truth is checked: in front, the tools go to it; behind, the open read it by its id and says so, a number right
+# after is refused (numbers belong to the document last read), the next read says it is the tab on show, and a
+# switch to the new tab makes the tools work on it
+if echo "$r" | grep -q "stays behind the tab on show"; then
+    echo "INFO obb-fx-new-tab-case behind"
+    echo "$r" | grep -q "OBB-TWO-PAGE" && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(echo "$r" | tail -c 300)"
+    n=$(FALKEN_TYPED=x br fill 1 x); echo "INFO obb-fx-behind-fill $(echo "$n" | tail -c 200)"
+    [ "$(echo "$n" | jcode)" = NO_SUCH_ITEM ] && pass obb-fx-behind-number-refused || fail obb-fx-behind-number-refused "$(echo "$n" | tail -c 300)"
+    n=$(br read); echo "INFO obb-fx-behind-read $(echo "$n" | tail -c 300)"
+    echo "$n" | grep -q "not the new tab the last open made" && pass obb-fx-behind-read-says || fail obb-fx-behind-read-says "$(echo "$n" | tail -c 300)"
+    n=$(br tabs --switch 2); echo "INFO obb-fx-switch-to-new $(echo "$n" | tail -c 200)"
+    brwait OBB-TWO-PAGE && pass obb-fx-switch-to-new || fail obb-fx-switch-to-new "$(brshort)"
+else
+    echo "INFO obb-fx-new-tab-case front"
+    brwait OBB-TWO-PAGE && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(brshort)"
+fi
 [ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 2 ] && pass obb-fx-two-tabs || fail obb-fx-two-tabs "$(br tabs | tail -c 300)"
 r=$(br open http://127.0.0.1:8765/three.html); echo "INFO obb-fx-go $(echo "$r" | tail -c 200)"
 brwait OBB-THREE-PAGE && pass obb-fx-go || fail obb-fx-go "$(brshort)"
