@@ -3,7 +3,7 @@ id: calls
 title: "Llamadas: SIP, llamadas privadas, grupos y vídeo"
 short: Llamadas
 summary: Llamadas SIP con baresip, y llamadas privadas cifradas de extremo a extremo mediante un enlace: las claves en Python, el ayudante de medios en C++, el servidor de llamadas, el repetidor y el reenviador de grupos en Go.
-commit: 9c10e340
+commit: b68ce475
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -43,7 +43,10 @@ El programa {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-calld}} ejecuta `
 
 **A quién se le pregunta.** Marcar nunca es silencioso. Un número de teléfono cuesta dinero, así que es de riesgo `spend`. Una dirección `sip:` es también `spend` cuando puede llegar a la red telefónica (un número como usuario, el propio servidor de la cuenta, una dirección dada por número); solo un usuario que no es un número en otro dominio es `send` (`classify` en `store.py`). Ambos preguntan cada vez. `op_dial` comprueba otra vez que la petición lleve el token que solo produce un sí en el chat o en el terminal (`store.token`); sin él la respuesta es `CALL_NOT_CONFIRMED`. La contraseña de una cuenta se escribe en un prompt del terminal y nunca pasa por un argumento ni por el chat. Mira [[guards]] para la idea general de a quién se le pregunta, y {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/contacts.py}} para saber cómo «Ana» se convierte en un número o una dirección (la aplicación Contactos, o archivos vCard en `~/Contacts`).
 
-Lo que se guarda se describe al principio de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}}: las cuentas y el historial están en la propia carpeta de la persona (`~/.config/osyr`, `~/.local/share/osyr`), que las herramientas del asistente no leen. El registro de herramientas solo tiene códigos y duraciones, nunca un número ni un nombre.
+Lo que se guarda se describe al principio de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}}: las cuentas y el historial están en la propia carpeta de la persona (`~/.config/osyr`, `~/.local/share/osyr`), que las herramientas del asistente no leen. El registro de herramientas solo tiene códigos y duraciones, nunca un número ni un nombre. Añadir una línea al historial (`add_history`) se hace bajo un cerrojo: los dos lados de una
+llamada y el vigilante del correo pueden escribir casi a la vez, en hilos de un mismo proceso o en dos procesos de la
+misma persona, y el archivo se reescribe entero. Por eso la lectura, la línea nueva y la escritura van bajo un cerrojo
+del proceso (`_HISTORY_LOCK`) y un `flock` de la carpeta; donde `flock` no está disponible, el cerrojo del proceso es todo lo que hay.
 
 ## Llamadas privadas: el enlace {#link}
 

@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Cosa succede quando digiti la password nella schermata di accesso
 summary: Passo per passo dall'elenco dei nomi al tuo desktop: osyr-getty, greetd, la schermata disegnata in un terminale, i controlli PAM, la chiave della tua cartella personale che va al kernel, e osyr-session che avvia sway.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 Questo percorso è l'accesso di ogni giorno su un OSYR **installato**: il computer è partito, il volume cifrato `/home`
@@ -95,7 +95,7 @@ greetd passa la password a [[glossary#pam|PAM]], la libreria Linux che esegue i 
     che, su tty1, avvia di nuovo `osyr-session`, questa volta per il desktop. Legge la tua lingua, aggiorna i file della tua shell
     (`osyr-skel-sync`), copia il tuo aspetto nella schermata di accesso in secondo piano (`osyr-login-sync`), aspetta la
     scheda grafica, sceglie un renderer, e avvia **sway** con {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
-16. [[glossary#sway|sway]] avvia la barra, le notifiche, l'osservatore degli appunti e la barra delle schede del browser (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra un avviso se l'altro browser non è stato tenuto aggiornato ([[the-box#other-browser]]), e apre `osyr-console` sul primo spazio di lavoro:
+16. [[glossary#sway|sway]] avvia la barra, le notifiche, l'osservatore degli appunti, il servizio che ricorda la disposizione degli schermi ([[desktop#screens]]) e la barra delle schede del browser (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra un avviso se l'altro browser non è stato tenuto aggiornato ([[the-box#other-browser]]), e apre `osyr-console` sul primo spazio di lavoro:
     le domande del primo avvio se questo è il tuo primo accesso, poi l'assistente ([[desktop]], [[assistant]]).
 
 ## Quando esci {#logout}

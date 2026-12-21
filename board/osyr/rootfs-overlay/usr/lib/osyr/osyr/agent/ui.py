@@ -241,6 +241,10 @@ class UI:
     def notice(self, line, lang=None):
         self.say(f"{getattr(self, 'DIM', '')}[{line}]{getattr(self, 'RESET', '')}")
 
+    def still_waiting(self, line, lang=None):
+        """A remote provider has not answered for a while ("Still waiting for X... 10 s so far."): always shown."""
+        self.notice(line, lang)
+
     def interrupted(self):
         return False
 

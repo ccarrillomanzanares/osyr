@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: e0d5bbb1
+commit: 0089fc0c
 ---
 
 ## Why this piece exists {#why}
@@ -150,7 +150,7 @@ The model can only act through tools. The list is built in `osyr-chat` and offer
 The `osyr` tool's description is a long list of the commands the model may use; it is code, in `TOOLS` in `osyr-chat`.
 Each tool is run by a handler (`tool_osyr`, `tool_shell`, `tool_look`...) registered in `AGENT.handlers`. For `osyr`,
 `run_osyr_args()` checks the command against the parser first and sends a mistyped one back to the model with its help,
-without bothering you.
+without bothering you. `screen layout show` (the screens' arrangement OSYR remembers, [[desktop#screens]]) is in the list of commands that only look, so it runs with no question; `screen layout forget` is asked like any change.
 
 `tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list.
 

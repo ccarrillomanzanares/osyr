@@ -12,6 +12,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/display.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screen.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/a11y.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-a11y-take
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py
@@ -46,7 +47,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: e0d5bbb1
+commit: 0089fc0c
 ---
 
 ## Why this piece exists {#why}
@@ -76,7 +77,7 @@ notifications; **swayidle** runs commands after the computer has been idle. The 
 | the chat's start screen | the terminal | `welcome.py`, `osyr ui welcome` |
 | notifications | mako | `notify.py` |
 | clipboard history | wl-clipboard | `clipboard.py` |
-| screens | sway outputs, wl-mirror | `display.py` |
+| screens | sway outputs, wl-mirror | `display.py`, `screenlayout.py` |
 | idle, lock, sleep | swayidle, swaylock | `idle.py`, `osyr-idle` |
 | screen recording | wf-recorder | `screen.py` |
 | accessibility | sway, foot, mako | `a11y.py` |
@@ -102,7 +103,7 @@ includes the look, binds the keys, and starts the session's helpers:
 - **Rules for windows.** Browser windows go to workspace 2 in tabs; the windows of Falken applications (foot windows
   named `falken-view`) open without taking the keyboard, so the person can go on talking ([[falken-apps]]); the
   password vault's window and the meeting's question window float on top of every workspace.
-- **Start-up** (`exec` lines): `osyr clipboard watch`, `osyr a11y apply` (`exec_always`: at every start and reload),
+- **Start-up** (`exec` lines): `osyr clipboard watch`, `osyr screen layout watch` (below, Screens), `osyr a11y apply` (`exec_always`: at every start and reload),
   `osyr-idle`, `mako`, the restore of reminders and routines, the microphone level, the notice of an unkept update,
   and last the console window, `osyr-console`, in a terminal titled "OSYR".
 - **Extra files.** The config ends by including `/etc/sway/config.d/*` (the system's: only
@@ -255,6 +256,30 @@ display that copies the source. `osyr ui brightness` ({{file:board/osyr/rootfs-o
 5 %: a black screen with no easy way back). `osyr ui keyboard` writes the keyboard file and tells sway at once; the
 text console keeps the layout chosen at first start on purpose, because a passphrase typed with one layout cannot be
 typed with another. `osyr ui clock` chooses a 12- or 24-hour clock for the bar and the lock screen.
+
+**The layout of the screens.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py}} (`osyr screen layout`)
+remembers, for each *set* of connected screens, what the person made: every screen on or off, its mode, scale,
+rotation and position, and which desktops (sway workspaces) are on which screen. A screen is known by its make, model
+and serial number from `swaymsg -t get_outputs` (its connector name, such as `eDP-1`, when those are empty or
+"Unknown"); a set is the sorted list of them, so a laptop alone and the same laptop at a desk with its monitor are two
+layouts. The service is `osyr screen layout watch`, started by the sway configuration. It puts the remembered layout
+back at the start of the desktop and whenever a screen is plugged in or removed, and it follows sway's own `output`
+and `workspace` events (`swaymsg -t subscribe`), so every way of changing a screen is seen: `osyr ui display`, a
+`swaymsg` command, or a desktop moved by hand. A burst of events is one save, taken `DEBOUNCE` (1.5) seconds after the
+last. `osyr ui display` also asks for a save at once (`note_change`), so a change is kept even when the watcher is not
+running. The tick that sees a plug or an unplug applies the remembered layout of the new set and never saves first,
+because sway's own placement of the desktops is not the person's choice; a `swaymsg reload`, which OSYR itself does for
+the theme and the zoom, is taken the same way.
+
+Two rules keep it safe. A remembered layout that would turn every connected screen off is never applied (that part
+is ignored), and after every apply, if no screen is on, the internal one (`eDP`, `LVDS` or `DSI`) or else the first is
+turned on. And the file is untrusted: the state is `~/.config/osyr/screen-layouts.json` (0600, written whole and moved
+into place; at most `MAX_SETS` = 16 sets, the one used longest ago is dropped), every field is checked on reading,
+the sway commands are built as lists of arguments and never through a shell, and a file that is not ours or cannot be
+read is set aside as `screen-layouts.json.bad`. `osyr screen layout [show]` tells what is remembered for the screens
+connected now and `osyr screen layout forget` forgets it; the log line has counts and the screens' make and model, never
+a serial number or a workspace's name. The checks are in `tests/screenlayout_cases.py` (a pretend sway) and the
+`[screen-layout]` section of `tests/vm-checks.sh` (the image's real sway, with its one virtual screen).
 
 ## Idle, lock and sleep {#idle}
 

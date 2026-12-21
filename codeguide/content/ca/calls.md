@@ -3,7 +3,7 @@ id: calls
 title: Trucades: SIP, trucades privades, grups i vídeo
 short: Trucades
 summary: Trucades SIP amb baresip, i trucades privades xifrades d'extrem a extrem mitjançant un enllaç: les claus en Python, l'ajudant de mitjans en C++, el servidor de trucades, el repetidor i el reenviador de grups en Go.
-commit: 9c10e340
+commit: b68ce475
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -76,7 +76,10 @@ a `~/Contacts`).
 
 El que es desa es descriu a dalt de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}}: els comptes i l'historial són a la carpeta pròpia de la persona
 (`~/.config/osyr`, `~/.local/share/osyr`), que les eines de l'assistent no llegeixen. El registre d'eines només té codis i
-durades, mai un número ni un nom.
+durades, mai un número ni un nom. Afegir una línia a l'historial (`add_history`) es fa sota un pany: els dos costats d'una
+trucada i el vigilant del correu poden escriure gairebé al mateix moment, en fils d'un mateix procés o en dos processos
+de la mateixa persona, i el fitxer es reescriu sencer. Per això la lectura, la línia nova i l'escriptura van sota un pany del procés
+(`_HISTORY_LOCK`) i un `flock` de la carpeta; allà on `flock` no hi és, només hi ha el pany del procés.
 
 ## Trucades privades: l'enllaç {#link}
 

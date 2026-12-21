@@ -3,7 +3,7 @@ id: assistant
 title: "El asistente: el bucle del chat, sus herramientas y sus proveedores"
 short: El asistente
 summary: osyr-chat y el núcleo del agente: un turno desde tus palabras hasta el modelo y vuelta, las herramientas fijas, las herramientas de las aplicaciones, la memoria, el modelo local y los proveedores remotos.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -85,7 +85,7 @@ El modelo solo puede actuar mediante herramientas. La lista se construye en `osy
 | `use_<app>`, `app_call`, `<app>_<capability>` | las herramientas de las aplicaciones | mira más abajo |
 | `ask_server` | pasar la tarea al segundo modelo | solo para el modelo local, y solo cuando hay un segundo modelo fijado |
 
-La descripción de la herramienta `osyr` es una lista larga de las órdenes que el modelo puede usar; es código, en `TOOLS` en `osyr-chat`. Cada herramienta la ejecuta un manejador (`tool_osyr`, `tool_shell`, `tool_look`...) registrado en `AGENT.handlers`. Para `osyr`, `run_osyr_args()` comprueba primero la orden con el analizador y devuelve al modelo una mal escrita con su ayuda, sin molestarte a ti.
+La descripción de la herramienta `osyr` es una lista larga de las órdenes que el modelo puede usar; es código, en `TOOLS` en `osyr-chat`. Cada herramienta la ejecuta un manejador (`tool_osyr`, `tool_shell`, `tool_look`...) registrado en `AGENT.handlers`. Para `osyr`, `run_osyr_args()` comprueba primero la orden con el analizador y devuelve al modelo una mal escrita con su ayuda, sin molestarte a ti. `screen layout show` (la disposición de las pantallas que OSYR recuerda, [[desktop#screens]]) está en la lista de órdenes que solo miran, así que se ejecuta sin preguntar; `screen layout forget` se pregunta como cualquier cambio.
 
 `tests/toolcmds_cases.py` mantiene esa lista honesta: todo comando que el analizador registra debe estar en el texto o en una lista oculta con el motivo de dejarlo fuera, y un comando nombrado en el texto que el analizador no conoce también falla. Existe porque `osyr ai temperature` no estaba en ninguna línea del texto y el modelo no podía encontrarlo. Un texto más largo hace que llama.cpp vuelva a leer el prompt una vez, como se dice más abajo para la lista de herramientas.
 

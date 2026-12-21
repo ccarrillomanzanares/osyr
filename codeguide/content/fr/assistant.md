@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -85,7 +85,7 @@ Le modèle ne peut agir que par des outils. La liste est construite dans `osyr-c
 | `use_<app>`, `app_call`, `<app>_<capability>` | les outils des applications | voir ci-dessous |
 | `ask_server` | confier la tâche au second modèle | seulement pour le modèle local, et seulement quand un second modèle est fixé |
 
-La description de l'outil `osyr` est une longue liste des commandes que le modèle peut utiliser ; c'est du code, dans `TOOLS` dans `osyr-chat`. Chaque outil est exécuté par un gestionnaire (`tool_osyr`, `tool_shell`, `tool_look`...) enregistré dans `AGENT.handlers`. Pour `osyr`, `run_osyr_args()` vérifie d'abord la commande auprès de l'analyseur et renvoie une commande mal tapée au modèle avec son aide, sans vous déranger.
+La description de l'outil `osyr` est une longue liste des commandes que le modèle peut utiliser ; c'est du code, dans `TOOLS` dans `osyr-chat`. Chaque outil est exécuté par un gestionnaire (`tool_osyr`, `tool_shell`, `tool_look`...) enregistré dans `AGENT.handlers`. Pour `osyr`, `run_osyr_args()` vérifie d'abord la commande auprès de l'analyseur et renvoie une commande mal tapée au modèle avec son aide, sans vous déranger. `screen layout show` (l'agencement des écrans dont OSYR se souvient, [[desktop#screens]]) est dans la liste des commandes qui ne font que regarder, donc elle s'exécute sans question ; `screen layout forget` est demandée comme n'importe quel changement.
 
 `tests/toolcmds_cases.py` garde cette liste honnête : toute commande que l'analyseur enregistre doit figurer dans le texte ou dans une liste cachée avec la raison de son absence, et une commande citée dans le texte que l'analyseur ne connaît pas échoue aussi. Il existe parce que `osyr ai temperature` n'était dans aucune ligne du texte, si bien que le modèle ne pouvait pas la trouver. Un texte plus long fait relire le prompt une fois par llama.cpp, comme dit plus bas pour la liste des outils.
 

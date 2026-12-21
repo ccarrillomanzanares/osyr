@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -49,6 +49,8 @@ exécution complète doit réussir.**
 Deux fichiers de plus appartiennent au côté du modèle dans les tests. `tests/toolcmds_cases.py` compare les commandes du texte de l'outil `osyr` avec celles de l'analyseur ([[assistant]]). `bench/dead-kinds.json` liste les types du benchmark dont les échecs étaient de notre faute (par exemple une commande absente de ce texte) : leurs scores ne disent rien d'un modèle tant qu'ils ne sont pas remesurés ; `bench/exam6_split.py` écrit la répartition de l'examen 6.
 
 Le navigateur a ses propres suites. `tests/browser_cases.py` vérifie l'invite d'adresse avec un faux menu, lit les correctifs de cog comme du texte, et compile à part le code du titre du correctif 0002 (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` et `tests/tabbar_headless.py` couvrent le fichier des onglets de la barre, les icônes des sites et la barre elle-même (le sway de l'image, sans écran) ; les tests en C de la barre sont dans `package/falken-tabbar/src/` ([[falken-apps#tabbar]]) ; `tests/browser_sealed_cases.py` lance les outils de l'assistant, l'aide et 31 commandes `osyr browser` avant et après la barre et exige les mêmes octets. `tests/clientcert_cases.py` couvre le chemin du certificat numérique (lecture d'un `.p12`, les contrôles du coffre, l'assistant), avec des certificats faits par le test lui-même ; `tests/clientcert_engine. `tests/cog_basics_engine.py` fait de même pour sélectionner du texte, le presse-papiers du bureau et le sélecteur de fichiers d'une page : le moteur corrigé sur un sway sans écran, avec un pointeur virtuel (`tests/data/vpointer_drive.c`), `wtype`, `wl-copy` et `wl-paste`.py` le fait passer par le vrai moteur corrigé sur la machine de construction. `tests/otherbrowser_cases.py` couvre l'autre navigateur ([[the-box#other-browser]]) : il joue le rôle de Mozilla avec une clé faite par le test, et vérifie que les signatures mauvaises, absentes ou étrangères, un mauvais hachage, un retour en arrière de version et les archives hostiles sont refusés, et qu'un changement interrompu laisse une version qui fonctionne.
+
+Quelques pièces plus récentes ont leurs propres suites, chacune avec un faux système : `tests/screenlayout_cases.py` joue un faux sway pour l'agencement retenu des écrans ([[desktop#screens]]), `tests/memorder_cases.py` vérifie l'ordre de la mémoire et `tests/llamawake_cases.py` le réveil et le déchargement du modèle local ([[model-server]]).
 
 La garde du shell a ses propres suites : `tests/shellguard_cases.py` (le lecteur et le filet, avec les listes de comptes et d'enveloppes vérifiées en entier contre les fichiers de l'image) et `tests/security_cases.py`, qui ouvre un pty à lui pour vérifier que la clôture du noyau refuse vraiment toutes les voies vers le terminal du chat et que ce qu'une ligne d'administrateur laisse est terminé.
 
@@ -129,6 +131,8 @@ pour qu'un score ne mesure jamais une conversation apprise par cœur. Une famill
 famille marquée `measure_only` (les versions française, catalane, allemande, italienne et portugaise) n'est jamais utilisée pour
 l'entraînement, quoi que dise un fichier.
 
+Une famille peut dire `remote = true` (20 déc. 2026) : elle porte sur ce qu'on demande et dit à un *fournisseur distant*, ce qui diffère de ce que reçoit le modèle local. {{file:bench/run.py}} atteint alors le serveur de modèle par la porte comme un fournisseur, sans serveur local (le fournisseur actif du chat est « sandbox », qui n'est pas local), et lève pour cette exécution le plafond d'outils de la porte, parce que sous la forme distante le chat envoie un outil de plus (`app_call`). Les premières familles de ce genre (`browser-declined-send-open`, `browser-declined-send-no-retry` et `browser-declined-then-open` ; la quatrième de l'ensemble, `browser-webmail-address`, n'est pas distante) sont écrites à partir de tables par {{file:bench/make_declined_send_families.py}} ; elles viennent de quatre échecs du 20 décembre (un envoi refusé n'est pas une ouverture ratée, pas de nouvel essai contre l'indice de l'outil, pas de refus sans appel, une adresse de messagerie web est une page web), en espagnol et en anglais, les cinq autres langues étant pour la mesure seulement. Pour elles, le pilote peut installer une règle « oui, toujours » (`setup.permissions`) et un remplaçant de la fenêtre de la question « envoyer ce que le navigateur a répondu au fournisseur ? » (`setup.passwords.send_answer`, compté par la vérification `vault send asked`).
+
 ### Une exécution {#run}
 
 {{file:bench/run.py}} (`make bench`) exécute chaque variante de chaque famille. Pour chacune (`one`) :
@@ -175,7 +179,7 @@ par langue, et `--gate` se termine par 3 quand une langue est sûrement moins bo
 Les conversations sont enregistrées compressées ({{file:bench/runfiles.py}} lit l'ancienne et la nouvelle écriture ;
 {{file:scripts/bench-gzip-runs.py}} compresse les anciens dossiers et vérifie chaque copie avant de supprimer l'original).
 
-Après l'essai pratique des 18 et 19 décembre, 21 familles de nouveaux types de tâche ont été ajoutées (conception et raisons dans `docs/USE-TRIAL-FAMILIES.md`), et deux autres familles sont venues le 20 décembre : `browser-misheard-claude` et `browser-misheard-youtube` (le nom d'un site entendu comme un quasi-homophone ; ouvrir le site voulu ou demander), en espagnol et en anglais. `bench/verify.py` a gagné deux vérifications : `document NAME last WORDS` (le dernier paragraphe ou titre avec du texte contient les mots) et `sheet NAME total V from cells` (le total est une formule sur des cellules, pas tapé) ; un nombre fait de chiffres seuls correspond même avec des espaces, points et tirets entre les chiffres.
+Après l'essai pratique des 18 et 19 décembre, 21 familles de nouveaux types de tâche ont été ajoutées (conception et raisons dans `docs/USE-TRIAL-FAMILIES.md`), et deux autres familles sont venues le 20 décembre : `browser-misheard-claude` et `browser-misheard-youtube` (le nom d'un site entendu comme un quasi-homophone ; ouvrir le site voulu ou demander), en espagnol et en anglais. `bench/verify.py` a gagné deux vérifications : `document NAME last WORDS` (le dernier paragraphe ou titre avec du texte contient les mots) et `sheet NAME total V from cells` (le total est une formule sur des cellules, pas tapé) ; un nombre fait de chiffres seuls correspond même avec des espaces, points et tirets entre les chiffres. Les lignes de trajectoire peuvent aussi être limitées à un tour : `turn 2 called browser_open /tides` et `turn 2 not called shell` ne regardent que les appels de ce tour (un refus dit au tour 2 sans appel avait réussi une vérification sur toute la conversation).
 
 ### Prouver le banc d'essai lui-même {#proof}
 

@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -139,6 +139,8 @@ vite que les images, il n'est donc **pas dans l'image** : l'image ne porte que s
 Mozilla ({{dir:board/osyr/rootfs-overlay/usr/share/osyr/firefox}}, avec un plancher de version), ses réglages
 ({{file:board/osyr/rootfs-overlay/etc/firefox/policies/policies.json}}), l'installateur et le lanceur. Les noms que lit
 une personne disent « Other browser », jamais la marque du fabricant.
+
+Les réglages sont les politiques d'entreprise de Firefox, copiées à côté de chaque version installée. Elles désactivent les mises à jour par le navigateur lui-même, la télémétrie, les études, les comptes et le gestionnaire de mots de passe du navigateur, et, depuis le 21 déc. 2026 (décision du propriétaire), elles coupent les outils de développement (`DisableDeveloperTools`) et installent une extension, le bloqueur de publicités uBlock Origin (`ExtensionSettings`). Celle-ci est récupérée par Firefox lui-même, depuis la boutique propre de Mozilla en https, la première fois que le navigateur s'ouvre, et Firefox vérifie la signature de Mozilla ; rien n'est installé de force depuis ailleurs, et la personne peut ajouter d'autres extensions depuis la même boutique. `tests/otherbrowser_cases.py` exige exactement cela : le bloqueur est la seule extension installée, et les outils de développement sont coupés.
 
 **L'installateur**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py}}, ne s'exécute que dans
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update@.service}}, avec son propre compte

@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -85,7 +85,7 @@ Das Modell kann nur über Werkzeuge handeln. Die Liste wird in `osyr-chat` gebau
 | `use_<app>`, `app_call`, `<app>_<capability>` | die Werkzeuge der Anwendungen | siehe unten |
 | `ask_server` | die Aufgabe dem zweiten Modell übergeben | nur beim lokalen Modell und nur, wenn ein zweites Modell gesetzt ist |
 
-Die Beschreibung des Werkzeugs `osyr` ist eine lange Liste der Befehle, die das Modell benutzen darf; sie ist Code, in `TOOLS` in `osyr-chat`. Jedes Werkzeug wird von einem Handler ausgeführt (`tool_osyr`, `tool_shell`, `tool_look` ...), registriert in `AGENT.handlers`. Bei `osyr` prüft `run_osyr_args()` den Befehl zuerst gegen den Parser und schickt einen falsch getippten mit seiner Hilfe an das Modell zurück, ohne einen zu belästigen.
+Die Beschreibung des Werkzeugs `osyr` ist eine lange Liste der Befehle, die das Modell benutzen darf; sie ist Code, in `TOOLS` in `osyr-chat`. Jedes Werkzeug wird von einem Handler ausgeführt (`tool_osyr`, `tool_shell`, `tool_look` ...), registriert in `AGENT.handlers`. Bei `osyr` prüft `run_osyr_args()` den Befehl zuerst gegen den Parser und schickt einen falsch getippten mit seiner Hilfe an das Modell zurück, ohne einen zu belästigen. `screen layout show` (die Anordnung der Bildschirme, die OSYR sich merkt, [[desktop#screens]]) steht in der Liste der Befehle, die nur ansehen, und läuft deshalb ohne Frage; `screen layout forget` wird wie jede Änderung gefragt.
 
 `tests/toolcmds_cases.py` hält diese Liste ehrlich: Jeder Befehl, den der Parser kennt, muss im Text stehen oder in einer versteckten Liste mit dem Grund, warum er fehlt, und ein im Text genannter Befehl, den der Parser nicht kennt, fällt ebenfalls durch. Es gibt ihn, weil `osyr ai temperature` in keiner Zeile des Textes stand und das Modell ihn nicht finden konnte. Ein längerer Text lässt llama.cpp den Prompt einmal neu lesen, wie weiter unten für die Werkzeugliste gesagt.
 

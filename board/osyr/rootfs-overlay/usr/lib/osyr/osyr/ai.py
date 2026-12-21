@@ -438,13 +438,19 @@ def detect_context(p):
 def is_llama_cpp(p):
     """Whether the provider is a llama.cpp server (OSYR's own kind, e.g. the user's 35B):
     it takes the chat's request not to reason, which a strict API would reject."""
+    return llama_cpp_probe(p) is True
+
+
+def llama_cpp_probe(p):
+    """is_llama_cpp, with None when the server could not be asked (offline, a timeout, a broken answer): a caller
+    that keeps the answer for the session asks again later instead of keeping a failure as a "no"."""
     if p.get("local"):
         return True
     try:
         models = get_json(p["url"].rstrip("/") + "/models", p, timeout=5).get("data", [])
         return any(isinstance(m.get("meta"), dict) and "n_ctx_train" in m["meta"] for m in models)
     except (urllib.error.URLError, OSError, ValueError, AttributeError):
-        return False
+        return None
 
 
 def context_of(p):

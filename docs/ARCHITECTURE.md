@@ -34,6 +34,8 @@ Every technical decision is checked against six principles; if a feature breaks 
 
 OSYR has no classic package manager: Buildroot does not produce binary packages by design. Software is organised in two layers, and the agent manages both through the `osyr` CLI: the base, which is the image, and the box, a container where everything else is installed.
 
+Names: `osyr box install NAME` uses Debian's package name. When NAME is not a package but is in the reviewed table `osyr/box_names.json` (data, 25 well-known names such as `firefox` for `firefox-esr`; every target checked against the archive's package list of the box's Debian), the table's package is installed and the answer says so; when the target is not in this Debian release the answer says that (`telegram` is called `telegram-desktop`, which Debian 13 does not carry). When nothing matches, the refusal lists close names from `apt-cache search --names-only` (at most 5). Only Debian's own signed archive is used; every name is validated as a package name and reaches apt as one argument, never through a shell.
+
 ```mermaid
 flowchart TB
     agent["<b>OSYR agent</b><br/>Tool loop over llama-server<br/>Small model locally · a second model on a provider"]

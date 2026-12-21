@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -33,7 +33,7 @@ les notificacions; **swayidle** executa ordres quan l'ordinador ha estat inactiu
 | la pantalla d'inici del xat | el terminal | `welcome.py`, `osyr ui welcome` |
 | notificacions | mako | `notify.py` |
 | historial del porta-retalls | wl-clipboard | `clipboard.py` |
-| pantalles | sortides de sway, wl-mirror | `display.py` |
+| pantalles | sortides de sway, wl-mirror | `display.py`, `screenlayout.py` |
 | inactivitat, bloqueig, son | swayidle, swaylock | `idle.py`, `osyr-idle` |
 | gravació de pantalla | wf-recorder | `screen.py` |
 | accessibilitat | sway, foot, mako | `a11y.py` |
@@ -59,7 +59,7 @@ inclou l'aspecte, enllaça les tecles i arrenca els ajudants de la sessió:
 - **Regles per a les finestres.** Les finestres del navegador van a l'àrea de treball 2 en pestanyes; les finestres de les aplicacions Falken (finestres foot
   anomenades `falken-view`) s'obren sense agafar el teclat, de manera que la persona pugui continuar parlant ([[falken-apps]]); la
   finestra de la caixa de contrasenyes i la finestra de preguntes de la reunió suren damunt de totes les àrees de treball.
-- **Arrencada** (línies `exec`): `osyr clipboard watch`, `osyr a11y apply` (`exec_always`: a cada arrencada i recàrrega),
+- **Arrencada** (línies `exec`): `osyr clipboard watch`, `osyr screen layout watch` (més avall, Pantalles), `osyr a11y apply` (`exec_always`: a cada arrencada i recàrrega),
   `osyr-idle`, `mako`, la restauració de recordatoris i rutines, el nivell del micròfon, l'avís d'una actualització no conservada,
   i per últim la finestra de la consola, `osyr-console`, en un terminal titulat «OSYR».
 - **Fitxers addicionals.** La configuració acaba incloent `/etc/sway/config.d/*` (els del sistema: només
@@ -192,6 +192,30 @@ que copia l'origen. `osyr ui brightness` ({{file:board/osyr/rootfs-overlay/usr/l
 5 %: una pantalla negra sense una manera fàcil de tornar). `osyr ui keyboard` escriu el fitxer del teclat i ho diu a sway a l'instant; la
 consola de text conserva a propòsit la disposició triada a la primera arrencada, perquè una contrasenya escrita amb una disposició no es pot
 escriure amb una altra. `osyr ui clock` tria un rellotge de 12 o 24 hores per a la barra i la pantalla de bloqueig.
+
+**La disposició de les pantalles.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py}} (`osyr screen layout`)
+recorda, per a cada *conjunt* de pantalles connectades, el que la persona ha fet: cada pantalla encesa o apagada, el mode, l'escala,
+la rotació i la posició, i quins escriptoris (àrees de treball de sway) són a quina pantalla. Una pantalla es coneix per la marca, el model
+i el número de sèrie de `swaymsg -t get_outputs` (pel nom del connector, com `eDP-1`, quan són buits o
+«Unknown»); un conjunt és la llista ordenada d'aquestes, de manera que un portàtil sol i el mateix portàtil en una taula amb el seu monitor són dues
+disposicions. El servei és `osyr screen layout watch`, arrencat per la configuració de sway. Torna a posar la disposició recordada
+a l'inici de l'escriptori i cada cop que s'endolla o es treu una pantalla, i segueix els esdeveniments `output`
+i `workspace` del mateix sway (`swaymsg -t subscribe`), de manera que es veu qualsevol manera de canviar una pantalla: `osyr ui display`, una
+ordre `swaymsg`, o un escriptori mogut a mà. Una ràfega d'esdeveniments és un sol desat, fet `DEBOUNCE` (1,5) segons després de
+l'últim. `osyr ui display` també demana un desat a l'instant (`note_change`), de manera que un canvi es conserva fins i tot quan el vigilant no
+està en marxa. El pas que veu un endoll o un desendoll aplica la disposició recordada del conjunt nou i mai no desa abans,
+perquè la col·locació dels escriptoris que fa sway no és una elecció de la persona; un `swaymsg reload`, que OSYR mateix fa per
+al tema i el zoom, es tracta de la mateixa manera.
+
+Dues regles ho mantenen segur. Una disposició recordada que apagaria totes les pantalles connectades no s'aplica mai (aquesta part
+s'ignora), i després de cada aplicació, si no hi ha cap pantalla encesa, s'encén la interna (`eDP`, `LVDS` o `DSI`) o, si no, la primera.
+I el fitxer no és de fiar: l'estat és `~/.config/osyr/screen-layouts.json` (0600, escrit sencer i mogut
+al seu lloc; com a màxim `MAX_SETS` = 16 conjunts, i es descarta el que fa més temps que es va fer servir), cada camp es comprova en llegir,
+les ordres de sway es construeixen com a llistes d'arguments i mai per una shell, i un fitxer que no és nostre o que no es pot
+llegir es posa a part com a `screen-layouts.json.bad`. `osyr screen layout [show]` diu què es recorda per a les pantalles
+connectades ara i `osyr screen layout forget` ho oblida; la línia del registre té recomptes i la marca i el model de les pantalles, mai
+un número de sèrie ni el nom d'un escriptori. Les comprovacions són a `tests/screenlayout_cases.py` (un sway de mentida) i a la
+secció `[screen-layout]` de `tests/vm-checks.sh` (el sway real de la imatge, amb la seva única pantalla virtual).
 
 ## Inactivitat, bloqueig i son {#idle}
 

@@ -3,7 +3,7 @@ id: calls
 title: "Anrufe: SIP, private Anrufe, Gruppen und Video"
 short: Anrufe
 summary: SIP-Anrufe mit baresip und private, Ende-zu-Ende-verschlüsselte Anrufe per Link: die Schlüssel in Python, der Medienhelfer in C++, der Anrufserver, das Relay und der Gruppen-Weiterleiter in Go.
-commit: 9c10e340
+commit: b68ce475
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -43,7 +43,7 @@ Das Programm {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-calld}} führt `
 
 **Wer gefragt wird.** Das Wählen ist nie still. Eine Telefonnummer kostet Geld, also hat sie das Risiko `spend`. Eine `sip:`-Adresse ist ebenfalls `spend`, wenn sie das Telefonnetz erreichen kann (eine Nummer als Benutzer, der eigene Server des Kontos, eine Adresse, die nach Nummer gegeben wird); nur ein Nicht-Nummern-Benutzer bei einer anderen Domain ist `send` (`classify` in `store.py`). Beide fragen jedes Mal. `op_dial` prüft erneut, dass die Anfrage das Token trägt, das nur ein Ja im Chat oder am Terminal erzeugt (`store.token`); ohne es ist die Antwort `CALL_NOT_CONFIRMED`. Das Passwort eines Kontos wird an einer Terminal-Eingabe getippt und geht nie durch ein Argument oder den Chat. Die allgemeine Idee, wer gefragt wird, steht in [[guards]], und wie aus „Ana“ eine Nummer oder Adresse wird, in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/contacts.py}} (die Anwendung Kontakte oder vCard-Dateien in `~/Contacts`).
 
-Was aufbewahrt wird, beschreibt der Anfang von {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}}: Konten und der Verlauf liegen im eigenen Ordner der Person (`~/.config/osyr`, `~/.local/share/osyr`), den die Werkzeuge des Assistenten nicht lesen. Das Werkzeugprotokoll enthält nur Codes und Dauern, nie eine Nummer oder einen Namen.
+Was aufbewahrt wird, beschreibt der Anfang von {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}}: Konten und der Verlauf liegen im eigenen Ordner der Person (`~/.config/osyr`, `~/.local/share/osyr`), den die Werkzeuge des Assistenten nicht lesen. Das Werkzeugprotokoll enthält nur Codes und Dauern, nie eine Nummer oder einen Namen. Eine Zeile zum Verlauf hinzuzufügen (`add_history`) geschieht unter einer Sperre: Die beiden Seiten eines Anrufs und der Postfach-Beobachter können fast gleichzeitig schreiben, in Threads eines Prozesses oder in zwei Prozessen derselben Person, und die Datei wird ganz neu geschrieben. Deshalb laufen Lesen, neue Zeile und Schreiben unter einer Sperre des Prozesses (`_HISTORY_LOCK`) und einem `flock` des Ordners; wo `flock` nicht verfügbar ist, gibt es nur die Sperre des Prozesses.
 
 ## Private Anrufe: der Link {#link}
 

@@ -2,7 +2,7 @@
 id: glossary
 title: Glosario
 summary: Las palabras que usa esta guía, cada una explicada en una o dos frases, con el capítulo donde más importa.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 Cada término tiene su propia ancla, así que un capítulo puede enlazarlo como `[[glossary#term]]`. Los términos están en el orden alfabético del inglés original. Unas pocas palabras significan dos cosas en OSYR (ranura, espacio, manifiesto, token, guardia); sus entradas dicen ambas.
@@ -322,6 +322,11 @@ Volver al sistema de la otra ranura después de una actualización de imagen (`o
 ### Sin root (rootless) {#rootless}
 
 Se dice de los contenedores que se ejecutan como una persona normal, no como root. Necesitan rangos de ids de usuario libres, guardados en `/etc/subuid` y `/etc/subgid`. Mira [[the-box]].
+
+### Disposición de pantallas {#screen-layout}
+
+Lo que OSYR recuerda de un conjunto de pantallas conectadas: cuáles están encendidas, su modo, escala, rotación y posición, y qué
+escritorios están en cuál. Se vuelve a poner al iniciar sesión y cuando se conecta o se quita una pantalla. Mira [[desktop#screens]].
 
 ### Sellado {#sealed}
 

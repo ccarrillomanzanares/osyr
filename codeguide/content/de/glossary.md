@@ -2,7 +2,7 @@
 id: glossary
 title: Glossar
 summary: Die Wörter, die dieser Leitfaden benutzt, jedes in ein oder zwei Sätzen erklärt, mit dem Kapitel, in dem es am meisten zählt.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 Jeder Begriff hat seinen eigenen Anker, sodass ein Kapitel ihn als `[[glossary#term]]` verlinken kann. Die Begriffe stehen in der alphabetischen Reihenfolge der englischen Fassung. Einige Wörter bedeuten bei OSYR zweierlei (Slot, Bereich, Manifest, Token, Wächter); ihre Einträge nennen beides.
@@ -322,6 +322,11 @@ Nach einem Image-Update zum System im anderen Slot zurückgehen (`osyr update im
 ### Rootless {#rootless}
 
 Von Containern gesagt, die als gewöhnliche Person laufen, nicht als root. Sie brauchen Bereiche freier Benutzerkennungen, in `/etc/subuid` und `/etc/subgid` geführt. Siehe [[the-box]].
+
+### Bildschirmanordnung {#screen-layout}
+
+Was OSYR sich zu einer Gruppe angeschlossener Bildschirme merkt: welche an sind, ihr Modus, Maßstab, Drehung und Position, und welche
+Desktops auf welchem sind. Sie wird bei der Anmeldung und beim Anstecken oder Entfernen eines Bildschirms wiederhergestellt. Siehe [[desktop#screens]].
 
 ### Versiegelt {#sealed}
 

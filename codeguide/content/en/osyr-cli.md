@@ -20,7 +20,7 @@ files:
   - scripts/changes-md.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py
 commands: [version, doc]
-commit: e0d5bbb1
+commit: 0089fc0c
 ---
 
 ## Why this piece exists {#why}
@@ -152,7 +152,7 @@ One file holds the user documentation, {{file:board/osyr/rootfs-overlay/usr/shar
 
 `osyr doc` with no words lists the topics. With words, `doc` scores each section (`score`): words that are in the
 title count three times, words in the body once, and a hidden line `<!-- search: ... -->` at the end of a section
-adds more words (other ways to say it, and Spanish ones) that are never shown; the whole question found as a phrase in
+adds more words (other ways to say it, in Spanish and other languages) that are never shown; the whole question found as a phrase in
 those words adds two more. It returns the best two sections,
 cut to `MAX_CHARS` = 3000 characters in all. When nothing matches, the code is `DOC_NOT_FOUND` and the hint says to
 say so and not to invent steps.

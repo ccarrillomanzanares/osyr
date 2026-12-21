@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -25,7 +25,7 @@ Hier benutzte Wörter: **Wayland** ist das Protokoll zwischen Programmen und Bil
 | der Startbildschirm des Chats | das Terminal | `welcome.py`, `osyr ui welcome` |
 | Benachrichtigungen | mako | `notify.py` |
 | Verlauf der Zwischenablage | wl-clipboard | `clipboard.py` |
-| Bildschirme | Ausgaben von sway, wl-mirror | `display.py` |
+| Bildschirme | Ausgaben von sway, wl-mirror | `display.py`, `screenlayout.py` |
 | Leerlauf, Sperre, Schlaf | swayidle, swaylock | `idle.py`, `osyr-idle` |
 | Bildschirmaufnahme | wf-recorder | `screen.py` |
 | Barrierefreiheit | sway, foot, mako | `a11y.py` |
@@ -39,7 +39,7 @@ Hier benutzte Wörter: **Wayland** ist das Protokoll zwischen Programmen und Bil
 
 - **Tasten.** Super+Enter öffnet ein Terminal; Super+C den Assistenten; Super+D einen Launcher (`osyr-menu`); Super+O den Browser (Super+T einen neuen Tab); Super+Umschalt+B den anderen Browser ([[the-box#other-browser]]); Super+V den Verlauf der Zwischenablage; Super+F1 die Hilfe; Druck einen Screenshot; Super+Leertaste (gehalten) spricht mit dem Assistenten; Super+Links und Super+Rechts wechseln den Tab des Browsers (und bewegen den Fokus bei jedem anderen Fenster), Super+Umschalt+O zeigt oder verbirgt die Adresszeile der Tab-Leiste und Super+Umschalt+P heftet den Tab an, der gerade zu sehen ist ([[falken-apps#tabbar]]); Super+Strg+L sperrt den Bildschirm; Super+Umschalt+E meldet ab (`osyr-logout`, das zuerst fragt und die offenen Fenster auflistet, [[login-and-session#logout]]); die Lautstärke- und Helligkeitstasten rufen `osyr audio` und `osyr ui` auf. Mit `--locked` markierte Tasten funktionieren auch auf dem gesperrten Bildschirm: Helligkeit, Lautstärke und Stummschaltung, einen Anruf annehmen oder auflegen, eine Bildschirm- oder Meeting-Aufnahme anhalten und den Bildschirm vorlesen (was dort nur sagt, dass der Bildschirm gesperrt ist).
 - **Regeln für Fenster.** Browserfenster gehen in Tabs auf Arbeitsbereich 2; die Fenster von Falken-Anwendungen (foot-Fenster mit dem Namen `falken-view`) öffnen sich, ohne die Tastatur zu nehmen, sodass die Person weitersprechen kann ([[falken-apps]]); das Fenster des Passwort-Tresors und das Fragefenster des Meetings schweben über jedem Arbeitsbereich.
-- **Start** (`exec`-Zeilen): `osyr clipboard watch`, `osyr a11y apply` (`exec_always`: bei jedem Start und Neuladen), `osyr-idle`, `mako`, die Wiederherstellung von Erinnerungen und Routinen, der Mikrofonpegel, der Hinweis auf ein nicht behaltenes Update und zuletzt das Konsolenfenster, `osyr-console`, in einem Terminal mit dem Titel „OSYR“.
+- **Start** (`exec`-Zeilen): `osyr clipboard watch`, `osyr screen layout watch` (unten, Bildschirme), `osyr a11y apply` (`exec_always`: bei jedem Start und Neuladen), `osyr-idle`, `mako`, die Wiederherstellung von Erinnerungen und Routinen, der Mikrofonpegel, der Hinweis auf ein nicht behaltenes Update und zuletzt das Konsolenfenster, `osyr-console`, in einem Terminal mit dem Titel „OSYR“.
 - **Zusätzliche Dateien.** Die Konfiguration endet damit, `/etc/sway/config.d/*` einzubinden (die des Systems: nur {{file:board/osyr/rootfs-overlay/etc/sway/config.d/60-osyr-screenrec.conf}}) und `~/.config/sway/config.d/*` (die der Person und die Dateien, die OSYRs Befehle dorthin schreiben: `10-osyr-keyboard.conf`, `30-osyr-theme.conf`, `40-osyr-a11y.conf`, `50-osyr-displays.conf`). Die Dateien werden in dieser Reihenfolge gelesen, sodass eine spätere eine frühere überschreibt: Hoher Kontrast (40) gewinnt immer gegen das Aussehen (30).
 
 `osyr-session` startet sway ([[login-and-session]]). Die Pakete stammen aus dem eigenen sway, [[glossary#cage|cage]], foot und wlroots von [[glossary#buildroot|Buildroot]] (siehe `configs/osyr_x86_64_defconfig`) und OSYRs kleinen in `package/` (unten).
@@ -116,6 +116,30 @@ nur die Aussagen, die auf diesem Computer stimmen (ein verschlüsselter persönl
 ## Bildschirme {#screens}
 
 `osyr ui display` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/display.py}}) listet Anzeigen auf, schaltet sie ein und aus, setzt die Auflösung oder Skalierung, erweitert oder spiegelt sie. Es liest die Ausgaben von sway (`swaymsg -t get_outputs`) und wendet jede Änderung sofort an; es merkt sie sich auch pro Monitormodell (Hersteller, Modell und Seriennummer) in `~/.config/sway/config.d/50-osyr-displays.conf`, sodass ein erneut eingesteckter Monitor so zurückkommt, wie er war. sway kann nicht spiegeln, also führt `mirror` **wl-mirror** aus, ein Vollbildfenster auf der Zielanzeige, das die Quelle kopiert. `osyr ui brightness` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py}}) bittet [[glossary#logind|logind]], die Hintergrundbeleuchtung zu setzen (nie unter 5 %: ein schwarzer Bildschirm ohne einfachen Weg zurück). `osyr ui keyboard` schreibt die Tastaturdatei und teilt es sway sofort mit; die Textkonsole behält absichtlich das beim ersten Start gewählte Layout, weil eine mit einem Layout getippte Passphrase mit einem anderen nicht getippt werden kann. `osyr ui clock` wählt eine 12- oder 24-Stunden-Uhr für die Leiste und den Sperrbildschirm.
+
+**Die Anordnung der Bildschirme.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py}} (`osyr screen layout`)
+merkt sich für jede *Gruppe* angeschlossener Bildschirme, was die Person eingestellt hat: jeden Bildschirm an oder aus, seinen Modus, Maßstab,
+Drehung und Position, und welche Desktops (sway-Arbeitsbereiche) auf welchem Bildschirm sind. Ein Bildschirm wird an Hersteller, Modell
+und Seriennummer aus `swaymsg -t get_outputs` erkannt (an seinem Anschlussnamen, etwa `eDP-1`, wenn diese leer oder
+„Unknown“ sind); eine Gruppe ist die sortierte Liste davon, ein Laptop allein und derselbe Laptop am Schreibtisch mit seinem Monitor
+sind also zwei Anordnungen. Der Dienst ist `osyr screen layout watch`, von der sway-Konfiguration gestartet. Er stellt die gemerkte
+Anordnung zu Beginn des Desktops und immer wieder her, wenn ein Bildschirm angesteckt oder entfernt wird, und folgt den eigenen
+`output`- und `workspace`-Ereignissen von sway (`swaymsg -t subscribe`), sodass jede Art, einen Bildschirm zu ändern, bemerkt wird: `osyr ui display`, ein
+`swaymsg`-Befehl oder ein von Hand verschobener Desktop. Eine Folge von Ereignissen ist ein Speichern, `DEBOUNCE` (1,5) Sekunden nach dem
+letzten. `osyr ui display` bittet außerdem sofort um ein Speichern (`note_change`), sodass eine Änderung auch gemerkt wird, wenn der Beobachter nicht
+läuft. Der Durchlauf, der ein Anstecken oder Abziehen sieht, wendet die gemerkte Anordnung der neuen Gruppe an und speichert nie zuerst,
+denn die eigene Platzierung der Desktops durch sway ist nicht die Wahl der Person; ein `swaymsg reload`, das OSYR selbst für
+das Thema und den Zoom ausführt, wird ebenso behandelt.
+
+Zwei Regeln halten es sicher. Eine gemerkte Anordnung, die jeden angeschlossenen Bildschirm ausschalten würde, wird nie angewendet (dieser Teil
+wird ignoriert), und nach jedem Anwenden wird, falls kein Bildschirm an ist, der interne (`eDP`, `LVDS` oder `DSI`) oder sonst der erste
+eingeschaltet. Und die Datei ist nicht vertrauenswürdig: Der Zustand liegt in `~/.config/osyr/screen-layouts.json` (0600, ganz geschrieben und an ihren Platz verschoben;
+höchstens `MAX_SETS` = 16 Gruppen, die am längsten nicht benutzte wird verworfen), jedes Feld wird beim Lesen geprüft,
+die sway-Befehle werden als Argumentlisten gebaut und nie über eine Shell, und eine Datei, die nicht uns gehört oder sich nicht
+lesen lässt, wird als `screen-layouts.json.bad` beiseitegelegt. `osyr screen layout [show]` sagt, was für die jetzt
+angeschlossenen Bildschirme gemerkt ist, und `osyr screen layout forget` vergisst es; die Protokollzeile hat Zahlen und Hersteller und Modell der Bildschirme, nie
+eine Seriennummer oder den Namen eines Arbeitsbereichs. Die Prüfungen stehen in `tests/screenlayout_cases.py` (ein vorgetäuschtes sway) und im
+Abschnitt `[screen-layout]` von `tests/vm-checks.sh` (das echte sway des Images mit seinem einen virtuellen Bildschirm).
 
 ## Leerlauf, Sperre und Schlaf {#idle}
 

@@ -300,16 +300,16 @@ def tools():
           and "About mail:" not in out, out[-300:])
     # 6. whether the provider is llama.cpp is known before outgoing() (all_tools decides which notes go)
     seen = []
-    real_outgoing, real_is = chat.AGENT.outgoing, chat.aiconf.is_llama_cpp
+    real_outgoing, real_is = chat.AGENT.outgoing, chat.aiconf.llama_cpp_probe
     chat.AGENT.outgoing = lambda m, s: (seen.append("llama_cpp" in s.provider), m)[1]
-    chat.aiconf.is_llama_cpp = lambda p: False
+    chat.aiconf.llama_cpp_probe = lambda p: False
     remote = types.SimpleNamespace(open_apps=set(), tools=True, provider={"local": False, "name": "r",
                                    "url": "http://127.0.0.1:1/v1"}, ctx=types.SimpleNamespace(reply_tokens=lambda: 10))
     try:
         chat.AGENT.request(talk[:2], remote, stream=False)
     except Exception:
         pass
-    chat.AGENT.outgoing, chat.aiconf.is_llama_cpp = real_outgoing, real_is
+    chat.AGENT.outgoing, chat.aiconf.llama_cpp_probe = real_outgoing, real_is
     check("llama_cpp known before outgoing", seen == [True], seen)
     # 7. the estimate counts the notes of the request being made, not the last one's
     ctx = chat.agent.core.Context({"local": True, "name": "local", "context": 8192}, chat.AGENT)

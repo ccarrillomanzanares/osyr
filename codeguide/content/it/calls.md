@@ -3,7 +3,7 @@ id: calls
 title: Chiamate: SIP, chiamate private, gruppi e video
 short: Chiamate
 summary: Chiamate SIP con baresip, e chiamate private cifrate end-to-end tramite link: le chiavi in Python, l'aiuto multimediale in C++, il server delle chiamate, il relay e l'inoltratore di gruppo in Go.
-commit: 9c10e340
+commit: b68ce475
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -77,7 +77,10 @@ in `~/Contacts`).
 
 Ciò che si conserva è descritto in cima a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}}: gli account e la cronologia stanno nella cartella della persona
 (`~/.config/osyr`, `~/.local/share/osyr`), che gli strumenti dell'assistente non leggono. Il registro degli strumenti ha solo codici e
-durate, mai un numero o un nome.
+durate, mai un numero o un nome. Aggiungere una riga alla cronologia (`add_history`) avviene sotto un blocco: i due lati di una
+chiamata e l'osservatore della posta possono scrivere quasi nello stesso momento, in thread di un solo processo o in due processi
+della stessa persona, e il file viene riscritto intero. Perciò la lettura, la riga nuova e la scrittura stanno sotto un blocco del processo
+(`_HISTORY_LOCK`) e un `flock` della cartella; dove `flock` non è disponibile c'è solo il blocco del processo.
 
 ## Chiamate private: il link {#link}
 
