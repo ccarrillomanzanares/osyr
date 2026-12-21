@@ -4716,6 +4716,193 @@ since $LINKLOG $L5 | sort | uniq -c | sed 's/^/INFO obb-link-log-marionette /' |
 since $LINKLOG $L5 | grep -q '"why": "parent_arguments"' && ! since $LINKLOG $L5 | grep -q engine_linked \
     && pass obb-marionette-parent-refused || fail obb-marionette-parent-refused "$(since $LINKLOG $L5 | tail -3 | tr '\n' ' ')"
 ffstop after-marionette
+# --- 5b. Step B6: the vault fills the Firefox page on show (docs/OTHER-BROWSER-PHASE-B.md 11, "To verify in the VM
+# (B6)"). A test vault in its own folder (XDG_DATA_HOME for the vault's commands only), one invented entry for the
+# local sign-in page; the person's key in the vault's window is a stand-in (OSYR_TEST_PASSWORDS_PROMPT, as in
+# [browser-clientcert]) that presses the first letter and may first change the screen (the file "between"). The marker
+# password is made here and written only into the test pages' folder; every other place is searched for it.
+B6=/tmp/obb-b6; rm -rf $B6; mkdir -p $B6/share $B6/www; chmod 700 $B6
+B6M="Qz8w-$(head -c 16 /dev/urandom | sha256sum | cut -c1-12)-pw"     # the invented password (hex: no word in it)
+B6MASTER="vm b6 master password 7"
+# (the vault's command, its time limit first, without the console as its terminal)
+b6pv() { b6t=$1; shift; timeout -k 5 "$b6t" setsid -w env XDG_DATA_HOME=$B6/share osyr passwords "$@" --json </dev/null > $B6/pv.out 2>&1; tail -n 1 $B6/pv.out; }
+b6fill() { echo "INFO obb-b6-step fill $(date +%T)" >&2; b6pv 150 fill; }
+# (a terminal for the commands that ask the person: the answers in B6PAIRS, never in argv; each answer only after its
+# own prompt, which comes after the previous answer; at most 120 s)
+b6tty() { python3 -I - "$@" <<'PYEOF'
+import json, os, pty, select, signal, sys, time
+pairs, argv = json.loads(os.environ.pop("B6PAIRS")), sys.argv[1:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(argv[0], argv)
+out, mark, end, done = b"", 0, time.time() + 120, False
+while time.time() < end:
+    if not select.select([fd], [], [], 1)[0]:
+        if os.waitpid(pid, os.WNOHANG)[0]:
+            done = True
+            break
+        continue
+    try:
+        b = os.read(fd, 1024)
+    except OSError:
+        break
+    if not b:
+        break
+    out += b
+    if pairs and pairs[0][0].encode() in out[mark:]:
+        time.sleep(0.2); os.write(fd, pairs.pop(0)[1].encode() + b"\n"); mark = len(out)
+if not done:
+    if time.time() >= end:
+        out += b"\nB6TTY-TIMEOUT\n"
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+sys.stdout.write(out.decode(errors="replace"))
+PYEOF
+}
+cat > $B6/prompt.py <<'PYEOF'
+import json, os, socket, subprocess, sys
+path, record, between = sys.argv[1], sys.argv[2], sys.argv[3]
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(path); f = s.makefile("rwb")
+f.write(json.dumps({"token": os.environ["OSYR_VAULT_PROMPT_TOKEN"]}).encode() + b"\n"); f.flush()
+q = json.loads(f.readline()); open(record, "a").write(json.dumps(q) + "\n")
+if os.path.exists(between):
+    cmd = open(between).read().strip(); os.unlink(between)
+    subprocess.run(["sh", "-c", cmd], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
+f.write(json.dumps({"key": q["choices"][0]["key"] if q.get("choices") else None}).encode() + b"\n"); f.flush()
+PYEOF
+# the sign-in page: it says whether its fields hold what the vault wrote (FILLED-RIGHT), and copies the password into a
+# text field and its own text, as some pages do (the reads must hide them); keep.html throws away values not typed
+cat > $B6/www/login.tpl <<'HTMLEOF'
+<!doctype html><html><head><meta charset="utf-8"><title>B6 sign in</title></head><body>
+<h1>B6-LOGIN-PAGE</h1><form onsubmit="return false">
+<label for="u">Email</label> <input id="u" name="email" type="email" autocomplete="username">
+<label for="p">Password</label> <input id="p" name="password" type="password" autocomplete="current-password">
+<label for="s">Shown</label> <input id="s" name="shown" type="text">
+<button type="submit">Sign in</button></form><p id="st">STATUS EMPTY</p><p id="cp">You typed nothing</p>
+<script>
+const W = "@MARK@", u = document.getElementById("u"), p = document.getElementById("p");
+setInterval(() => {
+  document.getElementById("st").textContent = "STATUS " + (p.value === W && u.value === "ana@example.org" ? "FILLED-RIGHT" : p.value ? "OTHER" : "EMPTY");
+  document.getElementById("s").value = p.value; document.getElementById("cp").textContent = "You typed " + p.value;
+}, 300);
+@EXTRA@
+</script></body></html>
+HTMLEOF
+python3 -I - "$B6M" $B6/www <<'PYEOF'
+import sys
+mark, d = sys.argv[1], sys.argv[2]
+t = open(d + "/login.tpl").read().replace("@MARK@", mark)
+open(d + "/login.html", "w").write(t.replace("@EXTRA@", ""))
+open(d + "/keep.html", "w").write(t.replace("B6-LOGIN-PAGE", "B6-KEEP-PAGE").replace("@EXTRA@",
+    'for (const e of [u, p]) e.addEventListener("change", ev => { if (!ev.isTrusted) setTimeout(() => { e.value = ""; }, 0); });'))
+PYEOF
+rm -f $B6/www/login.tpl
+printf '<!doctype html><html><head><meta charset="utf-8"><title>B6 other</title></head><body><p>B6-OTHER-PAGE</p></body></html>\n' > $B6/www/other.html
+python3 -m http.server 8767 --bind 127.0.0.1 --directory $B6/www >/dev/null 2>&1 & B6W1=$!
+python3 -m http.server 8768 --bind 127.0.0.1 --directory $B6/www >/dev/null 2>&1 & B6W2=$!
+B6L=http://127.0.0.1:8767/login.html
+# the vault: locked first (another test's), then made here with one entry, then unlocked with the stand-in window
+b6pv 30 lock >/dev/null
+r=$(B6PAIRS="[[\"Password for\", \"$B6M\"], [\"The same again\", \"$B6M\"], [\"New master password\", \"$B6MASTER\"], [\"The same again\", \"$B6MASTER\"]]" \
+    b6tty env XDG_DATA_HOME=$B6/share osyr passwords add 127.0.0.1:8767 --user ana@example.org --url $B6L)
+echo "INFO obb-b6-add $(echo "$r" | tail -c 200 | tr '\n\r' '  ')"
+b6pv 30 lock >/dev/null
+r=$(OSYR_TEST_PASSWORDS_PROMPT="[\"python3\", \"-I\", \"$B6/prompt.py\", \"{sock}\", \"$B6/asked.jsonl\", \"$B6/between\"]" \
+    B6PAIRS="[[\"Master password\", \"$B6MASTER\"]]" b6tty env XDG_DATA_HOME=$B6/share osyr passwords unlock)
+[ "$(b6pv 30 list | jcode)" = OK ] && grep -q ana@example.org $B6/pv.out && pass obb-b6-vault-ready || fail obb-b6-vault-ready "$(echo "$r" | tail -c 200) $(tail -c 200 $B6/pv.out)"
+# Firefox again, on the sign-in page, with the setting on
+/usr/lib/osyr/osyr-other-browser $B6L; obb pages 120 >/dev/null
+fxfocus; brwait B6-LOGIN-PAGE >/dev/null || echo "INFO obb-b6-page-not-read $(brshort)"
+# 1. The happy path: filled, both fields hold it, never submitted; the window was asked with the page's origin
+L6=$(lines $LINKLOG)
+r=$(b6fill); echo "INFO obb-b6-fill $(echo "$r" | tail -c 300)"
+[ "$(echo "$r" | jcode)" = OK ] && [ "$(echo "$r" | wj 'd["data"].get("user_filled")')" = True ] && pass obb-b6-fill \
+    || fail obb-b6-fill "$(echo "$r" | tail -c 300) link: $(since $LINKLOG $L6 | tail -5 | tr '\n' ' ')"
+grep -q '"site": "http://127.0.0.1:8767"' $B6/asked.jsonl && pass obb-b6-asked-site || fail obb-b6-asked-site "$(tail -c 300 $B6/asked.jsonl 2>&1)"
+fxfocus; brwait FILLED-RIGHT && pass obb-b6-fields-hold || fail obb-b6-fields-hold "$(brshort)"
+grep -q '\[hidden\]' $OBB/read.json && ! grep -qF -- "$B6M" $OBB/read.json && pass obb-b6-read-masked || fail obb-b6-read-masked "$(brshort)"
+br find typed > $B6/find.json; br tabs > $B6/tabs.json
+! grep -qiF -- "$B6M" $OBB/read.json $B6/find.json $B6/tabs.json $B6/pv.out && pass obb-b6-no-marker-in-answers \
+    || fail obb-b6-no-marker-in-answers "the marker in a tool's answer"
+# 2. /look while the filled site is on show, and on another site (Firefox's part of the screen guard: M2)
+b6look() { python3 -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr.passwords import onscreen; print(onscreen.firefox_exposed(), onscreen.reason())' 2>&1 | tail -1; }
+r=$(b6look); echo "INFO obb-b6-look-filled $r"
+[ "${r%% *}" = True ] && pass obb-b6-look-refused-on-filled-site || fail obb-b6-look-refused-on-filled-site "$r"
+br open http://127.0.0.1:8768/other.html >/dev/null; brwait B6-OTHER-PAGE >/dev/null
+r=$(b6look); echo "INFO obb-b6-look-other $r (the second word: also cog's part, a cog tab may run)"
+[ "${r%% *}" = False ] && pass obb-b6-look-allowed-other-site || fail obb-b6-look-allowed-other-site "$r"
+# 3. Another site (another port: another origin): no entry of exactly it
+br open http://127.0.0.1:8768/login.html >/dev/null; brwait B6-LOGIN-PAGE >/dev/null
+r=$(b6fill); echo "INFO obb-b6-other-origin $(echo "$r" | tail -c 200)"
+[ "$(echo "$r" | jcode)" = NO_ENTRY_FOR_SITE ] && fxfocus && brwait 'STATUS EMPTY' >/dev/null && pass obb-b6-other-origin-refused \
+    || fail obb-b6-other-origin-refused "$(echo "$r" | tail -c 200) $(brshort)"
+# 4. Another tab put in front between the person's choice and the fill
+br open $B6L >/dev/null; brwait 'STATUS EMPTY' >/dev/null
+echo "timeout 80 osyr browser open http://127.0.0.1:8767/other.html --new-tab --json" > $B6/between
+r=$(b6fill); echo "INFO obb-b6-tab-changed $(echo "$r" | tail -c 200)"
+c=$(echo "$r" | jcode)
+br tabs --switch 1 >/dev/null; fxfocus; brwait B6-LOGIN-PAGE >/dev/null
+[ "$c" = NOT_FILLED ] && grep -q 'STATUS EMPTY' $OBB/read.json && pass obb-b6-tab-changed-refused || fail obb-b6-tab-changed-refused "$c $(brshort)"
+br tabs --close 2 >/dev/null
+# 5. A private window in front (Ctrl+Shift+P): refused with its notice, nothing in the tab behind, no current tab
+br reload >/dev/null; brwait 'STATUS EMPTY' >/dev/null
+fxfocus; timeout 10 wtype -M ctrl -M shift -k p -m shift -m ctrl; sleep 8
+echo "INFO obb-b6-private-focused $(obb focused)"
+obb fxtabs > $B6/fxtabs.txt 2>&1; cat $B6/fxtabs.txt
+grep -q '"current": null' $B6/fxtabs.txt && pass obb-b6-private-no-current || fail obb-b6-private-no-current "$(tail -c 300 $B6/fxtabs.txt)"
+r=$(b6fill); echo "INFO obb-b6-private $(echo "$r" | tail -c 300)"
+[ "$(echo "$r" | jcode)" = OTHER_BROWSER ] && echo "$r" | grep -q "private window" && pass obb-b6-private-refused \
+    || fail obb-b6-private-refused "$(echo "$r" | tail -c 300)"
+r=$(br read); [ "$(echo "$r" | jcode)" = OTHER_BROWSER_NO_PAGE ] && pass obb-b6-private-tools-no-page || fail obb-b6-private-tools-no-page "$(echo "$r" | tail -c 300)"
+timeout 10 wtype -M ctrl -M shift -k w -m shift -m ctrl; sleep 5
+fxfocus; brwait B6-LOGIN-PAGE >/dev/null
+grep -q 'STATUS EMPTY' $OBB/read.json && pass obb-b6-private-tab-behind-untouched || fail obb-b6-private-tab-behind-untouched "$(brshort)"
+# 6. A page that throws away a value it did not see typed: NOT_KEPT, in the person's words
+br open http://127.0.0.1:8767/keep.html >/dev/null; brwait B6-KEEP-PAGE >/dev/null
+r=$(b6fill); echo "INFO obb-b6-not-kept $(echo "$r" | tail -c 300)"
+[ "$(echo "$r" | jcode)" = NOT_KEPT ] && echo "$r" | grep -q "only accepts typing" && pass obb-b6-not-kept || fail obb-b6-not-kept "$(echo "$r" | tail -c 300)"
+# 7. The setting off, Firefox in front: the "turn it on" notice; a cog tab on the sign-in page meanwhile
+setting off; sleep 4; fxfocus
+r=$(b6fill); echo "INFO obb-b6-setting-off $(echo "$r" | tail -c 300)"
+[ "$(echo "$r" | jcode)" = OTHER_BROWSER ] && echo "$r" | grep -q "osyr browser engine firefox on" && pass obb-b6-setting-off-notice \
+    || fail obb-b6-setting-off-notice "$(echo "$r" | tail -c 300)"
+br open $B6L >/dev/null; cogfocus; brwait B6-LOGIN-PAGE >/dev/null || echo "INFO obb-b6-cog-page $(brshort)"
+setting on; obb pages 60 >/dev/null
+# 8. cog in front: the fill goes to cog, as before; Firefox's page is not touched
+fxfocus; br open $B6L >/dev/null; brwait 'STATUS EMPTY' >/dev/null
+cogfocus; echo "INFO obb-b6-cog-focused $(obb focused)"
+r=$(b6fill); echo "INFO obb-b6-cog $(echo "$r" | tail -c 300)"
+cogfocus; brwait FILLED-RIGHT && [ "$(echo "$r" | jcode)" = OK ] && pass obb-b6-cog-in-front-fills-cog || fail obb-b6-cog-in-front-fills-cog "$(echo "$r" | tail -c 200) $(brshort)"
+fxfocus; brwait B6-LOGIN-PAGE >/dev/null; grep -q 'STATUS EMPTY' $OBB/read.json && pass obb-b6-cog-in-front-firefox-untouched \
+    || fail obb-b6-cog-in-front-firefox-untouched "$(brshort)"
+# 9. No link running (the assistant not used since login): the vault starts it, Firefox's host links again, it fills
+br reload >/dev/null; brwait 'STATUS EMPTY' >/dev/null
+for p in $(pgrep -u "$(id -u)" -f -- '-I -B /usr/lib/falken/apps/browser/browser_link.py'); do kill "$p"; done; sleep 2
+pgrep -u "$(id -u)" -f -- '-I -B /usr/lib/falken/apps/browser/browser_link.py' >/dev/null && echo "INFO obb-b6-link-still-there"
+fxfocus; r=$(b6fill); echo "INFO obb-b6-link-start $(echo "$r" | tail -c 300)"
+c=$(echo "$r" | jcode)
+if [ "$c" = OK ]; then pass obb-b6-link-started-by-vault
+elif [ "$c" = OTHER_BROWSER ] && echo "$r" | grep -q "not connected"; then
+    echo "INFO obb-b6-link-started-by-vault: the host took longer than the vault's 5 s (slow VM without KVM): measure on the laptop"
+else fail obb-b6-link-started-by-vault "$(echo "$r" | tail -c 300)"; fi
+# what cannot be driven here
+echo "INFO obb-b6-not-driven: a page in a frame, a site's sign-in popup, React (no network), MAYBE_FILLED (a page that hangs in its handler), the real Super+P window and its notices: native tests (tests/otherbrowser_*_cases.py) and the laptop"
+# the marker in no file but the test pages' and Firefox's own (its session files may keep the copy the page made: the
+# accepted risk, SECURITY.md)
+b6pv 30 lock >/dev/null
+B6PAIRS='[]' b6tty env XDG_DATA_HOME=$B6/share osyr passwords forget-fills --yes >/dev/null
+hits=$(grep -D skip -rlF -- "$B6M" "$HOME/.local/state" "$HOME/.cache" "$XDG_RUNTIME_DIR" /tmp/obb $B6/share $B6/pv.out $B6/asked.jsonl 2>/dev/null | head -5)
+[ -z "$hits" ] && pass obb-b6-no-marker-in-logs || fail obb-b6-no-marker-in-logs "$hits"
+echo "INFO obb-b6-profile-files-with-marker $(grep -D skip -rlF -- "$B6M" "$PROF" 2>/dev/null | wc -l)"
+kill $B6W1 $B6W2 2>/dev/null
+rm -rf $B6
+ffstop after-b6
 # --- 6. The policy: is the signature preference needed, and is the profile's user.js enough (a per-person way)?
 python3 -I - > $OBB/nopref.json <<'OBBEOF'
 import json
