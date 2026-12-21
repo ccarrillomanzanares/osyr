@@ -923,13 +923,11 @@ class Vault:
                 items = req.get("entries")
                 if not isinstance(items, list):
                     raise vault.VaultError("BAD_ENTRY", "Nothing to import.")
-                made = [vault.new_entry(i.get("site") or i.get("url") or i.get("title"), i.get("user"),
-                                        i.get("password"), i.get("notes") or "", i.get("otp") or "",
-                                        i.get("group") or "", i.get("url"), origin_from_site=False)
-                        for i in items if isinstance(i, dict)]
+                made, named, unread, nopass = import_entries(items)
                 with self.lock:
-                    added = self.session.change(lambda c: merge(c, made))
-                return {"ok": True, "added": added, "skipped": len(made) - added}
+                    added, full = self.session.change(lambda c: merge(c, made))
+                return {"ok": True, "added": added, "skipped": len(made) - added - full, "named": named,
+                        "unread": unread + full, "nopassword": nopass}
             if op == "fill":
                 return self.fill(req)
             if op == "certificate-add":
@@ -1195,18 +1193,55 @@ def filled_origins():
         return []
 
 
+def import_entries(items):
+    """(entries, how many were given a name, how many could not be read, how many had no password) from what an
+    import brings. One bad entry never stops the import: an entry that has a password but no title and no address
+    is named "no name N" (N counts within the import; with a user name: "no name N (USER)"), and an entry with a
+    value that is too long is left out and counted. Nothing of an entry's contents goes into a message."""
+    made, named, unread, nopass = [], 0, 0, 0
+    for i in items:
+        if not isinstance(i, dict):
+            unread += 1
+            continue
+        try:
+            if not i.get("password"):
+                nopass += 1
+                continue
+            site = str(i.get("site") or i.get("url") or i.get("title") or "").strip()
+            gave = False
+            if not site:
+                user = " ".join(str(i.get("user") or "").split())[:NO_NAME_USER]
+                site = f"no name {named + 1} ({user})" if user else f"no name {named + 1}"
+                gave = True
+            made.append(vault.new_entry(site, i.get("user"), i.get("password"), i.get("notes") or "",
+                                        i.get("otp") or "", i.get("group") or "", i.get("url"),
+                                        origin_from_site=False))
+            named += gave
+        except (vault.VaultError, TypeError, ValueError, AttributeError):
+            unread += 1
+    return made, named, unread, nopass
+
+
+NO_NAME_USER = 40
+
+
 def merge(content, made):
-    """Adds the entries that are not there yet (same origin or site, user and password); how many were added."""
+    """Adds the entries that are not there yet (same origin or site, user and password): (how many were added, how
+    many were left out because the vault is full)."""
     have = {(e.get("origin") or e.get("site"), e.get("user"), e.get("password")) for e in content["entries"]}
     added = 0
-    for e in made:
+    for n, e in enumerate(made):
         k = (e.get("origin") or e.get("site"), e.get("user"), e.get("password"))
         if k in have or not e.get("password"):
             continue
-        vault.add(content, e)
+        try:
+            vault.add(content, e)
+        except vault.VaultError:
+            return added, sum(1 for x in made[n:] if (x.get("origin") or x.get("site"), x.get("user"),
+                                                      x.get("password")) not in have)
         have.add(k)
         added += 1
-    return added
+    return added, 0
 
 
 def serve(v, srv):

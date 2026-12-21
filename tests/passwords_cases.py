@@ -602,6 +602,46 @@ def command_cases():
         check("the KeePass export holds no password in clear", SECRETS[0].encode() not in open(kx, "rb").read())
     except ImportError:
         check("kdbx module", False)
+    # an import never stops for one bad entry (invented data)
+    try:
+        from osyr.passwords import kdbx as kx_mod
+        nn = os.path.join(TMP, "noname.kdbx")
+        big = "z" * 70000
+        rows = [{"title": "", "url": "", "username": "", "password": "Imp-Pw-One-1", "notes": "", "group": ""},
+                {"title": "", "url": "", "username": "dana", "password": "Imp-Pw-Two-2", "notes": "", "group": ""},
+                {"title": "", "url": "", "username": "e" * 300, "password": "Imp-Pw-Three-3"},
+                {"title": "Ok title", "url": "", "username": "fay", "password": "Imp-Pw-Four-4", "notes": ""},
+                {"title": "Long", "url": "", "username": "gus", "password": big, "notes": ""},
+                {"title": "Empty", "url": "", "username": "hal", "password": ""}]
+        with open(nn, "wb") as fh:
+            fh.write(kx_mod._write(rows, bytearray(b"nn pass 1"), memory_kib=256, passes=2, lanes=2))
+        code, out = on_terminal(["passwords", "import", nn], [("KeePass file's password", "nn pass 1")], timeout=120)
+        flat = " ".join(out.split())
+        check("import KeePass: an entry with no title or address is named, nothing aborts",
+              code == 0 and "4 passwords imported from the KeePass file" in flat and "0 were already there" in flat
+              and "3 had no title or address" in flat and "1 could not be read" in flat
+              and "1 had no password" in flat, (code, out[-700:]))
+        check("import KeePass: no entry contents in the message", not any(
+            x in out for x in ("Imp-Pw", "dana", "fay", "Ok title", "zzzz")), out)
+        s2 = vault.open_with(pw())
+        names = sorted(e["site"] for e in s2.load()["entries"] if e["site"].startswith("no name"))
+        s2.close()
+        check("import KeePass: the names are 'no name N' and 'no name N (USER)'",
+              names[:3] == ["no name 1", "no name 2 (dana)", "no name 3 (" + "e" * 40 + ")"], names)
+        code, out = on_terminal(["passwords", "import", nn], [("KeePass file's password", "nn pass 1")], timeout=120)
+        check("import KeePass again: all skipped as already there",
+              code == 0 and "0 passwords imported" in out and "4 were already there" in " ".join(out.split()), out[-500:])
+    except ImportError:
+        check("kdbx module for the import cases", False)
+    nc = os.path.join(TMP, "noname.csv")
+    with open(nc, "w") as fh:
+        fh.write("name,url,username,password\n,,,Csv-Pw-One-1\n,,iris,Csv-Pw-Two-2\nCsv ok,,jon,Csv-Pw-Three-3\n"
+                 "Long,,kim," + "y" * 70000 + "\n")
+    code, out = on_terminal(["passwords", "import", nc], [])
+    flat = " ".join(out.split())
+    check("import CSV: nameless entries are named and one too long is counted, the import goes on",
+          code == 0 and "3 passwords imported from the CSV file" in flat and "2 had no title or address" in flat
+          and "1 could not be read" in flat and "Csv-Pw" not in out and "iris" not in out, out)
     ag = os.path.join(TMP, "x.age")
     code, out = on_terminal(["passwords", "export", ag], [("Master password:", MASTER)])
     check("export as age: a copy that opens with the master password",

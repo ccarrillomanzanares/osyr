@@ -1011,6 +1011,12 @@ class Context:
 
 # --- A conversation ---------------------------------------------------------------
 
+# The first words of the shell guard's Firefox hint (shellguard.FIREFOX_HINT), as they are in a tool result
+SHELL_FIREFOX_MARK = shellguard.FIREFOX_HINT[:60]
+OPENED_NOT_FIREFOX = ("This opened in OSYR's own browser, not in Firefox. Say so. Firefox opens with the osyr tool: "
+                      "app run Firefox.")
+
+
 class Session:
     def __init__(self, provider, agent):
         self.agent = agent
@@ -2482,7 +2488,32 @@ class Agent:
                                    "hint": self.repeated_hint(getattr(sess, "result", None),
                                                               stub, self.apps.form)})
             seen[key] = same
-        return self.hop_notice(call["name"], args, self.give_up_after(call["name"], args, out, sess), sess)
+        out = self.hop_notice(call["name"], args, self.give_up_after(call["name"], args, out, sess), sess)
+        return self.firefox_notice(call["name"], args, out, sess)
+
+    def firefox_notice(self, name, args, out, sess):
+        """A page opened in OSYR's own browser after the person (or the shell guard, or the browser tool) said Firefox:
+        the result of browser_open then carries one more sentence, so that the answer says it was not Firefox
+        (owner's first day on v0.70.0: the model was refused `firefox ...`, called browser_open three times and said
+        nothing of it). Only while the setting browser.engine.firefox is off; one flag per turn, no other change."""
+        if getattr(sess, "fx_redirected", None) is None:
+            return out
+        res = getattr(sess, "result", None)
+        if '"code": "OTHER_BROWSER"' in out[:120]:
+            sess.fx_redirected = True
+            if isinstance(res, dict) and not falkencli.engine_firefox_on() and not getattr(sess, "engine_declined", False):
+                # (how the person lets the assistant work in Firefox: OSYR's own question, then it can)
+                return self.to_model(dict(res, hint=(str(res.get("hint") or "") + " " + falkencli.ENGINE_ASK_HINT).strip()),
+                                     sess)
+            return out
+        if SHELL_FIREFOX_MARK in out:
+            sess.fx_redirected = True
+            return out
+        if (self.call_kind(name, args) != ("browser", "open") or not isinstance(res, dict) or res.get("ok") is not True
+                or not (sess.fx_redirected or sess.fx_named) or falkencli.engine_firefox_on()):
+            return out
+        self.trace("firefox_notice", redirected=bool(sess.fx_redirected))
+        return self.to_model(dict(res, hint=(str(res.get("hint") or "") + " " + OPENED_NOT_FIREFOX).strip()), sess)
 
     def hop_notice(self, name, args, out, sess):
         """A search with nothing in it, the second from a different application in this turn: the result says
@@ -2948,6 +2979,8 @@ class Agent:
         sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
         sess.opened_unused, sess.used_apps = set(), set()  # (hop_guard: opened with use_ / their tools called, this turn)
         sess.hop_guarded = False  # (hop_guard: its note, once a turn)
+        # (firefox_notice: a result of this turn sent the model to the Other browser; the person's own words name Firefox)
+        sess.fx_redirected, sess.fx_named = False, bool(re.search(r"firefox|mozilla", str(text), re.I))
         sess.opened_now = set()  # applications opened in this turn (a use_ tool, a hint, choose): fit() keeps them
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
         # starts tainted, as if it had read outside content: what would then ask asks)

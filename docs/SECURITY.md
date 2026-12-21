@@ -2487,11 +2487,16 @@ the extension's name, now that OSYR's extension is force-installed, is still ope
 **Phase B: the assistant uses it (v0.70.0; design and decisions in [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md)).**
 Everything above holds when the person never turns the setting on: with it off (the default) the assistant's browser
 tools answer as they did before and nothing connects. What protects what when it is on:
-- **The setting is the person's alone.** `browser.engine.firefox` is one line in `~/.local/share/falken/browser/engine.conf`,
-  in the browser's data folder that `osyr/zones.py` hides from the assistant's tools, shell and box. The command
-  `osyr browser engine firefox on|off` is refused for a program (`--json`, no terminal; also in the chat's own `osyr` tool,
-  where any word after `engine` is `USER_ONLY` with the command to type), so a page or a message cannot widen the
-  assistant's reach. The file's path comes from the account database, never from `HOME` or `XDG_DATA_HOME`; it is read
+- **The setting is the person's alone: their yes in OSYR's own question, or their terminal command.** `browser.engine.firefox`
+  is one line in `~/.local/share/falken/browser/engine.conf`, in the browser's data folder that `osyr/zones.py` hides from
+  the assistant's tools, shell and box. The command `osyr browser engine firefox on|off` is refused for a program (`--json`,
+  no terminal), so a page or a message cannot widen the assistant's reach. In the chat, the assistant may ask for it with the
+  osyr tool (`browser engine firefox on`): osyr-chat then shows the person a question whose text is fixed in OSYR
+  (`falkencli.ENGINE_QUESTION`: what it allows, and that it stays on until `osyr browser engine firefox off`), answered only
+  with the keyboard (a `/command` typed at it is a no, as for every question); only the person's yes writes the setting. A no
+  is kept for the conversation and the model is told not to ask again; in a turn that read outside content the question is
+  not even shown; with no terminal it stays refused. `firefox off` asks nothing. Any other word or option after `engine` is
+  refused (`USER_ONLY`). The file's path comes from the account database, never from `HOME` or `XDG_DATA_HOME`; it is read
   only if it is the person's own regular file, not a link, not writable by others, at most 4096 bytes: anything else is
   off. It is read by one reader (the link's `firefox_on`), at every use, so turning it off takes effect at once.
 - **Who may connect to the link.** The link opens a second socket, `engine.sock`, in the private runtime folder (0700,

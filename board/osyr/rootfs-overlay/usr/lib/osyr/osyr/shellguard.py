@@ -481,11 +481,37 @@ FIREFOX_HINT = ("Not run, and nothing is missing. In OSYR, Firefox is the Other 
                 "tool with the command: app run \"Other browser\" (app list shows it). Do not install Firefox, "
                 "do not offer to, and do not say it is not installed without looking: osyr app list shows the Other "
                 "browser's line, with whether it is installed or not downloaded yet (it is downloaded the first time "
-                "it is opened) and whether it is running.")
+                "it is opened) and whether it is running. If the user wants the assistant itself to work in Firefox (open a page "
+                "there and read it), call the osyr tool with: browser engine firefox on. OSYR asks the user a yes or no "
+                "question that only they answer; after a no, do not ask again.")
 
 
 def firefox_words(words):
     return any(FIREFOX_NAME.fullmatch(os.path.basename(w)) for w in words)
+
+
+# Words that lead a command without being the program: bash's own, and the wrappers whose options the guard does not
+# follow to the end (exec, env -u NAME ...). 21 Dec 2026, the owner's first day: a command that began with VAR=value
+# and then firefox was not given the hint when its redirection wrote to a file.
+FIREFOX_LEADERS = {"exec", "!", "{", "(", "if", "then", "do", "else", "elif", "while", "until", "sudo", "timeout"}
+
+
+def firefox_led(words):
+    """Is the program, after the assignments, wrappers and their options, a Firefox? Looks only at the front of the
+    command, so that a word 'firefox' further on (grep firefox log) does not count."""
+    prev = ""
+    for w in words[:16]:
+        base = os.path.basename(w)
+        if FIREFOX_NAME.fullmatch(base):
+            return True
+        if ASSIGNMENT.match(w) or w.startswith("-") or base in WRAPPERS or base in FIREFOX_LEADERS:
+            prev = w
+            continue
+        if prev.startswith("-") and not prev.startswith("--") and len(prev) == 2 and not ASSIGNMENT.match(w):
+            prev = ""   # (the value of an option such as env -u NAME or exec -a NAME)
+            continue
+        return False
+    return False
 
 
 def is_update_command(command):
@@ -5141,6 +5167,7 @@ def trash_redirect(prog, c, targets, cwd, home):
 
 def classify_simple(c, cwd, home):
     """One simple command, wrappers included."""
+    led_by_firefox = firefox_led(c.words)
     r = strip_wrappers(c, cwd, home)
     if r:
         return r
@@ -5196,8 +5223,8 @@ def classify_simple(c, cwd, home):
         # Who is in the person's sync, its keys and its timer are theirs alone (osyr sync, in a terminal)
         return block("syncing devices is the user's own and the chat refuses it on purpose: tell the user to open a "
                      "terminal with Super+Return and run the osyr sync command there", "USER_ONLY")
-    if (FIREFOX_NAME.fullmatch(prog) or (prog in FIREFOX_LOOKERS and firefox_words(ops)
-                                         and not package_change(c, prog, opts, ops))) and not c.writes:
+    if (FIREFOX_NAME.fullmatch(prog) or led_by_firefox or (prog in FIREFOX_LOOKERS and firefox_words(ops)
+                                                          and not package_change(c, prog, opts, ops))):
         return block("Firefox is OSYR's Other browser: it is opened with the osyr tool, not with a shell command",
                      "USE_OSYR_TOOL", hint=FIREFOX_HINT)
     if prog == "osyr":

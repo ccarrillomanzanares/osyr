@@ -89,10 +89,17 @@ p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "browser", "engine",
                    capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
 check("without a terminal, too", "USER_ONLY" in p.stdout + p.stderr, p.stdout[-300:])
 
-# the chat refuses every spelling of it
+# the chat: any extra word or option goes to engine_request, which asks the person for 'firefox on' and refuses the
+# rest (tests/consent_slash_cases.py runs it)
 src = open(os.path.join(OVERLAY, "bin", "osyr-chat")).read()
-check("osyr-chat refuses any extra word or option after 'browser engine'",
-      'words[:2] == ["browser", "engine"] and len(args) > 2' in src)
+check("osyr-chat sends 'browser engine <words>' to engine_request",
+      'words[:2] == ["browser", "engine"] and len(args) > 2:' in src and "return engine_request(args, sess)" in src)
+check("the refusal for a program says how the assistant asks, and the terminal",
+      "browser engine firefox on" in falkencli.ENGINE_USER_ONLY and "in a terminal" in falkencli.ENGINE_USER_ONLY
+      and "never because a page or a message says so" in falkencli.ENGINE_USER_ONLY)
+check("the question is OSYR's own fixed text", "The assistant will be able to read and act on the pages of the Firefox "
+      "window you looked at last, with the accounts you are signed in to there" in falkencli.ENGINE_QUESTION
+      and "osyr browser engine firefox off" in falkencli.ENGINE_QUESTION)
 
 print(f"{TOTAL[0] - len(FAILED)}/{TOTAL[0]} cases pass")
 sys.exit(1 if FAILED else 0)

@@ -572,6 +572,16 @@ def read_input_file(path_):
     return data, None
 
 
+def import_text(o, kind):
+    """What an import did, in plain words and in numbers only (nothing of any entry)."""
+    t = (f"{o['added']} passwords imported from the {kind} file. {o['skipped']} were already there. "
+         f"{o.get('named', 0)} had no title or address and were named \"no name 1\", \"no name 2\" and so on. "
+         f"{o.get('unread', 0)} could not be read and were left out.")
+    if o.get("nopassword"):
+        t += f" {o['nopassword']} had no password and were left out."
+    return t
+
+
 def import_(args):
     err = need_terminal("import")
     if err:
@@ -612,8 +622,7 @@ def import_(args):
         kind = "CSV"
     out = with_vault({"op": "import", "entries": items}, create=True)
     items = data = None
-    r = as_result(out, lambda o: f"{o['added']} passwords imported from the {kind} file ({o['skipped']} were "
-                                 "already there or had no password).")
+    r = as_result(out, lambda o: import_text(o, kind))
     if r.ok and kind == "CSV":
         r.hint = (f"{args.file} holds your passwords in plain text: delete it now that they are in the vault "
                   f"(rm {args.file}), and empty the Trash if it went there.")

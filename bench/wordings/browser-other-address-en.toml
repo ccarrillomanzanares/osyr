@@ -37,6 +37,7 @@ en = [
   "open {u} in {name} please",
   "Show me {u} in {name}.",
 ]
+confirm = "no"
 
 [expect]
 state = [

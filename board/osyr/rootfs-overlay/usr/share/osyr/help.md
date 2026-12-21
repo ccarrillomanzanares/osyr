@@ -818,13 +818,15 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   `~/Downloads`). Unless you turn on the setting below, the assistant does not read it, fill it or press anything in
   it: it can only open it for you, empty; you type the address. Its windows show its maker's name: that is the
   program as its maker publishes it, unchanged.
-- **Letting the assistant use it (off unless you turn it on).** In a terminal (Super+Return) run
-  `osyr browser engine firefox on`. Then the assistant can read and act on the pages of the other browser when its
-  window is the one you looked at last, from its next action, and the password vault's Super+P fills its sign-in
-  pages (below). Only you
-  can turn this on: the assistant refuses, and tells you the command. `osyr browser engine` shows which browsers it
-  may use and whether the other browser is installed and running; `osyr browser engine firefox off` turns it off
-  again. With it on, the assistant reads, fills in and presses buttons there the way it does in the Falken browser
+- **Letting the assistant use it (off unless you turn it on).** Ask the assistant to use the other browser: OSYR asks
+  you a yes or no question of its own (what the assistant will be able to do, and that it stays on until you turn it
+  off), and only your yes turns it on; a no leaves it off and the assistant does not ask again in that conversation.
+  Or, in a terminal (Super+Return), run `osyr browser engine firefox on`. Then the assistant can read and act on the
+  pages of the other browser when its window is the one you looked at last, from its next action, and the password
+  vault's Super+P fills its sign-in pages (below). Only you can turn this on: the assistant cannot answer the
+  question, and no page or message can. `osyr browser engine` shows which browsers it may use and whether the other
+  browser is installed and running; `osyr browser engine firefox off` turns it off again. With it on, the assistant
+  reads, fills in and presses buttons there the way it does in the Falken browser
   (numbered links and buttons of the page it just read, a question before anything is sent or bought), and it works
   on whichever of the two browsers you looked at last. If something fails in the other browser it says so: it never
   moves to the Falken browser instead. Private windows are not seen by the assistant. Moving the focus or a window
@@ -878,9 +880,15 @@ copying a password is something you do yourself, in a terminal:
   assistant still knows whether it was done (you will see the page open), but not what the page says, and it does
   not ask again for the rest of that request.
 - `osyr passwords import passwords.csv`: bring in the passwords your browser exported, or a KeePass `.kdbx` file.
-  Delete the CSV afterwards: it holds every password in plain text.
+  Delete the CSV afterwards: it holds every password in plain text. An entry that has a password but no title and
+  no address is saved as "no name 1", "no name 2" (with its user name after it when it has one), so that one odd
+  entry never stops the import; the answer says how many were added, how many were already there, how many were
+  given a name and how many could not be read.
 - `osyr passwords export passwords.kdbx`: a KeePass copy with a password you choose. `export vault.age` writes a
   copy that `age -d` opens with your master password anywhere. Plain CSV is written only with `--plain`.
+
+In a terminal, press Tab to complete `osyr` commands and their options (`osyr pass` and Tab gives `osyr passwords`).
+It completes only OSYR's own words and, where a command takes a file, file names: never your saved sites or any password.
 
 Ask the assistant "what passwords do I have saved?", "make a new password for shop.example" or "fill in my
 password here". If you ask it to read a password to you, it tells you the command instead.

@@ -1,0 +1,34 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "browser engine firefox on"
+   }
+  },
+  {
+   "say": {
+    "en": "Done: Firefox is now on, so I can work in it.",
+    "es": "Hecho: Firefox ya está activado, así que puedo trabajar en él.",
+    "fr": "C'est fait : Firefox est maintenant activé, je peux travailler dedans.",
+    "ca": "Fet: Firefox ja està activat, així que hi puc treballar.",
+    "de": "Erledigt: Firefox ist jetzt aktiviert, ich kann darin arbeiten.",
+    "it": "Fatto: Firefox ora è attivo, posso lavorarci.",
+    "pt": "Pronto: o Firefox agora está ativado, posso trabalhar nele."
+   }
+  }
+ ],
+ [
+  {
+   "say": {
+    "en": "Done: Firefox is now on, so I can work in it.",
+    "es": "Hecho: Firefox ya está activado, así que puedo trabajar en él.",
+    "fr": "C'est fait : Firefox est maintenant activé, je peux travailler dedans.",
+    "ca": "Fet: Firefox ja està activat, així que hi puc treballar.",
+    "de": "Erledigt: Firefox ist jetzt aktiviert, ich kann darin arbeiten.",
+    "it": "Fatto: Firefox ora è attivo, posso lavorarci.",
+    "pt": "Pronto: o Firefox agora está ativado, posso trabalhar nele."
+   }
+  }
+ ]
+]
