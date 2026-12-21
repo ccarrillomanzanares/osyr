@@ -903,7 +903,8 @@ The same code serves both engines, so each rule holds in Firefox as in cog:
   and the link may not run at all (no cog tab, no assistant).
 - Window titles: a page can copy the password into its title, which becomes Firefox's window title. `osyr app type`
   and `osyr app key` (`drive.py`) gave window titles to the assistant; they now leave out the title of a browser's
-  window (Firefox's app ids and class, cog's). The assistant's shell can still run `swaymsg -t get_tree` after the
+  window (Firefox's app ids and class, cog's), and refuse to type into the other browser's windows at all, as into the
+  Falken browser's (`TYPE_REFUSED`: keys typed into a signed-in browser would bypass the browser tools' rules). The assistant's shell can still run `swaymsg -t get_tree` after the
   person's yes (the guard asks: "not known to be read-only"), which shows every window's title, cog's included (as
   before step B6). Firefox keeps such a title in its history and session files, in the other browser's own folder,
   which no tool of the assistant's reads (SECURITY.md).
@@ -946,7 +947,9 @@ on a Firefox tab it answers as on cog (its hints for `CANCELLED`,
   differently, so the exact comparison fails (refused, never the wrong site).
 - L4: a Firefox not started by OSYR's launcher (one in the box, one the person started by hand) is never filled: the
   link accepts no host from it, and in front it gets the `OTHER_BROWSER` refusal.
-- L5: pre-existing before step B6 (the review's item; left as it was).
+- L5: The vault and the link accept test-only environment overrides (OSYR_TEST_*) of the programs they start; a
+  process that can set the vault daemon's environment could already run commands through them before step B6. Left as
+  it was; to be limited to test builds.
 
 ### 11.8 To verify in the VM (B6)
 

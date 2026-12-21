@@ -29,8 +29,11 @@ p = os.environ["FAKE_SWAY"]
 s = json.load(open(p))
 a = sys.argv[1:]
 def win(w):
-    return {"id": w["id"], "pid": w["pid"], "app_id": w.get("app_id"), "name": w["name"], "type": "con",
-            "focused": s["focused"] == w["id"], "nodes": [], "floating_nodes": []}
+    out = {"id": w["id"], "pid": w["pid"], "app_id": w.get("app_id"), "name": w["name"], "type": "con",
+           "focused": s["focused"] == w["id"], "nodes": [], "floating_nodes": []}
+    if "window_properties" in w:
+        out["window_properties"] = w["window_properties"]
+    return out
 if a[:2] == ["-t", "get_tree"]:
     wss = {}
     for w in s["windows"]:
@@ -235,6 +238,21 @@ def main():
             r = osyr("app", verb, app, what)
             check(f"falken-window-{ident}-{verb}", r.get("code") == "TYPE_REFUSED" and "Falken" in r.get("hint", "")
                   and not wtype_calls(), r)
+    # The other browser's windows (Firefox): refused as the Falken browser's; the browser tools instead
+    for desk, ident, props in (("osyr-other-browser", "osyr-other-browser", None), ("firefox", "firefox", None),
+                               ("firefox-esr", "firefox-esr", None), ("org.mozilla.firefox", "org.mozilla.firefox", None),
+                               ("firefox-esr", None, {"class": "Firefox-ESR"})):
+        open(os.path.join(HOME, "apps", f"{desk}.desktop"), "w").write(
+            f"[Desktop Entry]\nName=Web {desk}\nExec={desk}\n")
+        w = {"id": 50, "pid": 500, "name": "Bank - Fx-Title-Marker", "ws": 6}
+        w.update({"app_id": ident} if ident else {"window_properties": props})
+        screen([CHAT, w])
+        for verb, what in (("type", "y"), ("key", "enter")):
+            r = osyr("app", verb, desk, what)
+            check(f"other-browser-window-{ident or props['class']}-{verb}", r.get("code") == "TYPE_REFUSED"
+                  and "browser tools" in r.get("hint", "") and "Fx-Title-Marker" not in json.dumps(r)
+                  and not wtype_calls(), r)
+        os.unlink(os.path.join(HOME, "apps", f"{desk}.desktop"))
     for title in ("Authentication required", "Enter your password", "Contraseña", "Sign in - Browser"):
         screen([CHAT, dict(PAD, name=title)])
         r = osyr("app", "type", "mousepad", "secret")

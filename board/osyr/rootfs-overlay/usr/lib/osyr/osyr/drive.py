@@ -162,6 +162,12 @@ def target(args):
         # (that window is where the person reads what an application will change and says yes)
         return None, None, fail("TYPE_REFUSED", "Windows of Falken applications are not driven by keyboard: the "
                                 "user answers there. Tell the user to do it in that window.", {"id": app["id"]})
+    if app["id"] == apps.OTHER_BROWSER_ID or any(
+            BROWSER_WINDOW.fullmatch(str(w.get("app_id") or ""))
+            or BROWSER_WINDOW.fullmatch(str((w.get("window_properties") or {}).get("class") or "")) for w in wins):
+        # (keys typed into a browser where the person is signed in would bypass the browser tools' rules)
+        return None, None, fail("TYPE_REFUSED", "Browser windows are not driven by keyboard: use the browser tools "
+                                "(browser.open, browser.read, browser.fill, browser.press).", {"id": app["id"]})
     if vault_prompt_up():
         return None, None, fail("TYPE_REFUSED", VAULT_UP + " Wait for the user.", {"id": app["id"]})
     if SECRET.search(title):
