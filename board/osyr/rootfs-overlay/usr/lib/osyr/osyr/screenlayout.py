@@ -487,6 +487,8 @@ class Watcher:
         self.dirty = None
         self.key = None
         self.reloaded = False
+        self.tried = set()      # screens the hot-plug retry was made for (once for each appearance)
+        self.stuck = set()      # screens that would not come on: not the person's choice, never saved as off
 
     def start(self):
         screens = screens_now()
@@ -528,6 +530,30 @@ class Watcher:
         """How long to wait for the next line: until the debounce ends, or without limit."""
         return None if self.dirty is None else max(0.0, self.debounce - (self.clock() - self.dirty))
 
+    def hotplug(self, appeared):
+        """A screen that appeared and that sway shows connected but inactive, with nothing remembered that says it is
+        off: tried once (screencmd.bring_on: the power sequence that worked on the 2014 laptop), logged step by step.
+        Then the remembered layout is put back once more. Never a loop: a screen is tried once for each appearance."""
+        self.tried &= set(self.key or [])
+        todo = [i for i in appeared if i not in self.tried]
+        self.tried.update(todo)
+        screens = [s for s in (screens_now() or []) if s["id"] in todo and not s["enabled"]]
+        if not screens:
+            return
+        sets, _bad, _dropped = read_state()
+        found = find(sets, self.key or [])
+        from . import screencmd
+        for s in screens:
+            want = found["screens"].get(s["id"]) if found else None
+            if want is not None and not want["enabled"]:
+                continue        # remembered as off: the person's choice
+            log("ok", "HOTPLUG_INACTIVE", s["label"])
+            if screencmd.bring_on(s["name"], "HOTPLUG_") == "FAILED":
+                self.stuck.add(s["id"])
+            else:
+                self.stuck.discard(s["id"])
+                apply_now()
+
     def tick(self):
         """The look after the quiet. Returns "applied:<word>", "saved", "same" or None."""
         self.dirty = None
@@ -537,8 +563,14 @@ class Watcher:
             return None
         key = key_of(screens)
         if key != self.key or reloaded:
+            appeared = [] if reloaded else [i for i in key if i not in (self.key or [])]
             self.key = key
-            return "applied:" + apply_now()
+            word = apply_now()
+            guarded("hotplug", lambda: self.hotplug(appeared))
+            return "applied:" + word
+        self.stuck &= {s["id"] for s in screens if not s["enabled"]}
+        if self.stuck:      # a screen that sway shows connected but would not come on is not the person's choice
+            return "same"
         r = save_now()
         return None if r is None else ("saved" if r[0] else "same")
 
