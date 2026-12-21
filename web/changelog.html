@@ -57,6 +57,18 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.70.0 — 2026-12-21</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>The assistant can use the other browser (Firefox) when you turn it on: in a terminal, <code>osyr browser engine firefox on</code> (<code>off</code> turns it off, <code>osyr browser engine</code> shows the state). It is off unless you turn it on, and only you can: the assistant refuses and tells you the command. With it on, reading, filling in, pressing, opening and the tabs work on the window of the two browsers you looked at last, from the assistant's next action, with the same rules as in the Falken browser (numbers only for the page just read, a question before anything is sent to an outside provider). A tool never moves to the other browser, or back, when something fails: it says what failed. The password vault does not fill in the other browser yet (it says so), private windows are not seen, and moving the focus between the two browsers with a <code>swaymsg</code> command asks you first.</li>
+<li>OSYR's own extension is installed into Firefox from the image, by Firefox's policy and unsigned (this Firefox accepts that), and does nothing while the setting is off. Only that program may connect it to the assistant, and only while the setting is on.</li>
+<li>"Open Firefox" (or Mozilla, Firefox ESR, in any case) opens the Other browser instead of searching the web for the word, and a browser's name alone is no longer a web search. <code>osyr app list</code> shows the Other browser as "Firefox" with whether it is installed, not downloaded yet or being downloaded, and whether it is running, so "is Firefox installed?" is answered truthfully. <code>osyr box install firefox</code> says OSYR already has it.</li>
+<li>A chat command typed where the chat asks yes or no (<code>/talk off</code>, for example) counts as a no, and then runs as the command it is; before, the assistant took it as the answer.</li>
+<li>The benchmark now checks "open Firefox", "is Firefox installed?", a Firefox address and that a command you declined is not tried again, in all seven languages.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.69.0 — 2026-12-21</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

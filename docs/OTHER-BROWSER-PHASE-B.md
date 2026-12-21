@@ -1,6 +1,6 @@
 # The other browser, phase B: the assistant works in Firefox (design, 20 Dec 2026)
 
-Status: first steps of B2/B3 built and tested natively (21 Dec 2026), nothing wired into the image's behaviour: the
+Status (21 Dec 2026): shipped in v0.70.0 behind the person's setting (off by default); the VM runs of B1/B4 are `[other-browser-b]` in `tests/vm-checks.sh`. First steps of B2/B3 built and tested natively, then: the
 link's `engine.sock` with the §1.3 peer check and `fx.<tab>.<doc>` pages (`APP/browser_link.py`), the host
 `APP/falken-browser-host`, its system manifest, and the extension's sources in `package/falken-browser-ext/firefox/src/`
 (rules.js and policy.js tested with the image's jsc; background.js and content.js written only, not run: B1/B4).

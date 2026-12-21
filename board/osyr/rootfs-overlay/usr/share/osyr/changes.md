@@ -1,6 +1,14 @@
 # OSYR: what each version brought
 
 
+## v0.70.0 — 2026-12-21
+### changes
+- The assistant can use the other browser (Firefox) when you turn it on: in a terminal, `osyr browser engine firefox on` (`off` turns it off, `osyr browser engine` shows the state). It is off unless you turn it on, and only you can: the assistant refuses and tells you the command. With it on, reading, filling in, pressing, opening and the tabs work on the window of the two browsers you looked at last, from the assistant's next action, with the same rules as in the Falken browser (numbers only for the page just read, a question before anything is sent to an outside provider). A tool never moves to the other browser, or back, when something fails: it says what failed. The password vault does not fill in the other browser yet (it says so), private windows are not seen, and moving the focus between the two browsers with a `swaymsg` command asks you first.
+- OSYR's own extension is installed into Firefox from the image, by Firefox's policy and unsigned (this Firefox accepts that), and does nothing while the setting is off. Only that program may connect it to the assistant, and only while the setting is on.
+- "Open Firefox" (or Mozilla, Firefox ESR, in any case) opens the Other browser instead of searching the web for the word, and a browser's name alone is no longer a web search. `osyr app list` shows the Other browser as "Firefox" with whether it is installed, not downloaded yet or being downloaded, and whether it is running, so "is Firefox installed?" is answered truthfully. `osyr box install firefox` says OSYR already has it.
+- A chat command typed where the chat asks yes or no (`/talk off`, for example) counts as a no, and then runs as the command it is; before, the assistant took it as the answer.
+- The benchmark now checks "open Firefox", "is Firefox installed?", a Firefox address and that a command you declined is not tried again, in all seven languages.
+
 ## v0.69.0 — 2026-12-21
 ### changes
 - Breaking (in 0.x): the Debian box is remade by itself the first time it is used after the update. The programs you installed are kept.
@@ -73,13 +81,3 @@
 - Mail: a list of mails always says how many are unread, also when none is.
 - Sheets: after an undo the assistant is told which cells are errors, so it does not say everything is as it was when it is not.
 - Agenda: a repeating event that ends in a month ("until March") ends on that month's last day.
-
-## v0.64.0 — 2026-12-18
-### changes
-- The chat's start screen now always shows its three cards, also on a new computer with nothing in it yet. Today shows your appointments of today and tomorrow, or "Nothing today or tomorrow" with an example of a request that adds one. Mail shows the new mails, or "Nothing new", and when the copy on this computer was last checked ("Checked 17:32", or "Not checked yet" if it never was); with no mail account yet it says so and shows `/mail account`, which sets one up. This computer names the assistant that answers, the network, the battery when there is one and the OSYR version, or an update waiting. A line that does not fit is said shorter; the battery, `/update` and `/mail account` are never cut. An outside assistant has one name on the top bar, under the prompt and on the card, its provider and model as the bar shows them (before, the line under the prompt gave only the provider's short name). "Shall I read it to you?" is asked only when there are appointments or new mail to read.
-- The website and the README present OSYR for 16 GB computers; it also runs on 8 GB, slower.
-### fixes
-- `.tar.xz`, `.tar.bz2` and `.tar.zst` archives can be opened and made. Since archives arrived in v0.47.0 they could not: OSYR called every one "damaged, or not an archive", and making one said "This OSYR cannot make .tar.xz files", because the image's Python lacked the xz, bzip2 and zstd modules (the tests ran on another Python). A file packed with a zstd window over 128 MB is refused with its own message; it can be packed again with a smaller one.
-- Security: a crafted archive could make the computer run out of memory just by being listed (a 1 MB `.tar.gz` took 2 GB), and the assistant lists and tests archives without asking. Now tar headers that no real archive needs (huge or chained long names and pax headers, sparse files in too many pieces) are refused: "The archive has headers far larger or more numerous than any real archive needs". And listing, testing and extracting, also of `.7z` and `.rar`, read the archive in a separate process limited to 1 GiB of memory and to 10 minutes (listing) or an hour (testing, extracting) of processor time; past that, the answer is "The archive is too large to read safely". Real archives need far less.
-- For people who run OSYR's call, sync or problem-report server themselves (`scripts/`): a request must be UTF-8, and JSON nested too deep is refused with an error 400. A request of thousands of nested brackets could crash the whole call server on Python 3.12, and the other two dropped it without an answer. The computer's own OSYR is not affected.
-- Tests only: the image tests run their suites several at a time (one by one they took 47 minutes in the night test), the install test no longer stops when the screen is slow or the test's own sudo runs out, and tests that assumed the build machine now pass on others.

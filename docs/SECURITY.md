@@ -476,7 +476,7 @@ however often it is asked) and `background pause|resume` (the daily update check
 which a timer of its own starts it again; a download already running is not touched). From v0.60.0 a person also runs
 three commands of the home-key helper without a password, about themselves only (`osyr-homekey passwd`, `recovery`
 and `status`, `/etc/sudoers.d/zz-osyr-homekey`; the helper takes the person from sudo, never from an argument, and
-checks their current password itself): layer 16. One more rule (not released, layer 17): any person may start the other browser's installer,
+checks their current password itself): layer 16. One more rule (layer 17): any person may start the other browser's installer,
 `systemctl start --no-block osyr-firefox-update@person.service` exactly, which runs as its own account and takes no
 argument from them.
 
@@ -2278,7 +2278,7 @@ limits below.
   no disk swap or hibernation); the tests are `tests/people_cases.py`, `homekey_cases.py`, `pamhome_cases.py`,
   `login_cases.py` and the checks of an installed disk with two people in `tests/vm-checks.sh`.
 
-### 17. The other browser (phase A of [BROWSER-ENGINE-STUDY.md](BROWSER-ENGINE-STUDY.md), not released)
+### 17. The other browser (phase A of [BROWSER-ENGINE-STUDY.md](BROWSER-ENGINE-STUDY.md), v0.69.0; phase B, the assistant in it, v0.70.0)
 
 A second web browser for the sites the Falken browser (cog) cannot serve: Mozilla's own **Firefox ESR, unchanged**
 (no source change, no rebuild), with OSYR's settings on top. People read the name "Other browser" in OSYR's menus,
@@ -2441,8 +2441,60 @@ program can take an app id); never on workspace 2, so the Falken browser's tab b
 **Not yet** (later phases, or the laptop): screen sharing (needs xdg-desktop-portal and its wlroots backend, which
 Buildroot does not package), the camera through PipeWire (Firefox's own V4L2 path may work: to be measured), web
 notifications through the desktop's (no libnotify in the image: Firefox shows its own), the personal certificates
-(PKCS#11, phase B), the assistant's tools (phase B). The trademark question for phase B, when OSYR's extension is
-force-installed, is still open (study, section 3.2).
+(PKCS#11: those sites stay in the Falken browser), the vault's fill in it (phase B, step B6). The trademark question for
+the extension's name, now that OSYR's extension is force-installed, is still open (study, section 3.2).
+
+**Phase B: the assistant uses it (v0.70.0; design and decisions in [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md)).**
+Everything above holds when the person never turns the setting on: with it off (the default) the assistant's browser
+tools answer as they did before and nothing connects. What protects what when it is on:
+- **The setting is the person's alone.** `browser.engine.firefox` is one line in `~/.local/share/falken/browser/engine.conf`,
+  in the browser's data folder that `osyr/zones.py` hides from the assistant's tools, shell and box. The command
+  `osyr browser engine firefox on|off` is refused for a program (`--json`, no terminal; also in the chat's own `osyr` tool,
+  where any word after `engine` is `USER_ONLY` with the command to type), so a page or a message cannot widen the
+  assistant's reach. The file's path comes from the account database, never from `HOME` or `XDG_DATA_HOME`; it is read
+  only if it is the person's own regular file, not a link, not writable by others, at most 4096 bytes: anything else is
+  off. It is read by one reader (the link's `firefox_on`), at every use, so turning it off takes effect at once.
+- **Who may connect to the link.** The link opens a second socket, `engine.sock`, in the private runtime folder (0700,
+  hidden from the box and the assistant) and accepts one host on it, only while the setting is on. The peer must be the
+  person's uid; the host's `/proc` identity must be the system Python running exactly the host file with the system manifest
+  and the extension's id; and its **parent** must be the person's running Firefox: the program under
+  `/home/.osyr/firefox/versions/` that the installer's account alone owns (the launcher's own trust check), started with
+  exactly the launcher's arguments (so a Firefox started with `--marionette`, `--remote-debugging-port` or a debugger is
+  refused), with its start time kept so a reused pid is refused, and a Firefox replaced while running is refused until
+  restarted (fails closed). A second Firefox is refused while one is connected. The system manifest names only OSYR's
+  extension (`allowed_extensions`); Firefox looks for a user-level manifest first, so `.mozilla` and `.config/mozilla` are
+  hidden from the assistant and the box (above) and the launcher refuses to start while one holds anything.
+  Limit: a program of the person's own can still start the real Firefox with the real profile; the box cannot.
+- **Numbered actions are bound to the page read.** A Firefox page is `fx.<tab>.<document>`; the numbers the assistant
+  gets are good only for the document last read (a new document, another tab or the other browser refuses the old
+  numbers), tickets for each button or field are used once and live in the content script, a link must still go where its
+  preview said, and an address must pass rule 0.6 and four checks (the application, the link, the host, the extension's
+  background; http(s) only, no user name). Sensitive fields (passwords, card numbers) are never read, with the same table as
+  the Falken browser's (`policy.js` against `policy.c`). The extension keeps nothing in `storage`, accepts no message from
+  another extension, and the background compares every answer's origin with the tab's own address (a page that lies can
+  only lie about its own site). Private windows are never listed and their documents never get a content script.
+- **Data from Firefox pages is data.** Everything a page gives passes through the link's masking (what the vault filled is
+  hidden) and, in the assistant's core, the same send question as the Falken browser's: with an outside provider the
+  person is asked before page text is sent, and after any fill every browser result is held and asked again. There is no
+  second path. The password vault does not fill in the other browser (it refuses, with a notice to the person) until B6.
+- **A failure never changes browser.** The tools work on the browser the person looked at last (sway's focus events,
+  followed by the link only while the setting is on). When that is Firefox, no timeout, busy or crashed host, unreadable
+  answer or private window in front makes a tool act on the Falken browser instead: it fails with a code. The only two
+  things that mean "use the Falken browser" are the setting off and a link that says no host is connected while the
+  Falken browser was looked at last.
+- **Moving the focus between the browsers is asked.** The shell guard asks the person (never "always") for a
+  `swaymsg` or `i3-msg` command that names a browser's window (`osyr-other-browser`, `falken-browser`), because that
+  changes which browser the tools work on. Limit: sway commands that move the focus without naming a browser still run.
+- **Naming Firefox does not open a way around the guards.** `which firefox`, `apt install firefox` and the like are not run,
+  and the hint says what the program is and how it is opened (`app run "Other browser"`). A chat command typed at a yes/no
+  question counts as a no and then runs as the command: it is never taken as the answer or as an instruction.
+- **Our extension, signed or not.** It is packed from the tree's sources into one file in the read-only image
+  (`/usr/share/osyr/firefox/falken-browser.xpi`) and force-installed by Firefox's policy from that file. It is not signed
+  by Mozilla: the policy sets `xpinstall.signatures.required` to false and locks it (the ESR accepts this; the release
+  Firefox would not). Consequence: an unsigned file the person's own program drops into the profile would load unchecked;
+  the box cannot reach the profile (hidden), side-loading by folder is off (`extensions.enabledScopes`), and any other
+  extension the person installs must come from Mozilla's store (`install_sources`). Decided by the owner on 21 Dec 2026,
+  to be reconsidered with signing by Mozilla.
 
 ## Priorities
 
