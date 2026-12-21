@@ -653,7 +653,12 @@ def fx_tab_answer(op, a):
     if a.get("ok") is not True:
         return None
     if op == "create":
-        return {"ok": True, "tab": f"f{a['tab']}"} if fx_int(a.get("tab"), 0, FX_INT_MAX) else None
+        if not fx_int(a.get("tab"), 0, FX_INT_MAX):
+            return None
+        out = {"ok": True, "tab": f"f{a['tab']}"}
+        if isinstance(a.get("active"), bool):
+            out["active"] = a["active"]   # (whether Firefox has it in front a moment after; absent: not said)
+        return out
     return {"ok": True}
 
 

@@ -672,10 +672,20 @@ def no_fx_page():
 
 def fx_new_tab(url):
     """A new Firefox tab with this address (http(s) only), in front: its id."""
+    return fx_create(url)[0]
+
+
+def fx_create(url):
+    """(the new tab's id, whether Firefox says it is in front: True, False, or None when not said)."""
     a = fx_control("create", url=url, active=True)
     if not is_fx(a.get("tab")):
         raise not_answering("BAD_ANSWER")
-    return a["tab"]
+    front = a.get("active")
+    return a["tab"], front if isinstance(front, bool) else None
+
+
+FX_BEHIND = ("The new tab opened in Firefox but stays behind the tab on show: the next browser actions work on the "
+             "tab on show. To work on the new one: browser.tabs to switch to it.")
 
 
 def new_tab_like(url):
@@ -1738,12 +1748,18 @@ def open_(target=None, new_tab=False):
     if firefox_on():
         engine, fx, st = in_use()
         if engine == "firefox":
-            tab = fx_new_tab(url) if new_tab else fx["current"]
+            front = None
             if new_tab:
+                tab, front = fx_create(url)
                 settled(tab)
             else:
+                tab = fx["current"]
                 navigate(tab, "go", url)
-            return page_result(read_page(tab))
+            out = page_result(read_page(tab))
+            if front is False:
+                # (this call read the new tab by its id; the next ones go by the tab on show: said, never hidden)
+                out = ok(out.data, say=out.say, hint=" ".join(h for h in (FX_BEHIND, out.hint) if h))
+            return out
     else:
         fx, st = None, live_tabs()
     if new_tab or not st["current"]:

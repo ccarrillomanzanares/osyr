@@ -1440,6 +1440,11 @@ out.surrogates = [cutTitle.length, cutTitle.charCodeAt(198), lone.title, lone.ur
                   R.cut('ab' + emoji, 4), R.wellFormed('x' + emoji + '\uDE00'), R.cut('abc', 5)];
 out.counted = [R.rateCounted({kind: 'tabs', op: 'list'}), R.rateCounted({kind: 'page', req: {op: 'hello'}}),
                R.rateCounted({kind: 'tabs', op: 'switch'}), R.rateCounted({kind: 'page', req: {op: 'read'}})];
+// (the VM, ESR 153: a last focused window id that is none of the tabs' windows)
+const N = (id, w, a, inc) => ({id, windowId: w, index: id, title: 't', url: 'https://a.b/', active: a, incognito: !!inc});
+out.oneWindow = [R.tabList([N(1, 7, false), N(2, 7, true)], 99).current, R.tabList([N(1, 7, false), N(2, 7, true)], null).current,
+                 R.tabList([N(1, 7, true), N(2, 8, true)], 99).current, R.tabList([N(1, 7, true), N(5, 9, true, true)], 9).current,
+                 R.tabList([N(1, 7, true), N(2, 7, false)], 7).current];
 out.frozen = Object.isFrozen(R);
 print(JSON.stringify(out));
 '''
@@ -1511,6 +1516,8 @@ def js_rule_cases(jsc, tmp):
     t = out["tabs"]
     check("rules.js tabList: no private window's tab, sorted, titles cut, the current one",
           [x["tab"] for x in t["tabs"]] == [1, 3] and len(t["tabs"][1]["title"]) == 200 and t["current"] == 3, t)
+    check("rules.js tabList: one normal window and a focused id that is none of them: its active tab; two windows, or "
+          "a private window in front: none", out.get("oneWindow") == [2, 2, None, None, 1], out.get("oneWindow"))
     check("rules.js rateGate: 50 a second", out["rate"] == [50, True], out["rate"])
     check("rules.js tabList: a title cut at 200 never splits an emoji; lone surrogates become U+FFFD (title, url)",
           out.get("surrogates") == [199, ord("a"), "\ufffdx\ufffd", "https://a.b/\ufffd", "ab", "ab\U0001F600",

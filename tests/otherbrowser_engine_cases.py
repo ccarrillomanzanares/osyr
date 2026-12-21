@@ -493,6 +493,12 @@ def link_op_cases(env):
     out = env.world.control({"op": "firefox", "tabs": "create", "url": "https://a.example/"})
     check("a create answer with no tab id of the right type is BAD_ANSWER", out == {"ok": False, "error": "BAD_ANSWER"},
           out)
+    for said, want in ((False, {"ok": True, "answer": {"ok": True, "tab": "f12", "active": False}}),
+                       (True, {"ok": True, "answer": {"ok": True, "tab": "f12", "active": True}}),
+                       ("yes", {"ok": True, "answer": {"ok": True, "tab": "f12"}})):
+        fox.tab_op = lambda msg, said=said: {"ok": True, "tab": 12, "active": said} if msg["tabs"] == "create" else saved(msg)
+        out = env.world.control({"op": "firefox", "tabs": "create", "url": "https://a.example/"})
+        check(f"a create answer's 'active' ({said!r}) passed on only as a boolean", out == want, out)
     fox.tab_op = lambda msg: {"ok": True, "tabs": "all"} if msg["tabs"] == "list" else saved(msg)
     out = env.world.control({"op": "firefox", "tabs": "list"})
     check("a list of another shape is BAD_ANSWER", out == {"ok": False, "error": "BAD_ANSWER"}, out)
@@ -753,6 +759,26 @@ def tools_cases(env):
     created = [m for m in fox.tabs_answers if m["tabs"] == "create"]
     check("tools: a new tab is created active, with the address the open decided",
           [(m["url"], m.get("active")) for m in created] == [("https://shop.example/cart", True)], created)
+    # Firefox says the new tab is still behind (the VM, ESR 153): this call reads the new tab by its id and says the
+    # next actions go to the tab on show; said in front, or not said (an older extension): as before
+    saved_op = fox.tab_op
+    for said, want_hint in ((False, True), (True, False), (None, False)):
+        def behind(msg, said=said):
+            if msg["tabs"] == "create":
+                tid = fox.add_tab(msg["url"], active=said is not False)
+                return {"ok": True, "tab": tid} if said is None else {"ok": True, "tab": tid, "active": said}
+            return saved_op(msg)
+        fox.tab_op = behind
+        try:
+            r = res(B.open_("https://shop.example/news", new_tab=True))
+        finally:
+            fox.tab_op = saved_op
+        hint = (r.get("hint") or "")
+        check(f"tools: a new tab Firefox says is {'behind' if said is False else 'in front' if said else 'nothing of'}: "
+              + ("read by its id, and the answer says the next actions go to the tab on show" if want_hint
+                 else "as before"),
+              r.get("ok") and r["data"].get("url") == "https://shop.example/news"
+              and (B.FX_BEHIND in hint) == want_hint, r)
     # the vault is never asked on Firefox: refused here with its own code
     vault = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     vault.bind(os.environ["FALKEN_VAULT_SOCKET"])
