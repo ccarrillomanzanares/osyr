@@ -2498,10 +2498,17 @@ class Agent:
         nothing of it). Only while the setting browser.engine.firefox is off; one flag per turn, no other change."""
         if getattr(sess, "fx_redirected", None) is None:
             return out
-        if SHELL_FIREFOX_MARK in out or '"code": "OTHER_BROWSER"' in out[:120]:
+        res = getattr(sess, "result", None)
+        if '"code": "OTHER_BROWSER"' in out[:120]:
+            sess.fx_redirected = True
+            if isinstance(res, dict) and not falkencli.engine_firefox_on() and not getattr(sess, "engine_declined", False):
+                # (how the person lets the assistant work in Firefox: OSYR's own question, then it can)
+                return self.to_model(dict(res, hint=(str(res.get("hint") or "") + " " + falkencli.ENGINE_ASK_HINT).strip()),
+                                     sess)
+            return out
+        if SHELL_FIREFOX_MARK in out:
             sess.fx_redirected = True
             return out
-        res = getattr(sess, "result", None)
         if (self.call_kind(name, args) != ("browser", "open") or not isinstance(res, dict) or res.get("ok") is not True
                 or not (sess.fx_redirected or sess.fx_named) or falkencli.engine_firefox_on()):
             return out

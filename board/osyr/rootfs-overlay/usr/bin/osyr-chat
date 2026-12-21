@@ -1954,6 +1954,48 @@ def log_app_call(args, res, seconds):
     AGENT.log_app_call(app, args, res, seconds, APP_STDERR[0])
 
 
+def can_ask():
+    """Is there a person at a keyboard to put a question to?"""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def engine_request(args, sess):
+    """`browser engine firefox on|off` from the assistant. On: the chat asks the person (a question OSYR writes, with
+    nothing of the model's in it, answered only with the keyboard: a /command typed at it is a no), and only their
+    yes turns the setting on; a no is kept for the conversation and the model is told not to ask again. Off: asks
+    nothing (it narrows what the assistant may do). Where nobody can answer (no terminal) it stays refused."""
+    rest = [a for a in args[2:]]
+    form = " ".join(rest).lower().split() if all(not a.startswith("-") for a in rest) else []
+    if len(form) != 2 or form[0] != "firefox" or form[1] not in ("on", "off"):
+        print(f"{DIM}[not run: the user's own command]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {}, "hint": falkencli.ENGINE_FORM}
+    if form[1] == "off":
+        said, why = falkencli.engine_set_firefox(False)
+        if said is None:
+            return {"ok": False, "code": "ENGINE_UNWRITABLE", "data": {"error": why},
+                    "hint": "The setting could not be saved. Tell the user."}
+        return {"ok": True, "code": "OK", "data": {"firefox": False}, "say": said}
+    if falkencli.engine_firefox_on():
+        return {"ok": True, "code": "OK", "data": {"firefox": True}, "say": "Firefox is already on for the assistant."}
+    if not can_ask():
+        print(f"{DIM}[not run: nobody here to ask]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {}, "hint": falkencli.ENGINE_USER_ONLY}
+    if sess is not None and getattr(sess, "engine_declined", False):
+        return {"ok": False, "code": "USER_DECLINED", "data": {}, "hint": falkencli.ENGINE_DECLINED}
+    if sess is not None and getattr(sess, "tainted", False) and not AGENT.heard:
+        print(f"{DIM}[not run: this turn read text from outside]{RESET}")
+        return {"ok": False, "code": "ENGINE_NOT_FROM_OUTSIDE", "data": {}, "hint": falkencli.ENGINE_FROM_OUTSIDE}
+    if not ask_yes(falkencli.ENGINE_QUESTION):
+        if sess is not None:
+            sess.engine_declined = True
+        return {"ok": False, "code": "USER_DECLINED", "data": {}, "hint": falkencli.ENGINE_DECLINED}
+    said, why = falkencli.engine_set_firefox(True)
+    if said is None:
+        return {"ok": False, "code": "ENGINE_UNWRITABLE", "data": {"error": why},
+                "hint": "The setting could not be saved. Tell the user."}
+    return {"ok": True, "code": "OK", "data": {"firefox": True}, "say": said}
+
+
 def _run_osyr_args(args, sess=None, text=None):
     os.environ.pop(SCAN_ALLOW_ENV, None)   # (only scan_read_refused sets it, for the one command it asked about)
     if args and args[0] == "osyr":
@@ -2044,10 +2086,10 @@ def _run_osyr_args(args, sess=None, text=None):
                         "(osyr backup key enter) only by the user, in a terminal (Super+Return). You never see it "
                         "and never ask for it in the chat: tell the user the command."}
     if words[:2] == ["browser", "engine"] and len(args) > 2:
-        # Which browsers the assistant may drive is the person's alone (a page could talk it into widening its reach);
-        # plain 'osyr browser engine' (show) is allowed. Any extra word or option, written however, is refused.
-        print(f"{DIM}[not run: the user's own command]{RESET}")
-        return {"ok": False, "code": "USER_ONLY", "data": {}, "hint": falkencli.ENGINE_USER_ONLY}
+        # Which browsers the assistant may drive is the person's (a page could talk it into widening its reach);
+        # plain 'osyr browser engine' (show) is allowed. 'firefox on' is the person's yes to OSYR's own question,
+        # 'firefox off' asks nothing; any other word or option, written however, is refused.
+        return engine_request(args, sess)
     if words[:1] == ["passwords"] and (len(words) < 2 or words[1] not in PASSWORDS_AGENT):
         print(f"{DIM}[not run: the user's own command]{RESET}")
         return {"ok": False, "code": "USER_ONLY", "data": {},

@@ -610,7 +610,17 @@ switches browser. In the code: `browser_app.fx_view` (the only place that return
 `browser.engine.firefox`, a line `browser.engine.firefox = on` in `~/.local/share/falken/browser/engine.conf` (the
 last line naming it decides; lines end at `\n` only; anything else, a missing file, a link, a file others can write, a
 file longer than 4096 bytes, is off). It lives in the browser's data folder, which `osyr/zones.py` hides from the
-assistant's tools, shell and box: only the person turns it on, in a terminal. One reader, the link's
+assistant's tools, shell and box: only the person turns it on. There are two ways, both the person's own yes: the terminal
+command `osyr browser engine firefox on`, or, in the chat, their yes to OSYR's own question (21 Dec 2026, the owner's wish:
+"use Firefox"). In the chat the assistant calls the osyr tool with `browser engine firefox on`; osyr-chat (`engine_request`)
+then asks the person with the fixed text `falkencli.ENGINE_QUESTION` ("Let the assistant use Firefox? The assistant will be
+able to read and act on the pages of the Firefox window you looked at last, with the accounts you are signed in to there. It
+stays on until you run: osyr browser engine firefox off"), written by OSYR and never by the model, through the same
+keyboard-only `ask_yes` as the commands that need a yes (a `/command` typed at it is a no). The model cannot answer it: no
+text of a tool result or a page reaches that question. A no leaves the setting off and is kept for the conversation: the
+model is told not to ask again (`ENGINE_DECLINED`). In a turn that read text from outside (a mail, a page) it is refused
+without a question (`ENGINE_NOT_FROM_OUTSIDE`), as routines are. `firefox off` asks nothing (it only narrows). Where nobody
+can answer (`--json` outside the chat, no terminal) the command stays refused (`USER_ONLY`). One reader, the link's
 (`browser_link.firefox_on`); the application calls it, and the link refuses its `firefox` op itself when the setting is
 off (`SETTING_OFF`). The path is built from the account's home in the password database (`pwd`), never from an
 environment variable (`XDG_DATA_HOME`, `HOME`: the assistant's shell could set one). This differs from how the cog data

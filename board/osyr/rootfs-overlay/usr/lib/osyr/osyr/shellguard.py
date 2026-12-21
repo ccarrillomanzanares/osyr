@@ -481,7 +481,9 @@ FIREFOX_HINT = ("Not run, and nothing is missing. In OSYR, Firefox is the Other 
                 "tool with the command: app run \"Other browser\" (app list shows it). Do not install Firefox, "
                 "do not offer to, and do not say it is not installed without looking: osyr app list shows the Other "
                 "browser's line, with whether it is installed or not downloaded yet (it is downloaded the first time "
-                "it is opened) and whether it is running.")
+                "it is opened) and whether it is running. If the user wants the assistant itself to work in Firefox (open a page "
+                "there and read it), call the osyr tool with: browser engine firefox on. OSYR asks the user a yes or no "
+                "question that only they answer; after a no, do not ask again.")
 
 
 def firefox_words(words):

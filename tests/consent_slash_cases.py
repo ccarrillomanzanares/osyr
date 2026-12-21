@@ -77,5 +77,76 @@ for said, want in (("y", ("yes", "")), ("yes", ("yes", "")), ("n", ("no", "")), 
 typed.clear()
 check("ask_yes-yes", reply("y", chat.ask_yes, "Go ahead?") is True and reply("nope", chat.ask_yes, "Go ahead?") is False
       and typed == [])
+
+# --- Turning on Firefox for the assistant by the person's own yes (docs/OTHER-BROWSER-PHASE-B.md 10.1) ---
+from osyr import falkencli  # noqa: E402
+L = falkencli.browser_module("browser_link")
+conf = os.path.join(tempfile.mkdtemp(prefix="osyr-engq-"), "a", "engine.conf")
+L.ENGINE_CONF = conf
+chat.can_ask = lambda: True
+asked = []
+
+
+class Sess:
+    tainted = False
+
+
+def engine(words, answer, sess):
+    asked.clear()
+
+    def fake_input(prompt=""):
+        asked.append(prompt)
+        return answer
+    builtins.input = fake_input
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return chat.engine_request(["browser", "engine", *words], sess)
+    finally:
+        builtins.input = real_input
+
+
+s1 = Sess()
+r = engine(["firefox", "on"], "y", s1)
+check("engine-yes-turns-it-on", r["ok"] and L.firefox_on() is True and "Firefox window you looked at last" in r["say"], r)
+check("engine-question-is-the-fixed-text", len(asked) == 1 and falkencli.ENGINE_QUESTION.split("\n")[1] in asked[0]
+      and "stays on until you run: osyr browser engine firefox off" in asked[0] and "accounts you are signed in to" in asked[0],
+      asked)
+r = engine(["firefox", "on"], "y", s1)
+check("engine-already-on-asks-nothing", r["ok"] and asked == [], (r, asked))
+r = engine(["firefox", "off"], "", s1)
+check("engine-off-asks-nothing", r["ok"] and L.firefox_on() is False and asked == [], (r, asked))
+s2 = Sess()
+for said in ("n", "", "nope", "use it later", "/talk off", "/stop"):
+    typed.clear()
+    r = engine(["firefox", "on"], said, Sess())
+    check(f"engine-{said!r}-is-a-no", r["code"] == "USER_DECLINED" and L.firefox_on() is False and "user_said" not in r["data"],
+          r)
+r = engine(["firefox", "on"], "n", s2)
+check("engine-no-is-told-not-to-ask-again", r["code"] == "USER_DECLINED" and "Do not ask again in this conversation" in r["hint"]
+      and "stays off" in r["hint"], r)
+r = engine(["firefox", "on"], "y", s2)
+check("engine-after-a-no-no-second-question", r["code"] == "USER_DECLINED" and asked == [] and L.firefox_on() is False, (r, asked))
+s3 = Sess()
+s3.tainted = True
+chat.AGENT.heard = False
+r = engine(["firefox", "on"], "y", s3)
+check("engine-not-in-a-turn-that-read-outside", r["code"] == "ENGINE_NOT_FROM_OUTSIDE" and asked == [] and not L.firefox_on(), r)
+chat.can_ask = lambda: False
+r = engine(["firefox", "on"], "y", Sess())
+check("engine-nobody-to-ask-stays-refused", r["code"] == "USER_ONLY" and asked == [] and not L.firefox_on()
+      and r["hint"] == falkencli.ENGINE_USER_ONLY, r)
+chat.can_ask = lambda: True
+for bad in (["firefox"], ["firefox", "maybe"], ["cog", "on"], ["firefox", "on", "now"], ["--setting=firefox on"],
+            ["firefox", "on", "--force"], ["on"]):
+    r = engine(bad, "y", Sess())
+    check(f"engine-{bad}-refused", r["code"] == "USER_ONLY" and r["hint"] == falkencli.ENGINE_FORM and asked == []
+          and not L.firefox_on(), r)
+r = engine(["Firefox ON"], "y", Sess())
+check("engine-one-word-form-also", r["ok"] and L.firefox_on() is True, r)
+engine(["firefox", "off"], "", Sess())
+# the question's words never come from the model, a page or a tool result: the function takes no text but the words
+# of the command, and shows only the fixed text
+import inspect  # noqa: E402
+check("engine-question-only-fixed", "ask_yes(falkencli.ENGINE_QUESTION)" in inspect.getsource(chat.engine_request))
 print("FAILED: " + ", ".join(FAILED) if FAILED else "all cases pass")
 sys.exit(1 if FAILED else 0)

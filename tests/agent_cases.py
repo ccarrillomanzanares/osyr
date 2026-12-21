@@ -2591,6 +2591,8 @@ def firefox_notice_cases(check, agent, apps, tool, falkencli):
         out = turn([("", [web("firefox")]), ("", [web("https://news.example")]), ("Done.", [])], "open the news page")
         check("firefox-notice-after-the-browser-refusal", out[0].get("code") == "OTHER_BROWSER"
               and out[1].get("hint") == sentence, out)
+        check("firefox-ask-hint-on-the-refusal", falkencli.ENGINE_ASK_HINT in out[0].get("hint", "")
+              and "browser engine firefox on" in shellguard.FIREFOX_HINT, out)
         out = turn([("", [web("https://news.example")]), ("Done.", [])], "Abre las noticias en Firefox")
         check("firefox-notice-when-the-person-said-firefox", out[0].get("hint") == sentence, out)
         out = turn([("", [web("https://news.example")]), ("Done.", [])], "open it in MOZILLA please")

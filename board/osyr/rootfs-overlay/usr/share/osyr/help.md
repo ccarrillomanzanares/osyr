@@ -815,12 +815,14 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   `~/Downloads`). Unless you turn on the setting below, the assistant does not read it, fill it or press anything in
   it: it can only open it for you, empty; you type the address. Its windows show its maker's name: that is the
   program as its maker publishes it, unchanged.
-- **Letting the assistant use it (off unless you turn it on).** In a terminal (Super+Return) run
-  `osyr browser engine firefox on`. Then the assistant can read and act on the pages of the other browser when its
-  window is the one you looked at last, from its next action; the password vault does not fill there yet. Only you
-  can turn this on: the assistant refuses, and tells you the command. `osyr browser engine` shows which browsers it
-  may use and whether the other browser is installed and running; `osyr browser engine firefox off` turns it off
-  again. With it on, the assistant reads, fills in and presses buttons there the way it does in the Falken browser
+- **Letting the assistant use it (off unless you turn it on).** Say "use Firefox": OSYR asks you a yes or no question
+  of its own (what the assistant will be able to do, and that it stays on until you turn it off), and only your yes
+  turns it on; a no leaves it off and the assistant does not ask again in that conversation. Or, in a terminal
+  (Super+Return), run `osyr browser engine firefox on`. Then the assistant can read and act on the pages of the other
+  browser when its window is the one you looked at last, from its next action; the password vault does not fill there
+  yet. Only you can turn this on: the assistant cannot answer the question, and no page or message can. `osyr browser
+  engine` shows which browsers it may use and whether the other browser is installed and running; `osyr browser engine
+  firefox off` turns it off again. With it on, the assistant reads, fills in and presses buttons there the way it does in the Falken browser
   (numbered links and buttons of the page it just read, a question before anything is sent or bought), and it works
   on whichever of the two browsers you looked at last. If something fails in the other browser it says so: it never
   moves to the Falken browser instead. Private windows are not seen by the assistant. Moving the focus or a window
