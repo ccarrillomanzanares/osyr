@@ -1771,20 +1771,21 @@ ftbx=$(echo "$ftbo" | wj 'd["2"][0]' 2>/dev/null)
 swaymsg 'workspace number 1' >/dev/null; swaymsg "[app_id=\"^$ftbx\$\"]" move container to workspace number 1 >/dev/null 2>&1
 ftblog="${XDG_STATE_HOME:-$HOME/.local/state}/falken/browser-engine.err"
 ftbl0=$(wc -c < "$ftblog" 2>/dev/null || echo 0)
-python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/falken/apps/browser"); import browser_app as A
+# (browser_app needs Falken's own package too: /usr/lib/falken, as falken-tabs puts it; its errors in the FAIL line)
+ftbset=$(python3 -I -c 'import sys; sys.path[:0] = ["/usr/lib/falken/apps/browser", "/usr/lib/falken"]; import browser_app as A
 with A.tabs_lock():
     st = A.load_tabs()
     for t in st["tabs"]:
         if t.get("id") == sys.argv[1]: t["place_by"] = A.boot_clock() + 60
     A.save_tabs(st)
-A.watch_placing()' "${ftbx##*.}"
+A.watch_placing()' "${ftbx##*.}" 2>&1)
 ftbfocus() { swaymsg -t get_workspaces | python3 -c 'import json,sys; print(*[w["name"] for w in json.load(sys.stdin) if w["focused"]])'; }
 ftbp() { [ "$(ftbws | wj 'd["2"]')" = "['$ftbx']" ] && [ "$(ftbfocus)" = 1 ] \
     && ! grep -q place_by "$XDG_RUNTIME_DIR/falken/browser/tabs.json"; }
 i=0; while [ $i -lt 30 ] && ! ftbp; do sleep 1; i=$((i+1)); done
 ftbp && tail -c +"$((ftbl0 + 1))" "$ftblog" 2>/dev/null | grep -qF "a new tab's window came late: placed (on show)" \
     && pass tabs-late-window-placed-by-the-watcher \
-    || fail tabs-late-window-placed-by-the-watcher "$(ftbws) focused $(ftbfocus) $(tail -c 300 "$ftblog" 2>&1)"
+    || fail tabs-late-window-placed-by-the-watcher "$(ftbws) focused $(ftbfocus) [set up: $(printf '%s' "$ftbset" | tail -c 300)] $(tail -c 300 "$ftblog" 2>&1)"
 swaymsg 'workspace number 2' >/dev/null; sleep 1
 # The person shows the other tab with the bar: the assistant reads that one, and its numbers are not used on another page
 ftbnums=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
@@ -1796,8 +1797,11 @@ ftbr=$(timeout 60 osyr browser read --json)
 ftbshow 'Tab form'
 ftbf=$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json)
 # (meaningful only when the read before was of the other tab: else that read bound the numbers to this very page)
+# (when the read before was not of 'Tab a', or 'Tab form' is not the one on show now, the scene is wrong, not the rule:
+# the FAIL line says so, with where the windows are)
+ftbfs=$(ftbws)
 [ "$(echo "$ftbf" | jcode)" = NO_SUCH_ITEM ] && pass tabs-number-not-on-an-unread-tab \
-    || fail tabs-number-not-on-an-unread-tab "$ftbf (the read before: $(echo "$ftbr" | wj 'd["data"]["title"]' 2>&1))"
+    || fail tabs-number-not-on-an-unread-tab "$ftbf (the read before: $(echo "$ftbr" | wj 'd["data"]["title"]' 2>&1); on show: $ftbfs, 'Tab form' is $(ftbapp 'Tab form' 2>&1)$([ "$(echo "$ftbr" | wj 'd["data"]["title"]' 2>/dev/null)" = "Tab a" ] || echo '; SCENE WRONG: the read was not of the other tab, see tabs-read-the-focused'))"
 timeout 60 osyr browser read --json >/dev/null
 [ "$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json | jcode)" = OK ] && pass tabs-number-after-read \
     || fail tabs-number-after-read "$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json | tail -c 200)"
@@ -2047,31 +2051,39 @@ fbbwait 40 "Bar one" fbbshown && fbbwait 20 '[[true, "http://127.0.0.1:8805/one"
 # command line); what is typed opens in a new tab, the tab on show before stays; Esc opens nothing.
 fbbtabs() { timeout 60 osyr browser tabs --json 2>/dev/null | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0; }
 fbbmenu_gone() { ! pgrep -x wmenu >/dev/null; }
+# The new-tab prompt is there: its process, then a few seconds more (without KVM, wmenu loads its font and draws its
+# surface seconds after it starts; a key sent before it has the keyboard goes to the window behind: 21 Dec 2026, an
+# Esc went to cog and the prompt stayed, taking the next check's typing)
+fbbprompt() { fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | grep -v http && echo x' && sleep 4; }
+# A prompt left over is ended, so that a later check never types into it (the FAIL line before names it)
+fbbmenu_end() { for p in $(pgrep -x wmenu); do kill "$p" 2>/dev/null; done; fbbwait 20 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; }
 fbbn=$(fbbtabs)
 swaymsg "seat - cursor set $((fbbx - 20 + 440 + 14)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
 swaymsg 'seat - cursor release button1' >/dev/null
-if fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | grep -v http && echo x'; then
+if fbbprompt; then
     wtype -k Escape; fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; sleep 2
     fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && [ "$(fbbshown)" = "Bar one" ] && pass bar-plus-button-prompt-esc \
-        || fail bar-plus-button-prompt-esc "$(fbbtabs)/$fbbn $(fbbshown) $(pgrep -a wmenu)"
+        || fail bar-plus-button-prompt-esc "$(fbbtabs)/$fbbn $(fbbshown) [prompt still there: $(pgrep -a wmenu | tr '\n' ' ')] [focus: $(swaymsg -t get_seats 2>/dev/null | python3 -c 'import json,sys; print([s.get("focus") for s in json.load(sys.stdin)])' 2>&1)] $(tail -3 "$fbberr" 2>&1)"
 else fail bar-plus-button-prompt-esc "no prompt: $(pgrep -a wmenu) $(tail -3 "$fbberr" 2>&1)"; fi
+fbbmenu_gone || fbbmenu_end
 fbbapp=$(fbbws | wj 'd["2"][0][0]' 2>/dev/null); swaymsg "[app_id=\"^$fbbapp\$\"] focus" >/dev/null; sleep 1
 wtype -M ctrl -k t -m ctrl
-if fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | grep -v http && echo x'; then
+if fbbprompt; then
     wtype "http://127.0.0.1:8805/four"; wtype -M shift -k Return -m shift
     fbbwait 60 "Bar four" fbbshown && [ "$(fbbtabs)" = $((fbbn + 1)) ] \
         && timeout 60 osyr browser tabs --json | grep -q 'Bar one' && pass bar-ctrl-t-new-tab \
         || fail bar-ctrl-t-new-tab "$(fbbtabs)/$fbbn $(fbbshown) $(fbbws)"
 else fail bar-ctrl-t-new-tab "no prompt: $(pgrep -a wmenu) $(tail -3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | cut -c1-200)"; fi
-fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'
+fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; fbbmenu_gone || fbbmenu_end
 fbbn=$(fbbtabs)
 swaymsg 'workspace number 1' >/dev/null; sleep 1
 wtype -M logo -k t -m logo
-if fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | grep -v http && echo x'; then
+if fbbprompt; then
     wtype -k Escape; fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; sleep 2
     fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && pass bar-super-t-prompt-esc \
         || fail bar-super-t-prompt-esc "$(fbbtabs)/$fbbn $(pgrep -a wmenu)"
 else fail bar-super-t-prompt-esc "no prompt: $(pgrep -a wmenu)"; fi
+fbbmenu_gone || fbbmenu_end
 swaymsg 'workspace number 2' >/dev/null
 # Sleeping tabs (BROWSER-PLAN 14.12). This VM's memory is not short: the person's own sleep (falken-tabs sleep --tab,
 # the bar's long right press) and cog's "keep" line are what can be seen here; the bar's own decision is in
@@ -2093,15 +2105,18 @@ fbbwait 40 "Bar next" fbbshown; sleep 1
 [ -n "$fbbf" ] && ! fbbkeep "$fbbf" | grep -q typed && pass bar-keep-typed-ends-at-load \
     || fail bar-keep-typed-ends-at-load "'$(fbbkeep "$fbbf")'"
 # the person puts a tab not on show to sleep: its engine ends, its slot stays ("asleep" in falken-tabs list), the
-# assistant's list no longer has it; the tab on show is refused; the log line has no address or title
+# assistant's list no longer has it; the tab on show is refused; the log line has no address or title. falken-tabs
+# logs on its stderr: the bar's log (browser-bar.err) when the bar runs it (the long right press), the terminal when
+# the person does, as here: its stderr is read (21 Dec 2026: the check looked in the bar's log, where it never goes)
 wtype -M logo -k Left -m logo; sleep 2
 fbbon=$(fbbtab "$(fbbshown)"); fbbn=$(fbbtabs); fbbpid=$(python3 -c 'import json,os,sys; print([t["pid"] for t in json.load(open(os.environ["XDG_RUNTIME_DIR"] + "/falken/browser/tabs.json"))["tabs"] if t["id"] == sys.argv[1]][0])' "$fbbf" 2>/dev/null)
-if [ -n "$fbbf" ] && [ "$fbbon" != "$fbbf" ] && falken-tabs sleep --tab "${fbbf#t}" >/dev/null 2>&1; then
+fbbsl=/tmp/fbb-sleep.err
+if [ -n "$fbbf" ] && [ "$fbbon" != "$fbbf" ] && falken-tabs sleep --tab "${fbbf#t}" >/dev/null 2>"$fbbsl"; then
     sleep 1
     [ "$(fbbtabs)" = $((fbbn - 1)) ] && ! timeout 60 osyr browser tabs --json | grep -q 'Bar next' \
         && ! kill -0 "$fbbpid" 2>/dev/null && falken-tabs list | grep -q asleep && [ -z "$(fbbtab "Bar next")" ] \
-        && grep 'sleep: slot' "$fbberr" | tail -1 | grep -q 'by hand' && ! grep 'sleep:' "$fbberr" | grep -q -e 127.0.0.1 -e 'Bar ' \
-        && pass bar-sleep-by-hand || fail bar-sleep-by-hand "$(fbbtabs)/$fbbn $(falken-tabs list 2>&1 | tail -3) $(grep 'sleep:' "$fbberr" | tail -2)"
+        && grep 'sleep: slot' "$fbbsl" | tail -1 | grep -q 'by hand' && ! grep -q -e 127.0.0.1 -e 'Bar ' "$fbbsl" \
+        && pass bar-sleep-by-hand || fail bar-sleep-by-hand "$(fbbtabs)/$fbbn engine $(kill -0 "$fbbpid" 2>/dev/null && echo alive || echo ended) window '$(fbbtab "Bar next")' $(falken-tabs list 2>&1 | tail -3) [its log: $(tail -2 "$fbbsl")]"
 else fail bar-sleep-by-hand "tab '$fbbf' on show '$fbbon': $(falken-tabs sleep --tab "${fbbf#t}" 2>&1)"; fi
 falken-tabs sleep --tab "${fbbon#t}" >/dev/null 2>&1; fbbrc=$?
 [ "$fbbrc" = 1 ] && [ -n "$(fbbtab "$(fbbshown)")" ] && pass bar-sleep-refuses-on-show || fail bar-sleep-refuses-on-show "rc $fbbrc"
@@ -2127,8 +2142,11 @@ fbbclick() { swaymsg "seat - cursor set $(fbbat "$1" "$2")" >/dev/null
     for k in $(seq 1 "${3:-1}"); do swaymsg 'seat - cursor press button1' >/dev/null; swaymsg 'seat - cursor release button1' >/dev/null; done; }
 timeout 120 osyr browser open http://127.0.0.1:8805/basics --new-tab --json >/dev/null 2>&1
 fbbwait 40 "Bar basics" fbbshown; sleep 2
-printf 'pasted words' | wl-copy; sleep 1; fbbclick 40 20; wtype -s 300 -M ctrl -k v -m ctrl
-fbbwait 20 "Bar pasted pasted words" fbbshown && pass basics-clipboard-in || fail basics-clipboard-in "$(fbbshown)"
+# (the click is in the field: the page's first line, "Bar basics.", is 16 to 34 px down and a click there took the focus
+# from the field, so the text pasted had nowhere to go, 21 Dec 2026; the field is about 50 to 92 px down)
+printf 'pasted words' | wl-copy; sleep 1; fbbclick 40 70; wtype -s 300 -M ctrl -k v -m ctrl
+fbbwait 20 "Bar pasted pasted words" fbbshown && pass basics-clipboard-in \
+    || fail basics-clipboard-in "$(fbbshown) [$(grep -a 'Clipboard' "$fbbeng" 2>/dev/null | tail -3 | cut -c1-160 | tr '\n' ' ')]"
 python3 -c 'import struct,sys,zlib
 c=lambda k,d: struct.pack(">I",len(d))+k+d+struct.pack(">I",zlib.crc32(k+d)&0xffffffff)
 sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n"+c(b"IHDR",struct.pack(">IIBBBBB",1,1,8,2,0,0,0))+c(b"IDAT",zlib.compress(b"\0\0\0\0"))+c(b"IEND",b""))' \
