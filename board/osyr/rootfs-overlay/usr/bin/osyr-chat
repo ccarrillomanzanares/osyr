@@ -859,8 +859,8 @@ def warm_remote(p):
     while the user types or starts to speak (streamed, measured and traced there). Only for a llama.cpp
     server: an API that bills by the token is not sent anything."""
     try:
-        if "llama_cpp" not in p:
-            p["llama_cpp"] = aiconf.is_llama_cpp(p)
+        if p.get("llama_cpp") is None:
+            p["llama_cpp"] = aiconf.llama_cpp_probe(p)  # (None: not asked yet or the server unreachable: asked again)
     except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
         dbg("warm", **pinfo(p), ok=False, error=f"{type(e).__name__}: {e}"[:200])
         return
@@ -1184,6 +1184,20 @@ class Terminal(agent.UI):
         t = talking()
         if t:  # (said without "/new": a heard command is never run; it stays on the screen, to be typed)
             t.notice(agent.core.spoken_notice(line, lang), lang)
+
+    def still_waiting(self, line, lang=None):
+        # Printed even with the status line (that one counts the reading of a prompt, not a silent server), from the
+        # wait's timer thread: as one write under the status line's own lock, so that it goes above the status line
+        # like any other line and nothing of another thread falls in between; never over a question, a password or
+        # the shell that has the terminal (paused: the voice still says it in talk mode)
+        st = STATUS[0] if STATUS else None
+        with st.lock if st else contextlib.nullcontext():
+            if not (st and st.paused):
+                sys.stdout.write(f"\n{DIM}[{line}]{RESET}\n")
+                sys.stdout.flush()
+        t = talking()
+        if t:
+            t.notice(line, lang)
 
     def reading(self, info):
         WAIT.clear()
