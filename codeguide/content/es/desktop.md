@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -25,7 +25,7 @@ Palabras que se usan aquí: **Wayland** es el protocolo entre los programas y la
 | la pantalla de inicio del chat | el terminal | `welcome.py`, `osyr ui welcome` |
 | notificaciones | mako | `notify.py` |
 | historial del portapapeles | wl-clipboard | `clipboard.py` |
-| pantallas | salidas de sway, wl-mirror | `display.py` |
+| pantallas | salidas de sway, wl-mirror | `display.py`, `screenlayout.py` |
 | inactividad, bloqueo, suspensión | swayidle, swaylock | `idle.py`, `osyr-idle` |
 | grabación de pantalla | wf-recorder | `screen.py` |
 | accesibilidad | sway, foot, mako | `a11y.py` |
@@ -39,7 +39,7 @@ Palabras que se usan aquí: **Wayland** es el protocolo entre los programas y la
 
 - **Teclas.** Super+Enter abre un terminal; Super+C el asistente; Super+D un lanzador (`osyr-menu`); Super+O el navegador (Super+T una pestaña nueva); Super+Shift+B el otro navegador ([[the-box#other-browser]]); Super+V el historial del portapapeles; Super+F1 la ayuda; Impr Pant una captura de pantalla; Super+Espacio (mantenida) habla con el asistente; Super+Izquierda y Super+Derecha cambian la pestaña del navegador (y mueven el foco en cualquier otra ventana), Super+Shift+O muestra u oculta la línea de dirección de la barra de pestañas y Super+Shift+P fija la pestaña que se ve ([[falken-apps#tabbar]]); Super+Ctrl+L bloquea la pantalla; Super+Shift+E cierra la sesión (`osyr-logout`, que pregunta antes y lista las ventanas abiertas, [[login-and-session#logout]]); las teclas de volumen y de brillo llaman a `osyr audio` y `osyr ui`. Las teclas marcadas con `--locked` funcionan también en la pantalla bloqueada: brillo, volumen y silencio, contestar o colgar una llamada, detener una grabación de pantalla o de reunión y leer la pantalla en voz alta (que allí solo dice que la pantalla está bloqueada).
 - **Reglas para las ventanas.** Las ventanas del navegador van al espacio de trabajo 2 en pestañas; las ventanas de las aplicaciones Falken (ventanas de foot llamadas `falken-view`) se abren sin quedarse con el teclado, para que la persona pueda seguir hablando ([[falken-apps]]); la ventana del almacén de contraseñas y la ventana de preguntas de la reunión flotan sobre todos los espacios de trabajo.
-- **Arranque** (líneas `exec`): `osyr clipboard watch`, `osyr a11y apply` (`exec_always`: en cada arranque y recarga), `osyr-idle`, `mako`, la restauración de recordatorios y rutinas, el nivel del micrófono, el aviso de una actualización sin conservar y, por último, la ventana de la consola, `osyr-console`, en un terminal titulado «OSYR».
+- **Arranque** (líneas `exec`): `osyr clipboard watch`, `osyr screen layout watch` (abajo, Pantallas), `osyr a11y apply` (`exec_always`: en cada arranque y recarga), `osyr-idle`, `mako`, la restauración de recordatorios y rutinas, el nivel del micrófono, el aviso de una actualización sin conservar y, por último, la ventana de la consola, `osyr-console`, en un terminal titulado «OSYR».
 - **Archivos extra.** La configuración termina incluyendo `/etc/sway/config.d/*` (los del sistema: solo {{file:board/osyr/rootfs-overlay/etc/sway/config.d/60-osyr-screenrec.conf}}) y `~/.config/sway/config.d/*` (los de la persona, y los archivos que escriben ahí las órdenes de OSYR: `10-osyr-keyboard.conf`, `30-osyr-theme.conf`, `40-osyr-a11y.conf`, `50-osyr-displays.conf`). Los archivos se leen en ese orden, así que uno posterior anula a uno anterior: el contraste alto (40) gana siempre al aspecto (30).
 
 `osyr-session` arranca sway ([[login-and-session]]). Los paquetes vienen del propio sway de [[glossary#buildroot|Buildroot]], de [[glossary#cage|cage]], de foot y de wlroots (mira `configs/osyr_x86_64_defconfig`) y de los pequeños de OSYR en `package/` (más abajo).
@@ -116,6 +116,29 @@ solo las afirmaciones que son ciertas en este ordenador (una carpeta personal ci
 ## Pantallas {#screens}
 
 `osyr ui display` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/display.py}}) lista, enciende y apaga, fija la resolución o la escala, extiende o duplica pantallas. Lee las salidas de sway (`swaymsg -t get_outputs`) y aplica cada cambio al instante; además lo recuerda por modelo de monitor (marca, modelo y número de serie) en `~/.config/sway/config.d/50-osyr-displays.conf`, para que un monitor que se vuelve a conectar vuelva como estaba. sway no puede duplicar, así que `mirror` ejecuta **wl-mirror**, una ventana a pantalla completa en la pantalla de destino que copia la de origen. `osyr ui brightness` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py}}) le pide a [[glossary#logind|logind]] que fije la retroiluminación (nunca por debajo del 5 %: una pantalla negra sin una forma fácil de volver). `osyr ui keyboard` escribe el archivo del teclado y se lo dice a sway al instante; la consola de texto conserva a propósito la distribución elegida en el primer arranque, porque una frase escrita con una distribución no se puede escribir con otra. `osyr ui clock` elige un reloj de 12 o de 24 horas para la barra y la pantalla de bloqueo.
+
+**La disposición de las pantallas.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py}} (`osyr screen layout`)
+recuerda, para cada *conjunto* de pantallas conectadas, lo que hizo la persona: cada pantalla encendida o apagada, su modo,
+escala, rotación y posición, y qué escritorios (espacios de trabajo de sway) están en qué pantalla. Una pantalla se conoce por su marca, modelo
+y número de serie según `swaymsg -t get_outputs` (por el nombre de su conector, como `eDP-1`, cuando están vacíos o son
+«Unknown»); un conjunto es la lista ordenada de ellas, así que un portátil solo y el mismo portátil en una mesa con su monitor son dos
+disposiciones. El servicio es `osyr screen layout watch`, arrancado por la configuración de sway. Vuelve a poner la disposición recordada
+al empezar el escritorio y cada vez que se conecta o se quita una pantalla, y sigue los eventos `output`
+y `workspace` del propio sway (`swaymsg -t subscribe`), así que se ve cualquier forma de cambiar una pantalla: `osyr ui display`, una
+orden `swaymsg`, o un escritorio movido a mano. Una ráfaga de eventos es un solo guardado, hecho `DEBOUNCE` (1,5) segundos después del
+último. `osyr ui display` también pide un guardado al instante (`note_change`), así que un cambio se conserva aunque el vigilante no
+esté en marcha. El ciclo que ve una conexión o una desconexión aplica la disposición recordada del conjunto nuevo y nunca guarda antes,
+porque la colocación de los escritorios que hace sway por su cuenta no es una elección de la persona; un `swaymsg reload`, que OSYR mismo hace para
+el tema y el zoom, se trata igual.
+
+Dos reglas lo mantienen seguro. Una disposición recordada que apagaría todas las pantallas conectadas nunca se aplica (esa parte
+se ignora), y después de cada aplicación, si no hay ninguna pantalla encendida, se enciende la interna (`eDP`, `LVDS` o `DSI`) o, si no, la primera. Y el archivo no es de fiar: el estado
+es `~/.config/osyr/screen-layouts.json` (0600, escrito entero y movido a su sitio; como máximo `MAX_SETS` = 16 conjuntos, se descarta el que
+se usó hace más tiempo), cada campo se comprueba al leer, las órdenes de sway se construyen como listas de argumentos y nunca con una shell, y un archivo que no es nuestro o no se puede
+leer se aparta como `screen-layouts.json.bad`. `osyr screen layout [show]` cuenta lo que se recuerda para las pantallas
+conectadas ahora y `osyr screen layout forget` lo olvida; la línea del registro tiene cuentas y la marca y el modelo de las pantallas, nunca
+un número de serie ni el nombre de un espacio de trabajo. Las comprobaciones están en `tests/screenlayout_cases.py` (un sway de mentira) y en la
+sección `[screen-layout]` de `tests/vm-checks.sh` (el sway real de la imagen, con su única pantalla virtual).
 
 ## Inactividad, bloqueo y suspensión {#idle}
 

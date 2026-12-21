@@ -3,7 +3,7 @@ id: osyr-cli
 title: La orden osyr y sus respuestas en JSON
 short: La orden osyr
 summary: Una sola orden para la persona y para el asistente: cómo cli.py reparte el trabajo a cada espacio, la forma del resultado que devuelve toda orden, la ayuda para el modelo y la traza que deja cada ejecución.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -81,7 +81,7 @@ Un solo archivo contiene la documentación de usuario, {{file:board/osyr/rootfs-
 - La página de ayuda del sitio web se hace a partir de él con `scripts/render-web.py`.
 - `osyr doc` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/doc.py}}) lo busca, para el asistente y para la persona.
 
-`osyr doc` sin palabras lista los temas. Con palabras, `doc` puntúa cada sección (`score`): las palabras que están en el título cuentan tres veces, las del cuerpo una, y una línea oculta `<!-- search: ... -->` al final de una sección añade más palabras (otras formas de decirlo, y en español) que nunca se muestran; que la pregunta entera aparezca como frase en esas palabras suma dos más. Devuelve las dos mejores secciones, cortadas a `MAX_CHARS` = 3000 caracteres en total. Cuando nada coincide, el código es `DOC_NOT_FOUND` y la pista dice que se diga así y que no se inventen pasos.
+`osyr doc` sin palabras lista los temas. Con palabras, `doc` puntúa cada sección (`score`): las palabras que están en el título cuentan tres veces, las del cuerpo una, y una línea oculta `<!-- search: ... -->` al final de una sección añade más palabras (otras formas de decirlo, en español y en otros idiomas) que nunca se muestran; que la pregunta entera aparezca como frase en esas palabras suma dos más. Devuelve las dos mejores secciones, cortadas a `MAX_CHARS` = 3000 caracteres en total. Cuando nada coincide, el código es `DOC_NOT_FOUND` y la pista dice que se diga así y que no se inventen pasos.
 
 ### Versiones: `osyr doc changes` y `osyr version` {#version}
 

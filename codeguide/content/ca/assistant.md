@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -133,7 +133,7 @@ El model només pot actuar mitjançant eines. La llista es construeix a `osyr-ch
 La descripció de l'eina `osyr` és una llista llarga de les ordres que el model pot fer servir; és codi, a `TOOLS` a `osyr-chat`.
 Cada eina l'executa un gestor (`tool_osyr`, `tool_shell`, `tool_look`...) registrat a `AGENT.handlers`. Per a `osyr`,
 `run_osyr_args()` comprova primer l'ordre amb l'analitzador i envia una d'escrita malament de tornada al model amb la seva ajuda,
-sense molestar-te.
+sense molestar-te. `screen layout show` (la disposició de les pantalles que OSYR recorda, [[desktop#screens]]) és a la llista d'ordres que només miren, de manera que s'executa sense cap pregunta; `screen layout forget` es pregunta com qualsevol canvi.
 
 `tests/toolcmds_cases.py` manté aquesta llista honesta: tota ordre que l'analitzador registra ha d'estar al text o en una llista oculta amb el motiu de deixar-la fora, i una ordre anomenada al text que l'analitzador no coneix també falla. Existeix perquè `osyr ai temperature` no era en cap línia del text i el model no la podia trobar. Un text més llarg fa que llama.cpp torni a llegir el prompt una vegada, com es diu més avall per a la llista d'eines.
 

@@ -2,7 +2,7 @@
 id: glossary
 title: Glossário
 summary: As palavras que este guia usa, cada uma explicada numa ou duas frases, com o capítulo onde mais importa.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 Cada termo tem a sua própria âncora, para que um capítulo possa ligar-se a ele como `[[glossary#termo]]`. Os termos
@@ -416,6 +416,12 @@ ficheiros da última atualização de código (`osyr update code rollback`). Vej
 
 Diz-se de contentores que correm como uma pessoa normal, não como root. Precisam de intervalos de ids de utilizador
 livres, guardados em `/etc/subuid` e `/etc/subgid`. Veja [[the-box]].
+
+### Disposição dos ecrãs {#screen-layout}
+
+O que o OSYR recorda de um conjunto de ecrãs ligados: quais estão ligados, o seu modo, escala, rotação e posição, e que
+ambientes de trabalho estão em quais. É reposto no início de sessão e quando um ecrã é ligado ou retirado. Veja
+[[desktop#screens]].
 
 ### Selado {#sealed}
 

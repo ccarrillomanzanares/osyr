@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -49,6 +49,8 @@ execució sencera ha de passar.**
 Dos fitxers més pertanyen al costat del model a les proves. `tests/toolcmds_cases.py` compara les ordres del text de l'eina `osyr` amb les de l'analitzador ([[assistant]]). `bench/dead-kinds.json` llista els tipus del benchmark els errors dels quals eren culpa nostra (per exemple una ordre que faltava en aquest text), així que les seves puntuacions no diuen res d'un model fins que es tornin a mesurar; `bench/exam6_split.py` escriu la divisió de l'examen 6.
 
 El navegador té bateries pròpies. `tests/browser_cases.py` comprova el prompt d'adreces amb un menú simulat, llegeix els pedaços de cog com a text, i compila a part el codi del títol del pedaç 0002 (`tests/data/cog_title_test.c`). `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py` i `tests/tabbar_headless.py` cobreixen el fitxer de la franja de pestanyes, les icones dels llocs i la barra mateixa (el sway de la imatge, sense pantalla); les proves en C de la barra són a `package/falken-tabbar/src/` ([[falken-apps#tabbar]]); `tests/browser_sealed_cases.py` executa les eines de l'assistent, l'ajuda i 31 ordres `osyr browser` abans i després de la barra i exigeix els mateixos bytes. `tests/clientcert_cases.py` cobreix el camí del certificat digital (llegir un `.p12`, les comprovacions de la caixa, l'ajudant), amb certificats fets per la mateixa prova; `tests/clientcert_engine. `tests/cog_basics_engine.py` fa el mateix per seleccionar text, el porta-retalls de l'escriptori i el selector de fitxers d'una pàgina: el motor amb els pedaços en un sway sense pantalla, amb un punter virtual (`tests/data/vpointer_drive.c`), `wtype`, `wl-copy` i `wl-paste`.py` l'executa a través del motor real, amb el pedaç, a la màquina de compilació. `tests/otherbrowser_cases.py` cobreix l'altre navegador ([[the-box#other-browser]]): fa de Mozilla amb una clau feta per la mateixa prova, i comprova que es rebutgen les signatures dolentes, absents o alienes, un hash equivocat, una versió anterior i els arxius hostils, i que un canvi interromput deixa una versió que funciona.
+
+Algunes peces més noves tenen bateries pròpies, cadascuna amb un sistema de mentida: `tests/screenlayout_cases.py` fa de sway de mentida per a la disposició recordada de les pantalles ([[desktop#screens]]), `tests/memorder_cases.py` comprova l'ordre de la memòria i `tests/llamawake_cases.py` el despertar i el descarregar del model local ([[model-server]]).
 
 La guarda de la shell té les seves pròpies bateries: `tests/shellguard_cases.py` (el lector i la xarxa de seguretat, amb les llistes de comptes i d'envolcalls comprovades senceres contra els fitxers de la imatge) i `tests/security_cases.py`, que obre un pty propi per comprovar que la tanca del nucli rebutja de debò tots els camins al terminal del xat i que el que deixa una línia d'administrador s'acaba.
 
@@ -129,6 +131,8 @@ de manera que una puntuació mai no mesura una conversa memoritzada. Una famíli
 família marcada `measure_only` (les versions en francès, català, alemany, italià i portuguès) no es fa servir mai per
 entrenar, digui el que digui qualsevol fitxer.
 
+Una família pot dir `remote = true` (20 des 2026): tracta del que se li demana i se li diu a un *proveïdor remot*, que difereix del que rep el model local. {{file:bench/run.py}} arriba llavors al servidor de models a través de la porta com a proveïdor, sense servidor local (el proveïdor actiu del xat és «sandbox», que no és local), i aixeca el límit d'eines de la porta per a aquesta execució, perquè en la forma remota el xat envia una eina més (`app_call`). Les primeres famílies així (`browser-declined-send-open`, `browser-declined-send-no-retry` i `browser-declined-then-open`; la quarta del conjunt, `browser-webmail-address`, no és remota) s'escriuen a partir de taules amb {{file:bench/make_declined_send_families.py}}; van sortir de quatre errors del 20 de desembre (un enviament refusat no és una obertura fallida, cap reintent contra la pista de l'eina, cap negativa sense una crida, una adreça de correu web és una pàgina web), en castellà i anglès, amb les altres cinc llengües només de mesura. Per a elles el controlador pot preparar una regla «sí, sempre» (`setup.permissions`) i un substitut de la finestra de la pregunta «enviar al proveïdor el que ha respondit el navegador?» (`setup.passwords.send_answer`, comptat per la comprovació `vault send asked`).
+
 ### Una execució {#run}
 
 {{file:bench/run.py}} (`make bench`) executa totes les variants de totes les famílies. Per a cadascuna (`one`):
@@ -175,7 +179,7 @@ per llengua, i `--gate` acaba amb 3 quan una llengua és pitjor sense cap dubte:
 Les converses es desen comprimides ({{file:bench/runfiles.py}} llegeix tant l'ortografia antiga com la nova;
 {{file:scripts/bench-gzip-runs.py}} comprimeix carpetes antigues i comprova cada còpia abans d'esborrar l'original).
 
-Després de la prova pràctica del 18 i 19 de desembre es van afegir 21 famílies de tipus de tasca nous (disseny i motius a `docs/USE-TRIAL-FAMILIES.md`), i el 20 de desembre en van venir dues més: `browser-misheard-claude` i `browser-misheard-youtube` (el nom d'un lloc sentit com un quasi-homòfon; obrir el lloc que es volia o preguntar), en castellà i anglès. `bench/verify.py` va guanyar dues comprovacions: `document NAME last WORDS` (l'últim paràgraf o títol amb text té les paraules) i `sheet NAME total V from cells` (el total és una fórmula sobre cel·les, no escrit a mà); un número de només xifres coincideix encara que hi hagi espais, punts i guions entre les xifres.
+Després de la prova pràctica del 18 i 19 de desembre es van afegir 21 famílies de tipus de tasca nous (disseny i motius a `docs/USE-TRIAL-FAMILIES.md`), i el 20 de desembre en van venir dues més: `browser-misheard-claude` i `browser-misheard-youtube` (el nom d'un lloc sentit com un quasi-homòfon; obrir el lloc que es volia o preguntar), en castellà i anglès. `bench/verify.py` va guanyar dues comprovacions: `document NAME last WORDS` (l'últim paràgraf o títol amb text té les paraules) i `sheet NAME total V from cells` (el total és una fórmula sobre cel·les, no escrit a mà); un número de només xifres coincideix encara que hi hagi espais, punts i guions entre les xifres. Les línies de trajectòria també es poden limitar a un torn: `turn 2 called browser_open /tides` i `turn 2 not called shell` només miren les crides d'aquell torn (una negativa dita al torn 2 sense cap crida havia passat una comprovació sobre tota la conversa).
 
 ### Provar el benchmark mateix {#proof}
 

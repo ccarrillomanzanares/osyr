@@ -3,7 +3,7 @@ id: calls
 title: Les appels : SIP, appels privés, groupes et vidéo
 short: Appels
 summary: Les appels SIP avec baresip, et les appels privés chiffrés de bout en bout par lien : les clés en Python, l'aide multimédia en C++, le serveur d'appels, le relais et le relais de groupe en Go.
-commit: 9c10e340
+commit: b68ce475
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -43,7 +43,7 @@ Le programme {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-calld}} exécute
 
 **Qui est interrogé.** Composer n'est jamais silencieux. Un numéro de téléphone coûte de l'argent, donc c'est le risque `spend`. Une adresse `sip:` est aussi `spend` quand elle peut atteindre le réseau téléphonique (un numéro comme utilisateur, le propre serveur du compte, une adresse donnée par numéro) ; seul un utilisateur qui n'est pas un numéro sur un autre domaine est `send` (`classify` dans `store.py`). Les deux interrogent à chaque fois. `op_dial` revérifie que la requête porte le jeton que seul un oui dans le chat ou au terminal produit (`store.token`) ; sans lui, la réponse est `CALL_NOT_CONFIRMED`. Le mot de passe d'un compte est tapé à une invite de terminal et ne passe jamais par un argument ni par le chat. Voir [[guards]] pour l'idée générale de qui est interrogé, et {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/contacts.py}} pour savoir comment « Ana » devient un numéro ou une adresse (l'application Contacts, ou des fichiers vCard dans `~/Contacts`).
 
-Ce qui est gardé est décrit en haut de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}} : les comptes et l'historique sont dans le propre dossier de la personne (`~/.config/osyr`, `~/.local/share/osyr`), que les outils de l'assistant ne lisent pas. Le journal des outils n'a que des codes et des durées, jamais un numéro ni un nom.
+Ce qui est gardé est décrit en haut de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}} : les comptes et l'historique sont dans le propre dossier de la personne (`~/.config/osyr`, `~/.local/share/osyr`), que les outils de l'assistant ne lisent pas. Le journal des outils n'a que des codes et des durées, jamais un numéro ni un nom. Ajouter une ligne à l'historique (`add_history`) se fait sous un verrou : les deux côtés d'un appel et le surveillant de la messagerie peuvent écrire presque au même instant, dans des fils d'un seul processus ou dans deux processus de la même personne, et le fichier est réécrit en entier. La lecture, la nouvelle ligne et l'écriture passent donc sous un verrou du processus (`_HISTORY_LOCK`) et un `flock` du dossier ; là où `flock` n'est pas disponible, le verrou du processus est tout ce qu'il y a.
 
 ## Les appels privés : le lien {#link}
 

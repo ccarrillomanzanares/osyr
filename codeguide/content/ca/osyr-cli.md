@@ -3,7 +3,7 @@ id: osyr-cli
 title: L'ordre osyr i les seves respostes JSON
 short: L'ordre osyr
 summary: Una sola ordre per a la persona i per a l'assistent: com cli.py reparteix cada ordre al seu espai, la forma del resultat que retorna cada ordre, l'ajuda per al model i la traça que deixa cada execució.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -135,7 +135,7 @@ secció `##` és un tema. Tres programes el llegeixen:
 
 `osyr doc` sense paraules llista els temes. Amb paraules, `doc` puntua cada secció (`score`): les paraules que són al
 títol compten tres vegades, les del cos una, i una línia oculta `<!-- search: ... -->` al final d'una secció
-afegeix més paraules (altres maneres de dir-ho, i en castellà) que mai es mostren; la pregunta sencera trobada com a frase en
+afegeix més paraules (altres maneres de dir-ho, en castellà i en altres llengües) que mai es mostren; la pregunta sencera trobada com a frase en
 aquestes paraules en suma dues més. Retorna les dues millors seccions,
 tallades a `MAX_CHARS` = 3000 caràcters en total. Quan res coincideix, el codi és `DOC_NOT_FOUND` i la pista diu que
 ho digui i que no s'inventi passos.

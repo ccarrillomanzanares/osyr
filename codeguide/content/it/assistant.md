@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -135,7 +135,7 @@ Il modello può agire solo attraverso gli strumenti. L'elenco si costruisce in `
 La descrizione dello strumento `osyr` è un lungo elenco dei comandi che il modello può usare; è codice, in `TOOLS` in `osyr-chat`.
 Ogni strumento è eseguito da un gestore (`tool_osyr`, `tool_shell`, `tool_look`...) registrato in `AGENT.handlers`. Per `osyr`,
 `run_osyr_args()` controlla prima il comando con il parser e rimanda al modello un comando scritto male insieme al suo aiuto,
-senza disturbare te.
+senza disturbare te. `screen layout show` (la disposizione degli schermi che OSYR ricorda, [[desktop#screens]]) è nell'elenco dei comandi che si limitano a guardare, perciò viene eseguito senza domande; `screen layout forget` viene chiesto come qualsiasi modifica.
 
 `tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti.
 

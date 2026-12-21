@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Porque existe esta peça {#why}
@@ -36,7 +36,7 @@ bloqueio está em [[login-and-session]].
 | o ecrã inicial do chat | o terminal | `welcome.py`, `osyr ui welcome` |
 | notificações | mako | `notify.py` |
 | histórico da área de transferência | wl-clipboard | `clipboard.py` |
-| ecrãs | saídas do sway, wl-mirror | `display.py` |
+| ecrãs | saídas do sway, wl-mirror | `display.py`, `screenlayout.py` |
 | inatividade, bloqueio, suspensão | swayidle, swaylock | `idle.py`, `osyr-idle` |
 | gravação do ecrã | wf-recorder | `screen.py` |
 | acessibilidade | sway, foot, mako | `a11y.py` |
@@ -63,7 +63,7 @@ quando algum o pede). Depois inclui o aspeto, associa as teclas e arranca os aux
   aplicações Falken (janelas foot chamadas `falken-view`) abrem sem tomar o teclado, para que a pessoa possa continuar
   a falar ([[falken-apps]]); a janela do cofre de palavras-passe e a janela de perguntas da reunião flutuam por cima de
   todos os espaços de trabalho.
-- **Arranque** (linhas `exec`): `osyr clipboard watch`, `osyr a11y apply` (`exec_always`: em cada arranque e
+- **Arranque** (linhas `exec`): `osyr clipboard watch`, `osyr screen layout watch` (abaixo, Ecrãs), `osyr a11y apply` (`exec_always`: em cada arranque e
   recarregamento), `osyr-idle`, `mako`, a restauração de lembretes e rotinas, o nível do microfone, o aviso de uma
   atualização não mantida e, por fim, a janela da consola, `osyr-console`, num terminal com o título "OSYR".
 - **Ficheiros extra.** A configuração termina a incluir `/etc/sway/config.d/*` (os do sistema: só
@@ -207,6 +207,32 @@ defina a luz de fundo (nunca abaixo de 5 %: um ecrã preto sem forma fácil de v
 ficheiro do teclado e avisa o sway logo; a consola de texto mantém de propósito a disposição escolhida no primeiro
 arranque, porque uma frase-chave escrita com uma disposição não pode ser escrita com outra. `osyr ui clock` escolhe um
 relógio de 12 ou 24 horas para a barra e o ecrã de bloqueio.
+
+**A disposição dos ecrãs.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py}} (`osyr screen layout`)
+recorda, para cada *conjunto* de ecrãs ligados, o que a pessoa fez: cada ecrã ligado ou desligado, o seu modo, escala,
+rotação e posição, e que ambientes de trabalho (espaços de trabalho do sway) estão em que ecrã. Um ecrã é conhecido
+pela sua marca, modelo e número de série vindos de `swaymsg -t get_outputs` (pelo nome do conector, como `eDP-1`,
+quando estes estão vazios ou "Unknown"); um conjunto é a lista ordenada deles, por isso um portátil sozinho e o mesmo
+portátil numa secretária com o seu monitor são duas disposições. O serviço é `osyr screen layout watch`, iniciado pela
+configuração do sway. Repõe a disposição recordada no arranque do ambiente de trabalho e sempre que um ecrã é ligado
+ou retirado, e segue os próprios eventos `output` e `workspace` do sway (`swaymsg -t subscribe`), por isso vê todas as
+maneiras de alterar um ecrã: `osyr ui display`, um comando `swaymsg`, ou um ambiente de trabalho mudado à mão. Uma
+rajada de eventos é uma só gravação, feita `DEBOUNCE` (1,5) segundos depois do último. O `osyr ui display` também pede
+logo uma gravação (`note_change`), por isso uma alteração fica guardada mesmo quando o vigia não está a correr. O ciclo
+que vê um ecrã ligado ou desligado aplica a disposição recordada do novo conjunto e nunca grava antes, porque a
+colocação dos ambientes de trabalho feita pelo próprio sway não é a escolha da pessoa; um `swaymsg reload`, que o
+próprio OSYR faz para o tema e o zoom, é tratado da mesma maneira.
+
+Duas regras mantêm isto seguro. Uma disposição recordada que desligasse todos os ecrãs ligados nunca é aplicada (essa
+parte é ignorada), e, depois de cada aplicação, se nenhum ecrã estiver ligado, liga-se o interno (`eDP`, `LVDS` ou `DSI`)
+ou, se não houver, o primeiro. E o ficheiro não é de confiança: o estado está em `~/.config/osyr/screen-layouts.json`
+(0600, escrito por inteiro e movido para o lugar; no máximo `MAX_SETS` = 16 conjuntos, deixa-se cair o usado há mais
+tempo), cada campo é verificado ao ler, os comandos do sway são construídos como listas de argumentos e nunca através
+de uma shell, e um ficheiro que não é nosso ou que não se consegue ler é posto de lado como `screen-layouts.json.bad`.
+`osyr screen layout [show]` diz o que está recordado para os ecrãs ligados agora e `osyr screen layout forget` esquece-o;
+a linha do registo tem contagens e a marca e o modelo dos ecrãs, nunca um número de série nem o nome de um espaço de
+trabalho. As verificações estão em `tests/screenlayout_cases.py` (um sway de faz-de-conta) e na secção `[screen-layout]`
+de `tests/vm-checks.sh` (o sway verdadeiro da imagem, com o seu único ecrã virtual).
 
 ## Inatividade, bloqueio e suspensão {#idle}
 

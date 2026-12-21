@@ -3,7 +3,7 @@ id: osyr-cli
 title: O comando osyr e as suas respostas em JSON
 short: O comando osyr
 summary: Um só comando para a pessoa e para o assistente: como o cli.py despacha para cada espaço, a forma do resultado que cada comando devolve, a ajuda para o modelo e o rasto que cada execução deixa.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Porque existe esta peça {#why}
@@ -139,7 +139,7 @@ cada secção `##` é um tema. Três programas lêem-no:
 
 `osyr doc` sem palavras lista os temas. Com palavras, o `doc` pontua cada secção (`score`): as palavras que estão no
 título contam três vezes, as palavras no corpo uma, e uma linha escondida `<!-- search: ... -->` no fim de uma secção
-acrescenta mais palavras (outras formas de o dizer, e em espanhol) que nunca são mostradas; a pergunta inteira
+acrescenta mais palavras (outras formas de o dizer, em espanhol e noutras línguas) que nunca são mostradas; a pergunta inteira
 encontrada como frase nessas palavras acrescenta mais duas. Devolve as duas melhores secções, cortadas a `MAX_CHARS` =
 3000 caracteres no total. Quando nada coincide, o código é `DOC_NOT_FOUND` e a sugestão diz para o dizer e não inventar
 passos.

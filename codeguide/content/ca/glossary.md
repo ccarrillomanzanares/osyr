@@ -2,7 +2,7 @@
 id: glossary
 title: Glossari
 summary: Les paraules que fa servir aquesta guia, cadascuna explicada en una o dues frases, amb el capítol on importa més.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 Cada terme té la seva pròpia àncora, de manera que un capítol hi pot enllaçar com a `[[glossary#terme]]`. Els termes són en l'ordre alfabètic de l'original en anglès.
@@ -404,6 +404,11 @@ fitxers de l'última actualització de codi (`osyr update code rollback`). Vegeu
 
 Es diu dels contenidors que s'executen com a persona normal, no com a root. Necessiten intervals d'ids d'usuari de reserva, guardats a
 `/etc/subuid` i `/etc/subgid`. Vegeu [[the-box]].
+
+### Disposició de les pantalles {#screen-layout}
+
+El que OSYR recorda d'un conjunt de pantalles connectades: quines són enceses, el mode, l'escala, la rotació i la posició, i quins
+escriptoris són a quina. Es torna a posar en iniciar la sessió i quan s'endolla o es treu una pantalla. Vegeu [[desktop#screens]].
 
 ### Segellat {#sealed}
 

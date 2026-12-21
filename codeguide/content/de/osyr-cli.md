@@ -3,7 +3,7 @@ id: osyr-cli
 title: Der Befehl osyr und seine JSON-Antworten
 short: Der Befehl osyr
 summary: Ein Befehl für die Person und den Assistenten: wie cli.py an jeden Bereich weiterleitet, die Form des Ergebnisses, das jeder Befehl liefert, Hilfe für das Modell und die Spur, die jeder Lauf hinterlässt.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -81,7 +81,7 @@ Eine Datei enthält die Benutzerdokumentation, {{file:board/osyr/rootfs-overlay/
 - Die Hilfeseite der Website wird daraus von `scripts/render-web.py` gemacht.
 - `osyr doc` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/doc.py}}) durchsucht sie, für den Assistenten und die Person.
 
-`osyr doc` ohne Worte listet die Themen. Mit Worten bewertet `doc` jeden Abschnitt (`score`): Worte, die im Titel stehen, zählen dreifach, Worte im Text einfach, und eine versteckte Zeile `<!-- search: ... -->` am Ende eines Abschnitts fügt weitere Worte hinzu (andere Ausdrucksweisen, und spanische), die nie gezeigt werden; findet sich die ganze Frage als Wortfolge in diesen Worten, kommen zwei weitere hinzu. Es gibt die besten zwei Abschnitte zurück, insgesamt bei `MAX_CHARS` = 3000 Zeichen abgeschnitten. Passt nichts, ist der Code `DOC_NOT_FOUND`, und der Hinweis sagt, das zu sagen und keine Schritte zu erfinden.
+`osyr doc` ohne Worte listet die Themen. Mit Worten bewertet `doc` jeden Abschnitt (`score`): Worte, die im Titel stehen, zählen dreifach, Worte im Text einfach, und eine versteckte Zeile `<!-- search: ... -->` am Ende eines Abschnitts fügt weitere Worte hinzu (andere Ausdrucksweisen, auf Spanisch und in anderen Sprachen), die nie gezeigt werden; findet sich die ganze Frage als Wortfolge in diesen Worten, kommen zwei weitere hinzu. Es gibt die besten zwei Abschnitte zurück, insgesamt bei `MAX_CHARS` = 3000 Zeichen abgeschnitten. Passt nichts, ist der Code `DOC_NOT_FOUND`, und der Hinweis sagt, das zu sagen und keine Schritte zu erfinden.
 
 ### Versionen: `osyr doc changes` und `osyr version` {#version}
 

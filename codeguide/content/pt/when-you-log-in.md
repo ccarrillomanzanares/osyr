@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: O que acontece quando escreve a sua palavra-passe no ecrã de início de sessão
 summary: Passo a passo, da lista de nomes ao seu ambiente de trabalho: o osyr-getty, o greetd, o ecrã desenhado num terminal, as verificações do PAM, a chave da sua pasta pessoal a ir para o kernel, e o osyr-session a iniciar o sway.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 Este percurso é o início de sessão de todos os dias num OSYR **instalado**: o computador arrancou, o volume `/home` cifrado
@@ -95,7 +95,7 @@ O greetd entrega a palavra-passe ao [[glossary#pam|PAM]], a biblioteca Linux que
     que, no tty1, inicia o `osyr-session` de novo, desta vez para o ambiente de trabalho. Lê a sua língua, atualiza os ficheiros da sua
     shell (`osyr-skel-sync`), copia o seu aspeto para o ecrã de início de sessão em segundo plano (`osyr-login-sync`), espera pela
     placa gráfica, escolhe um renderizador e inicia o **sway** com {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
-16. O [[glossary#sway|sway]] inicia a barra, as notificações, o vigia da área de transferência e a barra de separadores do navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra um aviso se o outro navegador não pôde ser mantido atualizado ([[the-box#other-browser]]), e abre o `osyr-console` no primeiro espaço de trabalho:
+16. O [[glossary#sway|sway]] inicia a barra, as notificações, o vigia da área de transferência, o serviço que recorda a disposição dos ecrãs ([[desktop#screens]]) e a barra de separadores do navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra um aviso se o outro navegador não pôde ser mantido atualizado ([[the-box#other-browser]]), e abre o `osyr-console` no primeiro espaço de trabalho:
     as perguntas do primeiro arranque se este é o seu primeiro início de sessão, depois o assistente ([[desktop]], [[assistant]]).
 
 ## Quando termina a sessão {#logout}

@@ -2,7 +2,7 @@
 id: glossary
 title: Glossario
 summary: Le parole che questa guida usa, ciascuna spiegata in una o due frasi, con il capitolo in cui conta di più.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 Ogni termine ha un'ancora propria, così un capitolo può rimandarvi con `[[glossary#term]]`. I termini sono in ordine alfabetico
@@ -404,6 +404,11 @@ file dell'ultimo aggiornamento del codice (`osyr update code rollback`). Vedi [[
 
 Si dice dei container che girano come una persona normale, non come root. Hanno bisogno di intervalli di id utente liberi, conservati in
 `/etc/subuid` e `/etc/subgid`. Vedi [[the-box]].
+
+### Disposizione degli schermi {#screen-layout}
+
+Ciò che OSYR ricorda di un insieme di schermi collegati: quali sono accesi, la loro modalità, scala, rotazione e posizione, e quali
+desktop stanno su quale. Viene rimessa a posto all'accesso e quando uno schermo viene collegato o rimosso. Vedi [[desktop#screens]].
 
 ### Sigillato {#sealed}
 

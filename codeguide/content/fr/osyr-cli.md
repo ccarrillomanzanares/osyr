@@ -3,7 +3,7 @@ id: osyr-cli
 title: La commande osyr et ses réponses JSON
 short: La commande osyr
 summary: Une seule commande pour la personne et l'assistant : comment cli.py répartit vers chaque espace, la forme du résultat que renvoie chaque commande, l'aide pour le modèle, et la trace que laisse chaque exécution.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -81,7 +81,7 @@ Un seul fichier contient la documentation utilisateur, {{file:board/osyr/rootfs-
 - La page d'aide du site web en est fabriquée par `scripts/render-web.py`.
 - `osyr doc` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/doc.py}}) le parcourt, pour l'assistant et pour la personne.
 
-`osyr doc` sans mots liste les sujets. Avec des mots, `doc` note chaque section (`score`) : les mots qui sont dans le titre comptent trois fois, les mots du corps une fois, et une ligne cachée `<!-- search: ... -->` à la fin d'une section ajoute d'autres mots (d'autres façons de le dire, et des mots espagnols) qui ne sont jamais montrés ; la question entière trouvée comme expression dans ces mots en ajoute deux de plus. Il renvoie les deux meilleures sections, coupées à `MAX_CHARS` = 3000 caractères en tout. Quand rien ne correspond, le code est `DOC_NOT_FOUND` et l'indice dit de le dire et de ne pas inventer d'étapes.
+`osyr doc` sans mots liste les sujets. Avec des mots, `doc` note chaque section (`score`) : les mots qui sont dans le titre comptent trois fois, les mots du corps une fois, et une ligne cachée `<!-- search: ... -->` à la fin d'une section ajoute d'autres mots (d'autres façons de le dire, en espagnol et dans d'autres langues) qui ne sont jamais montrés ; la question entière trouvée comme expression dans ces mots en ajoute deux de plus. Il renvoie les deux meilleures sections, coupées à `MAX_CHARS` = 3000 caractères en tout. Quand rien ne correspond, le code est `DOC_NOT_FOUND` et l'indice dit de le dire et de ne pas inventer d'étapes.
 
 ### Les versions : `osyr doc changes` et `osyr version` {#version}
 

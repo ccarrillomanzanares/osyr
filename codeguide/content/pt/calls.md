@@ -3,7 +3,7 @@ id: calls
 title: Chamadas: SIP, chamadas privadas, grupos e vídeo
 short: Chamadas
 summary: Chamadas SIP com o baresip, e chamadas privadas cifradas de ponta a ponta por link: as chaves em Python, o auxiliar de media em C++, o servidor de chamadas, o repetidor e o reenviador de grupo em Go.
-commit: 9c10e340
+commit: b68ce475
 ---
 
 ## Porque existe esta peça {#why}
@@ -80,7 +80,10 @@ número ou endereço (a aplicação Contactos, ou ficheiros vCard em `~/Contacts
 
 O que é guardado está descrito no topo de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/store.py}}: as contas
 e o histórico estão na pasta da própria pessoa (`~/.config/osyr`, `~/.local/share/osyr`), que as ferramentas do
-assistente não leem. O registo de ferramentas só tem códigos e durações, nunca um número nem um nome.
+assistente não leem. O registo de ferramentas só tem códigos e durações, nunca um número nem um nome. Acrescentar uma linha ao histórico (`add_history`) faz-se sob um bloqueio: os dois lados de
+uma chamada e o vigia do correio podem escrever quase ao mesmo tempo, em fios de um só processo ou em dois processos da
+mesma pessoa, e o ficheiro é reescrito por inteiro. Por isso a leitura, a linha nova e a escrita ficam sob um bloqueio do
+processo (`_HISTORY_LOCK`) e um `flock` da pasta; onde o `flock` não está disponível, só existe o bloqueio do processo.
 
 ## Chamadas privadas: o link {#link}
 

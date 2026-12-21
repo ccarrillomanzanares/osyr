@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Què passa quan escrius la contrasenya a la pantalla d'inici de sessió
 summary: Pas a pas de la llista de noms al teu escriptori: osyr-getty, greetd, la pantalla dibuixada en un terminal, les comprovacions de PAM, la clau de la teva carpeta personal que va al kernel, i osyr-session que inicia sway.
-commit: 61c23e6b
+commit: b68ce475
 ---
 
 Aquest recorregut és l'inici de sessió de cada dia en un OSYR **instal·lat**: l'ordinador ha arrencat, el volum `/home` xifrat
@@ -95,7 +95,7 @@ greetd passa la contrasenya a [[glossary#pam|PAM]], la biblioteca de Linux que e
     que, a tty1, torna a iniciar `osyr-session`, aquesta vegada per a l'escriptori. Llegeix la teva llengua, actualitza els teus fitxers
     de shell (`osyr-skel-sync`), copia el teu aspecte a la pantalla d'inici de sessió en segon pla (`osyr-login-sync`), espera la
     targeta gràfica, tria un renderitzador, i inicia **sway** amb {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
-16. [[glossary#sway|sway]] inicia la barra, les notificacions, el vigilant del porta-retalls i la barra de pestanyes del navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra un avís si l'altre navegador no s'ha pogut mantenir al dia ([[the-box#other-browser]]), i obre `osyr-console` a la primera àrea de treball:
+16. [[glossary#sway|sway]] inicia la barra, les notificacions, el vigilant del porta-retalls, el servei que recorda la disposició de les pantalles ([[desktop#screens]]) i la barra de pestanyes del navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra un avís si l'altre navegador no s'ha pogut mantenir al dia ([[the-box#other-browser]]), i obre `osyr-console` a la primera àrea de treball:
     les preguntes de la primera arrencada si és el teu primer inici de sessió, i després l'assistent ([[desktop]], [[assistant]]).
 
 ## Quan tanques la sessió {#logout}
