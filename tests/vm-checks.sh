@@ -4530,6 +4530,14 @@ obb main "$PROG" "$PROF" > $OBB/main.txt 2>&1; grep -v '^MAINPID' $OBB/main.txt
 MAIN=$(sed -n 's/^MAINPID //p' $OBB/main.txt)
 obb judge "$MAIN" $OBB/watch1.txt
 r=$(applist); echo "INFO obb-app-list-running $r"
+# (where the list's time goes, with Firefox open: each part alone)
+timeout -k 5 300 python3 -I -c '
+import sys, time; sys.path.insert(0, "/usr/lib/osyr")
+from osyr import app
+for name, f in (("apps", app.all_apps), ("own_processes", app.own_processes), ("box_processes", app.box_processes),
+                ("other_browser_state", app.other_browser_state)):
+    t = time.time(); r = f(); print(f"INFO obb-app-list-part {name} {time.time() - t:.1f}s", len(r) if hasattr(r, "__len__") else r)
+' > $OBB/parts.txt 2>&1 < /dev/null; tail -n 6 $OBB/parts.txt
 [ "$r" = "installed True Firefox" ] && pass obb-app-list-running || fail obb-app-list-running "$r"
 if obb wait-ext "$PROF" 120; then pass obb-extension-active-by-policy
 else
