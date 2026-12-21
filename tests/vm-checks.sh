@@ -4113,7 +4113,8 @@ walk(t); sys.exit(0 if out and all(w and w >= 3 for w in out) else 1)' && pass o
     # the launcher's flags are accepted: an unknown one would end the program at once (as in ob-window-app-id-workspace
     # before 9 Dec); its window carries --name/--class, and its main process lives with exactly the launcher's words
     sleep 10
-    fpid=$(pgrep -u "$(id -u)" -o -f "$FF/firefox(-bin)? --no-remote --profile" 2>/dev/null)
+    # (the launcher starts versions/<version>/firefox/firefox, never through 'current')
+    fpid=$(pgrep -u "$(id -u)" -o -f "^/home/\.osyr/firefox/versions/[^/]+/firefox/firefox(-bin)? --no-remote --profile" 2>/dev/null)
     fargs=$(tr '\0' ' ' < /proc/${fpid:-0}/cmdline 2>/dev/null)
     echo "$fargs" | grep -q -- "--no-remote --profile $HOME/.local/share/falken/other-browser/profile --name osyr-other-browser --class osyr-other-browser" \
         && swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"' && pass ob-engine-knows-flags || fail ob-engine-knows-flags "main: ${fpid:-none} $fargs"

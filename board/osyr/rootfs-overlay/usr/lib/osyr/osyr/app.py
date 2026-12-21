@@ -146,8 +146,34 @@ def system_pids(name):
     return [int(x) for x in p.stdout.split() if x.isdigit()]
 
 
-def pids(app, in_box=None):
-    """The application's processes. in_box: what box_processes() gave, if already asked."""
+def own_processes(proc="/proc"):
+    """{command name: [pid]} of this person's processes, read once (what pgrep -u <uid> -x <name> matches: the
+    first 15 characters, /proc/<pid>/comm). The list of applications asked pgrep once per application, and on a slow
+    computer with a browser open that took longer than the 3 minutes a caller waits (the VM, 21 Dec 2026: 89 s with
+    Firefox closed, no answer with it open)."""
+    out = {}
+    uid = os.getuid()
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return out
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            if os.stat(os.path.join(proc, n)).st_uid != uid:
+                continue
+            with open(os.path.join(proc, n, "comm"), encoding="utf-8", errors="replace") as f:
+                comm = f.read().rstrip("\n")
+        except OSError:
+            continue
+        out.setdefault(comm, []).append(int(n))
+    return out
+
+
+def pids(app, in_box=None, mine=None):
+    """The application's processes. in_box: what box_processes() gave, if already asked; mine: what
+    own_processes() gave, if already read."""
     name = binary(app)
     if not name:
         return []
@@ -155,7 +181,8 @@ def pids(app, in_box=None):
     if app["where"] == "box":
         return [pid for pid, comm in in_box if comm == name[:15]]
     theirs = {pid for pid, _ in in_box}  # the box may hold a program with the same name
-    return [pid for pid in system_pids(name) if pid not in theirs]
+    found = system_pids(name) if mine is None else mine.get(name[:15], [])
+    return [pid for pid in found if pid not in theirs]
 
 
 # --- sway ------------------------------------------------------------------------------
@@ -287,9 +314,10 @@ def other_browser_state():
 
 def listing(args):
     procs = box_processes()
+    mine = own_processes()
     apps = []
     for a in all_apps():
-        e = {"id": a["id"], "name": a["name"], "where": a["where"], "running": bool(pids(a, procs))}
+        e = {"id": a["id"], "name": a["name"], "where": a["where"], "running": bool(pids(a, procs, mine))}
         if a["id"] == OTHER_BROWSER_ID:
             state, e["running"] = other_browser_state()
             e["also_called"] = "Firefox"
