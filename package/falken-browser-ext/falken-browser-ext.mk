@@ -16,7 +16,7 @@ FALKEN_BROWSER_EXT_DEPENDENCIES = host-pkgconf wpewebkit libglib2
 define FALKEN_BROWSER_EXT_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) $(TARGET_CONFIGURE_OPTS) \
 		PKG_CONFIG="$(PKG_CONFIG_HOST_BINARY)"
-	python3 -I -B $(FALKEN_BROWSER_EXT_PKGDIR)firefox/pack.py $(FALKEN_BROWSER_EXT_PKGDIR)firefox/src \
+	python3 -I -B $(FALKEN_BROWSER_EXT_PKGDIR)/firefox/pack.py $(FALKEN_BROWSER_EXT_PKGDIR)/firefox/src \
 		$(@D)/reader.js $(@D)/falken-browser.xpi
 endef
 
