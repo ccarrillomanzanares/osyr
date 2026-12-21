@@ -425,6 +425,23 @@ ENGINE_USER_ONLY = ("Only the user lets the assistant use the other browser, and
                     "(Super+Return). Do not try another way.")
 
 
+def browser_module(name):
+    """browser_link or browser_app, from the browser application's own folder."""
+    import importlib
+    folder = os.path.join(LIB, "apps", "browser")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    return importlib.import_module(name)
+
+
+def engine_firefox_on():
+    """The person's setting browser.engine.firefox, read as the browser's link reads it (off when anything is wrong)."""
+    try:
+        return browser_module("browser_link").firefox_on() is True
+    except Exception:  # noqa: BLE001 (a setting that cannot be read is off)
+        return False
+
+
 def mail_account(manifest, as_json):
     """`osyr mail account`: the person sets up their mail account in a terminal, typing the password
     without echo (MAIL-PLAN 2). Never for a program: with --json, or with no terminal, it is refused

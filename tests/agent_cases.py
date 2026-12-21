@@ -199,6 +199,7 @@ def core_cases(check):
             return tool(name, **args)
         return {"id": "", "name": "app_call", "arguments": json.dumps({"tool": name, "args": args})}
     give_up_cases(lambda name, ok, detail="": check("fixed-" + name, ok, detail), agent, fixed, through_app_call)
+    firefox_notice_cases(check, agent, apps, tool, falkencli)
     # Older turns forgotten to make room (na1, 8 Dec 2026): the turn went on with an index into the
     # messages from before the trim and died with IndexError on an 8K context
     named = agent.Applications("named")
@@ -2543,6 +2544,82 @@ def give_up_cases(check, agent, apps, tool):
     me.turn(messages, sess, "try again")
     last = json.loads([m for m in messages if m["role"] == "tool"][-1]["content"])
     check("give-up-per-turn", last.get("code") == "SITE_ERROR", last)
+
+
+def firefox_notice_cases(check, agent, apps, tool, falkencli):
+    """Owner's first day on v0.70.0: asked for something in Firefox with the setting off, the model was refused the shell
+    command, called browser_open and said nothing of it opening in OSYR's own browser. The result of browser_open now
+    carries one more sentence when, in this turn, a result sent the model to the Other browser (the shell guard's hint, or
+    the browser tool's OTHER_BROWSER), or the person's own words name Firefox or Mozilla; only while the setting is off."""
+    from osyr import shellguard
+    sentence = agent.core.OPENED_NOT_FIREFOX
+    state = {"on": False}
+    real = falkencli.engine_firefox_on
+    falkencli.engine_firefox_on = lambda: state["on"]
+    ran = []
+
+    def fake_exec(args, sess, shown):
+        ran.append(list(args))
+        given = {a.split("=", 1)[0][2:]: a.split("=", 1)[1] for a in args[2:] if a.startswith("--") and "=" in a}
+        if args[:2] == ["browser", "open"] and (given.get("target") or "").strip().lower() == "firefox":
+            return {"ok": False, "code": "OTHER_BROWSER", "data": {}, "hint": "Firefox is OSYR's Other browser."}, True
+        return {"ok": True, "code": "OK", "data": {"title": "A page", "url": given.get("target") or "", "text": "x"}}, True
+
+    def turn(model, text):
+        me = agent.Agent(FakeUI(), apps, system="test", tools=apps.definitions)
+        me.exec_app = fake_exec
+        me.address_asked = lambda *a: None
+        me.handlers["shell"] = lambda args, sess: json.dumps({"ok": False, "code": "USE_OSYR_TOOL", "data": {},
+                                                              "hint": shellguard.FIREFOX_HINT})
+        used = [0]
+
+        def complete(messages, s):
+            used[0] += 1
+            return model[min(used[0], len(model)) - 1]
+        me.complete = complete
+        sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+        messages = [{"role": "system", "content": "test"}]
+        me.turn(messages, sess, text)
+        return [json.loads(m["content"]) for m in messages if m["role"] == "tool" and not m.get("listing")]
+    web = lambda url: tool("browser_open", target=url)   # noqa: E731
+    sh = lambda c: tool("shell", command=c)              # noqa: E731
+    try:
+        out = turn([("", [sh("DISPLAY=:0 firefox https://news.example")]), ("", [web("https://news.example")]),
+                    ("Done.", [])], "open the news page")
+        check("firefox-notice-after-the-guard-hint", len(out) == 2 and out[1].get("ok") and out[1].get("hint") == sentence
+              and out[0].get("hint") == shellguard.FIREFOX_HINT, out)
+        out = turn([("", [web("firefox")]), ("", [web("https://news.example")]), ("Done.", [])], "open the news page")
+        check("firefox-notice-after-the-browser-refusal", out[0].get("code") == "OTHER_BROWSER"
+              and out[1].get("hint") == sentence, out)
+        out = turn([("", [web("https://news.example")]), ("Done.", [])], "Abre las noticias en Firefox")
+        check("firefox-notice-when-the-person-said-firefox", out[0].get("hint") == sentence, out)
+        out = turn([("", [web("https://news.example")]), ("Done.", [])], "open it in MOZILLA please")
+        check("firefox-notice-mozilla-any-case", out[0].get("hint") == sentence, out)
+        out = turn([("", [web("https://news.example")]), ("Done.", [])], "open the news page")
+        check("firefox-notice-not-without-a-reason", "hint" not in out[0] and out[0].get("ok"), out)
+        out = turn([("", [web("https://news.example")]), ("", [web("https://other.example")]), ("Done.", [])],
+                   "open this in firefox")
+        check("firefox-notice-on-every-open-of-the-turn", [o.get("hint") for o in out] == [sentence, sentence], out)
+        sess_turns = turn([("", [sh("firefox")]), ("Done.", [])], "open firefox")
+        check("firefox-notice-not-on-the-shell-result", sess_turns[0].get("hint") == shellguard.FIREFOX_HINT, sess_turns)
+        state["on"] = True
+        out = turn([("", [sh("firefox")]), ("", [web("https://news.example")]), ("Done.", [])], "open it in firefox")
+        check("firefox-notice-not-when-the-setting-is-on", "hint" not in out[1], out)
+        state["on"] = False
+        # (a result of an older turn does not count: the flag is per turn)
+        me = agent.Agent(FakeUI(), apps, system="test", tools=apps.definitions)
+        me.exec_app = fake_exec
+        me.address_asked = lambda *a: None
+        replies = iter([("", [web("firefox")]), ("Said.", []), ("", [web("https://news.example")]), ("Done.", [])])
+        me.complete = lambda messages, s: next(replies)
+        sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"})
+        messages = [{"role": "system", "content": "test"}]
+        me.turn(messages, sess, "open the page")
+        me.turn(messages, sess, "and now this one")
+        last = json.loads([m for m in messages if m["role"] == "tool"][-1]["content"])
+        check("firefox-notice-is-per-turn", last.get("ok") and "hint" not in last, last)
+    finally:
+        falkencli.engine_firefox_on = real
 
 
 def main():
