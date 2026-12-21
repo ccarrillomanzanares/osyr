@@ -912,8 +912,10 @@ def ring_cases():
     ringer.thread.join(30)
     check("own: socket and state gone after the call", not os.path.exists(sock)
           and not os.path.exists(store.private_state_file(lrun)))
-    check("own: history says by mail, answered", any(h.get("via") == "mail" and h["answered"] and h["dir"] == "in"
-                                                     for h in store.history(2)), store.history(2))
+    # (the listener's own record is written when its side of the call closes, which can be after the caller's: wait for it)
+    def own_history():
+        return any(h.get("via") == "mail" and h["answered"] and h["dir"] == "in" for h in store.history(10))
+    check("own: history says by mail, answered", wait(own_history, 20), store.history(10))
 
     # the caller hangs up while it rings: peek says gone, the ring stops
     room, sa, ta, out = caller()
@@ -1104,7 +1106,9 @@ def hostile_cases():
             check(f"hostile {mode}: the watcher lives on", th.is_alive())
             check(f"hostile {mode}: a later invitation rings", wait(lambda: len(rec.rings) > n_before, 15),
                   (mode, mr.load_state()["status"], mr.load_state()["last_uid"], bad_uid, good_uid))
-            check(f"hostile {mode}: the bad mail is behind (last UID)", mr.load_state()["last_uid"] >= good_uid)
+            # (the UID is saved after the ring is handed on: wait for it, a loaded machine shows the gap)
+            check(f"hostile {mode}: the bad mail is behind (last UID)",
+                  wait(lambda: mr.load_state()["last_uid"] >= good_uid, 10), mr.load_state()["last_uid"])
         log = tools_log()
         check("hostile: an oversized answer is MAILRING_TOO_BIG", "MAILRING_TOO_BIG" in log)
         check("hostile: traces hold nothing of the server's strings", "Xyz" not in log and "fff" not in log)
