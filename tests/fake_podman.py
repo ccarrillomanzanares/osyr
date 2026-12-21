@@ -82,6 +82,23 @@ if ARGS[0] == "run" and "soffice" in ARGS:
     else:
         open(out, "wb").write(data)
     sys.exit(0)
+# osyr box term --camera: the program in a container of its own on the box's files (--rootfs), with the camera node;
+# what it was given is written to camera-run.json, and whether the camera was marked in use meanwhile
+CAMERA = NAME + "-camera"
+if ARGS[:2] == ["container", "exists"] and ARGS[2] == CAMERA:
+    sys.exit(0 if os.path.exists(os.path.join(STATE, "camera-left")) else 1)
+if ARGS[0] == "rm" and ARGS[-1] == CAMERA:
+    if os.path.exists(os.path.join(STATE, "camera-left")):
+        os.unlink(os.path.join(STATE, "camera-left"))
+    sys.exit(0)
+if ARGS[0] == "run" and "--rootfs" in ARGS:
+    if not (box and box["running"]):
+        print("Error: the box's files are not mounted", file=sys.stderr)
+        sys.exit(125)
+    cmd = ARGS[ARGS.index("--rootfs") + 2:]
+    use = os.path.join(os.environ["HOME"], ".local", "share", "osyr", "box", "camera.use")
+    put("camera-run.json", {"args": ARGS, "in_use": os.path.exists(use)})
+    sys.exit(3 if cmd[0].endswith("exits3") else 0)
 if ARGS[:2] == ["container", "exists"]:
     other = os.path.exists(os.path.join(STATE, "box-old.json")) if ARGS[2] == NAME + "-old" else bool(box)
     sys.exit(0 if other else 1)
@@ -93,6 +110,8 @@ if ARGS[0] == "inspect":
         print(X11_DIR if box and box.get("x11") else "/home")
     elif "OomScoreAdj" in fmt:
         print((box or {}).get("oom", "0"))
+    elif "MergedDir" in fmt:
+        print("/fake/storage/overlay/1a2b/merged")
     elif ".SizeRw" in fmt:
         print("1048576")
     else:
@@ -161,6 +180,21 @@ if ARGS[0] == "exec":
         sys.exit(125)
     if "sh" in ARGS and "-c" in ARGS:
         script = ARGS[ARGS.index("-c") + 1]
+        if script.startswith('case "$1"'):
+            # the file a name runs in the box (box.RESOLVE), as the person: a pretend PATH, or a path of the home
+            name = ARGS[-1]
+            bins = {"python3": "/usr/bin/python3.13", "cheese": "/usr/bin/cheese", "exits3": "/usr/bin/exits3",
+                    "env": "/usr/bin/env", "hello": "/usr/bin/hello"}
+            if "/" in name:
+                path = os.path.realpath(os.path.join(ARGS[ARGS.index("-w") + 1], name))
+                if os.path.exists(path):
+                    print(path)
+                    sys.exit(0)
+                sys.exit(1)
+            if name in bins:
+                print(bins[name])
+                sys.exit(0)
+            sys.exit(127)
         if script.startswith("apt-get update"):
             sys.exit(0)
         if script.startswith("apt-get install"):

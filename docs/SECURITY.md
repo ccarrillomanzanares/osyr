@@ -1470,6 +1470,26 @@ session is no longer the active one; nobody is put in the `video` group. Who tha
   desktop or a terminal, and a box's processes if they could see the node.
 - **Not the boxes**: podman gives them only `/dev/dri` (`osyr/box.py`), and PipeWire is built without its v4l2
   plugin and without libcamera, so the session's PipeWire socket, which the boxes share, offers no camera.
+  The one exception is a program the person gives it to (below).
+
+**One program of the box, given the camera by the person** (`osyr box camera`, `osyr box term --camera`, 21 Dec 2026).
+The box itself still has no camera node. The person allows a program (`osyr box camera allow PROGRAM`; for an
+interpreter, the script file: `python3 theremin.py`, never `python3` alone), by the file it resolves to inside the box,
+kept in `~/.local/share/osyr/box/camera.json` (0600, a folder the box does not see); and starts it with `osyr box term
+--camera`. Both are refused to the assistant and without a terminal (`USER_ONLY`). The program runs in a second,
+short-lived container (`osyr-box-camera`, `--rm`) on the box's own running file system (`--rootfs` of its merged
+folder), with the same mounts as the box and only the chosen capture node, as `/dev/video0`; one at a time (a lock).
+A desktop notice says when it starts and when it ends, the bar shows `● CAM` (the kernel's open count sees the same
+node), and `camera.log` (0600) gets a line at the start and at the end: program, script, camera, times, exit code.
+What holds: the box's other programs have no camera node and do not see the camera container's processes (its own
+PID namespace), so they cannot read its open files. What does not: (1) they share the files: a program of the box
+can change the allowed script, or a library it loads, before the person starts it, and the permission follows the
+path, not the contents; (2) the box sees the session's folder whole except OSYR's own (`zones.BOX_RUNTIME`): the
+session bus and the user manager's socket are there, so a program of the box that sets out to can have the user
+manager start a program outside the box, as the person, which opens the camera like any program of theirs (the
+bar shows it); (3) the allowed program and what it starts may pass the pictures on. The microphone is not part of
+this and is as before: the box has the session's PipeWire and PulseAudio sockets, so its programs can record, and
+the bar's `● TALK`/`● REC` are OSYR's own recordings only.
 - **Not the browser's pages**: WPE WebKit is built without MediaStream and WebRTC, and cog refuses every
   permission request, so no page can ask for the camera or the microphone (CAMERA-PLAN 1: not now, and why).
 - **Not the local model** (`osyr-llama.service`: a dynamic account with `render` only).

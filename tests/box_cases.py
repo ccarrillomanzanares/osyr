@@ -95,6 +95,8 @@ def through_fake(target):
 def perform():
     if ARGS[:2] == ["image", "exists"] or any(a.startswith("osyr-convert") for a in ARGS):
         return through_fake(NAME)   # osyr box convert: its own containers, never the box
+    if NAME + "-camera" in ARGS or "--rootfs" in ARGS:
+        return through_fake(NAME)   # osyr box term --camera: the camera's container, never the box
     target = next((a for a in ARGS if a in FILES), NAME)
     if ARGS[0] == "ps":
         log()
@@ -221,6 +223,15 @@ def osyr(*args, env=None, patch=None, timeout=120):
         return {"code": "NO_JSON", "data": {"exit": p.returncode, "out": p.stdout[-300:], "err": p.stderr[-300:]}}
 
 
+def osyr_text(*args, env=None, patch=None):
+    """What the person reads (no --json): stdout and stderr together."""
+    how = ["-m", "osyr.cli"] if patch is None else \
+        ["-c", f"import os, sys\nfrom osyr import box, cli\n{patch}\nsys.exit(cli.main(sys.argv[1:]))"]
+    p = subprocess.run([sys.executable, "-B", *how, *args], capture_output=True, text=True,
+                       env={**ENV, **(env or {})}, cwd=HOME, stdin=subprocess.DEVNULL, timeout=120)
+    return p.stdout + p.stderr
+
+
 def calls():
     try:
         return [json.loads(line) for line in open(os.path.join(STATE, "calls.log"))]
@@ -277,6 +288,175 @@ def as_link(folder):
         os.unlink(path)
         os.rename(away, path)
     return back
+
+
+# A camera for 'osyr box term --camera': a pretend /sys and /dev (osyr/camera.py reads OSYR_SYSFS and OSYR_DEV), with
+# the picture node (index 0) and its metadata node; a stand-in for busctl that writes the desktop notices down
+CAM_SYS, CAM_DEV, NO_CAM_SYS = (os.path.join(HOME, d) for d in ("sys", "dev", "sys-empty"))
+for n, (index, label) in enumerate((("0", "Integrated Camera"), ("1", "Integrated Camera"))):
+    os.makedirs(os.path.join(CAM_SYS, "class", "video4linux", f"video{n}"))
+    open(os.path.join(CAM_SYS, "class", "video4linux", f"video{n}", "index"), "w").write(index + "\n")
+    open(os.path.join(CAM_SYS, "class", "video4linux", f"video{n}", "name"), "w").write(label + "\n")
+os.makedirs(CAM_DEV)
+os.makedirs(os.path.join(NO_CAM_SYS, "class", "video4linux"))
+for n in (0, 1):
+    open(os.path.join(CAM_DEV, f"video{n}"), "w").close()
+with open(os.path.join(HOME, "bin", "busctl"), "w") as f:
+    f.write("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_PODMAN_STATE/busctl.log\"\necho 'u 42'\n")
+os.chmod(os.path.join(HOME, "bin", "busctl"), 0o755)
+CAM = {"OSYR_SYSFS": CAM_SYS, "OSYR_DEV": CAM_DEV, "PATH": os.path.join(HOME, "bin") + ":" + os.environ["PATH"]}
+
+
+def camera_cases(check, atty):
+    """osyr box camera and osyr box term --camera: the person's alone; one program, by its file; its own container."""
+    boxdir = os.path.join(HOME, ".local", "share", "osyr", "box")
+    grants_file, log_file = os.path.join(boxdir, "camera.json"), os.path.join(boxdir, "camera.log")
+    proj = os.path.join(HOME, "theremin")
+    os.makedirs(proj, exist_ok=True)
+    script = os.path.join(proj, "theremin.py")
+    open(script, "w").write("import cv2\n")
+    open(os.path.join(proj, "other.py"), "w").write("print(1)\n")
+    runs = lambda since: [c for c in calls()[since:] if c[0] == "run"]   # noqa: E731
+
+    # Never the assistant, never without a terminal: nothing is resolved, written or started
+    n = len(calls())
+    r = osyr("box", "camera", env=CAM)
+    check("camera-refused-no-terminal", r.get("code") == "USER_ONLY" and "Super+Return" in r.get("hint", ""), r)
+    r = osyr("box", "camera", "allow", "python3", "theremin/theremin.py", patch=atty,
+             env={**CAM, "OSYR_CHAT_SESSION": "/x/chat.json"})
+    check("camera-allow-refused-from-chat", r.get("code") == "USER_ONLY" and not os.path.exists(grants_file), r)
+    r = osyr("box", "term", "--camera", "python3", "theremin/theremin.py", patch=atty,
+             env={**CAM, "OSYR_CHAT_SESSION": "/x/chat.json"})
+    check("camera-term-refused-from-chat", r.get("code") == "USER_ONLY", r)
+    r = osyr("box", "term", "--camera", "python3", "theremin/theremin.py", env=CAM)
+    check("camera-term-refused-no-terminal", r.get("code") == "USER_ONLY", r)
+    check("camera-refusals-touch-nothing", not any(c[0] in ("exec", "run") for c in calls()[n:]), calls()[n:])
+
+    r = osyr("box", "camera", patch=atty, env=CAM)
+    check("camera-list-empty", r.get("ok") and r["data"]["grants"] == [] and r["data"]["in_use"] is None
+          and "No program of the box may use the camera" in osyr_text("box", "camera", patch=atty, env=CAM)
+          and [c["device"] for c in r["data"]["cameras"]] == ["video0"], r)
+    # An interpreter is never allowed alone: the file it runs is
+    for case, words in (("camera-interpreter-alone", ["python3"]), ("camera-interpreter-option", ["python3", "-c", "x"]),
+                        ("camera-env-alone", ["env", "python3"]),
+                        ("camera-script-outside-home", ["python3", "/etc/hostname"]),
+                        ("camera-script-hidden", ["python3", ".ssh/x.py"])):
+        r = osyr("box", "camera", "allow", *words, patch=atty, env=CAM)
+        check(case, r.get("code") == "BOX_CAMERA_NEEDS_FILE" and not os.path.exists(grants_file), r)
+    r = osyr("box", "camera", "allow", "nothere", patch=atty, env=CAM)
+    check("camera-allow-unknown-program", r.get("code") == "BOX_NO_SUCH_COMMAND", r)
+    text = osyr_text("box", "camera", "allow", "python3", "theremin/theremin.py", patch=atty, env=CAM)
+    g = json.load(open(grants_file)) if os.path.exists(grants_file) else {}
+    check("camera-allow-script", g.get("grants", [{}])[0].get("program") == "/usr/bin/python3.13"
+          and g["grants"][0].get("script") == script and len(g["grants"]) == 1
+          and "may use the camera, when you start it with: osyr box term --camera python3 theremin/theremin.py" in text,
+          (text, g))
+    check("camera-grants-private", os.path.exists(grants_file) and os.stat(grants_file).st_mode & 0o777 == 0o600,
+          oct(os.stat(grants_file).st_mode) if os.path.exists(grants_file) else "missing")
+    r = osyr("box", "camera", "allow", "python3", "theremin/theremin.py", patch=atty, env=CAM)
+    check("camera-allow-again", r.get("ok") and r["data"].get("already") and len(json.load(open(grants_file))["grants"]) == 1, r)
+    r = osyr("box", "camera", "allow", "cheese", patch=atty, env=CAM)
+    check("camera-allow-program", r.get("ok") and r["data"]["allowed"]["program"] == "/usr/bin/cheese"
+          and r["data"]["allowed"]["script"] == "", r)
+    r, text = osyr("box", "camera", patch=atty, env=CAM), osyr_text("box", "camera", patch=atty, env=CAM)
+    check("camera-list", r.get("ok") and len(r["data"]["grants"]) == 2 and f"/usr/bin/python3.13 {script}" in text
+          and "The box is not using the camera now." in text and "Cameras: video0 (Integrated Camera)" in text, text)
+
+    # Only the allowed file; only with --camera; only a camera that is there
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "python3", "theremin/other.py", patch=atty, env=CAM)
+    check("camera-other-script-refused", r.get("code") == "BOX_CAMERA_NOT_ALLOWED"
+          and "osyr box camera allow python3 theremin/other.py" in r.get("hint", "") and not runs(n), r)
+    r = osyr("box", "term", "--camera", "hello", patch=atty, env=CAM)
+    check("camera-not-allowed-program", r.get("code") == "BOX_CAMERA_NOT_ALLOWED" and not runs(n), r)
+    r = osyr("box", "term", "--camera", "python3", "theremin/theremin.py", patch=atty, env={**CAM, "OSYR_SYSFS": NO_CAM_SYS})
+    check("camera-none-on-the-computer", r.get("code") == "BOX_NO_CAMERA" and not runs(n), r)
+    r = osyr("box", "term", "--camera", "--device", "video1", "cheese", patch=atty, env=CAM)
+    check("camera-metadata-node-is-not-a-camera", r.get("code") == "BOX_NO_CAMERA" and not runs(n), r)
+    r = osyr("box", "term", "--device", "video0", "cheese", patch=atty, env=CAM)
+    check("camera-device-needs-camera", r.get("code") == "USAGE" and not runs(n), r)
+    n = len(calls())
+    r = osyr("box", "term", "cheese", patch=atty, env=CAM)
+    check("camera-plain-term-has-no-camera", any(c[:2] == ["exec", "-it"] for c in calls()[n:]) and not runs(n)
+          and not any("--device" in c for c in calls()[n:]), calls()[n:])
+
+    # Started: its own container on the box's files, the camera as video0, the same view as the box
+    for f in (log_file, os.path.join(STATE, "busctl.log")):
+        if os.path.exists(f):
+            os.unlink(f)
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "python3", "theremin/theremin.py", "--hands", "2", patch=atty, env=CAM)
+    run = (runs(n) or [[]])[0]
+    uid = f"{os.getuid()}:{os.getgid()}"
+    check("camera-run-ok", r.get("ok") and r["data"]["program"] == "/usr/bin/python3.13" and r["data"]["camera"] == "video0", r)
+    check("camera-run-argv", run[:5] == ["run", "--rm", "-it", "--name", "osyr-box-camera"]
+          and run[run.index("--rootfs") + 1:] == ["/fake/storage/overlay/1a2b/merged", "/usr/bin/python3.13", script,
+                                                  "--hands", "2"]
+          and run[run.index("--device") + 1] == os.path.join(CAM_DEV, "video0") + ":/dev/video0"
+          and run.count("--device") == 1 and run[run.index("--user") + 1] == uid and "--userns=keep-id" in run
+          and run[run.index("-w") + 1] == HOME, run)
+    made = next((c for c in reversed(calls()) if c[0] == "create"), [])
+    view = lambda a: [x for i, x in enumerate(a) if i and a[i - 1] in ("-v", "--mount")]   # noqa: E731
+    check("camera-run-sees-what-the-box-sees", view(run) and view(run) == view(made), (view(run), view(made)))
+    check("camera-box-never-has-it", not any("--device" in c for c in calls() if c[0] == "create")
+          and not any(c[0] in ("create", "commit", "stop") for c in calls()[n:]), calls()[n:])
+    seen = json.load(open(os.path.join(STATE, "camera-run.json")))
+    check("camera-in-use-while-running", seen["in_use"] and not os.path.exists(os.path.join(boxdir, "camera.use")), seen)
+    log = [json.loads(x) for x in open(log_file)] if os.path.exists(log_file) else []
+    check("camera-log", [e["event"] for e in log] == ["start", "end"] and all(e["program"] == "/usr/bin/python3.13"
+                                                                              and e["script"] == script for e in log)
+          and log[1]["exit"] == 0 and "seconds" in log[1] and set(log[0]) == {"t", "event", "program", "script", "camera"}
+          and os.stat(log_file).st_mode & 0o777 == 0o600, log)
+    notes = open(os.path.join(STATE, "busctl.log")).read().splitlines() if os.path.exists(os.path.join(STATE, "busctl.log")) else []
+    check("camera-notices", len(notes) == 2 and "● Camera on: box" in notes[0] and "theremin.py (a program of the box) "
+          "has the camera until it ends." in notes[0] and "OSYR camera" in notes[0]
+          and "Camera off: box" in notes[1] and "theremin.py no longer has the camera." in notes[1], notes)
+    tools = [json.loads(x) for x in open(os.path.join(HOME, ".local", "state", "osyr", "tools.log"))]
+    mine = [t for t in tools if t.get("tool") == "box camera"]
+    check("camera-trace", [t["event"] for t in mine[-2:]] == ["start", "end"] and mine[-1].get("code") == "OK"
+          and mine[-1].get("detail") == "theremin.py", mine[-2:])
+    r = osyr("box", "term", "--camera", "exits3", patch=atty, env=CAM)
+    check("camera-run-not-allowed-exits3", r.get("code") == "BOX_CAMERA_NOT_ALLOWED", r)
+
+    # A container left by a command that was killed is removed first
+    open(os.path.join(STATE, "camera-left"), "w").close()
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "cheese", patch=atty, env=CAM)
+    rm_at = next((i for i, c in enumerate(calls()[n:]) if c[0] == "rm" and c[-1] == "osyr-box-camera"), None)
+    run_at = next((i for i, c in enumerate(calls()[n:]) if c[0] == "run"), None)
+    check("camera-leftover-removed", r.get("ok") and rm_at is not None and run_at is not None and rm_at < run_at
+          and os.path.exists(BOX), (r, calls()[n:]))
+
+    # While a program has the camera: a second one is refused, the list says so, the box is not deleted
+    import fcntl as _f
+    with open(os.path.join(boxdir, "camera.lock"), "w") as lock:
+        _f.flock(lock, _f.LOCK_EX)
+        json.dump({"program": "/usr/bin/cheese", "script": "", "camera": "video0", "since": "10:00"},
+                  open(os.path.join(boxdir, "camera.use"), "w"))
+        n = len(calls())
+        r = osyr("box", "term", "--camera", "python3", "theremin/theremin.py", patch=atty, env=CAM)
+        check("camera-one-at-a-time", r.get("code") == "BOX_CAMERA_IN_USE" and "/usr/bin/cheese" in r.get("hint", "")
+              and not runs(n), r)
+        r = osyr("box", "camera", patch=atty, env=CAM)
+        check("camera-list-in-use", r.get("ok") and r["data"]["in_use"]["program"] == "/usr/bin/cheese"
+              and "in use by the box now: /usr/bin/cheese, since 10:00" in osyr_text("box", "camera", patch=atty, env=CAM), r)
+        r = osyr("box", "reset", "--confirm", "reset")
+        check("camera-reset-waits", r.get("code") == "BOX_CAMERA_IN_USE" and os.path.exists(BOX), r)
+    os.unlink(os.path.join(boxdir, "camera.use"))
+
+    # Taken back
+    r = osyr("box", "camera", "forget", "python3", "theremin/theremin.py", patch=atty, env=CAM)
+    check("camera-forget", r.get("ok") and [g["program"] for g in json.load(open(grants_file))["grants"]] == ["/usr/bin/cheese"]
+          and os.stat(grants_file).st_mode & 0o777 == 0o600, r)
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "python3", "theremin/theremin.py", patch=atty, env=CAM)
+    check("camera-forgotten-refused", r.get("code") == "BOX_CAMERA_NOT_ALLOWED" and not runs(n), r)
+    r = osyr("box", "camera", "forget", "python3", "theremin/theremin.py", patch=atty, env=CAM)
+    check("camera-forget-unknown", r.get("code") == "BOX_CAMERA_NOT_ALLOWED", r)
+    r = osyr("box", "camera", "forget", "/usr/bin/cheese", patch=atty, env=CAM)
+    check("camera-forget-by-path", r.get("ok") and json.load(open(grants_file))["grants"] == [], r)
+    r = osyr("box", "camera", "allow", patch=atty, env=CAM)
+    check("camera-usage", r.get("code") == "USAGE", r)
 
 
 def main():
@@ -431,6 +611,7 @@ def main():
     check("term-needs-program", r.get("code") == "USAGE", r)
     r = osyr("box", "term", "hello")
     check("term-refused-no-terminal", r.get("code") == "USER_ONLY", r)
+    camera_cases(check, ATTY)
 
     # 'box run' of a program with a window (7 Dec: a pygame game blocked the chat until the time
     # limit and covered the chat's workspace): back at once, the program left running, its window on

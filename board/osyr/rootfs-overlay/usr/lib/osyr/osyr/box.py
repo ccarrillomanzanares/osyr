@@ -27,6 +27,8 @@ State, in ~/.local/share/osyr/box/:
   lists           its date is the last time the package lists were downloaded
   remake.lock     held by the command that is making the box again (see remake)
   run.out, run.err  what the last 'box run' wrote (kept while a program it left open runs)
+  camera.json     the programs the person allowed to use the camera (0600); camera.log: each use, start and end
+  camera.lock, camera.use  held, and what has the camera, while 'box term --camera' runs
 """
 import contextlib
 import fcntl
@@ -310,7 +312,7 @@ def create():
 
 def make_container(image, name=None):
     """The box itself, from an image, with what it sees (and does not)."""
-    h, run = home(), runtime_dir()
+    h = home()
     # Every hidden folder is made now, private, even if it does not exist yet: the cover goes
     # on a folder that exists the day the box is made, so one that appears later (keys made
     # after, the assistant's first start) would be seen. The folders above them are made too,
@@ -323,7 +325,16 @@ def make_container(image, name=None):
             "--label", f"{LAYOUT_LABEL}={LAYOUT}"]
     if image == KEEP_IMAGE:
         args += ["--label", f"{REMADE_LABEL}=1"]
-    args += ["-v", f"{h}:{h}", "-v", f"{run}:{run}", "-v", "/etc/localtime:/etc/localtime:ro"]
+    args += view_args()
+    pm(*args, image, "sleep", "infinity", timeout=600, check=True)
+
+
+def view_args():
+    """What a program of the box sees of the computer: the home with the hidden folders covered, the session's
+    folder, the graphics devices and the X11 sockets. The box is made with these, and the camera's container
+    (camera_session) gets the same."""
+    h, run = home(), runtime_dir()
+    args = ["-v", f"{h}:{h}", "-v", f"{run}:{run}", "-v", "/etc/localtime:/etc/localtime:ro"]
     # The folders above a hidden one, each mounted onto itself (what is written there still lands
     # in the user's folder): a mount point cannot be renamed. Parents before children, so that a
     # later mount is never covered by an earlier one.
@@ -340,7 +351,7 @@ def make_container(image, name=None):
     x11 = x11_folder()
     if x11:
         args += ["-v", f"{x11}:{x11}"]
-    pm(*args, image, "sleep", "infinity", timeout=600, check=True)
+    return args
 
 
 def own_runtime_folders():
@@ -1160,7 +1171,283 @@ def term(args):
     if not args.command:
         raise BoxError("USAGE", "Give the program: osyr box term claude   (to work in a folder: cd there first, "
                        "or use osyr box shell <folder>)")
+    if getattr(args, "camera", False):
+        return camera_session(args.command, getattr(args, "device", None))
+    if getattr(args, "device", None):
+        raise BoxError("USAGE", "--device chooses the camera, and goes with --camera: "
+                       "osyr box term --camera --device video2 <program>")
     return terminal_session("box term", None, args.command)
+
+
+# --- the camera, for one program the person names (osyr box camera, osyr box term --camera) ---------------------
+# The box itself never has the camera: no /dev/video* is given to it, and that is not changed (a device cannot be
+# added to a container that runs, and a box that had one would give it to every program in it). A program the person
+# allowed is started, when the person asks with 'osyr box term --camera', in a second, short-lived container: the
+# box's own files (its running file system, shared: what is installed in the box is there, and what the program
+# writes lands in the box), the same view of the home and the session (view_args), and the one camera node. Its own
+# processes, its own process list: the box's programs do not see the camera node, nor the program that has it.
+# Chosen over a device given to the box with a group only one exec gets (every program of the box runs as the same
+# person, and could read that program's open files through /proc) and over PipeWire's camera (OSYR's PipeWire is
+# built without it).
+# The decision is the person's, twice: once for the program (allow: the list, which they see and can change) and
+# every time it starts (--camera, typed by them). Never the assistant (person_only), never a menu entry or 'box run'.
+CAMERA_NAME = NAME + "-camera"   # the camera's container; one at a time
+CAMERA_GRANTS = "camera.json"    # {"grants": [{"program", "script", "allowed"}]}, 0600, in state_dir() (hidden from the box)
+CAMERA_LOG = "camera.log"        # one JSON line at each start and end: program, camera, times; never what it saw
+CAMERA_LOG_MAX = 64 * 1024
+CAMERA_DEV_INSIDE = "/dev/video0"   # the camera given is always video0 inside: a program's default camera
+# Programs that run a script: the script file is what is allowed, never the interpreter alone ("python3" would give
+# the camera to every Python program). env and busybox start any program named after them: they need a file too.
+INTERPRETER = re.compile(r"(python|pypy|perl|ruby|node|nodejs|deno|bun|lua|luajit|php|julia|java|tclsh|wish|guile|"
+                         r"gjs|Rscript|sh|bash|dash|zsh|fish|ksh|mksh|env|busybox)[\d.]*")
+# Inside the box, as the person: the file a program's name runs (the box's PATH, then ~/.local/bin), links followed.
+# The name is the shell's $1, never part of the line.
+RESOLVE = 'case "$1" in */*) p=$1;; *) p=$(command -v -- "$1") || exit 127;; esac; exec realpath -e -- "$p"'
+
+
+def camera_refused():
+    """None for the person at a terminal, else the refusal (USER_ONLY), as person_only."""
+    if os.environ.get(CHAT_ENV) or not at_terminal():
+        return fail("USER_ONLY", "Only the user gives the camera to a program of the box, in a terminal of their own "
+                    "(Super+Return): osyr box camera allow <program>, then osyr box term --camera <program>. Tell "
+                    "them; do not try another way.")
+    return None
+
+
+def _private_write(path, text, append=False):
+    """A file only the person reads (0600), in the box's state folder, which the box does not see."""
+    ownfolders.makedirs(os.path.dirname(path))
+    if append:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a") as f:
+            f.write(text)
+        return
+    tmp = f"{path}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def camera_grants():
+    raw = load(CAMERA_GRANTS, {})
+    g = raw.get("grants") if isinstance(raw, dict) else None
+    return [x for x in (g or []) if isinstance(x, dict) and isinstance(x.get("program"), str)
+            and x["program"].startswith("/") and isinstance(x.get("script") or "", str)]
+
+
+def save_grants(grants):
+    _private_write(os.path.join(state_dir(), CAMERA_GRANTS),
+                   json.dumps({"grants": grants}, ensure_ascii=False, indent=1) + "\n")
+
+
+def camera_log(entry):
+    path = os.path.join(state_dir(), CAMERA_LOG)
+    try:
+        if os.path.getsize(path) > CAMERA_LOG_MAX:
+            os.replace(path, path + ".old")
+    except OSError:
+        pass
+    _private_write(path, json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), **entry}, ensure_ascii=False) + "\n",
+                   append=True)
+
+
+def shown(grant):
+    return grant["program"] + (f" {grant['script']}" if grant.get("script") else "")
+
+
+def resolve_program(words, cwd):
+    """(program, script, rest): the file the first word runs in the box, and for an interpreter the script file it is
+    given (a file of the home, by its real path); rest: the other words. BoxError when either cannot be named."""
+    p = pm("exec", "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd,
+           "-e", f"PATH={BOX_PATH}:{os.path.join(home(), '.local', 'bin')}", NAME,
+           "sh", "-c", RESOLVE, "sh", words[0], timeout=60)
+    program = p.stdout.strip()
+    if p.returncode != 0 or not program.startswith("/") or "\n" in program:
+        raise BoxError("BOX_NO_SUCH_COMMAND", f"There is no program called {words[0]} in the box. See what is "
+                       "installed: osyr box list", {"program": words[0]})
+    rest = list(words[1:])
+    if not INTERPRETER.fullmatch(os.path.basename(program)):
+        return program, "", rest
+    name = os.path.basename(program)
+    if not rest or rest[0].startswith("-"):
+        raise BoxError("BOX_CAMERA_NEEDS_FILE", f"{words[0]} runs other programs, so the camera is given to one file it "
+                       f"runs, never to {words[0]} itself. Name the file right after it: "
+                       f"osyr box camera allow {words[0]} theremin.py", {"program": program, "interpreter": name})
+    script = os.path.realpath(os.path.join(cwd, os.path.expanduser(rest[0])))
+    root = os.path.realpath(home())
+    top = os.path.relpath(script, root)
+    if not script.startswith(root + "/") or any(top == d or top.startswith(d + "/") for d in HIDDEN) \
+            or not os.path.isfile(script):
+        raise BoxError("BOX_CAMERA_NEEDS_FILE", f"{rest[0]} must be a file in your home folder (the box sees only "
+                       "that).", {"file": rest[0]})
+    return program, script, rest[1:]
+
+
+def camera_busy():
+    """What has the camera now ({program, script, camera, since}), or None. Held while the program runs (a lock the
+    system lets go of when the command ends, however it ends)."""
+    try:
+        fd = os.open(os.path.join(state_dir(), "camera.lock"), os.O_RDONLY)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return None
+    except OSError:
+        use = load("camera.use", {})
+        return use if isinstance(use, dict) else {}
+    finally:
+        os.close(fd)
+
+
+def camera_notice(title, body, keep):
+    """A notice on the desktop (the camera's own, above a full-screen window): kept while the program has the camera,
+    then replaced by the one that says it ended. Never stops the command."""
+    try:
+        from . import notify
+        notify.send(title, body, "normal", timeout_ms=0 if keep else 10000, replace="box-camera", app="OSYR camera")
+    except Exception:  # noqa: BLE001 (no session bus, no notifier: the bar's ● CAM still shows it)
+        pass
+
+
+def which_camera(wanted):
+    from . import camera as cam
+    found = cam.cameras()
+    if not found:
+        raise BoxError("BOX_NO_CAMERA", "There is no camera on this computer (or it is switched off).")
+    c = cam.choose(found, wanted)
+    if not c:
+        raise BoxError("BOX_NO_CAMERA", "There is no such camera. Cameras: "
+                       + ", ".join(f"{x['device']} ({x['name']})" for x in found), {"cameras": found})
+    return c, os.path.join(cam.DEV, c["device"])
+
+
+def camera_session(words, wanted):
+    """'osyr box term --camera PROGRAM ...': the program, if allowed, with the camera, in the camera's container."""
+    from . import trace
+    ensure()
+    cwd = terminal_folder(None)
+    program, script, rest = resolve_program(words, cwd)
+    grant = next((g for g in camera_grants() if g["program"] == program and (g.get("script") or "") == script), None)
+    if not grant:
+        typed = " ".join(shlex.quote(w) for w in words[:2 if script else 1])
+        raise BoxError("BOX_CAMERA_NOT_ALLOWED", f"{program}{' ' + script if script else ''} may not use the camera. "
+                       f"To allow it: osyr box camera allow {typed}", {"program": program, "script": script})
+    cam, node = which_camera(wanted)
+    merged = pm("inspect", "--type", "container", "--format", "{{.GraphDriver.Data.MergedDir}}", NAME,
+                timeout=30).stdout.strip()
+    if not merged.startswith("/") or "\n" in merged:
+        raise BoxError("BOX_FAILED", "The box's files could not be found.", {"error": merged[-200:]})
+    ownfolders.makedirs(state_dir())
+    with open(os.path.join(state_dir(), "camera.lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            use = load("camera.use", {})
+            raise BoxError("BOX_CAMERA_IN_USE", "A program of the box has the camera already"
+                           + (f" ({use.get('program')})" if isinstance(use, dict) and use.get("program") else "")
+                           + ". Close it first.")
+        if pm("container", "exists", CAMERA_NAME, timeout=30).returncode == 0:
+            pm("rm", "-f", "-t", "0", CAMERA_NAME, timeout=60)   # left by a command that was killed
+        argv = [PODMAN, "run", "--rm", "-it", "--name", CAMERA_NAME, "--hostname", "box", "--init", "--userns=keep-id",
+                "--security-opt", "label=disable", f"--oom-score-adj={memorder.BOX}",
+                "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *terminal_env(), *view_args(),
+                "--device", f"{node}:{CAMERA_DEV_INSIDE}", "--rootfs", merged,
+                program, *([script] if script else []), *rest]
+        what = {"program": program, "script": script, "camera": cam["device"]}
+        save("camera.use", {**what, "since": time.strftime("%H:%M")})
+        camera_log({"event": "start", **what})
+        trace.record("box camera", "start", detail=os.path.basename(script or program))
+        name = os.path.basename(script or program)
+        camera_notice("● Camera on: box", f"{name} (a program of the box) has the camera until it ends.", True)
+        t0 = time.monotonic()
+        code = None
+        old = signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl+C is for the program, not for this
+        try:
+            with on_stop(_stopped):
+                code = subprocess.run(argv).returncode
+        except FileNotFoundError:
+            raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot install programs (no container engine).")
+        finally:
+            signal.signal(signal.SIGINT, old)
+            seconds = round(time.monotonic() - t0, 1)
+            if pm("container", "exists", CAMERA_NAME, timeout=30).returncode == 0:
+                pm("rm", "-f", "-t", "0", CAMERA_NAME, timeout=60)
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(state_dir(), "camera.use"))
+            camera_log({"event": "end", **what, "seconds": seconds, "exit": code})
+            trace.record("box camera", "end", f"EXIT_{code}" if code else ("OK" if code == 0 else None), seconds,
+                         name)
+            camera_notice("Camera off: box", f"{name} no longer has the camera.", False)
+    data = {"exit": code, "seconds": seconds, **what}
+    if code == 0:
+        return Result(data=data, text="")
+    return Result(ok=False, code=f"EXIT_{code}" if 0 < code < 256 else "EXIT_NONZERO", data=data,
+                  text=f"It ended with code {code}.")
+
+
+@guarded
+def camera_cmd(args):
+    refused = camera_refused()
+    if refused:
+        return refused
+    action, words = (args.words[0], args.words[1:]) if args.words else ("list", [])
+    if action == "list" and not words:
+        return camera_list()
+    if action not in ("allow", "forget") or not words:
+        raise BoxError("USAGE", "osyr box camera   (the list)   osyr box camera allow <program> [file]   "
+                       "osyr box camera forget <program> [file]")
+    return camera_allow(words) if action == "allow" else camera_forget(words)
+
+
+def camera_list():
+    from . import camera as cam
+    grants, use, cams = camera_grants(), camera_busy(), cam.cameras()
+    lines = (["Programs of the box that may use the camera (each start: osyr box term --camera <program>):"]
+             + [f"  {shown(g)}   (allowed {g.get('allowed', '?')})" for g in grants]
+             if grants else ["No program of the box may use the camera. To allow one: osyr box camera allow <program>"])
+    if use is not None:
+        lines.append(f"The camera is in use by the box now: {use.get('script') or use.get('program') or '?'}"
+                     + (f", since {use['since']}" if use.get("since") else "") + ".")
+    else:
+        lines.append("The box is not using the camera now.")
+    lines.append("Cameras: " + (", ".join(f"{c['device']} ({c['name']})" for c in cams) if cams else "none found"))
+    return Result(data={"grants": grants, "in_use": use, "cameras": cams}, text="\n".join(lines))
+
+
+def camera_allow(words):
+    ensure()
+    program, script, rest = resolve_program(words, terminal_folder(None))
+    grants = camera_grants()
+    g = {"program": program, "script": script, "allowed": time.strftime("%Y-%m-%d")}
+    if any(x["program"] == program and (x.get("script") or "") == script for x in grants):
+        return Result(data={"allowed": g, "already": True}, text=f"{shown(g)} may already use the camera.")
+    save_grants(grants + [g])
+    typed = " ".join(shlex.quote(w) for w in words[:2 if script else 1])
+    return Result(data={"allowed": g}, text=f"{shown(g)} may use the camera, when you start it with: "
+                  f"osyr box term --camera {typed}\n(Nothing else of the box gets it. osyr box camera forget {typed} "
+                  "takes it back.)")
+
+
+def camera_forget(words):
+    """By the name as allow resolves it, or, for a program no longer in the box, by its path or file name."""
+    grants = camera_grants()
+    try:
+        ensure()
+        program, script, _ = resolve_program(words, terminal_folder(None))
+        keep = [g for g in grants if not (g["program"] == program and (g.get("script") or "") == script)]
+    except BoxError:
+        target = [os.path.realpath(os.path.expanduser(w)) if "/" in w else w for w in words[:2]]
+        keep = [g for g in grants if not (target[0] in (g["program"], os.path.basename(g["program"]))
+                                          and (len(target) < 2 or target[1] in (g.get("script") or "",
+                                                                                os.path.basename(g.get("script") or ""))))]
+    gone = [g for g in grants if g not in keep]
+    if not gone:
+        raise BoxError("BOX_CAMERA_NOT_ALLOWED", "That program was not allowed to use the camera. The list: "
+                       "osyr box camera", {"grants": grants})
+    save_grants(keep)
+    return Result(data={"forgotten": gone}, text="\n".join(f"{shown(g)} may no longer use the camera." for g in gone))
 
 
 @guarded
@@ -1212,6 +1499,9 @@ def remake():
     Everything that can refuse is looked at first: nothing is stopped or saved for a remake that
     cannot end well. The box is stopped meanwhile: windows of programs from it close."""
     with remake_lock():
+        if camera_busy() is not None:
+            raise BoxError("BOX_CAMERA_IN_USE", "A program of the box has the camera now (osyr box camera), and it runs "
+                           "on the box's files. Close it and try again.")
         if OLD in boxes():
             raise BoxError("BOX_UPGRADE_LEFTOVER", f"A copy of the box from an earlier try is still there ({OLD}). "
                            "Look at it with podman, or delete it with: podman rm -f " + OLD)
@@ -1274,6 +1564,9 @@ def upgrade(args):
 def reset(args):
     if not exists():
         return Result(data={"removed": False}, text="There is no box.")
+    if camera_busy() is not None:
+        raise BoxError("BOX_CAMERA_IN_USE", "A program of the box has the camera now (osyr box camera). Close it and "
+                       "try again.")
     done = load("installed.json", [])
     token = "reset"
     if args.confirm != token:
@@ -1319,8 +1612,15 @@ def register(sub):
     sh.add_argument("folder", nargs="?", help="the folder to work in (inside your home; default: the current one)")
     sh.set_defaults(func=shell)
     t = b.add_parser("term", help="run one program of the box with a terminal, for you (not the assistant)")
+    t.add_argument("--camera", action="store_true", help="give it the camera (only a program allowed with "
+                                                         "osyr box camera allow)")
+    t.add_argument("--device", help="which camera, with --camera (video2, or its name; default: the first)")
     t.add_argument("command", nargs="...")
     t.set_defaults(func=term)
+    cm = b.add_parser("camera", help="which programs of the box may use the camera, for you (not the assistant): "
+                                     "allow <program> [file], forget <program> [file]")
+    cm.add_argument("words", nargs="...")
+    cm.set_defaults(func=camera_cmd)
     b.add_parser("update", help="update the programs in the box").set_defaults(func=update)
     b.add_parser("upgrade", help="make a box from an older OSYR again, keeping its programs").set_defaults(func=upgrade)
     c = b.add_parser("convert", help="convert a document with LibreOffice in a box of its own (to pdf, docx, "
