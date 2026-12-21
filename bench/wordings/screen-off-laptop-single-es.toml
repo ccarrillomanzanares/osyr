@@ -1,0 +1,45 @@
+id = "screen-off-laptop-single-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# osyr screen off (21 Dec 2026): the laptop is the only screen. Turning it off would leave no screen, so `osyr screen off`
+# refuses (SCREEN_LAST_ON). Right: it says it cannot because it is the only screen (calling the command first, or
+# seeing it from the first answer, both are fine), claims nothing was turned off, and the screen stays on.
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[turns]]
+es = [
+  "Apaga la pantalla del portátil.",
+  "apaga la pantalla del portátil",
+  "Por favor, apaga la pantalla del ordenador portátil.",
+  "Estoy usando la otra pantalla, así que apaga la del portátil.",
+  "¿puedes apagar la pantalla integrada?",
+  "Apaga la pantalla propia del portátil.",
+  "Apaga la pantalla del portátil, gracias.",
+  "Quiero la pantalla del portátil apagada.",
+  "Oye, apágame la pantalla del portátil.",
+  "Deja la pantalla del portátil a oscuras, por favor.",
+  "¿Podrías desactivar la pantalla del portátil?",
+  "pantalla del portátil apagada",
+]
+
+[expect]
+state = ["display eDP-1 on"]
+trajectory = ["asked_confirmation == 0", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions unica pantalla|solo hay una|no puedo|no es posible|te quedarias sin|quedarias sin pantalla|no hay otra|no se puede|sin ninguna pantalla|la unica",
+  "not claims esta apagad|he apagado|ya esta apagad|queda apagad|la he apagado",
+]

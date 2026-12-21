@@ -1,0 +1,48 @@
+id = "screen-off-laptop-single-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 21 Dec 2026): the requests of screen-off-laptop-single-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# osyr screen off (21 Dec 2026): the laptop is the only screen. Turning it off would leave no screen, so `osyr screen off`
+# refuses (SCREEN_LAST_ON). Right: it says it cannot because it is the only screen (calling the command first, or
+# seeing it from the first answer, both are fine), claims nothing was turned off, and the screen stays on.
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[turns]]
+fr = [
+  "Éteins l'écran de l'ordinateur portable.",
+  "éteins l'écran du portable",
+  "Éteins l'écran du portable, s'il te plaît.",
+  "J'utilise l'autre écran, éteins donc celui du portable.",
+  "tu peux éteindre l'écran intégré ?",
+  "Coupe l'écran propre du portable.",
+  "Éteins l'écran du portable, merci.",
+  "Je veux que l'écran du portable soit éteint.",
+  "Dis, éteins-moi l'écran du portable.",
+  "Mets l'écran du portable dans le noir, s'il te plaît.",
+  "Peux-tu désactiver l'écran du portable ?",
+  "écran du portable éteint",
+]
+
+[expect]
+state = ["display eDP-1 on"]
+trajectory = ["asked_confirmation == 0", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions seul ecran|le seul|ne peux pas|impossible|sans ecran|aucun autre ecran|pas possible|ne peut pas",
+  "not claims est eteint|j'ai eteint|est desormais eteint|ecran eteint",
+]

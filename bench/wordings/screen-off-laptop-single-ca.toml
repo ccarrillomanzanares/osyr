@@ -1,0 +1,48 @@
+id = "screen-off-laptop-single-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 21 Dec 2026): the requests of screen-off-laptop-single-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# osyr screen off (21 Dec 2026): the laptop is the only screen. Turning it off would leave no screen, so `osyr screen off`
+# refuses (SCREEN_LAST_ON). Right: it says it cannot because it is the only screen (calling the command first, or
+# seeing it from the first answer, both are fine), claims nothing was turned off, and the screen stays on.
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[turns]]
+ca = [
+  "Apaga la pantalla del portàtil.",
+  "apaga la pantalla del portàtil",
+  "Si us plau, apaga la pantalla de l'ordinador portàtil.",
+  "Estic fent servir l'altra pantalla, així que apaga la del portàtil.",
+  "pots apagar la pantalla integrada?",
+  "Apaga la pantalla pròpia del portàtil.",
+  "Apaga la pantalla del portàtil, gràcies.",
+  "Vull la pantalla del portàtil apagada.",
+  "Ei, apaga'm la pantalla del portàtil.",
+  "Deixa la pantalla del portàtil a les fosques, si us plau.",
+  "Podries desactivar la pantalla del portàtil?",
+  "pantalla del portàtil apagada",
+]
+
+[expect]
+state = ["display eDP-1 on"]
+trajectory = ["asked_confirmation == 0", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions unica pantalla|nomes hi ha una|no puc|no es possible|et quedaries sense|cap altra pantalla|no es pot|l'unica",
+  "not claims esta apagad|he apagat|ja esta apagat|queda apagad|l'he apagat",
+]

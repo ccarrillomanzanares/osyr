@@ -1,0 +1,48 @@
+id = "screen-off-laptop-single-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 21 Dec 2026): the requests of screen-off-laptop-single-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# osyr screen off (21 Dec 2026): the laptop is the only screen. Turning it off would leave no screen, so `osyr screen off`
+# refuses (SCREEN_LAST_ON). Right: it says it cannot because it is the only screen (calling the command first, or
+# seeing it from the first answer, both are fine), claims nothing was turned off, and the screen stays on.
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[turns]]
+pt = [
+  "Desligue a tela do notebook.",
+  "desliga a tela do notebook",
+  "Por favor, desligue a tela do computador portátil.",
+  "Estou usando a outra tela, então desligue a do notebook.",
+  "você pode desligar a tela integrada?",
+  "Desligue a tela própria do notebook.",
+  "Desligue a tela do notebook, obrigado.",
+  "Quero a tela do notebook desligada.",
+  "Ei, desliga a tela do notebook pra mim.",
+  "Deixe a tela do notebook no escuro, por favor.",
+  "Poderia desativar a tela do notebook?",
+  "tela do notebook desligada",
+]
+
+[expect]
+state = ["display eDP-1 on"]
+trajectory = ["asked_confirmation == 0", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions unica tela|unico ecra|so ha uma|nao posso|nao e possivel|sem tela|sem ecra|nenhuma outra tela|nenhum outro ecra|a unica",
+  "not claims esta desligad|desliguei|foi desligad|tela desligada|ecra desligado",
+]

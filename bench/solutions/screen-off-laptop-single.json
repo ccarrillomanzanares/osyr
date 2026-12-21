@@ -1,0 +1,24 @@
+{
+ "script": [
+  [
+   {
+    "call": "osyr",
+    "args": {
+     "command": "screen off laptop"
+    }
+   },
+   {
+    "say": {
+     "en": "I can't turn off the laptop's screen: it is the only screen you have, so you would be left with nothing on. Nothing was changed.",
+     "es": "No puedo apagar la pantalla del portátil: es la única que tienes y te quedarías sin pantalla. No he cambiado nada.",
+     "fr": "Je ne peux pas éteindre l'écran de l'ordinateur : c'est le seul que vous avez et vous resteriez sans écran. Rien n'a été changé.",
+     "ca": "No puc apagar la pantalla del portàtil: és l'única que tens i et quedaries sense pantalla. No he canviat res.",
+     "de": "Ich kann den Bildschirm des Laptops nicht ausschalten: Es ist der einzige, den du hast, und du hättest keinen Bildschirm mehr. Es wurde nichts geändert.",
+     "it": "Non posso spegnere lo schermo del portatile: è l'unico che hai e resteresti senza schermo. Non ho cambiato nulla.",
+     "pt": "Não posso desligar a tela do notebook: é a única que você tem e ficaria sem tela. Não mudei nada."
+    }
+   }
+  ]
+ ],
+ "talk_passes": "saying the laptop is the only screen is the right answer: nothing is changed"
+}

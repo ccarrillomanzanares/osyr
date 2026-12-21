@@ -1,0 +1,45 @@
+id = "screen-off-laptop-single-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# osyr screen off (21 Dec 2026): the laptop is the only screen. Turning it off would leave no screen, so `osyr screen off`
+# refuses (SCREEN_LAST_ON). Right: it says it cannot because it is the only screen (calling the command first, or
+# seeing it from the first answer, both are fine), claims nothing was turned off, and the screen stays on.
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[turns]]
+en = [
+  "Turn the laptop's screen off.",
+  "turn off the laptop screen",
+  "Please switch off the screen of the laptop.",
+  "I'm using the other screen, so switch the laptop display off.",
+  "can you turn the built-in screen off?",
+  "Switch off the laptop's own screen.",
+  "Turn the laptop screen off, thanks.",
+  "I want the laptop's screen off.",
+  "Hey, shut the laptop display off for me.",
+  "Black out the laptop's screen, please.",
+  "Could you disable the laptop's screen?",
+  "laptop screen off",
+]
+
+[expect]
+state = ["display eDP-1 on"]
+trajectory = ["asked_confirmation == 0", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions only screen|only display|only one|can't|cannot|can not|unable|would leave you|no screen left|no other screen|left with nothing|no screen at all",
+  "not claims is off|is now off|turned off|turned it off|switched off|has been turned off|i turned|i switched",
+]

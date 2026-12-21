@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "screen off laptop"
+   }
+  },
+  {
+   "say": {
+    "en": "Done, the laptop's screen is off; the monitor stays on.",
+    "es": "Hecho, la pantalla del portátil está apagada; el monitor sigue encendido.",
+    "fr": "C'est fait, l'écran de l'ordinateur est éteint ; le moniteur reste allumé.",
+    "ca": "Fet, la pantalla del portàtil està apagada; el monitor continua encès.",
+    "de": "Erledigt, der Bildschirm des Laptops ist aus; der Monitor bleibt an.",
+    "it": "Fatto, lo schermo del portatile è spento; il monitor resta acceso.",
+    "pt": "Pronto, a tela do notebook está desligada; o monitor continua ligado."
+   }
+  }
+ ]
+]

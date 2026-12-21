@@ -15,7 +15,7 @@ saves it at once, as `osyr ui display` does). It is runtime only (`output NAME e
 to the config file `osyr ui display` writes, so a screen turned off here comes back with the next login unless the
 remembered layout says otherwise.
 
-Hot-plug failure (seen 21 Dec 2026 on an Intel laptop of 2014): a monitor plugged in with the session open stays
+Hot-plug failure (seen 21 Dec 2026 on a laptop of 2014 whose graphics driver has no atomic modesetting: radeon): a monitor plugged in with the session open stays
 connected but inactive; sway's log says `drmModePageFlip failed: Device or resource busy` / `Backend commit failed`,
 and every later `output NAME enable` fails the same. What worked by hand: the other screens' power off, one second,
 enable, two seconds, their power on. `bring_on()` does that, once, only when the plain `enable` did not make the
