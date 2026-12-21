@@ -66,6 +66,12 @@ li.sub:before{content:"– ";color:var(--dim)}
 <li>A chat command typed where the chat asks yes or no (<code>/talk off</code>, for example) counts as a no, and then runs as the command it is; before, the assistant took it as the answer.</li>
 <li>The benchmark now checks "open Firefox", "is Firefox installed?", a Firefox address and that a command you declined is not tried again, in all seven languages.</li>
 </ul>
+<h3>fixes</h3>
+<ul><li>The other browser's cache is now kept in its private place beside its profile. v0.69.0 left it in <code>~/.cache/mozilla</code>, where the assistant's file tools could read pages you had seen; they now refuse that folder, whoever made it. A <code>~/.cache/mozilla</code> that v0.69.0 left on your computer is not deleted: remove it yourself if you do not use Firefox in the box.</li>
+<li>The password vault always says why it did not fill: every refusal of your key (Super+P) shows a notice in plain words, and a Firefox window in front is refused at once, whether or not the assistant may use Firefox.</li>
+<li><code>osyr app list</code> is no longer slow when the other browser is open.</li>
+<li>The first browser command no longer fails with "the browser's link did not start" on a slow computer: it waits for the link up to 30 seconds, and goes on as soon as the link answers.</li>
+</ul>
 </div>
 
 <div class="ver-block">

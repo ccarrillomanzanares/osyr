@@ -53,11 +53,10 @@ Marks: **[code]** checked in our tree; **[web]** a public page; **[unverified]**
 - **The manifest** `/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json` (image):
   `{"name": "org.osyr.falken_browser", "description": "...", "path": "/usr/lib/falken/apps/browser/falken-browser-host",
   "type": "stdio", "allowed_extensions": ["falken-browser@osyr.org"]}`.
-- **The extension** `falken-browser@osyr.org` (Manifest V3, `browser_specific_settings.gecko.id` fixed; permissions
+- **The extension** `falken-browser@osyr.org` (Manifest V2 as built, see run 1 of the VM answers below; `browser_specific_settings.gecko.id` fixed; permissions
   `nativeMessaging`, `tabs`, `webNavigation`, host permissions `http://*/*`, `https://*/*`; no
-  `web_accessible_resources`, no `externally_connectable`, no `storage`). Background: an event page that keeps the
-  native port open (whether an open native port keeps a Firefox MV3 event page alive is **[unverified]**: step B1
-  measures it; the fallback is MV2 with a persistent background, which Mozilla still supports). Content script:
+  `web_accessible_resources`, no `externally_connectable`, no `storage`). Background: as designed, an event page that keeps the
+  native port open; as built (commit b0a09dd5), a persistent MV2 background, with no lifetime question at all. Content script:
   `reader.js` (512 lines, almost unchanged) plus `policy.js` (a port of `EXT/policy.c`), `all_frames: false`,
   `run_at: document_idle`, matches http(s) only.
 - **Installed by policy** from a file in the image: `ExtensionSettings` →
@@ -335,8 +334,9 @@ other browser yet: type it there. To copy a password: osyr passwords copy NAME i
 
 ### 2.4 Other extensions
 
-Policy: `ExtensionSettings` `"*": {"installation_mode": "blocked"}` (blocked also removes what was installed
-[web]), ours `force_installed`. The owner may want an ad blocker: proposed, uBlock Origin
+Policy as built: `ExtensionSettings` `"*": {"install_sources": ["https://addons.mozilla.org/*"]}` (installs only from
+Mozilla's store; the first version of this design blocked `"*"` altogether, which would also have removed what the person
+installs), ours `force_installed`. The owner may want an ad blocker: proposed, uBlock Origin
 (`uBlock0@raymondhill.net`) `force_installed` from AMO's latest URL, signed by Mozilla, updated by Firefox. It can
 read every page, as ours can; it cannot reach our host (`allowed_extensions` names only ours). Owner question 3.
 
@@ -717,7 +717,7 @@ sees (not the model): the vault's refusal `OTHER_BROWSER`, "The vault does not f
 there." (also as a desktop notice after Super+P). Not changed, and would need a
 change before Firefox is more than a trial: `browser.autofill`'s description and the app's instructions (they promise
 the vault's fill on "the page on show"); `PAGE_NOT_READY` for a Firefox page with no content script (B7's
-`PAGE_NOT_READABLE`); `help.md` (no word of the second browser). No tool description, hint or help text was changed.
+`PAGE_NOT_READABLE`); `help.md` has since had its section "The other browser" written (the setting, the vault, the extensions). No tool description, hint or help text was changed by this step.
 
 ### 10.7 The coordinator's decisions (21 Dec 2026, on the open questions of the first version)
 
