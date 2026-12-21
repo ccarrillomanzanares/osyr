@@ -15,6 +15,7 @@ Usage: tests/ptt_cases.py     prints the cases that fail; exit code 1 if any.
   speak-*     OSYR does not speak into a recording
   inbox-*     words said while the chat was busy are not overwritten by the next ones
   chat-*      the chat's /voice: the same rules, and its chat.log line
+  anywhere-*  osyr-voice start signals the window in front; osyr-voice ask (Super+A) with and without a chat
 """
 import array
 import contextlib
@@ -891,10 +892,90 @@ def review_cases():
           and wait_for(lambda: not keepers(), 8), keepers())
 
 
+def anywhere_cases():
+    """Voice anywhere (docs/VOICE-ANYWHERE.md 3.2, 8.1): `osyr-voice start` tells the chat to record the window in
+    front (FRONT_SIGNAL) right after the recorder starts; `osyr-voice ask` (Super+A) tells it to open the floating
+    prompt (ask.ASK_SIGNAL). A chat that does not handle a signal is never sent it (a real-time signal's default would
+    end it); with no chat, Super+A gives a notice."""
+    import signal as sig
+    from osyr import ask
+    front_sig = int(sig.SIGRTMIN + 6)
+    exe = os.path.join(TMP, "osyr-chat")
+    if not os.path.exists(exe):
+        shutil.copy(sys.executable, exe)
+    got = os.path.join(TMP, "chat-got")
+
+    def fake_chat(handled):
+        body = "import os, signal, time\n"
+        for n in handled:
+            body += (f"signal.signal({n}, lambda s, f: open({got!r}, 'a').write(str(s) + chr(10)))\n")
+        body += "time.sleep(60)\n"
+        p = subprocess.Popen([exe, "-c", body])
+        with open(voice.paths()["chat"], "w") as f:
+            f.write(str(p.pid))
+        wait_for(lambda: all(ask.handles(p.pid, n) for n in handled), 5)
+        return p
+
+    def received():
+        try:
+            return [int(x) for x in open(got).read().split()]
+        except OSError:
+            return []
+
+    reset(FAKE_KEEPER=0)
+    try:
+        os.unlink(voice.paths()["chat"])
+    except OSError:
+        pass
+    r = osyr_voice("ask")
+    check("anywhere-ask-no-chat", r.returncode == 1 and last("voice ask").get("code") == "NO_CHAT", (r.stderr[-300:], tools()[-2:]))
+    check("anywhere-ask-no-chat-notice", "Super+C" in notified(), notified())
+    chat = fake_chat([int(sig.SIGUSR1)])
+    try:
+        reset(FAKE_KEEPER=0)
+        r = osyr_voice("ask")
+        check("anywhere-ask-not-ready", r.returncode == 1 and last("voice ask").get("code") == "NOT_READY"
+              and chat.poll() is None, (tools()[-2:], chat.poll()))
+        osyr_voice("start")
+        check("anywhere-start-chat-kept", chat.poll() is None and "front not handled" in (last("voice start").get("detail") or ""),
+              (chat.poll(), last("voice start")))
+        osyr_voice("stop")
+    finally:
+        chat.kill()
+        chat.wait()
+    try:
+        os.unlink(got)
+    except OSError:
+        pass
+    chat = fake_chat([int(sig.SIGUSR1), front_sig, int(ask.ASK_SIGNAL)])
+    try:
+        reset(FAKE_KEEPER=0)
+        r = osyr_voice("ask")
+        check("anywhere-ask-signalled", r.returncode == 0 and last("voice ask").get("code") == "OK"
+              and wait_for(lambda: int(ask.ASK_SIGNAL) in received(), 5), (tools()[-2:], received()))
+        osyr_voice("start")
+        check("anywhere-start-front-signalled", wait_for(lambda: front_sig in received(), 5)
+              and "front signalled" in (last("voice start").get("detail") or ""), (received(), last("voice start")))
+        osyr_voice("stop")
+        check("anywhere-chat-alive", chat.poll() is None, chat.poll())
+    finally:
+        chat.kill()
+        chat.wait()
+        for f in (got, voice.paths()["chat"]):
+            try:
+                os.unlink(f)
+            except OSError:
+                pass
+    reset(FAKE_KEEPER=0)
+    osyr_voice("start")
+    check("anywhere-start-no-chat", "no chat" in (last("voice start").get("detail") or ""), last("voice start"))
+    osyr_voice("stop")
+
+
 def main():
     try:
         for fn in (timing_cases, file_cases, one_cases, lang_cases, silence_cases, cpu_cases, server_cases, speak_cases,
-                   inbox_cases, chat_cases, review_cases):
+                   inbox_cases, chat_cases, review_cases, anywhere_cases):
             fn()
     finally:
         stop_keepers()

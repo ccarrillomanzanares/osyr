@@ -1,0 +1,453 @@
+#!/usr/bin/python3 -I
+"""OSYR — the floating prompt's window (Super+A; docs/VOICE-ANYWHERE.md section 8; the chat's side: osyr/ask.py).
+
+The chat starts it in a foot window of its own (app id osyr-ask) with the path of a socket as its only argument and a
+token in its environment (OSYR_ASK_TOKEN, taken out of the environment at once: a command line is readable by every
+user). Here the person types to the assistant and reads its answers; Escape with an empty line closes the window.
+
+What it draws comes from the chat already cleaned, and is cleaned again here: only printable characters reach the
+terminal, never a control sequence, markup or a link of an answer. A consent question is answered only with the
+vault's key rule (passwords/prompt.wait_alone): the letter shown, pressed alone after the window had the focus and
+2 s without keys; Esc is no. What is typed never answers a question.
+"""
+import codecs
+import json
+import os
+import select
+import signal
+import socket
+import sys
+import time
+import unicodedata
+
+TOKEN = os.environ.pop("OSYR_ASK_TOKEN", "")   # (first of all: nothing started from here inherits it)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib", "osyr"))
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
+    procname.own("osyr-ask")
+from osyr import ask  # noqa: E402
+
+ESC_WAIT = 0.05      # seconds: an Esc with nothing after it is the Escape key (as falken/view.py)
+CLOSED_SHOWN = 3     # seconds "The chat closed." stays on the screen
+HIDE, SHOW = "\x1b[?25l", "\x1b[?25h"
+DIM, BOLD, NORMAL = "\x1b[2m", "\x1b[1m", "\x1b[22m"
+
+
+class Interrupted(Exception):
+    """The chat took the question back (60 s, the window closing) while a key was awaited."""
+
+
+def safe(text):
+    """Printable characters only (a line break stays): nothing received can drive the terminal."""
+    out = []
+    for c in str(text if text is not None else ""):
+        if c == "\n":
+            out.append(c)
+        elif c == "\t" or (unicodedata.category(c) == "Zs"):
+            out.append(" ")
+        elif c.isprintable():
+            out.append(c)
+    return "".join(out)
+
+
+def width_of(c):
+    if unicodedata.combining(c):
+        return 0
+    return 2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
+
+
+def wrap(text, width, indent=""):
+    """The text in lines of at most width columns, broken at spaces when it can."""
+    width = max(10, width)
+    lines = []
+    for para in safe(text).split("\n"):
+        line, used = indent, len(indent)
+        words = para.split(" ")
+        for i, w in enumerate(words):
+            ww = sum(width_of(c) for c in w)
+            gap = 1 if line.strip() else 0
+            if used + gap + ww <= width:
+                line += (" " if gap else "") + w
+                used += gap + ww
+                continue
+            if line.strip():
+                lines.append(line)
+            line, used = indent, len(indent)
+            while sum(width_of(c) for c in w) > width - len(indent):   # (a word longer than the line: cut)
+                part, pw = "", 0
+                for c in w:
+                    if pw + width_of(c) > width - len(indent):
+                        break
+                    part, pw = part + c, pw + width_of(c)
+                lines.append(indent + part)
+                w = w[len(part):]
+            line, used = indent + w, len(indent) + sum(width_of(c) for c in w)
+        lines.append(line)
+    return lines
+
+
+class Window:
+    def __init__(self, sock, fd_in=0, fd_out=1):
+        self.sock, self.fd_in, self.fd_out = sock, fd_in, fd_out
+        self.lang = None
+        self.items = []            # [kind, text]: you, osyr, line, note
+        self.streaming = False
+        self.text, self.cursor = [], 0
+        self.question = None
+        self.closed = False
+        self.buf = b""
+        self.pending = []          # messages read while a key was awaited
+        self.decoder = codecs.getincrementaldecoder("utf-8")("ignore")
+        self.resized = False
+
+    def w(self, key):
+        return ask.words(self.lang)[key]
+
+    # -- the screen
+    def write(self, s):
+        data = s.encode("utf-8", "replace")
+        while data:
+            try:
+                n = os.write(self.fd_out, data)
+            except InterruptedError:
+                continue
+            except OSError:
+                return
+            data = data[n:]
+
+    def size(self):
+        try:
+            sz = os.get_terminal_size(self.fd_out)
+            return max(20, sz.columns), max(6, sz.lines)
+        except OSError:
+            return 90, 18
+
+    def transcript(self, cols):
+        out = []
+        for kind, text in self.items:
+            if kind == "you":
+                out += [(None, ln) for ln in wrap(f"{self.w('you')}: {text}", cols - 1)]
+            elif kind == "osyr":
+                out += [(None, ln) for ln in wrap(f"{self.w('osyr')}: {text}", cols - 1)]
+            elif kind == "line":
+                out += [(DIM, ln) for ln in wrap(text, cols - 1, "  ")]
+            else:
+                out += [(BOLD, ln) for ln in wrap(text, cols - 1, "· ")]
+        return out
+
+    def draw(self):
+        cols, rows = self.size()
+        head = [(DIM, ln) for ln in wrap(self.w("real"), cols - 1)]
+        if self.closed:
+            foot = [(None, ""), (BOLD, safe(self.w("closed")))]
+        elif self.question:
+            foot = [(None, "")] + [(BOLD, ln) for ln in wrap(self.question["text"], cols - 1, "  ")] + [(None, "")]
+            for c in self.question["choices"]:
+                foot.append((None, f"    {self.w('press')}  {c['key']}   {self.w(c['label'])}"))
+            foot.append((None, f"    Esc   {self.w('no')}"))
+            foot += [(DIM, ln) for ln in wrap(self.w("typing"), cols - 1, "  ")]
+        else:
+            foot = [(DIM, ln) for ln in wrap(self.w("hint"), cols - 1)]
+        room = max(1, rows - len(head) - len(foot) - (0 if self.question or self.closed else 1))
+        body = self.transcript(cols)[-room:]
+        lines = head + body + [(None, "")] * (room - len(body)) + foot
+        out = [HIDE, "\x1b[H\x1b[2J"]
+        for i, (style, ln) in enumerate(lines[:rows]):
+            out.append(f"\x1b[{i + 1};1H")
+            out.append(f"{style}{safe(ln)}{NORMAL}" if style else safe(ln))
+        if not self.question and not self.closed:
+            shown, col = self.input_view(cols)
+            out.append(f"\x1b[{rows};1H> {shown}")
+            out.append(f"\x1b[{rows};{col + 3}H")
+            out.append(SHOW)
+        self.write("".join(out))
+
+    def input_view(self, cols):
+        """The part of the typed line that fits, and the cursor's column in it."""
+        room = max(5, cols - 4)
+        start = max(0, self.cursor - room + 1)
+        shown = "".join(self.text[start:start + room])
+        return shown, sum(width_of(c) for c in self.text[start:self.cursor])
+
+    # -- the chat
+    def send(self, msg):
+        try:
+            self.sock.sendall(json.dumps(msg, ensure_ascii=False).encode("utf-8") + b"\n")
+            return True
+        except OSError:
+            return False
+
+    def read_sock(self, block=True):
+        """Messages from the chat (None at its end)."""
+        try:
+            data = self.sock.recv(65536) if block else self.sock.recv(65536, socket.MSG_DONTWAIT)
+        except (BlockingIOError, InterruptedError):
+            return []
+        except OSError:
+            data = b""
+        if not data:
+            return None
+        self.buf += data
+        msgs = []
+        while b"\n" in self.buf:
+            line, self.buf = self.buf.split(b"\n", 1)
+            try:
+                m = json.loads(line.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                continue
+            if isinstance(m, dict):
+                msgs.append(m)
+        return msgs
+
+    def apply(self, m):
+        t = m.get("t")
+        text = safe(m.get("text"))
+        if t == "history":
+            if isinstance(m.get("lang"), str):
+                self.lang = m["lang"]
+            self.items = [["you" if i.get("who") == "you" else "osyr", safe(i.get("text"))]
+                          for i in (m.get("items") or []) if isinstance(i, dict)]
+            self.streaming = False
+        elif t == "you":
+            self.items.append(["you", text])
+            self.streaming = False
+        elif t == "piece":
+            if self.streaming and self.items and self.items[-1][0] == "osyr":
+                self.items[-1][1] += text
+            else:
+                self.items.append(["osyr", text])
+                self.streaming = True
+        elif t == "end":
+            self.streaming = False
+        elif t in ("line", "note"):
+            self.items.append([t, text])
+            self.streaming = self.streaming and t == "line"
+        elif t == "question":
+            choices = [c for c in (m.get("choices") or []) if isinstance(c, dict)
+                       and c.get("label") in ask.CHOICES and isinstance(c.get("key"), str)
+                       and len(c["key"]) == 1 and c["key"] in ask.KEYS]
+            if choices and isinstance(m.get("q"), str):
+                self.question = {"q": m["q"], "text": text, "choices": choices}
+        elif t == "unquestion":
+            if self.question and m.get("q") == self.question["q"]:
+                self.question = None
+            if text:
+                self.items.append(["note", text])
+        elif t in ("closed", "bye"):
+            self.closed = True
+        del self.items[:-200]
+
+    # -- a question
+    def answer_question(self):
+        """The key for the question on show (wait_alone, the vault's rule), sent to the chat."""
+        from osyr.passwords import prompt
+        q = self.question
+        keys = {c["key"] for c in q["choices"]}
+        fired = []
+
+        def check(*_):
+            if fired:
+                return
+            got = self.read_sock(block=False)
+            if got is None:
+                fired.append(1)
+                self.closed = True
+                raise Interrupted()
+            self.pending += got
+            if any(m.get("t") in ("unquestion", "closed", "bye") for m in got):
+                fired.append(1)
+                raise Interrupted()
+        old = signal.signal(signal.SIGALRM, check)
+        signal.setitimer(signal.ITIMER_REAL, 0.3, 0.3)
+        try:
+            key = prompt.wait_alone(keys, self.fd_in, out=Out(self.fd_out))
+        except Interrupted:
+            key = Interrupted
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0, 0)
+            signal.signal(signal.SIGALRM, old)
+        if key is not Interrupted:
+            self.send({"t": "key", "q": q["q"], "key": key})
+            self.question = None
+        for m in self.pending:
+            self.apply(m)
+        self.pending = []
+
+    # -- typing
+    def keys(self, data):
+        """Handles what the keyboard sent; returns False when the window is to close."""
+        i = 0
+        while i < len(data):
+            b = data[i:i + 1]
+            if b == b"\x1b":
+                if i + 1 >= len(data):
+                    if not self.escape():
+                        return False
+                    i += 1
+                    continue
+                nxt = data[i + 1:i + 2]
+                if nxt == b"[":
+                    j = i + 2
+                    while j < len(data) and not (0x40 <= data[j] <= 0x7e):
+                        j += 1
+                    seq = data[i + 2:j + 1]
+                    self.csi(seq)
+                    i = j + 1
+                    continue
+                if nxt == b"O":
+                    self.csi(data[i + 2:i + 3])
+                    i += 3
+                    continue
+                i += 2         # (Alt+key: nothing)
+                continue
+            i += 1
+            if b in (b"\r", b"\n"):
+                self.enter()
+            elif b in (b"\x7f", b"\x08"):
+                if self.cursor > 0:
+                    del self.text[self.cursor - 1]
+                    self.cursor -= 1
+            elif b == b"\x03":
+                self.send({"t": "line", "text": "/stop"})
+            elif b == b"\x01":
+                self.cursor = 0
+            elif b == b"\x05":
+                self.cursor = len(self.text)
+            elif b == b"\x15":
+                self.text, self.cursor = [], 0
+            elif b[0] < 0x20:
+                continue
+            else:
+                for c in self.decoder.decode(b):
+                    if c.isprintable() and len(self.text) < ask.TEXT_MAX:
+                        self.text.insert(self.cursor, c)
+                        self.cursor += 1
+        return True
+
+    def csi(self, seq):
+        if seq in (b"D",):
+            self.cursor = max(0, self.cursor - 1)
+        elif seq in (b"C",):
+            self.cursor = min(len(self.text), self.cursor + 1)
+        elif seq in (b"H", b"1~", b"7~"):
+            self.cursor = 0
+        elif seq in (b"F", b"4~", b"8~"):
+            self.cursor = len(self.text)
+        elif seq == b"3~" and self.cursor < len(self.text):
+            del self.text[self.cursor]
+
+    def escape(self):
+        """Escape: clears the line; with nothing typed, closes the window."""
+        if self.text:
+            self.text, self.cursor = [], 0
+            return True
+        self.send({"t": "bye"})
+        return False
+
+    def enter(self):
+        line = "".join(self.text).strip()
+        self.text, self.cursor = [], 0
+        if line:
+            self.send({"t": "line", "text": line})
+
+    # -- the loop
+    def run(self):
+        import termios
+        import tty
+        try:
+            old = termios.tcgetattr(self.fd_in)
+        except termios.error:
+            old = None
+        signal.signal(signal.SIGWINCH, lambda *_: setattr(self, "resized", True))
+        try:
+            if old is not None:
+                tty.setraw(self.fd_in)
+            self.draw()
+            while True:
+                if self.closed:
+                    self.draw()
+                    time.sleep(CLOSED_SHOWN)
+                    return 0
+                if self.question:
+                    self.draw()
+                    self.answer_question()
+                    if old is not None:
+                        tty.setraw(self.fd_in)
+                    self.draw()
+                    continue
+                try:
+                    ready = select.select([self.fd_in, self.sock], [], [], 0.5)[0]
+                except InterruptedError:
+                    ready = []
+                dirty = self.resized
+                self.resized = False
+                if self.sock in ready:
+                    msgs = self.read_sock()
+                    if msgs is None:
+                        self.closed = True
+                        continue
+                    for m in msgs:
+                        self.apply(m)
+                    dirty = True
+                if self.fd_in in ready:
+                    data = os.read(self.fd_in, 4096)
+                    if not data:
+                        self.send({"t": "bye"})
+                        return 0
+                    if data.endswith(b"\x1b") and select.select([self.fd_in], [], [], ESC_WAIT)[0]:
+                        data += os.read(self.fd_in, 4096)
+                    if not self.keys(data):
+                        return 0
+                    dirty = True
+                if dirty:
+                    self.draw()
+        finally:
+            self.write(SHOW + "\x1b[2J\x1b[H")
+            if old is not None:
+                try:
+                    termios.tcsetattr(self.fd_in, termios.TCSADRAIN, old)
+                except termios.error:
+                    pass
+
+
+class Out:
+    """wait_alone's output (its "wait..." line), straight to the terminal."""
+
+    def __init__(self, fd):
+        self.fd = fd
+
+    def write(self, s):
+        try:
+            os.write(self.fd, safe_out(s).encode("utf-8", "replace"))
+        except OSError:
+            pass
+
+    def flush(self):
+        pass
+
+
+def safe_out(s):
+    """wait_alone's own text: its fixed words, the line breaks and the focus reports' switch, nothing else."""
+    allowed = ("\x1b[?1004h", "\x1b[?1004l")
+    for a in allowed:
+        if s == a:
+            return s
+    return "".join(c for c in s if c in "\r\n" or c.isprintable())
+
+
+def main(argv):
+    if len(argv) != 1 or not TOKEN:
+        return 2
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(argv[0])
+        s.sendall(json.dumps({"t": "hello", "token": TOKEN}).encode() + b"\n")
+        return Window(s).run()
+    except OSError:
+        return 1
+    finally:
+        s.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
