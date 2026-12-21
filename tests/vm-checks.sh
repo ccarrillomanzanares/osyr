@@ -771,6 +771,31 @@ check a11y-contrast-off osyr a11y contrast off
 [ ! -e ~/.config/sway/config.d/40-osyr-a11y.conf ] && pass a11y-file-gone || fail a11y-file-gone "still there"
 kill "$A11Y_FOOT" 2>/dev/null; rm -f ~/.config/osyr/a11y.json; swaymsg workspace number 1 >/dev/null
 
+# --- [screen-layout] The layout of the screens OSYR remembers (osyr screen layout; docs/ARCHITECTURE.md) --------
+# The VM has ONE virtual output, so what is checked is the part that needs the real sway: its JSON (get_outputs,
+# get_workspaces), the service the session starts, the state file, the apply. Two screens, a plug and an unplug, and a
+# workspace moved between screens are in tests/screenlayout_cases.py (a pretend sway): `swaymsg create_output` exists
+# only for the headless and wayland backends, not for this session's.
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+sl_out=$(swaymsg -r -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["name"])')
+sl_scale=$(swaymsg -r -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["scale"])')
+pgrep -u "$(id -u)" -f 'screen layout watch' >/dev/null && pass screenlayout-service || fail screenlayout-service "the session's watcher is not running"
+osyr screen layout forget >/dev/null
+[ "$(osyr --json screen layout | wj 'd["data"]["remembered"]')" = False ] && pass screenlayout-none || fail screenlayout-none "$(osyr --json screen layout)"
+osyr ui display scale "$sl_out" 1.25 >/dev/null
+f=$HOME/.config/osyr/screen-layouts.json
+[ "$(stat -c %a "$f" 2>/dev/null)" = 600 ] && [ "$(python3 -c 'import json,sys; print(list(json.load(open(sys.argv[1]))["sets"][0]["screens"].values())[0]["scale"])' "$f" 2>/dev/null)" = 1.25 ] \
+    && pass screenlayout-saved || fail screenlayout-saved "$(ls -l "$f" 2>&1) $(head -c 300 "$f" 2>/dev/null | tr '\n' ' ')"
+swaymsg "output $sl_out scale 1" >/dev/null
+osyr screen layout apply >/dev/null
+sl_now=$(swaymsg -r -t get_outputs | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["scale"])')
+[ "$sl_now" = 1.25 ] && pass screenlayout-applied || fail screenlayout-applied "scale is $sl_now, not 1.25"
+[ "$(osyr --json screen layout | wj 'd["data"]["remembered"]')" = True ] && pass screenlayout-show || fail screenlayout-show "$(osyr --json screen layout)"
+osyr screen layout forget >/dev/null
+[ "$(osyr --json screen layout | wj 'd["data"]["remembered"]')" = False ] && pass screenlayout-forget || fail screenlayout-forget "$(osyr --json screen layout)"
+osyr ui display scale "$sl_out" "$sl_scale" >/dev/null
+sleep 4; osyr screen layout forget >/dev/null    # (the watcher saved the scale put back: nothing is left of this check)
+
 # --- [look] The look (osyr ui theme / accent, 10 Dec; docs/LOOK-PLAN.md): Inter, foot's options, the bar ------------
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 [ "$(fc-match Inter family)" = "Inter Variable" ] && pass look-inter-font || fail look-inter-font "$(fc-match Inter)"

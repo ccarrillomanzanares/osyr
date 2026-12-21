@@ -27,6 +27,11 @@ input type:touchpad {
 # class/instance instead, and none of the rules needs them.
 xwayland enable
 
+# --- The layout of the screens, remembered for each set of screens (osyr screen layout; osyr/screenlayout.py) ----
+# Puts back the arrangement the person made (on/off, mode, scale, position, which desktops are on which screen) and
+# follows sway's events to remember the next change and to apply it when a screen is plugged in or removed.
+exec osyr screen layout watch
+
 # --- The look: fonts, borders, gaps, window and bar colours (osyr ui theme, docs/LOOK-PLAN.md) ---------
 include /etc/osyr/theme/sway.conf
 

@@ -1296,6 +1296,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr translate text --to <language> <text>`, `osyr translate file <file> --to <language>`, `osyr translate list` | translate with no Internet (see Translating above) |
 | `osyr passwords unlock`, `osyr passwords list`, `osyr passwords add <site>` | your password vault (see Passwords above) |
 | `osyr screen record start`, `osyr screen record stop` | record the screen (see Screen recording below) |
+| `osyr screen layout`, `osyr screen layout forget` | the arrangement of your screens that OSYR remembers; forget it (see Your screens below) |
 | `osyr meeting start`, `stop`, `status`, `show`, `agenda`, `delete` | record a meeting or a call and make its notes (see Meeting and call notes below) |
 | `osyr a11y read`, `osyr a11y zoom in`, `osyr a11y contrast on` | read aloud, zoom, high contrast (see Accessibility above) |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
@@ -1328,6 +1329,17 @@ Ask the assistant ("graba la pantalla", "record the screen") or type `osyr scree
 - `osyr screen record status`: whether it is recording, for how long, how big.
 - While it records, a red band with "REC" is shown at the edge of the screen; nothing but stopping takes it away, and the recording stops if the desktop stops showing it. A window in fullscreen can cover the band.
 - On slow computers it records at 10 to 15 frames a second and at most 1280 pixels wide. Nothing is uploaded; the problem report only knows how long it lasted and how big it was.
+
+<!-- search: screens monitor second screen external hdmi desktops workspaces layout remember arrangement position plug unplug pantallas monitor segunda pantalla escritorios recordar disposición enchufar desenchufar écrans moniteur bureaux disposition mémoriser pantalles escriptoris Bildschirme Monitor Arbeitsflächen Anordnung schermi monitor scrivanie disposizione ecrãs monitor áreas de trabalho disposição -->
+
+## Your screens: OSYR remembers how you arranged them
+
+When you plug in a monitor, move a desktop (workspace) to it, change its size, scale or position, or turn a screen off, OSYR remembers it for that set of screens. The next time you log in, or plug that monitor in again, the same arrangement comes back by itself: which screens are on, their resolution, scale, rotation, where they sit, and which desktops are on which screen. A screen is recognised by its maker, model and serial number, so the same monitor on another socket is still the same one. The laptop alone and the laptop with a monitor are two different sets, each with its own layout.
+
+- Nothing to do: change the screens as usual (`osyr ui display ...`, or move a desktop with sway's `move workspace to output`), and it is kept a moment later.
+- `osyr screen layout`: shows what is remembered for the screens connected now.
+- `osyr screen layout forget`: forgets it for these screens; the next change you make is remembered again.
+- OSYR never puts back an arrangement that would leave you with every screen off. Up to 16 sets of screens are kept, the oldest are dropped. It is saved in `~/.config/osyr/screen-layouts.json`, only for you; a file that is damaged is set aside as `screen-layouts.json.bad` and OSYR goes on with the screens as they come.
 
 ## Meeting and call notes
 

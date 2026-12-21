@@ -42,6 +42,8 @@ def swaymsg(*args):
             {"name": "HDMI-A-1", "make": "Dell", "model": "U2415", "serial": SERIAL[0], "active": True,
              "current_mode": mode, "scale": 1.0, "rect": {"x": 1920, "y": 0, "width": 1920, "height": 1080},
              "modes": [mode, {"width": 1600, "height": 900, "refresh": 60000}]}])
+    if args[:2] == ("-t", "get_workspaces"):     # (read by osyr/screenlayout.py after a change: not a command)
+        return True, "[]"
     sent.append(list(args))
     return True, ""
 
