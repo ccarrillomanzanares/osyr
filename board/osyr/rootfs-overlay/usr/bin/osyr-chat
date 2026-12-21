@@ -1185,6 +1185,13 @@ class Terminal(agent.UI):
         if t:  # (said without "/new": a heard command is never run; it stays on the screen, to be typed)
             t.notice(agent.core.spoken_notice(line, lang), lang)
 
+    def still_waiting(self, line, lang=None):
+        # (always printed, even with the status line: that one counts the reading of a prompt, not a silent server)
+        print(f"\n{DIM}[{line}]{RESET}", flush=True)
+        t = talking()
+        if t:
+            t.notice(line, lang)
+
     def reading(self, info):
         WAIT.clear()
         WAIT.update(info, t0=time.monotonic(), progress=None)

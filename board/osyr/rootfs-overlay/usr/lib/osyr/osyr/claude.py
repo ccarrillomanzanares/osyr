@@ -226,14 +226,14 @@ def retry_wait(err, hdrs, attempt):
         return float(min(MAX_WAIT, 2 ** attempt))
 
 
-def post(p, b, on_wait=None, sleep=time.sleep):
+def post(p, b, on_wait=None, sleep=time.sleep, timeout=600):
     """Sends the request; returns the open response. Busy answers are retried; an error
     answer becomes APIError. A model that does not take effort gets the request without it."""
     attempt = 0
     while True:
         req = urllib.request.Request(endpoint(p), data=json.dumps(b).encode(), headers=headers(p))
         try:
-            return urllib.request.urlopen(req, timeout=600, context=aiconf.ssl_context(p))
+            return urllib.request.urlopen(req, timeout=timeout, context=aiconf.ssl_context(p))
         except urllib.error.HTTPError as e:
             try:
                 raw = e.read()

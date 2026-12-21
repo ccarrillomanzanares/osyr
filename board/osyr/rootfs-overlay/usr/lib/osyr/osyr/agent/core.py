@@ -138,11 +138,70 @@ SILENT_SAID = {"es": "El servidor no ha respondido a tiempo y he dejado de esper
                "pt": "O servidor não respondeu a tempo e deixei de esperar. Repete o pedido, por favor."}
 
 
-def silent_limit(unread, tps):
+# A remote provider has its own, shorter limits (21 Dec 2026, the owner's laptop: the first message after an update got
+# no answer for 5 minutes, the SILENT_FLOOR_S, and nothing told the person). With the model of this computer a long
+# silence on a slow CPU is normal and the limits above stay. A remote provider is a server somebody else runs: a
+# llama.cpp server streams the prompt's progress while it reads (every chunk counts as data), the others send the
+# first token within seconds, and a request queued behind another client on a shared server is the only legitimate
+# long quiet, which 90 s still covers in most cases and which the one retry covers once more.
+# REMOTE_START_S: connecting, the headers and the first piece of data (the progress, a token, reasoning, a call);
+# REMOTE_ANSWER_S: the gap between pieces once the answer flows (tokens come several times a second);
+# REMOTE_NOTE_S: after these many seconds without an answer the person is told, once at each (still_waiting).
+REMOTE_START_S = 90
+REMOTE_ANSWER_S = 45
+REMOTE_NOTE_S = (10, 45)
+STILL_WAITING = {"es": "Sigo esperando a {name}... {n} s hasta ahora.",
+                 "en": "Still waiting for {name}... {n} s so far.",
+                 "fr": "J'attends toujours {name}... {n} s déjà.",
+                 "ca": "Continuo esperant {name}... {n} s fins ara.",
+                 "de": "Ich warte weiter auf {name}... schon {n} s.",
+                 "it": "Sto ancora aspettando {name}... {n} s finora.",
+                 "pt": "Continuo à espera de {name}... {n} s até agora."}
+RETRYING = {"es": "{name} no ha respondido; lo intento una vez más.",
+            "en": "{name} has not answered; trying once more.",
+            "fr": "{name} n'a pas répondu ; j'essaie encore une fois.",
+            "ca": "{name} no ha respost; ho torno a provar una vegada.",
+            "de": "{name} hat nicht geantwortet; ich versuche es noch einmal.",
+            "it": "{name} non ha risposto; riprovo ancora una volta.",
+            "pt": "{name} não respondeu; tento mais uma vez."}
+REMOTE_SILENT_SAID = {
+    "es": "{name} no ha respondido a tiempo y he dejado de esperar. Prueba de nuevo en un momento, o cambia al modelo de este ordenador con /ai local.",
+    "en": "{name} did not answer in time and I stopped waiting. Try again in a moment, or switch to this computer's own model with /ai local.",
+    "fr": "{name} n'a pas répondu à temps et j'ai arrêté d'attendre. Réessaie dans un instant, ou passe au modèle de cet ordinateur avec /ai local.",
+    "ca": "{name} no ha respost a temps i he deixat d'esperar. Prova-ho de nou d'aquí a una estona, o canvia al model d'aquest ordinador amb /ai local.",
+    "de": "{name} hat nicht rechtzeitig geantwortet, und ich habe aufgehört zu warten. Versuch es gleich noch einmal oder wechsle mit /ai local zum Modell dieses Computers.",
+    "it": "{name} non ha risposto in tempo e ho smesso di aspettare. Riprova tra un momento, oppure passa al modello di questo computer con /ai local.",
+    "pt": "{name} não respondeu a tempo e deixei de esperar. Tenta de novo daqui a pouco, ou muda para o modelo deste computador com /ai local."}
+
+
+def is_remote(sess):
+    """A remote provider (not the model of this computer, which is what a fallback also uses)."""
+    return not (getattr(sess, "provider", None) or {}).get("local", True)
+
+
+def silent_limit(unread, tps, remote=False):
     """Seconds without any data from the server before its answer begins, after which the wait ends."""
+    if remote:
+        return REMOTE_START_S
     if unread is None or not tps:
         return SILENT_UNKNOWN_S
     return max(SILENT_FLOOR_S, SILENT_FACTOR * unread / tps + SILENT_EXTRA_S)
+
+
+def answer_limit(sess):
+    """Seconds without data between the pieces of an answer that is flowing."""
+    return REMOTE_ANSWER_S if is_remote(sess) else SILENT_ANSWER_S
+
+
+class Timers:
+    """Several threading.Timers cancelled together (wait_notice returns one of these)."""
+
+    def __init__(self, timers):
+        self.timers = timers
+
+    def cancel(self):
+        for t in self.timers:
+            t.cancel()
 
 
 class ServerSilent(TimeoutError):
@@ -1455,6 +1514,7 @@ class Agent:
             self.trace("retry", **pinfo(p), http=err.status, type=err.type, wait=wait)
             self.ui.say(f"{D}[{p['name']} is busy ({err.type}); trying again in {wait:.0f} s]{R}")
 
+        silent_s = getattr(sess, "silent_s", None) or REMOTE_START_S  # (wait_notice set it for this request)
         shown = []
 
         def show(piece):
@@ -1463,9 +1523,17 @@ class Agent:
 
         t0 = time.monotonic()
         try:
-            with claude.post(p, b, on_wait=waiting) as r:
-                sess.arrived = True  # (its API answers at once: wait_notice is for a server that reads first)
-                rep = claude.read_stream(r, on_text=show)
+            try:
+                with claude.post(p, b, on_wait=waiting, timeout=silent_s) as r:
+                    sess.arrived = True  # (its API answers at once: wait_notice is for a server that reads first)
+                    sock = getattr(getattr(getattr(r, "fp", None), "raw", None), "_sock", None)
+                    if sock is not None:  # (the gap between the stream's events: the read times out after that)
+                        sock.settimeout(answer_limit(sess))
+                    rep = claude.read_stream(r, on_text=show)
+            except (TimeoutError, urllib.error.URLError) as e:  # (nothing in time: the same as silence)
+                if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
+                    raise ServerSilent(time.monotonic() - t0, "answer" if shown else "start") from None
+                raise
         except BargeIn:
             # The person spoke over the answer: what was written stays, nothing else runs
             self.ui.say(f"\n{D}[interrupted: you spoke]{R}")
@@ -1595,7 +1663,8 @@ class Agent:
         every = self.all_tools(p) if not p.get("local") else False
         t0 = time.monotonic()
         lang = getattr(sess, "spoken_lang", None) or self.turn_language(sess)  # (typed: from its words; else the usual one)
-        sess.silent_s = silent_limit(unread, tps)  # (complete(): how long no data at all ends the wait)
+        remote = not p.get("local")
+        sess.silent_s = silent_limit(unread, tps, remote)  # (complete(): how long no data at all ends the wait)
         self.voice("reading", {"unread": unread, "tps": tps, "first": first, "lang": lang})
 
         def fire():
@@ -1609,11 +1678,25 @@ class Agent:
             if said:
                 sess.noticed = True
                 self.voice("notice", notice_line(lang, case, left, app, unread), lang)
-        timer = threading.Timer(FIRST_NOTICE_S, fire)
-        timer.daemon = True
+        def still(after):
+            # A remote provider that has said nothing for a while: told in the person's language, with the seconds
+            # (the first, unless fire() has just said how long the reading takes). Traced: numbers, no words.
+            if getattr(sess, "arrived", True):
+                return
+            if after == REMOTE_NOTE_S[0] and getattr(sess, "noticed", False):
+                return
+            n = round(time.monotonic() - t0)
+            self.trace("still_waiting", **pinfo(p), waited=n, limit_s=round(sess.silent_s))
+            self.voice("still_waiting", STILL_WAITING.get(lang[:2], STILL_WAITING["en"]).format(name=p["name"], n=n), lang)
+        timers = [threading.Timer(FIRST_NOTICE_S, fire)]
+        if remote:
+            timers += [threading.Timer(after, still, (after,)) for after in REMOTE_NOTE_S]
+        for t in timers:
+            t.daemon = True
         sess.arrived = False
-        timer.start()
-        return timer
+        for t in timers:
+            t.start()
+        return Timers(timers)
 
     def complete(self, messages, sess):
         """One model reply, written as it arrives. (text, calls)."""
@@ -1638,7 +1721,7 @@ class Agent:
             try:
                 while True:
                     if sock is not None:  # (how long the next piece may take: the read times out after that)
-                        sock.settimeout(SILENT_ANSWER_S if reply or calls else before_answer)
+                        sock.settimeout(answer_limit(sess) if reply or calls else before_answer)
                     try:
                         raw = next(lines)
                     except StopIteration:
@@ -2806,6 +2889,8 @@ class Agent:
         sess.step, sess.told_step = 0, None
         sess.handover = None  # the second model, once the local one hands the task to it (ask_server)
         sess.noticed = False  # the person was told the first word is slow to come (wait_notice: once a turn)
+        sess.retry_traced = False
+        sess.silent_retried = False  # a remote provider's silence was tried again (once a turn)
         sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
         sess.opened_unused, sess.used_apps = set(), set()  # (hop_guard: opened with use_ / their tools called, this turn)
         sess.hop_guarded = False  # (hop_guard: its note, once a turn)
@@ -2987,11 +3072,28 @@ class Agent:
             except ServerSilent as e:
                 # Nothing arrived for longer than the limit (silent_limit): never a silent wait. Said in the person's
                 # language, logged with numbers only; the conversation is as before this request, to be repeated.
-                self.trace("silent", **pinfo(sess.provider), seconds=round(e.seconds), phase=e.phase,
+                remote = is_remote(sess)
+                self.trace("silent", **pinfo(sess.provider), seconds=round(e.seconds), phase=e.phase, remote=remote,
                            limit_s=round(getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S
-                                         if e.phase == "start" else SILENT_ANSWER_S))
-                self.own_line("\n" + SILENT_SAID.get((spoken_lang or self.turn_language(sess) or "en")[:2], SILENT_SAID["en"]))
-                if len(messages) > start + 1:  # (steps already done stay, as after a refused request)
+                                         if e.phase == "start" else answer_limit(sess)))
+                lang = (spoken_lang or self.turn_language(sess) or "en")[:2]
+                steps_done = len(messages) > start + 1
+                tried = getattr(sess, "silent_retried", False)
+                if remote and e.phase == "start" and not steps_done and not tried:
+                    # One more try, once a turn: nothing of the answer was shown and no tool call has run in this
+                    # turn, so asking again repeats nothing (a request after a tool's result is never repeated).
+                    sess.silent_retried = True
+                    self.trace("silent_retry", **pinfo(sess.provider), outcome="again", after_s=round(e.seconds))
+                    self.ui.say(f"{D}[{RETRYING.get(lang, RETRYING['en']).format(name=sess.provider['name'])}]{R}")
+                    continue
+                if remote:
+                    self.trace("silent_retry", **pinfo(sess.provider), outcome="gave up" if tried else "not retried",
+                               why="" if tried else "steps done" if steps_done else "answer begun")
+                    said = REMOTE_SILENT_SAID.get(lang, REMOTE_SILENT_SAID["en"]).format(name=sess.provider["name"])
+                else:
+                    said = SILENT_SAID.get(lang, SILENT_SAID["en"])
+                self.own_line("\n" + said)
+                if steps_done:  # (steps already done stay, as after a refused request)
                     messages.append({"role": "assistant", "content": "(The server did not answer in time. The steps "
                                      "above were done.)"})
                     self.save(messages)
@@ -3003,6 +3105,9 @@ class Agent:
                 self.ui.say(f"\nERROR: {e}")
                 del messages[start:]
                 return
+            if getattr(sess, "silent_retried", False) and not getattr(sess, "retry_traced", False):
+                sess.retry_traced = True
+                self.trace("silent_retry", **pinfo(sess.provider), outcome="answered")
             self.trace("reply", **pinfo(sess.provider), **getattr(sess, "last", {}), **self.heat(),
                      tools=[c["name"] for c in calls], empty=not content and not calls)
             self.replied(sess)
