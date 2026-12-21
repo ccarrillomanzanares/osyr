@@ -4,7 +4,8 @@ Status: first steps of B2/B3 built and tested natively (21 Dec 2026), nothing wi
 link's `engine.sock` with the §1.3 peer check and `fx.<tab>.<doc>` pages (`APP/browser_link.py`), the host
 `APP/falken-browser-host`, its system manifest, and the extension's sources in `package/falken-browser-ext/firefox/src/`
 (rules.js and policy.js tested with the image's jsc; background.js and content.js written only, not run: B1/B4).
-Tests: `tests/otherbrowser_b_cases.py`. Branch `firefox-b` (from `firefox-a`). Follows
+Tests: `tests/otherbrowser_b_cases.py`. Branch `firefox-b` (from `firefox-a`). Step B4, native part, built 21 Dec 2026
+behind the setting `browser.engine.firefox` (off by default): section 10, tests `tests/otherbrowser_engine_cases.py`. Follows
 [BROWSER-ENGINE-STUDY.md](BROWSER-ENGINE-STUDY.md) sections 4 and 6 and [SECURITY.md](SECURITY.md) layer 17 (phase A).
 Goal: Falken's browser tools work on the person's Firefox (official ESR, unchanged) exactly as they work on cog,
 mainly by voice, under the same rules. cog stays the default until the owner says otherwise; both run side by side.
@@ -153,6 +154,12 @@ does not see the profile and cannot write `/home/.osyr/firefox`.
 3. **MV3 event page**: whether an open native port keeps the extension's MV3 event page alive (§1.1); the fallback is
    MV2 with a persistent background.
 4. **Firefox's own arguments**: that Firefox does not rewrite its command line (the link compares it exactly).
+5. **Firefox's window in sway** (step B4): that its app id is `osyr-other-browser` and that the pid sway gives for it
+   (the Wayland client) is the main process the host descends from; if it is another process, "looked at last"
+   never names Firefox (the tools stay on cog: fails toward the default) until the link is told that pid.
+6. **`windows.update({focused: true})` under sway** (`tabs switch`): whether Firefox can raise its own window on
+   Wayland, or the switch only changes the active tab inside a window the person does not see.
+7. **`tabs.goBack` with no history**: that it rejects (the app then reads the page on show, as cog does).
 
 ### 1.4 Cases
 
@@ -443,3 +450,123 @@ The questions of section 7 are answered:
 5. Private windows are not seen by the assistant (the extension is not allowed in private windows).
 6. Super+Left and Super+Right change tab, as in the browser of today.
 7. Developer tools stay off.
+
+## 10. Step B4: the application's engine layer (native part, 21 Dec 2026)
+
+Built and tested natively (`tests/otherbrowser_engine_cases.py`); not yet run against a real Firefox (the VM part of
+B4 is still to do). Nothing changes unless the person turns the setting on.
+
+### 10.1 The setting
+
+`browser.engine.firefox`, a line `browser.engine.firefox = on` in `~/.local/share/falken/browser/engine.conf` (the
+last line naming it decides; anything else, a missing file, a link, a file others can write, is off). It lives in the
+browser's data folder, which `osyr/zones.py` hides from the assistant's tools, shell and box: only the person turns
+it on, in a terminal. There is no environment variable for it (the assistant's shell could set one). With it off, or
+with no host connected, the application asks the link nothing new and every tool answers byte for byte as before
+(tested against the application of `c9c7c6a9`, with a cog tab and Firefox's host connected and looked at last).
+
+### 10.2 The link's control op
+
+On `control.sock`, the same peer check (the person's uid) as the other control ops:
+
+```
+app -> link  {"op": "firefox", "tabs": "list"}
+             {"op": "firefox", "tabs": "switch"|"close", "tab": "f12"}
+             {"op": "firefox", "tabs": "create", "url": "https://...", "active": true}
+             {"op": "firefox", "tabs": "go", "tab": "f12", "url": "https://..."}
+             {"op": "firefox", "tabs": "back"|"forward"|"reload", "tab": "f12"}      (+ optional "timeout", <= 30 s)
+link -> app  {"ok": true, "answer": {...}} | {"ok": false, "error": CODE}
+             list: {"ok": true, "tabs": [{"tab": "f12", "window", "index", "title", "url", "active", "discarded"}],
+                    "current": "f12"|null, "last": "cog"|"firefox"|null, "pid": <Firefox's pid>}
+             create: {"ok": true, "tab": "f34"}; the others {"ok": true}, or {"ok": false, "code": CODE}
+```
+
+The link checks the request (known operations only, `discard` is not the app's; a tab named `f<id>`; http(s) only for
+`create` and `go`, the host's own rule) and rebuilds the answer with only the known keys. Codes: `HOST_GONE`,
+`BAD_REQUEST`, `BAD_ADDRESS`, `BAD_ANSWER`, and the host's or extension's (`BUSY`, `TIMEOUT`, `TAB_FAILED`...).
+
+### 10.3 Which browser the tools work on ("looked at last", decision 9.1)
+
+1. **sway's focus events, in the link.** From the first host it accepts, the link follows `swaymsg -t subscribe -m -r
+   '["window"]'`. A `focus` event on a window whose app id is `falken-browser.tN` or `osyr-other-browser` is kept (its
+   pid and app id); any other window (the chat, a terminal, the vault's window) leaves it as it was. When asked, it
+   counts only if it is still ours: for Firefox, the pid is the connected host's Firefox; for cog, the pid is the
+   engine of the tab its app id names (tabs.json's pid and start time). Otherwise it names no browser.
+2. **sway's focus order, in the app,** when the link has no such event (it started after the person last changed
+   window): the same walk as the cog tab's (`sway_windows`), the first cog tab window or Firefox window in focus order.
+   Its limit: sway orders focus by container, so a browser window that shares a workspace with a window focused later
+   counts from that workspace's place.
+3. **The rule:** Firefox when it was looked at last and it has an active tab in a normal window (the host's `current`,
+   the active tab of the last focused normal window); cog when it was looked at last and a cog tab runs; otherwise the
+   browser that has a tab, cog first (the default, section 4.3). `browser.open` with no tab in either opens cog.
+4. **Never by mistake:** only "no host connected" (`HOST_GONE`) means "no Firefox". The host busy (50 requests a
+   second) is asked again for up to 2 s; any other failure is `PAGE_NOT_ANSWERING`. A failure never turns a tool to the
+   other browser than the one the person looks at.
+
+### 10.4 What the tools do on a Firefox tab
+
+The tab id is `f<id>`, its pages `fx.<id>.<doc>`. `read`, `find`, `follow`, `fill`, `press`, `bookmark`, `download` (by
+number) use the same `pages`/`ask` requests and the same Python as cog; `open` (this tab / new), `back`, `forward`,
+`reload` use the tab operations (`go`, `create`, `goBack`...), never the page's own `go`; `tabs` lists Firefox's tabs
+only (numbered by window, then place), switch and close by those numbers; a title and an address are cut and spaced by
+the same `shown()` as cog's and masked by the link (`hide_in`). The numbered rule holds across engines: the last read
+is kept as `{"tab", "page"}` in tabs.json's `read`, and a page key of one browser never equals the other's, so a read in
+cog never lets a fill reach Firefox, nor the other way round; a new document (`doc`) refuses the old numbers.
+`autofill` on a Firefox tab answers `OTHER_BROWSER_NO_AUTOFILL` without asking the vault (until step B6).
+
+Firefox's tabs are **not** written into tabs.json's `tabs` list (a change from section 1.2): the vault (`PW/daemon.py`
+`tabs`, `tab_engines`), `onscreen.browser_open` and the link's `tabs()` read that list as cog engines with pids. Only the
+`read` binding may name a Firefox tab. Step B6 decides how the vault learns Firefox's tabs.
+
+**Addresses, four checks:** the app (`web_only`, rule 0.6 before it), the link (`FX_WEB`), the host (`WEB`), the
+background (`webAddress`). An address with a user name (`https://u@host/`) opens in cog but is refused by the three
+Firefox checks (`BAD_ADDRESS`).
+
+**Private windows:** the extension never lists their tabs; the link keeps only entries of the exact shape (one with
+`incognito` or any other key is dropped, as is a duplicate or a too long title), the app checks again, and a tab is
+named only by its number in that list, so no request names a tab outside it. A lying list could still give a private
+tab in the right shape: the background's `normalTab` refuses every operation on it, and its documents never have a
+content script port (`contentSenderOk`), so no page of it is read.
+
+**What a remote model gets:** Firefox's answers come out of the same capabilities, so they pass the same point as
+cog's: `OB/agent/core.py` `run_app` (the person's yes for an application, F.6; after any fill, every browser result
+marked and `ask_send` asked; `tab_state` reads `browser tabs`, which lists Firefox's tabs while Firefox is in use). No
+second path was added.
+
+### 10.5 Firefox's history (decision 9.4): design only, not built
+
+The extension gets the `history` permission and the background a host request `{"history": "search", "text":
+"<words>", "max": 10}` (`browser.history.search`, private browsing is never recorded), answering `[{"title", "url",
+"when"}]` bounded like the tab list (title 200, address 8192, at most 10). The host and the link check and rebuild it;
+the link masks it (`hide_in`). The app's existing `history` capability (risk read, `confirm=True`: the person is asked
+first) answers, while Firefox is in use, from that list in today's shape (`{"pages": [{"when", "title", "url"}],
+"total"}`), so it reaches a remote model only through `run_app`: F.6's question for the browser, and after a fill
+`ask_send` every time (`history` is not in `SEND_ONE_PAGE`). Open: whether addresses keep their query (today's history
+drops it and the title of a page that had one, "never what was searched").
+
+### 10.6 Texts the model reads
+
+New: the code `OTHER_BROWSER_NO_AUTOFILL` and its hint ("The password vault does not fill in the other browser
+(Firefox) yet: the user types the password in its window."), required by the step. Not changed, and would need a
+change before Firefox is more than a trial: `browser.autofill`'s description and the app's instructions (they promise
+the vault's fill on "the page on show"); `PAGE_NOT_READY` for a Firefox page with no content script (B7's
+`PAGE_NOT_READABLE`); `help.md` (no word of the second browser). No tool description, hint or help text was changed.
+
+### 10.7 Open questions (not decided here)
+
+1. **Super+P while Firefox is looked at.** The vault's own fill (`osyr passwords fill --window`) uses tabs.json's
+   `current`, cog's: with the setting on, the person looking at Firefox and pressing Super+P gets cog's current tab
+   filled (the vault's window names its site). B6 must decide; until then, should Super+P refuse while Firefox is the
+   browser looked at last?
+2. **Who may change the focus.** "Looked at last" follows sway, which any program of the person's can drive, and so
+   can the assistant: the box mounts the runtime folder with sway's socket in it, and the shell guard asks only about
+   `swaymsg exec` (`shellguard.py` OUTSIDE_PROGS), so `swaymsg '[app_id=osyr-other-browser] focus'` runs. A focus moved
+   between a read and a fill only gets the fill refused (the read binding), but it chooses which browser the next read
+   goes to. Accept it (with the setting on, the person let the assistant work in both), have the shell guard ask about
+   `swaymsg` focus commands too, or have the link ignore focus changes that sway's `binding`/`seat` events do not
+   follow (sway's window events do not say who moved the focus)?
+3. **The rate limit.** A burst of tool calls can meet the host's 50 requests a second (each tool asks the list and
+   each page's hello); the app waits up to 2 s for the list, but a page's hello refused as busy makes `PAGE_NOT_READY`.
+   Raise the host's limit for tab lists, or keep it?
+4. **`browser.open` when Firefox is closed** (section 1.4: start the launcher, wait for the host) is not built: the
+   tools work on cog then.
