@@ -126,6 +126,17 @@ link itself):
   switch (`--marionette`, `--remote-debugging-port`, `-start-debugger-server`, `-jsconsole`, a content process's
   `-contentproc`) is refused (`parent_arguments`); a test ties the link's list to `command()`. The parent's start time
   is recorded at accept and checked on every request (no pid reuse).
+  **Mozilla's stub (seen in the VM, 21 Dec 2026, ESR 153.9.0).** `versions/<v>/firefox/firefox` is a stub that
+  exec's `firefox-bin` of its own folder in the same process, keeping `argv[0]`: the main process's `/proc` exe is
+  `.../firefox/firefox-bin` while its `argv[0]` is `.../firefox/firefox`. Decided the same day (coordinator, option A;
+  the launcher unchanged): the link accepts exactly two pairs, `argv[0] == exe`, or `argv[0] ==
+  <base>/versions/<v>/firefox/firefox` with exe `==` the same folder's `firefox-bin`, both files passing the trust
+  check (the installer's account alone, regular files, no link on the way); anything else is `parent_arguments`, a
+  stub file that is not the installer's alone `parent_program` (`browser_link.firefox_launched_as`, tests
+  `stub_pair_cases`).
+- **The setting off** (§10.1): the link accepts no host at all on `engine.sock` (`setting_off`, logged once until the
+  setting changes) and lets a connected one go as soon as the setting is read off; the host then tries again more
+  and more slowly (0.5 s doubling to 2 s). Tests `setting_off_cases`.
 - A Firefox updated while it runs has a `/proc/<ppid>/exe` ending in ` (deleted)`: its host is refused
   (`parent_program_replaced`) until Firefox is started again (fails closed).
 - One host at a time. A new host whose Firefox is the **same** process (pid and start time) as the connected host's

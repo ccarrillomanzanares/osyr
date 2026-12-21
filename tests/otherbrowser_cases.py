@@ -1151,7 +1151,9 @@ def doc_cases():
     help_md = read(os.path.join(OVERLAY, "usr/share/osyr/help.md"))
     sect = help_md.split("## The other browser", 1)[1].split("\n## ", 1)[0] if "## The other browser" in help_md else ""
     check("help-section", bool(sect))
-    check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla", sect, re.I), "")   # (a folder path may name it)
+    # (a folder path may name it, and so may the person's own command that names the engine)
+    check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla",
+                                         re.sub(r"`osyr browser engine firefox (on|off)`", "", sect), re.I), "")
     check("help-key", "| Super+Shift+B |" in help_md)
     check("help-says-assistant-does-not-drive", "does not read it" in sect)
     check("help-says-certificates-stay", "certificate" in sect)
