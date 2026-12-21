@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 4983fa2a
+commit: 14072603
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -128,7 +128,7 @@ Le coffre demande le formulaire à l'extension web de la page, puis ouvre sa pro
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) qui montre le site et les noms d'utilisateur, chacun avec une lettre au hasard. Seule la
 personne qui appuie sur une lettre remplit ; le mot de passe va directement à l'extension, et seulement sur une page dont l'origine est
 exactement celle de l'entrée et seulement dans le cadre principal. `onscreen.py` fait ensuite refuser les outils de capture d'écran tant qu'une page remplie
-peut encore montrer le mot de passe. Le coffre ne remplit pour l'instant que les pages du navigateur Falken : tout remplissage (le Super+P de la personne, `osyr passwords fill` et le remplissage automatique de l'assistant) passe d'abord par `not_the_other_browser` dans `daemon.py`, qui refuse avec `OTHER_BROWSER` (« tapez-le là ») quand le navigateur regardé en dernier peut être Firefox, si bien qu'un mot de passe ne peut jamais être rempli dans une page que la personne ne regarde pas ([[falken-apps#firefox]]).
+peut encore montrer le mot de passe. Le coffre ne remplit pour l'instant que les pages du navigateur Falken : tout remplissage (le Super+P de la personne, `osyr passwords fill` et le remplissage automatique de l'assistant) passe d'abord par `not_the_other_browser` dans `daemon.py`, qui refuse avec `OTHER_BROWSER` (« tapez-le là ») quand le navigateur regardé en dernier peut être Firefox, si bien qu'un mot de passe ne peut jamais être rempli dans une page que la personne ne regarde pas ([[falken-apps#firefox]]). Il interroge d'abord sway (`focused_app_id`) : une fenêtre de Firefox au premier plan refuse aussitôt, même avec le réglage désactivé, quoi que dise le lien. Chaque refus de la touche de la personne montre une notification avec la raison (`fill_notice` dans `passwords/cli.py`) ; son propre non ne montre rien.
 
 **Après un remplissage**, une page pourrait réécrire le mot de passe sous une forme que le navigateur ne peut pas
 cacher : un modèle distant ne reçoit donc ce que répond le navigateur qu'après le oui de la personne

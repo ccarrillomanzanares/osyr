@@ -2,7 +2,7 @@
 id: glossary
 title: Glossário
 summary: As palavras que este guia usa, cada uma explicada numa ou duas frases, com o capítulo onde mais importa.
-commit: 43b47a45
+commit: 14072603
 ---
 
 Cada termo tem a sua própria âncora, para que um capítulo possa ligar-se a ele como `[[glossary#termo]]`. Os termos

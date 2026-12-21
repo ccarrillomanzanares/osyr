@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 4983fa2a
+commit: 14072603
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -129,7 +129,7 @@ Der Tresor fragt die Web-Erweiterung der Seite nach dem Formular und öffnet dan
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}), das die Seite und die Benutzernamen zeigt, jeweils mit einem zufälligen Buchstaben. Nur wenn die
 Person einen Buchstaben drückt, wird ausgefüllt; das Passwort geht direkt an die Erweiterung, und nur auf einer Seite, deren Origin
 genau der des Eintrags entspricht, und nur im Hauptframe. `onscreen.py` lässt Screenshot-Werkzeuge dann ablehnen, solange eine ausgefüllte Seite
-das Passwort noch zeigen könnte. Der Tresor füllt vorerst nur Seiten des Falken-Browsers aus: Jedes Ausfüllen (das Super+P der Person, `osyr passwords fill` und das automatische Ausfüllen des Assistenten) geht zuerst durch `not_the_other_browser` in `daemon.py`, das mit `OTHER_BROWSER` („tippe es dort“) ablehnt, wenn der zuletzt angesehene Browser Firefox sein kann, sodass ein Passwort nie in eine Seite gefüllt werden kann, die die Person nicht ansieht ([[falken-apps#firefox]]).
+das Passwort noch zeigen könnte. Der Tresor füllt vorerst nur Seiten des Falken-Browsers aus: Jedes Ausfüllen (das Super+P der Person, `osyr passwords fill` und das automatische Ausfüllen des Assistenten) geht zuerst durch `not_the_other_browser` in `daemon.py`, das mit `OTHER_BROWSER` („tippe es dort“) ablehnt, wenn der zuletzt angesehene Browser Firefox sein kann, sodass ein Passwort nie in eine Seite gefüllt werden kann, die die Person nicht ansieht ([[falken-apps#firefox]]). Er fragt zuerst sway (`focused_app_id`): Ein Firefox-Fenster vorn lehnt sofort ab, auch bei ausgeschalteter Einstellung, was auch der Link sagt. Jede Ablehnung der Taste der Person zeigt eine Meldung mit dem Grund (`fill_notice` in `passwords/cli.py`); ihr eigenes Nein zeigt nichts.
 
 **Nach einem Ausfüllen** könnte eine Seite das Passwort in einer Form zurückschreiben, die der Browser nicht verbergen
 kann; deshalb bekommt ein entferntes Modell, was der Browser antwortet, erst nach dem Ja der Person

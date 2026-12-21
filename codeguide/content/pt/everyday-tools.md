@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: 4983fa2a
+commit: 14072603
 ---
 
 ## Porque existe esta peça {#why}
@@ -129,7 +129,7 @@ O cofre pede o formulário à extensão web da página, e depois abre a sua pró
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) que mostra o site e os nomes de utilizador, cada um com uma letra aleatória. Só a
 pessoa que prime uma letra preenche; a palavra-passe vai direta para a extensão, e só numa página cuja origem seja
 exatamente a da entrada e só no quadro principal. O `onscreen.py` faz depois com que as ferramentas de captura de ecrã recusem enquanto uma página preenchida
-possa ainda mostrar a palavra-passe. Por agora o cofre só preenche páginas do navegador Falken: todo o preenchimento (o Super+P da pessoa, `osyr passwords fill` e o preenchimento automático do assistente) passa primeiro por `not_the_other_browser` em `daemon.py`, que recusa com `OTHER_BROWSER` («escreve-a lá») quando o navegador olhado por último pode ser o Firefox, de modo que uma palavra-passe nunca pode ser preenchida numa página que a pessoa não está a olhar ([[falken-apps#firefox]]).
+possa ainda mostrar a palavra-passe. Por agora o cofre só preenche páginas do navegador Falken: todo o preenchimento (o Super+P da pessoa, `osyr passwords fill` e o preenchimento automático do assistente) passa primeiro por `not_the_other_browser` em `daemon.py`, que recusa com `OTHER_BROWSER` («escreve-a lá») quando o navegador olhado por último pode ser o Firefox, de modo que uma palavra-passe nunca pode ser preenchida numa página que a pessoa não está a olhar ([[falken-apps#firefox]]). Pergunta primeiro ao sway (`focused_app_id`): uma janela do Firefox à frente recusa logo, mesmo com a definição desligada, diga o que disser a ligação. Cada recusa à tecla da pessoa mostra um aviso com o motivo (`fill_notice` em `passwords/cli.py`); o seu próprio não não mostra nada.
 
 **Depois de um preenchimento**, uma página poderia voltar a escrever a palavra-passe de uma forma que o navegador não
 consegue esconder, por isso um modelo remoto recebe o que o navegador responde só depois do sim da pessoa

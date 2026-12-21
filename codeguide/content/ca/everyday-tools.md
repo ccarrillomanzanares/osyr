@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 4983fa2a
+commit: 14072603
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -129,7 +129,7 @@ La caixa demana el formulari a l'extensió web de la pàgina, i després obre la
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) que mostra el lloc i els noms d'usuari, cadascun amb una lletra aleatòria. Només omple
 la persona que prem una lletra; la contrasenya va directament a l'extensió, i només en una pàgina l'origen de la qual és
 exactament el de l'entrada i només al marc principal. Després `onscreen.py` fa que les eines de captura de pantalla refusin mentre una pàgina emplenada
-pugui mostrar encara la contrasenya. La caixa forta només omple per ara les pàgines del navegador Falken: tot ompliment (el Super+P de la persona, `osyr passwords fill` i l'autoompliment de l'assistent) passa primer per `not_the_other_browser` a `daemon.py`, que es nega amb `OTHER_BROWSER` («escriu-la allà») quan el navegador que la persona va mirar per última vegada pot ser Firefox, de manera que una contrasenya mai no es pot omplir en una pàgina que la persona no està mirant ([[falken-apps#firefox]]).
+pugui mostrar encara la contrasenya. La caixa forta només omple per ara les pàgines del navegador Falken: tot ompliment (el Super+P de la persona, `osyr passwords fill` i l'autoompliment de l'assistent) passa primer per `not_the_other_browser` a `daemon.py`, que es nega amb `OTHER_BROWSER` («escriu-la allà») quan el navegador que la persona va mirar per última vegada pot ser Firefox, de manera que una contrasenya mai no es pot omplir en una pàgina que la persona no està mirant ([[falken-apps#firefox]]). Pregunta primer a sway (`focused_app_id`): una finestra de Firefox al davant es nega a l'instant, fins i tot amb l'ajust apagat, digui el que digui l'enllaç. Cada negativa a la tecla de la persona mostra un avís amb el motiu (`fill_notice` a `passwords/cli.py`); el seu propi no no mostra res.
 
 **Després d'un emplenament**, una pàgina podria tornar a escriure la contrasenya d'una manera que el navegador no
 pot amagar, així que un model remot rep el que respon el navegador només després del sí de la persona

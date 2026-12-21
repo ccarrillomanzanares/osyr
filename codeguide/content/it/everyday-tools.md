@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: 4983fa2a
+commit: 14072603
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -129,7 +129,7 @@ Il vault chiede il modulo all'estensione web della pagina, poi apre una propria 
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) che mostra il sito e i nomi utente, ognuno con una lettera casuale. Compila solo
 la persona che preme una lettera; la password va direttamente all'estensione, e solo su una pagina la cui origine è
 esattamente quella della voce e solo nel frame principale. `onscreen.py` poi fa rifiutare gli strumenti di cattura dello schermo finché una pagina compilata
-può ancora mostrare la password. Per ora la cassaforte compila solo le pagine del browser Falken: ogni compilazione (il Super+P della persona, `osyr passwords fill` e la compilazione automatica dell'assistente) passa prima da `not_the_other_browser` in `daemon.py`, che rifiuta con `OTHER_BROWSER` («scrivila lì») quando il browser guardato per ultimo può essere Firefox, così una password non può mai essere compilata in una pagina che la persona non sta guardando ([[falken-apps#firefox]]).
+può ancora mostrare la password. Per ora la cassaforte compila solo le pagine del browser Falken: ogni compilazione (il Super+P della persona, `osyr passwords fill` e la compilazione automatica dell'assistente) passa prima da `not_the_other_browser` in `daemon.py`, che rifiuta con `OTHER_BROWSER` («scrivila lì») quando il browser guardato per ultimo può essere Firefox, così una password non può mai essere compilata in una pagina che la persona non sta guardando ([[falken-apps#firefox]]). Chiede prima a sway (`focused_app_id`): una finestra di Firefox davanti rifiuta subito, anche con l'impostazione spenta, qualunque cosa dica il collegamento. Ogni rifiuto al tasto della persona mostra un avviso con il motivo (`fill_notice` in `passwords/cli.py`); il suo no non mostra nulla.
 
 **Dopo un riempimento** una pagina potrebbe riscrivere la password in una forma che il browser non può nascondere,
 quindi un modello remoto riceve ciò che risponde il browser solo dopo il sì della persona ([[when-you-ask#wrong]]).
