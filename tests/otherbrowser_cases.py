@@ -1086,12 +1086,17 @@ def policy_cases():
     prefs = p.get("Preferences", {})
     check("policy-remote-debugging-locked-off", prefs.get("devtools.debugger.remote-enabled") ==
           {"Value": False, "Status": "locked"} and prefs.get("devtools.chrome.enabled") == {"Value": False, "Status": "locked"})
-    # the owner's decision of 21 Dec 2026: the person may add any extension from Mozilla's store, and one comes
-    # installed, the ad blocker, from Mozilla's store over https (Firefox checks Mozilla's signature of it);
-    # nothing is force-installed from anywhere else and no "*" rule changes what the person may add
-    check("policy-only-ublock-installed", "Extensions" not in p and p.get("ExtensionSettings") == {
+    # the owner's decisions of 21 Dec 2026: the person may add any extension from Mozilla's store, and one comes
+    # installed, the ad blocker, from Mozilla's store over https; OSYR's own extension (unsigned for now, so only with
+    # signature checks off, ESR only) is force-installed from the image's read-only file; installs come from Mozilla's
+    # store only ("*" install_sources: an unsigned file from a web site is not installable)
+    check("policy-extensions", "Extensions" not in p and p.get("ExtensionSettings") == {
+        "*": {"install_sources": ["https://addons.mozilla.org/*"]},
+        "falken-browser@osyr.org": {"installation_mode": "force_installed",
+                                    "install_url": "file:///usr/share/osyr/firefox/falken-browser.xpi"},
         "uBlock0@raymondhill.net": {"installation_mode": "normal_installed", "install_url":
                                     "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"}})
+    check("policy-unsigned-locked", prefs.get("xpinstall.signatures.required") == {"Value": False, "Status": "locked"})
     check("policy-developer-tools-off", p.get("DisableDeveloperTools") is True)
     check("policy-history-on", "SanitizeOnShutdown" not in p and "DisableFormHistory" not in p
           and "DisablePrivateBrowsing" not in p)

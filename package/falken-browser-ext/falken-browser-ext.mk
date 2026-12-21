@@ -11,8 +11,8 @@ FALKEN_BROWSER_EXT_LICENSE = MIT
 FALKEN_BROWSER_EXT_DEPENDENCIES = host-pkgconf wpewebkit libglib2
 
 # The other browser's Falken extension (docs/OTHER-BROWSER-PHASE-B.md): its sources in firefox/src and this
-# package's reader.js, packed reproducibly into one XPI. The image carries the file only: no policy of the image
-# names it yet, so Firefox does not install it (the VM test [other-browser-b] turns it on for its own run).
+# package's reader.js, packed reproducibly into one XPI. The image's Firefox policy force-installs it from this file
+# (unsigned: ESR only); the browser link accepts its host only while the person's setting browser.engine.firefox is on.
 define FALKEN_BROWSER_EXT_BUILD_CMDS
 	$(TARGET_MAKE_ENV) $(MAKE) -C $(@D) $(TARGET_CONFIGURE_OPTS) \
 		PKG_CONFIG="$(PKG_CONFIG_HOST_BINARY)"

@@ -118,7 +118,8 @@ class Ext:
     started with the launcher's exact arguments, which starts the host file as Firefox does, the host's stdin and
     stdout being this end's pipes. pipes: for a second host of the same fake Firefox (Ext.second)."""
 
-    def __init__(self, world, program=None, args=None, argv0=None, delay_ms=0, hello=True, answer=True, pipes=None):
+    def __init__(self, world, program=None, args=None, argv0=None, delay_ms=0, hello=True, answer=True, pipes=None,
+                 stub_target=None):
         self.world = world
         self.pages = {}           # (tab, doc) -> fn(req) -> answer, or None (never answers)
         self.got = []             # every message the host sent here
@@ -133,7 +134,7 @@ class Ext:
             if args is None:
                 args = ["--no-remote", "--profile", world.profile, "--name", APP_ID, "--class", APP_ID]
             env = dict(os.environ, FAKE_HOST=HOST, FAKE_MANIFEST=MANIFEST, FAKE_EXT=EXT_ID, FAKE_PIDFILE=pidfile,
-                       FAKE_DELAY_MS=str(delay_ms))
+                       FAKE_DELAY_MS=str(delay_ms), FAKE_STUB_TARGET=stub_target or "")
             self.fox = subprocess.Popen([argv0 or program] + list(args), executable=program, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, env=env)
             CHILDREN.append(self.fox)
@@ -320,6 +321,33 @@ int main(void) {
 '''
 
 
+STUB_C = r'''
+/* A stand-in for Mozilla's `firefox` stub (seen in the VM, ESR 153): it exec's firefox-bin of its own folder in the
+ * same process, keeping argv as given, so the main process's /proc exe is firefox-bin and its argv[0] firefox.
+ * FAKE_STUB_TARGET: another file to exec (the refusal cases). */
+#include <libgen.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    (void) argc;
+    char self[PATH_MAX], target[PATH_MAX];
+    const char *t = getenv("FAKE_STUB_TARGET");
+    if (t && *t) {
+        snprintf(target, sizeof target, "%s", t);
+    } else {
+        ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+        if (n <= 0) return 126;
+        self[n] = 0;
+        snprintf(target, sizeof target, "%s/firefox-bin", dirname(self));
+    }
+    execv(target, argv);
+    return 127;
+}
+'''
+
+
 class World:
     def __init__(self, bl):
         self.bl = bl
@@ -344,9 +372,18 @@ class World:
             fh.write(FAKEFOX_C)
         self.fake_bin = os.path.join(self.tmp, "fakefox")
         subprocess.run(["cc", "-O2", "-o", self.fake_bin, src], check=True)
+        # As the real one: `firefox` is Mozilla's stub, which exec's `firefox-bin` (the main process) in place
+        stub_src = os.path.join(self.tmp, "stub.c")
+        with open(stub_src, "w") as fh:
+            fh.write(STUB_C)
+        self.stub_bin = os.path.join(self.tmp, "stub")
+        subprocess.run(["cc", "-O2", "-o", self.stub_bin, stub_src], check=True)
         self.firefox = os.path.join(prog_dir, "firefox")
-        shutil.copy(self.fake_bin, self.firefox)
+        shutil.copy(self.stub_bin, self.firefox)
         os.chmod(self.firefox, 0o755)
+        self.firefox_bin = os.path.join(prog_dir, "firefox-bin")
+        shutil.copy(self.fake_bin, self.firefox_bin)
+        os.chmod(self.firefox_bin, 0o755)
         # The same program outside the installer's folder
         other = os.path.join(self.tmp, "elsewhere")
         os.mkdir(other)
@@ -360,6 +397,10 @@ class World:
         bl.FIREFOX_BASE = self.base
         bl.firefox_uid = lambda: os.getuid()
         bl.firefox_profile = lambda: self.profile
+        # The person's setting browser.engine.firefox, on (setting_off_cases turns it off and on again)
+        self.engine_conf = os.path.join(self.tmp, "engine.conf")
+        self.setting(True)
+        bl.ENGINE_CONF = self.engine_conf
         assert bl.private(os.path.join(self.run, "falken")) and bl.private(bl.browser_dir())
         self.link = bl.Link()
         self.engine_path = os.path.join(bl.browser_dir(), "engine.sock")
@@ -368,6 +409,11 @@ class World:
         self.control_sock = bl.listen(self.control_path)
         bl.accepting(self.engine_sock, self.link.engine_came)
         bl.accepting(self.control_sock, self.link.control)
+
+    def setting(self, on):
+        with open(self.engine_conf, "w") as fh:
+            fh.write("browser.engine.firefox = %s\n" % ("on" if on else "off"))
+        os.chmod(self.engine_conf, 0o600)
 
     def events(self, name):
         try:
@@ -587,11 +633,15 @@ def xpi_cases(tmp):
         mk = fh.read()
     check("xpi: the package packs it and installs it in /usr/share/osyr/firefox",
           "firefox/pack.py" in mk and "$(TARGET_DIR)/usr/share/osyr/firefox/falken-browser.xpi" in mk)
-    # Not installed by the image yet (B1: the VM test turns it on with its own policy; shipping it is step B5)
+    # Installed by the image's policy (B5): force-installed from this file, signatures not required (ESR only); the
+    # link refuses its host while the person's setting is off (setting_off_cases)
     with open(os.path.join(OVERLAY, "etc", "firefox", "policies", "policies.json")) as fh:
-        pol = fh.read()
-    check("xpi: the image's policy does not install it", EXT_ID not in pol and "falken-browser.xpi" not in pol)
-    check("xpi: the image's policy keeps signatures required", "xpinstall.signatures.required" not in pol)
+        pol = json.load(fh)["policies"]
+    check("xpi: the image's policy force-installs it from the image's file",
+          pol["ExtensionSettings"].get(EXT_ID) == {"installation_mode": "force_installed",
+                                                   "install_url": "file:///usr/share/osyr/firefox/falken-browser.xpi"})
+    check("xpi: signatures not required, locked", pol["Preferences"].get("xpinstall.signatures.required")
+          == {"Value": False, "Status": "locked"})
 
 
 # --- the link and the host, with a fake Firefox ------------------------------------------------------------------
@@ -953,7 +1003,122 @@ def impostor_cases(world, real):
         x.close()
         x.kill_fox()
         x.kill_host()
+    stub_pair_cases(world, real)
+    setting_off_cases(world, real)
     check("the real host is still the one connected after every impostor", world.host_is(real))
+
+
+def version_dir(world, v, firefox_src, bin_src=None, bin_link=None):
+    """versions/<v>/firefox/ with a `firefox` (copied from firefox_src) and a `firefox-bin` (a copy of bin_src, or a
+    symbolic link to bin_link)."""
+    d = os.path.join(world.versions, v, "firefox")
+    os.makedirs(d)
+    os.chmod(os.path.dirname(d), 0o755)
+    os.chmod(d, 0o755)
+    shutil.copy(firefox_src, os.path.join(d, "firefox"))
+    os.chmod(os.path.join(d, "firefox"), 0o755)
+    if bin_link:
+        os.symlink(bin_link, os.path.join(d, "firefox-bin"))
+    elif bin_src:
+        shutil.copy(bin_src, os.path.join(d, "firefox-bin"))
+        os.chmod(os.path.join(d, "firefox-bin"), 0o755)
+    return d
+
+
+def stub_pair_cases(world, real):
+    """Mozilla's stub (VM, 21 Dec 2026): `firefox` exec's `firefox-bin` in the same process, so the main process's exe
+    is firefox-bin and its argv[0] firefox. The link accepts exactly two pairs: exe == argv[0], or argv[0] =
+    versions/<v>/firefox/firefox with exe = the same folder's firefox-bin, both the installer's alone."""
+    bl = world.bl
+    fps = bl.proc_stat(real.host_pid)
+    ff = fps[0] if fps else None
+    got = (bl.exe(ff), bl.cmdline(ff)[0] if ff else None)
+    check("stub: the accepted Firefox runs as the real one does (exe firefox-bin, argv[0] its folder's firefox)",
+          got == (world.firefox_bin, os.fsencode(world.firefox)) and world.host_is(real), got)
+    elsewhere_bin = os.path.join(world.tmp, "elsewhere", "firefox-bin")
+    shutil.copy(world.fake_bin, elsewhere_bin)
+    os.chmod(elsewhere_bin, 0o755)
+    v155 = version_dir(world, "155.0esr", world.stub_bin, world.fake_bin)
+    v156 = version_dir(world, "156.0esr", world.stub_bin, bin_link=world.firefox_bin)
+    v157 = version_dir(world, "157.0esr", world.fake_bin, world.fake_bin)
+    for label, kw, why in (
+            ("firefox-bin of another version", {"stub_target": os.path.join(v155, "firefox-bin")}, "parent_arguments"),
+            ("firefox-bin in a folder not the installer's", {"stub_target": elsewhere_bin}, "parent_program"),
+            ("a symbolic link named firefox-bin (to the installed one)",
+             {"program": os.path.join(v156, "firefox")}, "parent_arguments"),
+            ("argv[0] firefox-bin, exe firefox", {"program": os.path.join(v157, "firefox"),
+                                                  "argv0": os.path.join(v157, "firefox-bin")}, "parent_arguments")):
+        k = len(world.events("engine_refused"))
+        x = Ext(world, **kw)
+        check(f"stub: {label} is refused", wait_for(lambda: [e for e in world.events("engine_refused")[k:]
+                                                              if e.get("why") == why], 5)
+              and world.host_is(real), world.events("engine_refused")[k:])
+        x.close()
+        x.kill_fox()
+        x.kill_host()
+    # firefox-bin, or the stub, writable by someone else than the installer (as a file of the person's would be)
+    for label, path in (("firefox-bin writable by the group", world.firefox_bin),
+                        ("the stub writable by the group", world.firefox)):
+        k = len(world.events("engine_refused"))
+        os.chmod(path, 0o775)
+        try:
+            x = Ext(world)
+            check(f"stub: {label} is refused", wait_for(lambda: [e for e in world.events("engine_refused")[k:]
+                                                                  if e.get("why") == "parent_program"], 5)
+                  and world.host_is(real), world.events("engine_refused")[k:])
+        finally:
+            os.chmod(path, 0o755)
+        x.close()
+        x.kill_fox()
+        x.kill_host()
+    # the pure function, on paths
+    ok = bl.firefox_launched_as
+    check("stub rule: exe == argv[0]", ok([os.fsencode(world.firefox_bin)], world.firefox_bin) == world.firefox_bin)
+    check("stub rule: the folder's stub", ok([os.fsencode(world.firefox)], world.firefox_bin) == world.firefox)
+    check("stub rule: another version's stub", ok([os.fsencode(os.path.join(v155, "firefox"))], world.firefox_bin)
+          is None)
+    check("stub rule: a stub named otherwise", ok([os.fsencode(world.firefox + "x")], world.firefox_bin) is None)
+    check("stub rule: firefox as exe, firefox-bin as argv[0]",
+          ok([os.fsencode(os.path.join(v157, "firefox-bin"))], os.path.join(v157, "firefox")) is None)
+    check("stub rule: a relative argv[0]", ok([b"firefox"], world.firefox_bin) is None)
+    check("stub rule: argv[0] with a dot folder",
+          ok([os.fsencode(os.path.join(os.path.dirname(world.firefox), ".", "firefox"))], world.firefox_bin) is None)
+
+
+def setting_off_cases(world, real):
+    """The person's setting off (docs/OTHER-BROWSER-PHASE-B.md 10.1): the link lets the connected host go and accepts
+    no host on engine.sock, whoever it is; said once in its log. On again: the host connects again by itself."""
+    link = world.link
+    tab = next(iter(link.firefox().docs), None) if link.firefox() else None
+    k = len(world.events("engine_refused"))
+    world.setting(False)
+    try:
+        check("setting off: the connected host is let go", link.firefox() is None and link.host is None)
+        check("setting off: no Firefox page is listed",
+              tab is None or link.answer({"op": "pages", "tab": f"f{tab}"})["pages"] == [])
+        check("setting off: the real host connecting again is refused (setting_off)",
+              wait_for(lambda: [e for e in world.events("engine_refused")[k:] if e.get("why") == "setting_off"], 5))
+        time.sleep(4.5)   # (the host tries every 2 s)
+        check("setting off: refused, and said once in the log", link.host is None and len(
+            [e for e in world.events("engine_refused")[k:] if e.get("why") == "setting_off"]) == 1,
+            world.events("engine_refused")[k:])
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(world.engine_path)
+        s.settimeout(3)
+        try:
+            closed = s.recv(10) == b""
+        except OSError:
+            closed = True
+        s.close()
+        check("setting off: any program connecting to engine.sock is closed at once", closed and link.host is None)
+        check("setting off: the tab op says SETTING_OFF",
+              link.answer({"op": "firefox", "tabs": "list"}).get("error") == "SETTING_OFF")
+    finally:
+        world.setting(True)
+    check("setting on again: the real host connects again by itself", wait_for(lambda: world.host_is(real), 8))
+    if tab is not None:
+        check("setting on again: its pages are back",
+              wait_for(lambda: link.answer({"op": "pages", "tab": f"f{tab}"})["pages"], 3))
 
 
 def hello_deadline_cases(world):

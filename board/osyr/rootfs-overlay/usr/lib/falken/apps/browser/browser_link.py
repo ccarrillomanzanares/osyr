@@ -546,6 +546,34 @@ def firefox_args_ok(args, program):
         and "@" not in url.partition("//")[2].split("/", 1)[0]
 
 
+def firefox_launched_as(args, program):
+    """The path Firefox was started as (its argv[0]) when it is one of the two the link accepts for the program it runs
+    (/proc/<pid>/exe, already checked by firefox_program_ok): the program itself, or Mozilla's stub next to it.
+    Observed in the VM on 21 Dec 2026 (ESR 153.9.0): the launcher runs versions/<v>/firefox/firefox, a stub that
+    exec's versions/<v>/firefox/firefox-bin in the same process keeping argv[0], so the main process's exe is
+    firefox-bin and its argv[0] firefox. Accepted pairs, exactly: argv[0] == exe; or exe ==
+    <installed>/versions/<v>/firefox/firefox-bin and argv[0] == the same folder's firefox, itself a file that passes
+    firefox_program_ok (paths compared as written: firefox_program_ok follows no link). None: neither (a matter of
+    arguments); False: the stub's path is right but its file is not one the installer alone owns."""
+    if not isinstance(args, list) or not args or not program:
+        return None
+    try:
+        argv0 = os.fsdecode(args[0])
+    except (UnicodeError, ValueError):
+        return None
+    if argv0 == program:
+        return program
+    folder, name = os.path.split(program)
+    if name != "firefox-bin" or argv0 != os.path.join(folder, "firefox"):
+        return None
+    if os.path.dirname(os.path.dirname(folder)) != os.path.join(os.path.realpath(FIREFOX_BASE), "versions") \
+            or os.path.basename(folder) != "firefox":
+        return None
+    if not firefox_program_ok(argv0, firefox_uid()):
+        return False
+    return argv0
+
+
 def host_peer(pid, uid):
     """(None, (host start, Firefox pid, Firefox start)) when the process at the other end of engine.sock is our
     native host started by this person's Firefox; (why, None) otherwise (why: fixed words, for the log)."""
@@ -569,7 +597,11 @@ def host_peer(pid, uid):
         return "parent_program_replaced", None
     if not firefox_program_ok(program, firefox_uid()):
         return "parent_program", None
-    if not firefox_args_ok(cmdline(ff), program):
+    args = cmdline(ff)
+    launched = firefox_launched_as(args, program)
+    if launched is False:
+        return "parent_program", None
+    if not launched or not firefox_args_ok(args, launched):
         return "parent_arguments", None
     # (read again: the parent is still the same process, and so is the host)
     ps2, fps2 = proc_stat(pid), proc_stat(ff)
@@ -792,10 +824,22 @@ class Link:
         self.watcher = None  # sway's event stream (swaymsg -t subscribe), while the setting is on
         self.watch_wait = WATCH_RETRY_FIRST   # seconds before a watcher that ended is started again
         self.watch_next = 0.0                 # (time.monotonic) not before then
+        self.off_said = False  # the refusal of a host for the setting off is in the log already
 
     # --- The other browser's host (engine.sock) ---
     def engine_came(self, conn):
         """A process connected to engine.sock: kept as the host if host_peer says it is ours and it says hello."""
+        if not firefox_on():
+            # The person's setting is off: no host is ever accepted, whoever it is (it tries again every 2 s while
+            # Firefox runs: said once in the log until the setting changes)
+            with self.lock:
+                said, self.off_said = self.off_said, True
+            if not said:
+                note("engine_refused", "setting_off")
+            conn.close()
+            return
+        with self.lock:
+            self.off_said = False
         why = "not_user"
         try:
             pid, uid = peer(conn)
@@ -866,7 +910,7 @@ class Link:
             host = self.host
         if host is None:
             return None
-        if not host.alive():
+        if not host.alive() or not firefox_on():   # (the setting turned off: the host is let go)
             self.host_gone(host)
             return None
         return host
@@ -995,6 +1039,10 @@ class Link:
         WATCH_RETRY_FIRST seconds doubling up to WATCH_RETRY_MAX, when it ended), and is stopped, with what it saw
         forgotten, when the setting is off. Nothing without sway (SWAYSOCK)."""
         if not firefox_on():
+            with self.lock:
+                host = self.host
+            if host is not None:
+                self.host_gone(host)   # (the setting turned off while a host was connected)
             if self.watcher is not None or self.looked is not None:
                 self.stop_watch()
                 with self.lock:
