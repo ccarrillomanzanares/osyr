@@ -2064,7 +2064,7 @@ swaymsg "seat - cursor set $((fbbx - 20 + 440 + 14)) $(( $(fbby 2) - 10 ))" >/de
 swaymsg 'seat - cursor release button1' >/dev/null
 if fbbprompt; then
     wtype -k Escape; fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; sleep 2
-    fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && [ "$(fbbshown)" = "Bar one" ] && pass bar-plus-button-prompt-esc \
+    fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && fbbshown | grep -qE '(^|\] )Bar one$' && pass bar-plus-button-prompt-esc \
         || fail bar-plus-button-prompt-esc "$(fbbtabs)/$fbbn $(fbbshown) [prompt still there: $(pgrep -a wmenu | tr '\n' ' ')] [focus: $(swaymsg -t get_seats 2>/dev/null | python3 -c 'import json,sys; print([s.get("focus") for s in json.load(sys.stdin)])' 2>&1)] $(tail -3 "$fbberr" 2>&1)"
 else fail bar-plus-button-prompt-esc "no prompt: $(pgrep -a wmenu) $(tail -3 "$fbberr" 2>&1)"; fi
 fbbmenu_gone || fbbmenu_end
@@ -2157,9 +2157,16 @@ fbbwait 20 "Bar image image/png" fbbshown && pass basics-image-paste || fail bas
 fbbclick 60 330 2; sleep 0.5; wtype -s 300 -M ctrl -k c -m ctrl; sleep 2
 [ "$(wl-paste -n 2>/dev/null)" = Zebrafish ] && pass basics-select-copy || fail basics-select-copy "'$(wl-paste -n 2>&1 | head -c 80)'"
 mkdir -p ~/Downloads; printf 'vm upload text\n' > ~/Downloads/vm-upload.txt
-fbbclick 60 120; sleep 3; wtype -s 300 'Downloads/'; wtype -k Return; sleep 2; wtype -s 300 'vm-upload'; wtype -k Return
-sleep 2; wtype -s 300 -k Return
-fbbwait 30 "Bar file vm-upload.txt vm upload text" fbbshown && pass basics-file-chooser || fail basics-file-chooser "$(fbbshown)"
+# (each of the picker's steps is a new menu: each is waited for, as fbbprompt does, before it is typed into. Without
+# KVM a menu has the keyboard seconds after its process starts; 21 Dec 2026, fixed sleeps sent the typing to cog)
+fbbpick() { fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F -- "$1" >/dev/null && echo x' sh "$1" && sleep 4; }
+fbbclick 60 120
+fbbpick 'A file for the page (Esc cancels)   ~/' && { wtype -s 300 'Downloads/'; wtype -k Return; } \
+    && fbbpick '~/Downloads/' && { wtype -s 300 'vm-upload'; wtype -k Return; } \
+    && fbbpick 'Send to the page?' && wtype -s 300 -k Return
+fbbwait 30 "Bar file vm-upload.txt vm upload text" fbbshown && pass basics-file-chooser \
+    || fail basics-file-chooser "$(fbbshown) [menu: $(pgrep -a wmenu | grep -o -e 'A file for the page[^/]*/[^ ]*' -e 'Send to the page?' | tr '\n' ' ')]"
+fbbmenu_gone || fbbmenu_end
 grep -q 'Files: 1 chosen by the person, given to the page' "$fbbeng" && grep -q 'Clipboard: an image pasted into the page' "$fbbeng" \
     && ! grep -q -e 'pasted words' -e Zebrafish -e vm-upload "$fbbeng" && pass basics-logs-fixed-words \
     || fail basics-logs-fixed-words "$(grep -e Clipboard -e Files "$fbbeng" 2>&1 | tail -5)"
@@ -2392,10 +2399,12 @@ um=$(pgrep -x -u "$(id -u)" systemd | head -1)
 systemctl is-active -q systemd-oomd && pass memorder-oomd-runs || fail memorder-oomd-runs "$(systemctl is-active systemd-oomd 2>&1)"
 # the locker: started by the lock key's own path (sway runs `osyr-idle lock-now`), then unlocked by ending it (as
 # [idle] does)
+# (without KVM the lock's picture alone may take its 4 s, and swaylock its own seconds to start: the lock is waited
+# for, 60 s at most, then its place is read; 21 Dec 2026, a fixed 4 s found no swaylock yet)
 swaymsg exec 'osyr-idle lock-now' >/dev/null 2>&1
-sleep 4
+i=0; while [ $i -lt 60 ] && ! pgrep -x -u "$(id -u)" swaylock >/dev/null; do sleep 1; i=$((i+1)); done; sleep 1
 [ "$(moadj swaylock)" = "-200 " ] && pass memorder-swaylock || \
-    fail memorder-swaylock "'$(moadj swaylock)' [$(moup "$(pgrep -x -u "$(id -u)" swaylock | head -1)")] sway=${SWAYSOCK:-none}"
+    fail memorder-swaylock "'$(moadj swaylock)' after ${i}s [$(moup "$(pgrep -x -u "$(id -u)" swaylock | head -1)")] sway=${SWAYSOCK:-none} [$(grep -a '"idle lock"' ~/.local/state/osyr/tools.log 2>/dev/null | tail -2 | cut -c1-200 | tr '\n' ' ')]"
 for p in $(pgrep -x -u "$(id -u)" swaylock); do kill -USR1 "$p"; done; sleep 2
 # two tabs opened by the browser (http only: it refuses data: and file: addresses), each engine in its own scope: the
 # one on show at 800 with its WebKit processes, the other at 900; the bar shows the other one and the two change
@@ -2429,9 +2438,12 @@ case "$cg" in */osyr-web.slice/osyr-web-t*.scope) pass memorder-tab-scope ;;
     *) fail memorder-tab-scope "cgroup '$cg' (opens ${moo1:-none} ${moo2:-none}; engines '$motabs'; cog: $(pgrep -ax cog | cut -c1-60 | tr '\n' ' ')) engine=[$(moerr)]" ;; esac
 [ "$(mowpe "$mo2")" = "800 " ] && [ "$(mowpe "$mo1")" = "900 " ] && pass memorder-webprocess-shown-hidden || \
     fail memorder-webprocess-shown-hidden "shown '$(mowpe "$mo2")' hidden '$(mowpe "$mo1")' (tabs $motabs) [$(momem "$mo2")] [$(momem "$mo1")]"
-falken-tabbar --send left >/dev/null 2>&1; sleep 3
+# (the bar moves them after the switch: without KVM that took more than 3 s on 21 Dec 2026, the failure's own detail,
+# read a moment later, already showing them swapped; waited for, 30 s at most, then read once more)
+falken-tabbar --send left >/dev/null 2>&1
+i=0; while [ $i -lt 30 ] && ! { [ "$(mowpe "$mo1")" = "800 " ] && [ "$(mowpe "$mo2")" = "900 " ]; }; do sleep 1; i=$((i+1)); done
 [ "$(mowpe "$mo1")" = "800 " ] && [ "$(mowpe "$mo2")" = "900 " ] && pass memorder-webprocess-switch || \
-    fail memorder-webprocess-switch "shown '$(mowpe "$mo1")' hidden '$(mowpe "$mo2")' [$(momem "$mo1")] [$(momem "$mo2")]"
+    fail memorder-webprocess-switch "after ${i}s: shown '$(mowpe "$mo1")' hidden '$(mowpe "$mo2")' [$(momem "$mo1")] [$(momem "$mo2")]"
 moclose
 kill "$MOSRV" 2>/dev/null; rm -rf /tmp/mo
 # the hog: grows until something is ended; it must be the hog, never the bus or the sound
@@ -4013,7 +4025,8 @@ OBEOF
 # script goes as an argument: the unit's /tmp is its own, the file is not there)
 out=$(S systemd-run --wait --pipe --quiet -p User=osyr-firefox -p ProtectSystem=strict -p ProtectHome=tmpfs \
     -p PrivateTmp=yes -p PrivateDevices=yes -p CapabilityBoundingSet= -p NoNewPrivileges=yes \
-    -p "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" -p "IPAddressDeny=localhost link-local multicast" \
+    -p "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" -p IPAddressDeny=localhost -p IPAddressDeny=link-local \
+    -p IPAddressDeny=multicast \
     -p "SystemCallFilter=@system-service" -p "SystemCallFilter=~@privileged @mount" \
     sh -c "$(cat /tmp/ob-gpg.sh)" 2>&1); rm -f /tmp/ob-gpg.sh
 case "$out" in *OB-UNIT-OK*) pass ob-unit-gpg-and-names ;; *) fail ob-unit-gpg-and-names "$(echo "$out" | tail -3 | tr '\n' ' ')" ;; esac
