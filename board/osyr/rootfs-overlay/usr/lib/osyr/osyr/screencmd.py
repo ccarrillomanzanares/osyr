@@ -27,8 +27,8 @@ same fault silently refused a position); `osyr screen off` goes through it too (
 
 Log (tools.log, tool `screen output`; connector names and counts only, never a serial number): OFF, ON, ON_RETRY (the
 plain enable did not work: the power sequence starts), ON_RECOVERED, ON_FAILED, OFF_RETRY, OFF_RECOVERED, OFF_FAILED,
-LAST_ON, MOVE_FAILED, POWER_BACK_FAILED, MOVED, and the watcher's HOTPLUG_ON_RETRY, HOTPLUG_ON_RECOVERED,
-HOTPLUG_ON_FAILED.
+LAST_ON (also: the last screen lit while another is on but dark), MOVE_FAILED, POWER_BACK_FAILED, POWER_STILL_OFF,
+SCREENS_BUSY, MOVED, and the watcher's HOTPLUG_ON_RETRY, HOTPLUG_ON_RECOVERED, HOTPLUG_ON_FAILED.
 """
 import re
 import time
@@ -119,6 +119,12 @@ def bring_on(name, prefix=""):
     return "FAILED" if got.refused else got.word
 
 
+def busy_result():
+    r = fail("SCREENS_BUSY", "Try again in a moment.", text="Another change of the screens is running; nothing was changed.")
+    r.say = "Another change of the screens is running. Try again in a moment."
+    return r
+
+
 # --- the commands ------------------------------------------------------------------------------------
 
 def need(args):
@@ -181,7 +187,10 @@ def turn_off(args):
         r = Result(True, "OK", {"screen": short, "changed": False}, text=f"{the(short).capitalize()} was already off.")
         r.say = f"{the(short).capitalize()} was already off."
         return r
-    if sum(1 for x in screens if x["enabled"]) <= 1:
+    lit = outputset.lit(screens)
+    # the last one on, or the last one lit while others are on but dark (a power OSYR could not give back; when every
+    # screen is dark it is the idle program's blanking, and the count of the ones on decides)
+    if sum(1 for x in screens if x["enabled"]) <= 1 or (lit and not [x for x in lit if x is not s]):
         r = fail("SCREEN_LAST_ON", "Turn another screen on first (osyr screen on <screen>).",
                  {"screen": short}, text=f"{the(short).capitalize()} is the only screen that is on: turning it off would leave "
                  "you with no screen. Nothing was changed.")
@@ -189,6 +198,8 @@ def turn_off(args):
         log("fail", "LAST_ON", short)
         return r
     got = outputset.change([["output", s["name"], "disable"]], label="OFF", who=s["name"])
+    if got.word == "BUSY":
+        return busy_result()
     if got.refused:
         return fail("SCREEN_COMMAND_FAILED", "Run: osyr screen list", {"error": got.refused[0][1][:80]},
                     text=f"Sway did not turn {the(short)} off.")
@@ -217,6 +228,8 @@ def turn_on(args):
         r.say = f"{the(short).capitalize()} was already on."
         return r
     how = bring_on(s["name"])
+    if how == "BUSY":
+        return busy_result()
     if how == "FAILED":
         r = fail("SCREEN_NOT_ON", "Unplug the monitor's cable and plug it in again; if that does not help, restart the "
                  "computer with the monitor connected.", {"screen": short},

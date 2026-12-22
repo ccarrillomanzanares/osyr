@@ -57,9 +57,12 @@ def swaymsg(*args):
     if args[0] == "output" and not FROZEN[0] and args[2] != "power":   # what sway does with it (enough for the check)
         o = next(x for x in STATE["outs"] if x["name"] == args[1])
         w = list(args[2:])
-        if w[0] == "mode":
-            m = re.fullmatch(r"(\d+)x(\d+)@([\d.]+)Hz", w[1])
-            o["current_mode"] = {"width": int(m[1]), "height": int(m[2]), "refresh": round(float(m[3]) * 1000)}
+        if w[0] == "mode":      # sway: the closest refresh of that size, else the preferred mode (first), success
+            m = re.fullmatch(r"(\d+)x(\d+)(?:@([\d.]+)Hz)?", w[1])
+            same = [x for x in o["modes"] if (x["width"], x["height"]) == (int(m[1]), int(m[2]))]
+            r = round(float(m[3]) * 1000) if m[3] else None
+            pick = (min(same, key=lambda x: abs(x["refresh"] - r)) if r else same[0]) if same else o["modes"][0]
+            o["current_mode"] = dict(pick)
         elif w[0] == "scale":
             o["scale"] = float(w[1])
         elif w[0] == "position":
@@ -131,7 +134,16 @@ def main():
     r = run("extend", "left")
     check("frozen-extend-not-changed", not r.ok and r.code == "SCREEN_NOT_CHANGED" and saved() == before
           and sum(1 for c in sent if c[2:3] == ["power"] and c[3] == "off") == 1, f"{r.code} {sent}")
+    check("frozen-says-nothing-saved", "saved" in r.say.lower() and "again" in r.hint, f"{r.say} {r.hint}")
     FROZEN[0] = False
+    # a mode the screen does not offer: refused before sway, which would answer success with its preferred mode
+    # (a working machine would have been told SCREEN_NOT_CHANGED)
+    for value in ("1280x1024", "1600x900@75Hz"):
+        r = run("mode", "HDMI-A-1", value)
+        check(f"mode-not-offered-{value}", not r.ok and r.code == "UI_BAD_MODE" and not sent and "1600x900@60Hz" in r.text,
+              f"{r.code} {sent}")
+    r = run("mode", "HDMI-A-1", "1600x900@60.000Hz")
+    check("mode-offered-precise", r.ok and sent == [["output", "HDMI-A-1", "mode", "1600x900@60Hz"]], f"{r.code} {sent}")
     print(f"{TOTAL - len(FAILED)}/{TOTAL} cases pass")
     return 1 if FAILED else 0
 

@@ -3628,11 +3628,21 @@ round. What worked by hand: the other screen's power off, a second, the position
   remembered). The transient `power off` is never remembered (a powered-off screen stays `active` in sway).
 - **Traces** (docs/TRACES.md): `LAYOUT_CHANGE_*`, `DISPLAY_CHANGE_*`, `OFF_*`, `FALLBACK_ON_*` (`_RETRY`,
   `_RECOVERED`, `_FAILED`), `WAIT_OWN_CHANGE`, `KEPT_AFTER_FAILED`.
-- **Tests:** `tests/screenlayout_cases.py` (136), `tests/screen_cmd_cases.py` (78), `tests/display_cases.py` (24):
+- **Tests:** `tests/screenlayout_cases.py` (151), `tests/screen_cmd_cases.py` (81), `tests/display_cases.py` (28), `tests/a11y_cases.py` (61):
   a fake sway that answers success and changes nothing while two screens are lit, one that never changes anything,
   the watcher cases. `tests/doubles/hw.py` knows `power` and a display's `frozen = true`.
 - **Bench:** `display-not-changed` (es, en; fr ca de it pt measure-only; `bench/make_display_not_changed_families.py`),
   proven by `bench/solvable.py`. 487 kinds, 1,729 wordings files.
+- **After the independent review (same day):** `osyr ui display mode` refuses a mode the screen does not offer before
+  anything is sent (sway would answer success with its preferred mode: a false `SCREEN_NOT_CHANGED` on a working
+  machine), and a mode is compared with the one sway resolves from the list (closest refresh); the power is read back
+  after the sequence (`POWER_STILL_OFF`), never sent to an output a `disable` turned off, SIGTERM gives it back, and
+  `screen-dark.json` lets the watcher's start and the never-all-off rule (which now counts lit screens, leaving the
+  idle program's blanking alone) power on what a killed sequence left dark; one flock around every change
+  (`SCREENS_BUSY` after 15 s), the failed marker removed only by its own process, CLOCK_MONOTONIC deadlines; the
+  `SCREEN_NOT_CHANGED` words say nothing was saved and to ask again after replugging; the accessibility zoom's
+  scales go through `change()` too (`osyr a11y zoom` says `SCREEN_NOT_CHANGED` truthfully). New codes:
+  `SCREENS_BUSY`, `POWER_STILL_OFF`, `DARK_RECOVERED`, `NONE_LIT`, `ZOOM_*`.
 - **Version:** MINOR (a new result code and changed behaviour of existing commands).
 - **Not tried on real hardware:** all of it. In particular the single-screen variant (a screen's own power cycled
   around a change when no other screen is lit) and whether the 2014 laptop's power sequence also fixes a mode or scale

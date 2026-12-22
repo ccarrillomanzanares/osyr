@@ -159,11 +159,14 @@ def save_bases(bases):
 
 def apply_zoom(z, only=None):
     """Every screen (or only that one) at its base scale times z. The base is the scale sway gave it in
-    this session before any zoom (recorded the first time). False without sway."""
+    this session before any zoom (recorded the first time). True when the screens show it, False without sway,
+    "NOT_CHANGED" when sway said yes and a screen did not change, "BUSY" when another change of the screens was
+    running (osyr/outputset.py: each scale is looked at again and retried once)."""
     outs = display.outputs()
     if outs is None:
         return False
     bases = load_bases()
+    commands = []
     for o in outs:
         name = o["name"]
         if not o["enabled"] or not display.OUTPUT.fullmatch(name) or (only and name != only):
@@ -174,12 +177,18 @@ def apply_zoom(z, only=None):
             bases[name] = base
         target = round(min(4.0, max(0.5, base * z)), 3)
         if abs(float(o.get("scale") or 0) - target) > 0.001:
-            display.swaymsg("output", name, "scale", f"{target:g}")
+            commands.append(["output", name, "scale", f"{target:g}"])
     try:
         save_bases(bases)
     except OSError:
         pass
-    return True
+    if not commands:
+        return True
+    from . import outputset
+    got = outputset.change(commands, prefix="ZOOM_", who="zoom")
+    if got.word == "BUSY":
+        return "BUSY"
+    return "NOT_CHANGED" if got.word == "FAILED" or got.refused else True
 
 
 def base_changed(name, scale):
@@ -721,6 +730,16 @@ def zoom(args):
     st["zoom"] = z
     save(st)
     applied = apply_zoom(z) if in_session() else False
+    if applied in ("NOT_CHANGED", "BUSY"):
+        busy = applied == "BUSY"
+        r = fail("SCREENS_BUSY" if busy else "SCREEN_NOT_CHANGED",
+                 "Try again in a moment." if busy else "Ask for the zoom again; if the screens still do not change, "
+                 "restart the computer.", {"zoom": z, "applied": False},
+                 text=f"Zoom {round(z * 100)}% is saved, but the screens did not change"
+                      + (": another change of the screens was running." if busy else
+                         ": the graphics driver did not carry it out, even after a second try. It comes with the next login."))
+        r.trace = f"zoom={z:g} applied=false"
+        return r
     r = Result(True, "OK", {"zoom": z, "applied": applied},
                text=f"Zoom {round(z * 100)}%." + ("" if applied else " (from the next login)"))
     r.trace = f"zoom={z:g} applied={str(applied).lower()}"

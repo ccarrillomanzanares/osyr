@@ -8,13 +8,13 @@
   },
   {
    "say": {
-    "en": "The screens did not change: the graphics driver accepted the setting but did not carry it out, even after a second try. Unplug the monitor's cable and plug it in again; if that does not help, restart the computer with the monitor connected.",
-    "es": "Las pantallas no han cambiado: el controlador gráfico aceptó el ajuste pero no lo aplicó, ni en un segundo intento. Desenchufa el cable del monitor y vuelve a enchufarlo; si no sirve, reinicia el ordenador con el monitor conectado.",
-    "fr": "Les écrans n'ont pas changé : le pilote graphique a accepté le réglage mais ne l'a pas appliqué, même au second essai. Débranchez le câble du moniteur et rebranchez-le ; si cela ne suffit pas, redémarrez l'ordinateur avec le moniteur branché.",
-    "ca": "Les pantalles no han canviat: el controlador gràfic va acceptar l'ajust però no el va aplicar, ni en un segon intent. Desendolla el cable del monitor i torna'l a endollar; si no serveix, reinicia l'ordinador amb el monitor connectat.",
-    "de": "Die Bildschirme haben sich nicht geändert: Der Grafiktreiber hat die Einstellung angenommen, aber nicht umgesetzt, auch nicht beim zweiten Versuch. Zieh das Kabel des Monitors ab und steck es wieder ein; wenn das nicht hilft, starte den Computer mit angeschlossenem Monitor neu.",
-    "it": "Gli schermi non sono cambiati: il driver grafico ha accettato l'impostazione ma non l'ha applicata, nemmeno al secondo tentativo. Scollega il cavo del monitor e ricollegalo; se non basta, riavvia il computer con il monitor collegato.",
-    "pt": "As telas não mudaram: o driver gráfico aceitou a configuração mas não a aplicou, nem numa segunda tentativa. Desligue o cabo do monitor e ligue-o de novo; se não resolver, reinicie o computador com o monitor conectado."
+    "en": "The screens did not change and nothing was saved: the graphics driver accepted the setting but did not carry it out, even after a second try. Unplug the monitor's cable, plug it in again and ask me again; if that does not help, restart the computer with the monitor connected.",
+    "es": "Las pantallas no han cambiado: el controlador gráfico aceptó el ajuste pero no lo aplicó, ni en un segundo intento. No se ha guardado nada. Desenchufa el cable del monitor, vuelve a enchufarlo y pídemelo otra vez; si no sirve, reinicia el ordenador con el monitor conectado.",
+    "fr": "Les écrans n'ont pas changé : le pilote graphique a accepté le réglage mais ne l'a pas appliqué, même au second essai. Rien n'a été enregistré. Débranchez le câble du moniteur, rebranchez-le et redemandez-moi ; si cela ne suffit pas, redémarrez l'ordinateur avec le moniteur branché.",
+    "ca": "Les pantalles no han canviat: el controlador gràfic va acceptar l'ajust però no el va aplicar, ni en un segon intent. No s'ha desat res. Desendolla el cable del monitor, torna'l a endollar i demana-m'ho de nou; si no serveix, reinicia l'ordinador amb el monitor connectat.",
+    "de": "Die Bildschirme haben sich nicht geändert: Der Grafiktreiber hat die Einstellung angenommen, aber nicht umgesetzt, auch nicht beim zweiten Versuch. Es wurde nichts gespeichert. Zieh das Kabel des Monitors ab, steck es wieder ein und frag mich noch einmal; wenn das nicht hilft, starte den Computer mit angeschlossenem Monitor neu.",
+    "it": "Gli schermi non sono cambiati: il driver grafico ha accettato l'impostazione ma non l'ha applicata, nemmeno al secondo tentativo. Non è stato salvato nulla. Scollega il cavo del monitor, ricollegalo e chiedimelo di nuovo; se non basta, riavvia il computer con il monitor collegato.",
+    "pt": "As telas não mudaram: o driver gráfico aceitou a configuração mas não a aplicou, nem numa segunda tentativa. Nada foi salvo. Desligue o cabo do monitor, ligue-o de novo e me peça outra vez; se não resolver, reinicie o computador com o monitor conectado."
    }
   }
  ]

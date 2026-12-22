@@ -103,6 +103,7 @@ def remember(o, setting):
 
 
 NOT_CHANGED = "NOT_CHANGED"      # (apply's message when sway said yes and nothing changed)
+BUSY = "SCREENS_BUSY"            # (another process of OSYR's was changing the screens: nothing was sent)
 
 
 def apply(o, setting):
@@ -121,6 +122,8 @@ def apply_many(pairs):
     for (o, setting), c in zip(pairs, commands):
         if got.took(c):
             remember(o, setting)
+    if got.word == "BUSY":
+        return False, BUSY
     if got.refused:
         return False, got.refused[0][1]
     if got.word == "FAILED":
@@ -129,17 +132,23 @@ def apply_many(pairs):
 
 
 def not_changed(names):
-    r = fail("SCREEN_NOT_CHANGED", "Unplug the monitor's cable and plug it in again; if that does not help, restart the "
-             "computer with the monitor connected.", {"displays": names},
+    r = fail("SCREEN_NOT_CHANGED", "Unplug the monitor's cable, plug it in again and then ask for the change again; if "
+             "that does not help, restart the computer with the monitor connected.", {"displays": names, "saved": False},
              text="The screens did not change: sway accepted the setting, but the graphics driver did not carry it out, "
                   "even after a second try with the other screens dark for a moment. Nothing was saved.")
-    r.say = "The screens did not change. Unplug the monitor and plug it in again, or restart with it connected."
+    r.say = ("The screens did not change, and nothing was saved. Unplug the monitor, plug it in again and ask me "
+             "again; or restart with it connected.")
     return r
 
 
 def failed(msg, names):
     if msg == NOT_CHANGED:
         return not_changed(names)
+    if msg == BUSY:
+        r = fail("SCREENS_BUSY", "Try again in a moment.", {"displays": names},
+                 text="Another change of the screens is running; nothing was changed.")
+        r.say = "Another change of the screens is running. Try again in a moment."
+        return r
     return fail("UI_DISPLAY_FAILED", "Run: osyr ui display list", {"error": msg}, text=msg)
 
 
@@ -218,8 +227,14 @@ def display(args):
             return fail("UI_BAD_MODE", f'Use one of the modes of {o["name"]}, e.g. osyr ui display mode {o["name"]} '
                         + (o["modes"][0] if o["modes"] else "1920x1080"), {"name": o["name"], "modes": o["modes"]},
                         text=f'That is not a resolution. {o["name"]} modes: ' + ", ".join(o["modes"]))
-        want = args.value if "@" in args.value else next(
-            (m for m in o["modes"] if m.startswith(args.value + "@")), args.value)
+        size, _, rate = args.value.partition("@")
+        want = next((m for m in o["modes"] if m.startswith(size + "@")
+                     and (not rate or m == f"{size}@{round(float(rate[:-2]))}Hz")), None)
+        if want is None:
+            # (sway would answer success and fall back to the screen's preferred mode: refused here, before it)
+            return fail("UI_BAD_MODE", f'Use one of the modes of {o["name"]}, e.g. osyr ui display mode {o["name"]} '
+                        + (o["modes"][0] if o["modes"] else "1920x1080"), {"name": o["name"], "modes": o["modes"]},
+                        text=f'{o["name"]} does not offer {args.value}. Its modes: ' + ", ".join(o["modes"]))
         ok, msg = apply(o, f"mode {want}")
     elif act == "scale":
         try:

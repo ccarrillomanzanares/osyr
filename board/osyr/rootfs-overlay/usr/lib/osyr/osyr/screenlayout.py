@@ -391,7 +391,8 @@ def main_screen(screens, want):
 
 def apply_now():
     """Puts back what is remembered for the connected screens. Returns a word: NO_SWAY, NOT_REMEMBERED, APPLIED,
-    UNCHANGED or FAILED. Whatever the word, at the end at least one screen is on."""
+    UNCHANGED, FAILED or BUSY (another process of OSYR's was changing the screens: nothing was sent). Whatever the word
+    but BUSY, at the end at least one screen is on."""
     screens = screens_now()
     if not screens:
         return "NO_SWAY"
@@ -417,19 +418,23 @@ def apply_now():
             if c:
                 commands.append(c)
     from . import outputset
-    with outputset.busy():      # (the watcher, if this is not it, saves nothing meanwhile)
-        # sway's `success` is not trusted: each change is looked at again and retried once (outputset.py)
-        got = outputset.change(commands, prefix="LAYOUT_", who="layout")
-        failed = len(got.left) + len(got.refused)
-        for c in commands:
-            if got.took(c) and "scale" in c:     # the accessibility zoom goes on top of the scale kept here
-                try:
-                    from . import a11y
-                    a11y.base_changed(c[1], float(c[c.index("scale") + 1]))
-                except Exception:  # noqa: BLE001
-                    pass
-        moved = place_workspaces(screens, found, want, allow_off)
-        fixed = one_on(screens, bool(commands))
+    try:
+        with outputset.busy():      # (the watcher, if this is not it, saves nothing meanwhile)
+            # sway's `success` is not trusted: each change is looked at again and retried once (outputset.py)
+            got = outputset.change(commands, prefix="LAYOUT_", who="layout")
+            failed = len(got.left) + len(got.refused)
+            for c in commands:
+                if got.took(c) and "scale" in c:     # the accessibility zoom goes on top of the scale kept here
+                    try:
+                        from . import a11y
+                        a11y.base_changed(c[1], float(c[c.index("scale") + 1]))
+                    except Exception:  # noqa: BLE001
+                        pass
+            moved = place_workspaces(screens, found, want, allow_off)
+            fixed = one_on(screens, bool(commands))
+    except outputset.Busy:
+        log("fail", "BUSY", f"{len(commands)} screen commands not sent: another change of the screens is running")
+        return "BUSY"
     word = "FAILED" if failed else ("APPLIED" if commands or moved or fixed else "UNCHANGED")
     if word != "UNCHANGED":
         log("fail" if failed else "ok", word, f"{len(commands)} screen commands, {moved} workspaces; {models(screens)}")
@@ -437,16 +442,32 @@ def apply_now():
 
 
 def one_on(screens, settle):
-    """Never a desktop with no screen on (a remembered layout, an older config file's `disable`, an unplug that left
-    only a screen that is off): if none is on, the internal one is turned on, else the first. True if it had to.
+    """Never a desktop with no screen lit (a remembered layout, an older config file's `disable`, an unplug that left
+    only a screen that is off, a screen whose power OSYR's own sequence could not give back): if none is on with its
+    power on, the screens OSYR darkened get their power back (outputset.recover_dark), and if that is not enough the
+    internal screen, else the first, is turned on. Screens that are on but dark with nothing of OSYR's behind it are
+    the idle program's blanking (`output * power off`): left alone. True if it had to do something.
     `settle`: commands were just sent, and sway carries them out a few milliseconds later."""
+    from . import outputset
     if settle:
         time.sleep(0.05)
     now = screens_now() if screens is None or settle else screens
-    if not now or any(s["enabled"] for s in now):
+    if not now or outputset.lit(now):
         return False
-    pick = next((s for s in now if s["name"].startswith(INTERNAL)), now[0])
-    from . import outputset
+    ours = outputset.recover_dark()
+    if not ours and any(s["enabled"] for s in now):
+        return False
+    if ours:
+        time.sleep(0.05)
+        now = screens_now() or now
+        if outputset.lit(now):
+            log("ok", "NONE_ON_FIXED", f"{len(now)} screens; power given back to {len(ours)}")
+            return True
+    off = [s for s in now if not s["enabled"]]
+    if not off:
+        log("fail", "NONE_LIT", f"{len(now)} screens on, none of them lit")
+        return True
+    pick = next((s for s in off if s["name"].startswith(INTERNAL)), off[0])
     outputset.change([["output", pick["name"], "enable"]], label="ON", prefix="FALLBACK_", who="never all off")
     log("ok", "NONE_ON_FIXED", f"{len(now)} screens; {pick['label']}")
     return True
@@ -493,7 +514,7 @@ class Watcher:
 
     What is never saved (22 Dec 2026, the 2014 laptop: sway said yes to a position, nothing changed, and the watcher
     then remembered the wrong arrangement): nothing while another process of OSYR's is changing the screens
-    (outputset's marker: its transient `power off` and a half-applied change; the look is put off by one more quiet);
+    (outputset's lock: its transient `power off` and a half-applied change; the look is put off by one more quiet);
     and after a change that FAILED (an apply of its own, or another process's marker marked failed), what sway shows
     then is kept out of the memory for as long as it stays exactly that (`failed_seen`): the first change the person
     makes after it is saved again."""
@@ -512,7 +533,10 @@ class Watcher:
     def applied(self, word):
         """After an apply of its own: a FAILED one leaves what sway shows out of the memory (see the class)."""
         from . import outputset
-        outputset.take_failed()     # (its own marker: handled here)
+        outputset.drop_failed()     # (its own marker only: handled here; another process's is left for tick)
+        if word == "BUSY":          # nothing was sent: put back again after the next quiet
+            self.key = None
+            self.dirty = self.clock()
         self.failed_seen = self.screens_part() if word == "FAILED" else None
         return word
 
@@ -522,6 +546,8 @@ class Watcher:
         return seen[3]["screens"] if seen else None
 
     def start(self):
+        from . import outputset
+        outputset.recover_dark()        # a sequence of OSYR's cut short (a killed process) left screens dark
         screens = screens_now()
         self.key = key_of(screens) if screens else None
         r = self.applied(apply_now())

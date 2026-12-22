@@ -126,12 +126,21 @@ def zoom():
     real = display.outputs, display.swaymsg
     display.outputs = lambda: [dict(o) for o in outs]
 
+    frozen = [False]
+
     def swaymsg(*args):
+        if args[:2] == ("-t", "get_outputs"):      # (osyr/outputset.py looks at the scales again after a change)
+            return True, json.dumps([{"name": o["name"], "active": o["enabled"], "scale": o["scale"], "power": True,
+                                      "make": "M", "model": o["name"], "serial": ""} for o in outs])
+        if args[:2] == ("-t", "get_workspaces"):
+            return True, "[]"
         sent.append(list(args))
-        if args[:2] == ("output", "eDP-1"):
-            outs[0]["scale"] = float(args[3])
+        if args[0] == "output" and args[2] == "scale" and not frozen[0]:
+            next(o for o in outs if o["name"] == args[1])["scale"] = float(args[3])
         return True, ""
     display.swaymsg = swaymsg
+    from osyr import outputset
+    outputset.SLEEP = lambda t: None
     try:
         a11y.apply_zoom(1.5)
         check("zoom-each-base", sent == [["output", "eDP-1", "scale", "1.5"], ["output", "HDMI-A-1", "scale", "3"]], sent)
@@ -144,6 +153,13 @@ def zoom():
         a11y.base_changed("eDP-1", 1.25)
         check("zoom-new-base", sent == [["output", "eDP-1", "scale", "2.5"]] and a11y.load_bases()["eDP-1"] == 1.25,
               (sent, a11y.load_bases()))
+        # sway says yes and the scale does not change (22 Dec 2026, the radeon laptop): the zoom says so
+        frozen[0] = True
+        sent.clear()
+        got = a11y.apply_zoom(1.0)
+        check("zoom-not-changed", got == "NOT_CHANGED" and sent.count(["output", "eDP-1", "power", "off"]) == 1
+              and sent[-1] == ["output", "eDP-1", "power", "on"], (got, sent))
+        frozen[0] = False
     finally:
         display.outputs, display.swaymsg = real
         os.unlink(a11y.conf_path())

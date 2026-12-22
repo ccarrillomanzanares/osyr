@@ -343,7 +343,7 @@ def main():
     r = run("off", "monitor")
     check("off-frozen-never", not r["ok"] and r["code"] == "SCREEN_NOT_OFF" and BUG.get("HDMI-A-1")["active"]
           and BUG.get("eDP-1")["power"] and BUG.log.count(("power", "eDP-1", "off")) == 1, json.dumps(r))
-    outputset.drop_marker()
+    outputset.drop_failed()
     # `osyr ui display extend left` (the owner's case: the monitor to the other side)
     two_screens()
     sl.save_now()
@@ -369,6 +369,32 @@ def main():
     two = next(x for x in state()["sets"] if len(x["screens"]) == 2)
     check("display-failed-not-saved", out == "kept" and two["screens"][mon]["scale"] == 1.0, f"{out} {json.dumps(two)}")
     BUG.frozen = None
+
+    # `screen off laptop` whose sequence darkens the monitor and its power on fails silently: never no screen lit
+    two_screens()
+    BUG.frozen = "power"
+    BUG.power_fails = {"HDMI-A-1"}
+    r = run("off", "laptop")
+    lit = [o["name"] for o in BUG.outputs if o["active"] and o.get("power", True)]
+    check("off-never-leaves-none-lit", not r["ok"] and r["code"] == "SCREEN_NOT_OFF" and lit == ["eDP-1"]
+          and ("POWER_STILL_OFF" in tools_log() or os.geteuid() == 0), f"{json.dumps(r)} {lit} {BUG.log}")
+    BUG.frozen, BUG.power_fails = None, set()
+    # the last screen lit is not turned off while the other is on but dark (not the idle program's blanking)
+    two_screens()
+    BUG.swaymsg("output", "HDMI-A-1", "power", "off")
+    r = run("off", "laptop")
+    check("off-last-lit-refused", not r["ok"] and r["code"] == "SCREEN_LAST_ON" and BUG.get("eDP-1")["active"], json.dumps(r))
+    # another change of the screens running: `screen on` says so and sends nothing
+    import fcntl
+    two_screens()
+    BUG.swaymsg("output", "HDMI-A-1", "disable")
+    other = os.open(outputset.path("screen-change.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(other, fcntl.LOCK_EX)
+    n = len(BUG.sent)
+    r = run("on", "monitor")
+    fcntl.flock(other, fcntl.LOCK_UN)
+    os.close(other)
+    check("on-busy", not r["ok"] and r["code"] == "SCREENS_BUSY" and len(BUG.sent) == n, json.dumps(r))
 
     # --- the parser, the help
     check("cli-valid", all(cli.validate(a) is None for a in (["screen", "list"], ["screen", "off", "laptop"],
