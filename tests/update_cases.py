@@ -404,9 +404,17 @@ def old_updater_case(check):
            and stat.S_IMODE(os.stat(os.path.join(sudoers, n)).st_mode) != 0o440]
     check("old-updater-sudoers-0440", not bad, str(bad))
     skel_dir = os.path.join(SYS, "usr/share/osyr/skel")
+    # The home holds the frozen files (untouched, no recorded base): each follows the shipped one, whether that is
+    # still the same ("current") or has changed since (v0.71.0 added Tab completion to .bashrc: "installed")
+    shipped = {n: open(os.path.join(skel_dir, n), "rb").read() for n in sorted(before)}
     res = skel.sync(skel_dir, home, os.path.join(work, "base"))
-    check("old-updater-then-sync-current", res == {".bash_profile": "current", ".bashrc": "current"}, str(res))
-    # a later version of the shipped file lands before the first login: it must still be followed
+    want = {n: "current" if shipped[n] == before[n] else "installed" for n in shipped}
+    check("old-updater-then-sync-follows-shipped", res == want and all(
+        open(os.path.join(home, n), "rb").read() == shipped[n] for n in shipped), f"{res} != {want}")
+    # a later version of the shipped file lands before the first login (the home still as the old updater left it,
+    # no base recorded yet): it must still be followed
+    for n, data in before.items():
+        open(os.path.join(home, n), "wb").write(data)
     open(os.path.join(skel_dir, ".bashrc"), "wb").write(BASHRC_V2)
     res = skel.sync(skel_dir, home, os.path.join(work, "base-first"))
     check("old-updater-then-moved-on-sync-installed", res.get(".bashrc") == "installed"
