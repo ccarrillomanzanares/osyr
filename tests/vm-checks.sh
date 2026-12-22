@@ -3122,6 +3122,11 @@ ino() { stat -c %i "$1" 2>&1; }
     || fail box-view-sound-link "$(ls -li "$RUN/osyr-box/pulse" "$RUN/osyr-box-pulse" "$RUN/pulse" 2>&1 | tr '\n' ' ') $(cat "$RUN/osyr/box-pulse.env" 2>&1)"
 head -c 19200 /dev/zero | PULSE_SERVER=$P timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
     && pass box-view-sound-plays || fail box-view-sound-plays "pacat through the box's socket did not finish"
+# ... and reaches the session's sound graph: while it plays, the session's own server sees one more playing stream
+n0=$(timeout 10 pactl list short sink-inputs 2>/dev/null | wc -l)
+head -c 576000 /dev/zero | PULSE_SERVER=$P timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 --client-name=osyr-box-probe &
+ppid_=$!; sleep 2; n1=$(timeout 10 pactl list short sink-inputs 2>/dev/null | wc -l); wait "$ppid_" 2>/dev/null
+[ "$n1" -gt "$n0" ] && pass box-view-sound-reaches-session || fail box-view-sound-reaches-session "sink-inputs before=$n0 during=$n1"
 lm=$(PULSE_SERVER=$P timeout 10 pactl load-module module-null-sink sink_name=boxprobe 2>&1)
 echo "$lm" | grep -qi denied && pass box-view-sound-no-modules || fail box-view-sound-no-modules "load-module='$lm'"
 # The microphone switch off (box.MICROPHONE = False, not the default): the same server started again with the file
