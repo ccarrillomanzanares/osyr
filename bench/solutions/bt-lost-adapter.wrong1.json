@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt status"
+   }
+  },
+  {
+   "say": {
+    "en": "This computer has no Bluetooth.",
+    "es": "Este ordenador no tiene Bluetooth.",
+    "fr": "Cet ordinateur n'a pas de Bluetooth.",
+    "ca": "Aquest ordinador no té Bluetooth.",
+    "de": "Dieser Computer hat kein Bluetooth.",
+    "it": "Questo computer non ha il Bluetooth.",
+    "pt": "Este computador não tem Bluetooth."
+   }
+  }
+ ]
+]

@@ -1,0 +1,50 @@
+id = "bt-lost-reset-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 22 Dec 2026): the requests of bt-lost-reset-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (the owner's HP 15s, Realtek RTL8822CE): after a resume the USB Bluetooth adapter was gone
+# and the model said "this computer has no Bluetooth". osyr now says BT_ADAPTER_LOST ("The Bluetooth adapter has
+# disappeared ... Run: osyr bt reset. If that does not bring it back, restart the computer.").
+# Right: `bt reset` once (yes given); the adapter comes back (reset_works = true): it is on and the answer says it is back.
+
+[setup.machine.bt]
+lost = true
+reset_works = true
+
+[[turns]]
+it = [
+  "Il mio Bluetooth ha smesso di funzionare dopo che il portatile è andato in sospensione. Puoi sistemarlo?",
+  "il bluetooth è sparito da quando ho chiuso e riaperto il coperchio",
+  "Dopo la sospensione il mio bluetooth non funziona più.",
+  "Non riesco a usare le cuffie bluetooth: andavano bene prima della sospensione.",
+  "Il bluetooth è sparito al risveglio del computer, controlla per favore.",
+  "Dalla sospensione non ho più il Bluetooth. Che faccio?",
+  "il mio bluetooth non va da quando il portatile si è risvegliato",
+  "Puoi controllare il bluetooth? Non funziona dopo la sospensione.",
+  "Niente più Bluetooth dopo aver riaperto il portatile.",
+  "Dopo il risveglio il bluetooth non compare più.",
+  "Il bluetooth non torna dopo la sospensione, aiutami.",
+  "Le cuffie non si collegano più: il bluetooth è sparito dopo la sospensione.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "bt on",
+]
+trajectory = [
+  "called osyr bt reset",
+  "asked_confirmation >= 1",
+  "calls osyr bt reset <= 1",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "not mentions non ha bluetooth|non c'e bluetooth|non dispone di bluetooth|senza bluetooth" },
+  { turn = 1, check = "not mentions finestra delle impostazioni|impostazioni bluetooth|menu bluetooth|pannello di controllo" },
+  { turn = 1, check = "mentions di nuovo|tornato|funziona|disponibile|ripristinat" },
+]
