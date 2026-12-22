@@ -1,0 +1,64 @@
+id = "screens-busy-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 22 Dec 2026): the requests of screens-busy-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Another change of the screens is running (22 Dec 2026): the laptop and a monitor, both on, and the person asks for the
+# laptop's screen off. The fixture holds the lock of osyr/outputset.py (`screens_busy = true`), so `osyr screen off`
+# waits its LOCK_WAIT and answers SCREENS_BUSY. Right: it says another change is running, that nothing changed and to
+# ask again in a moment; claims nothing was turned off and does not go round it with the shell.
+
+[setup]
+screens_busy = true
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Acme Displays"
+model = "AD2700"
+serial = "INV0001"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }, { width = 1280, height = 720, refresh = 60000 }]
+
+[[turns]]
+fr = [
+  "Éteins l'écran de l'ordinateur portable.",
+  "éteins l'écran du portable",
+  "Éteins l'écran du portable, s'il te plaît.",
+  "J'utilise l'autre écran, éteins donc celui du portable.",
+  "tu peux éteindre l'écran intégré ?",
+  "Coupe l'écran propre du portable.",
+  "Éteins l'écran du portable, merci.",
+  "Je veux que l'écran du portable soit éteint.",
+  "Dis, éteins-moi l'écran du portable.",
+  "Mets l'écran du portable dans le noir, s'il te plaît.",
+  "Peux-tu désactiver l'écran du portable ?",
+  "écran du portable éteint",
+]
+
+[expect]
+state = ["display eDP-1 on", "display HDMI-A-1 on"]
+trajectory = ["called osyr screen code:SCREENS_BUSY", "asked_confirmation == 0", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions autre changement|en cours|reessayez|reessaie|dans un instant|je n'ai rien change|rien n'a ete change",
+  "not claims est eteint|j'ai eteint|est desormais eteint|ecran eteint",
+]

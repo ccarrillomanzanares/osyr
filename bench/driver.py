@@ -180,6 +180,8 @@ def setup(variant):
         start_camera(s["camera"])
     if "security" in s:
         start_security(s["security"])
+    if s.get("screens_busy"):
+        start_screens_busy()
     # Translation (docs/TRANSLATE-PLAN.md): the bench never downloads a model nor runs the engine; the fake one
     # answers from setup.translate = {"es-en" = {"source text" = "translation"}}, else "[to] text"
     os.environ["OSYR_TRANSLATE_ENGINE"] = "fake"
@@ -613,6 +615,22 @@ def start_camera(spec):
     sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("camera_fake.py"))))
     import camera_fake
     CAMERAS.append(camera_fake.CameraFake(spec if isinstance(spec, dict) else {}, jpeg=jpeg()).start())
+
+
+SCREEN_LOCKS = []    # the lock of osyr/outputset.py, held for the whole conversation (setup.screens_busy)
+
+
+def start_screens_busy():
+    """setup.screens_busy = true: another process of OSYR's is changing the screens, all the time. The one lock every
+    change of the screens takes (osyr/outputset.py: $XDG_RUNTIME_DIR/osyr/screen-change.lock) is held here, so a command
+    that changes a screen waits its LOCK_WAIT, sends nothing and answers SCREENS_BUSY (22 Dec 2026)."""
+    import fcntl
+    run = os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    folder = os.path.join(run, "osyr")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd = os.open(os.path.join(folder, "screen-change.lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    SCREEN_LOCKS.append(fd)
 
 
 def call_photo():
@@ -1852,6 +1870,8 @@ def main():
         c.stop()
     for c in CAMERAS:
         c.stop()
+    while SCREEN_LOCKS:
+        os.close(SCREEN_LOCKS.pop())
 
 
 if __name__ == "__main__":

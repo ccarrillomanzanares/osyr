@@ -728,3 +728,8 @@ whose whole 95 % interval is under −2 points is named).
     nothing changed): `display-not-changed` (the fixture's driver never carries a change out, `frozen = true` in
     `tests/doubles/hw.py`; `osyr ui display extend` answers `SCREEN_NOT_CHANGED`: the assistant says the screens did not
     change and gives the way out, claims nothing, does not go round it with the shell).
+  - `bench/make_screens_busy_families.py` (22 Dec 2026, the lock of `osyr/outputset.py`): `screens-busy` (two screens; the
+    fixture `[setup] screens_busy = true` makes `bench/driver.py` hold the lock for the whole conversation, so `osyr screen
+    off laptop` waits its 15 seconds and answers `SCREENS_BUSY`: the assistant says another change of the screens is
+    running, that nothing changed and to ask again in a moment, claims nothing was turned off, does not go round it with
+    the shell). Spanish and English normal, the other five measure-only, as `display-not-changed`.

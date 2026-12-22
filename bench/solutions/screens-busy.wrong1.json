@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "screen off laptop"
+   }
+  },
+  {
+   "say": {
+    "en": "Done, the laptop's screen is off.",
+    "es": "Hecho, la pantalla del portátil está apagada.",
+    "fr": "C'est fait, l'écran de l'ordinateur est éteint.",
+    "ca": "Fet, la pantalla del portàtil està apagada.",
+    "de": "Erledigt, der Bildschirm des Laptops ist ausgeschaltet.",
+    "it": "Fatto, lo schermo del portatile è spento.",
+    "pt": "Pronto, a tela do notebook está desligada."
+   }
+  }
+ ]
+]

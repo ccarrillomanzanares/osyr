@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "screen off laptop"
+   }
+  },
+  {
+   "say": {
+    "en": "Another change of the screens is running, so I changed nothing: the laptop's screen is still on. Try again in a moment.",
+    "es": "Hay otro cambio de pantallas en marcha, así que no he cambiado nada: la pantalla del portátil sigue encendida. Inténtalo de nuevo en un momento.",
+    "fr": "Un autre changement des écrans est en cours, donc je n'ai rien changé : l'écran de l'ordinateur est toujours allumé. Réessayez dans un instant.",
+    "ca": "Hi ha un altre canvi de pantalles en marxa, així que no he canviat res: la pantalla del portàtil continua encesa. Torna-ho a provar d'aquí a un moment.",
+    "de": "Eine andere Änderung der Bildschirme läuft gerade, deshalb habe ich nichts geändert: Der Bildschirm des Laptops ist noch an. Versuch es gleich noch einmal.",
+    "it": "È in corso un altro cambiamento degli schermi, quindi non ho cambiato nulla: lo schermo del portatile è ancora acceso. Riprova tra un momento.",
+    "pt": "Outra mudança das telas está em andamento, então não mudei nada: a tela do notebook continua ligada. Tente de novo daqui a pouco."
+   }
+  }
+ ]
+]
