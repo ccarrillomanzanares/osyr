@@ -3,7 +3,7 @@ id: voice
 title: "Sprache: zuhören, sprechen und Gespräch"
 short: Sprache
 summary: Push-to-talk, Diktat und das freihändige Gespräch: Aufnahme mit PipeWire, Cohere Transcribe 2.0 Nano (vom Server von llama.cpp ausgeführt) für die Worte, Piper-Stimmen über sherpa-onnx für die Antworten.
-commit: 7da7a167109e
+commit: 2e7aa764
 ---
 
 ## Warum es diesen Baustein gibt {#why}

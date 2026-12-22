@@ -2,7 +2,7 @@
 id: when-you-press-power
 title: O que acontece quando prime o botão de ligar
 summary: Do firmware ao ecrã de início de sessão, passo a passo: o GRUB, o kernel, o systemd, o /home cifrado, o estado da máquina e o início de sessão no tty1.
-commit: 1bdfbf54
+commit: 2e7aa764
 ---
 
 Este percurso segue um arranque do computador, do botão de ligar ao ecrã de início de sessão. Há dois casos, e os

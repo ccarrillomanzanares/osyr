@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: 7da7a167109e
+commit: 2e7aa764
 ---
 
 ## Pourquoi cette pièce existe {#why}

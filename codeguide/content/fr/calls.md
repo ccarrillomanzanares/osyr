@@ -3,7 +3,7 @@ id: calls
 title: Les appels : SIP, appels privés, groupes et vidéo
 short: Appels
 summary: Les appels SIP avec baresip, et les appels privés chiffrés de bout en bout par lien : les clés en Python, l'aide multimédia en C++, le serveur d'appels, le relais et le relais de groupe en Go.
-commit: 4b3c7f34
+commit: 2e7aa764
 ---
 
 ## Pourquoi cette pièce existe {#why}

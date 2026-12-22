@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Sincronização entre dispositivos e partilha de ficheiros
 short: Sincronização e partilha
 summary: A sincronização cifrada dos dispositivos de uma pessoa através do servidor de sincronização, e o envio de ficheiros para um telemóvel na rede doméstica.
-commit: f8652f8b
+commit: 2e7aa764
 ---
 
 ## Porque existe esta peça {#why}

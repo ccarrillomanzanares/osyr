@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: dec18148
+commit: 2e7aa764
 ---
 
 ## Perché esiste questo pezzo {#why}

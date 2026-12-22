@@ -3,7 +3,7 @@ id: voice
 title: Veu: escoltar, parlar i conversar
 short: Veu
 summary: Prémer per parlar, el dictat i la conversa sense mans: gravar amb PipeWire, Cohere Transcribe 2.0 Nano (executat pel servidor de llama.cpp) per a les paraules, veus Piper mitjançant sherpa-onnx per a les respostes.
-commit: 7da7a167109e
+commit: 2e7aa764
 ---
 
 ## Per què existeix aquesta peça {#why}

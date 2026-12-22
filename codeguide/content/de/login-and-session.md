@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: 07995e7d
+commit: 2e7aa764
 ---
 
 ## Warum es diesen Baustein gibt {#why}

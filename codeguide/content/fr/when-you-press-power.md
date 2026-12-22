@@ -2,7 +2,7 @@
 id: when-you-press-power
 title: Ce qui se passe quand vous appuyez sur le bouton d'alimentation
 summary: Du micrologiciel à l'écran de connexion, pas à pas : GRUB, le noyau, systemd, le /home chiffré, l'état de la machine et la connexion sur tty1.
-commit: d7fdc456
+commit: 2e7aa764
 ---
 
 Ce parcours suit un démarrage de l'ordinateur, du bouton d'alimentation à l'écran de connexion. Il y a deux cas, et les

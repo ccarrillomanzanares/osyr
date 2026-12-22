@@ -2,7 +2,7 @@
 id: when-you-press-power
 title: Was passiert, wenn man den Einschaltknopf drückt
 summary: Von der Firmware bis zum Anmeldebildschirm, Schritt für Schritt: GRUB, der Kernel, systemd, das verschlüsselte /home, der Zustand der Maschine und die Anmeldung auf tty1.
-commit: d7fdc456
+commit: 2e7aa764
 ---
 
 Dieser Ablauf folgt einem Start des Computers, vom Einschaltknopf bis zum Anmeldebildschirm. Es gibt zwei Fälle, und die

@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Voz em qualquer lado: a janela da frente e o prompt flutuante
 short: Voz em qualquer lado
 summary: Como o premir para falar, o modo de conversa e um prompt flutuante (Super+A) chegam ao assistente a partir de qualquer janela: a janela da frente congelada pelo sistema, a ferramenta front, perguntas feitas onde a pessoa está e turnos que deixam o ambiente de trabalho como estava.
-commit: a0763992
+commit: 2e7aa764
 ---
 
 ## Porque existe esta peça {#why}

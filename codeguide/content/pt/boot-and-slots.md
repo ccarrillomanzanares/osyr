@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Arranque, GRUB e as duas ranhuras do sistema
 short: Arranque e ranhuras A/B
 summary: O que corre entre o botão de ligar e o início de sessão: o GRUB a escolher a ranhura A ou B, o kernel, o systemd e os serviços que preparam o disco e o estado da máquina.
-commit: 61c23e6b
+commit: 2e7aa764
 ---
 
 ## Porque existe esta peça {#why}

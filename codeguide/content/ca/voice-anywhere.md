@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Veu a tot arreu: la finestra de davant i l'indicador flotant
 short: Veu a tot arreu
 summary: Com prémer per parlar, el mode de conversa i un indicador flotant (Súper+A) arriben a l'assistent des de qualsevol finestra: la finestra de davant congelada pel sistema, l'eina front, preguntes fetes on és la persona i torns que deixen l'escriptori com era.
-commit: a0763992
+commit: 2e7aa764
 ---
 
 ## Per què existeix aquesta peça {#why}

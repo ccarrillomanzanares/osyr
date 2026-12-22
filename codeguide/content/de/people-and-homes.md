@@ -3,7 +3,7 @@ id: people-and-homes
 title: Personen, verschlüsselte Homes und Wiederherstellung
 short: Personen & Homes
 summary: Wie ein Computer mehreren Personen dient: Konten und Administratoren, ein mit dem eigenen Schlüssel jeder Person verschlüsselter Home-Ordner, wie die Anmeldung ihn öffnet, der Wiederherstellungssatz und wie beide System-Slots dieselben Personen kennen.
-commit: 7da7a167109e
+commit: 2e7aa764
 ---
 
 ## Warum es diesen Baustein gibt {#why}

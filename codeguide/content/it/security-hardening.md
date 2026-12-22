@@ -3,7 +3,7 @@ id: security-hardening
 title: Rafforzamento e osyr security status
 short: Rafforzamento e stato
 summary: Le protezioni del sistema stesso (firewall, impostazioni del kernel, regole sudo, programmi setuid, cartelle private) e il controllo di sola lettura che dice quali reggono.
-commit: 7da7a167109e
+commit: 2e7aa764
 ---
 
 ## Perché esiste questo pezzo {#why}

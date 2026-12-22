@@ -2,7 +2,7 @@
 id: when-you-press-power
 title: Cosa succede quando premi il pulsante di accensione
 summary: Dal firmware alla schermata di accesso, passo per passo: GRUB, il kernel, systemd, la /home cifrata, lo stato della macchina e l'accesso su tty1.
-commit: 1bdfbf54
+commit: 2e7aa764
 ---
 
 Questo percorso segue un avvio del computer, dal pulsante di accensione alla schermata di accesso. Ci sono due casi, e i

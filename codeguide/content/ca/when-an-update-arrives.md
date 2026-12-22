@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Què passa quan arriba una actualització
 summary: La comprovació diària, l'avís, la signatura i la còpia a l'altra ranura, l'arrencada de prova i conservar la versió nova o tornar enrere.
-commit: 7da7a167109e
+commit: 2e7aa764
 ---
 
 Aquest recorregut segueix una **imatge de sistema** nova (no només codi nou) en un OSYR instal·lat en un disc, des del dia que el

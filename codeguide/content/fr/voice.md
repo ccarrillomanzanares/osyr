@@ -3,7 +3,7 @@ id: voice
 title: La voix : écouter, parler et converser
 short: La voix
 summary: Appuyer pour parler, la dictée et la conversation mains libres : l'enregistrement avec PipeWire, Cohere Transcribe 2.0 Nano (lancé par le serveur de llama.cpp) pour les mots, les voix Piper par sherpa-onnx pour les réponses.
-commit: 7da7a167109e
+commit: 2e7aa764
 ---
 
 ## Pourquoi cette pièce existe {#why}

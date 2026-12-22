@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Cosa succede quando arriva un aggiornamento
 summary: Il controllo giornaliero, l'avviso, la firma e la copia nell'altro slot, l'avvio di prova e il mantenimento della nuova versione o il ritorno indietro.
-commit: 7da7a167109e
+commit: 2e7aa764
 ---
 
 Questo percorso segue una nuova **immagine di sistema** (non solo nuovo codice) su un OSYR installato su un disco, dal giorno in cui il

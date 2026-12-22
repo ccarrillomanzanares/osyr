@@ -3,7 +3,7 @@ id: security-hardening
 title: Endurecimento e osyr security status
 short: Endurecimento e estado
 summary: As proteções do próprio sistema (firewall, definições do kernel, regras do sudo, programas setuid, pastas privadas) e a verificação só de leitura que diz quais delas se mantêm.
-commit: 7da7a167109e
+commit: 2e7aa764
 ---
 
 ## Porque existe esta peça {#why}

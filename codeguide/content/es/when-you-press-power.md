@@ -2,7 +2,7 @@
 id: when-you-press-power
 title: Qué ocurre cuando pulsas el botón de encendido
 summary: Del firmware a la pantalla de entrada, paso a paso: GRUB, el kernel, systemd, el /home cifrado, el estado de la máquina y el inicio de sesión en tty1.
-commit: 1bdfbf54
+commit: 2e7aa764
 ---
 
 Este recorrido sigue un arranque del ordenador, desde el botón de encendido hasta la pantalla de entrada. Hay dos casos, y los

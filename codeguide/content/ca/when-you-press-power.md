@@ -2,7 +2,7 @@
 id: when-you-press-power
 title: Què passa quan prems el botó d'engegada
 summary: Del microprogramari a la pantalla d'inici de sessió, pas a pas: GRUB, el kernel, systemd, el /home xifrat, l'estat de la màquina i l'inici de sessió a tty1.
-commit: 1bdfbf54
+commit: 2e7aa764
 ---
 
 Aquest recorregut segueix una arrencada de l'ordinador, des del botó d'engegada fins a la pantalla d'inici de sessió. Hi ha dos casos, i els

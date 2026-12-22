@@ -2,7 +2,7 @@
 id: when-you-call
 title: Was passiert, wenn man einen privaten Anruf führt
 summary: Von „Ana anrufen“ bis zu ihrer Stimme: der Raum auf dem Anrufserver, der Link per Mail, die Schlüssel und der Prüfcode, der Medienhelfer und das Relay.
-commit: f8652f8b
+commit: 2e7aa764
 ---
 
 Dieser Ablauf ist ein **privater 1:1-Anruf**, gestartet mit `osyr call private`, so wie der Assistent es tut, wenn man „Ana anrufen“ sagt. Ein Telefonanruf ([[glossary#sip|SIP]]) ist ein anderer Weg ([[calls]]). Die Nummern unten stehen in
