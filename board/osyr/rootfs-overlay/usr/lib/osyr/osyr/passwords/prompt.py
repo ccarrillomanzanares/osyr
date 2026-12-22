@@ -166,8 +166,10 @@ def sway_focused():
     return False
 
 
-def wait_alone(keys, fd=0, focused=None, arm=None, out=None):
-    """The letter pressed alone (one of keys), or None for Esc, Ctrl+C, Ctrl+D or the end of input.
+def wait_alone(keys, fd=0, focused=None, arm=None, out=None, other=False):
+    """The letter pressed alone (one of keys), or None for Esc, Ctrl+C, Ctrl+D or the end of input. other=True (the
+    assistant's floating prompt only; the vault keeps the default): a key pressed alone, armed, that is not one of
+    keys returns "" (an answer of no: a letter cannot be guessed by trying them one after another).
 
     A letter counts only once the window is ARMED: it has the focus (focused(): sway's focused window is this one, or
     the terminal reported the focus coming in), and ARM seconds have passed since with no key at all. A key before that
@@ -226,6 +228,8 @@ def wait_alone(keys, fd=0, focused=None, arm=None, out=None):
             armed = has_focus and began - quiet_since >= arm
             if armed and len(keys_pressed) == 1 and keys_pressed.decode("ascii", "replace").upper() in keys:
                 return keys_pressed.decode("ascii").upper()
+            if other and armed and len(keys_pressed) == 1:
+                return ""
             quiet_since = time.monotonic()   # (typing, or a key before the window was ready: the wait starts again)
             if not told:
                 told = True

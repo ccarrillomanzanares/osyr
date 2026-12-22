@@ -2742,24 +2742,36 @@ something other than the person. Code: `osyr/front.py`, `osyr/ask.py`, `usr/bin/
   program. Firefox is read only when the browser works on Firefox, the person looked at that very Firefox last (the
   link's last-looked window, the same notion the vault's fill uses: `browser tabs` gives its pid only to the front tool,
   through the chat's own `FALKEN_FRONT=1`, and the chat strips it before anything reaches the model) and the current
-  tab's title is the start of the window's; a private window has no current tab: `FRONT_MISMATCH`. At most once a turn,
-  and every call prints its line (`[looked at: Mail]`), also in the prompt and the away notice: a look the person did
-  not ask for is seen.
+  tab's title is the start of the window's; a private window has no current tab: `FRONT_MISMATCH`. A line the model runs
+  cannot set `FALKEN_FRONT` or `FALKEN_STAY` (`USE_OSYR_TOOL`). At most once a turn, and never after the turn read text
+  from outside (`FRONT_AFTER_OUTSIDE`: a page or a mail cannot ask for a look; the person asks again); every call prints
+  its line (`[looked at: Mail]`), also in the prompt: a look the person did not ask for is seen. The person is "in the
+  chat" whenever the chat's own window has the focus, also when it is alone on the screen; when sway cannot be asked at
+  all, the person is taken to be in the chat (never the prompt by default).
 - **The floating prompt is the person's typing, and only that.** The chat starts it (a foot window) with a random token in
-  its environment, listens on a socket in the hidden runtime folder, and takes one peer: this user, a process under the
-  window it started, saying the token. Its lines are queued as `prompt` and treated as typed. A line that looks like a
+  a 0600 file of the hidden runtime folder (only the file's path in the window's environment; the window reads it and
+  removes it at once, so nothing foot starts later has it), listens on a socket there, and takes one peer: this user, a
+  process under the window it started, saying the token. Its lines are queued as `prompt` and treated as typed. A line that looks like a
   password is refused; secrets (`ask_secret`, sudo) are never asked there: the prompt says to use the chat's window.
   Nothing is shown or taken while the screen is locked, and it closes when the lock comes up. Mirrored text is cleaned
-  twice (chat and window) and never drawn as markup or control sequences. Super+A ends a fullscreen window first and the
+  twice (chat and window) and never drawn as markup or control sequences. `/stop`, Ctrl+C and `/talk off` there act at
+  once, as in the chat, and are never queued as a message; a line typed while a question waits is answered with a note. Super+A ends a fullscreen window first and the
   bar shows `● ASK` while the real one is up, so a page cannot pass a drawing for it.
 - **Consent goes where the person is, with the vault's key rule.** With the chat's window in front, questions are asked in
   its terminal as before; otherwise in the floating prompt: one random letter per choice, counted only pressed alone after
-  the window had the focus and 2 s without keys, Esc is no, 60 s without an answer is no. Never a yes by voice (conversation
-  mode says the fixed words "A question is waiting in a window on the screen."), typed text, a page or a tool result.
+  the window had the focus and 2 s without keys; Esc, and any other key pressed alone, is no (the letter cannot be found
+  by trying keys), 60 s without an answer is no, and a question answered no that way is not put again in that request.
+  The question's text (OSYR's, with a command or a page's words in it) is drawn in its own block, every line starting
+  with "│ ", at most 8 lines; the choices follow in OSYR's fixed block ("  ▶ "), which the text cannot draw. After the
+  answer a prompt the chat opened for it closes, and one the person had open gives the focus back. Never a yes by voice
+  (conversation mode says the fixed words "A question is waiting in a window on the screen."), typed text, a page or a
+  tool result.
 - **Away turns stay put.** A request whose person is not in the chat gives the applications `FALKEN_STAY=1` (the chat's
   environment, never an argument): nothing changes desktop or focus unless the call says the person asked to see it
-  (`screen=true`); `browser follow --new-tab` too. Its two notices ("You said", the answer) carry nothing of the
-  conversation during a screen share, a recording or behind the lock.
+  (`screen=true`); `browser follow --new-tab` too. Its two notices carry no words of the conversation ever (a notice goes
+  on a command line, which every local account can read): "OSYR heard you." and "Answer ready: Super+A shows it.", with
+  at most OSYR's own name of the application looked at ("[Mail]"), never a title; none during a screen share, a
+  recording or behind the lock.
 
 **The voice inbox (decision 11 of VOICE-ANYWHERE.md 15).** Push to talk hands its words to the chat in a file and a
 signal; words that arrive that way count as the person's own (not heard, not tainted). Until v0.70.0 the file was
@@ -2773,12 +2785,13 @@ and the chat would take the words as the person's. Now:
 | A planted inbox (a link, a hard link, a FIFO, a file open to others, too big, not an object; the folder replaced by a link) | `voice.inbox_take`: renamed to a private name, opened without following links, only a plain file of this user with one link, mode 0600-like, at most 64 KB, then removed; the folder is opened without following a link and made 0700 again if an older program left it open | inbox-refuses-* |
 | SIGUSR1 to the chat (anyone's `kill`) | Harmless by design: it only makes the chat look at its in-memory queue and the hidden inbox | sigusr1-alone-delivers-nothing |
 | `FRONT_SIGNAL`, `ASK_SIGNAL` | Harmless: the first records sway's real focus (and only for the next dictation, within 5 minutes), the second opens the real prompt, visible, whose lines still need the person's keys; caught before anything else in `main()` and kept blocked through a relaunch, so a real-time signal's default can never end the chat | signals-caught-* |
-| SIGUSR2 | Turns conversation mode on or off: what it hears is heard (tainted), never the person's typed words; the bar shows `● TALK` | (by design) |
+| SIGUSR2, the call's signal | SIGUSR2 turns conversation mode on or off: what it hears is heard (tainted), never the person's typed words; the bar shows `● TALK`. Both are caught at the very start, with the others; `osyr-voice talk` signals only a chat that catches it | (by design); va_review_cases lowd-* |
 | A signal to the chat or a program around it (`kill`, `/bin/kill`, `busybox kill`, `exec`/`env`/`timeout kill`, by number, `-s`, `-n`, `-SIGRTMIN+6`, a process group, `0`; `pkill`/`killall` by name or pattern; `skill`, `snice`) | Refused (`SIGNAL_REFUSED`): the guard runs inside the chat and looks, when the line is checked, at the chat (itself and the pidfile's), its parents up to the first process and all its children; `pkill` is asked of `pgrep` with the same words, `killall` and a name given to `kill` are matched with those processes' names; `skill` and `snice` always | shellguard_cases voice/signal |
 | A signal whose target is chosen when the line runs (`kill $X`, `kill $PPID`, `kill $(pgrep …)`, backticks, `xargs kill`, `find -exec kill`, `parallel kill`, a loop) | Refused (`SIGNAL_REFUSED`); `$!` and `$$`, the line's own, are not | shellguard_cases voice/signal |
 | Reading the chat's pidfile | Refused: it is in the hidden runtime folder | shellguard (zones) |
 | `osyr-voice` in any form (direct, `setsid`, `nohup`, `env`, `exec`, `systemd-run`, `swaymsg exec`, `bash -c`, inside an interpreter's code as written, a glob that may name it) | Refused (`USER_ONLY`): the keys are the person's | shellguard_cases voice/signal |
 | `swaymsg`/`i3-msg`/`sway` with `exec` or `exec_always` | Refused (`USE_OSYR_TOOL`): it would start a program outside the fence and every check, as the person | shellguard_cases voice/signal |
+| A target written so the guard cannot read it (`+N`, `' N'`, `12abc`, `0x…`) | Refused (`SIGNAL_REFUSED`): bash reads `+5` and `' 5'` as 5; only plain digits, `-digits` (a group), `%job`, `$!`, `$$` and a program's name are read | va_review_cases lowa-* |
 | `kill <number>` of another process | Asked, and the question says what it can do: "it stops or signals a process; a signal to the assistant's own chat could make it take words as yours" | shellguard_cases voice/signal |
 | `wtype`, `ydotool`, `dotool`, `xdotool`, `wlrctl` | Asked: "it types or clicks into the windows on the screen as if it were you" | shellguard_cases voice/signal |
 | An interpreter's code (`python3 -c`, `perl -e`, a script, `bash script.sh`) | Asked: "it runs code that can do anything you can (read, change or send your files, type, signal your programs)" | shellguard_cases voice/signal |

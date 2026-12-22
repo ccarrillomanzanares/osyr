@@ -1,9 +1,9 @@
 #!/usr/bin/python3 -I
 """OSYR — the floating prompt's window (Super+A; docs/VOICE-ANYWHERE.md section 8; the chat's side: osyr/ask.py).
 
-The chat starts it in a foot window of its own (app id osyr-ask) with the path of a socket as its only argument and a
-token in its environment (OSYR_ASK_TOKEN, taken out of the environment at once: a command line is readable by every
-user). Here the person types to the assistant and reads its answers; Escape with an empty line closes the window.
+The chat starts it in a foot window of its own (app id osyr-ask) with the path of a socket as its only argument; its
+token is in a 0600 file of the hidden runtime folder whose path is in the environment (OSYR_ASK_TOKEN_FILE): read and
+removed at once, so that nothing foot starts later has it (a command line is readable by every user). Here the person types to the assistant and reads its answers; Escape with an empty line closes the window.
 
 What it draws comes from the chat already cleaned, and is cleaned again here: only printable characters reach the
 terminal, never a control sequence, markup or a link of an answer. A consent question is answered only with the
@@ -20,7 +20,28 @@ import sys
 import time
 import unicodedata
 
-TOKEN = os.environ.pop("OSYR_ASK_TOKEN", "")   # (first of all: nothing started from here inherits it)
+def _take_token():
+    """The token, from the file the chat wrote (removed here: read once); the variable leaves the environment."""
+    path = os.environ.pop("OSYR_ASK_TOKEN_FILE", "")
+    os.environ.pop("OSYR_ASK_TOKEN", None)
+    if not path:
+        return ""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            st = os.fstat(fd)
+            if not (st.st_mode & 0o170000 == 0o100000 and st.st_uid == os.getuid() and not st.st_mode & 0o077):
+                return ""
+            data = os.read(fd, 128).decode("ascii", "replace").strip()
+        finally:
+            os.close(fd)
+        os.unlink(path)
+    except OSError:
+        return ""
+    return data if len(data) == 32 and all(c in "0123456789abcdef" for c in data) else ""
+
+
+TOKEN = _take_token()   # (first of all: nothing started from here has it)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib", "osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
@@ -141,11 +162,7 @@ class Window:
         if self.closed:
             foot = [(None, ""), (BOLD, safe(self.w("closed")))]
         elif self.question:
-            foot = [(None, "")] + [(BOLD, ln) for ln in wrap(self.question["text"], cols - 1, "  ")] + [(None, "")]
-            for c in self.question["choices"]:
-                foot.append((None, f"    {self.w('press')}  {c['key']}   {self.w(c['label'])}"))
-            foot.append((None, f"    Esc   {self.w('no')}"))
-            foot += [(DIM, ln) for ln in wrap(self.w("typing"), cols - 1, "  ")]
+            foot = [(None, "")] + question_lines(self.question, cols, self.w)
         else:
             foot = [(DIM, ln) for ln in wrap(self.w("hint"), cols - 1)]
         room = max(1, rows - len(head) - len(foot) - (0 if self.question or self.closed else 1))
@@ -260,7 +277,7 @@ class Window:
         old = signal.signal(signal.SIGALRM, check)
         signal.setitimer(signal.ITIMER_REAL, 0.3, 0.3)
         try:
-            key = prompt.wait_alone(keys, self.fd_in, out=Out(self.fd_out))
+            key = prompt.wait_alone(keys, self.fd_in, out=Out(self.fd_out), other=True)   # ("" : another key, a no)
         except Interrupted:
             key = Interrupted
         finally:
@@ -408,6 +425,25 @@ class Window:
                     termios.tcsetattr(self.fd_in, termios.TCSADRAIN, old)
                 except termios.error:
                     pass
+
+
+def question_lines(q, cols, w):
+    """A question as drawn (LOW g): its text, written by OSYR with a command or a page's words of the model's in it,
+    inside a block where every line starts with ask.QUESTION_PREFIX ("│ "), at most ask.QUESTION_LINES lines; then the
+    choices, OSYR's own, in a fixed block whose lines start with "  ▶ " and are never inside the text's block: a text
+    cannot draw a choice, because each of its lines begins with the bar. Esc and any other key: no."""
+    pre = ask.QUESTION_PREFIX
+    body = wrap(q["text"], cols - 1 - len(pre))
+    if len(body) > ask.QUESTION_LINES:
+        body = body[:ask.QUESTION_LINES - 1] + ["…"]
+    out = [(DIM, "┌")]
+    out += [(BOLD, pre + ln) for ln in body]
+    out.append((DIM, "└"))
+    for c in q["choices"]:
+        out.append((None, f"  ▶ {w('press')}  {c['key']}   {w(c['label'])}"))
+    out.append((None, f"  ▶ Esc, {w('other')}   {w('no')}"))
+    out += [(DIM, ln) for ln in wrap(w("typing"), cols - 1, "  ")]
+    return out
 
 
 class Out:
