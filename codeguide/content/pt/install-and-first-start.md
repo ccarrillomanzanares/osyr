@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: 198f4c76
+commit: 259f4a4b
 ---
 
 ## Porque existe esta peça {#why}
@@ -264,7 +264,7 @@ O home de cada pessoa começa com dois ficheiros, `.bashrc` e `.bash_profile`, d
   `exec /usr/bin/osyr-session`. É assim que um início de sessão na primeira consola se torna um ambiente de trabalho
   ([[when-you-log-in]]).
 - `.bashrc` define um prompt colorido e dois aliases, `ls` com cores e `chat` para `osyr-chat`, só em shells
-  interativas.
+  interativas, e carrega o completar com Tab do comando `osyr` ([[osyr-cli#completion]]).
 
 Os ficheiros num home são da pessoa, e o root nunca deve escrever lá: uma ligação plantada num home podia fazer o root
 mudar outra coisa. Por isso as atualizações não podem alterar estes ficheiros diretamente. Em vez disso,
