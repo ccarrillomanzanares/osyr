@@ -3345,14 +3345,18 @@ swpid=$(pgrep -u "$(id -u)" -x sway | head -1)
     || fail box-view-wayland-one-listener "$(ls -li "$RUN/osyr" "$RUN/osyr-box" 2>&1 | grep -i wayland | tr '\n' ' ')"
 # What the session runs from the home is read-only in the box (docs/SECURITY.md "What the session runs from the home"):
 # appending nothing, making a file in a folder, renaming: each refused. Git's settings in the box are its own.
-r=$(osyr box run sh -c 'for f in .bashrc .profile .bash_profile .inputrc .gitconfig; do : >> "$HOME/$f" 2>/dev/null && echo "WROTE:$f"; done
+# (Each probe in a subshell: Debian's sh is dash, and a failed redirection on ':' (a special built-in) ends a
+# non-interactive dash at once, before any echo: the first refused write left an empty stdout, 22 Dec 2026.)
+j=$(osyr box run sh -c 'for f in .bashrc .profile .bash_profile .inputrc .gitconfig; do ( : >> "$HOME/$f" ) 2>/dev/null && echo "WROTE:$f"; done
     for d in .config/sway .config/systemd .config/pipewire .config/wireplumber .config/gtk-3.0 .local/share/applications; do
-        touch "$HOME/$d/osyr-probe" 2>/dev/null && echo "WROTE:$d"; done
-    mv "$HOME/.bashrc" "$HOME/.bashrc.osyr-probe" 2>/dev/null && echo MOVED; mv "$HOME/.config/sway" "$HOME/.config/sway.osyr-probe" 2>/dev/null && echo MOVED
-    echo "git=$GIT_CONFIG_GLOBAL"' --json | wj 'd["data"]["stdout"].split()')
+        ( touch "$HOME/$d/osyr-probe" ) 2>/dev/null && echo "WROTE:$d"; done
+    ( mv "$HOME/.bashrc" "$HOME/.bashrc.osyr-probe" ) 2>/dev/null && echo MOVED
+    ( mv "$HOME/.config/sway" "$HOME/.config/sway.osyr-probe" ) 2>/dev/null && echo MOVED
+    echo "git=$GIT_CONFIG_GLOBAL"' --json)
+r=$(echo "$j" | wj '" ".join(d.get("data", {}).get("stdout", "").split())')
 case "$r" in *WROTE*|*MOVED*) fail box-session-files-read-only "$r" ;;
     *"git=$HOME/.config/osyr-box/gitconfig"*) [ -f ~/.config/osyr-box/gitconfig ] && pass box-session-files-read-only || fail box-session-files-read-only "no gitconfig" ;;
-    *) fail box-session-files-read-only "$r" ;; esac
+    *) fail box-session-files-read-only "stdout='$r' result: $(echo "$j" | head -c 600)" ;; esac
 rm -f ~/.config/sway/osyr-probe ~/.config/systemd/osyr-probe ~/.config/pipewire/osyr-probe ~/.config/wireplumber/osyr-probe \
     ~/.config/gtk-3.0/osyr-probe ~/.local/share/applications/osyr-probe
 # podman's settings: every call of OSYR's with the image's (a ~/.config/containers is hidden from the box), and the
