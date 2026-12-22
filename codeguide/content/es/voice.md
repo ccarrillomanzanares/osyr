@@ -3,7 +3,7 @@ id: voice
 title: "La voz: escuchar, hablar y conversar"
 short: Voz
 summary: Pulsar para hablar, el dictado y la conversación con las manos libres: grabar con PipeWire, Cohere Transcribe 2.0 Nano (ejecutado por el servidor de llama.cpp) para las palabras y las voces de Piper mediante sherpa-onnx para las respuestas.
-commit: 15a7791b
+commit: 4b3c7f34
 ---
 
 ## Por qué existe esta pieza {#why}

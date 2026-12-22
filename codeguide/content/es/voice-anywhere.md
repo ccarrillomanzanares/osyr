@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "La voz en cualquier parte: la ventana de delante y el prompt flotante"
 short: Voz en cualquier parte
 summary: Cómo pulsar para hablar, el modo conversación y un prompt flotante (Super+A) llegan al asistente desde cualquier ventana: la ventana de delante fijada por el sistema, la herramienta front, las preguntas hechas donde está la persona y los turnos que dejan el escritorio como estaba.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -36,7 +36,7 @@ Cada parte sigue una sola regla: lo que el sistema sabe (qué ventana tenía el 
 
 El registro fijado (`Snapshot`) nombra la ventana por el id de contenedor de sway, su pid con la hora de arranque del pid y su id de aplicación. Cuando se lee más tarde y cualquiera de los tres difiere, la respuesta es `FRONT_GONE`. Un programa, como mucho, puede conseguir que el chat fije el foco real de sway en ese momento; nada puede escribir una ventana en el registro.
 
-`front.is_away` decide si una petición es **«fuera»**: una petición por voz, oída o del prompt cuya persona no estaba en la ventana del chat cuando se fijó. Lo escrito en el chat nunca es «fuera».
+`front.is_away` decide si una petición es **«fuera»**: una petición por voz, oída o del prompt cuya persona no estaba en la ventana del chat cuando se fijó. Lo escrito en el chat nunca es «fuera». El chat solo en la pantalla cuenta como estar en el chat (`query_both` lo dice incluso cuando no hay otra ventana), y cuando no se puede preguntar a sway en absoluto se da por hecho que la persona está en el chat: nunca el prompt por omisión.
 
 ## La herramienta `front` {#front-tool}
 
@@ -52,11 +52,11 @@ El paso 5 nunca lee la ventana en sí: el árbol de sway, `/proc` y el archivo d
 
 Cada llamada deja una línea tenue en el chat, también en el prompt y en el aviso «fuera» (`visible_line`): `[looked at: Mail]`, `[looked at: a terminal (not read)]`, `[could not look: the screen is locked]`. Una mirada que la persona no pidió se ve. El rastro guarda solo códigos, nunca un título ni el texto de una página.
 
-La herramienta `front` se rechaza en un turno que ya ha leído contenido de fuera (una página, un correo, un resultado de herramienta marcado como contenido de fuera).
+La herramienta `front` se rechaza en un turno que ya ha leído contenido de fuera (un correo, una página, una nota: el `sess.read_outside` del agente, también en un turno del modo conversación): la respuesta es `FRONT_AFTER_OUTSIDE` y la línea `[not looked at: this request already read outside text]`. Una mirada a la pantalla debe venir de las propias palabras de la persona, no de un texto que el modelo acaba de leer.
 
 ## Los turnos «fuera» dejan el escritorio como estaba {#away}
 
-Cuando un turno es «fuera», {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} da a cada llamada a una aplicación `FALKEN_STAY=1` en su entorno (nunca heredado del propio del chat). El navegador Falken abre entonces y cambia de pestaña sin llevar a la persona a su espacio de trabajo, salvo que la llamada diga que la persona pidió verlo (`screen=true`; [[falken-apps]]). `osyr app run` devuelve a la persona al espacio de trabajo en que estaba cuando un programa falla al arrancar ([[the-box#app]]). La respuesta de Super+Espacio se habla como antes; con el prompt cerrado, un turno de voz «fuera» muestra además dos avisos tranquilos (`ask.notice_heard`, `ask.notice_answer`). Esos avisos no llevan palabras de la conversación: uno dice que la petición se oyó, el otro que la respuesta está lista y que Super+A la muestra.
+Cuando un turno es «fuera», {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} da a cada llamada a una aplicación `FALKEN_STAY=1` en su entorno (nunca heredado del propio del chat). El navegador Falken abre entonces y cambia de pestaña sin llevar a la persona a su espacio de trabajo, salvo que la llamada diga que la persona pidió verlo (`screen=true`; [[falken-apps]]). `osyr app run` devuelve a la persona al espacio de trabajo en que estaba cuando un programa falla al arrancar ([[the-box#app]]). La respuesta de Super+Espacio se habla como antes; con el prompt cerrado, un turno de voz «fuera» muestra además dos avisos tranquilos (`ask.notice_heard`, `ask.notice_answer`). Esos avisos no llevan palabras de la conversación (un aviso viaja en una línea de órdenes que otras cuentas pueden leer): el primero dice «OSYR te ha oído.», el segundo «Respuesta lista: Super+A la muestra.», con como mucho el nombre propio de OSYR de la aplicación que miró la herramienta `front` (`[Mail]`, nunca un título). Durante una pantalla compartida, una grabación de pantalla o tras el bloqueo, el primero no se muestra y el segundo no lleva nombre.
 
 ## El prompt flotante {#prompt}
 
@@ -64,10 +64,10 @@ Super+A ejecuta `osyr-voice ask`, que envía al chat `ASK_SIGNAL` (`SIGRTMIN+7`)
 
 1. Se niega mientras la pantalla está bloqueada, y cierra la ventana cuando entra el bloqueo.
 2. Termina antes una ventana a pantalla completa (`end_fullscreen`), para que el prompt nunca quede oculto bajo una página que dibuje uno falso, y la barra muestra `● ASK` mientras el prompt de verdad está abierto (`osyr-status` pregunta a `ask.live_window`).
-3. Crea un socket en la carpeta de ejecución oculta (`$XDG_RUNTIME_DIR/osyr/`, 0700) y un token al azar, y arranca {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} en una ventana de foot (id de aplicación `osyr-ask`) con el token en su entorno, nunca en su línea de órdenes. La ventana lo saca de su entorno enseguida.
+3. Crea un socket en la carpeta de ejecución oculta (`$XDG_RUNTIME_DIR/osyr/`, 0700) y un token al azar, escribe el token en un archivo 0600 allí, y arranca {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} en una ventana de foot (id de aplicación `osyr-ask`) con solo la ruta de ese archivo en su entorno (`OSYR_ASK_TOKEN_FILE`), nunca el token y nunca en su línea de órdenes. La ventana lee el archivo una vez y lo borra (`_take_token`), así que nada de lo que foot arranque después lo tiene.
 4. Acepta un solo interlocutor: un proceso del mismo usuario, bajo la ventana de foot que arrancó, que diga el token (comparado en tiempo constante). Cualquier otro se cierra y se anota en el rastro.
 
-La ventana muestra los tres últimos intercambios (`HISTORY_EXCHANGES`), luego el turno tal como se va escribiendo. Cada línea escrita se pone en la cola del chat como un mensaje `prompt` (`Server.line`) y se trata como palabras escritas por la persona. Una línea que parece una contraseña se rechaza y no se envía. Solo funcionan allí algunas órdenes del chat (`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` y alguna más); `/stop` detiene el turno en marcha, como en el chat. Las demás, y toda contraseña o secreto, necesitan la ventana propia del chat, y el prompt lo dice. El texto enviado a la ventana se limpia dos veces (por el chat y por `osyr-ask`): al terminal solo llegan caracteres imprimibles, nunca una secuencia de control, marcado ni un enlace. Escape en una línea vacía lo cierra.
+La ventana muestra los tres últimos intercambios (`HISTORY_EXCHANGES`), luego el turno tal como se va escribiendo. Cada línea escrita se pone en la cola del chat como un mensaje `prompt` (`Server.line`) y se trata como palabras escritas por la persona. Una línea que parece una contraseña se rechaza y no se envía. Solo funcionan allí algunas órdenes del chat (`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` y alguna más); `/stop`, Ctrl+C en el prompt (enviado como `/stop`) y `/talk off` actúan al instante, como en el chat, y nunca se ponen en cola (`control_line` en `osyr-chat`). Las demás, y toda contraseña o secreto, necesitan la ventana propia del chat, y el prompt lo dice. El texto enviado a la ventana se limpia dos veces (por el chat y por `osyr-ask`): al terminal solo llegan caracteres imprimibles, nunca una secuencia de control, marcado ni un enlace. Escape en una línea vacía lo cierra.
 
 ## Las preguntas van donde está la persona {#questions}
 
@@ -75,10 +75,10 @@ El `where_person` del chat decide dónde se hace una pregunta de consentimiento:
 
 - una letra al azar por opción (`KEYS`; nunca Y, N ni otras letras fáciles de pulsar por costumbre);
 - una letra cuenta solo pulsada sola, después de que la ventana tuviera el foco y 2 segundos sin teclas;
-- Escape es no, cualquier otra tecla es no, y 60 segundos sin respuesta (`QUESTION_WAIT`) es no;
+- Escape es no, y cualquier otra tecla pulsada sola es no (`wait_alone(other=True)`; la ventana propia del almacén mantiene su regla), de modo que una letra no se puede encontrar probando teclas; 60 segundos sin respuesta (`QUESTION_WAIT`) también es no. Una pregunta rechazada por otra tecla o por el límite de tiempo no se vuelve a hacer en esa petición (se contesta no hasta la siguiente petición de la persona, `Server.new_turn`);
 - el texto escrito nunca responde, ni tampoco una voz: el modo conversación solo dice las palabras fijas «Hay una pregunta esperando en una ventana de la pantalla.»
 
-El terminal del chat imprime adónde fue la pregunta y la respuesta.
+El texto de la pregunta, que puede llevar una orden o palabras de una página, se dibuja en un bloque cuyas líneas empiezan todas por `│ `, de 8 líneas como máximo (`QUESTION_LINES`); las opciones son líneas propias de OSYR fuera de él, así que un texto no puede dibujar una opción. Escribir durante una pregunta no responde nada; el prompt dice que hay una pregunta esperando. Tras la respuesta, un prompt abierto solo para la pregunta se cierra, y uno que estaba abierto devuelve el foco a la ventana que lo tenía. El terminal del chat imprime adónde fue la pregunta y la respuesta.
 
 ## Lo que esto no hace {#limits}
 
