@@ -12,6 +12,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/display.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screen.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/outputset.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/a11y.py
@@ -48,7 +49,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 74058ff4
+commit: 52a50c4e
 ---
 
 ## Why this piece exists {#why}
@@ -78,7 +79,7 @@ notifications; **swayidle** runs commands after the computer has been idle. The 
 | the chat's start screen | the terminal | `welcome.py`, `osyr ui welcome` |
 | notifications | mako | `notify.py` |
 | clipboard history | wl-clipboard | `clipboard.py` |
-| screens | sway outputs, wl-mirror | `display.py`, `screenlayout.py` |
+| screens | sway outputs, wl-mirror | `display.py`, `screenlayout.py`, `outputset.py` |
 | idle, lock, sleep | swayidle, swaylock | `idle.py`, `osyr-idle` |
 | screen recording | wf-recorder | `screen.py` |
 | accessibility | sway, foot, mako | `a11y.py` |
@@ -254,13 +255,55 @@ through the chat's clipboard tool with short previews, and the `osyr clipboard` 
 ## Screens {#screens}
 
 `osyr ui display` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/display.py}}) lists, switches on and off, sets the resolution or scale, extends or mirrors
-displays. It reads sway's outputs (`swaymsg -t get_outputs`) and applies each change at once; it also remembers it per
-monitor model (make, model and serial) in `~/.config/sway/config.d/50-osyr-displays.conf`, so a monitor plugged in
-again comes back as it was. sway cannot mirror, so `mirror` runs **wl-mirror**, a full-screen window on the target
+displays. It reads sway's outputs (`swaymsg -t get_outputs`) and applies each change at once (checked: see "Sway's yes is
+not trusted" below); it also remembers it per monitor model (make, model and serial) in
+`~/.config/sway/config.d/50-osyr-displays.conf`, so a monitor plugged in again comes back as it was. A setting that did not
+take is not written there. A mode the screen does not offer is refused before sway is asked (`UI_BAD_MODE`): sway would
+answer yes and fall back to the screen's preferred mode. sway cannot mirror, so `mirror` runs **wl-mirror**, a full-screen window on the target
 display that copies the source. `osyr ui brightness` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py}}) asks [[glossary#logind|logind]] to set the backlight (never below
 5 %: a black screen with no easy way back). `osyr ui keyboard` writes the keyboard file and tells sway at once; the
 text console keeps the layout chosen at first start on purpose, because a passphrase typed with one layout cannot be
 typed with another. `osyr ui clock` chooses a 12- or 24-hour clock for the bar and the lock screen.
+
+### Sway's yes is not trusted {#verified}
+
+*Not released yet: this arrives in the version after v0.71.0.* On the owner's
+2014 laptop (an AMD graphics chip with the `radeon` driver, which has no atomic modesetting), sway answered
+`success: true` to `output HDMI-A-1 position 1366 0`, its own log said the change failed, and `get_outputs` still showed
+the old place. The remembered layout was put back without effect and the watcher then saved the wrong arrangement.
+Since then every output setting that OSYR's own code sends goes through one function,
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/outputset.py#change}}: the remembered layout put back, every writer of
+`osyr ui display`, `osyr screen on|off` and the accessibility zoom. Its steps:
+
+1. It sends the commands; a command that sway refuses with an error is left alone and reported.
+2. It looks at `get_outputs` again (up to `PATIENCE` = 1.5 seconds, because sway carries a command out a moment after it
+   answers) and compares what was asked (on or off, mode, scale, transform, position) with what is there (`matches`). A
+   mode is compared with the one sway picks from the screen's own list: the closest refresh rate of that size.
+3. What did not take is sent **once more, inside a power sequence** that worked when done by hand: the power of every
+   other lit screen off, `POWER_OFF_WAIT` (1 s), the commands, `CHANGE_WAIT` (2 s), their power back on (always, in a
+   `finally`, and never to a screen that a `disable` of the sequence just turned off). The power is then read back: a
+   screen still dark gets one more `power on`, and if it stays dark the log says `POWER_STILL_OFF`. The screen left lit
+   is the first external one among those that did not take. With no other lit screen, the screen's own power is cycled
+   instead; the code says that variant is untested on hardware.
+4. It looks again and answers with a word: `DIRECT` (it took at once), `RECOVERED` (it took in the sequence), `FAILED`
+   or `BUSY`. It never loops and never runs more than one sequence per call.
+
+The answers a person or the assistant gets: `osyr ui display` says `SCREEN_NOT_CHANGED` ("the screens did not change,
+nothing was saved", with the way out: unplug the monitor's cable and plug it in again, or restart with it connected);
+`osyr screen on` says `SCREEN_NOT_ON` and `osyr screen off` says `SCREEN_NOT_OFF`; the zoom says `SCREEN_NOT_CHANGED` too
+(below). A change that only needed the second try is just logged (`RECOVERED`).
+
+Two processes must not run the sequence at once, and the watcher (below) must not save the half-done state. So every
+change holds one `flock` on `screen-change.lock` in the session's own runtime folder (`$XDG_RUNTIME_DIR/osyr`); uses
+inside one process are one. A change that cannot get it within `LOCK_WAIT` (15 s) sends nothing and answers `BUSY`: the
+commands say `SCREENS_BUSY` ("Another change of the screens is running; nothing was changed"). Two small files in the same
+folder carry facts between processes: `screen-failed.json` (the process id and a deadline `FAILED_KEEP` = 30 s ahead on
+the machine's monotonic clock) says a change failed, and `screen-dark.json` lists the screens a sequence powered off,
+until their power is back. If a sequence is cut short (SIGTERM is turned into an exception during it, so the `finally`
+runs; SIGKILL cannot be), the list stays, and `recover_dark()` powers those screens on at the watcher's next start and
+whenever no screen is lit (`DARK_RECOVERED`). Screens dark with no such list are the idle program's blanking
+(`output * power off`, [[desktop#idle]]) and are left alone. The files are read as untrusted: they must be regular files of
+the same user, small, and not links.
 
 **The layout of the screens.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py}} (`osyr screen layout`)
 remembers, for each *set* of connected screens, what the person made: every screen on or off, its mode, scale,
@@ -271,19 +314,26 @@ layouts. The service is `osyr screen layout watch`, started by the sway configur
 back at the start of the desktop and whenever a screen is plugged in or removed, and it follows sway's own `output`
 and `workspace` events (`swaymsg -t subscribe`), so every way of changing a screen is seen: `osyr ui display`, a
 `swaymsg` command, or a desktop moved by hand. A burst of events is one save, taken `DEBOUNCE` (1.5) seconds after the
-last. `osyr ui display` also asks for a save at once (`note_change`), so a change is kept even when the watcher is not
+last (a change of the screens by OSYR itself holds the lock above, and the watcher does not save while another process holds
+it: `WAIT_OWN_CHANGE`, and it looks again after the next quiet). `osyr ui display` also asks for a save at once (`note_change`), so a change is kept even when the watcher is not
 running. The tick that sees a plug or an unplug applies the remembered layout of the new set and never saves first,
 because sway's own placement of the desktops is not the person's choice; a `swaymsg reload`, which OSYR itself does for
 the theme and the zoom, is taken the same way.
 
+The remembered layout is put back through `outputset.change` too. If that change FAILED (its own, or another process's
+`screen-failed.json`), what sway shows then is not the person's choice: while the screens stay exactly so, the watcher
+saves nothing and logs `KEPT_AFTER_FAILED`, and the first change the person makes after it is saved as usual. If another
+process held the lock and nothing was sent, the layout is put back again after the next quiet (`BUSY`).
+
 Two rules keep it safe. A remembered layout that would turn every connected screen off is never applied (that part
-is ignored), and after every apply, if no screen is on, the internal one (`eDP`, `LVDS` or `DSI`) or else the first is
-turned on. And the file is untrusted: the state is `~/.config/osyr/screen-layouts.json` (0600, written whole and moved
+is ignored), and after every apply, if no screen is on *and lit* (on with its power on), the screens OSYR itself darkened
+get their power back and, if that is not enough, the internal one (`eDP`, `LVDS` or `DSI`) or else the first that is off
+is turned on (`NONE_ON_FIXED`; `NONE_LIT` when screens are on, none is lit and OSYR can do nothing). And the file is untrusted: the state is `~/.config/osyr/screen-layouts.json` (0600, written whole and moved
 into place; at most `MAX_SETS` = 16 sets, the one used longest ago is dropped), every field is checked on reading,
 the sway commands are built as lists of arguments and never through a shell, and a file that is not ours or cannot be
 read is set aside as `screen-layouts.json.bad`. When a screen appears that sway shows connected but inactive (seen on a
 2014 laptop whose graphics driver refused to light a monitor plugged in with the session open), the watcher tries
-once, for that appearance, the power sequence of `screencmd.bring_on` (below), unless the remembered layout says the
+once, for that appearance, the power sequence of `screencmd.bring_on` (below, now `outputset.change`), unless the remembered layout says the
 screen is off (`Watcher.hotplug`). `osyr screen layout [show]` tells what is remembered for the screens
 connected now and `osyr screen layout forget` forgets it; the log line has counts and the screens' make and model, never
 a serial number or a workspace's name. The checks are in `tests/screenlayout_cases.py` (a pretend sway) and the
@@ -295,10 +345,12 @@ the person (or the assistant, by voice) names a screen in plain words, "laptop" 
 never turns off the last screen that is on; `move DESKTOP WHICH` moves a desktop (or `all`) to that screen. These are
 reversible, so the assistant runs them without a question. They change sway at run time only (nothing is written to
 the file of `osyr ui display`), and the watcher saves them as the person's choice. `on` checks that the screen really
-came on; when the plain `enable` did not work, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py#bring_on}}
-tries once: the other screens' power off, one second, enable, two seconds, their power back on (always, in a
-`finally`). If that fails too, the answer is `SCREEN_NOT_ON`, never "done". The log has connector names and counts
-only (`screen output`: `ON_RETRY`, `ON_RECOVERED`, `ON_FAILED`...).
+came on; {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py#bring_on}} now asks `outputset.change` for it
+(the sequence above: other screens' power off, one second, enable, two seconds, their power back on, always in a
+`finally`). If that fails too, the answer is `SCREEN_NOT_ON`, never "done"; `off` is checked the same way
+(`SCREEN_NOT_OFF`); and when another change holds the lock both say `SCREENS_BUSY`. `off` also refuses when the screen is the last one *lit*, not only the last one on (`SCREEN_LAST_ON`). The log has connector names and counts
+only (`screen output`: `ON_RETRY`, `ON_RECOVERED`, `ON_FAILED`, and with a prefix for the caller: `LAYOUT_`, `DISPLAY_`, `ZOOM_`, `HOTPLUG_`, `FALLBACK_`;
+`POWER_STILL_OFF`, `DARK_RECOVERED`, `SCREENS_BUSY`).
 
 ## Idle, lock and sleep {#idle}
 
@@ -339,7 +391,10 @@ The same band also shows during recorded meetings and private calls with camera 
 `osyr a11y` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/a11y.py}}) has `read`, `stop`, `zoom`, `contrast`, `font`, `apply` and `status`. Settings are in
 `~/.config/osyr/a11y.json` (`zoom`, `contrast`, `font`).
 
-- **Zoom** (1.0 to 3.0) multiplies each screen's own scale; the base scale is remembered per session.
+- **Zoom** (1.0 to 3.0) multiplies each screen's own scale; the base scale is remembered per session. The scales go
+  through `outputset.change` like every screen setting ([[desktop#verified]]); if a screen did not take its scale the
+  command answers `SCREEN_NOT_CHANGED` ("the zoom is saved, but the screens did not change; it comes with the next
+  login"), and `SCREENS_BUSY` when another change of the screens was running.
 - **Contrast** writes `~/.config/sway/config.d/40-osyr-a11y.conf` (fixed text and numbers), reloads sway, signals the
   open terminals to switch palette, and sets mako's mode `a11y-contrast`.
 - **Font** (8 to 32, steps of 2) changes the terminals and the bar.
