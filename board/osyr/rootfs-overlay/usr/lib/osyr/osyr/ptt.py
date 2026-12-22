@@ -59,9 +59,9 @@ def lower_priority():
 
 
 def folder():
-    d = os.path.join(voice.runtime_dir(), "osyr")
-    os.makedirs(d, mode=0o700, exist_ok=True)
-    return d
+    """$XDG_RUNTIME_DIR/osyr (voice.private_dir): the recordings, the press marks and the speech server's socket are
+    there, where a line the assistant runs cannot write (shellguard) and the box does not see."""
+    return voice.private_dir()
 
 
 def sock_path():
@@ -75,6 +75,15 @@ def _file(name):
 def _unlink(path):
     try:
         os.unlink(path)
+    except OSError:
+        pass
+
+
+def _mark(path):
+    """A mark of the hidden folder, made now (voice.write_private: never through a link)."""
+    try:
+        voice.write_private(path, "")
+        os.utime(path, follow_symlinks=False)
     except OSError:
         pass
 
@@ -103,7 +112,7 @@ def process_age():
 
 
 def press_path():
-    return os.path.join(voice.runtime_dir(), "osyr-voice.press")
+    return os.path.join(voice.runtime_dir(), "osyr", "voice.press")
 
 
 def press_began(pid, from_key=True):
@@ -111,15 +120,14 @@ def press_began(pid, from_key=True):
     long that was after the key (this process's age then: python's start-up and the imports included)."""
     now = time.time()
     try:
-        t0 = min(now, os.path.getmtime(voice.paths()["pid"]))
+        t0 = min(now, os.lstat(voice.paths()["pid"]).st_mtime)
     except OSError:
         t0 = now
     age = process_age()
     spawn = round(max(0.0, age - (now - t0)), 2) if age is not None and from_key else None
     info = {"t0": t0, "spawn_s": spawn, "pid": pid, "from_key": bool(from_key)}
     try:
-        with open(press_path(), "w") as f:
-            json.dump(info, f)
+        voice.write_private(press_path(), json.dumps(info))
     except OSError:
         pass
     return info
@@ -127,8 +135,7 @@ def press_began(pid, from_key=True):
 
 def press_info():
     try:
-        with open(press_path()) as f:
-            info = json.load(f)
+        info = json.loads(voice.read_private(press_path()))
         return info if isinstance(info, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -147,14 +154,12 @@ def first_audio(wav, pid, t0, limit=FIRST_WAIT):
     long it took; None if none came (a recorder slow to start, or one that died)."""
     while time.time() - t0 < limit:
         try:
-            if os.path.getsize(wav) > WAV_HEADER:
+            if voice.private_size(wav) > WAV_HEADER:
                 took = round(time.time() - t0, 2)
                 info = press_info()
                 if info.get("pid") == pid:  # (not after its release: the file is gone by then)
                     info["first_s"] = took
-                    with open(press_path() + ".tmp", "w") as f:
-                        json.dump(info, f)
-                    os.replace(press_path() + ".tmp", press_path())
+                    voice.write_private(press_path(), json.dumps(info))
                 return took
         except OSError:
             pass
@@ -186,7 +191,7 @@ def lost_recording():
 
 
 def released_path():
-    return os.path.join(voice.runtime_dir(), "osyr-voice.released")
+    return os.path.join(voice.runtime_dir(), "osyr", "voice.released")
 
 
 def released_first():
@@ -195,7 +200,7 @@ def released_first():
     process started."""
     age = process_age()
     try:
-        when = os.path.getmtime(released_path())
+        when = os.lstat(released_path()).st_mtime
     except OSError:
         return False
     if age is None or when < time.time() - age - 0.05:
@@ -221,7 +226,7 @@ def summary():
 
 
 def taken_wav(pid=None):
-    return os.path.join(voice.runtime_dir(), f"osyr-voice-{pid or os.getpid()}.wav")
+    return os.path.join(voice.runtime_dir(), "osyr", f"voice-{pid or os.getpid()}.wav")
 
 
 def start(from_key=True):
@@ -235,8 +240,8 @@ def start(from_key=True):
             return False
         discard(voice.stop() or voice.paths()["wav"], force=True)
         LAST["lost"] = True
-    for old in glob.glob(os.path.join(voice.runtime_dir(), "osyr-voice-*.wav")):
-        pid = os.path.basename(old)[11:-4]
+    for old in glob.glob(os.path.join(voice.runtime_dir(), "osyr", "voice-*.wav")):
+        pid = os.path.basename(old)[6:-4]
         if not (pid.isdigit() and _alive(int(pid))):
             _unlink(old)  # (left by a press whose process ended before it could remove it)
     _unlink(voice.paths()["wav"])
@@ -266,11 +271,11 @@ def stop(from_key=True):
     release_s = process_age() if from_key else None
     _touch(_file("ptt-asr.used"))  # (the loaded model is about to be needed: not ended idle now)
     if from_key and not voice.recording() and not os.path.exists(voice.paths()["pid"]):
-        _touch(released_path())  # (a quick tap: the press's osyr-voice may not have started the recorder yet)
+        _mark(released_path())  # (a quick tap: the press's osyr-voice may not have started the recorder yet)
     wav = voice.stop()
     if not wav:
         press_ended(voice.paths()["wav"], released, time.monotonic() - t0, release_s)
-        _unlink(voice.paths()["wav"])  # (too short: nothing is left in /run/user)
+        _unlink(voice.paths()["wav"])  # (too short: nothing is left in the runtime folder)
         return None
     taken = taken_wav()
     try:
@@ -285,8 +290,8 @@ def stop(from_key=True):
 
 def discard(wav, force=False):
     """Removes a press's WAV once understood (only ours: never a file given to `osyr-voice transcribe`)."""
-    if wav and (force or (os.path.dirname(wav) == voice.runtime_dir()
-                          and re.fullmatch(r"osyr-voice-\d+\.wav", os.path.basename(wav)))):
+    if wav and (force or (os.path.dirname(wav) == os.path.join(voice.runtime_dir(), "osyr")
+                          and re.fullmatch(r"voice-\d+\.wav", os.path.basename(wav)))):
         _unlink(wav)
 
 

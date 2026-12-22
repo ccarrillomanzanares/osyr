@@ -62,7 +62,9 @@ def paths():
     # The chat's inbox and pidfile are in the hidden runtime folder ($XDG_RUNTIME_DIR/osyr, 0700; zones.HIDDEN_RUNTIME,
     # covered in the box): a line the assistant runs is refused when it writes there (shellguard), so it cannot leave
     # words in the inbox that the chat would take as the person's push to talk (docs/VOICE-ANYWHERE.md 1.8, 15.11)
-    return {"wav": os.path.join(d, "osyr-voice.wav"), "pid": os.path.join(d, "osyr-voice.pid"),
+    # The push-to-talk recording and its recorder's pid are there too (with ptt.py's press marks and taken WAVs): a
+    # line cannot plant or replace the voice that is about to be understood as the person's own
+    return {"wav": os.path.join(d, "osyr", "voice.wav"), "pid": os.path.join(d, "osyr", "voice.pid"),
             "inbox": os.path.join(d, "osyr", "chat.inbox"), "chat": os.path.join(d, "osyr", "chat.pid"),
             "status": os.path.join(d, "osyr-status.pid")}
 
@@ -90,6 +92,47 @@ def private_dir():
     finally:
         os.close(fd)
     return d
+
+
+def write_private(path, text):
+    """Writes a small file of the hidden folder: created 0600 or truncated, never through a link, only a plain file of
+    this user's (OSError otherwise)."""
+    import stat
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1:
+            raise OSError(f"{os.path.basename(path)} is not a file of this user's")
+        if stat.S_IMODE(st.st_mode) & 0o077:
+            os.fchmod(fd, 0o600)
+        os.ftruncate(fd, 0)
+        os.write(fd, text.encode())
+    finally:
+        os.close(fd)
+
+
+def read_private(path, limit=4096):
+    """Reads a small file of the hidden folder written by write_private: never through a link, only a plain file of
+    this user's, with one name, not open to others, at most `limit` bytes (OSError otherwise)."""
+    import stat
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_nlink != 1
+                or stat.S_IMODE(st.st_mode) & 0o077 or st.st_size > limit):
+            raise OSError(f"{os.path.basename(path)} refused")
+        return os.read(fd, limit).decode("utf-8", "replace")
+    finally:
+        os.close(fd)
+
+
+def private_size(path):
+    """The size of a plain file of this user's (a link, a FIFO or anything else: OSError)."""
+    import stat
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+        raise OSError(f"{os.path.basename(path)} refused")
+    return st.st_size
 
 
 def inbox_take(path=None):
@@ -175,7 +218,9 @@ def alive(pidfile, name):
 
 def recording():
     try:
-        pid = int(open(paths()["pid"]).read())
+        pid = int(read_private(paths()["pid"], 32))
+        if pid <= 1:
+            return None
         os.kill(pid, 0)
         return pid
     except (OSError, ValueError):
@@ -201,13 +246,22 @@ def start():
     if recording():
         return False
     p = paths()
+    private_dir()
+    try:
+        os.unlink(p["wav"])   # (pw-record follows a link: whatever is there is removed first)
+    except FileNotFoundError:
+        pass
     mic = micpick.target()  # (None: the default source; a built-in one when the default is a headset's)
     proc = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1",
                              "--format", "s16", *(["--target", mic] if mic else []), p["wav"]],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True)
-    with open(p["pid"], "w") as f:
-        f.write(str(proc.pid))
+    try:
+        write_private(p["pid"], str(proc.pid))
+    except OSError:
+        proc.kill()   # (a pid file that cannot be written: no recording nobody could stop)
+        proc.wait()
+        return False
     stop_speaking()
     refresh_bar()
     return True
@@ -223,7 +277,7 @@ def stop():
     if not pid:
         return None
     try:
-        HELD["seconds"] = max(0.0, time.time() - os.path.getmtime(p["pid"]))
+        HELD["seconds"] = max(0.0, time.time() - os.lstat(p["pid"]).st_mtime)
     except OSError:
         HELD["seconds"] = None
     os.kill(pid, signal.SIGINT)  # pw-record closes the WAV properly on SIGINT
@@ -239,7 +293,7 @@ def stop():
         pass
     refresh_bar()
     try:
-        size = os.path.getsize(p["wav"])
+        size = private_size(p["wav"])
     except OSError:
         return None
     return p["wav"] if size > 44 + 16000 * 2 * MIN_SECONDS else None

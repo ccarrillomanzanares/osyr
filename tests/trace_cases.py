@@ -326,8 +326,11 @@ def voice_cases():
     # The recorder ended before the key was released: its pid is no process
     dead = subprocess.Popen(["true"])
     dead.wait()
-    with open(os.path.join(run, "osyr-voice.pid"), "w") as f:
-        f.write(str(dead.pid))
+    os.makedirs(os.path.join(run, "osyr"), mode=0o700, exist_ok=True)
+    os.chmod(os.path.join(run, "osyr"), 0o700)
+    fd = os.open(os.path.join(run, "osyr", "voice.pid"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.write(fd, str(dead.pid).encode())
+    os.close(fd)
     r = subprocess.run([sys.executable, "-I", voice, "stop"], env=env, capture_output=True, text=True)
     got = log()
     check("voice-recorder-died", got and got[-1]["tool"] == "voice stop" and got[-1]["event"] == "fail"
@@ -337,7 +340,7 @@ def voice_cases():
     except OSError:
         told = ""
     check("voice-recorder-died-told", "microphone" in told, told)
-    check("voice-pidfile-cleared", not os.path.exists(os.path.join(run, "osyr-voice.pid")))
+    check("voice-pidfile-cleared", not os.path.exists(os.path.join(run, "osyr", "voice.pid")))
     # Released with nothing recording: traced, not told
     os.unlink(os.path.join(TMP, "notified"))
     subprocess.run([sys.executable, "-I", voice, "stop"], env=env, capture_output=True)
