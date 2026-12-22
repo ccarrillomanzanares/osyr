@@ -22,7 +22,7 @@ files:
   - package/alsa-ucm-conf/
   - package/sof-bin/
 commands: [audio]
-commit: b67edd06
+commit: fc0b941a
 ---
 
 ## Why this piece exists {#why}
@@ -204,7 +204,7 @@ comes back by itself when the call ends.
 
 ## Which microphone: one rule for every listening {#micpick}
 
-*Not released yet: this arrives in the version after v0.71.0.* In v0.71.0 the rule was "never a headset's microphone by
+*New in v0.72.0.* In v0.71.0 the rule was "never a headset's microphone by
 itself", because recording from it makes the headset switch from music quality to its hands-free profile, and on a real
 laptop that switch broke the link once. That rule had a worse effect: a person who muted the headset with its own
 button believed OSYR could not hear them, while conversation mode listened with the laptop's microphone. The owner
@@ -275,12 +275,12 @@ A source with no ALSA card under it (Bluetooth, virtual) is left alone.
 
 | Command | What it does |
 | --- | --- |
-| `osyr audio status` | the output and microphone in use and their volume, and (not released yet) `listening`: the microphone OSYR listens with, why, the choice and how to change it |
+| `osyr audio status` | the output and microphone in use and their volume, and (v0.72.0) `listening`: the microphone OSYR listens with, why, the choice and how to change it |
 | `osyr audio volume [up\|down\|0-100] [--mic]` | show or set the volume (steps of 5) |
 | `osyr audio mute [on\|off\|toggle] [--mic]` | mute the output (or the microphone) |
-| `osyr audio mic [mute\|unmute\|level\|check]` | the microphone OSYR listens with (not the default one, when they differ; not released yet): mute it, set the card's gain (`low`, `medium`, `high`, a percentage, `auto`), or record a few seconds and judge the sound |
-| `osyr audio mic list` | (not released yet) the microphones, numbered, marking the one OSYR listens with |
-| `osyr audio mic use [auto\|headset\|computer\|<number>]` | (not released yet) choose the microphone, kept in `voice.json` until changed; alone, it says which one and why |
+| `osyr audio mic [mute\|unmute\|level\|check]` | the microphone OSYR listens with (not the default one, when they differ; v0.72.0): mute it, set the card's gain (`low`, `medium`, `high`, a percentage, `auto`), or record a few seconds and judge the sound |
+| `osyr audio mic list` | (v0.72.0) the microphones, numbered, marking the one OSYR listens with |
+| `osyr audio mic use [auto\|headset\|computer\|<number>]` | (v0.72.0) choose the microphone, kept in `voice.json` until changed; alone, it says which one and why |
 | `osyr audio test [text]` | say a test sentence with espeak |
 | `osyr audio voice status` | voice, speaker, listening mode, engine in use |
 | `osyr audio voice speaker N` | which speaker of the language's Piper voice reads aloud |

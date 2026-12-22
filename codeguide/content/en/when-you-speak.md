@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py
   - board/osyr/rootfs-overlay/etc/sway/config
 pieces: [voice, voice-anywhere, desktop, assistant]
-commit: b67edd06
+commit: fc0b941a
 ---
 
 This journey is **push to talk**: you hold **Super+Space**, speak, let go, and the assistant answers on the screen and aloud. (Dictation, **Super+Ctrl+Space**, shares
@@ -23,7 +23,7 @@ delivered to it. The names in bold are the programs that act at each step.
 2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) calls `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). It allows one recording at a time. If an older recording was started by a key more than
    `LOST_S` (120 s) ago, its release was lost, and it is dropped. It also sends the chat `FRONT_SIGNAL`, so the chat
    records the window you had in front at that moment ([[voice-anywhere#front]]).
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) starts **pw-record** (16 kHz, mono, 16-bit) writing a WAV in the hidden folder `/run/user/<uid>/osyr/`, and writes its process number in a pid file there; the microphone is the one `micpick.target()` picks: the one you chose, else a connected headset's, else the default, pinned so the recording never moves to another (not released yet: the version after v0.71.0 had never picked a headset's; [[voice#micpick]]). If the one you chose is not there, the press says so and records nothing.
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) starts **pw-record** (16 kHz, mono, 16-bit) writing a WAV in the hidden folder `/run/user/<uid>/osyr/`, and writes its process number in a pid file there; the microphone is the one `micpick.target()` picks: the one you chose, else a connected headset's, else the default, pinned so the recording never moves to another (new in v0.72.0: v0.71.0 had never picked a headset's; [[voice#micpick]]). If the one you chose is not there, the press says so and records nothing.
    Only after that does it silence OSYR's own voice (`stop_speaking`), so the microphone cannot hear the assistant, and asks the bar to show the recording mark.
 4. `ptt.ensure_server()` starts **osyr-voice serve** in the background if no recogniser is loaded. That process runs **asr-server** (llama.cpp's server with Cohere Transcribe) on a socket in the runtime folder, so the model loads while you speak.
    If conversation mode already has one, that is used. The server stays for 300 seconds after the last press (`IDLE_S`).

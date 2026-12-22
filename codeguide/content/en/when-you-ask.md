@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
 pieces: [assistant, model-server, guards, osyr-cli]
-commit: a0763992
+commit: fc0b941a
 ---
 
 This journey follows one request: you type **"make the screen darker, 30 percent"** in the assistant's window. The
@@ -41,7 +41,7 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
    tools (`osyr`, `shell` and the others) and, for the local model, which memory slot to use. For the local model's chat slot,
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} is then called: if the start of the prompt changed (the tools, for instance, when an
    application opened), `osyr-chat` puts a saved state of the fixed prompt back in the slot first, so the model does not read it all again
-   (version after v0.71.0, not released yet: [[assistant#saved-states]]). The reply is asked as a
+   (v0.72.0: [[assistant#saved-states]]). The reply is asked as a
    stream, so words appear while the model writes (`Agent.complete`).
 4. The request does not go to the network. The local model's address is a name that never resolves,
    `llama.osyr-guard`, and `llamaclient.py` turns it into a unix socket
@@ -104,7 +104,7 @@ Shell lines get more checks than this list shows. A line that starts a program o
     words, the result code and the time, never the arguments) and catches any crash, which becomes the code
     `INTERNAL_ERROR` instead of a silent failure. An error about a file or folder that no command caught (a read-only disk, no permission, a full disk, no such
     folder) becomes `FILE_ERROR` instead, with the place and the reason in plain words (`why_not` in
-    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); it is still traced as a crash, so a command that should have caught it is found. Only the person's own files count: a missing program or a missing file of OSYR itself stays `INTERNAL_ERROR` (`persons_file_error` in `cli.py`; [[glossary#file-error]]). All of this is the version after v0.71.0, not released yet.
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); it is still traced as a crash, so a command that should have caught it is found. Only the person's own files count: a missing program or a missing file of OSYR itself stays `INTERNAL_ERROR` (`persons_file_error` in `cli.py`; [[glossary#file-error]]). All of this is v0.72.0.
 15. If the command answers `CONFIRM_REQUIRED` with a token, the chat asks one more question showing what it will
     do. After your yes it runs the command again with `--confirm <token>` added. The token is never shown to the model
     (`rules.sealed`).

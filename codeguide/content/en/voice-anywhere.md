@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-ask
-commit: a0763992
+commit: fc0b941a
 ---
 
 ## Why this piece exists {#why}
@@ -63,7 +63,7 @@ taken to be in the chat: never the prompt by default.
 
 ### The frozen window in the chat's commands {#front-env}
 
-Not released yet (after v0.71.0). The frozen window ([[glossary#front-window-freeze]]) also answers "move this window to
+New in v0.72.0. The frozen window ([[glossary#front-window-freeze]]) also answers "move this window to
 desktop 2". Before each `osyr app` command, `osyr-chat` puts the window of the request into the command's environment as
 `OSYR_FRONT_WINDOW` (`FRONT_ENV`; it is removed first, so an old value never stays). The value is made by
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#to_env}}: the container id, the pid, the pid's start time and

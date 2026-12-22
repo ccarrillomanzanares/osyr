@@ -49,7 +49,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 52a50c4e
+commit: fc0b941a
 ---
 
 ## Why this piece exists {#why}
@@ -267,7 +267,7 @@ typed with another. `osyr ui clock` chooses a 12- or 24-hour clock for the bar a
 
 ### Sway's yes is not trusted {#verified}
 
-*Not released yet: this arrives in the version after v0.71.0.* On the owner's
+*New in v0.72.0.* On the owner's
 2014 laptop (an AMD graphics chip with the `radeon` driver, which has no atomic modesetting), sway answered
 `success: true` to `output HDMI-A-1 position 1366 0`, its own log said the change failed, and `get_outputs` still showed
 the old place. The remembered layout was put back without effect and the watcher then saved the wrong arrangement.

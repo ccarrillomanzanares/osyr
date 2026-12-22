@@ -25,7 +25,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update]
-commit: b67edd06
+commit: fc0b941a
 ---
 
 ## Why this piece exists {#why}
@@ -209,7 +209,7 @@ merge carries, and not `/etc/login.defs`, where the new image's own copy is the 
 in `/etc/osyr` (`merge_osyr_conf`, a [[glossary#three-way-merge|three-way merge]] as above), the floor of `/var/lib/osyr/release`, and the `/home`
 line of `fstab`, with `nosuid,nodev` added (`home_line`). The model's saved prompt is carried only when there is at
 most one person ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): the newest whole prompt (`prefix-...`) and, only if that went, the newest head
-(`head-...`, the prompt's start before the first application tool; the head is in the version after v0.71.0, not released yet). Each goes through `carry_one`: only a file of the
+(`head-...`, the prompt's start before the first application tool; the head is in v0.72.0). Each goes through `carry_one`: only a file of the
 single person's number, opened without following links (`open_newest_slot`, because the model's account could put links in that folder), copied under a temporary
 name and renamed, and only with room to spare. A failure is said and the update goes on: it is only a cache ([[model-server#saved-prompts]]). Places that live on the encrypted home disk are not copied in clear
 (`privstate`, see [[people-and-homes]]). The accounts are merged too (below).
@@ -341,7 +341,7 @@ This part runs on the build server and on the owner's computer, not on computers
    asks. It signs the tag `vX.Y.Z` (with "OSYR vX.Y.Z" and the image's sha256 inside) and the manifest, verifies both
    against the `update-signers` of that very commit, and only then sends them to the server.
 4. **Second run, the same command.** (Both runs of `img`, `vbox` and `hyperv` first ask `scripts/weekly-guard.py`
-   whether the weekly build holds the build folder, and stop if it does: [[build-and-image#weekly]]; not released yet.) It pushes `main` and the tag, checks the manifest's signature and that the tag
+   whether the weekly build holds the build folder, and stop if it does: [[build-and-image#weekly]]; a script of the project, not in the image.) It pushes `main` and the tag, checks the manifest's signature and that the tag
    names this image's sha256, then publishes the update image, the image, the list and objects, and the manifest
    **last** (whoever reads it already finds what it names), checking from outside that the website serves the same
    bytes. `scripts/publish.sh vbox` makes the VirtualBox `.ova` afterwards. `scripts/publish.sh hyperv` makes `osyr.vhdx.zip` the same way (experimental, not tested on Hyper-V): a dynamic 32 GiB VHDX, checked with `qemu-img` and booted in QEMU in BIOS and in UEFI, then put in a zip.

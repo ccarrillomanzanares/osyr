@@ -6,7 +6,7 @@ order: 910
 kind: reference
 files:
   - docs/ARCHITECTURE.md
-commit: a0763992
+commit: fc0b941a
 ---
 
 Each term has its own anchor, so a chapter can link to it as `[[glossary#term]]`. The terms are in alphabetical order.
@@ -122,11 +122,11 @@ the image layout. See [[build-and-image#defconfig]].
 
 ### Desk {#desk}
 
-One of sway's workspaces (Super+1 to Super+5), each shown on one screen. `osyr app move` and `osyr app run --desktop` name a desk by number, by another existing desk or by a screen's name. Not released yet. See [[the-box]].
+One of sway's workspaces (Super+1 to Super+5), each shown on one screen. `osyr app move` and `osyr app run --desktop` name a desk by number, by another existing desk or by a screen's name. New in v0.72.0. See [[the-box]].
 
 ### Disk note {#disk-note}
 
-A small file in `/run/osyr-disks` that the automounter writes about a stick or disk it opened, owned by root and a group, mode 0640, with a `disk` field. Not released yet. See [[everyday-tools#disk]].
+A small file in `/run/osyr-disks` that the automounter writes about a stick or disk it opened, owned by root and a group, mode 0640, with a `disk` field. New in v0.72.0. See [[everyday-tools#disk]].
 
 ### Doubles {#doubles}
 
@@ -175,7 +175,7 @@ says (in several wordings and languages) and what must be true afterwards. See [
 
 ### File error {#file-error}
 
-The result code `FILE_ERROR`: an operating-system error about the person's own file or folder, told in plain words. A missing program or a missing file of OSYR itself stays `INTERNAL_ERROR` (`persons_file_error` decides). Not released yet. See [[osyr-cli]].
+The result code `FILE_ERROR`: an operating-system error about the person's own file or folder, told in plain words. A missing program or a missing file of OSYR itself stays `INTERNAL_ERROR` (`persons_file_error` decides). New in v0.72.0. See [[osyr-cli]].
 
 ### File-by-file update {#file-by-file}
 
@@ -195,7 +195,7 @@ A terminal program. OSYR uses it for its terminal, for the login screen's text a
 
 ### Front-window freeze {#front-window-freeze}
 
-The window in front is read once when a request starts and passed on in `OSYR_FRONT_WINDOW`, so that a program opened meanwhile cannot be taken for it. Not released yet. See [[voice-anywhere]].
+The window in front is read once when a request starts and passed on in `OSYR_FRONT_WINDOW`, so that a program opened meanwhile cannot be taken for it. New in v0.72.0. See [[voice-anywhere]].
 
 ### fscrypt {#fscrypt}
 
@@ -338,7 +338,7 @@ See [[calls#helper]].
 
 ### micpick {#micpick}
 
-The module `micpick.py`: the one place that decides which microphone every OSYR listening records from (a chosen one, else a Bluetooth headset, else the default), pinned for the whole session. Not released yet. See [[everyday-tools]].
+The module `micpick.py`: the one place that decides which microphone every OSYR listening records from (a chosen one, else a Bluetooth headset, else the default), pinned for the whole session. New in v0.72.0. See [[everyday-tools]].
 
 ### must_change {#must-change}
 
@@ -373,7 +373,7 @@ An account of the computer in the group `osyr-people`, with a home only they can
 
 ### Place {#place}
 
-The field of an application's result that says where its window really is (its desk and screen), read from sway's tree and never assumed. Not released yet. See [[the-box]].
+The field of an application's result that says where its window really is (its desk and screen), read from sway's tree and never assumed. New in v0.72.0. See [[the-box]].
 
 ### Piper {#piper}
 
@@ -405,7 +405,7 @@ mail. See [[diagnostics#diag]].
 
 ### Prompt head {#prompt-head}
 
-The start of the chat's fixed prompt, up to the first application tool, saved as its own state (`head-u<uid>-<hash>.bin`) beside the whole prompt. Not released yet. See [[assistant#saved-states]].
+The start of the chat's fixed prompt, up to the first application tool, saved as its own state (`head-u<uid>-<hash>.bin`) beside the whole prompt. New in v0.72.0. See [[assistant#saved-states]].
 
 ### Protector {#protector}
 
@@ -634,7 +634,7 @@ a short summary. See [[falken-apps#views]].
 
 ### Vault reminder {#vault-reminder}
 
-The one-time line shown when a password vault is made or imported, saying that Firefox is filled only through the assistant's use of the vault. Not released yet. See [[everyday-tools#passwords]].
+The one-time line shown when a password vault is made or imported, saying that Firefox is filled only through the assistant's use of the vault. New in v0.72.0. See [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

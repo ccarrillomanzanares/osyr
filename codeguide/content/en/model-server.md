@@ -27,7 +27,7 @@ files:
   - board/osyr/rootfs-overlay/usr/bin/osyr-gpu-probe
   - board/osyr/patches/llama-cpp/
 commands: [ai local, ai gpu, ai advise]
-commit: a0763992
+commit: fc0b941a
 ---
 
 ## Why this piece exists {#why}
@@ -139,7 +139,7 @@ What it does for each request (`Guard.route` and `Guard.take`, and `Server.handl
 5. **Hides the slots' text.** `GET /slots` is answered by the guard itself with only `id` and `is_processing`
    (`slots_answer`).
 6. **Limits saving.** A slot can be saved or restored only on a one-person computer, only to a file named for the
-   caller's number (`prefix-u<uid>-<hash>.bin`, and, in the version after v0.71.0 (not released yet), `head-u<uid>-<hash>.bin`; `slot_file_ok`), and only if the caller used the slot last.
+   caller's number (`prefix-u<uid>-<hash>.bin`, and, in v0.72.0, `head-u<uid>-<hash>.bin`; `slot_file_ok`), and only if the caller used the slot last.
 7. **Sets limits.** `MAX_CONNECTIONS` is 64 and `MAX_PER_UID` is 16, so one person cannot take every connection.
    A request must arrive within `REQUEST_SECONDS` (60), a body can be at most `MAX_BODY` (48 MB), and a client that
    stops reading for `SEND_SECONDS` (30) is dropped; the connection to llama-server is closed, which stops the work at
@@ -167,7 +167,7 @@ The files that `--slot-save-path` points to are the saved states of the chat's f
 - **Names.** `warmup.slot_name` makes `prefix-u<uid>-<16 hex>.bin`: the account's number, then a hash of the model file
   (name and size), the llama.cpp build and the prompt. A new model, a new build or a changed prompt gives a new name, so
   an old state is never loaded for the wrong thing. llama-server takes a bare file name in one folder, so the number is
-  in the name, not in a folder. In the version after v0.71.0 (not released yet) a second kind exists, `head-u<uid>-<hash>.bin`,
+  in the name, not in a folder. In v0.72.0 a second kind exists, `head-u<uid>-<hash>.bin`,
   the start of the prompt before the first application tool; the chat's side is in [[assistant#saved-states]].
 - **What is kept.** At each start, `osyr-llama` lists the `.bin` files, newest first, and removes all but the 3 newest of
   each group (the group is the name without its hash: `prefix-u<uid>`, `head-u<uid>`, and `prefix` for the old names with
@@ -179,7 +179,7 @@ The files that `--slot-save-path` points to are the saved states of the chat's f
   into the new slot ([[updates#migrate]]).
 
 :::note
-**The patch** (not released yet, with the version after v0.71.0). llama-server keeps *context checkpoints* for a slot:
+**The patch** (v0.72.0). llama-server keeps *context checkpoints* for a slot:
 copies of its memory at the end of earlier prompts. As shipped, it kept them when the slot's prompt was replaced by
 `/slots/N?action=restore`, by a restore that failed (the slot is emptied) or by an erase. A later request whose tokens matched the new prompt
 beyond an old checkpoint could then load the memory of the sequence the slot held before. The patch

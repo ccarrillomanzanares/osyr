@@ -11,7 +11,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: b67edd06
+commit: fc0b941a
 ---
 
 This journey follows a new **system image** (not just new code) on an OSYR installed on a disk, from the day the
@@ -49,7 +49,7 @@ pieces are explained in [[updates]]; what happens if the power goes in the middl
    then everything read back and checked against the list. If that fails it downloads and writes the whole image
    instead.
 8. It moves this computer's state into the new system (`migrate`): language, time zone, wifi and Bluetooth, the
-   accounts (people, passwords, administrators), the person's changed settings in `/etc/osyr` and, on a computer with one person, the local model's newest saved prompt (`carry_llama_slot`; with the version after v0.71.0, not released yet, also its head), so the first answer after the update does not wait to read it. `sync_code` then brings the new system's code up to the
+   accounts (people, passwords, administrators), the person's changed settings in `/etc/osyr` and, on a computer with one person, the local model's newest saved prompt (`carry_llama_slot`; with v0.72.0, also its head), so the first answer after the update does not wait to read it. `sync_code` then brings the new system's code up to the
    latest signed release.
 9. Last, `set_boot` writes [[glossary#grub|GRUB]]'s files: `slot=` stays the **old** system, `try=` names the **new** one. `write_trial`
    records "new system on trial" in `/home/.osyr-image-trial`. The command ends with "Restart the computer to start

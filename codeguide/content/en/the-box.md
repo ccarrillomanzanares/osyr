@@ -28,7 +28,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: a0763992
+commit: fc0b941a
 ---
 
 ## Why this piece exists {#why}
@@ -142,7 +142,7 @@ them no capture node. WirePlumber itself reads only the image's settings and scr
 cannot give capture back. The choice is written in `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, which the box does not see;
 when that file names the other one (a session started with the switch the other way), the server is started again.
 
-*Not released yet: the next paragraph arrives in the version after v0.71.0.* One program can still be given the
+*New in v0.72.0.* One program can still be given the
 microphone, by a second sound server that is not the box's: see "The person's terminal, the camera and the microphone"
 ([[the-box#terminal]]).
 
@@ -197,7 +197,7 @@ dies without the chance to do that is tidied up after by the next one
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#settle}} and `tidy`), so nobody is told "no box" while the
 programs sit in a leftover. A lock file (`remake.lock`, `remake_lock`) allows one remake at a time; another command
 gets `BOX_BUSY`. A remake is refused, with nothing stopped, while a program of the box runs (`BOX_PROGRAMS_OPEN`,
-naming them) or has the camera (`BOX_CAMERA_IN_USE`) or the microphone (`BOX_MICROPHONE_IN_USE`, not released yet). `osyr box upgrade` does it by hand.
+naming them) or has the camera (`BOX_CAMERA_IN_USE`) or the microphone (`BOX_MICROPHONE_IN_USE`, v0.72.0). `osyr box upgrade` does it by hand.
 
 ## The commands of `osyr box` {#box-commands}
 
@@ -212,9 +212,9 @@ naming them) or has the camera (`BOX_CAMERA_IN_USE`) or the microphone (`BOX_MIC
 | `osyr box list` | the programs asked for, and the applications found in the box |
 | `osyr box run COMMAND...` | runs a command in the box (default time limit 120 s, `--timeout`) |
 | `osyr box shell [FOLDER]` | a terminal inside the box, for the person only (next section) |
-| `osyr box term PROGRAM...` | one program of the box with a terminal, for the person only; `--camera` gives it the camera, `--microphone` the microphone (not released yet; not both together) |
+| `osyr box term PROGRAM...` | one program of the box with a terminal, for the person only; `--camera` gives it the camera, `--microphone` the microphone (v0.72.0; not both together) |
 | `osyr box camera [allow\|forget PROGRAM [FILE]]` | which programs of the box may use the camera, for the person only |
-| `osyr box microphone [allow\|forget PROGRAM [FILE]]` | which programs of the box may use the microphone, for the person only (not released yet) |
+| `osyr box microphone [allow\|forget PROGRAM [FILE]]` | which programs of the box may use the microphone, for the person only (v0.72.0) |
 | `osyr box repair-home PATH...` | files of the home a program of the box gave to another owner, the person's again |
 | `osyr box update` | `apt-get upgrade` in the box; its hint says this is not OSYR's update |
 | `osyr box upgrade` | makes an older box again, keeping its programs |
@@ -269,7 +269,7 @@ time (a lock). A desktop notice says when it starts and ends, the bar shows `●
 both ends. When the program has ended, `box.py` looks for any process of the person's that still has the camera open
 (`camera.holders`, by the device itself) and says so in a notice that stays (`BOX_CAMERA_STILL_IN_USE`).
 
-**The microphone, the same way** (*not released yet: it arrives in the version after v0.71.0*). The box's own sound
+**The microphone, the same way** (*new in v0.72.0*). The box's own sound
 server cannot record (`MICROPHONE = False`), and it cannot tell its clients' programs apart, so a permission "for one
 program" could not be kept inside the box. So the grant is for a program started apart.
 `osyr box microphone allow PROGRAM` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_allow}}) writes the
@@ -330,14 +330,14 @@ answers `APP_SEVERAL` and asks which.
 | Command | What it does |
 | --- | --- |
 | `osyr app list` | the built-in Falken applications first, then system and box programs, with `running` |
-| `osyr app run NAME [FILE...] [--desktop N]` | opens it on a desktop of its own, or on the one named (not released yet: `--desktop`) |
-| `osyr app move APP DESKTOP` | moves its windows to a desktop (not released yet) |
-| `osyr app where [APP]` | says which desktop and screen its windows are on; alone, every desktop (not released yet) |
+| `osyr app run NAME [FILE...] [--desktop N]` | opens it on a desktop of its own, or on the one named (`--desktop` is v0.72.0) |
+| `osyr app move APP DESKTOP` | moves its windows to a desktop (v0.72.0) |
+| `osyr app where [APP]` | says which desktop and screen its windows are on; alone, every desktop (v0.72.0) |
 | `osyr app stop NAME [--force]` | closes its windows as the window's own button would; `--force` ends the processes |
 
 `run` picks the first free sway workspace from the third on (`FIRST_WORKSPACE`; the second is the browser's) and goes
 there; Super+1 comes back to the assistant (`HOME_WORKSPACE`). A box program is started with `podman exec`. In the
-version after v0.71.0 (not released yet) `run` also says where the window really is, as {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#await_windows}}
+v0.72.0 `run` also says where the window really is, as {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#await_windows}}
 reads it from sway (up to `WINDOW_WAIT`, 4 seconds; `DESKTOP_WAIT`, 15, with `--desktop`): see [[the-box#desktops]]. A program
 that fails within `--wait` seconds (3) is reported with its error, and the person is taken back to the workspace they
 were on (`back_to`; before, always to the assistant's); one that only knows X11 and finds no display gets
@@ -348,7 +348,7 @@ does not answer "none".
 
 ## Where the windows are, and moving them {#desktops}
 
-In the version after v0.71.0 (not released yet). A **desktop** here is one of sway's workspaces (Super+1 to Super+5; a
+In v0.72.0. A **desktop** here is one of sway's workspaces (Super+1 to Super+5; a
 desktop lives on one screen, named as `osyr screen list` names it: `laptop`, `monitor`, `monitor 2`). It is **on show**
 when it is the one a screen displays. [[glossary#desk]] is the number a person says. The reason for this code is a real
 failure (22 Dec 2026): a person asked for the browser "on desktop 2", the result said nothing of desktops, and the
@@ -484,9 +484,9 @@ would find programs to run holds anything
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): the other browser ships none. The
 assistant has no tools inside it unless the person turns on a setting ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` shows and drives the same state.
 
-**One placer for its window.** Not released yet (after v0.71.0). With `osyr app run "Other browser" --desktop N`, `app.py` passes the desktop in `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`) and the launcher is the **one placer** of its window ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} reads it; `place` moves the window and then reads sway again to log where it is). `run` waits for the launcher (`LAUNCHER_WAIT`, 25 s) and only checks where the window is: it never moves it a second time. Without `--desktop` the launcher picks a free desktop itself, and `run` does not pick one too (that once made it skip one, the result saying 3 and the window on 4). A copy that is already running is only brought to the front, and the result says `already_open`. `run` gives the program it starts an environment with neither `OSYR_FRONT_WINDOW` nor (except for this launcher) `OSYR_OTHER_BROWSER_DESKTOP`. If the launcher has not ended after that wait and a desktop was asked, no place is read, since it may still move the window: the answer is the not-seen one (`window_seen` false, the hint names `osyr app where`), never `APP_MOVE_FAILED`. `place` moves every window of the launcher's process, not only the first.
+**One placer for its window.** New in v0.72.0. With `osyr app run "Other browser" --desktop N`, `app.py` passes the desktop in `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`) and the launcher is the **one placer** of its window ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} reads it; `place` moves the window and then reads sway again to log where it is). `run` waits for the launcher (`LAUNCHER_WAIT`, 25 s) and only checks where the window is: it never moves it a second time. Without `--desktop` the launcher picks a free desktop itself, and `run` does not pick one too (that once made it skip one, the result saying 3 and the window on 4). A copy that is already running is only brought to the front, and the result says `already_open`. `run` gives the program it starts an environment with neither `OSYR_FRONT_WINDOW` nor (except for this launcher) `OSYR_OTHER_BROWSER_DESKTOP`. If the launcher has not ended after that wait and a desktop was asked, no place is read, since it may still move the window: the answer is the not-seen one (`window_seen` false, the hint names `osyr app where`), never `APP_MOVE_FAILED`. `place` moves every window of the launcher's process, not only the first.
 
-**The vault's reminder** (not released yet: it arrives in the version after v0.71.0). The password vault fills Firefox only while the assistant's use of Firefox is on, with no second switch, so OSYR reminds the person **once, ever**. After the window is placed, `launch` calls {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}}: when a vault exists and the switch is off, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#show_vault_reminder}} shows `VAULT_REMINDER` as a desktop notice (not a question), with the command that turns the switch on. It writes the marker `vault-firefox-reminded` in the person's state folder first; if that cannot be written (a full or read-only disk) it writes a flag in `$XDG_RUNTIME_DIR` instead, so it comes once a session, and with neither it is not shown (`reminded` reads both). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} does the same when a vault is made or imported while the other browser is installed ([[everyday-tools#passwords]]), and `osyr passwords status` repeats the line every time while the switch is off. It looks at the switch first and then, cheaply, whether a version is in place (`looks_installed`; the full check of every file, `installed`, was too slow for a status). See [[glossary#vault-reminder]].
+**The vault's reminder** (new in v0.72.0). The password vault fills Firefox only while the assistant's use of Firefox is on, with no second switch, so OSYR reminds the person **once, ever**. After the window is placed, `launch` calls {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}}: when a vault exists and the switch is off, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#show_vault_reminder}} shows `VAULT_REMINDER` as a desktop notice (not a question), with the command that turns the switch on. It writes the marker `vault-firefox-reminded` in the person's state folder first; if that cannot be written (a full or read-only disk) it writes a flag in `$XDG_RUNTIME_DIR` instead, so it comes once a session, and with neither it is not shown (`reminded` reads both). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} does the same when a vault is made or imported while the other browser is installed ([[everyday-tools#passwords]]), and `osyr passwords status` repeats the line every time while the switch is off. It looks at the switch first and then, cheaply, whether a version is in place (`looks_installed`; the full check of every file, `installed`, was too slow for a status). See [[glossary#vault-reminder]].
 
 **Names.** Nothing in OSYR says "Firefox" in its own labels, but people and models do. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} recognises Firefox, Mozilla, Mozilla Firefox and Firefox ESR in any case (and "other browser" in the seven languages; a word more, such as "firefox beta", is not recognised), and `find` then picks the Other browser, unless an application with exactly that id exists. `osyr app list` shows its line as "Firefox" with its state: installed, not downloaded yet, being downloaded now, or not safe to open (`other_browser_state`, which changes nothing). When the launcher answers with code 75 (`INSTALLING`, it is being fetched) `osyr app run` says so and is not a failure. `osyr box install firefox` still works but its hint says OSYR already has Firefox as the Other browser ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). The other browser's cache is kept beside its profile (`cache_dir`; the launcher sets `XDG_CACHE_HOME`), not in `~/.cache/mozilla`, where v0.69.0 left it. `own_processes` reads `/proc` once for the whole application list, which was slow with the browser open.
 

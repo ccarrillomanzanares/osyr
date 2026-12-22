@@ -27,7 +27,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: a0763992
+commit: fc0b941a
 ---
 
 ## Why this piece exists {#why}
@@ -65,7 +65,7 @@ Three rules keep the log harmless:
   its file name), it becomes one line and is cut to `DETAIL_MAX` (200) characters. `clean_fields` does the same for
   the free-text fields of the chat's own log.
 - **A crash names places, not messages.** `crash` writes `cli.py:71 main > box.py:412 make ; OSError`: file names,
-  line numbers, function names and the error's class, never the error's text (it could hold a title or a name). A file error that `cli.py` turns into the result `FILE_ERROR` ([[osyr-cli]]) is still traced as a crash, so that a command that should have handled it is found (not released yet: after v0.71.0). Only an error about the person's own file counts as `FILE_ERROR` (`persons_file_error` in `cli.py`): a missing program, a missing file of OSYR's own (under `/usr`, `/etc`, `/run` or `~/.config/osyr`) or an error with no file named stays `INTERNAL_ERROR`, a fault of OSYR itself.
+  line numbers, function names and the error's class, never the error's text (it could hold a title or a name). A file error that `cli.py` turns into the result `FILE_ERROR` ([[osyr-cli]]) is still traced as a crash, so that a command that should have handled it is found (v0.72.0). Only an error about the person's own file counts as `FILE_ERROR` (`persons_file_error` in `cli.py`): a missing program, a missing file of OSYR's own (under `/usr`, `/etc`, `/run` or `~/.config/osyr`) or an error with no file named stays `INTERNAL_ERROR`, a fault of OSYR itself.
 
 Nothing here may cost a tool its work: a log that cannot be written is skipped (`record` catches everything). The
 log is moved to `tools.log.old` past `LOG_MAX` (256 KiB). When root runs a command (the update from the chat, a
@@ -249,7 +249,7 @@ through `run`, which limits it to `RUN_TIMEOUT` seconds (20 by default) so nothi
 
 **What it never collects.** It does not take AI provider keys, wifi passwords (`/var/lib/iwd` is left alone), the text
 of reminders (only how many there are), or `shell.log` (every command the assistant ran). The logs from the person's
-state folder are sent **by name**: the list `SENT_LOGS`, and a second list, `NEVER_SENT_LOGS`, of logs that stay. Among them are `browser-host.log` (the other browser's messaging host) and `camera.log` (each use of the box's camera, with the person's program names; in the version after v0.71.0, not released yet, also `microphone.log`, the same for the microphone), and their `.old`. A
+state folder are sent **by name**: the list `SENT_LOGS`, and a second list, `NEVER_SENT_LOGS`, of logs that stay. Among them are `browser-host.log` (the other browser's messaging host) and `camera.log` (each use of the box's camera, with the person's program names; in v0.72.0, also `microphone.log`, the same for the microphone), and their `.old`. A
 new log is not sent until someone decides it should be; the test `tests/diag_cases.py` fails if the tree can
 write a log that is in neither list. The Falken applications ([[falken-apps]]) are described only by how they work:
 `osyr-diag-apps` starts each one apart and reports counts and yes/no answers, never a note, a mail or a title.

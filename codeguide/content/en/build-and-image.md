@@ -27,7 +27,7 @@ files:
   - scripts/weekly-build.py
   - scripts/weekly-guard.py
   - scripts/weekly/
-commit: b67edd06
+commit: fc0b941a
 ---
 
 ## Why this piece exists {#why}
@@ -148,7 +148,7 @@ and then adds options to packages that Buildroot already has, without copying th
   new Intel). At start, the program picks the fastest that the CPU can run. This is how a baseline build is still fast.
   The Vulkan (graphics card) backend needs the shader compiler `host-shaderc`, which `external.mk` also orders.
   [[model-server]] explains how the model then runs.
-- **llama-server's checkpoints** (not released yet, with the version after v0.71.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, a post-patch hook, applies the
+- **llama-server's checkpoints** (v0.72.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, a post-patch hook, applies the
   patches in {{dir:board/osyr/patches/llama-cpp}} (one today: a slot's context checkpoints are dropped together with its prompt) with Buildroot's `APPLY_PATCHES`, the same
   way the other patch folders under `board/osyr/patches/` are applied. A llama.cpp built before the patch existed needs `make llama-cpp-dirclean`. What the patch fixes is in
   [[model-server#saved-prompts]].
@@ -280,7 +280,7 @@ before every `make`:
 
 ## The weekly build {#weekly}
 
-*Not released yet: this is on the branch for the version after v0.71.0 and nothing in the image depends on it.* Two
+*New in v0.72.0: scripts of the project; nothing in the image depends on them.* Two
 programs run on the build server, as user units of the build account (units in {{dir:scripts/weekly/}}; nothing
 installs them, `docs/WEEKLY-BUILD.md` says how to turn them on and off). They are not part of the image. The
 design is in that document; this is the map of the code.

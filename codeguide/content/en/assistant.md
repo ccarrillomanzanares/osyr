@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: a0763992
+commit: fc0b941a
 ---
 
 ## Why this piece exists {#why}
@@ -168,11 +168,11 @@ Each tool is run by a handler (`tool_osyr`, `tool_shell`, `tool_look`...) regist
 `run_osyr_args()` checks the command against the parser first and sends a mistyped one back to the model with its help,
 without bothering you. `screen layout show` (the screens' arrangement OSYR remembers, [[desktop#screens]]) is in the list of commands that only look, so it runs with no question; `screen layout forget` is asked like any change.
 
-`tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list. In the version after v0.71.0 (not released yet) the text gained one entry, `audio mic list|use [headset|computer|auto]` (the microphone OSYR listens with: [[voice#micpick]]); `audio mic list` and `audio mic use` with no argument only look, so they run with no question.
+`tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list. In v0.72.0 the text gained one entry, `audio mic list|use [headset|computer|auto]` (the microphone OSYR listens with: [[voice#micpick]]); `audio mic list` and `audio mic use` with no argument only look, so they run with no question.
 
 In the same version the line about applications changed: it now reads `app run <id> [file] [--desktop <n>] | app move <id|front> <desktop> | app where [<id>]: which desktop and screen`, so the model can open or move a program to a [[glossary#desk]] and ask where it is. `app move front` must mean the window the person was looking at when the request began, not whatever has the focus when the command runs (by then it may be the chat's own window). So `_run_osyr_args` in `osyr-chat` clears the variable `OSYR_FRONT_WINDOW` and, for every `app` command, sets it from `sess.front`: the frozen window as an environment value (`front.to_env`; its container, pid and start time, never its title). `osyr app move` reads it back in `app.py` (`FRONT_ENV`); see [[glossary#front-window-freeze]] and [[voice-anywhere]]. The word `chat` in `app move` is the chat's own window.
 
-Some `osyr` commands are the person's own and never run from the tool: `box shell`, `box term`, `box camera` and, in the version after v0.71.0 (not released yet), `box microphone`
+Some `osyr` commands are the person's own and never run from the tool: `box shell`, `box term`, `box camera` and, in v0.72.0, `box microphone`
 answer `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (letting the assistant work in Firefox) is not
 run either: `engine_request` shows the person a question whose words are fixed in OSYR (`falkencli.ENGINE_QUESTION`),
 answered only with the keyboard, and only their yes turns the setting on. A no is kept for the conversation; in a turn
@@ -245,8 +245,8 @@ The model can be slow, so three pieces keep you informed and busy.
   llama.cpp's build and the prompt (`slot_name()`). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py#plan}} skips the read when the measured speed
   says it cannot finish within 300 seconds (`WARM_LIMIT`, with a 25 % margin). On a computer with more than one person the guard refuses
   save and restore, so the prompt is only read for this session. For a remote llama.cpp server,
-  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} does the same and measures its reading speed. In the version after v0.71.0
-  (not released yet) the local model saves **two** states, not one: see "Two saved states" below.
+  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} does the same and measures its reading speed. In v0.72.0
+  (v0.72.0) the local model saves **two** states, not one: see "Two saved states" below.
 - **A remote provider at start.** If it cannot be reached over the network within 10 minutes of boot, resume or login,
   `wait_remote()` asks again every 5 seconds for up to 120 seconds (`REMOTE_WAIT`) before falling back to the local
   model. A server that answers with a refusal is not waited for. When the chat falls back, it says so in one plain
@@ -263,7 +263,7 @@ The model can be slow, so three pieces keep you informed and busy.
 
 ### Two saved states of the fixed prompt {#saved-states}
 
-*Not released yet: this arrives in the version after v0.71.0.*
+*New in v0.72.0.*
 
 The local 4B model's memory is partly recurrent, so llama-server cannot take back part of what it read. It can only go
 back to a **context checkpoint**, which it makes at the end of each request's prompt (8 at most, the oldest dropped
@@ -341,7 +341,7 @@ program).
 ## When the server will not take it {#pair-checks}
 
 Most failed pairings are not a bad key but a badly typed address or a server that wants the key sent another way. In the
-version after v0.71.0 (not released yet) `osyr ai add` and `osyr ai pair` handle this in three steps, all in
+v0.72.0 `osyr ai add` and `osyr ai pair` handle this in three steps, all in
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py}}.
 
 1. **The address is checked first.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#url_problem}} says what is wrong with an address that is not
