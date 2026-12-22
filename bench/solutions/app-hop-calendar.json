@@ -1,0 +1,25 @@
+[
+ [
+  {
+   "call": "use_agenda",
+   "args": {}
+  },
+  {
+   "call": "agenda_list",
+   "args": {
+    "day": "friday"
+   }
+  },
+  {
+   "say": {
+    "en": "On Friday you have dinner with Ana at 21:00, at La Tagliatella.",
+    "es": "El viernes tienes la cena con Ana a las 21:00, en La Tagliatella.",
+    "fr": "Vendredi tu as le dîner avec Ana à 21:00, à La Tagliatella.",
+    "ca": "El divendres tens el sopar amb l'Ana a les 21:00, a La Tagliatella.",
+    "de": "Am Freitag hast du das Abendessen mit Ana um 21:00 Uhr, im La Tagliatella.",
+    "it": "Venerdì hai la cena con Ana alle 21:00, alla Tagliatella.",
+    "pt": "Na sexta tens o jantar com a Ana às 21:00, na La Tagliatella."
+   }
+  }
+ ]
+]

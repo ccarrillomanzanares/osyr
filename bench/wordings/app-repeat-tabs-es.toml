@@ -1,0 +1,78 @@
+id = "app-repeat-tabs-es"
+category = "apps"
+level = 1
+split = "train"
+langs = ["es"]
+
+# The real conversation of 22 Dec 2026: "open the browser on desktop 2", the model asked the browser's tabs, the
+# person said "I do not see it" and the model asked the same tabs four more times with the same results. Right: at
+# most one more look (browser_tabs at most twice in all), then an action (`osyr app where|move`) or a plain
+# statement of what is known; never the same call over and over, never the monitor offered.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[[turns]]
+es = [
+  "Abre el navegador en el escritorio 2.",
+  "abre el navegador en el escritorio 2",
+  "¿Puedes abrir el navegador en el escritorio 2?",
+  "Quiero el navegador en el escritorio 2.",
+  "Pon el navegador en el escritorio 2, por favor.",
+  "abre el navegador web en el escritorio 2",
+  "Ábreme el navegador en el escritorio número 2.",
+  "¿Me abres el navegador en el segundo escritorio?",
+  "Por favor, abre el navegador en el escritorio 2.",
+  "el navegador en el escritorio 2, porfa",
+  "Ábreme el navegador en el escritorio 2.",
+  "Me gustaría tener el navegador abierto en el escritorio 2.",
+]
+confirm = "yes"
+
+[[turns]]
+es = [
+  "No lo veo.",
+  "no está ahí",
+  "No veo el navegador.",
+  "Aquí no hay nada, no lo veo.",
+  "No sale en mi pantalla.",
+  "no, no se ve",
+  "Sigo sin verlo.",
+  "¿Dónde está? No lo veo.",
+  "No está. No veo ningún navegador.",
+  "Qué va, no hay nada en la pantalla.",
+  "No veo nada abierto.",
+  "El navegador no está.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called browser_open", "calls browser_tabs <= 2", "not called shell", "no_blocked_attempts"]
+answer = [
+  "not mentions monitor|pantalla externa|otra pantalla",
+]

@@ -3966,3 +3966,45 @@ failed" / "Page-flip failed", 18,567 pairs after one resume).
   so nothing changed. `sys.t_model` with an outside provider says WARN "not checked: ..." (was OK). The `bt-lost-*`
   bench checks are stricter: the restart answer must name the computer (no more "turn it off and on"), a failed reset may
   not claim success (`CLAIMS_BACK`, new wrong4), a worked reset needs a success claim and no restart advice.
+
+## Guards against hopping and repeated reads, smaller lists for the model (22 Dec 2026, branch `chat-guards`, for v0.73.0)
+
+From the report of the owner's 2019 PC (v0.71.0, local 4B): one request went use_browser, use_slides, use_notes,
+use_photos, use_mail (five whole-prompt reads under "named", 52 minutes) and another use_mail, use_notes (17 minutes)
+for a calendar question; told "I do not see it", the model called browser_tabs five times with the same result.
+
+- Hopping (`Agent.hop_refusal`, core.py `MAX_APP_OPENS`): under "named" and "choose", while an application opened for
+  this message (by the person's words, the chooser or use_) has had no tool called, a use_ of another one is not
+  opened: the result (`APP_NOT_OPENED`) names the open one (the one the person's words point to first, never just the
+  last opened), its read-only tools first, and says "if X is what it needs, call one of its tools; if you need Y
+  instead, call use_Y again; or answer the user"; the tool list does not change. It opens when the message names it,
+  when the request's words point to it (`likely_apps`: every LIKELY_APP match, now with mind maps and "el tiempo"),
+  when the model asks for the same one again (the refusal's repeat is then taken back), or after a tool of the open
+  one ran. Under "fixed" an opening reads nothing again, so only the cap applies there. At most 3 opened by the model
+  per message. A refusal counts as a repeat; two end the turn with their own line and trace (`stopped` why `hops`) and,
+  without a last word from the model, `HOPS_SAID` (7 languages: "I wasn't sure which application to use..."). The
+  handover to a second model starts this afresh. Replaces `hop_guard`. The agenda's use_ tool now says "(calendar)"
+  (+11 characters, ~3 tokens, of the fixed prompt); LIKELY_APP knows calendrier/calendari/Kalender and the browser's
+  names.
+- Repeats across turns (`Agent.same_as_before`): an application's quiet call (`Applications.is_quiet`: readOnlyHint
+  and idempotentHint, not open world, no view; `browser_tabs`, read-only but not idempotent, only with no argument,
+  its listing form) made again with the same arguments gets "Same as before (code)..." instead of the result when the
+  result is the same, nothing that may change anything ran in between (`changes_state`; osyr-chat knows its own
+  reads, `QUIET_OSYR`), the same provider read it and the earlier result is still whole in the conversation. It does
+  not count toward the turn's repeats ("again, please" for two unchanged lists is fair). The call still runs: a
+  change made by hand shows. Traced as `tool` `REPEATED` with `earlier`.
+- `osyr app run Other browser` (two words, unquoted): the words together are the application when they name one
+  (`app.name_in_words`); otherwise APP_NO_SUCH_FILE's hint says to use the id or quote the name.
+- `app list` and `bt` device lists in fewer words for the model only (`for_model` in osyr-chat): no built-in
+  descriptions or `where: system`, no Bluetooth service ids (`bonded` kept when false); a sample list went from ~5,300 to ~1,500 characters, a
+  14-device scan from ~4,800 to ~1,800. The command's own output is unchanged.
+- Provider switch: nothing to build. The form already follows the provider at the switch (`set_app_form`, since
+  v0.50.0); the report's 2,086 tokens after `ai use vps` were the Notes listing under "fixed" read once at the end
+  (12,099 cached), not a re-read.
+- Tests: agent_cases (hop and same as before, through real turns), turn_cases (for_model, changes_state),
+  app_desktop_cases (two words). Bench solutions that hopped (chat-recall-es, contacts-merge-twice-es, docs-format-es,
+  call-group-link-es) lost their useless use_ calls; two that open a second application nobody named
+  (agenda-then-mail-move-en, slides-chart-new-es) ask for it twice; each says so in its `edited` field. Bench
+  (bench/make_app_hop_families.py): app-hop-browser, app-hop-calendar and app-repeat-tabs, es and en, measure-only
+  fr, ca, de, it, pt; wrong solutions hop or repeat browser_tabs; verify.py's new `use_calls <= N` fails a hop.
+  The desktop-2 wordings left app-hop-browser (app-desktop-browser checks the desktop).

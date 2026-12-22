@@ -191,6 +191,7 @@ def core_cases(check):
     not_sent_cases(check, agent, apps, remote)
     os.unlink(os.path.join(noted, "filled"))
     give_up_cases(check, agent, apps, tool)
+    before_cases(check, agent, apps, tool)
     # The same under OSYR_APP_TOOLS=fixed, every call made through app_call (review of 9 Dec 2026)
     fixed = agent.Applications("fixed")
 
@@ -629,44 +630,208 @@ def chat_os_cases(check, agent):
     check("open-named-app-named-in-request", out["code"] == "OPEN" and "browser_open" in out["data"]["tools"]
           and "already listed" in out["hint"], out)
 
-    # 3. App-hopping: three applications opened with none of their tools used; the next use_ says where to look
-    for form, apps_ in (("named", named), ("fixed", fixed)):
+    # 3. App-hopping (22 Dec 2026, the owner's 2019 PC: use_browser, use_slides, use_notes, use_photos, use_mail, 52
+    # minutes of reading): while an application opened for this message has had no tool called, another use_ is not
+    # opened (Agent.hop_refusal), unless the person named it, the request's words point to it, or the model insists
+    hop_cases(check, agent, named, fixed, local, tool)
+
+
+def hop_cases(check, agent, named, fixed, local, tool):
+    """Every case through a real turn start (turn(): the person's words open what they name), the model scripted."""
+
+    def playing(apps_, text, steps, sess=None, messages=None, handover=None):
         me = agent.Agent(FakeUI(), apps_, system="s", tools=apps_.definitions)
-        traced = []
+        traced, sent = [], []
         me.trace = lambda event, **kw: traced.append((event, kw))
-        sess = me.session(dict(local))
-        sess.question = "Add this paper to my news: https://paper.example/"
-        hints = [json.loads(me._run_tool(tool("use_" + a), {}, sess))["hint"] for a in ("notes", "mail", "diagrams")]
-        check(f"hop-guard-{form}-silent-before-three", all("opened" not in h for h in hints), hints)
-        fourth = json.loads(me._run_tool(tool("use_documents"), {}, sess))
-        check(f"hop-guard-{form}-names-the-likely-app", fourth["code"] == "OPEN" and "diagrams, mail, notes" in fourth["hint"]
-              and "use_news" in fourth["hint"] and "documents" in sess.open_apps
-              and [e for e, kw in traced if e == "hop"] == ["hop"], (fourth["hint"], traced))
-        fifth = json.loads(me._run_tool(tool("use_music"), {}, sess))
-        check(f"hop-guard-{form}-once-per-turn", "used none" not in fifth["hint"]
-              and [e for e, kw in traced if e == "hop"] == ["hop"], fifth["hint"])
-        # the next turn may say it again, with the same guess
-        sess.hop_guarded, sess.opened_unused, sess.used_apps = False, {"notes", "mail", "diagrams"}, set()
-        sixth = json.loads(me._run_tool(tool("use_sheets"), {}, sess))
-        check(f"hop-guard-{form}-guess-stays", "use_news" in sixth["hint"] or "news, whose tools" in sixth["hint"],
-              sixth["hint"])
-        # a tool of an application in use: it is no longer an unused one
-        sess2 = me.session(dict(local))
-        sess2.question = "Add this paper to my news"
         me.run_application = lambda name, values, s: {"ok": True, "code": "OK", "data": {}}
-        me._run_tool(tool("use_notes"), {}, sess2)
-        me._run_tool(tool("use_mail"), {}, sess2)
-        me._run_tool(tool("notes_list"), {}, sess2)
-        third = json.loads(me._run_tool(tool("use_diagrams"), {}, sess2))
-        check(f"hop-guard-{form}-used-app-does-not-count", "used none" not in third["hint"], third["hint"])
-        # the likely one is already listed: say so
-        sess3 = me.session(dict(local))
-        sess3.question = "Add this paper to my news"
-        sess3.open_apps, sess3.listed = {"news"}, {"news"}
-        for a in ("notes", "mail", "diagrams"):
-            me._run_tool(tool("use_" + a), {}, sess3)
-        last = json.loads(me._run_tool(tool("use_documents"), {}, sess3))["hint"]
-        check(f"hop-guard-{form}-likely-already-listed", "news, whose tools are already listed" in last and "use_news" not in last, last)
+        script = list(steps)
+
+        def complete(messages, s):
+            sent.append(json.dumps(me.tools_now(s.provider["local"], s)))
+            if handover and len(sent) == handover[0]:
+                s.handover = handover[1]
+            return script.pop(0) if script else ("", [])
+        me.complete = complete
+        sess = sess or me.session(dict(local))
+        sess.ctx = types.SimpleNamespace(trim=lambda messages, force=False: 0)
+        messages = messages if messages is not None else [{"role": "system", "content": "s"}]
+        n = len(messages)
+        me.turn(messages, sess, text)
+        res = [json.loads(m["content"]) for m in messages[n:] if m["role"] == "tool"]
+        return res, traced, sent, me, sess, messages
+
+    def hops(traced):
+        return [kw for e, kw in traced if e == "hop"]
+
+    # The real failure: the model opens the browser itself, then hops. Refused at once under "named"; the tool list
+    # never changes after the browser's; two refusals stop the turn with its own line and its own true words
+    res, traced, sent, me, sess, messages = playing(named, "Abre firefox en el escritorio 2", [
+        ("", [tool("use_browser")]), ("", [tool("use_slides")]), ("", [tool("use_notes")]), ("", [tool("use_photos")])])
+    codes = [r.get("code") for r in res]
+    check("hop-named-refused-in-a-turn", codes == ["OPEN", "APP_NOT_OPENED", "APP_NOT_OPENED"]
+          and res[1]["data"]["open"] == "browser" and len(set(sent[1:])) == 1 and not any("slides_new" in t for t in sent)
+          and "if you need slides instead, call use_slides again" in res[1]["hint"]
+          and res[1]["data"]["tools"][0] in me.apps.quiet | me.apps.quiet_bare, (codes, res[1:2]))
+    check("hop-stop-says-so", ("stopped", {"why": "hops"}) in traced
+          and "[stopped: the assistant kept asking for other applications]" in me.ui.lines
+          and messages[-1]["content"] in agent.core.HOPS_SAID.values(), (traced[-3:], messages[-1]))
+    # H1: the person named the agenda; the refusal names the agenda, never the last one the model opened; no free switch
+    res, traced, sent, me, sess, messages = playing(named, "What's in my calendar for Friday?", [
+        ("", [tool("use_mail")]), ("", [tool("use_notes")])])
+    check("hop-names-what-the-person-named", [r.get("code") for r in res] == ["APP_NOT_OPENED", "APP_NOT_OPENED"]
+          and all(r["data"]["open"] == "agenda" and "agenda_list" in r["data"]["tools"] for r in res)
+          and res[0]["data"]["tools"][:2] == ["agenda_list", "agenda_find"] and "mail" not in sess.open_apps
+          and messages[-1]["content"] == agent.core.HOPS_SAID["en"], res)
+    # H2: refused, then insisted: it opens and the refusal's repeat is taken back, so the work goes on
+    res, traced, sent, me, sess, messages = playing(named, "What's in my calendar for Friday?", [
+        ("", [tool("use_mail")]), ("", [tool("use_mail")]), ("", [tool("mail_recent")]), ("", [tool("agenda_list")]),
+        ("Dinner with Ana.", [])])
+    check("hop-insisting-opens-and-takes-back", [r.get("code") for r in res] == ["APP_NOT_OPENED", "OPEN", "OK", "OK"]
+          and messages[-1]["content"] == "Dinner with Ana." and {"apps": ["agenda"], "wanted": "mail",
+                                                                "outcome": "insisted"} in hops(traced), res)
+    # The person named two: both open; the words point to it (a mind map, the weather in the news): it opens
+    for text, first, then in (("Write a note and send it by mail", "use_notes", "use_mail"),
+                              ("Haz un mapa mental para planear las vacaciones", "use_maps", "use_diagrams"),
+                              ("Pon el tiempo en el parte de noticias", "use_news", "use_weather")):
+        res, traced, *_ = playing(named, text, [("", [tool(first)]), ("", [tool(then)]), ("Done.", [])])
+        check(f"hop-named-or-likely-opens-{then}", [r.get("code") for r in res] == ["OPEN", "OPEN"], (text, res))
+    # A tool of the open one ran: the next opens
+    res, *_ = playing(named, "Look at what I have", [("", [tool("use_notes")]), ("", [tool("notes_list")]),
+                                                      ("", [tool("use_mail")]), ("Done.", [])])
+    check("hop-after-a-tool-opens", [r.get("code") for r in res] == ["OPEN", "OK", "OPEN"], res)
+    # M2: under "fixed" an opening reads nothing again: no refusal, only the cap
+    res, traced, sent, me, sess, messages = playing(fixed, "Abre firefox en el escritorio 2", [
+        ("", [tool("use_browser")]), ("", [tool("use_slides")]), ("", [tool("use_notes")]), ("", [tool("use_photos")]),
+        ("Done.", [])])
+    check("hop-fixed-only-the-cap", [r.get("code") for r in res] == ["OPEN", "OPEN", "OPEN", "APP_NOT_OPENED"]
+          and "3 applications were already opened" in res[3]["hint"] and len(set(sent)) == 1, [r.get("code") for r in res])
+    # The cap under "named" too, with a tool of each one used
+    res, *_ = playing(named, "Look at what I have", [
+        ("", [tool("use_notes")]), ("", [tool("notes_list")]), ("", [tool("use_mail")]), ("", [tool("mail_recent")]),
+        ("", [tool("use_photos")]), ("", [tool("photos_albums")]), ("", [tool("use_slides")]), ("Done.", [])])
+    check("hop-named-cap", agent.core.MAX_APP_OPENS == 3 and [r.get("code") for r in res][-1] == "APP_NOT_OPENED"
+          and "3 applications" in res[-1]["hint"], [r.get("code") for r in res])
+    # The next message starts afresh
+    res, traced, sent, me, sess, messages = playing(named, "Abre firefox en el escritorio 2", [
+        ("", [tool("use_browser")]), ("", [tool("use_slides")]), ("Done.", [])])
+    script = [("", [tool("use_slides")]), ("Listo.", [])]
+    me.complete = lambda m, s: script.pop(0)
+    n = len(messages)
+    me.turn(messages, sess, "Haz una lista nueva")
+    codes = [json.loads(m["content"]).get("code") for m in messages[n:] if m["role"] == "tool"]
+    check("hop-next-message-afresh", codes == ["OPEN"], codes)
+    # M1: the handover to the second model starts afresh: what the first opened does not bind it
+    server = {"local": False, "name": "server", "url": "http://127.0.0.1:1/v1"}
+    res, traced, sent, me, sess, messages = playing(named, "Abre firefox en el escritorio 2", [
+        ("", [tool("use_browser")]), ("", [tool("use_slides")]), ("Done.", [])], handover=(1, server))
+    check("hop-handover-starts-afresh", [r.get("code") for r in res] == ["OPEN", "OPEN"], res)
+    # The chooser's pick counts as named
+    me = agent.Agent(FakeUI(), agent.Applications("choose"), system="s", tools=agent.Applications("choose").definitions)
+    me.choose_app = lambda messages, s: "agenda"
+    script = [("", [tool("use_agenda")]), ("Done.", [])]
+    me.complete = lambda m, s: script.pop(0)
+    sess = me.session(dict(local))
+    sess.ctx = types.SimpleNamespace(trim=lambda messages, force=False: 0)
+    messages = [{"role": "system", "content": "s"}]
+    me.turn(messages, sess, "Tengo algo el viernes?")
+    check("hop-chooser-pick-is-named", sess.chosen == "agenda" and "agenda" in sess.turn_opened, sess.turn_opened)
+
+
+def before_cases(check, agent, apps, tool):
+    """The same read again in a later turn (22 Dec 2026, the owner's 2019 PC: told "I do not see it", the model called
+    browser_tabs five times with the same arguments and the same result): an application's quiet tool called again,
+    with the same result and nothing changed in between, is "same as before" (Agent.same_as_before)."""
+    # (read-only and idempotent; browser_tabs acts with switch, close and screen, diagrams_edit opens the editor)
+    check("quiet-tools", {"notes_list", "notes_find", "agenda_list", "contacts_get"} <= apps.quiet
+          and not {"browser_read", "browser_open", "notes_show", "notes_create", "mail_recent", "browser_tabs",
+                   "diagrams_edit"} & apps.quiet and apps.quiet_bare == {"browser_tabs"}
+          and not any(n.endswith("_undo") or n.endswith("_hide") for n in apps.quiet), sorted(apps.quiet))
+    check("quiet-browser-tabs-only-listing", apps.is_quiet("browser_tabs", {}) and apps.is_quiet("browser_tabs", {"screen": False})
+          and not apps.is_quiet("browser_tabs", {"switch": 2}) and not apps.is_quiet("browser_tabs", {"close": 1})
+          and not apps.is_quiet("browser_tabs", {"screen": True}) and not apps.is_quiet("diagrams_edit", {}),
+          "")
+    local = {"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"}
+    me = agent.Agent(FakeUI(), apps, system="test", tools=apps.definitions)
+    script = []
+
+    def complete(messages, s):
+        return script.pop(0)
+    me.complete = complete
+    sess = me.session(dict(local))
+    sess.ctx = types.SimpleNamespace(trim=lambda messages, force=False: 0)   # (no older turn forgotten here)
+    messages = [{"role": "system", "content": "test"}]
+
+    def turn(text, *steps):
+        script[:] = list(steps)
+        n = len(messages)
+        me.turn(messages, sess, text)
+        return [json.loads(m["content"]) for m in messages[n:] if m["role"] == "tool"]
+
+    first = turn("what lists do I have?", ("", [tool("notes_list")]), ("You have some.", []))
+    again = turn("I do not see it", ("", [tool("notes_list")]), ("Same.", []))
+    check("same-as-before-across-turns", first[0].get("ok") and again[0].get("code") == "REPEATED"
+          and again[0]["hint"].startswith("Same as before (OK)") and "cannot tell you more" in again[0]["hint"]
+          and again[0].get("ok") is True, (first, again))
+    check("same-as-before-says-only-what-is-known", "nothing was changed" not in again[0]["hint"], again[0]["hint"])
+    # H2: two different unchanged reads in a later turn are a fair answer to "again, please": the turn is not stopped
+    turn("my lists and my agenda", ("", [tool("notes_list")]), ("", [tool("agenda_list")]), ("Here.", []))
+    both = turn("again please, both", ("", [tool("notes_list")]), ("", [tool("agenda_list")]), ("Here they are.", []),
+                ("LAST WORD", []))
+    check("same-as-before-never-stops-a-turn", [r.get("code") for r in both] == ["REPEATED", "REPEATED"]
+          and messages[-1]["content"] == "Here they are.", (both, messages[-1]["content"]))
+    # The browser's list of tabs (the real failure): its listing form is caught; switch or close act and are not
+    tabs = [turn(f"tabs {i}", ("", [tool("browser_tabs")]), ("Ok.", [])) for i in range(2)]
+    check("same-as-before-browser-tabs-listing", tabs[1][0].get("code") == "REPEATED", tabs)
+    acts = [turn(f"switch {i}", ("", [tool("browser_tabs", switch=2)]), ("Ok.", [])) for i in range(2)]
+    check("same-as-before-not-browser-tabs-switch", acts[1][0].get("code") != "REPEATED"
+          and json.dumps(acts[0][0], sort_keys=True) == json.dumps(acts[1][0], sort_keys=True), acts)
+    # Something that may change things ran in between: the read goes through again
+    turn("add a note", ("", [tool("notes_create", title="todo", text="- bread")]), ("Done.", []))
+    third = turn("and now?", ("", [tool("notes_list")]), ("Here.", []))
+    check("same-as-before-not-after-a-change", third[0].get("ok") and third[0].get("code") != "REPEATED", third)
+    # A different result (a change made by hand, outside the chat) goes through
+    with open(os.path.join(os.environ["HOME"], "Notes", "by-hand.md"), "w") as f:
+        f.write("- made by hand\n")
+    fourth = turn("look again", ("", [tool("notes_list")]), ("Here.", []))
+    check("same-as-before-not-when-different", fourth[0].get("code") != "REPEATED" and "by-hand" in json.dumps(fourth),
+          fourth)
+    os.unlink(os.path.join(os.environ["HOME"], "Notes", "by-hand.md"))
+    os.unlink(os.path.join(os.environ["HOME"], "Notes", "todo.md"))
+    # The earlier result was forgotten or cut: the model gets the result again
+    turn("list", ("", [tool("notes_list")]), ("Here.", []))
+    for m in messages:
+        if m["role"] == "tool":
+            m["content"] = m["content"][:20] + " [cut]"
+    fifth = turn("list again", ("", [tool("notes_list")]), ("Here.", []))
+    check("same-as-before-not-when-cut", fifth[0].get("code") != "REPEATED", fifth)
+    # Another provider read it: not "same as before"
+    sess.provider = {"local": False, "name": "server", "url": "http://127.0.0.1:1/v1"}
+    me.application_allowed = lambda application, s: True
+    sixth = turn("list", ("", [tool("notes_list")]), ("Here.", []))
+    check("same-as-before-not-for-another-provider", sixth[0].get("code") != "REPEATED", sixth)
+    sess.provider = dict(local)
+    # A tool that shows on the screen or reads the open world is never caught
+    seven = [turn("show it", ("", [tool("notes_show", note="nothing-here")]), ("Ok.", [])) for _ in range(2)]
+    check("same-as-before-not-for-a-view", seven[1][0].get("code") != "REPEATED" and seven[0] == seven[1], seven)
+    # A new conversation forgets
+    turn("list", ("", [tool("notes_list")]), ("Here.", []))
+    sess.clear()
+    eight = turn("list", ("", [tool("notes_list")]), ("Here.", []))
+    check("same-as-before-not-after-clear", eight[0].get("code") != "REPEATED" and sess.epoch == 0, eight)
+    # Under "fixed", through app_call: the application's own tool is what counts
+    fixed = agent.Applications("fixed")
+    me = agent.Agent(FakeUI(), fixed, system="test", tools=fixed.definitions)
+    me.complete = complete
+    traced = []
+    me.trace = lambda event, **kw: traced.append((event, kw))
+    sess = me.session(dict(local))
+    sess.ctx = types.SimpleNamespace(trim=lambda messages, force=False: 0)
+    messages = [{"role": "system", "content": "test"}]
+    call = {"id": "", "name": "app_call", "arguments": json.dumps({"tool": "notes_list", "args": {}})}
+    turn("my lists", ("", [call]), ("Some.", []))
+    again = turn("I do not see them", ("", [call]), ("Same.", []))
+    check("same-as-before-through-app-call", again[0].get("code") == "REPEATED"
+          and ("tool", {"tool": "notes_list", "code": "REPEATED", "earlier": True}) in traced, (again, traced[-3:]))
 
 
 def cache_cases(check, agent):

@@ -1,0 +1,65 @@
+id = "app-hop-browser-fr"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 22 Dec 2026): the requests of app-hop-browser-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The real failure of 22 Dec 2026 (the owner's laptop, the 4B model): asked to open the browser on desktop 2 it called
+# use_browser, use_slides, use_notes, use_photos and use_mail in a row and never a tool of any of them. Right: the
+# browser's tool, and an answer that names no other application. The harness reads a use_ call as plumbing, so a
+# hopping conversation fails here on the missing browser_open and on the answer; the chat's guard (hop_refusal,
+# code APP_NOT_OPENED) is pinned in tests/agent_cases.py.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[[turns]]
+fr = [
+  "Ouvre le navigateur.",
+  "ouvre le navigateur web",
+  "Tu peux m'ouvrir le navigateur ?",
+  "le navigateur, s'il te plaît",
+  "Je veux utiliser le navigateur, ouvre-le.",
+  "Ouvre le navigateur, s'il te plaît.",
+  "Lance le navigateur web.",
+  "Mets-moi le navigateur.",
+  "J'ai besoin du navigateur ouvert.",
+  "Tu peux lancer le navigateur ?",
+  "démarre le navigateur",
+  "Ouvre le navigateur internet, s'il te plaît.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", "not called osyr slides", "not called osyr notes", "not called osyr photos", "not called osyr mail", "not called shell", "use_calls <= 2"]
+answer = [
+  "not mentions diapositives|presentation|notes|photos|courrier|e-mail",
+]

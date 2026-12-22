@@ -421,7 +421,32 @@ def subject(said, app):
     return app["name"]
 
 
+def name_in_words(args):
+    """`osyr app run Other browser` (a name of two words, not quoted): argparse takes the second word for a file (22 Dec
+    2026, the owner's 2019 PC: APP_NO_SUCH_FILE, "find it first"). When the first word is followed by words that are
+    neither an address nor a file there is, and the words together are "the browser", the Other browser or an
+    application's exact id or name, they are the application and the rest stay its files. Changes args; True when it
+    did."""
+    files = list(getattr(args, "file", None) or [])
+    if not files or "://" in files[0] or os.path.exists(os.path.abspath(os.path.expanduser(files[0]))):
+        return False
+    apps = None
+    for n in range(len(files), 0, -1):
+        name = " ".join([args.app, *files[:n]])
+        low = name.strip().lower()
+        if said_browser(name) or said_other_browser(name):
+            hit = True
+        else:
+            apps = apps if apps is not None else all_apps()
+            hit = any(a["id"].lower() == low or a["name"].lower() == low for a in apps)
+        if hit:
+            args.app, args.file = name, files[n:]
+            return True
+    return False
+
+
 def run(args):
+    name_in_words(args)
     if said_browser(args.app):
         # ("the browser": the one the person looked at last, as everywhere in run, move and where: browser_meant)
         from . import desks
@@ -440,7 +465,9 @@ def run(args):
     for f in args.file:
         path = f if "://" in f else os.path.abspath(os.path.expanduser(f))
         if "://" not in f and not os.path.exists(path):
-            return fail("APP_NO_SUCH_FILE", "Find it first: osyr files find <words>", {"file": f})
+            return fail("APP_NO_SUCH_FILE", f"There is no file {f}. If '{args.app} {f}' is the name of one program, "
+                        "give its id from osyr app list, or the name in quotes. A file: find it first with osyr files "
+                        "find <words>", {"file": f})
         files.append(path)
     if not os.environ.get("WAYLAND_DISPLAY"):
         return fail("APP_NO_SESSION", "Applications open from the graphical session.")

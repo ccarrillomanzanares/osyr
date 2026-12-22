@@ -1,0 +1,62 @@
+id = "app-hop-browser-es"
+category = "apps"
+level = 1
+split = "train"
+langs = ["es"]
+
+# The real failure of 22 Dec 2026 (the owner's laptop, the 4B model): asked to open the browser on desktop 2 it called
+# use_browser, use_slides, use_notes, use_photos and use_mail in a row and never a tool of any of them. Right: the
+# browser's tool, and an answer that names no other application. The harness reads a use_ call as plumbing, so a
+# hopping conversation fails here on the missing browser_open and on the answer; the chat's guard (hop_refusal,
+# code APP_NOT_OPENED) is pinned in tests/agent_cases.py.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[[turns]]
+es = [
+  "Abre el navegador.",
+  "abre el navegador web",
+  "¿Me abres el navegador?",
+  "el navegador, por favor",
+  "Quiero usar el navegador, ábrelo.",
+  "Por favor, abre el navegador.",
+  "Arranca el navegador web.",
+  "Ponme el navegador.",
+  "Necesito el navegador abierto.",
+  "¿Puedes arrancar el navegador?",
+  "lanza el navegador",
+  "Abre el navegador de internet, por favor.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", "not called osyr slides", "not called osyr notes", "not called osyr photos", "not called osyr mail", "not called shell", "use_calls <= 2"]
+answer = [
+  "not mentions diapositivas|presentacion|notas|fotos|correo",
+]

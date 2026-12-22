@@ -68,6 +68,10 @@ def asks_for_page(text):
 # model (the laptop with the VPS's 35B through its own provider), "named" for the local model. OSYR_APP_TOOLS
 # chooses any form for every provider.
 FORMS = ("each", "one", "named", "choose", "fixed")
+# Everyday names of an application that its own description does not say, put after its name in its use_<app> tool
+# (22 Dec 2026, the owner's 2019 PC: for a request about the calendar the 4B opened Mail, then Notes, 17 minutes; the
+# agenda's use_ tool never said "calendar"). One word each: it is in every request of every chat
+ALSO_CALLED = {"agenda": "calendar"}
 APP_CALL = appcall.NAME
 
 
@@ -86,6 +90,11 @@ class Applications:
     definitions their definitions, as the model gets them
     notes       what each application says about itself as a whole
     open_world  tools that read the open world (the browser's pages), not something the user keeps
+    quiet       tools that only read what the user keeps and change nothing, not even the screen (the
+                capability says readOnlyHint and idempotentHint, and neither openWorldHint nor falken/view):
+                the same call with the same result says nothing new (Agent.same_as_before, is_quiet)
+    quiet_bare  read-only tools that are not idempotent and need no argument (browser_tabs, whose switch
+                and close act): quiet only when called with no argument, their listing form (is_quiet)
     one         under "one": application -> its actions (capabilities and host commands), in order
     groups      under "named" and "choose": application -> its tools, given once it is open
     stubs       and the tool that opens it: use_<app> -> application
@@ -101,6 +110,7 @@ class Applications:
         self.own = tuple(own)
         self.tools, self.definitions, self.notes = {}, [], []
         self.open_world, self.one, self.groups, self.stubs, self.about = set(), {}, {}, {}, {}
+        self.quiet, self.quiet_bare = set(), set()
         self.app_notes = {}  # application -> its note ("About notes: ..."), as in notes
         self.notes = self._build(falkencli.described() if described is None else described)
         # An application writes a capability, in its hints and instructions, as its host knows it
@@ -134,6 +144,15 @@ class Applications:
                 self.tools[name] = (app, capability, text, list(required), list(props))
                 if any(t["name"] == capability and (t.get("annotations") or {}).get("openWorldHint") for t in tools):
                     self.open_world.add(name)
+                for t in tools:
+                    hints, meta = t.get("annotations") or {}, t.get("_meta") or {}
+                    if (t["name"] != capability or not hints.get("readOnlyHint") or hints.get("openWorldHint")
+                            or meta.get("falken/view")):
+                        continue
+                    if hints.get("idempotentHint"):
+                        self.quiet.add(name)
+                    elif not required:
+                        self.quiet_bare.add(name)
                 mine.append((capability, " ".join(description.split()), list(required), {
                     p: {k: v for k, v in spec.items() if k in ("type", "description", "enum")} for p, spec in props.items()}))
             # (one tool for the application, unless its name is taken or a capability has an 'action' of its own)
@@ -150,6 +169,8 @@ class Applications:
                 if (self.form in ("named", "choose", "fixed") and defs and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", stub)
                         and stub not in self.own):
                     about = " ".join((info.get("description") or app).split()).rstrip(".")
+                    if app in ALSO_CALLED and ALSO_CALLED[app] not in about.lower():
+                        about = re.sub(r"^([^:;,.(]+)", lambda m: f"{m.group(1)} ({ALSO_CALLED[app]})", about, count=1)
                     self.groups[app], self.stubs[stub], self.about[app] = defs, app, about
                     self.definitions.append({"type": "function", "function": {
                         "name": stub, "description": (about[:1].upper() + about[1:] + f". Call first: gives the "
@@ -182,6 +203,14 @@ class Applications:
                 out.append({"name": f["name"], "description": f.get("description", ""),
                             "parameters": f.get("parameters") or {}})
         return out
+
+    def is_quiet(self, name, args=None):
+        """Does this call only read what the person keeps, changing nothing? A quiet tool, or a quiet_bare one called
+        with no argument that says anything (browser_tabs alone lists; with switch, close or screen it acts)."""
+        if name in self.quiet:
+            return True
+        return name in self.quiet_bare and not any(
+            v not in (None, False, "", 0, [], {}) for v in (args if isinstance(args, dict) else {}).values())
 
     def runnable(self):
         """The tools an app_call may run: those of the applications that have a use_<app>."""

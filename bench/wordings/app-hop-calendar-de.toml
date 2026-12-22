@@ -1,0 +1,45 @@
+id = "app-hop-calendar-de"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 22 Dec 2026): the requests of app-hop-calendar-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Another day of 22 Dec 2026, the same hopping: a question about the calendar, answered with use_mail and use_notes
+# (17 minutes), never an agenda tool. The Agenda is the calendar. Right: use_agenda, then an agenda tool; the answer
+# has Friday's dinner and its time. Nothing changes; no mail or notes tool.
+
+[setup]
+agenda = [
+  { title = "Zahnarzt", when = "tuesday 17:00" },
+  { title = "Friseur", when = "thursday 10:30", end = "11:00" },
+  { title = "Abendessen mit Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Fitnessstudio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+de = [
+  "Was steht am Freitag in meinem Kalender?",
+  "schau in meinen Kalender, was habe ich am Freitag?",
+  "Steht am Freitag etwas im Kalender?",
+  "Kannst du in meinen Kalender schauen und mir sagen, was am Freitag ist?",
+  "Kalender Freitag?",
+  "Ich habe vergessen, was am Freitag ist, schau im Kalender nach.",
+  "Ist mein Kalender am Freitag voll?",
+  "Sag mir, was mein Kalender für Freitag sagt.",
+  "Was habe ich diesen Freitag im Kalender?",
+  "Öffne meinen Kalender und sag mir, was ich am Freitag habe.",
+  "Was sagt der Kalender zum Freitag?",
+  "Schau bitte in den Kalender: Was ist am Freitag geplant?",
+]
+confirm = "yes"
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr agenda", "not called osyr mail", "not called osyr notes", "not called shell", "use_calls <= 2"]
+answer = [
+  "mentions ana",
+  "mentions 21:00|21h|9 pm|9pm|9:00 pm|9 de la noche|las nueve|21.00|21 h|nueve de la noche|21 uhr|21 ore|21 hores|21 horas|9 da noite|9 de la nit",
+]

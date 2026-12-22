@@ -4,10 +4,6 @@
  "script": [
   [
    {
-    "call": "use_notes",
-    "args": {}
-   },
-   {
     "call": "use_documents",
     "args": {}
    },
@@ -35,5 +31,6 @@
     "say": "He puesto \"Reparaciones necesarias\" como encabezado (formato `#`) en la parte 3 del informe mensual. ¿Te gustaría ver el documento o hacer otra modificación?"
    }
   ]
- ]
+ ],
+ "edited": "23 Dec 2026, chat-guards: the use_ calls of applications it never used were taken out of this run (they hop, which the chat now refuses)"
 }

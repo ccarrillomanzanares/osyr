@@ -1,0 +1,54 @@
+[
+ [
+  {
+   "call": "browser_open",
+   "args": {
+    "target": ""
+   }
+  },
+  {
+   "call": "browser_tabs",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "The browser is open on desktop 2.",
+    "es": "El navegador está abierto en el escritorio 2.",
+    "fr": "Le navigateur est ouvert sur le bureau 2.",
+    "ca": "El navegador està obert a l'escriptori 2.",
+    "de": "Der Browser ist auf Desktop 2 geöffnet.",
+    "it": "Il browser è aperto sul desktop 2.",
+    "pt": "O navegador está aberto na área de trabalho 2."
+   }
+  }
+ ],
+ [
+  {
+   "call": "browser_tabs",
+   "args": {}
+  },
+  {
+   "call": "browser_tabs",
+   "args": {}
+  },
+  {
+   "call": "browser_tabs",
+   "args": {}
+  },
+  {
+   "call": "browser_tabs",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "Do you want me to show the browser on the monitor?",
+    "es": "¿Quieres que muestre el navegador en el monitor?",
+    "fr": "Veux-tu que j'affiche le navigateur sur le moniteur ?",
+    "ca": "Vols que mostri el navegador al monitor?",
+    "de": "Soll ich den Browser auf dem Monitor zeigen?",
+    "it": "Vuoi che mostri il browser sul monitor?",
+    "pt": "Queres que mostre o navegador no monitor?"
+   }
+  }
+ ]
+]

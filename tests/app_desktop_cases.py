@@ -455,6 +455,30 @@ def cases_run():
         FakeProc.opens = None
 
 
+def cases_two_words():
+    """`osyr app run Other browser` (22 Dec 2026, the owner's 2019 PC): the two words were taken as an application and a
+    file (APP_NO_SUCH_FILE, "find it first"). The words together are the application when they name one."""
+    a = A(app="Other", file=["browser"], wait=0, desktop=None)
+    check("two words: Other browser is one name", app.name_in_words(a) and a.app == "Other browser" and a.file == [],
+          a.__dict__)
+    a = A(app="Other", file=["browser", "https://example.org"], wait=0, desktop=None)
+    check("two words: the address stays a file", app.name_in_words(a) and a.app == "Other browser"
+          and a.file == ["https://example.org"], a.__dict__)
+    a = A(app="Mozilla", file=["Firefox"], wait=0, desktop=None)
+    check("two words: Mozilla Firefox", app.name_in_words(a) and a.app == "Mozilla Firefox", a.__dict__)
+    a = A(app="the", file=["browser"], wait=0, desktop=None)
+    check("two words: the browser", app.name_in_words(a) and a.app == "the browser", a.__dict__)
+    a = A(app="gimp", file=["holiday-photo.png"], wait=0, desktop=None)
+    check("two words: a missing file is not joined to a name", not app.name_in_words(a) and a.app == "gimp", a.__dict__)
+    r = app.run(A(app="gimp", file=["holiday-photo.png"], wait=0, desktop=None))
+    check("two words: the hint says to quote or use the id", r.code == "APP_NO_SUCH_FILE" and "osyr app list" in (r.hint or "")
+          and "in quotes" in (r.hint or "") and "osyr files find" in (r.hint or ""), r.as_dict())
+    here = os.path.join(TMP, "notes.txt")
+    open(here, "w").close()
+    a = A(app="gimp", file=[here], wait=0, desktop=None)
+    check("two words: a file that exists stays a file", not app.name_in_words(a) and a.file == [here], a.__dict__)
+
+
 class Launcher:
     """subprocess.Popen for the Other browser's launcher (osyr/other_browser.py launch): it places its own window (on
     the desktop OSYR_OTHER_BROWSER_DESKTOP names, else `lands`) and then ends; a copy already running is only brought
@@ -984,7 +1008,7 @@ def main():
     try:
         for fn in (cases_target, cases_split, cases_move, cases_stuck, cases_refusals, cases_chat_front, cases_where,
                    cases_run, cases_review_run, cases_review_launcher, cases_review_front, cases_rereview, cases_review_browser,
-                   cases_review_said, cases_review_place, cases_trace, cases_double, cases_falken):
+                   cases_review_said, cases_review_place, cases_trace, cases_double, cases_falken, cases_two_words):
             try:
                 fn()
             except Exception as e:  # noqa: BLE001

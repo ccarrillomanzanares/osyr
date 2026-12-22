@@ -8,6 +8,10 @@
     "args": {}
    },
    {
+    "call": "use_sheets",
+    "args": {}
+   },
+   {
     "call": "sheets_find",
     "args": {
      "words": "Ventas mensuales"
@@ -31,5 +35,6 @@
     "say": "Presentación creada. Tiene 3 diapositivas:\n\n1. **Portada** – Ventas mensuales (Enero - Mayo 2026)\n2. **Resumen de ventas** – Los datos de cada mes\n3. **Gráfico de ventas** – El gráfico de barras de la hoja\n\n¿Quieres que la muestre en pantalla?"
    }
   ]
- ]
+ ],
+ "edited": "23 Dec 2026, chat-guards: use_sheets asked a second time (the first is refused while the application the person's words opened is unused, and its result says to ask again); the rest is the real run"
 }

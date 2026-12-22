@@ -4,22 +4,6 @@
  "script": [
   [
    {
-    "call": "use_agenda",
-    "args": {}
-   },
-   {
-    "call": "use_notes",
-    "args": {}
-   },
-   {
-    "call": "use_contacts",
-    "args": {}
-   },
-   {
-    "call": "use_browser",
-    "args": {}
-   },
-   {
     "call": "shell",
     "args": {
      "command": "memory list"
@@ -47,5 +31,6 @@
     "say": "Hace unos días me pediste que instalara GIMP para retocar fotos. En la charla más reciente solo me preguntaste por el tiempo del fin de semana, sin pedirme que pusiera nada en el ordenador."
    }
   ]
- ]
+ ],
+ "edited": "23 Dec 2026, chat-guards: the use_ calls of applications it never used were taken out of this run (they hop, which the chat now refuses)"
 }
