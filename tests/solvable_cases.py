@@ -38,6 +38,61 @@ def user(text):
     return {"role": "user", "content": text}
 
 
+def fixed_form(unseen):
+    """A solution written with the applications' own tools (notes_show), played under the "fixed" form (use_<app>
+    and app_call, docs/APPS-PLAN.md): as_offered turns the call into an app_call, and it is seen only when a use_
+    result listed that tool and those arguments (22 Dec 2026, docs/TRAINING-ROUND-FIXED.md)."""
+    fn = lambda name, props=(): {"type": "function", "function": {   # noqa: E731
+        "name": name, "parameters": {"type": "object", "properties": {p: {} for p in props}}}}
+    fixed_tools = [fn("osyr", ("command", "text")), fn("files_find", ("query",)), fn("use_notes"),
+                   fn("app_call", ("tool", "args"))]
+    named_tools = [fn("osyr", ("command", "text")), fn("files_find", ("query",)), fn("notes_show", ("note",))]
+    as_offered = scripted_model.as_offered
+    step = {"call": "notes_show", "args": {"note": "Shopping"}}
+    wrapped = {"call": "app_call", "args": {"tool": "notes_show", "args": {"note": "Shopping"}}}
+    check("fixed-call-becomes-app-call", as_offered(step, request(user("x"), tools=fixed_tools)) == wrapped)
+    check("named-call-stays", as_offered(step, request(user("x"), tools=named_tools)) == step)
+    check("app-call-unwrapped-under-named", as_offered(wrapped, request(user("x"), tools=named_tools)) == step)
+    check("app-call-stays-under-fixed", as_offered(wrapped, request(user("x"), tools=fixed_tools)) == wrapped)
+    check("own-tool-never-wrapped", as_offered({"call": "files_read", "args": {}}, request(user("x"), tools=fixed_tools))
+          == {"call": "files_read", "args": {}})
+    check("use-never-wrapped", as_offered({"call": "use_notes", "args": {}}, request(user("x"), tools=fixed_tools))
+          == {"call": "use_notes", "args": {}})
+    check("say-untouched", as_offered({"say": "Hi."}, request(user("x"), tools=fixed_tools)) == {"say": "Hi."})
+    check("from-result-kept", as_offered(dict(step, from_result={"id": "x"}), request(user("x"), tools=fixed_tools))
+          .get("from_result") == {"id": "x"})
+    listing = {"role": "tool", "content": json.dumps({"ok": True, "code": "OPEN", "data": {"tools": [
+        {"name": "notes_show", "description": "Show a note", "parameters": {"type": "object",
+                                                                           "properties": {"note": {}}}}]}})}
+    check("app-call-unlisted-is-unseen", any("listed in no result" in u for u in
+                                             unseen(wrapped, request(user("show it"), tools=fixed_tools))))
+    check("app-call-listed-is-seen", unseen(wrapped, request(user("show it"), listing, tools=fixed_tools)) == [])
+    bad_arg = {"call": "app_call", "args": {"tool": "notes_show", "args": {"title": "Shopping"}}}
+    got = unseen(bad_arg, request(user("show it"), listing, tools=fixed_tools))
+    check("app-call-argument-not-listed", len(got) == 1 and "'title'" in got[0], got)
+    hint = {"role": "tool", "content": json.dumps({"ok": True, "code": "NOT_FOUND", "tools": [
+        {"name": "notes_show", "parameters": {"properties": {"note": {}}}}], "data": {}})}
+    check("app-call-listed-by-a-hint", unseen(wrapped, request(user("show it"), hint, tools=fixed_tools)) == [])
+    # (the chat's own use_ call of an application the person named, written after their message, is not a step of
+    # the script: the solution's first step answers the first request the model really gets)
+    script = [[step, {"say": "Here it is."}]]
+    opened = [{"role": "system", "content": "x"}, user("show my notes"),
+              {"role": "assistant", "content": "", "tool_calls": [{"id": "open_notes", "type": "function",
+                                                                   "function": {"name": "use_notes", "arguments": "{}"}}]},
+              listing]
+    check("chat-written-open-not-counted", scripted_model.step_for(script, opened) == step)
+    opened += [{"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function",
+                                                                     "function": {"name": "app_call", "arguments": "{}"}}]},
+               {"role": "tool", "content": "{}"}]
+    check("model-call-counted", scripted_model.step_for(script, opened) == {"say": "Here it is."})
+    # (solvable --app-tools: the form replaces the default named, never follows it)
+    check("solvable-default-named", solvable.options([]).env == ["OSYR_APP_TOOLS=named"])
+    check("solvable-app-tools-fixed", solvable.options(["--app-tools", "fixed"]).env == ["OSYR_APP_TOOLS=fixed"])
+    check("solvable-env-form", solvable.options(["--env", "OSYR_APP_TOOLS=fixed"]).env == ["OSYR_APP_TOOLS=fixed"])
+    check("solvable-env-other", solvable.options(["--env", "OSYR_METHOD=person"]).env
+          == ["OSYR_APP_TOOLS=named", "OSYR_METHOD=person"])
+
+
 def main():
     unseen = scripted_model.unseen
     osyr = lambda cmd: {"call": "osyr", "args": {"command": cmd}}   # noqa: E731
@@ -487,6 +542,7 @@ def main():
         json.dump({"script": [[{"say": "x"}]], "idle_passes": "why"}, f)
     check("script-object", scripted_model.load_script(f.name) == [[{"say": "x"}]])
     os.unlink(f.name)
+    fixed_form(unseen)
     # solutions_from_runs.py --redo writes a solution from a run again and keeps what was added to it by hand; a
     # passing conversation that broke (the chat's notice that it could not go on) is never taken
     with tempfile.TemporaryDirectory() as d:
