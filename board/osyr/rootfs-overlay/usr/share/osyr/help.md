@@ -483,7 +483,7 @@ It counts only what this computer sent through the OSYR assistant: other uses of
 
 ## USB sticks and external disks
 
-They open by themselves when plugged in, in `/run/media/<you>/<name>`; `osyr disk list` shows them, and `osyr disk eject <name>` finishes writing so you can unplug. FAT, exFAT and NTFS (Windows) disks open for reading and writing. **A Windows disk that opens read-only:** if Windows did not shut down properly (fast startup, hibernation, or the disk was pulled out without ejecting) it marks the disk "in use" and OSYR will not write to it, to avoid damaging it: it opens it read-only, says so in the notice, and `osyr disk list` shows `read-only` with the reason. Start Windows, shut it down with Shift + Shut down (or turn off fast startup), and plug the disk in again. OSYR never forces a Windows disk open for writing. **A disk that does not open at all** (damaged, or a file system OSYR does not know) is no longer hidden: `osyr disk list` lists it with the reason. Encrypted disks (LUKS) are not opened yet.
+They open by themselves when plugged in, in `/run/media/<you>/<name>`; `osyr disk list` shows them, and `osyr disk eject <name>` finishes writing so you can unplug. FAT, exFAT and NTFS (Windows) disks open for reading and writing. **A Windows disk that opens read-only:** if Windows did not shut down properly (fast startup, hibernation, or the disk was pulled out without ejecting) it marks the disk "in use" and OSYR will not write to it, to avoid damaging it: it opens it read-only, says so in the notice, and `osyr disk list` shows `read-only` with the reason. Start Windows, shut it down with Shift + Shut down (or turn off fast startup), and plug the disk in again. OSYR never forces a Windows disk open for writing. **A disk that does not open at all** (damaged, or a file system the system names but cannot open) is no longer hidden: `osyr disk list` lists it as `not opened` with the reason. A partition in which no file system can be recognised at all (a blank or wiped disk, or a stray empty partition beside one that opened) is not listed. Encrypted disks (LUKS) are not opened yet, and are listed as `not opened`.
 <!-- search: usb disk external windows ntfs read-only readonly solo lectura disco externo no abre no se abre dirty fast startup inicio rápido hibernación exfat -->
 
 ## Backup: encrypted copies of your whole folder
@@ -836,9 +836,11 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   off), and only your yes turns it on; a no leaves it off and the assistant does not ask again in that conversation.
   Or, in a terminal (Super+Return), run `osyr browser engine firefox on`. Then the assistant can read and act on the
   pages of the other browser when its window is the one you looked at last, from its next action, and the password
-  vault's Super+P fills its sign-in pages (below): the vault fills the other browser only while this is on, and OSYR
-  reminds you of it once (a notice the first time the other browser opens while you have a vault, and `osyr passwords
-  status`). Only you can turn this on: the assistant cannot answer the
+  vault's Super+P fills its sign-in pages (below): the vault fills the other browser only while this is on. While it
+  is off, OSYR tells you once with a notice: the first time the other browser opens while you have a vault, or when
+  you make or import a vault with the other browser already there, whichever comes first; it does not come again
+  (if your disk is full or read-only it may come once more after you log in again). `osyr passwords status` says it
+  every time while it is off. Only you can turn this on: the assistant cannot answer the
   question, and no page or message can. `osyr browser engine` shows which browsers it may use and whether the other
   browser is installed and running; `osyr browser engine firefox off` turns it off again. With it on, the assistant
   reads, fills in and presses buttons there the way it does in the Falken browser
@@ -903,7 +905,11 @@ copying a password is something you do yourself, in a terminal:
   copy that `age -d` opens with your master password anywhere. Plain CSV is written only with `--plain`. It checks
   before asking any password that the file can be made (the folder exists, you may write in it, the disk is not
   read-only) and says so in one sentence if not (`CANNOT_WRITE`); it never leaves half a file, and never replaces
-  one that exists.
+  one that exists. The file is made readable only by you (0600), but on a USB stick or disk formatted FAT, exFAT or
+  NTFS that does not apply: those disks keep no owner per file, so whoever holds the stick can read it (prefer the
+  kdbx or age export there; a CSV in plain text on a stick is every password for anyone). If an export is cut off
+  (the computer switched off, the program killed), a hidden file `.<name>.<number>.<code>.tmp` with part of it may
+  stay in that folder: the next export to the same folder removes it.
 
 In a terminal, press Tab to complete `osyr` commands and their options (`osyr pass` and Tab gives `osyr passwords`).
 It completes only OSYR's own words and, where a command takes a file, file names: never your saved sites or any password.

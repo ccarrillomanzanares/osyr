@@ -650,6 +650,86 @@ def command_cases():
         check("an existing file is never overwritten", False)
     except FileExistsError:
         check("an existing file is never overwritten", open(dest, "rb").read() == b"data")
+    # review of 22 Dec 2026: a file system with no hard links (FAT, exFAT: os.link says EPERM)
+    real_link, real_unlink, real_rn = os.link, os.unlink, pcli.rename_noreplace
+    wd = os.path.join(TMP, "nolinks")
+    os.makedirs(wd, exist_ok=True)
+
+    def eperm(a, b, **kw):
+        raise OSError(_errno.EPERM, "Operation not permitted")
+
+    def no_rn(a, b):
+        raise OSError(_errno.EINVAL, "Invalid argument")
+    for how, rn in (("renameat2", None), ("an exclusive create", no_rn)):
+        if rn:
+            pcli.rename_noreplace = rn
+        os.link = eperm
+        try:
+            d1 = os.path.join(wd, f"new-{len(how)}.kdbx")
+            pcli.write_new_file(d1, b"fresh")
+            check(f"no hard links ({how}): written whole, 0600, no temporary left", open(d1, "rb").read() == b"fresh"
+                  and stat.S_IMODE(os.stat(d1).st_mode) == 0o600 and not [n for n in os.listdir(wd) if n.endswith(".tmp")],
+                  os.listdir(wd))
+            # the name appears between the check and the link: never overwritten
+            d2 = os.path.join(wd, f"race-{len(how)}.kdbx")
+
+            def eperm_after_other(a, b, **kw):
+                with open(d2, "wb") as fh:
+                    fh.write(b"someone else's")
+                raise OSError(_errno.EPERM, "Operation not permitted")
+            os.link = eperm_after_other
+            try:
+                pcli.write_new_file(d2, b"mine")
+                check(f"no hard links ({how}): a name that appeared meanwhile is kept", False)
+            except FileExistsError:
+                check(f"no hard links ({how}): a name that appeared meanwhile is kept",
+                      open(d2, "rb").read() == b"someone else's" and not [n for n in os.listdir(wd) if n.endswith(".tmp")],
+                      os.listdir(wd))
+        finally:
+            os.link, pcli.rename_noreplace = real_link, real_rn
+    # the temporary name cannot be removed after a good link: the export still succeeded
+    d3 = os.path.join(wd, "unlink-fails.kdbx")
+
+    def bad_unlink(p_, *a, **kw):
+        if str(p_).endswith(".tmp"):
+            raise OSError(_errno.EIO, "Input/output error")
+        return real_unlink(p_, *a, **kw)
+    os.unlink = bad_unlink
+    try:
+        pcli.write_new_file(d3, b"ok")
+        check("the temporary name not removable after a good link: not a failure", open(d3, "rb").read() == b"ok")
+    except OSError as e:
+        check("the temporary name not removable after a good link: not a failure", False, repr(e))
+    finally:
+        os.unlink = real_unlink
+    for n in os.listdir(wd):
+        if n.endswith(".tmp"):
+            os.unlink(os.path.join(wd, n))
+    # a failure whose temporary file could not be removed: CANNOT_WRITE says a hidden file may be left
+    r = pcli.cannot_write("/x/out.kdbx", "the disk is full", partial=True)
+    check("CANNOT_WRITE says a hidden partial file may be left", "hidden file named .out.kdbx" in (r.hint or "")
+          and "next export there removes it" in (r.hint or ""), r.hint)
+    check("CANNOT_WRITE before writing says nothing of a hidden file",
+          "hidden" not in (pcli.cannot_write("/x/o.kdbx", "r").hint or ""))
+    # what an export killed partway left: removed by the next export to that folder (its own pattern, regular files
+    # of this person's whose process is gone); a link, another name or a live process's file is left alone
+    dead = 999999999
+    while os.path.exists(f"/proc/{dead}"):
+        dead -= 1
+    stale = os.path.join(wd, f".old.kdbx.{dead}.0a1b2c3d.tmp")
+    live = os.path.join(wd, f".old.kdbx.{os.getppid()}.0a1b2c3d.tmp")
+    other = os.path.join(wd, ".old.kdbx.tmp")
+    target = os.path.join(wd, "keep-me.txt")
+    link = os.path.join(wd, f".lnk.kdbx.{dead}.deadbeef.tmp")
+    for f_ in (stale, live, other, target):
+        with open(f_, "wb") as fh:
+            fh.write(b"plain text passwords")
+    os.symlink(target, link)
+    pcli.write_new_file(os.path.join(wd, "next.kdbx"), b"n")
+    check("a stale temporary file of a killed export is removed by the next export there", not os.path.lexists(stale))
+    check("... a live process's, another name's, a link and its target are left alone",
+          os.path.exists(live) and os.path.exists(other) and os.path.islink(link) and os.path.exists(target),
+          os.listdir(wd))
     # an import never stops for one bad entry (invented data)
     try:
         from osyr.passwords import kdbx as kx_mod
@@ -953,6 +1033,38 @@ def link_cases():
         with open(os.path.join(b.dir, "link.pid"), "w") as fh:
             fh.write(str(sh.pid))
         check("another program (not Python) is refused", not b.link_ok(sh.pid))
+        # review of 22 Dec 2026: a link that is not ours is a security refusal with a code of its own, whatever is in
+        # front (never "the browser is not open", never turned into "press the key again")
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(os.path.join(b.dir, "control.sock"))
+        srv.listen(4)
+        saved_tree = daemon.sway_tree
+        try:
+            try:
+                b.request({"op": "pages", "tab": "t1"})
+                got = None
+            except daemon.Refused as e:
+                got = (e.code, e.hint, e.at)
+            check("a link that is not ours: LINK_NOT_OURS, at link_not_ours, nothing sent",
+                  got == ("LINK_NOT_OURS", daemon.LINK_NOT_OURS, "link_not_ours"), got)
+            for app in ("osyr-other-browser", "foot"):
+                daemon.sway_tree = lambda app=app: {"type": "root", "nodes": [
+                    {"type": "con", "focused": True, "app_id": app, "pid": os.getpid(), "nodes": []}]}
+                try:
+                    daemon.browser_in_front(b)
+                    got = None
+                except daemon.Refused as e:
+                    got = e.code
+                check(f"a link that is not ours, {app} in front: the refusal stays LINK_NOT_OURS", got == "LINK_NOT_OURS",
+                      got)
+        finally:
+            daemon.sway_tree = saved_tree
+            srv.close()
+            os.unlink(os.path.join(b.dir, "control.sock"))
+        text = pcli.FILL_NOTICES["LINK_NOT_OURS"]
+        check("the key's notice for a link that is not ours: nothing filled, nothing sent, not OSYR's, no 'press the "
+              "key again'", "Nothing was filled" in text and "no password was sent" in text and "not OSYR's own" in text
+              and "press the key again" not in text and "try again" not in text, text)
     finally:
         for p in procs:
             p.kill()

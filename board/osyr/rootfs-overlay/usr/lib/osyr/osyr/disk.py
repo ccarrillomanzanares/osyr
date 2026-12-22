@@ -8,6 +8,7 @@ under the caller's own folder).
 import json
 import os
 import pwd
+import re
 import shutil
 import subprocess
 
@@ -68,10 +69,24 @@ def notes():
                 note = json.load(f)
         except (OSError, ValueError):
             continue
-        mine = note.get("uid") == os.getuid() or (FAKE_MOUNTS and isinstance(note, dict) and "uid" not in note)
-        if isinstance(note, dict) and mine and note.get("device"):
+        if not isinstance(note, dict) or not isinstance(note.get("device"), str) or not note["device"]:
+            continue
+        if note.get("uid") == os.getuid() or (FAKE_MOUNTS and "uid" not in note):
             out[note["device"]] = note
     return out
+
+
+def disk_of(dev):
+    """The whole disk a device belongs to ("sdb" for /dev/sdb1 and /dev/sdb, "nvme0n1" for /dev/nvme0n1p2): read from
+    /sys when it knows the device, else from the name."""
+    name = os.path.basename(str(dev or ""))
+    try:
+        if os.path.exists(f"/sys/class/block/{name}/partition"):
+            return os.path.basename(os.path.dirname(os.path.realpath(f"/sys/class/block/{name}")))
+    except OSError:
+        pass
+    m = re.fullmatch(r"((?:nvme\d+n\d+)|(?:mmcblk\d+)|(?:loop\d+))p\d+|([a-z]+)\d+", name)
+    return (m.group(1) or m.group(2)) if m else name
 
 
 def mounted():
@@ -92,9 +107,13 @@ def mounted():
 
 
 def unopened(open_devices):
-    """Disks the person has plugged in that could not be opened, with the reason: [{name, device, fs, reason}]."""
+    """Disks the person has plugged in that could not be opened, with the reason: [{name, device, fs, reason}]. A
+    partition that failed beside one of the same disk that opened is left out: a USB stick without a partition table
+    sometimes shows a bogus partition that cannot be mounted, and the stick itself is open."""
+    open_disks = {disk_of(d) for d in open_devices}
     return [{"name": n.get("name", ""), "device": dev, "fs": n.get("fs", ""), "reason": n.get("reason", "")}
-            for dev, n in sorted(notes().items()) if n.get("state") == "failed" and dev not in open_devices]
+            for dev, n in sorted(notes().items()) if n.get("state") == "failed" and dev not in open_devices
+            and (n.get("disk") if isinstance(n.get("disk"), str) and n.get("disk") else disk_of(dev)) not in open_disks]
 
 
 def line(d):
