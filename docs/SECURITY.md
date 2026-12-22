@@ -500,6 +500,137 @@ From v0.37.0:
 
 The box keeps the system clean. It was not built to distrust the programs in it: see "Limits by design".
 
+#### The box's view of the session (layout 4, 22 Dec 2026)
+
+Up to layout 3 the box was given the person's whole session folder (`$XDG_RUNTIME_DIR`, `-v $run:$run`) with five
+folders covered (`osyr`, `falken`, and the engine's `containers`, `libpod`, `crun`). Read from the tree, a program of
+the box could reach, as the person, in that folder:
+
+| What (where it comes from) | What a program of the box could do with it | Seen |
+|---|---|---|
+| `bus` (dbus.socket, enabled in `sockets.target.wants`) | talk to every program on the session bus; ask the user manager (`org.freedesktop.systemd1`) to start any program **outside** the box (`systemd-run --user`); send desktop notices | fact (unit files in the image) |
+| `systemd/private` (the user manager) | the same without the bus: `systemctl --user`, start units, change the environment of every unit started later | fact (systemd) |
+| `sway-ipc.<uid>.<pid>.sock` (sway; `osyr-hwtest` looks it up there) | `swaymsg exec` runs any command outside the box; read every window's title and app id; move, close or focus any window; change keyboard bindings and outputs | fact |
+| `osyr-chat.inbox` (`osyr/voice.py`) | write words that the chat takes as the person's own spoken request | fact |
+| `osyr-voice-<pid>.wav`, `osyr-voice.press/.released` (`osyr/ptt.py`) | read the person's voice while it is recorded; fake a push-to-talk press | fact |
+| `osyr-pair-*` (`osyr/pair.py`) | read a pairing key while it is made | fact (short-lived) |
+| `osyr-say.*` (`osyr-say-piper`) | read what the assistant is about to say | fact (short-lived) |
+| `pipewire-0` and `pipewire-0-manager` (pipewire.socket) | full access to the sound graph: record any source, change routing, defaults and volumes; the manager socket is unrestricted | fact |
+| `pulse/native` (pipewire-pulse.socket) | play and record (the microphone, unseen: the bar's `● REC` is OSYR's own); **load modules into the session's sound server** (a loopback, a null sink) | fact; module loading checked against pipewire-pulse 1.6.6 |
+| `foot.sock` (foot-server.socket) | open a terminal outside the box if the server runs (not enabled in OSYR) | fact for the unit, guess for its use |
+| `systemd/io.systemd.AskPassword` (systemd-ask-password.socket) | answer a password prompt of the user manager | fact for the socket, no use in OSYR found |
+| `wayland-1` (sway) | every privileged Wayland protocol sway offers (see below): type into any window, including the chat, with virtual-keyboard; read the screen with screencopy; read and set the clipboard at any time with data-control; list and act on every window; draw above everything with layer-shell, even a fake lock screen | fact (sway 1.12 `sway/server.c`) |
+| `gnupg/S.gpg-agent*`, an `ssh-agent` socket | sign or decrypt with the person's keys when an agent runs (gpg-agent and ssh-agent are in the image; OSYR starts neither) | guess (nothing in OSYR starts them) |
+| anything any program puts there later | whatever it serves | the reason for an allow-list |
+
+The folders that were covered stayed covered: `osyr` (the vault's socket, the call ring, context files, meeting state),
+`falken` (the browser's control and engine sockets, tabs). The X11 folder is mounted on its own (`/tmp/.X11-unix`).
+
+**Now (layout 4): an allow-list.** The box gets a folder of its own, `$XDG_RUNTIME_DIR/osyr-box`, mounted where the
+session's folder is (`-v $run/osyr-box:$run`; `box.py` `VIEW`, `view()`). `XDG_RUNTIME_DIR` inside is unchanged.
+OSYR puts in it, when the box starts (the folder is emptied first, the box being stopped):
+
+- `pulse/native`: a **hard link** to a PulseAudio socket (below), not a mount, so a pipewire-pulse started again later
+  is followed at the next command (the link is checked by inode at every command);
+- `wayland-0`: a Wayland socket that sway treats as **sandboxed** (below), made once per box start; it lasts as long
+  as sway.
+
+Nothing else: not the bus, the user manager, sway's socket, the inbox, the voice files, PipeWire's own sockets, the
+terminal server, any agent, OSYR's or Falken's folders; and nothing that appears in the session's folder later.
+The box's programs may write in their folder (a program that needs a runtime file of its own still works); OSYR
+touches it only through descriptors of folders opened without following links (a link put where `pulse` goes is
+removed, never followed; a socket is made by `bind`, which fails on a name the box put there instead of following
+it), and the folder itself is the box's mount point, which cannot be renamed from inside.
+Abstract unix sockets (Xwayland also listens on `@/tmp/.X11-unix/X0`) are per network namespace, and the box has its
+own (podman's default for a rootless container; `make_container` asks for no other), so they are not shared either.
+
+The variables (`env_args`, used by `box run`, `osyr app`, `box shell`/`term` and the camera's container) are built
+from nothing, as before (podman exec passes none of the caller's): no `SWAYSOCK`, `I3SOCK`, `SSH_AUTH_SOCK`,
+`GPG_AGENT_INFO`. Changed: `DBUS_SESSION_BUS_ADDRESS=disabled:` (not unset: unset, libdbus and GDBus would look
+for `$XDG_RUNTIME_DIR/bus` or autolaunch one); `WAYLAND_DISPLAY=wayland-0`, only when the sandboxed socket was made
+(without it a program falls back to X11 through Xwayland). `DISPLAY`, `PULSE_SERVER`, the language and toolkit
+variables stay.
+
+**D-Bus: no session bus for the box.** Chosen over a filtering proxy (`xdg-dbus-proxy` 0.1.8 is in the image) and a
+private bus. A proxy would be one more long-running process per session for a small gain; a private bus a program
+can still start for itself inside the box (`dbus-launch`), which reaches nothing outside. What breaks: desktop
+notices from box programs (they are not shown; the programs go on: checked with PipeWire 1.6.6 started with
+`disabled:`, which logs the error and runs), "open a link in the running browser" through the bus and single-instance
+over the bus (a second start of the same box program opens a second window or says it already runs), the
+accessibility bus (already off, `NO_AT_BRIDGE=1`). Links and "open with": OSYR has no portal and no channel of its
+own for the box today; Debian's `xdg-open` inside the box opens a program of the box, as before. File choosers are
+the programs' own (GTK/Qt), as before.
+
+**Wayland: a sandboxed socket.** sway 1.12 (wlroots 0.20) implements `wp_security_context_manager_v1` and hides its
+privileged globals from every client that came through a security context's listener (`sway/server.c`,
+`is_privileged`, `filter_global`). OSYR makes such a listener with a few lines of Python on the bare wire protocol
+(`osyr/wlsec.py`; no new package): it binds the manager, hands sway a listening socket in the box's folder and an
+eventfd as the "close" descriptor (it never hangs up, so the listener lives until sway ends), sets the sandbox engine
+`org.osyr.box` and the app id `osyr-box`, and commits. Checked on 22 Dec 2026 against the image's own sway 1.12
+started headless: of 55 globals the session's socket offers, the box's offers 35. Hidden from the box:
+`zwp_virtual_keyboard_manager_v1`, `zwlr_virtual_pointer_manager_v1` (typing and pointing for the person),
+`zwlr_screencopy_manager_v1`, `ext_image_copy_capture_manager_v1`, `zwlr_export_dmabuf_manager_v1` (the screen),
+`zwlr_data_control_manager_v1`, `ext_data_control_manager_v1` (the clipboard without focus),
+`zwlr_foreign_toplevel_manager_v1`, `ext_foreign_toplevel_list_v1` (every window), `zwlr_layer_shell_v1` (panels and
+overlays), `ext_session_lock_manager_v1` (a lock screen), `zwp_input_method_manager_v2`,
+`zwp_keyboard_shortcuts_inhibit_manager_v1`, `ext_transient_seat_manager_v1`, `zwlr_gamma_control_manager_v1`,
+`zwlr_output_manager_v1`, `zwlr_output_power_manager_v1`, `zxdg_output_manager_v1`, `ext_workspace_manager_v1`, and
+the security-context manager itself (no nested context). When sway refuses (or is not there), the box gets no Wayland
+socket at all, never the session's.
+
+What a Wayland program of the box can still do: open its own windows (also full-screen, and a window can look like
+the chat or the lock screen: sway draws no mark on it); read the keys typed into its own window and the clipboard and
+the primary selection only while it has the focus (`wl_data_device_manager`, `zwp_primary_selection_device_manager_v1`);
+know when the person is idle (`ext_idle_notifier_v1`); ask for attention with `xdg_activation_v1` (sway marks the
+window urgent; it does not take the focus); lock or confine the pointer in its own window. The two image-capture
+*source* managers (`ext_output_image_capture_source_manager_v1`, `ext_foreign_toplevel_image_capture_source_manager_v1`)
+are still offered, but without the copy-capture manager they give nothing.
+
+**X11 is not restricted.** The X11 folder (`/tmp/.X11-unix`) is mounted as before, and Xwayland itself is a privileged
+client of sway. What an X11 program of the box can do there is limited to Xwayland: the other X11 windows (programs of
+the box: OSYR's own speak Wayland) can be read and given keys (XTEST); the Wayland clipboard reaches X11 programs
+through Xwayland's selection bridge (guess, not checked: in wlroots the bridge follows the seat's selection, so an X11
+client may read the clipboard without having the focus). No X11 program can reach Wayland-only windows' contents or
+keys.
+
+**The microphone: a switch, not decided.** `box.py` `MICROPHONE` (one constant) decides which PulseAudio socket the
+box gets as `pulse/native`:
+
+- `True` (the default today, as before layout 4): the session's own pipewire-pulse socket: sound out and in, and
+  module loading into the session's sound server;
+- `False`: the socket of a PulseAudio server of its own, `osyr-box-pulse.service` (a user unit started by `box.py`
+  when needed, never enabled; `/usr/share/pipewire/osyr-box-pulse.conf`): its clients come with access `osyr-box`,
+  which PipeWire's `module-access` leaves without any permission until the session manager gives some; a WirePlumber
+  script (`/usr/share/wireplumber/scripts/client/osyr-box-access.lua`, wanted by a virtual component of the `main`
+  profile in `wireplumber.conf.d/50-osyr-box.conf`) gives them `rx` on everything and none on any capture node
+  (`Audio/Source*`, `Audio/Duplex`, `Video/Source*`), also one that appears later; and that server loads no module a
+  client asks for (`pulse.allow-module-loading = false`: a module runs as the server itself, unrestricted, so a
+  loopback from the microphone into a sink the client can record would undo the rule). A separate server and not a
+  second address of the session's, so that the session's server, which OSYR's recordings load modules into, is not
+  touched. When that server cannot be started the box gets no sound, never the ordinary socket.
+  Checked on 22 Dec 2026 with the image's own PipeWire 1.6.6 and WirePlumber 0.5.14 started on this server (a null
+  sink and a null source): through the box's server the source is not listed, recording from it or from the default
+  never gets data, a source added later is not listed, `pactl load-module` answers "Access denied"; through the
+  ordinary socket all of them work. Not checked there: that playback through the box's server reaches the speakers
+  (WirePlumber linked no stream at all on that server, ordinary ones neither): a VM check.
+  What it does not stop: recording what the speakers play (the `.monitor` of an output: the output itself must stay
+  visible to play to it), and the names of the other programs' streams.
+
+The choice is the owner's: recommended `False` (a program of the box has no reason to record without a word; one
+that should, as a call program, would then need the switch or a grant like the camera's, not built). A change takes
+effect at the box's next start.
+
+**Existing boxes.** Mounts are fixed when a container is made, so `LAYOUT` is 4: the first ordinary command after the
+update makes the box again from its own saved image (`remake`: commit, create, start under a new name, renames;
+interruptible at any point), keeping every installed program; it takes the minutes of saving the box's files once.
+It is refused, with nothing stopped or saved, while a program of the box runs (`BOX_PROGRAMS_OPEN`, naming them;
+remaking stops the box) or while a program has the camera (`BOX_CAMERA_IN_USE`); `osyr box upgrade` does the same by
+hand. After an update the computer has restarted, so the box is normally stopped and the remake simply happens.
+
+What must still be checked on a laptop (tests/vm-checks.sh, box section): from inside the box the bus, the user
+manager, sway's socket and the inbox are not there and `busctl --user` and `systemd-run --user` fail; a window shows;
+sound plays.
+
 ### 5. The first start and the passwords
 
 The image ships with a known password. From v0.37.0 the first start does not finish without a password of the
@@ -994,7 +1125,7 @@ account. What protects what:
   checks the card, the time and its own seen-set of rooms again itself. Programs of the same user that reach that
   socket are trusted as the person (they could read the person's call card anyway); the assistant reaches it only
   through `osyr call` commands, none of which sends `ring_mail`, because `$XDG_RUNTIME_DIR/osyr` is a hidden zone
-  (`zones.HIDDEN_RUNTIME`, covered with a folder of its own in the box). When the watcher's state file cannot be
+  (`zones.BOX_RUNTIME`; from layout 4 the box sees none of the session's folder but its own, section 4). When the watcher's state file cannot be
   read or written, it fails closed (older tags count as seen) and `status` says so. The mail password is read from Mail's file for each login only and dropped; the process is not
   dumpable (no core file, no ptrace or `/proc/PID/mem` by the person's other programs, as the vault). Its files (0600):
   settings in `~/.config/osyr/call/mailring.json`, state in `~/.local/state/osyr/mailring.json` (no address, name, link
@@ -1504,12 +1635,13 @@ node), and `camera.log` (0600) gets a line at the start and at the end: program,
 What holds: the box's other programs have no camera node and do not see the camera container's processes (its own
 PID namespace), so they cannot read its open files. What does not: (1) they share the files: a program of the box
 can change the allowed script, or a library it loads, before the person starts it, and the permission follows the
-path, not the contents; (2) the box sees the session's folder whole except OSYR's own (`zones.BOX_RUNTIME`): the
-session bus and the user manager's socket are there, so a program of the box that sets out to can have the user
-manager start a program outside the box, as the person, which opens the camera like any program of theirs (the
-bar shows it); (3) the allowed program and what it starts may pass the pictures on. The microphone is not part of
-this and is as before: the box has the session's PipeWire and PulseAudio sockets, so its programs can record, and
-the bar's `● TALK`/`● REC` are OSYR's own recordings only.
+path, not the contents; (2) up to layout 3 the box saw the session's folder whole except OSYR's own, with the
+session bus and the user manager's socket, so a program of the box could have the user manager start a program
+outside the box, as the person, which opens the camera like any program of theirs; from layout 4 the box (and the
+camera's container) sees only a folder of its own (section 4, "The box's view of the session"); (3) the allowed
+program and what it starts may pass the pictures on. The microphone is not part of this: the box's sound socket is
+the session's own or, with `box.py` `MICROPHONE = False`, one without capture (section 4); the bar's `● TALK`/`● REC`
+are OSYR's own recordings only.
 - **Not the browser's pages**: WPE WebKit is built without MediaStream and WebRTC, and cog refuses every
   permission request, so no page can ask for the camera or the microphone (CAMERA-PLAN 1: not now, and why).
 - **Not the local model** (`osyr-llama.service`: a dynamic account with `render` only).
@@ -2681,6 +2813,9 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 - Text that comes from outside is not yet treated differently from what the person typed, except the answers of the
   Falken applications (layer 1).
 - A program in the box can read and change the person's documents. The box shares the system's kernel.
+- A program in the box can open a window that looks like OSYR's own (the chat, the lock screen): sway draws no mark
+  on the box's windows. It cannot type into other windows, read the screen or read the clipboard without the focus
+  (section 4, "The box's view of the session"); X11 programs of the box are not held to that among themselves.
 - A program of the person's running outside any box can do what the person can, except become administrator.
   This will stay so; the answer is that nothing foreign runs outside a box.
 - The system's shared state (wifi and Bluetooth keys, journal, crontabs, the model's cache) is encrypted with one
