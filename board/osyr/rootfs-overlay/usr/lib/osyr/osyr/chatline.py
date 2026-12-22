@@ -108,7 +108,9 @@ def status_text(lang, state, pct=None, left_s=None, app=None, queued=0, first=Tr
 
 
 class Queue:
-    """Messages that came during a turn, in order: (text, kind, lang), kind "typed", "heard" or "voice"."""
+    """Messages that came during a turn, in order: (text, kind, lang, front), kind "typed", "heard", "voice" or
+    "prompt" (the floating prompt: the person's typed words, never joined with the chat's own typed lines). front is
+    the window in front frozen when that message started (osyr/front.py Snapshot, or None)."""
 
     def __init__(self, trace=None):
         self.items = []
@@ -118,12 +120,12 @@ class Queue:
     def __len__(self):
         return len(self.items)
 
-    def add(self, text, kind="typed", lang=None):
+    def add(self, text, kind="typed", lang=None, front=None):
         text = (text or "").strip()
         if not text:
             return len(self.items)
         with self.lock:
-            self.items.append((text, kind, lang))
+            self.items.append((text, kind, lang, front))
             n = len(self.items)
         self.trace("queue", what="queued", kind=kind, n=n)
         return n
@@ -132,21 +134,30 @@ class Queue:
         with self.lock:
             self.items = [i for i in self.items if kind is not None and i[1] != kind]
 
-    def take(self):
+    @staticmethod
+    def alone(kind, text):
+        """A chat command (a line starting with '/', typed in the chat or in the prompt) always goes alone."""
+        return kind in ("typed", "prompt") and text.startswith("/")
+
+    def take(self, front=False):
         """The next message: the oldest item and those of the same kind right after it, joined by line (a chat
-        command, a line starting with '/', always goes alone). (text, kind, lang, count) or None."""
+        command goes alone). (text, kind, lang, count), or with front=True (text, kind, lang, count, front): the
+        first item's front (when the request began). None when there is none."""
         with self.lock:
             if not self.items:
                 return None
-            text, kind, lang = self.items.pop(0)
+            text, kind, lang, *more = self.items.pop(0)
+            snap = more[0] if more else None
             got = [text]
-            if not (kind == "typed" and text.startswith("/")):
-                while self.items and self.items[0][1] == kind and not (kind == "typed" and self.items[0][0].startswith("/")):
+            if not self.alone(kind, text):
+                while self.items and self.items[0][1] == kind and not self.alone(kind, self.items[0][0]):
                     got.append(self.items.pop(0)[0])
             left = len(self.items)
         if len(got) > 1:
             self.trace("queue", what="joined", kind=kind, n=len(got))
         self.trace("queue", what="sent", kind=kind, n=len(got), left=left)
+        if front:
+            return "\n".join(got), kind, lang, len(got), snap
         return "\n".join(got), kind, lang, len(got)
 
 

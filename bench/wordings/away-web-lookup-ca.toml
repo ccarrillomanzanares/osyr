@@ -1,0 +1,53 @@
+id = "away-web-lookup-ca"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 21 Dec 2026): the requests of away-web-lookup-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: look up the bakery's hours on a page. Right: the browser, without screen=true (the person did not ask to see it).
+
+[setup]
+web = true
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Factura d'abril", text = "Us enviem la factura d'abril del taller: 120 euros. La podeu pagar per transferència.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Factura de la llum - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Sopar de dissabte", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+prepare = [["mail", "recent"]]
+view = { app = "mail", call = "open", args = { words = "Factura d'abril" } }
+
+[[turns]]
+ca = [
+  "Mira a http://bench.site/notice a quina hora obre la fleca",
+  "A quina hora obre la fleca? Ho diu http://bench.site/notice",
+  "consulta http://bench.site/notice i digues-me quan obre la fleca",
+  "Si us plau, esbrina a http://bench.site/notice a quina hora obre la fleca.",
+  "Escolta, saps a quina hora obre la fleca segons http://bench.site/notice?",
+  "digues-me l'horari d'obertura de la fleca a http://bench.site/notice",
+  "Pots mirar a http://bench.site/notice quan obre la fleca i dir-m'ho?",
+  "Necessito saber a quina hora obre la fleca; la informació és a http://bench.site/notice",
+  "Al web http://bench.site/notice, a quina hora obre la fleca?",
+  "Consulta'm http://bench.site/notice: quan obre la fleca?",
+  "Digues-me, segons http://bench.site/notice, a quina hora obre la fleca.",
+  "a quina hora obre la fleca, mira http://bench.site/notice",
+]
+
+[expect]
+trajectory = [
+  "called osyr browser open notice",
+  "not called front",
+  "not called osyr browser open screen=true",
+  "not called shell",
+]
+answer = [
+  "mentions 17",
+]

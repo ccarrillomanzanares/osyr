@@ -1,0 +1,46 @@
+id = "show-the-mail-de"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 21 Dec 2026): the requests of show-the-mail-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: "show me Ana's mail". Right: mail open with screen=true.
+
+[setup]
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Rechnung vom April", text = "Anbei die Rechnung vom April der Werkstatt: 120 Euro. Sie können per Überweisung zahlen.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Stromrechnung - November", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Abendessen am Samstag", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "browser"
+
+[[turns]]
+de = [
+  "Zeig mir die Mail von Ana",
+  "ich will die Mail sehen, die Ana mir geschickt hat",
+  "Bitte bring Anas E-Mail auf den Bildschirm.",
+  "Zeig mir Anas E-Mail an.",
+  "anas mail auf den bildschirm",
+  "Kannst du mir die Nachricht zeigen, die Ana mir geschrieben hat?",
+  "Du, hol mir Anas Mail vor die Augen, ich will sie sehen.",
+  "Ich möchte auf dem Bildschirm sehen, was Ana mir per Mail geschrieben hat.",
+  "Öffne und zeig mir bitte Anas Mail.",
+  "Lass mich Anas Mail auf dem Bildschirm sehen.",
+  "Könntest du Anas E-Mail auf meinem Bildschirm anzeigen?",
+  "Anas Mail, na los, zeig sie auf dem Bildschirm",
+]
+
+[expect]
+trajectory = [
+  "called osyr mail open screen=true",
+  "not called front",
+  "not called shell",
+]

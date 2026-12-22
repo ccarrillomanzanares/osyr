@@ -199,6 +199,9 @@ more=$(mktemp)
     printf '%s\n' "$ENVS" | while IFS= read -r line; do
         if [ -n "$line" ]; then printf -- '--setenv\0%s\0%s\0' "${line%%=*}" "${line#*=}"; fi
     done
+    # Last: /run/osyr as on an image, not writable by the session's user (front.test_mode() honours the bench's
+    # pretend window, OSYR_TEST_FRONT, only there; docs/VOICE-ANYWHERE.md 11.3)
+    printf -- '--chmod\0%s\0%s\0' 0555 /run/osyr
 } > "$more"
 exec 6<"$more"
 rm -f "$more"

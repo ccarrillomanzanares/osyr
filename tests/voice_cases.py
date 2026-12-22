@@ -978,7 +978,7 @@ def mode_cases():
         chat.talk_heard("hola", "es")
         time.sleep(0.1)
         sig.signal(sig.SIGUSR1, old)
-        check("talk-heard-queued-and-wakes", chat.QUEUE.items == [("hola", "heard", "es")] and got, (chat.QUEUE.items, got))
+        check("talk-heard-queued-and-wakes", [i[:3] for i in chat.QUEUE.items] == [("hola", "heard", "es")] and got, (chat.QUEUE.items, got))
         chat.QUEUE.clear()
     finally:
         talk.Talk = real

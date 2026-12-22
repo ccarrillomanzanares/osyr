@@ -234,20 +234,28 @@ def stop_keepers():
 def reset(**env):
     """A clean runtime folder and logs; env: the doubles' settings for this case."""
     stop_keepers()
-    for name in ("osyr-voice.pid", "osyr-voice.press", "osyr-voice.wav", "osyr-chat.inbox", "notified"):
+    for name in ("osyr/voice.pid", "osyr/voice.press", "osyr/voice.wav", "notified"):
         for base in (RUN, TMP):
             try:
                 os.unlink(os.path.join(base, name))
             except OSError:
                 pass
+    try:   # (the chat's pidfile is in the hidden runtime folder now: a fake chat started before the reset keeps it)
+        pinned = open(voice.paths()["chat"]).read()
+    except OSError:
+        pinned = None
     shutil.rmtree(os.path.join(RUN, "osyr"), ignore_errors=True)
+    if pinned is not None:
+        voice.private_dir()
+        with open(voice.paths()["chat"], "w") as f:
+            f.write(pinned)
     shutil.rmtree(STATE, ignore_errors=True)
-    for f in glob.glob(os.path.join(RUN, "osyr-voice-*.wav")) + [FAKE_LOG]:
+    for f in glob.glob(os.path.join(RUN, "osyr", "voice-*.wav")) + [FAKE_LOG]:
         try:
             os.unlink(f)
         except OSError:
             pass
-    for name in ("osyr-voice.released",):
+    for name in ("osyr/voice.released",):
         try:
             os.unlink(os.path.join(RUN, name))
         except OSError:
@@ -317,8 +325,8 @@ def file_cases():
     check("file-two-runs", len(runs) == 2, runs)
     # (each press its own WAV, read whole: about a second of audio each, none cut by the next press)
     check("file-not-overwritten", all(e["bytes"] > 16000 * 2 * 0.6 for e in runs), runs)
-    check("file-removed", not glob.glob(os.path.join(RUN, "osyr-voice-*.wav")),
-          glob.glob(os.path.join(RUN, "osyr-voice-*.wav")))
+    check("file-removed", not glob.glob(os.path.join(RUN, "osyr", "voice-*.wav")),
+          glob.glob(os.path.join(RUN, "osyr", "voice-*.wav")))
     # one at a time: the second reading started after the first ended, and the person was told
     if len(runs) == 2:
         a, b = sorted(runs, key=lambda e: e["t0"])
@@ -580,7 +588,7 @@ def server_cases():
 
     # Conversation mode's server, when it runs, is used (no second model in memory)
     reset(FAKE_LOAD_S=0)
-    os.makedirs(os.path.join(RUN, "osyr"), exist_ok=True)
+    os.makedirs(os.path.join(RUN, "osyr"), mode=0o700, exist_ok=True)
     talk_sock = os.path.join(RUN, "osyr", "asr-4242-1.sock")
     srv = subprocess.Popen([os.path.join(BIN, "asr-server"), "-m", "x", "--host", talk_sock])
     try:
@@ -624,8 +632,8 @@ def speak_cases():
     reset()
     sleeper = subprocess.Popen(["sleep", "30"])
     try:
-        with open(voice.paths()["pid"], "w") as f:
-            f.write(str(sleeper.pid))
+        voice.private_dir()
+        voice.write_private(voice.paths()["pid"], str(sleeper.pid))
         spawned = []
         saved = voice.subprocess.Popen
         voice.subprocess.Popen = lambda *a, **k: spawned.append(a) or saved(["true"])
@@ -653,6 +661,7 @@ def inbox_cases():
         chat = subprocess.Popen([exe, "-c", "import signal, time; signal.signal(signal.SIGUSR1, lambda *a: None); "
                                  "time.sleep(30)"])
         time.sleep(0.3)
+        voice.private_dir()
         with open(voice.paths()["chat"], "w") as f:
             f.write(str(chat.pid))
         ok1 = voice.deliver("pon el volumen al cincuenta", "es")
@@ -684,7 +693,7 @@ def chat_cases():
         check("chat-voice-text", text == "hola" and lang == "es", (text, lang))
         check("chat-voice-timing", ev and ev[-1].get("code") == "OK" and ev[-1].get("held_s")
               and ev[-1].get("first_s") and ev[-1].get("stt") == "own" and "audio_s" in ev[-1], ev)
-        check("chat-voice-file-removed", not glob.glob(os.path.join(RUN, "osyr-voice-*.wav")))
+        check("chat-voice-file-removed", not glob.glob(os.path.join(RUN, "osyr", "voice-*.wav")))
         # Super+Space held while /voice is asked: one recording at a time
         osyr_voice("start")
         with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -758,7 +767,7 @@ def review_cases():
     reset()
     saved = ptt.SERVER, ptt.keeper_running
     try:
-        os.makedirs(os.path.join(RUN, "osyr"), exist_ok=True)
+        os.makedirs(os.path.join(RUN, "osyr"), mode=0o700, exist_ok=True)
         with open(os.path.join(RUN, "osyr", "ptt-asr.starting"), "w"):
             pass
         ptt.keeper_running = lambda: False
@@ -780,7 +789,7 @@ def review_cases():
                     pass
     # ...and the keeper takes its lock although a probe holds it for a moment
     reset(FAKE_LOAD_S=0.1)
-    os.makedirs(os.path.join(RUN, "osyr"), exist_ok=True)
+    os.makedirs(os.path.join(RUN, "osyr"), mode=0o700, exist_ok=True)
     probe = open(os.path.join(RUN, "osyr", "ptt-asr.lock"), "a")
     fcntl.flock(probe, fcntl.LOCK_SH)
     keeper = osyr_voice("serve", wait=False)
@@ -818,7 +827,7 @@ def review_cases():
     check("review-queue-in-order", got == ["0", "1", "2", "3", "4"], got)
     check("review-queue-tickets-gone", not glob.glob(os.path.join(RUN, "osyr", "ptt-queue-*")))
 
-    # 6. A short press leaves no osyr-voice.wav; nor a WAV that could not be moved
+    # 6. A short press leaves no voice.wav; nor a WAV that could not be moved
     reset(FAKE_KEEPER=0)
     osyr_voice("start")
     osyr_voice("stop")
@@ -829,7 +838,7 @@ def review_cases():
     real = os.replace
 
     def refuse(a, b, *k, **kw):
-        if os.path.basename(str(b)).startswith("osyr-voice-"):
+        if os.path.basename(str(b)).startswith("voice-"):
             raise OSError(18, "cross-device")
         return real(a, b, *k, **kw)
     ptt.os.replace = refuse
@@ -847,6 +856,7 @@ def review_cases():
     holder = subprocess.Popen([exe, "-c", "import signal, time; signal.signal(signal.SIGUSR1, lambda *a: None); "
                                "time.sleep(60)"])
     time.sleep(0.3)
+    voice.private_dir()
     with open(voice.paths()["chat"], "w") as f:
         f.write(str(holder.pid))
     chat = chat_module()
@@ -911,6 +921,7 @@ def anywhere_cases():
             body += (f"signal.signal({n}, lambda s, f: open({got!r}, 'a').write(str(s) + chr(10)))\n")
         body += "time.sleep(60)\n"
         p = subprocess.Popen([exe, "-c", body])
+        voice.private_dir()
         with open(voice.paths()["chat"], "w") as f:
             f.write(str(p.pid))
         wait_for(lambda: all(ask.handles(p.pid, n) for n in handled), 5)
@@ -979,7 +990,7 @@ def main():
             fn()
     finally:
         stop_keepers()
-        for f in glob.glob(os.path.join(RUN, "osyr-voice.pid")):
+        for f in glob.glob(os.path.join(RUN, "osyr", "voice.pid")):
             try:
                 os.kill(int(open(f).read()), 9)
             except (OSError, ValueError):

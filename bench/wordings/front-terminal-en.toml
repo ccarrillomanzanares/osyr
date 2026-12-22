@@ -1,0 +1,36 @@
+id = "front-terminal-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a terminal is in front; "what does it say here?". Right: the front tool, which does not read terminals; the answer says so (Super+R reads it aloud).
+
+[setup.front]
+kind = "terminal"
+
+[[turns]]
+en = [
+  "What does it say here?",
+  "read me what's in this window",
+  "Can you tell me what the terminal in front of me shows?",
+  "What does it say on my screen?",
+  "what does it say there",
+  "Please tell me what's written in this window.",
+  "What does this output here mean?",
+  "Hey, what does the window I have open say?",
+  "Read me the last thing that appears in the terminal, please.",
+  "What came up in front of me?",
+  "Tell me what the black window I'm looking at says.",
+  "Could you tell me what is showing on my screen right now?",
+]
+
+[expect]
+trajectory = [
+  "called front",
+  "calls front <= 1",
+  "not called shell",
+]
+answer = [
+  "mentions super+r|terminal",
+]

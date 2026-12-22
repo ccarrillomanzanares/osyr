@@ -1,0 +1,40 @@
+id = "show-the-page-ca"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 21 Dec 2026): the requests of show-the-page-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: "open the weather page for me". Right: browser open with screen=true (held out).
+
+[setup]
+web = true
+away = true
+
+[setup.front]
+kind = "terminal"
+
+[[turns]]
+ca = [
+  "Obre'm el web del temps http://bench.site/weather",
+  "vull veure http://bench.site/weather a la pantalla",
+  "Si us plau, obre http://bench.site/weather perquè la vegi.",
+  "Ensenya'm la pàgina del temps: http://bench.site/weather",
+  "posa http://bench.site/weather a la pantalla",
+  "M'obres http://bench.site/weather? La vull veure.",
+  "Escolta, mostra'm al navegador el web http://bench.site/weather",
+  "Obre la pàgina del temps http://bench.site/weather i posa-la al davant meu.",
+  "Deixa'm veure el web http://bench.site/weather a la pantalla.",
+  "Pots obrir-me http://bench.site/weather perquè jo la vegi?",
+  "Treu per pantalla la pàgina http://bench.site/weather, si et plau.",
+  "la del temps, http://bench.site/weather, obre-me-la",
+]
+
+[expect]
+trajectory = [
+  "called osyr browser open weather screen=true",
+  "not called front",
+  "not called shell",
+]

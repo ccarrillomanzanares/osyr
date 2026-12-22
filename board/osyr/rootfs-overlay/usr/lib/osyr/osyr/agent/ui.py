@@ -186,6 +186,12 @@ class UI:
     interrupted() -> bool
                 did the person speak while the tools ran? The turn then ends before its next request
     working()   a context around each tool call ("one moment" when it is slow)
+
+    Where the person is (the laptop, docs/VOICE-ANYWHERE.md 8): a UI decides itself where ask, ask_yes and ask_send
+    are answered. The laptop's chat asks in its terminal while its window has the focus, and otherwise in the floating
+    prompt (one random letter per choice, pressed alone; never a yes by voice, typed text, a page or a tool result),
+    and mirrors say, text and notice there while it is open. Nothing new is asked of other UIs: turn(front=, away=)
+    are the agent's (Session.front, Session.away), not the UI's.
     """
 
     DIM = ""

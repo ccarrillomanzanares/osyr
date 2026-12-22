@@ -2208,8 +2208,11 @@ class Talk:
 
     def __init__(self, deliver, show=print, mic=None, stt=None, speaker=None, aec=None,
                  clock=time.monotonic, idle_s=IDLE_S, tick=TICK_S, stall_s=STALL_S, log=None, pick=None,
-                 speed=None, slow_after=1.5, mic_watch=None, call_busy=None):
+                 speed=None, slow_after=1.5, mic_watch=None, call_busy=None, on_speech=None):
         self.deliver, self.show = deliver, show
+        # on_speech(): called at the start of each utterance (the chat freezes the window in front then:
+        # docs/VOICE-ANYWHERE.md 3.2); never stops the listening
+        self.on_speech = on_speech
         # Is a call using the microphone? (osyr call: the mode pauses meanwhile and comes back after it)
         self.call_busy = call_busy if call_busy is not None else _call_busy
         self.call_waiter = None
@@ -2835,6 +2838,11 @@ class Talk:
             self.last = self.clock()
             if kind == "start":
                 starts += 1
+                if self.on_speech is not None:
+                    try:
+                        self.on_speech()
+                    except Exception:  # noqa: BLE001 (the window in front never costs the person what they say)
+                        pass
                 self.trace(step="vad", what="start", db=round(vad.last_db, 1), floor_db=round(vad.floor or -100, 1),
                            speaking=speaking)
                 self._phase("hearing")

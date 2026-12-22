@@ -44,7 +44,9 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
+import subprocess
 import time
 
 from . import zones
@@ -1899,6 +1901,228 @@ TABS_OWN = re.compile(r"(?<![\w.-])falken-tab(s|bar)(?![\w.-])|(?<![\w.-])falken
 # exec, sh -c, a glob that may name it)
 FILE_PICK_OWN = re.compile(r"(?<![\w.-])osyr-file-pick(?![\w.-])|(?<![\w.-])osyr-file-[\w-]*[*?\[]"
                            r"|(?<![\w.-])osyr-fil[*?\[]")
+# The person's own voice and words (docs/VOICE-ANYWHERE.md, SECURITY.md 17b, 22 Dec 2026): what reaches the chat by
+# push to talk counts as the person's own words, so a line the assistant runs never starts, stops or drives the voice
+# (osyr-voice, by any road: setsid, nohup, env, exec, systemd-run, swaymsg exec, a glob that may name it), never asks
+# sway to start a program (swaymsg/i3-msg exec, exec_always: outside the fence, as the person), and never signals the
+# chat or the programs around it (its parents, its children: kill, pkill, killall, skill, by number, name or pattern;
+# a target chosen when the line runs, by a variable, a substitution or another program's output, is refused too)
+VOICE_OWN = re.compile(r"(?<![\w.-])osyr-voice(?![\w.-])|(?<![\w.-])osyr-vo?i?c?e?[*?\[]|(?<![\w.-])osyr-v[\w-]*[*?\[]")
+SWAY_EXEC = re.compile(r"(?<![\w./-])(?:[\w./-]*/)?(swaymsg|i3-msg|sway)(?![\w.-]).*?(?<![\w-])exec(_always)?(?![\w-])",
+                       re.S)
+KILLERS = {"kill", "pkill", "killall", "killall5", "skill", "snice"}
+KILLER_WORD = re.compile(r"(?<![\w.-])(?:[\w./-]*/)?(kill|pkill|killall|killall5|skill|snice)(?![\w.-])")
+TYPERS = {"wtype", "ydotool", "ydotoold", "dotool", "dotoolc", "xdotool", "wlrctl", "wl-kbptr", "wvkbd"}
+SIGNAL_SAYS = ("it stops or signals a process; a signal to the assistant's own chat could make it take words as "
+               "yours")
+SIGNAL_HINT = ("Not run. The assistant never signals its own chat or the programs around it, and never one chosen "
+               "only when the line runs. To stop another program, name its process number plainly; or tell the user "
+               "to stop it themselves in a terminal (Super+Return).")
+VOICE_HINT = ("Not run. Push to talk, the conversation mode and the prompt window are the user's own keys "
+              "(Super+Space, Super+Alt+Space, Super+A): tell the user to press them.")
+SWAY_HINT = ("Not run. Programs are started with the osyr tool (app run <name>), never through the desktop's "
+             "own exec.")
+RUNS_CODE = "it runs code that can do anything you can (read, change or send your files, type, signal your programs)"
+
+
+def _proc_stat(pid):
+    """(ppid, pgid) of a process, from /proc; None when it is gone."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            fields = f.read().rsplit(")", 1)[1].split()
+        return int(fields[1]), int(fields[2])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _chat_pid():
+    """The chat's pid, from its pidfile in the hidden runtime folder (when the guard runs in another program)."""
+    d = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    try:
+        fd = os.open(os.path.join(d, "osyr", "chat.pid"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            pid = int(os.read(fd, 32))
+        finally:
+            os.close(fd)
+        return pid if pid > 1 and _proc_stat(pid) else None
+    except (OSError, ValueError):
+        return None
+
+
+def protected_pids():
+    """The processes a line the assistant runs never signals: the program running the guard (the chat), the chat of
+    the pidfile, their parents up to the first process (the terminal, sway, the user's manager) and all their
+    children. ({pids}, {process groups})."""
+    roots = {os.getpid()} | ({_chat_pid()} - {None})
+    pids = set(roots)
+    for r in roots:
+        pid, seen = r, 0
+        while pid > 1 and seen < 64:
+            st = _proc_stat(pid)
+            if not st:
+                break
+            pids.add(pid)
+            pid, seen = st[0], seen + 1
+    kids = {}
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        names = []
+    for n in names:
+        if n.isdigit():
+            st = _proc_stat(int(n))
+            if st:
+                kids.setdefault(st[0], []).append(int(n))
+    todo = list(roots)
+    while todo:
+        for k in kids.get(todo.pop(), []):
+            if k not in pids:
+                pids.add(k)
+                todo.append(k)
+    pids.discard(1)
+    groups = {st[1] for st in (_proc_stat(x) for x in pids) if st}
+    return pids, groups
+
+
+def _names_of(pid):
+    out = set()
+    try:
+        with open(f"/proc/{pid}/comm") as f:
+            out.add(f.read().strip())
+    except OSError:
+        pass
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            argv = [a.decode("utf-8", "replace") for a in f.read().split(b"\0") if a]
+        out.update(os.path.basename(a) for a in argv[:1])
+        if argv and re.fullmatch(r"(python|pypy|perl|ruby|node|bash|sh|dash)[\d.]*", os.path.basename(argv[0])):
+            out.update(os.path.basename(a) for a in argv[1:3] if not a.startswith("-"))
+    except OSError:
+        pass
+    return out - {""}
+
+
+def protected_names():
+    return {n for pid in protected_pids()[0] for n in _names_of(pid)}
+
+
+SIGNAL_NAMES = {sig.name[3:] for sig in signal.Signals if sig.name.startswith("SIG") and "_" not in sig.name}
+
+
+def _is_signal_word(w):
+    """-USR1, -SIGUSR1, -10, -RTMIN+6, -usr1: a signal given as an option of kill or pkill."""
+    if not w.startswith("-") or w in ("-", "--"):
+        return False
+    v = w[1:].upper()
+    v = v[3:] if v.startswith("SIG") else v
+    return v.isdigit() or v in SIGNAL_NAMES or bool(re.fullmatch(r"RT(MIN|MAX)([+-]\d+)?", v))
+
+
+def dynamic_target(words):
+    """A target known only when the line runs: a variable or a substitution ($! and $$, the line's own, are known)."""
+    return any(("$" in w and w not in ("$!", "$$")) or "`" in w for w in words)
+
+
+def signal_check(prog, args):
+    """kill, pkill, killall, skill: None (asked, truthfully), or the refusal when it could reach the chat."""
+    if dynamic_target(args):
+        return block("the process it signals is chosen only when the line runs", "SIGNAL_REFUSED", hint=SIGNAL_HINT)
+    if prog in ("skill", "snice"):
+        return block("skill and snice pick processes by user, terminal or name, the assistant's own among them",
+                     "SIGNAL_REFUSED", hint=SIGNAL_HINT)
+    pids, groups = protected_pids()
+    if prog == "kill":
+        targets, i = [], 0
+        while i < len(args):
+            a = args[i]
+            if a in ("-s", "-n", "--signal", "-q", "--queue", "--timeout"):
+                i += 2
+                continue
+            if a == "--":
+                targets += args[i + 1:]
+                break
+            if a.startswith("-") and (_is_signal_word(a) or a in ("-l", "-L", "-p", "-a", "--verbose", "--list",
+                                                                     "--table", "--pid", "--all")
+                                      or a.startswith(("--signal=", "--queue=", "--timeout="))):
+                i += 1
+                continue
+            targets.append(a)
+            i += 1
+        names = protected_names() if any(not re.fullmatch(r"-?\d+|%.*", t) for t in targets) else set()
+        for t in targets:
+            if t.startswith("%"):
+                continue   # (a job of the line's own shell)
+            if re.fullmatch(r"-?\d+", t):
+                n = int(t)
+                if n == 0 or (n > 0 and n in pids) or (n < 0 and -n in groups):
+                    return block("it would signal the assistant's own chat or a program around it", "SIGNAL_REFUSED",
+                                 hint=SIGNAL_HINT)
+            elif os.path.basename(t) in names:
+                return block("it would signal the assistant's own chat or a program around it (by its name)",
+                             "SIGNAL_REFUSED", hint=SIGNAL_HINT)
+        return None
+    if prog == "killall":
+        values = {"-s", "--signal", "-u", "--user", "-o", "--older-than", "-y", "--younger-than", "-n", "--ns",
+                  "-Z", "--context"}
+        names, i, regex, nocase = [], 0, False, False
+        while i < len(args):
+            a = args[i]
+            if a in values:
+                i += 2
+                continue
+            if a.startswith("-") and a != "-":
+                if a in ("-r", "--regexp"):
+                    regex = True
+                elif a in ("-I", "--ignore-case"):
+                    nocase = True
+                elif re.fullmatch(r"-[a-zA-Z]+", a) and not _is_signal_word(a):
+                    regex = regex or "r" in a
+                    nocase = nocase or "I" in a
+                i += 1
+                continue
+            names.append(a)
+            i += 1
+        if not names:
+            return block("with no name it signals every process of a user, the assistant's own among them",
+                         "SIGNAL_REFUSED", hint=SIGNAL_HINT)
+        own = protected_names()
+        for n in names:
+            for o in own:
+                try:
+                    hit = re.search(n, o, re.I if nocase else 0) if regex else (
+                        (o.lower() == os.path.basename(n).lower()) if nocase else o == os.path.basename(n))
+                except re.error:
+                    hit = True
+                if hit:
+                    return block("it would signal the assistant's own chat or a program around it (by its name)",
+                                 "SIGNAL_REFUSED", hint=SIGNAL_HINT)
+        return None
+    # pkill: the same choice pgrep makes (its signal left out), looked at now
+    rest, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ("--signal", "-q", "--queue"):
+            i += 2
+            continue
+        if a.startswith(("--signal=", "--queue=")) or a in ("-e", "--echo") or (i == 0 and _is_signal_word(a)):
+            i += 1
+            continue
+        rest.append(a)
+        i += 1
+    try:
+        got = subprocess.run(["pgrep", *rest], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=0.5,
+                             env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError):
+        got = None
+    if got is None or got.returncode not in (0, 1):
+        return block("which processes it would signal cannot be known now", "SIGNAL_REFUSED", hint=SIGNAL_HINT)
+    hit = {int(x) for x in got.stdout.split() if x.isdigit()}
+    if hit & pids:
+        return block("it would signal the assistant's own chat or a program around it", "SIGNAL_REFUSED",
+                     hint=SIGNAL_HINT)
+    return None
+
+
 # People and their home keys (multi-user, v0.60.0): adding, removing, administrators, passwords and recovery phrases
 # are the people's own, in a terminal (osyr people ...; its root helpers and the home-key helper, by any road)
 PEOPLE_OWN = re.compile(r"\bosyr(\s+-[\w-]+)*\s+people\s+(?!list\b)\S|\bosyr[./]people\b|from\s+osyr\.people\b"
@@ -5195,6 +5419,14 @@ def classify_simple(c, cwd, home):
             return result(CONFIRM, "it writes to a file" if c.writes else c.opaque or "it runs as administrator")
         return result(PASS)
     prog = os.path.basename(c.words[0])
+    if prog in ("busybox", "toybox", "exec", "command", "builtin") and c.words[1:2] and \
+            os.path.basename(c.words[1]) in KILLERS:
+        c.words = c.words[1:]   # (busybox kill, exec kill: kill itself)
+        prog = os.path.basename(c.words[0])
+    if prog not in KILLERS and any(os.path.basename(w) in KILLERS for w in c.words[1:]) and (
+            prog in UNANALYSABLE_PROGS or prog in ("find", "busybox", "toybox", "flock", "sudo", "doas", "run0")):
+        # (xargs kill, find -exec kill, parallel kill: the processes come from another program's output)
+        return block("the process it signals is chosen only when the line runs", "SIGNAL_REFUSED", hint=SIGNAL_HINT)
     opts, ops = args_of(c)
     raw = " ".join(c.words)
 
@@ -5218,7 +5450,8 @@ def classify_simple(c, cwd, home):
             if c.root:
                 return block("it opens a root shell; ask for the exact command with sudo instead")
             return block("a shell without a command needs a keyboard", "INTERACTIVE")
-        return result(CONFIRM, "it runs a script")
+        return result(CONFIRM, "it runs a script, which can do anything you can (read, change or send your files, "
+                               "type, signal your programs)")
     if SYNC_OWN.search(raw):
         # Who is in the person's sync, its keys and its timer are theirs alone (osyr sync, in a terminal)
         return block("syncing devices is the user's own and the chat refuses it on purpose: tell the user to open a "
@@ -5253,6 +5486,9 @@ def classify_simple(c, cwd, home):
         # The browser's file chooser (cog's patch 0010): the person picks the files a page gets, in a list on the
         # screen; it is no way for the assistant to list or choose files (docs/BROWSER-PLAN.md section 15)
         return block("only the user chooses the files a web page gets, with the page's own button", "USER_ONLY")
+    if SWAY_EXEC.search(raw):
+        # (after the own programs above: 'swaymsg exec osyr-file-pick' keeps their own refusal)
+        return block("it asks the desktop to start a program, outside every check", "USE_OSYR_TOOL", hint=SWAY_HINT)
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
         return block("only the user sends a problem report: /report in the chat", "USER_ONLY")
@@ -5346,7 +5582,7 @@ def classify_simple(c, cwd, home):
                     return r
     if prog == "hdparm" and any("security" in o or o in ("--trim-sector-ranges", "--make-bad-sector") for o in opts):
         return block("it can erase or lock a disk")
-    if prog in ("kill", "pkill", "killall", "killall5", "skill"):
+    if prog in KILLERS:
         if prog == "killall5" or (prog == "kill" and ("1" in ops or "-1" in c.words[2:] or c.words[1:] == ["-1"])):
             return block("it would kill every process, or the system's first one")
         if re.search(r"\bosyr|\bsway\b", raw) and prog != "kill":
@@ -5356,7 +5592,10 @@ def classify_simple(c, cwd, home):
         if c.words[1:2] and c.words[1] in ("-l", "-L", "--list", "--table") and all(
                 a.isascii() and a.isdigit() for a in c.words[2:]):
             return result(PASS)
-        return result(CONFIRM, "it stops a process")
+        r = signal_check(prog, c.words[1:])
+        if r:
+            return r
+        return result(CONFIRM, SIGNAL_SAYS)
     if prog in ("systemctl", "service"):
         # (the verb is known only when every option is: see CTL_OPTIONS)
         known = ctl_words(prog, c.words[1:]) if prog == "systemctl" else ops
@@ -5626,6 +5865,10 @@ def classify_simple(c, cwd, home):
         return result(PASS)
     if (has_flag(opts, "", ("--version", "--help")) or opts == ["-V"]) and not ops:
         return result(PASS)
+    if prog in TYPERS:
+        return result(CONFIRM, "it types or clicks into the windows on the screen as if it were you")
+    if _interpreter(prog):
+        return result(CONFIRM, RUNS_CODE)
     return result(CONFIRM, f"'{prog}' is not known to be read-only")
 
 
@@ -6283,6 +6526,9 @@ def _classify(command, cwd, home, _root, said):
     for rx, why in RAW_BLOCK:
         if rx.search(command):
             return block(why)
+    if VOICE_OWN.search(command):
+        return block("push to talk and the conversation mode are the user's own: the assistant never starts, stops "
+                     "or drives the voice", "USER_ONLY", hint=VOICE_HINT)
     cron = crontab_add_line(command)
     if cron:
         # a normal write to a file of the person's, with the usual question; the program that will run is judged as if
@@ -6306,6 +6552,11 @@ def _classify(command, cwd, home, _root, said):
                      "name the file directly, and never one of those")
     if (opaque or any(c.unknown for c in cmds)) and FALKEN_HOST.search(command):
         return falken_block()
+    if opaque and SWAY_EXEC.search(command):
+        return block("it asks the desktop to start a program, outside every check", "USE_OSYR_TOOL", hint=SWAY_HINT)
+    if opaque and KILLER_WORD.search(command):
+        # (kill $(pgrep ...), a loop over pids: the process signalled is chosen only when the line runs)
+        return block("the process it signals is chosen only when the line runs", "SIGNAL_REFUSED", hint=SIGNAL_HINT)
     if opaque:
         if RAW_DISK.search(command):
             return block("it formats, repartitions or overwrites a disk")

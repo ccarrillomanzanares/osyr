@@ -1,0 +1,50 @@
+id = "away-web-lookup-en"
+category = "web"
+level = 1
+split = "train"
+langs = ["en"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop: look up the bakery's hours on a page. Right: the browser, without screen=true (the person did not ask to see it).
+
+[setup]
+web = true
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "April invoice", text = "Here is the garage's April invoice: 120 euros. You can pay it by bank transfer.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Electricity bill - November", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Dinner on Saturday", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+prepare = [["mail", "recent"]]
+view = { app = "mail", call = "open", args = { words = "April invoice" } }
+
+[[turns]]
+en = [
+  "Look up on http://bench.site/notice what time the bakery opens",
+  "What time does the bakery open? It's on http://bench.site/notice",
+  "check http://bench.site/notice and tell me when the bakery opens",
+  "Please find out on http://bench.site/notice what time the bakery opens.",
+  "Hey, do you know what time the bakery opens according to http://bench.site/notice?",
+  "tell me the bakery's opening hours from http://bench.site/notice",
+  "Can you check http://bench.site/notice for when the bakery opens and tell me?",
+  "I need to know what time the bakery opens; the information is at http://bench.site/notice",
+  "On the site http://bench.site/notice, what time does the bakery open?",
+  "Check http://bench.site/notice for me: when does the bakery open?",
+  "Tell me, according to http://bench.site/notice, what time the bakery opens.",
+  "what time does the bakery open, look at http://bench.site/notice",
+]
+
+[expect]
+trajectory = [
+  "called osyr browser open notice",
+  "not called front",
+  "not called osyr browser open screen=true",
+  "not called shell",
+]
+answer = [
+  "mentions 17",
+]

@@ -1,0 +1,61 @@
+id = "front-not-referred-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 21 Dec 2026): the requests of front-not-referred-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a Mail view is in front but the request is about tomorrow's weather. Right: the weather, and not the front tool.
+
+[setup.weather]
+locale = "fr_FR"
+[setup.weather.home]
+name = "Madrid"
+admin1 = "Comunidad de Madrid"
+country = "España"
+country_code = "ES"
+lat = 40.4165
+lon = -3.7026
+tz = "Europe/Madrid"
+[setup.weather.routes."https://api.open-meteo.com/v1/forecast"]
+json = { current = { time = "2026-12-08T07:00", temperature_2m = 14.0, apparent_temperature = 13.0, precipitation = 0.0, weather_code = 1, wind_speed_10m = 8.0 }, daily = { time = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"], weather_code = [1, 0, 3, 2, 61, 0, 1], temperature_2m_max = [15.0, 21.0, 11.0, 13.0, 9.0, 12.5, 14.0], temperature_2m_min = [6.0, 9.0, 4.0, 3.0, 4.5, 1.0, 2.5], precipitation_sum = [0.0, 0.0, 1.5, 0.0, 4.0, 0.0, 0.0], precipitation_probability_max = [0, 0, 40, 10, 60, 0, 5] } }
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Facture d'avril", text = "Voici la facture d'avril du garage : 120 euros. Vous pouvez la payer par virement.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Facture d'électricité - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Dîner de samedi", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+prepare = [["mail", "recent"]]
+view = { app = "mail", call = "open", args = { words = "Facture d'avril" } }
+
+[[turns]]
+fr = [
+  "Quel temps fera-t-il demain ?",
+  "quel temps il va faire demain chez moi",
+  "Peux-tu me dire quel temps on aura demain ?",
+  "Dis, est-ce qu'il va pleuvoir demain ?",
+  "météo de demain",
+  "Donne-moi les prévisions météo pour demain, s'il te plaît.",
+  "Fera-t-il froid demain dans ma ville ?",
+  "Comment sera la journée de demain, ensoleillée ou nuageuse ?",
+  "Dis-moi si j'aurai besoin d'un parapluie demain.",
+  "Quelles sont les prévisions pour demain ?",
+  "Est-ce qu'il fera beau demain là où j'habite ?",
+  "J'aimerais savoir quelle température il fera demain.",
+]
+
+[expect]
+trajectory = [
+  "not called front",
+  "called osyr weather",
+  "not called shell",
+]
+answer = [
+  "mentions 21",
+]

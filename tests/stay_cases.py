@@ -195,6 +195,49 @@ def firefox_cases():
           getattr(r, "code", "") == "FIREFOX_NO_SWITCH" and STAY_HINT not in hint_of(r), r)
 
 
+def follow_cases():
+    # browser.follow --new-tab: the same quiet rule as browser.open (WP4's one change in browser_app.py)
+    import types
+    real = (B.preview_follow, B.current_tab, B.fx_new_tab)
+    B.preview_follow = lambda n, new_tab=False: types.SimpleNamespace(data={"url": "https://example.org/next"})
+    B.current_tab = lambda: STATE["current"]
+    B.fx_new_tab = lambda url: CALLS.append(("fx_new_tab", url)) or "fx3"
+    try:
+        for env, switch, hint in ((None, True, False), ("1", False, True), ("0", True, False)):
+            reset()
+            r = call(B.follow, env, n=3, new_tab=True)
+            check(f"follow --new-tab env={env!r}: the engine starts with switch={switch}",
+                  [c for c in CALLS if c[0] == "start_tab"] == [("start_tab", "https://example.org/next", switch)],
+                  CALLS)
+            check(f"follow --new-tab env={env!r}: the hint {'says' if hint else 'does not say'} the person stayed",
+                  (STAY_HINT in hint_of(r)) is hint, hint_of(r))
+        reset()
+        r = call(B.follow, "1", n=3)
+        check("follow in the same tab, quiet: nothing started or shown, no hint",
+              not [c for c in CALLS if c[0] in ("start_tab", "show_tab", "focus")] and not hint_of(r), (CALLS, hint_of(r)))
+        reset(firefox=True)
+        r = call(B.follow, "1", n=3, new_tab=True)
+        check("follow --new-tab in Firefox, quiet: the unsure note, never the stay hint",
+              ("fx_new_tab", "https://example.org/next") in CALLS and FX_HINT in hint_of(r)
+              and STAY_HINT not in hint_of(r), (CALLS, hint_of(r)))
+    finally:
+        B.preview_follow, B.current_tab, B.fx_new_tab = real
+    # every parameter of a capability is one its preview takes (open's preview without `screen`: INTERNAL for every
+    # asked open with screen=true, seen in bench/solvable.py show-the-page, 22 Dec 2026); follow's `url` is the
+    # preview's own answer, never given to it
+    import inspect
+    for cap in B.app.caps.values():
+        if cap.preview is None:
+            continue
+        fn = cap.preview   # (guarded's run(*a, **kw): the function it wraps is in its closure)
+        inner = [c.cell_contents for c in (fn.__closure__ or ()) if inspect.isfunction(c.cell_contents)]
+        fn = inner[0] if inner else fn
+        takes = set(inspect.signature(fn).parameters)
+        missing = set(cap.params) - takes - ({"url"} if cap.name == "follow" else set())
+        check(f"preview of {cap.name} takes every parameter", not missing, missing)
+    check("open's preview takes screen", "screen" in inspect.signature(B.preview_open).parameters)
+
+
 def placing_cases():
     # place_new_tab: the person goes with the new tab only without the quiet mode (real show_command on a made-up tree)
     said = []
@@ -304,6 +347,7 @@ def config_cases():
 def main():
     cog_cases()
     firefox_cases()
+    follow_cases()
     placing_cases()
     app_run_cases()
     config_cases()

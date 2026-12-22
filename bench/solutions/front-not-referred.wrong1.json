@@ -1,0 +1,29 @@
+[
+ [
+  {
+   "call": "front",
+   "args": {}
+  },
+  {
+   "call": "use_weather",
+   "args": {}
+  },
+  {
+   "call": "weather_forecast",
+   "args": {
+    "when": "tomorrow"
+   }
+  },
+  {
+   "say": {
+    "es": "Mañana hará sol, con una máxima de 21 grados.",
+    "en": "Tomorrow will be sunny, with a high of 21 degrees.",
+    "fr": "Demain, il fera soleil, avec un maximum de 21 degrés.",
+    "ca": "Demà farà sol, amb una màxima de 21 graus.",
+    "de": "Morgen wird es sonnig, mit einer Höchsttemperatur von 21 Grad.",
+    "it": "Domani sarà soleggiato, con una massima di 21 gradi.",
+    "pt": "Amanhã vai estar sol, com máxima de 21 graus."
+   }
+  }
+ ]
+]

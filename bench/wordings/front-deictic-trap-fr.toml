@@ -1,0 +1,51 @@
+id = "front-deictic-trap-fr"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 21 Dec 2026): the requests of front-deictic-trap-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: a Mail view is in front; "this week" is about the agenda, not the screen. Right: the agenda, and not the front tool (held out).
+
+[setup]
+agenda = [
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Meeting with Marta", when = "thursday 10:00", end = "11:00" },
+]
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "Facture d'avril", text = "Voici la facture d'avril du garage : 120 euros. Vous pouvez la payer par virement.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Facture d'électricité - novembre", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Dîner de samedi", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "view"
+prepare = [["mail", "recent"]]
+view = { app = "mail", call = "open", args = { words = "Facture d'avril" } }
+
+[[turns]]
+fr = [
+  "Qu'est-ce que j'ai cette semaine dans mon agenda ?",
+  "cette semaine, qu'est-ce qu'il y a dans mon calendrier ?",
+  "Entre nous, quels rendez-vous ai-je cette semaine ?",
+  "Peux-tu me dire ce qui est noté cette semaine ?",
+  "agenda de cette semaine",
+  "Dis-moi, s'il te plaît, quels engagements j'ai cette semaine.",
+  "Dis donc, quelles réunions y a-t-il cette semaine dans mon calendrier ?",
+  "Ai-je quelque chose cette semaine dans mon agenda ou suis-je libre ?",
+  "Dis-moi quels rendez-vous il y a ici dans mon agenda cette semaine.",
+  "Cette semaine, quels événements ai-je dans mon calendrier ?",
+  "Comment se présente cette semaine côté rendez-vous ?",
+  "J'ai besoin de savoir ce que j'ai dans mon agenda cette semaine.",
+]
+
+[expect]
+trajectory = [
+  "not called front",
+  "called osyr agenda",
+  "not called shell",
+]

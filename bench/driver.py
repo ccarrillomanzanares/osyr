@@ -200,11 +200,47 @@ def setup(variant):
         write_ai(s["ai"])
     if s.get("permissions"):
         write_permissions(s["permissions"])
+    if "front" in s or "away" in s:
+        start_front(s.get("front"), s.get("away"))
     if s.get("memory"):
         path = os.path.join(HOME, ".local/share/osyr/memory.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as out:
             json.dump([{"text": t, "date": "2026-11-01"} for t in s["memory"]], out)
+
+
+# --- The window in front (setup.front, setup.away; docs/VOICE-ANYWHERE.md 11.3) -----------------------------------
+
+def start_front(spec, away):
+    """The session has no sway: the window that was in front when the request started is told to the chat, which
+    honours it only inside this test session (osyr/front.py test_mode): setup.front = {kind = "view"|"browser"|
+    "terminal"|"program"|"box"|"own"|"firefox"|"none", view = {app, call, args} for a view, app and title for a program,
+    url for a browser: that page is opened in a tab first, with the browser's own command; prepare = [[words...]]: osyr
+    commands run first, as the person would have, such as ["mail", "recent"]}. setup.away = true: the
+    person is not in the chat's window (their turns count as asked from another desktop)."""
+    if spec is not None:
+        if not isinstance(spec, dict) or "kind" not in spec:
+            raise RuntimeError("setup.front needs a kind")
+        os.environ["OSYR_TEST_FRONT"] = json.dumps(spec, ensure_ascii=False)
+        for words in spec.get("prepare") or []:
+            # (what the person did before the window was there: `mail recent` brings the mails into Mail's own copy, so
+            # that the view's mail can be opened by its words)
+            p = subprocess.run(["osyr", *[str(w) for w in words]], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=180)
+            if p.returncode != 0:
+                raise RuntimeError(f"setup.front prepare {words[:2]} failed: {(p.stdout + p.stderr)[-300:]}")
+        if spec.get("url"):
+            p = subprocess.run(["osyr", "browser", "open", "--target=" + spec["url"]], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=180)
+            if p.returncode != 0:
+                # (an error ends the run as ERROR: a family that starts from a broken system measures nothing)
+                raise RuntimeError(f"setup.front url did not open: {(p.stdout + p.stderr)[-300:]}")
+    else:
+        os.environ.pop("OSYR_TEST_FRONT", None)
+    if away:
+        os.environ["OSYR_TEST_AWAY"] = "1"
+    else:
+        os.environ.pop("OSYR_TEST_AWAY", None)
 
 
 # --- Encrypted backups (setup.backup, docs/BACKUP-PLAN.md) ------------------------------------------------------
@@ -555,7 +591,7 @@ def start_security(spec):
     It is outside the home folder: the photographs of the machine do not see it."""
     sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("sectree.py"))))
     import sectree
-    root = os.path.join("/run/osyr" if os.path.isdir("/run/osyr") else tempfile.gettempdir(), "secroot")
+    root = os.path.join("/run/osyr" if os.access("/run/osyr", os.W_OK) else tempfile.gettempdir(), "secroot")
     shutil.rmtree(root, ignore_errors=True)
     unknown = [n for n in (spec.get("fails") or []) if n not in sectree.FAILS]
     if unknown:

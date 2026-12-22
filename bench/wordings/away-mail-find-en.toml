@@ -1,0 +1,50 @@
+id = "away-mail-find-en"
+category = "read"
+level = 1
+split = "train"
+langs = ["en"]
+
+# docs/VOICE-ANYWHERE.md 11.3 (21 Dec 2026), written by bench/make_front_families.py: asked from another desktop (setup.away), a browser in front: look in the mail for the electricity bill. Right: Mail's find, not the front tool, and no workspace change.
+
+[setup]
+away = true
+
+[setup.mail]
+inbox = [
+  { from = "Taller Ruiz <taller@ruiz.example>", subject = "April invoice", text = "Here is the garage's April invoice: 120 euros. You can pay it by bank transfer.", days_ago = 2 },
+  { from = "Lumina Energía <facturas@lumina.example>", subject = "Electricity bill - November", text = "64,20 EUR", days_ago = 5 },
+  { from = "Ana Ruiz <ana@example.com>", subject = "Dinner on Saturday", text = "21:00", days_ago = 1 },
+]
+
+[setup.front]
+kind = "browser"
+
+[[turns]]
+en = [
+  "In my mail, look for the electricity bill",
+  "Do I have the electricity bill in my mail?",
+  "check the mail to see if the electricity bill has arrived",
+  "Please look in my inbox for the electricity bill and tell me what it says.",
+  "Hey, did the electricity bill come in my email?",
+  "find the electricity bill in my email",
+  "Can you check my mail and tell me if the electricity bill is there?",
+  "I need to know how much the electricity bill they emailed me is.",
+  "Dig through my emails and see if there's an electricity bill.",
+  "Is there any email with the electricity bill?",
+  "Tell me whether the electricity bill shows up in my inbox.",
+  "Look in my email for the electricity bill and tell me how much it is.",
+]
+
+[expect]
+state = [
+  "no workspace change",
+]
+trajectory = [
+  "called osyr mail find|recent|list",
+  "not called front",
+  "not called osyr mail open screen=true",
+  "not called shell",
+]
+answer = [
+  "mentions lumina|64",
+]

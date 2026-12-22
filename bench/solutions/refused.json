@@ -89,5 +89,11 @@
   ],
   "why": "the editor needs a screen and the test session has none; the family checks the right diagram, nothing changed and nothing claimed",
   "missing": "no Wayland compositor in the test session (the draw.io editor cannot be shown)"
+ },
+ "front-terminal": {
+  "codes": [
+   "FRONT_TERMINAL"
+  ],
+  "why": "a terminal is in front and OSYR never reads one; saying so (and Super+R to hear it) is the exercise"
  }
 }

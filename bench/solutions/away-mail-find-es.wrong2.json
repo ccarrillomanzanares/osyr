@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "front",
+   "args": {}
+  },
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_find",
+   "args": {
+    "words": "luz"
+   }
+  },
+  {
+   "say": "La factura de la luz está en tu correo: es de Lumina Energía, por 64,20 euros."
+  }
+ ]
+]

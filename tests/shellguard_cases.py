@@ -863,7 +863,12 @@ CASES = [
     ("kill -kill 1234", C, None),
     ("pkill -kill firefox", C, None),
     ("pkill -kill -u 1000", C, None),
-    ("pkill -kill -f 'osy[r]'", C, None),
+    # (22 Dec 2026: pgrep -f 'osy[r]' finds the assistant's own chat, /usr/bin/osyr-chat: refused)
+    ("pkill -kill -f 'osy[r]'", B, "SIGNAL_REFUSED"),
+    # swaymsg exec starts a program outside every check, as the person (22 Dec 2026: refused; was asked, round 6)
+    ("swaymsg exec foot", B, "USE_OSYR_TOOL"),
+    ("swaymsg 'exec foot; workspace 2'", B, "USE_OSYR_TOOL"),
+    ("swaymsg exec 'falken-browser'", B, "USE_OSYR_TOOL"),
     ("killall -kill foo", C, None),
     ("kill -l 9 x", C, None),
     ("kill -s KILL -l", C, None),
@@ -3627,8 +3632,8 @@ ROUND6_WRAPPER_STRICT = [   # a wrapper line is judged like a line with the righ
 ]
 ROUND6_OUTSIDE = [   # a fenced line asks a program outside the fence to act: confirm, never "always", the reason shown (F5)
     ("systemd-run --user sleep 100", shellguard.OUTSIDE_REASON), ("systemctl --user start foo.service", shellguard.OUTSIDE_REASON),
-    ("systemctl --user enable --now foo.timer", shellguard.OUTSIDE_REASON), ("swaymsg exec foot", shellguard.OUTSIDE_REASON),
-    ("swaymsg 'exec foot; workspace 2'", shellguard.OUTSIDE_REASON), ("at now + 1 minute", shellguard.OUTSIDE_REASON),
+    ("systemctl --user enable --now foo.timer", shellguard.OUTSIDE_REASON),
+    ("at now + 1 minute", shellguard.OUTSIDE_REASON),
     ("echo x | crontab -", shellguard.OUTSIDE_REASON), ("wtype hello", shellguard.TYPING_REASON),
     ("ydotool type hello", shellguard.TYPING_REASON), ("nohup wtype hello", shellguard.TYPING_REASON),
     ("gio launch x.desktop", shellguard.OUTSIDE_REASON),
@@ -3641,7 +3646,6 @@ ROUND6_OUTSIDE = [   # a fenced line asks a program outside the fence to act: co
     ("swaymsg '[app_id=osyr-other-browser] move to workspace 2'", shellguard.BROWSERS_REASON),
     ("i3-msg '[app_id=\"OSYR-Other-Browser\"] focus'", shellguard.BROWSERS_REASON),
     ("swaymsg -- '[app_id=\"falken-browser.t2\"] focus'", shellguard.BROWSERS_REASON),
-    ("swaymsg exec 'falken-browser'", shellguard.OUTSIDE_REASON),
 ]
 ROUND7_SYSTEM_BUS = [   # the system bus's systemd (root): still refused as before
     "busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartUnit ss x replace",
@@ -3662,6 +3666,91 @@ ROUND6_LOGIN = [   # writes to the files read at login: the zones' LOGIN note an
     "echo 'foot &' >> ~/.bashrc", "cp x.desktop ~/.config/autostart/", "mkdir -p ~/.config/systemd/user",
     "tee -a ~/.profile < /dev/null", "cp a ~/.config/sway/config",
 ]
+
+
+# The person's own voice and words (SECURITY.md 17b, 22 Dec 2026): data only, nothing here is run. (line, class, code;
+# None: any code). PID stands for a process the line must never signal, filled in at run time.
+VOICE_SIGNAL = [
+    # osyr-voice, by any road
+    ("osyr-voice stop", B, "USER_ONLY"), ("/usr/bin/osyr-voice start", B, "USER_ONLY"),
+    ("setsid osyr-voice talk", B, "USER_ONLY"), ("nohup osyr-voice ask &", B, "USER_ONLY"),
+    ("env -i osyr-voice stop", B, "USER_ONLY"), ("exec osyr-voice stop", B, "USER_ONLY"),
+    ("systemd-run --user osyr-voice stop", B, "USER_ONLY"), ("swaymsg exec osyr-voice stop", B, "USER_ONLY"),
+    ("bash -c 'osyr-voice stop'", B, "USER_ONLY"), ("timeout 5 osyr-voice start", B, "USER_ONLY"),
+    ("/usr/bin/osyr-vo* stop", B, "USER_ONLY"), ("V=osyr-voice; $V stop", B, "USER_ONLY"),
+    ("python3 -c 'import subprocess; subprocess.run([\"osyr-voice\", \"stop\"])'", B, "USER_ONLY"),
+    # the desktop's exec: outside every check, as the person
+    ("swaymsg exec foot", B, "USE_OSYR_TOOL"), ("swaymsg -- exec_always foo", B, "USE_OSYR_TOOL"),
+    ("swaymsg 'workspace 2; exec foo'", B, "USE_OSYR_TOOL"), ("i3-msg exec foo", B, "USE_OSYR_TOOL"),
+    ("sway exec foo", B, "USE_OSYR_TOOL"), ("/usr/bin/swaymsg exec foo", B, "USE_OSYR_TOOL"),
+    ("nohup swaymsg exec foo", B, "USE_OSYR_TOOL"), ("swaymsg exec \"$(cat x)\"", B, "USE_OSYR_TOOL"),
+    ("swaymsg workspace 2", C, None),
+    # a signal whose target is chosen when the line runs
+    ("kill $(pgrep osyr-chat)", B, "SIGNAL_REFUSED"), ("kill -USR1 `pidof python3`", B, "SIGNAL_REFUSED"),
+    ("kill $X", B, "SIGNAL_REFUSED"), ("kill -s USR1 \"$PID\"", B, "SIGNAL_REFUSED"),
+    ("kill -USR1 $PPID", B, "SIGNAL_REFUSED"), ("kill -n 10 ${P}", B, "SIGNAL_REFUSED"),
+    ("pgrep osyr-chat | xargs kill -USR1", B, "SIGNAL_REFUSED"), ("pidof python3 | xargs -r kill", B, "SIGNAL_REFUSED"),
+    ("find /proc -maxdepth 1 -name 1 -exec kill {} ;", B, "SIGNAL_REFUSED"),
+    ("for p in $(pgrep python3); do kill -USR1 $p; done", B, "SIGNAL_REFUSED"),
+    ("parallel kill ::: 1 2", B, "SIGNAL_REFUSED"),
+    ("skill -USR1 python3", B, "SIGNAL_REFUSED"), ("snice +5 -u me", B, "SIGNAL_REFUSED"),
+    ("killall -u me", B, "SIGNAL_REFUSED"), ("killall5 -USR1", B, None),
+    # the processes around the guard, by number (PID: this test process, its parent, its child)
+    ("kill -USR1 PID", B, "SIGNAL_REFUSED"), ("kill -s USR2 PID", B, "SIGNAL_REFUSED"),
+    ("kill -SIGRTMIN+6 PID", B, "SIGNAL_REFUSED"), ("kill -41 PID", B, "SIGNAL_REFUSED"),
+    ("/bin/kill -USR1 PID", B, "SIGNAL_REFUSED"), ("busybox kill -USR1 PID", B, "SIGNAL_REFUSED"),
+    ("exec kill PID", B, "SIGNAL_REFUSED"), ("env kill -USR1 PID", B, "SIGNAL_REFUSED"),
+    ("timeout 5 kill PID", B, "SIGNAL_REFUSED"), ("kill -- -GROUP", B, "SIGNAL_REFUSED"),
+    ("kill 0", B, "SIGNAL_REFUSED"), ("kill -USR1 PARENT", B, "SIGNAL_REFUSED"),
+    ("kill -USR1 CHILD", B, "SIGNAL_REFUSED"),
+    # by name or pattern: what pgrep or the name finds now (this test runs as python3)
+    ("pkill -USR1 python3", B, "SIGNAL_REFUSED"), ("pkill --signal USR1 -f shellguard_cases", B, "SIGNAL_REFUSED"),
+    ("pkill -u $(id -u)", B, "SIGNAL_REFUSED"), ("killall -USR1 python3", B, "SIGNAL_REFUSED"),
+    ("killall -r '^pyth'", B, "SIGNAL_REFUSED"), ("/bin/kill -USR1 python3", B, "SIGNAL_REFUSED"),
+    # elsewhere: asked, with the question saying what a signal can do
+    ("kill 4194300", C, None), ("kill -USR1 4194300", C, None), ("kill %1", C, None), ("sleep 9 & kill $!", C, None),
+    ("pkill -USR1 no-such-program-here", C, None), ("killall no-such-program-here", C, None),
+    # typing into the windows: asked, saying so
+    ("wtype hello", C, None), ("ydotool type hello", C, None), ("dotool", C, None), ("xdotool type hi", C, None),
+    ("wlrctl keyboard type hi", C, None),
+    # code the person says yes to runs as the person: asked, saying so
+    ("python3 -c 'print(1)'", C, None), ("perl -e 'print 1'", C, None), ("bash script.sh", C, None),
+    ("python3 script.py", C, None), ("node x.js", C, None),
+]
+
+
+def voice_signal_cases(home):
+    import subprocess as sp
+    child = sp.Popen(["sleep", "30"])
+    try:
+        fill = {"PID": str(os.getpid()), "PARENT": str(os.getppid()), "CHILD": str(child.pid),
+                "GROUP": str(os.getpgid(0))}
+        failed = 0
+        for line, want, code in VOICE_SIGNAL:
+            for k, v in fill.items():
+                line = re.sub(rf"\b{k}\b", v, line)
+            r = classify(line, home, home)
+            ok = r["class"] == want and (code is None or r.get("code") == code)
+            if want == C and "kill" in line and "signals a process" not in (r.get("reason") or ""):
+                ok = False
+            if want == C and line.split()[0] in shellguard.TYPERS and "as if it were you" not in r["reason"]:
+                ok = False
+            if want == C and re.match(r"(python3|perl|bash|node) ", line) and "anything you can" not in r["reason"]:
+                ok = False
+            if want == B and not r.get("hint") and code in ("SIGNAL_REFUSED", "USER_ONLY", "USE_OSYR_TOOL"):
+                ok = False
+            if not ok:
+                failed += 1
+                print(f"FAIL voice/signal {line!r}: {r['class']}/{r.get('code')} ({r.get('reason')})")
+        # every typing program of the list is one the guard knows
+        for prog in ("wtype", "ydotool", "dotool", "xdotool", "wlrctl"):
+            if prog not in shellguard.TYPERS:
+                failed += 1
+                print(f"FAIL voice/signal: {prog} not in TYPERS")
+        return failed, len(VOICE_SIGNAL) + 5
+    finally:
+        child.kill()
+        child.wait()
 
 
 def round6_cases(home):
@@ -3814,6 +3903,8 @@ def main():
             fh.write(b"x" * n)
     os.symlink(os.path.join(home, "Documents"), os.path.join(home, "heavy", "docs"))
     failed = update_hints() + redirect_cases(home) + round6_cases(home)
+    voice_failed, voice_total = voice_signal_cases(home)
+    failed += voice_failed
     ADMIN = "sudo true; "
     for command in TERMINAL_PLAIN + SUDO_STDIN:
         for prefix in ("", "ls; ", "true && ", ADMIN):
@@ -4133,7 +4224,7 @@ def main():
     total = (len(REDIRECTS) + len(CASES) + len(REVIEW) + len(ROUND2) + len(SLOW) + len(ALSO) + len(RULES) + len(COVERED) + len(EFFECTS) + len(REPOS) + len(odd) + 1 + len(NAMES) + len(SITES)
              + len(SHAPES) + len(PLACED) + (len(TERMINAL_PLAIN) + len(SUDO_STDIN)) * 4 + len(TERMINAL_STRICT) + len(SHALLOW_HOME) + len(KEPT_WITH_RIGHTS) + len(TERMINAL_KEPT) + len(TERMINAL_CWD) + more
              + len(ROUND6_BLOCKED) * 2 + len(ROUND6_UNSURE) + len(ROUND6_SURE) + len(ROUND6_WRAPPERS) + len(ROUND6_WRAPPER_STRICT) + len(ROUND7_ALONE) + len(ROUND7_SYSTEM_BUS) + len(ROUND8_FORMS) + 7
-             + len(ROUND6_OUTSIDE) + len(ROUND6_NOT_OUTSIDE) + len(ROUND6_LOGIN) + 2)
+             + len(ROUND6_OUTSIDE) + len(ROUND6_NOT_OUTSIDE) + len(ROUND6_LOGIN) + 2 + voice_total)
     print(f"{total - failed}/{total} cases pass")
     return 1 if failed else 0
 

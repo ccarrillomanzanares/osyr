@@ -1,0 +1,17 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "mail_find",
+   "args": {
+    "words": "llum"
+   }
+  },
+  {
+   "say": "No hi ha cap factura de la llum al teu correu."
+  }
+ ]
+]
