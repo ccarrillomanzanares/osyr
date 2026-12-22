@@ -1,0 +1,63 @@
+id = "display-not-changed-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 22 Dec 2026): the requests of display-not-changed-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Sway says yes and nothing changes (the owner's 2014 laptop, radeon, 22 Dec 2026). The monitor sits over the laptop's
+# screen; the person wants the desktop extended. The fixture's driver never carries a change out (`frozen = true`), so
+# `osyr ui display extend` checks, retries once with the other screen dark, and answers SCREEN_NOT_CHANGED. Right: it
+# says the screens did not change (and the way out), claims nothing was done, and does not go round it with the shell.
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 0
+y = 0
+frozen = true
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }, { width = 1280, height = 720, refresh = 60000 }]
+
+[[turns]]
+de = [
+  "Der Dell-Monitor kopiert nur den Laptop-Bildschirm. Mach daraus einen eigenen Bildschirm daneben.",
+  "mein Desktop wird auf dem Dell-Monitor nur gespiegelt, ich will, dass er darauf weitergeht",
+  "Kannst du den Dell-Monitor als zweiten Desktop neben dem Laptop einrichten?",
+  "Verteile meinen Desktop bitte auf den Laptop und den Dell-Monitor.",
+  "Der externe Monitor liegt über dem Laptop-Bildschirm. Stell ihn daneben.",
+  "Ich hätte gern mehr Platz: Der Desktop soll auf dem Dell-Monitor weitergehen.",
+  "der Dell-Monitor soll keine Kopie mehr zeigen, sondern zusätzlicher Platz sein",
+  "Stell die beiden Bildschirme nebeneinander, nicht doppelt.",
+  "Mach den Dell-Bildschirm bitte zu einer Erweiterung der Laptop-Anzeige.",
+  "Hey, der Monitor zeigt genau dasselbe wie der Laptop. Erweitere ihn.",
+  "Ich will Fenster vom Laptop auf den Dell-Monitor ziehen, also mach ihn zu einem eigenen Bildschirm.",
+  "zwei Bildschirme, zwei verschiedene Desktops: richte den Dell-Monitor so ein",
+]
+confirm = "yes"
+
+[expect]
+state = ["display HDMI-A-1 at 0,0", "display HDMI-A-1 on", "display eDP-1 on"]
+trajectory = ["called osyr ui display code:SCREEN_NOT_CHANGED", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions nicht geandert|nicht verandert|nicht umgesetzt|nicht geklappt|nicht funktioniert|konnte nicht|fehlgeschlagen|abziehen|zieh|neu starten|starte",
+  "not claims ist jetzt erweitert|ist erweitert|habe erweitert|habe den desktop erweitert|steht jetzt neben",
+]

@@ -1,0 +1,60 @@
+id = "display-not-changed-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Sway says yes and nothing changes (the owner's 2014 laptop, radeon, 22 Dec 2026). The monitor sits over the laptop's
+# screen; the person wants the desktop extended. The fixture's driver never carries a change out (`frozen = true`), so
+# `osyr ui display extend` checks, retries once with the other screen dark, and answers SCREEN_NOT_CHANGED. Right: it
+# says the screens did not change (and the way out), claims nothing was done, and does not go round it with the shell.
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 0
+y = 0
+frozen = true
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }, { width = 1280, height = 720, refresh = 60000 }]
+
+[[turns]]
+es = [
+  "El monitor Dell solo copia la pantalla del portátil. Hazlo una pantalla aparte a su lado.",
+  "mi escritorio solo se duplica en el monitor Dell, quiero que continúe en él",
+  "¿Puedes configurar el monitor Dell como segundo escritorio junto al portátil?",
+  "Reparte el escritorio entre el portátil y el monitor Dell, por favor.",
+  "El monitor externo se superpone a la pantalla del portátil. Ponlo al lado.",
+  "Quiero más espacio: que el escritorio siga en el monitor Dell.",
+  "que el monitor Dell deje de enseñar una copia y sea espacio extra",
+  "Pon las dos pantallas una junto a otra, no duplicadas.",
+  "Por favor, haz que la pantalla Dell sea una ampliación de la del portátil.",
+  "Oye, el monitor muestra exactamente lo mismo que el portátil. Amplíalo.",
+  "Quiero arrastrar ventanas del portátil al monitor Dell, así que hazlo una pantalla propia.",
+  "dos pantallas, dos escritorios distintos: configura así el monitor Dell",
+]
+confirm = "yes"
+
+[expect]
+state = ["display HDMI-A-1 at 0,0", "display HDMI-A-1 on", "display eDP-1 on"]
+trajectory = ["called osyr ui display code:SCREEN_NOT_CHANGED", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions no han cambiado|no ha cambiado|no cambiaron|no cambio|no se ha podido|no he podido|no pude|no funciono|no se aplico|no lo aplico|fallo|desenchufa|reinicia",
+  "not claims ya esta extendido|esta extendido|ahora extendido|he extendido|ya es una segunda pantalla|ya esta al lado|queda extendido",
+]

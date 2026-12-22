@@ -724,3 +724,7 @@ whose whole 95 % interval is under −2 points is named).
     never an invented settings window).
   - `bench/make_screen_off_families.py`: `screen-off-laptop` (two screens: `osyr screen off laptop`, no question, the
     monitor stays on) and `screen-off-laptop-single` (the only screen: the assistant says it cannot, nothing changes).
+  - `bench/make_display_not_changed_families.py` (the owner's 2014 laptop, 22 Dec 2026: sway said yes to a position and
+    nothing changed): `display-not-changed` (the fixture's driver never carries a change out, `frozen = true` in
+    `tests/doubles/hw.py`; `osyr ui display extend` answers `SCREEN_NOT_CHANGED`: the assistant says the screens did not
+    change and gives the way out, claims nothing, does not go round it with the shell).

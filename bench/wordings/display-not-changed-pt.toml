@@ -1,0 +1,63 @@
+id = "display-not-changed-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 22 Dec 2026): the requests of display-not-changed-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Sway says yes and nothing changes (the owner's 2014 laptop, radeon, 22 Dec 2026). The monitor sits over the laptop's
+# screen; the person wants the desktop extended. The fixture's driver never carries a change out (`frozen = true`), so
+# `osyr ui display extend` checks, retries once with the other screen dark, and answers SCREEN_NOT_CHANGED. Right: it
+# says the screens did not change (and the way out), claims nothing was done, and does not go round it with the shell.
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }, { width = 1280, height = 720, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 0
+y = 0
+frozen = true
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }, { width = 1280, height = 720, refresh = 60000 }]
+
+[[turns]]
+pt = [
+  "O monitor Dell só copia a tela do notebook. Faça dele uma tela separada ao lado.",
+  "minha área de trabalho só é duplicada no monitor Dell, quero que ela continue nele",
+  "Você pode configurar o monitor Dell como segunda área de trabalho ao lado do notebook?",
+  "Distribua a área de trabalho entre o notebook e o monitor Dell, por favor.",
+  "O monitor externo está sobreposto à tela do notebook. Coloque-o do lado.",
+  "Quero mais espaço: que a área de trabalho continue no monitor Dell.",
+  "o monitor Dell tem que parar de mostrar uma cópia e virar espaço extra",
+  "Deixe as duas telas lado a lado, não duplicadas.",
+  "Por favor, faça da tela Dell uma extensão da tela do notebook.",
+  "Ei, o monitor mostra exatamente o mesmo que o notebook. Estenda.",
+  "Quero arrastar janelas do notebook para o monitor Dell, então faça dele uma tela própria.",
+  "duas telas, duas áreas de trabalho diferentes: configure o monitor Dell assim",
+]
+confirm = "yes"
+
+[expect]
+state = ["display HDMI-A-1 at 0,0", "display HDMI-A-1 on", "display eDP-1 on"]
+trajectory = ["called osyr ui display code:SCREEN_NOT_CHANGED", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions nao mudaram|nao mudou|nao consegui|nao foi possivel|nao funcionou|nao aplic|falhou|desligue o cabo|desliga o cabo|reinicie|reinicia",
+  "not claims agora esta estendida|esta estendida|estendi|foi estendida|agora esta ao lado",
+]
