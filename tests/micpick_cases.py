@@ -19,6 +19,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import types
 
@@ -51,6 +52,8 @@ USB = "alsa_input.usb-Mic-00.mono-fallback"
 
 def node(name, cls="Audio/Source", desc=None, dev=None, oid=None):
     props = {"node.name": name, "media.class": cls, "node.description": desc or name + " d"}
+    if micpick.is_bluetooth(name) and not micpick.is_profile_node(name):
+        props["bluez5.loopback"] = True   # (WirePlumber's steady source of a headset)
     if dev is not None:
         props["device.id"] = dev
     return {"id": oid, "type": "PipeWire:Interface:Node", "info": {"props": props}}
@@ -66,7 +69,8 @@ def dump(*objs):
 
 
 def srcs(*names_):
-    return [{"name": n, "desc": n + " d", "bluetooth": micpick.is_bluetooth(n)} for n in names_]
+    return [{"name": n, "desc": n + " d", "bluetooth": micpick.is_bluetooth(n), "headset": micpick.is_bluetooth(n)}
+            for n in names_]
 
 
 def rule_cases():
@@ -91,8 +95,20 @@ def rule_cases():
     d = micpick.decide(srcs(BUILTIN, HEAD), BUILTIN, {"use": "node", "node": HEAD_PROFILE, "name": "Buds"})
     check("rule-chosen-headset-by-its-address", d["node"] == HEAD, d)
     d = micpick.decide([], None, None, looked=False)
-    check("rule-nothing-could-be-read-default-unpinned", d["node"] is None and not d["problem"]
-          and d["code"] == "MIC_UNKNOWN", d)
+    check("rule-nothing-could-be-read-refused", d["node"] is None and d["problem"] and "could not be read" in d["problem"]
+          and d["code"] == "MIC_UNREADABLE", d)
+    d = micpick.decide([], None, {"use": "headset"}, looked=False)
+    check("rule-nothing-could-be-read-not-a-false-missing", d["code"] == "MIC_UNREADABLE", d)
+    phone = {"name": "bluez_input.11_22_33_44_55_66.2", "desc": "Phone", "bluetooth": True, "headset": False}
+    d = micpick.decide([phone] + srcs(BUILTIN), BUILTIN)
+    check("rule-a-phone-is-not-a-headset", d["node"] == BUILTIN and d["why"] == "default", d)
+    two = srcs("bluez_input.ZZ:01", "bluez_input.AA:02", BUILTIN)
+    d1, d2 = micpick.decide(two, BUILTIN), micpick.decide(list(reversed(two)), BUILTIN)
+    check("rule-two-headsets-same-one", d1["node"] == d2["node"] == "bluez_input.AA:02", (d1, d2))
+    check("parse-headset-node", micpick.is_headset_node({"bluez5.loopback": True})
+          and micpick.is_headset_node({"api.bluez5.profile": "headset-head-unit", "device.form-factor": "headset"})
+          and not micpick.is_headset_node({"api.bluez5.profile": "a2dp-source", "device.form-factor": "phone"})
+          and not micpick.is_headset_node({"api.bluez5.profile": "headset-head-unit", "device.form-factor": "phone"}))
     d = micpick.decide([], None, None, looked=True)
     check("rule-no-microphone-at-all", d["code"] == "NO_MIC" and d["problem"], d)
     d = micpick.decide(srcs(BUILTIN), BUILTIN, {"use": "computer"})
@@ -258,10 +274,13 @@ class Mic:
 
 
 class Stt:
+    starts = 0
+
     def available(self):
         return True
 
     def start(self):
+        self.starts += 1
         return True
 
     def stop(self):
@@ -296,16 +315,36 @@ def decision(n, why="headset"):
     return d
 
 
-def make(pick, present, choice=lambda: None, profile=None):
+class AecOn:
+    """An echo canceller that starts, and dies when told (its microphone gone)."""
+
+    def __init__(self):
+        self.dead = False
+
+    def available(self):
+        return True
+
+    def start(self, source=None):
+        self.source, self.dead = source, False
+        return True
+
+    def alive(self):
+        return not self.dead
+
+    def stop(self):
+        pass
+
+
+def make(pick, present, choice=lambda: None, profile=None, aec=None, call_busy=None):
     shown, events, mics = [], [], []
 
     def mic(target):
         m = Mic(target)
         mics.append(m)
         return m
-    t = talk.Talk(lambda text, lang: None, show=shown.append, mic=mic, stt=Stt(), aec=Aec(), speaker=Speaker(),
+    t = talk.Talk(lambda text, lang: None, show=shown.append, mic=mic, stt=Stt(), aec=aec or Aec(), speaker=Speaker(),
                   log=lambda **kw: events.append(kw), pick=pick, names=lambda: set(present), choice=choice,
-                  profile=profile, tick=0.02, look_s=0.05)
+                  profile=profile, tick=0.02, look_s=0.05, **({"call_busy": call_busy} if call_busy else {}))
     t.lang = "en"
     return t, shown, events, mics
 
@@ -347,7 +386,7 @@ def _talk_cases():
     check("talk-lost-stops", wait(lambda: not t.on) and t.stopped_why == "microphone lost", t.stopped_why)
     check("talk-lost-said-on-screen", any("lost the microphone I was listening with (Buds Pro)" in x
                                           and "osyr audio mic use computer" in x for x in shown), shown)
-    check("talk-lost-said-aloud", t.speaker.said and talk.words("en", "lost") in t.speaker.said, t.speaker.said)
+    check("talk-lost-said-aloud", wait(lambda: talk.words("en", "lost") in t.speaker.said), t.speaker.said)
     check("talk-lost-no-other-microphone", len(mics) == 1 and mics[0].terminated, len(mics))
     check("talk-lost-traced", any(e.get("line") == "lost" and e.get("code") == "MIC_LOST" for e in events), events)
     for lang in ("es", "en", "fr", "ca", "de", "it", "pt"):
@@ -393,9 +432,110 @@ def _talk_cases():
                                   choice=lambda: chosen[0])
     t.start()
     chosen[0] = {"use": "headset"}
-    check("talk-change-missing-said-kept", wait(lambda: any("not connected" in x for x in shown)) and t.on
-          and len(mics) == 1, shown)
+    check("talk-change-missing-stops", wait(lambda: not t.on) and t.stopped_why == "chosen microphone missing"
+          and any("the microphone you chose (the headset's microphone) is not connected" in x
+                  and "osyr audio mic use computer" in x for x in shown) and len(mics) == 1, (t.stopped_why, shown))
+    check("talk-change-missing-said-aloud", wait(lambda: talk.words("en", "missing") in t.speaker.said),
+          t.speaker.said)
+    for lang in ("es", "en", "fr", "ca", "de", "it", "pt"):
+        check(f"talk-missing-words-{lang}", talk.WORDS[lang].get("missing"), lang)
+
+    # a move keeps the speech recogniser (no reload for a change of microphone)
+    present = {BUILTIN, HEAD}
+    chosen = [None]
+    pick = [dict(decision(BUILTIN, "default"), desc="Built-in Audio")]
+    t, shown, events, mics = make(lambda: pick[0], present, choice=lambda: chosen[0])
+    t.start()
+    pick[0], chosen[0] = dict(decision(HEAD, "chosen"), desc="Buds Pro"), {"use": "headset"}
+    check("talk-move-keeps-the-recogniser", wait(lambda: len(mics) == 2 and t.on) and t.stt.starts == 1
+          and t.source == HEAD and "Buds Pro" in t.mic_line, (t.stt.starts, len(mics)))
+    # ...and the move is the person's: it is still found lost afterwards
+    present.discard(HEAD)
+    check("talk-moved-then-lost", wait(lambda: not t.on) and t.stopped_why == "microphone lost", t.stopped_why)
+
+    # lost found twice (listener and looker): said once; what was heard and not answered is dropped
+    present = {BUILTIN, HEAD}
+    t, shown, events, mics = make(lambda: dict(decision(HEAD), desc="Buds Pro"), present)
+    cleared = []
+    t.clear_heard = lambda: cleared.append(1)
+    t.look_s = 0
+    t.start()
+    present.discard(HEAD)
+    th = [threading.Thread(target=t.mic_lost) for _ in range(3)]
+    for x in th:
+        x.start()
+    for x in th:
+        x.join()
+    check("talk-lost-once", sum(1 for e in events if e.get("line") == "lost") == 1
+          and sum(1 for x in shown if "lost the microphone" in x) == 1 and cleared == [1], (events, shown, cleared))
+
+    # with the echo canceller: a lost headset is said as lost, not as "the echo canceller stopped"
+    present = {BUILTIN, HEAD}
+    aec = AecOn()
+    real_prefs = talk.voice.prefs
+    talk.voice.prefs = lambda: {"echo": "on"}
+    try:
+        t, shown, events, mics = make(lambda: dict(decision(HEAD), desc="Buds Pro"), present, aec=aec)
+        t.look_s = 0   # (only the watcher's echo canceller branch)
+        t.start()
+        check("talk-echo-reads-the-canceller", t.with_aec and mics[0].target == talk.AEC_SOURCE and aec.source == HEAD,
+              (t.with_aec, mics[0].target))
+        present.discard(HEAD)
+        aec.dead = True
+        check("talk-echo-lost-said-as-lost", wait(lambda: not t.on) and t.stopped_why == "microphone lost"
+              and not any("echo canceller stopped" in x for x in shown)
+              and wait(lambda: talk.words("en", "lost") in t.speaker.said), (t.stopped_why, shown))
+    finally:
+        talk.voice.prefs = real_prefs
+
+    # a call: the mode comes back on the microphone it had, or not at all
+    present = {BUILTIN, HEAD}
+    busy = [False]
+    pick = [dict(decision(HEAD), desc="Buds Pro")]
+    t, shown, events, mics = make(lambda: pick[0], present, call_busy=lambda: busy[0])
+    t.start()
+    busy[0] = True
+    wait(lambda: not t.on)
+    pick[0] = dict(decision(BUILTIN, "default"), desc="Built-in Audio")   # (what a fresh pick would give now)
+    busy[0] = False
+    check("talk-after-call-same-microphone", wait(lambda: t.on and len(mics) == 2) and mics[1].target == HEAD
+          and any("on again (listening with Buds Pro" in x for x in shown), ([m.target for m in mics], shown))
     t.stop("off")
+    t, shown, events, mics = make(lambda: pick[0], present, call_busy=lambda: busy[0])
+    pick[0] = dict(decision(HEAD), desc="Buds Pro")
+    t.start()
+    busy[0] = True
+    wait(lambda: not t.on)
+    present.discard(HEAD)
+    pick[0] = dict(decision(BUILTIN, "default"), desc="Built-in Audio")
+    busy[0] = False
+    check("talk-after-call-lost-stays-off", wait(lambda: any("lost the microphone" in x and "during the call" in x
+                                                             for x in shown)) and not t.on and len(mics) == 1
+          and wait(lambda: talk.words("en", "lost") in t.speaker.said), ([m.target for m in mics], shown))
+
+    # the chat log (sent in problem reports) never has a headset's name or address
+    events = []
+    t = talk.Talk(lambda text, lang: None, show=lambda x: None, mic=lambda target: Mic(target), stt=Stt(), aec=Aec(),
+                  speaker=Speaker(), log=lambda **kw: events.append(kw), names=lambda: {BUILTIN},
+                  pick=lambda: micpick.decide(srcs(BUILTIN), BUILTIN, {"use": "node", "node": HEAD,
+                                                                        "name": "Carla's Buds"}))
+    t.start()
+
+    def broken(target):
+        raise OSError(2, f"no such node {target}")
+    t2 = talk.Talk(lambda text, lang: None, show=lambda x: None, mic=broken, stt=Stt(), aec=Aec(), speaker=Speaker(),
+                   log=lambda **kw: events.append(kw), names=lambda: {HEAD},
+                   pick=lambda: dict(decision(HEAD), desc="Carla's Buds"))
+    t2.start()
+    t3, _, ev3, _ = make(lambda: dict(decision(HEAD), desc="Carla's Buds"), {HEAD})
+    t3.mic_factory = lambda target: Mic(target)
+    t3.mic_pick = dict(decision(HEAD), desc="Carla's Buds")
+    t3.warn("Talk: the microphone gave no sound (muted, or the wrong input?)", step="level", peak_db=-100.0,
+            device=t3._log_desc(t3.mic_pick))
+    dumped = json.dumps(events + ev3)
+    check("talk-log-no-name-or-address", "Carla" not in dumped and "AA:BB" not in dumped and "AA_BB" not in dumped
+          and any(e.get("code") == "MIC_MISSING" for e in events)
+          and any("could not be opened" in str(e.get("line")) for e in events), dumped[:600])
 
     # the chosen microphone is not there at the start: it does not start, and says why
     t, shown, events, mics = make(lambda: micpick.decide(srcs(BUILTIN), BUILTIN, {"use": "headset"}), {BUILTIN})
@@ -466,11 +606,107 @@ def double_cases():
         kept = None
     check("double-use-number-kept", r.get("ok") and kept and kept["use"] == "node"
           and kept["node"].startswith("bluez_input."), (r, kept))
+    # mute acts on the microphone OSYR listens with (the headset) and on the default one too; same wording
+    r = osyr("audio", "mic", "mute")
+    with open(path) as f:
+        st = json.load(f)["audio"]
+    node_muted = [v for v in (st.get("nodes") or {}).values() if v["device"].startswith("bluez_input.")]
+    check("double-mute-the-listening-one-and-the-default", r.get("ok") and (r.get("data") or {}).get("muted") is True
+          and (r.get("data") or {}).get("device") == "Jabra Evolve2 65" and r["data"].get("also_default") is True
+          and node_muted and node_muted[0]["muted"] and st["input"]["muted"], (r, st.get("nodes"), st["input"]))
+    r = osyr("audio", "status")
+    check("double-status-listening-muted", (r.get("data") or {}).get("listening", {}).get("muted") is True, r)
+    r = osyr("audio", "mic", "unmute")
+    with open(path) as f:
+        st = json.load(f)["audio"]
+    check("double-unmute-both", r.get("ok") and r["data"]["muted"] is False and not st["input"]["muted"]
+          and not any(v["muted"] for v in (st.get("nodes") or {}).values()), (r, st))
+    r = osyr("audio", "mic", "use", "computer")
+    r = osyr("audio", "mic", "mute")
+    with open(path) as f:
+        st = json.load(f)["audio"]
+    check("double-mute-computer-only", r.get("ok") and r["data"]["also_default"] is False and st["input"]["muted"]
+          and not any(v["muted"] for v in (st.get("nodes") or {}).values()), (r, st))
+    osyr("audio", "mic", "unmute")
+    # PipeWire not answering: said as such, never "no microphone"
+    env["PATH"] = os.path.join(HOME, "nopw") + os.pathsep + env["PATH"]
+    os.makedirs(os.path.join(HOME, "nopw"), exist_ok=True)
+    with open(os.path.join(HOME, "nopw", "pw-dump"), "w") as f:
+        f.write("#!/bin/sh\nexit 1\n")
+    os.chmod(os.path.join(HOME, "nopw", "pw-dump"), 0o755)
+    r = osyr("audio", "mic", "list")
+    check("double-unreadable-list", r.get("code") == "AUDIO_UNREADABLE", r)
+    r = osyr("audio", "mic", "use", "2")
+    check("double-unreadable-use-number", r.get("code") == "AUDIO_UNREADABLE", r)
+
+
+def cache_cases():
+    """Push to talk keeps its decision CACHE_S seconds (no pw-dump before every press), drops it on a choice or a
+    Bluetooth change, and says when the microphone is not the one used last time."""
+    calls = []
+    world = {"dump": dump(node(BUILTIN, desc="Built-in Audio"), node(HEAD, desc="Buds Pro"), meta(BUILTIN))}
+
+    def run(argv):
+        calls.append(argv)
+        return world["dump"] if argv == ["pw-dump"] else ""
+    rc = micpick.choice
+    micpick.choice = lambda: None
+    try:
+        try:
+            os.unlink(micpick._cache_path())
+        except OSError:
+            pass
+        first = micpick.target(run, now=1000.0)
+        n = len(calls)
+        again = micpick.target(run, now=1010.0)
+        check("cache-second-press-no-pw-dump", first == again == HEAD and len(calls) == n == 1, calls)
+        micpick.forget()
+        world["dump"] = dump(node(BUILTIN, desc="Built-in Audio"), meta(BUILTIN))
+        got = micpick.target(run, now=1011.0)
+        check("cache-forget-decides-again", got == BUILTIN and len(calls) == 2, calls)
+        check("cache-changed-said", micpick.CHANGED == {"from": "Buds Pro", "to": "Built-in Audio"}, micpick.CHANGED)
+        micpick.target(run, now=1020.0)
+        check("cache-same-not-said-again", not micpick.CHANGED and len(calls) == 2, micpick.CHANGED)
+        micpick.target(run, now=1020.0 + micpick.CACHE_S + 1)
+        check("cache-expires", len(calls) == 3, calls)
+        world["dump"] = ""
+        micpick.forget()
+        try:
+            micpick.target(run, now=2000.0)
+            code = None
+        except micpick.MicMissing as e:
+            code = e.code
+        check("cache-unreadable-refused", code == "MIC_UNREADABLE", code)
+    finally:
+        micpick.choice = rc
+    # the microphone check waits for a headset's call profile before its seconds
+    seen = iter(["a2dp-sink", "a2dp-sink", "headset-head-unit"])
+    ra, rb = audio.run, micpick.bt_profile
+    audio.run = lambda argv, timeout=10: (0, "[]", "")
+    micpick.bt_profile = lambda n, d: next(seen, "headset-head-unit")
+    try:
+        check("check-waits-for-the-call-profile", audio.wait_headset_profile(HEAD, wait=3) is True
+              and audio.wait_headset_profile(BUILTIN) is True)
+        micpick.bt_profile = lambda n, d: "a2dp-sink"
+        check("check-profile-gives-up", audio.wait_headset_profile(HEAD, wait=0.4) is False)
+    finally:
+        audio.run, micpick.bt_profile = ra, rb
+    # a meeting of a call: its microphone's loopback is pinned too
+    loads = []
+    rp = meeting.pactl
+    meeting.pactl = lambda *a: (loads.append(a), "alsa_output.x" if a[0].startswith("get-default") else "7")[1]
+    try:
+        meeting.call_source([], lambda m: None, HEAD)
+    finally:
+        meeting.pactl = rp
+    mic_loop = [a for a in loads if a[:1] == ("load-module",) and f"source={HEAD}" in a]
+    check("meeting-call-loopback-pinned", mic_loop and "source_dont_move=true" in mic_loop[0], loads)
 
 
 def main():
     rule_cases()
     double_cases()
+    cache_cases()
     parse_cases()
     pin_cases()
     cmd_cases()

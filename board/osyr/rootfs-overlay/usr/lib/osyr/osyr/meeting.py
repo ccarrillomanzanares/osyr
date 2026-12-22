@@ -57,6 +57,7 @@ from .result import Result, fail
 RATE = 16000                    # what the speech model reads: 16 kHz, 16 bits, one channel
 BYTES_S = RATE * 2
 DEFAULT_MINUTES, MAX_MINUTES = 120, 240
+LOOK_S = 3                      # how often the recording looks whether its microphone is still there
 MIN_FREE = 512 << 20            # stop with less than 512 MB free
 CHUNK_S = 120                   # seconds of audio per chunk of the transcript (cut at the quietest moment near it)
 SEARCH_S = 8                    # seconds around a cut where the quietest moment is looked for
@@ -1001,7 +1002,8 @@ def call_source(modules, saved, mic=None):
     mic = mic or pactl("get-default-source")
     for a in (["module-null-sink", f"sink_name={MIX}", f'sink_properties="device.description={MIX} priority.session=-1"'],
               ["module-loopback", f"source={sink}", f"sink={MIX}", "latency_msec=60"],
-              ["module-loopback", f"source={mic}", f"sink={MIX}", "latency_msec=60"]):
+              # (pinned like every listening, osyr/micpick.py: its capture never moves to another microphone)
+              ["module-loopback", f"source={mic}", f"sink={MIX}", "latency_msec=60", "source_dont_move=true"]):
         modules.append(pactl("load-module", *a))
         saved(modules)
     return MIX + ".monitor"
@@ -1187,7 +1189,8 @@ def run(argv):
                 t0 = time.time()
                 keep(phase="recording", started=t0)
                 shown = overlay(True, spec)
-                last_disk = 0
+                last_disk = last_look = 0
+                lost = 0
                 while True:
                     time.sleep(0.4)
                     if stopping:
@@ -1197,6 +1200,16 @@ def run(argv):
                         if spec.get("mic") and micpick.present(spec["mic"], micpick.node_names()) is False:
                             reason = "mic_lost"   # (pinned: it ended with its microphone, said below)
                         break
+                    if spec.get("mic") and time.time() - last_look >= LOOK_S:
+                        # (a call's recording reads the mixing sink, which never ends: its microphone is looked at)
+                        last_look = time.time()
+                        if micpick.present(spec["mic"], micpick.node_names()) is False:
+                            lost += 1
+                            if lost >= 2:
+                                reason = "mic_lost"
+                                break
+                        else:
+                            lost = 0
                     if time.time() - t0 >= spec["limit"]:
                         reason = "limit"
                         break

@@ -19,7 +19,7 @@ import subprocess
 import sys
 import time
 
-from . import audio, yesno
+from . import audio, micpick, yesno
 from .net import busctl, run
 from .result import Result, fail
 
@@ -370,6 +370,7 @@ def pair_and_connect(args, d):
                 return fail("BT_NO_SOUND", "Run: osyr audio status", {"device": d["name"]},
                             text=f'Connected to {d["name"]}, but it could not be made the sound output.')
         hint = ((hint + " ") if hint else "") + SOUND_GOES.format(name=d["name"])
+    micpick.forget()   # (push to talk's kept decision: a headset may have come)
     return Result(True, "OK", public(dict(d, paired=True, connected=True, trusted=not mix)),
                   hint, text=f'Connected to {d["name"]}.' + (f" {hint}" if hint else ""))
 
@@ -433,6 +434,7 @@ def disconnect(args):
     if d is None:
         return fail("BT_NOT_FOUND", "Run: osyr bt status", {"device": args.device})
     busctl("call", BLUEZ, d["path"], BLUEZ + ".Device1", "Disconnect")
+    micpick.forget()
     return Result(True, "OK", {"device": d["name"]}, text=f'Disconnected {d["name"]}.')
 
 
@@ -446,6 +448,7 @@ def remove(args):
     if d is None:
         return fail("BT_NOT_FOUND", "Run: osyr bt status", {"device": args.device})
     busctl("call", BLUEZ, path, BLUEZ + ".Adapter1", "RemoveDevice", "o", d["path"])
+    micpick.forget()
     return Result(True, "OK", {"device": d["name"]}, text=f'Forgot {d["name"]}.')
 
 

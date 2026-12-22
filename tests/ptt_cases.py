@@ -77,6 +77,11 @@ def write(path, text, mode=0o755):
 
 # --- The doubles ----------------------------------------------------------------------------
 
+# pw-dump: one microphone, the default one (osyr/micpick.py decides which microphone push to talk records)
+write(os.path.join(BIN, "pw-dump"), """#!/bin/sh
+echo '[{"id": 40, "type": "PipeWire:Interface:Node", "info": {"props": {"node.name": "alsa_input.test-mic", "media.class": "Audio/Source", "node.description": "Test Mic"}}}]'
+""")
+
 # pw-record: its first audio after FAKE_PW_DELAY s, then 16 kHz mono 16-bit in real time until SIGINT
 write(os.path.join(BIN, "pw-record"), f"""#!{sys.executable}
 import os, signal, struct, sys, time

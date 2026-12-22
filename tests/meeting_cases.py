@@ -163,11 +163,32 @@ FOOT = '''#!/usr/bin/env python3
 import json, os, sys
 open(os.environ["FAKE_FOOT_LOG"], "a").write(json.dumps(sys.argv[1:]) + "\\n")
 '''
+PWDUMP = """#!/bin/sh
+# Stand-in for pw-dump: one microphone, the default one (osyr/micpick.py decides from it)
+cat <<'END'
+[{"id": 40, "type": "PipeWire:Interface:Node", "info": {"props": {"node.name": "alsa_input.test-mic",
+  "media.class": "Audio/Source", "node.description": "Test Mic"}}},
+ {"id": 0, "type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "default"},
+  "metadata": [{"subject": 0, "key": "default.audio.source", "type": "Spa:String:JSON",
+                "value": {"name": "alsa_input.test-mic"}}]}]
+END
+"""
+PWCLI = """#!/bin/sh
+# Stand-in for pw-cli ls Node: the microphone is listed until $HOME/mic-gone exists (unplugged); a sink always
+echo '	id 41, type PipeWire:Interface:Node/3'
+echo '		node.name = "alsa_output.test"'
+echo '		media.class = "Audio/Sink"'
+[ -e "$HOME/mic-gone" ] && exit 0
+echo '	id 40, type PipeWire:Interface:Node/3'
+echo '		node.name = "alsa_input.test-mic"'
+echo '		media.class = "Audio/Source"'
+"""
 OSYR_CMD = """#!/bin/sh
 exec %s -I -c 'import sys; sys.path.insert(0, %s); from osyr.cli import main; sys.exit(main())' "$@"
 """
 for name, body in (("pw-record", RECORDER), ("parecord", RECORDER), ("asr-server", ASR), ("ffmpeg", FFMPEG),
-                   ("swaymsg", SWAYMSG), ("busctl", BUSCTL), ("foot", FOOT), ("osyr", None)):
+                   ("swaymsg", SWAYMSG), ("busctl", BUSCTL), ("foot", FOOT), ("osyr", None), ("pw-dump", PWDUMP),
+                   ("pw-cli", PWCLI)):
     if body is None:
         body = OSYR_CMD % (sys.executable, json.dumps(LIB))
     with open(os.path.join(BIN, name), "w") as f:
@@ -705,6 +726,22 @@ def main():
     m = wait_for(lambda: last_meeting() if last_meeting().get("phase") == "done" else None, 120)
     check("killed-recorder-recovered", r.get("ok") and st and st.get("reason") == "crashed" and m and m.get("audio")
           and m.get("seconds", 0) > 0, (st, m))
+    osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
+
+    # --- its microphone unplugged in the middle: the recorder never ends by itself (a call's reads a mixing sink),
+    # the recording looks and stops with mic_lost ---------------------------------------------------------------
+    reset_logs()
+    r = osyr("meeting", "start", "--confirm", "record-meeting")
+    rec = wait_for(lambda: lines(os.path.join(HOME, "rec.log")), 10)
+    check("room-recorder-pinned", rec and "alsa_input.test-mic" in rec[0]
+          and "{ node.dont-reconnect = true }" in rec[0], rec)
+    time.sleep(1)
+    open(os.path.join(HOME, "mic-gone"), "w").close()
+    st = wait_for(lambda: (meeting.read_state() if (meeting.read_state() or {}).get("phase") in ("done", "failed")
+                           else None), 20)
+    os.unlink(os.path.join(HOME, "mic-gone"))
+    check("mic-unplugged-stops-recording", r.get("ok") and st and st.get("reason") == "mic_lost", (r, st))
+    m = wait_for(lambda: last_meeting() if last_meeting().get("phase") == "done" else None, 120)
     osyr("meeting", "delete", "--confirm", meeting.token_for(["delete", (m or last_meeting())["id"]]))
 
     # --- delete while the worker runs: it stops, and nothing comes back ---------------------------------------

@@ -459,7 +459,8 @@ def main():
         # micpick (22 Dec 2026, the owner's decision): a connected headset's microphone is used; tests/micpick_cases.py
         # has the whole rule
         from osyr import micpick, talk
-        node = lambda n, cls: {"info": {"props": {"node.name": n, "media.class": cls, "node.description": n + " d"}}}  # noqa: E731
+        node = lambda n, cls: {"info": {"props": {"node.name": n, "media.class": cls, "node.description": n + " d",  # noqa: E731
+                                                  **({"bluez5.loopback": True} if n.startswith("bluez") else {})}}}
         dump = json.dumps([node("bluez_input.AA_00", "Audio/Source"), node("alsa_input.pci.analog", "Audio/Source")])
         inspect_bt = 'node.name = "bluez_input.AA_00"\nmedia.class = "Audio/Source"\n'
         check("talk: a headset microphone is there: it is picked",
@@ -469,6 +470,7 @@ def main():
         outs = {("pw-dump",): dump}
         real_choice = micpick.choice
         micpick.choice = lambda: None
+        micpick.forget()   # (push to talk's kept decision)
         try:
             check("push to talk / dictation: an explicit --target of the headset's",
                   micpick.target(lambda argv: outs.get(tuple(argv), "")) == "bluez_input.AA_00", "")

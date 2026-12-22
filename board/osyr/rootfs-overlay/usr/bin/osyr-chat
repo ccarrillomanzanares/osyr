@@ -354,7 +354,7 @@ TOOLS = [
             "for a wifi password: OSYR asks the user privately)\n"
             "- audio status|test | audio volume <0-100|up|down> [--mic] | audio mute <on|off> | audio mic mute|unmute "
             "| audio mic check (tell the user to speak during its 5 s) "
-            "| audio mic level [low|medium|high|<0-100>|auto]\n"
+            "| audio mic level [low|medium|high|<0-100>|auto] | audio mic list|use [headset|computer|auto]\n"
             "- audio voice status | audio voice speaker <n>: the assistant's own voice"
             + (" (a video's audio track: the videos tool)" if APPS else "")
             + " | audio voice language <code|auto>: the language the user speaks | "
@@ -3307,6 +3307,7 @@ def talk_toggle(on=None, by="key", check=False):
         TALK = talk.Talk(talk_heard, show=lambda line: print(f"\n{DIM}{line}{RESET}"),
                          log=lambda **kw: dbg("talk", **kw))
         TALK.on_speech = on_speech   # (the window in front at the start of each utterance: docs/VOICE-ANYWHERE.md 3.2)
+        TALK.clear_heard = lambda: QUEUE.clear("heard")   # (off by itself, its microphone lost: as /talk off)
     if on is None:
         on = not TALK.on
     if not on:

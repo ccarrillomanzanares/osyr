@@ -138,36 +138,43 @@ WORDS = {
     "es": {"cue": "Un momento.", "confirm": "Para confirmar, escribe s y pulsa Intro.",
            "on": "Te escucho.", "off": "Conversación terminada.", "idle": "Cinco minutos sin hablar: dejo de escuchar.",
            "lost": "He perdido el micrófono con el que te escuchaba: dejo de escuchar. Enciéndelo y vuelve a activarme.",
+           "missing": "El micrófono que elegiste no está conectado: dejo de escuchar.",
            "unclear": "No te he entendido.",
            "window": "Hay una pregunta esperando en una ventana de la pantalla."},
     "en": {"cue": "One moment.", "confirm": "To confirm, type y and press Enter.",
            "on": "I'm listening.", "off": "Conversation ended.", "idle": "Five minutes without speech: I stop listening.",
            "lost": "I lost the microphone I was listening with: I stop listening. Turn it on and start me again.",
+           "missing": "The microphone you chose is not connected: I stop listening.",
            "unclear": "I didn't catch that.",
            "window": "A question is waiting in a window on the screen."},
     "fr": {"cue": "Un instant.", "confirm": "Pour confirmer, tape o et appuie sur Entrée.",
            "on": "Je t'écoute.", "off": "Conversation terminée.",
            "idle": "Cinq minutes sans parler : j'arrête d'écouter.",
-           "lost": "J'ai perdu le micro avec lequel je t'écoutais : j'arrête d'écouter. Rallume-le et relance-moi.", "unclear": "Je n'ai pas compris.",
+           "lost": "J'ai perdu le micro avec lequel je t'écoutais : j'arrête d'écouter. Rallume-le et relance-moi.",
+           "missing": "Le micro que tu as choisi n'est pas connecté : j'arrête d'écouter.", "unclear": "Je n'ai pas compris.",
            "window": "Une question attend dans une fenêtre à l'écran."},
     "ca": {"cue": "Un moment.", "confirm": "Per confirmar, escriu s i prem Retorn.",
            "on": "T'escolto.", "off": "Conversa acabada.", "idle": "Cinc minuts sense parlar: deixo d'escoltar.",
            "lost": "He perdut el micròfon amb què t'escoltava: deixo d'escoltar. Engega'l i torna'm a activar.",
+           "missing": "El micròfon que vas triar no està connectat: deixo d'escoltar.",
            "unclear": "No t'he entès.",
            "window": "Hi ha una pregunta esperant en una finestra de la pantalla."},
     "de": {"cue": "Einen Moment.", "confirm": "Zum Bestätigen tippe j und drücke Enter.",
            "on": "Ich höre zu.", "off": "Gespräch beendet.", "idle": "Fünf Minuten ohne Sprechen: Ich höre auf zuzuhören.",
            "lost": "Ich habe das Mikrofon verloren, mit dem ich dir zugehört habe: Ich höre auf zuzuhören. Schalte es ein und starte mich neu.",
+           "missing": "Das Mikrofon, das du gewählt hast, ist nicht verbunden: Ich höre auf zuzuhören.",
            "unclear": "Das habe ich nicht verstanden.",
            "window": "Eine Frage wartet in einem Fenster auf dem Bildschirm."},
     "it": {"cue": "Un momento.", "confirm": "Per confermare, scrivi s e premi Invio.",
            "on": "Ti ascolto.", "off": "Conversazione terminata.",
            "idle": "Cinque minuti senza parlare: smetto di ascoltare.",
-           "lost": "Ho perso il microfono con cui ti ascoltavo: smetto di ascoltare. Riaccendilo e riattivami.", "unclear": "Non ho capito.",
+           "lost": "Ho perso il microfono con cui ti ascoltavo: smetto di ascoltare. Riaccendilo e riattivami.",
+           "missing": "Il microfono che hai scelto non è collegato: smetto di ascoltare.", "unclear": "Non ho capito.",
            "window": "C'è una domanda che aspetta in una finestra sullo schermo."},
     "pt": {"cue": "Um momento.", "confirm": "Para confirmar, escreve s e carrega em Enter.",
            "on": "Estou a ouvir.", "off": "Conversa terminada.", "idle": "Cinco minutos sem falar: deixo de ouvir.",
            "lost": "Perdi o microfone com que te ouvia: deixo de ouvir. Liga-o e volta a ativar-me.",
+           "missing": "O microfone que escolheste não está ligado: deixo de ouvir.",
            "unclear": "Não percebi.",
            "window": "Há uma pergunta à espera numa janela do ecrã."},
 }
@@ -2225,6 +2232,10 @@ class Talk:
         self.missing = 0            # looks in a row that did not find it
         self.headset_told = False   # "a headset microphone is available" said (once while the mode is on)
         self.mic_line = ""          # "listening with X (why)": said when the mode starts
+        self.lost_done = False      # mic_lost ran (once: the listener and the looker may both find it)
+        self.keep_pick = None       # (decision, choice) kept over a call: it comes back on that microphone only
+        self.look_gen = 0           # which looker thread is the current one
+        self.clear_heard = None     # clear_heard(): the chat drops what was heard and not answered (mode off by itself)
         # on_speech(): called at the start of each utterance (the chat freezes the window in front then:
         # docs/VOICE-ANYWHERE.md 3.2); never stops the listening
         self.on_speech = on_speech
@@ -2319,8 +2330,9 @@ class Talk:
             self.noted.add(kind)
             self.show(f"[{line}]")
 
-    def fail_start(self, step, line, **kw):
-        self.trace(step=step, ok=False, line=line, **kw)
+    def fail_start(self, step, line, log=None, **kw):
+        """log: what the log keeps instead of the line (no device names: the chat log goes in problem reports)."""
+        self.trace(step=step, ok=False, line=log or line, **kw)
         return False, line
 
     # on and off
@@ -2352,6 +2364,16 @@ class Talk:
         began = time.monotonic()
         if self.call_busy():
             return self.fail_start("call", "Talk: a call is using the microphone; it starts after the call")
+        keep, self.keep_pick = (self.keep_pick if by == "call-ended" else None), None
+        if keep and not (keep[0] or {}).get("node"):
+            keep = None
+        if keep and keep[1] == self._choice() and self._present_now(keep[0]["node"]) is False:
+            # the microphone it listened with before the call went away meanwhile: never another one instead
+            self.mic_pick, self.stopped_why = keep[0], "microphone lost"
+            self.trace(step="mic", ok=False, line="lost", how="during a call", code="MIC_LOST",
+                       device=self._log_desc(keep[0]), why=keep[0].get("why"))
+            micpick.told("MIC_LOST")
+            return False, self.lost_line(keep[0]["desc"], " during the call")
         self.noted = set()
         self.empties = 0
         self.timeouts = self.unexplained = 0
@@ -2422,16 +2444,19 @@ class Talk:
         source, self.mic_name, self.mic_pick = None, "", None
         self.mic_choice = self._choice()
         if self.mic_factory is None or self.pick_given:
-            d = self._pick()
+            # back after a call: the same microphone as before it (checked present above), unless the person chose
+            # another meanwhile
+            d = keep[0] if keep and keep[1] == self.mic_choice else self._pick()
             source, self.mic_name, self.mic_pick = d["node"], d["desc"], d
             micpick.told(d["code"])
             self.trace(step="mic-choice", code=d["code"], why=d["why"], kind="headset" if d["bluetooth"] else "computer",
                        choice=(self.mic_choice or {}).get("use", "auto"))
             if d["problem"]:
                 self.stt.stop()
-                return self.fail_start("mic", f"Talk: {d['problem']}", code=d["code"],
+                # (the log has the code only: the problem names the chosen microphone, maybe the person's headset)
+                return self.fail_start("mic", f"Talk: {d['problem']}", log=f"Talk: {d['code']}", code=d["code"],
                                        device=self._log_desc(d))
-        self.source, self.missing, self.headset_told, self.looked_at = source, 0, False, self.clock()
+        self.source, self.missing, self.headset_told, self.lost_done = source, 0, False, False
         self.watch = None
         if self.mic_watch is not None:
             if self.mic_factory is None:
@@ -2476,8 +2501,9 @@ class Talk:
         except OSError as e:
             self.stt.stop()
             self.aec.stop()
-            return self.fail_start("mic", f"Talk: the microphone could not be opened ({e})", device=self.mic_name,
-                                   target=target)
+            return self.fail_start("mic", f"Talk: the microphone could not be opened ({e})",
+                                   log=f"Talk: the microphone could not be opened ({type(e).__name__})",
+                                   device=self._log_desc(self.mic_pick), target=micpick.public(target) or "default")
         self.trace(step="mic", ok=True, device=self._log_desc(self.mic_pick) if self.mic_pick else
                    (self.mic_name or "default"), target=micpick.public(target) or "default",
                    source=micpick.public(source) or "default", aec=self.with_aec, rate=RATE,
@@ -2494,6 +2520,10 @@ class Talk:
         self.thread = threading.Thread(target=self._listen, daemon=True)
         self.thread.start()
         threading.Thread(target=self._watch, daemon=True).start()
+        self.look_gen += 1
+        self.looked_at = time.monotonic()
+        if self.names is not None and self.look_s:
+            threading.Thread(target=self._looker, args=(self.look_gen,), daemon=True).start()
         if call_soon:
             self.trace(step="pause", why="call", during="start")
             self.halt("call")   # (the new microphone ends: the listener pauses for the call)
@@ -2570,9 +2600,25 @@ class Talk:
                       "do not hear you: osyr audio mic use computer, then turn conversation mode off and on",
                       step="bt-profile")
 
+    def _looker(self, gen):
+        """Its own thread (a slow `pw-cli` or a move never delays the watcher's idle, call and stall checks): every
+        look_s, _look(). Ends with the mode, or when a newer start made a looker of its own."""
+        while True:
+            time.sleep(min(self.tick, self.look_s))
+            if not self.on or self.look_gen != gen:
+                return
+            if self.halting:
+                continue   # (going off, pausing for a call or moving: not now)
+            now = time.monotonic()
+            if now - self.looked_at < self.look_s:
+                continue
+            self.looked_at = now
+            if self._look():
+                return
+
     def _look(self):
         """Every look_s: is the microphone still there, did a headset come, did the person choose another?
-        True when the mode went off or is being moved (the watcher stops)."""
+        True when the mode went off (the looker stops)."""
         if self.names is None:
             return False
         try:
@@ -2597,7 +2643,7 @@ class Talk:
                           "osyr audio mic use headset (or say \"use the headset's microphone\")]")
         now = self._choice()
         if now != self.mic_choice:
-            return self._chosen_again(now)
+            return self._chosen_again(now) and not self.on
         return False
 
     def mic_desc(self):
@@ -2605,46 +2651,124 @@ class Talk:
 
     def _chosen_again(self, now):
         """The person chose another microphone while the mode is on (osyr audio mic use, also through the
-        assistant): it moves to it once nobody speaks and no answer is under way; a choice that is not connected
-        is said and the microphone in use is kept."""
+        assistant): it moves to it once nobody speaks and no answer is under way, without restarting the speech
+        recogniser. A choice that is not connected stops the mode and says so, as at the start (MIC_MISSING): it never
+        goes on listening with another microphone than the one chosen."""
         speaking = bool(self.speaker and self.speaker.busy())
         if self.busy_turn or speaking or self.vad_in_speech:
             return False   # (looked at again at the next look)
-        self.mic_choice = now
         d = self._pick()
+        if d.get("code") == "MIC_UNREADABLE":
+            return False   # (PipeWire did not answer this time: looked at again at the next look)
+        self.mic_choice = now
         self.trace(step="mic-change", code=d["code"], choice=(now or {}).get("use", "auto"),
                    kind="headset" if d["bluetooth"] else "computer", same=d["node"] == self.source)
         if d["problem"]:
-            self.show(f"[{d['problem']}; I keep listening with {self.mic_desc()}]")
-            return False
+            with self.lock:
+                if self.lost_done or not self.on:
+                    return True
+                self.lost_done = True
+            self.show(f"[conversation mode off: {d['problem']}. I do not go on listening with another microphone]")
+            lang = self.speech_lang()
+            self.stop("chosen microphone missing")
+            self._after_lost("missing", lang)
+            return True
         if d["node"] == self.source:
             return False
         self.show(f"[conversation mode: changing to the microphone you chose ({d['desc']})...]")
-        self.stop("microphone changed")
-        ok, how = self.start(by="mic-change")
-        self.show(f"[conversation mode on again ({self.mic_line}; {how})]" if ok else
-                  f"[conversation mode stays off: {how}]")
+        ok = self._move_to(d)
+        self.show(f"[conversation mode on again ({self.mic_line})]" if ok else
+                  "[conversation mode off: the microphone you chose could not be opened]")
+        return True
+
+    def _move_to(self, d):
+        """Listening moves to another microphone (the person's choice): the microphone process and the echo canceller
+        are made again for it; the speech recogniser, the voice and the conversation stay as they are."""
+        self.halting = "switch"
+        old = self.thread
+        end_mic(self.mic)
+        if old and old is not threading.current_thread() and old.ident is not None:
+            old.join(3)
+        source = d["node"]
+        self.mic_pick, self.mic_name, self.source = d, d["desc"], source
+        self.missing, self.headset_told = 0, False
+        micpick.told(d["code"])
+        if self.mic_watch is not None:
+            self.watch = self.mic_watch(source, self.trace, self._mic_lowered)
+        if self.with_aec:
+            self.aec.stop()
+            self.with_aec = self.aec.start(source=source)
+            self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""),
+                       source=micpick.public(source) or "default", moved=True)
+            if not self.with_aec and self.speaker:
+                self.speaker.target = None
+        target = AEC_SOURCE if self.with_aec else source
+        try:
+            self.mic = (self.mic_factory or microphone)(target)
+        except OSError as e:
+            self.halting = None
+            self.trace(step="mic", ok=False, line="could not be opened", error=type(e).__name__, moved=True,
+                       device=self._log_desc(d), target=micpick.public(target) or "default")
+            self.stop("microphone")
+            return False
+        self.trace(step="mic", ok=True, moved=True, device=self._log_desc(d), target=micpick.public(target) or "default",
+                   source=micpick.public(source) or "default", aec=self.with_aec, why=d.get("why"), pinned=bool(target))
+        self.mic_line = self.mic_words(d["desc"])
+        self.reading_since, self.vad_in_speech = None, False
+        self.halting = None
+        self.thread = threading.Thread(target=self._listen, daemon=True)
+        self.thread.start()
+        if d.get("bluetooth") and source and self.profile_fn is not None:
+            threading.Thread(target=self._check_profile, args=(source,), daemon=True).start()
         return True
 
     def mic_lost(self, how="gone"):
         """The microphone it listened with went away (a headset turned off or out of reach, a USB microphone
         unplugged): the mode stops and says so, on screen and aloud. Never another microphone instead: the person
-        may be muting this one with its own button, believing it is the only one that hears."""
+        may be muting this one with its own button, believing it is the only one that hears. Once: the listener and
+        the looker may both find it."""
+        with self.lock:
+            if self.lost_done or not self.on:
+                return
+            self.lost_done = True
         desc = self.mic_desc()
         self.trace(step="mic", ok=False, line="lost", how=how, code="MIC_LOST", device=self._log_desc(self.mic_pick),
                    why=(self.mic_pick or {}).get("why"))
         micpick.told("MIC_LOST")
-        self.show(f"[conversation mode off: I lost the microphone I was listening with ({desc}): turned off or out of "
-                  "reach. I do not switch to another one by myself. Turn it on and press Super+Alt+Space (or /talk) "
-                  "again, or choose another: osyr audio mic use computer]")
+        self.show(self.lost_line(desc))
         lang = self.speech_lang()
         self.stop("microphone lost")
+        self._after_lost("lost", lang)
+
+    @staticmethod
+    def lost_line(desc, when=""):
+        return (f"[conversation mode off: I lost the microphone I was listening with ({desc}){when}: turned off or out "
+                "of reach. I do not switch to another one by myself. Turn it on and press Super+Alt+Space (or /talk) "
+                "again, or choose another: osyr audio mic use computer]")
+
+    def _after_lost(self, key, lang):
+        """After the mode went off by itself for its microphone: what was heard and not answered is dropped (as
+        /talk off does), and it is said aloud."""
+        if self.clear_heard:
+            try:
+                self.clear_heard()
+            except Exception:  # noqa: BLE001
+                pass
         if self.speaker:
             try:
                 self.speaker.target = None   # (the echo canceller's sink is gone with the mode)
-                self.speaker.say(words(lang, "lost"), lang)
+                self.speaker.say(words(lang, key), lang)
             except Exception:  # noqa: BLE001
                 pass
+
+    def _present_now(self, node):
+        """Is that microphone there now? None: not known (no look possible)."""
+        if self.names is None or not node:
+            return None
+        try:
+            return micpick.present(node, self.names())
+        except Exception:  # noqa: BLE001
+            return None
 
     def halt(self, why="off"):
         """Off, from a signal handler: no lock, no print, no waiting. Only a flag and a signal to the
@@ -2820,6 +2944,8 @@ class Talk:
         microphone would no longer be the cancelled one). Always saying why."""
         while self.on:
             time.sleep(self.tick)
+            if self.halting == "switch":
+                continue   # (another microphone is being opened: _move_to)
             if not self.on or self.halting:
                 return
             now = self.clock()
@@ -2830,17 +2956,19 @@ class Talk:
                 self.stop("idle")
                 return
             if self._aec_died():
-                self._aec_gone()
+                if self._gone_now():   # (the canceller ends when its microphone goes: that is what is said)
+                    self.mic_lost("echo canceller ended with it")
+                else:
+                    self._aec_gone()
                 return
             if self.call_busy():
                 self.pause_for_call(seen=True)
                 return
-            if self.look_s and now - self.looked_at >= self.look_s:
-                self.looked_at = now
-                if self._look():
-                    return
             since = self.reading_since
             if since is not None and now - since > self.stall_s:
+                if self._gone_now():
+                    self.mic_lost("stalled")
+                    return
                 others = other_recorders(getattr(self.mic, "pid", None))
                 self.trace(step="mic", ok=False, line="stalled", frames=self.frames, waited_s=round(now - since, 1),
                            other_recorders=len(others))
@@ -2863,6 +2991,7 @@ class Talk:
         that wait, 15 s)."""
         self.trace(step="pause", why="call")
         self.show("[conversation mode paused: a call]")
+        self.keep_pick = (self.mic_pick, self.mic_choice)   # (back on the same microphone after it, or not at all)
         self.stop("call")
         with self.call_lock:
             # (one waiter at a time; a pause while it is busy, even while it turns the mode on again, is counted
@@ -2902,7 +3031,13 @@ class Talk:
         else:
             return
         ok, why = self.start(by="call-ended")
-        self.show("[conversation mode on again]" if ok else f"[conversation mode stays off: {why}]")
+        if ok:
+            self.show(f"[conversation mode on again ({self.mic_line})]")
+        elif self.stopped_why == "microphone lost":
+            self.show(why)   # (the lost line itself: which microphone, and how to go on)
+            self._after_lost("lost", self.speech_lang())
+        else:
+            self.show(f"[conversation mode stays off: {why}]")
 
     def _listen(self):
         vad = Vad(aec=self.with_aec)
@@ -2918,15 +3053,17 @@ class Talk:
             frame = stream.read(FRAME_BYTES)
             self.reading_since = None
             if not frame or len(frame) < FRAME_BYTES:
+                if self.halting == "switch":
+                    return   # (_move_to opens the next microphone and its listener)
                 if self.halting == "call":
                     self.pause_for_call()  # (osyr call is about to take the microphone)
                 elif self.halting:
                     self.stop(self.halting)  # (Super+Alt+Space: the chat says it)
                 elif self.on:
-                    if self._aec_died():
-                        self._aec_gone()
-                    elif self._gone_now():
+                    if self._gone_now():
                         self.mic_lost("stream ended")
+                    elif self._aec_died():
+                        self._aec_gone()
                     else:
                         rc = self.mic.poll() if hasattr(self.mic, "poll") else None
                         err = err_tail(getattr(self.mic, "err_path", None))
@@ -2958,7 +3095,7 @@ class Talk:
                     # (not the level: the canceller's noise suppression can leave a quiet room under -70 dB)
                     if raw_max <= 1 and not starts:
                         self.warn("Talk: the microphone gave no sound (muted, or the wrong input?)", step="level",
-                                  peak_db=round(peak, 1), device=self.mic_name)
+                                  peak_db=round(peak, 1), device=self._log_desc(self.mic_pick))
             speaking = None
             if not self.paused.is_set() and not self.interrupt:
                 speaking = self._speaking()

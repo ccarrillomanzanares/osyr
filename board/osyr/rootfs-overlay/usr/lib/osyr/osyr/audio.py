@@ -106,8 +106,10 @@ def status(args):
         lines.append(f'Mic:    {data["input"]["device"]}  {"MUTED" if in_v[1] else str(in_v[0]) + "%"}')
     else:
         lines.append("Mic:    none")
-    d = micpick.listening()
+    lid, did, d, _ = listening_ids()
     data["listening"] = listening_data(d)
+    lv = get_volume(str(lid)) if lid is not None else in_v
+    data["listening"]["muted"] = lv[1] if lv else None
     lines.append("OSYR listens with: " + listening_line(d) + ". Change it: osyr audio mic use headset|computer|auto "
                  "(osyr audio mic list shows them)")
     return Result(True, "OK", data, STILL_BAD, text="\n".join(lines))
@@ -163,8 +165,48 @@ def _forget_mic_level():
         pass
 
 
+def listening_ids():
+    """(the listening microphone's node id or None, the default source's id or None, micpick's decision, the default's
+    name): `osyr audio mic mute|unmute|level|check` act on the microphone OSYR listens with (osyr/micpick.py), not
+    only on the default one."""
+    rc, out, _ = run(["pw-dump"], timeout=15)
+    out = out if rc == 0 else ""
+    srcs, default = micpick.sources(out), micpick.default_of(out)
+    d = micpick.decide(srcs, default, micpick.choice(), looked=bool(micpick._objects(out)))
+    lid = next((x["id"] for x in srcs if x["name"] == d["node"] and x.get("id") is not None), None)
+    did = next((x["id"] for x in srcs if x["name"] == default and x.get("id") is not None), None)
+    return lid, did, d, default
+
+
+def set_mic_mute(state):
+    """wpctl set-mute on the listening microphone and, when the default one is another, on it too (a program that
+    records the default must not hear either). (rc, err, the listening id or None, both muted: True when two)."""
+    lid, did, d, _ = listening_ids()
+    target = str(lid) if lid is not None else SOURCE
+    rc, _, err = run(["wpctl", "set-mute", target, state])
+    both = lid is not None and did is not None and did != lid
+    if rc == 0 and both:
+        rc, _, err = run(["wpctl", "set-mute", SOURCE, state])
+    return rc, err, target, both, d
+
+
 def mute(args):
-    target = SOURCE if args.mic else SINK
+    if args.mic:
+        if get_volume(SOURCE) is None:
+            return no_audio()
+        state = {"on": "1", "off": "0", None: "toggle", "toggle": "toggle"}[args.state]
+        if state == "toggle":
+            lid, _, _, _ = listening_ids()
+            now = get_volume(str(lid) if lid is not None else SOURCE)
+            state = "0" if now and now[1] else "1"
+        rc, err, target, both, d = set_mic_mute(state)
+        if rc != 0:
+            return fail("AUDIO_FAILED", "Run: osyr audio status", {"error": err.strip()})
+        refresh_bar()
+        r = mic_result(get_volume(target))
+        r.data.update(device=d["desc"], also_default=both)
+        return r
+    target = SINK
     if get_volume(target) is None:
         return no_audio()
     state = {"on": "1", "off": "0", None: "toggle", "toggle": "toggle"}[args.state]
@@ -206,16 +248,18 @@ def mic(args):
     if args.value:
         return fail("AUDIO_BAD_LEVEL", "Use: osyr audio mic [mute|unmute|level [auto|low|medium|high|0-100]|check|"
                     "list|use [auto|headset|computer|<number>]]", {"value": args.value})
-    cur = get_volume(SOURCE)
-    if cur is None:
+    if get_volume(SOURCE) is None:
         return no_audio()
+    lid, did, d, _ = listening_ids()
+    target, both = (str(lid) if lid is not None else SOURCE), False
     if args.state:
-        rc, _, err = run(["wpctl", "set-mute", SOURCE, MIC_STATES[args.state]])
+        rc, err, target, both, d = set_mic_mute(MIC_STATES[args.state])
         if rc != 0:
             return fail("AUDIO_FAILED", "Run: osyr audio status", {"error": err.strip()})
-        cur = get_volume(SOURCE)
         refresh_bar()
-    return mic_result(cur)
+    r = mic_result(get_volume(target))
+    r.data.update(device=d["desc"], also_default=both)   # (the wording stays; which microphone is in the data)
+    return r
 
 
 MIC_USE_HINT = ("Choose: osyr audio mic use headset (a connected headset's microphone), computer (the computer's own), "
@@ -229,9 +273,16 @@ def _inputs():
     return micpick.sources(out), micpick.default_of(out), out
 
 
+def UNREADABLE():
+    return fail("AUDIO_UNREADABLE", "Try again in a moment; if it goes on: systemctl --user status pipewire wireplumber",
+                {}, text="The sound system could not be read (pw-dump gave nothing): nothing was changed.")
+
+
 def mic_list(args):
     """osyr audio mic list: the microphones there are, numbered, which one OSYR listens with and why."""
     srcs, default, dump = _inputs()
+    if not micpick._objects(dump):
+        return UNREADABLE()
     if not srcs:
         return fail("AUDIO_NO_MIC", "Run: osyr audio status", {}, text="No microphone found.")
     d = micpick.decide(srcs, default, micpick.choice(), looked=True)
@@ -260,7 +311,9 @@ def mic_use(args):
     if low in ("auto", "headset", "computer"):
         c = None if low == "auto" else {"use": low}
     else:
-        srcs, default, _ = _inputs()
+        srcs, default, dump = _inputs()   # (the list as it is now: the number is the one `mic list` shows now)
+        if not micpick._objects(dump):
+            return UNREADABLE()
         if low.isdigit():
             n = int(low)
             if not 1 <= n <= len(srcs):
@@ -297,8 +350,9 @@ NO_MIXER_HINT = ("This microphone's level cannot be changed by OSYR (no gain con
 
 
 def _mixer():
-    """(Mixer, None) or (None, the failure) for the card behind the default microphone."""
-    mixer, why = ml.open_level()
+    """(Mixer, None) or (None, the failure) for the card behind the microphone OSYR listens with."""
+    d = micpick.listening()
+    mixer, why = ml.open_level(d["node"]) if d["node"] else ml.open_level()
     if mixer is None:
         return None, fail("AUDIO_NO_MIXER", NO_MIXER_HINT, {"why": why},
                           text=f"The microphone's hardware level cannot be read here: {why}.")
@@ -353,18 +407,39 @@ def mic_level(args):
                   text=f"Microphone level {word if word in ml.NAMED else str(pct) + '%'}: {d['level']}.")
 
 
-def record_seconds(seconds, out):
-    """Records the default microphone (16 kHz mono) for that long. None, or what went wrong."""
+PROFILE_WAIT_S = 4.0   # a headset's switch to its call profile (micpick.py) is waited for before the seconds count
+
+
+def wait_headset_profile(node, wait=PROFILE_WAIT_S):
+    """The recorder is linked to a headset's microphone: WirePlumber switches it to its call profile in a moment, and
+    what it records before is silence. True once it did (or it is not a headset), False after `wait` seconds."""
+    if not micpick.is_bluetooth(node):
+        return True
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if micpick.is_headset_profile(micpick.bt_profile(node, run(["pw-dump"], timeout=5)[1])):
+            return True
+        time.sleep(0.3)
+    return False
+
+
+def record_seconds(seconds, out, ready=None):
+    """Records the microphone OSYR listens with (16 kHz mono) for that long, counted once a headset is in its call
+    profile; ready() is called then (the "speak now"). None, or what went wrong. MicMissing is raised."""
     try:
         mic = micpick.target()
         p = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16",
                               *micpick.record_argv(mic), out],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                              start_new_session=True)
-    except micpick.MicMissing as e:
-        return e.strerror
+    except micpick.MicMissing:
+        raise
     except OSError as e:
         return f"pw-record could not start: {e.strerror or type(e).__name__}"
+    if mic:
+        wait_headset_profile(mic)
+    if ready:
+        ready()
     end = time.monotonic() + seconds
     while time.monotonic() < end and p.poll() is None:
         time.sleep(0.05)
@@ -386,12 +461,17 @@ def mic_check(args):
     if get_volume(SOURCE) is None:
         return no_audio()
     secs = max(2, min(15, int(getattr(args, "seconds", 5) or 5)))
-    mixer, _ = ml.open_level()
+    lid, _, d, _ = listening_ids()
+    mixer, _ = ml.open_level(d["node"]) if d["node"] else ml.open_level()
     fd, wav = tempfile.mkstemp(suffix=".wav", prefix="osyr-mic-check-")
     os.close(fd)
     try:
-        print(f"Speak now, as you would to the assistant, for {secs} seconds...", file=sys.stderr, flush=True)
-        why = record_seconds(secs, wav)
+        try:
+            why = record_seconds(secs, wav, ready=lambda: print(
+                f"Speak now, as you would to the assistant, for {secs} seconds...", file=sys.stderr, flush=True))
+        except micpick.MicMissing as e:
+            return fail("AUDIO_" + e.code, "See them: osyr audio mic list; choose: osyr audio mic use "
+                        "headset|computer|auto", {"error": e.code}, text=e.strerror)
         if why:
             return fail("AUDIO_RECORD_FAILED", "Run: osyr audio status", {"error": why},
                         text=f"Could not record: {why}.")
@@ -402,6 +482,7 @@ def mic_check(args):
                 pcm = w.readframes(w.getnframes())
                 if w.getnchannels() > 1:  # (the first channel)
                     pcm = b"".join(pcm[i:i + 2] for i in range(0, len(pcm), 2 * w.getnchannels()))
+                pcm = pcm[-secs * w.getframerate() * 2:]   # (the seconds asked: not a headset's switch before them)
         except (OSError, EOFError, wave.Error) as e:
             return fail("AUDIO_RECORD_FAILED", REPORT, {"error": type(e).__name__}, text="The recording could not be read.")
     finally:
