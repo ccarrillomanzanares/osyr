@@ -162,6 +162,34 @@ STILL_WAITING = {"es": "Sigo esperando a {name}... {n} s hasta ahora.",
                  "de": "Ich warte weiter auf {name}... schon {n} s.",
                  "it": "Sto ancora aspettando {name}... {n} s finora.",
                  "pt": "Continuo à espera de {name}... {n} s até agora."}
+LOCAL_RESTARTING = {"es": "El modelo de este ordenador se está reiniciando; espero a que termine y lo intento otra vez.",
+                    "en": "The model on this computer is restarting; waiting for it and trying again.",
+                    "fr": "Le modèle de cet ordinateur redémarre ; j'attends qu'il soit prêt et je réessaie.",
+                    "ca": "El model d'aquest ordinador s'està reiniciant; espero que acabi i ho torno a provar.",
+                    "de": "Das Modell dieses Computers startet neu; ich warte darauf und versuche es noch einmal.",
+                    "it": "Il modello di questo computer si sta riavviando; aspetto che sia pronto e riprovo.",
+                    "pt": "O modelo deste computador está a reiniciar; espero que fique pronto e tento outra vez."}
+LOCAL_BACK_S = 300   # the longest wait for the local model to answer /health again after a restart
+
+
+def local_back(p, limit=LOCAL_BACK_S, sleep=time.sleep):
+    """True when the local model answers /health again (a restart of it, as /gpu or /model make, takes minutes). The
+    guard wakes it for this look; a request that got an empty answer or a 502/503 meanwhile never reached a model."""
+    root = p["url"].rstrip("/")
+    root = root[:-3] if root.endswith("/v1") else root
+    end = time.monotonic() + limit
+    while True:
+        try:
+            with urllib.request.urlopen(root + "/health", timeout=5) as r:
+                if r.status == 200:
+                    return True
+        except (urllib.error.URLError, OSError):
+            pass
+        if time.monotonic() >= end:
+            return False
+        sleep(3)
+
+
 RETRYING = {"es": "{name} no ha respondido; lo intento una vez más.",
             "en": "{name} has not answered; trying once more.",
             "fr": "{name} n'a pas répondu ; j'essaie encore une fois.",
@@ -1775,6 +1803,22 @@ class Agent:
             t.start()
         return Timers(timers)
 
+    def wait_restart(self, sess, why, steps_done):
+        """The local model is restarting (/gpu, /model, an update): its guard answers 502/503, or the stream was cut and
+        the reply came back empty. Once a turn: wait until it answers /health and ask again, never an empty reply and
+        never a bare error. Only for the local model, and only when no step of this turn has run (a request after a tool's
+        result is not repeated blindly). True when the request should be made again."""
+        p = getattr(sess, "provider", None) or {}
+        if not p.get("local") or getattr(sess, "restart_waited", False) or steps_done:
+            return False
+        sess.restart_waited = True
+        lang = (self.turn_language(sess) or "en")[:2]
+        self.trace("local_restart", why=why)
+        self.ui.say(f"{self.ui.DIM}[{LOCAL_RESTARTING.get(lang, LOCAL_RESTARTING['en'])}]{self.ui.RESET}")
+        ok = local_back(p)
+        self.trace("local_restart", why=why, back=ok)
+        return ok
+
     def complete(self, messages, sess):
         """One model reply, written as it arrives. (text, calls)."""
         if aiconf.messages_api(getattr(sess, "provider", None) or {}):
@@ -3013,6 +3057,7 @@ class Agent:
         sess.noticed = False  # the person was told the first word is slow to come (wait_notice: once a turn)
         sess.retry_traced = False
         sess.silent_retried = False  # a remote provider's silence was tried again (once a turn)
+        sess.restart_waited = False  # the local model's restart was waited for (once a turn)
         sess.retry_since = None  # (wait_notice: when the retried request's wait began, for the notes' seconds)
         sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
         sess.opened_unused, sess.used_apps = set(), set()  # (hop_guard: opened with use_ / their tools called, this turn)
@@ -3182,6 +3227,8 @@ class Agent:
             except urllib.error.HTTPError as e:
                 body = http_error_body(e)
                 self.trace("error", **pinfo(sess.provider), http=e.code, body=body[:300])
+                if e.code in (502, 503) and self.wait_restart(sess, "http", ran_steps(messages, start)):
+                    continue
                 if e.code == 400 and sess.tools and "tool" in body:
                     sess.tools = False  # provider without tools: carry on without them
                     self.ui.say(f"{D}[this provider does not support tools]{R}")
@@ -3250,6 +3297,8 @@ class Agent:
                 self.ui.say(f"\nERROR: {e}")
                 del messages[start:]
                 return
+            if not content and not calls and self.wait_restart(sess, "empty", ran_steps(messages, start)):
+                continue
             if getattr(sess, "silent_retried", False) and not getattr(sess, "retry_traced", False):
                 sess.retry_traced = True
                 self.trace("silent_retry", **pinfo(sess.provider), outcome="answered")

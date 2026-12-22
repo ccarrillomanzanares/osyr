@@ -1326,6 +1326,8 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+Shift+E | log out (asks first, listing the open windows; the login screen comes back) |
 | Brightness, volume and mute keys | work as usual, also on the lock screen |
 
+**If a keyboard has Alt and the Windows key the wrong way round** (some wireless keyboards send them swapped, so Super shortcuts need Alt): `osyr sys keyboard` lists your keyboards by name, and `osyr sys keyboard swap-alt-win on "<keyboard>"` swaps the two keys of that one keyboard only (`off` undoes it; the name is not needed if only one keyboard is connected). It is kept for you and applies from then on, at every login and every time that keyboard is plugged in. The assistant can do it for you after you say yes.
+
 ## Useful commands
 
 Most of these you can simply ask the assistant for, in your own words. To type them yourself, open a terminal (Super+Enter); the ones with `sudo` ask for your password.
