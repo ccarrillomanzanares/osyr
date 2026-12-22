@@ -3,7 +3,7 @@ id: model-server
 title: El servidor del model local i la seva guarda
 short: Servidor del model i guarda
 summary: Com llama-server executa el model local sota un compte propi, per què cada programa hi arriba mitjançant osyr-llama-guard, i com es trien, es baixen i es mesuren els models.
-commit: 61c23e6b
+commit: 7da7a167109e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -57,7 +57,7 @@ El que decideix, per ordre:
    restaurar, de manera que el primer missatge no esperi que es llegeixi. L'script ho permet només quan l'ordinador té
    una persona (`one_person`): el prompt desat conté les notes de memòria d'aquella persona i viu fora de la seva carpeta personal
    xifrada. Amb més persones esborra els fitxers desats, no dona al servidor una carpeta per desar, i la guarda rebutja tant
-   desar com restaurar.
+   desar com restaurar. Com es nomenen, es conserven i es fan servir els fitxers és a [[model-server#saved-prompts]].
 
 Cada servidor rep `--host <camí del sòcol>` (un sòcol unix, no un port) i `--cache-ram 0`. El segon desactiva la memòria cau de
 prompts del servidor, que és compartida per totes les peticions i deixaria que el prompt d'una persona es reutilitzi per a
@@ -115,7 +115,7 @@ El que fa per a cada petició (`Guard.route` i `Guard.take`, i `Server.handle` a
 5. **Amaga el text de les ranures.** `GET /slots` el respon la guarda mateixa amb només `id` i `is_processing`
    (`slots_answer`).
 6. **Limita el desat.** Una ranura només es pot desar o restaurar en un ordinador d'una sola persona, només en un fitxer amb el nom del
-   número de qui crida (`prefix-u<uid>-<hash>.bin`, `slot_file_ok`), i només si qui crida ha fet servir la ranura l'última.
+   número de qui crida (`prefix-u<uid>-<hash>.bin` i, a la versió posterior a la v0.71.0 (encara no publicada), `head-u<uid>-<hash>.bin`; `slot_file_ok`), i només si qui crida ha fet servir la ranura l'última.
 7. **Posa límits.** `MAX_CONNECTIONS` és 64 i `MAX_PER_UID` és 16, de manera que una persona no pugui ocupar totes les connexions.
    Una petició ha d'arribar dins de `REQUEST_SECONDS` (60), un cos pot ser com a màxim de `MAX_BODY` (48 MB), i un client que
    deixa de llegir durant `SEND_SECONDS` (30) es descarta; la connexió a llama-server es tanca, cosa que atura la feina al
@@ -134,6 +134,36 @@ Com hi arriben els clients: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/l
 `http://llama.osyr-guard`, un nom que mai no es resol. Un petit gestor d'urllib (`GuardHandler`) envia qualsevol petició per a
 aquest nom al sòcol unix de la guarda en lloc de la xarxa, de manera que el codi que construeix peticions HTTP normals no ha hagut de
 canviar. `urlopen(..., kind="chat")` afegeix la capçalera de ranura.
+
+## Els prompts desats {#saved-prompts}
+
+Els fitxers a què apunta `--slot-save-path` són els estats desats del prompt fix del xat. Viuen a
+`/var/cache/osyr-llama/slots`, a la carpeta de memòria cau pròpia del compte del model, i només mentre l'ordinador té una persona.
+
+- **Noms.** `warmup.slot_name` fa `prefix-u<uid>-<16 hex>.bin`: el número del compte, després un hash del fitxer del model
+  (nom i mida), la compilació de llama.cpp i el prompt. Un model nou, una compilació nova o un prompt canviat dona un nom nou, de manera que
+  mai no es carrega un estat vell per a una cosa que no és. llama-server accepta un nom de fitxer sense camí en una sola carpeta, així que el número és
+  al nom, no en una carpeta. A la versió posterior a la v0.71.0 (encara no publicada) existeix un segon tipus, `head-u<uid>-<hash>.bin`,
+  l'inici del prompt abans de la primera eina d'aplicació; el costat del xat és a [[assistant#saved-states]].
+- **Què es conserva.** A cada arrencada, `osyr-llama` llista els fitxers `.bin`, els més nous primer, i elimina tots menys els 3 més nous de
+  cada grup (el grup és el nom sense el hash: `prefix-u<uid>`, `head-u<uid>`, i `prefix` per als noms vells sense
+  número). Els prompts sencers i els caps es compten per separat, de manera que una allau d'un no expulsi mai l'altre.
+- **Qui ho pot demanar.** La guarda accepta un `save` o `restore` només per a un nom que `multiuser.slot_file_ok` diu que és el
+  de qui crida: `SLOT_FILE_RE` permet `prefix` o `head`, després `-u<uid>-`, 16 dígits hexadecimals i `.bin`.
+- **Les actualitzacions ho porten.** Una imatge de sistema nova començaria altrament sense cap prompt desat, i llegir-lo pot trigar minuts en
+  un portàtil lent. `image.carry_llama_slot` copia el prefix més nou i després, només si el prefix ha anat, el cap més nou
+  a la ranura nova ([[updates#migrate]]).
+
+:::note
+**El pegat** (encara no publicat, amb la versió posterior a la v0.71.0). llama-server conserva *punts de control del context* per a una ranura:
+còpies de la seva memòria al final de prompts anteriors. Tal com s'envia, els conservava quan el prompt de la ranura es reemplaçava per
+`/slots/N?action=restore`, per una restauració fallida (la ranura es buida) o per un esborrat. Una petició posterior els tokens de la qual coincidissin amb el prompt nou
+més enllà d'un punt de control vell podia carregar la memòria de la seqüència que la ranura tenia abans. El pegat
+{{dir:board/osyr/patches/llama-cpp}} (`0001-server-checkpoints-cleared-with-prompt.patch`, tres línies afegides
+`prompt.checkpoints.clear()` a `tools/server/server-context.cpp`) fa que els punts de control se'n vagin amb el prompt. `external.mk`
+l'aplica després de desempaquetar el codi font (`LLAMA_CPP_POST_PATCH_HOOKS`, [[build-and-image#externalmk]]). El xat restaura prompts desats
+a la seva ranura tot el temps, així que ho necessita.
+:::
 
 ## El model de l'agent a demanda {#on-demand}
 

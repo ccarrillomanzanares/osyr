@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostica: tracce, autotest e segnalazioni di problemi
 short: Diagnostica
 summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del computer lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -41,7 +41,7 @@ Tre regole mantengono il log innocuo:
   il nome del file), diventa una sola riga e viene tagliato a `DETAIL_MAX` (200) caratteri. `clean_fields` fa lo stesso per
   i campi di testo libero del log della chat.
 - **Un crash nomina luoghi, non messaggi.** `crash` scrive `cli.py:71 main > box.py:412 make ; OSError`: nomi di file,
-  numeri di riga, nomi di funzioni e la classe dell'errore, mai il testo dell'errore (potrebbe contenere un titolo o un nome).
+  numeri di riga, nomi di funzioni e la classe dell'errore, mai il testo dell'errore (potrebbe contenere un titolo o un nome). Un errore di file che `cli.py` trasforma nel risultato `FILE_ERROR` ([[osyr-cli]]) viene comunque tracciato come crash, così si trova un comando che avrebbe dovuto gestirlo (non ancora rilasciato: dopo la v0.71.0).
 
 Nulla qui può costare a uno strumento il suo lavoro: un log che non si può scrivere viene saltato (`record` cattura tutto). Il
 log viene spostato in `tools.log.old` oltre `LOG_MAX` (256 KiB). Quando root esegue un comando (l'aggiornamento dalla chat, un
@@ -80,7 +80,7 @@ Il test del suono, `t_sound`, è il più interessante. Riproduce un tono a 1000 
 con il microfono, poi cerca quel tono nella registrazione con il metodo di Goertzel (`goertzel`: la quota dell'energia
 del segnale a una frequenza). Se la quota è sopra 0,05, funzionano sia l'altoparlante sia il microfono. Se il
 microfono ha registrato solo silenzio lo dice, e nomina le cause probabili. Il volume viene alzato solo durante il test
-e rimesso com'era. Si sente un breve bip di proposito.
+e rimesso com'era. Si sente un breve bip di proposito. Registra apposta dall'ingresso predefinito: controlla che l'uscita predefinita raggiunga l'ingresso predefinito, quindi, a differenza dell'ascolto di OSYR, non passa per la regola unica del microfono in `micpick.py` ([[voice#micpick]]).
 
 ### Temperatura e throttling {#thermal}
 

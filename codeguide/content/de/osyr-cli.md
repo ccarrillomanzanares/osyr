@@ -3,7 +3,7 @@ id: osyr-cli
 title: Der Befehl osyr und seine JSON-Antworten
 short: Der Befehl osyr
 summary: Ein Befehl für die Person und den Assistenten: wie cli.py an jeden Bereich weiterleitet, die Form des Ergebnisses, das jeder Befehl liefert, Hilfe für das Modell und die Spur, die jeder Lauf hinterlässt.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -34,7 +34,7 @@ Ein **Bereich** (*space*) ist das erste Wort nach `osyr`: `net`, `ui`, `files`, 
 2. Prüft, ob das erste Wort eine **Falken-Anwendung** ist (`falken_app`): ein Wort, das keiner der eigenen Bereiche von osyr ist, aber der Name einer installierten Anwendung, wie in `osyr notes list`. Diese Befehle stehen nicht im Parser; jede Anwendung deklariert ihre eigenen, und `falkencli.run` behandelt sie ([[falken-apps]]). Ein eigener Bereich von osyr gewinnt immer gegen eine Anwendung mit demselben Namen.
 3. Sonst parst es die Argumente. Ein Fehler wird zum Ergebnis `USAGE` mit dem Hinweis „Run: osyr --help“ (Ausführen: osyr --help).
 4. Führt die Funktion des Befehls aus, `args.func(args)`, die ein `Result` zurückgibt (unten).
-5. Löst etwas eine Ausnahme aus, ist die Antwort trotzdem ein Ergebnis, `INTERNAL_ERROR`, mit dem Hinweis „A fault in OSYR itself, not something to try again“ (Ein Fehler in OSYR selbst, nichts, was man erneut versuchen sollte) und der Zeile, die sagt, wie man ihn meldet. Strg+C endet mit Exit-Code 130.
+5. Löst etwas eine Ausnahme aus, ist die Antwort trotzdem ein Ergebnis, `INTERNAL_ERROR`, mit dem Hinweis „A fault in OSYR itself, not something to try again“ (Ein Fehler in OSYR selbst, nichts, was man erneut versuchen sollte) und der Zeile, die sagt, wie man ihn meldet. Strg+C endet mit Exit-Code 130. Eine Art Fehler ist kein Fehler von OSYR: Ein `OSError` über eine Datei oder einen Ordner mit einer der Fehlernummern in `FILE_ERRNOS` (schreibgeschützter Datenträger, keine Berechtigung, voller Datenträger, kein solcher Ordner ...) wird zum Ergebnis `FILE_ERROR`, mit dem Ort und dem Grund in einfachen Worten aus `why_not` (`_WHY` in `result.py`), weil es das Problem der Person ist. Ein Befehl, der es besser weiß, hat schon in seinen eigenen Worten geantwortet (wie `osyr passwords export` es mit `CANNOT_WRITE` tut), dies ist also das Netz darunter; der Ort wird trotzdem als Absturz aufgezeichnet, damit ein Befehl gefunden wird, der es hätte abfangen sollen. (Noch nicht veröffentlicht: kommt in der Version nach v0.71.0.)
 6. **Hinterlässt eine Spur** (`trace.record`) mit den Worten des Befehls, seinem Ergebniscode und wie lange er dauerte. Nie seine Argumente oder seine Antwort. Spuren sind das, was der Problembericht sammelt ([[diagnostics]]). Eine Ausnahme: `clipboard record` läuft bei jedem Kopieren, also werden nur seine Fehler aufgezeichnet.
 7. Gibt das Ergebnis aus und endet mit 0 (`ok`) oder 1.
 

@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -85,7 +85,7 @@ porta la finestra que era al davant quan va començar i si la persona era fora d
    de la seva part del context del model (`Context.trim`: 75 %, `HISTORY_SHARE`; un cop passada, retalla fins al 60 %, `TRIM_TO`,
    de manera que la propera relectura completa sigui lluny).
 3. **Obrir les aplicacions que has anomenat.** Paraules com «les meves notes» fan que les eines d'aquella aplicació estiguin disponibles (vegeu
-   [[assistant#apps]]).
+   [[assistant#apps]]); cada una que s'obre es registra com a `app_open` (el seu nom, mai les teves paraules).
 4. **Preguntar al model.** Fins a `MAX_STEPS` (12) vegades en un torn, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.complete}} envia una petició
    i llegeix la resposta com un flux, mostrant el text a mesura que arriba. `Agent.outgoing` construeix exactament el que veu el proveïdor
    (vegeu [[assistant#reads]]).
@@ -138,7 +138,7 @@ Cada eina l'executa un gestor (`tool_osyr`, `tool_shell`, `tool_look`...) regist
 `run_osyr_args()` comprova primer l'ordre amb l'analitzador i envia una d'escrita malament de tornada al model amb la seva ajuda,
 sense molestar-te. `screen layout show` (la disposició de les pantalles que OSYR recorda, [[desktop#screens]]) és a la llista d'ordres que només miren, de manera que s'executa sense cap pregunta; `screen layout forget` es pregunta com qualsevol canvi.
 
-`tests/toolcmds_cases.py` manté aquesta llista honesta: tota ordre que l'analitzador registra ha d'estar al text o en una llista oculta amb el motiu de deixar-la fora, i una ordre anomenada al text que l'analitzador no coneix també falla. Existeix perquè `osyr ai temperature` no era en cap línia del text i el model no la podia trobar. Un text més llarg fa que llama.cpp torni a llegir el prompt una vegada, com es diu més avall per a la llista d'eines.
+`tests/toolcmds_cases.py` manté aquesta llista honesta: tota ordre que l'analitzador registra ha d'estar al text o en una llista oculta amb el motiu de deixar-la fora, i una ordre anomenada al text que l'analitzador no coneix també falla. Existeix perquè `osyr ai temperature` no era en cap línia del text i el model no la podia trobar. Un text més llarg fa que llama.cpp torni a llegir el prompt una vegada, com es diu més avall per a la llista d'eines. A la versió posterior a la v0.71.0 (encara no publicada) el text ha guanyat una entrada, `audio mic list|use [headset|computer|auto]` (el micròfon amb què OSYR escolta: [[voice#micpick]]); `audio mic list` i `audio mic use` sense argument només miren, de manera que s'executen sense cap pregunta.
 
 Algunes ordres d'`osyr` són només de la persona i no s'executen mai des de l'eina: `box shell`, `box term`, `box camera` i, a la versió posterior a la v0.71.0 (encara no publicada), `box microphone`
 responen `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar que l'assistent treballi a Firefox) tampoc
@@ -213,7 +213,8 @@ El model pot ser lent, de manera que tres peces et mantenen informat i ocupat.
   de la compilació de llama.cpp i del prompt (`slot_name()`). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py#plan}} se salta la lectura quan la velocitat mesurada
   diu que no pot acabar en 300 segons (`WARM_LIMIT`, amb un marge del 25 %). En un ordinador amb més d'una persona la guarda rebutja
   desar i restaurar, de manera que el prompt només es llegeix per a aquesta sessió. Per a un servidor llama.cpp remot,
-  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} fa el mateix i en mesura la velocitat de lectura.
+  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} fa el mateix i en mesura la velocitat de lectura. A la versió posterior a la v0.71.0
+  (encara no publicada) el model local desa **dos** estats, no un: vegeu «Dos estats desats» més avall.
 - **Un proveïdor remot a l'inici.** Si no s'hi pot arribar per la xarxa en els 10 minuts després de l'arrencada, la represa o l'inici de sessió,
   `wait_remote()` torna a preguntar cada 5 segons fins a 120 segons (`REMOTE_WAIT`) abans de recórrer al model
   local. No s'espera un servidor que respon amb un rebuig. Quan el xat recorre al model local ho diu amb una frase senzilla en el teu idioma (`welcome.fallback_said()`); l'error mateix va al registre (`unreachable`).
@@ -224,6 +225,23 @@ El model pot ser lent, de manera que tres peces et mantenen informat i ocupat.
   guarda el que has escrit, dit o posat a l'indicador flotant (tipus `typed`, `voice`, `heard`, `prompt`, cadascun amb la
   finestra de davant quan va començar) i ho respon tot seguit, i `StatusLine` dibuixa una línia que diu què està passant
   («Reading the instructions 47 %», «Using Notes...»).
+
+### Dos estats desats del prompt fix {#saved-states}
+
+*Encara no publicat: arriba a la versió posterior a la v0.71.0.*
+
+La memòria del model local de 4B és en part recurrent, de manera que llama-server no pot recuperar només una part del que ha llegit. Només pot tornar a un **punt de control del context** (*context checkpoint*), que fa al final del prompt de cada petició (8 com a màxim, es descarta primer el més antic). Vist en un portàtil el 22 de desembre de 2026: obrir una aplicació amb la forma `named` posa les seves eines al principi mateix del prompt (la plantilla de Qwen escriu primer les eines), la petició següent només tenia en comú els seus primers 2.615 tokens amb els 8.045 ja llegits, i es van llegir uns 10.000 tokens des de zero, uns deu minuts de processador.
+
+Per això `warm_prefix()` desa dos estats del prompt fix del xat, cadascun en el seu fitxer:
+
+- el **prefix**, tot el prompt fix, com abans (`prefix-u<uid>-<hash>.bin`);
+- el **cap**, només la part abans de la primera eina `use_<app>` (`head-u<uid>-<hash>.bin`; uns 2.450 tokens: la plantilla i l'eina `osyr`), que cap aplicació que la persona obri pot canviar. `warmup.head_text` el talla del text i diu `None` quan no ho pot fer amb seguretat; `warmup.common_tokens` el compta com els primers tokens del prefix complet, perquè el text tallat sol podria acabar en un altre token.
+
+`warmup.slot_name(..., kind="head")` fa el segon nom. Tot el que la funció ha après va a `SAVED` (els fitxers, les eines i el text del sistema que contenen, quantes peticions des de l'última restauració) i, quan la ranura ja té el prompt, a `LAST_START` (l'inici de l'última petició enviada). Una restauració que falla buida la ranura a llama-server, de manera que només es demanen fitxers que aquest procés ha vist desar o restaurar.
+
+Abans de cada petició a la ranura del xat, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} (buit a la biblioteca; `Chat.before_request` a `osyr-chat` l'omple) crida {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#before_local_request}}. Compara l'inici de la petició (`warmup.start_of`: les seves eines, el seu missatge del sistema i el primer missatge que el segueix) amb el de l'última (`warmup.changed`: `tools`, `system`, `first` o res). Quan l'inici ha canviat, `warmup.restore_choice` tria l'estat desat més llarg que encara és l'inici del prompt nou: el prefix si les eines i el missatge del sistema són els desats, si no el cap si les seves primeres `head_tools` eines ho són, si no res. Si només ha canviat el final del missatge del sistema (les notes de memòria) i un dels punts de control propis de llama-server encara és darrere d'aquest canvi, no es restaura res. Una elecció errònia només costa velocitat, mai la resposta: llama-server compara els tokens i llegeix des del primer que difereix. El resultat es registra com a `prefix_restore` (què ha canviat, quin estat, si ha funcionat); un 403 de la guarda (més d'una persona) fa que el xat deixi de demanar, un 400 o 404 (el fitxer ha desaparegut) fa que oblidi aquell fitxer, i qualsevol error només s'escriu al registre: la petició continua. El nucli també registra `app_open` (quines aplicacions s'han obert, `by` `named` o `hint`) quan les eines d'una aplicació s'afegeixen a la llista, perquè això és el que canvia l'inici del prompt; només s'escriuen els noms, mai les teves paraules.
+
+Una peça més viu fora del xat: el mateix llama-server conservava els punts de control d'una ranura quan el prompt de la ranura es reemplaçava per una restauració, una restauració fallida o un esborrat, de manera que una petició posterior podia carregar la memòria de la seqüència que la ranura tenia abans. OSYR ho corregeix al codi font del servidor (`board/osyr/patches/llama-cpp`, aplicat per `external.mk`; vegeu [[build-and-image#externalmk]] i [[model-server#saved-prompts]]).
 
 ## Mirar la pantalla {#look}
 

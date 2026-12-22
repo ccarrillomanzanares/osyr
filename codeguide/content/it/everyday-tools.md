@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: 8ce24a20
+commit: 7da7a167109e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -121,7 +121,7 @@ sessione e risponde solo ai programmi dello stesso utente (`SO_PEERCRED`).
 
 Quali comandi può eseguire l'assistente? `list` (siti e nomi utente, mai una password), `generate`, `fill`, `lock`,
 `status` e `delete` (con richiesta). Qualunque cosa che mostri o prenda una password (`show`, `copy`, `add`, `export`) richiede il
-terminale in cui ha digitato la persona, quindi viene rifiutata all'assistente con `USER_ONLY`. `copy` mette la password negli
+terminale in cui ha digitato la persona, quindi viene rifiutata all'assistente con `USER_ONLY`. `export` guarda il luogo prima di chiedere la password principale (`writable_place`): una cartella che non esiste, non è scrivibile o è su un disco di sola lettura risponde `CANNOT_WRITE` con il motivo e un suggerimento (`cannot_write`); il file viene poi scritto intero con un nome temporaneo e messo al suo posto senza sovrascrivere (`write_new_file`; non ancora rilasciato, dopo la v0.71.0). `copy` mette la password negli
 appunti per `COPY_SECONDS` (30) marcata come password, così la cronologia degli appunti la salta.
 
 Il **riempimento automatico** lega tutto questo al browser ([[falken-apps]]). `osyr passwords fill` chiede al vault di compilare un modulo di accesso.
@@ -130,6 +130,25 @@ Il vault chiede il modulo all'estensione web della pagina, poi apre una propria 
 la persona che preme una lettera; la password va direttamente all'estensione, e solo su una pagina la cui origine è
 esattamente quella della voce e solo nel frame principale. `onscreen.py` poi fa rifiutare gli strumenti di cattura dello schermo finché una pagina compilata
 può ancora mostrare la password. Ogni compilazione (il Super+P della persona, `osyr passwords fill` e la compilazione automatica dell'assistente) passa prima da `browser_in_front` in `daemon.py`, che decide il browser: il browser Falken, o l'altro browser (Firefox) solo finché la persona ha lasciato lavorare lì l'assistente, il collegamento indica Firefox come browser guardato per ultimo, e la finestra davanti è proprio quel Firefox. Quando non si può stabilire, rifiuta con `OTHER_BROWSER` e parole adatte al caso (impostazione spenta, Firefox non ancora collegato, finestra privata o nessuna pagina, incerto), così una password non può mai essere compilata in una pagina che la persona non sta guardando ([[falken-apps#firefox]]). Una finestra di Firefox davanti non lascia mai andare una compilazione al browser Falken. In Firefox la cassaforte compila solo il documento principale della scheda attiva, solo una voce esattamente dell'origine di quella scheda, e l'origine è controllata di nuovo dall'estensione e dallo script della pagina; quando l'esito non si può sapere si dice alla persona che la pagina potrebbe essere stata compilata (`MAYBE_FILLED`), e una pagina che butta via un valore che non ha visto scrivere viene distinta (`NOT_KEPT`). Dopo una compilazione in Firefox, `onscreen.py` rifiuta le catture dello schermo solo mentre una scheda di Firefox in vista è su un sito compilato (`filled-fx`). Ogni rifiuto al tasto della persona mostra un avviso con il motivo (`fill_notice` in `passwords/cli.py`); il suo no non mostra nulla.
+
+*Non ancora pubblicato: arriva nella versione successiva a v0.71.0.* Tre cose sono cambiate nel riempimento per l'altro browser.
+Primo: quando davanti c'è la finestra del vault stesso (Super+P con il vault bloccato: in essa si digita la password principale e il
+riempimento segue), `front_for_fill` in `daemon.py` prende la finestra che sway aveva a fuoco subito prima, trovata con
+`focus_order`; le finestre del vault stesso sono quelle con l'app id `VAULT_APP_ID` (`falken-passwords`). Qualunque altra finestra
+davanti viene presa così com'è. Secondo: quando non c'è un collegamento ma una finestra di Firefox è aperta e non è quella davanti, il
+rifiuto è `OTHER_BROWSER` (incerto), mai «il browser non è aperto», che mandava la persona nella direzione sbagliata
+(`firefox_window_open`). Terzo: ogni `Refused` porta una breve parola `at` che dice quale controllo ha rifiutato; `note` la scrive
+in `passwords.log` accanto al codice, così due rifiuti con lo stesso codice si possono distinguere (sempre e solo parole fisse). Dal lato
+del browser, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} registra un collegamento che si chiude subito e senza una parola come un solo
+`unlinked` con il motivo `refused` (l'interruttore della persona è spento), e poi tace finché un collegamento non tiene l'host,
+invece di scrivere `linked` e `unlinked` ogni due secondi.
+
+Il vault riempie Firefox solo finché l'uso di Firefox da parte dell'assistente (`browser.engine.firefox`) è attivo: non c'è un secondo
+interruttore. Perciò la persona viene avvisata, in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: `remind_at_launch` mostra `VAULT_REMINDER` una volta come
+avviso sul desktop la prima volta che l'altro browser si apre mentre esiste un vault e l'interruttore è spento (un file di segno
+lo ricorda), e `vault_made` lo mostra quando si crea o si importa un vault mentre l'altro browser è installato.
+`osyr passwords status` aggiunge la stessa riga finché l'altro browser è installato e l'interruttore è spento
+(`firefox_line`; `firefox_switch_off` nei dati).
 
 **Dopo un riempimento** una pagina potrebbe riscrivere la password in una forma che il browser non può nascondere,
 quindi un modello remoto riceve ciò che risponde il browser solo dopo il sì della persona ([[when-you-ask#wrong]]).
@@ -267,8 +286,11 @@ dispositivo circa 30 s dopo la fine di una scoperta); se non lo trova, risponde 
 un terminale, la domanda del primo abbinamento viene posta lì (`connect_here`, con un sì letto in una qualsiasi delle sette lingue); la chat riceve `CONFIRM_REQUIRED` come prima.
 `connect` controlla ciò che afferma: il dispositivo è connesso (`is_connected`), e per cuffie o altoparlante la sua uscita audio
 è comparsa entro `SINK_SECONDS` (10) ed è diventata quella predefinita (`wait_sink`, `wpctl set-default`); altrimenti
-`BT_CONNECT_FAILED` o `BT_NO_SOUND`. L'ascolto proprio di OSYR non registra mai da solo dal microfono di una cuffia
-([[voice#micpick]]).
+`BT_CONNECT_FAILED` o `BT_NO_SOUND`. Il microfono di una cuffia non viene configurato qui: il suggerimento dopo `connect` (`SOUND_GOES`) dice che, se la cuffia
+ne ha uno, OSYR ascolta con quello dalla prossima volta che l'ascolto parte, e che `osyr audio mic use computer` tiene quello del
+computer. La decisione è la regola unica in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} ([[voice#micpick]]); `connect`, `disconnect` e `remove`
+chiamano solo `micpick.forget`, così la decisione ricordata del push to talk non viene più usata. Non ancora rilasciato: arriva nella
+versione successiva alla v0.71.0.
 
 ## Dischi {#disk}
 
@@ -281,6 +303,16 @@ nessuno ha fatto l'accesso, aspetta un accesso. `/run/media/<person>` è di root
 tocca mai il disco da cui gira il sistema. I dischi cifrati ([[glossary#luks|LUKS]]) non vengono montati; un avviso lo dice. `eject` smonta
 tramite una regola `sudo` senza password, e l'aiutante controlla che il disco sia sotto la cartella di chi chiama, così ogni persona
 espelle solo i propri.
+
+**Dischi che Windows ha lasciato sporchi** (non ancora rilasciato: arriva nella versione successiva alla v0.71.0). Un volume che Windows non
+ha chiuso in modo pulito (avvio veloce, ibernazione, tolto senza espellere) viene rifiutato in scrittura dal kernel. Quando il
+primo `mount` fallisce, `add` in `osyr-automount` riprova con `ro`, mai con un'opzione di forzatura, perché scrivere potrebbe
+corrompere ciò che Windows ha lasciato a metà. L'avviso dice che il disco è di sola lettura e perché; un disco che non si può
+aprire affatto riceve il motivo nel suo avviso. In entrambi i casi `write_note` lascia una piccola nota JSON in
+`/run/osyr-disks/<partition>` (`NOTES`; scritta da root, rimossa da `drop_note` quando il disco viene staccato). `osyr disk list` legge le
+note dell'uid di chi chiama (`notes` in `disk.py`): un disco aperto in sola lettura viene mostrato come di sola lettura con il suo motivo
+(`read_only` e `reason` nel JSON), e un disco che non si è potuto aprire viene elencato come «non aperto» (`not_opened`, da `unopened`)
+invece di essere nascosto. Lo stesso helper scrive soltanto la nota: non impedisce mai che un disco venga aperto.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (servizio {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) legge il log del
 kernel in cerca di errori di I/O e di "Medium not present" e avvisa sullo schermo, al massimo una volta ogni 10 minuti (`QUIET`) per dispositivo.
 
@@ -324,6 +356,13 @@ con un altro nome dentro un container (la fotocamera del box, [[the-box#terminal
 - Avviare chiede prima. Una **chiamata** si registra solo con `--call`, dopo una domanda che dice che anche le altre persone vengono
   registrate e che la legge potrebbe richiedere di avvisarle, e OSYR dice a voce alta che la chiamata viene registrata.
 - L'audio è WAV a 16 kHz durante la registrazione e Opus in `~/Recordings` dopo (circa 11 MB l'ora).
+- Il microfono è scelto dalla regola unica di ogni ascolto, `micpick.listening` ([[voice#micpick]]), quando
+  gira `start_`: quello scelto dalla persona, altrimenti quello di una cuffia collegata, altrimenti quello predefinito. Se c'è un problema, il
+  comando rifiuta con `MEETING_` e il codice della regola (per esempio `MEETING_MIC_MISSING`), indicando `osyr audio mic
+  list`. Il registratore è legato a quel microfono (`micpick.record_argv`; il loopback di una chiamata riceve `source_dont_move=true`),
+  e lo controlla ogni `LOOK_S` (3) secondi: sparito due volte di fila, la registrazione termina con il motivo
+  `mic_lost` e un avviso, e le note vengono comunque fatte da ciò che è stato registrato. Non ancora rilasciato: arriva nella
+  versione successiva alla v0.71.0.
 - Il registratore è un programma separato, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, che sopravvive al comando. Quando finisce,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} fa gli appunti in secondo piano alla priorità più bassa: taglia l'audio in
   blocchi di circa due minuti in un momento di silenzio, trascrive ciascuno con il modello vocale (Cohere Transcribe; una riunione in catalano si ferma con `MEETING_LANGUAGE_NOT_HEARD`, perché quella lingua non può ancora essere ascoltata; una riunione su un sistema in catalano senza lingua impostata si ferma allo stesso modo, e per qualsiasi altro sistema decidono le parole del primo blocco chiaro, fissate solo quando la stima è chiara, `GUESS_SURE`), poi il modello dell'assistente riassume a

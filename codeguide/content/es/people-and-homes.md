@@ -3,7 +3,7 @@ id: people-and-homes
 title: Personas, carpetas personales cifradas y recuperación
 short: Personas y carpetas
 summary: Cómo un solo ordenador sirve a varias personas: cuentas y administradores, una carpeta personal cifrada con la clave propia de cada persona, cómo la abre el inicio de sesión, la frase de recuperación y cómo las dos ranuras del sistema conocen a las mismas personas.
-commit: 61c23e6b
+commit: 7da7a167109e
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -48,7 +48,7 @@ El asistente no puede llegar a nada de esto. `osyr-chat` rechaza antes de ejecut
 
 Un disco instalado con cifrado tiene dos cerraduras, una dentro de la otra:
 
-1. **El volumen `/home`** ([[glossary#luks|LUKS2]], hecho por `osyr-install`). Todos los que arrancan el ordenador escriben su frase de arranque. Protege lo que pertenece a la máquina: las claves del wifi, los emparejamientos de Bluetooth, el journal del sistema, los prompts guardados del modelo y las claves selladas de las personas. Es la cerradura del hogar, no la de una persona.
+1. **El volumen `/home`** ([[glossary#luks|LUKS2]], hecho por `osyr-install`). Todos los que arrancan el ordenador escriben su frase de arranque. Protege lo que pertenece a la máquina: las claves del wifi, los emparejamientos de Bluetooth, el journal del sistema, los prompts guardados del modelo (solo en un ordenador de una persona, con el número de esa persona en el nombre: `prefix-u<uid>-...` y, en la versión posterior a la v0.71.0, aún no publicada, `head-u<uid>-...`; mira `slot_file_ok` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} y [[model-server#saved-prompts]]) y las claves selladas de las personas. Es la cerradura del hogar, no la de una persona.
 2. **La carpeta personal de cada persona**, `/home/<nombre>`. Es una carpeta cifrada por el propio kernel de Linux (*[[glossary#fscrypt|fscrypt]]*, política versión 2: AES-256-XTS para el contenido, AES-256-CTS para los nombres de archivo) con su propia clave aleatoria de 64 bytes. Sin esa clave, los archivos e incluso sus nombres son ilegibles, para otra persona, para un administrador mientras la persona no ha iniciado sesión, o para alguien que tenga la [[glossary#start-up-passphrase|frase de arranque]] y arranque otro sistema.
 
 Este capítulo trata de la segunda capa. La primera está en [[install-and-first-start]].

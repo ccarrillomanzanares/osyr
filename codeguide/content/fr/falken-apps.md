@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 259f4a4b
+commit: 7da7a167109e
 ---
 
 ## Pourquoi cette pièce existe {#why}

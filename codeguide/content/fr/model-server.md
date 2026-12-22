@@ -3,7 +3,7 @@ id: model-server
 title: Le serveur du modèle local et son garde-fou
 short: Serveur de modèle et garde
 summary: Comment llama-server fait tourner le modèle local sous son propre compte, pourquoi chaque programme l'atteint par osyr-llama-guard, et comment les modèles sont choisis, téléchargés et mesurés.
-commit: 61c23e6b
+commit: 7da7a167109e
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -26,7 +26,7 @@ Ce qu'il décide, dans l'ordre :
 4. **Processeur ou carte graphique.** `GPU=off` (la valeur par défaut) passe `--device none`. Sans cela, llama-server utiliserait toute carte qu'il trouve, et sur une petite carte intégrée cela peut être plus lent que le processeur.
 5. **Deux emplacements.** Le serveur de l'agent tourne avec `-np 2 --kv-unified` : l'emplacement 0 est celui du chat, l'emplacement 1 sert à tout le reste (regard, diagnostic, conseil, tests du matériel), pour qu'une requête annexe n'efface pas le prompt déjà lu du chat. Un lot de 512 jetons (`BATCH`) est utilisé parce que llama-server ne remarque une requête annulée qu'entre deux lots ; le commentaire du script consigne la mesure derrière ce choix.
 6. **Un modèle de chat stable.** `stable_template` dans `gguf.py` réécrit une ligne du modèle de chat Qwen, pour que les réponses précédentes soient toujours présentées de la même façon. Sans cela, le début du prompt change à chaque message et le modèle relit toute la conversation.
-7. **Prompt fixe enregistré.** La partie fixe du prompt du chat (instructions et outils) peut être enregistrée sur le disque et restaurée, pour que le premier message n'attende pas qu'elle soit lue. Le script ne le permet que lorsque l'ordinateur a une seule personne (`one_person`) : le prompt enregistré contient les notes de mémoire de cette personne et vit en dehors de son dossier personnel chiffré. Avec plus de personnes, il supprime les fichiers enregistrés, ne donne pas de dossier d'enregistrement au serveur, et le garde refuse à la fois l'enregistrement et la restauration.
+7. **Prompt fixe enregistré.** La partie fixe du prompt du chat (instructions et outils) peut être enregistrée sur le disque et restaurée, pour que le premier message n'attende pas qu'elle soit lue. Le script ne le permet que lorsque l'ordinateur a une seule personne (`one_person`) : le prompt enregistré contient les notes de mémoire de cette personne et vit en dehors de son dossier personnel chiffré. Avec plus de personnes, il supprime les fichiers enregistrés, ne donne pas de dossier d'enregistrement au serveur, et le garde refuse à la fois l'enregistrement et la restauration. Comment les fichiers sont nommés, gardés et utilisés : [[model-server#saved-prompts]].
 
 Chaque serveur reçoit `--host <chemin du socket>` (un socket unix, pas un port) et `--cache-ram 0`. Le second désactive le cache de prompt en mémoire du serveur, qui est partagé par toutes les requêtes et laisserait réutiliser le prompt d'une personne pour une autre. Avant de se lier, `fresh_socket` retire un socket laissé par un serveur qui ne s'est pas terminé proprement.
 
@@ -55,7 +55,7 @@ Ce qu'il fait pour chaque requête (`Guard.route` et `Guard.take`, et `Server.ha
 3. **Choisit lui-même l'emplacement.** Le client dit seulement de quelle sorte est la requête, dans l'en-tête `X-OSYR-Slot` (`chat` ou `side` ; `slot_for` dans `multiuser.py`). Le garde fixe `id_slot` et retire `id_slot`, `slot_id`, `n` et `n_cmpl` de la requête, si bien qu'un programme ne peut pas atteindre un autre emplacement.
 4. **Efface un emplacement quand son utilisateur change.** Si la personne qui utilise l'emplacement n'est pas celle qui l'a utilisé en dernier, le garde efface l'emplacement et envoie la requête avec `cache_prompt` à faux, si bien que le modèle lit depuis le début. Rien du prompt de A n'est réutilisé pour B, et le temps de réponse de B ne dit rien du texte de A. Un emplacement reste à son dernier utilisateur pendant `SLOT_HOLD_SECONDS` (10) après une requête, pour que de minuscules requêtes ne le fassent pas basculer sans cesse.
 5. **Cache le texte des emplacements.** `GET /slots` reçoit sa réponse du garde lui-même, avec seulement `id` et `is_processing` (`slots_answer`).
-6. **Limite l'enregistrement.** Un emplacement ne peut être enregistré ou restauré que sur un ordinateur d'une seule personne, seulement vers un fichier nommé d'après le numéro de l'appelant (`prefix-u<uid>-<hash>.bin`, `slot_file_ok`), et seulement si l'appelant a utilisé l'emplacement en dernier.
+6. **Limite l'enregistrement.** Un emplacement ne peut être enregistré ou restauré que sur un ordinateur d'une seule personne, seulement vers un fichier nommé d'après le numéro de l'appelant (`prefix-u<uid>-<hash>.bin` et, dans la version après la v0.71.0 (pas encore publiée), `head-u<uid>-<hash>.bin` ; `slot_file_ok`), et seulement si l'appelant a utilisé l'emplacement en dernier.
 7. **Fixe des limites.** `MAX_CONNECTIONS` vaut 64 et `MAX_PER_UID` vaut 16, pour qu'une personne ne puisse pas prendre toutes les connexions. Une requête doit arriver dans `REQUEST_SECONDS` (60), un corps peut faire au plus `MAX_BODY` (48 Mo), et un client qui cesse de lire pendant `SEND_SECONDS` (30) est abandonné ; la connexion à llama-server est fermée, ce qui arrête le travail au lot suivant.
 8. **Écrit une ligne dans le journal** par requête : le numéro d'utilisateur, la méthode, le chemin et le résultat. Jamais le contenu. Les requêtes `/health` et `/slots` réussies, que les programmes demandent souvent, ne sont pas écrites (`QUIET`).
 
@@ -64,6 +64,19 @@ Le garde existe parce que le point faible n'est pas le modèle mais le serveur w
 :::
 
 Comment les clients l'atteignent : {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/llamaclient.py}} donne aux programmes l'URL `http://llama.osyr-guard`, un nom qui ne se résout jamais. Un petit gestionnaire urllib (`GuardHandler`) envoie toute requête pour ce nom au socket unix du garde au lieu du réseau, si bien que le code qui construit des requêtes HTTP ordinaires n'a pas eu besoin de changer. `urlopen(..., kind="chat")` ajoute l'en-tête d'emplacement.
+
+## Les prompts enregistrés {#saved-prompts}
+
+Les fichiers que désigne `--slot-save-path` sont les états enregistrés du prompt fixe du chat. Ils vivent dans `/var/cache/osyr-llama/slots`, dans le dossier de cache propre au compte du modèle, et seulement tant que l'ordinateur a une seule personne.
+
+- **Les noms.** `warmup.slot_name` fait `prefix-u<uid>-<16 hex>.bin` : le numéro du compte, puis une empreinte du fichier du modèle (nom et taille), de la construction de llama.cpp et du prompt. Un nouveau modèle, une nouvelle construction ou un prompt changé donne un nouveau nom, donc un ancien état n'est jamais chargé pour la mauvaise chose. llama-server prend un simple nom de fichier dans un seul dossier, donc le numéro est dans le nom, pas dans un dossier. Dans la version après la v0.71.0 (pas encore publiée) un second genre existe, `head-u<uid>-<hash>.bin`, le début du prompt avant le premier outil d'application ; le côté du chat est dans [[assistant#saved-states]].
+- **Ce qui est gardé.** À chaque démarrage, `osyr-llama` liste les fichiers `.bin`, du plus récent au plus ancien, et supprime tous sauf les 3 plus récents de chaque groupe (le groupe est le nom sans son empreinte : `prefix-u<uid>`, `head-u<uid>`, et `prefix` pour les anciens noms sans numéro). Les prompts entiers et les têtes sont comptés à part, donc un afflux des uns ne chasse jamais les autres.
+- **Qui peut demander.** Le garde n'accepte un `save` ou un `restore` que pour un nom que `multiuser.slot_file_ok` dit être celui de l'appelant : `SLOT_FILE_RE` autorise `prefix` ou `head`, puis `-u<uid>-`, 16 chiffres hexadécimaux et `.bin`.
+- **Les mises à jour le portent.** Une nouvelle image du système démarrerait sinon sans prompt enregistré, et le lire peut prendre des minutes sur un portable lent. `image.carry_llama_slot` copie le préfixe le plus récent puis, seulement si le préfixe est parti, la tête la plus récente dans le nouvel emplacement ([[updates#migrate]]).
+
+:::note
+**Le correctif** (pas encore publié, avec la version après la v0.71.0). llama-server garde des *points de contrôle du contexte* pour un emplacement : des copies de sa mémoire à la fin de prompts précédents. Tel que livré, il les gardait quand le prompt de l'emplacement était remplacé par `/slots/N?action=restore`, par une restauration échouée (l'emplacement est vidé) ou par un effacement. Une requête ultérieure dont les jetons correspondaient au nouveau prompt au-delà d'un ancien point de contrôle pouvait alors charger la mémoire de la séquence que l'emplacement contenait avant. Le correctif {{dir:board/osyr/patches/llama-cpp}} (`0001-server-checkpoints-cleared-with-prompt.patch`, trois lignes ajoutées `prompt.checkpoints.clear()` dans `tools/server/server-context.cpp`) fait partir les points de contrôle avec le prompt. `external.mk` l'applique une fois les sources dépaquetées (`LLAMA_CPP_POST_PATCH_HOOKS`, [[build-and-image#externalmk]]). Le chat restaure sans cesse des prompts enregistrés dans son emplacement, donc il en a besoin.
+:::
 
 ## Le modèle de l'agent à la demande {#on-demand}
 

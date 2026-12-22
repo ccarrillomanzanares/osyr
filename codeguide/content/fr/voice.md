@@ -3,7 +3,7 @@ id: voice
 title: La voix : écouter, parler et converser
 short: La voix
 summary: Appuyer pour parler, la dictée et la conversation mains libres : l'enregistrement avec PipeWire, Cohere Transcribe 2.0 Nano (lancé par le serveur de llama.cpp) pour les mots, les voix Piper par sherpa-onnx pour les réponses.
-commit: 4b3c7f34
+commit: 7da7a167109e
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -92,9 +92,19 @@ Quand vous parlez par-dessus la réponse (**barge-in**, interruption), `barge_in
 
 Le chien de garde désactive le mode après `IDLE_S` (300 s) sans parole, quand le micro cale, ou quand l'annulateur d'écho meurt, en disant toujours pourquoi. Quand un appel démarre, `pause_for_call()` lâche le micro et le mode revient tout seul quand l'appel se termine.
 
-## Quel micro : jamais un micro Bluetooth tout seul {#micpick}
+## Quel micro : une règle pour toute écoute {#micpick}
 
-Quand un casque Bluetooth se connecte, le serveur de son fait de son micro le micro par défaut. Enregistrer depuis lui fait passer le casque de la qualité musique au profil mains libres, et sur un vrai portable ce passage a coupé la liaison. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#target}} répond donc, pour l'écoute propre d'OSYR (appuyer pour parler, dictée, la vérification du micro de `osyr audio`), de quelle source enregistrer : aucune (la valeur par défaut) dans le cas habituel ; quand la valeur par défaut est un micro Bluetooth, la meilleure autre source (intégrée ou filaire), passée à `pw-record --target` ; le micro Bluetooth seulement quand il n'y en a pas d'autre. Le mode conversation applique la même règle quand il choisit sa source (`talk.py`). Le choix n'est journalisé que par des codes (`BT_MIC_SKIPPED`, `BT_MIC_ONLY`). Le seul interrupteur pour une option ultérieure qui autoriserait le micro du casque est `ALLOW_BLUETOOTH_MIC` (maintenant `False`). Les appels et les réunions ne passent pas par ici.
+*Pas encore publié : cela arrive dans la version qui suit v0.71.0.* Dans v0.71.0 la règle était « jamais le micro d'un casque tout seul », parce qu'enregistrer depuis lui fait passer le casque de la qualité musique à son profil mains libres, et sur un vrai portable ce passage a coupé la liaison une fois. Cette règle avait un effet pire : une personne qui coupait le casque avec son propre bouton croyait qu'OSYR ne l'entendait pas, alors que le mode conversation écoutait avec le micro du portable. Le propriétaire a décidé autrement, et {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} est désormais le seul endroit qui décide quel micro l'écoute propre d'OSYR utilise : le mode conversation, appuyer pour parler, la dictée, l'invite flottante, le test du micro d'`osyr audio` et les enregistrements de réunions. Les appels et les enregistrements d'écran avec micro gardent leur propre choix. La règle, dans l'ordre ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#decide}}) :
+
+1. **Celui que la personne a choisi** (`osyr audio mic use`, gardé dans `voice.json` sous `mic`), et rien d'autre : s'il n'est pas là, l'écoute ne démarre pas et le dit (`MicMissing`, code `MIC_MISSING`).
+2. **Sinon un casque connecté avec micro.** Seul un vrai casque compte (`is_headset_node`) : la source stable `bluez_input.<adresse>` de WirePlumber, pas un téléphone ni un lecteur qui envoient leur son ici.
+3. **Sinon le micro par défaut** (ou le premier vrai micro quand le défaut n'est pas un micro).
+
+Le nœud est **fixé** pour toute l'écoute : `record_argv()` donne à `pw-record` `--target <nœud>` et `node.dont-reconnect`, et le mode conversation fait pareil pour le flux de capture de l'annulateur d'écho. Sans cela, WirePlumber déplace en silence vers le défaut un flux dont l'appareil a disparu. Un casque est toujours enregistré depuis son nœud stable, et OSYR ne fixe aucun profil : WirePlumber le passe en mains libres tant que le flux est relié et de nouveau en musique 2 s après (`micpick.is_headset_profile`, `audio.wait_headset_profile` pour la vérification qui attend le changement). Quand le micro d'un casque est utilisé, le mode conversation le dit au démarrage, avec l'avertissement que le son du casque est de moins bonne qualité pendant qu'il écoute et que son bouton de sourdine coupe OSYR.
+
+Appuyer pour parler décide avec `micpick.target()` et garde la décision 30 s (`CACHE_S`, dans `mic-pick.json` du dossier caché d'exécution), car lire PipeWire avant chaque appui couperait les premiers mots ; choisir un micro, ou qu'un casque se connecte ou parte, l'abandonne (`forget()`). Si le micro diffère de celui de la dernière fois, l'appui le dit une fois. Le mode conversation (`Talk`) regarde toutes les 3 s (`LOOK_S`, dans son propre fil, avec `micpick.node_names`) : quand son micro manque deux regards de suite (`LOST_LOOKS`), `Talk.mic_lost` éteint le mode et le dit à l'écran et à voix haute dans les sept langues, et **n'écoute jamais avec un autre micro à la place** ; un casque qui se connecte plus tard est proposé une fois, jamais pris ; et un nouveau choix de la personne (fait aussi par l'assistant) déplace le mode quand personne ne parle, en rouvrant seulement l'enregistreur et l'annulateur, pas le reconnaisseur. Un appel qui met le mode en pause le ramène sur le même micro, ou le laisse éteint en disant qu'il a été perdu.
+
+Le côté de la personne est `osyr audio mic list` (les micros, numérotés, et celui qu'OSYR utilise) et `osyr audio mic use [auto|headset|computer|<numéro>]` (voir [[voice#audio]]) ; la description de l'outil `osyr` dans `osyr-chat` donne les deux à l'assistant. Les journaux ne gardent que des codes (`MIC_HEADSET`, `MIC_CHOSEN`, `MIC_DEFAULT`, `MIC_MISSING`, `MIC_UNREADABLE`, `NO_MIC`, `MIC_LOST`), jamais l'adresse ni le nom d'un casque (`public()` les masque).
 
 ## La configuration de l'annulateur d'écho {#echo}
 
@@ -112,10 +122,12 @@ Un micro réglé trop fort fait un son **saturé** (des pics coupés à plat), e
 
 | Commande | Ce qu'elle fait |
 | --- | --- |
-| `osyr audio status` | la sortie et le micro utilisés et leur volume |
+| `osyr audio status` | la sortie et le micro utilisés et leur volume, et (pas encore publié) `listening` : le micro avec lequel OSYR écoute, pourquoi, le choix et comment le changer |
 | `osyr audio volume [up\|down\|0-100] [--mic]` | montrer ou fixer le volume (par pas de 5) |
 | `osyr audio mute [on\|off\|toggle] [--mic]` | couper la sortie (ou le micro) |
-| `osyr audio mic [mute\|unmute\|level\|check]` | le micro : le couper, fixer le gain de la carte (`low`, `medium`, `high`, un pourcentage, `auto`), ou enregistrer quelques secondes et juger le son |
+| `osyr audio mic [mute\|unmute\|level\|check]` | le micro avec lequel OSYR écoute (pas le défaut, s'ils diffèrent ; pas encore publié) : le couper, fixer le gain de la carte (`low`, `medium`, `high`, un pourcentage, `auto`), ou enregistrer quelques secondes et juger le son |
+| `osyr audio mic list` | (pas encore publié) les micros, numérotés, avec celui qu'OSYR utilise marqué |
+| `osyr audio mic use [auto\|headset\|computer\|<numéro>]` | (pas encore publié) choisir le micro, gardé dans `voice.json` jusqu'au changement ; seul, il dit lequel et pourquoi |
 | `osyr audio test [text]` | dire une phrase de test avec espeak |
 | `osyr audio voice status` | voix, locuteur, mode d'écoute, moteur utilisé |
 | `osyr audio voice speaker N` | quel locuteur de la voix Piper de la langue lit à voix haute |
@@ -126,7 +138,7 @@ Un micro réglé trop fort fait un son **saturé** (des pics coupés à plat), e
 | `osyr audio voice interrupt on\|off` | si parler par-dessus la voix l'arrête |
 | `osyr audio voice detect on\|off` | détecter la langue de chaque phrase |
 
-Les choix sont enregistrés dans `~/.config/osyr/voice.json` (`PREFS` dans `voice.py`). Les échecs sont des objets `Result` avec des codes comme `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER` (voir [[osyr-cli]]).
+Les choix sont enregistrés dans `~/.config/osyr/voice.json` (`PREFS` dans `voice.py`). Les échecs sont des objets `Result` avec des codes comme `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `AUDIO_BAD_MIC`, `AUDIO_UNREADABLE`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER` (voir [[osyr-cli]]).
 
 ## Le catalan n'est pas écouté {#catalan}
 

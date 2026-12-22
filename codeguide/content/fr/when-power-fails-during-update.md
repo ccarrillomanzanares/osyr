@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Ce qui se passe quand le courant est coupé pendant une mise à jour
 summary: Pourquoi une coupure à n'importe quel moment d'une mise à jour laisse un ordinateur qui démarre : ce qui a été écrit où, et ce que fait le démarrage suivant.
-commit: 259f4a4b
+commit: 7da7a167109e
 ---
 
 La batterie d'un portable peut se vider, ou quelqu'un peut débrancher la prise, à n'importe quelle seconde d'une mise à jour de l'image. Ce parcours reprend
@@ -44,7 +44,7 @@ ce que fait le démarrage suivant. Les noms en gras sont les programmes qui agis
    l'autre emplacement soit touché, si bien que `keep` ne peut jamais armer un emplacement à moitié écrit. *Coupure ici :* aucun effet sur la façon dont l'ordinateur démarre.
 4. **Écrire l'autre emplacement.** `mkfs.ext4`, puis les fichiers copiés et téléchargés (`fill_tree`), ou l'image entière
    écrite (`write_root`), puis `migrate`, `sync_code` et `enable_units`. Fichier par fichier, le nouveau système de fichiers est synchronisé (`sync`) et relu (`verify_tree`) avant l'
-   étape suivante ; l'image entière est hachée pendant qu'elle est écrite et `fsync`ée. Cela prend des minutes et c'est le moment le plus probable d'une coupure. Le fichier `/run/osyr/no-idle` empêche l'ordinateur de se mettre en veille pendant ce temps.
+   étape suivante ; l'image entière est hachée pendant qu'elle est écrite et `fsync`ée. Cela prend des minutes et c'est le moment le plus probable d'une coupure. (Le prompt enregistré du modèle local est copié dans le nouveau système sous un nom temporaire puis renommé, donc une coupure laisse au plus un fichier temporaire égaré dans l'emplacement qui est de toute façon réécrit.) Le fichier `/run/osyr/no-idle` empêche l'ordinateur de se mettre en veille pendant ce temps.
    *Coupure ici :* l'autre emplacement est un système de fichiers à moitié écrit, mais `grubenv` n'a pas été touché : `slot` est le système en marche
    et `try` est vide, donc le démarrage suivant est le même système qu'avant. Deux choses sont perdues : la version précédente
    dans cet emplacement (tant que la mise à jour n'est pas relancée, `rollback` ne peut pas y revenir) et les minutes passées. Les téléchargements

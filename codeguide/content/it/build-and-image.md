@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -83,6 +83,10 @@ Due file fanno vedere le cartelle a Buildroot. {{file:Config.in}} elenca il `Con
 {{file:external.mk}} viene letto da Buildroot dopo tutte le ricette dei pacchetti. Prima include ogni `package/*/*.mk` nostro, poi aggiunge opzioni a pacchetti che Buildroot ha già, senza copiarli. Le sue modifiche:
 
 - **llama.cpp** (il programma che fa girare il modello) è costruito con `GGML_CPU_ALL_VARIANTS` e `GGML_BACKEND_DL`: invece di un solo programma, include una famiglia di piccole librerie, una per ogni generazione di CPU (AVX1 su un vecchio AMD, AVX-512 su un Intel nuovo). All'avvio il programma sceglie la più veloce che la CPU può eseguire. Così una build di base resta comunque veloce. Il backend Vulkan (scheda grafica) richiede il compilatore di shader `host-shaderc`, che `external.mk` ordina a sua volta. [[model-server]] spiega come il modello poi gira.
+- **I checkpoint di llama-server** (non ancora rilasciato, con la versione successiva alla v0.71.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, un hook post-patch, applica
+  le patch in {{dir:board/osyr/patches/llama-cpp}} (oggi una: i checkpoint di contesto di uno slot vengono scartati insieme al suo prompt) con `APPLY_PATCHES` di Buildroot, nello stesso
+  modo in cui si applicano le altre cartelle di patch sotto `board/osyr/patches/`. Un llama.cpp costruito prima dell'esistenza della patch richiede `make llama-cpp-dirclean`. Ciò che la patch corregge è in
+  [[model-server#saved-prompts]].
 - **SQLite** con la ricerca a testo pieno (`-DSQLITE_ENABLE_FTS5`), di cui ha bisogno la ricerca nei documenti e che Buildroot non offre.
 - **CUPS e SANE** (stampa e scansione) vengono ridotti dopo l'installazione: pagine web, backend e il demone dello scanner di rete sono cancellati, lasciando solo la stampa e la scansione senza driver.
 - **Il browser Falken:** le patch del browser `cog` (`package/falken-browser-ext/cog/*.patch`, in ordine: il percorso della sandbox, il titolo della finestra, i popup come viste a sé, il certificato client, il file e i tasti della barra delle schede, Ctrl+T per una nuova scheda, il segno di un sì a un certificato tenuto, i pulsanti premuti negli eventi del puntatore, gli appunti della scrivania, il selettore di file di una pagina) vengono applicate quando `falken-browser-ext` è abilitato. Lo stesso pacchetto impacchetta anche l'estensione dell'altro browser: `falken-browser-ext.mk` esegue `firefox/pack.py` su `firefox/src` e `reader.js`, e installa l'unico file `falken-browser.xpi` in `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).

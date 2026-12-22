@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Ce qui se passe quand vous demandez à l'assistant de faire quelque chose
 summary: Une demande, du clavier au résultat : osyr-chat, le modèle, un appel d'outil, les garde-fous, la commande osyr et la réponse relue.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 Ce parcours suit une demande : vous tapez **« rends l'écran plus sombre, 30 pour cent »** dans la fenêtre de l'assistant. L'
@@ -30,7 +30,10 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
 
 3. **osyr-chat** construit la requête dans `Agent.request`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.request}}) : la conversation, la liste des
-   outils (`osyr`, `shell` et les autres) et, pour le modèle local, quel emplacement de mémoire utiliser. La réponse est demandée en
+   outils (`osyr`, `shell` et les autres) et, pour le modèle local, quel emplacement de mémoire utiliser. Pour l'emplacement de chat du modèle local,
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} est ensuite appelée : si le début du prompt a changé (les outils, par exemple, quand une
+   application s'est ouverte), `osyr-chat` remet d'abord dans l'emplacement un état enregistré du prompt fixe, pour que le modèle ne le relise pas en entier
+   (version après la v0.71.0, pas encore publiée : [[assistant#saved-states]]). La réponse est demandée en
    flux, si bien que les mots apparaissent pendant que le modèle écrit (`Agent.complete`).
 4. La requête ne va pas sur le réseau. L'adresse du modèle local est un nom qui ne se résout jamais,
    `llama.osyr-guard`, et `llamaclient.py` le transforme en prise unix
@@ -89,7 +92,8 @@ Les lignes shell subissent plus de vérifications que cette liste n'en montre. U
     fonction de l'espace `ui` et reçoit un `Result`. Un résultat a la même forme pour chaque commande : `ok`, `code`,
     `data`, `hint`, `confirm`. Avec `--json`, il affiche cette seule ligne. `main` écrit aussi une ligne dans le journal des outils (les mots de la
     commande, le code de résultat et le temps, jamais les arguments) et attrape tout plantage, qui devient le code
-    `INTERNAL_ERROR` au lieu d'un échec silencieux.
+    `INTERNAL_ERROR` au lieu d'un échec silencieux. Une erreur de fichier ou de dossier qu'aucune commande n'a attrapée (un disque en lecture seule, pas de permission, un disque plein, un dossier qui n'existe pas) devient plutôt `FILE_ERROR`, avec le lieu et la raison en mots simples (`why_not` dans
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}) ; elle est quand même tracée comme un plantage, pour qu'une commande qui aurait dû l'attraper soit trouvée (version après la v0.71.0, pas encore publiée).
 15. Si la commande répond `CONFIRM_REQUIRED` avec un jeton, la conversation pose une question de plus qui montre ce qu'elle va
     faire. Après votre oui, elle relance la commande avec `--confirm <token>` ajouté. Le jeton n'est jamais montré au modèle
     (`rules.sealed`).

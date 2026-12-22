@@ -3,7 +3,7 @@ id: voice
 title: Veu: escoltar, parlar i conversar
 short: Veu
 summary: Prémer per parlar, el dictat i la conversa sense mans: gravar amb PipeWire, Cohere Transcribe 2.0 Nano (executat pel servidor de llama.cpp) per a les paraules, veus Piper mitjançant sherpa-onnx per a les respostes.
-commit: 4b3c7f34
+commit: 7da7a167109e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -134,7 +134,7 @@ Mai no bloqueja. Què fa:
 
 ## Mode de conversa {#talk}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} és el fitxer més gran d'aquesta peça (unes 3.300 línies).
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} és el fitxer més gran d'aquesta peça (unes 3.700 línies).
 El procés del xat el posseeix: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) només l'activa i el
 desactiva la persona. `Talk._start()` fa això, per ordre:
 
@@ -172,17 +172,19 @@ El guardià desactiva el mode després de `IDLE_S` (300 s) sense parla, quan el 
 d'eco mor, dient sempre per què. Quan comença una trucada, `pause_for_call()` deixa anar el micròfon i el mode
 torna per si mateix quan la trucada acaba.
 
-## Quin micròfon: mai un de Bluetooth per si mateix {#micpick}
+## Quin micròfon: una regla per a tota escolta {#micpick}
 
-Quan es connecta uns auriculars Bluetooth, el servidor de so en fa el micròfon per defecte. Gravar-hi canvia els
-auriculars de la qualitat de música al perfil de mans lliures, i en un portàtil real aquest canvi va trencar l'enllaç.
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#target}} respon, doncs, per a l'escolta pròpia d'OSYR
-(prémer per parlar, dictat, la comprovació del micròfon d'`osyr audio`), de quina font s'ha de gravar: cap (la de
-per defecte) en el cas habitual; quan la de per defecte és un micròfon Bluetooth, la millor altra font (integrada o amb cable), passada a
-`pw-record --target`; el de Bluetooth només quan no n'hi ha cap altra. El mode de conversa aplica la mateixa regla quan
-tria la seva font (`talk.py`). L'elecció només es registra amb codis (`BT_MIC_SKIPPED`, `BT_MIC_ONLY`). L'únic interruptor per a una
-opció futura que permeti el micròfon dels auriculars és `ALLOW_BLUETOOTH_MIC` (ara `False`). Les trucades i les reunions no passen
-per aquí.
+*Encara no publicat: arriba a la versió posterior a v0.71.0.* A v0.71.0 la regla era «mai el micròfon d'uns auriculars per si mateix», perquè gravar-hi passa els auriculars de la qualitat de música al seu perfil de mans lliures, i en un portàtil real aquest canvi va tallar l'enllaç una vegada. Aquesta regla tenia un efecte pitjor: qui silenciava els auriculars amb el seu propi botó creia que OSYR no l'sentia, mentre el mode conversa escoltava amb el micròfon del portàtil. El propietari va decidir una altra cosa, i {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} és ara l'únic lloc que decideix quin micròfon fa servir l'escolta pròpia d'OSYR: el mode conversa, prémer per parlar, el dictat, la finestra flotant, la comprovació del micròfon d'`osyr audio` i les gravacions de reunions. Les trucades i les gravacions de pantalla amb micròfon conserven la seva pròpia elecció. La regla, per ordre ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#decide}}):
+
+1. **El que la persona va triar** (`osyr audio mic use`, desat a `voice.json` com a `mic`), i res més: si no hi és, l'escolta no comença i ho diu (`MicMissing`, codi `MIC_MISSING`).
+2. **Si no, uns auriculars connectats amb micròfon.** Només compta un auricular de debò (`is_headset_node`): la font estable `bluez_input.<adreça>` de WirePlumber, no un mòbil ni un reproductor que envien el seu so cap aquí.
+3. **Si no, el micròfon per defecte** (o el primer micròfon real quan el per defecte no és un micròfon).
+
+El node queda **fixat** durant tota l'escolta: `record_argv()` dona a `pw-record` `--target <node>` i `node.dont-reconnect`, i el mode conversa fa el mateix amb el flux de captura del cancel·lador d'eco. Sense això, WirePlumber mou en silenci al per defecte un flux el dispositiu del qual ha desaparegut. Uns auriculars es graven sempre des del seu node estable, i OSYR no fixa cap perfil: WirePlumber els passa a mans lliures mentre el flux està enllaçat i de nou a música 2 s després (`micpick.is_headset_profile`, `audio.wait_headset_profile` per a la comprovació que espera el canvi). Quan es fa servir el micròfon d'uns auriculars, el mode conversa ho diu en començar, amb l'avís que el so dels auriculars és de pitjor qualitat mentre escolta i que el seu botó de silenci silencia OSYR.
+
+Prémer per parlar decideix amb `micpick.target()` i conserva la decisió 30 s (`CACHE_S`, a `mic-pick.json` a la carpeta oculta d'execució), perquè llegir PipeWire abans de cada pulsació tallaria les primeres paraules; triar un micròfon, o que uns auriculars es connectin o se'n vagin, la descarta (`forget()`). Si el micròfon és diferent del de l'última vegada, la pulsació ho diu una vegada. El mode conversa (`Talk`) mira cada 3 s (`LOOK_S`, en el seu propi fil, amb `micpick.node_names`): quan el seu micròfon falta dues mirades seguides (`LOST_LOOKS`), `Talk.mic_lost` apaga el mode i ho diu en pantalla i en veu alta en els set idiomes, i **mai no escolta amb un altre micròfon en el seu lloc**; uns auriculars que es connecten després s'ofereixen una vegada, mai no es prenen; i una elecció nova de la persona (també feta per l'assistent) mou el mode quan ningú no parla, reobrint només el gravador i el cancel·lador, no el reconeixedor. Una trucada que posa el mode en pausa el torna al mateix micròfon, o el deixa apagat dient que es va perdre.
+
+El costat de la persona és `osyr audio mic list` (els micròfons, numerats, i el que OSYR fa servir) i `osyr audio mic use [auto|headset|computer|<número>]` (mira [[voice#audio]]); la descripció de l'eina `osyr` a `osyr-chat` les dona totes dues a l'assistent. Els registres guarden només codis (`MIC_HEADSET`, `MIC_CHOSEN`, `MIC_DEFAULT`, `MIC_MISSING`, `MIC_UNREADABLE`, `NO_MIC`, `MIC_LOST`), mai l'adreça ni el nom d'uns auriculars (`public()` els oculta).
 
 ## La configuració del cancel·lador d'eco {#echo}
 
@@ -217,10 +219,12 @@ Una font sense targeta ALSA a sota (Bluetooth, virtual) es deixa estar.
 
 | Ordre | Què fa |
 | --- | --- |
-| `osyr audio status` | la sortida i el micròfon en ús i el seu volum |
+| `osyr audio status` | la sortida i el micròfon en ús i el seu volum, i (encara no publicat) `listening`: el micròfon amb què OSYR escolta, per què, l'elecció i com canviar-la |
 | `osyr audio volume [up\|down\|0-100] [--mic]` | mostra o fixa el volum (passos de 5) |
 | `osyr audio mute [on\|off\|toggle] [--mic]` | silencia la sortida (o el micròfon) |
-| `osyr audio mic [mute\|unmute\|level\|check]` | el micròfon: silenciar-lo, fixar el guany de la targeta (`low`, `medium`, `high`, un percentatge, `auto`), o gravar uns segons i jutjar el so |
+| `osyr audio mic [mute\|unmute\|level\|check]` | el micròfon amb què OSYR escolta (no el per defecte, si són diferents; encara no publicat): silenciar-lo, fixar el guany de la targeta (`low`, `medium`, `high`, un percentatge, `auto`), o gravar uns segons i jutjar el so |
+| `osyr audio mic list` | (encara no publicat) els micròfons, numerats, amb el que OSYR fa servir marcat |
+| `osyr audio mic use [auto\|headset\|computer\|<número>]` | (encara no publicat) triar el micròfon, desat a `voice.json` fins que canviï; sense valor, diu quin i per què |
 | `osyr audio test [text]` | diu una frase de prova amb espeak |
 | `osyr audio voice status` | veu, parlant, mode d'escolta, motor en ús |
 | `osyr audio voice speaker N` | quin parlant de la veu Piper de la llengua llegeix en veu alta |
@@ -232,7 +236,7 @@ Una font sense targeta ALSA a sota (Bluetooth, virtual) es deixa estar.
 | `osyr audio voice detect on\|off` | detectar la llengua de cada frase |
 
 Les opcions es desen a `~/.config/osyr/voice.json` (`PREFS` a `voice.py`). Les fallades són objectes `Result` amb codis
-com `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER`
+com `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `AUDIO_BAD_MIC`, `AUDIO_UNREADABLE`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER`
 (vegeu [[osyr-cli]]).
 
 ## El català no s'escolta {#catalan}

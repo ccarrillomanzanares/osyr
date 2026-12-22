@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: 8ce24a20
+commit: 7da7a167109e
 ---
 
 ## Porque existe esta peça {#why}
@@ -121,7 +121,7 @@ sessão e só responde aos programas do mesmo utilizador (`SO_PEERCRED`).
 
 Que comandos pode o assistente executar? `list` (sites e nomes de utilizador, nunca uma palavra-passe), `generate`, `fill`, `lock`,
 `status` e `delete` (com pergunta). Tudo o que mostra ou leva uma palavra-passe (`show`, `copy`, `add`, `export`) precisa do
-terminal em que a pessoa escreveu, por isso é recusado ao assistente com `USER_ONLY`. O `copy` põe a palavra-passe na
+terminal em que a pessoa escreveu, por isso é recusado ao assistente com `USER_ONLY`. O `export` olha para o lugar antes de pedir a palavra-passe principal (`writable_place`): uma pasta que não existe, não é gravável ou está num disco só de leitura responde `CANNOT_WRITE` com o motivo e uma sugestão (`cannot_write`); o ficheiro é então escrito inteiro com um nome temporário e posto no seu lugar sem substituir (`write_new_file`; ainda não publicado, depois da v0.71.0). O `copy` põe a palavra-passe na
 área de transferência durante `COPY_SECONDS` (30) marcada como palavra-passe, para que o histórico da área de transferência a ignore.
 
 O **preenchimento automático** liga isto ao navegador ([[falken-apps]]). O `osyr passwords fill` pede ao cofre que preencha um formulário de início de sessão.
@@ -130,6 +130,25 @@ O cofre pede o formulário à extensão web da página, e depois abre a sua pró
 pessoa que prime uma letra preenche; a palavra-passe vai direta para a extensão, e só numa página cuja origem seja
 exatamente a da entrada e só no quadro principal. O `onscreen.py` faz depois com que as ferramentas de captura de ecrã recusem enquanto uma página preenchida
 possa ainda mostrar a palavra-passe. Todo o preenchimento (o Super+P da pessoa, `osyr passwords fill` e o preenchimento automático do assistente) passa primeiro por `browser_in_front` em `daemon.py`, que decide o navegador: o navegador Falken, ou o outro navegador (Firefox) só enquanto a pessoa deixou o assistente trabalhar lá, a ligação nomeia o Firefox como o navegador olhado por último e a janela da frente é esse mesmo Firefox. Sempre que não se pode saber, recusa com `OTHER_BROWSER` e palavras para o caso (definição desligada, Firefox ainda não ligado, uma janela privada ou nenhuma página, dúvida), de modo que uma palavra-passe nunca pode ser preenchida numa página que a pessoa não está a olhar ([[falken-apps#firefox]]). Uma janela do Firefox à frente nunca deixa um preenchimento ir para o navegador Falken. No Firefox o cofre só preenche o documento de topo do separador ativo, só uma entrada exatamente da origem desse separador, e a origem é verificada outra vez pela extensão e pelo script da página; quando o resultado não se pode saber, diz-se à pessoa que a página pode ter sido preenchida (`MAYBE_FILLED`), e distingue-se uma página que deita fora um valor que não viu escrever (`NOT_KEPT`). Depois de um preenchimento no Firefox, o `onscreen.py` recusa capturas de ecrã só enquanto um separador do Firefox à vista está num sítio preenchido (`filled-fx`). Cada recusa à tecla da pessoa mostra um aviso com o motivo (`fill_notice` em `passwords/cli.py`); o seu próprio não não mostra nada.
+
+*Ainda não publicado: chega na versão seguinte à v0.71.0.* Três coisas mudaram no preenchimento para o outro navegador.
+Primeira: quando a janela do próprio cofre está à frente (Super+P com o cofre bloqueado: a palavra-passe principal escreve-se nela e o
+preenchimento segue-se), o `front_for_fill` em `daemon.py` toma a janela que o sway tinha em foco mesmo antes dela, encontrada com
+`focus_order`; as janelas do próprio cofre são as que têm o id de aplicação `VAULT_APP_ID` (`falken-passwords`). Qualquer outra janela
+à frente é tomada tal como está. Segunda: quando não há ligação mas uma janela do Firefox está aberta e não é a da frente, a
+recusa é `OTHER_BROWSER` (incerto), nunca «o navegador não está aberto», que mandava a pessoa na direção errada
+(`firefox_window_open`). Terceira: cada `Refused` leva uma palavra curta `at` que diz qual verificação recusou; o `note` escreve-a
+no `passwords.log` ao lado do código, para que duas recusas com o mesmo código se possam distinguir (continuam a ser só palavras fixas). Do lado
+do navegador, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} regista uma ligação que se fecha logo e sem uma palavra como um só
+`unlinked` com o motivo `refused` (o interruptor da pessoa está desligado), e depois fica calado até uma ligação manter o anfitrião,
+em vez de escrever `linked` e `unlinked` de dois em dois segundos.
+
+O cofre só preenche o Firefox enquanto o uso do Firefox pelo assistente (`browser.engine.firefox`) está ligado: não há um segundo
+interruptor. Por isso a pessoa é lembrada, em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: o `remind_at_launch` mostra `VAULT_REMINDER` uma vez como
+aviso no ambiente de trabalho na primeira vez que o outro navegador abre enquanto existe um cofre e o interruptor está desligado (um ficheiro
+de marca lembra-o), e o `vault_made` mostra-o quando um cofre é criado ou importado enquanto o outro navegador está instalado.
+O `osyr passwords status` acrescenta a mesma linha enquanto o outro navegador está instalado e o interruptor desligado
+(`firefox_line`; `firefox_switch_off` nos dados).
 
 **Depois de um preenchimento**, uma página poderia voltar a escrever a palavra-passe de uma forma que o navegador não
 consegue esconder, por isso um modelo remoto recebe o que o navegador responde só depois do sim da pessoa
@@ -268,7 +287,11 @@ está mas nunca foi emparelhado, é procurado por uma descoberta que o próprio 
 feita ali mesmo (`connect_here`, com um sim lido em qualquer das sete línguas); o chat recebe `CONFIRM_REQUIRED` como antes. O `connect` verifica o que afirma: o
 dispositivo está ligado (`is_connected`), e para auscultadores ou uma coluna a sua saída de som apareceu dentro de
 `SINK_SECONDS` (10) e foi feita a predefinida (`wait_sink`, `wpctl set-default`); senão `BT_CONNECT_FAILED` ou
-`BT_NO_SOUND`. A escuta do próprio OSYR nunca grava do microfone de um auricular por si só ([[voice#micpick]]).
+`BT_NO_SOUND`. O microfone de um auricular não é configurado aqui: a sugestão depois do `connect` (`SOUND_GOES`) diz que, se o auricular
+tiver um, o OSYR escuta com ele a partir da próxima vez que a escuta começar, e que `osyr audio mic use computer` mantém o do
+computador. A decisão é a regra única em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} ([[voice#micpick]]); o `connect`, o `disconnect` e o `remove`
+só chamam `micpick.forget`, para que a decisão guardada do push to talk não volte a ser usada. Ainda não publicado: chega na
+versão seguinte à v0.71.0.
 
 ## Discos {#disk}
 
@@ -281,6 +304,16 @@ ninguém com sessão iniciada, espera por um início de sessão. `/run/media/<pe
 plantar lá uma ligação simbólica. Nunca toca no disco a partir do qual o sistema corre. Os discos cifrados ([[glossary#luks|LUKS]]) não são montados; um aviso di-lo. O `eject` desmonta
 através de uma única regra `sudo` sem palavra-passe, e o auxiliar verifica que o disco está debaixo da pasta do próprio utilizador, de modo que cada pessoa
 ejeta só os seus.
+
+**Discos que o Windows deixou sujos** (ainda não publicado: chega na versão seguinte à v0.71.0). Um volume que o Windows não
+fechou limpamente (arranque rápido, hibernação, retirado sem ejetar) é recusado para escrita pelo kernel. Quando o
+primeiro `mount` falha, o `add` no `osyr-automount` tenta de novo com `ro`, nunca com uma opção de forçar, porque escrever poderia
+corromper o que o Windows deixou a meio. O aviso diz que o disco é só de leitura e porquê; um disco que não se consegue
+abrir de todo recebe o motivo no seu aviso. Nos dois casos o `write_note` deixa uma pequena nota JSON em
+`/run/osyr-disks/<partition>` (`NOTES`; escrita pelo root, removida pelo `drop_note` quando o disco é desligado). O `osyr disk list` lê as
+notas do uid de quem chama (`notes` em `disk.py`): um disco aberto só de leitura é mostrado como só de leitura com o seu motivo
+(`read_only` e `reason` no JSON), e um disco que não se conseguiu abrir é listado como «não aberto» (`not_opened`, a partir de `unopened`)
+em vez de ficar escondido. O mesmo auxiliar só escreve a nota: nunca impede que um disco seja aberto.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (serviço {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) lê o registo
 do kernel à procura de erros de E/S e de "Medium not present" e avisa no ecrã, no máximo uma vez por 10 minutos (`QUIET`) por dispositivo.
 
@@ -323,6 +356,13 @@ também um que a tenha com outro nome dentro de um contentor (a câmara da caixa
 - Começar pergunta primeiro. Uma **chamada** só é gravada com `--call`, depois de uma pergunta que diz que as outras pessoas
   também são gravadas e que a lei pode exigir avisá-las, e o OSYR diz em voz alta que a chamada está a ser gravada.
 - O áudio é WAV a 16 kHz durante a gravação e Opus em `~/Recordings` depois (cerca de 11 MB por hora).
+- O microfone é escolhido pela regra única de cada escuta, `micpick.listening` ([[voice#micpick]]), quando
+  o `start_` corre: o que a pessoa escolheu, senão o de um auricular ligado, senão o predefinido. Se houver um problema, o
+  comando recusa com `MEETING_` e o código da regra (por exemplo `MEETING_MIC_MISSING`), apontando para `osyr audio mic
+  list`. O gravador fica preso a esse microfone (`micpick.record_argv`; o loopback de uma chamada recebe `source_dont_move=true`),
+  e olha para ele de `LOOK_S` (3) em `LOOK_S` segundos: desaparecido duas vezes seguidas, a gravação termina com o motivo
+  `mic_lost` e um aviso, e as notas são feitas na mesma com o que foi gravado. Ainda não publicado: chega na
+  versão seguinte à v0.71.0.
 - O gravador é um programa à parte, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, que sobrevive ao comando. Quando termina,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} faz as notas em segundo plano com a prioridade mais baixa: corta o áudio em
   blocos de cerca de dois minutos num momento de silêncio, transcreve cada um com o modelo de voz (Cohere Transcribe; uma reunião em catalão pára com `MEETING_LANGUAGE_NOT_HEARD`, porque essa língua ainda não pode ser ouvida; uma reunião num sistema em catalão sem língua definida pára da mesma forma, e em qualquer outro sistema as palavras do primeiro bloco claro decidem a língua, fixada só quando a estimativa é clara, `GUESS_SURE`), e depois o modelo do assistente resume por

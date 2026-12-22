@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Was passiert, wenn man den Assistenten bittet, etwas zu tun
 summary: Eine Bitte von der Tastatur bis zum Ergebnis: osyr-chat, das Modell, ein Werkzeugaufruf, die Wächter, der osyr-Befehl und die zurückgelesene Antwort.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 Dieser Ablauf folgt einer Bitte: Man tippt **„Mach den Bildschirm dunkler, 30 Prozent“** in das Fenster des Assistenten. Der
@@ -30,7 +30,10 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
 
 3. **osyr-chat** baut die Anfrage in `Agent.request`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.request}}): die Unterhaltung, die Liste der
-   Werkzeuge (`osyr`, `shell` und die anderen) und, für das lokale Modell, welcher Speicher-Slot benutzt wird. Die Antwort wird als
+   Werkzeuge (`osyr`, `shell` und die anderen) und, für das lokale Modell, welcher Speicher-Slot benutzt wird. Für den Chat-Slot des lokalen Modells wird dann
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} aufgerufen: Hat sich der Anfang des Prompts geändert (zum Beispiel die Werkzeuge, als sich eine
+   Anwendung öffnete), legt `osyr-chat` zuerst einen gespeicherten Zustand des festen Prompts in den Slot zurück, damit das Modell nicht alles noch einmal liest
+   (Version nach v0.71.0, noch nicht veröffentlicht: [[assistant#saved-states]]). Die Antwort wird als
    Strom angefordert, sodass Worte erscheinen, während das Modell schreibt (`Agent.complete`).
 4. Die Anfrage geht nicht ins Netz. Die Adresse des lokalen Modells ist ein Name, der sich nie auflösen lässt,
    `llama.osyr-guard`, und `llamaclient.py` macht daraus einen Unix-Socket
@@ -89,7 +92,9 @@ Shell-Zeilen bekommen mehr Prüfungen, als diese Liste zeigt. Eine Zeile, die ei
     Funktion des Bereichs `ui` auf und bekommt ein `Result`. Ein Ergebnis hat für jeden Befehl dieselbe Form: `ok`, `code`,
     `data`, `hint`, `confirm`. Mit `--json` gibt es diese eine Zeile aus. `main` schreibt außerdem eine Zeile in das Werkzeug-Log (die Wörter des Befehls,
     den Ergebniscode und die Zeit, nie die Argumente) und fängt jeden Absturz ab, der zum Code
-    `INTERNAL_ERROR` wird statt zu einem stillen Fehlschlag.
+    `INTERNAL_ERROR` wird statt zu einem stillen Fehlschlag. Ein Fehler zu einer Datei oder einem Ordner, den kein Befehl abgefangen hat (ein schreibgeschützter Datenträger, fehlende Berechtigung, ein voller Datenträger, kein solcher
+    Ordner), wird stattdessen zu `FILE_ERROR`, mit dem Ort und dem Grund in einfachen Worten (`why_not` in
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); er wird trotzdem als Absturz protokolliert, damit ein Befehl, der ihn hätte abfangen sollen, gefunden wird (Version nach v0.71.0, noch nicht veröffentlicht).
 15. Antwortet der Befehl `CONFIRM_REQUIRED` mit einem Token, stellt der Chat noch eine Frage, die zeigt, was er
     tun wird. Nach dem Ja führt er den Befehl erneut aus, mit `--confirm <token>` hinzugefügt. Das Token wird dem Modell nie gezeigt
     (`rules.sealed`).

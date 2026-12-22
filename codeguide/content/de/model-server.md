@@ -3,7 +3,7 @@ id: model-server
 title: Der lokale Modell-Server und sein Wächter
 short: Modell-Server & Wächter
 summary: Wie llama-server das lokale Modell unter einem eigenen Konto ausführt, warum jedes Programm es über osyr-llama-guard erreicht und wie Modelle gewählt, heruntergeladen und gemessen werden.
-commit: 61c23e6b
+commit: 7da7a167109e
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -26,7 +26,7 @@ Was es der Reihe nach entscheidet:
 4. **Prozessor oder Grafikkarte.** `GPU=off` (der Standard) übergibt `--device none`. Ohne das würde llama-server jede Karte nutzen, die es findet, und auf einer kleinen integrierten Karte kann das langsamer sein als der Prozessor.
 5. **Zwei Slots.** Der Server des Agenten läuft mit `-np 2 --kv-unified`: Slot 0 gehört dem Chat, Slot 1 ist für alles andere (look, Diagnose, Rat, Hardwaretests), damit eine Nebenanfrage nicht den schon gelesenen Prompt des Chats löscht. Ein Batch von 512 Tokens (`BATCH`) wird benutzt, weil llama-server eine abgebrochene Anfrage nur zwischen Batches bemerkt; der Kommentar im Skript hält die Messung dahinter fest.
 6. **Ein stabiles Chat-Template.** `stable_template` in `gguf.py` schreibt eine Zeile des Qwen-Chat-Templates um, damit die früheren Antworten immer gleich dargestellt werden. Ohne das ändert sich der Anfang des Prompts bei jeder Nachricht, und das Modell liest das ganze Gespräch erneut.
-7. **Gespeicherter fester Prompt.** Der feste Teil des Prompts des Chats (Anweisungen und Werkzeuge) kann auf die Festplatte gespeichert und wiederhergestellt werden, damit die erste Nachricht nicht aufs Lesen warten muss. Das Skript erlaubt das nur, wenn der Computer eine Person hat (`one_person`): Der gespeicherte Prompt enthält die Merknotizen dieser Person und liegt außerhalb ihres verschlüsselten Homes. Bei mehr Personen löscht es die gespeicherten Dateien, gibt dem Server keinen Speicherordner, und der Wächter lehnt sowohl Speichern als auch Wiederherstellen ab.
+7. **Gespeicherter fester Prompt.** Der feste Teil des Prompts des Chats (Anweisungen und Werkzeuge) kann auf die Festplatte gespeichert und wiederhergestellt werden, damit die erste Nachricht nicht aufs Lesen warten muss. Das Skript erlaubt das nur, wenn der Computer eine Person hat (`one_person`): Der gespeicherte Prompt enthält die Merknotizen dieser Person und liegt außerhalb ihres verschlüsselten Homes. Bei mehr Personen löscht es die gespeicherten Dateien, gibt dem Server keinen Speicherordner, und der Wächter lehnt sowohl Speichern als auch Wiederherstellen ab. Wie die Dateien heißen, aufbewahrt und benutzt werden, steht in [[model-server#saved-prompts]].
 
 Jeder Server bekommt `--host <Socket-Pfad>` (einen Unix-Socket, keinen Port) und `--cache-ram 0`. Letzteres schaltet den Prompt-Cache des Servers im Speicher aus, der von allen Anfragen geteilt wird und den Prompt einer Person für eine andere wiederverwenden ließe. Vor dem Binden entfernt `fresh_socket` einen Socket, den ein nicht sauber beendeter Server hinterlassen hat.
 
@@ -55,7 +55,7 @@ Was er für jede Anfrage tut (`Guard.route` und `Guard.take`, und `Server.handle
 3. **Wählt den Slot selbst.** Der Client sagt nur, welche Art Anfrage es ist, im Header `X-OSYR-Slot` (`chat` oder `side`; `slot_for` in `multiuser.py`). Der Wächter setzt `id_slot` und wirft `id_slot`, `slot_id`, `n` und `n_cmpl` aus der Anfrage, sodass ein Programm keinen anderen Slot erreichen kann.
 4. **Löscht einen Slot, wenn sein Benutzer wechselt.** Ist die Person, die den Slot benutzt, nicht die, die ihn zuletzt benutzt hat, löscht der Wächter den Slot und sendet die Anfrage mit `cache_prompt` auf false, sodass das Modell von vorn liest. Nichts vom Prompt von A wird für B wiederverwendet, und die Antwortzeit von B sagt nichts über den Text von A. Ein Slot bleibt nach einer Anfrage `SLOT_HOLD_SECONDS` (10) bei seinem letzten Benutzer, damit winzige Anfragen ihn nicht ständig umkippen lassen.
 5. **Versteckt den Text der Slots.** `GET /slots` beantwortet der Wächter selbst, nur mit `id` und `is_processing` (`slots_answer`).
-6. **Begrenzt das Speichern.** Ein Slot kann nur auf einem Ein-Personen-Computer gespeichert oder wiederhergestellt werden, nur in eine nach der Nummer des Aufrufers benannte Datei (`prefix-u<uid>-<hash>.bin`, `slot_file_ok`) und nur, wenn der Aufrufer den Slot zuletzt benutzt hat.
+6. **Begrenzt das Speichern.** Ein Slot kann nur auf einem Ein-Personen-Computer gespeichert oder wiederhergestellt werden, nur in eine nach der Nummer des Aufrufers benannte Datei (`prefix-u<uid>-<hash>.bin` und, in der Version nach v0.71.0 (noch nicht veröffentlicht), `head-u<uid>-<hash>.bin`; `slot_file_ok`) und nur, wenn der Aufrufer den Slot zuletzt benutzt hat.
 7. **Setzt Grenzen.** `MAX_CONNECTIONS` ist 64 und `MAX_PER_UID` ist 16, sodass eine Person nicht alle Verbindungen belegen kann. Eine Anfrage muss innerhalb von `REQUEST_SECONDS` (60) eintreffen, ein Body darf höchstens `MAX_BODY` (48 MB) groß sein, und ein Client, der `SEND_SECONDS` (30) lang nicht mehr liest, wird fallen gelassen; die Verbindung zu llama-server wird geschlossen, was die Arbeit beim nächsten Batch stoppt.
 8. **Schreibt pro Anfrage eine Zeile ins Journal**: die Benutzernummer, Methode, Pfad und Ergebnis. Nie den Inhalt. Erfolgreiche Anfragen an `/health` und `/slots`, die Programme oft stellen, werden nicht geschrieben (`QUIET`).
 
@@ -64,6 +64,19 @@ Den Wächter gibt es, weil die Schwachstelle nicht das Modell ist, sondern der W
 :::
 
 Wie die Clients ihn erreichen: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/llamaclient.py}} gibt Programmen die URL `http://llama.osyr-guard`, einen Namen, der nie aufgelöst wird. Ein kleiner urllib-Handler (`GuardHandler`) schickt jede Anfrage an diesen Namen stattdessen an den Unix-Socket des Wächters statt ins Netzwerk, sodass Code, der gewöhnliche HTTP-Anfragen baut, nicht geändert werden musste. `urlopen(..., kind="chat")` fügt den Slot-Header hinzu.
+
+## Die gespeicherten Prompts {#saved-prompts}
+
+Die Dateien, auf die `--slot-save-path` zeigt, sind die gespeicherten Zustände des festen Prompts des Chats. Sie liegen in `/var/cache/osyr-llama/slots`, im eigenen Cache-Ordner des Modellkontos, und nur, solange der Computer eine Person hat.
+
+- **Namen.** `warmup.slot_name` bildet `prefix-u<uid>-<16 hex>.bin`: die Nummer des Kontos, dann ein Hash von Modelldatei (Name und Größe), llama.cpp-Build und Prompt. Ein neues Modell, ein neuer Build oder ein geänderter Prompt ergibt einen neuen Namen, sodass nie ein alter Zustand für das Falsche geladen wird. llama-server nimmt einen bloßen Dateinamen in einem Ordner, deshalb steht die Nummer im Namen, nicht in einem Ordner. In der Version nach v0.71.0 (noch nicht veröffentlicht) gibt es eine zweite Art, `head-u<uid>-<hash>.bin`, den Anfang des Prompts vor dem ersten Anwendungswerkzeug; die Seite des Chats steht in [[assistant#saved-states]].
+- **Was aufbewahrt wird.** Bei jedem Start listet `osyr-llama` die `.bin`-Dateien, die neuesten zuerst, und entfernt alle bis auf die 3 neuesten jeder Gruppe (die Gruppe ist der Name ohne seinen Hash: `prefix-u<uid>`, `head-u<uid>` und `prefix` für die alten Namen ohne Nummer). Ganze Prompts und Köpfe werden getrennt gezählt, sodass eine Flut der einen die anderen nie verdrängt.
+- **Wer fragen darf.** Der Wächter nimmt ein `save` oder `restore` nur für einen Namen an, den `multiuser.slot_file_ok` als den des Aufrufers bezeichnet: `SLOT_FILE_RE` erlaubt `prefix` oder `head`, dann `-u<uid>-`, 16 Hexziffern und `.bin`.
+- **Updates nehmen ihn mit.** Ein neues Systemimage würde sonst ohne gespeicherten Prompt starten, und ihn zu lesen kann auf einem langsamen Laptop Minuten dauern. `image.carry_llama_slot` kopiert das neueste Präfix und dann, nur wenn das Präfix mitging, den neuesten Kopf in den neuen Slot ([[updates#migrate]]).
+
+:::note
+**Der Patch** (noch nicht veröffentlicht, mit der Version nach v0.71.0). llama-server hält für einen Slot *Kontext-Kontrollpunkte*: Kopien seines Gedächtnisses am Ende früherer Prompts. So ausgeliefert, behielt es sie, wenn der Prompt des Slots durch `/slots/N?action=restore`, durch eine gescheiterte Wiederherstellung (der Slot wird geleert) oder durch ein Löschen ersetzt wurde. Eine spätere Anfrage, deren Tokens über einen alten Kontrollpunkt hinaus zum neuen Prompt passten, konnte dann das Gedächtnis der Sequenz laden, die der Slot vorher hielt. Der Patch {{dir:board/osyr/patches/llama-cpp}} (`0001-server-checkpoints-cleared-with-prompt.patch`, drei hinzugefügte Zeilen `prompt.checkpoints.clear()` in `tools/server/server-context.cpp`) lässt die Kontrollpunkte mit dem Prompt verschwinden. `external.mk` wendet ihn an, nachdem der Quelltext entpackt ist (`LLAMA_CPP_POST_PATCH_HOOKS`, [[build-and-image#externalmk]]). Der Chat stellt ständig gespeicherte Prompts in seinen Slot wieder her, also braucht er das.
+:::
 
 ## Das Modell des Agenten auf Abruf {#on-demand}
 

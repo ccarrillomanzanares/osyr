@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: O que acontece quando a energia falta durante uma atualização
 summary: Porque é que um corte em qualquer momento de uma atualização deixa um computador que arranca: o que foi escrito onde, e o que faz o arranque seguinte.
-commit: 259f4a4b
+commit: 7da7a167109e
 ---
 
 A bateria de um portátil pode acabar, ou alguém pode puxar a ficha, em qualquer segundo de uma atualização de imagem. Este percurso
@@ -44,7 +44,7 @@ o que faz o arranque seguinte. Os nomes a negrito são os programas que atuam. A
    outra ranhura ser tocada, de modo que o `keep` nunca pode armar uma ranhura meio escrita. *Corte aqui:* nenhum efeito na maneira como o computador arranca.
 4. **Escrever a outra ranhura.** O `mkfs.ext4`, depois os ficheiros copiados e descarregados (`fill_tree`), ou a imagem inteira
    escrita (`write_root`), depois `migrate`, `sync_code` e `enable_units`. Ficheiro a ficheiro, o sistema de ficheiros novo é sincronizado (`sync`) e lido de volta (`verify_tree`) antes da
-   etapa seguinte; a imagem inteira tem o hash calculado à medida que é escrita e é gravada com `fsync`. Isto demora minutos e é o momento mais provável para um corte. O ficheiro `/run/osyr/no-idle` impede entretanto o computador de suspender.
+   etapa seguinte; a imagem inteira tem o hash calculado à medida que é escrita e é gravada com `fsync`. Isto demora minutos e é o momento mais provável para um corte. (O prompt guardado do modelo local é copiado para o sistema novo com um nome temporário e renomeado, por isso um corte deixa no máximo um ficheiro temporário perdido na ranhura, que é reescrita de qualquer maneira.) O ficheiro `/run/osyr/no-idle` impede entretanto o computador de suspender.
    *Corte aqui:* a outra ranhura é um sistema de ficheiros meio escrito, mas o `grubenv` não foi tocado: `slot` é o sistema em
    execução e `try` está vazio, por isso o arranque seguinte é o mesmo sistema de antes. Perdem-se duas coisas: a versão anterior
    nessa ranhura (até a atualização ser executada de novo, o `rollback` não pode voltar a ela) e os minutos gastos. Os descarregamentos

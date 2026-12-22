@@ -3,7 +3,7 @@ id: people-and-homes
 title: Pessoas, pastas pessoais cifradas e recuperação
 short: Pessoas e pastas pessoais
 summary: Como um computador serve várias pessoas: contas e administradores, uma pasta pessoal cifrada com a chave de cada pessoa, como o início de sessão a abre, a frase de recuperação e como as duas ranhuras do sistema guardam as mesmas pessoas.
-commit: 61c23e6b
+commit: 7da7a167109e
 ---
 
 ## Porque existe esta peça {#why}
@@ -74,7 +74,7 @@ Um disco instalado com cifra tem dois cadeados, um dentro do outro:
 
 1. **O volume `/home`** ([[glossary#luks|LUKS2]], feito pelo `osyr-install`). Todos os que arrancam o computador
    escrevem a sua frase-chave de arranque. Protege o que pertence à máquina: chaves wifi, emparelhamentos Bluetooth, o
-   journal do sistema, os prompts guardados do modelo e as chaves seladas das pessoas. É o cadeado da casa, não de uma
+   journal do sistema, os prompts guardados do modelo (só num computador com uma pessoa, com o nome do número dessa pessoa: `prefix-u<uid>-...` e, na versão a seguir à v0.71.0, ainda não publicada, `head-u<uid>-...`; veja `slot_file_ok` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} e [[model-server#saved-prompts]]) e as chaves seladas das pessoas. É o cadeado da casa, não de uma
    pessoa.
 2. **A pasta pessoal de cada pessoa**, `/home/<nome>`. É uma pasta cifrada pelo próprio kernel Linux
    (*[[glossary#fscrypt|fscrypt]]*, política versão 2: AES-256-XTS para o conteúdo, AES-256-CTS para os nomes dos

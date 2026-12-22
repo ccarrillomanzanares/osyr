@@ -3,7 +3,7 @@ id: voice
 title: "Sprache: zuhören, sprechen und Gespräch"
 short: Sprache
 summary: Push-to-talk, Diktat und das freihändige Gespräch: Aufnahme mit PipeWire, Cohere Transcribe 2.0 Nano (vom Server von llama.cpp ausgeführt) für die Worte, Piper-Stimmen über sherpa-onnx für die Antworten.
-commit: 4b3c7f34
+commit: 7da7a167109e
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -75,7 +75,7 @@ Jeder Teil von OSYR, der etwas sagen muss, ruft `speak()` in {{file:board/osyr/r
 
 ## Gesprächsmodus {#talk}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} ist die größte Datei dieses Bausteins (etwa 3.300 Zeilen). Der Chat-Prozess besitzt sie: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) wird nur von der Person ein- und ausgeschaltet. `Talk._start()` tut der Reihe nach Folgendes:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} ist die größte Datei dieses Bausteins (etwa 3.700 Zeilen). Der Chat-Prozess besitzt sie: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) wird nur von der Person ein- und ausgeschaltet. `Talk._start()` tut der Reihe nach Folgendes:
 
 1. Benutzt ein Anruf das Mikrofon, startet es nicht (Anrufe nehmen das Mikrofon, siehe [[calls]]).
 2. Es hält den geladenen Server von Push-to-talk an (zwei Modelle würden nicht in den Speicher eines kleinen Computers passen).
@@ -92,9 +92,19 @@ Spricht man über die Antwort hinweg (**Barge-in**), schneidet `barge_in()` die 
 
 Der Watchdog schaltet den Modus nach `IDLE_S` (300 s) ohne Sprache aus, wenn das Mikrofon stockt oder wenn die Echo-Unterdrückung stirbt, und sagt immer, warum. Beginnt ein Anruf, lässt `pause_for_call()` das Mikrofon los, und der Modus kommt von selbst zurück, wenn der Anruf endet.
 
-## Welches Mikrofon: nie von selbst ein Bluetooth-Mikrofon {#micpick}
+## Welches Mikrofon: eine Regel für jedes Zuhören {#micpick}
 
-Wenn sich ein Bluetooth-Headset verbindet, macht der Sound-Server sein Mikrofon zum Standard. Von ihm aufzunehmen schaltet das Headset von Musikqualität auf das Freisprechprofil um, und auf einem echten Laptop brach diese Umschaltung die Verbindung. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#target}} antwortet deshalb für OSYRs eigenes Zuhören (Push-to-talk, Diktat, der Mikrofontest von `osyr audio`), von welcher Quelle aufgenommen wird: von keiner (dem Standard) im üblichen Fall; ist der Standard ein Bluetooth-Mikrofon, von der besten anderen Quelle (eingebaut oder per Kabel), die an `pw-record --target` übergeben wird; vom Bluetooth-Mikrofon nur, wenn es keine andere gibt. Der Gesprächsmodus wendet dieselbe Regel an, wenn er seine Quelle wählt (`talk.py`). Die Wahl wird nur mit Codes protokolliert (`BT_MIC_SKIPPED`, `BT_MIC_ONLY`). Der eine Schalter für eine spätere Option, das Mikrofon des Headsets zu erlauben, ist `ALLOW_BLUETOOTH_MIC` (derzeit `False`). Anrufe und Meetings laufen nicht hierüber.
+*Noch nicht veröffentlicht: kommt in der Version nach v0.71.0.* In v0.71.0 lautete die Regel „nie von selbst das Mikrofon eines Headsets“, weil das Aufnehmen davon das Headset von Musikqualität auf sein Freisprechprofil umschaltet und diese Umschaltung auf einem echten Laptop einmal die Verbindung brach. Diese Regel hatte eine schlimmere Wirkung: Wer das Headset mit dessen eigener Taste stummschaltete, glaubte, OSYR könne ihn nicht hören, während der Gesprächsmodus mit dem Mikrofon des Laptops zuhörte. Der Besitzer entschied anders, und {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} ist jetzt die einzige Stelle, die entscheidet, welches Mikrofon das eigene Zuhören von OSYR benutzt: der Gesprächsmodus, Drücken zum Sprechen, das Diktat, die schwebende Eingabe, die Mikrofonprüfung von `osyr audio` und Besprechungsaufnahmen. Anrufe und Bildschirmaufnahmen mit Mikrofon behalten ihre eigene Wahl. Die Regel, der Reihe nach ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#decide}}):
+
+1. **Das, das die Person gewählt hat** (`osyr audio mic use`, in `voice.json` als `mic` gespeichert), und nichts anderes: Ist es nicht da, beginnt das Zuhören nicht und sagt es (`MicMissing`, Code `MIC_MISSING`).
+2. **Sonst ein verbundenes Headset mit Mikrofon.** Nur ein echtes Headset zählt (`is_headset_node`): die stabile Quelle `bluez_input.<Adresse>` von WirePlumber, kein Telefon und kein Abspielgerät, die ihren Ton hierher schicken.
+3. **Sonst das Standardmikrofon** (oder das erste echte Mikrofon, wenn der Standard kein Mikrofon ist).
+
+Der Knoten ist für das ganze Zuhören **festgelegt**: `record_argv()` gibt `pw-record` `--target <Knoten>` und `node.dont-reconnect` mit, und der Gesprächsmodus tut dasselbe für den Aufnahmestrom der Echo-Unterdrückung. Ohne das verschiebt WirePlumber einen Strom, dessen Gerät verschwunden ist, stillschweigend auf den Standard. Ein Headset wird immer von seinem stabilen Knoten aufgenommen, und OSYR setzt selbst kein Profil: WirePlumber schaltet es auf Freisprechen, solange der Strom verbunden ist, und 2 s danach zurück auf Musik (`micpick.is_headset_profile`, `audio.wait_headset_profile` für die Prüfung, die auf die Umschaltung wartet). Wird das Mikrofon eines Headsets benutzt, sagt der Gesprächsmodus das beim Start, mit dem Hinweis, dass der Ton des Headsets beim Zuhören schlechter ist und dass seine Stummtaste OSYR stumm schaltet.
+
+Drücken zum Sprechen entscheidet über `micpick.target()` und behält die Entscheidung 30 s (`CACHE_S`, in `mic-pick.json` im versteckten Laufzeitordner), weil das Lesen von PipeWire vor jedem Druck die ersten Wörter abschneiden würde; ein Mikrofon zu wählen oder ein Headset, das sich verbindet oder geht, verwirft sie (`forget()`). Weicht das Mikrofon vom letzten Mal ab, sagt der Druck es einmal. Der Gesprächsmodus (`Talk`) schaut alle 3 s nach (`LOOK_S`, in einem eigenen Thread, mit `micpick.node_names`): Fehlt sein Mikrofon bei zwei Blicken hintereinander (`LOST_LOOKS`), schaltet `Talk.mic_lost` den Modus aus und sagt es auf dem Bildschirm und laut in den sieben Sprachen, und **hört nie mit einem anderen Mikrofon stattdessen zu**; ein Headset, das sich später verbindet, wird einmal angeboten, nie genommen; und eine neue Wahl der Person (auch über den Assistenten) bewegt den Modus, sobald niemand spricht, wobei nur Rekorder und Echo-Unterdrückung neu geöffnet werden, nicht der Erkenner. Ein Anruf, der den Modus pausiert, bringt ihn auf dasselbe Mikrofon zurück oder lässt ihn aus und sagt, es sei verloren gegangen.
+
+Die Seite der Person sind `osyr audio mic list` (die Mikrofone, nummeriert, und das, mit dem OSYR zuhört) und `osyr audio mic use [auto|headset|computer|<Nummer>]` (siehe [[voice#audio]]); die Beschreibung des Werkzeugs `osyr` in `osyr-chat` gibt dem Assistenten beide. Die Protokolle halten nur Codes (`MIC_HEADSET`, `MIC_CHOSEN`, `MIC_DEFAULT`, `MIC_MISSING`, `MIC_UNREADABLE`, `NO_MIC`, `MIC_LOST`), nie die Adresse oder den Namen eines Headsets (`public()` maskiert sie).
 
 ## Die Konfiguration der Echo-Unterdrückung {#echo}
 
@@ -112,10 +122,12 @@ Ein zu laut eingestelltes Mikrofon macht **übersteuerten** (*clipped*) Ton (Spi
 
 | Befehl | Was er tut |
 | --- | --- |
-| `osyr audio status` | der benutzte Ausgang und das Mikrofon und ihre Lautstärke |
+| `osyr audio status` | der benutzte Ausgang und das Mikrofon und ihre Lautstärke, und (noch nicht veröffentlicht) `listening`: das Mikrofon, mit dem OSYR zuhört, warum, die Wahl und wie man sie ändert |
 | `osyr audio volume [up\|down\|0-100] [--mic]` | die Lautstärke zeigen oder setzen (Schritte von 5) |
 | `osyr audio mute [on\|off\|toggle] [--mic]` | den Ausgang (oder das Mikrofon) stummschalten |
-| `osyr audio mic [mute\|unmute\|level\|check]` | das Mikrofon: stummschalten, die Verstärkung der Karte setzen (`low`, `medium`, `high`, ein Prozentwert, `auto`) oder einige Sekunden aufnehmen und den Ton beurteilen |
+| `osyr audio mic [mute\|unmute\|level\|check]` | das Mikrofon, mit dem OSYR zuhört (nicht der Standard, wenn sie sich unterscheiden; noch nicht veröffentlicht): stummschalten, die Verstärkung der Karte setzen (`low`, `medium`, `high`, ein Prozentwert, `auto`) oder einige Sekunden aufnehmen und den Ton beurteilen |
+| `osyr audio mic list` | (noch nicht veröffentlicht) die Mikrofone, nummeriert, mit dem markierten, mit dem OSYR zuhört |
+| `osyr audio mic use [auto\|headset\|computer\|<Nummer>]` | (noch nicht veröffentlicht) das Mikrofon wählen, in `voice.json` gespeichert bis zur Änderung; ohne Wert sagt es, welches und warum |
 | `osyr audio test [text]` | einen Testsatz mit espeak sprechen |
 | `osyr audio voice status` | Stimme, Sprecher, Zuhörmodus, benutzte Engine |
 | `osyr audio voice speaker N` | welcher Sprecher der Piper-Stimme der Sprache vorliest |
@@ -126,7 +138,7 @@ Ein zu laut eingestelltes Mikrofon macht **übersteuerten** (*clipped*) Ton (Spi
 | `osyr audio voice interrupt on\|off` | ob das Sprechen über die Stimme hinweg sie anhält |
 | `osyr audio voice detect on\|off` | die Sprache jedes Satzes erkennen |
 
-Die Wahlen werden in `~/.config/osyr/voice.json` gespeichert (`PREFS` in `voice.py`). Fehler sind `Result`-Objekte mit Codes wie `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER` (siehe [[osyr-cli]]).
+Die Wahlen werden in `~/.config/osyr/voice.json` gespeichert (`PREFS` in `voice.py`). Fehler sind `Result`-Objekte mit Codes wie `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `AUDIO_BAD_MIC`, `AUDIO_UNREADABLE`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER` (siehe [[osyr-cli]]).
 
 ## Katalanisch wird nicht gehört {#catalan}
 

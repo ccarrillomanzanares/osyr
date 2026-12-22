@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Was passiert, wenn während eines Updates der Strom ausfällt
 summary: Warum ein Abbruch zu jedem Zeitpunkt eines Updates einen Computer hinterlässt, der startet: was wo geschrieben wurde und was der nächste Start tut.
-commit: 259f4a4b
+commit: 7da7a167109e
 ---
 
 Der Akku eines Laptops kann leer werden, oder jemand kann den Stecker ziehen, in jeder Sekunde eines Image-Updates. Dieser Ablauf geht
@@ -44,7 +44,7 @@ was der nächste Start tut. Die fett gesetzten Namen sind die Programme, die han
    andere Slot berührt wird, sodass `keep` nie einen halb geschriebenen Slot scharf stellen kann. *Abbruch hier:* keine Wirkung darauf, wie der Computer startet.
 4. **Den anderen Slot schreiben.** `mkfs.ext4`, dann die Dateien kopiert und heruntergeladen (`fill_tree`) oder das ganze Image
    geschrieben (`write_root`), dann `migrate`, `sync_code` und `enable_units`. Datei für Datei wird das neue Dateisystem synchronisiert (`sync`) und zurückgelesen (`verify_tree`), bevor die
-   nächste Stufe beginnt; das ganze Image wird beim Schreiben gehasht und mit `fsync` gesichert. Das dauert Minuten und ist der wahrscheinlichste Zeitpunkt für einen Abbruch. Die Datei `/run/osyr/no-idle` hält den Computer währenddessen vom Ruhezustand ab.
+   nächste Stufe beginnt; das ganze Image wird beim Schreiben gehasht und mit `fsync` gesichert. Das dauert Minuten und ist der wahrscheinlichste Zeitpunkt für einen Abbruch. (Der gespeicherte Prompt des lokalen Modells wird unter einem vorläufigen Namen in das neue System kopiert und umbenannt, sodass ein Abbruch höchstens eine verirrte vorläufige Datei in dem Slot hinterlässt, der ohnehin neu geschrieben wird.) Die Datei `/run/osyr/no-idle` hält den Computer währenddessen vom Ruhezustand ab.
    *Abbruch hier:* Der andere Slot ist ein halb geschriebenes Dateisystem, aber `grubenv` wurde nicht berührt: `slot` ist das laufende
    System und `try` ist leer, sodass der nächste Start dasselbe System wie zuvor ist. Zwei Dinge gehen verloren: die vorherige Version
    in diesem Slot (bis das Update erneut ausgeführt wird, kann `rollback` nicht zu ihr zurück) und die verbrachten Minuten. Downloads

@@ -2,7 +2,7 @@
 id: commands
 title: Todas las órdenes de osyr
 summary: La lista completa de órdenes de osyr, leída del propio analizador de la línea de órdenes cuando se construyó esta guía, con el archivo que implementa cada una y el capítulo que la explica.
-commit: 1bdfbf54
+commit: 7da7a167109e
 ---
 
 Esta lista no está escrita a mano: el constructor de la guía pregunta al analizador de la orden `osyr` por cada orden y

@@ -2,7 +2,7 @@
 id: commands
 title: Jeder osyr-Befehl
 summary: Die vollständige Liste der osyr-Befehle, beim Bau dieses Leitfadens aus dem eigenen Parser der Befehlszeile gelesen, mit der Datei, die jeden umsetzt, und dem Kapitel, das ihn erklärt.
-commit: d7fdc456
+commit: 7da7a167109e
 ---
 
 Diese Liste ist nicht von Hand geschrieben: Der Builder des Leitfadens fragt den Parser des Befehls `osyr` nach jedem Befehl und

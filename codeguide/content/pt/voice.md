@@ -3,7 +3,7 @@ id: voice
 title: Voz: ouvir, falar e conversar
 short: Voz
 summary: Premir para falar, ditado e a conversa de mãos livres: gravação com o PipeWire, Cohere Transcribe 2.0 Nano (executado pelo servidor do llama.cpp) para as palavras, vozes Piper através do sherpa-onnx para as respostas.
-commit: 4b3c7f34
+commit: 7da7a167109e
 ---
 
 ## Porque existe esta peça {#why}
@@ -160,17 +160,19 @@ O cão de guarda desliga o modo após `IDLE_S` (300 s) sem fala, quando o microf
 morre, dizendo sempre porquê. Quando uma chamada começa, `pause_for_call()` larga o microfone e o modo volta sozinho
 quando a chamada termina.
 
-## Que microfone: nunca um Bluetooth por si só {#micpick}
+## Que microfone: uma regra para toda a escuta {#micpick}
 
-Quando um auricular Bluetooth se liga, o servidor de som faz do seu microfone o predefinido. Gravar dele muda o auricular
-da qualidade de música para o perfil de mãos livres, e num portátil real essa mudança cortou a ligação.
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#target}} responde por isso, para a escuta do próprio OSYR
-(premir para falar, ditado, a verificação do microfone do `osyr audio`), de que fonte gravar: nenhuma (a predefinida) no
-caso habitual; quando a predefinida é um microfone Bluetooth, a melhor outra fonte (integrada ou com fio), passada ao
-`pw-record --target`; o Bluetooth só quando não há outra. O modo de conversa aplica a mesma regra quando escolhe a sua
-fonte (`talk.py`). A escolha é registada só por códigos (`BT_MIC_SKIPPED`, `BT_MIC_ONLY`). O único interruptor para uma
-opção futura que permita o microfone do auricular é `ALLOW_BLUETOOTH_MIC` (agora `False`). As chamadas e as reuniões não
-passam por aqui.
+*Ainda não publicado: chega na versão seguinte à v0.71.0.* Na v0.71.0 a regra era «nunca o microfone de um auricular por si só», porque gravar dele muda o auricular da qualidade de música para o seu perfil de mãos livres, e num portátil real essa mudança cortou a ligação uma vez. Essa regra tinha um efeito pior: quem silenciava o auricular com o seu próprio botão achava que o OSYR não o ouvia, enquanto o modo conversa ouvia com o microfone do portátil. O dono decidiu de outra forma, e {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} é agora o único sítio que decide que microfone a escuta própria do OSYR usa: o modo conversa, premir para falar, o ditado, a janela flutuante, a verificação do microfone do `osyr audio` e as gravações de reuniões. As chamadas e as gravações de ecrã com microfone mantêm a sua própria escolha. A regra, por ordem ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#decide}}):
+
+1. **O que a pessoa escolheu** (`osyr audio mic use`, guardado em `voice.json` como `mic`), e mais nada: se não está lá, a escuta não começa e di-lo (`MicMissing`, código `MIC_MISSING`).
+2. **Senão, um auricular ligado com microfone.** Só conta um auricular a sério (`is_headset_node`): a fonte estável `bluez_input.<endereço>` do WirePlumber, não um telemóvel nem um leitor que mandam o seu som para aqui.
+3. **Senão, o microfone predefinido** (ou o primeiro microfone real quando o predefinido não é um microfone).
+
+O nó fica **fixo** durante toda a escuta: `record_argv()` dá ao `pw-record` `--target <nó>` e `node.dont-reconnect`, e o modo conversa faz o mesmo ao fluxo de captura do cancelador de eco. Sem isso, o WirePlumber move em silêncio para o predefinido um fluxo cujo dispositivo desapareceu. Um auricular grava-se sempre do seu nó estável, e o OSYR não fixa nenhum perfil: o WirePlumber passa-o a mãos livres enquanto o fluxo está ligado e de volta a música 2 s depois (`micpick.is_headset_profile`, `audio.wait_headset_profile` para a verificação que espera pela mudança). Quando se usa o microfone de um auricular, o modo conversa di-lo ao começar, com o aviso de que o som do auricular é de pior qualidade enquanto escuta e de que o seu botão de silêncio silencia o OSYR.
+
+Premir para falar decide com `micpick.target()` e guarda a decisão 30 s (`CACHE_S`, em `mic-pick.json` na pasta escondida de execução), porque ler o PipeWire antes de cada pressão cortaria as primeiras palavras; escolher um microfone, ou um auricular que se liga ou se vai, descarta-a (`forget()`). Se o microfone for diferente do da última vez, a pressão di-lo uma vez. O modo conversa (`Talk`) olha de 3 em 3 s (`LOOK_S`, na sua própria thread, com `micpick.node_names`): quando o seu microfone falta em duas olhadelas seguidas (`LOST_LOOKS`), `Talk.mic_lost` desliga o modo e di-lo no ecrã e em voz alta nos sete idiomas, e **nunca escuta com outro microfone no seu lugar**; um auricular que se liga depois é oferecido uma vez, nunca tomado; e uma escolha nova da pessoa (também feita pelo assistente) move o modo quando ninguém fala, reabrindo só o gravador e o cancelador, não o reconhecedor. Uma chamada que pausa o modo devolve-o ao mesmo microfone, ou deixa-o desligado dizendo que se perdeu.
+
+O lado da pessoa é `osyr audio mic list` (os microfones, numerados, e o que o OSYR usa) e `osyr audio mic use [auto|headset|computer|<número>]` (ver [[voice#audio]]); a descrição da ferramenta `osyr` em `osyr-chat` dá as duas ao assistente. Os registos guardam só códigos (`MIC_HEADSET`, `MIC_CHOSEN`, `MIC_DEFAULT`, `MIC_MISSING`, `MIC_UNREADABLE`, `NO_MIC`, `MIC_LOST`), nunca o endereço nem o nome de um auricular (`public()` oculta-os).
 
 ## A configuração do cancelador de eco {#echo}
 
@@ -205,10 +207,12 @@ baixo (Bluetooth, virtual) é deixada em paz.
 
 | Comando | O que faz |
 | --- | --- |
-| `osyr audio status` | a saída e o microfone em uso e o seu volume |
+| `osyr audio status` | a saída e o microfone em uso e o seu volume, e (ainda não publicado) `listening`: o microfone com que o OSYR escuta, porquê, a escolha e como a mudar |
 | `osyr audio volume [up\|down\|0-100] [--mic]` | mostrar ou definir o volume (de 5 em 5) |
 | `osyr audio mute [on\|off\|toggle] [--mic]` | silenciar a saída (ou o microfone) |
-| `osyr audio mic [mute\|unmute\|level\|check]` | o microfone: silenciá-lo, definir o ganho da placa (`low`, `medium`, `high`, uma percentagem, `auto`), ou gravar alguns segundos e avaliar o som |
+| `osyr audio mic [mute\|unmute\|level\|check]` | o microfone com que o OSYR escuta (não o predefinido, se forem diferentes; ainda não publicado): silenciá-lo, definir o ganho da placa (`low`, `medium`, `high`, uma percentagem, `auto`), ou gravar alguns segundos e avaliar o som |
+| `osyr audio mic list` | (ainda não publicado) os microfones, numerados, com o que o OSYR usa assinalado |
+| `osyr audio mic use [auto\|headset\|computer\|<número>]` | (ainda não publicado) escolher o microfone, guardado em `voice.json` até mudar; sem valor, diz qual e porquê |
 | `osyr audio test [text]` | dizer uma frase de teste com o espeak |
 | `osyr audio voice status` | voz, falante, modo de escuta, motor em uso |
 | `osyr audio voice speaker N` | que falante da voz Piper da língua lê em voz alta |
@@ -220,7 +224,7 @@ baixo (Bluetooth, virtual) é deixada em paz.
 | `osyr audio voice detect on\|off` | detetar a língua de cada frase |
 
 As escolhas são guardadas em `~/.config/osyr/voice.json` (`PREFS` em `voice.py`). As falhas são objetos `Result` com
-códigos como `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER`
+códigos como `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `AUDIO_BAD_MIC`, `AUDIO_UNREADABLE`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER`
 (veja [[osyr-cli]]).
 
 ## O catalão não é ouvido {#catalan}

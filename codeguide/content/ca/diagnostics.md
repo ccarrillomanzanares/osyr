@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -41,7 +41,7 @@ Tres regles mantenen el registre inofensiu:
   el nom del fitxer), es converteix en una sola línia i es talla a `DETAIL_MAX` (200) caràcters. `clean_fields` fa el mateix per als
   camps de text lliure del registre propi del xat.
 - **Una caiguda anomena llocs, no missatges.** `crash` escriu `cli.py:71 main > box.py:412 make ; OSError`: noms de fitxer, nombres de
-  línia, noms de funció i la classe de l'error, mai el text de l'error (podria contenir un títol o un nom).
+  línia, noms de funció i la classe de l'error, mai el text de l'error (podria contenir un títol o un nom). Un error de fitxer que `cli.py` converteix en el resultat `FILE_ERROR` ([[osyr-cli]]) es continua traçant com una caiguda, perquè es trobi una ordre que ho hauria d'haver gestionat (encara no publicat: després de la v0.71.0).
 
 Res d'això no pot fer que una eina perdi la seva feina: un registre que no es pot escriure s'omet (`record` ho captura tot). El
 registre es mou a `tools.log.old` quan passa de `LOG_MAX` (256 KiB). Quan root executa una ordre (l'actualització des del xat, un
@@ -80,7 +80,7 @@ La prova de so, `t_sound`, és la més interessant. Reprodueix un to de 1000 Hz 
 amb el micròfon, i després busca aquest to a la gravació amb el mètode de Goertzel (`goertzel`: la part de l'energia
 del senyal en una freqüència). Si la part és superior a 0,05, tant l'altaveu com el micròfon funcionen. Si el
 micròfon només ha gravat silenci, ho diu, i anomena les causes probables. El volum només es puja durant la prova
-i es torna a deixar com era. Se sent un pip curt expressament.
+i es torna a deixar com era. Se sent un pip curt expressament. Grava de l'entrada per defecte expressament: comprova que la sortida per defecte arriba a l'entrada per defecte, de manera que, a diferència de l'escolta d'OSYR, no passa per la regla única del micròfon de `micpick.py` ([[voice#micpick]]).
 
 ### Temperatura i estrangulament {#thermal}
 

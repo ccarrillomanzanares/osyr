@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Porque existe esta peça {#why}
@@ -91,7 +91,7 @@ janela que estava à frente quando começou e se a pessoa estava longe do chat (
    turnos inteiros mais antigos se a conversa passa a sua parte do contexto do modelo (`Context.trim`: 75 %,
    `HISTORY_SHARE`; depois de passar, corta até 60 %, `TRIM_TO`, para que a releitura completa seguinte fique longe).
 3. **Abrir as aplicações que nomeou.** Palavras como "as minhas notas" tornam disponíveis as ferramentas dessa
-   aplicação (veja [[assistant#apps]]).
+   aplicação (veja [[assistant#apps]]); cada uma que abre fica registada como `app_open` (o seu nome, nunca as suas palavras).
 4. **Perguntar ao modelo.** Até `MAX_STEPS` (12) vezes num turno,
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.complete}} envia um pedido e lê a resposta
    como um fluxo, mostrando o texto à medida que chega. `Agent.outgoing` constrói exatamente o que o fornecedor vê
@@ -149,7 +149,7 @@ A descrição da ferramenta `osyr` é uma longa lista dos comandos que o modelo 
 `AGENT.handlers`. Para `osyr`, `run_osyr_args()` verifica primeiro o comando contra o analisador e devolve ao modelo,
 com a sua ajuda, um comando mal escrito, sem o incomodar a si. `screen layout show` (a disposição dos ecrãs que o OSYR recorda, [[desktop#screens]]) está na lista de comandos que só olham, por isso corre sem perguntar; `screen layout forget` é perguntado como qualquer alteração.
 
-`tests/toolcmds_cases.py` mantém essa lista honesta: todo o comando que o analisador regista tem de estar no texto ou numa lista oculta com o motivo de ficar de fora, e um comando citado no texto que o analisador não conhece também falha. Existe porque `osyr ai temperature` não estava em nenhuma linha do texto e o modelo não o conseguia encontrar. Um texto mais longo faz o llama.cpp reler o prompt uma vez, como se diz mais abaixo para a lista de ferramentas.
+`tests/toolcmds_cases.py` mantém essa lista honesta: todo o comando que o analisador regista tem de estar no texto ou numa lista oculta com o motivo de ficar de fora, e um comando citado no texto que o analisador não conhece também falha. Existe porque `osyr ai temperature` não estava em nenhuma linha do texto e o modelo não o conseguia encontrar. Um texto mais longo faz o llama.cpp reler o prompt uma vez, como se diz mais abaixo para a lista de ferramentas. Na versão a seguir à v0.71.0 (ainda não publicada) o texto ganhou uma entrada, `audio mic list|use [headset|computer|auto]` (o microfone com que o OSYR ouve: [[voice#micpick]]); `audio mic list` e `audio mic use` sem argumento só olham, por isso correm sem pergunta.
 
 Alguns comandos `osyr` são da própria pessoa e nunca correm a partir da ferramenta: `box shell`, `box term`, `box camera` e, na versão a seguir à v0.71.0 (ainda não publicada), `box microphone`
 respondem `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar o assistente trabalhar no
@@ -234,7 +234,8 @@ O modelo pode ser lento, por isso três peças mantêm-no informado e ocupado.
   margem). Num computador com mais de uma pessoa a guarda recusa guardar e restaurar, por isso o prompt só é lido para
   esta sessão. Para um servidor llama.cpp remoto,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} faz o mesmo e mede a sua velocidade
-  de leitura.
+  de leitura. Na versão a seguir à v0.71.0
+  (ainda não publicada) o modelo local guarda **dois** estados, não um: veja "Dois estados guardados" mais abaixo.
 - **Um fornecedor remoto no arranque.** Se não pode ser alcançado pela rede nos 10 minutos a seguir ao arranque, à
   retoma ou ao início de sessão, `wait_remote()` pergunta de novo de 5 em 5 segundos até 120 segundos
   (`REMOTE_WAIT`) antes de recorrer ao modelo local. Um servidor que responde com uma recusa não é esperado. Quando o chat recorre ao modelo local, di-lo numa frase simples na sua língua (`welcome.fallback_said()`); o erro em si vai para o registo (`unreachable`).
@@ -245,6 +246,50 @@ O modelo pode ser lento, por isso três peças mantêm-no informado e ocupado.
   teclado enquanto o modelo trabalha, `Queue` guarda o que escreveu, disse ou escreveu no prompt flutuante (tipos `typed`, `voice`, `heard`, `prompt`, cada um
   com a janela da frente quando começou) e responde-lhe logo a seguir, e
   `StatusLine` desenha uma linha a dizer o que está a acontecer ("Reading the instructions 47 %", "Using Notes...").
+
+### Dois estados guardados do prompt fixo {#saved-states}
+
+*Ainda não publicado: isto chega na versão a seguir à v0.71.0.*
+
+A memória do modelo local de 4B é em parte recorrente, por isso o llama-server não consegue desfazer parte do que leu.
+Só pode voltar a um **ponto de controlo do contexto** (context checkpoint), que faz no fim do prompt de cada pedido (no
+máximo 8; o mais antigo sai primeiro). Visto num portátil a 22 de dezembro de 2026: abrir uma aplicação na forma `named`
+põe as suas ferramentas logo no início do prompt (o modelo de texto do Qwen escreve as ferramentas primeiro), o pedido
+seguinte só tinha em comum os primeiros 2615 tokens dos 8045 já lidos, e cerca de 10 000 tokens foram lidos do zero,
+uns dez minutos de tempo de processador.
+
+Por isso `warm_prefix()` guarda dois estados do prompt fixo do chat, cada um no seu ficheiro:
+
+- o **prefixo**, o prompt fixo inteiro, como antes (`prefix-u<uid>-<hash>.bin`);
+- a **cabeça**, só a parte anterior à primeira ferramenta `use_<app>` (`head-u<uid>-<hash>.bin`; cerca de 2450 tokens: o
+  modelo de texto e a ferramenta `osyr`), que nenhuma aplicação aberta pela pessoa pode alterar. `warmup.head_text` corta-a
+  do texto e devolve `None` quando não o consegue fazer com segurança; `warmup.common_tokens` conta-a como os primeiros
+  tokens do próprio prefixo completo, porque o texto cortado sozinho pode acabar num token diferente.
+
+`warmup.slot_name(..., kind="head")` faz o segundo nome. Tudo o que a função aprendeu vai para `SAVED` (os ficheiros, as
+ferramentas e o texto do sistema que contêm, quantos pedidos desde o último restauro) e, quando a ranhura já tem o
+prompt, para `LAST_START` (o início do último pedido enviado). Um restauro que falha esvazia a ranhura no llama-server,
+por isso só se pedem ficheiros que este processo viu guardar ou restaurar.
+
+Antes de cada pedido à ranhura do chat, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} (vazio na biblioteca;
+`Chat.before_request` em `osyr-chat` preenche-o) chama {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#before_local_request}}. Compara o
+início do pedido (`warmup.start_of`: as suas ferramentas, a sua mensagem de sistema e a primeira mensagem a seguir) com o
+último (`warmup.changed`: `tools`, `system`, `first` ou nada). Quando o início mudou, `warmup.restore_choice` escolhe o
+estado guardado mais longo que ainda é o início do novo prompt: o prefixo se as ferramentas e a mensagem de sistema são as
+guardadas, senão a cabeça se as suas primeiras `head_tools` ferramentas o são, senão nada. Se só mudou o fim da mensagem de
+sistema (as notas de memória) e um dos pontos de controlo do próprio llama-server ainda está por trás dessa mudança, não se
+restaura nada. Uma escolha errada custa só velocidade, nunca a resposta: o llama-server compara os tokens e lê a partir do
+primeiro que difere. O resultado fica registado como `prefix_restore` (o que mudou, que estado, se funcionou); um 403 da
+guarda (mais de uma pessoa) faz o chat deixar de pedir, um 400 ou 404 (o ficheiro desapareceu) faz esquecer esse ficheiro,
+e qualquer falha só é registada: o pedido continua. O núcleo também regista `app_open` (que aplicações abriram, `by`
+`named` ou `hint`) quando as ferramentas de uma aplicação entram na lista, porque é isso que muda o início do prompt;
+só se escrevem os nomes, nunca as suas palavras.
+
+Mais uma peça vive fora do chat: o próprio llama-server mantinha os pontos de controlo de uma ranhura quando o prompt
+dela era substituído por um restauro, por um restauro falhado ou por um apagamento, e assim um pedido posterior podia
+carregar a memória da sequência que a ranhura tinha antes. O OSYR corrige isso no código-fonte do servidor
+(`board/osyr/patches/llama-cpp`, aplicado pelo `external.mk`; veja [[build-and-image#externalmk]] e
+[[model-server#saved-prompts]]).
 
 ## Olhar para o ecrã {#look}
 

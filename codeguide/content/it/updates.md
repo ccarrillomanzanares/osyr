@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -186,7 +186,10 @@ crontab e qualche altra cosa (`COPY_FILES`, `COPY_DIRS`; non `/etc/subuid` e `/e
 la copia della nuova immagine è quella giusta), il clone del repository del codice, i file modificati dalla persona
 in `/etc/osyr` (`merge_osyr_conf`, un'[[glossary#three-way-merge|unione a tre vie]] come sopra), il pavimento di `/var/lib/osyr/release`, e la riga `/home`
 di `fstab`, con `nosuid,nodev` aggiunti (`home_line`). Il prompt salvato del modello viene portato solo quando c'è al
-massimo una persona (`carry_llama_slot`). I luoghi che vivono sul disco cifrato della cartella personale non vengono copiati in chiaro
+massimo una persona ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): il prompt intero più recente (`prefix-...`) e, solo se quello è partito, la testa più recente
+(`head-...`, l'inizio del prompt prima del primo strumento di un'applicazione; la testa è nella versione successiva alla v0.71.0, non ancora rilasciata). Ciascuno passa per `carry_one`: solo un file del
+numero dell'unica persona, aperto senza seguire i collegamenti (`open_newest_slot`, perché l'account del modello potrebbe mettere collegamenti in quella cartella), copiato con un nome
+temporaneo e rinominato, e solo se c'è spazio a sufficienza. Un fallimento viene detto e l'aggiornamento prosegue: è solo una cache ([[model-server#saved-prompts]]). I luoghi che vivono sul disco cifrato della cartella personale non vengono copiati in chiaro
 (`privstate`, vedi [[people-and-homes]]). Anche gli account vengono uniti (sotto).
 
 ## Prova, mantenimento e ripristino {#trial}

@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Què passa quan falta el corrent durant una actualització
 summary: Per què un tall en qualsevol moment d'una actualització deixa un ordinador que arrenca: què s'ha escrit i on, i què fa la propera arrencada.
-commit: 259f4a4b
+commit: 7da7a167109e
 ---
 
 La bateria d'un portàtil pot acabar-se, o algú pot treure l'endoll, en qualsevol segon d'una actualització d'imatge. Aquest recorregut
@@ -44,7 +44,7 @@ què fa la propera arrencada. Els noms en negreta són els programes que actuen.
    es toqui l'altra ranura, de manera que `keep` mai no pot armar una ranura mig escrita. *Tall aquí:* cap efecte en com arrenca l'ordinador.
 4. **Escriure l'altra ranura.** `mkfs.ext4`, després els fitxers copiats i baixats (`fill_tree`), o la imatge sencera
    escrita (`write_root`), després `migrate`, `sync_code` i `enable_units`. Fitxer a fitxer, el sistema de fitxers nou se sincronitza (`sync`) i es torna a llegir (`verify_tree`) abans de l'etapa
-   següent; la imatge sencera es calcula amb hash a mesura que s'escriu i es fa `fsync`. Això triga minuts i és el moment més probable per a un tall. El fitxer `/run/osyr/no-idle` evita que l'ordinador se suspengui mentrestant.
+   següent; la imatge sencera es calcula amb hash a mesura que s'escriu i es fa `fsync`. Això triga minuts i és el moment més probable per a un tall. (El prompt desat del model local es copia al sistema nou amb un nom temporal i es canvia de nom, de manera que un tall deixa com a molt un fitxer temporal perdut a la ranura que es reescriu de totes maneres.) El fitxer `/run/osyr/no-idle` evita que l'ordinador se suspengui mentrestant.
    *Tall aquí:* l'altra ranura és un sistema de fitxers mig escrit, però `grubenv` no s'ha tocat: `slot` és el sistema
    en marxa i `try` és buit, de manera que la propera arrencada és el mateix sistema d'abans. Es perden dues coses: la versió anterior
    d'aquella ranura (fins que es torna a executar l'actualització, `rollback` no hi pot tornar) i els minuts gastats. Les baixades

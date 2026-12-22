@@ -3,7 +3,7 @@ id: security-hardening
 title: Enduriment i osyr security status
 short: Enduriment i estat
 summary: Les proteccions del sistema mateix (tallafoc, paràmetres del kernel, regles de sudo, programes setuid, carpetes privades) i la comprovació de només lectura que diu quines es compleixen.
-commit: eb361fd9
+commit: 7da7a167109e
 ---
 
 ## Per què existeix aquesta peça {#why}

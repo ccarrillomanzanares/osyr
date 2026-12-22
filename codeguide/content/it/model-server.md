@@ -3,7 +3,7 @@ id: model-server
 title: Il server del modello locale e la sua guardia
 short: Server del modello e guardia
 summary: Come llama-server fa girare il modello locale con un account proprio, perché ogni programma lo raggiunge attraverso osyr-llama-guard e come i modelli vengono scelti, scaricati e misurati.
-commit: 61c23e6b
+commit: 7da7a167109e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -57,7 +57,7 @@ Che cosa decide, in ordine:
    ripristinata, così il primo messaggio non aspetta che venga letta. Lo script lo permette solo quando il computer ha
    una sola persona (`one_person`): il prompt salvato contiene le note di memoria di quella persona e vive fuori dalla sua cartella
    personale cifrata. Con più persone cancella i file salvati, non dà al server una cartella di salvataggio, e la guardia rifiuta sia
-   il salvataggio sia il ripristino.
+   il salvataggio sia il ripristino. Come i file vengono nominati, conservati e usati è in [[model-server#saved-prompts]].
 
 Ogni server riceve `--host <percorso del socket>` (un socket Unix, non una porta) e `--cache-ram 0`. Quest'ultimo spegne la
 cache del prompt in memoria del server, che è condivisa da tutte le richieste e permetterebbe di riusare il prompt di una persona per
@@ -115,7 +115,7 @@ Che cosa fa per ogni richiesta (`Guard.route` e `Guard.take`, e `Server.handle` 
 5. **Nasconde il testo degli slot.** `GET /slots` riceve risposta dalla guardia stessa, con solo `id` e `is_processing`
    (`slots_answer`).
 6. **Limita il salvataggio.** Uno slot può essere salvato o ripristinato solo su un computer con una persona, solo in un file con il nome legato al
-   numero di chi chiama (`prefix-u<uid>-<hash>.bin`, `slot_file_ok`), e solo se chi chiama è stato l'ultimo a usare lo slot.
+   numero di chi chiama (`prefix-u<uid>-<hash>.bin` e, nella versione successiva alla v0.71.0 (non ancora rilasciata), `head-u<uid>-<hash>.bin`; `slot_file_ok`), e solo se chi chiama è stato l'ultimo a usare lo slot.
 7. **Impone limiti.** `MAX_CONNECTIONS` è 64 e `MAX_PER_UID` è 16, così una persona non può prendersi tutte le connessioni.
    Una richiesta deve arrivare entro `REQUEST_SECONDS` (60), un corpo può essere al massimo `MAX_BODY` (48 MB), e un client che
    smette di leggere per `SEND_SECONDS` (30) viene scollegato; la connessione a llama-server viene chiusa, il che ferma il lavoro al
@@ -134,6 +134,36 @@ Come la raggiungono i client: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr
 `http://llama.osyr-guard`, un nome che non si risolve mai. Un piccolo gestore di urllib (`GuardHandler`) invia qualunque richiesta per
 quel nome al socket Unix della guardia invece che alla rete, così il codice che costruisce richieste HTTP ordinarie non ha dovuto
 cambiare. `urlopen(..., kind="chat")` aggiunge l'intestazione dello slot.
+
+## I prompt salvati {#saved-prompts}
+
+I file a cui punta `--slot-save-path` sono gli stati salvati del prompt fisso della chat. Vivono in
+`/var/cache/osyr-llama/slots`, nella cartella di cache propria dell'account del modello, e solo finché il computer ha una persona.
+
+- **Nomi.** `warmup.slot_name` crea `prefix-u<uid>-<16 hex>.bin`: il numero dell'account, poi un hash del file del modello
+  (nome e dimensione), della build di llama.cpp e del prompt. Un nuovo modello, una nuova build o un prompt cambiato dà un nuovo nome, così
+  uno stato vecchio non viene mai caricato per la cosa sbagliata. llama-server accetta un semplice nome di file in una sola cartella, quindi il numero è
+  nel nome, non in una cartella. Nella versione successiva alla v0.71.0 (non ancora rilasciata) esiste un secondo tipo, `head-u<uid>-<hash>.bin`,
+  l'inizio del prompt prima del primo strumento di un'applicazione; il lato della chat è in [[assistant#saved-states]].
+- **Cosa si conserva.** A ogni avvio, `osyr-llama` elenca i file `.bin`, dal più recente, e rimuove tutti tranne i 3 più recenti di
+  ogni gruppo (il gruppo è il nome senza il suo hash: `prefix-u<uid>`, `head-u<uid>`, e `prefix` per i vecchi nomi senza
+  numero). I prompt interi e le teste si contano a parte, così un'ondata dell'uno non scaccia mai l'altro.
+- **Chi può chiedere.** La guardia accetta un `save` o un `restore` solo per un nome che `multiuser.slot_file_ok` dice essere
+  di chi chiama: `SLOT_FILE_RE` ammette `prefix` o `head`, poi `-u<uid>-`, 16 cifre esadecimali e `.bin`.
+- **Gli aggiornamenti lo portano.** Una nuova immagine di sistema altrimenti partirebbe senza prompt salvato, e leggerlo può richiedere minuti su
+  un portatile lento. `image.carry_llama_slot` copia il prefisso più recente e poi, solo se il prefisso è partito, la testa più recente
+  nel nuovo slot ([[updates#migrate]]).
+
+:::note
+**La patch** (non ancora rilasciata, con la versione successiva alla v0.71.0). llama-server tiene dei *checkpoint di contesto* per uno slot:
+copie della sua memoria alla fine dei prompt precedenti. Così com'era distribuito, li teneva quando il prompt dello slot veniva sostituito da
+`/slots/N?action=restore`, da un ripristino fallito (lo slot viene svuotato) o da una cancellazione. Una richiesta successiva i cui token coincidevano con il nuovo prompt
+oltre un vecchio checkpoint poteva allora caricare la memoria della sequenza che lo slot conteneva prima. La patch
+{{dir:board/osyr/patches/llama-cpp}} (`0001-server-checkpoints-cleared-with-prompt.patch`, tre righe aggiunte
+`prompt.checkpoints.clear()` in `tools/server/server-context.cpp`) fa sparire i checkpoint insieme al prompt. `external.mk`
+la applica dopo che il sorgente è stato estratto (`LLAMA_CPP_POST_PATCH_HOOKS`, [[build-and-image#externalmk]]). La chat ripristina di continuo prompt salvati
+nel suo slot, quindi ha bisogno di questa patch.
+:::
 
 ## Il modello dell'agente su richiesta {#on-demand}
 

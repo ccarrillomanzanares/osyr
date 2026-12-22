@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Què passa quan demanes a l'assistent que faci alguna cosa
 summary: Una petició del teclat al resultat: osyr-chat, el model, una crida a una eina, les guardes, l'ordre osyr i la resposta que torna.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 Aquest recorregut segueix una petició: escrius **«fes la pantalla més fosca, un 30 per cent»** a la finestra de l'assistent. L'
@@ -30,7 +30,10 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
 
 3. **osyr-chat** construeix la petició a `Agent.request`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.request}}): la conversa, la llista
-   d'eines (`osyr`, `shell` i les altres) i, per al model local, quina ranura de memòria s'ha de fer servir. La resposta es demana
+   d'eines (`osyr`, `shell` i les altres) i, per al model local, quina ranura de memòria s'ha de fer servir. Per a la ranura del xat del model local,
+   després es crida {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}}: si l'inici del prompt ha canviat (les eines, per exemple, quan una
+   aplicació s'ha obert), `osyr-chat` primer torna a posar a la ranura un estat desat del prompt fix, de manera que el model no el llegeixi tot una altra vegada
+   (versió posterior a la v0.71.0, encara no publicada: [[assistant#saved-states]]). La resposta es demana
    en flux, de manera que les paraules apareixen mentre el model escriu (`Agent.complete`).
 4. La petició no va a la xarxa. L'adreça del model local és un nom que mai no es resol,
    `llama.osyr-guard`, i `llamaclient.py` el converteix en un socket unix
@@ -90,7 +93,9 @@ Les línies de shell tenen més comprovacions de les que mostra aquesta llista. 
     funció de l'espai `ui` i obté un `Result`. Un resultat té la mateixa forma per a totes les ordres: `ok`, `code`,
     `data`, `hint`, `confirm`. Amb `--json` imprimeix aquesta única línia. `main` també escriu una línia al registre d'eines (les paraules de l'ordre,
     el codi de resultat i el temps, mai els arguments) i captura qualsevol caiguda, que es converteix en el codi
-    `INTERNAL_ERROR` en lloc d'un error silenciós.
+    `INTERNAL_ERROR` en lloc d'un error silenciós. Un error sobre un fitxer o una carpeta que cap ordre no ha captat (un disc de només lectura, sense permís, un disc ple, una carpeta que no hi és)
+    es converteix en `FILE_ERROR`, amb el lloc i el motiu en paraules clares (`why_not` a
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); tot i així es registra com a caiguda, de manera que es troba l'ordre que l'hauria d'haver captat (versió posterior a la v0.71.0, encara no publicada).
 15. Si l'ordre respon `CONFIRM_REQUIRED` amb un testimoni, el xat fa una pregunta més mostrant què farà. Després del teu sí torna a executar l'ordre amb `--confirm <token>` afegit. El testimoni no es mostra mai al model
     (`rules.sealed`).
 

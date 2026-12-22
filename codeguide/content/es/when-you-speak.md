@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Qué ocurre cuando mantienes pulsado Super+Espacio y hablas
 summary: De la pulsación de la tecla a la respuesta hablada: la grabación, Cohere Transcribe, el turno del chat y la voz de Piper.
-commit: 259f4a4b
+commit: 7da7a167109e
 ---
 
 Este recorrido es **pulsar para hablar**: mantienes **Super+Espacio**, hablas, sueltas, y el asistente responde en la pantalla y en voz alta. (El dictado, **Super+Ctrl+Espacio**, comparte
@@ -15,7 +15,7 @@ entrega a ella. Los nombres en negrita son los programas que actúan en cada pas
    `bindsym --release $mod+space exec osyr-voice stop` cuando sube (`--no-repeat` para que mantener la tecla no lance muchos grabadores). Véase [[desktop]].
 2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) llama a `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). Permite una sola grabación a la vez. Si una grabación anterior la inició una tecla hace más de
    `LOST_S` (120 s), se perdió su suelta, y se descarta. También envía al chat `FRONT_SIGNAL`, para que el chat anote la ventana que tenías delante en ese momento ([[voice-anywhere#front]]).
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) lanza **pw-record** (16 kHz, mono, 16 bits) escribiendo un WAV en la carpeta oculta `/run/user/<uid>/osyr/`, y escribe allí su número de proceso en un archivo pid; el micrófono Bluetooth de unos auriculares nunca se elige por sí solo ([[voice#micpick]]).
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) lanza **pw-record** (16 kHz, mono, 16 bits) escribiendo un WAV en la carpeta oculta `/run/user/<uid>/osyr/`, y escribe allí su número de proceso en un archivo pid; el micrófono es el que elige `micpick.target()`: el que elegiste, si no el de unos auriculares conectados, si no el predeterminado, fijado para que la grabación nunca pase a otro (aún no publicado: la versión posterior a v0.71.0; v0.71.0 nunca elegía el de unos auriculares; [[voice#micpick]]). Si el que elegiste no está, la pulsación lo dice y no graba nada.
    Solo después de eso silencia la propia voz de OSYR (`stop_speaking`), para que el micrófono no pueda oír al asistente, y pide a la barra que muestre la marca de grabación.
 4. `ptt.ensure_server()` lanza **osyr-voice serve** en segundo plano si no hay ningún reconocedor cargado. Ese proceso ejecuta **asr-server** (el servidor de llama.cpp con Cohere Transcribe) en un socket de la carpeta de ejecución, de modo que el modelo se carga mientras hablas.
    Si el modo de conversación ya tiene uno, se usa ese. El servidor se queda 300 segundos después de la última pulsación (`IDLE_S`).

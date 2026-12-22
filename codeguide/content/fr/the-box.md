@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -239,6 +239,8 @@ par une seule règle sudo et attend ; il vérifie que chaque fichier installé a
 profil sous `~/.local/share/falken/` que les outils de fichiers ne voient jamais ([[guards]]) et place la fenêtre sur un espace de travail
 libre d'après son pid. Lancé par l'assistant, il s'ouvre vide :
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} refuse alors une adresse. Il refuse aussi de démarrer tant que l'un des dossiers où le navigateur trouverait des programmes à lancer contient quelque chose ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}) : l'autre navigateur n'en apporte aucun. L'assistant n'a pas d'outils dedans, sauf si la personne active un réglage ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` montre et pilote le même état.
+
+**Le rappel du coffre** (pas encore publié : cela arrive dans la version qui suit la v0.71.0). Le coffre de mots de passe ne remplit Firefox que tant que l'usage de Firefox par l'assistant est activé, sans second interrupteur, donc le lanceur le rappelle une fois à la personne. Une fois la fenêtre placée, `launch` appelle {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}} : quand un coffre existe, que l'interrupteur est éteint et qu'aucun fichier marqueur `vault-firefox-reminded` n'est dans le dossier d'état de la personne, il affiche `VAULT_REMINDER` comme notification de bureau (pas une question), avec la commande qui allume l'interrupteur, et écrit le marqueur. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} fait la même chose quand un coffre est créé ou importé alors que l'autre navigateur est installé ([[everyday-tools#passwords]]).
 
 **Les noms.** Rien dans OSYR ne dit « Firefox » dans ses propres libellés, mais les gens et les modèles le disent. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} reconnaît Firefox, Mozilla, Mozilla Firefox et Firefox ESR en toute casse (et « other browser » dans les sept langues ; un mot de plus, comme « firefox beta », n'est pas reconnu), et `find` choisit alors l'autre navigateur, sauf s'il existe une application avec exactement cet id. `osyr app list` montre sa ligne comme « Firefox » avec son état : installé, pas encore téléchargé, en cours de téléchargement ou pas sûr à ouvrir (`other_browser_state`, qui ne change rien). Quand le lanceur répond avec le code 75 (`INSTALLING`, il est en train d'être récupéré), `osyr app run` le dit et ce n'est pas un échec. `osyr box install firefox` marche toujours, mais son indice dit qu'OSYR a déjà Firefox comme autre navigateur ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). Le cache de l'autre navigateur est gardé à côté de son profil (`cache_dir` ; le lanceur fixe `XDG_CACHE_HOME`), et non dans `~/.cache/mozilla`, où la v0.69.0 l'avait laissé. `own_processes` lit `/proc` une seule fois pour toute la liste des applications, qui était lente avec le navigateur ouvert.
 

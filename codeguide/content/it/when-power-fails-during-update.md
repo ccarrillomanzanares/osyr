@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Cosa succede quando manca la corrente durante un aggiornamento
 summary: Perché un'interruzione in qualunque momento di un aggiornamento lascia un computer che si avvia: cosa è stato scritto dove, e cosa fa l'avvio successivo.
-commit: 259f4a4b
+commit: 7da7a167109e
 ---
 
 La batteria di un portatile può esaurirsi, o qualcuno può staccare la spina, in qualunque secondo di un aggiornamento dell'immagine. Questo percorso ripercorre
@@ -44,7 +44,7 @@ cosa fa l'avvio successivo. I nomi in grassetto sono i programmi che agiscono. I
    l'altro slot venga toccato, così `keep` non può mai armare uno slot scritto a metà. *Interruzione qui:* nessun effetto su come parte il computer.
 4. **Scrivere l'altro slot.** `mkfs.ext4`, poi i file copiati e scaricati (`fill_tree`), o l'intera immagine
    scritta (`write_root`), poi `migrate`, `sync_code` e `enable_units`. File per file, il nuovo file system viene sincronizzato (`sync`) e riletto (`verify_tree`) prima della
-   fase successiva; l'immagine intera viene sottoposta a hash mentre si scrive e scaricata con `fsync`. Questo richiede minuti ed è il momento più probabile per un'interruzione. Il file `/run/osyr/no-idle` impedisce intanto al computer di andare in sospensione.
+   fase successiva; l'immagine intera viene sottoposta a hash mentre si scrive e scaricata con `fsync`. Questo richiede minuti ed è il momento più probabile per un'interruzione. (Il prompt salvato del modello locale viene copiato nel nuovo sistema con un nome temporaneo e rinominato, quindi un'interruzione lascia al massimo un file temporaneo vagante nello slot che comunque viene riscritto.) Il file `/run/osyr/no-idle` impedisce intanto al computer di andare in sospensione.
    *Interruzione qui:* l'altro slot è un file system scritto a metà, ma `grubenv` non è stato toccato: `slot` è il sistema
    in funzione e `try` è vuoto, quindi l'avvio successivo è lo stesso sistema di prima. Si perdono due cose: la versione precedente
    in quello slot (finché l'aggiornamento non viene rieseguito, `rollback` non può tornare a essa) e i minuti spesi. I download

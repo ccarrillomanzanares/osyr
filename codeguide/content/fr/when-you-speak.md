@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Ce qui se passe quand vous maintenez Super+Espace et parlez
 summary: De l'appui sur la touche à la réponse parlée : l'enregistrement, Cohere Transcribe, le tour de conversation et la voix Piper.
-commit: 259f4a4b
+commit: 7da7a167109e
 ---
 
 Ce parcours est l'**appuyer pour parler** : vous maintenez **Super+Espace**, vous parlez, vous relâchez, et l'assistant répond à l'écran et à voix haute. (La dictée, **Super+Ctrl+Espace**, partage
@@ -15,7 +15,7 @@ est remis. Les noms en gras sont les programmes qui agissent à chaque étape.
    `bindsym --release $mod+space exec osyr-voice stop` quand elle remonte (`--no-repeat` pour que maintenir la touche ne démarre pas de nombreux enregistreurs). Voir [[desktop]].
 2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) appelle `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). Il n'autorise qu'un enregistrement à la fois. Si un ancien enregistrement a été lancé par une touche il y a plus de
    `LOST_S` (120 s), son relâchement a été perdu, et il est abandonné. Il envoie aussi au chat `FRONT_SIGNAL`, pour que le chat note la fenêtre que vous aviez au premier plan à ce moment ([[voice-anywhere#front]]).
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) démarre **pw-record** (16 kHz, mono, 16 bits) qui écrit un WAV dans le dossier caché `/run/user/<uid>/osyr/`, et y écrit son numéro de processus dans un fichier pid ; le micro Bluetooth d'un casque n'est jamais choisi tout seul ([[voice#micpick]]).
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) démarre **pw-record** (16 kHz, mono, 16 bits) qui écrit un WAV dans le dossier caché `/run/user/<uid>/osyr/`, et y écrit son numéro de processus dans un fichier pid ; le micro est celui que choisit `micpick.target()` : celui que vous avez choisi, sinon celui d'un casque connecté, sinon le défaut, fixé pour que l'enregistrement ne passe jamais à un autre (pas encore publié : la version qui suit v0.71.0 ; v0.71.0 ne choisissait jamais celui d'un casque ; [[voice#micpick]]). Si celui que vous avez choisi n'est pas là, l'appui le dit et n'enregistre rien.
    Seulement après cela, il fait taire la voix propre d'OSYR (`stop_speaking`), pour que le micro ne puisse pas entendre l'assistant, et demande à la barre d'afficher la marque d'enregistrement.
 4. `ptt.ensure_server()` démarre **osyr-voice serve** en arrière-plan si aucun reconnaisseur n'est chargé. Ce processus lance **asr-server** (le serveur de llama.cpp avec Cohere Transcribe) sur une prise dans le dossier d'exécution, si bien que le modèle se charge pendant que vous parlez.
    Si le mode conversation en a déjà un, celui-là est utilisé. Le serveur reste 300 secondes après le dernier appui (`IDLE_S`).

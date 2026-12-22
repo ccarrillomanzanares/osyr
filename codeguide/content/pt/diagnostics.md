@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Porque existe esta peça {#why}
@@ -41,7 +41,7 @@ Três regras mantêm o registo inofensivo:
   o nome do ficheiro), torna-se uma só linha e é cortado a `DETAIL_MAX` (200) carateres. O `clean_fields` faz o mesmo para
   os campos de texto livre do registo próprio da conversa.
 - **Um erro fatal nomeia lugares, não mensagens.** O `crash` escreve `cli.py:71 main > box.py:412 make ; OSError`: nomes de ficheiros,
-  números de linha, nomes de funções e a classe do erro, nunca o texto do erro (poderia conter um título ou um nome).
+  números de linha, nomes de funções e a classe do erro, nunca o texto do erro (poderia conter um título ou um nome). Um erro de ficheiro que o `cli.py` transforma no resultado `FILE_ERROR` ([[osyr-cli]]) continua a ser registado como erro fatal, para que se encontre um comando que o devia ter tratado (ainda não publicado: depois da v0.71.0).
 
 Nada disto pode custar a uma ferramenta o seu trabalho: um registo que não se consegue escrever é ignorado (`record` apanha tudo). O
 registo é movido para `tools.log.old` passado `LOG_MAX` (256 KiB). Quando o root executa um comando (a atualização a partir da conversa, um
@@ -80,7 +80,7 @@ O teste de som, `t_sound`, é o mais interessante. Toca um tom de 1000 Hz no alt
 com o microfone, e depois procura esse tom na gravação com o método de Goertzel (`goertzel`: a parte da
 energia do sinal numa só frequência). Se essa parte está acima de 0,05, o altifalante e o microfone funcionam. Se o
 microfone gravou só silêncio, di-lo, e nomeia as causas prováveis. O volume só é aumentado durante o teste
-e reposto como estava. Ouve-se um pequeno sinal sonoro de propósito.
+e reposto como estava. Ouve-se um pequeno sinal sonoro de propósito. Grava de propósito da entrada predefinida: verifica que a saída predefinida chega à entrada predefinida, por isso, ao contrário da escuta do OSYR, não passa pela regra única do microfone em `micpick.py` ([[voice#micpick]]).
 
 ### Temperatura e limitação {#thermal}
 

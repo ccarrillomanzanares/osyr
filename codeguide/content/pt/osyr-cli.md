@@ -3,7 +3,7 @@ id: osyr-cli
 title: O comando osyr e as suas respostas em JSON
 short: O comando osyr
 summary: Um só comando para a pessoa e para o assistente: como o cli.py despacha para cada espaço, a forma do resultado que cada comando devolve, a ajuda para o modelo e o rasto que cada execução deixa.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Porque existe esta peça {#why}
@@ -61,7 +61,7 @@ analisar, por isso nenhum comando tem de o declarar.
 4. Executa a função do comando, `args.func(args)`, que devolve um `Result` (abaixo).
 5. Se alguma coisa lançar uma exceção, a resposta continua a ser um resultado, `INTERNAL_ERROR`, com a sugestão "A fault
    in OSYR itself, not something to try again" (Uma falha do próprio OSYR, não algo para tentar de novo) e a linha que
-   diz como a comunicar. Ctrl+C termina com o código de saída 130.
+   diz como a comunicar. Ctrl+C termina com o código de saída 130. Um tipo de falha não é uma falha do OSYR: um `OSError` sobre um ficheiro ou pasta com um dos números de erro em `FILE_ERRNOS` (disco só de leitura, sem permissão, disco cheio, pasta inexistente...) torna-se o resultado `FILE_ERROR`, com o lugar e o motivo em palavras simples vindos de `why_not` (`_WHY` em `result.py`), porque é um problema da pessoa. Um comando que sabe melhor já respondeu com as suas próprias palavras (como o `osyr passwords export` faz com `CANNOT_WRITE`), por isso esta é a rede por baixo dele; o lugar continua a ser registado como erro fatal, para que se encontre um comando que o devia ter apanhado. (Ainda não publicado: chega na versão seguinte à v0.71.0.)
 6. **Deixa um rasto** (`trace.record`) das palavras do comando, do seu código de resultado e de quanto tempo demorou.
    Nunca dos seus argumentos nem da sua resposta. Os rastos são o que o relatório de problemas recolhe
    ([[diagnostics]]). Uma exceção: `clipboard record` corre em cada cópia, por isso só as suas falhas são registadas.

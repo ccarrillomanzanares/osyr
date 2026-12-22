@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Qué ocurre cuando se va la luz durante una actualización
 summary: Por qué un corte en cualquier momento de una actualización deja un ordenador que arranca: qué se escribió dónde y qué hace el siguiente arranque.
-commit: 259f4a4b
+commit: 7da7a167109e
 ---
 
 La batería de un portátil puede agotarse, o alguien puede tirar del enchufe, en cualquier segundo de una actualización de imagen. Este recorrido repasa
@@ -44,7 +44,7 @@ qué hace el siguiente arranque. Los nombres en negrita son los programas que ac
    otra ranura, de modo que `keep` nunca pueda armar una ranura a medio escribir. *Corte aquí:* sin efecto en cómo arranca el ordenador.
 4. **Escribir la otra ranura.** `mkfs.ext4`, luego los archivos copiados y descargados (`fill_tree`), o la imagen entera
    escrita (`write_root`), luego `migrate`, `sync_code` y `enable_units`. Archivo a archivo, el sistema de archivos nuevo se sincroniza (`sync`) y se lee de vuelta (`verify_tree`) antes de la
-   etapa siguiente; la imagen entera se calcula su hash al escribirse y se hace `fsync`. Esto tarda minutos y es el momento más probable para un corte. El archivo `/run/osyr/no-idle` evita entretanto que el ordenador se suspenda.
+   etapa siguiente; la imagen entera se calcula su hash al escribirse y se hace `fsync`. Esto tarda minutos y es el momento más probable para un corte. (El prompt guardado del modelo local se copia al sistema nuevo con un nombre temporal y se renombra, así que un corte deja a lo sumo un archivo temporal suelto en la ranura que de todos modos se reescribe.) El archivo `/run/osyr/no-idle` evita entretanto que el ordenador se suspenda.
    *Corte aquí:* la otra ranura es un sistema de archivos a medio escribir, pero `grubenv` no se ha tocado: `slot` es el sistema
    en marcha y `try` está vacío, así que el siguiente arranque es el mismo sistema de antes. Se pierden dos cosas: la versión anterior
    en esa ranura (hasta que se vuelva a ejecutar la actualización, `rollback` no puede volver a ella) y los minutos empleados. Las descargas

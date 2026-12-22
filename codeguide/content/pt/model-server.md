@@ -3,7 +3,7 @@ id: model-server
 title: O servidor do modelo local e a sua guarda
 short: Servidor do modelo e guarda
 summary: Como o llama-server corre o modelo local numa conta própria, porque todos os programas chegam a ele através do osyr-llama-guard e como os modelos são escolhidos, descarregados e medidos.
-commit: 61c23e6b
+commit: 7da7a167109e
 ---
 
 ## Porque existe esta peça {#why}
@@ -58,7 +58,7 @@ O que decide, por ordem:
    restaurada, para que a primeira mensagem não espere que seja lida. O script só o permite quando o computador tem uma
    pessoa (`one_person`): o prompt guardado contém as notas de memória dessa pessoa e vive fora do seu home cifrado.
    Com mais pessoas, apaga os ficheiros guardados, não dá ao servidor uma pasta para guardar, e a guarda recusa tanto
-   guardar como restaurar.
+   guardar como restaurar. Como os ficheiros se nomeiam, se guardam e se usam está em [[model-server#saved-prompts]].
 
 Cada servidor recebe `--host <caminho do socket>` (um socket unix, não uma porta) e `--cache-ram 0`. O segundo desliga
 a cache de prompts em memória do servidor, que é partilhada por todos os pedidos e deixaria reutilizar o prompt de uma
@@ -118,7 +118,7 @@ O que faz a cada pedido (`Guard.route` e `Guard.take`, e `Server.handle` à volt
 5. **Esconde o texto das ranhuras.** `GET /slots` é respondido pela própria guarda só com `id` e `is_processing`
    (`slots_answer`).
 6. **Limita o guardar.** Uma ranhura só pode ser guardada ou restaurada num computador de uma pessoa, só para um
-   ficheiro com o nome do número de quem chama (`prefix-u<uid>-<hash>.bin`, `slot_file_ok`), e só se quem chama usou a
+   ficheiro com o nome do número de quem chama (`prefix-u<uid>-<hash>.bin` e, na versão a seguir à v0.71.0 (ainda não publicada), `head-u<uid>-<hash>.bin`; `slot_file_ok`), e só se quem chama usou a
    ranhura por último.
 7. **Define limites.** `MAX_CONNECTIONS` é 64 e `MAX_PER_UID` é 16, para que uma pessoa não possa ocupar todas as
    ligações. Um pedido tem de chegar em `REQUEST_SECONDS` (60), um corpo pode ter no máximo `MAX_BODY` (48 MB), e um
@@ -231,6 +231,39 @@ escolhe. A velocidade medida é guardada no `ai-speed.json` da pessoa, e a leitu
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-gpu-probe}} é outra coisa: pergunta se o **ecrã** tem um controlador 3D a
 sério (o `osyr-session` chama-o antes de arrancar o [[glossary#sway|sway]], veja [[login-and-session]]), para que o sway
 não acabe a desenhar no processador de que o modelo precisa. Não toca no servidor do modelo.
+
+## Os prompts guardados {#saved-prompts}
+
+Os ficheiros para onde aponta `--slot-save-path` são os estados guardados do prompt fixo do chat. Vivem em
+`/var/cache/osyr-llama/slots`, na pasta de cache própria da conta do modelo, e só enquanto o computador tem uma pessoa.
+
+- **Nomes.** `warmup.slot_name` faz `prefix-u<uid>-<16 hex>.bin`: o número da conta e depois um hash do ficheiro do modelo
+  (nome e tamanho), da construção do llama.cpp e do prompt. Um modelo novo, uma construção nova ou um prompt alterado dá um
+  nome novo, por isso nunca se carrega um estado antigo para outra coisa. O llama-server aceita um nome de ficheiro simples
+  numa só pasta, por isso o número vai no nome, não numa pasta. Na versão a seguir à v0.71.0 (ainda não publicada) existe um
+  segundo tipo, `head-u<uid>-<hash>.bin`, o início do prompt antes da primeira ferramenta de aplicação; o lado do chat está
+  em [[assistant#saved-states]].
+- **O que se mantém.** A cada arranque, o `osyr-llama` lista os ficheiros `.bin`, os mais recentes primeiro, e remove todos
+  menos os 3 mais recentes de cada grupo (o grupo é o nome sem o hash: `prefix-u<uid>`, `head-u<uid>` e `prefix` para os
+  nomes antigos sem número). Os prompts inteiros e as cabeças contam-se à parte, por isso uma inundação de um nunca expulsa
+  o outro.
+- **Quem pode pedir.** A guarda só aceita um `save` ou `restore` para um nome que `multiuser.slot_file_ok` diga ser de
+  quem chama: `SLOT_FILE_RE` permite `prefix` ou `head`, depois `-u<uid>-`, 16 dígitos hexadecimais e `.bin`.
+- **As atualizações levam-no.** Um sistema novo começaria sem prompt guardado, e lê-lo pode levar minutos num portátil
+  lento. `image.carry_llama_slot` copia o prefixo mais recente e depois, só se o prefixo foi, a cabeça mais recente para a
+  ranhura nova ([[updates#migrate]]).
+
+:::note
+**O patch** (ainda não publicado, com a versão a seguir à v0.71.0). O llama-server mantém *pontos de controlo do contexto*
+para uma ranhura: cópias da sua memória no fim de prompts anteriores. Tal como vinha, mantinha-os quando o prompt da ranhura
+era substituído por `/slots/N?action=restore`, por um restauro que falhou (a ranhura fica vazia) ou por um apagamento. Um
+pedido posterior cujos tokens coincidissem com o novo prompt para lá de um ponto de controlo antigo podia então carregar a
+memória da sequência que a ranhura tinha antes. O patch
+{{dir:board/osyr/patches/llama-cpp}} (`0001-server-checkpoints-cleared-with-prompt.patch`, três linhas acrescentadas
+`prompt.checkpoints.clear()` em `tools/server/server-context.cpp`) faz os pontos de controlo irem com o prompt. O `external.mk`
+aplica-o depois de a fonte ser desempacotada (`LLAMA_CPP_POST_PATCH_HOOKS`, [[build-and-image#externalmk]]). O chat restaura
+prompts guardados para a sua ranhura a toda a hora, por isso precisa disto.
+:::
 
 ## O que isto protege, e o que não protege {#limits}
 

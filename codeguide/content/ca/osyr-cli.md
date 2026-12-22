@@ -3,7 +3,7 @@ id: osyr-cli
 title: L'ordre osyr i les seves respostes JSON
 short: L'ordre osyr
 summary: Una sola ordre per a la persona i per a l'assistent: com cli.py reparteix cada ordre al seu espai, la forma del resultat que retorna cada ordre, l'ajuda per al model i la traça que deixa cada execució.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -60,7 +60,7 @@ d'analitzar, de manera que cap ordre no l'ha de declarar.
 3. En cas contrari analitza els arguments. Un error esdevé el resultat `USAGE` amb la pista «Run: osyr --help».
 4. Executa la funció de l'ordre, `args.func(args)`, que retorna un `Result` (més avall).
 5. Si res llança una excepció, la resposta continua sent un resultat, `INTERNAL_ERROR`, amb la pista «A fault in OSYR itself, not
-   something to try again» (una fallada d'OSYR mateix, no cal tornar-ho a provar) i la línia que diu com informar-ne. Ctrl+C acaba amb el codi de sortida 130.
+   something to try again» (una fallada d'OSYR mateix, no cal tornar-ho a provar) i la línia que diu com informar-ne. Ctrl+C acaba amb el codi de sortida 130. Una classe de fallada no és una fallada d'OSYR: un `OSError` sobre un fitxer o una carpeta amb un dels números d'error de `FILE_ERRNOS` (disc de només lectura, sense permís, disc ple, no existeix la carpeta...) esdevé el resultat `FILE_ERROR`, amb el lloc i el motiu en paraules senzilles de `why_not` (`_WHY` a `result.py`), perquè és un problema de la persona. Una ordre que ho sap millor ja ha respost amb les seves paraules (com fa `osyr passwords export` amb `CANNOT_WRITE`), de manera que això és la xarxa de sota; el lloc es continua traçant com una caiguda, perquè es trobi una ordre que ho hauria d'haver recollit. (Encara no publicat: arriba amb la versió posterior a la v0.71.0.)
 6. **Deixa una traça** (`trace.record`) de les paraules de l'ordre, el seu codi de resultat i quant ha trigat. Mai
    els seus arguments ni la seva resposta. Les traces són el que recull l'informe de problema ([[diagnostics]]). Una excepció: `clipboard
    record` s'executa a cada còpia, de manera que només es registren les seves fallades.

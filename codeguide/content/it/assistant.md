@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -87,7 +87,7 @@ porta con sé la finestra che era davanti quando è iniziata e se la persona era
    la sua parte del contesto del modello (`Context.trim`: 75 %, `HISTORY_SHARE`; una volta superata, taglia fino al 60 %, `TRIM_TO`,
    così la prossima rilettura completa è lontana).
 3. **Aprire le applicazioni che hai nominato.** Parole come "le mie note" rendono disponibili gli strumenti di quell'applicazione (vedi
-   [[assistant#apps]]).
+   [[assistant#apps]]); ognuna che si apre viene tracciata come `app_open` (il suo nome, mai le tue parole).
 4. **Chiedere al modello.** Fino a `MAX_STEPS` (12) volte in un turno, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.complete}} invia una richiesta
    e legge la risposta come un flusso, mostrando il testo man mano che arriva. `Agent.outgoing` costruisce esattamente ciò che vede il fornitore
    (vedi [[assistant#reads]]).
@@ -140,7 +140,7 @@ Ogni strumento è eseguito da un gestore (`tool_osyr`, `tool_shell`, `tool_look`
 `run_osyr_args()` controlla prima il comando con il parser e rimanda al modello un comando scritto male insieme al suo aiuto,
 senza disturbare te. `screen layout show` (la disposizione degli schermi che OSYR ricorda, [[desktop#screens]]) è nell'elenco dei comandi che si limitano a guardare, perciò viene eseguito senza domande; `screen layout forget` viene chiesto come qualsiasi modifica.
 
-`tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti.
+`tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti. Nella versione successiva alla v0.71.0 (non ancora rilasciata) il testo ha guadagnato una voce, `audio mic list|use [headset|computer|auto]` (il microfono con cui OSYR ascolta: [[voice#micpick]]); `audio mic list` e `audio mic use` senza argomento si limitano a guardare, quindi si eseguono senza domande.
 
 Alcuni comandi `osyr` sono della persona e non vengono mai eseguiti dallo strumento: `box shell`, `box term`, `box camera` e, nella versione successiva alla v0.71.0 (non ancora rilasciata), `box microphone`
 rispondono `USER_ONLY` ([[the-box#terminal]]). Nemmeno `browser engine firefox on` (lasciare che l'assistente lavori in Firefox) viene
@@ -215,7 +215,8 @@ Il modello può essere lento, perciò tre pezzi ti tengono informato e occupato.
   della build di llama.cpp e del prompt (`slot_name()`). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py#plan}} salta la lettura quando la velocità misurata
   dice che non può finire entro 300 secondi (`WARM_LIMIT`, con un margine del 25 %). Su un computer con più di una persona la guardia rifiuta
   salvataggio e ripristino, quindi il prompt viene letto solo per questa sessione. Per un server llama.cpp remoto,
-  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} fa lo stesso e misura la sua velocità di lettura.
+  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} fa lo stesso e misura la sua velocità di lettura. Nella versione successiva alla v0.71.0
+  (non ancora rilasciata) il modello locale salva **due** stati, non uno: vedi «Due stati salvati» più avanti.
 - **Un fornitore remoto all'avvio.** Se non è raggiungibile in rete entro 10 minuti dall'avvio, dalla ripresa o dall'accesso,
   `wait_remote()` riprova ogni 5 secondi fino a 120 secondi (`REMOTE_WAIT`) prima di tornare al modello
   locale. Un server che risponde con un rifiuto non viene aspettato. Quando la chat ripiega sul modello locale lo dice con una frase semplice nella tua lingua (`welcome.fallback_said()`); l'errore stesso va nel registro (`unreachable`).
@@ -226,6 +227,48 @@ Il modello può essere lento, perciò tre pezzi ti tengono informato e occupato.
   conserva ciò che hai scritto, detto o scritto nel prompt flottante (tipi `typed`, `voice`, `heard`, `prompt`, ciascuno con la
   finestra davanti quando è iniziato) e risponde subito dopo, e `StatusLine` disegna una riga che dice che cosa sta succedendo
   ("Reading the instructions 47 %", "Using Notes...").
+
+### Due stati salvati del prompt fisso {#saved-states}
+
+*Non ancora rilasciato: arriva nella versione successiva alla v0.71.0.*
+
+La memoria del modello locale da 4B è in parte ricorrente, quindi llama-server non può riprendere indietro una parte di ciò che ha letto. Può solo
+tornare a un **checkpoint di contesto**, che crea alla fine del prompt di ogni richiesta (al massimo 8, il più vecchio scartato per
+primo). Visto su un portatile il 22 dicembre 2026: aprire un'applicazione con la forma `named` mette i suoi strumenti proprio
+all'inizio del prompt (il template di Qwen scrive prima gli strumenti), la richiesta successiva aveva in comune solo i primi 2.615 token con gli
+8.045 già letti, e circa 10.000 token sono stati letti da zero, una decina di minuti di processore.
+
+Perciò `warm_prefix()` salva due stati del prompt fisso della chat, ciascuno nel suo file:
+
+- il **prefisso**, tutto il prompt fisso, come prima (`prefix-u<uid>-<hash>.bin`);
+- la **testa**, solo la parte prima del primo strumento `use_<app>` (`head-u<uid>-<hash>.bin`; circa 2.450 token: il
+  template e lo strumento `osyr`), che nessuna applicazione aperta dalla persona può cambiare. `warmup.head_text` la ritaglia dal
+  testo e dice `None` quando non può farlo in sicurezza; `warmup.common_tokens` la conta come i primi token del prefisso completo,
+  perché il testo ritagliato da solo potrebbe finire con un token diverso.
+
+`warmup.slot_name(..., kind="head")` crea il secondo nome. Tutto ciò che la funzione ha imparato va in `SAVED` (i file, gli
+strumenti e il testo di sistema che contengono, quante richieste dall'ultimo ripristino) e, una volta che lo slot contiene il
+prompt, in `LAST_START` (l'inizio dell'ultima richiesta inviata). Un ripristino che fallisce svuota lo slot in llama-server, quindi si chiedono solo
+file che questo processo ha visto salvare o ripristinare.
+
+Prima di ogni richiesta allo slot della chat, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} (vuoto nella libreria;
+`Chat.before_request` in `osyr-chat` lo riempie) chiama {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#before_local_request}}. Confronta
+l'inizio della richiesta (`warmup.start_of`: i suoi strumenti, il suo messaggio di sistema e il primo messaggio dopo di esso) con quello dell'ultima
+(`warmup.changed`: `tools`, `system`, `first` o niente). Quando l'inizio è cambiato, `warmup.restore_choice` sceglie lo stato salvato
+più lungo che è ancora l'inizio del nuovo prompt: il prefisso se gli strumenti e il messaggio di sistema sono quelli
+salvati, altrimenti la testa se i suoi primi `head_tools` strumenti lo sono, altrimenti niente. Se è cambiata solo la fine del messaggio di sistema
+(le note di memoria) e uno dei checkpoint di llama-server è ancora dietro quel cambiamento, non si ripristina nulla.
+Una scelta sbagliata costa solo velocità, mai la risposta: llama-server confronta i token e legge dal primo che
+differisce. Il risultato viene tracciato come `prefix_restore` (cosa è cambiato, quale stato, se ha funzionato); un 403 della guardia
+(più di una persona) fa smettere la chat di chiedere, un 400 o 404 (il file non c'è più) le fa dimenticare quel file, e ogni
+altro fallimento viene solo registrato: la richiesta prosegue. Il nucleo traccia anche `app_open` (quali applicazioni si sono aperte, `by`
+`named` o `hint`) quando gli strumenti di un'applicazione si uniscono all'elenco, perché è ciò che cambia l'inizio del prompt;
+si scrivono solo i nomi, mai le tue parole.
+
+Un altro pezzo vive fuori dalla chat: llama-server stesso teneva i checkpoint di uno slot quando il prompt dello slot veniva
+sostituito da un ripristino, da un ripristino fallito o da una cancellazione, quindi una richiesta successiva poteva caricare la memoria della sequenza che lo slot
+conteneva prima. OSYR corregge questo nel sorgente del server (`board/osyr/patches/llama-cpp`, applicata da `external.mk`; vedi
+[[build-and-image#externalmk]] e [[model-server#saved-prompts]]).
 
 ## Guardare lo schermo {#look}
 

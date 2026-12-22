@@ -3,7 +3,7 @@ id: osyr-cli
 title: La commande osyr et ses réponses JSON
 short: La commande osyr
 summary: Une seule commande pour la personne et l'assistant : comment cli.py répartit vers chaque espace, la forme du résultat que renvoie chaque commande, l'aide pour le modèle, et la trace que laisse chaque exécution.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -34,7 +34,7 @@ Un **espace** est le premier mot après `osyr` : `net`, `ui`, `files`, `update`.
 2. Vérifie si le premier mot est une **application Falken** (`falken_app`) : un mot qui n'est pas l'un des espaces propres d'osyr mais qui est le nom d'une application installée, comme dans `osyr notes list`. Ces commandes ne sont pas dans l'analyseur ; chaque application déclare les siennes, et `falkencli.run` les traite ([[falken-apps]]). Un espace propre d'osyr l'emporte toujours sur une application du même nom.
 3. Sinon, analyse les arguments. Une erreur devient le résultat `USAGE` avec l'indice « Run: osyr --help ».
 4. Exécute la fonction de la commande, `args.func(args)`, qui renvoie un `Result` (ci-dessous).
-5. Si quoi que ce soit lève une exception, la réponse reste un résultat, `INTERNAL_ERROR`, avec l'indice « A fault in OSYR itself, not something to try again » (un défaut d'OSYR lui-même, pas quelque chose à réessayer) et la ligne qui dit comment le signaler. Ctrl+C se termine avec le code de sortie 130.
+5. Si quoi que ce soit lève une exception, la réponse reste un résultat, `INTERNAL_ERROR`, avec l'indice « A fault in OSYR itself, not something to try again » (un défaut d'OSYR lui-même, pas quelque chose à réessayer) et la ligne qui dit comment le signaler. Ctrl+C se termine avec le code de sortie 130. Une sorte de défaut n'est pas un défaut d'OSYR : une `OSError` sur un fichier ou un dossier avec l'un des numéros d'erreur de `FILE_ERRNOS` (disque en lecture seule, pas de permission, disque plein, dossier inexistant...) devient le résultat `FILE_ERROR`, avec l'endroit et la raison en mots simples issus de `why_not` (`_WHY` dans `result.py`), parce que c'est le problème de la personne. Une commande qui sait mieux a déjà répondu avec ses propres mots (comme le fait `osyr passwords export` avec `CANNOT_WRITE`), donc ceci est le filet en dessous ; l'endroit est tout de même tracé comme un plantage, pour qu'on trouve une commande qui aurait dû le rattraper. (Pas encore publié : cela arrive dans la version qui suit la v0.71.0.)
 6. **Laisse une trace** (`trace.record`) des mots de la commande, de son code de résultat et de sa durée. Jamais ses arguments ni sa réponse. Les traces sont ce que collecte le rapport de problème ([[diagnostics]]). Une exception : `clipboard record` s'exécute à chaque copie, donc seuls ses échecs sont enregistrés.
 7. Affiche le résultat et sort avec 0 (`ok`) ou 1.
 

@@ -3,7 +3,7 @@ id: model-server
 title: El servidor del modelo local y su guardia
 short: Servidor del modelo
 summary: Cómo llama-server ejecuta el modelo local con su propia cuenta, por qué todos los programas llegan a él a través de osyr-llama-guard y cómo se eligen, descargan y miden los modelos.
-commit: 61c23e6b
+commit: 7da7a167109e
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -26,7 +26,7 @@ Lo que decide, en orden:
 4. **Procesador o tarjeta gráfica.** `GPU=off` (el valor por omisión) pasa `--device none`. Sin eso, llama-server usaría cualquier tarjeta que encuentre, y con una tarjeta integrada pequeña eso puede ser más lento que el procesador.
 5. **Dos ranuras.** El servidor del agente se ejecuta con `-np 2 --kv-unified`: la ranura 0 es la del chat, la ranura 1 es para todo lo demás (mirar, diagnóstico, consejos, pruebas de hardware), de modo que una petición secundaria no borra el prompt ya leído del chat. Se usa un lote de 512 tokens (`BATCH`) porque llama-server solo nota una petición cancelada entre lotes; el comentario del script recoge la medición que hay detrás.
 6. **Una plantilla de chat estable.** `stable_template` en `gguf.py` reescribe una línea de la plantilla de chat de Qwen, para que las respuestas anteriores se muestren siempre de la misma forma. Sin eso el comienzo del prompt cambia en cada mensaje y el modelo vuelve a leer toda la conversación.
-7. **Prompt fijo guardado.** La parte fija del prompt del chat (instrucciones y herramientas) se puede guardar en disco y restaurar, para que el primer mensaje no espere a que se lea. El script lo permite solo cuando el ordenador tiene una persona (`one_person`): el prompt guardado contiene las notas de memoria de esa persona y vive fuera de su carpeta personal cifrada. Con más personas borra los archivos guardados, no da al servidor una carpeta donde guardar, y la guardia rechaza tanto guardar como restaurar.
+7. **Prompt fijo guardado.** La parte fija del prompt del chat (instrucciones y herramientas) se puede guardar en disco y restaurar, para que el primer mensaje no espere a que se lea. El script lo permite solo cuando el ordenador tiene una persona (`one_person`): el prompt guardado contiene las notas de memoria de esa persona y vive fuera de su carpeta personal cifrada. Con más personas borra los archivos guardados, no da al servidor una carpeta donde guardar, y la guardia rechaza tanto guardar como restaurar. Cómo se nombran, se conservan y se usan los archivos está en [[model-server#saved-prompts]].
 
 Todos los servidores reciben `--host <ruta del socket>` (un socket Unix, no un puerto) y `--cache-ram 0`. La segunda desactiva la caché de prompts en memoria del servidor, que comparten todas las peticiones y dejaría reutilizar el prompt de una persona para otra. Antes de enlazar, `fresh_socket` quita un socket dejado por un servidor que no terminó limpiamente.
 
@@ -55,7 +55,7 @@ Lo que hace con cada petición (`Guard.route` y `Guard.take`, y `Server.handle` 
 3. **Elige ella misma la ranura.** El cliente solo dice de qué clase es la petición, en la cabecera `X-OSYR-Slot` (`chat` o `side`; `slot_for` en `multiuser.py`). La guardia fija `id_slot` y quita `id_slot`, `slot_id`, `n` y `n_cmpl` de la petición, de modo que un programa no pueda llegar a otra ranura.
 4. **Borra una ranura cuando cambia su usuario.** Si la persona que usa la ranura no es la que la usó la última vez, la guardia borra la ranura y envía la petición con `cache_prompt` en falso, para que el modelo lea desde el principio. Nada del prompt de A se reutiliza para B, y el tiempo de respuesta de B no dice nada del texto de A. Una ranura se queda con su último usuario durante `SLOT_HOLD_SECONDS` (10) después de una petición, para que peticiones diminutas no puedan hacer que cambie todo el rato.
 5. **Oculta el texto de las ranuras.** `GET /slots` lo responde la propia guardia con solo `id` e `is_processing` (`slots_answer`).
-6. **Limita el guardado.** Una ranura solo se puede guardar o restaurar en un ordenador de una sola persona, solo en un archivo con el nombre del número del que llama (`prefix-u<uid>-<hash>.bin`, `slot_file_ok`), y solo si quien llama fue el último en usar la ranura.
+6. **Limita el guardado.** Una ranura solo se puede guardar o restaurar en un ordenador de una sola persona, solo en un archivo con el nombre del número del que llama (`prefix-u<uid>-<hash>.bin` y, en la versión posterior a la v0.71.0 (aún no publicada), `head-u<uid>-<hash>.bin`; `slot_file_ok`), y solo si quien llama fue el último en usar la ranura.
 7. **Pone límites.** `MAX_CONNECTIONS` es 64 y `MAX_PER_UID` es 16, para que una persona no pueda ocupar todas las conexiones. Una petición debe llegar en `REQUEST_SECONDS` (60), un cuerpo puede tener como máximo `MAX_BODY` (48 MB), y un cliente que deja de leer durante `SEND_SECONDS` (30) se descarta; la conexión con llama-server se cierra, lo que detiene el trabajo en su siguiente lote.
 8. **Escribe una línea en el journal** por petición: el número de usuario, el método, la ruta y el resultado. Nunca el contenido. Las peticiones correctas a `/health` y `/slots`, que los programas piden a menudo, no se escriben (`QUIET`).
 
@@ -64,6 +64,19 @@ La guardia existe porque el punto débil no es el modelo sino el servidor web qu
 :::
 
 Cómo llegan los clientes: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/llamaclient.py}} da a los programas la URL `http://llama.osyr-guard`, un nombre que nunca se resuelve. Un pequeño manejador de urllib (`GuardHandler`) envía cualquier petición a ese nombre al socket Unix de la guardia en vez de a la red, así que el código que construye peticiones HTTP normales no tuvo que cambiar. `urlopen(..., kind="chat")` añade la cabecera de la ranura.
+
+## Los prompts guardados {#saved-prompts}
+
+Los archivos a los que apunta `--slot-save-path` son los estados guardados del prompt fijo del chat. Viven en `/var/cache/osyr-llama/slots`, en la carpeta de caché propia de la cuenta del modelo, y solo mientras el ordenador tiene una persona.
+
+- **Nombres.** `warmup.slot_name` hace `prefix-u<uid>-<16 hex>.bin`: el número de la cuenta y luego un hash del archivo del modelo (nombre y tamaño), de la construcción de llama.cpp y del prompt. Un modelo nuevo, una construcción nueva o un prompt cambiado dan un nombre nuevo, así que nunca se carga un estado viejo para algo que no es. llama-server toma un nombre de archivo simple en una sola carpeta, por eso el número va en el nombre y no en una carpeta. En la versión posterior a la v0.71.0 (aún no publicada) existe una segunda clase, `head-u<uid>-<hash>.bin`, el comienzo del prompt anterior a la primera herramienta de aplicación; la parte del chat está en [[assistant#saved-states]].
+- **Qué se conserva.** En cada arranque, `osyr-llama` lista los archivos `.bin`, los más nuevos primero, y quita todos menos los 3 más nuevos de cada grupo (el grupo es el nombre sin su hash: `prefix-u<uid>`, `head-u<uid>`, y `prefix` para los nombres viejos sin número). Los prompts enteros y las cabezas se cuentan por separado, así que una avalancha de unos nunca desplaza a los otros.
+- **Quién puede pedirlo.** La guardia acepta un `save` o `restore` solo para un nombre que `multiuser.slot_file_ok` dice que es del que llama: `SLOT_FILE_RE` permite `prefix` o `head`, luego `-u<uid>-`, 16 dígitos hex y `.bin`.
+- **Las actualizaciones lo llevan.** Una imagen de sistema nueva empezaría sin prompt guardado, y leerlo puede llevar minutos en un portátil lento. `image.carry_llama_slot` copia el prefijo más nuevo y luego, solo si el prefijo se fue, la cabeza más nueva a la ranura nueva ([[updates#migrate]]).
+
+:::note
+**El parche** (aún no publicado, con la versión posterior a la v0.71.0). llama-server guarda *puntos de control del contexto* de una ranura: copias de su memoria al final de prompts anteriores. Tal como se entrega, los conservaba cuando el prompt de la ranura se sustituía por `/slots/N?action=restore`, por una restauración que falló (la ranura se vacía) o por un borrado. Una petición posterior cuyos tokens coincidían con el prompt nuevo más allá de un punto de control viejo podía cargar entonces la memoria de la secuencia que la ranura tenía antes. El parche {{dir:board/osyr/patches/llama-cpp}} (`0001-server-checkpoints-cleared-with-prompt.patch`, tres líneas añadidas `prompt.checkpoints.clear()` en `tools/server/server-context.cpp`) hace que los puntos de control se vayan con el prompt. `external.mk` lo aplica después de desempaquetar el código fuente (`LLAMA_CPP_POST_PATCH_HOOKS`, [[build-and-image#externalmk]]). El chat restaura prompts guardados en su ranura continuamente, así que lo necesita.
+:::
 
 ## El modelo del agente a demanda {#on-demand}
 

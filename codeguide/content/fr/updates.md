@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -186,7 +186,10 @@ wifi et Bluetooth, crontabs et quelques autres (`COPY_FILES`, `COPY_DIRS` ; pas 
 comptes transporte, ni `/etc/login.defs`, où la copie propre de la nouvelle image est la bonne), le clone du dépôt du code, les fichiers modifiés de la personne
 dans `/etc/osyr` (`merge_osyr_conf`, une [[glossary#three-way-merge|fusion à trois voies]] comme ci-dessus), le plancher de `/var/lib/osyr/release`, et la ligne
 `/home` de `fstab`, avec `nosuid,nodev` ajouté (`home_line`). Le prompt enregistré du modèle n'est repris que quand il y a au
-plus une personne (`carry_llama_slot`). Les endroits qui vivent sur le disque personnel chiffré ne sont pas copiés en clair
+plus une personne ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}) : le prompt entier le plus récent (`prefix-...`) et, seulement si celui-ci est parti, la tête la plus récente
+(`head-...`, le début du prompt avant le premier outil d'application ; la tête existe dans la version après la v0.71.0, pas encore publiée). Chacun passe par `carry_one` : seulement un fichier du numéro de la
+personne unique, ouvert sans suivre les liens (`open_newest_slot`, parce que le compte du modèle pourrait mettre des liens dans ce dossier), copié sous un nom
+temporaire puis renommé, et seulement s'il reste de la place. Un échec est dit et la mise à jour continue : ce n'est qu'un cache ([[model-server#saved-prompts]]). Les endroits qui vivent sur le disque personnel chiffré ne sont pas copiés en clair
 (`privstate`, voir [[people-and-homes]]). Les comptes sont aussi fusionnés (ci-dessous).
 
 ## Essai, conservation et retour en arrière {#trial}

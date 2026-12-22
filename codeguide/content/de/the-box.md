@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -217,6 +217,8 @@ eine einzige sudo-Regel und wartet; er prüft, dass jede installierte Datei `osy
 Profil unter `~/.local/share/falken/`, das die Dateiwerkzeuge nie sehen ([[guards]]), und setzt das Fenster anhand
 seiner pid auf einen freien Arbeitsbereich. Vom Assistenten gestartet, öffnet er sich leer:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} lehnt dann eine Adresse ab. Er weigert sich auch zu starten, solange einer der Ordner, in denen der Browser Programme zum Ausführen fände, etwas enthält ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): der andere Browser bringt keine mit. Der Assistent hat darin keine Werkzeuge, außer die Person schaltet eine Einstellung ein ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` zeigt und steuert denselben Zustand.
+
+**Die Erinnerung des Tresors** (noch nicht veröffentlicht: kommt in der Version nach v0.71.0). Der Passwort-Tresor füllt Firefox nur aus, solange die Nutzung von Firefox durch den Assistenten an ist, ohne zweiten Schalter; darum erinnert der Starter die Person einmal. Nachdem das Fenster platziert ist, ruft `launch` {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}} auf: Existiert ein Tresor, ist der Schalter aus und liegt keine Markierungsdatei `vault-firefox-reminded` im Zustandsordner der Person, zeigt es `VAULT_REMINDER` als Desktop-Hinweis (keine Frage), mit dem Befehl, der den Schalter einschaltet, und schreibt die Markierung. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} tut dasselbe, wenn ein Tresor angelegt oder importiert wird, während der andere Browser installiert ist ([[everyday-tools#passwords]]).
 
 **Die Namen.** Nichts in OSYR sagt in den eigenen Beschriftungen „Firefox“, aber Menschen und Modelle sagen es. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} erkennt Firefox, Mozilla, Mozilla Firefox und Firefox ESR in jeder Schreibweise (und „other browser“ in den sieben Sprachen; ein Wort mehr, etwa „firefox beta“, wird nicht erkannt), und `find` wählt dann den anderen Browser, außer es gibt eine Anwendung mit genau dieser Id. `osyr app list` zeigt seine Zeile als „Firefox“ mit seinem Zustand: installiert, noch nicht heruntergeladen, wird gerade heruntergeladen oder nicht sicher zu öffnen (`other_browser_state`, das nichts verändert). Antwortet der Starter mit dem Code 75 (`INSTALLING`, er wird gerade geholt), sagt `osyr app run` das und es ist kein Fehler. `osyr box install firefox` funktioniert weiter, aber sein Hinweis sagt, dass OSYR Firefox schon als anderen Browser hat ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). Der Cache des anderen Browsers liegt neben seinem Profil (`cache_dir`; der Starter setzt `XDG_CACHE_HOME`), nicht in `~/.cache/mozilla`, wo ihn v0.69.0 ließ. `own_processes` liest `/proc` nur einmal für die ganze Anwendungsliste, die bei geöffnetem Browser langsam war.
 

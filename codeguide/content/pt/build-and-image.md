@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Porque existe esta peça {#why}
@@ -137,6 +137,11 @@ alterações:
 - **CUPS e SANE** (impressão e digitalização) são reduzidos depois da instalação: páginas web, backends e o daemon de
   digitalização em rede são apagados, ficando só a impressão e a digitalização sem controladores.
 - **O navegador Falken:** os patches do navegador `cog` (`package/falken-browser-ext/cog/*.patch`, por ordem: o caminho da sandbox, o título da janela, os popups como vistas próprias, o certificado de cliente, o ficheiro e as teclas da barra de separadores, Ctrl+T para um separador novo, a marca de um sim a um certificado guardado, os botões premidos nos eventos do ponteiro, a área de transferência do ambiente de trabalho, o seletor de ficheiros de uma página) são aplicados quando `falken-browser-ext` está ativado. O mesmo pacote também empacota a extensão do outro navegador: `falken-browser-ext.mk` executa `firefox/pack.py` sobre `firefox/src` e `reader.js`, e instala o único ficheiro `falken-browser.xpi` em `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).
+- **Os pontos de controlo do llama-server** (ainda não publicado, com a versão a seguir à v0.71.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, um gancho
+  pós-patch, aplica os patches de {{dir:board/osyr/patches/llama-cpp}} (hoje um: os pontos de controlo do contexto de uma ranhura
+  são largados juntamente com o seu prompt) com o `APPLY_PATCHES` do Buildroot, da mesma maneira que as outras pastas de patches
+  em `board/osyr/patches/`. Um llama.cpp construído antes de o patch existir precisa de `make llama-cpp-dirclean`. O que o patch
+  corrige está em [[model-server#saved-prompts]].
 - **Firmware** para um chip wifi é acrescentado à lista do Buildroot.
 
 ## A sobreposição e as duas tabelas {#overlay}

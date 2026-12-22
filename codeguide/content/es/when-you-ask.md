@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Qué ocurre cuando le pides algo al asistente
 summary: Una petición, del teclado al resultado: osyr-chat, el modelo, una llamada a una herramienta, las guardias, la orden osyr y la respuesta devuelta.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 Este recorrido sigue una petición: escribes **«oscurece la pantalla, un 30 por ciento»** en la ventana del asistente. El
@@ -30,7 +30,10 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
 
 3. **osyr-chat** construye la petición en `Agent.request`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.request}}): la conversación, la lista de
-   herramientas (`osyr`, `shell` y las demás) y, para el modelo local, qué ranura de memoria usar. La respuesta se pide como un
+   herramientas (`osyr`, `shell` y las demás) y, para el modelo local, qué ranura de memoria usar. Para la ranura del chat del modelo local se llama entonces a
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}}: si el comienzo del prompt cambió (las herramientas, por ejemplo, cuando se abrió una
+   aplicación), `osyr-chat` pone antes en la ranura un estado guardado del prompt fijo, para que el modelo no lo lea todo otra vez
+   (versión posterior a la v0.71.0, aún no publicada: [[assistant#saved-states]]). La respuesta se pide como un
    flujo, de modo que las palabras aparecen mientras el modelo escribe (`Agent.complete`).
 4. La petición no va a la red. La dirección del modelo local es un nombre que nunca se resuelve,
    `llama.osyr-guard`, y `llamaclient.py` lo convierte en un socket unix
@@ -89,7 +92,8 @@ A las líneas de shell se les hacen más comprobaciones de las que muestra esta 
     función del espacio `ui` y obtiene un `Result`. Un resultado tiene la misma forma para toda orden: `ok`, `code`,
     `data`, `hint`, `confirm`. Con `--json` imprime esa única línea. `main` también escribe una línea en el registro de herramientas (las palabras de la
     orden, el código de resultado y el tiempo, nunca los argumentos) y captura cualquier cuelgue, que se convierte en el código
-    `INTERNAL_ERROR` en vez de un fallo silencioso.
+    `INTERNAL_ERROR` en vez de un fallo silencioso. Un error de archivo o carpeta que ninguna orden captó (un disco de solo lectura, falta de permiso, un disco lleno, una carpeta inexistente) se convierte en `FILE_ERROR`, con el lugar y el motivo en palabras sencillas (`why_not` en
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); sigue anotándose como un cuelgue, así que se encuentra la orden que debió captarlo (versión posterior a la v0.71.0, aún no publicada).
 15. Si la orden responde `CONFIRM_REQUIRED` con un token, el chat hace una pregunta más mostrando lo que va a
     hacer. Tras tu sí vuelve a ejecutar la orden con `--confirm <token>` añadido. El token nunca se muestra al modelo
     (`rules.sealed`).

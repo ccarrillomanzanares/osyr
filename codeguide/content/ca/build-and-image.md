@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -124,6 +124,10 @@ Buildroot llegeix {{file:external.mk}} després de totes les receptes de paquets
   AVX-512 en un Intel nou). A l'arrencada, el programa tria la més ràpida que la CPU pot executar. Així una compilació
   de base continua sent ràpida. El backend Vulkan (targeta gràfica) necessita el compilador de shaders `host-shaderc`,
   que `external.mk` també demana. [[model-server]] explica com s'executa després el model.
+- **Els punts de control de llama-server** (encara no publicat, amb la versió posterior a la v0.71.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, un hook de post-pegat, aplica
+  els pegats de {{dir:board/osyr/patches/llama-cpp}} (un avui: els punts de control del context d'una ranura s'esborren juntament amb el seu prompt) amb l'`APPLY_PATCHES` de Buildroot, de la mateixa
+  manera que s'apliquen les altres carpetes de pegats de `board/osyr/patches/`. Un llama.cpp compilat abans que existís el pegat necessita `make llama-cpp-dirclean`. El que el pegat corregeix és a
+  [[model-server#saved-prompts]].
 - **SQLite** amb cerca de text complet (`-DSQLITE_ENABLE_FTS5`), que la cerca de documents necessita i Buildroot no ofereix.
 - **CUPS i SANE** (impressió i escaneig) es redueixen després d'instal·lar-los: s'esborren les pàgines web, els
   backends i el dimoni d'escàner de xarxa, i només queden la impressió i l'escaneig sense controlador.

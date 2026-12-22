@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 8ce24a20
+commit: 7da7a167109e
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -121,7 +121,7 @@ Sitzung und antwortet nur den Programmen desselben Benutzers (`SO_PEERCRED`).
 
 Welche Befehle darf der Assistent ausführen? `list` (Seiten und Benutzernamen, nie ein Passwort), `generate`, `fill`, `lock`,
 `status` und `delete` (mit Nachfrage). Alles, was ein Passwort zeigt oder entgegennimmt (`show`, `copy`, `add`, `export`), braucht
-das Terminal, in dem die Person getippt hat, und wird dem Assistenten deshalb mit `USER_ONLY` verweigert. `copy` legt das Passwort für
+das Terminal, in dem die Person getippt hat, und wird dem Assistenten deshalb mit `USER_ONLY` verweigert. `export` sieht sich den Ort an, bevor es nach dem Hauptpasswort fragt (`writable_place`): Ein Ordner, der nicht existiert, nicht beschreibbar ist oder auf einem schreibgeschützten Datenträger liegt, antwortet `CANNOT_WRITE` mit dem Grund und einem Vorschlag (`cannot_write`); die Datei wird dann ganz unter einem vorläufigen Namen geschrieben und ohne Überschreiben an ihren Platz gelegt (`write_new_file`; noch nicht veröffentlicht, nach v0.71.0). `copy` legt das Passwort für
 `COPY_SECONDS` (30) in die Zwischenablage, als Passwort markiert, sodass der Zwischenablageverlauf es überspringt.
 
 **Automatisches Ausfüllen** verbindet das mit dem Browser ([[falken-apps]]). `osyr passwords fill` bittet den Tresor, ein Anmeldeformular auszufüllen.
@@ -130,6 +130,25 @@ Der Tresor fragt die Web-Erweiterung der Seite nach dem Formular und öffnet dan
 Person einen Buchstaben drückt, wird ausgefüllt; das Passwort geht direkt an die Erweiterung, und nur auf einer Seite, deren Origin
 genau der des Eintrags entspricht, und nur im Hauptframe. `onscreen.py` lässt Screenshot-Werkzeuge dann ablehnen, solange eine ausgefüllte Seite
 das Passwort noch zeigen könnte. Jedes Ausfüllen (das Super+P der Person, `osyr passwords fill` und das automatische Ausfüllen des Assistenten) geht zuerst durch `browser_in_front` in `daemon.py`, das den Browser entscheidet: den Falken-Browser oder den anderen Browser (Firefox) nur, solange die Person dem Assistenten erlaubt hat, dort zu arbeiten, der Link Firefox als zuletzt angesehenen Browser nennt und das Fenster vorn genau dieses Firefox ist. Lässt es sich nicht sagen, lehnt es mit `OTHER_BROWSER` ab, mit Worten für den Fall (Einstellung aus, Firefox noch nicht verbunden, ein privates Fenster oder keine Seite, unsicher), sodass ein Passwort nie in eine Seite gefüllt werden kann, die die Person nicht ansieht ([[falken-apps#firefox]]). Ein Firefox-Fenster vorn lässt nie ein Ausfüllen zum Falken-Browser gehen. In Firefox füllt der Tresor nur das oberste Dokument des aktiven Tabs, nur einen Eintrag genau der Herkunft dieses Tabs, und die Herkunft wird von der Erweiterung und vom Skript der Seite noch einmal geprüft; lässt sich das Ergebnis nicht wissen, wird der Person gesagt, die Seite könne ausgefüllt worden sein (`MAYBE_FILLED`), und eine Seite, die einen Wert wegwirft, den sie nicht getippt sah, wird unterschieden (`NOT_KEPT`). Nach einem Ausfüllen in Firefox verweigert `onscreen.py` Screenshots nur, solange ein gezeigter Firefox-Tab auf einer ausgefüllten Seite ist (`filled-fx`). Jede Ablehnung der Taste der Person zeigt eine Meldung mit dem Grund (`fill_notice` in `passwords/cli.py`); ihr eigenes Nein zeigt nichts.
+
+*Noch nicht veröffentlicht: kommt in der Version nach v0.71.0.* Drei Dinge haben sich beim Ausfüllen für den anderen Browser geändert.
+Erstens: Ist das eigene Fenster des Tresors vorn (Super+P bei gesperrtem Tresor: Das Hauptpasswort wird darin getippt, und das Ausfüllen
+folgt), nimmt `front_for_fill` in `daemon.py` das Fenster, das sway kurz davor im Fokus hatte, gefunden über
+`focus_order`; die eigenen Fenster des Tresors sind die mit der App-ID `VAULT_APP_ID` (`falken-passwords`). Jedes andere Fenster
+vorn wird genommen, wie es ist. Zweitens: Gibt es keinen Link, aber ein Firefox-Fenster ist offen und nicht das vordere, lautet die
+Ablehnung `OTHER_BROWSER` (unsicher), nie „der Browser ist nicht offen“, was die Person in die falsche Richtung schickte
+(`firefox_window_open`). Drittens trägt jedes `Refused` ein kurzes Wort `at`, das sagt, welche Prüfung abgelehnt hat; `note` schreibt es
+neben den Code in `passwords.log`, sodass zwei Ablehnungen mit demselben Code unterschieden werden können (weiterhin nur feste Wörter). Auf der
+Seite des Browsers verzeichnet {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} einen Link, der sofort und ohne ein Wort schließt, als ein einziges
+`unlinked` mit dem Grund `refused` (der Schalter der Person ist aus) und schweigt dann, bis ein Link den Host behält,
+statt alle zwei Sekunden `linked` und `unlinked` zu schreiben.
+
+Der Tresor füllt Firefox nur aus, solange die Nutzung von Firefox durch den Assistenten (`browser.engine.firefox`) an ist: Es gibt keinen zweiten
+Schalter. Darum wird die Person in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} erinnert: `remind_at_launch` zeigt `VAULT_REMINDER` einmal als
+Desktop-Hinweis, wenn der andere Browser zum ersten Mal öffnet, während ein Tresor existiert und der Schalter aus ist (eine Markierungsdatei
+merkt es sich), und `vault_made` zeigt ihn, wenn ein Tresor angelegt oder importiert wird, während der andere Browser installiert ist.
+`osyr passwords status` fügt dieselbe Zeile hinzu, solange der andere Browser installiert und der Schalter aus ist
+(`firefox_line`; `firefox_switch_off` in den Daten).
 
 **Nach einem Ausfüllen** könnte eine Seite das Passwort in einer Form zurückschreiben, die der Browser nicht verbergen
 kann; deshalb bekommt ein entferntes Modell, was der Browser antwortet, erst nach dem Ja der Person
@@ -242,7 +261,11 @@ heard).` oder, wenn das Netz gehört, aber nicht verbunden wird, dass das gespei
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} ist `osyr bt status|on|off|scan|connect|disconnect|remove`, über BlueZ mit `busctl`. `connect` koppelt,
 falls nötig, markiert das Gerät als vertrauenswürdig und verbindet. Ein Gerät wird über Adresse oder Name gefunden; passen zwei, wird **nichts
 ausgewählt**. Ein noch nie gekoppeltes Gerät braucht ein Ja, das seinen Namen, seine Adresse und seine Art zeigt. Ein Gerät, das sich auch als
-Tastatur meldet, wird nicht als vertrauenswürdig eingestuft, und nur sein Ton wird verbunden. Ein Gerät, das nicht unter den Geräten von BlueZ ist oder dort ist, aber nie gekoppelt wurde, wird durch eine Suche gesucht, die `connect` selbst ausführt und am Leben hält, bis es fertig ist (BlueZ verwirft ein solches Gerät etwa 30 s nach dem Ende einer Suche); wird es nicht gefunden, antwortet es `BT_NOT_FOUND` mit dem, was zu tun ist (Kopplungsmodus). In einem Terminal getippt, wird die Frage der ersten Kopplung gleich dort gestellt (`connect_here`, mit einem Ja, das in jeder der sieben Sprachen gelesen wird); der Chat bekommt wie bisher `CONFIRM_REQUIRED`. `connect` prüft, was es behauptet: Das Gerät ist verbunden (`is_connected`), und bei Kopfhörern oder einem Lautsprecher ist sein Tonausgang innerhalb von `SINK_SECONDS` (10) erschienen und wurde zum Standard gemacht (`wait_sink`, `wpctl set-default`); sonst `BT_CONNECT_FAILED` oder `BT_NO_SOUND`. OSYRs eigenes Zuhören nimmt nie von selbst vom Mikrofon eines Headsets auf ([[voice#micpick]]).
+Tastatur meldet, wird nicht als vertrauenswürdig eingestuft, und nur sein Ton wird verbunden. Ein Gerät, das nicht unter den Geräten von BlueZ ist oder dort ist, aber nie gekoppelt wurde, wird durch eine Suche gesucht, die `connect` selbst ausführt und am Leben hält, bis es fertig ist (BlueZ verwirft ein solches Gerät etwa 30 s nach dem Ende einer Suche); wird es nicht gefunden, antwortet es `BT_NOT_FOUND` mit dem, was zu tun ist (Kopplungsmodus). In einem Terminal getippt, wird die Frage der ersten Kopplung gleich dort gestellt (`connect_here`, mit einem Ja, das in jeder der sieben Sprachen gelesen wird); der Chat bekommt wie bisher `CONFIRM_REQUIRED`. `connect` prüft, was es behauptet: Das Gerät ist verbunden (`is_connected`), und bei Kopfhörern oder einem Lautsprecher ist sein Tonausgang innerhalb von `SINK_SECONDS` (10) erschienen und wurde zum Standard gemacht (`wait_sink`, `wpctl set-default`); sonst `BT_CONNECT_FAILED` oder `BT_NO_SOUND`. Das Mikrofon eines Headsets wird hier nicht eingerichtet: Der Hinweis nach `connect` (`SOUND_GOES`) sagt, dass OSYR, wenn das Headset
+eines hat, ab dem nächsten Start des Zuhörens damit zuhört und dass `osyr audio mic use computer` das des Computers behält. Die Entscheidung
+trifft die eine Regel in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} ([[voice#micpick]]); `connect`, `disconnect` und `remove`
+rufen nur `micpick.forget` auf, damit die gemerkte Entscheidung des Push-to-talk nicht wieder benutzt wird. Noch nicht veröffentlicht: kommt in
+der Version nach v0.71.0.
 
 ## Datenträger {#disk}
 
@@ -255,6 +278,16 @@ niemand angemeldet, wartet es auf eine Anmeldung. `/run/media/<person>` gehört 
 fasst nie den Datenträger an, von dem das System läuft. Verschlüsselte ([[glossary#luks|LUKS]]) Datenträger werden nicht eingehängt; eine Meldung sagt das. `eject` hängt
 über eine einzige passwortlose `sudo`-Regel aus, und der Helfer prüft, dass der Datenträger unter dem eigenen Ordner des Aufrufers liegt, sodass jede Person
 nur ihre eigenen auswirft.
+
+**Datenträger, die Windows schmutzig hinterlassen hat** (noch nicht veröffentlicht: kommt in der Version nach v0.71.0). Ein Volume, das Windows nicht
+sauber geschlossen hat (Schnellstart, Ruhezustand, ohne Auswerfen abgezogen), lehnt der Kernel zum Schreiben ab. Schlägt das
+erste `mount` fehl, versucht `add` in `osyr-automount` es noch einmal mit `ro`, nie mit einer Erzwingen-Option, weil Schreiben kaputt machen
+könnte, was Windows halb fertig hinterlassen hat. Die Meldung sagt, dass der Datenträger schreibgeschützt ist und warum; ein Datenträger,
+der gar nicht geöffnet werden kann, bekommt den Grund in seiner Meldung. In beiden Fällen legt `write_note` eine kleine JSON-Notiz in
+`/run/osyr-disks/<partition>` ab (`NOTES`; von root geschrieben, von `drop_note` entfernt, wenn der Datenträger abgezogen wird). `osyr disk list` liest die
+Notizen der eigenen uid des Aufrufers (`notes` in `disk.py`): Ein schreibgeschützt geöffneter Datenträger wird mit seinem Grund als schreibgeschützt gezeigt
+(`read_only` und `reason` im JSON), und ein Datenträger, der nicht geöffnet werden konnte, wird als „nicht geöffnet“ aufgelistet (`not_opened`, aus `unopened`),
+statt versteckt zu werden. Derselbe Helfer schreibt nur die Notiz: Er hindert nie einen Datenträger daran, geöffnet zu werden.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (Dienst {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) liest das Kernel-Log
 auf E/A-Fehler und „Medium not present“ und warnt auf dem Bildschirm, höchstens einmal pro 10 Minuten (`QUIET`) und Gerät.
 
@@ -296,6 +329,13 @@ nie „immer“. Es wird nur in der grafischen Sitzung aufgenommen, und nur, nac
 - Das Starten fragt zuerst. Ein **Anruf** wird nur mit `--call` aufgenommen, nach einer Frage, die sagt, dass die anderen Personen
   ebenfalls aufgenommen werden und dass das Gesetz verlangen kann, sie zu informieren, und OSYR sagt laut, dass der Anruf aufgenommen wird.
 - Audio ist während der Aufnahme 16-kHz-WAV und danach Opus in `~/Recordings` (etwa 11 MB pro Stunde).
+- Das Mikrofon wird für jedes Zuhören nach der einen Regel `micpick.listening` ([[voice#micpick]]) gewählt, wenn
+  `start_` läuft: das, das die Person gewählt hat, sonst das eines verbundenen Headsets, sonst das Standardmikrofon. Gibt es ein Problem, lehnt der
+  Befehl mit `MEETING_` und dem Code der Regel ab (zum Beispiel `MEETING_MIC_MISSING`) und verweist auf `osyr audio mic
+  list`. Der Rekorder ist an dieses Mikrofon gebunden (`micpick.record_argv`; der Loopback eines Anrufs bekommt `source_dont_move=true`),
+  und er sieht alle `LOOK_S` (3) Sekunden nach ihm: Ist es zweimal hintereinander weg, endet die Aufnahme mit dem Grund
+  `mic_lost` und einer Meldung, und die Notizen werden trotzdem aus dem Aufgenommenen gemacht. Noch nicht veröffentlicht: kommt in der
+  Version nach v0.71.0.
 - Der Rekorder ist ein eigenes Programm, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, das den Befehl überlebt. Wenn es endet, macht
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} im Hintergrund mit niedrigster Priorität die Notizen: Es schneidet das Audio an einer ruhigen Stelle in
   Stücke von etwa zwei Minuten, transkribiert jedes mit dem Sprachmodell (Cohere Transcribe; eine katalanische Besprechung endet mit `MEETING_LANGUAGE_NOT_HEARD`, weil auf dieser Sprache noch nicht zugehört werden kann; eine Besprechung auf einem katalanischen System ohne gesetzte Sprache endet ebenso, und bei jedem anderen System entscheiden die Wörter des ersten klaren Stücks über die Sprache, festgelegt nur, wenn der Tipp eindeutig ist, `GUESS_SURE`), dann fasst das Modell des Assistenten stückweise zusammen und fügt zusammen („map then reduce“). Es kann

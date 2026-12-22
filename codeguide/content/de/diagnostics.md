@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: d53a29fb
+commit: 7da7a167109e
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -41,7 +41,7 @@ Drei Regeln halten das Log harmlos:
   seinen Dateinamen), es wird eine Zeile und auf `DETAIL_MAX` (200) Zeichen gekürzt. `clean_fields` macht dasselbe für
   die Freitextfelder des eigenen Logs des Chats.
 - **Ein Absturz nennt Orte, keine Meldungen.** `crash` schreibt `cli.py:71 main > box.py:412 make ; OSError`: Dateinamen,
-  Zeilennummern, Funktionsnamen und die Klasse des Fehlers, nie den Text des Fehlers (er könnte einen Titel oder einen Namen enthalten).
+  Zeilennummern, Funktionsnamen und die Klasse des Fehlers, nie den Text des Fehlers (er könnte einen Titel oder einen Namen enthalten). Ein Dateifehler, den `cli.py` in das Ergebnis `FILE_ERROR` ([[osyr-cli]]) verwandelt, wird trotzdem als Absturz aufgezeichnet, damit ein Befehl gefunden wird, der ihn hätte behandeln sollen (noch nicht veröffentlicht: nach v0.71.0).
 
 Nichts davon darf ein Werkzeug seine Arbeit kosten: Ein Log, das nicht geschrieben werden kann, wird übersprungen (`record` fängt alles ab). Das
 Log wird nach `LOG_MAX` (256 KiB) nach `tools.log.old` verschoben. Führt root einen Befehl aus (das Update aus dem Chat, ein
@@ -80,7 +80,7 @@ Der Tontest, `t_sound`, ist der interessanteste. Er spielt einen 1000-Hz-Ton üb
 dem Mikrofon aufnimmt, und sucht dann mit dem Goertzel-Verfahren nach diesem Ton in der Aufnahme (`goertzel`: der Anteil der
 Energie des Signals bei einer Frequenz). Liegt der Anteil über 0,05, funktionieren Lautsprecher und Mikrofon. Hat das
 Mikrofon nur Stille aufgenommen, sagt er das und nennt die wahrscheinlichen Ursachen. Die Lautstärke wird nur während des Tests erhöht
-und danach so zurückgesetzt, wie sie war. Ein kurzer Piepton ist mit Absicht zu hören.
+und danach so zurückgesetzt, wie sie war. Ein kurzer Piepton ist mit Absicht zu hören. Er nimmt mit Absicht vom Standardeingang auf: Er prüft, dass der Standardausgang den Standardeingang erreicht, und geht darum, anders als das Zuhören von OSYR, nicht durch die eine Mikrofonregel in `micpick.py` ([[voice#micpick]]).
 
 ### Temperatur und Drosselung {#thermal}
 
