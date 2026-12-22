@@ -7,7 +7,8 @@
 # Not part of the image. Everything lives in the home folder (it survives
 # image updates) and runs as the user's own services; no root is needed.
 #
-#   sh bench-setup.sh USER@SERVER [SSH_PORT]   set up and start
+#   sh bench-setup.sh USER@SERVER [SSH_PORT] [TUNNEL_PORT]   set up and start (TUNNEL_PORT: the port on the
+#                                              server, 2222 by default; a second bench machine takes another)
 #   sh bench-setup.sh --remove                 stop and delete everything
 #
 # What it does:
@@ -16,7 +17,7 @@
 #   2. Waits until the server accepts that key. The server answers with the
 #      public key that will be allowed to log in here.
 #   3. Starts two user services: an SSH server on 127.0.0.1:2022 that only
-#      accepts that key, and the tunnel (server's 127.0.0.1:2222 -> here).
+#      accepts that key, and the tunnel (server's 127.0.0.1:TUNNEL_PORT -> here).
 set -eu
 
 DIR="$HOME/.config/osyr-bench"
@@ -33,9 +34,11 @@ if [ "${1:-}" = "--remove" ]; then
     exit 0
 fi
 
-[ $# -ge 1 ] || { echo "usage: bench-setup.sh USER@SERVER [SSH_PORT] | --remove" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: bench-setup.sh USER@SERVER [SSH_PORT] [TUNNEL_PORT] | --remove" >&2; exit 2; }
 SERVER=$1
 SSH_PORT=${2:-22}
+REMOTE_PORT=${3:-$REMOTE_PORT}
+case "$SSH_PORT$REMOTE_PORT" in *[!0-9]*) echo "The ports are numbers." >&2; exit 2 ;; esac
 [ "$(id -u)" != 0 ] || { echo "Run it as the normal user, not as root." >&2; exit 2; }
 
 mkdir -p "$DIR" "$UNITS"
