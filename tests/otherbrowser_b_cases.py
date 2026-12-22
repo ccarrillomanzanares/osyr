@@ -1118,6 +1118,7 @@ def setting_off_cases(world, real):
     link = world.link
     tab = next(iter(link.firefox().docs), None) if link.firefox() else None
     k = len(world.events("engine_refused"))
+    hk = len(world.host_events())
     world.setting(False)
     try:
         check("setting off: the connected host is let go", link.firefox() is None and link.host is None)
@@ -1129,6 +1130,9 @@ def setting_off_cases(world, real):
         check("setting off: refused, and said once in the log", link.host is None and len(
             [e for e in world.events("engine_refused")[k:] if e.get("why") == "setting_off"]) == 1,
             world.events("engine_refused")[k:])
+        hev = [e for e in world.host_events()[hk:] if e.get("event") in ("linked", "unlinked")]
+        check("fx-fill: setting off: the host's log says the refusal once (unlinked, refused), no linked/unlinked "
+              "every 2 s", len([e for e in hev if e.get("why") == "refused"]) == 1 and len(hev) <= 3, hev)
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(world.engine_path)
         s.settimeout(3)
@@ -1143,6 +1147,9 @@ def setting_off_cases(world, real):
     finally:
         world.setting(True)
     check("setting on again: the real host connects again by itself", wait_for(lambda: world.host_is(real), 8))
+    check("fx-fill: setting on again: the host's log says linked again",
+          wait_for(lambda: [e for e in world.host_events()[hk:] if e.get("event") == "linked"], 5),
+          world.host_events()[hk:])
     if tab is not None:
         check("setting on again: its pages are back",
               wait_for(lambda: link.answer({"op": "pages", "tab": f"f{tab}"})["pages"], 3))

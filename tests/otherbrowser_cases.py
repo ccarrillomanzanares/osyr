@@ -1041,6 +1041,68 @@ def launcher_cases(tmp, moz_key):
         os.environ.pop("XDG_STATE_HOME", None)
 
 
+def vault_reminder_cases(tmp):
+    """fx-fill (the owner's decision, 22 Dec 2026): one switch, and a once-only reminder of it."""
+    from osyr import notify
+    from osyr.passwords import cli as pcli, vault as pvault
+    state = tempfile.mkdtemp(dir=tmp)
+    world = {"vault": True, "on": False, "installed": True}
+    shown = []
+    saved = (ob.vault_exists, ob.firefox_setting_on, ob.is_installed, notify.send, os.environ.get("XDG_STATE_HOME"),
+             pcli.call, pvault.exists)
+    ob.vault_exists = lambda: world["vault"]
+    ob.firefox_setting_on = lambda: world["on"]
+    ob.is_installed = lambda: world["installed"]
+    notify.send = lambda *a, **k: shown.append((a, k)) or True
+    os.environ["XDG_STATE_HOME"] = state
+    try:
+        t = ob.VAULT_REMINDER
+        check("reminder-text", "osyr browser engine firefox on" in t and "osyr browser engine firefox off" in t
+              and "read and act in Firefox's pages" in t and "osyr passwords copy NAME" in t, t)
+        check("reminder-first-launch", ob.remind_at_launch() and len(shown) == 1 and shown[0][0][1] == t
+              and shown[0][1].get("replace") == ob.VAULT_REMINDER_TAG and os.path.exists(ob.reminder_marker()), shown)
+        check("reminder-once", not ob.remind_at_launch() and len(shown) == 1, shown)
+        os.unlink(ob.reminder_marker())
+        world["on"] = True
+        check("reminder-not-when-on", not ob.remind_at_launch() and len(shown) == 1)
+        world["on"], world["vault"] = False, False
+        check("reminder-not-without-vault", not ob.remind_at_launch() and len(shown) == 1)
+        world["vault"] = True
+        ob.show_vault_reminder()
+        shown.clear()
+        check("reminder-vault-made-installed", ob.vault_made() and len(shown) == 1, shown)
+        world["installed"] = False
+        shown.clear()
+        check("reminder-vault-made-not-installed", not ob.vault_made() and not shown
+              and not os.path.exists(ob.reminder_marker()), shown)
+        check("reminder-then-first-launch", ob.remind_at_launch() and len(shown) == 1, shown)
+        check("reminder-line-not-installed", ob.vault_reminder_line() is None)
+        world["installed"] = True
+        check("reminder-line-off", ob.vault_reminder_line() == t)
+        pcli.call = lambda req, timeout=None: None
+        pvault.exists = lambda: True
+        r = pcli.status(None)
+        check("reminder-passwords-status-off", t in (r.text or "") and r.data.get("firefox_switch_off") is True,
+              (r.text, r.data))
+        world["on"] = True
+        r = pcli.status(None)
+        check("reminder-passwords-status-on", t not in (r.text or "") and r.data.get("firefox_switch_off") is False,
+              (r.text, r.data))
+        csrc = read(os.path.join(OVERLAY, "usr/lib/osyr/osyr/passwords/cli.py"))
+        check("reminder-on-create-and-import", "firefox_reminder()" in csrc.split("def master_session(", 1)[1]
+              .split("\ndef ", 1)[0] and "firefox_reminder()" in csrc.split("def import_(", 1)[1].split("\ndef ", 1)[0])
+        launch_src = read(os.path.join(OVERLAY, "usr/lib/osyr/osyr/other_browser.py")).split("def launch(", 1)[1]
+        check("reminder-in-launch-after-start", "remind_at_launch()" in launch_src
+              and launch_src.index("trace(\"start\"") < launch_src.index("remind_at_launch()"))
+    finally:
+        (ob.vault_exists, ob.firefox_setting_on, ob.is_installed, notify.send, old_state, pcli.call,
+         pvault.exists) = saved
+        if old_state is None:
+            os.environ.pop("XDG_STATE_HOME", None)
+        else:
+            os.environ["XDG_STATE_HOME"] = old_state
+
+
 def zones_cases():
     home = "/home/someone"
     prof = f"{home}/.local/share/falken/other-browser/profile"
@@ -1215,6 +1277,7 @@ def main():
         gpg_cases(tmp, moz_key)
         updater_cases(tmp, moz_key, attacker)
         launcher_cases(tmp, moz_key)
+        vault_reminder_cases(tmp)
         zones_cases()
         policy_cases()
         image_cases()

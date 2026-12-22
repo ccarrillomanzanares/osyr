@@ -346,6 +346,7 @@ class Host:
         self.recent = []       # times of the link's last requests (the rate)
         self.docs = {}         # tab -> its last "docs" event
         self.link = None       # the link's socket, while connected
+        self.refused_said = False   # a link's refusal of this host is in the log already (said once)
         self.link_lock = threading.Lock()
         self.bad = 0
         self.stop = threading.Event()
@@ -514,9 +515,21 @@ class Host:
             if ok:
                 with self.link_lock:
                     self.link = conn
-                note("linked")
-                self.read_link(conn)
-                note("unlinked")
+                if not self.refused_said:
+                    note("linked")
+                # (after a refusal, "linked" waits for the link's first word: a refusing link says nothing)
+                heard = self.read_link(conn, (lambda: note("linked")) if self.refused_said else None)
+                if heard or time.monotonic() - since > 5:
+                    if not heard and self.refused_said:
+                        note("linked")   # (kept a while, silent: linked all the same)
+                    self.refused_said = False
+                    note("unlinked")
+                elif not self.refused_said:
+                    # A link that closes at once having said nothing refuses this host (the person's switch
+                    # browser.engine.firefox is off): said once, then nothing until a link keeps the host (the
+                    # owner's laptop, 22 Dec 2026: linked/unlinked every 2 s)
+                    self.refused_said = True
+                    note("unlinked", "refused")
             with self.link_lock:
                 if self.link is conn:
                     self.link = None
@@ -531,22 +544,26 @@ class Host:
             wait = RETRY_FIRST if time.monotonic() - since > 5 else min(wait * 2, RETRY_MAX)
             self.stop.wait(wait)
 
-    def read_link(self, conn):
-        buf = b""
+    def read_link(self, conn, first=None):
+        """Reads the link's lines until it goes; True if it said anything (first() is called when it first does)."""
+        buf, heard = b"", False
         while not self.stop.is_set():
             try:
                 chunk = conn.recv(65536)
             except OSError:
-                return
+                return heard
             if not chunk:
-                return
+                return heard
+            if not heard and first:
+                first()
+            heard = True
             buf += chunk
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
                 if line:
                     self.from_link(line)
             if len(buf) > LINE_MAX:
-                return
+                return heard
 
     # --- the extension's stdin
     def read_extension(self, fd=0):

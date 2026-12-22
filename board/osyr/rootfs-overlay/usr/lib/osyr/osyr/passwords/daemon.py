@@ -159,9 +159,10 @@ def log_path():
     return os.path.join(base, "osyr", "passwords.log")
 
 
-def note(event, why=None):
-    """One line in passwords.log: fixed words only (an event and a reason code), never a site, a user or a
-    password. A problem report never sends this file (osyr-diag NEVER_SENT_LOGS); only its counts. Never fails."""
+def note(event, why=None, at=None):
+    """One line in passwords.log: fixed words only (an event, a reason code and, for a refusal, which check refused:
+    at, a short word of ours), never a site, a user or a password. A problem report never sends this file (osyr-diag
+    NEVER_SENT_LOGS); only its counts. Never fails."""
     if event not in EVENTS:
         return
     try:
@@ -175,6 +176,8 @@ def note(event, why=None):
         entry = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event}
         if why and why.replace("_", "").isalnum():
             entry["why"] = why[:40]
+        if at and at.replace("_", "").isalnum():
+            entry["at"] = at[:40]
         fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         with os.fdopen(fd, "a") as fh:
             fh.write(json.dumps(entry) + "\n")
@@ -246,9 +249,11 @@ def page_code(code, default):
 
 
 class Refused(Exception):
-    def __init__(self, code, hint=None, data=None):
+    """A refusal: its code and hint (what the caller is told), and at, which check refused (a short word of ours, only
+    for passwords.log: two refusals with the same code can then be told apart)."""
+    def __init__(self, code, hint=None, data=None, at=None):
         super().__init__(code)
-        self.code, self.hint, self.data = code, hint, data or {}
+        self.code, self.hint, self.data, self.at = code, hint, data or {}, at
 
 
 # --- The browser, through Falken's browser link ---------------------------------------------------------------
@@ -283,14 +288,14 @@ class Browser:
 
     def tabs(self):
         if not self.private():
-            raise Refused("NO_BROWSER", "The browser is not open.")
+            raise Refused("NO_BROWSER", "The browser is not open.", at="cog_no_folder")
         try:
             with open(os.path.join(self.dir, "tabs.json"), encoding="utf-8") as fh:
                 st = json.load(fh)
         except (OSError, ValueError):
-            raise Refused("NO_BROWSER", "The browser is not open.")
+            raise Refused("NO_BROWSER", "The browser is not open.", at="cog_no_tabs")
         if not isinstance(st, dict):
-            raise Refused("NO_BROWSER", "The browser is not open.")
+            raise Refused("NO_BROWSER", "The browser is not open.", at="cog_bad_tabs")
         ids = [t.get("id") for t in st.get("tabs") or [] if isinstance(t, dict) and isinstance(t.get("id"), str)]
         return ids, st.get("current")
 
@@ -334,11 +339,12 @@ class Browser:
             path = os.path.join(self.dir, "control.sock")
             st = os.lstat(path)
             if not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.getuid():
-                raise Refused("NO_BROWSER", "The browser is not open.")
+                raise Refused("NO_BROWSER", "The browser is not open.", at="link_bad_socket")
             s.connect(path)
             pid, uid = peer(s)
             if uid != os.getuid() or not self.link_ok(pid):
-                raise Refused("NO_BROWSER", "The browser's link is not the one OSYR ships: nothing is sent to it.")
+                raise Refused("NO_BROWSER", "The browser's link is not the one OSYR ships: nothing is sent to it.",
+                              at="link_not_ours")
             # (a bytearray, zeroed once sent: an autofill carries the password, docs/OTHER-BROWSER-PHASE-B.md 11.4)
             line = bytearray(json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n")
             try:
@@ -355,7 +361,9 @@ class Browser:
                 if len(buf) > (1 << 20):
                     raise Refused("PAGE_NOT_ANSWERING", "The page gave too long an answer.")
         except OSError:
-            raise Refused("NO_BROWSER", "The browser is not open.")
+            # (no control.sock: the link does not run; it starts with cog's first tab, the assistant's use of
+            # Firefox, or the vault itself for a Firefox window in front, browser_in_front)
+            raise Refused("NO_BROWSER", "The browser is not open.", at="no_link")
         finally:
             s.close()
         try:
@@ -441,8 +449,9 @@ class Browser:
 OTHER_BROWSER_UNSURE = ("Nothing was filled: the vault cannot tell which browser you are looking at. Click in the "
                         "browser's window and press the key again.")
 OTHER_BROWSER_OFF = ("Nothing was filled: the vault fills in the other browser (Firefox) only while the assistant's use "
-                     "of it is turned on. To turn it on, run in a terminal: osyr browser engine firefox on. To copy the "
-                     "password instead: osyr passwords copy NAME.")
+                     "of Firefox is on; turning it on also lets the assistant read and act in Firefox's pages when you "
+                     "ask it. To turn it on, run in a terminal: osyr browser engine firefox on (to turn it off: osyr "
+                     "browser engine firefox off). To copy the password instead: osyr passwords copy NAME.")
 OTHER_BROWSER_NOT_LINKED = ("Nothing was filled: Firefox is not connected to OSYR yet. Wait a moment and press the key "
                             "again.")
 OTHER_BROWSER_NO_PAGE = ("Nothing was filled: the Firefox window in front is a private window or shows no page. The "
@@ -494,6 +503,52 @@ def focused_window(tree=False):
                     pid if isinstance(pid, int) and not isinstance(pid, bool) else None)
         todo.extend(sway_nodes(n))
     return None, None
+
+
+VAULT_APP_ID = "falken-passwords"   # (the vault's own windows: Super+P's unlock --fill, ask_person, the certificate's)
+
+
+def focus_order(tree, depth=0):
+    """sway's windows (con, floating_con with an app id or a class) in its focus order, the one focused last first:
+    each container's "focus" list names its children from the most recently focused."""
+    if not isinstance(tree, dict) or depth > 64 or tree.get("name") in ("__i3", "__i3_scratch"):
+        return
+    if tree.get("type") in ("con", "floating_con") and (tree.get("app_id") or tree.get("window_properties")):
+        yield tree
+    kids = {c.get("id"): c for c in sway_nodes(tree)}
+    order = [kids[i] for i in tree.get("focus") or [] if i in kids]
+    order += [c for c in kids.values() if not any(c is o for o in order)]
+    for c in order:
+        yield from focus_order(c, depth + 1)
+
+
+def window_of(n):
+    app = n.get("app_id") or (n.get("window_properties") or {}).get("class")
+    pid = n.get("pid")
+    return (app if isinstance(app, str) else None, pid if isinstance(pid, int) and not isinstance(pid, bool) else None)
+
+
+def front_for_fill(tree):
+    """(app, pid, under_vault) of the window a fill is for: the one in front, or, when the vault's own window is in
+    front (Super+P with the vault locked: the master password is typed in it and the fill follows at once, the owner's
+    laptop 22 Dec 2026), the window sway had focused just before it (the page the person pressed the key on). Nothing
+    else in front changes: the chat, a terminal, any other window is taken as it is."""
+    app, pid = focused_window(tree)
+    if app != VAULT_APP_ID:
+        return app, pid, False
+    for n in focus_order(tree):
+        if n.get("focused") is True:
+            continue
+        a, p = window_of(n)
+        if a and a != VAULT_APP_ID:
+            return a, p, True
+    return app, pid, False
+
+
+def firefox_window_open(tree):
+    """A window with one of Firefox's app ids anywhere in sway's tree (which program drew it is not checked: this only
+    chooses the words of a refusal)."""
+    return any(window_of(n)[0] in FIREFOX_APP_IDS for n in focus_order(tree))
 
 
 def focused_app_id():
@@ -551,13 +606,17 @@ def browser_in_front(b):
     fill never goes to cog while the person looks at Firefox (THE GOVERNING RULE, section 10), nor to Firefox while they
     look at cog. Every fill (the person's key, osyr passwords fill, the assistant's browser.autofill) comes here first."""
     tree = sway_tree()
-    app, front_pid = focused_window(tree)
+    app, front_pid, _under = front_for_fill(tree)
     ff_front = app in FIREFOX_APP_IDS
     cog_front = isinstance(app, str) and COG_APP.fullmatch(app) is not None
     try:
         out = b.request(FX_LIST, timeout=FX_LIST["timeout"] + 4)
-    except Refused:
+    except Refused as e:
         if not ff_front:
+            if e.code == "NO_BROWSER" and firefox_window_open(tree):
+                # (no link, Firefox open but not the window the key was pressed on: never "OSYR's browser is not
+                # open", which sends the person the wrong way)
+                raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE, at="no_link_ff_not_front")
             raise   # (no link, nothing of Firefox's in front: cog's NO_BROWSER, as before)
         out = None
     if ff_front and (out is None or out.get("error") == "HOST_GONE"):
@@ -566,7 +625,7 @@ def browser_in_front(b):
         out = b.firefox_wait(start=out is None)
     if out.get("error") == "SETTING_OFF":
         if ff_front:
-            raise Refused("OTHER_BROWSER", OTHER_BROWSER_OFF)
+            raise Refused("OTHER_BROWSER", OTHER_BROWSER_OFF, at="setting_off")
         return None
     if out.get("ok") and fx_view_ok(out.get("answer")):
         view = out["answer"]
@@ -578,17 +637,20 @@ def browser_in_front(b):
             last = "firefox" if sway_last_browser(tree, view.get("pid")) == "firefox" else None
         if last == "firefox" and not cog_front and (not ff_front or front_pid == view.get("pid")):
             if view.get("current") is None:
-                raise Refused("OTHER_BROWSER", OTHER_BROWSER_NO_PAGE)
+                raise Refused("OTHER_BROWSER", OTHER_BROWSER_NO_PAGE, at="ff_no_page")
             return view
         if last == "cog" and not ff_front:
             return None
-        raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE)
+        raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE,
+                      at="last_" + str(last or "none") + ("_ff_front" if ff_front else "_cog_front" if cog_front else ""))
     if out.get("error") in ("HOST_GONE", "NO_LINK"):
         if ff_front or out.get("last") == "firefox":
-            raise Refused("OTHER_BROWSER", OTHER_BROWSER_NOT_LINKED)
+            raise Refused("OTHER_BROWSER", OTHER_BROWSER_NOT_LINKED, at="ff_" + out["error"].lower())
         if out.get("error") == "HOST_GONE" and out.get("watching") is True and out.get("last") in ("cog", None):
             return None
-    raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE)
+    err = out.get("error")
+    raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE,
+                  at="link_" + (err.lower() if isinstance(err, str) and re.fullmatch(r"[A-Z_]{1,30}", err) else "other"))
 
 
 def not_the_other_browser(b):
@@ -1030,7 +1092,7 @@ class Vault:
         try:
             return self._fill(req)
         except Refused as e:
-            note("fill_refused", e.code)
+            note("fill_refused", e.code, getattr(e, "at", None))
             raise
         finally:
             self.filling.release()
@@ -1043,7 +1105,7 @@ class Vault:
         ids, current = b.tabs()
         tab = req.get("tab") or current
         if tab not in ids:
-            raise Refused("NO_BROWSER", "The browser is not open.")
+            raise Refused("NO_BROWSER", "The browser is not open.", at="cog_no_tab")
         page = b.page_on_show(tab)
         login = b.ask(page, {"op": "login"})
         if not login.get("ok"):
