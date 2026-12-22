@@ -1,7 +1,9 @@
 # The other browser, phase B: the assistant works in Firefox (design, 20 Dec 2026)
 
-Status (21 Dec 2026): shipped in v0.70.0 behind the person's setting (off by default); step B6 (the vault fills in
-Firefox, section 11) built and tested natively after v0.70.0, not yet in a release nor run in the VM; the VM runs of B1/B4 are `[other-browser-b]` in `tests/vm-checks.sh`. First steps of B2/B3 built and tested natively, then: the
+Status (22 Dec 2026): shipped in v0.70.0 behind the person's setting (off by default); step B6 (the vault fills in
+Firefox, section 11), the review's fixes and the setting asked through OSYR's own question (10.1) ship in v0.71.0,
+tested natively and with the real Firefox ESR 153.9.0 under a headless sway (11.8 item 2), not yet on a seat in the VM
+nor on a laptop; the VM runs of B1/B4 are `[other-browser-b]` in `tests/vm-checks.sh`. First steps of B2/B3 built and tested natively, then: the
 link's `engine.sock` with the §1.3 peer check and `fx.<tab>.<doc>` pages (`APP/browser_link.py`), the host
 `APP/falken-browser-host`, its system manifest, and the extension's sources in `package/falken-browser-ext/firefox/src/`
 (rules.js and policy.js tested with the image's jsc; background.js and content.js written only, not run: B1/B4).
@@ -976,8 +978,9 @@ on a Firefox tab it answers as on cog (its hints for `CANCELLED`,
 9. `/look` after a Firefox fill: refused on the filled site, allowed on another site, refused again when back.
 4. Firefox's own password manager and `about:logins` play no part (its store is off by policy): no "save password?" bar
    after the fill, nothing in `about:logins`.
-5. A read after the fill shows the password field as sensitive with no value, also after the page's "show password" eye;
-   `/look` refuses while Firefox is open.
+5. A read after the fill shows the password field as sensitive with no value, also after the page's "show password" eye
+   (for `/look` after a Firefox fill, item 9: since the review it refuses only on a filled site, no longer whenever
+   Firefox is open).
 6. Timing: the 5 s of `autofill` and the 1.5 s hellos are enough on the owner's 2014 laptop.
 7. Super+P on Firefox with no link running (the assistant not used since login): the vault starts the link and the fill
    passes within the 5 s it gives the host.

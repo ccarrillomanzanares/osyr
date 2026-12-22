@@ -240,7 +240,7 @@ The calendar of 12 Nov (next section, kept as history) put the pilot in April 20
 
 **What was measured, and the old plan got wrong:**
 
-- **Building is not the slow part.** A feature or an application takes hours, not weeks: stage 0, stage 1 and most of stage 3 are done (378 kinds of task against the 300–500 planned for May; the disposable session and the parallel runs exist).
+- **Building is not the slow part.** A feature or an application takes hours, not weeks: stage 0, stage 1 and most of stage 3 are done (486 kinds of task on 22 Dec 2026, 1,722 wordings files in the seven languages, against the 300–500 planned for May; the disposable session and the parallel runs exist).
 - **A whole pilot loop** (teacher data, two trainings, the base, the gate) takes about 32 hours of clock and about 1 % of the budget, against the 7 % reserved. Everything spent until pilot 2 is about 1 %.
 - **The slow parts are three:** the hours of each Lambda run (they cannot be shortened much: the VPS holds 16 sessions at once), the owner's weeks of real use, and a gate that fails (each new attempt is a day and a half and about 1 %).
 

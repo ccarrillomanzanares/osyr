@@ -3554,3 +3554,39 @@ No version is decided yet. The work waits for a release; details in the plan doc
 - **Needs a real desktop:** VOICE-ANYWHERE.md 14, and: a question routed to the prompt while the person types in a page;
   the mirror's look in the prompt during a long answer; Firefox in front read after "this page" with the setting on;
   the update relaunch with Super+Space pressed during it.
+
+## v0.71.0 (22 Dec 2026): voice from any window, the box's new view of the session, the vault in the other browser
+
+MINOR (new commands and a new tool; nothing removed). Pieces, with their plan documents:
+
+- **Voice anywhere** (docs/VOICE-ANYWHERE.md, section 16 for what differs from the design): WP1 `osyr/front.py`, WP2
+  the floating prompt (`osyr-ask`, `osyr/ask.py`, Super+A, `● ASK`), WP3 the quiet mode of the Falken applications
+  (`FALKEN_STAY`, `screen`), WP4 above. Security: docs/SECURITY.md 17b.
+- **The box, layout 4** (docs/SECURITY.md section 4; docs/SECURITY-PLAN.md 4.6, its state of 22 Dec): the session's
+  folder as an allow-list (a sound server of its own, `osyr-box-pulse.service`; a sandboxed Wayland socket,
+  `osyr/wlsec.py`; no session bus), podman's settings pinned to the image's (`usr/share/containers/osyr/`), the files
+  the session runs from the home read-only in the box, git's own settings in the box, pasta without the computer's
+  address, foot's OSC 52 and notices off, `osyr box repair-home`. `box.MICROPHONE` is `True` (the box records the
+  microphone as before; the owner's decision is pending). New commands: `osyr box shell`, `osyr box term`,
+  `osyr box camera` and `term --camera` (docs/SECURITY.md 11b). An existing box is made again at its first use.
+- **The other browser, step B6** (docs/OTHER-BROWSER-PHASE-B.md section 11): the vault fills Firefox's sign-in pages;
+  the review's fixes (a private window in front gave the tab behind it, also in v0.70.0; `/look` after a Firefox fill;
+  fill outcomes that cannot be known); the assistant asks for the setting through OSYR's own question; `osyr app
+  type/key` refuse Firefox's windows; `FIREFOX_NO_SWITCH`; the hint when a page opened in OSYR's own browser instead.
+- **Screens by name:** `osyr screen list|off|on|move` (`osyr/screencmd.py`) and the hot-plug retry in the layout
+  watcher.
+- **Bluetooth:** `bt connect` runs its own discovery, asks a first pairing in a terminal, checks the connection and the
+  sound output (`BT_NO_SOUND`); OSYR's own listening skips a Bluetooth microphone (`osyr/micpick.py`).
+- **Tab completion** for `osyr` (`osyr/completion.py`, generated `usr/share/osyr/osyr-completion.bash` by
+  `scripts/gen-osyr-completion.py`, sourced by the skeleton's `.bashrc`).
+- **The vault's import** names entries with no title or address and never stops at one.
+- **The Falken browser's copy button** (docs/BROWSER-PLAN.md 15, cog patch 0009): 10 s after the person's gesture,
+  the notice "Copied from SITE".
+- **Bench:** 14 new kinds in the seven languages (es and en normal, fr ca de it pt measure-only), 98 wordings files:
+  `front-this-mail`, `front-this-page`, `front-terminal`, `front-not-referred`, `front-deictic-trap` (held out),
+  `away-mail-find`, `away-web-lookup`, `show-the-mail`, `show-the-page` (held out), `browser-other-turn-on`,
+  `bt-pair-late`, `bt-pair-notseen`, `screen-off-laptop`, `screen-off-laptop-single`. The benchmark now has 486 kinds
+  and 1,722 wordings files (472 and 1,624 at v0.70.0). Not yet measured with a model.
+- **Not yet tried on real hardware or in the VM:** all of the above; the checks to run are in `tests/vm-checks.sh`
+  (sections `box` and `other-browser-b`) and docs/VOICE-ANYWHERE.md section 14. The design's VM section `[anywhere]`
+  (VOICE-ANYWHERE.md 11.2) was not written.

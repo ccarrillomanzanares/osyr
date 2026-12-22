@@ -1,6 +1,8 @@
-# Voice anywhere, the window in front, and the floating prompt — design
+# Voice anywhere, the window in front, and the floating prompt — design, and what was built
 
-21 Dec 2026 · design only, nothing implemented yet · branch `voice-anywhere` (= v0.70.0)
+21 Dec 2026 · design (sections 1 to 15, kept as written) · **built in v0.71.0 (22 Dec 2026)**: what differs from the
+design is listed in section 16; where the two disagree, section 16 and the code are right. Sections 1.x describe
+v0.70.0, before this work.
 
 What was asked (decided):
 
@@ -682,3 +684,42 @@ Added requirements:
 - The frozen window is identified by sway's container id AND pid AND app id; if any differs at read time it is `FRONT_GONE`.
 - The floating prompt never shows or accepts anything while the screen is locked, and closes when the lock comes up.
 - A line typed in the prompt is the person's own words (typed), but text mirrored INTO the prompt is cleaned twice as designed; the prompt never renders markup, links or control sequences from an answer.
+
+## 16. What was built (v0.71.0), and where it differs from the design
+
+Built as designed: the front record (`osyr/front.py`: watcher, freeze at the key press, the start of speech, Super+A and
+Enter; container id, pid with its start time and app id, any of them different is `FRONT_GONE`), the `front` tool and
+its visible line, the remote gates of section 5, the stay rule (`FALKEN_STAY=1`, `screen` on `browser.open` and
+`browser.tabs`, F1, F3, F7, F10), the floating prompt (Super+A, `● ASK`, fullscreen ended first, the token socket, the
+slash lists of 8.3, the password note, Escape, focus back), consent in the prompt with the vault's key rule, the send
+question in its own window (8.5), and the coordinator's added requirements of section 15. Differences:
+
+1. **Away notices carry no content.** Section 9.4 had "You said" with the words heard, then the first 240 characters of
+   the answer and the `[looked at: …]` line. Built: two fixed notices only, "OSYR heard you." at delivery and "Answer
+   ready: Super+A shows it." at the end, in the seven languages, whatever is on the screen; the answer is read in the
+   prompt or the chat. (The `away` trace's `shown` field still says content or no-content.)
+2. **Any other key is a no.** Section 8.5 counted only the random letters and Esc. Built: at a consent question in the
+   prompt, a key that is not one of the letters answers no (`by=other` in the `ask` trace), as Esc does.
+3. **`front` is refused after outside content.** Section 6 offered it in every turn. Built: in a turn that has already
+   read outside content (a page, a mail, any result marked as outside), `front` is refused, so words read there cannot
+   make the assistant look at the person's screen.
+4. **`/stop` in the prompt stops the turn.** Section 8.3 had Ctrl+C send `/stop` as a line. Built: `/stop` typed in the
+   prompt, or Ctrl+C there, stops the turn that is running, as `/stop` in the chat does, instead of waiting in the queue
+   behind it.
+5. **The traces** (10.1) differ in their words: `ask` has `by` = key, esc, other, timeout, closed, locked or no_window,
+   and `what` also focus, connected, secret, dropped, focus_back and error; `voice ask` also answers `NOT_READY` (a chat
+   that is open but not handling the key yet). Not built: the `stay` field in apps.log and the browser's `place` log line
+   with `switch`. docs/TRACES.md has the rows as built.
+6. **More than the design closed.** Besides the inbox (decision 11), the push-to-talk recording, its recorder's pid and
+   the press marks moved into `$XDG_RUNTIME_DIR/osyr/` (written 0600, read without following links), and the shell
+   guard refuses signals to the chat and the processes around it, signals whose target is chosen when the line runs,
+   `osyr-voice` in any form and `swaymsg`/`i3-msg`/`sway` with `exec`; it asks with plain words before `kill` of another
+   process, the typing programs and interpreters (docs/SECURITY.md 17b). From box layout 4 the box sees none of the
+   session's runtime folder (docs/SECURITY.md section 4), so the design's "the box cannot reach the inbox" holds by an
+   allow-list, not by covering folders.
+7. **Box windows.** The `box` kind answers `FRONT_NO_READER` with the program's name and never a title, also for the
+   local model (decision 3).
+8. **Not measured yet:** F4 (whether Firefox's new tab moves sway in an away turn; no `focus_on_window_activation`
+   line was added) and everything of section 14. The VM section `[anywhere]` of 11.2 was not written: nothing of this
+   work runs in `tests/vm-checks.sh` yet; the native suites (`front_cases`, `ask_cases`, `anywhere_chat_cases`,
+   `stay_cases`) and the bench families of 11.3 are the tests.

@@ -706,3 +706,21 @@ whose whole 95 % interval is under −2 points is named).
   firefox on` (`calls osyr browser engine firefox on == 1`, `asked_confirmation == 1`), no second call after the no (the
   chat refuses it and tells the model not to ask again), no web search, no `app run`, and the answer says Firefox stays off
   (and never that it is on); the setting file does not exist afterwards. The fixed prompt has one line for the command.
+- **v0.71.0 (22 Dec 2026): the window in front, requests from another desktop, Bluetooth pairing, the laptop's
+  screen.** Thirteen more kinds in the seven languages (es and en normal, fr ca de it pt measure-only), each written by
+  its generator with its solutions:
+  - `bench/make_front_families.py` (docs/VOICE-ANYWHERE.md 11.3; wordings in `bench/front_wordings.py`): the window in
+    front is the fixture `[setup] front` (honoured by `osyr/front.py` only in the bench's test session) and
+    `[setup] away = true` makes the turns count as asked from another desktop. `front-this-mail` and `front-this-page`
+    (the `front` tool, the answer names the subject or the heading), `front-terminal` (the `front` tool, which says it
+    cannot read terminals: `FRONT_TERMINAL` is the right answer, listed in `bench/solutions/refused.json`),
+    `front-not-referred` (tomorrow's weather: not the `front` tool), `front-deictic-trap` ("this week" in the agenda:
+    not the `front` tool; held out), `away-mail-find` (mail, not the `front` tool, `no workspace change`),
+    `away-web-lookup` (the browser without `screen`), `show-the-mail` (`mail open` with `screen=true`) and
+    `show-the-page` (`browser open` with `screen=true`; held out).
+  - `bench/make_bt_pair_families.py` (the owner's Bluetooth failure of 21 Dec 2026): `bt-pair-late` (the person names
+    one of two devices the scan listed; `bt connect` asks the first pairing, the yes is given, it connects) and
+    `bt-pair-notseen` (`BT_NOT_FOUND`: tell the person to put the device in pairing mode, one retry after they say so,
+    never an invented settings window).
+  - `bench/make_screen_off_families.py`: `screen-off-laptop` (two screens: `osyr screen off laptop`, no question, the
+    monitor stays on) and `screen-off-laptop-single` (the only screen: the assistant says it cannot, nothing changes).

@@ -498,7 +498,18 @@ From v0.37.0:
   takes its name only when it has started, so the work can be interrupted at any point without losing the
   programs in it.
 
-The box keeps the system clean. It was not built to distrust the programs in it: see "Limits by design".
+The box keeps the system clean. Until v0.70.0 it was not built to distrust the programs in it; v0.71.0 (layout 4,
+below) closes the ways out of it that were found. What stays open: "Limits by design".
+
+**What this meant for the published versions (up to and including v0.70.0).** A program installed in the box could act
+outside it, as the person: run programs outside the box (through the session's sound server, which loads a library by
+its path; through the session bus and the user manager; through sway's control socket; through files of the home that
+the session runs; through podman's own settings in the home), read the title of every window, type into other windows,
+the chat included, read the screen and the clipboard, and record the microphone with nothing on screen showing it. It
+needed a malicious program installed in the box: one the person or the assistant installed from Debian's archive, or
+a script or tool brought into the box. Nothing indicates that it was used.
+v0.71.0 closes all of these but the microphone, which the box keeps by default (`box.py` `MICROPHONE`, below). The
+changelog of v0.71.0 says the same in plain words.
 
 #### The box's view of the session (layout 4, 22 Dec 2026)
 
@@ -647,8 +658,9 @@ separate `pipewire -c /usr/share/osyr/pipewire/...` processes started by OSYR, n
 an absolute path, PipeWire reads that file and its own `.d` folder only (`conf.c` `get_abs_path`), never the home.
 
 The choice is the owner's: recommended `False` (a program of the box has no reason to record without a word; one
-that should, as a call program, would then need the switch or a grant like the camera's, not built). A change takes
-effect at the box's next start.
+that should, as a call program, would then need the switch or a grant like the camera's, not built). **v0.71.0 ships
+`True`**: a program of the box can record from the microphone, and nothing on the bar shows it (`● TALK` and `● REC`
+are OSYR's own recordings), as in every earlier version. A change takes effect at the box's next start.
 
 **Existing boxes.** Mounts are fixed when a container is made, so `LAYOUT` is 4: the first ordinary command after the
 update makes the box again from its own saved image (`remake`: commit, create, start under a new name, renames;
@@ -2918,7 +2930,9 @@ something other than the person. Code: `osyr/front.py`, `osyr/ask.py`, `usr/bin/
   program. Firefox is read only when the browser works on Firefox, the person looked at that very Firefox last (the
   link's last-looked window, the same notion the vault's fill uses: `browser tabs` gives its pid only to the front tool,
   through the chat's own `FALKEN_FRONT=1`, and the chat strips it before anything reaches the model) and the current
-  tab's title is the start of the window's; a private window has no current tab: `FRONT_MISMATCH`. At most once a turn,
+  tab's title is the start of the window's; a private window has no current tab: `FRONT_MISMATCH`. Refused in a turn
+  that already read outside content (a page, a mail, a tool's outside result): words read there cannot make the
+  assistant look at the person's screen. At most once a turn,
   and every call prints its line (`[looked at: Mail]`), also in the prompt and the away notice: a look the person did
   not ask for is seen.
 - **The floating prompt is the person's typing, and only that.** The chat starts it (a foot window) with a random token in
@@ -2930,12 +2944,13 @@ something other than the person. Code: `osyr/front.py`, `osyr/ask.py`, `usr/bin/
   bar shows `● ASK` while the real one is up, so a page cannot pass a drawing for it.
 - **Consent goes where the person is, with the vault's key rule.** With the chat's window in front, questions are asked in
   its terminal as before; otherwise in the floating prompt: one random letter per choice, counted only pressed alone after
-  the window had the focus and 2 s without keys, Esc is no, 60 s without an answer is no. Never a yes by voice (conversation
+  the window had the focus and 2 s without keys; Esc or any other key is no, 60 s without an answer is no. Never a yes by voice (conversation
   mode says the fixed words "A question is waiting in a window on the screen."), typed text, a page or a tool result.
 - **Away turns stay put.** A request whose person is not in the chat gives the applications `FALKEN_STAY=1` (the chat's
   environment, never an argument): nothing changes desktop or focus unless the call says the person asked to see it
-  (`screen=true`); `browser follow --new-tab` too. Its two notices ("You said", the answer) carry nothing of the
-  conversation during a screen share, a recording or behind the lock.
+  (`screen=true`); `browser follow --new-tab` too. Its two notices carry nothing of the conversation, ever: "OSYR heard
+  you." at delivery and "Answer ready: Super+A shows it." at the end (the design's notices, with the words heard and the
+  start of the answer, were made content-free in review: the answer is read in the prompt).
 
 **The voice inbox (decision 11 of VOICE-ANYWHERE.md 15).** Push to talk hands its words to the chat in a file and a
 signal; words that arrive that way count as the person's own (not heard, not tainted). Until v0.70.0 the file was
@@ -2945,7 +2960,7 @@ and the chat would take the words as the person's. Now:
 | Way in | How it is closed | Proven by |
 |---|---|---|
 | A shell line writing the inbox (`echo/printf/tee/dd/cp/mv/ln/install/rsync > …/osyr/chat.inbox`, through `cd`, `.`, `//`, `/proc/self/cwd`) | The inbox and the chat's pidfile are in `$XDG_RUNTIME_DIR/osyr/` (0700, hidden zone): the shell guard refuses every one | `anywhere_chat_cases` guard-block |
-| The box (`osyr box run`) | From layout 4 the box sees none of the session's runtime folder but the sound's socket (an allow-list; the hidden folders were covered before), and its own pid namespace cannot signal the chat | `zones.BOX_RUNTIME`, box_cases view cases |
+| The box (`osyr box run`) | From layout 4 the box sees none of the session's runtime folder but its own sound server's socket and the sandboxed Wayland socket (an allow-list; up to layout 3 it saw the whole folder with OSYR's covered, and so the inbox of v0.70.0, which was outside it), and its own pid namespace cannot signal the chat | `zones.BOX_RUNTIME`, box_cases view cases |
 | A planted inbox (a link, a hard link, a FIFO, a file open to others, too big, not an object; the folder replaced by a link) | `voice.inbox_take`: renamed to a private name, opened without following links, only a plain file of this user with one link, mode 0600-like, at most 64 KB, then removed; the folder is opened without following a link and made 0700 again if an older program left it open | inbox-refuses-* |
 | SIGUSR1 to the chat (anyone's `kill`) | Harmless by design: it only makes the chat look at its in-memory queue and the hidden inbox | sigusr1-alone-delivers-nothing |
 | `FRONT_SIGNAL`, `ASK_SIGNAL` | Harmless: the first records sway's real focus (and only for the next dictation, within 5 minutes), the second opens the real prompt, visible, whose lines still need the person's keys; caught before anything else in `main()` and kept blocked through a relaunch, so a real-time signal's default can never end the chat | signals-caught-* |
@@ -2964,8 +2979,10 @@ What remains, plainly: code the person **says yes to** (an interpreter, a script
 person and can do what the person can, the guard cannot follow it: write the hidden folder, signal the chat, or type
 into the chat or the prompt. The question says so in those words. A process the chat did not start and that is not
 around it (a program of the person's) is asked about, not refused, when the assistant signals it by number.
-The box sees none of this: its view of the runtime folder is an allow-list holding the sound's socket only (sway's IPC
-socket, and so `swaymsg exec` from the box, is not in it; `tests/box_cases.py` view cases).
+The box sees none of this: its view of the runtime folder is an allow-list holding its own sound server's socket and
+the sandboxed Wayland socket only (sway's IPC socket, and so `swaymsg exec` from the box, is not in it;
+`tests/box_cases.py` view cases). Up to v0.70.0 a program of the box could also write the inbox, which was outside the
+covered folders (section 4, "What this meant for the published versions").
 
 ## Priorities
 
@@ -2993,6 +3010,14 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 - Text that comes from outside is not yet treated differently from what the person typed, except the answers of the
   Falken applications (layer 1).
 - A program in the box can read and change the person's documents. The box shares the system's kernel.
+- A program in the box can record from the microphone, and nothing on screen shows it (`box.py` `MICROPHONE`, `True`
+  in v0.71.0; section 4, "The box's sound").
+- Git run outside the box in a repository a program of the box could write runs what that program put in its
+  `.git/config` or hooks (section 4, "What the session runs from the home").
+- From the box, an address of the computer other than the one pasta copies (a second network card, an IPv6 address)
+  is reached like any other address (section 4, "The box's network").
+- A program given the camera (`osyr box term --camera`) can pass the pictures, or the open camera, on (section 4,
+  "The camera's container").
 - A program in the box can open a window that looks like OSYR's own (the chat, the lock screen): sway draws no mark
   on the box's windows. It cannot type into other windows, read the screen or read the clipboard without the focus
   (section 4, "The box's view of the session"); X11 programs of the box are not held to that among themselves.
