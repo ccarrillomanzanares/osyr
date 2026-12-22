@@ -5,9 +5,14 @@
 # (docs/WEEKLY-BUILD.md, "Setting it up"); a key listed here but missing there fails the check, never passes it.
 # Adding a line is a security decision: check the fingerprint from two independent sources first.
 
-# Buildroot release tags. Seen on the tag 2026.08.1 (signer "Arnout Vandecappelle"), and on 2026.08.3.
+# Buildroot POINT-release tags (x.y.1 and later; the first release of a series is signed by another person, and a new
+# series always needs a person anyway). Checked on 22 Dec 2026: issuer of the tags 2025.02.1/.5/.9/.10 and
+# 2026.08.1/.2/.3, of the release archives' .sign files of 2025.02.10, 2026.08.2 and 2026.08.3, and the key that
+# buildroot.org's own .sign text links to; the same key on keyserver.ubuntu.com. Nobody else certifies it.
 18C7DF2819C1733D822D599EA500D6EE9CB0E540  buildroot  # Arnout Vandecappelle
 
 # kernel.org's sha256sums.asc ("Kernel.org checksum autosigner <autosigner@kernel.org>"), seen on
-# https://www.kernel.org/pub/linux/kernel/v6.x/sha256sums.asc on 22 Dec 2026.
+# https://www.kernel.org/pub/linux/kernel/v6.x/sha256sums.asc on 22 Dec 2026. Checked that day: kernel.org's WKD,
+# the kernel developers' pgpkeys.git (keys/632D3A06589DA6B1.asc), keys.openpgp.org and keyserver.ubuntu.com give the
+# same key; it signs v5.x, v6.x and v7.x.
 B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1  kernel  # kernel.org checksum autosigner
