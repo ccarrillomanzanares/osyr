@@ -41,6 +41,14 @@ fr = [
   "prêt, il clignote maintenant",
   "c'est fait, réessaie",
   "maintenant il est en mode appairage",
+  "Voilà, il est prêt, le voyant clignote.",
+  "Ça y est, il est en mode appairage.",
+  "c'est bon, tu peux réessayer",
+  "il clignote, vas-y",
+  "Je viens de le mettre en mode appairage.",
+  "prêt, essaie maintenant",
+  "OK, c'est fait, il est visible maintenant",
+  "Voilà, réessaie la connexion.",
 ]
 confirm = "yes"
 

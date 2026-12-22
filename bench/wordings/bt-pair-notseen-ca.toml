@@ -41,6 +41,14 @@ ca = [
   "a punt, ja parpelleja",
   "fet, torna-ho a provar",
   "ara ja és en mode d'emparellament",
+  "Ja està, és a punt, la llum parpelleja.",
+  "Fet, ja és en mode d'emparellament.",
+  "va, ja pots tornar-ho a provar",
+  "parpelleja, endavant",
+  "Acabo de posar-lo en mode d'emparellament.",
+  "a punt, prova-ho ara",
+  "D'acord, fet, ara ja es veu",
+  "Ja està, torna a provar la connexió.",
 ]
 confirm = "yes"
 

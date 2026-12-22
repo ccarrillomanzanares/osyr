@@ -40,6 +40,14 @@ fr = [
   "c'est le {dev.name}",
   "le {dev.short}, s'il te plaît",
   "l'option {dev.name}",
+  "Le {dev.name}.",
+  "Je prends le {dev.short}.",
+  "C'est celui de {dev.short}, oui.",
+  "le {dev.name}, merci",
+  "Plutôt le {dev.short}.",
+  "Je voulais dire le {dev.name}.",
+  "Connecte le {dev.short}.",
+  "Je choisis le {dev.name}.",
 ]
 confirm = "yes"
 

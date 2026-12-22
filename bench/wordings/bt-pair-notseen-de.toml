@@ -41,6 +41,14 @@ de = [
   "bereit, er blinkt jetzt",
   "fertig, versuch es nochmal",
   "jetzt ist er im Kopplungsmodus",
+  "So, er ist bereit, das Licht blinkt.",
+  "Geschafft, er ist im Kopplungsmodus.",
+  "alles klar, du kannst es nochmal versuchen",
+  "er blinkt, los",
+  "Ich habe ihn gerade in den Kopplungsmodus versetzt.",
+  "bereit, versuch es jetzt",
+  "OK, erledigt, er ist jetzt sichtbar",
+  "So, versuch die Verbindung nochmal.",
 ]
 confirm = "yes"
 

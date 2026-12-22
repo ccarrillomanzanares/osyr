@@ -40,6 +40,14 @@ de = [
   "es ist der {dev.name}",
   "der {dev.short}, bitte",
   "die Option {dev.name}",
+  "Den {dev.name}.",
+  "Ich nehme den {dev.short}.",
+  "Es ist der von {dev.short}, ja.",
+  "der {dev.name}, danke",
+  "Eher den {dev.short}.",
+  "Ich meinte den {dev.name}.",
+  "Verbinde den {dev.short}.",
+  "Ich wähle den {dev.name}.",
 ]
 confirm = "yes"
 

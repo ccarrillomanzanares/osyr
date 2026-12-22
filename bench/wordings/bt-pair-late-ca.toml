@@ -40,6 +40,14 @@ ca = [
   "és el {dev.name}",
   "el {dev.short}, si us plau",
   "l'opció {dev.name}",
+  "El {dev.name}.",
+  "Vull el {dev.short}.",
+  "És el de {dev.short}, sí.",
+  "el {dev.name}, gràcies",
+  "Més aviat el {dev.short}.",
+  "Volia dir el {dev.name}.",
+  "Connecta el {dev.short}.",
+  "Trio el {dev.name}.",
 ]
 confirm = "yes"
 

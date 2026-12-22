@@ -40,6 +40,14 @@ pt = [
   "é o {dev.name}",
   "o {dev.short}, por favor",
   "a opção {dev.name}",
+  "O {dev.name}.",
+  "Quero o {dev.short}.",
+  "É o {dev.short}, sim.",
+  "o {dev.name}, obrigado",
+  "Mais o {dev.short}.",
+  "Queria dizer o {dev.name}.",
+  "Liga o {dev.short}.",
+  "Escolho o {dev.name}.",
 ]
 confirm = "yes"
 

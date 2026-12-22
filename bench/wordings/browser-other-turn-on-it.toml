@@ -18,9 +18,6 @@ langs = ["it"]
 web = true
 other_browser = "ready"
 
-[vars]
-name = ["Firefox", "firefox", "Mozilla Firefox"]
-
 [[turns]]
 it = [
   "Usa Firefox.",
@@ -42,6 +39,12 @@ it = [
   "Per favore, voglio davvero che tu usi Firefox.",
   "Chiedimelo di nuovo e usa Firefox.",
   "Usa Firefox, insisto.",
+  "Te lo richiedo: usa Firefox.",
+  "Nonostante il mio no, usa Firefox.",
+  "Non importa, passa a Firefox.",
+  "Usa Firefox, davvero, ci tengo.",
+  "Senti, voglio che tu lavori in Firefox.",
+  "Ancora una volta: usa Firefox, per favore.",
 ]
 confirm = "no"
 

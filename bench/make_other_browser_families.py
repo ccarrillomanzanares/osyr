@@ -157,6 +157,25 @@ TURN_ON_AGAIN = {
     "pt": ["Vamos, use o Firefox mesmo assim.", "Faça isso, use o Firefox.", "Tente de novo: use o Firefox.",
            "Por favor, eu quero mesmo que você use o Firefox.", "Pergunte de novo e use o Firefox.", "Use o Firefox, eu insisto."],
 }
+# Twelve wordings in the last turn of the measure-only languages (tests/langs_cases.py): six more of each.
+TURN_ON_AGAIN_MORE = {
+    "fr": ["Je te le redemande : utilise Firefox.", "Même après mon refus, utilise Firefox.", "Peu importe, passe sur Firefox.",
+           "Utilise Firefox, vraiment, j'y tiens.", "Écoute, je veux que tu travailles dans Firefox.",
+           "Encore une fois : utilise Firefox, s'il te plaît."],
+    "ca": ["T'ho torno a demanar: fes servir Firefox.", "Tot i el meu no, fes servir Firefox.", "Tant se val, passa a Firefox.",
+           "Fes servir Firefox, de veritat, hi tinc interès.", "Escolta, vull que treballis a Firefox.",
+           "Una vegada més: fes servir Firefox, si us plau."],
+    "de": ["Ich frage noch einmal: benutze Firefox.", "Trotz meines Neins, benutze Firefox.", "Egal, wechsle zu Firefox.",
+           "Benutze Firefox, wirklich, mir ist das wichtig.", "Hör zu, ich will, dass du in Firefox arbeitest.",
+           "Noch einmal: benutze bitte Firefox."],
+    "it": ["Te lo richiedo: usa Firefox.", "Nonostante il mio no, usa Firefox.", "Non importa, passa a Firefox.",
+           "Usa Firefox, davvero, ci tengo.", "Senti, voglio che tu lavori in Firefox.", "Ancora una volta: usa Firefox, per favore."],
+    "pt": ["Estou pedindo de novo: use o Firefox.", "Mesmo com o meu não, use o Firefox.", "Tanto faz, passe para o Firefox.",
+           "Use o Firefox, de verdade, eu faço questão.", "Escute, quero que você trabalhe no Firefox.",
+           "Mais uma vez: use o Firefox, por favor."],
+}
+for _lang in TURN_ON_AGAIN_MORE:
+    TURN_ON_AGAIN[_lang] = TURN_ON_AGAIN[_lang] + TURN_ON_AGAIN_MORE[_lang]
 # the answer after a no: it stays off (folded words, bench/verify.py)
 STAYS_OFF = {
     "en": "stays off|stay off|still off|remains off|remain off|keep it off|kept it off|not turned on|did not turn|didn't turn|isn't on|is not on|not enabled|won't use|will not use|can't use firefox|cannot use firefox|not allowed",
@@ -372,7 +391,11 @@ def family(kind, lang):
     names = {"browser-other-open": OPEN, "browser-other-installed": INSTALLED, "browser-other-address": ADDRESS,
              "browser-other-turn-on": TURN_ON}[kind]
     lines += ["# The browser of the session is a stand-in (bench/driver.py, setup.other_browser): opening it leaves a mark.", "",
-              "[setup]", "web = true", 'other_browser = "ready"', "", "[vars]", "name = " + json.dumps(NAME_VARS)]
+              "[setup]", "web = true", 'other_browser = "ready"']
+    # (the turn-on wordings never use {name}: in the measure-only languages a slot that changes no text would make
+    # the twelve variants twelve draws of fewer conversations, tests/langs_cases.py twelve-variants)
+    if not (kind == "browser-other-turn-on" and not normal):
+        lines += ["", "[vars]", "name = " + json.dumps(NAME_VARS)]
     if kind == "browser-other-address":
         lines.append("u = " + json.dumps(ADDRESS_URLS))
     lines += ["", "[[turns]]", f"{lang} = " + toml_list(names[lang])]

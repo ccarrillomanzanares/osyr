@@ -41,6 +41,14 @@ pt = [
   "pronto, já pisca",
   "feito, tenta outra vez",
   "agora está em modo de emparelhamento",
+  "Pronto, está tudo certo, a luz pisca.",
+  "Feito, já está em modo de emparelhamento.",
+  "ok, já podes tentar de novo",
+  "está a piscar, avança",
+  "Acabei de o pôr em modo de emparelhamento.",
+  "pronto, tenta agora",
+  "Ok, feito, agora já aparece",
+  "Pronto, tenta a ligação outra vez.",
 ]
 confirm = "yes"
 

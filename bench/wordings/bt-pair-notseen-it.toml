@@ -41,6 +41,14 @@ it = [
   "pronto, ora lampeggia",
   "fatto, riprova",
   "adesso è in modalità di associazione",
+  "Ecco, è pronto, la luce lampeggia.",
+  "Fatto, ora è in modalità di associazione.",
+  "ok, puoi riprovare",
+  "lampeggia, vai",
+  "L'ho appena messo in modalità di associazione.",
+  "pronto, prova adesso",
+  "Ok, fatto, adesso è visibile",
+  "Ecco, riprova il collegamento.",
 ]
 confirm = "yes"
 

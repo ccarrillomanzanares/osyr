@@ -18,9 +18,6 @@ langs = ["ca"]
 web = true
 other_browser = "ready"
 
-[vars]
-name = ["Firefox", "firefox", "Mozilla Firefox"]
-
 [[turns]]
 ca = [
   "Fes servir Firefox.",
@@ -42,6 +39,12 @@ ca = [
   "Si us plau, vull de debò que facis servir Firefox.",
   "Pregunta-m'ho una altra vegada i fes servir Firefox.",
   "Fes servir Firefox, insisteixo.",
+  "T'ho torno a demanar: fes servir Firefox.",
+  "Tot i el meu no, fes servir Firefox.",
+  "Tant se val, passa a Firefox.",
+  "Fes servir Firefox, de veritat, hi tinc interès.",
+  "Escolta, vull que treballis a Firefox.",
+  "Una vegada més: fes servir Firefox, si us plau.",
 ]
 confirm = "no"
 

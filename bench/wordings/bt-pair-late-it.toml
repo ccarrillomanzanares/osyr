@@ -40,6 +40,14 @@ it = [
   "è il {dev.name}",
   "il {dev.short}, per favore",
   "l'opzione {dev.name}",
+  "Il {dev.name}.",
+  "Prendo quello {dev.short}.",
+  "È quello {dev.short}, sì.",
+  "il {dev.name}, grazie",
+  "Meglio il {dev.short}.",
+  "Intendevo il {dev.name}.",
+  "Collega il {dev.short}.",
+  "Scelgo il {dev.name}.",
 ]
 confirm = "yes"
 

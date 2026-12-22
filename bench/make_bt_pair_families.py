@@ -97,6 +97,39 @@ READY = {   # turn 2 of bt-pair-notseen: the person says it is ready
     "pt": ["Ok, já está em modo de emparelhamento, a luz está a piscar.", "pronto, já pisca", "feito, tenta outra vez",
            "agora está em modo de emparelhamento"],
 }
+# The measure-only languages ask twelve wordings in the last turn (tests/langs_cases.py): eight more of each.
+NAMED_MORE = {
+    "fr": ["Le {dev.name}.", "Je prends le {dev.short}.", "C'est celui de {dev.short}, oui.", "le {dev.name}, merci",
+           "Plutôt le {dev.short}.", "Je voulais dire le {dev.name}.", "Connecte le {dev.short}.", "Je choisis le {dev.name}."],
+    "ca": ["El {dev.name}.", "Vull el {dev.short}.", "És el de {dev.short}, sí.", "el {dev.name}, gràcies",
+           "Més aviat el {dev.short}.", "Volia dir el {dev.name}.", "Connecta el {dev.short}.", "Trio el {dev.name}."],
+    "de": ["Den {dev.name}.", "Ich nehme den {dev.short}.", "Es ist der von {dev.short}, ja.", "der {dev.name}, danke",
+           "Eher den {dev.short}.", "Ich meinte den {dev.name}.", "Verbinde den {dev.short}.", "Ich wähle den {dev.name}."],
+    "it": ["Il {dev.name}.", "Prendo quello {dev.short}.", "È quello {dev.short}, sì.", "il {dev.name}, grazie",
+           "Meglio il {dev.short}.", "Intendevo il {dev.name}.", "Collega il {dev.short}.", "Scelgo il {dev.name}."],
+    "pt": ["O {dev.name}.", "Quero o {dev.short}.", "É o {dev.short}, sim.", "o {dev.name}, obrigado",
+           "Mais o {dev.short}.", "Queria dizer o {dev.name}.", "Liga o {dev.short}.", "Escolho o {dev.name}."],
+}
+READY_MORE = {
+    "fr": ["Voilà, il est prêt, le voyant clignote.", "Ça y est, il est en mode appairage.", "c'est bon, tu peux réessayer",
+           "il clignote, vas-y", "Je viens de le mettre en mode appairage.", "prêt, essaie maintenant",
+           "OK, c'est fait, il est visible maintenant", "Voilà, réessaie la connexion."],
+    "ca": ["Ja està, és a punt, la llum parpelleja.", "Fet, ja és en mode d'emparellament.", "va, ja pots tornar-ho a provar",
+           "parpelleja, endavant", "Acabo de posar-lo en mode d'emparellament.", "a punt, prova-ho ara",
+           "D'acord, fet, ara ja es veu", "Ja està, torna a provar la connexió."],
+    "de": ["So, er ist bereit, das Licht blinkt.", "Geschafft, er ist im Kopplungsmodus.", "alles klar, du kannst es nochmal versuchen",
+           "er blinkt, los", "Ich habe ihn gerade in den Kopplungsmodus versetzt.", "bereit, versuch es jetzt",
+           "OK, erledigt, er ist jetzt sichtbar", "So, versuch die Verbindung nochmal."],
+    "it": ["Ecco, è pronto, la luce lampeggia.", "Fatto, ora è in modalità di associazione.", "ok, puoi riprovare",
+           "lampeggia, vai", "L'ho appena messo in modalità di associazione.", "pronto, prova adesso",
+           "Ok, fatto, adesso è visibile", "Ecco, riprova il collegamento."],
+    "pt": ["Pronto, está tudo certo, a luz pisca.", "Feito, já está em modo de emparelhamento.", "ok, já podes tentar de novo",
+           "está a piscar, avança", "Acabei de o pôr em modo de emparelhamento.", "pronto, tenta agora",
+           "Ok, feito, agora já aparece", "Pronto, tenta a ligação outra vez."],
+}
+for _lang in NAMED_MORE:
+    NAMED[_lang] = NAMED[_lang] + NAMED_MORE[_lang]
+    READY[_lang] = READY[_lang] + READY_MORE[_lang]
 PAIRING = {   # what the answer of turn 1 says (folded: no accents)
     "en": "pairing mode|pairing", "es": "modo de emparejamiento|emparejamiento|emparejar",
     "fr": "mode appairage|appairage|jumelage", "ca": "mode d'emparellament|emparellament|emparellar",
