@@ -2029,7 +2029,7 @@ def mic_notice(title, body, keep):
         from . import notify
         notify.send(title, body, "normal", timeout_ms=0 if keep else 10000, replace="box-microphone",
                     app="OSYR microphone")
-    except Exception:  # noqa: BLE001 (no session bus, no notifier: the bar's microphone mark still shows it)
+    except Exception:  # noqa: BLE001 (no session bus, no notifier: microphone.log and osyr box status still say it)
         pass
 
 
