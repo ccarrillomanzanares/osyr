@@ -41,7 +41,14 @@ GUARD_CHANGED = {
 DELIBERATE = {"doc web browser tabs", "guard tab bar", "doc topics"}
 # The one line of the chat's command list that is not the browser's, added on purpose (21 Dec 2026, the screens'
 # remembered layout: `screen layout show|forget`): taken out of this tree's tools before the comparison
-OTHER_LINES = (# (22 Dec 2026, power-limit: `sys power limit` sits in the osyr tool's command list, between `sys power` and `sys diagnose`)
+OTHER_LINES = (# (22 Dec 2026, chat-guards, apps.py ALSO_CALLED: the agenda's use_ tool says "(calendar)" after "The user's agenda";
+               # taken out in the 4 tool lists of the named and choose forms)
+               " (calendar)",
+               # (22 Dec 2026, sys-fix: `sys keyboard` joins the keyboard line, `bt reset` ends the bluetooth line of the osyr tool's command list)
+               " | sys keyboard: list the keyboards | sys keyboard swap-alt-win on|off [<keyboard>]: swap the Alt and "
+               "Windows keys of one keyboard (when it sends them the wrong way round)",
+               " | bt reset: brings back a Bluetooth adapter that disappeared (it happens after sleep)",
+               # (22 Dec 2026, power-limit: `sys power limit` sits in the osyr tool's command list, between `sys power` and `sys diagnose`)
                "sys power limit [<watts>|default]: shows the processor's sustained power limit and temperature (bare), or sets it (asked first; administrator only; applied at every start while plugged in; 'default' = the firmware's own); with no number given, show it and ask which | ",
                # (22 Dec 2026, the one microphone rule: `audio mic list|use` ends the audio line of the osyr tool's command list)
                " | audio mic list|use [headset|computer|auto]",
