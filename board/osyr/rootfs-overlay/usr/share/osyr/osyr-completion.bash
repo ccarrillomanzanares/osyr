@@ -131,7 +131,7 @@ _osyr_words() {
     "backup status:opts") echo "--help" ;;
     "backup verify") echo "" ;;
     "backup verify:opts") echo "--help --snapshot" ;;
-    "box") echo "camera convert install list remove repair-home reset run search shell status term update upgrade" ;;
+    "box") echo "camera convert install list microphone remove repair-home reset run search shell status term update upgrade" ;;
     "box:opts") echo "--help" ;;
     "box camera") echo "" ;;
     "box camera:opts") echo "--help" ;;
@@ -141,6 +141,8 @@ _osyr_words() {
     "box install:opts") echo "--help" ;;
     "box list") echo "" ;;
     "box list:opts") echo "--help" ;;
+    "box microphone") echo "" ;;
+    "box microphone:opts") echo "--help" ;;
     "box remove") echo "" ;;
     "box remove:opts") echo "--help" ;;
     "box repair-home") echo "" ;;
@@ -156,7 +158,7 @@ _osyr_words() {
     "box status") echo "" ;;
     "box status:opts") echo "--help" ;;
     "box term") echo "" ;;
-    "box term:opts") echo "--camera --device --help" ;;
+    "box term:opts") echo "--camera --device --help --microphone" ;;
     "box update") echo "" ;;
     "box update:opts") echo "--help" ;;
     "box upgrade") echo "" ;;

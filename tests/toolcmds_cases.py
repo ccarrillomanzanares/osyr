@@ -112,6 +112,7 @@ HIDDEN = {
                       "from the refusal's hint)",
     ("box", "term"): "the person's own: a terminal in the box (USER_ONLY; told only by the refusal's hint)",
     ("box", "camera"): "the person's own: the camera into the box (USER_ONLY; told only by the refusal's hint)",
+    ("box", "microphone"): "the person's own: the microphone into the box (USER_ONLY; told only by the refusal's hint)",
     ("box", "repair-home"): "the person's own repair (files a box program took away from them), by decision not in the "
                             "description; its own error messages name it",
     ("box", "convert"): "a document conversion: `doc` and the documents tools",

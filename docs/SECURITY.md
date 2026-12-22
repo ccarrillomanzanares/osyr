@@ -660,9 +660,8 @@ an absolute path, PipeWire reads that file and its own `.d` folder only (`conf.c
 
 **v0.71.0 ships `False`** (the owner's decision, 22 Dec 2026): a program of the box has no reason to record
 without a word, and nothing on the bar would show it (`● TALK` and `● REC` are OSYR's own recordings). Up to v0.70.0
-a program of the box could record from the microphone. This version has no command that opens it for a program of the
-box: one that should record, such as a call program, cannot. The planned way is a grant for one program at a time,
-like the camera's (not built). A change of the constant takes effect at the box's next start; a session whose
+a program of the box could record from the microphone. The switch is never turned on by a command. The way to open it
+is a grant for ONE program (`osyr box microphone allow PROGRAM`, `osyr box term --microphone PROGRAM`), below. A change of the constant takes effect at the box's next start; a session whose
 `box-pulse.env` still names the other file (an earlier build's, which named the microphone's) has the server started
 again with the right one at the first `osyr box` command or session start (`_box_pulse_conf` returns that it changed;
 `tests/box_cases.py` `view-microphone-closed-again`).
@@ -671,7 +670,8 @@ again with the right one at the first `osyr box` command or session start (`_box
 update makes the box again from its own saved image (`remake`: commit, create, start under a new name, renames;
 interruptible at any point), keeping every installed program; it takes the minutes of saving the box's files once.
 It is refused, with nothing stopped or saved, while a program of the box runs (`BOX_PROGRAMS_OPEN`, naming them;
-remaking stops the box) or while a program has the camera (`BOX_CAMERA_IN_USE`); `osyr box upgrade` does the same by
+remaking stops the box) or while a program has the camera (`BOX_CAMERA_IN_USE`) or the microphone
+(`BOX_MICROPHONE_IN_USE`); `osyr box upgrade` does the same by
 hand. After an update the computer has restarted, so the box is normally stopped and the remake simply happens.
 
 #### What podman reads (22 Dec 2026)
@@ -779,6 +779,33 @@ when the program has ended, `box.py` looks at every process of the person's for 
 says so loudly (a notice that stays, "the camera is still in use by PROGRAM (pid)", in the camera's log, `tools.log`
 `BOX_CAMERA_STILL_IN_USE`), and `osyr box camera` lists it. The bar's `● CAM` counted box processes already (the
 kernel's count of opens, and the same `/proc` look, which now also matches by device).
+
+#### The microphone's container (22 Dec 2026)
+
+Why a container and not a setting: the box's programs share one container, one user id and one sound server, and the
+server cannot tell which program a client is, so a grant "for program X" could not be kept apart inside the box (any
+program could connect as X). So the grant is for a program that is started apart, as the camera's is:
+`osyr box microphone allow PROGRAM` (the person's alone, `USER_ONLY` to the assistant and without a terminal; for an
+interpreter, the script file) writes `~/.local/share/osyr/box/microphone.json` (0600, a folder the box does not see),
+and `osyr box term --microphone PROGRAM` (typed by the person every time) runs it in `osyr-box-mic`, built by
+`mic_session` like the camera's container (`--read-only`, `--network=none`, the home read-only but for its folder,
+one at a time by a lock, no camera node, no `--device`) with a view of the session's folder of its own,
+`$XDG_RUNTIME_DIR/osyr-box-mic`. Its `pulse/native` is the socket of a second sound server made for the run
+(`osyr-box-mic-pulse.service`, `/usr/share/pipewire/osyr-box-mic-pulse.conf`: loads no module; its clients come with
+access `osyr-box-mic`, and `osyr-box-access.lua` leaves them the microphones, the capture nodes of a real sound card or
+Bluetooth device, and hides every other capture node: virtual sources, duplex nodes, cameras; a node it cannot classify
+is hidden). The server is started for the run and stopped when the program ends; its socket is linked into that
+container's view and nowhere else, so the box's own folder, the box's programs and the camera's container never have
+a path to it. The box's own server (`osyr-box-pulse.service`) is unchanged: no capture at all (`MICROPHONE = False`).
+A desktop notice says when the microphone is given and when it is back; `microphone.log` (0600) gets a line at the
+grant, at the start and the end (program, script, times, exit code; never what was heard) and `tools.log` the
+`box microphone` start and end. `osyr box status` and `osyr box microphone` say who may have it and whether it is in
+use now.
+What it does not stop: the program with the microphone can record what the speakers play (the outputs' `.monitor`, as
+every program of the box already can: not widened), can pass what it heard on through the folder it may write in, and
+the permission follows the file's path, not its contents (a program of the box can change the allowed script before
+the person starts it). The bar's `● TALK`/`● REC` are OSYR's own recordings: no mark on the bar while a program of the
+box records, only the notice. The WirePlumber part and the real microphone are tested only on hardware.
 
 #### The terminal (22 Dec 2026)
 
@@ -1835,7 +1862,8 @@ camera's container: a view of its own) sees only a folder of its own (section 4,
 its container has no network and writes only in the folder it was started in, and a camera still open by any program
 after it ended is said loudly and listed by `osyr box camera` (section 4, "The camera's container"). The microphone is
 not part of this: the box's sound is a server of its own, without capture since v0.71.0 (`box.py` `MICROPHONE`,
-section 4; no grant for one program yet); the bar's `● TALK`/`● REC` are OSYR's own recordings only.
+section 4); a program gets the microphone the same way, as its own grant (`osyr box microphone`, section 4, "The
+microphone's container"); the bar's `● TALK`/`● REC` are OSYR's own recordings only.
 - **Not the browser's pages**: WPE WebKit is built without MediaStream and WebRTC, and cog refuses every
   permission request, so no page can ask for the camera or the microphone (CAMERA-PLAN 1: not now, and why).
 - **Not the local model** (`osyr-llama.service`: a dynamic account with `render` only).
@@ -3026,8 +3054,9 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 - Text that comes from outside is not yet treated differently from what the person typed, except the answers of the
   Falken applications (layer 1).
 - A program in the box can read and change the person's documents. The box shares the system's kernel.
-- A program in the box cannot record from the microphone since v0.71.0 (`box.py` `MICROPHONE`, `False`), and no
-  command opens it for one; it can still record what the outputs play (their `.monitor`) and see the names of the
+- A program in the box cannot record from the microphone since v0.71.0 (`box.py` `MICROPHONE`, `False`); only a
+  program the person allowed and started with `osyr box term --microphone` can (its own container and sound server,
+  section 4, "The microphone's container"); either can still record what the outputs play (their `.monitor`) and see the names of the
   other programs' streams (section 4, "The box's sound").
 - Git run outside the box in a repository a program of the box could write runs what that program put in its
   `.git/config` or hooks (section 4, "What the session runs from the home").

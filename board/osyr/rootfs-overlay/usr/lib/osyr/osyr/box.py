@@ -32,6 +32,8 @@ State, in ~/.local/share/osyr/box/:
   run.out, run.err  what the last 'box run' wrote (kept while a program it left open runs)
   camera.json     the programs the person allowed to use the camera (0600); camera.log: each use, start and end
   camera.lock, camera.use  held, and what has the camera, while 'box term --camera' runs
+  microphone.json  the programs the person allowed to use the microphone (0600); microphone.log: each use, start and end
+  microphone.lock, microphone.use  held, and what has the microphone, while 'box term --microphone' runs
 """
 import contextlib
 import errno
@@ -128,11 +130,17 @@ VIEW_WAYLAND = "wayland-0"   # the sandboxed Wayland socket in VIEW (osyr/wlsec.
 # When that server cannot be started the box gets no sound at all, never the session's socket. A change takes effect
 # at the box's next start (the next session, or osyr box upgrade): the server is started again with the other file
 # (a session whose file still says the other one, such as one written by an earlier build, gets the restart too).
-# False since v0.71.0 (the owner's decision, 22 Dec 2026): the box's programs play sound but cannot record. No
-# command opens it in this version; the planned way is a grant for one program at a time, like the camera's.
+# False since v0.71.0 (the owner's decision, 22 Dec 2026): the box's programs play sound but cannot record. This switch
+# is never turned on by a command. What opens the microphone is a grant for ONE program (osyr box microphone allow,
+# osyr box term --microphone; mic_session): that program runs in a container of its own, with a sound server of its own
+# (osyr-box-mic-pulse.service) whose socket is linked only into that container's view, so the box's programs never
+# have a way to it.
 MICROPHONE = False
 PULSE_BOX = "osyr-box-pulse/native"               # in $XDG_RUNTIME_DIR: osyr-box-pulse.service's socket
 PULSE_BOX_UNIT = "osyr-box-pulse.service"
+VIEW_MIC = "osyr-box-mic"                         # the microphone program's container's own view (mic_session)
+PULSE_MIC = "osyr-box-mic-pulse/native"           # in $XDG_RUNTIME_DIR: osyr-box-mic-pulse.service's socket
+PULSE_MIC_UNIT = "osyr-box-mic-pulse.service"
 PULSE_BOX_ENV = "osyr/box-pulse.env"              # in $XDG_RUNTIME_DIR (hidden from the box): which of its two files
 PULSE_BOX_CONF = {True: "osyr-box-pulse-mic.conf", False: "osyr-box-pulse.conf"}
 # What the box was made with: raise it whenever the way the box is made changes what it hides,
@@ -354,18 +362,20 @@ def _box_pulse_conf():
     return True
 
 
-def _link_sound(vfd):
+def _link_sound(vfd, mic=False):
     """pulse/native in the box's folder: a hard link to the socket of the box's own PulseAudio server (MICROPHONE),
     started (or started again with the other file) when needed. A link, not a mount, so that a server started again
     later is followed at the next command. Nothing when there is no such socket (no sound in the box, never the
-    session's own)."""
-    src = os.path.join(runtime_dir(), PULSE_BOX)
-    changed = _box_pulse_conf()
+    session's own). mic: the view of the one program that has the microphone (mic_session): the socket of the server
+    made for it (PULSE_MIC), started afresh now, never the box's own."""
+    src = os.path.join(runtime_dir(), PULSE_MIC if mic else PULSE_BOX)
+    changed = True if mic else _box_pulse_conf()
     st = _socket_of_mine(src)
     if st is None or changed:
         old = (st.st_dev, st.st_ino) if st else None
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(["systemctl", "--user", "restart" if changed else "start", PULSE_BOX_UNIT],
+            subprocess.run(["systemctl", "--user", "restart" if changed else "start",
+                            PULSE_MIC_UNIT if mic else PULSE_BOX_UNIT],
                            stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
         st = None
         for _ in range(20):   # (its socket comes a moment after the unit has started)
@@ -483,22 +493,27 @@ def _view_fd(name=VIEW):
         os.close(rfd)
 
 
-def camera_view():
+def camera_view(name=VIEW_CAMERA, mic=False):
     """The camera's container's view, made anew at each start: the box's sound and Wayland sockets (links to the same
-    servers), never the box's folder, where the box's programs could leave what the camera's program would then use."""
+    servers), never the box's folder, where the box's programs could leave what the camera's program would then use.
+    name=VIEW_MIC, mic=True: the microphone program's container's (mic_session): the same, but its sound socket is that
+    of the server made for it, and the box's own is not there."""
     for attempt in (1, 2):
         try:
-            vfd = _view_fd(VIEW_CAMERA)
+            vfd = _view_fd(name)
             try:
                 _empty(vfd)
-                _link_sound(vfd)
+                if not _link_sound(vfd, mic) and mic:
+                    raise BoxError("BOX_MICROPHONE_FAILED", "The microphone's sound server did not start, so nothing "
+                                   "was given to the program. Try again; if it happens again, send a problem report "
+                                   "(osyr-diag).")
                 _wayland(vfd)
                 return
             finally:
                 os.close(vfd)
         except OSError as e:
-            if attempt == 2 or not _unshare_empty(os.path.join(runtime_dir(), VIEW_CAMERA)):
-                raise BoxError("BOX_VIEW_FAILED", "The camera's own folder could not be made ready. Log out and in "
+            if attempt == 2 or not _unshare_empty(os.path.join(runtime_dir(), name)):
+                raise BoxError("BOX_VIEW_FAILED", "The program's own folder could not be made ready. Log out and in "
                                "again; if it happens again, send a problem report (osyr-diag).", {"error": str(e)})
 
 
@@ -739,14 +754,15 @@ def make_container(image, name=None):
     pm(*args, image, "sleep", "infinity", timeout=600, check=True)
 
 
-def view_args(camera=False, writable=None):
+def view_args(camera=False, writable=None, own_view=VIEW_CAMERA):
     """What a program of the box sees of the computer: the home with the hidden folders covered and the session's
     own files read-only, its own folder where the session's folder is (VIEW), the graphics devices and the X11
     sockets. The box is made with these. camera: the camera's container (camera_session) instead: the home read-only
-    but for the folder writable (if any), and a view of its own (VIEW_CAMERA) where the session's folder is."""
+    but for the folder writable (if any), and a view of its own (VIEW_CAMERA, or own_view: the microphone's) where the
+    session's folder is."""
     h, run = home(), runtime_dir()
     args = ["-v", f"{h}:{h}:ro" if camera else f"{h}:{h}",
-            "-v", f"{os.path.join(run, VIEW_CAMERA) if camera else view_dir()}:{run}",
+            "-v", f"{os.path.join(run, own_view) if camera else view_dir()}:{run}",
             "-v", "/etc/localtime:/etc/localtime:ro"]
     if camera and writable:
         args += ["-v", f"{writable}:{writable}"]
@@ -1249,7 +1265,10 @@ def status(args):
     made = exists()
     data = {"created": made, "running": made and running(), "system": "Debian stable",
             "programs": load("installed.json", []), "applications": [a["id"] for a in apps()], "free_mb": free_mb(),
-            "microphone": "open" if MICROPHONE else "closed"}
+            "microphone": "open" if MICROPHONE else "closed",
+            "microphone_programs": [shown(g) for g in camera_grants(MIC_GRANTS)]}
+    mic_use = camera_busy(MIC_LOCK, MIC_USE)
+    data["microphone_in_use"] = (mic_use.get("script") or mic_use.get("program") or "?") if mic_use is not None else None
     if made:
         data["x11"] = has_x11()
         data["memory_place_ok"] = memory_place_ok()
@@ -1258,7 +1277,11 @@ def status(args):
             f"Box with Debian stable, {'running' if data['running'] else 'stopped'}.\n"
             f"Programs installed: {', '.join(data['programs']) or 'none'}\n"
             + ("Microphone: open to the box's programs." if MICROPHONE else
-               "Microphone: closed to the box's programs (they play sound but cannot record).")
+               "Microphone: closed to the box's programs (they play sound but cannot record)"
+               + (", but for " + ", ".join(data["microphone_programs"]) + " when you start it with osyr box term "
+                  "--microphone" if data["microphone_programs"] else "") + ".")
+            + (f"\nThe microphone is in use by the box now: {data['microphone_in_use']}."
+               if data["microphone_in_use"] else "")
             + ("" if data["x11"] else "\nThis box was made before OSYR had X11 support: osyr box upgrade")
             + ("" if data["memory_place_ok"] else "\n" + OLD_MEMORY_PLACE))
     hint = (None if data.get("memory_place_ok", True) else OLD_MEMORY_PLACE) if made else \
@@ -1612,6 +1635,13 @@ def term(args):
     if not args.command:
         raise BoxError("USAGE", "Give the program: osyr box term claude   (to work in a folder: cd there first, "
                        "or use osyr box shell <folder>)")
+    if getattr(args, "camera", False) and getattr(args, "microphone", False):
+        raise BoxError("USAGE", "One at a time: osyr box term --camera <program>, or osyr box term --microphone "
+                       "<program> (each has its own permission and its own container).")
+    if getattr(args, "microphone", False):
+        if getattr(args, "device", None):
+            raise BoxError("USAGE", "--device chooses the camera, and goes with --camera.")
+        return mic_session(args.command)
     if getattr(args, "camera", False):
         return camera_session(args.command, getattr(args, "device", None))
     if getattr(args, "device", None):
@@ -1670,20 +1700,20 @@ def _private_write(path, text, append=False):
     os.replace(tmp, path)
 
 
-def camera_grants():
-    raw = load(CAMERA_GRANTS, {})
+def camera_grants(name=CAMERA_GRANTS):
+    raw = load(name, {})
     g = raw.get("grants") if isinstance(raw, dict) else None
     return [x for x in (g or []) if isinstance(x, dict) and isinstance(x.get("program"), str)
             and x["program"].startswith("/") and isinstance(x.get("script") or "", str)]
 
 
-def save_grants(grants):
-    _private_write(os.path.join(state_dir(), CAMERA_GRANTS),
+def save_grants(grants, name=CAMERA_GRANTS):
+    _private_write(os.path.join(state_dir(), name),
                    json.dumps({"grants": grants}, ensure_ascii=False, indent=1) + "\n")
 
 
-def camera_log(entry):
-    path = os.path.join(state_dir(), CAMERA_LOG)
+def camera_log(entry, name=CAMERA_LOG):
+    path = os.path.join(state_dir(), name)
     try:
         if os.path.getsize(path) > CAMERA_LOG_MAX:
             os.replace(path, path + ".old")
@@ -1697,7 +1727,7 @@ def shown(grant):
     return grant["program"] + (f" {grant['script']}" if grant.get("script") else "")
 
 
-def resolve_program(words, cwd):
+def resolve_program(words, cwd, what="camera"):
     """(program, script, rest): the file the first word runs in the box, and for an interpreter the script file it is
     given (a file of the home, by its real path); rest: the other words. BoxError when either cannot be named."""
     p = pm("exec", "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd,
@@ -1712,9 +1742,9 @@ def resolve_program(words, cwd):
         return program, "", rest
     name = os.path.basename(program)
     if not rest or rest[0].startswith("-"):
-        raise BoxError("BOX_CAMERA_NEEDS_FILE", f"{words[0]} runs other programs, so the camera is given to one file it "
+        raise BoxError("BOX_CAMERA_NEEDS_FILE", f"{words[0]} runs other programs, so the {what} is given to one file it "
                        f"runs, never to {words[0]} itself. Name the file right after it: "
-                       f"osyr box camera allow {words[0]} theremin.py", {"program": program, "interpreter": name})
+                       f"osyr box {what} allow {words[0]} theremin.py", {"program": program, "interpreter": name})
     script = os.path.realpath(os.path.join(cwd, os.path.expanduser(rest[0])))
     root = os.path.realpath(home())
     top = os.path.relpath(script, root)
@@ -1725,19 +1755,19 @@ def resolve_program(words, cwd):
     return program, script, rest[1:]
 
 
-def camera_busy():
-    """What has the camera now ({program, script, camera, since}), or None. Held while the program runs (a lock the
-    system lets go of when the command ends, however it ends)."""
+def camera_busy(lock="camera.lock", use="camera.use"):
+    """What has the camera now ({program, script, camera, since}), or None (lock, use: the microphone's, MIC_LOCK and
+    MIC_USE). Held while the program runs (a lock the system lets go of when the command ends, however it ends)."""
     try:
-        fd = os.open(os.path.join(state_dir(), "camera.lock"), os.O_RDONLY)
+        fd = os.open(os.path.join(state_dir(), lock), os.O_RDONLY)
     except OSError:
         return None
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return None
     except OSError:
-        use = load("camera.use", {})
-        return use if isinstance(use, dict) else {}
+        held = load(use, {})
+        return held if isinstance(held, dict) else {}
     finally:
         os.close(fd)
 
@@ -1964,6 +1994,193 @@ def camera_forget(words):
     return Result(data={"forgotten": gone}, text="\n".join(f"{shown(g)} may no longer use the camera." for g in gone))
 
 
+# --- the microphone, for one program the person names (osyr box microphone, osyr box term --microphone) ------------
+# The same shape as the camera's, and for the same reason: the box's programs all run as the same person, in one
+# container with one sound server, so a permission "for one program" cannot be kept apart inside it (the server cannot
+# tell its clients' programs apart, and any of them could connect as the one that has it). So the program the person
+# allowed runs, when they ask with 'osyr box term --microphone', in a second, short-lived container (mic_session, the
+# camera's design: the box's files read-only, no network, the home read-only but for the folder it was started in, its
+# own view of the session's folder) whose pulse/native is the socket of a sound server made for it
+# (osyr-box-mic-pulse.service: its clients get the microphones and no other capture node, and it loads no module).
+# That socket is linked only into that container's view (VIEW_MIC), never into the box's folder; the box's own server
+# (osyr-box-pulse.service) has no capture at all, as before (MICROPHONE = False), and is the only sound the box's
+# programs and the camera's container see. The server is started for the run and stopped when the program ends.
+# What it does not do: a program with the microphone can record what the speakers play (the sinks' monitors; as
+# every program of the box already can), and it can pass what it heard on through the folder it may write in; its
+# permission is for that file by its place. One at a time, together with no camera (--camera and --microphone are
+# two commands). Never the assistant (microphone_refused), never a menu entry or 'box run'.
+MIC_NAME = NAME + "-mic"          # the microphone's container; one at a time
+MIC_GRANTS = "microphone.json"    # {"grants": [{"program", "script", "allowed"}]}, 0600, in state_dir() (hidden from the box)
+MIC_LOG = "microphone.log"        # one JSON line at each start and end: program, times; never what it heard
+MIC_LOCK, MIC_USE = "microphone.lock", "microphone.use"
+
+
+def microphone_refused():
+    """None for the person at a terminal, else the refusal (USER_ONLY)."""
+    if os.environ.get(CHAT_ENV) or not at_terminal():
+        return fail("USER_ONLY", "Only the user gives the microphone to a program of the box, in a terminal of their "
+                    "own (Super+Return): osyr box microphone allow <program>, then osyr box term --microphone "
+                    "<program>. Tell them; do not try another way.")
+    return None
+
+
+def mic_notice(title, body, keep):
+    try:
+        from . import notify
+        notify.send(title, body, "normal", timeout_ms=0 if keep else 10000, replace="box-microphone",
+                    app="OSYR microphone")
+    except Exception:  # noqa: BLE001 (no session bus, no notifier: microphone.log and osyr box status still say it)
+        pass
+
+
+def _stop_mic_sound():
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        subprocess.run(["systemctl", "--user", "stop", PULSE_MIC_UNIT], stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=20)
+
+
+def mic_session(words):
+    """'osyr box term --microphone PROGRAM ...': the program, if allowed, with the microphone, in its own container."""
+    from . import trace
+    ensure()
+    cwd = terminal_folder(None)
+    program, script, rest = resolve_program(words, cwd, "microphone")
+    grant = next((g for g in camera_grants(MIC_GRANTS) if g["program"] == program
+                  and (g.get("script") or "") == script), None)
+    if not grant:
+        typed = " ".join(shlex.quote(w) for w in words[:2 if script else 1])
+        raise BoxError("BOX_MICROPHONE_NOT_ALLOWED", f"{program}{' ' + script if script else ''} may not use the "
+                       f"microphone. To allow it: osyr box microphone allow {typed}",
+                       {"program": program, "script": script})
+    merged = pm("inspect", "--type", "container", "--format", "{{.GraphDriver.Data.MergedDir}}", NAME,
+                timeout=30).stdout.strip()
+    if not merged.startswith("/") or "\n" in merged:
+        raise BoxError("BOX_FAILED", "The box's files could not be found.", {"error": merged[-200:]})
+    ownfolders.makedirs(state_dir())
+    with open(os.path.join(state_dir(), MIC_LOCK), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            use = load(MIC_USE, {})
+            raise BoxError("BOX_MICROPHONE_IN_USE", "A program of the box has the microphone already"
+                           + (f" ({use.get('program')})" if isinstance(use, dict) and use.get("program") else "")
+                           + ". Close it first.")
+        if pm("container", "exists", MIC_NAME, timeout=30).returncode == 0:
+            pm("rm", "-f", "-t", "0", MIC_NAME, timeout=60)   # left by a command that was killed
+        what = {"program": program, "script": script}
+        name = os.path.basename(script or program)
+        try:
+            camera_view(VIEW_MIC, mic=True)
+        except BoxError as e:
+            _stop_mic_sound()
+            camera_log({"event": "refused", **what, "code": e.code}, MIC_LOG)
+            trace.record("box microphone", "start", e.code, None, name)
+            raise
+        writable = camera_writable(cwd)
+        argv = [PODMAN, "run", "--rm", "-it", "--name", MIC_NAME, "--hostname", "box", "--init", "--userns=keep-id",
+                "--security-opt", "label=disable", f"--oom-score-adj={memorder.BOX}", "--read-only", "--network=none",
+                "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *terminal_env(),
+                *view_args(True, writable, VIEW_MIC), "--rootfs", merged,
+                program, *([script] if script else []), *rest]
+        save(MIC_USE, {**what, "since": time.strftime("%H:%M")})
+        camera_log({"event": "start", **what}, MIC_LOG)
+        trace.record("box microphone", "start", detail=name)
+        mic_notice("● Microphone on: box", f"{name} (a program of the box) has the microphone until it ends.", True)
+        t0 = time.monotonic()
+        code = None
+        old = signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl+C is for the program, not for this
+        try:
+            with on_stop(_stopped):
+                code = subprocess.run(argv, env=podman_env()).returncode
+        except FileNotFoundError:
+            raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot install programs (no container engine).")
+        finally:
+            signal.signal(signal.SIGINT, old)
+            seconds = round(time.monotonic() - t0, 1)
+            if pm("container", "exists", MIC_NAME, timeout=30).returncode == 0:
+                pm("rm", "-f", "-t", "0", MIC_NAME, timeout=60)
+            _stop_mic_sound()   # nothing records from it any more: its server goes, with its socket
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(state_dir(), MIC_USE))
+            camera_log({"event": "end", **what, "seconds": seconds, "exit": code}, MIC_LOG)
+            trace.record("box microphone", "end", f"EXIT_{code}" if code else ("OK" if code == 0 else None), seconds,
+                         name)
+            mic_notice("Microphone off: box", f"{name} no longer has the microphone.", False)
+    data = {"exit": code, "seconds": seconds, **what}
+    if code == 0:
+        return Result(data=data, text="")
+    return Result(ok=False, code=f"EXIT_{code}" if 0 < code < 256 else "EXIT_NONZERO", data=data,
+                  text=f"It ended with code {code}.")
+
+
+@guarded
+def microphone_cmd(args):
+    refused = microphone_refused()
+    if refused:
+        return refused
+    action, words = (args.words[0], args.words[1:]) if args.words else ("list", [])
+    if action == "list" and not words:
+        return mic_list()
+    if action not in ("allow", "forget") or not words:
+        raise BoxError("USAGE", "osyr box microphone   (the list)   osyr box microphone allow <program> [file]   "
+                       "osyr box microphone forget <program> [file]")
+    return mic_allow(words) if action == "allow" else mic_forget(words)
+
+
+def mic_list():
+    grants, use = camera_grants(MIC_GRANTS), camera_busy(MIC_LOCK, MIC_USE)
+    lines = (["Programs of the box that may use the microphone (each start: osyr box term --microphone <program>):"]
+             + [f"  {shown(g)}   (allowed {g.get('allowed', '?')})" for g in grants]
+             if grants else ["No program of the box may use the microphone. To allow one: osyr box microphone allow "
+                             "<program>"])
+    if use is not None:
+        lines.append(f"The microphone is in use by the box now: {use.get('script') or use.get('program') or '?'}"
+                     + (f", since {use['since']}" if use.get("since") else "") + ".")
+    else:
+        lines.append("The box is not using the microphone now.")
+    lines.append("Every other program of the box has no microphone: it can play sound, not record.")
+    return Result(data={"grants": grants, "in_use": use, "box": "open" if MICROPHONE else "closed"},
+                  text="\n".join(lines))
+
+
+def mic_allow(words):
+    ensure()
+    program, script, rest = resolve_program(words, terminal_folder(None), "microphone")
+    grants = camera_grants(MIC_GRANTS)
+    g = {"program": program, "script": script, "allowed": time.strftime("%Y-%m-%d")}
+    if any(x["program"] == program and (x.get("script") or "") == script for x in grants):
+        return Result(data={"allowed": g, "already": True}, text=f"{shown(g)} may already use the microphone.")
+    save_grants(grants + [g], MIC_GRANTS)
+    camera_log({"event": "allow", "program": program, "script": script}, MIC_LOG)
+    typed = " ".join(shlex.quote(w) for w in words[:2 if script else 1])
+    return Result(data={"allowed": g}, text=f"{shown(g)} may use the microphone, when you start it with: "
+                  f"osyr box term --microphone {typed}\n(Nothing else of the box gets it. osyr box microphone forget "
+                  f"{typed} takes it back.)")
+
+
+def mic_forget(words):
+    """By the name as allow resolves it, or, for a program no longer in the box, by its path or file name."""
+    grants = camera_grants(MIC_GRANTS)
+    try:
+        ensure()
+        program, script, _ = resolve_program(words, terminal_folder(None), "microphone")
+        keep = [g for g in grants if not (g["program"] == program and (g.get("script") or "") == script)]
+    except BoxError:
+        target = [os.path.realpath(os.path.expanduser(w)) if "/" in w else w for w in words[:2]]
+        keep = [g for g in grants if not (target[0] in (g["program"], os.path.basename(g["program"]))
+                                          and (len(target) < 2 or target[1] in (g.get("script") or "",
+                                                                                os.path.basename(g.get("script") or ""))))]
+    gone = [g for g in grants if g not in keep]
+    if not gone:
+        raise BoxError("BOX_MICROPHONE_NOT_ALLOWED", "That program was not allowed to use the microphone. The list: "
+                       "osyr box microphone", {"grants": grants})
+    save_grants(keep, MIC_GRANTS)
+    for g in gone:
+        camera_log({"event": "forget", "program": g["program"], "script": g.get("script") or ""}, MIC_LOG)
+    return Result(data={"forgotten": gone}, text="\n".join(f"{shown(g)} may no longer use the microphone."
+                                                           for g in gone))
+
+
 @guarded
 def update(args):
     ensure()
@@ -2016,6 +2233,9 @@ def remake():
         if camera_busy() is not None:
             raise BoxError("BOX_CAMERA_IN_USE", "A program of the box has the camera now (osyr box camera), and it runs "
                            "on the box's files. Close it and try again.")
+        if camera_busy(MIC_LOCK, MIC_USE) is not None:
+            raise BoxError("BOX_MICROPHONE_IN_USE", "A program of the box has the microphone now (osyr box "
+                           "microphone), and it runs on the box's files. Close it and try again.")
         busy = open_programs()
         if busy:
             raise BoxError("BOX_PROGRAMS_OPEN", "The box has to be made again (OSYR now shows its programs less of the "
@@ -2087,6 +2307,9 @@ def reset(args):
     if camera_busy() is not None:
         raise BoxError("BOX_CAMERA_IN_USE", "A program of the box has the camera now (osyr box camera). Close it and "
                        "try again.")
+    if camera_busy(MIC_LOCK, MIC_USE) is not None:
+        raise BoxError("BOX_MICROPHONE_IN_USE", "A program of the box has the microphone now (osyr box microphone). "
+                       "Close it and try again.")
     done = load("installed.json", [])
     token = "reset"
     if args.confirm != token:
@@ -2134,6 +2357,8 @@ def register(sub):
     t = b.add_parser("term", help="run one program of the box with a terminal, for you (not the assistant)")
     t.add_argument("--camera", action="store_true", help="give it the camera (only a program allowed with "
                                                          "osyr box camera allow)")
+    t.add_argument("--microphone", action="store_true", help="give it the microphone (only a program allowed with "
+                                                              "osyr box microphone allow)")
     t.add_argument("--device", help="which camera, with --camera (video2, or its name; default: the first)")
     t.add_argument("command", nargs="...")
     t.set_defaults(func=term)
@@ -2141,6 +2366,10 @@ def register(sub):
                                      "allow <program> [file], forget <program> [file]")
     cm.add_argument("words", nargs="...")
     cm.set_defaults(func=camera_cmd)
+    mc = b.add_parser("microphone", help="which programs of the box may use the microphone, for you (not the "
+                                         "assistant): allow <program> [file], forget <program> [file]")
+    mc.add_argument("words", nargs="...")
+    mc.set_defaults(func=microphone_cmd)
     b.add_parser("update", help="update the programs in the box").set_defaults(func=update)
     b.add_parser("upgrade", help="make a box from an older OSYR again, keeping its programs").set_defaults(func=upgrade)
     c = b.add_parser("convert", help="convert a document with LibreOffice in a box of its own (to pdf, docx, "

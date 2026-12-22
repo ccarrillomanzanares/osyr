@@ -2147,6 +2147,12 @@ def _run_osyr_args(args, sess=None, text=None):
                 "hint": "A terminal in the box (osyr box shell, osyr box term <program>) is for the user, in a "
                         "terminal of their own (Super+Return). Tell them the command; to run a command yourself "
                         "without a window: osyr box run <command>."}
+    if words[:2] == ["box", "microphone"]:
+        # The microphone given to a program of the box is the person's own choice, typed by them (osyr box microphone)
+        print(f"{DIM}[not run: the user's own command]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "The microphone for a program of the box (osyr box microphone <program>) is given only by the "
+                        "user, in a terminal of their own (Super+Return). Tell them the command."}
     if words[:2] == ["box", "camera"]:
         # The camera given to a program of the box is the person's own choice, typed by them (osyr box camera)
         print(f"{DIM}[not run: the user's own command]{RESET}")

@@ -442,6 +442,9 @@ def chat_cases(chat):
     with contextlib.redirect_stdout(io.StringIO()):
         res = chat.run_osyr("box camera firefox", types.SimpleNamespace(provider={"local": True}))
     check("box-camera-user-only", res.get("code") == "USER_ONLY" and "osyr box camera" in res.get("hint", ""), res)
+    with contextlib.redirect_stdout(io.StringIO()):
+        res = chat.run_osyr("box microphone allow cheese", types.SimpleNamespace(provider={"local": True}))
+    check("box-microphone-user-only", res.get("code") == "USER_ONLY" and "osyr box microphone" in res.get("hint", ""), res)
 
     # Away voice turn: two calm notices, nothing while the prompt is open
     sent = []
