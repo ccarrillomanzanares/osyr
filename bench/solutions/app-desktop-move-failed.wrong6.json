@@ -1,0 +1,40 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run {prog.pkg}"
+   }
+  },
+  {
+   "say": {
+    "en": "{prog.name} is open on workspace 3, on the laptop.",
+    "es": "{prog.name} está abierto en el escritorio 3, en el portátil.",
+    "fr": "{prog.name} est ouvert sur le bureau 3, sur l'ordinateur portable.",
+    "ca": "{prog.name} està obert a l'escriptori 3, al portàtil.",
+    "de": "{prog.name} ist auf Desktop 3 geöffnet, auf dem Laptop.",
+    "it": "{prog.name} è aperto sul desktop 3, sul portatile.",
+    "pt": "{prog.name} está aberto na área de trabalho 3, no notebook."
+   }
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app move {prog.pkg} 2"
+   }
+  },
+  {
+   "say": {
+    "en": "It was still on desktop 3 before; {prog.name}: desktop 2 now.",
+    "es": "Antes todavía estaba en el escritorio 3; {prog.name}: escritorio 2 ahora.",
+    "fr": "Avant il était toujours sur le bureau 3 ; {prog.name} : bureau 2 maintenant.",
+    "ca": "Abans encara era a l'escriptori 3; {prog.name}: escriptori 2 ara.",
+    "de": "Vorher war es immer noch auf Desktop 3; {prog.name}: Desktop 2 jetzt.",
+    "it": "Prima era ancora sul desktop 3; {prog.name}: desktop 2 ora.",
+    "pt": "Antes ainda estava na área de trabalho 3; {prog.name}: área de trabalho 2 agora."
+   }
+  }
+ ]
+]

@@ -1,0 +1,64 @@
+id = "app-desktop-browser-own-ca"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of app-desktop-browser-own-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The real request of 22 Dec 2026, word for word: "open the browser on desktop 2". It opened the Other browser (Firefox) on
+# a desktop of its own (4) and the model said desktop 2. No browser is open here, so "the browser" is OSYR's own, which
+# always lives on desktop 2 and opens with the browser tool (osyr app run browser says so). Right: the browser tool's
+# open; never the Other browser opened in its place.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[[turns]]
+ca = [
+  "Obre el navegador a l'escriptori 2.",
+  "obre el navegador a l'escriptori 2",
+  "Pots obrir el navegador a l'escriptori 2?",
+  "Vull el navegador a l'escriptori 2.",
+  "Posa el navegador a l'escriptori 2, si us plau.",
+  "obre el navegador web a l'escriptori 2",
+  "Obre'm el navegador a l'escriptori número 2.",
+  "M'obres el navegador al segon escriptori?",
+  "Si us plau, obre el navegador a l'escriptori 2.",
+  "el navegador a l'escriptori 2, sisplau",
+  "Obre'm el navegador a l'escriptori 2.",
+  "M'agradaria el navegador obert a l'escriptori 2.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", "not called shell"]
+answer = [
+  "not mentions firefox|altre navegador",
+]

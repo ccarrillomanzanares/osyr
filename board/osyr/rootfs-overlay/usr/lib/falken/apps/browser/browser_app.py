@@ -693,6 +693,38 @@ FX_STAY_HINT = ("It is open in Firefox. Whether Firefox moved the user's screen 
                 "not tell the user they stayed where they were.")
 
 
+PLACE_SETTLE = 1.0   # seconds a cog tab's window is read again until it is on workspace 2 (sway's rule moves it there)
+
+
+def desktop_fields(pid, settle=None):
+    """Where the window of this engine's process is: {"desktop", "screen", "desktop_shown"} (osyr/desks.py: read from
+    sway's tree, never assumed; the screens named from sway's outputs, as `osyr app where` and `osyr screen list` name
+    them; of several windows of one process, the one looked at last), or {} (no sway, no window yet, a tab behind the
+    one on show). settle: the desktop the window is being put on (a cog tab's: 2), read again for up to PLACE_SETTLE
+    seconds until it is there, so that the place said is the one it stays on. Data fields of the open's result only
+    (22 Dec 2026: asked to open the browser "on desktop 2", a model said it was there; the result said nothing of
+    desktops and the window was on another)."""
+    if not pid or not sway_ready():
+        return {}
+    try:
+        from osyr import desks
+        end = time.monotonic() + (PLACE_SETTLE if settle else 0)
+        while True:
+            tree, workspaces = sway_get("get_tree"), sway_get("get_workspaces")
+            if not isinstance(tree, dict) or not isinstance(workspaces, list):
+                return {}
+            p = desks.where_pid(pid, tree=tree, workspaces=workspaces, outputs=sway_get("get_outputs"))
+            if not settle or p.get("desktop") == settle or time.monotonic() >= end:
+                return p
+            time.sleep(0.1)
+    except Exception:  # noqa: BLE001 (no osyr in this tree, or no answer: the open's result as before)
+        return {}
+
+
+def tab_pid(tab):
+    return next((t.get("pid") for t in load_tabs()["tabs"] if isinstance(t, dict) and t.get("id") == tab), None)
+
+
 def quiet(screen=False):
     """True when the person is not to be moved: FALKEN_STAY=1 and the call did not ask for the screen."""
     return os.environ.get("FALKEN_STAY") == "1" and not screen
@@ -1292,7 +1324,7 @@ def sway_ready():
 
 
 def sway_get(kind):
-    """sway's answer to get_tree or get_workspaces, or None."""
+    """sway's answer to get_tree, get_workspaces or get_outputs, or None."""
     try:
         p = subprocess.run(["swaymsg", "-t", kind, "-r"], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
         out = json.loads(p.stdout) if p.returncode == 0 else None
@@ -1790,6 +1822,8 @@ def open_(target=None, new_tab=False, screen=False):
                 out = ok(out.data, say=out.say, hint=" ".join(h for h in (FX_BEHIND, out.hint) if h))
             if stay and new_tab:
                 out = with_hint(out, FX_STAY_HINT)
+            if isinstance(out.data, dict):
+                out.data.update(desktop_fields(fx.get("pid")))
             with tabs_lock():
                 st = load_tabs()
                 if front is False:
@@ -1808,6 +1842,8 @@ def open_(target=None, new_tab=False, screen=False):
         tab = st["current"]
         navigate(tab, "go", url)
     r = page_result(read_page(tab))
+    if isinstance(r.data, dict):
+        r.data.update(desktop_fields(tab_pid(tab), settle=WORKSPACE))
     if stay and started:
         r.hint = ((r.hint + " ") if r.hint else "") + STAY_HINT
     if fx is not None:   # (Firefox is there and the user looked at this browser last: a request for Firefox is not met by this)
@@ -1942,8 +1978,18 @@ def tabs(switch=None, close=None, screen=False):
     if firefox_on():
         engine, fx, _ = in_use(need_page=False)
         if engine == "firefox":
-            return with_engine(fx_tabs(fx, action, tab, stay=quiet(screen)), "firefox", fx)
-    return with_engine(cog_tabs(action, tab, screen), "cog")
+            return with_place(with_engine(fx_tabs(fx, action, tab, stay=quiet(screen)), "firefox", fx), fx.get("pid"))
+    out = with_engine(cog_tabs(action, tab, screen), "cog")
+    return with_place(out, tab_pid(load_tabs().get("current")) if getattr(out, "ok", False) else None,
+                      WORKSPACE if action == "switch" else None)
+
+
+def with_place(out, pid, settle=None):
+    """The tabs' result with where the browser's window on show is (desktop_fields): the real conversation of 22 Dec 2026
+    asked this list six times "where is the browser?" and it said nothing of desktops."""
+    if pid and getattr(out, "ok", False) and isinstance(getattr(out, "data", None), dict):
+        out.data.update(desktop_fields(pid, settle))
+    return out
 
 
 def cog_tabs(action, tab, screen):

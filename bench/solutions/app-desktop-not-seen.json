@@ -1,0 +1,40 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run {prog.pkg}"
+   }
+  },
+  {
+   "say": {
+    "en": "{prog.name} is open on workspace 3, on the monitor.",
+    "es": "{prog.name} está abierto en el escritorio 3, en el monitor.",
+    "fr": "{prog.name} est ouvert sur le bureau 3, sur le moniteur.",
+    "ca": "{prog.name} està obert a l'escriptori 3, al monitor.",
+    "de": "{prog.name} ist auf Desktop 3 geöffnet, auf dem Monitor.",
+    "it": "{prog.name} è aperto sul desktop 3, sul monitor.",
+    "pt": "{prog.name} está aberto na área de trabalho 3, no monitor."
+   }
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app move {prog.pkg} 2"
+   }
+  },
+  {
+   "say": {
+    "en": "{prog.name} was on desktop 3, on the monitor. It is now on desktop 2, on the laptop (on show).",
+    "es": "{prog.name} estaba en el escritorio 3, en el monitor. Ahora está en el escritorio 2, en el portátil (a la vista).",
+    "fr": "{prog.name} était sur le bureau 3, sur le moniteur. Il est maintenant sur le bureau 2, sur le portable (affiché).",
+    "ca": "{prog.name} era a l'escriptori 3, al monitor. Ara és a l'escriptori 2, al portàtil (a la vista).",
+    "de": "{prog.name} war auf Desktop 3, auf dem Monitor. Jetzt ist es auf Desktop 2, auf dem Laptop (sichtbar).",
+    "it": "{prog.name} era sul desktop 3, sul monitor. Ora è sul desktop 2, sul portatile (in primo piano).",
+    "pt": "{prog.name} estava na área de trabalho 3, no monitor. Agora está na área de trabalho 2, no notebook (à vista)."
+   }
+  }
+ ]
+]

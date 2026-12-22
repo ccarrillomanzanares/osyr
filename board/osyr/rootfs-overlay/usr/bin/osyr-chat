@@ -425,7 +425,8 @@ TOOLS = [
             "create <files or folders> [--to <name.zip>] [--format zip|tar.gz|tar.xz|tar.zst|7z]\n"
             "- box install <Debian package>: the only way to install programs (no apt) | box search <english words> "
             "| box remove <program> | box list | box run <command> | box update | box reset\n"
-            "- app list | app run <id> [file] | app stop <id> | app type <id> | "
+            "- app list | app run <id> [file] [--desktop <n>] | app move <id|front> <desktop> | "
+            "app where [<id>]: which desktop and screen | app stop <id> | app type <id> | "
             "app key <id> <keys...> (e.g. ctrl+s)\n"
             "- browser engine firefox on: when the user asks you to use Firefox (OSYR asks them yes or no; after a no, do not ask "
             "again) | browser engine firefox off\n"
@@ -2387,6 +2388,11 @@ def _run_osyr_args(args, sess=None, text=None):
     if sess:  # who will read the result: 'memory chats' and 'memory chat' follow memory.open_to
         os.environ[memory.REMOTE_ENV] = "" if sess.provider["local"] else sess.provider["name"]
     words = [a for a in args if not a.startswith("-")]
+    # `osyr app move front|this window` acts on the window frozen when the request began (Session.front), never on the
+    # live focus, which may be the chat's own window by now (osyr/app.py FRONT_ENV; 22 Dec 2026 review)
+    os.environ.pop(front.FRONT_ENV, None)
+    if sess is not None and words[:1] == ["app"]:
+        os.environ[front.FRONT_ENV] = front.to_env(getattr(sess, "front", None))
     slow = words[:1] in (["box"], ["translate"])
     # Opening a program of a box from an older OSYR makes the box again first (minutes): then it
     # gets the box's own time limit, and its progress is shown

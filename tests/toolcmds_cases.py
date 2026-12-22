@@ -48,6 +48,9 @@ def check(name, ok, detail=""):
 # what is here is what the model should not run, or what it reaches by another way. A command without evidence that
 # a person asks the assistant for it goes here too, until a bench family says otherwise.
 HIDDEN = {
+    # (22 Dec 2026) open or move a program to a desktop, and where it is: reached through `app --help` and the hints of
+    # 'app run' and 'app list' for now; whether the description names them is the owner's decision (the model is
+    # fine-tuned on this description): the proposed line is in the commit that added them
     # the person's own secrets and accounts: the description tells the model to hand the command over
     ("passwords", "unlock"): "the master password is typed by the person (the description: add, unlock are the user's)",
     ("passwords", "add"): "a password typed by the person",

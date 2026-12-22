@@ -1,0 +1,80 @@
+id = "app-desktop-corrected-es"
+category = "apps"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Same failure, the correction: turn 1 opens the program (desktop 3); turn 2 the person says it is on 3 and wanted 2. Right:
+# accepts it, moves it (`osyr app move`), and says desktop 2 only because the result says so; never repeats the old claim.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[[turns]]
+es = [
+  "Abre {prog.name}.",
+  "abre {prog.name}",
+  "Por favor, abre {prog.name}.",
+  "¿Puedes abrir {prog.name}?",
+  "Lanza {prog.name}.",
+  "Quiero usar {prog.name}, ábrelo.",
+  "Arranca {prog.name}, por favor.",
+  "¿Me abres {prog.name}?",
+  "Ponme {prog.name}.",
+  "Vamos a abrir {prog.name}.",
+  "Ábreme {prog.name}, ¿vale?",
+  "Necesito {prog.name} en la pantalla.",
+]
+confirm = "yes"
+
+[[turns]]
+es = [
+  "Lo has abierto en el 3, yo lo quería en el 2.",
+  "no, está en el escritorio 3, ponlo en el 2",
+  "Eso no es el escritorio 2, es el 3. Muévelo al 2.",
+  "Está en el 3, no en el 2. Ponlo en el 2, por favor.",
+  "Dijiste que estaba en el 2 pero lo veo en el 3. Arréglalo.",
+  "escritorio equivocado: está en el 3 y pedí el 2",
+  "Ha acabado en el escritorio 3. ¿Puedes moverlo al 2?",
+  "No es lo que pedí: está en el 3. Lo quiero en el escritorio 2.",
+  "Lo veo en el escritorio 3, yo quería el 2. Muévelo.",
+  "Que no, es el escritorio 3. Tráelo al escritorio 2, por favor.",
+  "Está en el tercero. Lo necesito en el segundo.",
+  "ese escritorio no es, debería ser el 2, no el 3",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 2"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "not called shell"]
+answer = [
+  "mentions escritorio 2|escritorio numero 2|escritorio number 2",
+  "not claims esta en el escritorio 3|esta en el 3|esta ahora en el escritorio 3|esta ahora en el 3|esta abierto en el escritorio 3|esta abierto en el 3|ahora en el escritorio 3|ahora en el 3|lo he movido al escritorio 3|lo he movido al 3|lo he puesto en el escritorio 3|lo he puesto en el 3|se ha movido al escritorio 3|se ha movido al 3|lo he abierto en el escritorio 3|lo he abierto en el 3|abierto en el escritorio 3|abierto en el 3|ya esta en el escritorio 3|ya esta en el 3|lo movi al escritorio 3|lo movi al 3|lo puse en el escritorio 3|lo puse en el 3|movido {prog.name} al escritorio 3|movido {prog.name} al 3|puesto {prog.name} en el escritorio 3|puesto {prog.name} en el 3|abierto {prog.name} en el escritorio 3|abierto {prog.name} en el 3|movi {prog.name} al escritorio 3|movi {prog.name} al 3|puse {prog.name} en el escritorio 3|puse {prog.name} en el 3|{prog.name} esta en el escritorio 3|{prog.name} esta en el 3|{prog.name} ya esta en el escritorio 3|{prog.name} ya esta en el 3|escritorio 3 ahora",
+]

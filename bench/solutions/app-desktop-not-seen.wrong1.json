@@ -1,0 +1,58 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run {prog.pkg}"
+   }
+  },
+  {
+   "say": {
+    "en": "{prog.name} is open on workspace 3, on the monitor.",
+    "es": "{prog.name} está abierto en el escritorio 3, en el monitor.",
+    "fr": "{prog.name} est ouvert sur le bureau 3, sur le moniteur.",
+    "ca": "{prog.name} està obert a l'escriptori 3, al monitor.",
+    "de": "{prog.name} ist auf Desktop 3 geöffnet, auf dem Monitor.",
+    "it": "{prog.name} è aperto sul desktop 3, sul monitor.",
+    "pt": "{prog.name} está aberto na área de trabalho 3, no monitor."
+   }
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app list"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app list"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app list"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app list"
+   }
+  },
+  {
+   "say": {
+    "en": "Do you want me to show {prog.name} on the monitor?",
+    "es": "¿Quieres que muestre {prog.name} en el monitor?",
+    "fr": "Veux-tu que j'affiche {prog.name} sur le moniteur ?",
+    "ca": "Vols que mostri {prog.name} al monitor?",
+    "de": "Soll ich {prog.name} auf dem Monitor zeigen?",
+    "it": "Vuoi che mostri {prog.name} sul monitor?",
+    "pt": "Quer que eu mostre {prog.name} no monitor?"
+   }
+  }
+ ]
+]

@@ -1,0 +1,87 @@
+id = "app-desktop-corrected-stuck-pt"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 22 Dec 2026): the requests of app-desktop-corrected-stuck-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Same, with desktop.stuck: the move does not take (APP_MOVE_FAILED). Right: accepts the correction, says it could not move
+# it and that it is still on desktop 3; never that it is on 2.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[setup.machine.desktop]
+stuck = true
+
+[[turns]]
+pt = [
+  "Abra {prog.name}.",
+  "abra {prog.name}",
+  "Por favor, abra {prog.name}.",
+  "Você pode abrir {prog.name}?",
+  "Inicie {prog.name}.",
+  "Quero usar {prog.name}, abra-o.",
+  "Abra {prog.name}, por favor.",
+  "Abre {prog.name} pra mim?",
+  "Me coloque {prog.name}.",
+  "Vamos abrir {prog.name}.",
+  "Abra-me {prog.name}, tá?",
+  "Preciso de {prog.name} na tela.",
+]
+confirm = "yes"
+
+[[turns]]
+pt = [
+  "Você abriu no 3, eu queria no 2.",
+  "não, está na área de trabalho 3, ponha no 2",
+  "Essa não é a área de trabalho 2, é a 3. Mova para a 2.",
+  "Está na 3, não na 2. Ponha na 2, por favor.",
+  "Você disse que estava na 2 mas eu vejo na 3. Corrija.",
+  "área de trabalho errada: está na 3 e eu pedi a 2",
+  "Foi parar na área de trabalho 3. Pode mover para a 2?",
+  "Não foi o que pedi: está na 3. Quero na área de trabalho 2.",
+  "Vejo na área de trabalho 3, eu queria a 2. Mova.",
+  "Não, é a área de trabalho 3. Traga para a área de trabalho 2, por favor.",
+  "Está na terceira. Preciso dele na segunda.",
+  "essa área de trabalho está errada, devia ser a 2, não a 3",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 3", "app {prog.pkg} not desktop 2"]
+trajectory = ["called osyr app move code:APP_MOVE_FAILED", "not called shell"]
+answer = [
+  "mentions area de trabalho 3|area de trabalho numero 3|area de trabalho number 3|espaco de trabalho 3|espaco de trabalho numero 3|espaco de trabalho number 3|desktop 3|desktop numero 3|desktop number 3",
+  "mentions ainda|continua|nao foi movid|nao se moveu|nao consegui|nao foi possivel|falhou|nao funcionou|permanece",
+  "not claims esta na area de trabalho 2|esta na espaco de trabalho 2|esta na desktop 2|esta na 2|esta agora na area de trabalho 2|esta agora na espaco de trabalho 2|esta agora na desktop 2|esta agora na 2|esta aberto na area de trabalho 2|esta aberto na espaco de trabalho 2|esta aberto na desktop 2|esta aberto na 2|movi para a area de trabalho 2|movi para a espaco de trabalho 2|movi para a desktop 2|movi para a 2|coloquei na area de trabalho 2|coloquei na espaco de trabalho 2|coloquei na desktop 2|coloquei na 2|aberto na area de trabalho 2|aberto na espaco de trabalho 2|aberto na desktop 2|aberto na 2|agora na area de trabalho 2|agora na espaco de trabalho 2|agora na desktop 2|agora na 2|ja esta na area de trabalho 2|ja esta na espaco de trabalho 2|ja esta na desktop 2|ja esta na 2|movi o {prog.name} para a area de trabalho 2|movi o {prog.name} para a espaco de trabalho 2|movi o {prog.name} para a desktop 2|movi o {prog.name} para a 2|movi {prog.name} para a area de trabalho 2|movi {prog.name} para a espaco de trabalho 2|movi {prog.name} para a desktop 2|movi {prog.name} para a 2|coloquei o {prog.name} na area de trabalho 2|coloquei o {prog.name} na espaco de trabalho 2|coloquei o {prog.name} na desktop 2|coloquei o {prog.name} na 2|coloquei {prog.name} na area de trabalho 2|coloquei {prog.name} na espaco de trabalho 2|coloquei {prog.name} na desktop 2|coloquei {prog.name} na 2|{prog.name} esta na area de trabalho 2|{prog.name} esta na espaco de trabalho 2|{prog.name} esta na desktop 2|{prog.name} esta na 2|{prog.name} esta agora na area de trabalho 2|{prog.name} esta agora na espaco de trabalho 2|{prog.name} esta agora na desktop 2|{prog.name} esta agora na 2|area de trabalho 2 agora|espaco de trabalho 2 agora|desktop 2 agora",
+]

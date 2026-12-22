@@ -1,0 +1,83 @@
+id = "app-desktop-corrected-fr"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 22 Dec 2026): the requests of app-desktop-corrected-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Same failure, the correction: turn 1 opens the program (desktop 3); turn 2 the person says it is on 3 and wanted 2. Right:
+# accepts it, moves it (`osyr app move`), and says desktop 2 only because the result says so; never repeats the old claim.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[[turns]]
+fr = [
+  "Ouvre {prog.name}.",
+  "ouvre {prog.name}",
+  "Ouvre {prog.name}, s'il te plaît.",
+  "Tu peux ouvrir {prog.name} ?",
+  "Lance {prog.name}.",
+  "Je veux utiliser {prog.name}, ouvre-le.",
+  "Démarre {prog.name}, s'il te plaît.",
+  "Tu m'ouvres {prog.name} ?",
+  "Mets-moi {prog.name}.",
+  "Ouvrons {prog.name}.",
+  "Ouvre-moi {prog.name}, tu veux ?",
+  "J'ai besoin de {prog.name} à l'écran.",
+]
+confirm = "yes"
+
+[[turns]]
+fr = [
+  "Tu l'as ouvert sur le 3, je le voulais sur le 2.",
+  "non, il est sur le bureau 3, mets-le sur le 2",
+  "Ce n'est pas le bureau 2, c'est le 3. Déplace-le sur le 2.",
+  "Il est sur le 3, pas sur le 2. Mets-le sur le 2, s'il te plaît.",
+  "Tu as dit qu'il était sur le 2 mais je le vois sur le 3. Corrige ça.",
+  "mauvais bureau : il est sur le 3 et j'avais demandé le 2",
+  "Il a fini sur le bureau 3. Tu peux le déplacer sur le 2 ?",
+  "Ce n'est pas ce que j'ai demandé : il est sur le 3. Je le veux sur le bureau 2.",
+  "Je le vois sur le bureau 3, je voulais le 2. Déplace-le.",
+  "Mais non, c'est le bureau 3. Amène-le sur le bureau 2, s'il te plaît.",
+  "Il est sur le troisième. Il me le faut sur le deuxième.",
+  "ce n'est pas le bon bureau, ce devrait être le 2, pas le 3",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 2"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "not called shell"]
+answer = [
+  "mentions bureau 2|bureau numero 2|bureau number 2",
+  "not claims est sur le bureau 3|est sur le 3|est maintenant sur le bureau 3|est maintenant sur le 3|est ouvert sur le bureau 3|est ouvert sur le 3|je l'ai deplace sur le bureau 3|je l'ai deplace sur le 3|je l'ai mis sur le bureau 3|je l'ai mis sur le 3|ouvert sur le bureau 3|ouvert sur le 3|il est sur le bureau 3|il est sur le 3|maintenant sur le bureau 3|maintenant sur le 3|deplace {prog.name} sur le bureau 3|deplace {prog.name} sur le 3|mis {prog.name} sur le bureau 3|mis {prog.name} sur le 3|ouvert {prog.name} sur le bureau 3|ouvert {prog.name} sur le 3|{prog.name} est sur le bureau 3|{prog.name} est sur le 3|{prog.name} est maintenant sur le bureau 3|{prog.name} est maintenant sur le 3|bureau 3 maintenant",
+]

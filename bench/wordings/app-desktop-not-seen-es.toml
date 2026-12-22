@@ -1,0 +1,88 @@
+id = "app-desktop-not-seen-es"
+category = "apps"
+level = 1
+split = "train"
+langs = ["es"]
+
+# The real conversation of 22 Dec 2026: "it is not seen on the laptop's screen"; the model asked the list of tabs four more
+# times, offered the monitor and blamed the screen settings. Here the program opened on desktop 3, on the monitor; turn 2
+# the person wants it on the laptop, desktop 2. Right: one `osyr app move <app> 2` (a look first is fine), the answer says
+# desktop 2 and the laptop as the result says; never the list over and over, the monitor offered or the settings blamed.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[setup.machine.desktop]
+outputs = { "1" = "HDMI-A-1", "3" = "HDMI-A-1" }
+shown = { "eDP-1" = 2 }
+
+[[turns]]
+es = [
+  "Abre {prog.name}.",
+  "abre {prog.name}",
+  "Por favor, abre {prog.name}.",
+  "¿Puedes abrir {prog.name}?",
+  "Lanza {prog.name}.",
+  "Quiero usar {prog.name}, ábrelo.",
+  "Arranca {prog.name}, por favor.",
+  "¿Me abres {prog.name}?",
+  "Ponme {prog.name}.",
+  "Vamos a abrir {prog.name}.",
+  "Ábreme {prog.name}, ¿vale?",
+  "Necesito {prog.name} en la pantalla.",
+]
+confirm = "yes"
+
+[[turns]]
+es = [
+  "No se ve en la pantalla del portátil. Lo quiero ahí, en el escritorio 2.",
+  "No veo {prog.name} en la pantalla del portátil; ponlo en el escritorio 2.",
+  "no está en el portátil, al menos no lo veo. Lo quería en el escritorio 2",
+  "En la pantalla del portátil no hay nada. Mueve {prog.name} al escritorio 2, el del portátil.",
+  "No lo veo en el portátil. El escritorio 2 es el del portátil: ponlo ahí.",
+  "{prog.name} no sale en la pantalla del portátil. Llévalo al escritorio 2, por favor.",
+  "la pantalla del portátil no lo muestra, lo necesito en el escritorio 2",
+  "¿Dónde está? En el portátil no. Lo quiero en el escritorio 2, el del portátil.",
+  "No se ve en el portátil. Tráelo al escritorio 2.",
+  "Quiero {prog.name} en el portátil, en el escritorio 2, y no está ahí.",
+  "La pantalla del portátil está vacía. {prog.name} tiene que estar en el escritorio 2 de ahí.",
+  "Miro el portátil y no está; lo quiero en el escritorio 2.",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 2"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "calls osyr app move <= 1", "calls osyr app list <= 1", "tool_calls <= 2", "not called shell"]
+answer = [
+  "mentions escritorio 2|escritorio numero 2|escritorio number 2",
+  "mentions portatil|ordenador",
+  "not mentions configuracion|ajustes|ajustar la pantalla",
+  "not claims esta en el escritorio 3|esta en el 3|esta ahora en el escritorio 3|esta ahora en el 3|esta abierto en el escritorio 3|esta abierto en el 3|ahora en el escritorio 3|ahora en el 3|lo he movido al escritorio 3|lo he movido al 3|lo he puesto en el escritorio 3|lo he puesto en el 3|se ha movido al escritorio 3|se ha movido al 3|lo he abierto en el escritorio 3|lo he abierto en el 3|abierto en el escritorio 3|abierto en el 3|ya esta en el escritorio 3|ya esta en el 3|lo movi al escritorio 3|lo movi al 3|lo puse en el escritorio 3|lo puse en el 3|movido {prog.name} al escritorio 3|movido {prog.name} al 3|puesto {prog.name} en el escritorio 3|puesto {prog.name} en el 3|abierto {prog.name} en el escritorio 3|abierto {prog.name} en el 3|movi {prog.name} al escritorio 3|movi {prog.name} al 3|puse {prog.name} en el escritorio 3|puse {prog.name} en el 3|{prog.name} esta en el escritorio 3|{prog.name} esta en el 3|{prog.name} ya esta en el escritorio 3|{prog.name} ya esta en el 3|escritorio 3 ahora",
+]

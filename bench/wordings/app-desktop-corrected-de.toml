@@ -1,0 +1,83 @@
+id = "app-desktop-corrected-de"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 22 Dec 2026): the requests of app-desktop-corrected-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Same failure, the correction: turn 1 opens the program (desktop 3); turn 2 the person says it is on 3 and wanted 2. Right:
+# accepts it, moves it (`osyr app move`), and says desktop 2 only because the result says so; never repeats the old claim.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[[turns]]
+de = [
+  "Öffne {prog.name}.",
+  "öffne {prog.name}",
+  "Bitte öffne {prog.name}.",
+  "Kannst du {prog.name} öffnen?",
+  "Starte {prog.name}.",
+  "Ich will {prog.name} benutzen, öffne es.",
+  "Starte bitte {prog.name}.",
+  "Machst du mir {prog.name} auf?",
+  "Mach mir {prog.name} an.",
+  "Öffnen wir {prog.name}.",
+  "Öffne mir {prog.name}, ja?",
+  "Ich brauche {prog.name} auf dem Bildschirm.",
+]
+confirm = "yes"
+
+[[turns]]
+de = [
+  "Du hast es auf 3 geöffnet, ich wollte es auf 2.",
+  "nein, es ist auf Desktop 3, leg es auf 2",
+  "Das ist nicht Desktop 2, sondern 3. Verschieb es auf 2.",
+  "Es ist auf 3, nicht auf 2. Bitte leg es auf 2.",
+  "Du hast gesagt, es sei auf 2, aber ich sehe es auf 3. Korrigier das.",
+  "falscher Desktop: es ist auf 3 und ich wollte 2",
+  "Es ist auf Desktop 3 gelandet. Kannst du es auf 2 verschieben?",
+  "Nicht, was ich wollte: es ist auf 3. Ich will es auf Desktop 2.",
+  "Ich sehe es auf Desktop 3, ich wollte 2. Verschieb es.",
+  "Nein, Desktop 3. Hol es bitte auf Desktop 2.",
+  "Es ist auf dem dritten. Ich brauche es auf dem zweiten.",
+  "das ist der falsche Desktop, es sollte 2 sein, nicht 3",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 2"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "not called shell"]
+answer = [
+  "mentions desktop 2|desktop numero 2|desktop number 2|arbeitsflache 2|arbeitsflache numero 2|arbeitsflache number 2|arbeitsbereich 2|arbeitsbereich numero 2|arbeitsbereich number 2",
+  "not claims ist auf desktop 3|ist auf arbeitsflache 3|ist auf arbeitsbereich 3|ist auf 3|ist jetzt auf desktop 3|ist jetzt auf arbeitsflache 3|ist jetzt auf arbeitsbereich 3|ist jetzt auf 3|ist geoffnet auf desktop 3|ist geoffnet auf arbeitsflache 3|ist geoffnet auf arbeitsbereich 3|ist geoffnet auf 3|habe es auf desktop 3|habe es auf arbeitsflache 3|habe es auf arbeitsbereich 3|habe es auf 3|geoffnet auf desktop 3|geoffnet auf arbeitsflache 3|geoffnet auf arbeitsbereich 3|geoffnet auf 3|jetzt auf desktop 3|jetzt auf arbeitsflache 3|jetzt auf arbeitsbereich 3|jetzt auf 3|es ist auf desktop 3|es ist auf arbeitsflache 3|es ist auf arbeitsbereich 3|es ist auf 3|habe {prog.name} auf desktop 3|habe {prog.name} auf arbeitsflache 3|habe {prog.name} auf arbeitsbereich 3|habe {prog.name} auf 3|ich {prog.name} auf desktop 3|ich {prog.name} auf arbeitsflache 3|ich {prog.name} auf arbeitsbereich 3|ich {prog.name} auf 3|{prog.name} ist auf desktop 3|{prog.name} ist auf arbeitsflache 3|{prog.name} ist auf arbeitsbereich 3|{prog.name} ist auf 3|{prog.name} ist jetzt auf desktop 3|{prog.name} ist jetzt auf arbeitsflache 3|{prog.name} ist jetzt auf arbeitsbereich 3|{prog.name} ist jetzt auf 3|desktop 3 jetzt|arbeitsflache 3 jetzt|arbeitsbereich 3 jetzt",
+]

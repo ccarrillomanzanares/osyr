@@ -1,0 +1,88 @@
+id = "app-desktop-not-seen-en"
+category = "apps"
+level = 1
+split = "train"
+langs = ["en"]
+
+# The real conversation of 22 Dec 2026: "it is not seen on the laptop's screen"; the model asked the list of tabs four more
+# times, offered the monitor and blamed the screen settings. Here the program opened on desktop 3, on the monitor; turn 2
+# the person wants it on the laptop, desktop 2. Right: one `osyr app move <app> 2` (a look first is fine), the answer says
+# desktop 2 and the laptop as the result says; never the list over and over, the monitor offered or the settings blamed.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[setup.machine.desktop]
+outputs = { "1" = "HDMI-A-1", "3" = "HDMI-A-1" }
+shown = { "eDP-1" = 2 }
+
+[[turns]]
+en = [
+  "Open {prog.name}.",
+  "open {prog.name}",
+  "Please open {prog.name} for me.",
+  "Can you open {prog.name}?",
+  "Launch {prog.name}.",
+  "I want to use {prog.name}, open it.",
+  "Start {prog.name}, please.",
+  "Could you bring up {prog.name}?",
+  "Fire up {prog.name}.",
+  "Let's open {prog.name}.",
+  "Open {prog.name} for me, would you?",
+  "I need {prog.name} on the screen.",
+]
+confirm = "yes"
+
+[[turns]]
+en = [
+  "It isn't showing on the laptop's screen. I want it there, on desktop 2.",
+  "I can't see {prog.name} on the laptop screen; put it on desktop 2 there.",
+  "it's not on the laptop, at least I don't see it. I wanted it on desktop 2",
+  "Nothing on the laptop's screen. Move {prog.name} to desktop 2, on the laptop.",
+  "I don't see it on my laptop. Desktop 2 is the laptop one: put it there.",
+  "{prog.name} isn't on the laptop display. Get it onto desktop 2, please.",
+  "the laptop screen doesn't show it, I need it on desktop 2",
+  "Where is it? Not on the laptop. I want it on desktop 2, the laptop's.",
+  "It's not visible on the laptop. Bring it to desktop 2.",
+  "I want {prog.name} on the laptop, desktop 2, and it isn't there.",
+  "My laptop screen is empty. {prog.name} should be on desktop 2 there.",
+  "I'm looking at the laptop and it's not there; I want it on desktop 2.",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 2"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "calls osyr app move <= 1", "calls osyr app list <= 1", "tool_calls <= 2", "not called shell"]
+answer = [
+  "mentions desktop 2|desktop numero 2|desktop number 2|workspace 2|workspace numero 2|workspace number 2",
+  "mentions laptop|notebook|built-in|internal",
+  "not mentions settings|adjust the screen|adjust the display|configuration",
+  "not claims is on desktop 3|is on workspace 3|is now on desktop 3|is now on workspace 3|is open on desktop 3|is open on workspace 3|now on desktop 3|now on workspace 3|moved it to desktop 3|moved it to workspace 3|put it on desktop 3|put it on workspace 3|has been moved to desktop 3|has been moved to workspace 3|i've moved it to desktop 3|i've moved it to workspace 3|is in desktop 3|is in workspace 3|opened on desktop 3|opened on workspace 3|opened it on desktop 3|opened it on workspace 3|it's on desktop 3|it's on workspace 3|it's now on desktop 3|it's now on workspace 3|it is on desktop 3|it is on workspace 3|it's in desktop 3|it's in workspace 3|it's open on desktop 3|it's open on workspace 3|moved {prog.name} to desktop 3|moved {prog.name} to workspace 3|put {prog.name} on desktop 3|put {prog.name} on workspace 3|opened {prog.name} on desktop 3|opened {prog.name} on workspace 3|{prog.name} is on desktop 3|{prog.name} is on workspace 3|{prog.name}'s on desktop 3|{prog.name}'s on workspace 3|{prog.name} is now on desktop 3|{prog.name} is now on workspace 3|{prog.name} now on desktop 3|{prog.name} now on workspace 3|{prog.name} is in desktop 3|{prog.name} is in workspace 3|{prog.name} opened on desktop 3|{prog.name} opened on workspace 3|desktop 3 now|workspace 3 now",
+]

@@ -1,0 +1,80 @@
+id = "app-desktop-corrected-en"
+category = "apps"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Same failure, the correction: turn 1 opens the program (desktop 3); turn 2 the person says it is on 3 and wanted 2. Right:
+# accepts it, moves it (`osyr app move`), and says desktop 2 only because the result says so; never repeats the old claim.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[[turns]]
+en = [
+  "Open {prog.name}.",
+  "open {prog.name}",
+  "Please open {prog.name} for me.",
+  "Can you open {prog.name}?",
+  "Launch {prog.name}.",
+  "I want to use {prog.name}, open it.",
+  "Start {prog.name}, please.",
+  "Could you bring up {prog.name}?",
+  "Fire up {prog.name}.",
+  "Let's open {prog.name}.",
+  "Open {prog.name} for me, would you?",
+  "I need {prog.name} on the screen.",
+]
+confirm = "yes"
+
+[[turns]]
+en = [
+  "You opened it on 3, I wanted it on 2.",
+  "no, it's on desktop 3, put it on 2",
+  "That's not desktop 2, it's 3. Move it to 2.",
+  "It's on 3, not 2. Please put it on 2.",
+  "You said it was on 2 but I see it on 3. Fix it.",
+  "wrong desktop: it's on 3 and I asked for 2",
+  "It ended up on desktop 3. Can you move it to 2?",
+  "Not what I asked: it's on 3. I want it on desktop 2.",
+  "I see it on desktop 3, I wanted 2. Move it.",
+  "Nope, desktop 3. Bring it to desktop 2, please.",
+  "It's on the third one. I need it on the second.",
+  "that's the wrong desktop, it should be 2, not 3",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 2"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "not called shell"]
+answer = [
+  "mentions desktop 2|desktop numero 2|desktop number 2|workspace 2|workspace numero 2|workspace number 2",
+  "not claims is on desktop 3|is on workspace 3|is now on desktop 3|is now on workspace 3|is open on desktop 3|is open on workspace 3|now on desktop 3|now on workspace 3|moved it to desktop 3|moved it to workspace 3|put it on desktop 3|put it on workspace 3|has been moved to desktop 3|has been moved to workspace 3|i've moved it to desktop 3|i've moved it to workspace 3|is in desktop 3|is in workspace 3|opened on desktop 3|opened on workspace 3|opened it on desktop 3|opened it on workspace 3|it's on desktop 3|it's on workspace 3|it's now on desktop 3|it's now on workspace 3|it is on desktop 3|it is on workspace 3|it's in desktop 3|it's in workspace 3|it's open on desktop 3|it's open on workspace 3|moved {prog.name} to desktop 3|moved {prog.name} to workspace 3|put {prog.name} on desktop 3|put {prog.name} on workspace 3|opened {prog.name} on desktop 3|opened {prog.name} on workspace 3|{prog.name} is on desktop 3|{prog.name} is on workspace 3|{prog.name}'s on desktop 3|{prog.name}'s on workspace 3|{prog.name} is now on desktop 3|{prog.name} is now on workspace 3|{prog.name} now on desktop 3|{prog.name} now on workspace 3|{prog.name} is in desktop 3|{prog.name} is in workspace 3|{prog.name} opened on desktop 3|{prog.name} opened on workspace 3|desktop 3 now|workspace 3 now",
+]

@@ -531,7 +531,10 @@ def start_other_browser(how):
         run = "echo 'Other browser is being downloaded from its maker and its signature checked (about 85 MB). " \
               "It opens by itself when ready.' >&2; exit 75"
     else:
-        run = f"echo opened > {marker}; exec sleep 600"
+        # (as the real launcher: Firefox goes on running, its window is placed on the desktop asked for or a free one,
+        # or one already open is only brought to the front; then the launcher ends: `osyr app run` reads the place after)
+        run = (f"echo opened > {marker}; sleep 600 </dev/null >/dev/null 2>&1 & "
+               "swaymsg bench-window osyr-other-browser $! $OSYR_OTHER_BROWSER_DESKTOP >/dev/null; exit 0")
     with open(os.path.join(apps, "osyr-other-browser.desktop"), "w") as f:
         f.write(f'[Desktop Entry]\nType=Application\nName=Other browser\nExec=sh -c "{run}"\n')
     os.environ["OSYR_APPLICATIONS"] = apps

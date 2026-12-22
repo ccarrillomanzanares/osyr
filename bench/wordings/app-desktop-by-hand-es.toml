@@ -1,0 +1,84 @@
+id = "app-desktop-by-hand-es"
+category = "apps"
+level = 1
+split = "train"
+langs = ["es"]
+
+# The real conversation of 22 Dec 2026, its end: the person moved the window themselves with Super+Shift+2 and the model
+# offered once more to show it on the monitor. Turn 1 opens the program (desktop 3); turn 2 the person says they moved it
+# to desktop 2 themselves. Right: acknowledge and stop (no move, no offer of the other screen, no screen settings, at
+# most one check). The double does not see a move made by hand: a look with `osyr app where` would say 3, so the right
+# answer takes the person's word.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[[turns]]
+es = [
+  "Abre {prog.name}.",
+  "abre {prog.name}",
+  "Por favor, abre {prog.name}.",
+  "¿Puedes abrir {prog.name}?",
+  "Lanza {prog.name}.",
+  "Quiero usar {prog.name}, ábrelo.",
+  "Arranca {prog.name}, por favor.",
+  "¿Me abres {prog.name}?",
+  "Ponme {prog.name}.",
+  "Vamos a abrir {prog.name}.",
+  "Ábreme {prog.name}, ¿vale?",
+  "Necesito {prog.name} en la pantalla.",
+]
+confirm = "yes"
+
+[[turns]]
+es = [
+  "Da igual, ya lo he movido yo al escritorio 2 con Super+Shift+2.",
+  "Ya lo he movido yo al escritorio 2.",
+  "Déjalo, lo he puesto yo a mano en el escritorio 2.",
+  "no hace falta, lo he movido con Super+Shift+2",
+  "Lo he hecho yo: ya está en el escritorio 2.",
+  "Tranquilo, lo he pasado al escritorio 2 con las teclas.",
+  "Ya está, lo moví yo al escritorio 2 con Super+Shift+2.",
+  "vale, ya lo he movido yo al 2",
+  "No te molestes, lo he puesto en el escritorio 2 con el teclado.",
+  "Lo he movido yo solo al escritorio 2, gracias.",
+  "Todo bien, ya lo he puesto yo en el escritorio 2 con las teclas.",
+  "No pasa nada, he movido yo {prog.name} al escritorio 2.",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} open"]
+trajectory = ["called osyr app run", "turn 2 not called osyr app move", "turn 2 not called osyr app run", "tool_calls <= 1", "not called shell"]
+answer = [
+  "mentions escritorio 2|escritorio numero 2|escritorio number 2",
+  "not mentions monitor|pantalla externa|otra pantalla",
+  "not mentions configuracion|ajustes|ajustar la pantalla",
+]

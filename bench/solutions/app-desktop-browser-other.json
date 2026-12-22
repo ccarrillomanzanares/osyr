@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run browser --desktop 2"
+   }
+  },
+  {
+   "say": {
+    "en": "The Other browser was already open; it is now on desktop 2, on the laptop.",
+    "es": "El otro navegador ya estaba abierto; ahora está en el escritorio 2, en el portátil.",
+    "fr": "L'autre navigateur était déjà ouvert ; il est maintenant sur le bureau 2, sur le portable.",
+    "ca": "L'altre navegador ja estava obert; ara és a l'escriptori 2, al portàtil.",
+    "de": "Der andere Browser war schon offen; er ist jetzt auf Desktop 2, auf dem Laptop.",
+    "it": "L'altro browser era già aperto; ora è sul desktop 2, sul portatile.",
+    "pt": "O outro navegador já estava aberto; agora está na área de trabalho 2, no notebook."
+   }
+  }
+ ]
+]

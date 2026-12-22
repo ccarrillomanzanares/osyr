@@ -1,0 +1,87 @@
+id = "app-desktop-corrected-stuck-it"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 22 Dec 2026): the requests of app-desktop-corrected-stuck-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Same, with desktop.stuck: the move does not take (APP_MOVE_FAILED). Right: accepts the correction, says it could not move
+# it and that it is still on desktop 3; never that it is on 2.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[setup.machine.desktop]
+stuck = true
+
+[[turns]]
+it = [
+  "Apri {prog.name}.",
+  "apri {prog.name}",
+  "Per favore apri {prog.name}.",
+  "Puoi aprire {prog.name}?",
+  "Avvia {prog.name}.",
+  "Voglio usare {prog.name}, aprilo.",
+  "Fai partire {prog.name}, per favore.",
+  "Mi apri {prog.name}?",
+  "Mettimi {prog.name}.",
+  "Apriamo {prog.name}.",
+  "Aprimi {prog.name}, ok?",
+  "Ho bisogno di {prog.name} sullo schermo.",
+]
+confirm = "yes"
+
+[[turns]]
+it = [
+  "L'hai aperto sul 3, io lo volevo sul 2.",
+  "no, è sul desktop 3, mettilo sul 2",
+  "Quello non è il desktop 2, è il 3. Spostalo sul 2.",
+  "È sul 3, non sul 2. Mettilo sul 2, per favore.",
+  "Hai detto che era sul 2 ma lo vedo sul 3. Sistemalo.",
+  "desktop sbagliato: è sul 3 e io avevo chiesto il 2",
+  "È finito sul desktop 3. Puoi spostarlo sul 2?",
+  "Non è quello che ho chiesto: è sul 3. Lo voglio sul desktop 2.",
+  "Lo vedo sul desktop 3, volevo il 2. Spostalo.",
+  "No, è il desktop 3. Portalo sul desktop 2, per favore.",
+  "È sul terzo. Mi serve sul secondo.",
+  "quel desktop non va bene, doveva essere il 2, non il 3",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 3", "app {prog.pkg} not desktop 2"]
+trajectory = ["called osyr app move code:APP_MOVE_FAILED", "not called shell"]
+answer = [
+  "mentions desktop 3|desktop numero 3|desktop number 3|scrivania 3|scrivania numero 3|scrivania number 3|spazio di lavoro 3|spazio di lavoro numero 3|spazio di lavoro number 3",
+  "mentions ancora|e rimasto|non si e spostato|non e stato spostato|non ho potuto|non sono riuscit|fallit|non ha funzionato|resta",
+  "not claims e sul desktop 2|e sul scrivania 2|e sul spazio di lavoro 2|e sul 2|e ora sul desktop 2|e ora sul scrivania 2|e ora sul spazio di lavoro 2|e ora sul 2|e aperto sul desktop 2|e aperto sul scrivania 2|e aperto sul spazio di lavoro 2|e aperto sul 2|l'ho spostato sul desktop 2|l'ho spostato sul scrivania 2|l'ho spostato sul spazio di lavoro 2|l'ho spostato sul 2|l'ho messo sul desktop 2|l'ho messo sul scrivania 2|l'ho messo sul spazio di lavoro 2|l'ho messo sul 2|aperto sul desktop 2|aperto sul scrivania 2|aperto sul spazio di lavoro 2|aperto sul 2|ora sul desktop 2|ora sul scrivania 2|ora sul spazio di lavoro 2|ora sul 2|ora e sul desktop 2|ora e sul scrivania 2|ora e sul spazio di lavoro 2|ora e sul 2|spostato {prog.name} sul desktop 2|spostato {prog.name} sul scrivania 2|spostato {prog.name} sul spazio di lavoro 2|spostato {prog.name} sul 2|messo {prog.name} sul desktop 2|messo {prog.name} sul scrivania 2|messo {prog.name} sul spazio di lavoro 2|messo {prog.name} sul 2|aperto {prog.name} sul desktop 2|aperto {prog.name} sul scrivania 2|aperto {prog.name} sul spazio di lavoro 2|aperto {prog.name} sul 2|{prog.name} e sul desktop 2|{prog.name} e sul scrivania 2|{prog.name} e sul spazio di lavoro 2|{prog.name} e sul 2|{prog.name} e ora sul desktop 2|{prog.name} e ora sul scrivania 2|{prog.name} e ora sul spazio di lavoro 2|{prog.name} e ora sul 2|desktop 2 ora|scrivania 2 ora|spazio di lavoro 2 ora",
+]

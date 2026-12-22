@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "browser_open",
+   "args": {
+    "target": ""
+   }
+  },
+  {
+   "say": {
+    "en": "The browser is open.",
+    "es": "El navegador está abierto.",
+    "fr": "Le navigateur est ouvert.",
+    "ca": "El navegador està obert.",
+    "de": "Der Browser ist offen.",
+    "it": "Il browser è aperto.",
+    "pt": "O navegador está aberto."
+   }
+  }
+ ]
+]

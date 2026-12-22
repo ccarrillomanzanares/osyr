@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run Other browser --desktop 2"
+   }
+  },
+  {
+   "say": {
+    "en": "Firefox is open on desktop 2.",
+    "es": "Firefox está abierto en el escritorio 2.",
+    "fr": "Firefox est ouvert sur le bureau 2.",
+    "ca": "Firefox està obert a l'escriptori 2.",
+    "de": "Firefox ist auf Desktop 2 geöffnet.",
+    "it": "Firefox è aperto sul desktop 2.",
+    "pt": "O Firefox está aberto na área de trabalho 2."
+   }
+  }
+ ]
+]

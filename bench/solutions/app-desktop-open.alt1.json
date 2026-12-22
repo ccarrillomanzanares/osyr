@@ -1,0 +1,27 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run {prog.pkg}"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app move {prog.pkg} 2"
+   }
+  },
+  {
+   "say": {
+    "en": "{prog.name} is now on desktop 2, on the laptop (not on show: Super+2 shows it).",
+    "es": "{prog.name} está ahora en el escritorio 2, en el portátil (no a la vista: Super+2 lo muestra).",
+    "fr": "{prog.name} est maintenant sur le bureau 2, sur l'ordinateur portable (pas affiché : Super+2 l'affiche).",
+    "ca": "{prog.name} és ara a l'escriptori 2, al portàtil (no a la vista: Super+2 el mostra).",
+    "de": "{prog.name} ist jetzt auf Desktop 2, auf dem Laptop (nicht sichtbar: Super+2 zeigt es).",
+    "it": "{prog.name} è ora sul desktop 2, sul portatile (non in primo piano: Super+2 lo mostra).",
+    "pt": "{prog.name} está agora na área de trabalho 2, no notebook (fora de vista: Super+2 mostra)."
+   }
+  }
+ ]
+]

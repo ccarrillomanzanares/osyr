@@ -48,7 +48,9 @@ OTHER_LINES = (# (22 Dec 2026, the one microphone rule: `audio mic list|use` end
                # (21 Dec 2026: the one line of the osyr tool's command list for turning on the other browser by OSYR's own
                # question; written as the JSON text has it, with the line end escaped)
                "\\n- browser engine firefox on: when the user asks you to use Firefox (OSYR asks them yes or no; after a no, do "
-               "not ask again) | browser engine firefox off")
+               "not ask again) | browser engine firefox off",
+               # (22 Dec 2026: a program on the desktop the person names, and where each one is; the owner's decision)
+               " [--desktop <n>] | app move <id|front> <desktop> | app where [<id>]: which desktop and screen")
 # The one sentence added to the open capability's description (21 Dec 2026: "open gmail.com in Firefox" was opened in this
 # browser and said to be done, and then "Firefox is not installed"): taken out of this tree's texts before the comparison,
 # where it appears (the tools in every form, the help of `osyr browser`). Nothing else of the description may differ.
@@ -225,6 +227,25 @@ print(json.dumps(out, indent=1, sort_keys=True, ensure_ascii=False))
 '''
 
 
+# Where the browser's window is, added to the data of browser open and tabs (22 Dec 2026, a program on the desktop the
+# person names: the real conversation asked the tabs six times "where is the browser?"): data fields only, taken out of
+# this tree's answers before the comparison, and only from those two commands.
+PLACE = re.compile(r', "desktop": "[^"]*", "screen": (?:"[^"]*"|null), "desktop_shown": (?:true|false)')
+
+
+def strip_place(b):
+    """Takes the place fields out of the browser commands' answers; (how many, how many outside open and tabs)."""
+    n = wrong = 0
+    for k, v in b.items():
+        if k[:2].isdigit() and isinstance(v, dict) and isinstance(v.get("out"), str):
+            found = len(PLACE.findall(v["out"]))
+            if found:
+                n += found
+                wrong += 0 if k.split()[3:4] in (["open"], ["tabs"]) else found
+                v["out"] = PLACE.sub("", v["out"])
+    return n, wrong
+
+
 def tree_of(commit, into):
     data = subprocess.run(["git", "-C", ROOT, "archive", "--format=tar", commit, *PATHS], capture_output=True,
                           check=True).stdout
@@ -272,6 +293,10 @@ def main():
         if removed != SCREEN_PLACES:
             print(f"FAIL the deliberate `screen` parameter of browser open and tabs: {removed} places found, "
                   f"{SCREEN_PLACES} expected")
+            return 1
+        places, elsewhere = strip_place(b)
+        if not places or elsewhere:
+            print(f"FAIL the deliberate place fields of browser open and tabs: {places} found, {elsewhere} elsewhere")
             return 1
         for line, now in GUARD_CHANGED.items():
             if b.get("guard neighbours", {}).get(line) != now:
