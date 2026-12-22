@@ -153,6 +153,9 @@ All of them go through `cli.main`, so one change covers them all, from a termina
 | Tool | Before | Now |
 |---|---|---|
 | osyr-llama, osyr-llama-vision(-proxy), osyr-power, osyr-zram, osyr-firewall, osyr-boot-ok, osyr-update-check, osyr-factory-check, osyr-growroot, osyr-diskwatch, osyr-automount@, crond | the journal (sent: `journal-boot.txt`, `journal-errors.txt`, `systemd-failed.txt`, `llama.txt`) | unchanged: the journal is their trace |
+| `osyr-bt-recover` (sleep hook `osyr-bt-sleep`, `osyr-bt-recover.service`, `osyr bt reset`; 22 Dec 2026) | — | the journal, tag `osyr-bt-recover`: `before sleep: adapter hci0 usb=1-10 id=0bda:b00c`, `before sleep: btusb unloaded`, `after resume: adapter present` or `after resume: the adapter is missing ...; recovering`, one `step reload-btusb|reauthorize-usb|port-power-cycle` line per step and `adapter back after STEP` or `step STEP: adapter still missing`, `no step brought the adapter back; a restart is needed`; `osyr-settings-root` adds `bt reset: CODE`. tools.log: `bt reset` with its code (`OK`, `BT_PRESENT`, `BT_RESET_FAILED`, `BT_NO_ADAPTER`); `bt status` with `BT_ADAPTER_LOST` |
+| the chat's first request after a resume (22 Dec 2026) | — | chat.log `resume_first_byte` (limit_s 25, was_s): the first-byte limit was shortened because a resume had just happened; then the usual `silent` / `silent_retry` lines |
+| `osyr sys selftest`, `osyr ai list` with an outside provider chosen (22 Dec 2026) | loaded the local model | unchanged lines; they no longer start the model |
 | `osyr-sync.service` (user timer) | the journal | the journal and tools.log (`sync now`) |
 | `osyr-install` (from `/install`) | the terminal only | chat.log `slash /install` with its exit code |
 

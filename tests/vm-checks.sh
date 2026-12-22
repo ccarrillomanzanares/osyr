@@ -2268,6 +2268,14 @@ S rm -f /run/osyr/no-idle
 pkill -x swaylock; sleep 1
 systemctl list-dependencies --plain sleep.target 2>/dev/null | grep -q osyr-sleep-lock.service \
     && ! echo "$(idleargs)" | grep -q before-sleep && pass sleep-lock-unit || fail sleep-lock-unit "$(systemctl list-dependencies --plain sleep.target 2>&1 | tr '\n' ' ')"
+# the Bluetooth sleep hook and the recovery run harmlessly where there is no Bluetooth (22 Dec 2026)
+out=$(S /usr/lib/systemd/system-sleep/osyr-bt-sleep pre 2>&1); rc=$?
+[ "$rc" = 0 ] && pass bt-sleep-hook-pre || fail bt-sleep-hook-pre "rc=$rc $out"
+out=$(S /usr/lib/osyr/osyr-bt-recover post 2>&1); rc=$?
+[ "$rc" = 0 ] && pass bt-recover-post || fail bt-recover-post "rc=$rc $out"
+out=$(S /usr/lib/osyr/osyr-bt-recover reset 2>&1)
+case "$out" in *'"ok": true'*|*BT_NEVER_SEEN*) pass bt-recover-reset;; *) fail bt-recover-reset "$out";; esac
+out=$(osyr bt reset --json 2>&1 | jcode); { [ "$out" = OK ] || [ "$out" = BT_PRESENT ] || [ "$out" = BT_NO_ADAPTER ]; } && pass bt-reset-cmd || fail bt-reset-cmd "$out"
 out=$(S /usr/lib/osyr/osyr-sleep-lock 2>&1)
 if echo "$out" | grep -q "screen locked uid=$(id -u) sway=[0-9]* by=sway" && pgrep -x swaylock >/dev/null; then pass sleep-lock-hook
 else fail sleep-lock-hook "$out"; fi
