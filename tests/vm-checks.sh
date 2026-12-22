@@ -1014,6 +1014,13 @@ python3 -c "import json; d=json.load(open('$R')); d.append({'id':'old001','when'
 # (what finished more than a week ago is cleaned up in the same pass: check what it returns)
 m=$(osyr remind restore --json | python3 -c 'import json,sys; print(json.loads(sys.stdin.read().strip().splitlines()[-1])["data"].get("missed"))')
 [ "$m" = 1 ] && pass remind-restore || fail remind-restore "missed=$m"
+# 22 Dec 2026: the agenda's reminders are not a 1-minute timer any more: one timer armed for the next due reminder (or
+# the 12 h cap), re-armed by a path unit when the agenda changes
+sleep 1
+n=$(systemctl --user list-timers --all --no-legend 2>/dev/null | grep -c 'osyr-agenda-notices-')
+[ "$n" = 1 ] && ! systemctl --user list-timers --all --no-legend 2>/dev/null | grep 'osyr-agenda-notices' | grep -q ' 1min ' && \
+    pass agenda-timer-armed || fail agenda-timer-armed "timers=$n: $(systemctl --user list-timers --all --no-legend 2>&1 | grep agenda | tr '\n' ' ' | cut -c1-200)"
+systemctl --user -q is-active osyr-agenda-watch.path && pass agenda-watch-path || fail agenda-watch-path "$(systemctl --user status osyr-agenda-watch.path --no-pager 2>&1 | tail -2 | tr '\n' ' ')"
 
 # --- [cron] cron: the service runs, and a user's own crontab works without a password ------------
 [ "$(systemctl is-active crond)" = active ] && [ "$(systemctl is-active cron)" = active ] && pass cron-service || \

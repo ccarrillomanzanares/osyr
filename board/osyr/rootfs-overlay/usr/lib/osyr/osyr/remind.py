@@ -6,16 +6,17 @@ survive a restart: on entering the session, 'osyr remind restore' (sway)
 creates them again, and those that fell due while the computer was off fire
 then, marked as missed.
 
-The News application's daily briefing and alerts ride on the same minute timer
+The News application's daily briefing and alerts ride on the same timer
 (news_tick): News decides itself when one is due (its time today, also after the
 computer was off or asleep then, the same day only; the alerts at most every 45
 minutes) and gives the notices; they are shown, never spoken.
 
 The Agenda's reminders (the alarms of its events, ~/Calendar/agenda.ics) are told
-the same way: 'osyr remind restore' starts a user timer that every minute runs
+the same way: 'osyr remind restore' arms a user timer for the next due reminder (and a path unit that
+re-arms it when the agenda changes) that runs
 'osyr remind agenda', which asks the Agenda application which ones fall in the
 minutes since the last time. The agenda can change in any way (the agent, another
-program, a copy from a phone): nothing has to be scheduled again.
+program, a copy from a phone): the path unit sees the file change and arms the timer again.
 
 When (what the user or the agent writes):
   10m, 2h, 1h30m, 45s        after that much time
@@ -230,9 +231,10 @@ def restore(args):
     week = (datetime.now() - timedelta(days=7)).strftime(FMT)
     items = [r for r in items if not r.get("done") or r["when"] >= week]
     save(items)
-    agenda = (agenda_app() is not None or news_app() is not None) and agenda_timer()
+    agenda = agenda_app() is not None or news_app() is not None
     if agenda:
-        agenda_tick()  # the ones missed while the computer was off, now
+        agenda_tick(arm_after=False)  # the ones missed while the computer was off, now
+        agenda = agenda_timer()       # (and the timer for the next one: armed once, here)
     return Result(True, "OK", {"rescheduled": redone, "missed": missed, "agenda": agenda},
                   text=f"{redone} rescheduled, {missed} missed")
 
@@ -334,11 +336,18 @@ def news_app_path():
     return path if os.path.isfile(path) else None
 
 
-def agenda_tick(args=None, clock=None):
-    """Tells the Agenda's reminders whose time came since the last tick (every minute)."""
+def agenda_tick(args=None, clock=None, arm_after=True):
+    """Tells the Agenda's reminders whose time came since the last tick. It runs when the next one is due (the timer
+    is armed at the end of each run, see arm), no longer every minute; a run that told nothing leaves no line in
+    tools.log (Result.quiet)."""
     app = agenda_app()
     if app is None:
-        return Result(True, "OK", {"told": 0, "news": news_tick(clock)}, text="No agenda.")
+        news = news_tick(clock)
+        r = Result(True, "OK", {"told": 0, "news": news}, text="No agenda.")
+        r.quiet = not news
+        if arm_after and clock is None:
+            arm_failed(r)
+        return r
     now = (clock or datetime.now()).replace(second=0, microsecond=0)
     upto = now + timedelta(minutes=1)  # this whole minute
     try:
@@ -369,7 +378,19 @@ def agenda_tick(args=None, clock=None):
     os.replace(tmp, AGENDA_STATE)
     # (after the appointments: fetching the news for a briefing can take some seconds)
     news = news_tick(clock)
-    return Result(True, "OK", {"told": told_now, "news": news}, text=f"{len(told_now)} told")
+    r = Result(True, "OK", {"told": told_now, "news": news}, text=f"{len(told_now)} told")
+    r.quiet = not told_now and not news
+    if arm_after and clock is None:
+        arm_failed(r)
+    return r
+
+
+def arm_failed(r):
+    """Arms the timer for the next one; if that fails the run is not quiet (tools.log shows ARM_FAILED)."""
+    if not arm():
+        r.quiet = False
+        r.ok, r.code = False, "ARM_FAILED"
+        r.text = (r.text or "") + " (the timer for the next reminder could not be set)"
 
 
 def announce_agenda(n, missed=False):
@@ -384,14 +405,86 @@ def announce_agenda(n, missed=False):
     time.sleep(0.2)
 
 
-def agenda_timer():
-    """The minute timer of the Agenda's reminders (systemd-run timers do not outlive a restart)."""
-    if subprocess.run(["systemctl", "--user", "-q", "is-active", AGENDA_UNIT + ".timer"]).returncode == 0:
-        return True
-    p = subprocess.run(["systemd-run", "--user", "--quiet", f"--unit={AGENDA_UNIT}", "--on-calendar=*:*:00",
-                        "--timer-property=AccuracySec=5s", "--property=ExitType=cgroup",
-                        "/usr/bin/osyr", "remind", "agenda"], capture_output=True, text=True, timeout=15)
+AGENDA_WATCH = "osyr-agenda-watch"
+AGENDA_CAP = timedelta(hours=12)       # the longest the timer sleeps (a clock or time zone change, a missed signal)
+AGENDA_AHEAD = timedelta(days=2)       # how far ahead the next reminder is looked for
+
+
+def watched_files():
+    """The files whose change re-arms the timer: the agenda, and News' settings (its alerts and daily time)."""
+    out = []
+    app = agenda_app()
+    if app is not None:
+        out.append(app.agenda_path())
+    news = news_app()
+    if news is not None:
+        out.append(news.settings_path())
+    return out
+
+
+def next_wake(now):
+    """When the next run is needed (a datetime on the minute): the first Agenda reminder of the next AGENDA_AHEAD,
+    or News' next due time (news_app.next_due), whichever is first, never later than AGENDA_CAP from now and never
+    before the next minute."""
+    soon = now.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    best = soon + AGENDA_CAP
+    app = agenda_app()
+    if app is not None:
+        try:
+            found = app.notices(soon, soon + AGENDA_AHEAD)
+        except Exception:
+            found = []
+        if found:
+            best = min(best, found[0]["at"].replace(second=0, microsecond=0))
+    news = news_app()
+    if news is not None:
+        try:
+            due = news.next_due(now.timestamp())
+        except AttributeError:
+            due = now.timestamp() + 60   # (a News without next_due: the old way, every minute)
+        except Exception:
+            due = None
+        if due is not None:
+            best = min(best, datetime.fromtimestamp(due).replace(second=0, microsecond=0))
+    return max(best, soon)
+
+
+def arm(now=None):
+    """Sets the user timer osyr-agenda-notices-<stamp> for next_wake (systemd-run timers do not outlive a restart, so
+    this also runs at login) and removes the earlier one. The stamp makes every timer a new unit: a run that is still
+    going (it arms the next one itself) never clashes with the name. True if it is armed."""
+    now = now or datetime.now()
+    when = next_wake(now)
+    subprocess.run(["systemctl", "--user", "stop", AGENDA_UNIT + "*.timer"], capture_output=True, text=True, timeout=15)
+    p = subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={AGENDA_UNIT}-{int(when.timestamp())}",
+                        f"--on-calendar={when:%Y-%m-%d %H:%M}:00", "--timer-property=AccuracySec=5s",
+                        "--property=ExitType=cgroup", "/usr/bin/osyr", "remind", "agenda"],
+                       capture_output=True, text=True, timeout=15)
     return p.returncode == 0
+
+
+def watch():
+    """The path unit that runs `osyr remind arm` when the agenda (or News' settings) changes, started once."""
+    if subprocess.run(["systemctl", "--user", "-q", "is-active", AGENDA_WATCH + ".path"]).returncode == 0:
+        return True
+    files = watched_files()
+    if not files:
+        return False
+    args = ["systemd-run", "--user", "--quiet", f"--unit={AGENDA_WATCH}"]
+    args += [f"--path-property=PathChanged={f}" for f in files]
+    p = subprocess.run(args + ["/usr/bin/osyr", "remind", "arm"], capture_output=True, text=True, timeout=15)
+    return p.returncode == 0
+
+
+def agenda_timer():
+    """On entering the session: the watch and the timer for the next reminder."""
+    watch()
+    return arm()
+
+
+def arm_now(args=None):
+    ok = arm()
+    return Result(ok, "OK" if ok else "ARM_FAILED", {"armed": ok}, text="Armed." if ok else "Could not set the timer.")
 
 
 def register(sub):
@@ -410,3 +503,4 @@ def register(sub):
     f.set_defaults(func=fire)
     s.add_parser("restore", help=argparse.SUPPRESS).set_defaults(func=restore)
     s.add_parser("agenda", help=argparse.SUPPRESS).set_defaults(func=agenda_tick)  # (and News' notices)
+    s.add_parser("arm", help=argparse.SUPPRESS).set_defaults(func=arm_now)  # (the agenda or News changed)
