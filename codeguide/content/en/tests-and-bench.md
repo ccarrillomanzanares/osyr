@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 9764266c
+commit: c855d8f2
 ---
 
 ## Why this piece exists {#why}
@@ -111,7 +111,7 @@ each failing on the code before its fix; `tests/completion_cases.py` runs the Ta
 script's opening part). Every check prints `PASS name` or `FAIL name: detail`. The `[box]` section now also checks
 the box's view of the session (`box-view-*`: the allow-list, the variables, the sockets out of reach, the sandboxed
 Wayland socket, the box's own sound server, which loads no module and reaches the session's sound graph, and the
-microphone switch), and an `[anywhere]` section checks the floating prompt, its socket, the hidden voice files, the
+microphone closed by default and the switch's other file), and an `[anywhere]` section checks the floating prompt, its socket, the hidden voice files, the
 window in front and the guard in the booted image.
 
 The chat-shell checks in the image (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) expect the guard of v0.65.0: a line that names the terminal is refused with no question; one that hides the name (`p=/dev/tt; cat ${p}y`) gets its question and is then refused by the kernel's fence; and after every administrator shell line the password is forgotten, so the next one asks again, whatever the setting.

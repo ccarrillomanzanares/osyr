@@ -25,7 +25,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: 74058ff4
+commit: c855d8f2
 ---
 
 ## Why this piece exists {#why}
@@ -128,14 +128,16 @@ outside the box. So the box's `pulse/native` is the socket of
 settings (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) and plays into the same sound graph. When it cannot start, the box
 gets no sound, never the session's socket.
 
-One constant, `MICROPHONE` in `box.py` (now `True`), chooses its settings file:
+One constant, `MICROPHONE` in `box.py` (`False` since v0.71.0, the owner's decision: the box's programs play sound but
+cannot record; no command opens it yet, a grant per program like the camera's is the plan), chooses its settings file:
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (sound out and in) or
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, whose clients come with access `osyr-box`;
 the WirePlumber script {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}}
 (loaded by {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) then gives
 them no capture node. WirePlumber itself reads only the image's settings and scripts
 ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), so a file in the home
-cannot give capture back. The choice is written in `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, which the box does not see.
+cannot give capture back. The choice is written in `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, which the box does not see;
+when that file names the other one (a session started with the switch the other way), the server is started again.
 
 ### Files the session runs: read-only {#session-files}
 
