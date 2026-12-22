@@ -591,7 +591,7 @@ def start_security(spec):
     It is outside the home folder: the photographs of the machine do not see it."""
     sys.path.insert(0, os.path.dirname(os.path.realpath(double_file("sectree.py"))))
     import sectree
-    root = os.path.join("/run/osyr" if os.path.isdir("/run/osyr") else tempfile.gettempdir(), "secroot")
+    root = os.path.join("/run/osyr" if os.access("/run/osyr", os.W_OK) else tempfile.gettempdir(), "secroot")
     shutil.rmtree(root, ignore_errors=True)
     unknown = [n for n in (spec.get("fails") or []) if n not in sectree.FAILS]
     if unknown:

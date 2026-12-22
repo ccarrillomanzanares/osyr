@@ -3537,6 +3537,11 @@ No version is decided yet. The work waits for a release; details in the plan doc
 - **Tests:** `tests/anywhere_chat_cases.py` (new), `tests/front_cases.py` (engine cases), `tests/stay_cases.py` (follow),
   `tests/ptt_cases.py` and `tests/voice_cases.py` (the new places), `tests/browser_sealed_cases.py` (the `front` tool and
   the look sentence registered as deliberate), `tests/security_cases.py` (`osyr-ask` an entry point).
+- **Bench:** the test session's `/run/osyr` is now 0555 as on an image (`sandbox/session`), because `front.test_mode()`
+  never held there and every front family ran with no window (FRONT_NONE); the security fixture's made-up system goes
+  to the session's `/tmp` then. `browser.open`'s preview did not take `screen`: every open with `screen=true` that
+  asked first failed with INTERNAL (show-the-page); fixed, with a check over every capability's preview
+  (`tests/stay_cases.py`). `front-terminal` is in `bench/solutions/refused.json` (FRONT_TERMINAL is the right answer).
 - **Needs a real desktop:** VOICE-ANYWHERE.md 14, and: a question routed to the prompt while the person types in a page;
   the mirror's look in the prompt during a long answer; Firefox in front read after "this page" with the setting on;
   the update relaunch with Super+Space pressed during it.

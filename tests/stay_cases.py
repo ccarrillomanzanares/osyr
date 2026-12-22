@@ -222,6 +222,20 @@ def follow_cases():
               and STAY_HINT not in hint_of(r), (CALLS, hint_of(r)))
     finally:
         B.preview_follow, B.current_tab, B.fx_new_tab = real
+    # every parameter of a capability is one its preview takes (open's preview without `screen`: INTERNAL for every
+    # asked open with screen=true, seen in bench/solvable.py show-the-page, 22 Dec 2026); follow's `url` is the
+    # preview's own answer, never given to it
+    import inspect
+    for cap in B.app.caps.values():
+        if cap.preview is None:
+            continue
+        fn = cap.preview   # (guarded's run(*a, **kw): the function it wraps is in its closure)
+        inner = [c.cell_contents for c in (fn.__closure__ or ()) if inspect.isfunction(c.cell_contents)]
+        fn = inner[0] if inner else fn
+        takes = set(inspect.signature(fn).parameters)
+        missing = set(cap.params) - takes - ({"url"} if cap.name == "follow" else set())
+        check(f"preview of {cap.name} takes every parameter", not missing, missing)
+    check("open's preview takes screen", "screen" in inspect.signature(B.preview_open).parameters)
 
 
 def placing_cases():

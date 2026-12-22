@@ -1756,7 +1756,7 @@ N = {"type": "integer", "title": "number", "description": "the number of the lin
 NEW_TAB = {"type": "boolean", "title": "in a new tab", "description": "open it in a new tab instead of this one"}
 
 
-def preview_open(target=None, new_tab=False):
+def preview_open(target=None, new_tab=False, screen=False):
     url, search = aim(target or "")
     return ok({"url": url, "search": search, "same_site": False, "site": site(url),
                "will": f"open {url}" + (" in a new tab" if new_tab else "")})
