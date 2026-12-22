@@ -60,7 +60,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: 8172683d
+commit: 9764266c
 ---
 
 ## Why this piece exists {#why}
@@ -328,7 +328,7 @@ picked**. A device never paired before needs a yes that shows its name, address 
 a keyboard is not trusted and only its sound connects. A device that is not among BlueZ's devices, or is there but was
 never paired, is looked for by a discovery `connect` runs itself and keeps alive until it is done (BlueZ drops such a
 device about 30 s after a discovery ends); not found, it answers `BT_NOT_FOUND` with what to do (pairing mode). Typed in
-a terminal, the first-pairing question is asked right there (`connect_here`); the chat gets `CONFIRM_REQUIRED` as before.
+a terminal, the first-pairing question is asked right there (`connect_here`, with a yes read in any of the seven languages); the chat gets `CONFIRM_REQUIRED` as before.
 `connect` checks what it claims: the device is connected (`is_connected`), and for headphones or a speaker its sound
 output appeared within `SINK_SECONDS` (10) and was made the default (`wait_sink`, `wpctl set-default`); otherwise
 `BT_CONNECT_FAILED` or `BT_NO_SOUND`. OSYR's own listening never records from a headset's microphone by itself

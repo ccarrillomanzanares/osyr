@@ -27,7 +27,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: e0d5bbb1
+commit: 9764266c
 ---
 
 ## Why this piece exists {#why}
@@ -249,7 +249,7 @@ through `run`, which limits it to `RUN_TIMEOUT` seconds (20 by default) so nothi
 
 **What it never collects.** It does not take AI provider keys, wifi passwords (`/var/lib/iwd` is left alone), the text
 of reminders (only how many there are), or `shell.log` (every command the assistant ran). The logs from the person's
-state folder are sent **by name**: the list `SENT_LOGS`, and a second list, `NEVER_SENT_LOGS`, of logs that stay. A
+state folder are sent **by name**: the list `SENT_LOGS`, and a second list, `NEVER_SENT_LOGS`, of logs that stay. Among them are `browser-host.log` (the other browser's messaging host) and `camera.log` (each use of the box's camera, with the person's program names), and their `.old`. A
 new log is not sent until someone decides it should be; the test `tests/diag_cases.py` fails if the tree can
 write a log that is in neither list. The Falken applications ([[falken-apps]]) are described only by how they work:
 `osyr-diag-apps` starts each one apart and reports counts and yes/no answers, never a note, a mail or a title.
