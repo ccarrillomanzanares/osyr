@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Was passiert, wenn man Super+Leertaste hält und spricht
 summary: Vom Tastendruck bis zur gesprochenen Antwort: Aufnahme, Cohere Transcribe, die Chat-Runde und die Piper-Stimme.
-commit: b68ce475
+commit: 259f4a4b
 ---
 
 Dieser Ablauf ist **Push-to-Talk**: Man hält **Super+Leertaste**, spricht, lässt los, und der Assistent antwortet auf dem Bildschirm und laut. (Das Diktat, **Super+Strg+Leertaste**, teilt sich
@@ -14,8 +14,8 @@ dorthin geliefert. Die fett gesetzten Namen sind die Programme, die in jedem Sch
 1. **sway** sieht die Taste. In {{file:board/osyr/rootfs-overlay/etc/sway/config}} läuft `bindsym --no-repeat $mod+space exec osyr-voice start`, wenn die Taste nach unten geht, und
    `bindsym --release $mod+space exec osyr-voice stop`, wenn sie hochkommt (`--no-repeat`, damit das Halten der Taste nicht viele Rekorder startet). Siehe [[desktop]].
 2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) ruft `ptt.start()` auf ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). Es erlaubt eine Aufnahme gleichzeitig. Wurde eine ältere Aufnahme von einem Tastendruck vor mehr als
-   `LOST_S` (120 s) gestartet, ging ihr Loslassen verloren, und sie wird verworfen.
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) startet **pw-record** (16 kHz, mono, 16 Bit), das ein WAV in `/run/user/<uid>` schreibt, und schreibt seine Prozessnummer in eine pid-Datei.
+   `LOST_S` (120 s) gestartet, ging ihr Loslassen verloren, und sie wird verworfen. Es sendet dem Chat außerdem `FRONT_SIGNAL`, damit der Chat das Fenster festhält, das man in diesem Moment vorn hatte ([[voice-anywhere#front]]).
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) startet **pw-record** (16 kHz, mono, 16 Bit), das ein WAV in den versteckten Ordner `/run/user/<uid>/osyr/` schreibt, und schreibt seine Prozessnummer dort in eine pid-Datei; das Bluetooth-Mikrofon eines Headsets wird nie von selbst gewählt ([[voice#micpick]]).
    Erst danach bringt es die eigene Stimme von OSYR zum Schweigen (`stop_speaking`), damit das Mikrofon den Assistenten nicht hören kann, und bittet die Leiste, die Aufnahmemarkierung zu zeigen.
 4. `ptt.ensure_server()` startet **osyr-voice serve** im Hintergrund, wenn kein Erkenner geladen ist. Dieser Prozess führt **asr-server** (den Server von llama.cpp mit Cohere Transcribe) an einem Socket im Laufzeitordner aus, sodass das Modell lädt, während man spricht.
    Hat der Unterhaltungsmodus schon einen, wird dieser benutzt. Der Server bleibt 300 Sekunden nach dem letzten Tastendruck bestehen (`IDLE_S`).
@@ -31,10 +31,10 @@ dorthin geliefert. Die fett gesetzten Namen sind die Programme, die in jedem Sch
 
 ## Zum Chat und zurück {#chat}
 
-9. **osyr-voice** ruft `voice.deliver()` auf, das `{"text", "lang"}` nach `osyr-chat.inbox` im Laufzeitordner schreibt und das Signal SIGUSR1 an **osyr-chat** sendet (seine pid steht in `osyr-chat.pid`).
+9. **osyr-voice** ruft `voice.deliver()` auf, das `{"text", "lang"}` nach `chat.inbox` im versteckten Ordner `/run/user/<uid>/osyr/` schreibt und das Signal SIGUSR1 an **osyr-chat** sendet (seine pid steht dort in `chat.pid`).
    Worte, die schon im Posteingang warten, bleiben erhalten: Die neuen kommen danach. Ohne offenen Chat hört man nur „No chat window is open.“ (Kein Chat-Fenster ist offen.), und der Schritt endet.
 10. **osyr-chat** wacht auf, liest den Posteingang (`read_inbox`) und nimmt die Worte als die nächste Nachricht der Person. Es startet eine Runde mit der gesprochenen Sprache, als hätte man die Zeile getippt ([[assistant]] beschreibt eine Runde:
-    das Modell, die Werkzeuge, die Wächter).
+    das Modell, die Werkzeuge, die Wächter). War man in einem anderen Fenster, ist die Runde **away**: Sie ändert weder Desktop noch Fokus, und jede Frage, die sie an einen hat, wird im schwebenden Eingabefenster gestellt ([[voice-anywhere]]).
 11. Wenn die Antwort fertig ist, sieht `answered()` in `osyr-chat`, dass die Nachricht gesprochen war (eine gesprochene Sprache ist gesetzt), und ruft `voice.speak()` mit der Antwort auf. (Im Unterhaltungsmodus wurde die Antwort schon Stück für Stück gesprochen.)
 
 ## Die gesprochene Antwort {#answer}
@@ -49,4 +49,5 @@ Drückt man **Super+Leertaste** erneut, während sie spricht, unterbricht Schrit
 ## Wo es weitergeht {#next}
 
 - [[voice]] erklärt jeden Baustein ausführlicher: die Warteschlange, die Modelle, die Engines, den Mikrofonpegel.
+- [[voice-anywhere]] behandelt das vordere Fenster, das schwebende Eingabefenster (Super+A) und Away-Runden.
 - [[calls]] behandelt, was geschieht, wenn das Mikrofon stattdessen für einen Anruf gebraucht wird.

@@ -3,7 +3,7 @@ id: osyr-cli
 title: Der Befehl osyr und seine JSON-Antworten
 short: Der Befehl osyr
 summary: Ein Befehl für die Person und den Assistenten: wie cli.py an jeden Bereich weiterleitet, die Form des Ergebnisses, das jeder Befehl liefert, Hilfe für das Modell und die Spur, die jeder Lauf hinterlässt.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -98,6 +98,12 @@ Eine Datei enthält die Benutzerdokumentation, {{file:board/osyr/rootfs-overlay/
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | gibt dem Prozess in `ps`, `pgrep` und `top` einen eigenen Namen, damit `pkill python3` nie den Assistenten oder OSYRs Dienste beendet |
 
 `procname.own` schreibt den kurzen Namen des Kernels (`/proc/self/comm`, 15 Bytes) und dann die Befehlszeile in den eigenen Speicher des Prozesses (`/proc/self/mem`), ohne zusätzliches Paket. Gelingt es nicht, lässt es den Namen, wie er war: Es kann nie verhindern, dass ein Programm startet.
+
+## Tab-Vervollständigung {#completion}
+
+In einem Terminal vervollständigt Tab die `osyr`-Befehle. Die Wörter kommen vom eigenen Parser des Befehls: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/completion.py}} geht durch `build_parser()` und gibt für jede Ebene ihre Unterbefehle und Optionen an, und Dateinamen nur dort, wo ein Argument eine Datei nimmt (nach seinem Namen: `file`, `path`, `folder`...). Optionen, die ein Geheimnis tragen oder eine Frage überspringen, und die Schritte beim Start bleiben weg, wie in der Hilfe des Assistenten (`cli.HIDDEN_OPTION`). Die Wörter sind **statisch**: Nichts wird aus dem Tresor, den Dateien oder dem System gelesen, wenn Tab gedrückt wird, es ist also sofort da und kann kein Geheimnis verraten.
+
+{{file:scripts/gen-osyr-completion.py}} schreibt das Ergebnis als eigenständiges bash-Skript, {{file:board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash}} (das Image hat die eingebaute Vervollständigung von bash, aber nicht das Paket bash-completion), und `--check` schlägt fehl, wenn die ausgelieferte Datei nicht das ist, was der Parser jetzt liefert. Die `.bashrc` der Person lädt sie ([[install-and-first-start]]). `tests/completion_cases.py` lässt echte Vervollständigungen in bash laufen.
 
 ## Was das leistet und was nicht {#limits}
 

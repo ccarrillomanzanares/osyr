@@ -1,0 +1,88 @@
+---
+id: voice-anywhere
+title: "Sprache überall: das vordere Fenster und das schwebende Eingabefenster"
+short: Sprache überall
+summary: "Wie Push-to-talk, der Gesprächsmodus und ein schwebendes Eingabefenster (Super+A) den Assistenten aus jedem Fenster erreichen: das vordere Fenster vom System festgehalten, das Werkzeug front, Fragen dort gestellt, wo die Person ist, und Runden, die den Desktop lassen, wie er war."
+commit: 259f4a4b
+---
+
+## Warum es diesen Baustein gibt {#why}
+
+Der Assistent lebt in einem Chat-Fenster auf dem ersten Arbeitsbereich. Bis v0.70.0 bekam eine Person, die per Push-to-talk aus einem anderen Fenster sprach, zwar eine gesprochene Antwort, aber jede Frage, die der Assistent stellen musste („Darf ich das tun?“), konnte nur im Terminal des Chats beantwortet werden, und einige Werkzeuge brachten die Person auf einen anderen Arbeitsbereich. Eine Person, die nicht sprechen oder hören kann, hatte gar keine Möglichkeit zu fragen, ohne zum Chat zu gehen.
+
+Dieser Baustein macht den Assistenten aus jedem Fenster benutzbar, in vier Teilen:
+
+1. **Das vordere Fenster** wird vom System festgehalten, wenn eine Anfrage beginnt, und nie vom Modell benannt.
+2. **Das Werkzeug `front`** lässt das Modell dieses Fenster ansehen, nur wenn die Person sich auf den Bildschirm bezieht („diese Mail“, „was ich hier habe“), und nur über den eigenen Leser der Anwendung und deren Regeln.
+3. **Das schwebende Eingabefenster** (Super+A) ist ein kleines Fenster über jedem anderen, in dem die Person dem Assistenten schreibt und seine Antworten liest: dasselbe Gespräch wie im Chat.
+4. **Away-Runden bleiben still**: Eine Anfrage, die gestellt wird, während die Person nicht im Chat ist, ändert weder den Desktop noch den Fokus, außer die Person hat darum gebeten, etwas zu sehen.
+
+Alles geschieht weiterhin im Chat-Prozess (`osyr-chat`, [[assistant]]): Nur dort lebt das Gespräch. Die Stimme selbst ist in [[voice]] erklärt.
+
+:::why
+Jeder Teil folgt einer Regel: Was das System weiß (welches Fenster den Fokus hatte, welche Tasten die Person gedrückt hat), wird vertraut; was eine Seite, eine Mail oder das Modell sagt, nicht. Deshalb wird das Fenster aus swayss eigenen Ereignissen festgehalten, hat das Werkzeug keine Argumente, und eine Frage wird nur durch eine Taste beantwortet, die die Person in einem Fenster drückt, das der Chat gestartet hat.
+:::
+
+## Das vordere Fenster {#front}
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py}} hält die Aufzeichnung. Sein {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#Watcher}} ist ein Thread des Chats, der `swaymsg -t subscribe` ausführt und in jedem Moment das zuletzt fokussierte Fenster behält, das weder das des Chats noch das des schwebenden Eingabefensters ist (deren pids werden ausgelassen). Beginnt eine Anfrage, kopiert der Chat dieses Fenster in sie (`Watcher.freeze`):
+
+| Anfrage | Wann das Fenster festgehalten wird |
+| --- | --- |
+| Push-to-talk | beim Tastendruck: `osyr-voice start` sendet dem Chat `FRONT_SIGNAL` (`SIGRTMIN+6`) |
+| Gesprächsmodus | am Anfang jeder Äußerung (`on_speech` von `Talk`, [[voice#talk]]) |
+| das schwebende Eingabefenster | wenn Super+A es öffnet |
+| im Chat getippt | bei Enter |
+
+Die festgehaltene Aufzeichnung (`Snapshot`) benennt das Fenster mit swayss Container-Id, seiner pid samt Startzeit der pid und seiner App-Id. Unterscheidet sich beim späteren Lesen eines der drei, lautet die Antwort `FRONT_GONE`. Ein Programm kann höchstens erreichen, dass der Chat in diesem Moment swayss echten Fokus festhält; nichts kann ein Fenster in die Aufzeichnung schreiben.
+
+`front.is_away` entscheidet, ob eine Anfrage eine **Away**-Anfrage ist: eine Anfrage per Stimme, gehört oder per Eingabefenster, deren Person beim Festhalten nicht im Fenster des Chats war. Im Chat Getipptes ist nie away.
+
+## Das Werkzeug `front` {#front-tool}
+
+Der Chat bietet dem Modell immer ein Werkzeug `front` an. Es nimmt keine Argumente und ist für Sätze gedacht, die sich auf den Bildschirm beziehen. Das `tool_front` des Chats ruft {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#describe}} auf, das in dieser Reihenfolge arbeitet:
+
+1. Kein festgehaltenes Fenster (die Person war im Chat): `FRONT_NONE`. Ein zweiter Aufruf in derselben Runde: `REPEATED`.
+2. Der Bildschirm ist gesperrt: `FRONT_LOCKED`. Etwas Privates ist auf dem Bildschirm (das Fenster des Tresors, ein angezeigtes Passwort, ein Geheimnis, das Video eines Anrufs; die Codes von `passwords/onscreen.py`): `FRONT_GUARDED`.
+3. Das Fenster ist verschwunden oder hat sich verändert: `FRONT_GONE`.
+4. `classify` sortiert das Fenster: OSYRs eigene (der Tresor, das Geheimnisfenster, das Video eines Anrufs, die Meeting-Frage, ein schwebendes Eingabefenster, das der Chat nicht gestartet hat, jede `osyr-`- oder `falken-`-Id, von der nicht bewiesen ist, dass sie ist, was sie nennt) werden nie gelesen (`FRONT_OWN`); ein Terminal wird nie gelesen (`FRONT_TERMINAL`); ein Fenster der Box oder eines anderen Programms hat keinen Leser (`FRONT_NO_READER`).
+5. Eine Falken-Ansicht (ein Fenster, das eine Anwendung öffnete, um etwas zu zeigen) wird über die eigene Lesefähigkeit dieser Anwendung erneut gelesen; ein Tab des Falken-Browsers über `browser read`; Firefox nur, wenn die Person dem Assistenten erlaubt hat, in Firefox zu arbeiten, und zuletzt genau dieses Firefox-Fenster angesehen hat (sonst `FRONT_NOT_ALLOWED` oder `FRONT_MISMATCH`).
+
+Schritt 5 liest das Fenster nie selbst: swayss Baum, `/proc` und die Anfragedatei einer Ansicht sagen nur, **welches** Fenster es ist. Der Inhalt kommt von `run_app` ([[assistant]]), sodass jede Regel eines Anwendungsaufrufs gilt: die Frage bei einem entfernten Anbieter, die Sendefrage nach dem Ausfüllen aus dem Tresor und die Markierung „Inhalt von außen“ am Ende des Ergebnisses, die die Runde als befleckt kennzeichnet. Der Titel eines Programms wird nur einem lokalen Modell gegeben, als Inhalt von außen markiert, und nie der eines Browsers.
+
+Jeder Aufruf hinterlässt eine blasse Zeile im Chat, auch im Eingabefenster und in der Away-Meldung (`visible_line`): `[looked at: Mail]`, `[looked at: a terminal (not read)]`, `[could not look: the screen is locked]`. Ein Blick, um den die Person nicht gebeten hat, wird gesehen. Die Spur behält nur Codes, nie einen Titel oder den Text einer Seite.
+
+Das Werkzeug `front` wird in einer Runde verweigert, die schon Inhalt von außen gelesen hat (eine Seite, eine Mail, ein als Inhalt von außen markiertes Werkzeugergebnis).
+
+## Away-Runden lassen den Desktop, wie er war {#away}
+
+Ist eine Runde away, gibt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} jedem Anwendungsaufruf `FALKEN_STAY=1` in die Umgebung (nie vom eigenen der Chats geerbt). Der Falken-Browser öffnet und wechselt dann Tabs, ohne die Person auf seinen Arbeitsbereich zu bringen, außer der Aufruf sagt, dass die Person ihn sehen wollte (`screen=true`; [[falken-apps]]). `osyr app run` bringt die Person auf den Arbeitsbereich zurück, auf dem sie war, wenn ein Programm nicht startet ([[the-box#app]]). Die Antwort auf Super+Leertaste wird wie bisher gesprochen; bei geschlossenem Eingabefenster zeigt eine Away-Runde per Stimme außerdem zwei ruhige Hinweise (`ask.notice_heard`, `ask.notice_answer`). Diese Hinweise tragen keine Worte des Gesprächs: Einer sagt, dass die Anfrage gehört wurde, der andere, dass die Antwort bereit ist und Super+A sie zeigt.
+
+## Das schwebende Eingabefenster {#prompt}
+
+Super+A führt `osyr-voice ask` aus, das dem Chat `ASK_SIGNAL` (`SIGRTMIN+7`) sendet. Ist kein Chat offen, sagt es ein Hinweis. Der {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py#Server}} des Chats öffnet dann das Fenster oder fokussiert das offene:
+
+1. Er verweigert es, solange der Bildschirm gesperrt ist, und schließt das Fenster, wenn die Sperre kommt.
+2. Er beendet zuerst ein Vollbildfenster (`end_fullscreen`), sodass das Eingabefenster nie unter einer Seite verborgen ist, die ein falsches zeichnet, und die Leiste zeigt `● ASK`, solange das echte Eingabefenster oben ist (`osyr-status` fragt `ask.live_window`).
+3. Er legt einen Socket im versteckten Laufzeitordner (`$XDG_RUNTIME_DIR/osyr/`, 0700) und ein Zufallstoken an und startet {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} in einem foot-Fenster (App-Id `osyr-ask`), das Token in seiner Umgebung, nie in seiner Befehlszeile. Das Fenster nimmt es sofort aus seiner Umgebung.
+4. Er akzeptiert nur ein Gegenüber: einen Prozess desselben Benutzers, unterhalb des foot-Fensters, das er gestartet hat, der das Token sagt (in konstanter Zeit verglichen). Alles andere wird geschlossen und protokolliert.
+
+Das Fenster zeigt die letzten drei Wortwechsel (`HISTORY_EXCHANGES`), dann die Runde, wie sie geschrieben wird. Jede getippte Zeile wird als Nachricht `prompt` für den Chat eingereiht (`Server.line`) und wie die getippten Worte der Person behandelt. Eine Zeile, die wie ein Passwort aussieht, wird verweigert und nicht gesendet. Nur einige Chat-Befehle funktionieren dort (`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` und ein paar weitere); `/stop` hält die laufende Runde an, wie im Chat. Die anderen und jedes Passwort oder Geheimnis brauchen das eigene Fenster des Chats, und das Eingabefenster sagt es. Text, der an das Fenster gesendet wird, wird zweimal bereinigt (vom Chat und von `osyr-ask`): Nur druckbare Zeichen erreichen das Terminal, nie eine Steuersequenz, Markup oder ein Link. Escape in einer leeren Zeile schließt es.
+
+## Fragen gehen dorthin, wo die Person ist {#questions}
+
+Das `where_person` des Chats entscheidet, wo eine Einwilligungsfrage gestellt wird: im Terminal des Chats, solange das Fenster des Chats den Fokus hat, wie bisher; sonst im schwebenden Eingabefenster (`ask_in_prompt`, bei Bedarf geöffnet), mit der Tastenregel des Passwort-Tresors ([[everyday-tools]]):
+
+- ein zufälliger Buchstabe pro Auswahl (`KEYS`; nie Y, N oder andere Buchstaben, die man aus Gewohnheit leicht drückt);
+- ein Buchstabe zählt nur allein gedrückt, nachdem das Fenster den Fokus hatte und 2 Sekunden ohne Tasten vergangen sind;
+- Escape ist nein, jede andere Taste ist nein, und 60 Sekunden ohne Antwort (`QUESTION_WAIT`) sind nein;
+- getippter Text antwortet nie, und eine Stimme auch nicht: Der Gesprächsmodus sagt nur die festen Worte „Eine Frage wartet in einem Fenster auf dem Bildschirm.“
+
+Das Terminal des Chats gibt aus, wohin die Frage ging, und die Antwort.
+
+## Was das nicht tut {#limits}
+
+- Das Modell wählt nie das Fenster, das es liest, und es liest höchstens ein Fenster pro Runde.
+- Terminals, Fenster der Box, OSYRs eigene Fenster und der Sperrbildschirm werden nie gelesen; ein privates Firefox-Fenster hat keinen aktuellen Tab und wird nicht gelesen.
+- Code, zu dem die Person ja sagt (ein Skript, ein Interpreter), läuft als die Person und könnte weiterhin in das Eingabefenster tippen oder dem Chat ein Signal senden; der Shell-Wächter verweigert solche Zeilen vom Assistenten selbst und fragt bei den übrigen ([[guards]]).
+- Manches Verhalten braucht einen echten Desktop zur Prüfung (eine Frage, während die Person in einer Seite tippt, eine lange Antwort im Eingabefenster); `docs/VOICE-ANYWHERE.md` listet es auf.

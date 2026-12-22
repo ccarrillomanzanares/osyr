@@ -3,7 +3,7 @@ id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
 summary: Wie eine neue Version auf einen Computer kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
-commit: 61c23e6b
+commit: 259f4a4b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -159,7 +159,7 @@ jedes Attribut von der Signatur des Releases abgedeckt ist.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#files_update}} prüft, dass das neue System in den Slot passt,
 legt dort ein frisches ext4-Dateisystem an (`mkfs.ext4`), und `fill_tree` geht die Liste durch: Eine Datei, deren sha256 zu der des
-laufenden Systems passt, wird kopiert (`copy_verified`); die anderen werden als Objekte heruntergeladen (`fetch_objects`, mit `curl`, nach
+laufenden Systems passt, wird kopiert (`copy_verified`); die anderen werden als Objekte heruntergeladen (`fetch_objects`, mit `curl -q`, das keine `.curlrc` des Homes liest, nach
 `/home/.osyr-update-objects`) und entpackt (`unpack_object`), jedes gegen seine sha256 geprüft. Dann wird der Slot wieder
 **nur lesend** eingehängt, und `verify_tree` prüft jeden Eintrag gegen die Liste (Typ, Modus, Besitzer, Zeit, Links, Attribute,
 Inhalt) und dass sonst nichts da ist.

@@ -2,7 +2,7 @@
 id: start-here
 title: "Hier beginnen: OSYR auf einer Seite"
 summary: Woraus OSYR besteht, wie die Teile aufeinander aufbauen, wo jeder im Repository liegt und wie dieser Leitfaden zu lesen ist.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Was OSYR ist {#what}
@@ -35,7 +35,7 @@ In Worten, von unten:
 - **Personen** melden sich an einem Anmeldebildschirm an; der Home-Ordner jeder Person ist mit ihrem eigenen Schlüssel verschlüsselt ([[login-and-session]], [[people-and-homes]]).
 - **Der Befehl `osyr`** ist die eine Tür zum System, für die Person wie für den Assistenten: Jede Aktion ist `osyr <Bereich> <Befehl>`, und jede Antwort ist kurzes JSON mit einem stabilen Code ([[osyr-cli]]).
 - **Der Assistent** ist eine Schleife um ein Sprachmodell: Er liest die Worte der Person, das Modell wählt ein Werkzeug, fester Code entscheidet, ob das laufen darf oder erst gefragt werden muss, und das Ergebnis geht zurück an das Modell ([[assistant]], [[guards]]). Das Modell selbst läuft in einem eigenen Server hinter einem Wächter ([[model-server]]).
-- **Was man benutzt** liegt obenauf: der [[glossary#sway|sway]]-Desktop, die Falken-Anwendungen (Notizen, Kalender, Mail, der Browser ...), Sprache, Anrufe, Synchronisation und die vielen Alltagsbefehle. Programme, die OSYR nicht mitbringt, laufen in einem Container, der Box ([[the-box]]).
+- **Was man benutzt** liegt obenauf: der [[glossary#sway|sway]]-Desktop, die Falken-Anwendungen (Notizen, Kalender, Mail, der Browser ...), Sprache (auch aus jedem Fenster, [[voice-anywhere]]), Anrufe, Synchronisation und die vielen Alltagsbefehle. Programme, die OSYR nicht mitbringt, laufen in einem Container, der Box ([[the-box]]).
 
 ## Sechs Regeln hinter jeder Entscheidung {#principles}
 
