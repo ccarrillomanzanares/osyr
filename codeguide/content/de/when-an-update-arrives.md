@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Was passiert, wenn ein Update eintrifft
 summary: Die tägliche Prüfung, die Meldung, die Signatur und die Kopie in den anderen Slot, der Probestart und das Behalten der neuen Version oder der Weg zurück.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Dieser Ablauf folgt einem neuen **System-Image** (nicht nur neuem Code) auf einem auf einem Datenträger installierten OSYR, von dem Tag an, an dem das
@@ -39,7 +39,7 @@ Bausteine werden in [[updates]] erklärt; was geschieht, wenn mittendrin der Str
    Datei vom laufenden System kopiert, wenn ihr Hash zur signierten Liste passt, nur die geänderten Dateien heruntergeladen, und
    dann alles zurückgelesen und gegen die Liste geprüft. Schlägt das fehl, lädt es stattdessen das ganze Image herunter und schreibt es.
 8. Es bewegt den Zustand dieses Computers in das neue System (`migrate`): Sprache, Zeitzone, WLAN und Bluetooth, die
-   Konten (Personen, Passwörter, Administratoren), die geänderten Einstellungen der Person in `/etc/osyr` und, auf einem Computer mit einer Person, der neueste gespeicherte Prompt des lokalen Modells (`carry_llama_slot`; mit der Version nach v0.71.0, noch nicht veröffentlicht, auch sein Kopf), damit die erste Antwort nach dem Update nicht aufs Lesen warten muss. `sync_code` bringt dann den Code des neuen Systems auf das
+   Konten (Personen, Passwörter, Administratoren), die geänderten Einstellungen der Person in `/etc/osyr` und, auf einem Computer mit einer Person, der neueste gespeicherte Prompt des lokalen Modells (`carry_llama_slot`; in v0.72.0, auch sein Kopf), damit die erste Antwort nach dem Update nicht aufs Lesen warten muss. `sync_code` bringt dann den Code des neuen Systems auf das
    neueste signierte Release.
 9. Zuletzt schreibt `set_boot` die Dateien von [[glossary#grub|GRUB]]: `slot=` bleibt das **alte** System, `try=` nennt das **neue**. `write_trial`
    hält „neues System im Probestart“ in `/home/.osyr-image-trial` fest. Der Befehl endet mit „Restart the computer to start

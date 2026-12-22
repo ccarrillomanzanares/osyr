@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Porque existe esta peça {#why}
@@ -41,7 +41,7 @@ Três regras mantêm o registo inofensivo:
   o nome do ficheiro), torna-se uma só linha e é cortado a `DETAIL_MAX` (200) carateres. O `clean_fields` faz o mesmo para
   os campos de texto livre do registo próprio da conversa.
 - **Um erro fatal nomeia lugares, não mensagens.** O `crash` escreve `cli.py:71 main > box.py:412 make ; OSError`: nomes de ficheiros,
-  números de linha, nomes de funções e a classe do erro, nunca o texto do erro (poderia conter um título ou um nome). Um erro de ficheiro que o `cli.py` transforma no resultado `FILE_ERROR` ([[osyr-cli]]) continua a ser registado como erro fatal, para que se encontre um comando que o devia ter tratado (ainda não publicado: depois da v0.71.0). Só um erro sobre um ficheiro da própria pessoa conta como `FILE_ERROR` (`persons_file_error` em `cli.py`): um programa em falta, um ficheiro em falta do próprio OSYR (em `/usr`, `/etc`, `/run` ou `~/.config/osyr`) ou um erro sem ficheiro nomeado continua `INTERNAL_ERROR`, uma falha do próprio OSYR.
+  números de linha, nomes de funções e a classe do erro, nunca o texto do erro (poderia conter um título ou um nome). Um erro de ficheiro que o `cli.py` transforma no resultado `FILE_ERROR` ([[osyr-cli]]) continua a ser registado como erro fatal, para que se encontre um comando que o devia ter tratado (v0.72.0). Só um erro sobre um ficheiro da própria pessoa conta como `FILE_ERROR` (`persons_file_error` em `cli.py`): um programa em falta, um ficheiro em falta do próprio OSYR (em `/usr`, `/etc`, `/run` ou `~/.config/osyr`) ou um erro sem ficheiro nomeado continua `INTERNAL_ERROR`, uma falha do próprio OSYR.
 
 Nada disto pode custar a uma ferramenta o seu trabalho: um registo que não se consegue escrever é ignorado (`record` apanha tudo). O
 registo é movido para `tools.log.old` passado `LOG_MAX` (256 KiB). Quando o root executa um comando (a atualização a partir da conversa, um
@@ -225,7 +225,7 @@ através de `run`, que o limita a `RUN_TIMEOUT` segundos (20 por omissão) para 
 
 **O que nunca recolhe.** Não leva as chaves dos fornecedores de IA, as palavras-passe da wifi (`/var/lib/iwd` fica de parte), o texto
 dos lembretes (só quantos há), nem o `shell.log` (cada comando que o assistente executou). Os registos da pasta de estado
-da pessoa são enviados **pelo nome**: a lista `SENT_LOGS`, e uma segunda lista, `NEVER_SENT_LOGS`, de registos que ficam. Entre eles estão `browser-host.log` (a ponte de mensagens do outro navegador) e `camera.log` (cada uso da câmara da caixa, com os nomes dos programas da pessoa; na versão a seguir à v0.71.0, ainda não publicada, também `microphone.log`, o mesmo para o microfone), e os seus `.old`. Um
+da pessoa são enviados **pelo nome**: a lista `SENT_LOGS`, e uma segunda lista, `NEVER_SENT_LOGS`, de registos que ficam. Entre eles estão `browser-host.log` (a ponte de mensagens do outro navegador) e `camera.log` (cada uso da câmara da caixa, com os nomes dos programas da pessoa; na v0.72.0, também `microphone.log`, o mesmo para o microfone), e os seus `.old`. Um
 registo novo não é enviado até alguém decidir que deve ser; o teste `tests/diag_cases.py` falha se a árvore puder
 escrever um registo que não esteja em nenhuma das listas. As aplicações Falken ([[falken-apps]]) são descritas apenas pelo seu funcionamento:
 `osyr-diag-apps` inicia cada uma à parte e relata contagens e respostas sim/não, nunca uma nota, um correio ou um título.

@@ -2,7 +2,7 @@
 id: glossary
 title: Glossar
 summary: Die Wörter, die dieser Leitfaden benutzt, jedes in ein oder zwei Sätzen erklärt, mit dem Kapitel, in dem es am meisten zählt.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Jeder Begriff hat seinen eigenen Anker, sodass ein Kapitel ihn als `[[glossary#term]]` verlinken kann. Die Begriffe stehen in der alphabetischen Reihenfolge der englischen Fassung. Einige Wörter bedeuten bei OSYR zweierlei (Slot, Bereich, Manifest, Token, Wächter); ihre Einträge nennen beides.
@@ -93,11 +93,11 @@ Buildroots Datei der gewählten Optionen (`configs/osyr_x86_64_defconfig`): die 
 
 ### Desktop (Arbeitsfläche) {#desk}
 
-Einer der Arbeitsbereiche von sway (Super+1 bis Super+5), jeder auf einem Bildschirm. `osyr app move` und `osyr app run --desktop` benennen einen Desktop mit seiner Nummer, mit einem anderen vorhandenen oder mit dem Namen eines Bildschirms. Noch nicht veröffentlicht. Siehe [[the-box]].
+Einer der Arbeitsbereiche von sway (Super+1 bis Super+5), jeder auf einem Bildschirm. `osyr app move` und `osyr app run --desktop` benennen einen Desktop mit seiner Nummer, mit einem anderen vorhandenen oder mit dem Namen eines Bildschirms. Neu in v0.72.0. Siehe [[the-box]].
 
 ### Datenträger-Notiz {#disk-note}
 
-Eine kleine Datei in `/run/osyr-disks`, die der automatische Einhängedienst über einen geöffneten Stick oder Datenträger schreibt, root und einer Gruppe gehörend, Modus 0640, mit einem Feld `disk`. Noch nicht veröffentlicht. Siehe [[everyday-tools#disk]].
+Eine kleine Datei in `/run/osyr-disks`, die der automatische Einhängedienst über einen geöffneten Stick oder Datenträger schreibt, root und einer Gruppe gehörend, Modus 0640, mit einem Feld `disk`. Neu in v0.72.0. Siehe [[everyday-tools#disk]].
 
 ### Testattrappen {#doubles}
 
@@ -137,7 +137,7 @@ Im Benchmark eine Situation, die der Assistent bewältigen muss, als TOML-Datei 
 
 ### Dateifehler {#file-error}
 
-Der Ergebniscode `FILE_ERROR`: ein Betriebssystemfehler zu einer eigenen Datei oder einem eigenen Ordner der Person, in einfachen Worten gesagt. Ein fehlendes Programm oder eine fehlende Datei von OSYR selbst bleibt `INTERNAL_ERROR` (`persons_file_error` entscheidet). Noch nicht veröffentlicht. Siehe [[osyr-cli]].
+Der Ergebniscode `FILE_ERROR`: ein Betriebssystemfehler zu einer eigenen Datei oder einem eigenen Ordner der Person, in einfachen Worten gesagt. Ein fehlendes Programm oder eine fehlende Datei von OSYR selbst bleibt `INTERNAL_ERROR` (`persons_file_error` entscheidet). Neu in v0.72.0. Siehe [[osyr-cli]].
 
 ### Datei-für-Datei-Update {#file-by-file}
 
@@ -153,7 +153,7 @@ Ein Terminalprogramm. OSYR benutzt es für sein Terminal, für den Text des Anme
 
 ### Festgehaltenes vorderstes Fenster {#front-window-freeze}
 
-Das vorderste Fenster wird einmal beim Start einer Anfrage gelesen und in `OSYR_FRONT_WINDOW` weitergegeben, damit ein inzwischen geöffnetes Programm nicht für es gehalten wird. Noch nicht veröffentlicht. Siehe [[voice-anywhere]].
+Das vorderste Fenster wird einmal beim Start einer Anfrage gelesen und in `OSYR_FRONT_WINDOW` weitergegeben, damit ein inzwischen geöffnetes Programm nicht für es gehalten wird. Neu in v0.72.0. Siehe [[voice-anywhere]].
 
 ### fscrypt {#fscrypt}
 
@@ -269,7 +269,7 @@ Eine Benchmark-Familie, die nur zum Messen benutzt wird, nie zum Training, was a
 
 ### micpick {#micpick}
 
-Das Modul `micpick.py`: die eine Stelle, die entscheidet, von welchem Mikrofon jedes Zuhören von OSYR aufnimmt (ein gewähltes, sonst ein Bluetooth-Headset, sonst das Standardmikrofon), für die ganze Sitzung festgelegt. Noch nicht veröffentlicht. Siehe [[everyday-tools]].
+Das Modul `micpick.py`: die eine Stelle, die entscheidet, von welchem Mikrofon jedes Zuhören von OSYR aufnimmt (ein gewähltes, sonst ein Bluetooth-Headset, sonst das Standardmikrofon), für die ganze Sitzung festgelegt. Neu in v0.72.0. Siehe [[everyday-tools]].
 
 ### must_change {#must-change}
 
@@ -297,7 +297,7 @@ Ein Konto des Computers in der Gruppe `osyr-people`, mit einem Home, das nur sie
 
 ### Ort (place) {#place}
 
-Das Feld im Ergebnis einer Anwendung, das sagt, wo ihr Fenster wirklich ist (Desktop und Bildschirm), aus dem Baum von sway gelesen und nie angenommen. Noch nicht veröffentlicht. Siehe [[the-box]].
+Das Feld im Ergebnis einer Anwendung, das sagt, wo ihr Fenster wirklich ist (Desktop und Bildschirm), aus dem Baum von sway gelesen und nie angenommen. Neu in v0.72.0. Siehe [[the-box]].
 
 ### Piper {#piper}
 
@@ -325,7 +325,7 @@ Das Bündel aus Protokollen und Testergebnissen, das `osyr-diag` packt und, nach
 
 ### Prompt-Kopf {#prompt-head}
 
-Der Anfang des festen Prompts des Chats bis zum ersten Anwendungswerkzeug, als eigener Zustand gespeichert (`head-u<uid>-<hash>.bin`) neben dem ganzen Prompt. Noch nicht veröffentlicht. Siehe [[assistant#saved-states]].
+Der Anfang des festen Prompts des Chats bis zum ersten Anwendungswerkzeug, als eigener Zustand gespeichert (`head-u<uid>-<hash>.bin`) neben dem ganzen Prompt. Neu in v0.72.0. Siehe [[assistant#saved-states]].
 
 ### Schlüsselschutz {#protector}
 
@@ -510,7 +510,7 @@ Ein Fenster, das der Person das Dokument oder die Liste einer Falken-Anwendung z
 
 ### Tresor-Hinweis {#vault-reminder}
 
-Die einmalige Zeile, die beim Anlegen oder Importieren eines Passworttresors erscheint und sagt, dass Firefox nur über die Nutzung des Tresors durch den Assistenten ausgefüllt wird. Noch nicht veröffentlicht. Siehe [[everyday-tools#passwords]].
+Die einmalige Zeile, die beim Anlegen oder Importieren eines Passworttresors erscheint und sagt, dass Firefox nur über die Nutzung des Tresors durch den Assistenten ausgefüllt wird. Neu in v0.72.0. Siehe [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

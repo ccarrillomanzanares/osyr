@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Cosa succede quando chiedi all'assistente di fare qualcosa
 summary: Una richiesta dalla tastiera al risultato: osyr-chat, il modello, una chiamata di strumento, le guardie, il comando osyr e la risposta riletta.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Questo percorso segue una richiesta: digiti **"rendi lo schermo più scuro, al 30 percento"** nella finestra dell'assistente. L'
@@ -33,7 +33,7 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
    strumenti (`osyr`, `shell` e gli altri) e, per il modello locale, quale slot di memoria usare. Per lo slot della chat del modello locale
    viene poi chiamato {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}}: se l'inizio del prompt è cambiato (gli strumenti, per esempio, quando si è aperta
    un'applicazione), `osyr-chat` rimette prima nello slot uno stato salvato del prompt fisso, così il modello non lo rilegge tutto
-   (versione successiva alla v0.71.0, non ancora rilasciata: [[assistant#saved-states]]). La risposta viene chiesta come
+   (v0.72.0: [[assistant#saved-states]]). La risposta viene chiesta come
    flusso, così le parole compaiono mentre il modello scrive (`Agent.complete`).
 4. La richiesta non va in rete. L'indirizzo del modello locale è un nome che non si risolve mai,
    `llama.osyr-guard`, e `llamaclient.py` lo trasforma in un socket unix
@@ -95,7 +95,7 @@ Le righe di shell hanno più controlli di quelli che mostra questo elenco. Una r
     comando, il codice di risultato e il tempo, mai gli argomenti) e cattura ogni crash, che diventa il codice
     `INTERNAL_ERROR` invece di un fallimento silenzioso. Un errore su un file o una cartella che nessun comando ha intercettato (disco in sola lettura, nessun permesso, disco pieno, cartella inesistente)
     diventa invece `FILE_ERROR`, con il luogo e il motivo in parole semplici (`why_not` in
-    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); viene comunque tracciato come crash, così si trova un comando che avrebbe dovuto intercettarlo. Contano solo i file propri della persona: un programma che manca o un file proprio di OSYR che manca resta `INTERNAL_ERROR` (`persons_file_error` in `cli.py`; [[glossary#file-error]]). Tutto questo è della versione successiva alla v0.71.0, non ancora rilasciata.
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); viene comunque tracciato come crash, così si trova un comando che avrebbe dovuto intercettarlo. Contano solo i file propri della persona: un programma che manca o un file proprio di OSYR che manca resta `INTERNAL_ERROR` (`persons_file_error` in `cli.py`; [[glossary#file-error]]). Tutto questo è della v0.72.0.
 15. Se il comando risponde `CONFIRM_REQUIRED` con un token, la chat fa un'altra domanda che mostra cosa
     farà. Dopo il tuo sì esegue di nuovo il comando con `--confirm <token>` aggiunto. Il token non viene mai mostrato al modello
     (`rules.sealed`).

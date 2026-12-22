@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -41,7 +41,7 @@ Drei Regeln halten das Log harmlos:
   seinen Dateinamen), es wird eine Zeile und auf `DETAIL_MAX` (200) Zeichen gekürzt. `clean_fields` macht dasselbe für
   die Freitextfelder des eigenen Logs des Chats.
 - **Ein Absturz nennt Orte, keine Meldungen.** `crash` schreibt `cli.py:71 main > box.py:412 make ; OSError`: Dateinamen,
-  Zeilennummern, Funktionsnamen und die Klasse des Fehlers, nie den Text des Fehlers (er könnte einen Titel oder einen Namen enthalten). Ein Dateifehler, den `cli.py` in das Ergebnis `FILE_ERROR` ([[osyr-cli]]) verwandelt, wird trotzdem als Absturz aufgezeichnet, damit ein Befehl gefunden wird, der ihn hätte behandeln sollen (noch nicht veröffentlicht: nach v0.71.0). Nur ein Fehler an einer eigenen Datei der Person zählt als `FILE_ERROR` (`persons_file_error` in `cli.py`): Ein fehlendes Programm, eine fehlende eigene Datei von OSYR (unter `/usr`, `/etc`, `/run` oder `~/.config/osyr`) oder ein Fehler ohne genannte Datei bleibt `INTERNAL_ERROR`, ein Fehler von OSYR selbst.
+  Zeilennummern, Funktionsnamen und die Klasse des Fehlers, nie den Text des Fehlers (er könnte einen Titel oder einen Namen enthalten). Ein Dateifehler, den `cli.py` in das Ergebnis `FILE_ERROR` ([[osyr-cli]]) verwandelt, wird trotzdem als Absturz aufgezeichnet, damit ein Befehl gefunden wird, der ihn hätte behandeln sollen (v0.72.0). Nur ein Fehler an einer eigenen Datei der Person zählt als `FILE_ERROR` (`persons_file_error` in `cli.py`): Ein fehlendes Programm, eine fehlende eigene Datei von OSYR (unter `/usr`, `/etc`, `/run` oder `~/.config/osyr`) oder ein Fehler ohne genannte Datei bleibt `INTERNAL_ERROR`, ein Fehler von OSYR selbst.
 
 Nichts davon darf ein Werkzeug seine Arbeit kosten: Ein Log, das nicht geschrieben werden kann, wird übersprungen (`record` fängt alles ab). Das
 Log wird nach `LOG_MAX` (256 KiB) nach `tools.log.old` verschoben. Führt root einen Befehl aus (das Update aus dem Chat, ein
@@ -223,7 +223,7 @@ kurze Geschwindigkeitsmessung, das Netzwerk, den Installationszustand des andere
 
 **Was es nie sammelt.** Es nimmt keine Schlüssel von KI-Anbietern, keine WLAN-Passwörter (`/var/lib/iwd` bleibt unberührt), nicht den Text
 von Erinnerungen (nur, wie viele es sind) und nicht `shell.log` (jeder Befehl, den der Assistent ausgeführt hat). Die Logs aus dem
-Zustandsordner der Person werden **namentlich** gesendet: die Liste `SENT_LOGS`, und eine zweite Liste, `NEVER_SENT_LOGS`, mit Logs, die bleiben. Darunter sind `browser-host.log` (der Nachrichtenvermittler des anderen Browsers) und `camera.log` (jede Nutzung der Kamera der Box, mit den Programmnamen der Person; in der Version nach v0.71.0, noch nicht veröffentlicht, auch `microphone.log`, dasselbe für das Mikrofon) samt ihren `.old`. Ein
+Zustandsordner der Person werden **namentlich** gesendet: die Liste `SENT_LOGS`, und eine zweite Liste, `NEVER_SENT_LOGS`, mit Logs, die bleiben. Darunter sind `browser-host.log` (der Nachrichtenvermittler des anderen Browsers) und `camera.log` (jede Nutzung der Kamera der Box, mit den Programmnamen der Person; in v0.72.0, auch `microphone.log`, dasselbe für das Mikrofon) samt ihren `.old`. Ein
 neues Log wird nicht gesendet, bis jemand entscheidet, dass es soll; der Test `tests/diag_cases.py` schlägt fehl, wenn der Baum ein Log
 schreiben kann, das in keiner der beiden Listen steht. Die Falken-Anwendungen ([[falken-apps]]) werden nur dadurch beschrieben, wie sie arbeiten:
 `osyr-diag-apps` startet jede einzeln und meldet Anzahlen und Ja/Nein-Antworten, nie eine Notiz, eine Mail oder einen Titel.

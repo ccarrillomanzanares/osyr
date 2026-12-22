@@ -3,7 +3,7 @@ id: osyr-cli
 title: L'ordre osyr i les seves respostes JSON
 short: L'ordre osyr
 summary: Una sola ordre per a la persona i per a l'assistent: com cli.py reparteix cada ordre al seu espai, la forma del resultat que retorna cada ordre, l'ajuda per al model i la traça que deixa cada execució.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -64,7 +64,7 @@ d'analitzar, de manera que cap ordre no l'ha de declarar.
    Quin `OSError` compta ho decideix `persons_file_error` a `cli.py`: els errors de disc (`DISK_ERRNOS`: només lectura, ple, sense permís, entrada/sortida) compten sempre que anomenin un fitxer,
    però «no existeix el fitxer» i semblants només amb una ruta completa fora dels llocs propis d'OSYR (`SYSTEM_PLACES` i les carpetes `osyr` de la persona); un error en arrencar un programa, o un fitxer propi d'OSYR que falta,
    continua sent `INTERNAL_ERROR` ([[glossary#file-error]]).
-   (Encara no publicat: arriba amb la versió posterior a la v0.71.0.)
+   (Nou a la v0.72.0.)
 6. **Deixa una traça** (`trace.record`) de les paraules de l'ordre, el seu codi de resultat i quant ha trigat. Mai
    els seus arguments ni la seva resposta. Les traces són el que recull l'informe de problema ([[diagnostics]]). Una excepció: `clipboard
    record` s'executa a cada còpia, de manera que només es registren les seves fallades.

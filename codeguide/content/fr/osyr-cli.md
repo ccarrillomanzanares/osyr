@@ -3,7 +3,7 @@ id: osyr-cli
 title: La commande osyr et ses réponses JSON
 short: La commande osyr
 summary: Une seule commande pour la personne et l'assistant : comment cli.py répartit vers chaque espace, la forme du résultat que renvoie chaque commande, l'aide pour le modèle, et la trace que laisse chaque exécution.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -38,7 +38,7 @@ Un **espace** est le premier mot après `osyr` : `net`, `ui`, `files`, `update`.
    Quelle `OSError` compte, c'est `persons_file_error` dans `cli.py` qui le décide : les erreurs de disque (`DISK_ERRNOS` : lecture seule, plein, pas de permission, entrée/sortie) comptent toujours quand elles nomment un fichier,
    mais « fichier inexistant » et les cas voisins seulement pour un chemin complet hors des endroits propres à OSYR (`SYSTEM_PLACES` et les dossiers `osyr` de la personne) ; une erreur au lancement d'un programme, ou un fichier propre à OSYR qui manque,
    reste `INTERNAL_ERROR` ([[glossary#file-error]]).
-   (Pas encore publié : cela arrive dans la version qui suit la v0.71.0.)
+   (Nouveau dans la v0.72.0.)
 6. **Laisse une trace** (`trace.record`) des mots de la commande, de son code de résultat et de sa durée. Jamais ses arguments ni sa réponse. Les traces sont ce que collecte le rapport de problème ([[diagnostics]]). Une exception : `clipboard record` s'exécute à chaque copie, donc seuls ses échecs sont enregistrés.
 7. Affiche le résultat et sort avec 0 (`ok`) ou 1.
 

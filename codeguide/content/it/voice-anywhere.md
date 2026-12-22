@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Voce ovunque: la finestra davanti e il prompt flottante
 short: Voce ovunque
 summary: Come premi per parlare, la modalità conversazione e un prompt flottante (Super+A) raggiungono l'assistente da qualsiasi finestra: la finestra davanti congelata dal sistema, lo strumento front, le domande poste dove sta la persona e i turni che lasciano il desktop com'era.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -57,7 +57,7 @@ chat: mai il prompt per impostazione predefinita.
 
 ### La finestra congelata nei comandi della chat {#front-env}
 
-Non ancora rilasciato (dopo la v0.71.0). La finestra congelata ([[glossary#front-window-freeze]]) risponde anche a «sposta questa finestra sulla scrivania 2». Prima di ogni comando `osyr app`, `osyr-chat` mette la finestra della richiesta nell'ambiente del comando come `OSYR_FRONT_WINDOW` (`FRONT_ENV`; viene prima rimossa, così un valore vecchio non resta mai). Il valore lo fa {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#to_env}}: l'id del contenitore, il pid, l'ora di avvio del pid e l'app id o la classe X11, come JSON, mai un titolo, oppure `none` quando non c'era una finestra. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#from_env}} lo rilegge come `Snapshot`, e `still_there` controlla di nuovo che l'id, il pid, la sua ora di avvio e l'app id siano ancora gli stessi prima che `osyr app move front` o `osyr app where front` ([[the-box#desktops]]) tocchino qualcosa; altrimenti la risposta è `APP_FRONT_GONE`. Dalla chat il focus dal vivo non si usa mai: quando il comando gira può essere la finestra stessa della chat. Fuori dalla chat (un comando in un terminale) la variabile manca e si usa il focus dal vivo, escluse le finestre del terminale stesso. `osyr-chat` toglie di nuovo la variabile appena la chiamata finisce (`_run_osyr_args`), così nient'altro di ciò che avvia la eredita, e `app run` la tiene fuori dai programmi che avvia.
+Novità della v0.72.0. La finestra congelata ([[glossary#front-window-freeze]]) risponde anche a «sposta questa finestra sulla scrivania 2». Prima di ogni comando `osyr app`, `osyr-chat` mette la finestra della richiesta nell'ambiente del comando come `OSYR_FRONT_WINDOW` (`FRONT_ENV`; viene prima rimossa, così un valore vecchio non resta mai). Il valore lo fa {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#to_env}}: l'id del contenitore, il pid, l'ora di avvio del pid e l'app id o la classe X11, come JSON, mai un titolo, oppure `none` quando non c'era una finestra. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#from_env}} lo rilegge come `Snapshot`, e `still_there` controlla di nuovo che l'id, il pid, la sua ora di avvio e l'app id siano ancora gli stessi prima che `osyr app move front` o `osyr app where front` ([[the-box#desktops]]) tocchino qualcosa; altrimenti la risposta è `APP_FRONT_GONE`. Dalla chat il focus dal vivo non si usa mai: quando il comando gira può essere la finestra stessa della chat. Fuori dalla chat (un comando in un terminale) la variabile manca e si usa il focus dal vivo, escluse le finestre del terminale stesso. `osyr-chat` toglie di nuovo la variabile appena la chiamata finisce (`_run_osyr_args`), così nient'altro di ciò che avvia la eredita, e `app run` la tiene fuori dai programmi che avvia.
 
 ## Lo strumento `front` {#front-tool}
 

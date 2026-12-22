@@ -3,7 +3,7 @@ id: model-server
 title: O servidor do modelo local e a sua guarda
 short: Servidor do modelo e guarda
 summary: Como o llama-server corre o modelo local numa conta própria, porque todos os programas chegam a ele através do osyr-llama-guard e como os modelos são escolhidos, descarregados e medidos.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Porque existe esta peça {#why}
@@ -118,7 +118,7 @@ O que faz a cada pedido (`Guard.route` e `Guard.take`, e `Server.handle` à volt
 5. **Esconde o texto das ranhuras.** `GET /slots` é respondido pela própria guarda só com `id` e `is_processing`
    (`slots_answer`).
 6. **Limita o guardar.** Uma ranhura só pode ser guardada ou restaurada num computador de uma pessoa, só para um
-   ficheiro com o nome do número de quem chama (`prefix-u<uid>-<hash>.bin` e, na versão a seguir à v0.71.0 (ainda não publicada), `head-u<uid>-<hash>.bin`; `slot_file_ok`), e só se quem chama usou a
+   ficheiro com o nome do número de quem chama (`prefix-u<uid>-<hash>.bin` e, na v0.72.0, `head-u<uid>-<hash>.bin`; `slot_file_ok`), e só se quem chama usou a
    ranhura por último.
 7. **Define limites.** `MAX_CONNECTIONS` é 64 e `MAX_PER_UID` é 16, para que uma pessoa não possa ocupar todas as
    ligações. Um pedido tem de chegar em `REQUEST_SECONDS` (60), um corpo pode ter no máximo `MAX_BODY` (48 MB), e um
@@ -240,7 +240,7 @@ Os ficheiros para onde aponta `--slot-save-path` são os estados guardados do pr
 - **Nomes.** `warmup.slot_name` faz `prefix-u<uid>-<16 hex>.bin`: o número da conta e depois um hash do ficheiro do modelo
   (nome e tamanho), da construção do llama.cpp e do prompt. Um modelo novo, uma construção nova ou um prompt alterado dá um
   nome novo, por isso nunca se carrega um estado antigo para outra coisa. O llama-server aceita um nome de ficheiro simples
-  numa só pasta, por isso o número vai no nome, não numa pasta. Na versão a seguir à v0.71.0 (ainda não publicada) existe um
+  numa só pasta, por isso o número vai no nome, não numa pasta. Na v0.72.0 existe um
   segundo tipo, `head-u<uid>-<hash>.bin`, o início do prompt antes da primeira ferramenta de aplicação; o lado do chat está
   em [[assistant#saved-states]].
 - **O que se mantém.** A cada arranque, o `osyr-llama` lista os ficheiros `.bin`, os mais recentes primeiro, e remove todos
@@ -254,7 +254,7 @@ Os ficheiros para onde aponta `--slot-save-path` são os estados guardados do pr
   ranhura nova ([[updates#migrate]]).
 
 :::note
-**O patch** (ainda não publicado, com a versão a seguir à v0.71.0). O llama-server mantém *pontos de controlo do contexto*
+**O patch** (v0.72.0). O llama-server mantém *pontos de controlo do contexto*
 para uma ranhura: cópias da sua memória no fim de prompts anteriores. Tal como vinha, mantinha-os quando o prompt da ranhura
 era substituído por `/slots/N?action=restore`, por um restauro que falhou (a ranhura fica vazia) ou por um apagamento. Um
 pedido posterior cujos tokens coincidissem com o novo prompt para lá de um ponto de controlo antigo podia então carregar a

@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -113,7 +113,7 @@ cap node de captura. El mateix WirePlumber només llegeix els ajustos i guions d
 ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), de manera que un fitxer a la carpeta personal
 no pot tornar la captura. L'elecció s'escriu a `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, que la caixa no veu; quan aquest fitxer anomena l'altre (una sessió iniciada amb l'interruptor al revés), el servidor es torna a iniciar.
 
-*Encara no publicat: el paràgraf següent arriba a la versió posterior a la v0.71.0.* Un programa tanmateix pot rebre el
+*Nou a la v0.72.0: el paràgraf següent.* Un programa tanmateix pot rebre el
 micròfon, per un segon servidor de so que no és el de la caixa: vegeu «El terminal de la persona, la càmera i el micròfon»
 ([[the-box#terminal]]).
 
@@ -166,7 +166,7 @@ mor sense tenir l'oportunitat de fer-ho la neteja la següent
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#settle}} i `tidy`), de manera que a ningú no se li digui «no hi ha caixa» mentre els
 programes són en una de sobrant. Un fitxer de bloqueig (`remake.lock`, `remake_lock`) permet una sola refeta alhora; una altra ordre
 rep `BOX_BUSY`. Una refeta es rebutja, sense aturar res, mentre un programa de la caixa s'executa (`BOX_PROGRAMS_OPEN`,
-anomenant-los) o té la càmera (`BOX_CAMERA_IN_USE`) o el micròfon (`BOX_MICROPHONE_IN_USE`, encara no publicat). `osyr box upgrade` ho fa a mà.
+anomenant-los) o té la càmera (`BOX_CAMERA_IN_USE`) o el micròfon (`BOX_MICROPHONE_IN_USE`, v0.72.0). `osyr box upgrade` ho fa a mà.
 
 ## Les ordres d'`osyr box` {#box-commands}
 
@@ -181,9 +181,9 @@ anomenant-los) o té la càmera (`BOX_CAMERA_IN_USE`) o el micròfon (`BOX_MICRO
 | `osyr box list` | els programes demanats, i les aplicacions trobades a la caixa |
 | `osyr box run ORDRE...` | executa una ordre a la caixa (límit de temps per defecte 120 s, `--timeout`) |
 | `osyr box shell [CARPETA]` | un terminal dins de la caixa, només per a la persona (secció següent) |
-| `osyr box term PROGRAMA...` | un programa de la caixa amb un terminal, només per a la persona; `--camera` li dona la càmera, `--microphone` el micròfon (encara no publicat; no tots dos alhora) |
+| `osyr box term PROGRAMA...` | un programa de la caixa amb un terminal, només per a la persona; `--camera` li dona la càmera, `--microphone` el micròfon (v0.72.0; no tots dos alhora) |
 | `osyr box camera [allow\|forget PROGRAMA [FITXER]]` | quins programes de la caixa poden fer servir la càmera, només per a la persona |
-| `osyr box microphone [allow\|forget PROGRAMA [FITXER]]` | quins programes de la caixa poden fer servir el micròfon, només per a la persona (encara no publicat) |
+| `osyr box microphone [allow\|forget PROGRAMA [FITXER]]` | quins programes de la caixa poden fer servir el micròfon, només per a la persona (v0.72.0) |
 | `osyr box repair-home CAMÍ...` | fitxers de la carpeta personal que un programa de la caixa va donar a un altre propietari, tornats a la persona |
 | `osyr box update` | `apt-get upgrade` a la caixa; la seva pista diu que no és l'actualització d'OSYR |
 | `osyr box upgrade` | torna a fer una caixa més antiga, conservant-ne els programes |
@@ -228,7 +228,7 @@ vegada (un bloqueig). Un avís d'escriptori diu quan comença i acaba, la barra 
 dos extrems. Quan el programa ha acabat, `box.py` busca qualsevol procés de la persona que encara tingui la càmera oberta
 (`camera.holders`, pel dispositiu mateix) i ho diu en un avís que es queda (`BOX_CAMERA_STILL_IN_USE`).
 
-**El micròfon, de la mateixa manera** (*encara no publicat: arriba a la versió posterior a la v0.71.0*). El servidor de so
+**El micròfon, de la mateixa manera** (*nou a la v0.72.0*). El servidor de so
 propi de la caixa no pot gravar (`MICROPHONE = False`) i no sap distingir els programes dels seus clients, de manera que un permís
 «per a un programa» no es podria mantenir dins la caixa. Per això el permís és per a un programa iniciat a part.
 `osyr box microphone allow PROGRAMA` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_allow}}) escriu el
@@ -289,9 +289,9 @@ respon `APP_SEVERAL` i pregunta quin.
 | Ordre | Què fa |
 | --- | --- |
 | `osyr app list` | primer les aplicacions Falken incorporades, després els programes del sistema i de la caixa, amb `running` |
-| `osyr app run NAME [FILE...] [--desktop N]` | l'obre en un escriptori propi, o en el que s'indiqui (encara no publicat: `--desktop`) |
-| `osyr app move APP DESKTOP` | mou les seves finestres a un escriptori (encara no publicat) |
-| `osyr app where [APP]` | diu en quin escriptori i pantalla són les seves finestres; sense nom, tots els escriptoris (encara no publicat) |
+| `osyr app run NAME [FILE...] [--desktop N]` | l'obre en un escriptori propi, o en el que s'indiqui (`--desktop` és de la v0.72.0) |
+| `osyr app move APP DESKTOP` | mou les seves finestres a un escriptori (v0.72.0) |
+| `osyr app where [APP]` | diu en quin escriptori i pantalla són les seves finestres; sense nom, tots els escriptoris (v0.72.0) |
 | `osyr app stop NOM [--force]` | tanca les seves finestres com ho faria el botó de la finestra; `--force` acaba els processos |
 
 `run` tria la primera àrea de treball lliure de sway a partir de la tercera (`FIRST_WORKSPACE`; la segona és la del navegador) i hi va;
@@ -301,11 +301,11 @@ que falla dins de `--wait` segons (3) s'informa amb el seu error, i la persona t
 rep `APP_NEEDS_X11` i una pista, que diu que s'executi `osyr box upgrade` si la caixa és vella
 (`x11_hint`). `stop` primer tanca les finestres (de manera que el programa encara pugui demanar desar), i només mata processos amb
 `--force` o quan no hi havia cap finestra. `builtin()` llista les aplicacions Falken perquè «quins navegadors tens»
-no respongui «cap». A la versió posterior a la v0.71.0 (encara no publicat), `run` diu a més on és de debò la finestra, tal com la llegeix de sway {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#await_windows}} (fins a `WINDOW_WAIT`, 4 segons; `DESKTOP_WAIT`, 15, amb `--desktop`): vegeu [[the-box#desktops]].
+no respongui «cap». A la v0.72.0, `run` diu a més on és de debò la finestra, tal com la llegeix de sway {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#await_windows}} (fins a `WINDOW_WAIT`, 4 segons; `DESKTOP_WAIT`, 15, amb `--desktop`): vegeu [[the-box#desktops]].
 
 ## On són les finestres i com moure-les {#desktops}
 
-A la versió posterior a la v0.71.0 (encara no publicat). Un **escriptori** és aquí una de les àrees de treball de sway (Super+1 a Super+5; cada escriptori viu en una pantalla, amb el nom que li dóna `osyr screen list`: `laptop`, `monitor`, `monitor 2`). Està **a la vista** quan és el que mostra una pantalla. [[glossary#desk]] és el número que diu la persona. El motiu d'aquest codi és un error real (22 des 2026): una persona va demanar el navegador «a l'escriptori 2», el resultat no deia res d'escriptoris i el model va respondre que hi era, falsament i dues vegades més després de ser corregit. Des d'aleshores tot resultat que obre un programa diu on és la seva finestra, llegit de sway, mai suposat.
+A la v0.72.0. Un **escriptori** és aquí una de les àrees de treball de sway (Super+1 a Super+5; cada escriptori viu en una pantalla, amb el nom que li dóna `osyr screen list`: `laptop`, `monitor`, `monitor 2`). Està **a la vista** quan és el que mostra una pantalla. [[glossary#desk]] és el número que diu la persona. El motiu d'aquest codi és un error real (22 des 2026): una persona va demanar el navegador «a l'escriptori 2», el resultat no deia res d'escriptoris i el model va respondre que hi era, falsament i dues vegades més després de ser corregit. Des d'aleshores tot resultat que obre un programa diu on és la seva finestra, llegit de sway, mai suposat.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/desks.py}} fa la feina per a les ordres del xat, les aplicacions Falken i les eines del navegador:
 
@@ -401,9 +401,9 @@ perfil sota `~/.local/share/falken/` que les eines de fitxers no veuen mai ([[gu
 àrea de treball lliure segons el seu pid. Si l'arrenca l'assistent, s'obre buit:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} hi rebutja llavors una adreça. També es nega a arrencar mentre una de les carpetes on el navegador trobaria programes per executar contingui res ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): l'altre navegador no en porta cap. L'assistent no té eines dins seu tret que la persona activi un ajust ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` mostra i maneja el mateix estat.
 
-**Un sol col·locador per a la seva finestra.** Encara no publicat (després de la v0.71.0). Amb `osyr app run "Other browser" --desktop N`, `app.py` passa l'escriptori a `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`) i el llançador és l'**únic col·locador** de la seva finestra ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} la llegeix; `place` mou la finestra i després llegeix sway una altra vegada per anotar on és). `run` espera el llançador (`LAUNCHER_WAIT`, 25 s) i només comprova on és la finestra: mai no la mou una segona vegada. Sense `--desktop`, el llançador tria ell mateix un escriptori lliure i `run` no en tria un altre (això una vegada li va fer saltar-ne un: el resultat deia 3 i la finestra era al 4). Una còpia que ja és oberta només es porta al davant, i el resultat diu `already_open`. `run` dóna al programa que arrenca un entorn sense `OSYR_FRONT_WINDOW` i (excepte per a aquest llançador) sense `OSYR_OTHER_BROWSER_DESKTOP`. Si el llançador no ha acabat després d'aquesta espera i es va demanar un escriptori, no es llegeix cap lloc, perquè encara pot moure la finestra: la resposta és la de «no vista» (`window_seen` fals, la pista anomena `osyr app where`), mai `APP_MOVE_FAILED`. `place` mou totes les finestres del procés del llançador, no només la primera.
+**Un sol col·locador per a la seva finestra.** Nou a la v0.72.0. Amb `osyr app run "Other browser" --desktop N`, `app.py` passa l'escriptori a `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`) i el llançador és l'**únic col·locador** de la seva finestra ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} la llegeix; `place` mou la finestra i després llegeix sway una altra vegada per anotar on és). `run` espera el llançador (`LAUNCHER_WAIT`, 25 s) i només comprova on és la finestra: mai no la mou una segona vegada. Sense `--desktop`, el llançador tria ell mateix un escriptori lliure i `run` no en tria un altre (això una vegada li va fer saltar-ne un: el resultat deia 3 i la finestra era al 4). Una còpia que ja és oberta només es porta al davant, i el resultat diu `already_open`. `run` dóna al programa que arrenca un entorn sense `OSYR_FRONT_WINDOW` i (excepte per a aquest llançador) sense `OSYR_OTHER_BROWSER_DESKTOP`. Si el llançador no ha acabat després d'aquesta espera i es va demanar un escriptori, no es llegeix cap lloc, perquè encara pot moure la finestra: la resposta és la de «no vista» (`window_seen` fals, la pista anomena `osyr app where`), mai `APP_MOVE_FAILED`. `place` mou totes les finestres del procés del llançador, no només la primera.
 
-**El recordatori de la caixa de contrasenyes** (encara no publicat: arriba a la versió posterior a la v0.71.0). La caixa de contrasenyes omple Firefox només mentre l'ús de Firefox per l'assistent és activat, sense un segon interruptor, de manera que OSYR ho recorda **una sola vegada, per sempre**. Després de col·locar la finestra, `launch` crida {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}}: quan existeix una caixa i l'interruptor és apagat, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#show_vault_reminder}} mostra `VAULT_REMINDER` com a avís de l'escriptori (no una pregunta), amb l'ordre que encén l'interruptor. Abans escriu la marca `vault-firefox-reminded` a la carpeta d'estat de la persona; si no es pot escriure (disc ple o de només lectura) hi escriu en lloc seu un indicador a `$XDG_RUNTIME_DIR`, de manera que surt una vegada per sessió, i sense cap dels dos no es mostra (`reminded` llegeix tots dos). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} fa el mateix quan es crea o s'importa una caixa amb l'altre navegador instal·lat ([[everyday-tools#passwords]]), i `osyr passwords status` repeteix la línia cada vegada mentre l'interruptor sigui apagat. Mira primer l'interruptor i després, de manera barata, si hi ha una versió al seu lloc (`looks_installed`; la comprovació completa de cada fitxer, `installed`, era massa lenta per a un estat). Vegeu [[glossary#vault-reminder]].
+**El recordatori de la caixa de contrasenyes** (v0.72.0). La caixa de contrasenyes omple Firefox només mentre l'ús de Firefox per l'assistent és activat, sense un segon interruptor, de manera que OSYR ho recorda **una sola vegada, per sempre**. Després de col·locar la finestra, `launch` crida {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}}: quan existeix una caixa i l'interruptor és apagat, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#show_vault_reminder}} mostra `VAULT_REMINDER` com a avís de l'escriptori (no una pregunta), amb l'ordre que encén l'interruptor. Abans escriu la marca `vault-firefox-reminded` a la carpeta d'estat de la persona; si no es pot escriure (disc ple o de només lectura) hi escriu en lloc seu un indicador a `$XDG_RUNTIME_DIR`, de manera que surt una vegada per sessió, i sense cap dels dos no es mostra (`reminded` llegeix tots dos). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} fa el mateix quan es crea o s'importa una caixa amb l'altre navegador instal·lat ([[everyday-tools#passwords]]), i `osyr passwords status` repeteix la línia cada vegada mentre l'interruptor sigui apagat. Mira primer l'interruptor i després, de manera barata, si hi ha una versió al seu lloc (`looks_installed`; la comprovació completa de cada fitxer, `installed`, era massa lenta per a un estat). Vegeu [[glossary#vault-reminder]].
 
 **Els noms.** Res a OSYR diu «Firefox» a les seves pròpies etiquetes, però les persones i els models sí. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} reconeix Firefox, Mozilla, Mozilla Firefox i Firefox ESR en qualsevol cas (i «other browser» en els set idiomes; una paraula de més, com «firefox beta», no es reconeix), i `find` tria llavors l'altre navegador, tret que existeixi una aplicació amb exactament aquest id. `osyr app list` mostra la seva línia com a «Firefox» amb el seu estat: instal·lat, encara sense descarregar, descarregant-se ara o no segur d'obrir (`other_browser_state`, que no canvia res). Quan el llançador respon amb el codi 75 (`INSTALLING`, s'està descarregant) `osyr app run` ho diu i no és un error. `osyr box install firefox` encara funciona, però la seva pista diu que OSYR ja té Firefox com a l'altre navegador ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). La memòria cau de l'altre navegador es desa al costat del seu perfil (`cache_dir`; el llançador posa `XDG_CACHE_HOME`), no a `~/.cache/mozilla`, on la va deixar la v0.69.0. `own_processes` llegeix `/proc` una sola vegada per a tota la llista d'aplicacions, que era lenta amb el navegador obert.
 

@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Was passiert, wenn man den Assistenten bittet, etwas zu tun
 summary: Eine Bitte von der Tastatur bis zum Ergebnis: osyr-chat, das Modell, ein Werkzeugaufruf, die Wächter, der osyr-Befehl und die zurückgelesene Antwort.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Dieser Ablauf folgt einer Bitte: Man tippt **„Mach den Bildschirm dunkler, 30 Prozent“** in das Fenster des Assistenten. Der
@@ -33,7 +33,7 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
    Werkzeuge (`osyr`, `shell` und die anderen) und, für das lokale Modell, welcher Speicher-Slot benutzt wird. Für den Chat-Slot des lokalen Modells wird dann
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} aufgerufen: Hat sich der Anfang des Prompts geändert (zum Beispiel die Werkzeuge, als sich eine
    Anwendung öffnete), legt `osyr-chat` zuerst einen gespeicherten Zustand des festen Prompts in den Slot zurück, damit das Modell nicht alles noch einmal liest
-   (Version nach v0.71.0, noch nicht veröffentlicht: [[assistant#saved-states]]). Die Antwort wird als
+   (v0.72.0: [[assistant#saved-states]]). Die Antwort wird als
    Strom angefordert, sodass Worte erscheinen, während das Modell schreibt (`Agent.complete`).
 4. Die Anfrage geht nicht ins Netz. Die Adresse des lokalen Modells ist ein Name, der sich nie auflösen lässt,
    `llama.osyr-guard`, und `llamaclient.py` macht daraus einen Unix-Socket
@@ -94,7 +94,7 @@ Shell-Zeilen bekommen mehr Prüfungen, als diese Liste zeigt. Eine Zeile, die ei
     den Ergebniscode und die Zeit, nie die Argumente) und fängt jeden Absturz ab, der zum Code
     `INTERNAL_ERROR` wird statt zu einem stillen Fehlschlag. Ein Fehler zu einer Datei oder einem Ordner, den kein Befehl abgefangen hat (ein schreibgeschützter Datenträger, fehlende Berechtigung, ein voller Datenträger, kein solcher
     Ordner), wird stattdessen zu `FILE_ERROR`, mit dem Ort und dem Grund in einfachen Worten (`why_not` in
-    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); er wird trotzdem als Absturz protokolliert, damit ein Befehl, der ihn hätte abfangen sollen, gefunden wird. Nur die eigenen Dateien der Person zählen: ein fehlendes Programm oder eine fehlende eigene Datei von OSYR bleibt `INTERNAL_ERROR` (`persons_file_error` in `cli.py`; [[glossary#file-error]]). All das gehört zur Version nach v0.71.0, noch nicht veröffentlicht.
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); er wird trotzdem als Absturz protokolliert, damit ein Befehl, der ihn hätte abfangen sollen, gefunden wird. Nur die eigenen Dateien der Person zählen: ein fehlendes Programm oder eine fehlende eigene Datei von OSYR bleibt `INTERNAL_ERROR` (`persons_file_error` in `cli.py`; [[glossary#file-error]]). All das gehört zu v0.72.0.
 15. Antwortet der Befehl `CONFIRM_REQUIRED` mit einem Token, stellt der Chat noch eine Frage, die zeigt, was er
     tun wird. Nach dem Ja führt er den Befehl erneut aus, mit `--confirm <token>` hinzugefügt. Das Token wird dem Modell nie gezeigt
     (`rules.sealed`).

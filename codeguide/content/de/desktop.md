@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -119,7 +119,7 @@ nur die Aussagen, die auf diesem Computer stimmen (ein verschlüsselter persönl
 
 ### Swayss Ja wird nicht geglaubt {#verified}
 
-*Noch nicht veröffentlicht: Das kommt in der Version nach v0.71.0.* Auf dem Laptop des Besitzers von 2014 (ein AMD-Grafikchip mit dem Treiber `radeon`, der kein atomares Modesetting hat) antwortete sway auf `output HDMI-A-1 position 1366 0` mit `success: true`, sein eigenes Protokoll sagte, die Änderung sei fehlgeschlagen, und `get_outputs` zeigte weiterhin den alten Platz. Die gemerkte Anordnung wurde ohne Wirkung zurückgesetzt, und der Beobachter speicherte dann die falsche Anordnung. Seitdem läuft jede Ausgabe-Einstellung, die der eigene Code von OSYR sendet, über eine Funktion, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/outputset.py#change}}: das Zurücksetzen der gemerkten Anordnung, jeder Schreiber von `osyr ui display`, `osyr screen on|off` und der Zoom der Barrierefreiheit. Ihre Schritte:
+*Neu in v0.72.0.* Auf dem Laptop des Besitzers von 2014 (ein AMD-Grafikchip mit dem Treiber `radeon`, der kein atomares Modesetting hat) antwortete sway auf `output HDMI-A-1 position 1366 0` mit `success: true`, sein eigenes Protokoll sagte, die Änderung sei fehlgeschlagen, und `get_outputs` zeigte weiterhin den alten Platz. Die gemerkte Anordnung wurde ohne Wirkung zurückgesetzt, und der Beobachter speicherte dann die falsche Anordnung. Seitdem läuft jede Ausgabe-Einstellung, die der eigene Code von OSYR sendet, über eine Funktion, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/outputset.py#change}}: das Zurücksetzen der gemerkten Anordnung, jeder Schreiber von `osyr ui display`, `osyr screen on|off` und der Zoom der Barrierefreiheit. Ihre Schritte:
 
 1. Sie sendet die Befehle; ein Befehl, den sway mit einem Fehler ablehnt, bleibt unberührt und wird gemeldet.
 2. Sie schaut erneut in `get_outputs` (bis zu `PATIENCE` = 1,5 Sekunden, weil sway einen Befehl einen Moment nach seiner Antwort ausführt) und vergleicht, was verlangt wurde (an oder aus, Modus, Maßstab, Drehung, Position), mit dem, was da ist (`matches`). Ein Modus wird mit dem verglichen, den sway aus der eigenen Liste des Bildschirms wählt: die nächste Bildwiederholrate dieser Größe.

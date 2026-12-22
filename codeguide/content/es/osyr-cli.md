@@ -3,7 +3,7 @@ id: osyr-cli
 title: La orden osyr y sus respuestas en JSON
 short: La orden osyr
 summary: Una sola orden para la persona y para el asistente: cómo cli.py reparte el trabajo a cada espacio, la forma del resultado que devuelve toda orden, la ayuda para el modelo y la traza que deja cada ejecución.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -38,7 +38,7 @@ Un **espacio** es la primera palabra después de `osyr`: `net`, `ui`, `files`, `
    Qué `OSError` cuenta lo decide `persons_file_error` en `cli.py`: los errores de disco (`DISK_ERRNOS`: solo lectura, lleno, sin permiso, entrada/salida) cuentan siempre que nombren un archivo,
    pero «no existe el archivo» y parecidos solo con una ruta completa fuera de los sitios propios de OSYR (`SYSTEM_PLACES` y las carpetas `osyr` de la persona); un error al arrancar un programa, o un archivo propio de OSYR que falta,
    sigue siendo `INTERNAL_ERROR` ([[glossary#file-error]]).
-   (Aún no publicado: llega en la versión posterior a la v0.71.0.)
+   (Novedad de la v0.72.0.)
 6. **Deja una traza** (`trace.record`) de las palabras de la orden, su código de resultado y cuánto tardó. Nunca sus argumentos ni su respuesta. Las trazas son lo que recoge el informe de problemas ([[diagnostics]]). Una excepción: `clipboard record` se ejecuta en cada copia, así que solo se registran sus fallos.
 7. Imprime el resultado y sale con 0 (`ok`) o 1.
 

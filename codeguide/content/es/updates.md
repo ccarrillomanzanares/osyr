@@ -3,7 +3,7 @@ id: updates
 title: "Actualizaciones: código firmado e imágenes nuevas del sistema"
 short: Actualizaciones
 summary: Cómo llega una versión nueva a un ordenador: etiquetas de git firmadas para el código, un manifiesto firmado para la imagen, la copia archivo a archivo en la otra ranura, el arranque a prueba y el camino de vuelta.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -186,7 +186,7 @@ crontabs y alguna cosa más (`COPY_FILES`, `COPY_DIRS`; no `/etc/subuid` ni `/et
 cuentas, ni `/etc/login.defs`, donde la copia propia de la imagen nueva es la correcta), el clon del repositorio de código, los archivos cambiados de la persona
 en `/etc/osyr` (`merge_osyr_conf`, una [[glossary#three-way-merge|fusión a tres bandas]] como la de arriba), el suelo de `/var/lib/osyr/release`, y la línea de `/home`
 de `fstab`, con `nosuid,nodev` añadido (`home_line`). El prompt guardado del modelo solo se traslada cuando hay como
-mucho una persona ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): el prompt entero más nuevo (`prefix-...`) y, solo si ese se fue, la cabeza más nueva (`head-...`, el comienzo del prompt anterior a la primera herramienta de aplicación; la cabeza está en la versión posterior a la v0.71.0, aún no publicada). Cada uno pasa por `carry_one`: solo un archivo del número de la única persona, abierto sin seguir enlaces (`open_newest_slot`, porque la cuenta del modelo podría poner enlaces en esa carpeta), copiado con un nombre temporal y renombrado, y solo si sobra espacio. Un fallo se dice y la actualización sigue: es solo una caché ([[model-server#saved-prompts]]). Los lugares que viven en el disco cifrado de `/home` no se copian en claro
+mucho una persona ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): el prompt entero más nuevo (`prefix-...`) y, solo si ese se fue, la cabeza más nueva (`head-...`, el comienzo del prompt anterior a la primera herramienta de aplicación; la cabeza está en la v0.72.0. Cada uno pasa por `carry_one`: solo un archivo del número de la única persona, abierto sin seguir enlaces (`open_newest_slot`, porque la cuenta del modelo podría poner enlaces en esa carpeta), copiado con un nombre temporal y renombrado, y solo si sobra espacio. Un fallo se dice y la actualización sigue: es solo una caché ([[model-server#saved-prompts]]). Los lugares que viven en el disco cifrado de `/home` no se copian en claro
 (`privstate`, véase [[people-and-homes]]). Las cuentas también se fusionan (más abajo).
 
 ## Prueba, conservar y vuelta atrás {#trial}
@@ -304,7 +304,7 @@ Esta parte se ejecuta en el servidor de compilación y en el ordenador del propi
 3. **Firmar, en el ordenador del propietario.** {{file:scripts/sign-release.sh}} trae el commit de GitHub, lo muestra y
    pregunta. Firma la etiqueta `vX.Y.Z` (con «OSYR vX.Y.Z» y el sha256 de la imagen dentro) y el manifiesto, verifica ambos
    con los `update-signers` de ese mismo commit, y solo entonces los envía al servidor.
-4. **Segunda ejecución, la misma orden.** (Las dos ejecuciones de `img`, `vbox` y `hyperv` preguntan primero a `scripts/weekly-guard.py` si la construcción semanal tiene la carpeta de construcción, y se detienen si es así: [[build-and-image#weekly]]; aún no publicado.) Sube `main` y la etiqueta, comprueba la firma del manifiesto y que la etiqueta
+4. **Segunda ejecución, la misma orden.** (Las dos ejecuciones de `img`, `vbox` y `hyperv` preguntan primero a `scripts/weekly-guard.py` si la construcción semanal tiene la carpeta de construcción, y se detienen si es así: [[build-and-image#weekly]]; un programa del proyecto, no está en la imagen.) Sube `main` y la etiqueta, comprueba la firma del manifiesto y que la etiqueta
    nombre el sha256 de esta imagen, y luego publica la imagen de actualización, la imagen, la lista y los objetos, y el manifiesto
    **el último** (quien lo lea ya encuentra lo que nombra), comprobando desde fuera que el sitio web sirve los mismos
    bytes. `scripts/publish.sh vbox` hace después el `.ova` de VirtualBox. `scripts/publish.sh hyperv` hace igual `osyr.vhdx.zip` (experimental, sin probar en Hyper-V): un VHDX dinámico de 32 GiB, comprobado con `qemu-img` y arrancado en QEMU en BIOS y en UEFI, y metido en un zip.

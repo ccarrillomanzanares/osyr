@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -152,7 +152,7 @@ Une construction complète utilise environ 80 Go, et le disque s'est un jour rem
 
 ## La construction hebdomadaire {#weekly}
 
-*Pas encore publiée : elle est sur la branche de la version après la v0.71.0 et rien dans l'image n'en dépend.* Deux
+*Nouveau dans la v0.72.0 : des scripts du projet ; rien dans l'image n'en dépend.* Deux
 programmes tournent sur le serveur de construction, comme unités utilisateur du compte de construction (unités dans {{dir:scripts/weekly/}} ; rien
 ne les installe, `docs/WEEKLY-BUILD.md` dit comment les activer et les désactiver). Ils ne font pas partie de l'image. La
 conception est dans ce document ; ceci est la carte du code.

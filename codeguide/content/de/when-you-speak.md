@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Was passiert, wenn man Super+Leertaste hält und spricht
 summary: Vom Tastendruck bis zur gesprochenen Antwort: Aufnahme, Cohere Transcribe, die Chat-Runde und die Piper-Stimme.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Dieser Ablauf ist **Push-to-Talk**: Man hält **Super+Leertaste**, spricht, lässt los, und der Assistent antwortet auf dem Bildschirm und laut. (Das Diktat, **Super+Strg+Leertaste**, teilt sich
@@ -15,7 +15,7 @@ dorthin geliefert. Die fett gesetzten Namen sind die Programme, die in jedem Sch
    `bindsym --release $mod+space exec osyr-voice stop`, wenn sie hochkommt (`--no-repeat`, damit das Halten der Taste nicht viele Rekorder startet). Siehe [[desktop]].
 2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) ruft `ptt.start()` auf ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). Es erlaubt eine Aufnahme gleichzeitig. Wurde eine ältere Aufnahme von einem Tastendruck vor mehr als
    `LOST_S` (120 s) gestartet, ging ihr Loslassen verloren, und sie wird verworfen. Es sendet dem Chat außerdem `FRONT_SIGNAL`, damit der Chat das Fenster festhält, das man in diesem Moment vorn hatte ([[voice-anywhere#front]]).
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) startet **pw-record** (16 kHz, mono, 16 Bit), das ein WAV in den versteckten Ordner `/run/user/<uid>/osyr/` schreibt, und schreibt seine Prozessnummer dort in eine pid-Datei; das Mikrofon ist das, das `micpick.target()` wählt: das, das du gewählt hast, sonst das eines verbundenen Headsets, sonst der Standard, festgelegt, damit die Aufnahme nie zu einem anderen wechselt (noch nicht veröffentlicht: die Version nach v0.71.0; v0.71.0 wählte nie das eines Headsets; [[voice#micpick]]). Ist das gewählte nicht da, sagt der Druck es und nimmt nichts auf.
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) startet **pw-record** (16 kHz, mono, 16 Bit), das ein WAV in den versteckten Ordner `/run/user/<uid>/osyr/` schreibt, und schreibt seine Prozessnummer dort in eine pid-Datei; das Mikrofon ist das, das `micpick.target()` wählt: das, das du gewählt hast, sonst das eines verbundenen Headsets, sonst der Standard, festgelegt, damit die Aufnahme nie zu einem anderen wechselt (neu in v0.72.0: v0.71.0 wählte nie das eines Headsets; [[voice#micpick]]). Ist das gewählte nicht da, sagt der Druck es und nimmt nichts auf.
    Erst danach bringt es die eigene Stimme von OSYR zum Schweigen (`stop_speaking`), damit das Mikrofon den Assistenten nicht hören kann, und bittet die Leiste, die Aufnahmemarkierung zu zeigen.
 4. `ptt.ensure_server()` startet **osyr-voice serve** im Hintergrund, wenn kein Erkenner geladen ist. Dieser Prozess führt **asr-server** (den Server von llama.cpp mit Cohere Transcribe) an einem Socket im Laufzeitordner aus, sodass das Modell lädt, während man spricht.
    Hat der Unterhaltungsmodus schon einen, wird dieser benutzt. Der Server bleibt 300 Sekunden nach dem letzten Tastendruck bestehen (`IDLE_S`).

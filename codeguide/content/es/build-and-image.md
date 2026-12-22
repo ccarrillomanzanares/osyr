@@ -3,7 +3,7 @@ id: build-and-image
 title: "La construcción: de este repositorio a una imagen"
 short: Construcción e imagen
 summary: Cómo Buildroot, el defconfig, nuestros paquetes y los scripts posteriores convierten este repositorio en osyr.img, y qué comprobaciones detienen una construcción defectuosa.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -152,7 +152,7 @@ Una construcción completa usa unos 80 GB, y el disco se llenó una vez a mitad 
 
 ## La construcción semanal {#weekly}
 
-*Aún no publicado: está en la rama de la versión posterior a la v0.71.0 y nada de la imagen depende de ello.* Dos programas se ejecutan en el servidor de construcción, como unidades de usuario de la cuenta de construcción (unidades en {{dir:scripts/weekly/}}; nada las instala, `docs/WEEKLY-BUILD.md` dice cómo activarlas y desactivarlas). No forman parte de la imagen. El diseño está en ese documento; esto es el mapa del código.
+*Novedad de la v0.72.0: es un programa del proyecto, no está en la imagen y nada de la imagen depende de ello.* Dos programas se ejecutan en el servidor de construcción, como unidades de usuario de la cuenta de construcción (unidades en {{dir:scripts/weekly/}}; nada las instala, `docs/WEEKLY-BUILD.md` dice cómo activarlas y desactivarlas). No forman parte de la imagen. El diseño está en ese documento; esto es el mapa del código.
 
 - {{file:scripts/weekly-review.py}} se ejecuta cada día a las 06:00 (`osyr-weekly-review.timer`). Para cada paquete de la imagen y para lo que OSYR fija fuera de Buildroot (el propio Buildroot, el kernel, el mínimo de Firefox, los modelos) obtiene la versión con el propio `make show-info` de Buildroot en una carpeta de trabajo, la versión más nueva de origen y los CVE conocidos, y escribe `review.json` y `review.txt` en `~/.local/state/osyr-weekly`. Solo lee el árbol. Con `--mail-on-change` manda correo solo cuando algo nuevo necesita atención.
 - {{file:scripts/weekly-build.py}} se ejecuta los domingos a las 23:00 (`osyr-weekly-build.timer`). Por sí mismo aplica solo actualizaciones **seguras**: una versión de mantenimiento de Buildroot de la misma serie cuya etiqueta git firmada se verifica con las claves listadas en {{file:scripts/weekly/trusted-signers.txt}} y cuyo árbol nuevo no cambia ninguna opción, paquete, licencia ni hash en que nos apoyamos, y un nivel de parche del kernel cuyo sha256 sale de la lista firmada de kernel.org. Todo lo demás solo se informa como «necesita a una persona». Trabaja en una rama `weekly-YYYYMMDD`, construye, arranca la imagen en QEMU y manda el informe por correo. Si algo falla, devuelve la carpeta de construcción al último commit bueno. Nunca publica, firma, sube ni fusiona.

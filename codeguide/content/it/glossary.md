@@ -2,7 +2,7 @@
 id: glossary
 title: Glossario
 summary: Le parole che questa guida usa, ciascuna spiegata in una o due frasi, con il capitolo in cui conta di più.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Ogni termine ha un'ancora propria, così un capitolo può rimandarvi con `[[glossary#term]]`. I termini sono in ordine alfabetico
@@ -118,11 +118,11 @@ la struttura dell'immagine. Vedi [[build-and-image#defconfig]].
 
 ### Desktop (scrivania) {#desk}
 
-Uno degli spazi di lavoro di sway (Super+1 a Super+5), ciascuno su uno schermo. `osyr app move` e `osyr app run --desktop` indicano un desktop con il suo numero, con un altro già esistente o con il nome di uno schermo. Non ancora pubblicato. Vedi [[the-box]].
+Uno degli spazi di lavoro di sway (Super+1 a Super+5), ciascuno su uno schermo. `osyr app move` e `osyr app run --desktop` indicano un desktop con il suo numero, con un altro già esistente o con il nome di uno schermo. Novità della v0.72.0. Vedi [[the-box]].
 
 ### Nota del disco {#disk-note}
 
-Un piccolo file in `/run/osyr-disks` che il montaggio automatico scrive su una chiavetta o un disco che ha aperto, di root e di un gruppo, modo 0640, con un campo `disk`. Non ancora pubblicato. Vedi [[everyday-tools#disk]].
+Un piccolo file in `/run/osyr-disks` che il montaggio automatico scrive su una chiavetta o un disco che ha aperto, di root e di un gruppo, modo 0640, con un campo `disk`. Novità della v0.72.0. Vedi [[everyday-tools#disk]].
 
 ### Sostituti di prova {#doubles}
 
@@ -171,7 +171,7 @@ Nel benchmark, una situazione che l'assistente deve gestire, scritta come file T
 
 ### Errore di file {#file-error}
 
-Il codice di risultato `FILE_ERROR`: un errore del sistema operativo su un file o una cartella della persona, detto in parole semplici. Un programma mancante o un file di OSYR mancante resta `INTERNAL_ERROR` (lo decide `persons_file_error`). Non ancora pubblicato. Vedi [[osyr-cli]].
+Il codice di risultato `FILE_ERROR`: un errore del sistema operativo su un file o una cartella della persona, detto in parole semplici. Un programma mancante o un file di OSYR mancante resta `INTERNAL_ERROR` (lo decide `persons_file_error`). Novità della v0.72.0. Vedi [[osyr-cli]].
 
 ### Aggiornamento file per file {#file-by-file}
 
@@ -191,7 +191,7 @@ Un programma di terminale. OSYR lo usa per il suo terminale, per il testo della 
 
 ### Finestra davanti fissata {#front-window-freeze}
 
-La finestra davanti si legge una volta all'inizio di una richiesta e si passa in `OSYR_FRONT_WINDOW`, così che un programma aperto nel frattempo non venga scambiato per essa. Non ancora pubblicato. Vedi [[voice-anywhere]].
+La finestra davanti si legge una volta all'inizio di una richiesta e si passa in `OSYR_FRONT_WINDOW`, così che un programma aperto nel frattempo non venga scambiato per essa. Novità della v0.72.0. Vedi [[voice-anywhere]].
 
 ### fscrypt {#fscrypt}
 
@@ -334,7 +334,7 @@ Vedi [[calls#helper]].
 
 ### micpick {#micpick}
 
-Il modulo `micpick.py`: l'unico posto che decide da quale microfono registra ogni ascolto di OSYR (quello scelto, altrimenti una cuffia Bluetooth, altrimenti quello predefinito), fissato per tutta la sessione. Non ancora pubblicato. Vedi [[everyday-tools]].
+Il modulo `micpick.py`: l'unico posto che decide da quale microfono registra ogni ascolto di OSYR (quello scelto, altrimenti una cuffia Bluetooth, altrimenti quello predefinito), fissato per tutta la sessione. Novità della v0.72.0. Vedi [[everyday-tools]].
 
 ### must_change {#must-change}
 
@@ -369,7 +369,7 @@ Un account del computer nel gruppo `osyr-people`, con una cartella personale che
 
 ### Posizione (place) {#place}
 
-Il campo del risultato di un'applicazione che dice dove si trova davvero la sua finestra (desktop e schermo), letto dall'albero di sway e mai supposto. Non ancora pubblicato. Vedi [[the-box]].
+Il campo del risultato di un'applicazione che dice dove si trova davvero la sua finestra (desktop e schermo), letto dall'albero di sway e mai supposto. Novità della v0.72.0. Vedi [[the-box]].
 
 ### Piper {#piper}
 
@@ -401,7 +401,7 @@ mail. Vedi [[diagnostics#diag]].
 
 ### Testa del prompt {#prompt-head}
 
-L'inizio del prompt fisso della chat, fino al primo strumento di applicazione, salvato come stato a sé (`head-u<uid>-<hash>.bin`) accanto al prompt intero. Non ancora pubblicato. Vedi [[assistant#saved-states]].
+L'inizio del prompt fisso della chat, fino al primo strumento di applicazione, salvato come stato a sé (`head-u<uid>-<hash>.bin`) accanto al prompt intero. Novità della v0.72.0. Vedi [[assistant#saved-states]].
 
 ### Protettore {#protector}
 
@@ -630,7 +630,7 @@ un breve riassunto. Vedi [[falken-apps#views]].
 
 ### Avviso della cassaforte {#vault-reminder}
 
-La riga mostrata una sola volta quando si crea o si importa una cassaforte di password, che dice che Firefox si compila solo tramite l'uso che l'assistente fa della cassaforte. Non ancora pubblicato. Vedi [[everyday-tools#passwords]].
+La riga mostrata una sola volta quando si crea o si importa una cassaforte di password, che dice che Firefox si compila solo tramite l'uso che l'assistente fa della cassaforte. Novità della v0.72.0. Vedi [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

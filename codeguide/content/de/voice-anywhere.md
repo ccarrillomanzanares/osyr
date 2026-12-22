@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "Sprache überall: das vordere Fenster und das schwebende Eingabefenster"
 short: Sprache überall
 summary: "Wie Push-to-talk, der Gesprächsmodus und ein schwebendes Eingabefenster (Super+A) den Assistenten aus jedem Fenster erreichen: das vordere Fenster vom System festgehalten, das Werkzeug front, Fragen dort gestellt, wo die Person ist, und Runden, die den Desktop lassen, wie er war."
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -40,7 +40,7 @@ Die festgehaltene Aufzeichnung (`Snapshot`) benennt das Fenster mit swayss Conta
 
 ### Das eingefrorene Fenster in den Befehlen des Chats {#front-env}
 
-Noch nicht veröffentlicht (nach v0.71.0). Das eingefrorene Fenster ([[glossary#front-window-freeze]]) beantwortet auch „verschiebe dieses Fenster auf Arbeitsfläche 2“. Vor jedem `osyr app`-Befehl legt `osyr-chat` das Fenster der Anfrage als `OSYR_FRONT_WINDOW` in die Umgebung des Befehls (`FRONT_ENV`; sie wird zuerst entfernt, damit nie ein alter Wert bleibt). Den Wert erzeugt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#to_env}}: Container-ID, pid, Startzeit der pid und app id oder X11-Klasse, als JSON, nie ein Titel, oder `none`, wenn es kein Fenster gab. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#from_env}} liest ihn wieder als `Snapshot`, und `still_there` prüft erneut, dass ID, pid, deren Startzeit und app id noch dieselben sind, bevor `osyr app move front` oder `osyr app where front` ([[the-box#desktops]]) etwas anfassen; sonst lautet die Antwort `APP_FRONT_GONE`. Aus dem Chat wird der Live-Fokus nie benutzt: Wenn der Befehl läuft, kann er das Fenster des Chats selbst sein. Außerhalb des Chats (ein Befehl in einem Terminal) fehlt die Variable und der Live-Fokus wird benutzt, die Fenster des Terminals selbst ausgenommen. `osyr-chat` entfernt die Variable gleich nach dem Aufruf wieder (`_run_osyr_args`), sodass nichts anderes, was es startet, sie erbt, und `app run` hält sie von den gestarteten Programmen fern.
+Neu in v0.72.0. Das eingefrorene Fenster ([[glossary#front-window-freeze]]) beantwortet auch „verschiebe dieses Fenster auf Arbeitsfläche 2“. Vor jedem `osyr app`-Befehl legt `osyr-chat` das Fenster der Anfrage als `OSYR_FRONT_WINDOW` in die Umgebung des Befehls (`FRONT_ENV`; sie wird zuerst entfernt, damit nie ein alter Wert bleibt). Den Wert erzeugt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#to_env}}: Container-ID, pid, Startzeit der pid und app id oder X11-Klasse, als JSON, nie ein Titel, oder `none`, wenn es kein Fenster gab. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#from_env}} liest ihn wieder als `Snapshot`, und `still_there` prüft erneut, dass ID, pid, deren Startzeit und app id noch dieselben sind, bevor `osyr app move front` oder `osyr app where front` ([[the-box#desktops]]) etwas anfassen; sonst lautet die Antwort `APP_FRONT_GONE`. Aus dem Chat wird der Live-Fokus nie benutzt: Wenn der Befehl läuft, kann er das Fenster des Chats selbst sein. Außerhalb des Chats (ein Befehl in einem Terminal) fehlt die Variable und der Live-Fokus wird benutzt, die Fenster des Terminals selbst ausgenommen. `osyr-chat` entfernt die Variable gleich nach dem Aufruf wieder (`_run_osyr_args`), sodass nichts anderes, was es startet, sie erbt, und `app run` hält sie von den gestarteten Programmen fern.
 
 ## Das Werkzeug `front` {#front-tool}
 

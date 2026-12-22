@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -119,7 +119,7 @@ solo las afirmaciones que son ciertas en este ordenador (una carpeta personal ci
 
 ### El sí de sway no es de fiar {#verified}
 
-*Aún sin publicar: llega en la versión posterior a la v0.71.0.* En el portátil de 2014 del dueño (un chip gráfico AMD con el controlador `radeon`, que no tiene modesetting atómico), sway respondió `success: true` a `output HDMI-A-1 position 1366 0`, su propio registro decía que el cambio había fallado, y `get_outputs` seguía mostrando el sitio antiguo. La disposición recordada se volvió a poner sin efecto y el vigilante guardó entonces la disposición equivocada.
+*Novedad de la v0.72.0.* En el portátil de 2014 del dueño (un chip gráfico AMD con el controlador `radeon`, que no tiene modesetting atómico), sway respondió `success: true` a `output HDMI-A-1 position 1366 0`, su propio registro decía que el cambio había fallado, y `get_outputs` seguía mostrando el sitio antiguo. La disposición recordada se volvió a poner sin efecto y el vigilante guardó entonces la disposición equivocada.
 Desde entonces todo ajuste de salida que envía el código de OSYR pasa por una sola función, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/outputset.py#change}}: la disposición recordada que se vuelve a poner, todo lo que escribe `osyr ui display`, `osyr screen on|off` y el zoom de accesibilidad. Sus pasos:
 
 1. Envía las órdenes; una orden que sway rechaza con un error se deja y se informa.

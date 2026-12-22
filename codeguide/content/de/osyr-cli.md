@@ -3,7 +3,7 @@ id: osyr-cli
 title: Der Befehl osyr und seine JSON-Antworten
 short: Der Befehl osyr
 summary: Ein Befehl für die Person und den Assistenten: wie cli.py an jeden Bereich weiterleitet, die Form des Ergebnisses, das jeder Befehl liefert, Hilfe für das Modell und die Spur, die jeder Lauf hinterlässt.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -38,7 +38,7 @@ Ein **Bereich** (*space*) ist das erste Wort nach `osyr`: `net`, `ui`, `files`, 
    Welcher `OSError` zählt, entscheidet `persons_file_error` in `cli.py`: Datenträgerfehler (`DISK_ERRNOS`: schreibgeschützt, voll, keine Berechtigung, Ein-/Ausgabe) zählen immer, wenn sie eine Datei nennen,
    „keine solche Datei“ und Ähnliches aber nur bei einem vollständigen Pfad außerhalb von OSYRs eigenen Orten (`SYSTEM_PLACES` und die `osyr`-Ordner der Person); ein Fehler beim Starten eines Programms oder eine fehlende eigene Datei von OSYR
    bleibt `INTERNAL_ERROR` ([[glossary#file-error]]).
-   (Noch nicht veröffentlicht: kommt in der Version nach v0.71.0.)
+   (Neu in v0.72.0.)
 6. **Hinterlässt eine Spur** (`trace.record`) mit den Worten des Befehls, seinem Ergebniscode und wie lange er dauerte. Nie seine Argumente oder seine Antwort. Spuren sind das, was der Problembericht sammelt ([[diagnostics]]). Eine Ausnahme: `clipboard record` läuft bei jedem Kopieren, also werden nur seine Fehler aufgezeichnet.
 7. Gibt das Ergebnis aus und endet mit 0 (`ok`) oder 1.
 

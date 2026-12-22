@@ -3,7 +3,7 @@ id: people-and-homes
 title: Personen, verschlüsselte Homes und Wiederherstellung
 short: Personen & Homes
 summary: Wie ein Computer mehreren Personen dient: Konten und Administratoren, ein mit dem eigenen Schlüssel jeder Person verschlüsselter Home-Ordner, wie die Anmeldung ihn öffnet, der Wiederherstellungssatz und wie beide System-Slots dieselben Personen kennen.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -48,7 +48,7 @@ Der Assistent kommt an nichts davon heran. `osyr-chat` lehnt jeden Befehl `osyr 
 
 Eine installierte Festplatte mit Verschlüsselung hat zwei Schlösser, eines im anderen:
 
-1. **Das Volume `/home`** ([[glossary#luks|LUKS2]], von `osyr-install` angelegt). Jeder, der den Computer startet, tippt seine Startpassphrase. Es schützt, was zur Maschine gehört: WLAN-Schlüssel, Bluetooth-Kopplungen, das Systemjournal, die gespeicherten Prompts des Modells (nur auf einem Computer mit einer Person aufbewahrt, benannt nach der Nummer dieser Person: `prefix-u<uid>-...` und, in der Version nach v0.71.0, noch nicht veröffentlicht, `head-u<uid>-...`, siehe `slot_file_ok` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} und [[model-server#saved-prompts]]) und die versiegelten Schlüssel der Personen. Es ist das Schloss des Haushalts, nicht das einer Person.
+1. **Das Volume `/home`** ([[glossary#luks|LUKS2]], von `osyr-install` angelegt). Jeder, der den Computer startet, tippt seine Startpassphrase. Es schützt, was zur Maschine gehört: WLAN-Schlüssel, Bluetooth-Kopplungen, das Systemjournal, die gespeicherten Prompts des Modells (nur auf einem Computer mit einer Person aufbewahrt, benannt nach der Nummer dieser Person: `prefix-u<uid>-...` und, in v0.72.0, `head-u<uid>-...`, siehe `slot_file_ok` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} und [[model-server#saved-prompts]]) und die versiegelten Schlüssel der Personen. Es ist das Schloss des Haushalts, nicht das einer Person.
 2. **Das Home jeder Person**, `/home/<Name>`. Es ist ein Ordner, der vom Linux-Kernel selbst verschlüsselt wird (*[[glossary#fscrypt|fscrypt]]*, Richtlinie Version 2: AES-256-XTS für die Inhalte, AES-256-CTS für Dateinamen) mit einem eigenen zufälligen 64-Byte-Schlüssel. Ohne diesen Schlüssel sind die Dateien und sogar ihre Namen unlesbar, für eine andere Person, für einen Administrator, solange die Person abgemeldet ist, oder für jemanden, der die [[glossary#start-up-passphrase|Startpassphrase]] hat und ein anderes System startet.
 
 Dieses Kapitel handelt von der zweiten Schicht. Die erste steht in [[install-and-first-start]].

@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um computador: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Porque existe esta peça {#why}
@@ -187,7 +187,7 @@ e não `/etc/login.defs`, onde a cópia da própria imagem nova é a certa), o c
 em `/etc/osyr` (`merge_osyr_conf`, uma [[glossary#three-way-merge|fusão a três vias]] como acima), o piso de `/var/lib/osyr/release`, e a linha de `/home`
 do `fstab`, com `nosuid,nodev` acrescentado (`home_line`). O prompt guardado do modelo só é levado quando há no
 máximo uma pessoa ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): o prompt inteiro mais recente (`prefix-...`) e, só se esse foi, a cabeça mais recente
-(`head-...`, o início do prompt antes da primeira ferramenta de aplicação; a cabeça existe na versão a seguir à v0.71.0, ainda não publicada). Cada um passa por `carry_one`: só um ficheiro do número da
+(`head-...`, o início do prompt antes da primeira ferramenta de aplicação; a cabeça existe na v0.72.0). Cada um passa por `carry_one`: só um ficheiro do número da
 única pessoa, aberto sem seguir ligações (`open_newest_slot`, porque a conta do modelo poderia pôr ligações nessa pasta), copiado com um nome
 temporário e renomeado, e só havendo espaço de sobra. Uma falha é dita e a atualização continua: é só uma cache ([[model-server#saved-prompts]]). Os lugares que vivem no disco pessoal cifrado não são copiados em claro
 (`privstate`, veja [[people-and-homes]]). As contas também são fundidas (abaixo).
@@ -319,7 +319,7 @@ Esta parte corre no servidor de construção e no computador do dono, não nos c
    pergunta. Assina a etiqueta `vX.Y.Z` (com "OSYR vX.Y.Z" e o sha256 da imagem lá dentro) e o manifesto, verifica ambos
    contra os `update-signers` desse mesmo commit, e só então os envia para o servidor.
 4. **Segunda execução, o mesmo comando.** (As duas execuções de `img`, `vbox` e `hyperv` perguntam primeiro ao `scripts/weekly-guard.py`
-   se a construção semanal tem a pasta de construção, e param se a tiver: [[build-and-image#weekly]]; ainda não publicada.) Envia o `main` e a etiqueta, verifica a assinatura do manifesto e que a etiqueta
+   se a construção semanal tem a pasta de construção, e param se a tiver: [[build-and-image#weekly]]; um script do projeto, não está na imagem.) Envia o `main` e a etiqueta, verifica a assinatura do manifesto e que a etiqueta
    nomeia o sha256 desta imagem, depois publica a imagem de atualização, a imagem, a lista e os objetos, e o manifesto
    **por último** (quem o lê já encontra o que ele nomeia), verificando de fora que o site serve os mesmos
    bytes. O `scripts/publish.sh vbox` faz depois o `.ova` do VirtualBox. O `scripts/publish.sh hyperv` faz da mesma forma o `osyr.vhdx.zip` (experimental, não testado no Hyper-V): um VHDX dinâmico de 32 GiB, verificado com `qemu-img` e arrancado no QEMU em BIOS e em UEFI, e posto num zip.

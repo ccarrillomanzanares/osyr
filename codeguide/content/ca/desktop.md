@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -200,7 +200,7 @@ escriure amb una altra. `osyr ui clock` tria un rellotge de 12 o 24 hores per a 
 
 ### El sí de sway no es creu {#verified}
 
-*Encara no publicat: arriba a la versió posterior a la v0.71.0.* Al portàtil de 2014 del propietari (un xip gràfic d'AMD amb el controlador `radeon`, que no té modesetting atòmic), sway va respondre
+*Nou a la v0.72.0.* Al portàtil de 2014 del propietari (un xip gràfic d'AMD amb el controlador `radeon`, que no té modesetting atòmic), sway va respondre
 `success: true` a `output HDMI-A-1 position 1366 0`, el seu propi registre deia que el canvi havia fallat, i `get_outputs` encara mostrava
 el lloc antic. La disposició recordada es va tornar a posar sense efecte i el vigilant va desar després la disposició equivocada.
 Des d'aleshores, cada ajust de sortida que envia el codi d'OSYR passa per una sola funció,

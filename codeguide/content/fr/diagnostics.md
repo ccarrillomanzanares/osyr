@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -41,7 +41,7 @@ Trois règles gardent le journal inoffensif :
   son nom de fichier), il devient une seule ligne et est coupé à `DETAIL_MAX` (200) caractères. `clean_fields` fait de même pour
   les champs de texte libre du propre journal de la conversation.
 - **Un plantage nomme des lieux, pas des messages.** `crash` écrit `cli.py:71 main > box.py:412 make ; OSError` : des noms de fichiers,
-  des numéros de ligne, des noms de fonctions et la classe de l'erreur, jamais le texte de l'erreur (il pourrait contenir un titre ou un nom). Une erreur de fichier que `cli.py` transforme en résultat `FILE_ERROR` ([[osyr-cli]]) est tout de même tracée comme un plantage, pour qu'on trouve une commande qui aurait dû la gérer (pas encore publié : après la v0.71.0). Seule une erreur sur un fichier propre à la personne compte comme `FILE_ERROR` (`persons_file_error` dans `cli.py`) : un programme manquant, un fichier manquant d'OSYR lui-même (sous `/usr`, `/etc`, `/run` ou `~/.config/osyr`) ou une erreur sans fichier nommé reste `INTERNAL_ERROR`, une faute d'OSYR lui-même.
+  des numéros de ligne, des noms de fonctions et la classe de l'erreur, jamais le texte de l'erreur (il pourrait contenir un titre ou un nom). Une erreur de fichier que `cli.py` transforme en résultat `FILE_ERROR` ([[osyr-cli]]) est tout de même tracée comme un plantage, pour qu'on trouve une commande qui aurait dû la gérer (v0.72.0). Seule une erreur sur un fichier propre à la personne compte comme `FILE_ERROR` (`persons_file_error` dans `cli.py`) : un programme manquant, un fichier manquant d'OSYR lui-même (sous `/usr`, `/etc`, `/run` ou `~/.config/osyr`) ou une erreur sans fichier nommé reste `INTERNAL_ERROR`, une faute d'OSYR lui-même.
 
 Rien ici ne doit coûter à un outil son travail : un journal qui ne peut pas être écrit est sauté (`record` attrape tout). Le
 journal est déplacé vers `tools.log.old` au-delà de `LOG_MAX` (256 Kio). Quand root lance une commande (la mise à jour depuis la conversation, un
@@ -221,7 +221,7 @@ par `run`, qui la limite à `RUN_TIMEOUT` secondes (20 par défaut) pour que rie
 
 **Ce qu'il ne collecte jamais.** Il ne prend pas les clés des fournisseurs d'IA, les mots de passe wifi (`/var/lib/iwd` est laissé tranquille), le texte
 des rappels (seulement combien il y en a), ni `shell.log` (chaque commande que l'assistant a lancée). Les journaux du
-dossier d'état de la personne sont envoyés **par nom** : la liste `SENT_LOGS`, et une seconde liste, `NEVER_SENT_LOGS`, des journaux qui restent. Parmi eux, `browser-host.log` (le relais de messages de l'autre navigateur) et `camera.log` (chaque usage de la caméra de la boîte, avec les noms des programmes de la personne ; dans la version après la v0.71.0, pas encore publiée, aussi `microphone.log`, la même chose pour le microphone), et leurs `.old`. Un
+dossier d'état de la personne sont envoyés **par nom** : la liste `SENT_LOGS`, et une seconde liste, `NEVER_SENT_LOGS`, des journaux qui restent. Parmi eux, `browser-host.log` (le relais de messages de l'autre navigateur) et `camera.log` (chaque usage de la caméra de la boîte, avec les noms des programmes de la personne ; dans la v0.72.0, aussi `microphone.log`, la même chose pour le microphone), et leurs `.old`. Un
 nouveau journal n'est pas envoyé tant que quelqu'un n'a pas décidé qu'il devait l'être ; le test `tests/diag_cases.py` échoue si l'arbre peut
 écrire un journal qui n'est dans aucune des deux listes. Les applications Falken ([[falken-apps]]) ne sont décrites que par leur fonctionnement :
 `osyr-diag-apps` lance chacune à part et rapporte des nombres et des réponses oui/non, jamais une note, un courriel ou un titre.

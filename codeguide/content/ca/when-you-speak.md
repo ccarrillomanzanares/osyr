@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Què passa quan mantens premut Súper+Espai i parles
 summary: De prémer la tecla a la resposta en veu: la gravació, Cohere Transcribe, el torn del xat i la veu de Piper.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Aquest recorregut és **prem per parlar**: mantens premut **Súper+Espai**, parles, deixes anar, i l'assistent respon a la pantalla i en veu alta. (El dictat, **Súper+Ctrl+Espai**, comparteix
@@ -16,7 +16,7 @@ s'hi lliura. Els noms en negreta són els programes que actuen a cada pas.
 2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) crida `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). Permet una sola gravació alhora. Si una gravació més antiga es va iniciar amb una tecla fa més de
    `LOST_S` (120 s), s'ha perdut el seu alliberament, i s'abandona. També envia al xat `FRONT_SIGNAL`, de manera que el xat
    registra la finestra que tenies al davant en aquell moment ([[voice-anywhere#front]]).
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) inicia **pw-record** (16 kHz, mono, 16 bits) escrivint un WAV a la carpeta amagada `/run/user/<uid>/osyr/`, i hi escriu el seu número de procés en un fitxer pid; el micròfon és el que tria `micpick.target()`: el que vas triar, si no el d'uns auriculars connectats, si no el per defecte, fixat perquè la gravació no passi mai a un altre (encara no publicat: la versió posterior a v0.71.0; v0.71.0 no triava mai el d'uns auriculars; [[voice#micpick]]). Si el que vas triar no hi és, la pulsació ho diu i no grava res.
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) inicia **pw-record** (16 kHz, mono, 16 bits) escrivint un WAV a la carpeta amagada `/run/user/<uid>/osyr/`, i hi escriu el seu número de procés en un fitxer pid; el micròfon és el que tria `micpick.target()`: el que vas triar, si no el d'uns auriculars connectats, si no el per defecte, fixat perquè la gravació no passi mai a un altre (v0.72.0; v0.71.0 no triava mai el d'uns auriculars; [[voice#micpick]]). Si el que vas triar no hi és, la pulsació ho diu i no grava res.
    Només després silencia la veu pròpia d'OSYR (`stop_speaking`), de manera que el micròfon no pugui sentir l'assistent, i demana a la barra que mostri la marca de gravació.
 4. `ptt.ensure_server()` inicia **osyr-voice serve** en segon pla si no hi ha cap reconeixedor carregat. Aquest procés executa **asr-server** (el servidor de llama.cpp amb Cohere Transcribe) en un socket de la carpeta d'execució, de manera que el model es carrega mentre parles.
    Si el mode de conversa ja en té un, es fa servir aquell. El servidor es queda 300 segons després de l'última pulsació (`IDLE_S`).

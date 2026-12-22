@@ -2,7 +2,7 @@
 id: start-here
 title: Comença aquí: OSYR en una pàgina
 summary: De què està fet OSYR, com les peces se situen les unes damunt de les altres, on viu cadascuna al repositori, i com llegir la resta d'aquesta guia.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Què és OSYR {#what}
@@ -52,7 +52,7 @@ En paraules, de baix cap a dalt:
   (també des de qualsevol finestra, [[voice-anywhere]]), les trucades, la sincronització, i les moltes ordres de cada dia. Els programes que OSYR no inclou van en un contenidor, la caixa
   ([[the-box]]).
 - **Entre versions**, una tasca programada al servidor de compilació revisa cada paquet de la imatge i, les nits de diumenge,
-  compila les actualitzacions segures de la base i n'arrenca el resultat; mai no publica ([[build-and-image#weekly]], encara no publicat).
+  compila les actualitzacions segures de la base i n'arrenca el resultat; mai no publica ([[build-and-image#weekly]]; programes del projecte, no són a la imatge).
 
 ## Sis regles darrere de cada decisió {#principles}
 

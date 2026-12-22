@@ -3,7 +3,7 @@ id: voice
 title: La voix : écouter, parler et converser
 short: La voix
 summary: Appuyer pour parler, la dictée et la conversation mains libres : l'enregistrement avec PipeWire, Cohere Transcribe 2.0 Nano (lancé par le serveur de llama.cpp) pour les mots, les voix Piper par sherpa-onnx pour les réponses.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -94,7 +94,7 @@ Le chien de garde désactive le mode après `IDLE_S` (300 s) sans parole, quand 
 
 ## Quel micro : une règle pour toute écoute {#micpick}
 
-*Pas encore publié : cela arrive dans la version qui suit v0.71.0.* Dans v0.71.0 la règle était « jamais le micro d'un casque tout seul », parce qu'enregistrer depuis lui fait passer le casque de la qualité musique à son profil mains libres, et sur un vrai portable ce passage a coupé la liaison une fois. Cette règle avait un effet pire : une personne qui coupait le casque avec son propre bouton croyait qu'OSYR ne l'entendait pas, alors que le mode conversation écoutait avec le micro du portable. Le propriétaire a décidé autrement, et {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} est désormais le seul endroit qui décide quel micro l'écoute propre d'OSYR utilise : le mode conversation, appuyer pour parler, la dictée, l'invite flottante, le test du micro d'`osyr audio` et les enregistrements de réunions. Les appels et les enregistrements d'écran avec micro gardent leur propre choix. La règle, dans l'ordre ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#decide}}) :
+*Nouveau dans la v0.72.0.* Dans v0.71.0 la règle était « jamais le micro d'un casque tout seul », parce qu'enregistrer depuis lui fait passer le casque de la qualité musique à son profil mains libres, et sur un vrai portable ce passage a coupé la liaison une fois. Cette règle avait un effet pire : une personne qui coupait le casque avec son propre bouton croyait qu'OSYR ne l'entendait pas, alors que le mode conversation écoutait avec le micro du portable. Le propriétaire a décidé autrement, et {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} est désormais le seul endroit qui décide quel micro l'écoute propre d'OSYR utilise : le mode conversation, appuyer pour parler, la dictée, l'invite flottante, le test du micro d'`osyr audio` et les enregistrements de réunions. Les appels et les enregistrements d'écran avec micro gardent leur propre choix. La règle, dans l'ordre ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#decide}}) :
 
 1. **Celui que la personne a choisi** (`osyr audio mic use`, gardé dans `voice.json` sous `mic`), et rien d'autre : s'il n'est pas là, l'écoute ne démarre pas et le dit (`MicMissing`, code `MIC_MISSING`).
 2. **Sinon un casque connecté avec micro.** Seul un vrai casque compte (`is_headset_node`) : la source stable `bluez_input.<adresse>` de WirePlumber, pas un téléphone ni un lecteur qui envoient leur son ici.
@@ -122,12 +122,12 @@ Un micro réglé trop fort fait un son **saturé** (des pics coupés à plat), e
 
 | Commande | Ce qu'elle fait |
 | --- | --- |
-| `osyr audio status` | la sortie et le micro utilisés et leur volume, et (pas encore publié) `listening` : le micro avec lequel OSYR écoute, pourquoi, le choix et comment le changer |
+| `osyr audio status` | la sortie et le micro utilisés et leur volume, et (v0.72.0) `listening` : le micro avec lequel OSYR écoute, pourquoi, le choix et comment le changer |
 | `osyr audio volume [up\|down\|0-100] [--mic]` | montrer ou fixer le volume (par pas de 5) |
 | `osyr audio mute [on\|off\|toggle] [--mic]` | couper la sortie (ou le micro) |
-| `osyr audio mic [mute\|unmute\|level\|check]` | le micro avec lequel OSYR écoute (pas le défaut, s'ils diffèrent ; pas encore publié) : le couper, fixer le gain de la carte (`low`, `medium`, `high`, un pourcentage, `auto`), ou enregistrer quelques secondes et juger le son |
-| `osyr audio mic list` | (pas encore publié) les micros, numérotés, avec celui qu'OSYR utilise marqué |
-| `osyr audio mic use [auto\|headset\|computer\|<numéro>]` | (pas encore publié) choisir le micro, gardé dans `voice.json` jusqu'au changement ; seul, il dit lequel et pourquoi |
+| `osyr audio mic [mute\|unmute\|level\|check]` | le micro avec lequel OSYR écoute (pas le défaut, s'ils diffèrent ; v0.72.0) : le couper, fixer le gain de la carte (`low`, `medium`, `high`, un pourcentage, `auto`), ou enregistrer quelques secondes et juger le son |
+| `osyr audio mic list` | (v0.72.0) les micros, numérotés, avec celui qu'OSYR utilise marqué |
+| `osyr audio mic use [auto\|headset\|computer\|<numéro>]` | (v0.72.0) choisir le micro, gardé dans `voice.json` jusqu'au changement ; seul, il dit lequel et pourquoi |
 | `osyr audio test [text]` | dire une phrase de test avec espeak |
 | `osyr audio voice status` | voix, locuteur, mode d'écoute, moteur utilisé |
 | `osyr audio voice speaker N` | quel locuteur de la voix Piper de la langue lit à voix haute |

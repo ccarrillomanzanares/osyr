@@ -3,7 +3,7 @@ id: people-and-homes
 title: Les personnes, les dossiers personnels chiffrés et la récupération
 short: Personnes et dossiers
 summary: Comment un ordinateur sert plusieurs personnes : comptes et administrateurs, un dossier personnel chiffré avec la clé propre de chacune, comment la connexion l'ouvre, la phrase de récupération, et comment les deux emplacements système connaissent les mêmes personnes.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -48,7 +48,7 @@ L'assistant ne peut rien atteindre de tout cela. `osyr-chat` refuse toute comman
 
 Un disque installé avec chiffrement a deux verrous, l'un dans l'autre :
 
-1. **Le volume `/home`** ([[glossary#luks|LUKS2]], fabriqué par `osyr-install`). Toute personne qui démarre l'ordinateur tape sa phrase secrète de démarrage. Il protège ce qui appartient à la machine : les clés wifi, les appairages Bluetooth, le journal du système, les prompts enregistrés du modèle (gardés seulement sur un ordinateur d'une seule personne, nommés d'après le numéro de cette personne : `prefix-u<uid>-...` et, dans la version après la v0.71.0, pas encore publiée, `head-u<uid>-...`, voir `slot_file_ok` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} et [[model-server#saved-prompts]]), et les clés scellées des personnes. C'est le verrou du foyer, pas celui d'une personne.
+1. **Le volume `/home`** ([[glossary#luks|LUKS2]], fabriqué par `osyr-install`). Toute personne qui démarre l'ordinateur tape sa phrase secrète de démarrage. Il protège ce qui appartient à la machine : les clés wifi, les appairages Bluetooth, le journal du système, les prompts enregistrés du modèle (gardés seulement sur un ordinateur d'une seule personne, nommés d'après le numéro de cette personne : `prefix-u<uid>-...` et, dans la v0.72.0, `head-u<uid>-...`, voir `slot_file_ok` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} et [[model-server#saved-prompts]]), et les clés scellées des personnes. C'est le verrou du foyer, pas celui d'une personne.
 2. **Le dossier personnel de chaque personne**, `/home/<nom>`. C'est un dossier chiffré par le noyau Linux lui-même (*[[glossary#fscrypt|fscrypt]]*, politique version 2 : AES-256-XTS pour le contenu, AES-256-CTS pour les noms de fichiers) avec sa propre clé aléatoire de 64 octets. Sans cette clé, les fichiers et même leurs noms sont illisibles, pour une autre personne, pour un administrateur tant que la personne est déconnectée, ou pour quelqu'un qui a la [[glossary#start-up-passphrase|phrase secrète de démarrage]] et démarre un autre système.
 
 Ce chapitre traite de la seconde couche. La première est dans [[install-and-first-start]].

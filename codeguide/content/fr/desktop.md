@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -119,7 +119,7 @@ seulement les affirmations vraies sur cet ordinateur (un dossier personnel chiff
 
 ### Le oui de sway n'est pas cru {#verified}
 
-*Pas encore publié : cela arrive dans la version après la v0.71.0.* Sur le portable de 2014 du propriétaire (une puce graphique AMD avec le pilote `radeon`, qui n'a pas de modesetting atomique), sway a répondu `success: true` à `output HDMI-A-1 position 1366 0`, son propre journal disait que le changement avait échoué, et `get_outputs` montrait toujours l'ancienne place. L'agencement retenu était remis sans effet, puis le surveillant sauvegardait le mauvais agencement. Depuis, chaque réglage de sortie qu'envoie le code d'OSYR passe par une seule fonction, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/outputset.py#change}} : l'agencement retenu remis en place, chaque écrivain de `osyr ui display`, `osyr screen on|off` et le zoom d'accessibilité. Ses étapes :
+*Nouveau dans la v0.72.0.* Sur le portable de 2014 du propriétaire (une puce graphique AMD avec le pilote `radeon`, qui n'a pas de modesetting atomique), sway a répondu `success: true` à `output HDMI-A-1 position 1366 0`, son propre journal disait que le changement avait échoué, et `get_outputs` montrait toujours l'ancienne place. L'agencement retenu était remis sans effet, puis le surveillant sauvegardait le mauvais agencement. Depuis, chaque réglage de sortie qu'envoie le code d'OSYR passe par une seule fonction, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/outputset.py#change}} : l'agencement retenu remis en place, chaque écrivain de `osyr ui display`, `osyr screen on|off` et le zoom d'accessibilité. Ses étapes :
 
 1. Elle envoie les commandes ; une commande que sway refuse avec une erreur est laissée de côté et signalée.
 2. Elle relit `get_outputs` (jusqu'à `PATIENCE` = 1,5 seconde, parce que sway exécute une commande un instant après avoir répondu) et compare ce qui a été demandé (allumé ou éteint, mode, échelle, transformation, position) avec ce qui est là (`matches`). Un mode est comparé à celui que sway choisit dans la propre liste de l'écran : la fréquence de rafraîchissement la plus proche de cette taille.

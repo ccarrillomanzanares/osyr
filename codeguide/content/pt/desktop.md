@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Porque existe esta peça {#why}
@@ -215,7 +215,7 @@ relógio de 12 ou 24 horas para a barra e o ecrã de bloqueio.
 
 ### O sim do sway não é de confiança {#verified}
 
-*Ainda não publicado: chega na versão a seguir à v0.71.0.* No portátil de 2014 do dono (um chip gráfico AMD com o
+*Novo na v0.72.0.* No portátil de 2014 do dono (um chip gráfico AMD com o
 controlador `radeon`, que não tem modesetting atómico), o sway respondeu `success: true` a
 `output HDMI-A-1 position 1366 0`, o seu próprio registo dizia que a alteração falhara, e o `get_outputs` continuava a
 mostrar o lugar antigo. A disposição recordada foi reposta sem efeito e o vigilante gravou depois a disposição errada.

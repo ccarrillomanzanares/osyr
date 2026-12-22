@@ -2,7 +2,7 @@
 id: start-here
 title: Comece aqui: o OSYR numa página
 summary: De que é feito o OSYR, como as peças assentam umas nas outras, onde está cada uma no repositório e como ler o resto deste guia.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## O que é o OSYR {#what}
@@ -54,7 +54,7 @@ Por palavras, a partir de baixo:
   (também a partir de qualquer janela, [[voice-anywhere]]), as chamadas, a sincronização e os muitos comandos do dia a dia. Os programas que o
   OSYR não inclui vão para um contentor, a caixa ([[the-box]]).
 - **Entre versões**, uma tarefa agendada no servidor de construção revê todos os pacotes da imagem e, nas noites de domingo,
-  constrói as atualizações seguras da base e arranca o resultado; nunca publica ([[build-and-image#weekly]], ainda não publicada).
+  constrói as atualizações seguras da base e arranca o resultado; nunca publica ([[build-and-image#weekly]]; scripts do projeto, não estão na imagem).
 
 ## Seis regras por trás de cada decisão {#principles}
 

@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Cosa succede quando tieni premuto Super+Spazio e parli
 summary: Dalla pressione del tasto alla risposta parlata: registrazione, Cohere Transcribe, il turno della chat e la voce di Piper.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Questo percorso è il **push to talk** (premi per parlare): tieni premuto **Super+Spazio**, parli, rilasci, e l'assistente risponde sullo schermo e a voce. (La dettatura, **Super+Ctrl+Spazio**, condivide
@@ -16,7 +16,7 @@ consegnato a essa. I nomi in grassetto sono i programmi che agiscono a ogni pass
 2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) chiama `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). Ammette una sola registrazione alla volta. Se una registrazione più vecchia è stata avviata da un tasto più di
    `LOST_S` (120 s) fa, il suo rilascio è andato perso, e viene scartata. Invia anche alla chat `FRONT_SIGNAL`, così la chat
    registra la finestra che avevi davanti in quel momento ([[voice-anywhere#front]]).
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) avvia **pw-record** (16 kHz, mono, 16 bit) che scrive un WAV nella cartella nascosta `/run/user/<uid>/osyr/`, e scrive lì il suo numero di processo in un file pid; il microfono è quello che sceglie `micpick.target()`: quello che hai scelto, altrimenti quello di una cuffia collegata, altrimenti il predefinito, fissato perché la registrazione non passi mai a un altro (non ancora pubblicato: la versione successiva a v0.71.0; v0.71.0 non sceglieva mai quello di una cuffia; [[voice#micpick]]). Se quello scelto non c'è, la pressione lo dice e non registra nulla.
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) avvia **pw-record** (16 kHz, mono, 16 bit) che scrive un WAV nella cartella nascosta `/run/user/<uid>/osyr/`, e scrive lì il suo numero di processo in un file pid; il microfono è quello che sceglie `micpick.target()`: quello che hai scelto, altrimenti quello di una cuffia collegata, altrimenti il predefinito, fissato perché la registrazione non passi mai a un altro (novità della v0.72.0: la v0.71.0 non sceglieva mai quello di una cuffia; [[voice#micpick]]). Se quello scelto non c'è, la pressione lo dice e non registra nulla.
    Solo dopo di ciò zittisce la voce stessa di OSYR (`stop_speaking`), così il microfono non può sentire l'assistente, e chiede alla barra di mostrare il segno di registrazione.
 4. `ptt.ensure_server()` avvia **osyr-voice serve** in secondo piano se non c'è nessun riconoscitore caricato. Quel processo esegue **asr-server** (il server di llama.cpp con Cohere Transcribe) su un socket nella cartella di runtime, così il modello si carica mentre parli.
    Se la modalità conversazione ne ha già uno, si usa quello. Il server resta per 300 secondi dopo l'ultima pressione (`IDLE_S`).

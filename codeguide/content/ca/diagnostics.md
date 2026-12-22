@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -41,7 +41,7 @@ Tres regles mantenen el registre inofensiu:
   el nom del fitxer), es converteix en una sola línia i es talla a `DETAIL_MAX` (200) caràcters. `clean_fields` fa el mateix per als
   camps de text lliure del registre propi del xat.
 - **Una caiguda anomena llocs, no missatges.** `crash` escriu `cli.py:71 main > box.py:412 make ; OSError`: noms de fitxer, nombres de
-  línia, noms de funció i la classe de l'error, mai el text de l'error (podria contenir un títol o un nom). Un error de fitxer que `cli.py` converteix en el resultat `FILE_ERROR` ([[osyr-cli]]) es continua traçant com una caiguda, perquè es trobi una ordre que ho hauria d'haver gestionat (encara no publicat: després de la v0.71.0). Només un error sobre un fitxer propi de la persona compta com a `FILE_ERROR` (`persons_file_error` a `cli.py`): un programa que falta, un fitxer propi d'OSYR que falta (sota `/usr`, `/etc`, `/run` o `~/.config/osyr`) o un error sense cap fitxer anomenat continua sent `INTERNAL_ERROR`, una falta d'OSYR mateix.
+  línia, noms de funció i la classe de l'error, mai el text de l'error (podria contenir un títol o un nom). Un error de fitxer que `cli.py` converteix en el resultat `FILE_ERROR` ([[osyr-cli]]) es continua traçant com una caiguda, perquè es trobi una ordre que ho hauria d'haver gestionat (v0.72.0). Només un error sobre un fitxer propi de la persona compta com a `FILE_ERROR` (`persons_file_error` a `cli.py`): un programa que falta, un fitxer propi d'OSYR que falta (sota `/usr`, `/etc`, `/run` o `~/.config/osyr`) o un error sense cap fitxer anomenat continua sent `INTERNAL_ERROR`, una falta d'OSYR mateix.
 
 Res d'això no pot fer que una eina perdi la seva feina: un registre que no es pot escriure s'omet (`record` ho captura tot). El
 registre es mou a `tools.log.old` quan passa de `LOG_MAX` (256 KiB). Quan root executa una ordre (l'actualització des del xat, un
@@ -225,7 +225,7 @@ mitjançant `run`, que la limita a `RUN_TIMEOUT` segons (20 per defecte) perquè
 
 **Què no recull mai.** No agafa les claus dels proveïdors d'IA, les contrasenyes de wifi (`/var/lib/iwd` es deixa estar), el text
 dels recordatoris (només quants n'hi ha), ni `shell.log` (cada ordre que ha executat l'assistent). Els registres de la carpeta
-d'estat de la persona s'envien **pel nom**: la llista `SENT_LOGS`, i una segona llista, `NEVER_SENT_LOGS`, de registres que es queden. Entre ells hi ha `browser-host.log` (el pont de missatges de l'altre navegador) i `camera.log` (cada ús de la càmera de la caixa, amb els noms dels programes de la persona; a la versió posterior a la v0.71.0, encara no publicada, també `microphone.log`, el mateix per al micròfon), i els seus `.old`. Un
+d'estat de la persona s'envien **pel nom**: la llista `SENT_LOGS`, i una segona llista, `NEVER_SENT_LOGS`, de registres que es queden. Entre ells hi ha `browser-host.log` (el pont de missatges de l'altre navegador) i `camera.log` (cada ús de la càmera de la caixa, amb els noms dels programes de la persona; a la v0.72.0, també `microphone.log`, el mateix per al micròfon), i els seus `.old`. Un
 registre nou no s'envia fins que algú decideix que s'ha d'enviar; la prova `tests/diag_cases.py` falla si l'arbre pot
 escriure un registre que no és a cap de les dues llistes. Les aplicacions de Falken ([[falken-apps]]) només es descriuen pel seu funcionament:
 `osyr-diag-apps` en inicia cadascuna a part i informa de recomptes i respostes sí/no, mai d'una nota, un correu ni un títol.

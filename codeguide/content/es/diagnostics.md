@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -41,7 +41,7 @@ Tres reglas mantienen el registro inofensivo:
   el nombre del archivo), se queda en una línea y se corta a `DETAIL_MAX` (200) caracteres. `clean_fields` hace lo mismo con
   los campos de texto libre del registro propio del chat.
 - **Un cuelgue nombra lugares, no mensajes.** `crash` escribe `cli.py:71 main > box.py:412 make ; OSError`: nombres de archivo,
-  números de línea, nombres de función y la clase del error, nunca el texto del error (podría contener un título o un nombre). Un error de archivo que `cli.py` convierte en el resultado `FILE_ERROR` ([[osyr-cli]]) se sigue trazando como un cuelgue, para que se encuentre una orden que debería haberlo manejado (aún no publicado: después de la v0.71.0). Solo un error sobre un archivo propio de la persona cuenta como `FILE_ERROR` (`persons_file_error` en `cli.py`): un programa que falta, un archivo que falta de los propios de OSYR (bajo `/usr`, `/etc`, `/run` o `~/.config/osyr`) o un error sin archivo nombrado sigue siendo `INTERNAL_ERROR`, un fallo de OSYR mismo.
+  números de línea, nombres de función y la clase del error, nunca el texto del error (podría contener un título o un nombre). Un error de archivo que `cli.py` convierte en el resultado `FILE_ERROR` ([[osyr-cli]]) se sigue trazando como un cuelgue, para que se encuentre una orden que debería haberlo manejado (v0.72.0). Solo un error sobre un archivo propio de la persona cuenta como `FILE_ERROR` (`persons_file_error` en `cli.py`): un programa que falta, un archivo que falta de los propios de OSYR (bajo `/usr`, `/etc`, `/run` o `~/.config/osyr`) o un error sin archivo nombrado sigue siendo `INTERNAL_ERROR`, un fallo de OSYR mismo.
 
 Nada de esto puede costarle a una herramienta su trabajo: un registro que no se puede escribir se salta (`record` captura todo). El
 registro se mueve a `tools.log.old` al pasar de `LOG_MAX` (256 KiB). Cuando root ejecuta una orden (la actualización desde el chat, un
@@ -222,7 +222,7 @@ mediante `run`, que la limita a `RUN_TIMEOUT` segundos (20 por defecto) para que
 
 **Qué nunca recoge.** No toma las claves de los proveedores de IA, las contraseñas de wifi (`/var/lib/iwd` se deja en paz), el texto
 de los recordatorios (solo cuántos hay), ni `shell.log` (cada orden que ejecutó el asistente). Los registros de la carpeta de estado
-de la persona se envían **por nombre**: la lista `SENT_LOGS`, y una segunda lista, `NEVER_SENT_LOGS`, de registros que se quedan. Entre ellos están `browser-host.log` (el puente de mensajes del otro navegador) y `camera.log` (cada uso de la cámara de la caja, con los nombres de los programas de la persona; en la versión posterior a la v0.71.0, aún no publicada, también `microphone.log`, lo mismo para el micrófono), y sus `.old`. Un
+de la persona se envían **por nombre**: la lista `SENT_LOGS`, y una segunda lista, `NEVER_SENT_LOGS`, de registros que se quedan. Entre ellos están `browser-host.log` (el puente de mensajes del otro navegador) y `camera.log` (cada uso de la cámara de la caja, con los nombres de los programas de la persona; en la v0.72.0, también `microphone.log`, lo mismo para el micrófono), y sus `.old`. Un
 registro nuevo no se envía hasta que alguien decide que debe enviarse; la prueba `tests/diag_cases.py` falla si el árbol puede
 escribir un registro que no está en ninguna de las dos listas. Las aplicaciones Falken ([[falken-apps]]) se describen solo por cómo funcionan:
 `osyr-diag-apps` lanza cada una aparte e informa de recuentos y respuestas de sí o no, nunca una nota, un correo o un título.

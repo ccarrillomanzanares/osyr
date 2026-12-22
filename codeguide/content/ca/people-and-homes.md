@@ -3,7 +3,7 @@ id: people-and-homes
 title: Persones, carpetes personals xifrades i recuperació
 short: Persones i carpetes
 summary: Com un ordinador serveix diverses persones: comptes i administradors, una carpeta personal xifrada amb la clau pròpia de cada persona, com l'inici de sessió l'obre, la frase de recuperació i com les dues ranures del sistema coneixen les mateixes persones.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -73,7 +73,7 @@ Un disc instal·lat amb xifratge té dos panys, un dins de l'altre:
 
 1. **El volum `/home`** ([[glossary#luks|LUKS2]], fet per `osyr-install`). Tothom qui arrenca l'ordinador escriu la seva contrasenya
    d'arrencada. Protegeix el que pertany a la màquina: claus del wifi, aparellaments Bluetooth, el diari del sistema, els
-   prompts desats del model (només es conserven en un ordinador d'una persona, amb el nom del número d'aquella persona: `prefix-u<uid>-...` i, a la versió posterior a la v0.71.0, encara no publicada, `head-u<uid>-...`, vegeu `slot_file_ok` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} i [[model-server#saved-prompts]]), i les claus segellades de les persones. És el pany de la llar, no el d'una persona.
+   prompts desats del model (només es conserven en un ordinador d'una persona, amb el nom del número d'aquella persona: `prefix-u<uid>-...` i, a la v0.72.0, `head-u<uid>-...`, vegeu `slot_file_ok` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} i [[model-server#saved-prompts]]), i les claus segellades de les persones. És el pany de la llar, no el d'una persona.
 2. **La carpeta personal de cada persona**, `/home/<nom>`. És una carpeta xifrada pel mateix kernel de Linux (*[[glossary#fscrypt|fscrypt]]*, política
    versió 2: AES-256-XTS per als continguts, AES-256-CTS per als noms de fitxer) amb la seva pròpia clau aleatòria de 64 bytes. Sense
    aquesta clau, els fitxers i fins i tot els seus noms són il·legibles, per a una altra persona, per a un administrador mentre la persona

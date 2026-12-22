@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -187,7 +187,7 @@ la copia della nuova immagine è quella giusta), il clone del repository del cod
 in `/etc/osyr` (`merge_osyr_conf`, un'[[glossary#three-way-merge|unione a tre vie]] come sopra), il pavimento di `/var/lib/osyr/release`, e la riga `/home`
 di `fstab`, con `nosuid,nodev` aggiunti (`home_line`). Il prompt salvato del modello viene portato solo quando c'è al
 massimo una persona ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): il prompt intero più recente (`prefix-...`) e, solo se quello è partito, la testa più recente
-(`head-...`, l'inizio del prompt prima del primo strumento di un'applicazione; la testa è nella versione successiva alla v0.71.0, non ancora rilasciata). Ciascuno passa per `carry_one`: solo un file del
+(`head-...`, l'inizio del prompt prima del primo strumento di un'applicazione; la testa è nella v0.72.0). Ciascuno passa per `carry_one`: solo un file del
 numero dell'unica persona, aperto senza seguire i collegamenti (`open_newest_slot`, perché l'account del modello potrebbe mettere collegamenti in quella cartella), copiato con un nome
 temporaneo e rinominato, e solo se c'è spazio a sufficienza. Un fallimento viene detto e l'aggiornamento prosegue: è solo una cache ([[model-server#saved-prompts]]). I luoghi che vivono sul disco cifrato della cartella personale non vengono copiati in chiaro
 (`privstate`, vedi [[people-and-homes]]). Anche gli account vengono uniti (sotto).
@@ -319,7 +319,7 @@ Questa parte gira sul server di build e sul computer del proprietario, non sui c
    chiede. Firma il tag `vX.Y.Z` (con "OSYR vX.Y.Z" e lo sha256 dell'immagine all'interno) e il manifest, verifica entrambi
    rispetto agli `update-signers` di quello stesso commit, e solo allora li invia al server.
 4. **Seconda esecuzione, lo stesso comando.** (Entrambe le esecuzioni di `img`, `vbox` e `hyperv` chiedono prima a `scripts/weekly-guard.py`
-   se la build settimanale occupa la cartella di build, e si fermano se è così: [[build-and-image#weekly]]; non ancora rilasciato.) Invia `main` e il tag, controlla la firma del manifest e che il tag
+   se la build settimanale occupa la cartella di build, e si fermano se è così: [[build-and-image#weekly]]; uno script del progetto, non nell'immagine.) Invia `main` e il tag, controlla la firma del manifest e che il tag
    nomini lo sha256 di questa immagine, poi pubblica l'immagine di aggiornamento, l'immagine, l'elenco e gli oggetti, e il manifest
    **per ultimo** (chi lo legge trova già ciò che nomina), controllando dall'esterno che il sito web serva gli stessi
    byte. `scripts/publish.sh vbox` crea poi l'`.ova` per VirtualBox. `scripts/publish.sh hyperv` crea allo stesso modo `osyr.vhdx.zip` (sperimentale, non provato su Hyper-V): un VHDX dinamico di 32 GiB, controllato con `qemu-img` e avviato in QEMU in BIOS e in UEFI, poi messo in uno zip.

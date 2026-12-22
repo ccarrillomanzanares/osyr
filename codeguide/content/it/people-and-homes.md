@@ -3,7 +3,7 @@ id: people-and-homes
 title: Persone, cartelle personali cifrate e recupero
 short: Persone e cartelle
 summary: Come un solo computer serve più persone: account e amministratori, una cartella personale cifrata con la chiave di ciascuna persona, come l'accesso la apre, la frase di recupero, e come i due slot del sistema conservano le stesse persone.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -76,7 +76,7 @@ Un disco installato con cifratura ha due serrature, una dentro l'altra:
 
 1. **Il volume `/home`** ([[glossary#luks|LUKS2]], creato da `osyr-install`). Chiunque avvii il computer digita la sua
    passphrase di avvio. Protegge ciò che appartiene alla macchina: le chiavi del wifi, gli abbinamenti Bluetooth, il
-   journal di sistema, i prompt salvati del modello (tenuti solo su un computer con una persona, con il nome legato al numero di quella persona: `prefix-u<uid>-...` e, nella versione successiva alla v0.71.0, non ancora rilasciata, `head-u<uid>-...`, vedi `slot_file_ok` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} e [[model-server#saved-prompts]]) e le chiavi sigillate delle persone. È la serratura della
+   journal di sistema, i prompt salvati del modello (tenuti solo su un computer con una persona, con il nome legato al numero di quella persona: `prefix-u<uid>-...` e, nella v0.72.0, `head-u<uid>-...`, vedi `slot_file_ok` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} e [[model-server#saved-prompts]]) e le chiavi sigillate delle persone. È la serratura della
    famiglia, non di una persona.
 2. **La cartella personale di ciascuna persona**, `/home/<name>`. È una cartella cifrata dal kernel Linux stesso
    (*[[glossary#fscrypt|fscrypt]]*, policy versione 2: AES-256-XTS per i contenuti, AES-256-CTS per i nomi dei file)

@@ -2,7 +2,7 @@
 id: glossary
 title: Glossari
 summary: Les paraules que fa servir aquesta guia, cadascuna explicada en una o dues frases, amb el capítol on importa més.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Cada terme té la seva pròpia àncora, de manera que un capítol hi pot enllaçar com a `[[glossary#terme]]`. Els termes són en l'ordre alfabètic de l'original en anglès.
@@ -118,11 +118,11 @@ la disposició de la imatge. Vegeu [[build-and-image#defconfig]].
 
 ### Escriptori {#desk}
 
-Un dels espais de treball de sway (Super+1 a Super+5), cadascun en una pantalla. `osyr app move` i `osyr app run --desktop` anomenen un escriptori pel seu número, per un altre que ja existeixi o pel nom d'una pantalla. Encara no publicat. Mira [[the-box]].
+Un dels espais de treball de sway (Super+1 a Super+5), cadascun en una pantalla. `osyr app move` i `osyr app run --desktop` anomenen un escriptori pel seu número, per un altre que ja existeixi o pel nom d'una pantalla. Nou a la v0.72.0. Mira [[the-box]].
 
 ### Nota de disc {#disk-note}
 
-Un fitxer petit a `/run/osyr-disks` que el muntador automàtic escriu sobre un llapis o disc que ha obert, de root i un grup, mode 0640, amb un camp `disk`. Encara no publicat. Mira [[everyday-tools#disk]].
+Un fitxer petit a `/run/osyr-disks` que el muntador automàtic escriu sobre un llapis o disc que ha obert, de root i un grup, mode 0640, amb un camp `disk`. Nou a la v0.72.0. Mira [[everyday-tools#disk]].
 
 ### Dobles {#doubles}
 
@@ -171,7 +171,7 @@ Al benchmark, una situació que l'assistent ha de gestionar, escrita com a fitxe
 
 ### Error de fitxer {#file-error}
 
-El codi de resultat `FILE_ERROR`: un error del sistema operatiu sobre un fitxer o carpeta de la mateixa persona, dit amb paraules clares. Un programa que falta o un fitxer d'OSYR que falta continua sent `INTERNAL_ERROR` (ho decideix `persons_file_error`). Encara no publicat. Mira [[osyr-cli]].
+El codi de resultat `FILE_ERROR`: un error del sistema operatiu sobre un fitxer o carpeta de la mateixa persona, dit amb paraules clares. Un programa que falta o un fitxer d'OSYR que falta continua sent `INTERNAL_ERROR` (ho decideix `persons_file_error`). Nou a la v0.72.0. Mira [[osyr-cli]].
 
 ### Actualització fitxer a fitxer {#file-by-file}
 
@@ -191,7 +191,7 @@ Un programa de terminal. OSYR el fa servir per al seu terminal, per al text de l
 
 ### Finestra del davant fixada {#front-window-freeze}
 
-La finestra del davant es llegeix una vegada en començar una petició i es passa a `OSYR_FRONT_WINDOW`, perquè un programa obert mentrestant no es prengui per ella. Encara no publicat. Mira [[voice-anywhere]].
+La finestra del davant es llegeix una vegada en començar una petició i es passa a `OSYR_FRONT_WINDOW`, perquè un programa obert mentrestant no es prengui per ella. Nou a la v0.72.0. Mira [[voice-anywhere]].
 
 ### fscrypt {#fscrypt}
 
@@ -334,7 +334,7 @@ Vegeu [[calls#helper]].
 
 ### micpick {#micpick}
 
-El mòdul `micpick.py`: l'únic lloc que decideix de quin micròfon grava cada escolta d'OSYR (l'escollit, si no uns auriculars Bluetooth, si no el predeterminat), fixat durant tota la sessió. Encara no publicat. Mira [[everyday-tools]].
+El mòdul `micpick.py`: l'únic lloc que decideix de quin micròfon grava cada escolta d'OSYR (l'escollit, si no uns auriculars Bluetooth, si no el predeterminat), fixat durant tota la sessió. Nou a la v0.72.0. Mira [[everyday-tools]].
 
 ### must_change {#must-change}
 
@@ -369,7 +369,7 @@ Un compte de l'ordinador al grup `osyr-people`, amb una carpeta personal que nom
 
 ### Lloc (place) {#place}
 
-El camp del resultat d'una aplicació que diu on és realment la seva finestra (el seu escriptori i la seva pantalla), llegit de l'arbre de sway i mai suposat. Encara no publicat. Mira [[the-box]].
+El camp del resultat d'una aplicació que diu on és realment la seva finestra (el seu escriptori i la seva pantalla), llegit de l'arbre de sway i mai suposat. Nou a la v0.72.0. Mira [[the-box]].
 
 ### Piper {#piper}
 
@@ -401,7 +401,7 @@ correu. Vegeu [[diagnostics#diag]].
 
 ### Cap del prompt {#prompt-head}
 
-El començament del prompt fix del xat, fins a la primera eina d'aplicació, desat com a estat propi (`head-u<uid>-<hash>.bin`) al costat del prompt sencer. Encara no publicat. Mira [[assistant#saved-states]].
+El començament del prompt fix del xat, fins a la primera eina d'aplicació, desat com a estat propi (`head-u<uid>-<hash>.bin`) al costat del prompt sencer. Nou a la v0.72.0. Mira [[assistant#saved-states]].
 
 ### Protector {#protector}
 
@@ -630,7 +630,7 @@ un resum curt. Vegeu [[falken-apps#views]].
 
 ### Avís de la caixa de contrasenyes {#vault-reminder}
 
-La línia d'una sola vegada que es mostra en crear o importar una caixa de contrasenyes, i que diu que Firefox només s'omple mitjançant l'ús que l'assistent fa de la caixa. Encara no publicat. Mira [[everyday-tools#passwords]].
+La línia d'una sola vegada que es mostra en crear o importar una caixa de contrasenyes, i que diu que Firefox només s'omple mitjançant l'ús que l'assistent fa de la caixa. Nou a la v0.72.0. Mira [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

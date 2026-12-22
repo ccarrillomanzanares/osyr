@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -124,7 +124,7 @@ Buildroot llegeix {{file:external.mk}} després de totes les receptes de paquets
   AVX-512 en un Intel nou). A l'arrencada, el programa tria la més ràpida que la CPU pot executar. Així una compilació
   de base continua sent ràpida. El backend Vulkan (targeta gràfica) necessita el compilador de shaders `host-shaderc`,
   que `external.mk` també demana. [[model-server]] explica com s'executa després el model.
-- **Els punts de control de llama-server** (encara no publicat, amb la versió posterior a la v0.71.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, un hook de post-pegat, aplica
+- **Els punts de control de llama-server** (v0.72.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, un hook de post-pegat, aplica
   els pegats de {{dir:board/osyr/patches/llama-cpp}} (un avui: els punts de control del context d'una ranura s'esborren juntament amb el seu prompt) amb l'`APPLY_PATCHES` de Buildroot, de la mateixa
   manera que s'apliquen les altres carpetes de pegats de `board/osyr/patches/`. Un llama.cpp compilat abans que existís el pegat necessita `make llama-cpp-dirclean`. El que el pegat corregeix és a
   [[model-server#saved-prompts]].
@@ -259,7 +259,7 @@ abans de cada `make`:
 
 ## La compilació setmanal {#weekly}
 
-*Encara no publicat: és a la branca de la versió posterior a la v0.71.0 i res de la imatge no en depèn.* Dos programes
+*Nou a la v0.72.0: programes del projecte; res de la imatge no en depèn.* Dos programes
 s'executen al servidor de compilació, com a unitats d'usuari del compte de compilació (unitats a {{dir:scripts/weekly/}}; res
 no les instal·la, `docs/WEEKLY-BUILD.md` diu com activar-les i desactivar-les). No formen part de la imatge. El
 disseny és en aquest document; això és el mapa del codi.

@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -83,7 +83,7 @@ Due file fanno vedere le cartelle a Buildroot. {{file:Config.in}} elenca il `Con
 {{file:external.mk}} viene letto da Buildroot dopo tutte le ricette dei pacchetti. Prima include ogni `package/*/*.mk` nostro, poi aggiunge opzioni a pacchetti che Buildroot ha già, senza copiarli. Le sue modifiche:
 
 - **llama.cpp** (il programma che fa girare il modello) è costruito con `GGML_CPU_ALL_VARIANTS` e `GGML_BACKEND_DL`: invece di un solo programma, include una famiglia di piccole librerie, una per ogni generazione di CPU (AVX1 su un vecchio AMD, AVX-512 su un Intel nuovo). All'avvio il programma sceglie la più veloce che la CPU può eseguire. Così una build di base resta comunque veloce. Il backend Vulkan (scheda grafica) richiede il compilatore di shader `host-shaderc`, che `external.mk` ordina a sua volta. [[model-server]] spiega come il modello poi gira.
-- **I checkpoint di llama-server** (non ancora rilasciato, con la versione successiva alla v0.71.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, un hook post-patch, applica
+- **I checkpoint di llama-server** (v0.72.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, un hook post-patch, applica
   le patch in {{dir:board/osyr/patches/llama-cpp}} (oggi una: i checkpoint di contesto di uno slot vengono scartati insieme al suo prompt) con `APPLY_PATCHES` di Buildroot, nello stesso
   modo in cui si applicano le altre cartelle di patch sotto `board/osyr/patches/`. Un llama.cpp costruito prima dell'esistenza della patch richiede `make llama-cpp-dirclean`. Ciò che la patch corregge è in
   [[model-server#saved-prompts]].
@@ -156,7 +156,7 @@ Una build completa usa circa 80 GB, e il disco una volta si è riempito a metà 
 
 ## La build settimanale {#weekly}
 
-*Non ancora rilasciata: è sul ramo della versione successiva alla v0.71.0 e nulla nell'immagine ne dipende.* Due
+*Novità della v0.72.0: script del progetto; nulla nell'immagine ne dipende.* Due
 programmi girano sul server di build, come unit utente dell'account di build (le unit sono in {{dir:scripts/weekly/}}; nulla
 le installa, `docs/WEEKLY-BUILD.md` dice come attivarle e disattivarle). Non fanno parte dell'immagine. Il
 progetto è in quel documento; questa è la mappa del codice.

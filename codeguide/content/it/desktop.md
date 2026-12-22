@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -199,7 +199,7 @@ digitare con un'altra. `osyr ui clock` sceglie un orologio a 12 o 24 ore per la 
 
 ### Il sì di sway non è creduto {#verified}
 
-*Non ancora rilasciato: arriva nella versione successiva alla v0.71.0.* Sul portatile del 2014 del proprietario (un chip grafico AMD con il driver
+*Novità della v0.72.0.* Sul portatile del 2014 del proprietario (un chip grafico AMD con il driver
 `radeon`, che non ha l'atomic modesetting), sway ha risposto `success: true` a `output HDMI-A-1 position 1366 0`, il suo stesso registro diceva
 che il cambiamento era fallito, e `get_outputs` mostrava ancora il vecchio posto. La disposizione ricordata veniva rimessa senza effetto e poi
 l'osservatore salvava la sistemazione sbagliata. Da allora ogni impostazione delle uscite che il codice di OSYR stesso invia passa per una sola funzione,

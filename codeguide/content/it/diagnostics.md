@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostica: tracce, autotest e segnalazioni di problemi
 short: Diagnostica
 summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del computer lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -41,7 +41,7 @@ Tre regole mantengono il log innocuo:
   il nome del file), diventa una sola riga e viene tagliato a `DETAIL_MAX` (200) caratteri. `clean_fields` fa lo stesso per
   i campi di testo libero del log della chat.
 - **Un crash nomina luoghi, non messaggi.** `crash` scrive `cli.py:71 main > box.py:412 make ; OSError`: nomi di file,
-  numeri di riga, nomi di funzioni e la classe dell'errore, mai il testo dell'errore (potrebbe contenere un titolo o un nome). Un errore di file che `cli.py` trasforma nel risultato `FILE_ERROR` ([[osyr-cli]]) viene comunque tracciato come crash, così si trova un comando che avrebbe dovuto gestirlo (non ancora rilasciato: dopo la v0.71.0). Solo un errore su un file della persona conta come `FILE_ERROR` (`persons_file_error` in `cli.py`): un programma mancante, un file mancante di OSYR stesso (sotto `/usr`, `/etc`, `/run` o `~/.config/osyr`) o un errore senza file indicato resta `INTERNAL_ERROR`, un difetto di OSYR stesso.
+  numeri di riga, nomi di funzioni e la classe dell'errore, mai il testo dell'errore (potrebbe contenere un titolo o un nome). Un errore di file che `cli.py` trasforma nel risultato `FILE_ERROR` ([[osyr-cli]]) viene comunque tracciato come crash, così si trova un comando che avrebbe dovuto gestirlo (v0.72.0). Solo un errore su un file della persona conta come `FILE_ERROR` (`persons_file_error` in `cli.py`): un programma mancante, un file mancante di OSYR stesso (sotto `/usr`, `/etc`, `/run` o `~/.config/osyr`) o un errore senza file indicato resta `INTERNAL_ERROR`, un difetto di OSYR stesso.
 
 Nulla qui può costare a uno strumento il suo lavoro: un log che non si può scrivere viene saltato (`record` cattura tutto). Il
 log viene spostato in `tools.log.old` oltre `LOG_MAX` (256 KiB). Quando root esegue un comando (l'aggiornamento dalla chat, un
@@ -222,7 +222,7 @@ attraverso `run`, che lo limita a `RUN_TIMEOUT` secondi (20 per impostazione pre
 
 **Cosa non raccoglie mai.** Non prende le chiavi dei fornitori di IA, le password del wifi (`/var/lib/iwd` viene lasciata stare), il testo
 dei promemoria (solo quanti sono), né `shell.log` (ogni comando che l'assistente ha eseguito). I log dalla cartella di stato della persona
-vengono inviati **per nome**: l'elenco `SENT_LOGS`, e un secondo elenco, `NEVER_SENT_LOGS`, di log che restano. Tra questi ci sono `browser-host.log` (il ponte di messaggi dell'altro browser) e `camera.log` (ogni uso della fotocamera del box, con i nomi dei programmi della persona; nella versione successiva alla v0.71.0, non ancora rilasciata, anche `microphone.log`, lo stesso per il microfono), e i loro `.old`. Un
+vengono inviati **per nome**: l'elenco `SENT_LOGS`, e un secondo elenco, `NEVER_SENT_LOGS`, di log che restano. Tra questi ci sono `browser-host.log` (il ponte di messaggi dell'altro browser) e `camera.log` (ogni uso della fotocamera del box, con i nomi dei programmi della persona; nella v0.72.0, anche `microphone.log`, lo stesso per il microfono), e i loro `.old`. Un
 nuovo log non viene inviato finché qualcuno non decide che deve esserlo; il test `tests/diag_cases.py` fallisce se l'albero può
 scrivere un log che non sta in nessuno dei due elenchi. Le applicazioni Falken ([[falken-apps]]) sono descritte solo da come
 funzionano: `osyr-diag-apps` ne avvia ciascuna a parte e riporta conteggi e risposte sì/no, mai una nota, una email o un titolo.

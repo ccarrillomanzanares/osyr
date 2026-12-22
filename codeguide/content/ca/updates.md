@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -187,7 +187,7 @@ comptes, ni `/etc/login.defs`, on la còpia pròpia de la imatge nova és la cor
 a `/etc/osyr` (`merge_osyr_conf`, una [[glossary#three-way-merge|fusió a tres bandes]] com l'anterior), el terra de `/var/lib/osyr/release`, i la línia de `/home`
 de `fstab`, amb `nosuid,nodev` afegit (`home_line`). L'indicador desat del model només es porta quan hi ha com a
 màxim una persona ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): el prompt sencer més nou (`prefix-...`) i, només si aquest ha anat, el cap més nou
-(`head-...`, l'inici del prompt abans de la primera eina d'aplicació; el cap és a la versió posterior a la v0.71.0, encara no publicada). Cadascun passa per `carry_one`: només un fitxer del número de la
+(`head-...`, l'inici del prompt abans de la primera eina d'aplicació; el cap és a la v0.72.0). Cadascun passa per `carry_one`: només un fitxer del número de la
 persona única, obert sense seguir enllaços (`open_newest_slot`, perquè el compte del model podria posar enllaços en aquella carpeta), copiat amb un nom temporal
 i canviat de nom, i només si hi ha espai de sobra. Un error es diu i l'actualització continua: és només una memòria cau ([[model-server#saved-prompts]]). Els llocs que viuen al disc de carpeta personal xifrada no es copien en clar
 (`privstate`, vegeu [[people-and-homes]]). Els comptes també es fusionen (més avall).
@@ -319,7 +319,7 @@ Aquesta part s'executa al servidor de compilació i a l'ordinador del propietari
    pregunta. Signa l'etiqueta `vX.Y.Z` (amb «OSYR vX.Y.Z» i el sha256 de la imatge a dins) i el manifest, verifica tots dos
    contra els `update-signers` d'aquell mateix commit, i només llavors els envia al servidor.
 4. **Segona execució, la mateixa ordre.** (Les dues execucions d'`img`, `vbox` i `hyperv` demanen primer a `scripts/weekly-guard.py`
-   si la compilació setmanal té la carpeta de compilació, i s'aturen si la té: [[build-and-image#weekly]]; encara no publicat.) Puja `main` i l'etiqueta, comprova la signatura del manifest i que l'etiqueta
+   si la compilació setmanal té la carpeta de compilació, i s'aturen si la té: [[build-and-image#weekly]]; un programa del projecte, no és a la imatge.) Puja `main` i l'etiqueta, comprova la signatura del manifest i que l'etiqueta
    anomeni el sha256 d'aquesta imatge, després publica la imatge d'actualització, la imatge, la llista i els objectes, i el manifest
    **al final** (qui el llegeix ja hi troba el que anomena), comprovant des de fora que el web serveix els mateixos
    bytes. `scripts/publish.sh vbox` fa després el `.ova` de VirtualBox. `scripts/publish.sh hyperv` fa igual `osyr.vhdx.zip` (experimental, sense provar a Hyper-V): un VHDX dinàmic de 32 GiB, comprovat amb `qemu-img` i arrencat a QEMU en BIOS i en UEFI, i posat en un zip.

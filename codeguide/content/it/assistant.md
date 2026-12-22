@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -140,11 +140,11 @@ Ogni strumento è eseguito da un gestore (`tool_osyr`, `tool_shell`, `tool_look`
 `run_osyr_args()` controlla prima il comando con il parser e rimanda al modello un comando scritto male insieme al suo aiuto,
 senza disturbare te. `screen layout show` (la disposizione degli schermi che OSYR ricorda, [[desktop#screens]]) è nell'elenco dei comandi che si limitano a guardare, perciò viene eseguito senza domande; `screen layout forget` viene chiesto come qualsiasi modifica.
 
-`tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti. Nella versione successiva alla v0.71.0 (non ancora rilasciata) il testo ha guadagnato una voce, `audio mic list|use [headset|computer|auto]` (il microfono con cui OSYR ascolta: [[voice#micpick]]); `audio mic list` e `audio mic use` senza argomento si limitano a guardare, quindi si eseguono senza domande.
+`tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti. Nella v0.72.0 il testo ha guadagnato una voce, `audio mic list|use [headset|computer|auto]` (il microfono con cui OSYR ascolta: [[voice#micpick]]); `audio mic list` e `audio mic use` senza argomento si limitano a guardare, quindi si eseguono senza domande.
 
 Nella stessa versione è cambiata la riga delle applicazioni: ora dice `app run <id> [file] [--desktop <n>] | app move <id|front> <desktop> | app where [<id>]: which desktop and screen`, così il modello può aprire o spostare un programma su un [[glossary#desk]] e chiedere dove si trova. `app move front` deve significare la finestra che la persona guardava quando è iniziata la richiesta, non quella che ha il focus quando il comando viene eseguito (a quel punto può essere la finestra della chat stessa). Per questo `_run_osyr_args` in `osyr-chat` cancella la variabile `OSYR_FRONT_WINDOW` e, per ogni comando `app`, la imposta da `sess.front`: la finestra congelata come valore d'ambiente (`front.to_env`; il suo contenitore, il pid e l'ora di avvio, mai il titolo). `osyr app move` la rilegge in `app.py` (`FRONT_ENV`); vedi [[glossary#front-window-freeze]] e [[voice-anywhere]]. La parola `chat` in `app move` è la finestra propria della chat.
 
-Alcuni comandi `osyr` sono della persona e non vengono mai eseguiti dallo strumento: `box shell`, `box term`, `box camera` e, nella versione successiva alla v0.71.0 (non ancora rilasciata), `box microphone`
+Alcuni comandi `osyr` sono della persona e non vengono mai eseguiti dallo strumento: `box shell`, `box term`, `box camera` e, nella v0.72.0, `box microphone`
 rispondono `USER_ONLY` ([[the-box#terminal]]). Nemmeno `browser engine firefox on` (lasciare che l'assistente lavori in Firefox) viene
 eseguito: `engine_request` mostra alla persona una domanda le cui parole sono fisse in OSYR (`falkencli.ENGINE_QUESTION`),
 a cui si risponde solo con la tastiera, e solo il suo sì attiva l'impostazione. Un no viene ricordato per la conversazione; in un turno
@@ -217,8 +217,8 @@ Il modello può essere lento, perciò tre pezzi ti tengono informato e occupato.
   della build di llama.cpp e del prompt (`slot_name()`). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py#plan}} salta la lettura quando la velocità misurata
   dice che non può finire entro 300 secondi (`WARM_LIMIT`, con un margine del 25 %). Su un computer con più di una persona la guardia rifiuta
   salvataggio e ripristino, quindi il prompt viene letto solo per questa sessione. Per un server llama.cpp remoto,
-  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} fa lo stesso e misura la sua velocità di lettura. Nella versione successiva alla v0.71.0
-  (non ancora rilasciata) il modello locale salva **due** stati, non uno: vedi «Due stati salvati» più avanti.
+  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} fa lo stesso e misura la sua velocità di lettura. Nella v0.72.0
+  il modello locale salva **due** stati, non uno: vedi «Due stati salvati» più avanti.
 - **Un fornitore remoto all'avvio.** Se non è raggiungibile in rete entro 10 minuti dall'avvio, dalla ripresa o dall'accesso,
   `wait_remote()` riprova ogni 5 secondi fino a 120 secondi (`REMOTE_WAIT`) prima di tornare al modello
   locale. Un server che risponde con un rifiuto non viene aspettato. Quando la chat ripiega sul modello locale lo dice con una frase semplice nella tua lingua (`welcome.fallback_said()`); l'errore stesso va nel registro (`unreachable`).
@@ -232,7 +232,7 @@ Il modello può essere lento, perciò tre pezzi ti tengono informato e occupato.
 
 ### Due stati salvati del prompt fisso {#saved-states}
 
-*Non ancora rilasciato: arriva nella versione successiva alla v0.71.0.*
+*Novità della v0.72.0.*
 
 La memoria del modello locale da 4B è in parte ricorrente, quindi llama-server non può riprendere indietro una parte di ciò che ha letto. Può solo
 tornare a un **checkpoint di contesto**, che crea alla fine del prompt di ogni richiesta (al massimo 8, il più vecchio scartato per
@@ -308,7 +308,7 @@ programma).
 
 ## Quando il server non la accetta {#pair-checks}
 
-La maggior parte degli abbinamenti falliti non è colpa di una chiave sbagliata ma di un indirizzo scritto male o di un server che vuole la chiave in un altro modo. Nella versione successiva alla v0.71.0 (non ancora rilasciata) `osyr ai add` e `osyr ai pair` lo risolvono in tre passi, tutti in
+La maggior parte degli abbinamenti falliti non è colpa di una chiave sbagliata ma di un indirizzo scritto male o di un server che vuole la chiave in un altro modo. Nella v0.72.0 `osyr ai add` e `osyr ai pair` lo risolvono in tre passi, tutti in
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py}}.
 
 1. **L'indirizzo si controlla per primo.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#url_problem}} dice che cosa non va in un indirizzo che non sia

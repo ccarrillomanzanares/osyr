@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Veu a tot arreu: la finestra de davant i l'indicador flotant
 short: Veu a tot arreu
 summary: Com prémer per parlar, el mode de conversa i un indicador flotant (Súper+A) arriben a l'assistent des de qualsevol finestra: la finestra de davant congelada pel sistema, l'eina front, preguntes fetes on és la persona i torns que deixen l'escriptori com era.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -57,7 +57,7 @@ considera al xat: mai l'indicador per defecte.
 
 ### La finestra congelada a les ordres del xat {#front-env}
 
-Encara no publicat (després de la v0.71.0). La finestra congelada ([[glossary#front-window-freeze]]) respon també a «mou aquesta finestra a l'escriptori 2». Abans de cada ordre `osyr app`, `osyr-chat` posa la finestra de la petició a l'entorn de l'ordre com a `OSYR_FRONT_WINDOW` (`FRONT_ENV`; s'esborra abans, de manera que un valor vell no es queda mai). El valor el fa {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#to_env}}: l'id de contenidor, el pid, l'hora d'arrencada del pid i l'app id o la classe X11, com a JSON, mai un títol, o `none` quan no hi havia finestra. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#from_env}} el llegeix de nou com un `Snapshot`, i `still_there` comprova una altra vegada que l'id, el pid, la seva hora d'arrencada i l'app id continuen sent els mateixos abans que `osyr app move front` o `osyr app where front` ([[the-box#desktops]]) toquin res; si no, la resposta és `APP_FRONT_GONE`. Des del xat no es fa servir mai el focus en viu: quan l'ordre s'executa pot ser la finestra mateixa del xat. Fora del xat (una ordre en un terminal) la variable no hi és i es fa servir el focus en viu, sense comptar les finestres del terminal mateix. `osyr-chat` treu la variable un altre cop tan bon punt acaba la crida (`_run_osyr_args`), de manera que res més del que arrenca no l'hereta, i `app run` la deixa fora dels programes que arrenca.
+Nou a la v0.72.0. La finestra congelada ([[glossary#front-window-freeze]]) respon també a «mou aquesta finestra a l'escriptori 2». Abans de cada ordre `osyr app`, `osyr-chat` posa la finestra de la petició a l'entorn de l'ordre com a `OSYR_FRONT_WINDOW` (`FRONT_ENV`; s'esborra abans, de manera que un valor vell no es queda mai). El valor el fa {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#to_env}}: l'id de contenidor, el pid, l'hora d'arrencada del pid i l'app id o la classe X11, com a JSON, mai un títol, o `none` quan no hi havia finestra. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#from_env}} el llegeix de nou com un `Snapshot`, i `still_there` comprova una altra vegada que l'id, el pid, la seva hora d'arrencada i l'app id continuen sent els mateixos abans que `osyr app move front` o `osyr app where front` ([[the-box#desktops]]) toquin res; si no, la resposta és `APP_FRONT_GONE`. Des del xat no es fa servir mai el focus en viu: quan l'ordre s'executa pot ser la finestra mateixa del xat. Fora del xat (una ordre en un terminal) la variable no hi és i es fa servir el focus en viu, sense comptar les finestres del terminal mateix. `osyr-chat` treu la variable un altre cop tan bon punt acaba la crida (`_run_osyr_args`), de manera que res més del que arrenca no l'hereta, i `app run` la deixa fora dels programes que arrenca.
 
 ## L'eina `front` {#front-tool}
 

@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Qué ocurre cuando llega una actualización
 summary: La comprobación diaria, el aviso, la firma y la copia en la otra ranura, el arranque a prueba y conservar la versión nueva o volver atrás.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 Este recorrido sigue una **imagen de sistema** nueva (no solo código nuevo) en un OSYR instalado en un disco, desde el día en que el
@@ -39,7 +39,7 @@ piezas se explican en [[updates]]; lo que ocurre si se va la luz a mitad está e
    luego se lee todo de vuelta y se comprueba con la lista. Si eso falla, descarga y escribe en su lugar la imagen
    entera.
 8. Pasa el estado de este ordenador al sistema nuevo (`migrate`): idioma, zona horaria, wifi y Bluetooth, las
-   cuentas (personas, contraseñas, administradores), los ajustes cambiados de la persona en `/etc/osyr` y, en un ordenador con una persona, el prompt guardado más nuevo del modelo local (`carry_llama_slot`; con la versión posterior a la v0.71.0, aún no publicada, también su cabeza), para que la primera respuesta tras la actualización no espere a leerlo. Luego `sync_code` pone el código del sistema nuevo al día con la
+   cuentas (personas, contraseñas, administradores), los ajustes cambiados de la persona en `/etc/osyr` y, en un ordenador con una persona, el prompt guardado más nuevo del modelo local (`carry_llama_slot`; con la v0.72.0, también su cabeza), para que la primera respuesta tras la actualización no espere a leerlo. Luego `sync_code` pone el código del sistema nuevo al día con la
    última versión firmada.
 9. Por último, `set_boot` escribe los archivos de [[glossary#grub|GRUB]]: `slot=` sigue siendo el sistema **antiguo**, `try=` nombra el **nuevo**. `write_trial`
    anota «sistema nuevo a prueba» en `/home/.osyr-image-trial`. La orden termina con «Restart the computer to start

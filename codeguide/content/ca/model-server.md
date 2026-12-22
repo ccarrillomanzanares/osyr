@@ -3,7 +3,7 @@ id: model-server
 title: El servidor del model local i la seva guarda
 short: Servidor del model i guarda
 summary: Com llama-server executa el model local sota un compte propi, per què cada programa hi arriba mitjançant osyr-llama-guard, i com es trien, es baixen i es mesuren els models.
-commit: 2e7aa764
+commit: d276999a
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -115,7 +115,7 @@ El que fa per a cada petició (`Guard.route` i `Guard.take`, i `Server.handle` a
 5. **Amaga el text de les ranures.** `GET /slots` el respon la guarda mateixa amb només `id` i `is_processing`
    (`slots_answer`).
 6. **Limita el desat.** Una ranura només es pot desar o restaurar en un ordinador d'una sola persona, només en un fitxer amb el nom del
-   número de qui crida (`prefix-u<uid>-<hash>.bin` i, a la versió posterior a la v0.71.0 (encara no publicada), `head-u<uid>-<hash>.bin`; `slot_file_ok`), i només si qui crida ha fet servir la ranura l'última.
+   número de qui crida (`prefix-u<uid>-<hash>.bin` i, a la v0.72.0, `head-u<uid>-<hash>.bin`; `slot_file_ok`), i només si qui crida ha fet servir la ranura l'última.
 7. **Posa límits.** `MAX_CONNECTIONS` és 64 i `MAX_PER_UID` és 16, de manera que una persona no pugui ocupar totes les connexions.
    Una petició ha d'arribar dins de `REQUEST_SECONDS` (60), un cos pot ser com a màxim de `MAX_BODY` (48 MB), i un client que
    deixa de llegir durant `SEND_SECONDS` (30) es descarta; la connexió a llama-server es tanca, cosa que atura la feina al
@@ -143,7 +143,7 @@ Els fitxers a què apunta `--slot-save-path` són els estats desats del prompt f
 - **Noms.** `warmup.slot_name` fa `prefix-u<uid>-<16 hex>.bin`: el número del compte, després un hash del fitxer del model
   (nom i mida), la compilació de llama.cpp i el prompt. Un model nou, una compilació nova o un prompt canviat dona un nom nou, de manera que
   mai no es carrega un estat vell per a una cosa que no és. llama-server accepta un nom de fitxer sense camí en una sola carpeta, així que el número és
-  al nom, no en una carpeta. A la versió posterior a la v0.71.0 (encara no publicada) existeix un segon tipus, `head-u<uid>-<hash>.bin`,
+  al nom, no en una carpeta. A la v0.72.0 existeix un segon tipus, `head-u<uid>-<hash>.bin`,
   l'inici del prompt abans de la primera eina d'aplicació; el costat del xat és a [[assistant#saved-states]].
 - **Què es conserva.** A cada arrencada, `osyr-llama` llista els fitxers `.bin`, els més nous primer, i elimina tots menys els 3 més nous de
   cada grup (el grup és el nom sense el hash: `prefix-u<uid>`, `head-u<uid>`, i `prefix` per als noms vells sense
@@ -155,7 +155,7 @@ Els fitxers a què apunta `--slot-save-path` són els estats desats del prompt f
   a la ranura nova ([[updates#migrate]]).
 
 :::note
-**El pegat** (encara no publicat, amb la versió posterior a la v0.71.0). llama-server conserva *punts de control del context* per a una ranura:
+**El pegat** (v0.72.0). llama-server conserva *punts de control del context* per a una ranura:
 còpies de la seva memòria al final de prompts anteriors. Tal com s'envia, els conservava quan el prompt de la ranura es reemplaçava per
 `/slots/N?action=restore`, per una restauració fallida (la ranura es buida) o per un esborrat. Una petició posterior els tokens de la qual coincidissin amb el prompt nou
 més enllà d'un punt de control vell podia carregar la memòria de la seqüència que la ranura tenia abans. El pegat
