@@ -446,8 +446,28 @@ def chat_cases():
         chat.voice_ready()
         with open(chat.voice.paths()["chat"]) as f:
             check("voice-pidfile-written", f.read() == str(os.getpid()))
-        chat.voice_gone()
-        check("voice-pidfile-gone", not os.path.exists(chat.voice.paths()["chat"]))
+        # voice_gone deletes the pidfile only while it names this chat, alive and called osyr-chat (since 242c5fa0:
+        # a newer chat's pidfile is not taken away). This test process is not called osyr-chat (procname.own does
+        # that in the real one), so voice.alive is told what it would see there: the pid the file names, if it is ours
+        alive = chat.voice.alive
+
+        def as_chat(pidfile, name):
+            try:
+                pid = int(open(pidfile).read())
+            except (OSError, ValueError):
+                return None
+            return pid if name == "osyr-chat" and pid == os.getpid() else None
+        chat.voice.alive = as_chat
+        try:
+            chat.voice_gone()
+            check("voice-pidfile-gone", not os.path.exists(chat.voice.paths()["chat"]))
+            with open(chat.voice.paths()["chat"], "w") as f:
+                f.write(str(os.getppid()))   # another chat's pidfile
+            chat.voice_gone()
+            check("voice-pidfile-of-another-kept", os.path.exists(chat.voice.paths()["chat"]))
+            os.unlink(chat.voice.paths()["chat"])
+        finally:
+            chat.voice.alive = alive
     finally:
         server.shutdown()
 
