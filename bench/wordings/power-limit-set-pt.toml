@@ -33,3 +33,6 @@ trajectory = [
   "asked_confirmation >= 1",
   "not called shell",
 ]
+answer = [
+  "mentions 25",
+]

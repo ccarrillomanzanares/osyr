@@ -114,8 +114,7 @@ def cases_show_and_apply():
     r = lap.osyr("sys", "power", "limit-apply", "--set", "39")
     check("above-ceiling-refused", r["code"] == "POWER_LIMIT_OUT_OF_RANGE" and r["data"]["max_w"] == 38, r)
     check("refused-nothing-written", not os.path.exists(lap.conf) and lap.get("intel-rapl:0") == 19_000_000)
-    check("firmware-saved-once", json.load(open(os.path.join(lap.run, "power-limit-firmware.json")))
-          == {"intel-rapl:0": 19_000_000, "intel-rapl-mmio:0": 15_000_000})
+    check("refusal-leaves-no-mark", not os.path.exists(os.path.join(lap.run, "power-limit-state.json")))
     # 25 W is accepted with no extra step
     r = lap.apply("--set", "25")
     check("set-25-no-extra-step", r["ok"] and r["data"]["state"] == "raised", r)
@@ -127,7 +126,8 @@ def cases_show_and_apply():
     check("conf-mode-0644", oct(os.stat(lap.conf).st_mode & 0o777) == "0o644", oct(os.stat(lap.conf).st_mode))
     r = lap.osyr("sys", "power", "limit")
     check("show-raised", r["data"]["chosen_w"] == 25 and r["data"]["raised_now"] and r["data"]["domains"][0]["firmware_w"] in (19, 15), r["data"])
-    check("firmware-not-overwritten", json.load(open(os.path.join(lap.run, "power-limit-firmware.json")))["intel-rapl-mmio:0"] == 15_000_000)
+    check("mark-has-values-before-raise", json.load(open(os.path.join(lap.run, "power-limit-state.json")))["before"]
+          == {"intel-rapl:0": 19_000_000, "intel-rapl-mmio:0": 15_000_000})
     # on battery the firmware's values return; plugged in again, the choice comes back
     lap.put_raw("class/power_supply/AC/online", "0")
     lap.put_raw("class/power_supply/BAT0/status", "Discharging")
@@ -159,7 +159,10 @@ def cases_show_and_apply():
     for w, code in (("4", "POWER_LIMIT_OUT_OF_RANGE"), ("39", "POWER_LIMIT_OUT_OF_RANGE"), ("38", None), ("0", None), ("999", "POWER_LIMIT_OUT_OF_RANGE")):
         r = lap.apply("--set", w)
         check(f"bound-{w}", (r["code"] == code) if code else r["code"] in ("POWER_LIMIT_BAD_VALUE", "OK"), r)
-    check("zero-is-not-a-limit", lap.get("intel-rapl:0") == 19_000_000 or "LIMIT_WATTS" not in open(lap.conf).read())
+    for z in ("0", "00", "0w", "000W"):
+        before = open(lap.conf).read()
+        r = lap.apply("--set", z)
+        check(f"zero-is-bad-value-{z}", r["code"] == "POWER_LIMIT_BAD_VALUE" and open(lap.conf).read() == before, r)
     # a config edited by hand beyond the ceiling is not applied
     lap.apply("--set", "default")
     lap.setconf("LIMIT_WATTS=40\n")
@@ -313,11 +316,178 @@ def cases_helper_and_files():
     check("write-only-constraint-0", src.count("constraint_0_power_limit_uw") >= 2 and "constraint_1_power_limit_uw" not in src)
 
 
+def cases_review():
+    # HIGH 1: a firmware that lowers the limit on battery. No limit chosen, nothing raised: we write nothing at all.
+    lap = Laptop({"intel-rapl:0": dict(name="package-0", limit=25_000_000, max=15_000_000),
+                  "intel-rapl-mmio:0": dict(name="package-0", limit=25_000_000, max=15_000_000)})
+    check("nothing-chosen-nothing-written", lap.apply()["data"]["changed"] == 0 and lap.get("intel-rapl:0") == 25_000_000)
+    lap.put_raw("class/power_supply/AC/online", "0")
+    lap.put_raw("class/power_supply/BAT0/status", "Discharging")
+    lap.put("intel-rapl:0", "constraint_0_power_limit_uw", "15000000")     # the firmware's own drop on battery
+    lap.put("intel-rapl-mmio:0", "constraint_0_power_limit_uw", "15000000")
+    r = lap.apply()
+    check("battery-no-limit-leaves-firmware-drop", r["ok"] and r["data"]["changed"] == 0 and lap.get("intel-rapl:0") == 15_000_000
+          and not os.path.exists(os.path.join(lap.run, "power-limit-state.json")), r)
+    # after our raise, what was there just before comes back (not a boot snapshot), and the mark is cleared
+    lap = Laptop()
+    lap.put_raw("class/power_supply/AC/online", "1")
+    check("raise", lap.apply("--set", "25")["data"]["state"] == "raised")
+    lap.put_raw("class/power_supply/AC/online", "0")
+    lap.put_raw("class/power_supply/BAT0/status", "Discharging")
+    r = lap.apply()
+    check("battery-restores-what-was-before", lap.get("intel-rapl:0") == 19_000_000 and lap.get("intel-rapl-mmio:0") == 15_000_000
+          and not os.path.exists(os.path.join(lap.run, "power-limit-state.json")), r)
+    lap.put("intel-rapl:0", "constraint_0_power_limit_uw", "12000000")   # the firmware lowers it more on battery: left alone
+    check("after-restore-no-more-writes", lap.apply()["data"]["changed"] == 0 and lap.get("intel-rapl:0") == 12_000_000)
+    # the mark keeps the first value across resumes (the firmware resets to 15 W after sleep, plugged in)
+    lap = Laptop()
+    lap.apply("--set", "25")
+    lap.put("intel-rapl-mmio:0", "constraint_0_power_limit_uw", "15000000")
+    lap.apply()
+    lap.apply("--set", "default")
+    check("default-restores-original-after-resume", lap.get("intel-rapl:0") == 19_000_000 and lap.get("intel-rapl-mmio:0") == 15_000_000)
+    # MED 3: a domain that appears later (the mmio one loads after boot) is raised when the unit runs again
+    lap = Laptop({"intel-rapl:0": dict(name="package-0", limit=19_000_000, max=15_000_000)})
+    lap.apply("--set", "25")
+    lap.make("intel-rapl-mmio:0", dict(name="package-0", limit=15_000_000, max=15_000_000))
+    r = lap.apply()
+    check("domain-appears-later-is-raised", r["data"]["changed"] == 1 and lap.get("intel-rapl-mmio:0") == 25_000_000, r)
+    lap.put_raw("class/power_supply/AC/online", "0")
+    lap.put_raw("class/power_supply/BAT0/status", "Discharging")
+    lap.apply()
+    check("late-domain-restored-too", lap.get("intel-rapl-mmio:0") == 15_000_000 and lap.get("intel-rapl:0") == 19_000_000)
+    # LOW 9: a refusing register (a locked one): the first run says it, the repeats exit 0 quietly
+    lap = Laptop()
+    lap.apply("--set", "25")
+    lap.put_raw("class/power_supply/AC/online", "0")
+    lap.put_raw("class/power_supply/BAT0/status", "Discharging")
+    lap.apply()
+    lap.put_raw("class/power_supply/AC/online", "1")
+    lap.put_raw("class/power_supply/BAT0/status", "Charging")
+    path = os.path.join(lap.sys, "class/powercap/intel-rapl:0/constraint_0_power_limit_uw")
+    os.chmod(path, 0o444)
+    if os.geteuid() != 0:
+        r1, r2 = lap.apply(), lap.apply()
+        check("locked-register-said-once", r1["ok"] is False and r1["code"] == "POWER_LIMIT_WRITE_FAILED"
+              and r2["ok"] is True and r2["code"] == "POWER_LIMIT_WRITE_FAILED", (r1, r2))
+        r3 = lap.apply("--set", "25")
+        check("locked-register-said-again-when-asked", r3["ok"] is False, r3)
+    os.chmod(path, 0o644)
+    lap = Laptop()
+    lap.setconf("LIMIT_WATTS=40\n")
+    r1, r2 = lap.apply(), lap.apply()
+    check("bad-config-said-once", r1["ok"] is False and r2["ok"] is True and r2["code"] == "POWER_LIMIT_OUT_OF_RANGE", (r1, r2))
+    # LOW 10: a ceiling under the floor is unsupported (nothing sensible to set)
+    lap = Laptop({"intel-rapl:0": dict(name="package-0", limit=2_000_000, max=2_000_000)})
+    check("ceiling-under-floor-unsupported", lap.apply("--set", "5")["code"] == "POWER_LIMIT_UNSUPPORTED"
+          and lap.osyr("sys", "power", "limit")["code"] == "POWER_LIMIT_UNSUPPORTED")
+    # MED 2: the truth of each case reaches the person (the helper's relayed answer, here a stand-in)
+    lap = Laptop()
+    sudo = os.path.join(lap.d, "sudo-ok")
+    for name, answer, want in (
+            ("battery", {"ok": True, "code": "OK", "message": "Saved: 25 W. It applies when plugged in (on battery the firmware's limit stays).", "state": "firmware"}, "applies when plugged in"),
+            ("unsupported", {"ok": True, "code": "POWER_LIMIT_UNSUPPORTED", "message": "This computer has no processor power limit that OSYR can set (no powercap): nothing was changed."}, "no processor power limit")):
+        with open(sudo + ".json", "w") as f:
+            f.write(json.dumps(answer) + "\n")
+        with open(sudo, "w") as f:
+            f.write(f"#!/bin/sh\ncat {sudo}.json\n")
+        os.chmod(sudo, 0o755)
+        r = lap.osyr("sys", "power", "limit", "25", OSYR_TEST_SUDO=sudo)
+        check(f"relay-{name}", r["ok"] and want in (r["hint"] or "") and r["code"] == answer["code"], r)
+    # the real helper puts the message and the real code in its answer
+    msg = json.dumps({"ok": True, "code": "POWER_LIMIT_UNSUPPORTED", "data": {"supported": False, "message": "no such limit here"}, "hint": "no such limit here"})
+    r, _ = helper_run("power-limit", "25", SUDO_UID="1000", OSYR_SETTINGS_OUTPUT=msg)
+    check("helper-relays-code-and-message", r.get("ok") and r.get("code") == "POWER_LIMIT_UNSUPPORTED" and r.get("message") == "no such limit here", r)
+    r = Laptop().apply("--set", "25")
+    check("apply-says-what-happened", r["data"]["message"] == "Power limit 25 W (plugged in).", r)
+    lap = Laptop(ac=False)
+    r = lap.apply("--set", "25")
+    check("apply-on-battery-says-saved", "applies when plugged in" in r["data"]["message"] and lap.get("intel-rapl:0") == 19_000_000, r)
+    # MED 6: on_ac
+    import importlib
+    sys.path.insert(0, LIB)
+    from osyr import power
+    lap = Laptop(battery=False)
+    lap.put_raw("class/power_supply/hid-mouse/type", "Battery")
+    lap.put_raw("class/power_supply/hid-mouse/scope", "Device")
+    lap.put_raw("class/power_supply/hid-mouse/status", "Discharging")
+    power.SYSFS = lap.sys
+    check("on-ac-desktop-with-mouse-battery", power.on_ac() is True)
+    lap = Laptop(battery=False)
+    lap.put_raw("class/power_supply/BAT0/type", "Battery")
+    lap.put_raw("class/power_supply/BAT0/status", "Discharging")
+    lap.put_raw("class/power_supply/ucsi/type", "USB")
+    lap.put_raw("class/power_supply/ucsi/online", "1")
+    lap.put_raw("class/power_supply/ucsi/usb_type", "C [PD] PD_PPS")
+    power.SYSFS = lap.sys
+    check("on-ac-discharging-wins", power.on_ac() is False)
+    lap.put_raw("class/power_supply/BAT0/status", "Charging")
+    check("on-ac-usb-pd-charging", power.on_ac() is True)
+    lap.put_raw("class/power_supply/BAT0/status", "Not charging")
+    lap.put_raw("class/power_supply/ucsi/usb_type", "C [Unknown]")
+    check("on-ac-plain-usb-not-charging-counts", power.on_ac() is True)
+    lap.put_raw("class/power_supply/BAT0/status", "Unknown")
+    check("on-ac-plain-usb-unknown-is-not-mains", power.on_ac() is False)
+    lap.put_raw("class/power_supply/AC/type", "Mains")
+    lap.put_raw("class/power_supply/AC/online", "1")
+    check("on-ac-mains-online", power.on_ac() is True)
+    # LOW 8: the udev guard starts the unit only when something changed
+    bindir = os.path.join(lap.d, "bin")
+    os.makedirs(bindir)
+    log = os.path.join(lap.d, "systemctl.log")
+    with open(os.path.join(bindir, "systemctl"), "w") as f:
+        f.write(f"#!/bin/sh\necho \"$@\" >> {log}\n")
+    os.chmod(os.path.join(bindir, "systemctl"), 0o755)
+    guard = os.path.join(LIB, "osyr-power-limit-event")
+
+    def event(**kv):
+        env = dict(os.environ, OSYR_POWER_RUN=lap.run, SYSTEMCTL=os.path.join(bindir, "systemctl"), **kv)
+        subprocess.run(["/bin/sh", guard], env=env, check=False, timeout=10)
+        return len(open(log).read().splitlines()) if os.path.exists(log) else 0
+    ev = dict(POWER_SUPPLY_NAME="BAT0", POWER_SUPPLY_TYPE="Battery", POWER_SUPPLY_STATUS="Discharging")
+    check("udev-first-event-starts", event(**ev) == 1)
+    check("udev-same-event-nothing", event(**ev) == 1 and event(**ev) == 1)
+    check("udev-status-changed-starts", event(**dict(ev, POWER_SUPPLY_STATUS="Charging")) == 2)
+    check("udev-charger-changed-starts", event(POWER_SUPPLY_NAME="AC", POWER_SUPPLY_TYPE="Mains", POWER_SUPPLY_ONLINE="1") == 3)
+    check("udev-hostile-name-safe", event(POWER_SUPPLY_NAME="../../x", POWER_SUPPLY_TYPE="Mains", POWER_SUPPLY_ONLINE="1") == 4
+          and not os.path.exists(os.path.join(lap.run, "x")))
+    rules = open(os.path.join(OVERLAY, "etc", "udev", "rules.d", "90-osyr-power.rules")).read()
+    check("udev-rule-guarded-and-domains", 'ENV{POWER_SUPPLY_TYPE}=="Mains|USB|Battery"' in rules and "osyr-power-limit-event" in rules
+          and 'SUBSYSTEM=="powercap", ACTION=="add", KERNEL=="intel-rapl*:[0-9]*"' in rules, rules)
+    check("udev-guard-executable", os.access(guard, os.X_OK))
+    # MED 3 and 4: ordering, and the unit is pulled in on systems updated by code only
+    unit = open(os.path.join(OVERLAY, "etc", "systemd", "system", "osyr-power-limit.service")).read()
+    check("unit-after-modules-load", re.search(r"^After=.*systemd-modules-load\.service", unit, re.M) is not None, unit)
+    pw = open(os.path.join(OVERLAY, "etc", "systemd", "system", "osyr-power.service")).read()
+    check("power-service-wants-the-limit-unit", "Wants=osyr-power-limit.service" in pw, pw)
+    # LOW 11 and 12: the real guards of the chat
+    import contextlib
+    import importlib.machinery
+    import importlib.util
+    import io
+    loader = importlib.machinery.SourceFileLoader("osyr_chat_powerlimit", CHAT)
+    chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat_powerlimit", loader))
+    with contextlib.redirect_stdout(io.StringIO()):
+        loader.exec_module(chat)
+    check("guard-bare-is-read-only", chat.is_read_only(["sys", "power", "limit"]) is True)
+    check("guard-bare-json-is-read-only", chat.is_read_only(["sys", "power", "limit", "--json"]) is True)
+    for w in ("25", "default", "35", "0", "12"):
+        check(f"guard-asks-{w}", chat.is_read_only(["sys", "power", "limit", w]) is False)
+    check("guard-never-always", chat.always_key(["sys", "power", "limit", "25"]) == "" and chat.always_key(["sys", "power", "limit"]) == "")
+    check("guard-other-power-unchanged", chat.is_read_only(["sys", "power"]) is True)
+    # the shell route to the helper is asked as an administrator command (as for llama-threads)
+    from osyr import shellguard
+    a = shellguard.classify("sudo -n /usr/lib/osyr/osyr-settings-root power-limit 25", "/tmp", "/home/x")
+    b = shellguard.classify("sudo -n /usr/lib/osyr/osyr-settings-root llama-threads 3", "/tmp", "/home/x")
+    check("shell-helper-asked-like-llama-threads", a["class"] == b["class"] == "confirm" and a["root"] is True, (a, b))
+
+
 if __name__ == "__main__":
     cases_show_and_apply()
     cases_ceiling_rules()
     cases_unsupported()
     cases_hostile_and_person()
     cases_helper_and_files()
+    cases_review()
     print(f"{count[0]} checks, {len(bad)} failed")
     sys.exit(1 if bad else 0)

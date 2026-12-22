@@ -15,13 +15,17 @@ source changes:
   power (15 W on a processor Intel allows 25 W sustained, config TDP-up), so it cannot be the limit, but a typing mistake
   (250) must not get through. Any value inside is accepted from an administrator with no extra step. The processor's
   own thermal protection stays in charge; nothing else is touched.
-- Mains only: on battery (power.on_ac) the firmware's values return; plugged in, the chosen limit is applied.
-- The firmware's original values are saved once per boot in /run/osyr/power-limit-firmware.json (before the first
-  change), so `default` restores them without a restart.
+- Mains only: plugged in (power.on_ac) the chosen limit is applied; on battery, or after `default`, the values that were
+  there just before OSYR's own raise are written back. Nothing else is ever written: with no limit chosen, or when
+  OSYR raised nothing this boot, the unit only reads and exits (a firmware or embedded controller that lowers the
+  limit by itself on battery is left alone).
+- The mark of OSYR's raise is /run/osyr/power-limit-state.json: per domain, the value read just before the first raise
+  of this boot. Restoring uses it and clears it, so `default` needs no restart. A problem (a locked register, a config
+  outside the bounds) is recorded there once per boot: the repeats of the same problem exit 0 quietly.
 - Who: the config /etc/osyr/power-limit.conf (root, 0644, in a root folder) is written only through
   `osyr-settings-root power-limit` (administrators only, wheel) or by root. The assistant may change it after the person's yes (the chat's usual question), through the same path.
 
-Config: LIMIT_WATTS=<whole number>. State: /run/osyr/power-limit-firmware.json.
+Config: LIMIT_WATTS=<whole number>. State: /run/osyr/power-limit-state.json.
 """
 import argparse
 import glob
@@ -38,7 +42,7 @@ WATTS = re.compile(r"([0-9]{1,3})[wW]?")
 DOMAIN = re.compile(r"intel-rapl(-mmio)?:[0-9]+")
 NUMBER = re.compile(r"[0-9]{1,3}")
 UW = 1_000_000
-FIRMWARE_FILE = "power-limit-firmware.json"
+STATE_FILE = "power-limit-state.json"
 CHANGE_HINT = ("Changing it is for an administrator: osyr sys power limit <watts> (applied by itself at every start, while "
                "plugged in) or osyr sys power limit default for the firmware's own. Ask the user first, as for any change.")
 
@@ -109,34 +113,41 @@ def domains():
     return found
 
 
-def firmware_path():
-    return os.path.join(power.RUN, FIRMWARE_FILE)
+def state_path():
+    return os.path.join(power.RUN, STATE_FILE)
 
 
-def load_firmware():
+def load_state():
+    """{"before": {domain id: µW read just before OSYR's raise}, "problem": key|None} (a bad file is no state)."""
     try:
-        with open(firmware_path()) as f:
+        with open(state_path()) as f:
             d = json.load(f)
     except (OSError, ValueError):
-        return {}
-    return {k: v for k, v in d.items() if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v > 0} \
-        if isinstance(d, dict) else {}
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    before = d.get("before") if isinstance(d.get("before"), dict) else {}
+    return {"before": {k: v for k, v in before.items() if isinstance(k, str) and isinstance(v, int)
+                       and not isinstance(v, bool) and v > 0},
+            "problem": d.get("problem") if isinstance(d.get("problem"), str) else None}
 
 
-def save_firmware(doms, write):
-    """The firmware's values, once per boot: what is saved stays; a domain not saved yet is added (when `write`)."""
-    fw = load_firmware()
-    new = {d["id"]: d["limit_uw"] for d in doms if d["id"] not in fw and d["limit_uw"] > 0}
-    if new and write:
-        fw.update(new)
-        os.makedirs(power.RUN, exist_ok=True)
-        tmp = firmware_path() + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(fw, f)
-        os.replace(tmp, firmware_path())
-    elif new:
-        fw.update(new)   # (not saved: only shown; the values seen now)
-    return fw
+def save_state(st):
+    if not st["before"] and not st["problem"]:
+        try:
+            os.unlink(state_path())
+        except OSError:
+            pass
+        return
+    os.makedirs(power.RUN, exist_ok=True)
+    tmp = state_path() + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, state_path())
+
+
+def firmware_of(doms, st):
+    """The values the firmware had: before OSYR's raise where it raised, else what is there now."""
+    return {d["id"]: st["before"].get(d["id"], d["limit_uw"]) for d in doms}
 
 
 def bounds(doms, fw):
@@ -151,7 +162,7 @@ def parse(value):
     if v.lower() == "default":
         return 0
     m = WATTS.fullmatch(v)
-    return int(m.group(1)) if m else None
+    return int(m.group(1)) or None if m else None    # ("0", "00", "0w" are not "default")
 
 
 def _out_of_range(w, floor, ceiling):
@@ -160,24 +171,32 @@ def _out_of_range(w, floor, ceiling):
 
 
 def _unsupported():
-    return Result(True, "POWER_LIMIT_UNSUPPORTED", {"supported": False},
-                  "This processor has no power limit that OSYR can set (no powercap): nothing to change.",
-                  text="This computer has no processor power limit that OSYR can set (no powercap).")
+    msg = "This computer has no processor power limit that OSYR can set (no powercap): nothing was changed."
+    return Result(True, "POWER_LIMIT_UNSUPPORTED", {"supported": False, "message": msg}, msg, text=msg)
 
 
 def _set_all(doms, targets):
-    """Writes the long-term limit of each domain that differs; returns (changed, failed ids)."""
-    changed, failed = 0, []
+    """Writes the long-term limit of each domain that differs; returns (ids changed, ids that refused)."""
+    changed, failed = [], []
     for d in doms:
         want = targets[d["id"]]
         if d["limit_uw"] == want:
             continue
         path = os.path.join(d["path"], "constraint_0_power_limit_uw")
         if power._write(path, str(want)) and _int(path) == want:
-            changed += 1
+            changed.append(d["id"])
         else:
             failed.append(d["id"])
     return changed, failed
+
+
+def _problem(st, key, data, code, text, interactive):
+    """A failure: said in full the first time this boot (or when asked by hand), then quietly with exit 0."""
+    repeat = st["problem"] == key and not interactive
+    if not repeat:
+        st["problem"] = key
+        save_state(st)
+    return Result(repeat, code, data, text, text=text)
 
 
 # --- root side: the unit and the helper -------------------------------------------------------
@@ -187,9 +206,11 @@ def apply(args):
     if os.geteuid() != 0 and "OSYR_POWER_RUN" not in os.environ:
         return fail("NEEDS_ROOT", "Run: sudo osyr sys power limit-apply", text="Needs administrator rights.")
     doms = domains()
-    if not doms:
+    st = load_state()
+    fw = firmware_of(doms, st)
+    floor, ceiling = bounds(doms, fw)
+    if not doms or ceiling < floor:
         return _unsupported()
-    fw = save_firmware(doms, write=True)
     cfg = read_conf()
     setting = getattr(args, "set", None)
     if setting is not None:
@@ -197,10 +218,8 @@ def apply(args):
         if w is None:
             return fail("POWER_LIMIT_BAD_VALUE", "Give whole watts (for example 25) or default.",
                         text="Not a number of watts.")
-        if w:
-            floor, ceiling = bounds(doms, fw)
-            if not floor <= w <= ceiling:
-                return _out_of_range(w, floor, ceiling)
+        if w and not floor <= w <= ceiling:
+            return _out_of_range(w, floor, ceiling)
         try:
             write_conf(w or None)
         except OSError as e:
@@ -208,31 +227,46 @@ def apply(args):
                         text="Not saved.")
         cfg = read_conf()
     want_w, ac = cfg["limit_w"], power.on_ac()
-    floor, ceiling = bounds(doms, fw)
-    problem = None
-    if want_w and not floor <= want_w <= ceiling:   # (a file edited by hand: back to the firmware's, and said)
-        problem, want_w = f"{want_w} W in the config is outside {floor}-{ceiling} W", None
-    raised = bool(want_w and ac)
-    targets = {d["id"]: want_w * UW if raised else fw.get(d["id"], d["limit_uw"]) for d in doms}
-    changed, failed = _set_all(doms, targets)
-    state = "raised" if raised else "firmware"
-    data = {"state": state, "watts": want_w, "on_ac": ac, "changed": changed, "domains": len(doms)}
+    bad_config = bool(want_w and not floor <= want_w <= ceiling)   # (a file edited by hand: not applied, and said)
+    raise_it = bool(want_w and ac and not bad_config)
+    if raise_it:
+        mine = [d for d in doms]
+        targets = {d["id"]: want_w * UW for d in mine}
+    else:   # back to what was there before OSYR's raise, only where it raised
+        mine = [d for d in doms if d["id"] in st["before"]]
+        targets = {d["id"]: st["before"][d["id"]] for d in mine}
+    first = {d["id"]: d["limit_uw"] for d in mine if d["id"] not in st["before"] and d["limit_uw"] != targets[d["id"]]}
+    changed, failed = _set_all(mine, targets)
+    if raise_it:
+        st["before"].update({i: v for i, v in first.items() if i in changed})
+    else:
+        for d in mine:
+            if d["id"] not in failed:
+                st["before"].pop(d["id"], None)
+    data = {"state": "raised" if raise_it else "firmware", "watts": want_w, "on_ac": ac, "changed": len(changed),
+            "domains": len(doms)}
+    interactive = setting is not None
     if failed:
-        return Result(False, "POWER_LIMIT_WRITE_FAILED", dict(data, failed=failed),
-                      "The kernel refused the value for " + ", ".join(failed) + "; the firmware limits may still apply.",
-                      text="Power limit: the kernel refused it for " + ", ".join(failed))
-    if problem:
-        return Result(False, "POWER_LIMIT_OUT_OF_RANGE", data, problem + "; the firmware's limit is back in force.",
-                      text="Power limit: " + problem)
+        msg = "The kernel refused the value for " + ", ".join(failed) + " (a locked register?); the firmware limits may still apply."
+        save_state(st)
+        return _problem(st, "write:" + ",".join(failed), dict(data, failed=failed, message=msg), "POWER_LIMIT_WRITE_FAILED",
+                        msg, interactive)
+    if bad_config:
+        msg = f"{want_w} W in the config is outside {floor}-{ceiling} W: not applied."
+        save_state(st)
+        return _problem(st, f"config:{want_w}", dict(data, message=msg), "POWER_LIMIT_OUT_OF_RANGE", msg, interactive)
+    st["problem"] = None
+    save_state(st)
     if setting is not None and want_w and not ac:
-        text = f"Saved: {want_w} W while plugged in (on battery the firmware's limit stays)."
+        text = f"Saved: {want_w} W. It applies when plugged in (on battery the firmware's limit stays)."
     elif setting is not None and not want_w:
         text = "Back to the firmware's own limit."
-    elif raised:
+    elif raise_it:
         text = f"Power limit {want_w} W (plugged in)."
     else:
-        text = "Power limit: the firmware's own" + (" (on battery)." if want_w else ".")
-    return Result(True, "OK", data, text=text)
+        text = "Power limit: nothing to change" + (" (on battery)." if want_w else ".")
+    data["message"] = text
+    return Result(True, "OK", data, text, text=text)
 
 
 # --- the person's side --------------------------------------------------------------------------
@@ -245,9 +279,12 @@ def show():
     doms = domains()
     if not doms:
         return _unsupported()
-    fw = save_firmware(doms, write=False)
+    st = load_state()
+    fw = firmware_of(doms, st)
     cfg = read_conf()
     floor, ceiling = bounds(doms, fw)
+    if ceiling < floor:
+        return _unsupported()
     temp, _, _ = thermal.cpu_temp()
     throttle = thermal.throttle_count()
     ac = power.on_ac()
@@ -256,7 +293,7 @@ def show():
              "processor_max_w": _watts(d["max_uw"]) if d["max_uw"] else None} for d in doms]
     cur = min(d["limit_uw"] for d in doms)
     data = {"supported": True, "domains": rows, "chosen_w": cfg["limit_w"], "on_ac": ac,
-            "raised_now": bool(cfg["limit_w"] and ac and cur == cfg["limit_w"] * UW),
+            "raised_now": bool(st["before"]),
             "allowed": {"min_w": floor, "max_w": ceiling},
             "package_temp_c": round(temp) if temp is not None else None, "throttle_count": throttle,
             "config_ignored": cfg["bad"] or None}
@@ -286,8 +323,8 @@ def limit(args):
     res = slow.helper("power-limit", word)
     code = res.get("code")
     if res.get("ok"):
-        return Result(True, "OK", {k: v for k, v in res.items() if k != "ok"},
-                      text=res.get("message") or ("Back to the firmware's own limit." if not w else f"Power limit set to {w} W."))
+        msg = res.get("message")   # the truth of this case: raised now, saved for the mains, or no such limit here
+        return Result(True, code or "OK", {k: v for k, v in res.items() if k not in ("ok", "code")}, msg, text=msg)
     if code == "ADMIN_ONLY":
         return fail("ADMIN_ONLY", "Only an administrator changes the processor's power limit.",
                     text="Only an administrator can change this.")

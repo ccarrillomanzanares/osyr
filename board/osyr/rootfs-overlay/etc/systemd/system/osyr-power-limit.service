@@ -1,7 +1,8 @@
 [Unit]
 Description=OSYR processor power limit (the administrator's choice, while plugged in)
 Documentation=file:/etc/osyr/power-limit.conf
-After=local-fs.target
+After=local-fs.target systemd-modules-load.service
+# (the RAPL domains load by themselves, sometimes after boot: udev starts this unit again when each one appears)
 # Resume: the firmware may set its own limit again after sleep. Ordered after the sleep targets, so that it runs once the
 # computer is awake again (the usual way of a hook that runs on resume).
 After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

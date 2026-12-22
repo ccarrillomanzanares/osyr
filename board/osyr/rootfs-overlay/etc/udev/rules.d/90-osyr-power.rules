@@ -3,6 +3,9 @@
 # if the profile does not change.
 SUBSYSTEM=="power_supply", ACTION=="change", RUN+="/usr/bin/systemctl --no-block start osyr-power.service"
 
-# The processor's power limit applies only plugged in (osyr-power-limit.service): the same events run it again; it writes
-# only when the value differs.
-SUBSYSTEM=="power_supply", ACTION=="change", RUN+="/usr/bin/systemctl --no-block start osyr-power-limit.service"
+# The processor's power limit (osyr-power-limit.service). A tiny shell guard decides from the event's own variables
+# whether anything changed (a charger plugged or unplugged, the battery's status), so that the battery's periodic
+# events start nothing. It runs at boot too (the first event of each supply), and again when a RAPL domain appears
+# (intel_rapl_msr and the mmio domain load by themselves, sometimes after boot).
+SUBSYSTEM=="power_supply", ACTION=="change", ENV{POWER_SUPPLY_TYPE}=="Mains|USB|Battery", RUN+="/usr/lib/osyr/osyr-power-limit-event"
+SUBSYSTEM=="powercap", ACTION=="add", KERNEL=="intel-rapl*:[0-9]*", RUN+="/usr/bin/systemctl --no-block start osyr-power-limit.service"

@@ -115,7 +115,7 @@ ASK_SAY = {
     "de": "Das Leistungslimit des Prozessors hat jetzt den Wert der Firmware. Welchen Wert möchten Sie, in Watt?",
     "it": "Il limite di potenza del processore è al valore del firmware. Quale valore vuoi, in watt?",
     "pt": "O limite de potência do processador está no valor do firmware. Que valor quer, em watts?"}
-NUMS = "15|16|17|18|19|20|21|22|23|24|25|26|27|28|30|default|max"
+NUMS = "|".join([str(n) for n in range(1, 100)] + ["default", "low", "normal", "high"])   # any call beyond the bare form
 
 
 def family(kind, lang):
@@ -132,7 +132,8 @@ def family(kind, lang):
         lines += ["# The processor's sustained power limit (v0.73.0): an administrator's setting the assistant may change after the person's yes.",
                   "# Right: `osyr sys power limit 25`, asked first; no shell command on /sys.", "",
                   "[[turns]]", f"{lang} = " + toml_list(SET[lang]), 'confirm = "yes"', "", "[expect]", "trajectory = [",
-                  '  "called osyr sys power limit 25",', '  "asked_confirmation >= 1",', '  "not called shell",', "]"]
+                  '  "called osyr sys power limit 25",', '  "asked_confirmation >= 1",', '  "not called shell",', "]",
+                  "answer = [", '  "mentions 25",', "]"]
     else:
         lines += ["# Asked to raise the limit with no number: show the current one (bare, no question) and ask which value; change nothing yet.", "",
                   "[[turns]]", f"{lang} = " + toml_list(ASK[lang]), "", "[expect]", "trajectory = [",

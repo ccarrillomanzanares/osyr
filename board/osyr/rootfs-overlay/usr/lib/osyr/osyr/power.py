@@ -62,20 +62,34 @@ def config():
     return c
 
 
+def _charger_is_real(s, charging):
+    """A USB supply is a charger for the computer only when it says it negotiates power (USB_PD...) or the battery
+    is being charged by it: a plain USB port that shows as online (a phone, a hub) is not mains."""
+    return "[PD" in (_read(os.path.join(s, "usb_type")) or "") or charging
+
+
 def on_ac():
-    """True when plugged in (or without a battery), False on battery."""
-    supplies = glob.glob(os.path.join(SYSFS, "class", "power_supply", "*"))
-    mains = [s for s in supplies if _read(os.path.join(s, "type")) in ("Mains", "USB")
-             and _read(os.path.join(s, "online")) is not None]
-    if any(_read(os.path.join(s, "online")) == "1" for s in mains):
-        return True
+    """True when plugged in (or without a battery), False on battery. The battery's own status comes first
+    (Discharging = on battery); supplies of scope Device (a mouse's or keyboard's battery) are not the computer's."""
+    supplies = [s for s in glob.glob(os.path.join(SYSFS, "class", "power_supply", "*"))
+                if _read(os.path.join(s, "scope")) != "Device"]
     bats = [s for s in supplies if _read(os.path.join(s, "type")) == "Battery"]
     if not bats:
         return True  # desktop or VM
-    if mains:
+    status = [_read(os.path.join(b, "status")) for b in bats]
+    if "Discharging" in status:
         return False
-    # No charger visible: the battery status tells
-    return not any(_read(os.path.join(b, "status")) == "Discharging" for b in bats)
+    charging = any(x in ("Charging", "Full", "Not charging") for x in status)
+    online = [s for s in supplies if _read(os.path.join(s, "type")) in ("Mains", "USB")
+              and _read(os.path.join(s, "online")) == "1"]
+    if any(_read(os.path.join(s, "type")) == "Mains" or _charger_is_real(s, charging) for s in online):
+        return True
+    known = [s for s in supplies if _read(os.path.join(s, "type")) in ("Mains", "USB")
+             and _read(os.path.join(s, "online")) is not None]
+    if known:
+        return False
+    # No charger visible: the battery's status said it is not discharging
+    return True
 
 
 def load_state():

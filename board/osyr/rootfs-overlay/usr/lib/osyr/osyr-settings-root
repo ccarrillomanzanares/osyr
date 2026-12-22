@@ -233,7 +233,9 @@ def power_limit(value):
     if rc != 0 or not res.get("ok"):
         return out(False, code=code if isinstance(code, str) and code.startswith("POWER_LIMIT_") else "POWER_LIMIT_FAILED",
                    error=str(res.get("hint") or f"exit {rc}")[:300], **data)
-    return out(True, code=code, message=str(res.get("text") or "")[:200] or None, **data)
+    message = str((res.get("data") or {}).get("message") or "")[:300] or None
+    data.pop("message", None)
+    return out(True, code=code, message=message, **data)
 
 
 def schedule_reload():
