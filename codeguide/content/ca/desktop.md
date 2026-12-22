@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 259f4a4b
+commit: dec18148
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -33,7 +33,7 @@ les notificacions; **swayidle** executa ordres quan l'ordinador ha estat inactiu
 | la pantalla d'inici del xat | el terminal | `welcome.py`, `osyr ui welcome` |
 | notificacions | mako | `notify.py` |
 | historial del porta-retalls | wl-clipboard | `clipboard.py` |
-| pantalles | sortides de sway, wl-mirror | `display.py`, `screenlayout.py` |
+| pantalles | sortides de sway, wl-mirror | `display.py`, `screenlayout.py`, `outputset.py` |
 | inactivitat, bloqueig, son | swayidle, swaylock | `idle.py`, `osyr-idle` |
 | gravació de pantalla | wf-recorder | `screen.py` |
 | accessibilitat | sway, foot, mako | `a11y.py` |
@@ -189,13 +189,53 @@ mitjançant l'eina de porta-retalls del xat amb vistes prèvies curtes, i les or
 ## Pantalles {#screens}
 
 `osyr ui display` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/display.py}}) llista, encén i apaga, fixa la resolució o l'escala, estén o fa mirall de
-les pantalles. Llegeix les sortides de sway (`swaymsg -t get_outputs`) i aplica cada canvi a l'instant; també el recorda per
+les pantalles. Llegeix les sortides de sway (`swaymsg -t get_outputs`) i aplica cada canvi a l'instant (comprovat: vegeu «El sí de sway no es creu» més avall); també el recorda per
 model de monitor (marca, model i número de sèrie) a `~/.config/sway/config.d/50-osyr-displays.conf`, de manera que un monitor tornat a endollar
-torni com estava. sway no pot fer mirall, de manera que `mirror` executa **wl-mirror**, una finestra a pantalla completa a la pantalla de destinació
+torni com estava. Un ajust que no s'ha aplicat no s'hi escriu. Un mode que la pantalla no ofereix es refusa abans de preguntar a sway
+(`UI_BAD_MODE`): sway diria que sí i tornaria al mode preferit de la pantalla. sway no pot fer mirall, de manera que `mirror` executa **wl-mirror**, una finestra a pantalla completa a la pantalla de destinació
 que copia l'origen. `osyr ui brightness` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py}}) demana a [[glossary#logind|logind]] que posi la llum de fons (mai per sota del
 5 %: una pantalla negra sense una manera fàcil de tornar). `osyr ui keyboard` escriu el fitxer del teclat i ho diu a sway a l'instant; la
 consola de text conserva a propòsit la disposició triada a la primera arrencada, perquè una contrasenya escrita amb una disposició no es pot
 escriure amb una altra. `osyr ui clock` tria un rellotge de 12 o 24 hores per a la barra i la pantalla de bloqueig.
+
+### El sí de sway no es creu {#verified}
+
+*Encara no publicat: arriba a la versió posterior a la v0.71.0.* Al portàtil de 2014 del propietari (un xip gràfic d'AMD amb el controlador `radeon`, que no té modesetting atòmic), sway va respondre
+`success: true` a `output HDMI-A-1 position 1366 0`, el seu propi registre deia que el canvi havia fallat, i `get_outputs` encara mostrava
+el lloc antic. La disposició recordada es va tornar a posar sense efecte i el vigilant va desar després la disposició equivocada.
+Des d'aleshores, cada ajust de sortida que envia el codi d'OSYR passa per una sola funció,
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/outputset.py#change}}: la disposició recordada tornada a posar, cada escriptor d'
+`osyr ui display`, `osyr screen on|off` i el zoom d'accessibilitat. Els seus passos:
+
+1. Envia les ordres; una ordre que sway refusa amb un error es deixa estar i s'informa.
+2. Torna a mirar `get_outputs` (fins a `PATIENCE` = 1,5 segons, perquè sway executa una ordre un moment després de
+   respondre) i compara el que s'ha demanat (encesa o apagada, mode, escala, transformació, posició) amb el que hi ha (`matches`). Un
+   mode es compara amb el que sway tria de la llista de la pròpia pantalla: la freqüència de refresc més propera d'aquella mida.
+3. El que no s'ha aplicat s'envia **una vegada més, dins d'una seqüència d'alimentació** que va funcionar feta a mà: l'alimentació de totes
+   les altres pantalles enceses apagada, `POWER_OFF_WAIT` (1 s), les ordres, `CHANGE_WAIT` (2 s), la seva alimentació tornada a encendre (sempre, en un
+   `finally`, i mai a una pantalla que un `disable` de la seqüència acabi d'apagar). Després es torna a llegir l'alimentació: una
+   pantalla que continua fosca rep un `power on` més, i si continua fosca el registre diu `POWER_STILL_OFF`. La pantalla que es deixa encesa
+   és la primera externa d'entre les que no s'han aplicat. Sense cap altra pantalla encesa, es cicla l'alimentació de la mateixa pantalla;
+   el codi diu que aquesta variant no s'ha provat en maquinari.
+4. Torna a mirar i respon amb una paraula: `DIRECT` (s'ha aplicat de seguida), `RECOVERED` (s'ha aplicat en la seqüència), `FAILED`
+   o `BUSY`. Mai no fa bucles i mai no executa més d'una seqüència per crida.
+
+Les respostes que reben una persona o l'assistent: `osyr ui display` diu `SCREEN_NOT_CHANGED` («les pantalles no han canviat,
+no s'ha desat res», amb la sortida: desendollar el cable del monitor i tornar-lo a endollar, o reiniciar amb ell connectat);
+`osyr screen on` diu `SCREEN_NOT_ON` i `osyr screen off` diu `SCREEN_NOT_OFF`; el zoom també diu `SCREEN_NOT_CHANGED`
+(més avall). Un canvi que només necessitava el segon intent simplement es registra (`RECOVERED`).
+
+Dos processos no han d'executar la seqüència alhora, i el vigilant (més avall) no ha de desar l'estat a mig fer. Per això cada
+canvi té un sol `flock` sobre `screen-change.lock` a la carpeta d'execució de la pròpia sessió (`$XDG_RUNTIME_DIR/osyr`); els usos
+dins d'un mateix procés compten com un. Un canvi que no el pot aconseguir en `LOCK_WAIT` (15 s) no envia res i respon `BUSY`: les
+ordres diuen `SCREENS_BUSY` («S'està executant un altre canvi de les pantalles; no s'ha canviat res»). Dos fitxers petits a la mateixa
+carpeta porten fets d'un procés a un altre: `screen-failed.json` (l'identificador del procés i un termini `FAILED_KEEP` = 30 s endavant al
+rellotge monòton de la màquina) diu que un canvi ha fallat, i `screen-dark.json` llista les pantalles que una seqüència ha apagat,
+fins que tenen l'alimentació de nou. Si una seqüència s'interromp (SIGTERM es converteix en una excepció durant ella, de manera que el `finally`
+s'executa; SIGKILL no ho pot ser), la llista es queda, i `recover_dark()` encén l'alimentació d'aquestes pantalles a la següent arrencada del vigilant i
+cada cop que no hi ha cap pantalla il·luminada (`DARK_RECOVERED`). Les pantalles fosques sense aquesta llista són l'apagat del programa d'inactivitat
+(`output * power off`, [[desktop#idle]]) i es deixen estar. Els fitxers es llegeixen com a no fiables: han de ser fitxers normals del
+mateix usuari, petits i no enllaços.
 
 **La disposició de les pantalles.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py}} (`osyr screen layout`)
 recorda, per a cada *conjunt* de pantalles connectades, el que la persona ha fet: cada pantalla encesa o apagada, el mode, l'escala,
@@ -206,19 +246,26 @@ disposicions. El servei és `osyr screen layout watch`, arrencat per la configur
 a l'inici de l'escriptori i cada cop que s'endolla o es treu una pantalla, i segueix els esdeveniments `output`
 i `workspace` del mateix sway (`swaymsg -t subscribe`), de manera que es veu qualsevol manera de canviar una pantalla: `osyr ui display`, una
 ordre `swaymsg`, o un escriptori mogut a mà. Una ràfega d'esdeveniments és un sol desat, fet `DEBOUNCE` (1,5) segons després de
-l'últim. `osyr ui display` també demana un desat a l'instant (`note_change`), de manera que un canvi es conserva fins i tot quan el vigilant no
+l'últim (un canvi de les pantalles fet per OSYR mateix té el bloqueig de dalt, i el vigilant no desa mentre un altre procés el té:
+`WAIT_OWN_CHANGE`, i torna a mirar després de la propera calma). `osyr ui display` també demana un desat a l'instant (`note_change`), de manera que un canvi es conserva fins i tot quan el vigilant no
 està en marxa. El pas que veu un endoll o un desendoll aplica la disposició recordada del conjunt nou i mai no desa abans,
 perquè la col·locació dels escriptoris que fa sway no és una elecció de la persona; un `swaymsg reload`, que OSYR mateix fa per
 al tema i el zoom, es tracta de la mateixa manera.
 
+La disposició recordada també es torna a posar mitjançant `outputset.change`. Si aquest canvi ha FALLAT (el seu o el `screen-failed.json` d'un altre procés), el que sway
+mostra aleshores no és l'elecció de la persona: mentre les pantalles continuïn exactament així, el vigilant no desa res i registra `KEPT_AFTER_FAILED`, i el primer
+canvi que la persona fa després es desa com sempre. Si un altre procés tenia el bloqueig i no s'ha enviat res, la disposició es torna a posar després de la propera calma (`BUSY`).
+
 Dues regles ho mantenen segur. Una disposició recordada que apagaria totes les pantalles connectades no s'aplica mai (aquesta part
-s'ignora), i després de cada aplicació, si no hi ha cap pantalla encesa, s'encén la interna (`eDP`, `LVDS` o `DSI`) o, si no, la primera.
+s'ignora), i després de cada aplicació, si no hi ha cap pantalla encesa *i il·luminada* (encesa amb l'alimentació posada), les pantalles que OSYR mateix ha enfosquit
+tornen a tenir alimentació i, si això no basta, s'encén la interna (`eDP`, `LVDS` o `DSI`) o, si no, la primera que és apagada
+(`NONE_ON_FIXED`; `NONE_LIT` quan hi ha pantalles enceses, cap és il·luminada i OSYR no hi pot fer res).
 I el fitxer no és de fiar: l'estat és `~/.config/osyr/screen-layouts.json` (0600, escrit sencer i mogut
 al seu lloc; com a màxim `MAX_SETS` = 16 conjunts, i es descarta el que fa més temps que es va fer servir), cada camp es comprova en llegir,
 les ordres de sway es construeixen com a llistes d'arguments i mai per una shell, i un fitxer que no és nostre o que no es pot
 llegir es posa a part com a `screen-layouts.json.bad`. Quan apareix una pantalla que sway mostra connectada però inactiva (vista en un
 portàtil de 2014 el controlador gràfic del qual es va negar a encendre un monitor endollat amb la sessió oberta), el vigilant prova
-una vegada, per a aquella aparició, la seqüència d'alimentació de `screencmd.bring_on` (més avall), tret que la disposició recordada digui que la
+una vegada, per a aquella aparició, la seqüència d'alimentació de `screencmd.bring_on` (més avall, ara `outputset.change`), tret que la disposició recordada digui que la
 pantalla és apagada (`Watcher.hotplug`). `osyr screen layout [show]` diu què es recorda per a les pantalles
 connectades ara i `osyr screen layout forget` ho oblida; la línia del registre té recomptes i la marca i el model de les pantalles, mai
 un número de sèrie ni el nom d'un escriptori. Les comprovacions són a `tests/screenlayout_cases.py` (un sway de mentida) i a la
@@ -230,10 +277,12 @@ la persona (o l'assistent, per veu) anomena una pantalla amb paraules corrents, 
 no apaga mai l'última pantalla encesa; `move ESCRIPTORI QUINA` mou un escriptori (o `all`) a aquesta pantalla. Són
 reversibles, de manera que l'assistent les executa sense preguntar. Canvien sway només en temps d'execució (no s'escriu res al
 fitxer d'`osyr ui display`), i el vigilant les desa com a elecció de la persona. `on` comprova que la pantalla s'hagi encès de
-debò; quan l'`enable` simple no ha funcionat, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py#bring_on}}
-ho prova una vegada: apaga l'alimentació de les altres pantalles, un segon, enable, dos segons, torna a encendre-les (sempre, en un
-`finally`). Si això també falla, la resposta és `SCREEN_NOT_ON`, mai «fet». El registre només té noms de connectors i recomptes
-(`screen output`: `ON_RETRY`, `ON_RECOVERED`, `ON_FAILED`...).
+debò; {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py#bring_on}} ara li ho demana a `outputset.change`
+(la seqüència de dalt: l'alimentació de les altres pantalles apagada, un segon, enable, dos segons, torna a encendre-les, sempre en un
+`finally`). Si això també falla, la resposta és `SCREEN_NOT_ON`, mai «fet»; `off` es comprova de la mateixa manera
+(`SCREEN_NOT_OFF`); i quan un altre canvi té el bloqueig, tots dos diuen `SCREENS_BUSY`. `off` també es nega quan la pantalla és l'última *il·luminada*, no només l'última encesa (`SCREEN_LAST_ON`). El registre només té noms de connectors i recomptes
+(`screen output`: `ON_RETRY`, `ON_RECOVERED`, `ON_FAILED`, i amb un prefix per a qui crida: `LAYOUT_`, `DISPLAY_`, `ZOOM_`, `HOTPLUG_`, `FALLBACK_`;
+`POWER_STILL_OFF`, `DARK_RECOVERED`, `SCREENS_BUSY`).
 
 ## Inactivitat, bloqueig i son {#idle}
 
@@ -274,7 +323,10 @@ La mateixa banda també es mostra durant les reunions gravades i les trucades pr
 `osyr a11y` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/a11y.py}}) té `read`, `stop`, `zoom`, `contrast`, `font`, `apply` i `status`. Els ajustos són a
 `~/.config/osyr/a11y.json` (`zoom`, `contrast`, `font`).
 
-- **Zoom** (d'1,0 a 3,0) multiplica l'escala de cada pantalla; l'escala base es recorda per sessió.
+- **Zoom** (d'1,0 a 3,0) multiplica l'escala de cada pantalla; l'escala base es recorda per sessió. Les escales passen
+  per `outputset.change` com cada ajust de pantalla ([[desktop#verified]]); si una pantalla no ha aplicat la seva escala, l'
+  ordre respon `SCREEN_NOT_CHANGED` («el zoom està desat, però les pantalles no han canviat; vindrà amb el proper
+  inici de sessió»), i `SCREENS_BUSY` quan s'estava executant un altre canvi de les pantalles.
 - **Contrast** escriu `~/.config/sway/config.d/40-osyr-a11y.conf` (text i números fixos), recarrega sway, fa un senyal als
   terminals oberts perquè canviïn de paleta, i posa el mode `a11y-contrast` de mako.
 - **Font** (tipus de lletra, de 8 a 32, de 2 en 2) canvia els terminals i la barra.
