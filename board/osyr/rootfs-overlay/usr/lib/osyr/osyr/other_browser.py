@@ -40,6 +40,8 @@ ACCOUNT = "osyr-firefox"
 UNIT = "osyr-firefox-update@person.service"
 START = [SUDO, "-n", "/usr/bin/systemctl", "start", "--no-block", UNIT]
 SESSION_ENV = "OSYR_CHAT_SESSION"      # set by osyr-chat for its tools (osyr/memory.py)
+DESKTOP_ENV = "OSYR_OTHER_BROWSER_DESKTOP"   # `osyr app run Other browser --desktop N`: the desktop its window goes to
+                                            # (the launcher is the one placer of its window: app.run reads it after)
 LATE_DAYS = 16                         # no good check for this long: more than one release (two weeks) may be missed
 INSTALL_WAIT = 20 * 60                 # seconds the launcher waits for a first install
 SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")
@@ -380,23 +382,35 @@ def say(title, text, urgent=False):
 
 
 def place(pid, ws, wait=20.0):
-    """Moves the program's first window to workspace ws (if it opened elsewhere) and shows it."""
+    """Moves the program's first window to workspace ws (a number, or a desktop's name: asked_desktop) if it opened
+    elsewhere, and shows it."""
     from . import app
     end = time.monotonic() + wait
+    words = ["number", str(ws)] if isinstance(ws, int) else [str(ws)]
     while time.monotonic() < end:
         wins = app.sway_windows() or {}
         mine = [(cid, w) for cid, w in wins.items() if w["pid"] == pid]
         if mine:
             cid, w = mine[0]
-            if ws and w["ws"] != ws:
-                app.sway(f"[con_id={cid}]", "move", "container", "to", "workspace", "number", str(ws))
-                app.sway("workspace", "number", str(ws))
+            if ws and w["ws"] != ws and w.get("name") != ws:
+                app.sway(f"[con_id={cid}]", "move", "container", "to", "workspace", *words)
+                app.sway("workspace", *words)
             # (where it really is, read again: sway's word is not taken; `osyr app run` says it the same way)
             now = (app.sway_windows() or {}).get(cid)
             trace("placed", workspace=now["ws"] if now else None, wanted=ws, moved=bool(ws and w["ws"] != ws))
             return True
         time.sleep(0.5)
     return False
+
+
+def asked_desktop(environ):
+    """The desktop `osyr app run Other browser --desktop N` asked for (DESKTOP_ENV): its number, or its name when it
+    is one a sway command may carry (osyr/desks.py NAME); None when not asked or not a desktop."""
+    from . import desks
+    said = str(environ.get(DESKTOP_ENV) or "").strip()
+    if re.fullmatch(r"[1-9]\d{0,2}", said):
+        return int(said)
+    return said if desks.NAME.fullmatch(said) and not said.isdigit() else None
 
 
 def log_path():
@@ -502,7 +516,8 @@ def launch(argv):
             trace("focus", version=version)
             return 0
         from . import app
-        ws = app.free_workspace()
+        # (asked for a desktop: `osyr app run` has shown it already, and the window goes there; else one of its own)
+        ws = asked_desktop(os.environ) or app.free_workspace()
         with open(log_path(), "a", encoding="utf-8") as log:
             # (its place when memory runs out: a web browser's, like the Falken browser's tab on show, never the
             # session's -100 that Super+Shift+B's sway exec would give it; its processes inherit it)

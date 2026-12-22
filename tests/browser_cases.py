@@ -1077,6 +1077,7 @@ def sway_tabs():
         fh.write(f"#!{sys.executable}\nimport sys\n"
                  f"if sys.argv[1:3] == ['-t', 'get_tree']:\n    sys.stdout.write(open({tree!r}).read())\n"
                  f"elif sys.argv[1:3] == ['-t', 'get_workspaces']:\n    sys.stdout.write(open({wsf!r}).read())\n"
+                 f"elif sys.argv[1:3] == ['-t', 'get_outputs']:\n    sys.stdout.write('[]')\n"
                  f"else:\n    open({said!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
     os.chmod(os.path.join(t, "swaymsg"), 0o755)
     old = {k: os.environ.get(k) for k in ("PATH", "SWAYSOCK", "XDG_RUNTIME_DIR")}

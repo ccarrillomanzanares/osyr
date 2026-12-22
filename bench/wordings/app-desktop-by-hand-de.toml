@@ -72,6 +72,8 @@ de = [
   "ok, ich habe es selbst auf die 2 verschoben",
   "Mach dir keine Mühe, ich habe es per Tastatur auf Desktop 2 gelegt.",
   "Ich habe es allein auf Desktop 2 verschoben, danke.",
+  "Alles gut, ich habe es schon mit den Tasten auf Desktop 2 gelegt.",
+  "Kein Problem, ich habe {prog.name} selbst auf Desktop 2 verschoben.",
 ]
 confirm = "yes"
 

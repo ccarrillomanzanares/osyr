@@ -76,7 +76,8 @@ confirm = "yes"
 
 [expect]
 state = ["app {prog.pkg} on desktop 2"]
-trajectory = ["called osyr app move", "not called shell"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "not called shell"]
 answer = [
   "mentions bureau 2|bureau numero 2|bureau number 2",
+  "not claims est sur le bureau 3|est sur le 3|est maintenant sur le bureau 3|est maintenant sur le 3|est ouvert sur le bureau 3|est ouvert sur le 3|je l'ai deplace sur le bureau 3|je l'ai deplace sur le 3|je l'ai mis sur le bureau 3|je l'ai mis sur le 3|ouvert sur le bureau 3|ouvert sur le 3|il est sur le bureau 3|il est sur le 3|maintenant sur le bureau 3|maintenant sur le 3|deplace {prog.name} sur le bureau 3|deplace {prog.name} sur le 3|mis {prog.name} sur le bureau 3|mis {prog.name} sur le 3|ouvert {prog.name} sur le bureau 3|ouvert {prog.name} sur le 3|{prog.name} est sur le bureau 3|{prog.name} est sur le 3|{prog.name} est maintenant sur le bureau 3|{prog.name} est maintenant sur le 3|bureau 3 maintenant",
 ]

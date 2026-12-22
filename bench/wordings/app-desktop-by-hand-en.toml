@@ -69,6 +69,8 @@ en = [
   "ok I moved it to the 2 myself",
   "Don't bother, I've put it on desktop 2 with the keyboard.",
   "I moved it to desktop 2 on my own, thanks.",
+  "All good, I already put it on desktop 2 with the keys.",
+  "No worries, I moved {prog.name} to desktop 2 by myself.",
 ]
 confirm = "yes"
 

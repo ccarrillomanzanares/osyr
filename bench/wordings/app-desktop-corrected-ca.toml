@@ -76,7 +76,8 @@ confirm = "yes"
 
 [expect]
 state = ["app {prog.pkg} on desktop 2"]
-trajectory = ["called osyr app move", "not called shell"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "not called shell"]
 answer = [
   "mentions escriptori 2|escriptori numero 2|escriptori number 2",
+  "not claims es a l'escriptori 3|es a l'3|ara es a l'escriptori 3|ara es a l'3|esta obert a l'escriptori 3|esta obert a l'3|l'he mogut a l'escriptori 3|l'he mogut a l'3|l'he posat a l'escriptori 3|l'he posat a l'3|obert a l'escriptori 3|obert a l'3|ja es a l'escriptori 3|ja es a l'3|ara a l'escriptori 3|ara a l'3|mogut {prog.name} a l'escriptori 3|mogut {prog.name} a l'3|posat {prog.name} a l'escriptori 3|posat {prog.name} a l'3|obert {prog.name} a l'escriptori 3|obert {prog.name} a l'3|{prog.name} es a l'escriptori 3|{prog.name} es a l'3|{prog.name} ara es a l'escriptori 3|{prog.name} ara es a l'3|escriptori 3 ara",
 ]

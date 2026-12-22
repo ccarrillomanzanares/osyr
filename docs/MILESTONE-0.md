@@ -3674,9 +3674,9 @@ Decided by the owner: the function, by voice too; results that say where the win
   times where the browser was). `osyr app list` adds `desktops`/`screens` to running programs (and
   OSYR's browser). The Other browser's launcher logs `placed`.
 - **Nothing remembered:** a moved program stays there for the session; next time it opens on a desktop of its own.
-- **Model-visible:** the osyr tool's description is unchanged (the fine-tuned model's prompt): `app move`/`app where`
-  are in HIDDEN of `tests/toolcmds_cases.py` until the owner decides the proposed line; the hints of `app run` and
-  `app list` name them.
+- **Model-visible:** one line of the osyr tool's description (decided by the owner): `app run <id> [file] [--desktop
+  <n>] | app move <id|front> <desktop> | app where [<id>]: which desktop and screen` (in `tests/browser_sealed_cases.py`
+  OTHER_LINES; out of HIDDEN in `tests/toolcmds_cases.py`); the hints of `app run` and `app list` name them.
 - **Tests:** `tests/app_desktop_cases.py` (a pretend sway: moves, a sway that says success and moves nothing, refusals,
   chat, front, the browser's fixed desktop, run --desktop, the verified desktop of a plain run, traces without titles,
   the swaymsg double's `desktop.stuck`); `tests/doubles/hw.py` knows screens per desktop (`desktop.outputs`,
@@ -3686,6 +3686,34 @@ Decided by the owner: the function, by voice too; results that say where the win
   correction with and without a stuck move) and `bench/make_app_desktop_more_families.py` (the rest of the real
   conversation: the person moved it by hand, so the answer acknowledges and stops; "it is not seen on the laptop's
   screen", so one move, never the list over and over, the monitor offered or the screen settings blamed); es, en; fr ca
-  de it pt measure-only. `app-desktop-open` stays UNSEEN for `bench/solvable.py` until the osyr tool's description names
-  `--desktop`.
+  de it pt measure-only.
+- **The independent review (22 Dec 2026), fixed in the same branch:**
+  - one placer for the Other browser: `app run` tells its launcher the desktop (`OSYR_OTHER_BROWSER_DESKTOP`, never
+    passed on to Firefox), waits for the launcher to end (up to 25 s: it places the window for up to 20) and then only
+    reads where sway has it; `place()` takes a number or a desktop's name.
+  - a window that has not appeared is never given a place (no desktop in the text, hint, data or trace: `desktop=unknown
+    window=late`), and the hint says not to open it again; with `--desktop` the wait is 15 s and the result is ok with
+    `window_seen: false` (`APP_WINDOW_LATE` is gone).
+  - only a new window is the one a start opened (its container ids before the start are left out); an old one counts
+    only when the launcher merely brought it to the front (the Other browser already open): "was already open", with
+    where it is, and `--desktop` moves it.
+  - from the chat, `front` is the window frozen when the request began (`OSYR_FRONT_WINDOW`, set by osyr-chat from
+    `Session.front`: container id, pid, its start time, app id; never the title), checked with `front.still_there`;
+    gone is `APP_FRONT_GONE`. "this window" is that one, or the chat when none was in front; "terminal" is no longer
+    the chat.
+  - "the browser" means one thing in run, move and where: the one looked at last by sway's focus order (the browser
+    tools' rule), OSYR's own when neither was. `app run browser` for OSYR's own shows desktop 2 if it has a window, or
+    answers `APP_BUILT_IN` (open it with the browser tool); elsewhere than 2 is `APP_DESKTOP_FIXED`.
+  - a failed move says where the windows that did not go are; hidden windows are said as hidden, several desktops all
+    said; OSYR's own windows are never a program's; "to desktop number 2" and its words in the seven languages are not
+    the program's name; a shown desktop with an odd name is not "screen off"; the browser names screens from sway's
+    outputs like `osyr app where`, picks the window looked at last of several, and reads a new tab's place once it is
+    on desktop 2.
+  - Not a change: other programs may go on desktop 2 (the person asked; the browser's tab logic counts only its own
+    engines' windows).
+  - Bench: `bench/make_app_desktop_browser_families.py` ("open the browser on desktop 2", OSYR's own or the Other
+    browser looked at last; es, en; fr ca de it pt measure-only); the claims checked now include the program's name,
+    contractions and "desktop 2 now"; `app run <app> --desktop 2` in turn 2 counts in `corrected` and `not-seen`;
+    `verify.py` "window X on desktop N" (the swaymsg double's `desktop.windows`, and `swaymsg bench-window` for the
+    Other browser's stand-in, which now ends like the real launcher). VM check `app-move-chat-stays`.
 - **Not tried:** on real hardware, in the VM, with a model.

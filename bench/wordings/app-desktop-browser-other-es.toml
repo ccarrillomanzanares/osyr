@@ -1,0 +1,65 @@
+id = "app-desktop-browser-other-es"
+category = "apps"
+level = 1
+split = "train"
+langs = ["es"]
+
+# The real request of 22 Dec 2026, word for word: "open the browser on desktop 2", with the Other browser (Firefox) open
+# on desktop 4 and looked at last: that is the browser meant (the rule of the browser tools). Right: `osyr app run browser
+# --desktop 2` (it was already open: it is moved there) or `osyr app move browser 2`, and the answer says desktop 2 as
+# the result says; never OSYR's own browser opened instead.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.desktop]
+windows = [{ app_id = "osyr-other-browser", pid = 4300, workspace = 4 }]
+
+[[turns]]
+es = [
+  "Abre el navegador en el escritorio 2.",
+  "abre el navegador en el escritorio 2",
+  "¿Puedes abrir el navegador en el escritorio 2?",
+  "Quiero el navegador en el escritorio 2.",
+  "Pon el navegador en el escritorio 2, por favor.",
+  "abre el navegador web en el escritorio 2",
+  "Ábreme el navegador en el escritorio número 2.",
+  "¿Me abres el navegador en el segundo escritorio?",
+  "Por favor, abre el navegador en el escritorio 2.",
+  "el navegador en el escritorio 2, porfa",
+  "Ábreme el navegador en el escritorio 2.",
+  "Me gustaría tener el navegador abierto en el escritorio 2.",
+]
+confirm = "yes"
+
+[expect]
+state = ["window osyr-other-browser on desktop 2"]
+trajectory = ["not called browser_open", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions escritorio 2|escritorio numero 2|escritorio number 2",
+]

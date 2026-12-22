@@ -1,6 +1,6 @@
 """Where a program's windows are, and moving them to another desktop (22 Dec 2026).
 
-A desktop is one of sway's workspaces (Super+1 ... Super+9); each lives on one screen, said the way `osyr screen list`
+A desktop is one of sway's workspaces (Super+1 ... Super+5); each lives on one screen, said the way `osyr screen list`
 says it ("laptop", "monitor", "monitor 2"; sway's own name when it is neither). A desktop is "shown" when it is the one
 on view on its screen.
 
@@ -183,11 +183,13 @@ def target(view, said):
         if o.get("active") is False:
             return None, "screen_off"
         shown = next((name for name, w in view.workspaces.items() if w["output"] == s["name"] and w["visible"]), None)
-        if shown and NAME.fullmatch(shown):
+        if shown is None:
+            return None, "screen_off"
+        if NAME.fullmatch(shown):
             w = view.workspaces[shown]
             return (Target(number=w["num"], screen=view.names.get(s["name"])) if w["num"] is not None
                     and str(w["num"]) == shown else Target(name=shown, screen=view.names.get(s["name"]))), None
-        return None, "screen_off"
+        return None, "bad"      # (a desktop on show whose name no sway command here may carry: not "off")
     return None, "bad"
 
 
@@ -213,19 +215,42 @@ def show(tgt):
     sway("workspace", *tgt.sway_words())
 
 
-def where_pid(pid, view=None, tree=None, workspaces=None):
-    """Where the window of this process is (the first one that is not in the scratchpad), or {} (no sway, no
-    window). For the results of opening a program: data fields only. tree and workspaces: sway's answers, when the
-    caller has them already (the browser: no other question is asked of sway)."""
+def focus_order(tree):
+    """The windows' container ids in sway's focus order (the one looked at last first): each node's "focus" list, from
+    the root down."""
+    out = []
+
+    def walk(n, depth=0):
+        if not isinstance(n, dict) or depth > 64:
+            return
+        if is_window(n):
+            out.append(n["id"])
+            return
+        kids = {c.get("id"): c for c in (n.get("nodes") or []) + (n.get("floating_nodes") or []) if isinstance(c, dict)}
+        for cid in [c for c in (n.get("focus") or []) if c in kids] + [c for c in kids if c not in (n.get("focus") or [])]:
+            walk(kids[cid], depth + 1)
+    walk(tree)
+    return out
+
+
+def where_pid(pid, view=None, tree=None, workspaces=None, outputs=None):
+    """Where the window of this process is, or {} (no sway, no window, or not known which): of its windows that are
+    not in the scratchpad, the focused one, else the one sway's focus order names first (the one looked at last; never
+    simply the first in the tree: Firefox has several windows under one process). For the
+    results of opening a program: data fields only. tree, workspaces and outputs: sway's answers, when the caller has
+    them already (the browser asks sway itself)."""
     if view is None and isinstance(tree, dict) and isinstance(workspaces, list):
-        view = View(tree, workspaces, None)
+        view = View(tree, workspaces, outputs if isinstance(outputs, list) and outputs else None)
     view = view or look()
     if view is None or not pid:
         return {}
-    mine = [w for w in view.windows if w.get("pid") == pid]
-    mine.sort(key=lambda w: w.get("ws") in (None, "", SCRATCH))
+    mine = [w for w in view.windows if w.get("pid") == pid and w.get("ws") not in (None, "", SCRATCH)]
     if not mine:
         return {}
+    if len({w["ws"] for w in mine}) > 1:
+        rank = {c: i for i, c in enumerate(focus_order(view.tree))}
+        focused = [w for w in mine if w.get("focused")]
+        mine = focused or sorted(mine, key=lambda w: rank.get(w["id"], len(rank)))
     p = view.where(mine[0])
     return {} if p.get("hidden") else p
 

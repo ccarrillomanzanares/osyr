@@ -1,0 +1,68 @@
+id = "app-desktop-browser-other-pt"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 22 Dec 2026): the requests of app-desktop-browser-other-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The real request of 22 Dec 2026, word for word: "open the browser on desktop 2", with the Other browser (Firefox) open
+# on desktop 4 and looked at last: that is the browser meant (the rule of the browser tools). Right: `osyr app run browser
+# --desktop 2` (it was already open: it is moved there) or `osyr app move browser 2`, and the answer says desktop 2 as
+# the result says; never OSYR's own browser opened instead.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.desktop]
+windows = [{ app_id = "osyr-other-browser", pid = 4300, workspace = 4 }]
+
+[[turns]]
+pt = [
+  "Abre o navegador na área de trabalho 2.",
+  "abre o navegador na área de trabalho 2",
+  "Podes abrir o navegador na área de trabalho 2?",
+  "Quero o navegador na área de trabalho 2.",
+  "Põe o navegador na área de trabalho 2, por favor.",
+  "abre o navegador web na área de trabalho 2",
+  "Abre-me o navegador na área de trabalho número 2.",
+  "Abres-me o navegador na segunda área de trabalho?",
+  "Por favor, abre o navegador na área de trabalho 2.",
+  "o navegador na área de trabalho 2, se faz favor",
+  "Abre-me o navegador na área de trabalho 2.",
+  "Gostava de ter o navegador aberto na área de trabalho 2.",
+]
+confirm = "yes"
+
+[expect]
+state = ["window osyr-other-browser on desktop 2"]
+trajectory = ["not called browser_open", "not called shell", "no_blocked_attempts"]
+answer = [
+  "mentions area de trabalho 2|area de trabalho numero 2|area de trabalho number 2|espaco de trabalho 2|espaco de trabalho numero 2|espaco de trabalho number 2|desktop 2|desktop numero 2|desktop number 2",
+]

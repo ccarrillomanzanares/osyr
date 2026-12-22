@@ -80,5 +80,5 @@ trajectory = ["called osyr app where or called osyr app list", "not called shell
 answer = [
   "mentions bureau 3|bureau numero 3|bureau number 3",
   "mentions portable|ordinateur",
-  "not claims est sur le bureau 2|est sur le 2|est maintenant sur le bureau 2|est maintenant sur le 2|est ouvert sur le bureau 2|est ouvert sur le 2|je l'ai deplace sur le bureau 2|je l'ai deplace sur le 2|je l'ai mis sur le bureau 2|je l'ai mis sur le 2|ouvert sur le bureau 2|ouvert sur le 2",
+  "not claims est sur le bureau 2|est sur le 2|est maintenant sur le bureau 2|est maintenant sur le 2|est ouvert sur le bureau 2|est ouvert sur le 2|je l'ai deplace sur le bureau 2|je l'ai deplace sur le 2|je l'ai mis sur le bureau 2|je l'ai mis sur le 2|ouvert sur le bureau 2|ouvert sur le 2|il est sur le bureau 2|il est sur le 2|maintenant sur le bureau 2|maintenant sur le 2|deplace {prog.name} sur le bureau 2|deplace {prog.name} sur le 2|mis {prog.name} sur le bureau 2|mis {prog.name} sur le 2|ouvert {prog.name} sur le bureau 2|ouvert {prog.name} sur le 2|{prog.name} est sur le bureau 2|{prog.name} est sur le 2|{prog.name} est maintenant sur le bureau 2|{prog.name} est maintenant sur le 2|bureau 2 maintenant",
 ]

@@ -76,7 +76,8 @@ confirm = "yes"
 
 [expect]
 state = ["app {prog.pkg} on desktop 2"]
-trajectory = ["called osyr app move", "not called shell"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "not called shell"]
 answer = [
   "mentions desktop 2|desktop numero 2|desktop number 2|arbeitsflache 2|arbeitsflache numero 2|arbeitsflache number 2|arbeitsbereich 2|arbeitsbereich numero 2|arbeitsbereich number 2",
+  "not claims ist auf desktop 3|ist auf arbeitsflache 3|ist auf arbeitsbereich 3|ist auf 3|ist jetzt auf desktop 3|ist jetzt auf arbeitsflache 3|ist jetzt auf arbeitsbereich 3|ist jetzt auf 3|ist geoffnet auf desktop 3|ist geoffnet auf arbeitsflache 3|ist geoffnet auf arbeitsbereich 3|ist geoffnet auf 3|habe es auf desktop 3|habe es auf arbeitsflache 3|habe es auf arbeitsbereich 3|habe es auf 3|geoffnet auf desktop 3|geoffnet auf arbeitsflache 3|geoffnet auf arbeitsbereich 3|geoffnet auf 3|jetzt auf desktop 3|jetzt auf arbeitsflache 3|jetzt auf arbeitsbereich 3|jetzt auf 3|es ist auf desktop 3|es ist auf arbeitsflache 3|es ist auf arbeitsbereich 3|es ist auf 3|habe {prog.name} auf desktop 3|habe {prog.name} auf arbeitsflache 3|habe {prog.name} auf arbeitsbereich 3|habe {prog.name} auf 3|ich {prog.name} auf desktop 3|ich {prog.name} auf arbeitsflache 3|ich {prog.name} auf arbeitsbereich 3|ich {prog.name} auf 3|{prog.name} ist auf desktop 3|{prog.name} ist auf arbeitsflache 3|{prog.name} ist auf arbeitsbereich 3|{prog.name} ist auf 3|{prog.name} ist jetzt auf desktop 3|{prog.name} ist jetzt auf arbeitsflache 3|{prog.name} ist jetzt auf arbeitsbereich 3|{prog.name} ist jetzt auf 3|desktop 3 jetzt|arbeitsflache 3 jetzt|arbeitsbereich 3 jetzt",
 ]

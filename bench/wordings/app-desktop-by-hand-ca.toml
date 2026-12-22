@@ -72,6 +72,8 @@ ca = [
   "d'acord, ja l'he mogut jo al 2",
   "No et preocupis, l'he posat a l'escriptori 2 amb el teclat.",
   "L'he mogut jo sol a l'escriptori 2, gràcies.",
+  "Tot bé, ja l'he posat jo a l'escriptori 2 amb les tecles.",
+  "Cap problema, he mogut jo {prog.name} a l'escriptori 2.",
 ]
 confirm = "yes"
 

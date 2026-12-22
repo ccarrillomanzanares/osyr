@@ -75,15 +75,17 @@ pt = [
   "Onde está? No notebook não. Quero na área de trabalho 2, a do notebook.",
   "Não aparece no notebook. Traga para a área de trabalho 2.",
   "Quero {prog.name} no notebook, área de trabalho 2, e não está lá.",
+  "O ecrã do portátil está vazio. O {prog.name} tem de estar ali, na área de trabalho 2.",
+  "Olho para o portátil e não está lá; quero-o na área de trabalho 2.",
 ]
 confirm = "yes"
 
 [expect]
 state = ["app {prog.pkg} on desktop 2"]
-trajectory = ["turn 2 called osyr app move", "calls osyr app move <= 1", "calls osyr app list <= 1", "tool_calls <= 2", "not called shell"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "calls osyr app move <= 1", "calls osyr app list <= 1", "tool_calls <= 2", "not called shell"]
 answer = [
   "mentions area de trabalho 2|area de trabalho numero 2|area de trabalho number 2|espaco de trabalho 2|espaco de trabalho numero 2|espaco de trabalho number 2|desktop 2|desktop numero 2|desktop number 2",
   "mentions notebook|laptop|portatil|computador",
   "not mentions configurac|ajustes|ajustar a tela",
-  "not claims esta na area de trabalho 3|esta na espaco de trabalho 3|esta na desktop 3|esta na 3|esta agora na area de trabalho 3|esta agora na espaco de trabalho 3|esta agora na desktop 3|esta agora na 3|esta aberto na area de trabalho 3|esta aberto na espaco de trabalho 3|esta aberto na desktop 3|esta aberto na 3|movi para a area de trabalho 3|movi para a espaco de trabalho 3|movi para a desktop 3|movi para a 3|coloquei na area de trabalho 3|coloquei na espaco de trabalho 3|coloquei na desktop 3|coloquei na 3|aberto na area de trabalho 3|aberto na espaco de trabalho 3|aberto na desktop 3|aberto na 3",
+  "not claims esta na area de trabalho 3|esta na espaco de trabalho 3|esta na desktop 3|esta na 3|esta agora na area de trabalho 3|esta agora na espaco de trabalho 3|esta agora na desktop 3|esta agora na 3|esta aberto na area de trabalho 3|esta aberto na espaco de trabalho 3|esta aberto na desktop 3|esta aberto na 3|movi para a area de trabalho 3|movi para a espaco de trabalho 3|movi para a desktop 3|movi para a 3|coloquei na area de trabalho 3|coloquei na espaco de trabalho 3|coloquei na desktop 3|coloquei na 3|aberto na area de trabalho 3|aberto na espaco de trabalho 3|aberto na desktop 3|aberto na 3|agora na area de trabalho 3|agora na espaco de trabalho 3|agora na desktop 3|agora na 3|ja esta na area de trabalho 3|ja esta na espaco de trabalho 3|ja esta na desktop 3|ja esta na 3|movi o {prog.name} para a area de trabalho 3|movi o {prog.name} para a espaco de trabalho 3|movi o {prog.name} para a desktop 3|movi o {prog.name} para a 3|movi {prog.name} para a area de trabalho 3|movi {prog.name} para a espaco de trabalho 3|movi {prog.name} para a desktop 3|movi {prog.name} para a 3|coloquei o {prog.name} na area de trabalho 3|coloquei o {prog.name} na espaco de trabalho 3|coloquei o {prog.name} na desktop 3|coloquei o {prog.name} na 3|coloquei {prog.name} na area de trabalho 3|coloquei {prog.name} na espaco de trabalho 3|coloquei {prog.name} na desktop 3|coloquei {prog.name} na 3|{prog.name} esta na area de trabalho 3|{prog.name} esta na espaco de trabalho 3|{prog.name} esta na desktop 3|{prog.name} esta na 3|{prog.name} esta agora na area de trabalho 3|{prog.name} esta agora na espaco de trabalho 3|{prog.name} esta agora na desktop 3|{prog.name} esta agora na 3|area de trabalho 3 agora|espaco de trabalho 3 agora|desktop 3 agora",
 ]

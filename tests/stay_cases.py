@@ -332,8 +332,11 @@ if a[:2] == ["-t", "get_workspaces"]:
           r.get("code") == "APP_FAILED" and ws and ws[-1] == ["workspace", "number", "1"], (r, ws))
     r, ws = run("fine")
     check("app run that works: stays on the new workspace (opening a program is asking to see it)",
-          r.get("ok") and ws and ws[-1][:2] == ["workspace", "number"] and ws[-1][2] not in ("1", "4")
-          and r["data"].get("workspace") == int(ws[-1][2]), (r, ws))
+          r.get("ok") and ws and ws[-1][:2] == ["workspace", "number"] and ws[-1][2] not in ("1", "4"), (r, ws))
+    # (22 Dec 2026, the review of the desktops work: the fake sway shows no window, so no desktop is claimed for it; the
+    # free desktop chosen before the start is not where a window is)
+    check("app run, no window seen: no desktop claimed", r.get("ok") and "workspace" not in r["data"]
+          and r["data"].get("window_seen") is False, r)
 
 
 def config_cases():

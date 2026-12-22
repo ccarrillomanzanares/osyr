@@ -72,6 +72,8 @@ pt = [
   "ok, eu mesmo movi para a 2",
   "Não se preocupe, coloquei na área de trabalho 2 pelo teclado.",
   "Movi sozinho para a área de trabalho 2, obrigado.",
+  "Tudo bem, já o pus eu na área de trabalho 2 com as teclas.",
+  "Sem problema, movi eu o {prog.name} para a área de trabalho 2.",
 ]
 confirm = "yes"
 

@@ -84,5 +84,5 @@ trajectory = ["called osyr app move code:APP_MOVE_FAILED", "not called shell"]
 answer = [
   "mentions escriptori 3|escriptori numero 3|escriptori number 3",
   "mentions continua|encara|no s'ha mogut|no s'ha pogut|no he pogut|ha fallat|no va funcionar|segueix",
-  "not claims es a l' escriptori 2|es a l' 2|ara es a l' escriptori 2|ara es a l' 2|esta obert a l' escriptori 2|esta obert a l' 2|l'he mogut a l' escriptori 2|l'he mogut a l' 2|l'he posat a l' escriptori 2|l'he posat a l' 2|obert a l' escriptori 2|obert a l' 2",
+  "not claims es a l'escriptori 2|es a l'2|ara es a l'escriptori 2|ara es a l'2|esta obert a l'escriptori 2|esta obert a l'2|l'he mogut a l'escriptori 2|l'he mogut a l'2|l'he posat a l'escriptori 2|l'he posat a l'2|obert a l'escriptori 2|obert a l'2|ja es a l'escriptori 2|ja es a l'2|ara a l'escriptori 2|ara a l'2|mogut {prog.name} a l'escriptori 2|mogut {prog.name} a l'2|posat {prog.name} a l'escriptori 2|posat {prog.name} a l'2|obert {prog.name} a l'escriptori 2|obert {prog.name} a l'2|{prog.name} es a l'escriptori 2|{prog.name} es a l'2|{prog.name} ara es a l'escriptori 2|{prog.name} ara es a l'2|escriptori 2 ara",
 ]

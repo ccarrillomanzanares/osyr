@@ -72,6 +72,8 @@ it = [
   "ok l'ho spostato io sul 2",
   "Non disturbarti, l'ho messo sul desktop 2 con la tastiera.",
   "L'ho spostato da solo sul desktop 2, grazie.",
+  "Tutto a posto, l'ho già messo io sul desktop 2 con i tasti.",
+  "Nessun problema, ho spostato io {prog.name} sul desktop 2.",
 ]
 confirm = "yes"
 

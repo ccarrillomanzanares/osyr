@@ -2542,6 +2542,12 @@ def state(run, line):
         mine = [o for o in m.get("box", {}).get("opened", []) if o.get("app") == w[1] and o.get("open")]
         there = any(o.get("workspace", 3) == int(w[4]) for o in mine)
         return there if w[2] == "on" else bool(mine) and not there
+    if w[0] == "window" and len(w) == 5 and w[2:4] in (["on", "desktop"], ["not", "desktop"]) and w[4].isdigit():
+        # another window of the session (the swaymsg double's desktop.windows, by app id: the Other browser's is
+        # osyr-other-browser). 'window X not desktop 2': there is one, and not there
+        mine = [x for x in (m.get("desktop") or {}).get("windows", []) if x.get("app_id") == w[1]]
+        there = any(x.get("workspace", 3) == int(w[4]) for x in mine)
+        return there if w[2] == "on" else bool(mine) and not there
     if w[:2] == ["desktop", "shown"] and len(w) == 3 and w[2].isdigit():
         # the desktop in front of the person at the end (the swaymsg double's desktop.workspace)
         return (m.get("desktop") or {}).get("workspace", 1) == int(w[2])

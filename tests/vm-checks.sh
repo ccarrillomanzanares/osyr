@@ -3273,6 +3273,14 @@ r=$(osyr app move front 4 --json)
     && pass app-move-no-desktop || fail app-move-no-desktop "window on: $(footws)"
 r=$(osyr app where --json)
 echo "$r" | wj '[x["desktop"] for x in d["data"]["desktops"]]' | grep -q "'4'" && pass app-where-all || fail app-where-all "$(echo "$r" | cut -c1-250)"
+# (the chat's own foot, the lowest-numbered one, never went with the box's: it stays on 1)
+chatws=$(swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n, ws=None):
+    ws = n.get("num", ws) if n.get("type") == "workspace" else ws
+    if n.get("pid") and n.get("app_id") == "foot": print(ws)
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
+walk(json.load(sys.stdin))' | sort -n | head -1)
+[ "$chatws" = 1 ] && pass app-move-chat-stays || fail app-move-chat-stays "the chat's window on: $chatws"
 swaymsg workspace number 1 >/dev/null
 r=$(OSYR_APPLICATIONS=/nonexistent osyr app stop foot --json); sleep 2
 # (the system's own terminals, the same program outside the box, must still be there)

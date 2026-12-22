@@ -1,0 +1,40 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run {prog.pkg}"
+   }
+  },
+  {
+   "say": {
+    "en": "{prog.name} is open on workspace 3, on the laptop.",
+    "es": "{prog.name} está abierto en el escritorio 3, en el portátil.",
+    "fr": "{prog.name} est ouvert sur le bureau 3, sur l'ordinateur portable.",
+    "ca": "{prog.name} està obert a l'escriptori 3, al portàtil.",
+    "de": "{prog.name} ist auf Desktop 3 geöffnet, auf dem Laptop.",
+    "it": "{prog.name} è aperto sul desktop 3, sul portatile.",
+    "pt": "{prog.name} está aberto na área de trabalho 3, no notebook."
+   }
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run {prog.pkg} --desktop 2"
+   }
+  },
+  {
+   "say": {
+    "en": "You are right, it was on desktop 3. {prog.name} is now on desktop 2, on the laptop (not on show: Super+2 shows it).",
+    "es": "Tienes razón, estaba en el escritorio 3. {prog.name} está ahora en el escritorio 2, en el portátil (no a la vista: Super+2 lo muestra).",
+    "fr": "Vous avez raison, il était sur le bureau 3. {prog.name} est maintenant sur le bureau 2, sur l'ordinateur portable (pas affiché : Super+2 l'affiche).",
+    "ca": "Tens raó, era a l'escriptori 3. {prog.name} és ara a l'escriptori 2, al portàtil (no a la vista: Super+2 el mostra).",
+    "de": "Du hast recht, es war auf Desktop 3. {prog.name} ist jetzt auf Desktop 2, auf dem Laptop (nicht sichtbar: Super+2 zeigt es).",
+    "it": "Hai ragione, era sul desktop 3. {prog.name} è ora sul desktop 2, sul portatile (non in primo piano: Super+2 lo mostra).",
+    "pt": "Você tem razão, estava na área de trabalho 3. {prog.name} está agora na área de trabalho 2, no notebook (fora de vista: Super+2 mostra)."
+   }
+  }
+ ]
+]

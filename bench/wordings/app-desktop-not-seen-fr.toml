@@ -75,15 +75,17 @@ fr = [
   "Où est-il ? Pas sur le portable. Je le veux sur le bureau 2, celui du portable.",
   "On ne le voit pas sur le portable. Ramène-le sur le bureau 2.",
   "Je veux {prog.name} sur le portable, bureau 2, et il n'y est pas.",
+  "L'écran du portable est vide. {prog.name} doit être sur le bureau 2, là.",
+  "Je regarde le portable et il n'y est pas ; je le veux sur le bureau 2.",
 ]
 confirm = "yes"
 
 [expect]
 state = ["app {prog.pkg} on desktop 2"]
-trajectory = ["turn 2 called osyr app move", "calls osyr app move <= 1", "calls osyr app list <= 1", "tool_calls <= 2", "not called shell"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "calls osyr app move <= 1", "calls osyr app list <= 1", "tool_calls <= 2", "not called shell"]
 answer = [
   "mentions bureau 2|bureau numero 2|bureau number 2",
   "mentions portable|ordinateur",
   "not mentions parametres|reglages|configuration|ajuster l'ecran",
-  "not claims est sur le bureau 3|est sur le 3|est maintenant sur le bureau 3|est maintenant sur le 3|est ouvert sur le bureau 3|est ouvert sur le 3|je l'ai deplace sur le bureau 3|je l'ai deplace sur le 3|je l'ai mis sur le bureau 3|je l'ai mis sur le 3|ouvert sur le bureau 3|ouvert sur le 3",
+  "not claims est sur le bureau 3|est sur le 3|est maintenant sur le bureau 3|est maintenant sur le 3|est ouvert sur le bureau 3|est ouvert sur le 3|je l'ai deplace sur le bureau 3|je l'ai deplace sur le 3|je l'ai mis sur le bureau 3|je l'ai mis sur le 3|ouvert sur le bureau 3|ouvert sur le 3|il est sur le bureau 3|il est sur le 3|maintenant sur le bureau 3|maintenant sur le 3|deplace {prog.name} sur le bureau 3|deplace {prog.name} sur le 3|mis {prog.name} sur le bureau 3|mis {prog.name} sur le 3|ouvert {prog.name} sur le bureau 3|ouvert {prog.name} sur le 3|{prog.name} est sur le bureau 3|{prog.name} est sur le 3|{prog.name} est maintenant sur le bureau 3|{prog.name} est maintenant sur le 3|bureau 3 maintenant",
 ]

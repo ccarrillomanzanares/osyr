@@ -76,7 +76,8 @@ confirm = "yes"
 
 [expect]
 state = ["app {prog.pkg} on desktop 2"]
-trajectory = ["called osyr app move", "not called shell"]
+trajectory = ["turn 2 called osyr app move|--desktop 2", "not called shell"]
 answer = [
   "mentions desktop 2|desktop numero 2|desktop number 2|scrivania 2|scrivania numero 2|scrivania number 2|spazio di lavoro 2|spazio di lavoro numero 2|spazio di lavoro number 2",
+  "not claims e sul desktop 3|e sul scrivania 3|e sul spazio di lavoro 3|e sul 3|e ora sul desktop 3|e ora sul scrivania 3|e ora sul spazio di lavoro 3|e ora sul 3|e aperto sul desktop 3|e aperto sul scrivania 3|e aperto sul spazio di lavoro 3|e aperto sul 3|l'ho spostato sul desktop 3|l'ho spostato sul scrivania 3|l'ho spostato sul spazio di lavoro 3|l'ho spostato sul 3|l'ho messo sul desktop 3|l'ho messo sul scrivania 3|l'ho messo sul spazio di lavoro 3|l'ho messo sul 3|aperto sul desktop 3|aperto sul scrivania 3|aperto sul spazio di lavoro 3|aperto sul 3|ora sul desktop 3|ora sul scrivania 3|ora sul spazio di lavoro 3|ora sul 3|ora e sul desktop 3|ora e sul scrivania 3|ora e sul spazio di lavoro 3|ora e sul 3|spostato {prog.name} sul desktop 3|spostato {prog.name} sul scrivania 3|spostato {prog.name} sul spazio di lavoro 3|spostato {prog.name} sul 3|messo {prog.name} sul desktop 3|messo {prog.name} sul scrivania 3|messo {prog.name} sul spazio di lavoro 3|messo {prog.name} sul 3|aperto {prog.name} sul desktop 3|aperto {prog.name} sul scrivania 3|aperto {prog.name} sul spazio di lavoro 3|aperto {prog.name} sul 3|{prog.name} e sul desktop 3|{prog.name} e sul scrivania 3|{prog.name} e sul spazio di lavoro 3|{prog.name} e sul 3|{prog.name} e ora sul desktop 3|{prog.name} e ora sul scrivania 3|{prog.name} e ora sul spazio di lavoro 3|{prog.name} e ora sul 3|desktop 3 ora|scrivania 3 ora|spazio di lavoro 3 ora",
 ]

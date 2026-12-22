@@ -580,6 +580,29 @@ def swaymsg(argv):
         wins = [{"id": 100 + i, "pid": o["pid"], "app_id": o["app"], "name": o["app"],
                  "workspace": o.get("workspace", 3)}
                 for i, o in enumerate(s.get("box", {}).get("opened", [])) if os.path.exists(f"/proc/{o['pid']}")]
+        # Other windows of the session (desktop.windows: [{app_id, pid, workspace}], ids 300 on): a program that is not
+        # the box's, such as the Other browser (bench/driver.py's stand-in adds its own with 'swaymsg bench-window';
+        # one it added goes when its process ends)
+        wins += [{"id": 300 + i, "pid": w.get("pid", 4300 + i), "app_id": w["app_id"], "name": w["app_id"],
+                  "workspace": w.get("workspace", 3)}
+                 for i, w in enumerate(s.get("desktop", {}).get("windows", []))
+                 if not w.get("started") or os.path.exists(f"/proc/{w.get('pid')}")]
+        if args[:1] == ["bench-window"] and len(args) >= 3:
+            # (the stand-in's window: one already there with this app id is only brought to the front, as the Other
+            # browser's launcher does; else a new one on the desktop asked for, or on the first free one from 3)
+            d = s.setdefault("desktop", {})
+            have = next((w for w in wins if w["app_id"] == args[1]), None)
+            if have is None:
+                used = {1, 2} | {w["workspace"] for w in wins}
+                ws = int(args[3]) if args[3:4] and args[3].isdigit() else next(i for i in range(3, 100) if i not in used)
+                d.setdefault("windows", []).append({"app_id": args[1], "pid": int(args[2]), "workspace": ws,
+                                                    "started": True})
+            else:
+                ws = have["workspace"]
+            d["workspace"] = ws
+            d.pop("focus", None)
+            print(json.dumps([{"success": True}]))
+            return
         # Programs with a window model (gui.py, the method experiment): their title, their dialog as a floating
         # window of its own (id + 1000), and which window has the keyboard focus. Only once such a program was
         # opened, so that every other family sees the same tree as before.
@@ -673,6 +696,8 @@ def swaymsg(argv):
                 for o in s.get("box", {}).get("opened", []):
                     if o["pid"] == w["pid"]:
                         o["workspace"] = int(args[6])
+                if w["id"] >= 300:
+                    s["desktop"]["windows"][w["id"] - 300]["workspace"] = int(args[6])
             print(json.dumps([{"success": w is not None}]))
             return
         if args[:1] == ["exec"]:

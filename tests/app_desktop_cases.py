@@ -11,6 +11,7 @@ desktop the window is still on, never "done". The pretend sway is in this file; 
 tests/doubles (hw.py, desktop.stuck). Nothing real runs; invented programs; a window title holds a "secret" that must
 never come out (titles can hold private text).
 """
+import io
 import json
 import os
 import re
@@ -52,14 +53,19 @@ class Sway:
         self.focused = "1"
         self.windows = []           # {"id", "pid", "app_id", "ws", "floating"}
         self.stuck = False          # move answers success, nothing moves
+        self.stuck_ids = set()      # these windows only
         self.sent = []
         self.next_id = 200
+        self.recent = []            # window ids, the one looked at last first (sway's "focus" lists)
 
     def add(self, pid, app_id, ws, floating=False):
         self.next_id += 1
         self.windows.append({"id": self.next_id, "pid": pid, "app_id": app_id, "ws": ws, "floating": floating})
         self.desks.setdefault(ws, self.desks.get(self.focused, "eDP-1"))
         return self.next_id
+
+    def look_at(self, wid):
+        self.recent = [wid] + [x for x in self.recent if x != wid]
 
     def go(self, name):
         if name not in self.desks:
@@ -87,7 +93,17 @@ class Sway:
             {"id": 41, "type": "workspace", "name": "__i3_scratch", "num": -1, "nodes": [],
              "floating_nodes": [{"id": w["id"], "type": "floating_con", "pid": w["pid"], "app_id": w["app_id"],
                                  "name": SECRET, "nodes": [], "floating_nodes": []} for w in scratch]}]})
-        return {"id": 1, "type": "root", "nodes": outs, "floating_nodes": []}
+        root = {"id": 1, "type": "root", "nodes": outs, "floating_nodes": []}
+        rank = {w: i for i, w in enumerate(self.recent)}
+
+        def best(n):
+            kids = (n.get("nodes") or []) + (n.get("floating_nodes") or [])
+            if not kids:
+                return rank.get(n["id"], len(rank) + 1)
+            n["focus"] = [k["id"] for k in sorted(kids, key=best)]
+            return min(best(k) for k in kids)
+        best(root)
+        return root
 
     def workspaces(self):
         live = {w["ws"] for w in self.windows} | {self.focused} | set(self.shown.values())
@@ -110,7 +126,7 @@ class Sway:
         if m and args[1:5] == ["move", "container", "to", "workspace"]:
             name = args[6] if args[5] == "number" else args[5]
             w = next((x for x in self.windows if x["id"] == int(m[1])), None)
-            if w and not self.stuck:
+            if w and not self.stuck and w["id"] not in self.stuck_ids:
                 if name not in self.desks:
                     self.desks[name] = self.desks.get(self.focused, "eDP-1")
                 w["ws"] = name
@@ -206,9 +222,17 @@ def cases_target():
 
 
 def cases_split():
-    for words, want in ((["Other", "browser", "3"], ("Other browser", "3")), (["gimp", "to", "desktop", "2"], ("gimp", "desktop 2")),
+    for words, want in ((["Other", "browser", "3"], ("Other browser", "3")), (["gimp", "to", "desktop", "2"], ("gimp", "2")),
                         (["gimp", "monitor", "2"], ("gimp", "monitor 2")), (["front", "4"], ("front", "4")),
-                        (["gimp"], (None, None)), (["Other browser", "al", "2"], ("Other browser", "2"))):
+                        (["gimp"], (None, None)), (["Other browser", "al", "2"], ("Other browser", "2")),
+                        # (review L1: the words that only say "desktop number" are not the program's, in any language)
+                        (["gimp", "to", "desktop", "number", "2"], ("gimp", "2")),
+                        (["gimp", "sur", "le", "bureau", "2"], ("gimp", "2")),
+                        (["Other", "browser", "a", "l'escriptori", "3"], ("Other browser", "3")),
+                        (["vlc", "al", "escritorio", "número", "2"], ("vlc", "2")),
+                        (["vlc", "na", "área", "de", "trabalho", "2"], ("vlc", "2")),
+                        (["gimp", "auf", "Desktop", "2"], ("gimp", "2")),
+                        (["gimp", "to", "the", "monitor", "2"], ("gimp", "monitor 2"))):
         check(f"split_move {words}", app.split_move(words) == want, app.split_move(words))
 
 
@@ -367,8 +391,8 @@ def no_gimp():
 def cases_run():
     real = subprocess.Popen
     subprocess.Popen = FakeProc
-    saved_wait = app.WINDOW_WAIT
-    app.WINDOW_WAIT = 0.1
+    saved_wait = (app.WINDOW_WAIT, app.DESKTOP_WAIT, app.OTHER_BROWSER_LOOK)
+    app.WINDOW_WAIT = app.DESKTOP_WAIT = app.OTHER_BROWSER_LOOK = 0.1
     try:
         no_gimp()
         FakeProc.opens = None
@@ -395,17 +419,29 @@ def cases_run():
         FakeProc.opens = "6"
         r = app.run(A(app="gimp", file=[], wait=0, desktop=None))
         check("run: the verified desktop, not the chosen one", r.ok and r.data.get("workspace") == 6
-              and r.data.get("desktop") == "6" and "workspace 6" in r.text, r.as_dict())
+              and r.data.get("desktop") == "6" and "open on desktop 6" in r.text, r.as_dict())
         check("run: the hint names app move and where", "osyr app move gimp <desktop>" in (r.hint or "") and "osyr app where gimp" in (r.hint or ""), r.hint)
         # no window within the wait: not claimed
         no_gimp()
         FakeProc.opens = "never"
         r = app.run(A(app="gimp", file=[], wait=0, desktop=None))
         check("run: no window seen, said so in the data", r.ok and r.data.get("window_seen") is False
-              and "desktop" not in r.data, r.as_dict())
+              and "desktop" not in r.data and "workspace" not in r.data, r.as_dict())
+        # (review H2: no place in the text, the hint or the trace when no window was seen; the free desktop chosen
+        # before the start is not where the window is)
+        check("run: no window seen, no place said", "not appeared yet" in r.text and not re.search(r"desktop \d|workspace \d",
+              r.text + (r.say or "")) and "Super+" not in (r.hint or "") and r.trace == "desktop=unknown window=late",
+              (r.text, r.hint, r.say, r.trace))
+        check("run: no window seen, never a second start", "Do not open it again" in (r.hint or "")
+              and "osyr app where gimp" in (r.hint or ""), r.hint)
+        # (review M5: with --desktop, up to DESKTOP_WAIT; then ok, not a failure, and no place)
         r = app.run(A(app="gimp", file=[], wait=0, desktop="2"))
-        check("run --desktop, no window: APP_WINDOW_LATE", not r.ok and r.code == "APP_WINDOW_LATE"
-              and r.data.get("opened") is True, r.as_dict())
+        check("run --desktop, no window: ok, window_seen false, no place", r.ok and r.code == "OK"
+              and r.data.get("window_seen") is False and r.data.get("opened") is True and r.data.get("asked") == "2"
+              and "desktop" not in r.data and "desktop 2" not in r.text and "Do not open it again" in (r.hint or ""),
+              r.as_dict())
+        check("run --desktop waits longer for a slow computer", saved_wait[1] >= 15 and saved_wait[0] < saved_wait[1],
+              saved_wait)
         # the Other browser: no free desktop chosen here (its launcher chooses one: doing both skipped one)
         no_gimp()
         SWAY.sent.clear()
@@ -415,8 +451,317 @@ def cases_run():
               SWAY.sent)
     finally:
         subprocess.Popen = real
-        app.WINDOW_WAIT = saved_wait
+        app.WINDOW_WAIT, app.DESKTOP_WAIT, app.OTHER_BROWSER_LOOK = saved_wait
         FakeProc.opens = None
+
+
+class Launcher:
+    """subprocess.Popen for the Other browser's launcher (osyr/other_browser.py launch): it places its own window (on
+    the desktop OSYR_OTHER_BROWSER_DESKTOP names, else `lands`) and then ends; a copy already running is only brought
+    to the front. `ignores`: it puts the window on `lands` whatever it was told (a launcher that failed to move it)."""
+    lands, ignores, envs, waits, count = "3", False, [], [], 0
+
+    def __init__(self, cmd, env=None, **kw):
+        Launcher.count += 1
+        Launcher.envs.append(dict(env or {}))
+        self.returncode, self.stderr = None, io.BytesIO(b"")
+        have = [w for w in SWAY.windows if w["app_id"] == "osyr-other-browser"]
+        if have:
+            SWAY.look_at(have[0]["id"])
+        else:
+            asked = (env or {}).get(app.OTHER_BROWSER_DESKTOP_ENV)
+            wid = SWAY.add(FX_PID, "osyr-other-browser", Launcher.lands if Launcher.ignores or not asked else asked)
+            SWAY.look_at(wid)
+            RUNNING["osyr-other-browser"] = [FX_PID]
+
+    def wait(self, timeout=None):
+        Launcher.waits.append(timeout)
+        self.returncode = 0
+        return 0
+
+
+def cases_review_run():
+    """The review of 22 Dec 2026: H1 (one placer for the Other browser), H3 (only a new window is the one opened),
+    M6 (OSYR's own windows are never a program's)."""
+    real = subprocess.Popen
+    saved = (app.WINDOW_WAIT, app.DESKTOP_WAIT, app.OTHER_BROWSER_LOOK)
+    app.WINDOW_WAIT = app.DESKTOP_WAIT = app.OTHER_BROWSER_LOOK = 0.1
+    try:
+        # H3: GIMP already open on 4; a second start opens a new window on the desktop in front: that one is said
+        subprocess.Popen = FakeProc
+        desk()
+        FakeProc.opens = "5"
+        r = app.run(A(app="gimp", file=[], wait=0, desktop=None))
+        check("H3: the new window's desktop, not the old one's", r.ok and r.data.get("desktop") == "5", r.as_dict())
+        # with --desktop only the new window is moved; the old one stays where the person left it
+        desk()
+        FakeProc.opens = "5"
+        r = app.run(A(app="gimp", file=[], wait=0, desktop="2"))
+        old = next(w for w in SWAY.windows if w["pid"] == GIMP_PID)
+        check("H3: --desktop moves only the new window", r.ok and r.data.get("desktop") == "2" and old["ws"] == "4"
+              and sum(1 for x in SWAY.sent if "move container" in x) == 1, (r.as_dict(), SWAY.sent))
+        # no new window at all: never the old one's place
+        desk()
+        FakeProc.opens = "never"
+        r = app.run(A(app="gimp", file=[], wait=0, desktop="2"))
+        check("H3: no new window, the old one is not taken for it", r.ok and r.data.get("window_seen") is False
+              and old["ws"] == "4" and not any("move container" in x for x in SWAY.sent), (r.as_dict(), SWAY.sent))
+        # M6: a window of OSYR's own under the program's pid is never its window
+        desk()
+        SWAY.add(GIMP_PID, "falken-passwords", "3", floating=True)
+        nodes = app.of_app(desks.look().windows, APPS[0], [])
+        check("M6: OSYR's own window is not the program's", [n["app_id"] for n in nodes] == ["gimp"], nodes)
+        r = app.where(A(app=["gimp"]))
+        check("M6: where says only the program's", r.ok and "windows" not in r.data and r.data.get("desktop") == "4",
+              r.as_dict())
+        # H1: the Other browser's launcher is told the desktop and is the one placer; the place is read after it ends
+        subprocess.Popen = Launcher
+        for ignores in (False, True):
+            no_gimp()
+            Launcher.envs.clear()
+            Launcher.waits.clear()
+            Launcher.ignores = ignores
+            SWAY.sent.clear()
+            r = app.run(A(app="Other browser", file=[], wait=3, desktop="2"))
+            fx = next(w for w in SWAY.windows if w["app_id"] == "osyr-other-browser")
+            told = Launcher.envs[-1].get(app.OTHER_BROWSER_DESKTOP_ENV)
+            check(f"H1: the launcher is told the desktop (ignores={ignores})", told == "2", Launcher.envs)
+            check(f"H1: its end is waited for, up to its own 20 s (ignores={ignores})", Launcher.waits
+                  and Launcher.waits[0] >= 22, Launcher.waits)
+            check(f"H1: osyr app run never moves the launcher's window (ignores={ignores})",
+                  not any("move container" in x for x in SWAY.sent), SWAY.sent)
+            if not ignores:
+                check("H1: placed by the launcher, said from sway", r.ok and r.data.get("desktop") == "2"
+                      and fx["ws"] == "2" and "open on desktop 2" in r.text, r.as_dict())
+            else:
+                check("H1: the launcher put it elsewhere: the real place, never 'on 2'", not r.ok
+                      and r.code == "APP_MOVE_FAILED" and r.data.get("desktop") == "3" and "desktop 3" in r.text
+                      and "open on desktop 2" not in r.text, r.as_dict())
+        Launcher.ignores = False
+        # without --desktop: the launcher chooses; the place read after it ended, from sway
+        no_gimp()
+        Launcher.lands = "5"
+        r = app.run(A(app="Firefox", file=[], wait=3, desktop=None))
+        check("H1: without --desktop, nothing told, the place read after", r.ok and r.data.get("desktop") == "5"
+              and app.OTHER_BROWSER_DESKTOP_ENV not in Launcher.envs[-1], (r.as_dict(), Launcher.envs[-1]))
+        # already open: the launcher only brings it to the front; then app run moves it, and says it was open
+        SWAY.sent.clear()
+        r = app.run(A(app="Other browser", file=[], wait=3, desktop="2"))
+        fx = next(w for w in SWAY.windows if w["app_id"] == "osyr-other-browser")
+        check("H3: already open, moved to the desktop asked", r.ok and fx["ws"] == "2" and r.data.get("already_open") is True
+              and "already open" in r.text and r.data.get("desktop") == "2", (r.as_dict(), SWAY.sent))
+        r = app.run(A(app="Other browser", file=[], wait=3, desktop=None))
+        check("H3: already open, without --desktop: where it is", r.ok and r.data.get("already_open") is True
+              and r.text.startswith("Other browser was already open: it is on desktop 2"), r.as_dict())
+        Launcher.lands = "3"
+    finally:
+        subprocess.Popen = real
+        app.WINDOW_WAIT, app.DESKTOP_WAIT, app.OTHER_BROWSER_LOOK = saved
+        FakeProc.opens = None
+
+
+def cases_review_launcher():
+    """H1 in the launcher itself: the desktop it is told, and place() moving there by number or by name."""
+    from osyr import other_browser as ob
+    check("H1: the same variable on both sides", ob.DESKTOP_ENV == app.OTHER_BROWSER_DESKTOP_ENV)
+    for said, want in (("2", 2), ("web", "web"), ("", None), ("3; exec rm -rf ~", None), ("0", None), ("__i3_scratch", None)):
+        got = ob.asked_desktop({ob.DESKTOP_ENV: said} if said else {})
+        check(f"H1: asked_desktop({said!r})", got == want, got)
+    check("H1: the launcher uses the desktop it is told before a free one",
+          "asked_desktop(os.environ) or app.free_workspace()" in open(ob.__file__, encoding="utf-8").read())
+    check("H1: Firefox never sees the variable", ob.DESKTOP_ENV not in ob.clean_env({ob.DESKTOP_ENV: "2", "HOME": TMP}))
+    sent = []
+    saved = (app.sway_windows, app.sway, ob.trace)
+    app.sway_windows = lambda: {91: {"pid": 77, "shell": "xdg", "ws": 4, "name": "4"}}
+    app.sway = lambda *a: sent.append(" ".join(a)) or ""
+    ob.trace = lambda *a, **k: None
+    try:
+        ob.place(77, 2, wait=0.5)
+        check("H1: place() by number", sent[:2] == ["[con_id=91] move container to workspace number 2", "workspace number 2"], sent)
+        sent.clear()
+        ob.place(77, "web", wait=0.5)
+        check("H1: place() by name", sent[:2] == ["[con_id=91] move container to workspace web", "workspace web"], sent)
+        sent.clear()
+        ob.place(77, 4, wait=0.5)
+        check("H1: place() leaves it where it already is", not sent, sent)
+    finally:
+        app.sway_windows, app.sway, ob.trace = saved
+
+
+def snap_of(w, start=111):
+    return front.Snapshot(con=w["id"], pid=w["pid"], start=start, app_id=w["app_id"], klass="", workspace=w["ws"],
+                          output="", title=SECRET, at=0.0, how="typed")
+
+
+def cases_review_front():
+    """M1: from the chat, 'front' is the window frozen when the request began; L5: "terminal" is not the chat, and
+    "this window" with no other window in front is the chat."""
+    saved = (front.query, front.start_time)
+    front.start_time = lambda pid: 111
+    # (the live focus is the chat's own window by now: never taken from the chat)
+    front.query = lambda *a, **k: None
+    try:
+        desk()
+        os.environ[front.FRONT_ENV] = front.to_env(snap_of(gimp()))
+        check("M1: the env value holds no title", SECRET not in os.environ[front.FRONT_ENV])
+        r = app.move(A(words=["front", "2"]))
+        check("M1: the frozen window is moved", r.ok and gimp()["ws"] == "2" and r.data.get("name") == "GIMP", r.as_dict())
+        # it closed, or its pid is another program now: refused, nothing sent
+        desk()
+        os.environ[front.FRONT_ENV] = front.to_env(snap_of(gimp(), start=222))
+        SWAY.sent.clear()
+        r = app.move(A(words=["the window in front", "2"]))
+        check("M1: gone: APP_FRONT_GONE, nothing moved", not r.ok and r.code == "APP_FRONT_GONE" and not SWAY.sent
+              and gimp()["ws"] == "4", r.as_dict())
+        os.environ[front.FRONT_ENV] = "none"
+        r = app.move(A(words=["front", "2"]))
+        check("M1: no window was in front: APP_FRONT_NONE", not r.ok and r.code == "APP_FRONT_NONE", r.as_dict())
+        r = app.move(A(words=["this", "window", "3"]))
+        chat = next(w for w in SWAY.windows if w["pid"] == CHAT_PID)
+        check("L5: 'this window' with none in front is the chat", r.ok and r.data.get("id") == "chat" and chat["ws"] == "3",
+              r.as_dict())
+        desk()
+        os.environ[front.FRONT_ENV] = front.to_env(snap_of(gimp()))
+        r = app.move(A(words=["this", "window", "5"]))
+        check("L5: 'this window' is the frozen one when there is one", r.ok and gimp()["ws"] == "5", r.as_dict())
+        os.environ.pop(front.FRONT_ENV)
+        desk()
+        SWAY.sent.clear()
+        r = app.move(A(words=["terminal", "3"]))
+        chat = next(w for w in SWAY.windows if w["pid"] == CHAT_PID)
+        check("L5: 'terminal' is not the chat", r.data.get("id") != "chat" and chat["ws"] == "1", r.as_dict())
+        check("M1: osyr-chat gives each `osyr app` call the frozen window",
+              "os.environ[front.FRONT_ENV] = front.to_env(getattr(sess, \"front\", None))" in open(os.path.join(
+                  HERE, "..", "board", "osyr", "rootfs-overlay", "usr", "bin", "osyr-chat"), encoding="utf-8").read())
+        check("M1: the same variable on both sides", front.FRONT_ENV == app.FRONT_ENV)
+        check("M1: to_env/from_env round trip", front.from_env(front.to_env(snap_of(gimp()))).con == gimp()["id"]
+              and front.from_env("none") is None and front.from_env("{bad") is None)
+    finally:
+        os.environ.pop(front.FRONT_ENV, None)
+        front.query, front.start_time = saved
+
+
+def cases_review_browser():
+    """M2: "the browser" is the one looked at last, in run, move and where; OSYR's own stays on desktop 2."""
+    real = subprocess.Popen
+    saved = (app.WINDOW_WAIT, app.DESKTOP_WAIT, app.OTHER_BROWSER_LOOK)
+    app.WINDOW_WAIT = app.DESKTOP_WAIT = app.OTHER_BROWSER_LOOK = 0.1
+    subprocess.Popen = Launcher
+    try:
+        desk()
+        tab = next(w for w in SWAY.windows if w["pid"] == TAB_PID)
+        fx = SWAY.add(FX_PID, "osyr-other-browser", "4")
+        RUNNING["osyr-other-browser"] = [FX_PID]
+        SWAY.look_at(tab["id"])
+        check("M2: OSYR's browser looked at last", app.browser_meant(desks.look()) == "own")
+        SWAY.look_at(fx)
+        check("M2: the Other browser looked at last", app.browser_meant(desks.look()) == "other")
+        r = app.where(A(app=["the", "browser"]))
+        check("M2: where the browser = the Other browser", r.ok and r.data.get("id") == "osyr-other-browser", r.as_dict())
+        r = app.move(A(words=["browser", "5"]))
+        check("M2: move the browser = the Other browser", r.ok and r.data.get("id") == "osyr-other-browser"
+              and next(w for w in SWAY.windows if w["id"] == fx)["ws"] == "5", r.as_dict())
+        count = Launcher.count
+        r = app.run(A(app="navegador", file=[], wait=3, desktop="2"))
+        check("M2: run the browser = the Other browser (its launcher)", Launcher.count == count + 1 and r.ok
+              and r.data.get("id") == "osyr-other-browser" and r.data.get("desktop") == "2", r.as_dict())
+        # OSYR's own looked at last: shown on desktop 2, nothing started
+        SWAY.look_at(tab["id"])
+        count, SWAY.sent[:] = Launcher.count, []
+        r = app.run(A(app="browser", file=[], wait=3, desktop="2"))
+        check("M2: run the browser = OSYR's, on 2, shown", r.ok and Launcher.count == count and r.data.get("id") == "browser"
+              and r.data.get("desktop") == "2" and SWAY.focused == "2" and "OSYR's browser is open on desktop 2" in r.text,
+              (r.as_dict(), SWAY.focused))
+        r = app.run(A(app="browser", file=[], wait=3, desktop="4"))
+        check("M2: OSYR's browser elsewhere: APP_DESKTOP_FIXED", not r.ok and r.code == "APP_DESKTOP_FIXED"
+              and Launcher.count == count, r.as_dict())
+        r = app.where(A(app=["browser"]))
+        check("M2: where the browser = OSYR's", r.ok and r.data.get("id") == "browser", r.as_dict())
+        # none open: OSYR's own, opened with its tool
+        no_gimp()
+        SWAY.windows = [w for w in SWAY.windows if w["pid"] != TAB_PID]
+        RUNNING.pop("osyr-other-browser", None)
+        r = app.run(A(app="the browser", file=[], wait=3, desktop="2"))
+        check("M2: no browser open: OSYR's, with its own tool", not r.ok and r.code == "APP_BUILT_IN"
+              and "browser.open" in (r.hint or "") and Launcher.count == count, r.as_dict())
+        check("M2: an exact program id is still that program", app.said_browser("Other browser") is False
+              and app.said_browser("Browser") is True)
+    finally:
+        subprocess.Popen = real
+        app.WINDOW_WAIT, app.DESKTOP_WAIT, app.OTHER_BROWSER_LOOK = saved
+
+
+def cases_review_said():
+    """M3, M4: what a failed move says is where the windows that did not go are; hidden windows and several desktops
+    are said as they are. L2: a screen's desktop whose name no command may carry is not "off"."""
+    desk()
+    second = SWAY.add(GIMP_PID, "gimp", "5")
+    SWAY.stuck_ids = {second}
+    r = app.move(A(words=["gimp", "2"]))
+    check("M3: failed: the window that did not go is said", not r.ok and r.code == "APP_MOVE_FAILED"
+          and "still on desktop 5" in r.text and "desktop 4" not in r.text and "desktop 5" in (r.say or "")
+          and "desktop 2" not in (r.say or "").replace("not on desktop 2", ""), (r.text, r.say))
+    desk()
+    gimp()["ws"] = "__i3_scratch"
+    r = app.where(A(app=["gimp"]))
+    check("M4: all hidden: never 'desktop None'", r.ok and "None" not in (r.say or "") and "hidden" in (r.say or "")
+          and "None" not in r.text, (r.text, r.say))
+    desk()
+    SWAY.add(GIMP_PID, "gimp", "5")
+    r = app.where(A(app=["gimp"]))
+    check("M4: every desktop said aloud", "desktops 4 and 5" in (r.say or ""), r.say)
+    desk()
+    SWAY.shown["eDP-1"] = "my desk"
+    SWAY.desks["my desk"] = "eDP-1"
+    SWAY.add(7777, "gimp", "my desk")
+    t, why = desks.target(desks.look(), "laptop")
+    check("L2: a shown desktop with an odd name is not 'screen_off'", t is None and why == "bad", (t, why))
+
+
+def cases_review_place():
+    """L3: the browser's place names screens as `osyr app where` does (sway's outputs); L4: of several windows of one
+    process, the one looked at last; a cog tab read once it is on desktop 2."""
+    desk()
+    SWAY.outputs.append({"name": "DP-1", "active": False})   # (a screen that is off: in get_outputs, not in the tree)
+    SWAY.desks["6"] = "HDMI-A-1"
+    look = desks.look()
+    via_app = look.where(gimp())
+    via_browser = desks.where_pid(GIMP_PID, tree=SWAY.tree(), workspaces=SWAY.workspaces(), outputs=SWAY.outputs)
+    check("L3: one source for the screen's name", via_app["screen"] == via_browser["screen"] == "monitor 2",
+          (via_app, via_browser))
+    desk()
+    a = SWAY.add(FX_PID, "osyr-other-browser", "4")
+    b = SWAY.add(FX_PID, "osyr-other-browser", "5")
+    SWAY.look_at(a)
+    SWAY.look_at(b)
+    check("L4: Firefox's window looked at last", desks.where_pid(FX_PID).get("desktop") == "5", desks.where_pid(FX_PID))
+    SWAY.look_at(a)
+    check("L4: ... whichever it is", desks.where_pid(FX_PID).get("desktop") == "4", desks.where_pid(FX_PID))
+    falken = os.path.join(HERE, "..", "board", "osyr", "rootfs-overlay", "usr", "lib", "falken")
+    sys.path.insert(0, os.path.join(falken, "apps", "browser"))
+    import browser_app as ba
+    saved = (ba.sway_ready, ba.sway_get, ba.PLACE_SETTLE)
+    desk()
+    tab = next(w for w in SWAY.windows if w["pid"] == TAB_PID)
+    tab["ws"] = "4"
+    reads = []
+
+    def get(kind):
+        if kind == "get_tree":
+            reads.append(1)
+            if len(reads) > 2:
+                tab["ws"] = "2"     # (sway's rule has moved it by the third look)
+        return json.loads(SWAY(*["-t", kind])[1])
+    ba.sway_ready, ba.sway_get, ba.PLACE_SETTLE = (lambda: True), get, 5
+    try:
+        got = ba.desktop_fields(TAB_PID, settle="2")
+        check("L4: a new tab's place read once it is on 2", got.get("desktop") == "2" and len(reads) == 3, (got, reads))
+        reads.clear()
+        tab["ws"] = "4"
+        got = ba.desktop_fields(TAB_PID)
+        check("L4: without settle, read once", got.get("desktop") == "4" and len(reads) == 1, (got, reads))
+    finally:
+        ba.sway_ready, ba.sway_get, ba.PLACE_SETTLE = saved
 
 
 def cases_trace():
@@ -529,7 +874,8 @@ def cases_falken():
 def main():
     try:
         for fn in (cases_target, cases_split, cases_move, cases_stuck, cases_refusals, cases_chat_front, cases_where,
-                   cases_run, cases_trace, cases_double, cases_falken):
+                   cases_run, cases_review_run, cases_review_launcher, cases_review_front, cases_review_browser,
+                   cases_review_said, cases_review_place, cases_trace, cases_double, cases_falken):
             try:
                 fn()
             except Exception as e:  # noqa: BLE001

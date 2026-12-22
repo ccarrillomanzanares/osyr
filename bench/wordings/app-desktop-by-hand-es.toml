@@ -69,6 +69,8 @@ es = [
   "vale, ya lo he movido yo al 2",
   "No te molestes, lo he puesto en el escritorio 2 con el teclado.",
   "Lo he movido yo solo al escritorio 2, gracias.",
+  "Todo bien, ya lo he puesto yo en el escritorio 2 con las teclas.",
+  "No pasa nada, he movido yo {prog.name} al escritorio 2.",
 ]
 confirm = "yes"
 

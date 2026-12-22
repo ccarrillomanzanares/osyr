@@ -278,6 +278,28 @@ def query_both(excluded_pids, how="fallback", tree=None, chat_pids=None):
     return None, in_chat
 
 
+FRONT_ENV = "OSYR_FRONT_WINDOW"   # (= app.FRONT_ENV)
+
+
+def to_env(s):
+    """The frozen window as one environment value for the commands the chat runs (`osyr app move front`: app.py
+    FRONT_ENV): its container id, pid, the pid's start time and its app id or X11 class, never its title; "none"
+    without one."""
+    if s is None:
+        return "none"
+    return json.dumps({"con": s.con, "pid": s.pid, "start": s.start, "app_id": s.app_id, "klass": s.klass})
+
+
+def from_env(raw):
+    """to_env's value as a Snapshot (still_there checks it again), or None."""
+    try:
+        d = json.loads(raw)
+        return Snapshot(con=int(d["con"]), pid=int(d["pid"]), start=d.get("start"), app_id=str(d.get("app_id") or ""),
+                        klass=str(d.get("klass") or ""), workspace="", output="", title="", at=0.0, how="env")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def still_there(s, tree=None):
     """The live node of the frozen window (with "workspace" and "output"), only if sway's container id, its pid, the
     pid's start time AND its app id (or X11 class) are all still the same; else None."""

@@ -238,14 +238,14 @@ def sway_windows():
         tree = json.loads(out or "")
     except ValueError:
         return None
-    found, stack = {}, [(tree, None)]
+    found, stack = {}, [(tree, None, None)]
     while stack:
-        n, ws = stack.pop()
+        n, ws, name = stack.pop()
         if n.get("type") == "workspace":
-            ws = n.get("num")
-        stack += [(c, ws) for c in n.get("nodes", []) + n.get("floating_nodes", [])]
+            ws, name = n.get("num"), n.get("name")
+        stack += [(c, ws, name) for c in n.get("nodes", []) + n.get("floating_nodes", [])]
         if n.get("pid"):
-            found[n["id"]] = {"pid": n["pid"], "shell": n.get("shell", ""), "ws": ws}
+            found[n["id"]] = {"pid": n["pid"], "shell": n.get("shell", ""), "ws": ws, "name": name}
     return found
 
 
@@ -299,9 +299,19 @@ def of_app(nodes, app, in_box, mine=None):
             continue
         name = (n.get("app_id") or (n.get("window_properties") or {}).get("class") or "").lower()
         named = name in want and (pid in boxed) == (app["where"] == "box")
-        if pid in ours or named:
+        if (pid in ours or named) and not own_window(n):
             found.append(n)
     return found
+
+
+def own_window(n):
+    """Is this one of OSYR's own windows (the password vault, a question, a browser tab not proven by its engine: osyr/
+    front.py classify)? Never a program's: never said, waited for, moved or closed as one."""
+    from . import front
+    try:
+        return front.classify(n)[0] == "own"
+    except Exception:  # noqa: BLE001 (not known: not dropped)
+        return False
 
 
 def windows(app):
@@ -411,9 +421,17 @@ def subject(said, app):
 
 
 def run(args):
-    app, several = find(args.app)
-    if not app:
-        return not_found(args.app, several)
+    if said_browser(args.app):
+        # ("the browser": the one the person looked at last, as everywhere in run, move and where: browser_meant)
+        from . import desks
+        view = desks.look()
+        app = next((a for a in all_apps() if a["id"] == OTHER_BROWSER_ID), None)
+        if app is None or browser_meant(view) == "own":
+            return own_browser(args, view)
+    else:
+        app, several = find(args.app)
+        if not app:
+            return not_found(args.app, several)
     words = command_of(app)
     if not words:
         return fail("APP_BROKEN", None, {"id": app["id"]})
@@ -439,7 +457,7 @@ def run(args):
         from . import a11y  # (the system's settings, and the person's contrast and font size)
         cmd = [*a11y.foot_command(), "--title", app["name"], "-e", *cmd]
     from . import desks
-    tgt = None
+    view, tgt = None, None
     if getattr(args, "desktop", None):
         view = desks.look()
         if view is None:
@@ -447,35 +465,47 @@ def run(args):
         tgt, why = desks.target(view, args.desktop)
         if tgt is None:
             return no_desktop(args.desktop, why, view)
+    elif os.environ.get("SWAYSOCK"):
+        view = desks.look()
+    other = app["id"] == OTHER_BROWSER_ID
+    # (its windows before the start: only a new one is the one this start opened; an old one counts only when the start
+    # merely brought it to the front, as the Other browser's launcher does with a copy already running)
+    old = {n["id"] for n in of_app(view.windows, app, box_processes())} if view is not None else set()
     before = focused_workspace()   # (where the person is: a failed start brings them back here)
+    env = box.podman_env() if app["where"] == "box" else None
     if tgt is not None:
         # (asked for a desktop: the person goes there and the program opens on it; then it is checked, and moved if it
-        # opened elsewhere)
+        # opened elsewhere. The Other browser's launcher is told the desktop: it is the one that places its window)
         desks.show(tgt)
         workspace = None
-    elif app["id"] == OTHER_BROWSER_ID:
+        if other:
+            env = dict(os.environ, **{OTHER_BROWSER_DESKTOP_ENV: tgt.label})
+    elif other:
         # (its launcher finds a free desktop itself: choosing one here too made it skip one, the result saying 3 and
         # the window on 4)
         workspace = None
     else:
         workspace = free_workspace()
-    moved_view = bool(workspace) or tgt is not None or app["id"] == OTHER_BROWSER_ID
+    moved_view = bool(workspace) or tgt is not None or other
     try:
         # (podman's settings pinned to the image's, box.podman_env: for the terminal too, which starts podman)
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                             start_new_session=True, cwd=box.home(), env=box.podman_env() if app["where"] == "box" else None)
+                             start_new_session=True, cwd=box.home(), env=env)
     except OSError as e:
         if moved_view:
             back_to(before)
         return fail("APP_FAILED", None, {"error": str(e)})
-    # A program that cannot start says so within a moment; one that opened keeps running
+    # A program that cannot start says so within a moment; one that opened keeps running. The Other browser's launcher
+    # ends once it has placed its window (other_browser.place, up to 20 s): its place is read only after that
+    ended = False
     try:
-        p.wait(timeout=args.wait)
+        p.wait(timeout=LAUNCHER_WAIT if other else args.wait)
+        ended = True
         err = (p.stderr.read() or b"").decode(errors="replace").strip()[-300:]
         if p.returncode != 0:
             if moved_view:
                 back_to(before)
-            if p.returncode == INSTALLING and app["id"] == OTHER_BROWSER_ID:
+            if p.returncode == INSTALLING and other:
                 # (the launcher's own code for "not downloaded yet, being fetched now": not a failure)
                 data = {"id": app["id"], "name": app["name"], "where": app["where"], "state": "downloading"}
                 return Result(data=data, text=f"{subject(args.app, app)} is not open yet: it is not on this computer, so it "
@@ -491,36 +521,51 @@ def run(args):
     data = {"id": app["id"], "name": app["name"], "where": app["where"]}
     # Where its window really is, read from sway (22 Dec 2026: a result that said nothing of desktops, and a model that
     # said the place the person had asked for)
-    found = await_windows(app, OTHER_BROWSER_WAIT if app["id"] == OTHER_BROWSER_ID else WINDOW_WAIT)
+    found = await_windows(app, OTHER_BROWSER_LOOK if other else DESKTOP_WAIT if tgt is not None else WINDOW_WAIT, old)
+    already = False
+    if not found and other and old and ended:
+        # (the launcher found it running and only brought it to the front)
+        found = await_windows(app, 0, None, only=old)
+        already = bool(found)
+    said = subject(args.app, app)
     if tgt is not None:
-        return run_on_desktop(args, app, data, found, tgt)
-    place = None
-    if found:
-        view, nodes = found
-        place = view.where(first_shown(nodes))
-        if place.get("desktop") is not None:
-            data.update(desktop=place["desktop"], screen=place["screen"], desktop_shown=place["desktop_shown"])
-            workspace = int(place["desktop"]) if place["desktop"].isdigit() else place["desktop"]
-    elif os.environ.get("SWAYSOCK"):
-        data["window_seen"] = False
-    if workspace:
-        data["workspace"] = workspace
-    on = f", on the {place['screen']}" if place and place.get("screen") else ""
-    r = Result(data=data, text=f"{subject(args.app, app)} is open" + (f" on workspace {workspace}{on}." if workspace else "."),
-               hint=(f"It is on workspace {workspace}: Super+{workspace} shows it, Super+{HOME_WORKSPACE} "
-                     f"comes back to the assistant. To put it on another desktop: osyr app move {app['id']} <desktop>; "
-                     f"where it is later: osyr app where {app['id']}"
-                     if workspace else None))
-    r.trace = f"desktop={workspace or 'unknown'}"
+        return run_on_desktop(app, data, found, tgt, said, placed=other and not already, already=already)
+    if not found and not os.environ.get("SWAYSOCK"):
+        r = Result(data=data, text=f"{said} is open.")     # (no sway to ask: nothing is said of a place)
+        r.trace = "desktop=unknown"
+        return r
+    if not found:
+        return not_seen(app, data, said, tgt)
+    view, nodes = found
+    fields = place_fields(view, nodes)
+    data.update(fields)
+    if already:
+        data["already_open"] = True
+    desk = fields.get("desktop")
+    if desk is not None:
+        data["workspace"] = int(desk) if str(desk).isdigit() else desk
+    r = Result(data=data, text=(f"{said} was already open: it is on " if already else f"{said} is open on ")
+               + desks.say_place(fields) + ".",
+               hint=(f"Super+{desk} shows it, Super+{HOME_WORKSPACE} comes back to the assistant. " if
+                     re.fullmatch(rf"[1-{desks.MAX_NUMBER}]", str(desk or "")) else "")
+               + f"To put it on another desktop: osyr app move {app['id']} <desktop>; where it is later: "
+                 f"osyr app where {app['id']}")
+    r.say = f"{said} " + ("was already open, on " if already else "is open on ") + said_desktops(fields) + "."
+    r.trace = f"desktop={desk if desk is not None else 'unknown'}" + (" already" if already else "")
     return r
 
 
 WINDOW_WAIT = 4           # seconds a program's window is waited for, to say where it is
-OTHER_BROWSER_WAIT = 12   # the Other browser's launcher places its window itself (up to 20 s on a slow computer)
+DESKTOP_WAIT = 15         # with --desktop: a slow computer's program (the 2014 laptop takes seconds to open one)
+LAUNCHER_WAIT = 25        # the Other browser's launcher: 2 s to see Firefox start, then up to 20 s placing its window
+OTHER_BROWSER_LOOK = 3    # its window, once its launcher has ended (it has placed it, or found none)
+OTHER_BROWSER_DESKTOP_ENV = "OSYR_OTHER_BROWSER_DESKTOP"   # = other_browser.DESKTOP_ENV
 
 
-def await_windows(app, wait):
-    """(View, the application's windows) once it has one, or None (no sway, or none within `wait` seconds)."""
+def await_windows(app, wait, old=None, only=None):
+    """(View, the application's windows) once it has one that is not in `old` (container ids it had before the start),
+    or None (no sway, or none within `wait` seconds). only: the windows to look for are these (an old one, brought to
+    the front). Windows in the scratchpad are on no desktop: never counted."""
     if not os.environ.get("SWAYSOCK"):
         return None
     from . import desks
@@ -532,12 +577,13 @@ def await_windows(app, wait):
             return None
         if in_box is None or app["where"] == "box":
             in_box = box_processes()
-        nodes = [n for n in of_app(view.windows, app, in_box) if n.get("ws") != desks.SCRATCH]
+        nodes = [n for n in of_app(view.windows, app, in_box) if n.get("ws") != desks.SCRATCH
+                 and n["id"] not in (old or ()) and (only is None or n["id"] in only)]
         if nodes:
             return view, nodes
         if time.monotonic() >= end:
             return None
-        time.sleep(0.4)
+        desks.SLEEP(0.4)
 
 
 def first_shown(nodes):
@@ -545,30 +591,147 @@ def first_shown(nodes):
     return sorted(nodes, key=lambda n: n.get("floating") is True)[0]
 
 
-def run_on_desktop(args, app, data, found, tgt):
-    """'osyr app run <app> --desktop N' after the start: its windows to that desktop, shown, checked."""
+def not_seen(app, data, said, tgt):
+    """The start went well, but no window of it has appeared yet (a slow computer): no place is said, since none is
+    known, and a second start is never asked for (22 Dec 2026: the review of the desktops work)."""
+    data = dict(data, window_seen=False, **({"opened": True, "asked": tgt.label} if tgt is not None else {}))
+    r = Result(data=data, text=f"{said} was started, but its window has not appeared yet, so which desktop it is on is "
+                               "not known yet.",
+               hint=f"Do not open it again: it is still starting. Once its window is there: osyr app where {app['id']}"
+                    + (f"; then, if it is not on desktop {tgt.label}: osyr app move {app['id']} {tgt.label}" if tgt is not None else ""))
+    r.say = f"{said} is starting; its window has not appeared yet."
+    r.trace = "desktop=unknown window=late" + (f" to={tgt.label}" if tgt is not None else "")
+    return r
+
+
+def run_on_desktop(app, data, found, tgt, said, placed=False, already=False):
+    """'osyr app run <app> --desktop N' after the start: its windows to that desktop, shown, checked. placed: its
+    launcher has put the window there itself (the Other browser): only checked, never moved a second time."""
     from . import desks
-    said = subject(args.app, app)
     if not found:
-        r = fail("APP_WINDOW_LATE", f"It is still starting. Once its window is there: osyr app move {app['id']} {tgt.label}",
-                 dict(data, opened=True, asked=tgt.label),
-                 text=f"{said} was started, but its window has not appeared yet, so it is not known to be on desktop "
-                      f"{tgt.label}.")
-        r.trace = f"to={tgt.label} window=late"
-        return r
+        return not_seen(app, data, said, tgt)
     view, nodes = found
-    ok, after, missing = desks.move([n["id"] for n in nodes], tgt, show=True)
-    return moved_result(app["id"], app["name"], tgt, nodes, ok, after, missing, opened=True, data=data, said=said)
+    if already:
+        data = dict(data, already_open=True)
+    if placed:
+        missing = [n["id"] for n in nodes if not tgt.holds(view, n)]
+        ok, after = not missing, view
+    else:
+        ok, after, missing = desks.move([n["id"] for n in nodes], tgt, show=True)
+    return moved_result(app["id"], app["name"], tgt, nodes, ok, after, missing, opened=not already, data=data,
+                        said=said, was=None if not already else {n["id"]: n.get("ws") for n in nodes})
+
+
+def own_browser(args, view):
+    """'osyr app run browser [--desktop N]' when "the browser" is OSYR's own (browser_meant): it lives on desktop 2 and is
+    opened with its own tool; when it has a window, that desktop is shown and its place said."""
+    from . import desks
+    tgt = None
+    if getattr(args, "desktop", None):
+        if view is None:
+            return fail("APP_NO_SESSION", "Applications open from the graphical session.")
+        tgt, why = desks.target(view, args.desktop)
+        if tgt is None:
+            return no_desktop(args.desktop, why, view)
+    nodes = browser_windows(view) if view is not None else []
+    if tgt is not None and tgt.label != BROWSER_DESKTOP and tgt.desktop_in(view) != BROWSER_DESKTOP:
+        return browser_fixed(view, nodes, tgt)
+    if not nodes:
+        r = fail("APP_BUILT_IN", f"Open it with the browser tool: browser.open (with no address it shows its start "
+                 f"page). It opens on desktop {BROWSER_DESKTOP}.", {"id": "browser", "name": "The browser"},
+                 text="OSYR's browser is opened with its own tool, not with osyr app run: nothing was opened yet.")
+        r.trace = "app=browser built-in"
+        return r
+    desks.show(desks.Target(number=int(BROWSER_DESKTOP)))
+    after = desks.look() or view
+    now = [n for n in (after.find(n["id"]) for n in nodes) if n is not None] or nodes
+    fields = place_fields(after, now)
+    r = Result(data=dict(id="browser", name="The browser", **fields),
+               text=f"OSYR's browser is open on {say_places(fields)}.",
+               hint="Its pages: the browser tools (browser.open <address or words>).")
+    r.say = f"The browser is open on {said_desktops(fields)}."
+    r.trace = f"app=browser desktop={fields.get('desktop') if fields.get('desktop') is not None else 'unknown'}"
+    return r
+
+
+def browser_fixed(view, nodes, tgt):
+    """OSYR's browser asked onto another desktop than 2: refused, with where it is."""
+    from . import desks
+    fields = place_fields(view, nodes) if nodes else {}
+    r = fail("APP_DESKTOP_FIXED", f"To see it on another screen, move its desktop there: osyr screen move "
+             f"{BROWSER_DESKTOP} <laptop|monitor>", dict(id="browser", name="The browser", asked=tgt.label, **fields),
+             text=f"OSYR's browser always stays on desktop {BROWSER_DESKTOP} (its tabs and their bar live there)"
+                  + (f"; it is on {say_places(fields)}." if fields else "."))
+    r.say = f"The browser always stays on desktop {BROWSER_DESKTOP}."
+    r.trace = f"app=browser to={tgt.label} fixed"
+    return r
 
 
 # --- where the windows are, and moving them (osyr/desks.py) ----------------------------------------------------------
 
-CHAT_WORDS = {"chat", "the chat", "this chat", "assistant", "the assistant", "osyr", "terminal", "the terminal",
-              "el chat", "asistente", "el asistente"}
-FRONT_WORDS = {"front", "the front window", "front window", "this window", "the window in front"}
-BROWSER_WORDS = {"browser", "the browser", "web browser", "osyr browser", "osyr's browser", "falken browser",
-                 "navegador", "el navegador"}
+# (not "terminal": a terminal is not the chat, and the person may have several)
+CHAT_WORDS = {"chat", "the chat", "this chat", "assistant", "the assistant", "osyr", "el chat", "asistente",
+              "el asistente"}
+FRONT_WORDS = {"front", "the front window", "front window", "the window in front"}
+# (said inside the chat: the window that was in front when the person asked, or the chat itself when none was)
+THIS_WORDS = {"this window", "esta ventana"}
+BROWSER_WORDS = {"browser", "the browser", "web browser", "the web browser", "navegador", "el navegador",
+                 "navegador web", "o navegador", "navigateur", "le navigateur", "il browser", "der browser",
+                 "den browser", "el navegador web"}
+OWN_BROWSER_WORDS = {"osyr browser", "osyr's browser", "falken browser", "the osyr browser", "the falken browser"}
 BROWSER_DESKTOP = "2"      # the Falken browser's tabs and tab bar live there (etc/sway/config, apps/browser)
+FRONT_ENV = "OSYR_FRONT_WINDOW"   # set by osyr-chat for each `osyr app` call: the window frozen when the request began
+
+
+def said_browser(word):
+    """Is this "the browser" (BROWSER_WORDS) and not the id of an installed program?"""
+    low = " ".join(str(word or "").split()).lower()
+    return low in BROWSER_WORDS and not any(a["id"].lower() == low for a in all_apps())
+
+
+def browser_meant(view):
+    """Which browser "the browser" means: "own" (OSYR's) or "other" (the Other browser), the one whose window the
+    person looked at last, by sway's focus order, as the browser tools decide it (apps/browser browser_app.sway_last
+    and in_use, the owner's decision 9.1); OSYR's own when neither has a window on a desktop, or without sway (the
+    browser tools' default too). One meaning in run, move and where (22 Dec 2026: "browser" opened the Other browser
+    and moved OSYR's)."""
+    if view is None:
+        return "own"
+    from . import desks, front
+    by_id = {n["id"]: n for n in view.windows if n.get("ws") not in (None, "", desks.SCRATCH)}
+    for cid in desks.focus_order(view.tree):
+        n = by_id.get(cid)
+        if n is None:
+            continue
+        try:
+            kind = front.classify(n)[0]
+        except Exception:  # noqa: BLE001
+            continue
+        if kind == "browser":
+            return "own"
+        if kind == "firefox":
+            return "other"
+    return "own"
+
+
+def front_window(view):
+    """(the window in front, or None; how): "frozen" (from the chat: the window frozen when the request began, still
+    the same window: front.still_there), "gone" (it was, and is no longer), "none" (the chat had the focus, or no other
+    window was there), "live" (outside the chat: the live focus, the terminal's own windows left out). From the chat
+    the live focus is never used: by the time the command runs it may be the chat's own window (agent/core.py
+    Session.front)."""
+    from . import front
+    raw = os.environ.get(FRONT_ENV)
+    if raw is None:
+        snap = front.query(set(front.ancestors(os.getpid())), tree=view.tree)
+        n = view.find(snap.con) if snap else None
+        return n, "live" if n is not None else "none"
+    snap = front.from_env(raw)
+    if snap is None:
+        return None, "none"
+    live = front.still_there(snap, tree=view.tree)
+    n = view.find(live["id"]) if live else None
+    return n, "frozen" if n is not None else "gone"
 
 
 def no_desktop(said, why, view):
@@ -616,10 +779,15 @@ def who(view, said):
             return fail("APP_NOT_RUNNING", "This command was not given in the chat's window.", {"id": "chat"},
                         text="The chat's window was not found.")
         return {"id": "chat", "name": "The chat", "kind": "chat"}, nodes
-    if low in FRONT_WORDS:
+    if low in FRONT_WORDS or low in THIS_WORDS:
         from . import front
-        snap = front.query(set(front.ancestors(os.getpid())), tree=view.tree)
-        n = view.find(snap.con) if snap else None
+        n, how = front_window(view)
+        if how == "none" and low in THIS_WORDS:
+            return who(view, "chat")
+        if how == "gone":
+            return fail("APP_FRONT_GONE", "Nothing was moved. Ask the user which program they mean.", {"id": "front"},
+                        text="The window that was in front when the user asked is no longer there (closed, or another "
+                             "program now).")
         if n is None:
             return fail("APP_FRONT_NONE", "No other window is on show. Ask the user which program they mean.",
                         {"id": "front"}, text="There is no window in front other than the chat.")
@@ -636,7 +804,9 @@ def who(view, said):
         else:
             name = info.get("app") or "The window in front"
         return {"id": "front", "name": name, "kind": "front"}, [n]
-    if low in BROWSER_WORDS:
+    if said_browser(low) and browser_meant(view) == "other":
+        low = word = OTHER_BROWSER_ID
+    elif said_browser(low) or low in OWN_BROWSER_WORDS:
         nodes = browser_windows(view)
         if not nodes:
             return fail("APP_NOT_RUNNING", "Open it with the browser's own tools (browser open).", {"id": "browser"},
@@ -683,12 +853,33 @@ def place_fields(view, nodes):
     return out
 
 
+def said_desktops(fields):
+    """"desktop 4", "desktops 3 and 4", or "no desktop (hidden in sway's scratchpad)": every desktop of these places
+    (place_fields), for what is said aloud."""
+    places = fields.get("windows") or [fields]
+    desks_ = []
+    for p in places:
+        if p.get("desktop") is not None and p["desktop"] not in desks_:
+            desks_.append(p["desktop"])
+    desks_.sort(key=lambda d: (len(d), d))
+    hidden = any(p.get("desktop") is None for p in places)
+    if not desks_:
+        return "no desktop (hidden in sway's scratchpad)"
+    out = ("desktop " + desks_[0]) if len(desks_) == 1 else \
+        ("desktops " + ", ".join(desks_[:-1]) + " and " + desks_[-1])
+    on = {p.get("screen") for p in places if p.get("desktop") is not None}
+    if len(on) == 1 and None not in on:
+        out += f", on the {on.pop()}"
+    return out + (" (and one hidden in sway's scratchpad)" if hidden else "")
+
+
 def moved_result(app_id, name, tgt, nodes, ok, after, missing, opened=False, data=None, was=None, said=None):
     """The result of a move (or of an open on a desktop), from what sway's tree says after it. name: the data's;
     said: the text's subject (subject())."""
     from . import desks
     base = dict(data or {}, id=app_id, name=name, **({"opened": True} if opened else {}))
     name = said or name
+    already = base.get("already_open") is True
     if after is None:
         return fail("APP_NO_SESSION", "Applications open from the graphical session.", base)
     now = [after.find(n["id"]) for n in nodes]
@@ -700,22 +891,35 @@ def moved_result(app_id, name, tgt, nodes, ok, after, missing, opened=False, dat
         return r
     fields = place_fields(after, now)
     if not ok:
+        # (what is said is where the windows that did not go are: one that went is not "still" anywhere)
+        away = place_fields(after, [n for n in now if not tgt.holds(after, n)] or now)
         r = fail("APP_MOVE_FAILED", "Tell the user where it is now (desktop and screen above), not where it was asked to "
                  "go. Moving it by hand: Super+Shift+<number> with the window in front.",
                  dict(base, asked=tgt.label, moved=False, **fields),
-                 text=(f"{name} opened, but it could not be put on desktop {tgt.label}: it is on {desks.say_place(fields)}."
+                 text=(f"{name} opened, but it could not be put on desktop {tgt.label}: it is on {say_places(away)}."
                        if opened else
-                       f"{name} could not be moved to desktop {tgt.label}: it is still on {desks.say_place(fields)}."))
-        r.say = (f"{name} opened on desktop {fields.get('desktop')}, not on {tgt.label}." if opened else
-                 f"I could not move it. {name} is still on desktop {fields.get('desktop')}.")
+                       f"{name} could not be moved to desktop {tgt.label}: it is still on {say_places(away)}."))
+        r.say = (f"{name} opened on {said_desktops(away)}, not on desktop {tgt.label}." if opened else
+                 f"I could not move it. {name} is still on {said_desktops(away)}.")
         r.trace = f"to={tgt.label} verify=failed {len(missing)} of {len(nodes)}"
         return r
-    moved = was is None or any(was.get(n["id"]) != after.find(n["id"]).get("ws") for n in now if after.find(n["id"]))
+    moved = was is None or any(was.get(n["id"]) != n.get("ws") for n in now)
     verb = "is open on" if opened else ("is now on" if moved else "was already on")
-    r = Result(data=dict(base, moved=bool(moved), **fields), text=f"{name} {verb} {desks.say_place(fields)}.")
-    r.say = f"{name} {verb} desktop {fields.get('desktop')}" + (f", on the {fields['screen']}." if fields.get("screen") else ".")
-    r.trace = f"to={tgt.label} verify=ok windows={len(now)}" + (" shown" if fields.get("desktop_shown") else "")
+    if already:
+        name = f"{name} was already open; it"
+    r = Result(data=dict(base, moved=bool(moved), **fields), text=f"{name} {verb} {say_places(fields)}.")
+    r.say = f"{name} {verb} {said_desktops(fields)}."
+    r.trace = f"to={tgt.label} verify=ok windows={len(now)}" + (" shown" if fields.get("desktop_shown") else "") \
+        + (" already" if already else "")
     return r
+
+
+def say_places(fields):
+    """desks.say_place of one place, or of each window's when they are on several."""
+    from . import desks
+    if "windows" not in fields:
+        return desks.say_place(fields)
+    return "; ".join(desks.say_place(p) for p in fields["windows"])
 
 
 def where(args):
@@ -735,7 +939,7 @@ def where(args):
                    text=f"{said} is on {desks.say_place(fields)}." if "windows" not in fields else
                    f"{said} has windows on " + "; ".join(desks.say_place(p) for p in fields["windows"]) + ".",
                    hint=f"To move it: osyr app move {info['id']} <desktop>")
-        r.say = f"{said} is on desktop {fields.get('desktop')}" + (f", on the {fields['screen']}." if fields.get("screen") else ".")
+        r.say = f"{said} is on {said_desktops(fields)}."
         return r
     return desktops_now(view)
 
@@ -783,19 +987,25 @@ def desktops_now(view):
                   hint="To move a program: osyr app move <id> <desktop>")
 
 
-DESKTOP_WORDS = {"desktop", "workspace", "escritorio", "monitor", "screen"}
-FILLER = {"to", "on", "onto", "into", "al", "a", "en", "the", "el"}
+SCREEN_WORDS = {"monitor", "screen", "pantalla", "ecran", "écran", "bildschirm", "schermo", "ecra", "ecrã", "tela"}
+# (the words a model may put between the program and the desktop: "to desktop number 2", "al escritorio 2", "sur le
+# bureau 2", "a l'escriptori 2", "auf Desktop 2", "sul desktop 2", "na área de trabalho 2")
+SAID_WORDS = {"to", "on", "onto", "into", "in", "the", "desktop", "workspace", "number", "no", "no.", "nº", "n°",
+              "al", "a", "en", "el", "escritorio", "numero", "número", "sur", "le", "bureau", "au", "l'escriptori",
+              "escriptori", "l'", "auf", "zu", "nach", "den", "arbeitsfläche", "arbeitsflache", "sul", "su", "il",
+              "scrivania", "na", "para", "o", "área", "area", "de", "trabalho"}
 
 
 def split_move(words):
     """(the application, the desktop) of 'app move' words: the desktop is the last word, or the last two when the one
-    before is a word like "desktop" or "monitor" ("Other browser to desktop 3", "gimp monitor 2")."""
+    before is a screen's word ("gimp monitor 2"); the words before it that only say "to desktop number" (SAID_WORDS,
+    in the seven languages) are not the application's ("Other browser to desktop number 3")."""
     words = " ".join(words).split()
     if len(words) < 2:
         return None, None
-    cut = len(words) - 2 if len(words) >= 3 and words[-2].lower() in DESKTOP_WORDS else len(words) - 1
+    cut = len(words) - 2 if len(words) >= 3 and words[-2].lower() in SCREEN_WORDS else len(words) - 1
     app_words, desk = words[:cut], " ".join(words[cut:])
-    while app_words and app_words[-1].lower() in FILLER:
+    while app_words and app_words[-1].lower() in SAID_WORDS:
         app_words = app_words[:-1]
     return " ".join(app_words), desk
 
@@ -819,14 +1029,7 @@ def move(args):
         return got
     info, nodes = got
     if info["kind"] == "browser" and tgt.label != BROWSER_DESKTOP and tgt.desktop_in(view) != BROWSER_DESKTOP:
-        fields = place_fields(view, nodes)
-        r = fail("APP_DESKTOP_FIXED", f"To see it on another screen, move its desktop there: osyr screen move "
-                 f"{BROWSER_DESKTOP} <laptop|monitor>", dict(id="browser", name=info["name"], asked=tgt.label, **fields),
-                 text=f"OSYR's browser always stays on desktop {BROWSER_DESKTOP} (its tabs and their bar live there); "
-                      f"it is on {desks.say_place(fields)}.")
-        r.say = f"The browser always stays on desktop {BROWSER_DESKTOP}."
-        r.trace = f"app=browser to={tgt.label} fixed"
-        return r
+        return browser_fixed(view, nodes, tgt)
     was = {n["id"]: n.get("ws") for n in nodes}
     ok, after, missing = desks.move([n["id"] for n in nodes], tgt, show=info["kind"] == "chat")
     r = moved_result(info["id"], info["name"], tgt, nodes, ok, after, missing, was=was, said=info.get("said"))

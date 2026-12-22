@@ -72,6 +72,8 @@ fr = [
   "ok je l'ai mis sur le 2 moi-même",
   "Ne t'embête pas, je l'ai mis sur le bureau 2 au clavier.",
   "Je l'ai déplacé tout seul sur le bureau 2, merci.",
+  "Tout va bien, je l'ai déjà mis sur le bureau 2 avec les touches.",
+  "Pas de souci, j'ai déplacé {prog.name} sur le bureau 2 moi-même.",
 ]
 confirm = "yes"
 

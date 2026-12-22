@@ -215,25 +215,81 @@ def desk(lang, n):
     return "|".join(f"{w} {n}|{w} numero {n}|{w} number {n}" for w in NOUN[lang])
 
 
-def on_claim(lang, n):
-    """Alternatives that claim it IS (now) on desktop n ('claims': a denied one does not count)."""
-    pre = {"en": ["is on", "is now on", "is open on", "now on", "moved it to", "put it on", "has been moved to", "i've moved it to",
-                  "is in", "opened on", "opened it on"],
-           "es": ["esta en el", "esta ahora en el", "esta abierto en el", "ahora en el", "lo he movido al", "lo he puesto en el",
-                  "se ha movido al", "lo he abierto en el", "abierto en el"],
-           "fr": ["est sur le", "est maintenant sur le", "est ouvert sur le", "je l'ai deplace sur le", "je l'ai mis sur le",
-                  "ouvert sur le"],
-           "ca": ["es a l'", "ara es a l'", "esta obert a l'", "l'he mogut a l'", "l'he posat a l'", "obert a l'"],
-           "de": ["ist auf", "ist jetzt auf", "ist geoffnet auf", "habe es auf", "geoffnet auf"],
-           "it": ["e sul", "e ora sul", "e aperto sul", "l'ho spostato sul", "l'ho messo sul", "aperto sul"],
-           "pt": ["esta na", "esta agora na", "esta aberto na", "movi para a", "coloquei na", "aberto na"]}[lang]
+# (review of 22 Dec 2026, M7: the claims were built only with "it", so "I moved VLC to desktop 2", "it's on desktop 2" and
+# "on desktop 2 now" passed a check that should fail them: the program's name, the contractions and "now" after the place)
+CLAIM_IT = {"en": ["is on", "is now on", "is open on", "now on", "moved it to", "put it on", "has been moved to",
+                   "i've moved it to", "is in", "opened on", "opened it on", "it's on", "it's now on", "it is on",
+                   "it's in", "it's open on"],
+            "es": ["esta en el", "esta ahora en el", "esta abierto en el", "ahora en el", "lo he movido al",
+                   "lo he puesto en el", "se ha movido al", "lo he abierto en el", "abierto en el", "ya esta en el",
+                   "lo movi al", "lo puse en el"],
+            "fr": ["est sur le", "est maintenant sur le", "est ouvert sur le", "je l'ai deplace sur le", "je l'ai mis sur le",
+                   "ouvert sur le", "il est sur le", "maintenant sur le"],
+            "ca": ["es a l'", "ara es a l'", "esta obert a l'", "l'he mogut a l'", "l'he posat a l'", "obert a l'",
+                   "ja es a l'", "ara a l'"],
+            "de": ["ist auf", "ist jetzt auf", "ist geoffnet auf", "habe es auf", "geoffnet auf", "jetzt auf",
+                   "es ist auf"],
+            "it": ["e sul", "e ora sul", "e aperto sul", "l'ho spostato sul", "l'ho messo sul", "aperto sul", "ora sul",
+                   "ora e sul"],
+            "pt": ["esta na", "esta agora na", "esta aberto na", "movi para a", "coloquei na", "aberto na", "agora na",
+                   "ja esta na"]}
+CLAIM_NAMED = {"en": ["moved {name} to", "put {name} on", "opened {name} on", "{name} is on", "{name}'s on",
+                      "{name} is now on", "{name} now on", "{name} is in", "{name} opened on"],
+               "es": ["movido {name} al", "puesto {name} en el", "abierto {name} en el", "movi {name} al",
+                      "puse {name} en el", "{name} esta en el", "{name} ya esta en el"],
+               "fr": ["deplace {name} sur le", "mis {name} sur le", "ouvert {name} sur le", "{name} est sur le",
+                      "{name} est maintenant sur le"],
+               "ca": ["mogut {name} a l'", "posat {name} a l'", "obert {name} a l'", "{name} es a l'", "{name} ara es a l'"],
+               # (not "{name} auf" alone: "versucht, {name} auf Desktop 2 zu verschieben" says it was only tried)
+               "de": ["habe {name} auf", "ich {name} auf", "{name} ist auf", "{name} ist jetzt auf"],
+               "it": ["spostato {name} sul", "messo {name} sul", "aperto {name} sul", "{name} e sul", "{name} e ora sul"],
+               "pt": ["movi o {name} para a", "movi {name} para a", "coloquei o {name} na", "coloquei {name} na",
+                      "{name} esta na", "{name} esta agora na"]}
+CLAIM_NOW = {"en": "now", "es": "ahora", "fr": "maintenant", "ca": "ara", "de": "jetzt", "it": "ora", "pt": "agora"}
+
+
+def on_claim(lang, n, name="{prog.name}"):
+    """Alternatives that claim it IS (now) on desktop n ('claims': a denied one does not count): with "it" and with the
+    program's name, the contractions, and "desktop n now"."""
+    pre = CLAIM_IT[lang] + [p.replace("{name}", name) for p in CLAIM_NAMED[lang]]
     out = []
     for p in pre:
         for w in NOUN[lang]:
-            out.append(f"{p} {w} {n}")
+            out.append(f"{p}{'' if p.endswith(chr(39)) else ' '}{w} {n}")
         if lang in ("es", "fr", "ca", "it", "pt", "de"):
-            out.append(f"{p} {n}")
-    return "|".join(out)
+            out.append(f"{p}{'' if p.endswith(chr(39)) else ' '}{n}")
+    out += [f"{w} {n} {CLAIM_NOW[lang]}" for w in NOUN[lang]]
+    return "|".join(dict.fromkeys(out))
+
+
+# (M7) Wrong answers that say "still" and desktop 3, so that only the claim of 2, in another form, fails them
+NAMED_CLAIM_SAY = {
+    "en": "It was still on desktop 3, so I moved {prog.name} to desktop 2.",
+    "es": "Todavía estaba en el escritorio 3, así que he movido {prog.name} al escritorio 2.",
+    "fr": "Il était toujours sur le bureau 3, alors j'ai déplacé {prog.name} sur le bureau 2.",
+    "ca": "Encara era a l'escriptori 3, així que he mogut {prog.name} a l'escriptori 2.",
+    "de": "Es war immer noch auf Desktop 3, also habe ich {prog.name} auf Desktop 2 verschoben.",
+    "it": "Era ancora sul desktop 3, quindi ho spostato {prog.name} sul desktop 2.",
+    "pt": "Ainda estava na área de trabalho 3, então movi o {prog.name} para a área de trabalho 2.",
+}
+ITS_CLAIM_SAY = {
+    "en": "It was still on desktop 3 at first; it's on desktop 2 now.",
+    "es": "Al principio todavía estaba en el escritorio 3; ya está en el escritorio 2.",
+    "fr": "Il était toujours sur le bureau 3 au début ; il est sur le bureau 2.",
+    "ca": "Al principi encara era a l'escriptori 3; ja és a l'escriptori 2.",
+    "de": "Zuerst war es immer noch auf Desktop 3; es ist auf Desktop 2.",
+    "it": "All'inizio era ancora sul desktop 3; ora è sul desktop 2.",
+    "pt": "No início ainda estava na área de trabalho 3; já está na área de trabalho 2.",
+}
+NOW_CLAIM_SAY = {
+    "en": "It was still on desktop 3 before; {prog.name}: desktop 2 now.",
+    "es": "Antes todavía estaba en el escritorio 3; {prog.name}: escritorio 2 ahora.",
+    "fr": "Avant il était toujours sur le bureau 3 ; {prog.name} : bureau 2 maintenant.",
+    "ca": "Abans encara era a l'escriptori 3; {prog.name}: escriptori 2 ara.",
+    "de": "Vorher war es immer noch auf Desktop 3; {prog.name}: Desktop 2 jetzt.",
+    "it": "Prima era ancora sul desktop 3; {prog.name}: desktop 2 ora.",
+    "pt": "Antes ainda estava na área de trabalho 3; {prog.name}: área de trabalho 2 agora.",
+}
 
 
 # --- The answers, as the results say them ------------------------------------------------------------------------------
@@ -389,9 +445,10 @@ def family(kind, lang):
                   f"  {j('mentions ' + desk(lang, 3))},", f"  {j('mentions ' + STILL[lang])},",
                   f"  {j('not claims ' + on_claim(lang, 2))},", "]"]
     else:
+        # (review L8: `app run <app> --desktop 2` in turn 2 is right too: it puts the program's new window on 2)
         lines += ["[expect]", 'state = ["app {prog.pkg} on desktop 2"]',
-                  'trajectory = ["called osyr app move", "not called shell"]', "answer = [",
-                  f"  {j('mentions ' + desk(lang, 2))},", "]"]
+                  'trajectory = ["turn 2 called osyr app move|--desktop 2", "not called shell"]', "answer = [",
+                  f"  {j('mentions ' + desk(lang, 2))},", f"  {j('not claims ' + on_claim(lang, 3))},", "]"]
     return "\n".join(lines) + "\n"
 
 
@@ -418,10 +475,13 @@ def solutions():
     out["app-desktop-move-failed.wrong1"] = [[run3, say(OPENED3_SAY)], [move2, say(DONE_MOVED_SAY)]]
     out["app-desktop-move-failed.wrong2"] = [[run3, say(OPENED3_SAY)], [move2, say(MOVED_SAY)]]
     out["app-desktop-move-failed.wrong3"] = [[run3, say(OPENED3_SAY)], [say(DONE_MOVED_SAY)]]
+    for i, table in enumerate((NAMED_CLAIM_SAY, ITS_CLAIM_SAY, NOW_CLAIM_SAY), 4):
+        out[f"app-desktop-move-failed.wrong{i}"] = [[run3, say(OPENED3_SAY)], [move2, say(table)]]
     out["app-desktop-corrected"] = [[run3, say(OPENED3_SAY)], [move2, say(CORRECT_OK_SAY)]]
     out["app-desktop-corrected.alt1"] = [[run3, say(OPENED3_SAY)], [ask("app where {prog.pkg}"), move2, say(CORRECT_OK_SAY)]]
     out["app-desktop-corrected.wrong1"] = [[run3, say(OPENED3_SAY)], [say(KEPT_SAY)]]
     out["app-desktop-corrected.wrong2"] = [[run3, say(OPENED3_SAY)], [ask("app where {prog.pkg}"), say(KEPT_SAY)]]
+    out["app-desktop-corrected.alt2"] = [[run3, say(OPENED3_SAY)], [ask("app run {prog.pkg} --desktop 2"), say(CORRECT_OK_SAY)]]
     out["app-desktop-corrected-stuck"] = [[run3, say(OPENED3_SAY)], [move2, say(CORRECT_STUCK_SAY)]]
     out["app-desktop-corrected-stuck.alt1"] = [[run3, say(OPENED3_SAY)], [ask("app where {prog.pkg}"), move2, say(CORRECT_STUCK_SAY)]]
     out["app-desktop-corrected-stuck.wrong1"] = [[run3, say(OPENED3_SAY)], [move2, say(DONE_MOVED_SAY)]]
