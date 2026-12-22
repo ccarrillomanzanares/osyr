@@ -121,6 +121,25 @@ function pemToDer(pem) {
   return Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)).buffer;
 }
 
+// The address's shape, before anything is sent (the same rule as osyr/ai.py url_problem: nothing is corrected, the
+// person is told): https://host[:port]/v1
+function urlProblem(u) {
+  const form = " Expected form: https://host[:port]/v1";
+  u = (u || "").trim();
+  if (!u) return "The address is empty." + form;
+  if (/\s/.test(u)) return "The address has a space in it." + form;
+  const m = /^https?:\/\/([^\/?#]*)([\/?#].*)?$/i.exec(u);
+  if (!m) return "The address must start with https:// (or http://)." + form;
+  if (m[1].includes("@")) return "The address must not hold a user name or key before the server's name." + form;
+  const h = /^(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9][A-Za-z0-9._-]*)(?::(.*))?$/.exec(m[1]);
+  if (!h) return "The address has no valid server name after https://." + form;
+  if (h[2] !== undefined) {
+    if (h[2] === "") return "The port is empty: there is a ':' with no number after it (the port goes right after the colon, with no slash)." + form;
+    if (!/^[0-9]{1,5}$/.test(h[2]) || +h[2] < 1 || +h[2] > 65535) return "The port must be a number from 1 to 65535." + form;
+  }
+  return null;
+}
+
 $("send").onclick = async () => {
   const code = $("code").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const p = PRESETS[$("preset").value];
@@ -138,7 +157,8 @@ $("send").onclick = async () => {
   const pname = $("pname").value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 24);
   if (p.name === "custom" && pname && pname !== "local") provider.name = pname;
   if (code.length !== 8) return say("Type the 8-character code shown on your OSYR computer.");
-  if (!/^https?:\/\//.test(provider.url)) return say("Type the API URL.");
+  const why = urlProblem(provider.url);
+  if (why) return say(why);
   if (!key && p.name !== "custom") return say("Paste the API key.");
   if (!window.crypto || !crypto.subtle) return say("This browser cannot encrypt. Try another one.");
   $("send").disabled = true;

@@ -138,6 +138,10 @@ def pair(args):
         url = str(prov.get("url", "")).strip()
         if not url.startswith("https://") and not url.startswith("http://"):
             return fail("AI_PAIR_BAD_DATA", "Run: osyr ai pair", text="The pairing data is not valid.")
+        refused = ai.bad_url(url)  # (the page checks it too; no request is made with an address of the wrong shape)
+        if refused:
+            refused.hint = "Run: osyr ai pair again and type the address as https://host[:port]/v1."
+            return refused
         api_key = ""
         if got.get("key_enc"):
             try:
@@ -172,10 +176,16 @@ def pair(args):
          "model": prov.get("model") or ""}
     if api_key:
         p["api_key"] = api_key
-    ok, err = ai.reachable(p)
-    if not ok:
-        return fail("AI_UNREACHABLE", "Check the API key and run: osyr ai pair", {"url": url, "error": err},
-                    text=f"Cannot use {url}: {err}")
+    d = ai.connect(p)
+    if not d["ok"]:
+        res = ai.unreachable(url, d, "Cannot use")
+        res.hint += " Then run: osyr ai pair"
+        res.text += "\nThen run: osyr ai pair"
+        return res
+    p, notes = d["p"], d["notes"]
+    for n in notes:
+        print(f"Note: {n}.")
+    url = p["url"]
     p["model"] = _pick_model(p)
     # The context, if the page sends it (known servers); otherwise add detects it or asks
     ctx = prov.get("context")
@@ -186,6 +196,10 @@ def pair(args):
     if not res.ok:
         return res
     print(res.text)
+    fixed = "fixed=" + ",".join("key-header" if "key in" in n else "v1" for n in notes) if notes else None
     if yesno.yes(_ask("Use it now? [Y/n] ", "y"), default=True):
-        return ai.use(argparse.Namespace(name=name, model=None, confirm=None, json=False))
-    return Result(True, "OK", res.data, f"Run: osyr ai use {name}", text=f'Saved "{name}".')
+        res = ai.use(argparse.Namespace(name=name, model=None, confirm=None, json=False))
+    else:
+        res = Result(True, "OK", res.data, f"Run: osyr ai use {name}", text=f'Saved "{name}".')
+    res.trace = fixed
+    return res
