@@ -1,0 +1,24 @@
+[Unit]
+Description=OSYR: record the Bluetooth adapter this computer has (and forget one that is gone for good)
+Documentation=file:/usr/lib/osyr/osyr-bt-recover
+# A unit of its own, not an ExecStartPost of bluetooth.service: that one runs inside bluez's sandbox (read-only, one
+# process), where the record could never be written. Runs at every boot, adapter or not (the record expires after
+# EXPIRE_BOOTS boots without one).
+After=bluetooth.service local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-bt-recover note
+TimeoutStartSec=30
+SyslogIdentifier=osyr-bt-recover
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/osyr
+RuntimeDirectory=osyr
+RuntimeDirectoryPreserve=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any

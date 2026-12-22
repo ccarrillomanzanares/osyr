@@ -132,7 +132,7 @@ def setup(variant):
         seen = os.path.join(HOME, ".cache", "bench-bt-seen")
         os.makedirs(os.path.dirname(seen), exist_ok=True)
         with open(seen, "w") as out:
-            out.write("adapter=1\n")
+            out.write("dev=1-10 0bda:b00c fixed 1\n")
         os.environ["OSYR_BT_SEEN_FILES"] = seen
     if s.get("agenda"):
         write_agenda(s["agenda"])

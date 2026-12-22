@@ -260,12 +260,13 @@ def describe_lid(b, p):  # (b is always suspend now; an older file may still say
     return f"Closing the lid on battery: {words[b]}; plugged in: {words[p]}."
 
 
-def run_helper(*words):
-    """The root helper with sudo and no password: its JSON, or a failure dict."""
+def run_helper(*words, timeout=60):
+    """The root helper with sudo and no password: its JSON, or a failure dict. timeout: longer than the helper's own
+    run (osyr bt reset: 150 against its 120)."""
     from . import security
     try:
         p = subprocess.run([security.SUDO, "-n", HELPER, *words], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=60)
+                           stdin=subprocess.DEVNULL, timeout=timeout)
         return json.loads(p.stdout.strip().splitlines()[-1])
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
         return {"ok": False, "code": "ADMIN_FAILED"}

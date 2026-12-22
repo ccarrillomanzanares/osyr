@@ -3904,3 +3904,15 @@ failed" / "Page-flip failed", 18,567 pairs after one resume).
   (a note at 10, 100, 1000... and at the end), the file stops at 1 MiB and the last 200 lines go on in `sway.log.tail`
   (collected by `osyr-diag`). The first occurrences stay. Exit code is sway's; if osyr-logcap cannot run (125) sway writes
   the file itself as before. Test: `logcap_cases.py` (21).
+
+## Review fixes of the Bluetooth recovery (22 Dec 2026, branch `sys-fix-d`, for v0.73.0)
+
+- The recovery acts only on the recorded device: the USB id on the port must match (and never a hub, class 09) before
+  `authorized` or the port's `disable` is written; otherwise only the `btusb` reload runs and the log says why.
+- Lost vs unplugged: records carry `removable|fixed|unknown` and a lostable flag (fixed, non-USB, listed id, or lost once);
+  a removable dongle gone is `BT_UNPLUGGED` (shown as no adapter), never "disappeared". Records expire after 5 boots with no
+  adapter, or when the port holds another device or the id changed (`note`, now `osyr-bt-note.service`, a oneshot of its own:
+  the `ExecStartPost` ran inside bluez's read-only sandbox and never recorded). All adapters are recorded; a non-USB one
+  says only a restart helps. `flock` between `reset` and `post` (`BT_BUSY`). The pre hook's `modprobe -r` has a 5 s limit;
+  `osyr bt reset` waits 150 s for root's 120; `ReadWritePaths` narrowed to `/sys/devices`, `/run/osyr` a kept `RuntimeDirectory`.
+- Tests: `tests/btrecover_cases.py` (52), `bt_cases`, `settings_cases`.

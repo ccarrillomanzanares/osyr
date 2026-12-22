@@ -9,12 +9,16 @@ ExecStart=/usr/lib/osyr/osyr-bt-recover post
 # Four steps of 5 s at the most, plus the waits
 TimeoutStartSec=90
 SyslogIdentifier=osyr-bt-recover
-# It writes /sys (the adapter's USB device and port) and loads a module, and records in two folders of its own.
+# It writes the adapter's USB device and port in /sys and loads a module, and records in two folders of its own.
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/osyr /run/osyr /sys
+ReadWritePaths=/var/lib/osyr
+# /sys/devices: the adapter's USB device and port are written through /sys/bus/usb's links, which point there
+ReadWritePaths=-/sys/devices
+RuntimeDirectory=osyr
+RuntimeDirectoryPreserve=yes
 RestrictRealtime=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX

@@ -104,11 +104,22 @@ LOST_HINT = ("The Bluetooth adapter has disappeared (it happens after sleep on s
 
 
 def adapter_was_seen():
-    """An adapter was seen earlier in this boot, or is recorded for this computer (osyr-bt-recover, a sleep hook and
-    bluetooth.service's start write the records): then a missing adapter has vanished, it is not that there never was one."""
+    """An adapter that can vanish was seen earlier in this boot, or is recorded for this computer (osyr-bt-recover writes
+    the records: a line `dev=PORT ID removable|fixed|unknown 1|0`, the 1 for an adapter that is fixed, on its list or lost
+    once here, and the record expires after some boots without it): then a missing adapter has vanished, it is not that
+    there never was one. A USB dongle that was taken out is not "disappeared"."""
     files = (os.environ.get("OSYR_BT_SEEN_FILES", "").split(":") if os.environ.get("OSYR_BT_SEEN_FILES") is not None
              and os.geteuid() != 0 else SEEN_FILES)
-    return any(os.path.isfile(f) for f in files if f)
+    for f in files:
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for line in fh.read(4096).splitlines():
+                    w = line.partition("=")[2].split()
+                    if line.startswith("dev=") and len(w) == 4 and w[3] == "1":
+                        return True
+        except OSError:
+            pass
+    return False
 
 
 def no_bt(objs):
@@ -126,7 +137,7 @@ def reset(args):
     """osyr bt reset: the recovery of an adapter that vanished (after sleep), by the root helper; the same steps as
     the one that runs after every resume (osyr-bt-recover)."""
     from . import idle
-    res = idle.run_helper("bt-reset")
+    res = idle.run_helper("bt-reset", timeout=150)   # (the program's own limit as root is 120 s)
     code = res.get("code")
     if res.get("ok") and code == "BT_PRESENT":
         return Result(True, "BT_PRESENT", {"adapter": res.get("adapter")}, text="Bluetooth is there: nothing to reset.")
@@ -135,6 +146,12 @@ def reset(args):
     if code == "BT_NEVER_SEEN":
         return fail("BT_NO_ADAPTER", "This computer has no Bluetooth (or it is blocked).",
                     text="No Bluetooth adapter found.")
+    if code == "BT_BUSY":
+        return fail("BT_BUSY", "A recovery is already running (after the resume). Wait a minute, then run: osyr bt status",
+                    text="The Bluetooth recovery is already running.")
+    if code == "BT_UNPLUGGED":
+        return fail("BT_NO_ADAPTER", "If it is a USB adapter, plug it in again.",
+                    text="No Bluetooth adapter found (the one seen before was a USB one that is not plugged in).")
     if code in (None, "ADMIN_FAILED", "NOT_ALLOWED"):
         return fail("ADMIN_FAILED", "The reset could not run. Restart the computer.", text="The reset could not run.")
     return fail("BT_RESET_FAILED", "The adapter did not come back. Restart the computer.",
