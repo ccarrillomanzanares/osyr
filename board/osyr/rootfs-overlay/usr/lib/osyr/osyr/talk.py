@@ -67,6 +67,9 @@ PROFILE_WAIT_S = 6.0  # a headset's switch to its hands-free profile is waited f
 BARGE_MS = 400      # voiced speech over the answer that stops it (a start alone is not enough: a noise)
 ECHO_TAIL_S = 0.5   # after the voice stops, the room still has it (the player's buffer, the echo)
 UNCLEAR_EVERY_S = 20.0  # "I didn't catch that" is said at most this often
+DEAF_RUN = 3            # utterances in a row let go as noise: "I cannot hear you well" (once per conversation)...
+DEAF_PAIR_S = 20.0      # ...or two of them over this many seconds without anything understood in between
+ASK_WINDOW_S = 120.0    # a reply that ended in a question is waiting for its answer this long (a lone "mhm" is not one)
 TIMEOUTS_OFF = 3    # transcriptions past their budget in a row that switch the model or turn the mode off...
 UNEXPLAINED_OFF = 2  # ...or this many with nothing in the sound to explain them (_timeout_reason)
 CLIPPED_SLOW_PCT = 2.0  # an utterance this clipped (%, miclevel.CLIP_HIGH) can take the recogniser far longer: not the computer
@@ -78,19 +81,20 @@ AEC_CONF = "/usr/share/osyr/pipewire/talk-echo-cancel.conf"
 AEC_SOURCE, AEC_SINK = "osyr-talk-source", "osyr-talk-sink"
 
 # Told once when "auto" picks the fast voice (Piper measured too slow here)
-FAST_VOICE = {"es": "Uso la voz rápida porque este ordenador va justo; `osyr audio voice engine natural` para la otra.",
-              "en": "I use the fast voice because this computer is slow for the natural one; "
-                    "`osyr audio voice engine natural` for the other.",
-              "fr": "J'utilise la voix rapide parce que cet ordinateur est lent pour la naturelle ; "
-                    "`osyr audio voice engine natural` pour l'autre.",
-              "ca": "Faig servir la veu ràpida perquè aquest ordinador va just; `osyr audio voice engine natural` per a "
-                    "l'altra.",
-              "de": "Ich nehme die schnelle Stimme, weil dieser Computer für die natürliche zu langsam ist; "
-                    "`osyr audio voice engine natural` für die andere.",
-              "it": "Uso la voce veloce perché questo computer è lento per quella naturale; "
-                    "`osyr audio voice engine natural` per l'altra.",
-              "pt": "Uso a voz rápida porque este computador é lento para a natural; "
-                    "`osyr audio voice engine natural` para a outra."}
+FAST_VOICE = {"es": "Uso la voz rápida porque este ordenador va justo. Para la natural, di: usa la voz natural "
+                    "(`osyr audio voice engine natural`).",
+              "en": "I use the fast voice because this computer is slow for the natural one. To get the natural one, "
+                    "say: use the natural voice (`osyr audio voice engine natural`).",
+              "fr": "J'utilise la voix rapide parce que cet ordinateur est lent pour la naturelle. Pour la naturelle, "
+                    "dis : utilise la voix naturelle (`osyr audio voice engine natural`).",
+              "ca": "Faig servir la veu ràpida perquè aquest ordinador va just. Per a la natural, digues: fes servir la "
+                    "veu natural (`osyr audio voice engine natural`).",
+              "de": "Ich nehme die schnelle Stimme, weil dieser Computer für die natürliche zu langsam ist. Für die "
+                    "natürliche sag: benutze die natürliche Stimme (`osyr audio voice engine natural`).",
+              "it": "Uso la voce veloce perché questo computer è lento per quella naturale. Per quella naturale, di': "
+                    "usa la voce naturale (`osyr audio voice engine natural`).",
+              "pt": "Uso a voz rápida porque este computador é lento para a natural. Para a natural, diz: usa a voz "
+                    "natural (`osyr audio voice engine natural`)."}
 
 ECHO_WINDOW_S = 0.5  # the start of each sentence played: where its echo is judged (_echo_loud)
 ECHO_MIN_FRAMES = 5  # frames heard over the room in that window, to judge a sentence
@@ -140,42 +144,70 @@ WORDS = {
            "lost": "He perdido el micrófono con el que te escuchaba: dejo de escuchar. Enciéndelo y vuelve a activarme.",
            "missing": "El micrófono que elegiste no está conectado: dejo de escuchar.",
            "unclear": "No te he entendido.",
+           "deaf": "No te oigo bien: te escucho con {mic}.",
+           "deaf_headset": "Si prefieres los auriculares, di: usa el micrófono de los auriculares.",
+           "deaf_computer": "Si prefieres el del ordenador, di: usa el micrófono del ordenador.",
+           "deaf_other": "Hay otro micrófono: pídeme que lo use.",
            "window": "Hay una pregunta esperando en una ventana de la pantalla."},
     "en": {"cue": "One moment.", "confirm": "To confirm, type y and press Enter.",
            "on": "I'm listening.", "off": "Conversation ended.", "idle": "Five minutes without speech: I stop listening.",
            "lost": "I lost the microphone I was listening with: I stop listening. Turn it on and start me again.",
            "missing": "The microphone you chose is not connected: I stop listening.",
            "unclear": "I didn't catch that.",
+           "deaf": "I cannot hear you well: I am listening with {mic}.",
+           "deaf_headset": "To use the headset instead, say: use the headset's microphone.",
+           "deaf_computer": "To use the computer's own, say: use the computer's microphone.",
+           "deaf_other": "There is another microphone: ask me to use it.",
            "window": "A question is waiting in a window on the screen."},
     "fr": {"cue": "Un instant.", "confirm": "Pour confirmer, tape o et appuie sur Entrée.",
            "on": "Je t'écoute.", "off": "Conversation terminée.",
            "idle": "Cinq minutes sans parler : j'arrête d'écouter.",
            "lost": "J'ai perdu le micro avec lequel je t'écoutais : j'arrête d'écouter. Rallume-le et relance-moi.",
            "missing": "Le micro que tu as choisi n'est pas connecté : j'arrête d'écouter.", "unclear": "Je n'ai pas compris.",
+           "deaf": "Je ne t'entends pas bien : je t'écoute avec {mic}.",
+           "deaf_headset": "Pour le casque, dis : utilise le micro du casque.",
+           "deaf_computer": "Pour celui de l'ordinateur, dis : utilise le micro de l'ordinateur.",
+           "deaf_other": "Il y a un autre micro : demande-moi de l'utiliser.",
            "window": "Une question attend dans une fenêtre à l'écran."},
     "ca": {"cue": "Un moment.", "confirm": "Per confirmar, escriu s i prem Retorn.",
            "on": "T'escolto.", "off": "Conversa acabada.", "idle": "Cinc minuts sense parlar: deixo d'escoltar.",
            "lost": "He perdut el micròfon amb què t'escoltava: deixo d'escoltar. Engega'l i torna'm a activar.",
            "missing": "El micròfon que vas triar no està connectat: deixo d'escoltar.",
            "unclear": "No t'he entès.",
+           "deaf": "No t'sento bé: t'escolto amb {mic}.",
+           "deaf_headset": "Si prefereixes els auriculars, digues: fes servir el micròfon dels auriculars.",
+           "deaf_computer": "Si prefereixes el de l'ordinador, digues: fes servir el micròfon de l'ordinador.",
+           "deaf_other": "Hi ha un altre micròfon: demana'm que el faci servir.",
            "window": "Hi ha una pregunta esperant en una finestra de la pantalla."},
     "de": {"cue": "Einen Moment.", "confirm": "Zum Bestätigen tippe j und drücke Enter.",
            "on": "Ich höre zu.", "off": "Gespräch beendet.", "idle": "Fünf Minuten ohne Sprechen: Ich höre auf zuzuhören.",
            "lost": "Ich habe das Mikrofon verloren, mit dem ich dir zugehört habe: Ich höre auf zuzuhören. Schalte es ein und starte mich neu.",
            "missing": "Das Mikrofon, das du gewählt hast, ist nicht verbunden: Ich höre auf zuzuhören.",
            "unclear": "Das habe ich nicht verstanden.",
+           "deaf": "Ich höre dich schlecht: Ich höre mit {mic} zu.",
+           "deaf_headset": "Für das Headset sag: benutze das Mikrofon des Headsets.",
+           "deaf_computer": "Für das des Computers sag: benutze das Mikrofon des Computers.",
+           "deaf_other": "Es gibt ein anderes Mikrofon: bitte mich, es zu benutzen.",
            "window": "Eine Frage wartet in einem Fenster auf dem Bildschirm."},
     "it": {"cue": "Un momento.", "confirm": "Per confermare, scrivi s e premi Invio.",
            "on": "Ti ascolto.", "off": "Conversazione terminata.",
            "idle": "Cinque minuti senza parlare: smetto di ascoltare.",
            "lost": "Ho perso il microfono con cui ti ascoltavo: smetto di ascoltare. Riaccendilo e riattivami.",
            "missing": "Il microfono che hai scelto non è collegato: smetto di ascoltare.", "unclear": "Non ho capito.",
+           "deaf": "Non ti sento bene: ti ascolto con {mic}.",
+           "deaf_headset": "Per le cuffie, di': usa il microfono delle cuffie.",
+           "deaf_computer": "Per quello del computer, di': usa il microfono del computer.",
+           "deaf_other": "C'è un altro microfono: chiedimi di usarlo.",
            "window": "C'è una domanda che aspetta in una finestra sullo schermo."},
     "pt": {"cue": "Um momento.", "confirm": "Para confirmar, escreve s e carrega em Enter.",
            "on": "Estou a ouvir.", "off": "Conversa terminada.", "idle": "Cinco minutos sem falar: deixo de ouvir.",
            "lost": "Perdi o microfone com que te ouvia: deixo de ouvir. Liga-o e volta a ativar-me.",
            "missing": "O microfone que escolheste não está ligado: deixo de ouvir.",
            "unclear": "Não percebi.",
+           "deaf": "Não te ouço bem: estou a ouvir-te com {mic}.",
+           "deaf_headset": "Para os auriculares, diz: usa o microfone dos auriculares.",
+           "deaf_computer": "Para o do computador, diz: usa o microfone do computador.",
+           "deaf_other": "Há outro microfone: pede-me que o use.",
            "window": "Há uma pergunta à espera numa janela do ecrã."},
 }
 
@@ -231,6 +263,46 @@ FILLERS = {"eh", "ehm", "em", "ehh", "eeh", "mm", "mmm", "hm", "hmm", "hmmm", "a
            "umm", "oh", "ay", "uf", "buf", "puf", "euh", "bah", "äh", "ähm", "öh", "hä", "ehi", "you"}
 # (but these are answers: a yes, or "what?")
 YES_SOUNDS = {"mhm", "mm hmm", "mmhmm", "mm hm", "uh huh", "hein"}
+
+
+# Background words (22 Dec 2026: someone near the microphone, or the person's own "mhm" while thinking, was answered
+# "¿Qué necesitas?" twice): the sounds a listener makes, in the seven languages, that are no request when they are
+# the WHOLE utterance. Only sounds and "go on" words: "sí", "yes", "vale", "ok", "oui", "ja", "sì", "sim" are never
+# here, they answer a question. They are answers too (and go through) while the assistant waits for one: its last reply
+# ended in a question (Talk.asked()).
+BACKCHANNEL = {
+    "common": {"mhm", "mmhm", "mm hm", "mm hmm", "mmhmm", "hm hm", "hmhm", "uh huh", "uhuh", "uhum", "uhu", "aha", "ahá",
+               "ajá", "aja", "ahã", "aham", "ahn", "ujum"},
+    "es": {"ya ya", "ajá ajá", "ajá ya", "ya ajá", "claro claro", "sí sí sí", "ah ya"},
+    "en": {"right right", "yeah yeah", "i see", "okay okay", "ok ok", "got it"},
+    "fr": {"ouais ouais", "hum hum", "ah ouais", "d'accord d'accord"},
+    "ca": {"ja ja", "ah vale", "val val"},
+    "de": {"aha aha", "mhm mhm", "ach so", "genau genau"},
+    "it": {"mm mm", "ah ok", "ho capito"},
+    "pt": {"hum hum", "pois pois", "pois", "ah pois"},
+}
+
+
+def backchannel(text, lang=None):
+    """Is the whole utterance a listener's sound or a "go on" word (BACKCHANNEL), in this language or any sound of the
+    common set? Repeated ("mhm mhm") counts. Never a word that answers (sí, yes, vale, ok)."""
+    said = _norm_words(text)
+    if not said:
+        return False
+    own = BACKCHANNEL["common"] | BACKCHANNEL.get((lang or "")[:2], set())
+    # (the whole text as it is, or every piece of it a backchannel by itself)
+    if " ".join(said) in own:
+        return True
+    pieces, i = [], 0
+    while i < len(said):
+        for n in (3, 2, 1):
+            if " ".join(said[i:i + n]) in own:
+                pieces.append(n)
+                i += n
+                break
+        else:
+            return False
+    return bool(pieces)
 
 
 def meaningful(text):
@@ -1836,23 +1908,53 @@ def probe_pcm(lang):
 TTS_PROBE = {"es": "Hola, esta es mi voz.", "en": "Hello, this is my voice.", "fr": "Bonjour, voici ma voix.",
              "ca": "Hola, aquesta és la meva veu.", "de": "Hallo, das ist meine Stimme.", "it": "Ciao, questa è la mia voce.",
              "pt": "Olá, esta é a minha voz."}
-TTS_SLOW_S = 1.5      # Piper slower than this for the short sentence: the fast voice (espeak) in "auto"
-TTS_SLOW_RTF = 0.5    # ...or slower than half the sentence's own length
+TTS_SLOW_S = 2.0      # Piper slower than this for the short sentence: the fast voice (espeak) in "auto"
+TTS_SLOW_RTF = 0.7    # ...or slower than 0.7 of the sentence's own length. (Until 22 Dec 2026 1.5 s and 0.5: the first /talk of
+                      # a laptop measured 0.77 s for 1.4 s of audio, 0.55, while the local model held the CPU, kept "slow"
+                      # and the robotic voice stayed even on a remote provider, where Piper is fine. A measure under the
+                      # limit now means "not slow": near the limit it is not the voice that is slow.)
+BUSY_LOAD = 0.7       # a measure taken with more than this load per core (or CPU pressure over BUSY_PRESSURE) says
+BUSY_PRESSURE = 25.0  # nothing about the voice: it is kept as "uncertain" and measured again at the next /talk
 
 
 def tts_slow(seconds, audio_s):
     return seconds > TTS_SLOW_S or (audio_s > 0 and seconds / audio_s > TTS_SLOW_RTF)
 
 
-def measure_tts(lang, run=None):
+def provider_kind():
+    return voice.provider_kind()
+
+
+def cpu_busy():
+    """Is the CPU busy right now (the local model reading a request, the speech model loading)? The load of the last
+    minute per core, or the kernel's CPU pressure (avg10), over their limits. False when neither can be read."""
+    try:
+        if os.getloadavg()[0] / max(1, os.cpu_count() or 1) > BUSY_LOAD:
+            return True
+    except OSError:
+        pass
+    try:
+        with open("/proc/pressure/cpu") as f:
+            m = re.search(r"some avg10=([\d.]+)", f.read())
+        return bool(m) and float(m.group(1)) > BUSY_PRESSURE
+    except (OSError, ValueError):
+        return False
+
+
+def measure_tts(lang, run=None, kind=None, busy=None):
     """Piper saying a short sentence, timed as conversation mode runs it (a new process, the voice loaded
     each time). {"seconds", "audio_s", "rtf", "slow"}, or None (no Piper voice, or it failed). Measured
     twice when the first is slow (the first may have read the model from the disk); the faster counts.
+    The conditions are kept with the measure: "provider" (local/remote) and "uncertain" (the CPU was busy before or
+    after it: a slow reading then is not the voice's, so it never counts as slow: measured again next time).
     run(argv) -> exit code: replaced in the tests."""
     lang = lang if lang in TTS_PROBE else "en"
     piper = voice.piper_voice(lang)
     if not piper:
         return None
+    kind = kind or provider_kind()
+    busy = busy or cpu_busy
+    was_busy = bool(busy())
     d = os.path.join(voice.runtime_dir(), "osyr")
     out = os.path.join(d, f"talk-tts-probe-{os.getpid()}.wav")
     run = run or (lambda argv: subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -1875,8 +1977,11 @@ def measure_tts(lang, run=None):
     finally:
         _unlink(out)
     secs, audio = best
+    slow = tts_slow(secs, audio)
+    uncertain = bool(slow and (was_busy or busy()))
     return {"seconds": round(secs, 2), "audio_s": round(audio, 2),
-            "rtf": round(secs / audio, 2) if audio else None, "slow": tts_slow(secs, audio)}
+            "rtf": round(secs / audio, 2) if audio else None, "slow": slow and not uncertain,
+            "provider": kind, **({"uncertain": True, "seconds_busy": round(secs, 2)} if uncertain else {})}
 
 
 def measure(model, lang, limit=TOO_SLOW * 3, servers=None):
@@ -1921,6 +2026,17 @@ def speed_check(lang, show=None, measure_fn=None, models=None, force=False, now=
     key = speed_key(models)
     known, age = load_speed(key, models, now)
     if known is not None and not force and (known.get("ok") is not False or age < RECHECK_REFUSAL):
+        fn = tts_fn or (measure_tts if measure_fn is None else None)
+        if fn is not None and known.get("ok") is not False and voice.tts_stale(known.get("tts"), provider_kind()):
+            # (the natural voice was measured under other conditions: the other provider, or a busy CPU: only it is
+            # measured again, not the speech model)
+            try:
+                tts = fn(lang)
+            except Exception:  # noqa: BLE001 (the voice's measure never stops the mode)
+                tts = None
+            if tts:
+                known = dict(known, tts=tts)
+                save_speed(key, dict(known, model=known.get("model")), now)
         return dict(known, measured=False)
     if show:
         show("[Talk: measuring how fast this computer understands speech (a few seconds; Ctrl+C cancels)...]")
@@ -2214,7 +2330,7 @@ class Talk:
     def __init__(self, deliver, show=print, mic=None, stt=None, speaker=None, aec=None,
                  clock=time.monotonic, idle_s=IDLE_S, tick=TICK_S, stall_s=STALL_S, log=None, pick=None,
                  speed=None, slow_after=1.5, mic_watch=None, call_busy=None, on_speech=None,
-                 names=None, choice=None, profile=None, look_s=LOOK_S):
+                 names=None, choice=None, profile=None, look_s=LOOK_S, others=None):
         self.deliver, self.show = deliver, show
         # The listening device (micpick.py: one rule for every listening). names() -> the audio sources there now
         # (or None: unknown), choice() -> the person's saved choice, profile(node) -> a headset's card profile.
@@ -2225,6 +2341,9 @@ class Talk:
         self.profile_fn = profile if profile is not None else (
             None if fake else (lambda node: micpick.bt_profile(node, micpick._run(["pw-dump"]))))
         self.look_s = look_s
+        # others() -> the other microphones there are now (micpick.sources' dicts), for "I cannot hear you well"
+        self.others_fn = others if others is not None else (
+            (lambda: []) if fake else (lambda: micpick.sources(micpick._run(["pw-dump"]))))
         self.mic_pick = None        # the decision the mode started with (micpick.decide's dict)
         self.mic_choice = None      # the person's choice when it started (a change is the person's: it moves then)
         self.source = None          # the microphone's node, pinned while the mode is on
@@ -2289,6 +2408,11 @@ class Talk:
         self.vad_in_speech = False
         self.barge_pending = False  # a start over the answer, not yet long enough to stop it
         self.unclear_at = None      # when "I didn't catch that" was said last
+        self.asked_at = None        # when the assistant's last reply ended in a question (a yes/no may follow)
+        self.reject_run = 0         # utterances in a row let go as noise (nothing kept in between)
+        self.reject_since = None    # when that run began
+        self.deaf_told = False      # "I cannot hear you well" said in this conversation
+        self._cur_pcm, self._cur_floor = None, None   # the utterance being judged (noise() reports it to the watch)
         self.held = None            # a sentence cut on a dangling word, waiting for its rest: (text, lang, until, joins)
         # (how many utterances were let go as noise, kept as words, or answered "unclear" in this conversation: in
         # each noise trace and in "off", to tune the voice check on real voices and rooms; never the words)
@@ -2379,6 +2503,7 @@ class Talk:
         self.timeouts = self.unexplained = 0
         self._clear_phase()
         self.heard_counts = {"noise": 0, "kept": 0, "unclear": 0}   # (each conversation counts its own)
+        self.reject_run, self.reject_since, self.deaf_told, self.asked_at = 0, None, False, None
         self.trace(step="on", by=by, language=self.lang or voice.usual_language(), **({"check": True} if check else {}))
         for part in (self.stt, self.aec):
             try:
@@ -3046,6 +3171,7 @@ class Talk:
         peak, starts = -100.0, 0
         raw_max = 0  # the largest sample in the first 8 s: 0 or 1 is digital silence (a muted or dead input)
         clipped = 0  # frames in the first 8 s with a sample at full scale (a microphone set too loud)
+        own_clipped = 0  # ...and those that were the assistant's own voice (not counted)
         barge_frames = max(1, BARGE_MS // FRAME_MS)
         voice_checked = 0   # (how many frames the utterance had when its voice was last looked at, for a barge-in)
         while self.on:
@@ -3079,10 +3205,22 @@ class Talk:
                 peak = max(peak, db)
                 top = max(map(abs, memoryview(frame[:len(frame) // 2 * 2]).cast("h")))
                 raw_max = max(raw_max, top)
-                clipped += top >= 32000
+                # (the assistant's own voice, played by a loudspeaker beside the microphone, clips it too: not counted,
+                # it is not the microphone's level. 22 Dec 2026: 32 frames of the greeting made "21 %" and "8 %" and
+                # a warning that the microphone was too loud, with nobody speaking)
+                own_voice = self._speaking()
+                if top >= 32000:
+                    own_clipped += own_voice
+                    clipped += not own_voice
                 if n == 150:
                     self.trace(step="level", seconds=3, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1),
-                               clipped_pct=round(100.0 * clipped / n, 1))
+                               clipped_pct=round(100.0 * clipped / n, 1),
+                               **({"own_voice_clipped_pct": round(100.0 * own_clipped / n, 1)} if own_clipped else {}))
+                    if self.watch is not None and hasattr(self.watch, "start_check") and vad.floor is not None:
+                        try:  # (the card's capture at its maximum and a hot floor: a sane start, at once)
+                            self.watch.start_check(vad.floor, round(100.0 * clipped / n, 1), peak)
+                        except Exception as e:  # noqa: BLE001 (the level never stops the listening)
+                            self.trace(step="mic-level", what="cannot", ok=False, why=type(e).__name__)
                 if n == 400:
                     self.trace(step="level", seconds=8, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1),
                                utterances=starts, clipped_pct=round(100.0 * clipped / n, 1))
@@ -3278,7 +3416,8 @@ class Talk:
         except Exception:  # noqa: BLE001
             tts = {}
         seen = {"stt_s": d.get("seconds"), "probe_s": d.get("probe_s"), "tts_rtf": tts.get("rtf")}
-        return bool(self.slow_here() or tts.get("slow")), seen
+        # (the voice's measure counts only under the conditions it was taken in: voice.tts_stale)
+        return bool(self.slow_here() or (tts.get("slow") and not voice.tts_stale(tts))), seen
 
     def migrate_echo(self, prefs):
         """Settings from before 9 Dec 2026: on a slow computer the first /talk offered `echo off` (echo_offered). An
@@ -3335,12 +3474,18 @@ class Talk:
         self.show(f"[{LIGHT.get(self.speech_lang(), LIGHT['en'])}]")
 
     def _tell_engine(self):
-        """Once ever: "auto" uses the fast voice because Piper was measured too slow here."""
+        """Once ("auto" uses the fast voice because Piper was measured too slow here), and again after the natural voice
+        was back and fell back once more."""
         lang = self.speech_lang()
         try:
             engine, why = voice.tts_engine(lang)
             p = voice.prefs()
-            if why != "auto-slow" or p.get("engine_told"):
+            if why != "auto-slow":
+                if p.get("engine_told"):   # (the natural voice is back: the next fall back is told again)
+                    p.pop("engine_told")
+                    voice.save_prefs(p)
+                return
+            if p.get("engine_told"):
                 return
             p["engine_told"] = True
             voice.save_prefs(p)
@@ -3373,6 +3518,64 @@ class Talk:
         self.heard_counts["noise"] += 1
         self.trace(step="noise", reason=reason, audio_s=round(seconds, 1), voice_s=round(voiced, 2),
                    heard=dict(self.heard_counts), **kw)
+        if reason != "backchannel":
+            self._rejected(reason)
+
+    def _rejected(self, reason):
+        """An utterance was let go (noise or not understood): the level watch hears of it (a hot floor lowers the gain
+        from the first ones, miclevel.Watch.rejected), and DEAF_RUN of them in a row say it aloud once."""
+        w = self.watch
+        if w is not None and hasattr(w, "rejected") and self._cur_pcm is not None:
+            try:
+                m = miclevel.analyze(self._cur_pcm)
+                w.rejected(floor_db=self._cur_floor, clipped_pct=m["clipped_pct"], peak_db=m["peak_db"])
+            except Exception as e:  # noqa: BLE001 (the level never stops the conversation)
+                self.trace(step="mic-level", what="cannot", ok=False, why=type(e).__name__)
+        now = self.clock()
+        if self.reject_run == 0:
+            self.reject_since = now
+        self.reject_run += 1
+        if self.deaf_told or not self.on:
+            return
+        if self.reject_run >= DEAF_RUN or (self.reject_run >= 2 and now - (self.reject_since or now) >= DEAF_PAIR_S):
+            self.deaf_told = True
+            self._tell_deaf(reason)
+
+    def _tell_deaf(self, reason):
+        """Once per conversation: the person is told the microphone does not hear them well, with its name and how to
+        change it (micpick's names and the commands of `osyr audio mic`). Shown and said."""
+        lang = self.speech_lang()
+        d = self.mic_pick or {}
+        mic = (d.get("desc") or self.mic_name or "the default microphone")[:40]
+        try:
+            others = [o for o in (self.others_fn() or []) if o.get("name") != d.get("node")]
+        except Exception:  # noqa: BLE001
+            others = []
+        spoken = [words(lang, "deaf").format(mic=mic)]
+        cmd = ""
+        if any(o.get("headset") or o.get("bluetooth") for o in others) and not d.get("bluetooth"):
+            spoken.append(words(lang, "deaf_headset"))
+            cmd = "osyr audio mic use headset"
+        elif others and d.get("bluetooth"):
+            spoken.append(words(lang, "deaf_computer"))
+            cmd = "osyr audio mic use computer"
+        elif others:
+            spoken.append(words(lang, "deaf_other"))
+            cmd = "osyr audio mic list"
+        self.trace(step="deaf", reason=reason, run=self.reject_run, others=len(others), device=self._log_desc(d) if d else "")
+        self.show("[Talk: " + " ".join(spoken) + (f" ({cmd})" if cmd else "") + "]")
+        if self.speaker:
+            self.speaker.say(" ".join(spoken), lang)
+
+    def asked(self):
+        """Is the assistant waiting for a yes or a no: its last reply ended in a question, a while ago at most?"""
+        return self.asked_at is not None and self.clock() - self.asked_at < ASK_WINDOW_S
+
+    def _note_reply(self, sentence):
+        """Remembers whether what the assistant said last is a question (feed, flush, say: each sentence)."""
+        t = (sentence or "").strip()
+        if t:
+            self.asked_at = self.clock() if t.rstrip("\"')»”) ").endswith("?") else None
 
     def _heard(self, pcm, cut=None, floor_db=None, voiced=None):
         if screen_reading():
@@ -3381,6 +3584,7 @@ class Talk:
             self.trace(step="utterance", dropped="a11y-reading", seconds=round(len(pcm) / (2 * RATE), 1))
             return
         said = self.speaker.said_lately() if self.speaker and hasattr(self.speaker, "said_lately") else []
+        self._cur_pcm, self._cur_floor = pcm, floor_db
         seconds = len(pcm) / (2 * RATE)
         begin = self.clock() - seconds   # (when it started: the time understanding it takes is not the person's pause)
         level = round(frame_level(array.array("h", bytes(pcm[:len(pcm) // 2 * 2]))[::7])[0], 1)
@@ -3498,6 +3702,10 @@ class Talk:
         self.empties = 0
         if not self.on or self.halting:
             return  # (heard while the mode was being turned off: dropped)
+        if backchannel(text, lang) and not self.asked():
+            # "mhm", "ajá": a listener's sound, not a request (and not an answer: nothing was asked). Silent, traced
+            self.noise("backchannel", seconds, voiced, chars=len(text))
+            return
         if not meaningful(text):
             if voiced >= UNCLEAR_VOICE_S:
                 self.unclear(len(text), seconds, voiced)
@@ -3550,6 +3758,7 @@ class Talk:
             # or changed their mind), so the answer being written stops
             self.barge_in("words")
         self.heard_counts["kept"] += 1
+        self.reject_run, self.reject_since = 0, None
         self.deliver(text, lang)
 
     @staticmethod
@@ -3604,6 +3813,7 @@ class Talk:
         now = self.clock()
         told = self.unclear_at is None or now - self.unclear_at >= UNCLEAR_EVERY_S
         self.heard_counts["unclear"] += 1
+        self._rejected("unclear")
         extra = {} if voiced is None else {"voice_s": round(voiced, 2)}
         self.trace(step="unclear", chars=chars, audio_s=round(seconds, 1), said=told, **extra)
         if not told:
@@ -3699,11 +3909,13 @@ class Talk:
         if self.barged.is_set():
             raise BargeIn
         for s in self.sentences.feed(piece):
+            self._note_reply(s)
             self.speaker.say(s, self.speech_lang(lang))
 
     def flush(self, lang=None):
         for s in self.sentences.flush():
             if not self.barged.is_set():
+                self._note_reply(s)
                 self.speaker.say(s, self.speech_lang(lang))
 
     def discard(self):
@@ -3714,6 +3926,7 @@ class Talk:
         """A whole text (an answer that did not stream, a notice), sentence by sentence."""
         cut = Sentences()
         for s in cut.feed(text) + cut.flush():
+            self._note_reply(s)
             self.speaker.say(s, self.speech_lang(lang))
 
     def cue(self, lang=None):

@@ -3838,3 +3838,19 @@ whole prompt cold (354 s). Changed (`osyr/warmup.py` header, `osyr-chat` `warm_p
   newest per kind and account; the chat cannot reach the service's folder, and giving the guard file access was not
   worth it), and `osyr update image` carries the newest head whatever prompt it was saved for (its name cannot tell;
   one that does not match is never restored and is pruned at the next model start).
+
+## Sound fixes from a real laptop (branch `sound-fix`, for v0.73.0, 22 Dec 2026)
+
+HP laptop, Realtek ALC236, built-in microphone: five failures from its report.
+- Hot microphone: the watch lowered only for clipping of the person's own frames; the card's level was back at its maximum
+  at every boot (WirePlumber kept nothing, see 5) and the room floor (-48 dB) was never looked at. Now `miclevel.Watch.rejected()`
+  (two utterances in a row let go as noise with a hot floor or clipping: one step down) and `start_check()` (3 s into a
+  session, capture at its maximum and floor over -50 dB: 4 steps at once); the manual level is never touched. The assistant's
+  own greeting no longer counts as clipping (it caused the false "too loud" warning).
+- Silent failure: 3 utterances let go in a row (or 2 over 20 s): "I cannot hear you well: I am listening with <microphone>"
+  and how to change it, once per conversation, 7 languages.
+- "Mhm" is no request unless the assistant asked a question (`talk.backchannel`, `Talk.asked`).
+- The natural-voice verdict is tied to its conditions (provider, CPU busy), limits 2.0 s / 0.7 rtf, measured again when the
+  provider changes; the fast-voice notice names "use the natural voice".
+- WirePlumber's state folder is made and WirePlumber restarted once after the home opens (`userunits.wireplumber_state`).
+Tests: `miclevel_cases.py`, `voice_cases.py`, `userunits_cases.py`; VM: `tests/vm-checks.sh` [sound].

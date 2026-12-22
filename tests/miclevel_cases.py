@@ -291,7 +291,7 @@ def watch_cases():
     check("watch-sets-both-channels", fake.values("1", "Internal Mic Boost Volume") == [2, 2]
           and ["amixer", "-c", "1", "-q", "cset", "numid=11", "2,2"] in fake.calls, fake.calls[-1])
     check("watch-tells-once", told == ["lowered"], told)
-    check("watch-trace-has-no-sound", all(set(e) <= {"step", "what", "control", "old", "new", "clipped_pct", "peak_db",
+    check("watch-trace-has-no-sound", all(set(e) <= {"step", "what", "control", "old", "new", "clipped_pct", "peak_db", "reason",
                                                      "gain_db", "clipped_pct_before", "steps", "level",
                                                      "by", "hardware"} for e in events),
           events)
@@ -686,6 +686,78 @@ def check_cases():
     check("check-review-unreadable", ml.review_wav(os.path.join(HOME, "missing.wav")) is None)
 
 
+def hot_cases():
+    """22 Dec 2026, an HP laptop with a Realtek ALC236: the built-in microphone with 'Capture' at 63/63 and a floor of
+    -48 dB, nearly every utterance let go as noise. The watch acts from the utterances let go, and at the start."""
+    # the utterances let go
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    events = []
+    w = ml.Watch(tracer=lambda **kw: events.append(kw))
+    check("rejected-one-is-not-enough", w.rejected(floor_db=-48.0) is False and not [e for e in events if e["what"] == "lowered"])
+    check("rejected-two-lower-a-step", w.rejected(floor_db=-48.0) is True and fake.volume < 1.0, fake.volume)
+    low = [e for e in events if e.get("what") == "lowered"]
+    check("rejected-traced-why", low and low[0]["reason"].startswith("rejected: floor -48 dB") and low[0]["by"] == "pipewire", low)
+    check("rejected-counts-from-zero-again", w.rejected(floor_db=-48.0) is False)
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    w = ml.Watch(tracer=lambda **kw: None)
+    check("rejected-quiet-room-never", not any(w.rejected(floor_db=-60.0) for _ in range(6)) and fake.volume == 1.0)
+    check("rejected-clipped-lowers", not w.rejected(floor_db=-60.0, clipped_pct=9.0)
+          and w.rejected(floor_db=-60.0, clipped_pct=9.0) and fake.volume < 1.0, fake.volume)
+    # a kept utterance in between (heard) starts the count again
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    w = ml.Watch(tracer=lambda **kw: None)
+    w.rejected(floor_db=-48.0)
+    w.heard(-20.0)
+    check("rejected-kept-resets", w.rejected(floor_db=-48.0) is False and fake.volume == 1.0)
+    # never a level the person chose
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    lv, _ = ml.open_level()
+    ml.save_card(lv, "manual", "chosen")
+    events = []
+    w = ml.Watch(tracer=lambda **kw: events.append(kw))
+    w.rejected(floor_db=-48.0)
+    check("rejected-manual-untouched", w.rejected(floor_db=-48.0) is False and fake.volume == 1.0
+          and any("chose the level" in e.get("why", "") for e in events), events)
+    check("rejected-after-give-up-nothing", w.rejected(floor_db=-48.0) is False and w.rejected(floor_db=-48.0) is False)
+    # the sane start: capture at its maximum and a hot floor
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    events = []
+    w = ml.Watch(tracer=lambda **kw: events.append(kw))
+    n = w.start_check(-47.5, 0.0, -10.0)
+    st = [e for e in events if e.get("what") == "start"]
+    check("start-lowers-steps", n == ml.START_STEPS and fake.volume < 0.5 and st and st[0]["taken"] == n, (n, fake.volume, events))
+    check("start-only-once", w.start_check(-47.5) == 0)
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    w = ml.Watch(tracer=lambda **kw: None)
+    check("start-quiet-room-untouched", w.start_check(-60.0) == 0 and fake.volume == 1.0)
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    fake._acp_set(0.05)     # a capture already under its maximum (the person's level, or what WirePlumber kept)
+    fake.volume = 0.05
+    events = []
+    w = ml.Watch(tracer=lambda **kw: events.append(kw))
+    check("start-capture-not-at-max-untouched", w.start_check(-47.5) == 0 and fake.volume == 0.05
+          and [e for e in events if e.get("what") == "start" and e.get("taken") == 0], (fake.volume, events))
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    lv, _ = ml.open_level()
+    ml.save_card(lv, "manual", "chosen")
+    w = ml.Watch(tracer=lambda **kw: None)
+    check("start-manual-untouched", w.start_check(-47.5) == 0 and fake.volume == 1.0, fake.volume)
+    # the card read by amixer alone (no ACP): the capture control itself
+    reset_state()
+    fake = install(FakeCards({"1": HP}, HP_NODE))
+    w = ml.Watch(tracer=lambda **kw: None)
+    check("start-amixer-card", w.start_check(-47.5) == ml.START_STEPS and fake.values("1", "Internal Mic Boost Volume") != [3, 3],
+          fake.values("1", "Internal Mic Boost Volume"))
+
+
 def main():
     real = ml.run
     try:
@@ -693,6 +765,7 @@ def main():
         card_cases()
         step_cases()
         watch_cases()
+        hot_cases()
         level_cases()
         pw_cases()
         clip_floor_cases()
