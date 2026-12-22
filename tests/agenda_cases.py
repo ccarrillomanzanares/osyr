@@ -148,7 +148,7 @@ def reminders():
         ran.append(list(argv))
         rc = 0
         if argv[:4] == ["systemctl", "--user", "-q", "is-active"]:
-            rc = 0 if watching["on"] else 3
+            rc = 0 if watching["on"] and "osyr-agenda-watch" in argv[-1] else 3
         if argv[0] == "systemd-run" and any(x.startswith("--unit=osyr-agenda-watch") for x in argv):
             watching["on"] = True
         return types.SimpleNamespace(returncode=rc, stdout="", stderr="")
@@ -158,9 +158,13 @@ def reminders():
         ran.clear()
         remind.restore(None)
         runs = [a for a in ran if a[0] == "systemd-run"]
-        timer = [a for a in runs if "--on-calendar" in " ".join(a)]
+        timer = [a for a in runs if "--on-calendar" in " ".join(a) and "--unit=osyr-agenda-fallback" not in a]
         watch = [a for a in runs if "--unit=osyr-agenda-watch" in a]
         check("restore arms exactly one timer", len(timer) == 1 and len(watch) == 1, ran)
+        fb = [a for a in runs if "--unit=osyr-agenda-fallback" in a]
+        check("restore also makes the hourly fallback timer, which only runs osyr remind arm",
+              len(fb) == 1 and "--on-calendar=hourly" in fb[0] and fb[0][-3:] == ["/usr/bin/osyr", "remind", "arm"], fb)
+        check("the timer's time is written in UTC", any(x.endswith(" UTC") and x.startswith("--on-calendar=") for x in timer[0]), timer)
         check("the timer is for the next reminder, not every minute",
               timer and "--on-calendar=*:*:00" not in timer[0] and any(x.startswith("--unit=osyr-agenda-notices-") for x in timer[0])
               and timer[0][-3:] == ["/usr/bin/osyr", "remind", "agenda"], timer)
@@ -190,12 +194,62 @@ def reminders():
         r = remind.agenda_tick()
         check("a tick that told nothing is quiet and arms the next", r.ok and r.quiet and any(
             a[0] == "systemd-run" and "--on-calendar" in " ".join(a) for a in ran), (r.as_dict(), ran))
+        # a run that fails still arms the next timer (in a finally)
+        ran.clear()
+        real_tick = remind._agenda_tick
+        remind._agenda_tick = lambda args=None, clock=None: (_ for _ in ()).throw(RuntimeError("broken agenda"))
+        try:
+            try:
+                remind.agenda_tick()
+                raised = False
+            except RuntimeError:
+                raised = True
+        finally:
+            remind._agenda_tick = real_tick
+        check("a run that fails arms the next timer all the same",
+              raised and any(a[0] == "systemd-run" and "--on-calendar" in " ".join(a) for a in ran), (raised, ran))
+        # the name is taken (two arms in one minute): the timer that is there counts, it is no failure
+        def taken(argv, *a, **kw):
+            ran.append(list(argv))
+            if argv[0] == "systemd-run":
+                return types.SimpleNamespace(returncode=1, stdout="", stderr="exists")
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        remind.subprocess.run = taken
+        check("a unit name that is taken but active is not a failed arming", remind.arm() is True)
+        # the watch is made again when the files to watch change (News installed later)
+        remind.subprocess.run = fake_run
+        watching["on"] = True
+        real_files = remind.watched_files
+        ran.clear()
+        remind.watched_files = lambda: real_files() + ["/home/x/news/settings.json"]
+        remind.watch()
+        check("the watch is remade when News appears",
+              ["systemctl", "--user", "stop", "osyr-agenda-watch.path"] in ran and any(
+                  "--path-property=PathChanged=/home/x/news/settings.json" in a for a in ran), ran)
+        remind.watched_files = real_files
         remind.subprocess.run = lambda argv, *a, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="")
         r = remind.agenda_tick()
         check("a tick whose arming failed is not quiet", not r.ok and r.code == "ARM_FAILED" and not r.quiet, r.as_dict())
         check("the arm command says so too", remind.arm_now().code == "ARM_FAILED")
     finally:
         remind.subprocess.run = real_run
+
+    # a time zone change re-arms the timer (it is armed in UTC from the old zone's wall clock)
+    from osyr import clock as _clock, idle as _idle, voice as _voice
+    armed = []
+    real = (_clock.pick, _idle.run_helper, remind.arm, _voice.refresh_bar)
+    real_app = remind.agenda_app
+    remind.agenda_app = lambda: object()
+    _clock.pick = lambda text: ("Europe/Lisbon", None)
+    _idle.run_helper = lambda *w: {"ok": True}
+    remind.arm = lambda now=None: armed.append(1) or True
+    _voice.refresh_bar = lambda: None
+    try:
+        r = _clock.set_zone(types.SimpleNamespace(name=["lisbon"]))
+        check("osyr sys time zone re-arms the agenda timer", r.ok and armed == [1], (r.as_dict(), armed))
+    finally:
+        _clock.pick, _idle.run_helper, remind.arm, _voice.refresh_bar = real
+        remind.agenda_app = real_app
 
 
 def commands():

@@ -3904,3 +3904,13 @@ failed" / "Page-flip failed", 18,567 pairs after one resume).
   (a note at 10, 100, 1000... and at the end), the file stops at 1 MiB and the last 200 lines go on in `sway.log.tail`
   (collected by `osyr-diag`). The first occurrences stay. Exit code is sway's; if osyr-logcap cannot run (125) sway writes
   the file itself as before. Test: `logcap_cases.py` (21).
+
+## Review fixes: sway.log cap and the agenda timer (22 Dec 2026, branch `sys-fix-e`, for v0.73.0)
+
+- `logcap`: exit 125 only when the log cannot be opened before the program starts; after it starts, any write error
+  (disk full) only stops the log, the pipe is still drained and sway's own code is returned (so `osyr-session` never starts a
+  second sway). logcap makes `.sway.logcap-ready` once sway runs; `osyr-session` falls back to the direct redirect only when it is
+  missing (logcap could not run, 126/127, a traceback). Repeat table keyed on the first 256 bytes; tail lines cut at 2000 bytes.
+- Agenda timer: armed in a `finally`; an hourly transient `osyr-agenda-fallback.timer` runs `osyr remind arm`; the time is given in
+  UTC; `osyr sys time zone` re-arms; a taken unit name counts as armed when that timer is active (else a suffixed name is tried);
+  the watch is made again when the files to watch change (News installed later, `agenda-watch.json`).

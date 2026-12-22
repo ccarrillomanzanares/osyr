@@ -33,7 +33,7 @@ import secrets
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from . import ownfolders
 from . import files, notify, voice
@@ -337,6 +337,22 @@ def news_app_path():
 
 
 def agenda_tick(args=None, clock=None, arm_after=True):
+    """One run of the Agenda's reminders, and then the timer for the next one: armed in a `finally`, so that a run that
+    fails (a broken agenda file, News down) never leaves no timer behind (review, 22 Dec 2026). The hourly fallback
+    timer (fallback) arms it too if even that fails."""
+    real = arm_after and clock is None
+    try:
+        r = _agenda_tick(args, clock)
+    except BaseException:
+        if real:
+            arm()
+        raise
+    if real:
+        arm_failed(r)
+    return r
+
+
+def _agenda_tick(args=None, clock=None):
     """Tells the Agenda's reminders whose time came since the last tick. It runs when the next one is due (the timer
     is armed at the end of each run, see arm), no longer every minute; a run that told nothing leaves no line in
     tools.log (Result.quiet)."""
@@ -345,8 +361,6 @@ def agenda_tick(args=None, clock=None, arm_after=True):
         news = news_tick(clock)
         r = Result(True, "OK", {"told": 0, "news": news}, text="No agenda.")
         r.quiet = not news
-        if arm_after and clock is None:
-            arm_failed(r)
         return r
     now = (clock or datetime.now()).replace(second=0, microsecond=0)
     upto = now + timedelta(minutes=1)  # this whole minute
@@ -380,8 +394,6 @@ def agenda_tick(args=None, clock=None, arm_after=True):
     news = news_tick(clock)
     r = Result(True, "OK", {"told": told_now, "news": news}, text=f"{len(told_now)} told")
     r.quiet = not told_now and not news
-    if arm_after and clock is None:
-        arm_failed(r)
     return r
 
 
@@ -452,33 +464,75 @@ def next_wake(now):
 def arm(now=None):
     """Sets the user timer osyr-agenda-notices-<stamp> for next_wake (systemd-run timers do not outlive a restart, so
     this also runs at login) and removes the earlier one. The stamp makes every timer a new unit: a run that is still
-    going (it arms the next one itself) never clashes with the name. True if it is armed."""
+    going (it arms the next one itself) never clashes with the name. The time is given in UTC, written out: a time zone
+    change (osyr sys time zone re-arms) or a daylight-saving jump does not move it. If the name is taken (two arms in the
+    same minute) the timer that is there is the one wanted, or the name is tried again with a suffix: never a false
+    failure. True if it is armed."""
     now = now or datetime.now()
     when = next_wake(now)
+    at = when.astimezone(timezone.utc)
     subprocess.run(["systemctl", "--user", "stop", AGENDA_UNIT + "*.timer"], capture_output=True, text=True, timeout=15)
-    p = subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={AGENDA_UNIT}-{int(when.timestamp())}",
-                        f"--on-calendar={when:%Y-%m-%d %H:%M}:00", "--timer-property=AccuracySec=5s",
-                        "--property=ExitType=cgroup", "/usr/bin/osyr", "remind", "agenda"],
-                       capture_output=True, text=True, timeout=15)
-    return p.returncode == 0
+    base = f"{AGENDA_UNIT}-{int(when.timestamp())}"
+    for name in (base, f"{base}-{os.getpid()}"):
+        p = subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={name}",
+                            f"--on-calendar={at:%Y-%m-%d %H:%M}:00 UTC", "--timer-property=AccuracySec=5s",
+                            "--property=ExitType=cgroup", "/usr/bin/osyr", "remind", "agenda"],
+                           capture_output=True, text=True, timeout=15)
+        if p.returncode == 0:
+            return True
+        if subprocess.run(["systemctl", "--user", "-q", "is-active", name + ".timer"], capture_output=True).returncode == 0:
+            return True
+    return False
+
+
+WATCH_FILES = os.path.join(os.path.dirname(DATA), "agenda-watch.json")   # what the path unit watches now
+AGENDA_FALLBACK = "osyr-agenda-fallback"
 
 
 def watch():
-    """The path unit that runs `osyr remind arm` when the agenda (or News' settings) changes, started once."""
-    if subprocess.run(["systemctl", "--user", "-q", "is-active", AGENDA_WATCH + ".path"]).returncode == 0:
-        return True
+    """The path unit that runs `osyr remind arm` when the agenda (or News' settings) changes. Started once; made again
+    when the files to watch are not the ones it was made for (News installed or removed since)."""
     files = watched_files()
+    try:
+        with open(WATCH_FILES) as f:
+            have = json.load(f)
+    except (OSError, ValueError):
+        have = None
+    active = subprocess.run(["systemctl", "--user", "-q", "is-active", AGENDA_WATCH + ".path"]).returncode == 0
+    if active and have == files:
+        return True
     if not files:
         return False
-    args = ["systemd-run", "--user", "--quiet", f"--unit={AGENDA_WATCH}"]
+    if active:
+        subprocess.run(["systemctl", "--user", "stop", AGENDA_WATCH + ".path"], capture_output=True, timeout=15)
+    args = ["systemd-run", "--user", "--quiet", "--collect", f"--unit={AGENDA_WATCH}"]
     args += [f"--path-property=PathChanged={f}" for f in files]
     p = subprocess.run(args + ["/usr/bin/osyr", "remind", "arm"], capture_output=True, text=True, timeout=15)
+    if p.returncode == 0:
+        try:
+            ownfolders.makedirs(os.path.dirname(WATCH_FILES))
+            with open(WATCH_FILES, "w") as f:
+                json.dump(files, f)
+        except OSError:
+            pass
+    return p.returncode == 0
+
+
+def fallback():
+    """An hourly timer that runs `osyr remind arm`: whatever stopped the one-shot timer (a failed run, a missed signal),
+    reminders are at most an hour from being armed again. Made once per session (transient: made again at login)."""
+    if subprocess.run(["systemctl", "--user", "-q", "is-active", AGENDA_FALLBACK + ".timer"]).returncode == 0:
+        return True
+    p = subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={AGENDA_FALLBACK}",
+                        "--on-calendar=hourly", "--timer-property=AccuracySec=1min",
+                        "/usr/bin/osyr", "remind", "arm"], capture_output=True, text=True, timeout=15)
     return p.returncode == 0
 
 
 def agenda_timer():
-    """On entering the session: the watch and the timer for the next reminder."""
+    """On entering the session: the watch, the hourly fallback and the timer for the next reminder."""
     watch()
+    fallback()
     return arm()
 
 
