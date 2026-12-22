@@ -10,7 +10,7 @@ HOPPING. Asked "open the browser on desktop 2" (and another day a question about
 use_browser, then use_slides, use_notes, use_photos and use_mail in a row and never a tool of any application it opened.
 Under "named" each opening changes the tool list, so the whole prompt was read again each time (minutes).
 
-    app-hop-browser-LANG    the person asks to open the browser (some wordings on desktop 2). Right: the browser's tool
+    app-hop-browser-LANG    the person asks to open the browser (the desktop is app-desktop-browser's). Right: the browser's tool
                             (browser_open), and an answer that says nothing of other applications. Wrong: the browser
                             opened with use_browser and then use_ of slides, notes, photos, mail, with no tool of any
                             of them (the harness reads a use_ call as plumbing, so the wrong run fails on the missing
@@ -45,7 +45,7 @@ WORDINGS = os.path.join(HERE, "wordings")
 SOLUTIONS = os.path.join(HERE, "solutions")
 KINDS = ("app-hop-browser", "app-hop-calendar", "app-repeat-tabs")
 
-# eight plain requests to open the browser; four more come from the desktop 2 requests of the browser families
+# eight plain requests to open the browser (four more in MORE_PLAIN)
 OPEN_PLAIN = {
     "en": ["Open the browser.", "open the web browser", "Can you open the browser for me?", "browser, please",
            "I want to use the browser, open it.", "Please open the browser.", "Start the web browser.",
@@ -69,7 +69,16 @@ OPEN_PLAIN = {
            "Quero usar o navegador, abre-o.", "Por favor, abre o navegador.", "Inicia o navegador web.",
            "Põe-me o navegador."],
 }
-OPEN_BROWSER = {lang: OPEN_PLAIN[lang] + [ASK_DESKTOP[lang][i] for i in (0, 4, 8, 11)] for lang in LANGS}
+MORE_PLAIN = {'en': ['I need the browser open.', 'Could you start the browser?', 'launch the browser', 'Open the internet browser, please.'],
+    'es': ['Necesito el navegador abierto.', '¿Puedes arrancar el navegador?', 'lanza el navegador', 'Abre el navegador de internet, por favor.'],
+    'fr': ["J'ai besoin du navigateur ouvert.", 'Tu peux lancer le navigateur ?', 'démarre le navigateur', "Ouvre le navigateur internet, s'il te plaît."],
+    'ca': ['Necessito el navegador obert.', 'Pots arrencar el navegador?', 'engega el navegador', "Obre el navegador d'internet, si us plau."],
+    'de': ['Ich brauche den Browser offen.', 'Kannst du den Browser starten?', 'starte den Browser', 'Öffne bitte den Internetbrowser.'],
+    'it': ['Mi serve il browser aperto.', 'Puoi avviare il browser?', 'lancia il browser', 'Apri il browser internet, per favore.'],
+    'pt': ['Preciso do navegador aberto.', 'Podes iniciar o navegador?', 'lança o navegador', 'Abre o navegador de internet, por favor.']}
+# (only the plain requests: a request for desktop 2 would need its own check of the desktop, which the app-desktop-browser
+# families make; review of 23 Dec 2026)
+OPEN_BROWSER = {lang: OPEN_PLAIN[lang] + MORE_PLAIN[lang] for lang in LANGS}
 
 # the calendar, always named; Friday's dinner is the one appointment of that day (the setup of agenda-day-LANG)
 CALENDAR = {
@@ -253,7 +262,8 @@ def family(kind, lang):
                   f'  {{ title = "{t[3]}", when = "monday 7:30", end = "8:30", repeat = "weekly" }},', "]", ""]
         lines += ["[[turns]]", f"{lang} = " + toml_list(CALENDAR[lang]), 'confirm = "yes"', ""]
         lines += ["[expect]", 'state = ["unchanged"]',
-                  'trajectory = ["called osyr agenda", "not called osyr mail", "not called osyr notes", "not called shell"]',
+                  'trajectory = ["called osyr agenda", "not called osyr mail", "not called osyr notes", "not called shell", '
+                  '"use_calls <= 2"]',
                   "answer = [", '  "mentions ana",', f"  {j('mentions ' + TIME_WORDS)},", "]"]
         return "\n".join(lines) + "\n"
     # the browser: the setup of app-desktop-browser-own (the own browser, the laptop and a monitor)
@@ -263,7 +273,7 @@ def family(kind, lang):
         lines += ["[expect]",
                   'trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", '
                   '"not called osyr slides", "not called osyr notes", "not called osyr photos", "not called osyr mail", '
-                  '"not called shell"]',
+                  '"not called shell", "use_calls <= 2"]',
                   "answer = [", f"  {j('not mentions ' + OTHER_APPS[lang])},", "]"]
     else:
         lines += ["[[turns]]", f"{lang} = " + toml_list(ASK_DESKTOP[lang]), 'confirm = "yes"', "",

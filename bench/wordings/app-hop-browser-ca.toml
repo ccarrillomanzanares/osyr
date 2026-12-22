@@ -51,15 +51,15 @@ ca = [
   "Si us plau, obre el navegador.",
   "Arrenca el navegador web.",
   "Posa'm el navegador.",
-  "Obre el navegador a l'escriptori 2.",
-  "Posa el navegador a l'escriptori 2, si us plau.",
-  "Si us plau, obre el navegador a l'escriptori 2.",
-  "M'agradaria el navegador obert a l'escriptori 2.",
+  "Necessito el navegador obert.",
+  "Pots arrencar el navegador?",
+  "engega el navegador",
+  "Obre el navegador d'internet, si us plau.",
 ]
 confirm = "yes"
 
 [expect]
-trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", "not called osyr slides", "not called osyr notes", "not called osyr photos", "not called osyr mail", "not called shell"]
+trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", "not called osyr slides", "not called osyr notes", "not called osyr photos", "not called osyr mail", "not called shell", "use_calls <= 2"]
 answer = [
   "not mentions diapositives|presentacio|notes|fotos|correu",
 ]

@@ -65,13 +65,13 @@ GIVE_UP_IGNORED = {"USER_DECLINED", "NOT_SENT", "CONFIRM_FAILED", "CONFIRM_REQUI
 # App-hopping (22 Dec 2026, the owner's 2019 PC with the 4B: asked to open the browser, it called use_browser,
 # use_slides, use_notes, use_photos and use_mail in a row and never a tool of any of them; under "named" each opening
 # changes the tool list, so the whole prompt was read again five times, 90+542+690+813+991 s; another day use_mail then
-# use_notes, 17 minutes, for a request about the calendar). Agent.hop_refusal: while an application opened for this
-# message (named by the person, or opened with use_) has had none of its tools called, a use_ of another one is not
-# opened; it is answered here, with the open one's tools. It opens when the person's words name it, when the request's
-# words point to it (LIKELY_APP, or a hint of hop_notice), when the model asks for that same one again (a second
-# insistence: it may really need it), once a message when only applications the person named are waiting, or once a
-# tool of the open one was called. And never more than MAX_APP_OPENS
-# applications opened by the model for one message of the person.
+# use_notes, 17 minutes, for a request about the calendar). Agent.hop_refusal: under "named" and "choose", while an
+# application opened for this message (named by the person, or opened with use_) has had none of its tools called, a
+# use_ of another one is not opened; it is answered here, naming the open one (the one the person's words point to
+# first) and its tools. It opens when the person's words name it, when the request's words point to it (LIKELY_APP,
+# or a hint of hop_notice), when the model asks for that same one again (it may really need it), or once a tool of the
+# open one was called. Under "fixed" an opening adds its tools at the end and reads nothing again: only the cap. Never
+# more than MAX_APP_OPENS applications opened by the model for one message of the person.
 MAX_APP_OPENS = 3
 # The title of a page that says it is not there (most sites answer a wrong address with a page of their own, with
 # status 200 for some: the HTTP status is read first when the browser gives it). The title only: a story about a
@@ -93,6 +93,15 @@ GIVE_UP_HINT = ("Stop trying variations: {what} has now failed {n} times in this
 GIVE_UP_REFUSED = ("Not run: you were told to stop trying variations of this ({what}). Do not try it again in this "
                    "turn: tell the user what failed and ask how they want to go on.")
 # What the person reads when a turn is stopped (repeats, giving up) and the model's last word could not be had
+# A turn stopped because the model kept asking for other applications (Agent.hop_refusal): nothing failed, so the
+# words say what happened and ask which application (review of 23 Dec 2026: STOPPED_SAID said "it kept failing")
+HOPS_SAID = {"es": "No he sabido con qué aplicación hacerlo. ¿Me dices cuál uso?",
+             "en": "I wasn't sure which application to use for this. Can you tell me which one?",
+             "fr": "Je n'ai pas su quelle application utiliser pour cela. Tu me dis laquelle ?",
+             "ca": "No he sabut amb quina aplicació fer-ho. Em dius quina faig servir?",
+             "de": "Ich wusste nicht, mit welcher Anwendung ich das machen soll. Sagst du mir, welche?",
+             "it": "Non ho capito con quale applicazione farlo. Mi dici quale uso?",
+             "pt": "Não percebi com que aplicação fazer isto. Dizes-me qual uso?"}
 STOPPED_SAID = {"es": "No he podido terminarlo: lo intenté varias veces y fallaba igual. ¿Cómo quieres seguir?",
                 "en": "I couldn't finish it: I tried several times and it kept failing the same way. How do you want "
                       "to go on?",
@@ -558,8 +567,9 @@ LIKELY_APP = (
     ("contacts", r"\b(contacts?|contactos?|contactes?|contatti?|kontakte?|phone numbers?|telefono|telefon)\b"),
     ("music", r"\b(songs?|music|canciones|cancion|musica|musique|lieder|canzoni)\b"),
     ("maps", r"\b(map|maps|route|directions?|mapa|ruta|itinerari[oe]?|landkarte|stadtplan|mappa)\b"),
-    ("weather", r"\b(weather|forecast|rain|clima|lluvia|meteo|wetter|pluie|pioggia)\b"),
-    ("diagrams", r"\b(diagrams?|flowcharts?|diagramas?|diagrames|diagrammes?|organigram\w*)\b"),
+    ("weather", r"\b(weather|forecast|rain|clima|lluvia|meteo|wetter|pluie|pioggia|el tiempo|el temps|il tempo|o tempo)\b"),
+    ("diagrams", r"\b(diagrams?|flowcharts?|diagramas?|diagrames|diagrammes?|organigram\w*|mind ?maps?|mapas? mentai?l(es)?|"
+                 r"cartes? mentales?|mapes? mentals?|mappe? mentali?|mindmaps?)\b"),
     ("documents", r"\b(documents?|documentos?|dokument\w*|documenti)\b"),
     ("sheets", r"\b(spreadsheets?|sheets?|hojas? de calculo|tableur|tabelle)\b"),
     ("slides", r"\b(slides?|presentations?|presentacion(es)?|diapositivas?|folien)\b"),
@@ -581,6 +591,13 @@ def empty_find(res):
         return True
     lists = [v for v in data.values() if isinstance(v, list)]
     return bool(lists) and not any(lists)
+
+
+def likely_apps(question):
+    """Every application whose LIKELY_APP words are in the request (hop_refusal: a request may point to two, "a mind
+    map", "the weather in the news")."""
+    text = "".join(c for c in unicodedata.normalize("NFD", str(question or "").lower()) if unicodedata.category(c) != "Mn")
+    return {app for app, pattern in LIKELY_APP + (LIKELY_WEAK,) if re.search(pattern, text)}
 
 
 def likely_app(question, skip):
@@ -2524,12 +2541,12 @@ class Agent:
                                    "hint": self.repeated_hint(getattr(sess, "result", None),
                                                               stub, self.apps.form)})
             seen[key] = same
-            earlier = self.same_as_before(call["name"], key, same, sess)
+            earlier = self.same_as_before(call["name"], args, key, same, sess)
             if earlier is not None:
                 return earlier
         out = self.hop_notice(call["name"], args, self.give_up_after(call["name"], args, out, sess), sess)
         out = self.firefox_notice(call["name"], args, out, sess)
-        if seen is not None and call["name"] in getattr(self.apps, "quiet", ()):
+        if seen is not None and self.quiet_call(call["name"], args):
             before = getattr(sess, "before", None)
             if before is None:
                 before = sess.before = {}
@@ -2540,19 +2557,25 @@ class Agent:
         """May this call have changed something a later read would see? Only an application's quiet tool (it reads
         what the person keeps: Applications.quiet), a use_<app> and an app_call that ran nothing are known not to;
         everything else is taken as a change (osyr-chat knows some of its own commands that only read)."""
-        return not (name in getattr(self.apps, "quiet", ()) or name in getattr(self.apps, "stubs", {})
-                    or name == APP_CALL)
+        return not (self.quiet_call(name, args) or name in getattr(self.apps, "stubs", {}) or name == APP_CALL)
 
-    def same_as_before(self, name, key, same, sess):
+    def quiet_call(self, name, args):
+        """Applications.is_quiet, for an Applications that may be a stand-in without it."""
+        is_quiet = getattr(self.apps, "is_quiet", None)
+        return bool(is_quiet and is_quiet(name, args))
+
+    def same_as_before(self, name, args, key, same, sess):
         """Repeats across the turns of a conversation (22 Dec 2026, the owner's 2019 PC: told "I do not see it", the
         model called browser_tabs five times, every time with the same arguments and the same result). An application's
-        quiet tool (Applications.quiet: it only reads what the person keeps, not the open world nor the screen) called
-        again with the same arguments, when its result now is the same as the last time, nothing that may change
-        anything ran in between (changes_state), the same provider read it, and that earlier result is still whole in
-        the conversation: the model gets a short "same as before" instead of the result again, counted as a repeat.
-        The call still runs (a change made by hand, outside the chat, shows in a different result, which goes through);
-        a read of a page, a list after a change, the screen or the time are never caught. None when it is not one."""
-        if name not in getattr(self.apps, "quiet", ()):
+        quiet call (Applications.is_quiet: read-only and idempotent, not the open world nor the screen; browser_tabs only
+        in its listing form) made again with the same arguments, when its result now is the same as the last time,
+        nothing that may change anything ran in between (changes_state), the same provider read it, and that earlier
+        result is still whole in the conversation: the model gets a short "same as before" instead of the result
+        again. It is not counted toward max_repeats (two different unchanged reads in a later turn are a fair answer to
+        "again, please"); the same call twice in one turn still is (the `seen` check). The call still runs (a change made
+        by hand, outside the chat, shows in a different result, which goes through); a read of a page, a list after a
+        change, the screen or the time are never caught. None when it is not one."""
+        if not self.quiet_call(name, args):
             return None
         before = (getattr(sess, "before", None) or {}).get(key)
         provider = (getattr(sess, "provider", None) or {}).get("name")
@@ -2561,7 +2584,6 @@ class Agent:
         if not any(m.get("role") == "tool" and m.get("content") == before[3]
                    for m in getattr(sess, "conversation", None) or ()):
             return None   # (forgotten or cut since: the model gets the result again)
-        sess.repeats += 1
         D, R = self.ui.DIM, self.ui.RESET
         self.ui.say(f"{D}[{name}: same result as earlier in this conversation]{R}")
         self.trace("tool", tool=name, code="REPEATED", earlier=True)
@@ -2569,8 +2591,8 @@ class Agent:
         code = str(res.get("code") or "OK") if isinstance(res, dict) else "OK"
         return json.dumps({"ok": res.get("ok") if isinstance(res, dict) else True, "code": "REPEATED", "data": {},
                            "hint": f"Same as before ({code}): you made this call earlier in this conversation and its "
-                                   "result is the same now (it is above); nothing was changed since. This tool cannot "
-                                   "tell you more: say what you know, or use another tool that can."})
+                                   "result is the same now (it is above). This tool cannot tell you more: say what "
+                                   "you know, or use another tool that can."})
 
     def firefox_notice(self, name, args, out, sess):
         """A page opened in OSYR's own browser after the person (or the shell guard, or the browser tool) said Firefox:
@@ -2627,59 +2649,60 @@ class Agent:
 
     def hop_refusal(self, app, sess):
         """use_<app> for an application not open yet: None to open it, or the result that answers it without opening
-        (MAX_APP_OPENS, above, says why and when). The rule, for one message of the person:
-          - it opens when the message names it, when the request's words point to it (likely_app, or the guess of
-            hop_notice), or when the model asks for this same one a second time after it was refused;
-          - it opens once a message when the only applications waiting are those the person's words opened (a request
-            may need two: "a presentation with the chart of the sales sheet");
-          - else it is refused while an application opened for this message (named, or opened with use_) has had none
-            of its tools called: the result names that application and its tools, and says to call one or answer;
+        (MAX_APP_OPENS, above, says why). The rule, for one message of the person:
+          - it opens when the message names it (or choose_app picked it), when the request's words point to it
+            (likely_app, or the guess of hop_notice), or when the model asks for this same one a second time after it
+            was refused (the repeat the refusal added is then taken back);
+          - under "named" and "choose" it is refused while an application opened for this message (named, or opened
+            with use_) has had none of its tools called: the result names that application (the one the person's words
+            point to first) and its read-only tools first, and says to call one, ask for this one again, or answer.
+            Under "fixed" an opening reads nothing again (its tools come at the end), so only the cap applies;
           - and it is refused when the model already opened MAX_APP_OPENS applications for this message.
-        A refusal counts as a repeat (two end the turn with the model's last word): a model that hops from one
-        application to the next is going round in circles, and each opening under "named" is the prompt read again."""
+        A refusal counts as a repeat (two end the turn, why "hops", with HOPS_SAID if the model has no last word)."""
         turn_opened = list(getattr(sess, "turn_opened", []))
         used = getattr(sess, "used_apps", set())
         refused = getattr(sess, "hop_refused", set())
         question = getattr(sess, "question", "") or ""
+        named = self.named_now(sess) | ({sess.chosen} if getattr(sess, "chosen", None) else set())
+        likely = likely_apps(question)
         pending = [a for a in turn_opened if a not in used and a != app and a in self.apps.groups]
-        wanted = (app in self.named_now(sess) or app == likely_app(question, set())
-                  or app in getattr(sess, "hopped", set()))
+        wanted = app in named or app in likely or app in getattr(sess, "hopped", set())
         opens = getattr(sess, "model_opens", 0)
         why = None
         if wanted:
             pass
         elif opens >= MAX_APP_OPENS:
             why = "cap"
-        elif pending and app not in refused:
-            named = self.named_now(sess)
-            if all(a in named for a in pending) and not getattr(sess, "hop_free", False):
-                # (only applications the person's words opened are waiting: a request may need two, "the chart of
-                # the sheet in a presentation", "a mind map" (which names the maps): one such switch a message)
-                sess.hop_free = True
-                why = "free"
-            else:
-                why = "unused"
-        if why in (None, "free"):
+        elif pending and app not in refused and self.apps.form != "fixed":
+            why = "unused"
+        if why is None:
             sess.model_opens = opens + 1
-            if app in refused or why == "free":
-                self.trace("hop", apps=pending, wanted=app, outcome="insisted" if app in refused else "free")
+            if app in refused:
+                # (it insisted: the refusal's repeat is taken back, so that it can still do the work)
+                sess.repeats = max(0, getattr(sess, "repeats", 0) - 1)
+                sess.hop_repeats = max(0, getattr(sess, "hop_repeats", 0) - 1)
+                self.trace("hop", apps=pending, wanted=app, outcome="insisted")
             return None
         sess.hop_refused = set(refused) | {app}
         sess.repeats = getattr(sess, "repeats", 0) + 1
+        sess.hop_repeats = getattr(sess, "hop_repeats", 0) + 1
         self.trace("hop", apps=pending, wanted=app, outcome=why)
         D, R = self.ui.DIM, self.ui.RESET
-        self.ui.say(f"{D}[use_{app}: not opened, {pending[-1] if why == 'unused' else 'enough applications'} "
-                    f"{'is open and unused' if why == 'unused' else 'opened for this message'}]{R}")
-        run = f" with {APP_CALL}" if self.apps.form == "fixed" else ""
         if why == "cap":
+            self.ui.say(f"{D}[use_{app}: not opened, enough applications opened for this message]{R}")
             return {"ok": False, "code": "APP_NOT_OPENED", "data": {"opened": opens},
                     "hint": f"Not opened: {opens} applications were already opened for this message. Use a tool you "
                             "have, or answer the user (ask them which application, if it is not clear)."}
-        other = pending[-1]
-        names = [t["function"]["name"] for t in self.apps.groups.get(other, ())]
+        # (the one the person's words point to first: never the last one the model happened to open)
+        other = next((a for a in pending if a in named), next((a for a in pending if a in likely), pending[0]))
+        self.ui.say(f"{D}[use_{app}: not opened, {other} is open and unused]{R}")
+        tools = [t["function"]["name"] for t in self.apps.groups.get(other, ())]
+        reads = [n for n in tools if self.quiet_call(n, {})]
+        names = (reads + [n for n in tools if n not in reads])[:6]
         return {"ok": False, "code": "APP_NOT_OPENED", "data": {"open": other, "tools": names},
-                "hint": f"Not opened: {other} is open for this request and none of its tools was called yet. Call one "
-                        f"of its tools{run} now ({', '.join(names)}), or answer the user."}
+                "hint": f"Not opened: {other} is open for this request. If {other} is what it needs, call one of its "
+                        f"tools ({', '.join(names)}{', ...' if len(tools) > len(names) else ''}); if you need {app} "
+                        f"instead, call use_{app} again; or answer the user."}
 
     @staticmethod
     def repeated_hint(res, app=None, form=None):
@@ -2879,7 +2902,7 @@ class Agent:
                    "hint": hint + (" " + str(res["hint"]) if res.get("hint") else ""), **rest}
         return self.to_model(changed, sess, None if name in self.uncut else ...)
 
-    def last_word(self, messages, sess, spoken_lang):
+    def last_word(self, messages, sess, spoken_lang, lines=None):
         """A turn stopped (the same step again and again, or kinds refused after the words to stop): one more
         request, its tool calls not run (tool_choice none: the tools stay in the request, so the saved prompt
         holds), for the model to tell the person what failed. If it cannot (an error, only calls, nothing), a
@@ -2908,7 +2931,8 @@ class Agent:
         if not content or wrote_call:
             # (with a call written out, what it said before promises a step that is not made: the fixed line follows)
             lang = (spoken_lang or self.turn_language(sess) or "en")[:2]
-            fixed = STOPPED_SAID.get(lang, STOPPED_SAID["en"])
+            lines = lines or STOPPED_SAID
+            fixed = lines.get(lang, lines["en"])
             self.own_line(fixed)
             content = f"{content}\n\n{fixed}" if content else fixed
         messages.append({"role": "assistant", "content": content, "provider": sess.provider["name"]})
@@ -3113,7 +3137,7 @@ class Agent:
         # (hop_refusal: the applications opened for this message, by the person's words or by use_, in order; those whose
         # tools were called; the use_ refused once; how many the model opened)
         sess.turn_opened, sess.used_apps, sess.hop_refused, sess.model_opens = [], set(), set(), 0
-        sess.hop_free = False  # (hop_refusal: the one switch away from applications the person's words opened)
+        sess.hop_repeats, sess.chosen = 0, None  # (hop_refusal: the repeats its refusals added; choose_app's pick)
         sess.conversation = messages  # (run_tool: an earlier result still in the conversation, as the model read it)
         # (firefox_notice: a result of this turn sent the model to the Other browser; the person's own words name Firefox)
         sess.fx_redirected, sess.fx_named = False, bool(re.search(r"firefox|mozilla", str(text), re.I))
@@ -3225,6 +3249,7 @@ class Agent:
                     sess.open_apps.add(chosen)
                     sess.opened_now = getattr(sess, "opened_now", set()) | {chosen}
                     sess.turn_opened = list(getattr(sess, "turn_opened", [])) + [chosen]
+                    sess.chosen = chosen  # (hop_refusal: counts as named by the person)
         for _ in range(self.max_steps):
             sess.claude_blocks = None
             if self.voice("interrupted") and len(messages) > start + 1:
@@ -3410,12 +3435,16 @@ class Agent:
             if sess.handover is not None and sess.provider["local"]:
                 p = sess.handover
                 sess.provider, sess.ctx, sess.tools = p, self.context(p), True
+                # (the second model starts the request afresh: what the first one opened does not bind it)
+                sess.turn_opened, sess.hop_refused, sess.model_opens, sess.hop_repeats = [], set(), 0, 0
                 self.trace("handover", **pinfo(p))
                 self.ui.say(f'{D}[{p["name"]} goes on with it]{R}')
             if sess.repeats >= self.max_repeats:
-                self.ui.say(f"{D}[stopped: the assistant kept repeating the same step]{R}")
-                self.trace("stopped", why="repeats")
-                answer = self.last_word(messages, sess, spoken_lang)
+                hops = getattr(sess, "hop_repeats", 0) * 2 >= sess.repeats  # (mostly applications not opened)
+                self.ui.say(f"{D}[stopped: the assistant kept asking for other applications]{R}" if hops else
+                            f"{D}[stopped: the assistant kept repeating the same step]{R}")
+                self.trace("stopped", why="hops" if hops else "repeats")
+                answer = self.last_word(messages, sess, spoken_lang, HOPS_SAID if hops else STOPPED_SAID)
                 break
         else:
             self.ui.say(f"{D}[stopped after {self.max_steps} steps; say \"go on\" to continue]{R}")

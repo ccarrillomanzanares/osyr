@@ -79,6 +79,7 @@ class Run:
         self.done_at = {}      # id() of a call of self.calls -> the position of its result
         self.refused = set()   # id() of the calls whose result said "ok": false (bench/solvable.py: REFUSED CALL)
         turn, pending, app_calls = -1, {}, {}
+        self.uses = []   # the use_<app> calls, (name, turn), for 'use_calls'
         for at, m in enumerate(result.get("messages", [])):
             role = m.get("role")
             if role == "user":
@@ -97,6 +98,7 @@ class Run:
                     # OSYR_APP_TOOLS=named|choose: 'use_agenda' only opens an application's tools; it is
                     # plumbing, neither a step nor a wrong tool
                     if USE_APP.match(name):
+                        self.uses.append((name, turn))  # (counted only by 'use_calls': app-hopping, 22 Dec 2026)
                         continue
                     # OSYR_APP_TOOLS=fixed: app_call runs an application's tool (tool, args): the same call as
                     # that tool's own ('notes.find', and 'find' with app, read as the chat reads them)
@@ -2601,6 +2603,10 @@ def trajectory(run, line):
         # how many calls a 'called' line stands for, in the whole conversation: 'calls news_add <= 2',
         # 'calls browser_open herald <= 3' (the giving-up families: the same failure tried again and again)
         return compare(len(run.matching(w[1], w[2:-2])), w[-2], int(w[-1]))
+    if w[0] == "use_calls" and len(w) == 3 and w[2].isdigit():
+        # 'use_calls <= 2' (22 Dec 2026, app-hopping: use_browser, use_slides, use_notes, use_photos, use_mail and no
+        # tool of any of them): how many use_<app> calls the conversation made, plumbing as they are otherwise
+        return compare(len(getattr(run, "uses", [])), w[1], int(w[2]))
     if w[0] == "tool_calls" and len(w) == 3:
         turns = [sum(1 for c in run.calls if c[3] == t) for t in range(len(run.answers))] or [0]
         return compare(max(turns), w[1], int(w[2]))

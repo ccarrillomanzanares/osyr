@@ -2371,7 +2371,7 @@ def for_model(args, res):
     """A few big results in fewer words for the model (22 Dec 2026, the owner's 2019 PC with the 4B reading some 15
     tokens a second: `app list` was about 1,200 tokens every time, `bt scan` 2,100). Only what the model does not use goes:
     the built-in applications' descriptions (they are its own tools already) and the 'where' of each program installed
-    on the system; a Bluetooth device's service ids and its bonded and trusted flags. The command itself, its --json and
+    on the system; a Bluetooth device's service ids, its trusted flag and its bonded flag unless false. The command itself, its --json and
     its text are unchanged (as the administrator line's cleanup, kept for the logs only)."""
     words = [a for a in args if not a.startswith("-") and a != "osyr"]
     data = res.get("data") if isinstance(res, dict) else None
@@ -2386,7 +2386,9 @@ def for_model(args, res):
                                 for e in data.get("applications") or [] if isinstance(e, dict)]
         return dict(res, data=data)
     if words[:1] == ["bt"] and isinstance(data.get("devices"), list):
-        data = dict(data, devices=[{k: v for k, v in d.items() if k not in ("uuids", "bonded", "trusted", "path")}
+        # (bonded is kept when it is false: paired but not bonded is a device to pair again)
+        data = dict(data, devices=[{k: v for k, v in d.items() if k not in ("uuids", "trusted", "path")
+                                    and not (k == "bonded" and v is not False)}
                                    if isinstance(d, dict) else d for d in data["devices"]])
         return dict(res, data=data)
     return res

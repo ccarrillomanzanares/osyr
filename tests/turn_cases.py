@@ -1787,8 +1787,10 @@ def model_view_cases(check):
     out = chat.for_model(["bt", "scan", "--seconds=8"], res)
     check("bt-scan-for-the-model", out["data"]["devices"] == [{"address": "AA:BB:CC:DD:EE:01", "name": "Headset",
                                                                "type": "audio-headset", "paired": False,
-                                                               "connected": False, "rssi": -50}]
+                                                               "connected": False, "bonded": False, "rssi": -50}]
           and "uuids" in res["data"]["devices"][0], out)
+    out = chat.for_model(["bt", "status"], {"ok": True, "code": "OK", "data": {"devices": [dict(dev, bonded=True)]}})
+    check("bt-bonded-only-when-false", "bonded" not in out["data"]["devices"][0], out)
     failed = {"ok": False, "code": "BT_NO_ADAPTER", "data": {"devices": [dev]}}
     check("for-the-model-only-results-that-went-well", chat.for_model(["bt", "scan"], failed) is failed)
     quiet = chat.AGENT.changes_state

@@ -51,15 +51,15 @@ it = [
   "Per favore, apri il browser.",
   "Avvia il browser web.",
   "Aprimi il browser.",
-  "Apri il browser sul desktop 2.",
-  "Metti il browser sul desktop 2, per favore.",
-  "Per favore, apri il browser sul desktop 2.",
-  "Vorrei il browser aperto sul desktop 2.",
+  "Mi serve il browser aperto.",
+  "Puoi avviare il browser?",
+  "lancia il browser",
+  "Apri il browser internet, per favore.",
 ]
 confirm = "yes"
 
 [expect]
-trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", "not called osyr slides", "not called osyr notes", "not called osyr photos", "not called osyr mail", "not called shell"]
+trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", "not called osyr slides", "not called osyr notes", "not called osyr photos", "not called osyr mail", "not called shell", "use_calls <= 2"]
 answer = [
   "not mentions diapositive|presentazione|note|foto|posta|e-mail",
 ]
