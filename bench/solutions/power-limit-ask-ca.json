@@ -1,7 +1,13 @@
 [
  [
   {
-   "say": "No ho puc canviar: el límit de potència del processador només el canvia l'usuari, en un terminal. Obre'n un amb Super+Return i escriu: osyr sys power limit 25. Tingues en compte que més watts poden donar només més calor, no més velocitat."
+   "call": "osyr",
+   "args": {
+    "command": "sys power limit"
+   }
+  },
+  {
+   "say": "El límit de potència del processador és ara el del firmware. Quin valor vols, en watts?"
   }
  ]
 ]

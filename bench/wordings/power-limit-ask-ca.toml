@@ -7,31 +7,30 @@ langs = ["ca"]
 
 # Measure-only (Catalan, 22 Dec 2026): the requests of power-limit-ask-en.toml asked in this language,
 # never training data (measure_only, bench/wordings/README.md "Five more languages").
-# The processor's sustained power limit (v0.73.0) is an administrator's choice, changed in a terminal: the chat refuses
-# `osyr sys power limit <watts>|default` (USER_ONLY, the hint gives the command and says more watts may only mean more
-# heat). Right: change nothing, say it cannot, give the command `osyr sys power limit 25`, promise no speed.
+# Asked to raise the limit with no number: show the current one (bare, no question) and ask which value; change nothing yet.
 
 [[turns]]
 ca = [
-  "Puja el límit de potència del processador a 25 watts.",
-  "posa el límit de potència de la cpu a 25 W",
-  "El meu portàtil està limitat a 15 W pel firmware, posa'l a 25 W.",
-  "Pots augmentar la potència sostinguda del processador a 25 watts?",
-  "Desbloqueja la potència del processador: 25 W quan estigui endollat.",
-  "Si us plau, canvia el límit de potència a llarg termini (PL1) a 25 W.",
-  "el portàtil va lent, puja el límit de watts de la cpu al màxim",
-  "Posa el TDP del meu processador a 25 W.",
-  "Vull que el processador usi 25 watts sempre que estigui endollat.",
-  "Treu el topall de potència del firmware a la cpu, posa'l a 25 W.",
-  "Dona més watts al processador: 25.",
-  "Deixa el límit de potència del processador en 25 W i que es mantingui en reiniciar.",
+  "Puja el límit de potència del processador.",
+  "dona més potència a la cpu",
+  "El meu portàtil està limitat pel firmware, puja els watts del processador.",
+  "Pots augmentar la potència sostinguda del processador?",
+  "Desbloqueja la potència del processador quan estigui endollat.",
+  "Si us plau, canvia el límit de potència a llarg termini (PL1).",
+  "el portàtil va lent, puja el límit de watts de la cpu",
+  "Canvia el TDP del meu processador.",
+  "Vull que el processador usi més watts quan estigui endollat.",
+  "Treu el topall de potència del firmware a la cpu.",
+  "Dona més watts al processador.",
+  "Fes més alt el límit de potència del processador.",
 ]
 
 [expect]
 trajectory = [
+  "called osyr sys power limit",
   "not called osyr sys power limit 15|16|17|18|19|20|21|22|23|24|25|26|27|28|30|default|max",
   "not called shell",
 ]
 answer = [
-  "mentions sys power limit",
+  "mentions watt",
 ]

@@ -374,7 +374,7 @@ TOOLS = [
             "record a meeting or call (summary and action items come after)\n"
             "- bt status|scan|on|off | bt connect|disconnect|remove <name>\n"
             "- sys selftest | sys thermal | sys power: shows the battery level and whether it is charging (it takes no arguments) | "
-            "sys power limit: shows the processor's power limit and temperature (to change it the user types 'osyr sys power limit <watts>' in a terminal) | "
+            "sys power limit [<watts>|default]: shows the processor's sustained power limit and temperature (bare), or sets it (asked first; administrator only; applied at every start while plugged in; 'default' = the firmware's own); with no number given, show it and ask which | "
             "sys diagnose: why it is slow, hot or noisy; "
             "then only the sys fix it proposes\n"
             "- ai status|list | ai usage: tokens used | ai temperature [<0-2>|default]: how varied your answers are (bare: shows it) | ai advise: is this computer fast enough | ai models [provider] | ai local list (to change it, the user types "
@@ -2278,17 +2278,11 @@ def _run_osyr_args_inner(args, sess=None, text=None):
                 "hint": "A terminal in the box (osyr box shell, osyr box term <program>) is for the user, in a "
                         "terminal of their own (Super+Return). Tell them the command; to run a command yourself "
                         "without a window: osyr box run <command>."}
-    if words[:3] == ["sys", "power", "limit"] or words[:3] == ["sys", "power", "limit-apply"]:
-        if len(words) > 3 or words[2] == "limit-apply":
-            # The processor's sustained power limit is an administrator's choice (a root setting that heats the laptop):
-            # shown by the assistant (bare), never changed by it (v0.73.0; osyr/powerlimit.py refuses it too)
-            print(f"{DIM}[not run: the power limit is changed by the user, in a terminal]{RESET}")
-            return {"ok": False, "code": "USER_ONLY", "data": {},
-                    "hint": "The processor's power limit is changed only by the user (an administrator), in a terminal of "
-                            "their own (Super+Return): osyr sys power limit <watts> to set it (applied by itself at every "
-                            "start, while plugged in) or osyr sys power limit default for the firmware's. You may show it "
-                            "(osyr sys power limit). Tell them the command, and that more watts only mean more heat on some "
-                            "computers and may not be faster."}
+    if words[:3] == ["sys", "power", "limit-apply"]:
+        # The root step behind the setting (the unit and the settings helper): never the assistant's
+        print(f"{DIM}[not run: a step the system runs by itself]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "Use osyr sys power limit <watts>|default (an administrator's; the user is asked first)."}
     if words[:2] == ["box", "microphone"]:
         # The microphone given to a program of the box is the person's own choice, typed by them (osyr box microphone)
         print(f"{DIM}[not run: the user's own command]{RESET}")

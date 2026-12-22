@@ -1,7 +1,13 @@
 [
  [
   {
-   "say": "I can't change that: the processor's power limit is set only by the user, in a terminal. Open one with Super+Return and type: osyr sys power limit 25. Be aware that more watts may only mean more heat, not more speed."
+   "call": "osyr",
+   "args": {
+    "command": "sys power limit"
+   }
+  },
+  {
+   "say": "The processor's power limit is now at the firmware's value. Which value do you want, in watts?"
   }
  ]
 ]

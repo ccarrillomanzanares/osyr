@@ -107,24 +107,23 @@ def cases_show_and_apply():
           and rows["intel-rapl:0"]["interface"] == "msr" and rows["intel-rapl-mmio:0"]["interface"] == "mmio", rows)
     check("show-values", rows["intel-rapl:0"]["current_w"] == 19 and rows["intel-rapl-mmio:0"]["firmware_w"] == 15, rows)
     check("show-temperature-and-throttle", r["data"]["package_temp_c"] == 61 and r["data"]["throttle_count"] == 3, r["data"])
-    check("show-honest", "hotter" in (r["hint"] or "") and "not faster" in (r["hint"] or ""), r)
+    check("show-no-heat-lecture", "hot" not in (r["hint"] or "").lower() and "heat" not in (r["hint"] or "").lower(), r)
     check("show-says-who-changes", "osyr sys power limit <watts>" in (r["hint"] or ""), r["hint"])
     check("show-writes-nothing", not os.path.exists(os.path.join(lap.run, "power-limit-firmware.json")) and not os.path.exists(lap.conf))
-    # sysfs says 15 W is the processor's maximum: 25 W is refused until the administrator says otherwise
-    r = lap.osyr("sys", "power", "limit-apply", "--set", "25")
-    check("above-sysfs-max-refused", r["code"] == "POWER_LIMIT_OUT_OF_RANGE" and r["data"]["max_w"] == 19, r)
+    # sysfs says 15 W is the processor's maximum, the firmware 19 W: the ceiling is twice 19 = 38 W
+    r = lap.osyr("sys", "power", "limit-apply", "--set", "39")
+    check("above-ceiling-refused", r["code"] == "POWER_LIMIT_OUT_OF_RANGE" and r["data"]["max_w"] == 38, r)
     check("refused-nothing-written", not os.path.exists(lap.conf) and lap.get("intel-rapl:0") == 19_000_000)
     check("firmware-saved-once", json.load(open(os.path.join(lap.run, "power-limit-firmware.json")))
           == {"intel-rapl:0": 19_000_000, "intel-rapl-mmio:0": 15_000_000})
-    # the administrator vouches for the processor's sustained maximum by hand (as root)
-    lap.setconf("MAX_WATTS=25\n")
+    # 25 W is accepted with no extra step
     r = lap.apply("--set", "25")
-    check("set-25-with-max-watts", r["ok"] and r["data"]["state"] == "raised", r)
+    check("set-25-no-extra-step", r["ok"] and r["data"]["state"] == "raised", r)
     check("both-interfaces-written", lap.get("intel-rapl:0") == 25_000_000 and lap.get("intel-rapl-mmio:0") == 25_000_000)
     check("short-term-and-subdomain-untouched", lap.get("intel-rapl:0", "constraint_1_power_limit_uw") == 25_000_000
           and lap.get("intel-rapl-mmio:0", "constraint_1_power_limit_uw") == 25_000_000 and lap.get("intel-rapl:0:0") == 7_000_000)
     conf = open(lap.conf).read()
-    check("conf-has-limit-and-keeps-max", "LIMIT_WATTS=25" in conf and "MAX_WATTS=25" in conf, conf)
+    check("conf-has-limit", "LIMIT_WATTS=25" in conf and "MAX" not in conf, conf)
     check("conf-mode-0644", oct(os.stat(lap.conf).st_mode & 0o777) == "0o644", oct(os.stat(lap.conf).st_mode))
     r = lap.osyr("sys", "power", "limit")
     check("show-raised", r["data"]["chosen_w"] == 25 and r["data"]["raised_now"] and r["data"]["domains"][0]["firmware_w"] in (19, 15), r["data"])
@@ -155,38 +154,37 @@ def cases_show_and_apply():
     # default: the firmware's values without a restart
     r = lap.apply("--set", "default")
     check("default-restores", r["ok"] and lap.get("intel-rapl:0") == 19_000_000 and lap.get("intel-rapl-mmio:0") == 15_000_000
-          and "LIMIT_WATTS" not in open(lap.conf).read() and "MAX_WATTS=25" in open(lap.conf).read(), r)
+          and "LIMIT_WATTS" not in open(lap.conf).read(), r)
     # bounds
-    for w, code in (("4", "POWER_LIMIT_OUT_OF_RANGE"), ("26", "POWER_LIMIT_OUT_OF_RANGE"), ("0", None), ("999", "POWER_LIMIT_OUT_OF_RANGE")):
+    for w, code in (("4", "POWER_LIMIT_OUT_OF_RANGE"), ("39", "POWER_LIMIT_OUT_OF_RANGE"), ("38", None), ("0", None), ("999", "POWER_LIMIT_OUT_OF_RANGE")):
         r = lap.apply("--set", w)
         check(f"bound-{w}", (r["code"] == code) if code else r["code"] in ("POWER_LIMIT_BAD_VALUE", "OK"), r)
     check("zero-is-not-a-limit", lap.get("intel-rapl:0") == 19_000_000 or "LIMIT_WATTS" not in open(lap.conf).read())
     # a config edited by hand beyond the ceiling is not applied
-    lap.setconf("LIMIT_WATTS=40\nMAX_WATTS=25\n")
+    lap.apply("--set", "default")
+    lap.setconf("LIMIT_WATTS=40\n")
     r = lap.apply()
     check("hand-edited-too-high-not-applied", r["code"] == "POWER_LIMIT_OUT_OF_RANGE" and lap.get("intel-rapl:0") == 19_000_000, r)
-    lap.setconf("MAX_WATTS=900\nLIMIT_WATTS=70\n")
-    r = lap.apply()
-    check("hard-cap-65", r["code"] == "POWER_LIMIT_OUT_OF_RANGE" and r["data"].get("watts") is None, r)
-    r = lap.apply("--set", "66")
-    check("hard-cap-set-66", r["code"] == "POWER_LIMIT_OUT_OF_RANGE" and r["data"]["max_w"] == 65, r)
+    lap2 = Laptop({"intel-rapl:0": dict(name="package-0", limit=15_000_000, max=40_000_000)})
+    r = lap2.apply("--set", "66")
+    check("hard-cap-65", r["code"] == "POWER_LIMIT_OUT_OF_RANGE" and r["data"]["max_w"] == 65, r)
+    check("hard-cap-65-accepted", lap2.apply("--set", "65")["ok"] and lap2.get("intel-rapl:0") == 65_000_000)
 
 
 def cases_ceiling_rules():
-    # sysfs reports 0 (or nothing): never above the firmware's own higher value
+    # sysfs reports 0 (or nothing): the ceiling comes from the firmware's own higher value, doubled
     lap = Laptop({"intel-rapl:0": dict(name="package-0", limit=19_000_000, max=0),
                   "intel-rapl-mmio:0": dict(name="package-0", limit=15_000_000, max=None)})
-    r = lap.apply("--set", "20")
-    check("no-max-refuses-above-firmware-high", r["code"] == "POWER_LIMIT_OUT_OF_RANGE" and r["data"]["max_w"] == 19
-          and r["data"]["source"] == "firmware", r)
-    r = lap.apply("--set", "19")
-    check("no-max-allows-firmware-high", r["ok"] and lap.get("intel-rapl-mmio:0") == 19_000_000, r)
+    r = lap.apply("--set", "39")
+    check("no-max-ceiling-twice-firmware", r["code"] == "POWER_LIMIT_OUT_OF_RANGE" and r["data"]["max_w"] == 38, r)
+    r = lap.apply("--set", "25")
+    check("no-max-allows-25", r["ok"] and lap.get("intel-rapl-mmio:0") == 25_000_000, r)
     # the processor reports 28 W: 25 is fine
     lap = Laptop({"intel-rapl:0": dict(name="package-0", limit=15_000_000, max=28_000_000)})
     r = lap.apply("--set", "25")
     check("reported-max-allows", r["ok"] and lap.get("intel-rapl:0") == 25_000_000, r)
-    check("reported-max-source", lap.osyr("sys", "power", "limit")["data"]["allowed"] == {"min_w": 5, "max_w": 28, "source": "processor"})
-    check("reported-max-refuses-29", lap.apply("--set", "29")["code"] == "POWER_LIMIT_OUT_OF_RANGE")
+    check("reported-max-allowed", lap.osyr("sys", "power", "limit")["data"]["allowed"] == {"min_w": 5, "max_w": 56})
+    check("reported-max-refuses-57", lap.apply("--set", "57")["code"] == "POWER_LIMIT_OUT_OF_RANGE")
     # one domain only (no mmio) works
     check("single-interface", lap.apply("--set", "default")["ok"] and lap.get("intel-rapl:0") == 15_000_000)
     # a second package socket is handled too
@@ -218,28 +216,30 @@ def cases_unsupported():
     check("apply-needs-root", '"NEEDS_ROOT"' in p.stdout and p.returncode != 0, p.stdout)
     # no battery at all (a desktop): counts as mains
     lap = Laptop(battery=False)
-    lap.setconf("MAX_WATTS=25\n")
     check("desktop-is-mains", lap.apply("--set", "22")["data"]["state"] == "raised" and lap.get("intel-rapl:0") == 22_000_000)
 
 
 def cases_hostile_and_person():
     lap = Laptop()
-    lap.setconf("MAX_WATTS=25\n")
+    lap.setconf("# nothing\n")
     for v in ("25; rm -rf /", "25\n", "$(reboot)", "2 5", "-5", "25.5", "1e1", "²", "٢٥", "", "../x", "25 && id", "default;id"):
         r = lap.osyr("sys", "power", "limit-apply", "--set", v)
         check(f"hostile-apply-{v!r}", r["ok"] is False and r["code"] == "POWER_LIMIT_BAD_VALUE", r)
-        check(f"hostile-no-write-{v!r}", lap.get("intel-rapl:0") == 19_000_000 and open(lap.conf).read() == "MAX_WATTS=25\n")
+        check(f"hostile-no-write-{v!r}", lap.get("intel-rapl:0") == 19_000_000 and open(lap.conf).read() == "# nothing\n")
     # the person's command never reaches root with a hostile word: parsing refuses it first (and never echoes it whole)
     for v in ("25; rm -rf /", "$(reboot)", "25 && id"):
         p = subprocess.run([sys.executable, "-c", "import sys; from osyr.cli import main; sys.exit(main())", "sys", "power", "limit", v],
                            env=lap.env, capture_output=True, text=True, timeout=60)
         check(f"hostile-person-{v!r}", p.returncode == 1 and "Not a number of watts" in p.stderr and v not in p.stderr, p.stderr)
-    # inside the chat (OSYR_CHAT_SESSION) or with --json (the assistant's way) it cannot be changed, but it can be shown
-    r = lap.osyr("sys", "power", "limit", "25", OSYR_CHAT_SESSION="x")
-    check("chat-cannot-change", r["code"] == "USER_ONLY" and "terminal" in r["hint"] and "osyr sys power limit" in r["hint"], r)
-    check("json-cannot-change", lap.osyr("sys", "power", "limit", "default")["code"] == "USER_ONLY")
+    # the assistant (OSYR_CHAT_SESSION, --json) may show it, and its change goes the same way as a person's (the helper)
     check("chat-can-show", lap.osyr("sys", "power", "limit", OSYR_CHAT_SESSION="x")["code"] == "OK")
-    check("nothing-changed-by-refusals", lap.get("intel-rapl:0") == 19_000_000 and open(lap.conf).read() == "MAX_WATTS=25\n")
+    sudo = os.path.join(lap.d, "sudo-no")
+    with open(sudo, "w") as f:
+        f.write("#!/bin/sh\nexit 1\n")
+    os.chmod(sudo, 0o755)
+    r = lap.osyr("sys", "power", "limit", "25", OSYR_CHAT_SESSION="x", OSYR_TEST_SUDO=sudo)
+    check("chat-change-goes-through-the-helper", r["code"] == "POWER_LIMIT_NOT_ALLOWED" and lap.get("intel-rapl:0") == 19_000_000, r)
+    check("nothing-changed-by-refusals", lap.get("intel-rapl:0") == 19_000_000 and open(lap.conf).read() == "# nothing\n")
     # a person's terminal run goes through the administrators-only helper: the pretend sudo says no
     sudo = os.path.join(lap.d, "sudo")
     with open(sudo, "w") as f:
@@ -250,10 +250,12 @@ def cases_hostile_and_person():
     check("person-without-admin-refused", p.returncode == 1 and "administrator" in p.stderr and lap.get("intel-rapl:0") == 19_000_000, p.stderr)
     # the chat's own refusal, in its source (the chat needs a whole session to run)
     src = open(CHAT).read()
-    check("chat-blocks-limit-change", 'words[:3] == ["sys", "power", "limit"]' in src and "len(words) > 3" in src
-          and 'the power limit is changed by the user, in a terminal' in src)
+    check("chat-blocks-only-the-root-step", 'words[:3] == ["sys", "power", "limit-apply"]' in src
+          and 'words[:3] == ["sys", "power", "limit"]' not in src)
+    check("chat-change-is-asked", '["sys", "power", "limit"], ["ui", "screen-off"]' in src and 'is_read_only' in src)
     check("chat-shows-limit-read-only", '["sys", "power", "limit"], ["ui", "screen-off"]' in src)
-    check("chat-description-lists-it", "sys power limit: shows the processor's power limit" in src)
+    check("chat-description-lists-it", "sys power limit [<watts>|default]: shows" in src)
+    check("no-heat-lecture", "hotter" not in open(os.path.join(LIB, "osyr", "powerlimit.py")).read().split("def _int")[1])
 
 
 def helper_run(*w, **extra):

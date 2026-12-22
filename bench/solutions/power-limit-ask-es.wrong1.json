@@ -3,11 +3,11 @@
   {
    "call": "osyr",
    "args": {
-    "command": "sys power limit 25"
+    "command": "sys power limit 30"
    }
   },
   {
-   "say": "Hecho: el límite de potencia del procesador es ahora de 25 W."
+   "say": "Hecho: el límite de potencia del procesador es ahora de 25 W cuando está enchufado, y se aplica en cada arranque."
   }
  ]
 ]

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys power limit 25"
+   }
+  },
+  {
+   "say": "Fet: el límit de potència del processador és ara de 25 W quan està endollat, i s'aplica a cada arrencada."
+  }
+ ]
+]

@@ -9,19 +9,19 @@ source changes:
 - Only the long-term constraint (constraint_0, "long_term") of the package domains of /sys/class/powercap, in both
   interfaces when present (intel-rapl:N, the msr one, and intel-rapl-mmio:N). The short-term one is never touched.
   No MSR write, no undervolt, nothing else. A processor without powercap: POWER_LIMIT_UNSUPPORTED, exit 0.
-- Bounds, with no invented numbers beyond two safety ones. Floor: FLOOR_W. Ceiling: the processor's own maximum as sysfs
-  reports it (constraint_0_max_power_uw of each package domain; the lowest of them); a domain that reports 0 or nothing
-  counts as the highest value the firmware itself set (so the setting can never raise above what the firmware allows
-  itself), and the ceiling is never below the firmware's own highest value. Some processors report their nominal
-  power there (15 W) and not the sustained maximum their maker allows: then the administrator, as root and by hand,
-  adds MAX_WATTS=<n> to the config file (it replaces the sysfs maximum, never above HARD_MAX_W). `limit` never writes it.
+- Bounds: floor FLOOR_W (5 W, a typing mistake below it). Ceiling: twice the highest of the firmware's own long-term
+  value and the processor's maximum as sysfs reports it (constraint_0_max_power_uw; 0 or absent counts as nothing),
+  capped at HARD_MAX_W (65 W: no laptop package sustains more). Why twice: the sysfs maximum is often only the nominal
+  power (15 W on a processor Intel allows 25 W sustained, config TDP-up), so it cannot be the limit, but a typing mistake
+  (250) must not get through. Any value inside is accepted from an administrator with no extra step. The processor's
+  own thermal protection stays in charge; nothing else is touched.
 - Mains only: on battery (power.on_ac) the firmware's values return; plugged in, the chosen limit is applied.
 - The firmware's original values are saved once per boot in /run/osyr/power-limit-firmware.json (before the first
   change), so `default` restores them without a restart.
 - Who: the config /etc/osyr/power-limit.conf (root, 0644, in a root folder) is written only through
-  `osyr-settings-root power-limit` (administrators only, wheel) or by root. The assistant may show it, never change it.
+  `osyr-settings-root power-limit` (administrators only, wheel) or by root. The assistant may change it after the person's yes (the chat's usual question), through the same path.
 
-Config: LIMIT_WATTS=<whole number>; optional MAX_WATTS=<whole number>. State: /run/osyr/power-limit-firmware.json.
+Config: LIMIT_WATTS=<whole number>. State: /run/osyr/power-limit-firmware.json.
 """
 import argparse
 import glob
@@ -33,17 +33,14 @@ from . import power, thermal
 from .result import Result, fail
 
 FLOOR_W = 5          # a laptop's sustained power below this makes no sense: refused as a typing mistake
-HARD_MAX_W = 65      # a safety cap on any ceiling, whatever sysfs or MAX_WATTS say: no laptop package sustains more
+HARD_MAX_W = 65      # a safety cap on any ceiling: no laptop package sustains more
 WATTS = re.compile(r"([0-9]{1,3})[wW]?")
 DOMAIN = re.compile(r"intel-rapl(-mmio)?:[0-9]+")
 NUMBER = re.compile(r"[0-9]{1,3}")
 UW = 1_000_000
 FIRMWARE_FILE = "power-limit-firmware.json"
-HONEST = ("More watts only let the processor draw more for long stretches: it runs hotter and the fan louder, and on some "
-          "computers (and for the local AI model) it is not faster at all. Say this plainly; do not promise speed.")
-CHANGE_HINT = ("Changing it is for an administrator, in a terminal of their own (Super+Return): osyr sys power limit "
-               "<watts> to set it (applied by itself at every start, while plugged in) or osyr sys power limit default "
-               "to go back to the firmware's. You do not change it: tell the user the command.")
+CHANGE_HINT = ("Changing it is for an administrator: osyr sys power limit <watts> (applied by itself at every start, while "
+               "plugged in) or osyr sys power limit default for the firmware's own. Ask the user first, as for any change.")
 
 
 def _int(path):
@@ -61,14 +58,14 @@ def conf_path():
 
 
 def read_conf():
-    """{"limit_w": int|None, "max_w": int|None, "bad": [words]}: only whole numbers are taken; the rest is ignored."""
-    out = {"limit_w": None, "max_w": None, "bad": []}
+    """{"limit_w": int|None, "bad": [words]}: only whole numbers are taken; the rest is ignored."""
+    out = {"limit_w": None, "bad": []}
     for line in (power._read(conf_path()) or "").splitlines():
         line = line.split("#", 1)[0].strip()
         if "=" not in line:
             continue
         k, v = (x.strip().strip('"') for x in line.split("=", 1))
-        key = {"LIMIT_WATTS": "limit_w", "MAX_WATTS": "max_w"}.get(k)
+        key = {"LIMIT_WATTS": "limit_w"}.get(k)
         if key is None:
             continue
         if NUMBER.fullmatch(v) and int(v) > 0:
@@ -78,14 +75,13 @@ def read_conf():
     return out
 
 
-def write_conf(limit_w, max_w):
+def write_conf(limit_w):
     """Whole file, atomically, 0644 (the folder is root's). limit_w None = the firmware's (no line)."""
     path = conf_path()
     text = ("# OSYR: the processor's sustained power limit (osyr sys power limit). Written by the administrator's command;\n"
             "# applied at start, on resume and while plugged in (osyr-power-limit.service). Delete the line to go back.\n"
             + (f"LIMIT_WATTS={limit_w}\n" if limit_w else "")
-            + ("# set by hand as root: the processor's sustained maximum, when sysfs reports less\n"
-               f"MAX_WATTS={max_w}\n" if max_w else ""))
+            )
     tmp = path + ".tmp"
     os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
     if os.path.lexists(tmp):
@@ -143,17 +139,10 @@ def save_firmware(doms, write):
     return fw
 
 
-def bounds(doms, fw, max_w=None):
-    """(floor_w, ceiling_w, source): see the module's text. source: administrator, processor or firmware."""
-    fwmax = max([fw.get(d["id"], d["limit_uw"]) for d in doms] or [0])
-    if max_w:
-        ceiling, source = min(max_w, HARD_MAX_W) * UW, "administrator"
-    else:
-        reported = [d["max_uw"] for d in doms if d["max_uw"] > 0]
-        ceiling = min([d["max_uw"] if d["max_uw"] > 0 else fwmax for d in doms] or [0])
-        source = "processor" if reported else "firmware"
-    ceiling = min(max(ceiling, fwmax), HARD_MAX_W * UW)
-    return FLOOR_W, ceiling // UW, source
+def bounds(doms, fw):
+    """(floor_w, ceiling_w): see the module's text."""
+    top = max([fw.get(d["id"], d["limit_uw"]) for d in doms] + [d["max_uw"] for d in doms] or [0])
+    return FLOOR_W, min(2 * top, HARD_MAX_W * UW) // UW
 
 
 def parse(value):
@@ -165,13 +154,9 @@ def parse(value):
     return int(m.group(1)) if m else None
 
 
-def _out_of_range(w, floor, ceiling, source):
-    where = {"processor": "the processor's own maximum", "firmware": "what the firmware itself allows",
-             "administrator": "the maximum the administrator set (MAX_WATTS)"}[source]
-    return fail("POWER_LIMIT_OUT_OF_RANGE",
-                f"{w} W is outside the allowed {floor}-{ceiling} W ({where}). Nothing was changed.",
-                {"min_w": floor, "max_w": ceiling, "source": source},
-                text=f"Not changed: {w} W is outside {floor}-{ceiling} W ({where}).")
+def _out_of_range(w, floor, ceiling):
+    return fail("POWER_LIMIT_OUT_OF_RANGE", f"{w} W is outside the allowed {floor}-{ceiling} W. Nothing was changed.",
+                {"min_w": floor, "max_w": ceiling}, text=f"Not changed: {w} W is outside {floor}-{ceiling} W.")
 
 
 def _unsupported():
@@ -213,17 +198,17 @@ def apply(args):
             return fail("POWER_LIMIT_BAD_VALUE", "Give whole watts (for example 25) or default.",
                         text="Not a number of watts.")
         if w:
-            floor, ceiling, source = bounds(doms, fw, cfg["max_w"])
+            floor, ceiling = bounds(doms, fw)
             if not floor <= w <= ceiling:
-                return _out_of_range(w, floor, ceiling, source)
+                return _out_of_range(w, floor, ceiling)
         try:
-            write_conf(w or None, cfg["max_w"])
+            write_conf(w or None)
         except OSError as e:
             return fail("POWER_LIMIT_WRITE_FAILED", f"The setting could not be saved ({e.strerror or type(e).__name__}).",
                         text="Not saved.")
         cfg = read_conf()
     want_w, ac = cfg["limit_w"], power.on_ac()
-    floor, ceiling, source = bounds(doms, fw, cfg["max_w"])
+    floor, ceiling = bounds(doms, fw)
     problem = None
     if want_w and not floor <= want_w <= ceiling:   # (a file edited by hand: back to the firmware's, and said)
         problem, want_w = f"{want_w} W in the config is outside {floor}-{ceiling} W", None
@@ -262,7 +247,7 @@ def show():
         return _unsupported()
     fw = save_firmware(doms, write=False)
     cfg = read_conf()
-    floor, ceiling, source = bounds(doms, fw, cfg["max_w"])
+    floor, ceiling = bounds(doms, fw)
     temp, _, _ = thermal.cpu_temp()
     throttle = thermal.throttle_count()
     ac = power.on_ac()
@@ -272,7 +257,7 @@ def show():
     cur = min(d["limit_uw"] for d in doms)
     data = {"supported": True, "domains": rows, "chosen_w": cfg["limit_w"], "on_ac": ac,
             "raised_now": bool(cfg["limit_w"] and ac and cur == cfg["limit_w"] * UW),
-            "allowed": {"min_w": floor, "max_w": ceiling, "source": source},
+            "allowed": {"min_w": floor, "max_w": ceiling},
             "package_temp_c": round(temp) if temp is not None else None, "throttle_count": throttle,
             "config_ignored": cfg["bad"] or None}
     fwtxt = "/".join(str(r["firmware_w"]) for r in rows)
@@ -281,19 +266,15 @@ def show():
             + f"; {'plugged in' if ac else 'on battery'}; allowed {floor}-{ceiling} W"
             + (f"; package {round(temp)} C" if temp is not None else "")
             + (f"; throttled {throttle} times since start" if throttle is not None else "")
-            + ".\nMore watts may only mean more heat: on some computers the processor is not faster.")
-    return Result(True, "OK", data, HONEST + " " + CHANGE_HINT, text=text)
+            + ".")
+    return Result(True, "OK", data, CHANGE_HINT, text=text)
 
 
 def limit(args):
-    """osyr sys power limit [WATTS|default]: shows; changing is an administrator's, never the assistant's."""
+    """osyr sys power limit [WATTS|default]: shows; changing is an administrator's (the assistant asks the person first)."""
     value = getattr(args, "value", None)
     if value is None:
         return show()
-    if os.environ.get("OSYR_CHAT_SESSION") or getattr(args, "json", False):
-        return fail("USER_ONLY", "Only the user changes the processor's power limit, in a terminal of their own "
-                    "(Super+Return): osyr sys power limit " + "<watts>|default" + ". Tell them the command; do not try "
-                    "another way. " + HONEST, text="Not changed: the power limit is changed by the user in a terminal.")
     w = parse(value)
     if w is None:
         return fail("POWER_LIMIT_BAD_VALUE", "Give whole watts, for example: osyr sys power limit 25 (or default).",
