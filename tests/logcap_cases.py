@@ -102,6 +102,70 @@ diag = open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/bin/osyr-diag")).r
 check("the report collects sway.log.tail", "sway.log.tail" in diag)
 check("osyr-logcap is executable", os.access(os.path.join(LIB, "osyr-logcap"), os.X_OK))
 
+
+# 22 Dec review: a write that fails (disk full) stops the log, never the program; its exit code stays sway's
+rc = logcap.run("/dev/full", [sys.executable, "-c", "print('x' * 100)\nfor i in range(3000): print('line', i)\nraise SystemExit(7)"], drain=0.3)
+check("full-disk-keeps-the-programs-code", rc == 7, rc)
+w = logcap.Writer("/dev/full")
+w.line(b"a line")
+check("full-disk-writer-goes-dead-quietly", w.dead)
+w.close()
+# the log cannot be opened: 125, and nothing was started
+rc = logcap.main([os.path.join(TMP, "no", "such", "dir", "sway.log"), "--", sys.executable, "-c", "open(%r,'w').write('ran')" % os.path.join(TMP, "ran")])
+check("log-not-opened-125-and-nothing-started", rc == 125 and not os.path.exists(os.path.join(TMP, "ran")), rc)
+# a ready file only once the program has started
+ready = os.path.join(TMP, "ready")
+os.environ[logcap.READY_ENV] = ready
+logcap.run(os.path.join(TMP, "r.log"), [sys.executable, "-c", "pass"], drain=0.1)
+check("ready-file-made-after-start", os.path.exists(ready))
+os.remove(ready)
+try:
+    logcap.run(os.path.join(TMP, "r.log"), ["/no/such/program"], drain=0.1)
+except OSError:
+    pass
+check("no-ready-file-when-the-program-did-not-start", not os.path.exists(ready))
+del os.environ[logcap.READY_ENV]
+# the repeat table is keyed on a bounded prefix; tail lines are cut
+k = logcap.key_of(b"x" * 100000)
+check("key-is-bounded", len(k) <= logcap.KEY_BYTES, len(k))
+check("keys-differing-only-after-the-prefix-are-one-line", logcap.key_of(b"a" * 300 + b"1") == logcap.key_of(b"a" * 300 + b"2"))
+w = logcap.Writer(os.path.join(TMP, "k.log"))
+w.line(b"y" * 70000)
+check("tail-line-is-truncated", max(len(x) for x in w.tail) <= logcap.TAIL_LINE_BYTES + 1, [len(x) for x in w.tail])
+w.close()
+
+# osyr-session: a logcap that cannot run (126/127/traceback) is not taken for sway's exit; one that started is
+SESSION = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "bin", "osyr-session")
+text = open(SESSION).read()
+fn = text[text.index("run_sway() {"):text.index("# The session's place")]
+
+
+def session(logcap_script):
+    d = tempfile.mkdtemp(prefix="osyr-sess-", dir=TMP)
+    bindir = os.path.join(d, "bin")
+    os.makedirs(bindir)
+    count = os.path.join(d, "sways")
+    with open(os.path.join(bindir, "sway"), "w") as f:
+        f.write(f"#!/bin/sh\necho started >> {count}\necho sway-out\nexit 4\n")
+    os.chmod(os.path.join(bindir, "sway"), 0o755)
+    lc = os.path.join(d, "logcap")
+    with open(lc, "w") as f:
+        f.write(logcap_script)
+    os.chmod(lc, 0o755)
+    script = f'LOG_DIR={d}\nLOGCAP={lc}\n{fn}\nrun_sway\necho "rc=$?"\n'
+    out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, env=dict(os.environ, PATH=bindir + ":" + os.environ["PATH"]))
+    n = len(open(count).read().split()) if os.path.exists(count) else 0
+    return out.stdout.strip(), n, d
+
+
+out, n, d = session("#!/bin/sh\nexit 127\n")
+check("session-logcap-cannot-run-falls-back-to-direct-sway", out.endswith("rc=4") and n == 1 and "sway-out" in open(os.path.join(d, "sway.log")).read(), (out, n))
+out, n, d = session("#!/bin/sh\n: > \"$OSYR_LOGCAP_READY\"\nsway\nexit 4\n")
+check("session-logcap-started-keeps-sways-code-and-no-second-sway", out.endswith("rc=4") and n == 1, (out, n))
+out, n, d = session("#!/bin/sh\n: > \"$OSYR_LOGCAP_READY\"\nexit 1\n")
+check("session-ready-then-failure-is-not-retried", out.endswith("rc=1") and n == 0, (out, n))
+
+
 if FAILED:
     print(f"{len(FAILED)} of {TOTAL} failed")
     sys.exit(1)

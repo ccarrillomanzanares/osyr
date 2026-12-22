@@ -163,6 +163,12 @@ def set_zone(args):
                     {"error": str(res.get("error") or "")[:200]}, text="Nothing was changed.")
     if hasattr(time, "tzset"):   # (not on Android: python.org's build has none)
         time.tzset()
+    try:   # the Agenda's reminder timer is set in UTC from the old zone's wall clock: set again from the new one
+        from . import remind
+        if remind.agenda_app() is not None or remind.news_app() is not None:
+            remind.arm()
+    except Exception:  # noqa: BLE001 (the zone is changed; the hourly fallback timer arms it anyway)
+        pass
     from . import voice
     voice.refresh_bar()
     now = time.strftime("%H:%M")

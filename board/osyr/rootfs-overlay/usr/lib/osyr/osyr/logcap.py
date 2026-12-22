@@ -3,7 +3,7 @@ limit; for sway.log (usr/bin/osyr-session). One resume made wlroots write the sa
 failed: Device or resource busy", "Page-flip failed") 18,567 times, 3.7 MB in an afternoon, and every program the
 desktop starts writes its stderr there too.
 
-  osyr-logcap LOG -- PROGRAM ARGS...     runs PROGRAM; its exit code is ours (128+N when a signal N ended it; 125 when the log could not be opened)
+  osyr-logcap LOG -- PROGRAM ARGS...     runs PROGRAM; its exit code is ours (128+N when a signal N ended it; 125 only when the log could not be opened, before the program starts; a write that fails later stops the log, never the program)
 
 Rules, so that what matters is never lost:
   * a line is compared without its time stamp and with its numbers and addresses blanked; the first REPEAT_FIRST
@@ -29,19 +29,24 @@ TAIL_LINES = 200
 TAIL_EVERY = 10.0
 DRAIN = 1.0
 MAX_KEYS = 2000
+KEY_BYTES = 256
+TAIL_LINE_BYTES = 2000   # a line kept in the tail is cut here
+READY_ENV = "OSYR_LOGCAP_READY"   # a file made once the program has started: before that, a failure is logcap's own
 _TIME = re.compile(rb"^\d\d:\d\d:\d\d(\.\d+)? ")
 _NUM = re.compile(rb"0x[0-9a-fA-F]+|\d+")
 
 
 def key_of(line):
     """The line as compared: no leading time stamp, numbers and addresses blanked."""
-    return _NUM.sub(b"#", _TIME.sub(b"", line, count=1))
+    # (the first KEY_BYTES only: a table keyed on whole lines could hold 2000 x 64 KB)
+    return _NUM.sub(b"#", _TIME.sub(b"", line[:KEY_BYTES + 32], count=1))[:KEY_BYTES]
 
 
 class Writer:
     def __init__(self, path, clock=time.monotonic):
         self.path = path
         self.clock = clock
+        self.dead = False     # a write failed (disk full, EIO): nothing more is written, the program still runs
         self.fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         self.size = 0
         self.full = False
@@ -51,8 +56,14 @@ class Writer:
         self.tail_dirty = False
 
     def _put(self, data):
-        if self.full:
+        if self.full or self.dead:
             return
+        try:
+            self._write(data)
+        except OSError:
+            self.dead = True
+
+    def _write(self, data):
         if self.size + len(data) > CAP:
             note = b"(sway.log is full: later lines are dropped here; the end is in sway.log.tail)\n"
             os.write(self.fd, note)
@@ -64,7 +75,7 @@ class Writer:
     def line(self, raw):
         """One line (with or without its newline)."""
         raw = raw.rstrip(b"\n") + b"\n"
-        self.tail.append(raw)
+        self.tail.append(raw[:TAIL_LINE_BYTES].rstrip(b"\n") + b"\n")
         del self.tail[:-TAIL_LINES]
         self.tail_dirty = True
         k = key_of(raw)
@@ -112,8 +123,29 @@ class Writer:
 
 def run(path, argv, drain=None):
     drain = DRAIN if drain is None else drain
-    w = Writer(path)
+    w = Writer(path)                 # (an OSError here is "could not open the log": nothing has started yet)
     p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    ready = os.environ.get(READY_ENV)
+    if ready:
+        try:
+            os.close(os.open(ready, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600))
+        except OSError:
+            pass
+    try:
+        feed(w, p, drain)
+    except Exception as e:           # noqa: BLE001 (the program runs on: only its log stops; always its code)
+        w.dead = True
+        print(f"osyr-logcap: {type(e).__name__}", file=sys.stderr)
+        try:
+            while p.stdout.read(65536):    # keep draining so that it never blocks on a full pipe
+                pass
+        except Exception:                  # noqa: BLE001
+            pass
+    rc = p.wait()
+    return rc if rc >= 0 else 128 - rc
+
+
+def feed(w, p, drain):
     for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
         signal.signal(s, lambda n, _f: p.poll() is None and p.send_signal(n))
     fd = p.stdout.fileno()
@@ -143,8 +175,6 @@ def run(path, argv, drain=None):
     if buf:
         w.line(buf)
     w.close()
-    rc = p.wait()
-    return rc if rc >= 0 else 128 - rc
 
 
 def main(argv=None):
