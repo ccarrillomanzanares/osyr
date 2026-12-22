@@ -2,7 +2,7 @@
 options, and file names only where a command takes a file. Static words only: nothing is read from the vault, the
 files or the system when Tab is pressed, so it is instant and cannot give a secret away.
 
-    python3 scripts/gen-osyr-completion.py        writes board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
+    python3 -I scripts/gen-osyr-completion.py     writes board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
 
 The image's bash has programmable completion built in but not the bash-completion package, so the script is
 self-contained (`complete -F`) and the person's .bashrc sources it (usr/share/osyr/skel/.bashrc). Options that carry
