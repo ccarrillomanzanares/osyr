@@ -140,22 +140,60 @@ def reminders():
     finally:
         os.environ["FALKEN_APPS"] = old
 
-    # On entering the session: the minute timer is started (once)
+    # On entering the session: the timer is armed for the next reminder, and the watch on the files is started
     real_run = remind.subprocess.run
+    watching = {"on": False}
 
     def fake_run(argv, *a, **kw):
         ran.append(list(argv))
-        active = argv[:3] == ["systemctl", "--user", "-q"] and len(ran) > 3
-        return types.SimpleNamespace(returncode=0 if active else (3 if argv[0] == "systemctl" else 0),
-                                     stdout="", stderr="")
+        rc = 0
+        if argv[:4] == ["systemctl", "--user", "-q", "is-active"]:
+            rc = 0 if watching["on"] else 3
+        if argv[0] == "systemd-run" and any(x.startswith("--unit=osyr-agenda-watch") for x in argv):
+            watching["on"] = True
+        return types.SimpleNamespace(returncode=rc, stdout="", stderr="")
     remind.subprocess.run = fake_run
     try:
+        calendar(("w1", "Dentist", "20261215T100000", 30, None))
         ran.clear()
         remind.restore(None)
-        timer = [a for a in ran if a[0] == "systemd-run"]
-        check("restore starts the minute timer",
-              len(timer) == 1 and "--unit=osyr-agenda-notices" in timer[0] and "--on-calendar=*:*:00" in timer[0]
-              and timer[0][-3:] == ["/usr/bin/osyr", "remind", "agenda"], ran)
+        runs = [a for a in ran if a[0] == "systemd-run"]
+        timer = [a for a in runs if "--on-calendar" in " ".join(a)]
+        watch = [a for a in runs if "--unit=osyr-agenda-watch" in a]
+        check("restore arms exactly one timer", len(timer) == 1 and len(watch) == 1, ran)
+        check("the timer is for the next reminder, not every minute",
+              timer and "--on-calendar=*:*:00" not in timer[0] and any(x.startswith("--unit=osyr-agenda-notices-") for x in timer[0])
+              and timer[0][-3:] == ["/usr/bin/osyr", "remind", "agenda"], timer)
+        check("the old timers are stopped before", ["systemctl", "--user", "stop", "osyr-agenda-notices*.timer"] in ran, ran)
+        check("the watch runs osyr remind arm on a change of the agenda",
+              watch and watch[0][-3:] == ["/usr/bin/osyr", "remind", "arm"]
+              and any(x.startswith("--path-property=PathChanged=") and x.endswith("agenda.ics") for x in watch[0]), watch)
+        ran.clear()
+        remind.restore(None)
+        check("the watch is started once", not [a for a in ran if "--unit=osyr-agenda-watch" in a], ran)
+        # when
+        calendar(("w1", "Dentist", "20261215T100000", 30, None))
+        when = lambda at: remind.next_wake(datetime.strptime(at, "%Y-%m-%d %H:%M"))
+        os.environ["NEWS_NOW"] = "0"
+        check("next wake: the reminder's minute", when("2026-12-15 02:00") == datetime(2026, 12, 15, 9, 30), when("2026-12-15 02:00"))
+        check("next wake: far away, the 12 h cap", when("2026-12-14 12:00") == datetime(2026, 12, 15, 0, 1), when("2026-12-14 12:00"))
+        check("next wake: after the reminder, the 12 h cap (a repeat none)",
+              when("2026-12-15 10:00") == datetime(2026, 12, 15, 22, 1), when("2026-12-15 10:00"))
+        check("next wake: never before the next minute", when("2026-12-15 09:29") == datetime(2026, 12, 15, 9, 30),
+              when("2026-12-15 09:29"))
+        calendar(("w2", "Gym", "20261214T073000", 10, "FREQ=DAILY"))
+        check("next wake: a daily repeat", when("2026-12-15 02:00") == datetime(2026, 12, 15, 7, 20), when("2026-12-15 02:00"))
+        os.environ.pop("NEWS_NOW", None)
+        # a real tick (no clock) arms the next one, and a failed arming is told
+        calendar(("w1", "Dentist", "20269999T100000", None, None))
+        ran.clear()
+        r = remind.agenda_tick()
+        check("a tick that told nothing is quiet and arms the next", r.ok and r.quiet and any(
+            a[0] == "systemd-run" and "--on-calendar" in " ".join(a) for a in ran), (r.as_dict(), ran))
+        remind.subprocess.run = lambda argv, *a, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="")
+        r = remind.agenda_tick()
+        check("a tick whose arming failed is not quiet", not r.ok and r.code == "ARM_FAILED" and not r.quiet, r.as_dict())
+        check("the arm command says so too", remind.arm_now().code == "ARM_FAILED")
     finally:
         remind.subprocess.run = real_run
 

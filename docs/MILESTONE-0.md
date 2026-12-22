@@ -3878,3 +3878,29 @@ From the owner's HP 15s (RTL8822CE wifi + USB Bluetooth 0bda:b00c) after a suspe
   with an outside provider chosen it only looks. Checked and left as they are: the status bar (lets go when remote),
   `power.llama_busy` (a 502 means "next start", no restart), `look.can_look` (local only), the chat's fallback to the
   local model when the outside provider cannot be reached. `tests/localwake_cases.py` (7).
+
+## 22 Dec 2026 (v0.73.0 prep, branch sys-fix-a): quiet timers and a bounded sway.log
+
+Found on the owner's HP laptop (an afternoon of logs): 417 of 625 `tools.log` lines were `remind agenda` ("0 told"), each a
+systemd unit and a Python start every minute, and `sway.log` had grown to 3.7 MB from one wlroots error ("Atomic commit
+failed" / "Page-flip failed", 18,567 pairs after one resume).
+
+- **Agenda reminders (`osyr/remind.py`).** No more 1-minute timer. `arm()` sets the user timer
+  `osyr-agenda-notices-<stamp>` (a new unit each time, so a run that arms its successor never clashes) for `next_wake()`:
+  the first reminder of the next 2 days, or News' next due time (`news_app.next_due()`: its daily time, the retry after a
+  failed try, 45 minutes after the last alert check), never more than 12 h ahead and never before the next minute. It runs
+  at login (`remind restore`) and at the end of every `remind agenda`. A path unit `osyr-agenda-watch` runs
+  `osyr remind arm` (hidden) when `~/Calendar/agenda.ics` or News' settings change. After sleep the timer fires at once if
+  its time passed (realtime timers do), so no resume hook is needed; a time-zone or clock change is covered by the 12 h cap.
+  A run that told nothing leaves no line in tools.log (`Result.quiet`, honoured by cli.py); a failed arming is
+  `ARM_FAILED` and is logged. Tests: `agenda_cases.py` (129), `news_cases.py` (56), `remind_cases.py`; vm-checks
+  `agenda-timer-armed`, `agenda-watch-path`.
+- **Home-key sweep: left as it is.** `osyr-homekey-sweep.timer` (every minute) is the safety net for a session that ends
+  without PAM's close (docs/MULTIUSER-PLAN.md 2.3.2); it runs as root and writes nothing to tools.log (only the journal's
+  start/finish lines). Event-driven (logind's SessionRemoved on D-Bus) would need a resident daemon to replace one
+  short-lived process a minute, and a missed event leaves a home unlocked: not changed, no security behaviour touched.
+- **sway.log (`osyr/logcap.py`, `usr/lib/osyr/osyr-logcap`, `osyr-session`).** sway runs under `osyr-logcap`: a line
+  repeated more than 5 times (compared without its time stamp, with numbers and addresses blanked) is only counted
+  (a note at 10, 100, 1000... and at the end), the file stops at 1 MiB and the last 200 lines go on in `sway.log.tail`
+  (collected by `osyr-diag`). The first occurrences stay. Exit code is sway's; if osyr-logcap cannot run (125) sway writes
+  the file itself as before. Test: `logcap_cases.py` (21).

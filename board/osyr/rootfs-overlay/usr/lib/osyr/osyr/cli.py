@@ -276,7 +276,7 @@ def main(argv=None):
     # how long it took and, when it crashed, where (never its arguments or what it answered); a command may
     # add counts and fixed words of its own (Result.trace: osyr a11y read's source and characters, never the text)
     tool = traced_tool(p, words, application, result, bool(crashed))
-    if tool == "clipboard record" and result.ok and not crashed:
+    if (tool == "clipboard record" or getattr(result, "quiet", False)) and result.ok and not crashed:
         pass  # every copy runs it: only a failure is a trace (and what was skipped is never counted one by one)
     else:
         trace.record(tool, "crash" if crashed else "ok" if result.ok else "fail", result.code,
