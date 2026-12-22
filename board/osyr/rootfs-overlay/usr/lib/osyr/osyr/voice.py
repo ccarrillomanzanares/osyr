@@ -699,10 +699,29 @@ def tts_measure():
     return t if isinstance(t, dict) and isinstance(t.get("slow"), bool) else None
 
 
+def provider_kind():
+    """"local" (the model runs on this computer and holds its CPU while it works) or "remote"; "local" if unknown."""
+    try:
+        from . import ai
+        return "local" if ai.provider().get("local", True) else "remote"
+    except Exception:  # noqa: BLE001
+        return "local"
+
+
+def tts_stale(m, kind=None):
+    """Must the natural voice be measured again? No measure yet, one taken while the CPU was busy (uncertain), or one
+    taken under another provider than now (local/remote: the local model holds the CPU, a remote one does not; a
+    measure from before the provider was kept has none)."""
+    if not isinstance(m, dict):
+        return True
+    return bool(m.get("uncertain")) or m.get("provider") != (kind or provider_kind())
+
+
 def tts_engine(lang):
     """(engine, why): "piper" or "espeak", and why: chosen (osyr audio voice engine natural|fast),
     auto-slow (Piper measured too slow here: espeak, which is instant), auto-fast (Piper, measured fast
-    enough or not measured yet), no-voice (no Piper voice for this language)."""
+    enough or not measured yet), no-voice (no Piper voice for this language). A measure counts only under the
+    conditions it was taken in (its provider is today's, the CPU was not busy): else Piper, until measured again."""
     piper = piper_voice(lang_code(lang))
     choice = engine_choice()
     if not piper:
@@ -712,7 +731,9 @@ def tts_engine(lang):
     if choice == "fast":
         return "espeak", "chosen"
     m = tts_measure()
-    return ("espeak", "auto-slow") if m and m["slow"] else ("piper", "auto-fast")
+    if m and m["slow"] and not tts_stale(m):
+        return "espeak", "auto-slow"
+    return "piper", "auto-fast"
 
 
 @functools.lru_cache(maxsize=None)

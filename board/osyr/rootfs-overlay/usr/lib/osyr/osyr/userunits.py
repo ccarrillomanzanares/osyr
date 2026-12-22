@@ -19,6 +19,14 @@ What this does, run AS THE PERSON by the session once the home is open (osyr-ses
      inactive, no job, and InactiveExitTimestampMonotonic 0 (systemd keeps it across a reload). Those are the units
      that were invisible at its start and the ones whose condition was false then.
 
+  3. WirePlumber's state (22 Dec 2026, a laptop on v0.72: "failed to create directory ~/.local/state/wireplumber:
+     Required key not available" at login, then "could not save stream-properties/default-routes" all session, so the
+     volumes, the microphone's level, the routes and the default device were forgotten at every restart): WirePlumber
+     starts with the manager, before the home opens, and does not try again. Now the folder is made here, once the
+     home is open, and WirePlumber is restarted ONCE when its own journal of this boot shows that failure (it has
+     played nothing yet: this is the start of the login). No failure in the journal (a locked home that never was, or
+     a build that logs nothing): left alone. The login screen's WirePlumber (another account) is not this program's.
+
 Nothing starts twice: a unit that runs, ran (a oneshot that finished), failed, or was stopped by the person has a
 non-zero timestamp and is left alone; a unit with a job already queued is left to it. (A plain
 `systemctl --user start default.target` would not do: systemd 259, tested 17 Dec 2026, starts a oneshot that already
@@ -160,13 +168,60 @@ def refresh(stats=None):
                 stats["started"] += 1
             else:
                 stats["failed"] += 1
+        try:
+            wp = wireplumber_state(stats)
+        except Exception as e:  # noqa: BLE001 (never the login's problem)
+            wp = type(e).__name__.upper()[:30]
+        stats["wireplumber_state"] = wp
         return "PARTIAL" if stats["failed"] else "OK"
+
+
+WP_UNIT = "wireplumber.service"
+WP_FAILED = re.compile(r"failed to create directory|could not save|Required key not available", re.I)
+
+
+def journal_has_failure():
+    """Does the journal of the person's WirePlumber, of its current run only (its InvocationID), show it could not use
+    its state folder? (Counts only: the
+    text is never kept.)"""
+    inv = systemctl("show", "-p", "InvocationID", "--value", WP_UNIT)
+    inv_id = inv.stdout.strip() if inv.returncode == 0 else ""
+    if not re.fullmatch(r"[0-9a-f]{32}", inv_id):
+        return False            # (no running instance to judge)
+    # only the instance running now: a later login of the same boot must not restart a healthy WirePlumber
+    p = subprocess.run(["journalctl", "--user", "-o", "cat", "--no-pager", "-n", "300",
+                        f"_SYSTEMD_INVOCATION_ID={inv_id}"],
+                       capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+    return p.returncode == 0 and bool(WP_FAILED.search(p.stdout))
+
+
+def wireplumber_state(stats=None):
+    """The state folder of the person's WirePlumber, once the home is open: made (0700), and WirePlumber restarted once
+    when it started before the home and failed on it. Returns "NONE" (nothing to do), "MADE" (folder made, no failure
+    seen), "RESTARTED" or "RESTART_FAILED"."""
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    folder = os.path.join(base, "wireplumber")
+    made = not os.path.isdir(folder)
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+    except OSError:
+        return "NONE"           # (the home is not writable: nothing to mend here)
+    if systemctl("is-active", "--quiet", WP_UNIT).returncode != 0:
+        return "MADE" if made else "NONE"
+    if not journal_has_failure():
+        return "MADE" if made else "NONE"
+    ok = systemctl("restart", "--no-block", WP_UNIT).returncode == 0
+    if stats is not None:
+        stats["wireplumber"] = 1 if ok else 0
+    return "RESTARTED" if ok else "RESTART_FAILED"
 
 
 def detail(stats):
     """Counts only (docs/TRACES.md): "2 started, 1 failed, 0 skipped" and ", walk cut" when MAX_UNITS ended it."""
     d = f"{stats.get('started', 0)} started, {stats.get('failed', 0)} failed, {stats.get('skipped', 0)} skipped"
-    return d + (", walk cut" if stats.get("cut") else "")
+    d += ", walk cut" if stats.get("cut") else ""
+    wp = stats.get("wireplumber_state")
+    return d + (f", wireplumber {wp.lower()}" if wp in ("RESTARTED", "RESTART_FAILED") else "")
 
 
 def main():

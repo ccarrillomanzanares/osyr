@@ -297,9 +297,14 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   `[Install]` section and are disabled by `etc/systemd/user-preset/10-osyr.preset` (`osyr-call-ring` had none until
   17 Dec 2026: `enable` made no link, so it never started at a later login). Left as it is: a unit that already runs is not restarted, so the person's
   drop-ins for it, and whatever it reads from the home only when it starts, wait for its next restart. PipeWire and
-  WirePlumber (enabled for everyone) start with the manager, before the home opens: the volumes and devices
-  WirePlumber keeps in `~/.local/state/wireplumber` may not be restored at login (to measure on a laptop; restarting
-  them after the open would cut any sound already playing).
+  WirePlumber (enabled for everyone) start with the manager, before the home opens: measured on a laptop on 22 Dec 2026,
+  WirePlumber logged "failed to create directory ~/.local/state/wireplumber: Required key not available", never tried
+  again, and "could not save stream-properties/default-routes" all session (volumes, the microphone's level, routes and
+  the default device were not kept). `userunits.wireplumber_state()` (third step of the same run, as the person, once the
+  home is open) makes the folder (0700) and restarts the person's WirePlumber ONCE, only when it is running and its
+  journal of this boot shows that failure (at login nothing has played yet; no failure: left alone). The login screen's
+  WirePlumber (another account) is not touched. Check: `tests/vm-checks.sh` (`audio-wireplumber-state-folder`,
+  `audio-wireplumber-saves-state`), and a `user-units` line in `tools.log` with ", wireplumber restarted".
   Rejected: (a) opening the home before `pam_systemd` (the manager would see everything): the key would be loaded
   before the logind session exists, so the sweep could remove it under the login, and the key must not come earlier
   than it did; (b) a user unit that holds `basic.target` until the key is in: `pam_systemd` waits for the manager to

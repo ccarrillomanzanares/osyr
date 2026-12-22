@@ -10,6 +10,12 @@ sound cannot be mended after the card made it: the gain has to come down before 
   12 dB a step on HD-Audio, then 'Capture', 3 dB a step), measures the next 2 s again, and goes on
   only while it still clips. Never under a floor (FLOOR_BOOSTED_DB for a card with a boost, 0 dB of
   'Capture' otherwise): a deaf microphone is worse than a loud one. The person is told once.
+- Also from what was let go (22 Dec 2026, an HP laptop with a Realtek ALC236: 'Capture' at 63/63 and a floor of -48 dB,
+  and almost every utterance let go as noise, none of it clipped for the frames the watch judges): `rejected()` counts the
+  utterances talk let go as noise (no voice, sparse voice, too many words...) and, REJECTED_IN_A_ROW of them in a row
+  with the floor over HOT_FLOOR_DB (or clipped), lowers one step. `start_check()`: 3 s into a session, when the card's
+  capture control is at its maximum and the floor is hot, it takes START_STEPS steps at once, instead of waiting for
+  clipping (the sound the assistant's own voice made does not count as clipping: talk.py leaves it out).
 - Through PipeWire (PwLevel, most laptops): the source's volume, whose usual floor (0.25) it passes only while it
   still clips, down to the card's own floor (10 Dec 2026: 0.25 still clipped 10-27 %). When the card's gain does
   not follow a step (PipeWire made it up in software, after the converter), one step on the card itself (amixer).
@@ -46,6 +52,12 @@ CLIP_OK = 0.5            # % under which it is settled
 VOICE_DB = -30.0         # a window whose loudest frame is under this has no speech to judge
 QUIET_DB = -30.0         # an utterance whose loudest moment is under this was heard too quietly...
 QUIET_IN_A_ROW = 3       # ...and this many in a row raise the level one step
+HOT_FLOOR_DB = -50.0     # a room floor above this (dBFS, the recogniser's quietest-frame measure) is a microphone set too hot:
+                         # the HP laptop's built-in one at Capture 63/63 (+30 dB) had -48 and its speech was let go as noise
+REJECTED_MAX = 3         # steps a session takes this way at most (a fan's floor does not go away by lowering)
+REJECTED_IN_A_ROW = 2    # utterances in a row let go as noise, with the floor hot or clipped, lower the level one step
+START_STEPS = 2          # steps (3 dB each) at a session's start, one at a time (the floor is measured again between
+                         # them), when an ALSA card's capture is at its maximum and the floor is hot
 SETTLE_FRAMES = 10       # frames skipped after a change (the sound already on its way)
 FLOOR_BOOSTED_DB = 10.0  # total gain (boost + capture) a card with a microphone boost keeps at least
 CAPTURE_STEP_DB = 3.0    # one step of 'Capture'
@@ -749,6 +761,9 @@ class Watch:
         self.settled = False
         self.ceiling = None      # the gain (dB) at which it clipped: never raised back to it
         self.quiet = 0           # utterances in a row whose loudest moment was under QUIET_DB
+        self.rejects = 0         # utterances in a row let go as noise with a hot floor (rejected())
+        self.start_stage = 0
+        self.rejected_steps = 0
         self.raised = 0
         self._reset()
 
@@ -785,26 +800,30 @@ class Watch:
             self.tracer(step="mic-level", what="settled", clipped_pct=pct, peak_db=peak, steps=self.steps,
                         level=self.mixer.describe() if self.mixer else "")
 
-    def lower(self, pct, peak):
-        """One step down, or why not (then it stops watching: the warning stays)."""
+    def lower(self, pct, peak, reason="clipping"):
+        """One step down (True), or why not (False; then it stops watching: the warning stays). reason: what asked."""
         if self.mixer is None:
             self.mixer, why = self.opener(self.source)
             if self.mixer is None:
-                return self.give_up(why, pct)
-            entry = saved(self.mixer)
-            if entry and entry.get("mode") == "manual":
-                return self.give_up("the person chose the level (osyr audio mic level)", pct)
+                self.give_up(why, pct)
+                return False
+        entry = saved(self.mixer)   # (every time: start_check() and rejected() may have opened it already)
+        if entry and entry.get("mode") == "manual":
+            self.give_up("the person chose the level (osyr audio mic level)", pct)
+            return False
         gain = self.mixer.gain_db()
-        if gain is not None:
+        if gain is not None and (reason == "clipping" or pct > CLIP_HIGH):   # (only where it clipped)
             self.ceiling = gain if self.ceiling is None else min(self.ceiling, gain)
         move = self.mixer.next_step(pct)
         if move is None:
-            return self.give_up("at the floor", pct)
+            self.give_up("at the floor", pct)
+            return False
         name, old, new = move
         hw_before = self.mixer.hw_db() if self.mixer.kind == "pipewire" else None
         ok, err = self.mixer.set_value(name, new)
         if not ok:
-            return self.give_up(f"{self.mixer.kind}: {err}", pct, control=name)
+            self.give_up(f"{self.mixer.kind}: {err}", pct, control=name)
+            return False
         self.steps += 1
         self.skip = SETTLE_FRAMES
         self.after = pct
@@ -813,7 +832,7 @@ class Watch:
         if self.mixer.kind == "pipewire" and gain is not None and gain < PW_FLOOR_DB - 0.01:
             extra["under_floor"] = True  # (it still clipped at the usual floor)
         self.tracer(step="mic-level", what="lowered", by=self.mixer.kind, control=name, old=old, new=new,
-                    clipped_pct=pct, peak_db=peak, hardware=self.mixer.hardware(), **extra)
+                    clipped_pct=pct, peak_db=peak, hardware=self.mixer.hardware(), reason=reason, **extra)
         if hw_before is not None:
             hw_after = self.mixer.hw_db()
             if hw_after is not None and hw_after > hw_before - 0.01:
@@ -822,6 +841,65 @@ class Watch:
         if not self.told:
             self.told = True
             self.tell("lowered")
+        return True
+
+    def capture_at_max(self):
+        """Is an ALSA card's capture control at its maximum (the level a card has after every boot)? Only a card whose
+        mixer is read: a Bluetooth headset, a USB microphone behind no control or a source with no card is never "at
+        its maximum" (its volume says nothing about a hot converter)."""
+        if self.mixer is None:
+            self.mixer, _why = self.opener(self.source)
+        m = self.mixer
+        if m is None:
+            return False
+        card = getattr(m, "mixer", None) if m.kind == "pipewire" else m
+        if card is None or str(getattr(getattr(card, "card", None), "bus", "")) == "bluetooth":
+            return False
+        cap = getattr(card, "capture", None)
+        return cap is not None and cap.value >= cap.max
+
+    def rejected(self, floor_db=None, clipped_pct=0.0, peak_db=None):
+        """talk let an utterance go as noise (no voice, sparse voice, too many words, no words), measured at floor_db
+        (the room's, over the quietest frames), clipped_pct of its frames clipped. REJECTED_IN_A_ROW of them in a row,
+        with a hot floor (HOT_FLOOR_DB) or clipping, lower the level one step (heard() resets the count: it is for
+        utterances that were kept). Never a level the person chose. True when it lowered."""
+        hot = (floor_db is not None and floor_db > HOT_FLOOR_DB) or clipped_pct > CLIP_HIGH
+        self.rejects = self.rejects + 1 if hot else 0
+        if self.rejects < REJECTED_IN_A_ROW or self.off or self.rejected_steps >= REJECTED_MAX:
+            return False
+        self.rejects = 0
+        why = f"floor {floor_db:.0f} dB" if floor_db is not None else "clipped"
+        done = self.lower(clipped_pct, peak_db if peak_db is not None else -100.0, reason="rejected: " + why)
+        if done:
+            self.rejected_steps += 1
+            self.after = None
+            self.settled = False
+        return done
+
+    def start_check(self, floor_db, clipped_pct=0.0, peak_db=None):
+        """In the first seconds of a session, twice at most (talk.py calls it at 3 s and, if it took a step, 1.5 s later,
+        with the floor measured again, only while the assistant is silent): the ALSA card's capture at its maximum (a card
+        after a boot, nothing remembered) and a floor over HOT_FLOOR_DB: one step each time (START_STEPS in all), stopping
+        when the floor is at or under it. Not for a level the person chose, a Bluetooth headset or a source with no card.
+        It sets no ceiling (nothing clipped): a person heard too quietly later may raise the level back. Returns the
+        steps taken by this call."""
+        if self.start_stage >= START_STEPS or self.off or floor_db is None:
+            return 0
+        if floor_db <= HOT_FLOOR_DB:
+            self.start_stage = START_STEPS
+            return 0
+        if self.start_stage == 0 and not self.capture_at_max():
+            self.start_stage = START_STEPS
+            self.tracer(step="mic-level", what="start", ok=True, taken=0, floor_db=round(floor_db, 1),
+                        why="not an ALSA card whose capture is at its maximum")
+            return 0
+        self.start_stage += 1
+        n = int(self.lower(clipped_pct, peak_db if peak_db is not None else -100.0, reason="start: hot floor"))
+        self.after = None
+        self.skip = SETTLE_FRAMES
+        self.tracer(step="mic-level", what="start", ok=True, taken=n, step_no=self.start_stage, floor_db=round(floor_db, 1),
+                    level=self.mixer.describe() if self.mixer else "")
+        return n
 
     def card_step(self, pct, peak, hw_db):
         """The source's volume went down but the card's own gain did not (PipeWire made it up in software, after
@@ -849,6 +927,7 @@ class Watch:
         """An utterance was heard, its loudest moment at peak_db. QUIET_IN_A_ROW of them under QUIET_DB raise the
         level one step (never back to where it clipped, never a level the person chose): before, the level only
         ever went down, and a microphone set too low (0.20 on the A8 laptop: speech at -20 to -60 dB) stayed so."""
+        self.rejects = 0         # (a kept utterance: the room is not what made the others noise)
         self.quiet = self.quiet + 1 if peak_db < QUIET_DB else 0
         if self.quiet < QUIET_IN_A_ROW:
             return

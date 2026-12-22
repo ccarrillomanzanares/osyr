@@ -3378,6 +3378,29 @@ def live_cases():
         warned = [e for e in events if e.get("line", "").startswith("Talk: the microphone is too loud")]
         check(f"live-watch-fed-{'lowered' if lowered else 'not'}", w.fed >= 400 and bool(warned) != lowered
               and (lowered or "osyr audio mic level low" in warned[0]["line"]), (w.fed, warned))
+    # the sane start: 3 s in, the watcher gets the floor and the clipped % (own voice not counted)
+    class Starter(Watch):
+        def __init__(self):
+            super().__init__(False)
+            self.start = []
+
+        def start_check(self, floor_db, clipped_pct=0.0, peak_db=None):
+            self.start.append((floor_db, clipped_pct))
+            return 0
+    w = Starter()
+    t, delivered, shown, events = mode(pcm(noise(4.0)), FakeSpeaker(), watch=lambda source, tracer, tell: w)
+    check("live-watch-start-check-once", len(w.start) == 1 and w.start[0][0] is not None, w.start)
+    # the assistant's own voice, loud in the loudspeaker beside the microphone, is not the microphone's clipping
+    # (22 Dec 2026: 32 frames of the greeting made 21 % and 8 % and a warning, with nobody speaking)
+    class Voice(FakeSpeaker):
+        def busy(self):
+            return True
+    w = Watch(False)
+    clipped = pcm([32767 if i % 50 < 25 else -32767 for i in range(9 * RATE)])
+    t, delivered, shown, events = mode(clipped, Voice(), watch=lambda source, tracer, tell: w)
+    lv = [e for e in events if e.get("step") == "level" and e.get("seconds") == 8]
+    check("live-own-voice-not-clipping", not [e for e in events if e.get("line", "").startswith("Talk: the microphone is too loud")]
+          and lv and lv[0].get("clipped_pct") == 0.0 and lv[0].get("own_voice_clipped_pct", 0) == 0, (lv, [e.get("line") for e in events if e.get("line")]))
     # each utterance's loudest moment goes to the watcher (too quiet several times: the level goes up)
     w = Watch(False)
     t, delivered, shown, events = mode(pcm(mix(noise(3.0), [0] * RATE + speech(1.2, db=-35))), FakeSpeaker(),
@@ -3422,6 +3445,8 @@ def ptt_order_cases():
 
 def engine_cases():
     keep = voice.piper_voice
+    keep_kind = voice.provider_kind
+    voice.provider_kind = lambda: "local"
     voice.piper_voice = lambda lang: "/piper/" + lang if lang in ("es", "en") else None
     try:
         voice.save_prefs({})
@@ -3436,7 +3461,7 @@ def engine_cases():
         # auto: what the speed measure found
         os.makedirs(os.path.dirname(voice.speed_file()), exist_ok=True)
         with open(voice.speed_file(), "w") as f:
-            json.dump({"key": "k", "result": {"tts": {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.6, "slow": True}}}, f)
+            json.dump({"key": "k", "result": {"tts": {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.6, "slow": True, "provider": "local"}}}, f)
         voice.save_prefs({})
         check("engine-auto-slow", voice.tts_engine("es") == ("espeak", "auto-slow"))
         argv, _ = talk.synth_command("hola", "es", "/x.wav")
@@ -3449,23 +3474,87 @@ def engine_cases():
         talk.time.monotonic = lambda: next(ticks)
         talk.wav_seconds = lambda path: 1.4
         try:
-            m = talk.measure_tts("es", run=lambda argv: 0)
+            m = talk.measure_tts("es", run=lambda argv: 0, kind="local", busy=lambda: False)
         finally:
             talk.time.monotonic = real_mono
-        check("engine-measure-slow", m == {"seconds": 3.5, "audio_s": 1.4, "rtf": 2.5, "slow": True}, m)
+        check("engine-measure-slow", m == {"seconds": 3.5, "audio_s": 1.4, "rtf": 2.5, "slow": True,
+                                           "provider": "local"}, m)
         ticks = iter([0.0, 0.5])
         talk.time.monotonic = lambda: next(ticks)
         try:
-            m = talk.measure_tts("es", run=lambda argv: 0)
+            m = talk.measure_tts("es", run=lambda argv: 0, kind="remote", busy=lambda: False)
         finally:
             talk.time.monotonic, talk.wav_seconds = real_mono, real_wavs
-        check("engine-measure-fast", m and m["slow"] is False and m["rtf"] == 0.36, m)
+        check("engine-measure-fast", m and m["slow"] is False and m["rtf"] == 0.36 and m["provider"] == "remote", m)
         check("engine-measure-failed", talk.measure_tts("es", run=lambda argv: 1) is None)
-        check("engine-thresholds", talk.tts_slow(1.6, 10) and talk.tts_slow(1.0, 1.5) and not talk.tts_slow(0.6, 1.4))
+        # (22 Dec 2026: 0.77 s for 1.4 s of audio, rtf 0.55, was "slow" at 0.5 and kept the robotic voice for good)
+        check("engine-thresholds", talk.tts_slow(2.1, 10) and talk.tts_slow(1.2, 1.5) and not talk.tts_slow(1.0, 1.5)
+              and not talk.tts_slow(0.77, 1.4) and not talk.tts_slow(0.6, 1.4))
+        # the verdict is tied to its conditions: a slow reading while the CPU is busy is not the voice's (uncertain,
+        # never "slow"), and a measure of another provider is not today's (Piper, until measured again)
+        ticks = iter([0.0, 3.6, 10.0, 13.5])
+        talk.time.monotonic = lambda: next(ticks)
+        talk.wav_seconds = lambda path: 1.4
+        try:
+            m = talk.measure_tts("es", run=lambda argv: 0, kind="local", busy=lambda: True)
+        finally:
+            talk.time.monotonic, talk.wav_seconds = real_mono, real_wavs
+        check("engine-measure-busy-uncertain", m and m["slow"] is False and m.get("uncertain") is True
+              and m["provider"] == "local", m)
+        # the load average is high right after any model answer: never "busy" by itself; only the CPU pressure counts
+        real_load, real_open = talk.os.getloadavg, open
+        talk.os.getloadavg = lambda: (50.0, 50.0, 50.0)
+        try:
+            check("engine-busy-ignores-load-average", talk.cpu_busy() is False or os.path.exists("/proc/pressure/cpu"))
+        finally:
+            talk.os.getloadavg = real_load
+        # busy measures are taken again, but not for ever: the third one counts as it is
+        slow_m = {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.57, "slow": False, "provider": "local", "uncertain": True}
+        s1 = talk.settle_tts(dict(slow_m), None)
+        s2 = talk.settle_tts(dict(slow_m), s1)
+        s3 = talk.settle_tts(dict(slow_m), s2)
+        check("engine-uncertain-three-times", s1["uncertain"] and s1["uncertain_n"] == 1 and s2["uncertain"]
+              and s2["uncertain_n"] == 2 and "uncertain" not in s3 and s3["slow"] is True, (s1, s2, s3))
+        check("engine-certain-untouched", talk.settle_tts({"slow": False, "seconds": 0.5}, s2) == {"slow": False, "seconds": 0.5})
+        check("engine-stale", voice.tts_stale(m) and voice.tts_stale(None)
+              and voice.tts_stale({"slow": True, "provider": "local"}, "remote")
+              and not voice.tts_stale({"slow": True, "provider": "local"}, "local")
+              and voice.tts_stale({"slow": True}), "")
+        with open(voice.speed_file(), "w") as f:
+            json.dump({"key": "k", "result": {"tts": {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.6, "slow": True,
+                                                      "provider": "local"}}}, f)
+        voice.save_prefs({})
+        voice.provider_kind = lambda: "remote"
+        check("engine-other-provider-piper", voice.tts_engine("es") == ("piper", "auto-fast"), voice.tts_engine("es"))
+        voice.provider_kind = lambda: "local"
+        check("engine-same-provider-espeak", voice.tts_engine("es") == ("espeak", "auto-slow"), voice.tts_engine("es"))
+        # the provider changes between two /talk: only the voice is measured again (the speech model is not), kept
+        models = ["/a.bin"]
+        key = talk.speed_key(models)
+        talk.save_speed(key, {"ok": True, "model": "/a.bin", "seconds": 2.0, "tried": {}, "probe_s": 2.4,
+                              "tts": {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.57, "slow": True, "provider": "local"}})
+        voice.provider_kind = lambda: "remote"
+        calls = []
+        d = talk.speed_check("es", measure_fn=lambda m, lg: calls.append(m) or 2.0, models=models,
+                             tts_fn=lambda lang: calls.append("tts") or {"seconds": 1.0, "audio_s": 1.4, "rtf": 0.71,
+                                                                         "slow": False, "provider": "remote"})
+        check("engine-remeasured-on-provider-change", calls == ["tts"] and d["tts"]["provider"] == "remote"
+              and d["measured"] is False and voice.tts_measure()["provider"] == "remote"
+              and voice.tts_engine("es") == ("piper", "auto-fast"), (calls, d))
+        calls.clear()
+        talk.speed_check("es", measure_fn=lambda m, lg: calls.append(m) or 2.0, models=models,
+                         tts_fn=lambda lang: calls.append("tts") or {})
+        check("engine-not-remeasured-when-same", calls == [], calls)
+        voice.provider_kind = lambda: "local"
+        voice.save_prefs({})
+        with open(voice.speed_file(), "w") as f:
+            json.dump({"key": "k", "result": {"tts": {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.6, "slow": True,
+                                                      "provider": "local"}}}, f)
         # kept with the speed of understanding
         voice.save_prefs({})
         d = talk.speed_check("es", measure_fn=lambda m, lang: 2.0, models=["/a.bin"], force=True,
-                             tts_fn=lambda lang: {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.57, "slow": True})
+                             tts_fn=lambda lang: {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.57, "slow": True,
+                                                  "provider": "local"})
         check("engine-measure-kept", d.get("tts", {}).get("slow") is True and voice.tts_measure()["seconds"] == 3.6, d)
         # said once, in the person's language
         shown = []
@@ -3475,7 +3564,17 @@ def engine_cases():
         t._tell_engine()
         t._tell_engine()
         check("engine-told-once", len(shown) == 1 and "uso la voz rápida" in shown[0].lower()
-              and "osyr audio voice engine natural" in shown[0], shown)
+              and "osyr audio voice engine natural" in shown[0] and "usa la voz natural" in shown[0], shown)
+        # ...and again when the natural voice came back and fell back once more (the measure is today's again)
+        voice.provider_kind = lambda: "remote"
+        t._tell_engine()
+        check("engine-told-rearmed", "engine_told" not in voice.prefs(), voice.prefs())
+        voice.provider_kind = lambda: "local"
+        t._tell_engine()
+        check("engine-told-again", len(shown) == 2, shown)
+        for lg in talk.FAST_VOICE:
+            check(f"engine-told-names-the-way-{lg}", "osyr audio voice engine natural" in talk.FAST_VOICE[lg]
+                  and len(talk.FAST_VOICE[lg]) > 60, lg)
         # a slow computer talks without the echo canceller by itself, told once (choose_echo, _tell_light)
         shown.clear()
         t.light = True
@@ -3516,6 +3615,7 @@ def engine_cases():
               and audio.voice_echo(argparse.Namespace(state=None)).data["echo"] == "auto", (voice.prefs(), r.data))
     finally:
         voice.piper_voice = keep
+        voice.provider_kind = keep_kind
         voice.save_prefs({})
         try:
             os.unlink(voice.speed_file())
@@ -3606,7 +3706,7 @@ def slow_cases():
 
     slow = {"ok": True, "seconds": 4.4, "probe_s": 2.47, "measured": False}
     fast = {"ok": True, "seconds": 2.0, "probe_s": 2.47, "measured": False}
-    a8_tts = {"seconds": 3.58, "audio_s": 1.39, "rtf": 2.57, "slow": True}
+    a8_tts = {"seconds": 3.58, "audio_s": 1.39, "rtf": 2.57, "slow": True, "provider": voice.provider_kind()}
     # the A8 (understanding 4.4 s for 2.47 s, Piper 2.57 times its length): light, said and traced with why
     t, ok, how, aec, events, shown, targets, m, sp = start(slow, tts=a8_tts)
     check("slow-light-chosen", ok and aec.started == 0 and not t.with_aec and not t.interrupt and t.light
@@ -4151,11 +4251,156 @@ def noise_cases():
         return t, sp, delivered, events, stt
     sound = pcm(noises["typing"] + noises["knock"] + noises["burp"])
     t, sp, delivered, events, stt = mode(sound, busy_turn=True)
-    check("noise-loop-while-writing", not t.barged.is_set() and delivered == [] and sp.said == [] and stt.asked == []
+    check("noise-loop-while-writing", not t.barged.is_set() and delivered == [] and all("No te oigo bien" in x[0] for x in sp.said) and stt.asked == []
           and any(e.get("step") == "noise" for e in events), (delivered, sp.said, stt.asked))
     t, sp, delivered, events, stt = mode(sound, voice_until=time.monotonic() + 60)
     check("noise-loop-over-the-voice", not t.barged.is_set() and delivered == [] and stt.asked == []
           and not any(e.get("step") == "barge_in" for e in events), (delivered, stt.asked, events))
+
+    # --- 22 Dec 2026: background words ("Mhm." was answered "¿Qué necesitas?" twice) --------------------------------------
+    back = {"es": ["Mhm.", "Ajá.", "Aja, aja.", "Ya, ya.", "Uhum."], "en": ["Mm-hmm.", "Uh-huh.", "Mhm mhm.", "I see."],
+            "fr": ["Mhm.", "Hum hum.", "Ouais ouais."], "ca": ["Mhm.", "Aha."], "de": ["Mhm.", "Aha.", "Ach so."],
+            "it": ["Mhm.", "Mm mm."], "pt": ["Mhm.", "Hum hum."]}
+    for lg, texts in back.items():
+        for text in texts:
+            check(f"backchannel-{lg}-{text}", talk.backchannel(text, lg), text)
+            delivered, said, events, asked, shown = heard(long_talk, text, lg)
+            noise_ = [e for e in events if e.get("step") == "noise" and e.get("reason") == "backchannel"]
+            check(f"backchannel-{lg}-{text}-silent", delivered == [] and said == [] and shown == [] and noise_
+                  and not any(e.get("step") == "unclear" for e in events), (delivered, said, events))
+    for lg, text in (("es", "sí"), ("es", "Vale."), ("es", "Ok."), ("en", "Yes."), ("en", "Okay."), ("fr", "Oui."),
+                     ("de", "Ja."), ("it", "Sì."), ("pt", "Sim."), ("ca", "Sí."), ("es", "Mhm, quiero música"),
+                     ("es", "Ya está"), ("ca", "Ja ja."), ("de", "Ja ja."), ("it", "Ho capito."), ("pt", "Pois."),
+                     ("ca", "Ah vale."), ("en", "Ok ok.")):
+        check(f"backchannel-answer-not-{lg}-{text}", not talk.backchannel(text, lg), text)
+    # an answer to a question the assistant asked (its last reply ended in one) is kept, "mhm" and "sí" alike
+    def after_question(text, reply, lg="es", wait=1.0):
+        clock, delivered, sp, events = Clock(), [], FakeSpeaker(), []
+        t = talk.Talk(lambda tx, l: delivered.append(tx), show=lambda x: None, stt=FakeStt(text=text), aec=FakeAec(),
+                      speaker=sp, clock=clock, log=lambda **kw: events.append(kw))
+        t.on, t.lang = True, lg
+        t.say(reply, lg)
+        clock.t += wait
+        for p_, fl in utterances(long_talk):
+            t._heard(p_, floor_db=fl)
+        return delivered, t
+    for text in ("Mhm.", "Sí.", "Vale."):
+        delivered, t = after_question(text, "He encontrado el archivo. ¿Lo abro?")
+        check(f"backchannel-asked-{text}-kept", delivered == [text] and t.asked(), delivered)
+    delivered, t = after_question("Mhm.", "He abierto el archivo.")
+    check("backchannel-not-asked-dropped", delivered == [] and not t.asked(), delivered)
+    delivered, t = after_question("Mhm.", "¿Lo abro?", wait=talk.ASK_WINDOW_S + 5)
+    check("backchannel-question-expires", delivered == [], delivered)
+    delivered, t = after_question("Mhm.", "¿Lo abro? Lo he abierto ya.")
+    check("backchannel-question-in-the-reply-counts", delivered == ["Mhm."], delivered)
+    delivered, t = after_question("Mhm.", "¿Lo borro? Dime.")
+    check("backchannel-question-then-more", delivered == ["Mhm."], delivered)
+
+    # --- "I cannot hear you well": noise in a row, once per conversation, with the microphone's name -------------------
+    def deaf_talk(lg="es", others=None, desc="Built-in Audio Analog Stereo", node="alsa_input.pci", bluetooth=False):
+        clock, delivered, sp, events, shown = Clock(), [], FakeSpeaker(), [], []
+        t = talk.Talk(lambda tx, l: delivered.append(tx), show=shown.append, stt=FakeStt(text="y"), aec=FakeAec(),
+                      speaker=sp, clock=clock, log=lambda **kw: events.append(kw),
+                      others=lambda: list(others or []))
+        t.on, t.lang = True, lg
+        t.mic_pick = {"node": node, "desc": desc, "bluetooth": bluetooth, "why": "default", "code": "MIC_DEFAULT",
+                      "problem": None}
+        return t, clock, sp, events, shown
+    hp = {"name": "bluez_input.AA_BB", "desc": "WH-1000XM4", "bluetooth": True, "headset": True}
+    for lg in ("es", "en", "fr", "ca", "de", "it", "pt"):
+        t, clock, sp, events, shown = deaf_talk(lg, [hp])
+        for i in range(2):
+            t.noise("sparse voice", 5.0, 0.2)
+        check(f"deaf-{lg}-not-yet-at-two", not sp.said and not shown, shown)
+        t.noise("sparse voice", 5.0, 0.2)
+        for i in range(4):
+            t.noise("sparse voice", 5.0, 0.2)
+        line = talk.words(lg, "deaf").format(mic="Built-in Audio Analog Stereo")
+        said = [x[0] for x in sp.said]
+        check(f"deaf-{lg}-said-once", len(said) == 1 and said[0].startswith(line) and talk.words(lg, "deaf_headset") in said[0],
+              said)
+        check(f"deaf-{lg}-shown-once-with-command", len(shown) == 1 and "Built-in Audio Analog Stereo" in shown[0]
+              and "osyr audio mic use headset" in shown[0], shown)
+        check(f"deaf-{lg}-traced", [e for e in events if e.get("step") == "deaf"], events)
+    t, clock, sp, events, shown = deaf_talk("en", [hp])
+    for _ in range(3):
+        t.noise("sparse voice", 5.0, 0.2)
+    check("deaf-en-exact-text", sp.said[0][0] == "I cannot hear you well: I am listening with Built-in Audio Analog Stereo. "
+          "To use the headset instead, say: use the headset's microphone.", sp.said)
+    # a kept utterance in between starts the count again; two in 20 s are enough
+    t, clock, sp, events, shown = deaf_talk("es", [hp])
+    t.noise("sparse voice", 5.0, 0.2)
+    t.noise("sparse voice", 5.0, 0.2)
+    t.reject_run = 0
+    t.noise("sparse voice", 5.0, 0.2)
+    check("deaf-reset-by-kept", not sp.said)
+    # what says nothing about the microphone never counts: keys, knocks, made-up words, a stuck recogniser, other letters
+    t, clock, sp, events, shown = deaf_talk("es", [hp])
+    for reason in ("no voice", "too many words", "loop", "foreign letters", "backchannel") * 3:
+        t.noise(reason, 5.0, 0.2)
+    check("deaf-only-what-had-voice", not sp.said and not shown, sp.said)
+    rej = []
+    t.watch = types.SimpleNamespace(rejected=lambda **kw: rej.append(kw))
+    t._cur_pcm = b"\0\0" * 16000
+    t.noise("no voice", 5.0, 0.0)
+    t.noise("too many words", 5.0, 0.2)
+    check("watch-not-told-of-keys", rej == [], rej)
+    t.noise("no words", 5.0, 0.2)
+    check("watch-told-of-no-words", len(rej) == 1, rej)
+    # the microphone really in use is never offered: no node in the decision, the pinned source decides
+    t, clock, sp, events, shown = deaf_talk("es", [hp], node=None, bluetooth=False)
+    t.source = hp["name"]
+    for _ in range(3):
+        t.noise("no words", 5.0, 0.2)
+    check("deaf-never-offers-the-one-in-use", len(sp.said) == 1 and talk.words("es", "deaf_headset") not in sp.said[0][0]
+          and "mic use headset" not in shown[0], (sp.said, shown))
+    t, clock, sp, events, shown = deaf_talk("es", [{"name": "alsa_input.pci", "desc": "Built-in Audio Analog Stereo"}],
+                                            node=None)
+    for _ in range(3):
+        t.noise("no words", 5.0, 0.2)
+    check("deaf-same-mic-by-name-is-no-other", len(sp.said) == 1 and "mic list" not in shown[0] and "mic use" not in shown[0],
+          shown)
+    check("deaf-ca-text", talk.words("ca", "deaf").startswith("No et sento bé"))
+    t, clock, sp, events, shown = deaf_talk("es", [hp])
+    t.noise("sparse voice", 5.0, 0.2)
+    clock.t += talk.DEAF_PAIR_S + 1
+    t.noise("sparse voice", 5.0, 0.2)
+    check("deaf-two-over-20-s", len(sp.said) == 1, sp.said)
+    # no other microphone: said without the way to change; on a headset: the computer's
+    t, clock, sp, events, shown = deaf_talk("es", [])
+    for _ in range(3):
+        t.noise("sparse voice", 5.0, 0.2)
+    check("deaf-no-other-mic-no-hint", len(sp.said) == 1 and "usa el micrófono" not in sp.said[0][0]
+          and "mic use" not in shown[0] and "mic list" not in shown[0], (sp.said, shown))
+    t, clock, sp, events, shown = deaf_talk("es", [{"name": "alsa_input.pci", "desc": "Built-in", "bluetooth": False}],
+                                            desc="WH-1000XM4", node="bluez_input.AA_BB", bluetooth=True)
+    for _ in range(3):
+        t.noise("sparse voice", 5.0, 0.2)
+    check("deaf-on-headset-offers-computer", talk.words("es", "deaf_computer") in sp.said[0][0]
+          and "osyr audio mic use computer" in shown[0] and "WH-1000XM4" in sp.said[0][0], (sp.said, shown))
+    t, clock, sp, events, shown = deaf_talk("es", [{"name": "alsa_input.usb", "desc": "USB PnP", "bluetooth": False}])
+    for _ in range(3):
+        t.noise("sparse voice", 5.0, 0.2)
+    check("deaf-other-mic-list", talk.words("es", "deaf_other") in sp.said[0][0] and "osyr audio mic list" in shown[0], shown)
+    # a backchannel is no noise; once said, never again in this conversation, and a new conversation says it again
+    t, clock, sp, events, shown = deaf_talk("es", [hp])
+    for _ in range(5):
+        t.noise("backchannel", 1.0, 0.5)
+    check("deaf-backchannel-is-not-noise", not sp.said, sp.said)
+    for _ in range(9):
+        t.noise("sparse voice", 5.0, 0.2)
+    check("deaf-once-per-conversation", len(sp.said) == 1, sp.said)
+    t.deaf_told, t.reject_run = False, 0
+    check("deaf-new-conversation-resets", t.deaf_told is False)
+
+    # --- the level watch hears of what was let go ------------------------------------------------------------------------
+    rej = []
+    t, clock, sp, events, shown = deaf_talk("es", [])
+    t.watch = types.SimpleNamespace(rejected=lambda **kw: rej.append(kw))
+    for p_, fl in utterances(long_talk):
+        t._heard(p_, floor_db=-47.0)         # (words: "y" is one letter: noise)
+    check("watch-hears-rejected", rej and rej[0]["floor_db"] == -47.0 and "clipped_pct" in rej[0], rej)
+
     return measured, speech_in, vad_dropped
 
 

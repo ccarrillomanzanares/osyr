@@ -163,6 +163,9 @@ if a[:1] != ["--user"]:
 a = a[1:]
 if a[:1] == ["daemon-reload"]:
     sys.exit(int(os.environ.get("FAKE_RELOAD_RC", "0")))
+if a[:1] == ["show"] and "InvocationID" in a:
+    print(os.environ.get("FAKE_INVOCATION", "0123456789abcdef0123456789abcdef"))
+    sys.exit(0)
 if a[:1] == ["show"]:
     units = json.load(open(os.environ["FAKE_SYSTEMCTL_STATE"]))
     names = a[a.index("--") + 1:]
@@ -172,10 +175,22 @@ if a[:1] == ["show"]:
         blocks.append("\n".join(f"{k}={v}" for k, v in u.items()))
     print("\n\n".join(blocks))
     sys.exit(0)
+if a[:1] == ["is-active"]:
+    sys.exit(0 if os.environ.get("FAKE_WP_ACTIVE") == "1" else 3)
+if a[:1] == ["restart"]:
+    sys.exit(0)
 if a[:1] == ["start"]:
     bad = os.environ.get("FAKE_START_FAIL", "")
     sys.exit(1 if bad == "*" or bad in a[a.index("--") + 1:] else 0)
 sys.exit(1)
+'''
+
+
+FAKE_JOURNALCTL = r'''#!/usr/bin/env python3
+import os, sys
+with open(os.environ["FAKE_SYSTEMCTL_LOG"] + ".journal", "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+sys.stdout.write(os.environ.get("FAKE_JOURNAL", ""))
 '''
 
 
@@ -198,6 +213,7 @@ def recorded():
     d = os.path.join(TMP, "rec")
     bindir = os.path.join(d, "bin")
     write(os.path.join(bindir, "systemctl"), FAKE, 0o755)
+    write(os.path.join(bindir, "journalctl"), FAKE_JOURNALCTL, 0o755)
     state = write(os.path.join(d, "state.json"), json.dumps({
         "default.target": unit("default.target", "active", "5", wants="mine.service pipewire.service",
                                requires="basic.target"),
@@ -227,8 +243,8 @@ def recorded():
     p, c = run()
     verbs = [x[1] for x in c]
     check("program-exits-0", p.returncode == 0 and p.stdout == "" and p.stderr == "", (p.returncode, p.stderr[-300:]))
-    check("program-reload-first", verbs[:1] == ["daemon-reload"] and verbs[-2:] == ["start", "start"]
-          and all(v == "show" for v in verbs[1:-2]), verbs)
+    check("program-reload-first", verbs[:1] == ["daemon-reload"] and verbs[-3:] == ["start", "start", "is-active"]
+          and all(v == "show" for v in verbs[1:-3]), verbs)
     starts = [x for x in c if x[1] == "start"]
     check("program-starts-new-only-one-by-one", all(x[:4] == ["--user", "start", "--no-block", "--"] and len(x) == 5
                                                     for x in starts)
@@ -237,6 +253,25 @@ def recorded():
     t = tools_log()
     check("program-traced", bool(t) and t[-1].get("event") == "ok" and t[-1].get("code") == "OK"
           and t[-1].get("detail") == "2 started, 0 failed, 0 skipped", t[-1:])
+    # WirePlumber's state folder (22 Dec 2026): made 0700 once the home is open; restarted once, and only, when it is
+    # running and its journal shows it could not use the folder
+    wp = os.path.join(HOME, ".local", "state", "wireplumber")
+    check("wp-folder-made-private", os.path.isdir(wp) and os.stat(wp).st_mode & 0o077 == 0, oct(os.stat(wp).st_mode))
+    check("wp-inactive-not-restarted", not [x for x in c if x[1] == "restart"], c)
+    bad_journal = "E 10:00 failed to create directory /home/u/.local/state/wireplumber: Required key not available\n"
+    p, c = run(FAKE_WP_ACTIVE="1", FAKE_JOURNAL=bad_journal)
+    rs = [x for x in c if x[1] == "restart"]
+    check("wp-failure-restarted-once", rs == [["--user", "restart", "--no-block", "wireplumber.service"]], c)
+    check("wp-failure-traced-counts-only", tools_log()[-1].get("detail", "").endswith(", wireplumber restarted")
+          and "Required" not in json.dumps(tools_log()[-1]), tools_log()[-1])
+    jl = open(os.path.join(TMP, "rec", "calls.log.journal")).read()
+    check("wp-journal-of-this-run-only", "_SYSTEMD_INVOCATION_ID=0123456789abcdef0123456789abcdef" in jl and " -b" not in jl, jl)
+    p, c = run(FAKE_WP_ACTIVE="1", FAKE_INVOCATION="")
+    check("wp-no-invocation-not-restarted", not [x for x in c if x[1] == "restart"], c)
+    p, c = run(FAKE_WP_ACTIVE="1", FAKE_JOURNAL="I started\n")
+    check("wp-no-failure-not-restarted", not [x for x in c if x[1] == "restart"] and p.returncode == 0, c)
+    p, c = run(FAKE_WP_ACTIVE="0", FAKE_JOURNAL=bad_journal)
+    check("wp-not-running-not-restarted", not [x for x in c if x[1] == "restart"], c)
     p, c = run(OSYR_HOME_LOCKED="1")
     check("program-locked-home-nothing", p.returncode == 0 and c == [], c)
     check("program-locked-home-traced", tools_log()[-1].get("code") == "HOME_LOCKED", tools_log()[-1:])

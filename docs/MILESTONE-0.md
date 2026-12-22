@@ -3842,3 +3842,19 @@ whole prompt cold (354 s). Changed (`osyr/warmup.py` header, `osyr-chat` `warm_p
 ## The processor's power limit (22 Dec 2026, branch `power-limit`, for v0.73.0)
 
 The owner's 2019 laptop: the firmware keeps the long-term limit at 19 W (msr) and 15 W (mmio) though Intel allows 25 W; set by hand it is lost at a restart, and measured it gave the same model speed and about 10 degrees more. Now an administrator chooses it: `osyr sys power limit [<watts>|default]` (show, set, restore), kept in `/etc/osyr/power-limit.conf` (root; written only by `osyr-settings-root power-limit`, wheel only) and applied by `osyr-power-limit.service` at start, on resume and on a power-source change (udev), only while plugged in; the firmware's values are saved once per boot in `/run/osyr`. Only the long-term constraint of the package domains, both interfaces; bounds: 5 W up to twice the highest of the firmware's long-term value and `constraint_0_max_power_uw`, never above 65 W (38 W on the 2019 laptop). No powercap: `POWER_LIMIT_UNSUPPORTED`, exit 0. The assistant may change it after the person's yes (the usual question), administrators only through the helper (`ADMIN_ONLY` otherwise). `tests/powerlimit_cases.py`; bench `power-limit-set-LANG`, `power-limit-ask-LANG`. Not tried: the real laptop, resume from sleep, the udev event (VM checks `power-limit-*`).
+
+## Sound fixes from a real laptop (branch `sound-fix`, for v0.73.0, 22 Dec 2026)
+
+HP laptop, Realtek ALC236, built-in microphone: five failures from its report.
+- Hot microphone: the watch lowered only for clipping of the person's own frames; the card's level was back at its maximum
+  at every boot (WirePlumber kept nothing, see 5) and the room floor (-48 dB) was never looked at. Now `miclevel.Watch.rejected()`
+  (two utterances in a row let go as noise with a hot floor or clipping: one step down) and `start_check()` (3 s into a
+  session, capture at its maximum and floor over -50 dB: 4 steps at once); the manual level is never touched. The assistant's
+  own greeting no longer counts as clipping (it caused the false "too loud" warning).
+- Silent failure: 3 utterances let go in a row (or 2 over 20 s): "I cannot hear you well: I am listening with <microphone>"
+  and how to change it, once per conversation, 7 languages.
+- "Mhm" is no request unless the assistant asked a question (`talk.backchannel`, `Talk.asked`).
+- The natural-voice verdict is tied to its conditions (provider, CPU busy), limits 2.0 s / 0.7 rtf, measured again when the
+  provider changes; the fast-voice notice names "use the natural voice".
+- WirePlumber's state folder is made and WirePlumber restarted once after the home opens (`userunits.wireplumber_state`).
+Tests: `miclevel_cases.py`, `voice_cases.py`, `userunits_cases.py`; VM: `tests/vm-checks.sh` [sound].

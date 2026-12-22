@@ -425,6 +425,17 @@ with wave.open("/tmp/tone.wav", "wb") as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
     w.writeframes(b"".join(struct.pack("<h", int(12000 * math.sin(2 * math.pi * 440 * i / 48000))) for i in range(48000)))
 EOF
+# WirePlumber's own folder (22 Dec 2026: it started before the encrypted home opened, could not make it, never tried again,
+# and "could not save stream-properties/default-routes" went on all session): made once the home is open, and
+# nothing of the kind in this boot's journal of the person's WirePlumber (osyr-user-units restarts it once if it failed)
+[ -d "${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber" ] && pass audio-wireplumber-state-folder || \
+    fail audio-wireplumber-state-folder "no ${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber"
+wpbad=$(journalctl --user -u wireplumber.service -b -o cat --no-pager 2>/dev/null | grep -ci 'could not save\|failed to create directory' || true)
+# (a failure before the restart is in the journal too: count only what came after the last start)
+wplast=$(journalctl --user -u wireplumber.service -b -o short-unix --no-pager 2>/dev/null | awk '/Started|started/{t=$1} END{print t+0}')
+wpafter=$(journalctl --user -u wireplumber.service -b --since "@${wplast%.*}" -o cat --no-pager 2>/dev/null | grep -ci 'could not save\|failed to create directory' || true)
+[ "${wpafter:-0}" = 0 ] && pass audio-wireplumber-saves-state || \
+    fail audio-wireplumber-saves-state "$wpafter 'could not save' after its last start ($wpbad in the boot)"
 check audio-alsa-apps aplay -q -D default /tmp/tone.wav
 check audio-test osyr audio test "sound test"
 echo "hola" | espeak -v es --stdout | pw-play - && pass voice-speaks || fail voice-speaks "espeak | pw-play -"
