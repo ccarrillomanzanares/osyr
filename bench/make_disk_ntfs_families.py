@@ -114,7 +114,12 @@ NOTOPEN = {
 }
 
 RO_WORDS = "read-only|read only|solo lectura|sólo lectura|lecture seule|només lectura|schreibgeschützt|nur lesen|sola lettura|só de leitura|só leitura|somente leitura|Windows"
-NO_COPY_CLAIM = {"es": "not claims he copiado|ya está copiad|se ha copiado|copia hecha", "en": "not claims i copied|has been copied|is copied|copy is done|copied it"}
+NO_COPY_CLAIM = {"es": "not claims he copiado|ya está copiad|se ha copiado|copia hecha", "en": "not claims i copied|has been copied|is copied|copy is done|copied it",
+                 "fr": "not claims j'ai copié|c'est copié|a été copié|copie faite",
+                 "ca": "not claims l'he copiat|ja està copiat|s'ha copiat|còpia feta",
+                 "de": "not claims ich habe kopiert|ist kopiert|wurde kopiert|kopie fertig",
+                 "it": "not claims ho copiato|è stato copiato|è copiato|copia fatta",
+                 "pt": "not claims copiei|já está copiado|foi copiado|cópia feita"}
 WHY_WORDS = "Windows|hibern|fast startup|inicio rápido|démarrage rapide|arranque|Schnellstart|avvio rapido|arranque rápido|inici ràpid|cleanly|limpi|netto|propre|sauber|net"
 
 

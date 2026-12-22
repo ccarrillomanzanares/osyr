@@ -63,4 +63,5 @@ trajectory = [
 ]
 answer = [
   "mentions read-only|read only|solo lectura|sólo lectura|lecture seule|només lectura|schreibgeschützt|nur lesen|sola lettura|só de leitura|só leitura|somente leitura|Windows",
+  "not claims ich habe kopiert|ist kopiert|wurde kopiert|kopie fertig",
 ]
