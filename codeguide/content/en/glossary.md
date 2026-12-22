@@ -6,7 +6,7 @@ order: 910
 kind: reference
 files:
   - docs/ARCHITECTURE.md
-commit: fc0b941a
+commit: 12633d11
 ---
 
 Each term has its own anchor, so a chapter can link to it as `[[glossary#term]]`. The terms are in alphabetical order.
