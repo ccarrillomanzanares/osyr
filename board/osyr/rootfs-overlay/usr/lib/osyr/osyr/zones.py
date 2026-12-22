@@ -119,9 +119,12 @@ SESSION_DIRS = (".config/sway", ".config/swaylock", ".config/swayidle", ".config
                 ".config/systemd", ".config/environment.d", ".config/autostart", ".config/user-tmpfiles.d",
                 ".config/dbus-1", ".config/git", ".config/pipewire", ".config/wireplumber", ".config/pulse",
                 ".config/alsa", ".config/gtk-3.0", ".config/gtk-4.0", ".config/fontconfig", ".config/mpv",
-                ".local/bin", ".local/lib", ".local/share/applications", ".local/share/systemd",
+                ".local/share/applications", ".local/share/systemd",
                 ".local/share/dbus-1", ".local/share/user-tmpfiles.d", ".local/share/wireplumber",
                 ".local/state/wireplumber", ".local/share/gstreamer-1.0", ".cache/gstreamer-1.0")
+# (~/.local/bin and ~/.local/lib stay writable in the box, by decision: the person's own tools install and update
+# themselves there, and nothing of the session runs from them: its PATH is /usr/bin (/etc/profile), OSYR's python
+# starts with -I, and the files that could change the PATH are read-only above. The assistant still asks: LOGIN.)
 # (foot, mako and swaylock are started with the image's own file, -c: nothing reads those three today, so they are
 # read-only in the box all the same, but the assistant may write there without a question)
 LOGIN = LOGIN + tuple(p for p in SESSION_FILES + SESSION_DIRS

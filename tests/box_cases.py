@@ -553,7 +553,11 @@ def session_cases(check):
         ".bash_profile", ".bashrc", ".profile", ".bash_login", ".bash_logout", ".inputrc", ".gitconfig", ".config/git",
         ".config/sway", ".config/systemd", ".config/environment.d", ".config/pipewire", ".config/wireplumber",
         ".config/pulse", ".config/autostart", ".config/foot", ".config/mako", ".pam_environment", ".xprofile",
-        ".xinitrc", ".Xresources", ".local/share/applications", ".local/bin", ".local/lib")))
+        ".xinitrc", ".Xresources", ".local/share/applications")))
+    # (by decision, the person's own tools' folders stay writable in the box: nothing of the session runs from them)
+    local = [os.path.join(HOME, ".local", d) for d in ("bin", "lib")]
+    check("session-local-bin-lib-writable", not [p for p in local if p in binds]
+          and not set((".local/bin", ".local/lib")) & set(zones.SESSION_FILES + zones.SESSION_DIRS), [binds.get(p) for p in local])
     check("session-files-made", all(os.path.isfile(os.path.join(HOME, p)) for p in zones.SESSION_FILES)
           and all(os.path.isdir(os.path.join(HOME, p)) for p in zones.SESSION_DIRS))
     bp, ir = (open(os.path.join(HOME, p)).read() for p in (".bash_profile", ".inputrc"))

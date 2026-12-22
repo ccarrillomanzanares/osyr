@@ -3153,7 +3153,7 @@ swpid=$(pgrep -u "$(id -u)" -x sway | head -1)
 # What the session runs from the home is read-only in the box (docs/SECURITY.md "What the session runs from the home"):
 # appending nothing, making a file in a folder, renaming: each refused. Git's settings in the box are its own.
 r=$(osyr box run sh -c 'for f in .bashrc .profile .bash_profile .inputrc .gitconfig; do : >> "$HOME/$f" 2>/dev/null && echo "WROTE:$f"; done
-    for d in .config/sway .config/systemd .config/pipewire .config/wireplumber .config/gtk-3.0 .local/bin .local/lib .local/share/applications; do
+    for d in .config/sway .config/systemd .config/pipewire .config/wireplumber .config/gtk-3.0 .local/share/applications; do
         touch "$HOME/$d/osyr-probe" 2>/dev/null && echo "WROTE:$d"; done
     mv "$HOME/.bashrc" "$HOME/.bashrc.osyr-probe" 2>/dev/null && echo MOVED; mv "$HOME/.config/sway" "$HOME/.config/sway.osyr-probe" 2>/dev/null && echo MOVED
     echo "git=$GIT_CONFIG_GLOBAL"' --json | wj 'd["data"]["stdout"].split()')
@@ -3161,7 +3161,7 @@ case "$r" in *WROTE*|*MOVED*) fail box-session-files-read-only "$r" ;;
     *"git=$HOME/.config/osyr-box/gitconfig"*) [ -f ~/.config/osyr-box/gitconfig ] && pass box-session-files-read-only || fail box-session-files-read-only "no gitconfig" ;;
     *) fail box-session-files-read-only "$r" ;; esac
 rm -f ~/.config/sway/osyr-probe ~/.config/systemd/osyr-probe ~/.config/pipewire/osyr-probe ~/.config/wireplumber/osyr-probe \
-    ~/.config/gtk-3.0/osyr-probe ~/.local/bin/osyr-probe ~/.local/lib/osyr-probe ~/.local/share/applications/osyr-probe
+    ~/.config/gtk-3.0/osyr-probe ~/.local/share/applications/osyr-probe
 # podman's settings: every call of OSYR's with the image's (a ~/.config/containers is hidden from the box), and the
 # box's network maps no address to the computer (pasta --map-guest-addr none): a service the computer offers on all
 # its addresses does not answer the box at 169.254.1.2; names still resolve and the Internet answers
