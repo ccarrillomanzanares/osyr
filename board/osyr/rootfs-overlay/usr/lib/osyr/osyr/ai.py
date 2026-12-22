@@ -16,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import ssl
 import stat
 import sys
@@ -199,7 +200,7 @@ def second_cmd(args):
     cfg = load()
     if args.name:
         if args.name != "off" and args.name not in cfg["providers"]:
-            return fail("AI_UNKNOWN_PROVIDER", "Run: osyr ai list", {"name": args.name})
+            return unknown_provider(args.name)
         cfg["second"] = args.name
         save(cfg)
     p = second(cfg)
@@ -480,19 +481,142 @@ def probe(p, timeout=5):
     """(ok, error, kind): kind 'network' when the server could not be reached (no route, no name, no answer in
     time: worth asking again while the network comes up), 'refused' when it answered no (HTTP 401, 403, 404, 5xx,
     a certificate that does not hold, an answer that is not JSON: asking again would not help)."""
+    d = probe_detail(p, timeout)
+    return d["ok"], d["error"], d["wire"]
+
+
+# What went wrong, in the person's words, by kind of failure (probe_detail's "kind"): what to check. One line
+# each: the chat's model reads them as hints.
+URL_FORM = "https://host[:port]/v1"
+ADVICE = {
+    "key": "The server did not accept the key: is it the current one, whole, with no spaces?",
+    "not-found": "Nothing is at that address: check it (most servers' address ends in /v1).",
+    "forbidden": "The server (or the service in front of it) refused: check the address, or it may refuse this computer.",
+    "address": "The server did not take the request: check the address (most servers' address ends in /v1).",
+    "name": "The server's name was not found: check how the address is written.",
+    "network": "The server did not answer: check the Internet connection and the port in the address.",
+    "certificate": "The server's certificate is not valid (an expired or self-made one?).",
+    "server": "The server has a fault of its own: try again later.",
+    "answer": "That address answers, but not like an AI server: check it (most servers' address ends in /v1).",
+}
+KEY_HEADERS = ("Authorization", "X-API-Key", "api-key")  # the ways servers take a key (the pairing page offers these)
+
+
+def probe_detail(p, timeout=5):
+    """probe, in full: {"ok", "error", "wire" (probe's kind), "status" (the HTTP code or None), "kind" (a key of
+    ADVICE, None when it works), "reason" (a short fixed word for tools.log: "HTTP 401", "network", "name",
+    "certificate", "answer")}. One request."""
+    out = {"ok": False, "error": None, "wire": "refused", "status": None, "kind": None, "reason": None}
     try:
         get_json(p["url"].rstrip("/") + "/models", p, timeout=timeout)
-        return True, None, None
+        return out | {"ok": True, "wire": None}
     except urllib.error.HTTPError as e:
-        return False, f"HTTP {e.code}", "refused"  # (as before: 'osyr ai status' reads "HTTP 503" as loading)
+        # (as before: 'osyr ai status' reads "HTTP 503" as loading)
+        kind = {401: "key", 403: "forbidden", 404: "not-found"}.get(e.code, "server" if e.code >= 500 else "address")
+        return out | {"error": f"HTTP {e.code}", "status": e.code, "kind": kind, "reason": f"HTTP {e.code}"}
     except urllib.error.URLError as e:
         reason = getattr(e, "reason", e)
-        kind = "refused" if isinstance(reason, ssl.SSLError) else "network"
-        return False, str(reason), kind
+        if isinstance(reason, ssl.SSLError):
+            return out | {"error": str(reason), "kind": "certificate", "reason": "certificate"}
+        name = isinstance(reason, socket.gaierror)
+        return out | {"error": str(reason), "wire": "network", "kind": "name" if name else "network",
+                      "reason": "name" if name else "network"}
     except ValueError as e:
-        return False, f"not an API answer ({e})"[:200], "refused"
+        return out | {"error": f"not an API answer ({e})"[:200], "kind": "answer", "reason": "answer"}
     except OSError as e:
-        return False, str(e), "network"
+        return out | {"error": str(e), "wire": "network", "kind": "network", "reason": "network"}
+
+
+def url_problem(url):
+    """None when the address has the shape https://host[:port]/v1 (http too; the path is free), else what is wrong,
+    in a sentence. Nothing is corrected: the person is told. The same rule is in scripts/pair.html."""
+    u = (url or "").strip()
+    if not u:
+        return "The address is empty."
+    if any(c.isspace() or not c.isprintable() for c in u):
+        return "The address has a space in it."
+    m = re.fullmatch(r"(?i)(https?)://([^/?#]*)([/?#].*)?", u)
+    if not m:
+        return "The address must start with https:// (or http://)."
+    auth = m.group(2)
+    if "@" in auth:
+        return "The address must not hold a user name or key before the server's name; the key is asked apart."
+    hp = re.fullmatch(r"(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9][A-Za-z0-9._-]*)(?::(.*))?", auth)
+    if not hp:
+        return "The address has no valid server name after https://."
+    port = hp.group(2)
+    if port is not None:
+        if port == "":
+            return ("The port is empty: there is a ':' with no number after it (the port goes right after the "
+                    "colon, with no slash).")
+        if not port.isascii() or not port.isdigit() or not 0 < int(port) < 65536:
+            return "The port must be a number from 1 to 65535."
+    return None
+
+
+def bad_url(url):
+    """The failure for an address with the wrong shape (None when it is fine). Its text says what is wrong."""
+    why = url_problem(url)
+    if why is None:
+        return None
+    r = fail("AI_BAD_URL", f"Type it again as {URL_FORM}, for example https://example.com:8443/v1.",
+             {"why": why, "expected": URL_FORM, "kind": "bad-url"},
+             text=f"{why} Expected form: {URL_FORM}")
+    r.trace = "reason=bad url"
+    return r
+
+
+def connect(p, timeout=5):
+    """Reach provider p, working out what the server wants. probe_detail's answer of the last try plus "p" (p, with the
+    address or the key header that worked), "notes" (what was changed, in words) and "requests". At most 4 requests:
+    the first; on 404 without /v1 one with /v1 added; on 401 or 403 when a key was given one with each other way of
+    sending it. The key goes only to the address the person gave (or that address with /v1 added), in a header.
+    Anthropic and the local model are asked once."""
+    q = dict(p)
+    notes, n = [], 1
+    d = probe_detail(q, timeout)
+    if d["ok"] or q.get("local") or is_anthropic(q):
+        return d | {"p": q, "notes": notes, "requests": n}
+    if d["status"] == 404 and not q["url"].rstrip("/").endswith("/v1"):
+        t = dict(q, url=q["url"].rstrip("/") + "/v1")
+        n += 1
+        d2 = probe_detail(t, timeout)
+        if d2["ok"] or d2["status"] in (401, 403):  # the address was the problem (a key problem may follow)
+            q, d = t, d2
+            notes.append("the server's address ends in /v1: added it")
+    if not d["ok"] and d["status"] in (401, 403) and q.get("api_key"):
+        cur = q.get("key_header") or "Authorization"
+        for h in KEY_HEADERS:
+            if h.lower() == cur.lower():
+                continue
+            t = dict(q, key_header=h)
+            n += 1
+            d2 = probe_detail(t, timeout)
+            if d2["ok"]:
+                q, d = t, d2
+                notes.append(f"the server takes the key in {h}")
+                break
+    return d | {"p": q, "notes": notes, "requests": n}
+
+
+def unreachable(url, d, lead):
+    """The failure of connect()'s last try d: the old code AI_UNREACHABLE, the kind and status in data, advice in
+    the hint, and the reason for tools.log (never the key, the address or a header)."""
+    kind = d.get("kind") or "network"
+    advice = ADVICE.get(kind, ADVICE["address"])
+    r = fail("AI_UNREACHABLE", advice, {"url": url, "error": d.get("error"), "status": d.get("status"), "kind": kind},
+             text=f'{lead} {url}: {d.get("error")}\n{advice}')
+    r.trace = f'reason={d.get("reason") or "network"} requests={d.get("requests", 1)}'
+    return r
+
+
+def unknown_provider(name, cfg=None):
+    """AI_UNKNOWN_PROVIDER, saying which providers this computer has and how to add one (short: the model reads it)."""
+    have = ["local"] + sorted((cfg or load())["providers"])
+    shown = ", ".join(have[:8]) + (f" and {len(have) - 8} more" if len(have) > 8 else "")
+    return fail("AI_UNKNOWN_PROVIDER",
+                f"Providers on this computer: {shown}. To add one: osyr ai pair (or /pair in the chat).",
+                {"name": name, "providers": have}, text=f'There is no provider called "{name}" on this computer.')
 
 
 def model_ids(p):
@@ -576,7 +700,10 @@ def list_providers(args):
 def add(args):
     if args.name == "local":
         return fail("AI_RESERVED_NAME", "Choose another name.", text='"local" is the built-in model.')
-    p = {"url": args.url.rstrip("/"), "model": args.model or "", "key_header": args.key_header}
+    refused = bad_url(args.url)
+    if refused:
+        return refused
+    p = {"url": args.url.strip().rstrip("/"), "model": args.model or "", "key_header": args.key_header}
     if args.insecure:
         p["insecure"] = True
     key = args.api_key
@@ -592,10 +719,10 @@ def add(args):
     if key:
         p["api_key"] = key
 
-    ok, err = reachable(p)
-    if not ok:
-        return fail("AI_UNREACHABLE", "Check the URL and the API key.", {"url": p["url"], "error": err},
-                    text=f'Cannot reach {p["url"]}: {err}')
+    d = connect(p)
+    if not d["ok"]:
+        return unreachable(p["url"], d, "Cannot reach")
+    p, notes = d["p"], d["notes"]
     if not p["model"]:
         try:  # only one model on the server: use it
             models = get_json(p["url"] + "/models", p).get("data", [])
@@ -627,16 +754,19 @@ def add(args):
     cfg = load()
     cfg["providers"][args.name] = p
     save(cfg)
-    return Result(True, "OK", public(dict(p, name=args.name)) | {"context_source": source},
-                  f"Run: osyr ai use {args.name}",
-                  text=f'Added "{args.name}": {p["url"]}, model {p["model"] or "?"}, '
-                       f'context {p["context"]} tokens ({source}).')
+    res = Result(True, "OK", public(dict(p, name=args.name)) | {"context_source": source, "fixed": notes},
+                 f"Run: osyr ai use {args.name}",
+                 text=f'Added "{args.name}": {p["url"]}, model {p["model"] or "?"}, '
+                      f'context {p["context"]} tokens ({source}).' + "".join(f"\nNote: {n}." for n in notes))
+    if notes:
+        res.trace = "fixed=" + ",".join("key-header" if "key in" in n else "v1" for n in notes)
+    return res
 
 
 def models(args):
     p = provider(args.name)
     if args.name and args.name != "local" and args.name not in load()["providers"]:
-        return fail("AI_UNKNOWN_PROVIDER", "Run: osyr ai list", {"name": args.name})
+        return unknown_provider(args.name)
     ids = model_ids(p)
     data = {"name": p["name"], "model": p.get("model"), "models": ids}
     if not ids:
@@ -649,7 +779,7 @@ def models(args):
 def use(args):
     cfg = load()
     if args.name != "local" and args.name not in cfg["providers"]:
-        return fail("AI_UNKNOWN_PROVIDER", "Run: osyr ai list", {"name": args.name})
+        return unknown_provider(args.name)
     if getattr(args, "model", None):
         if args.name == "local":
             return fail("AI_LOCAL_MODEL", "Run: osyr ai local list",
@@ -689,7 +819,7 @@ def use(args):
 def remove(args):
     cfg = load()
     if args.name not in cfg["providers"]:
-        return fail("AI_UNKNOWN_PROVIDER", "Run: osyr ai list", {"name": args.name})
+        return unknown_provider(args.name)
     del cfg["providers"][args.name]
     if cfg["active"] == args.name:
         cfg["active"] = "local"
@@ -731,7 +861,7 @@ def rename(args):
         return fail("AI_RESERVED_NAME", "Only added providers can be renamed.",
                     text='"local" is the built-in model: it cannot be renamed.')
     if old not in cfg["providers"]:
-        return fail("AI_UNKNOWN_PROVIDER", "Run: osyr ai list", {"name": old})
+        return unknown_provider(old, cfg)
     if new == "local":
         return fail("AI_RESERVED_NAME", "Choose another name.", text='"local" is the built-in model.')
     if not simple_name(new):
