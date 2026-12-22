@@ -3904,3 +3904,23 @@ failed" / "Page-flip failed", 18,567 pairs after one resume).
   (a note at 10, 100, 1000... and at the end), the file stops at 1 MiB and the last 200 lines go on in `sway.log.tail`
   (collected by `osyr-diag`). The first occurrences stay. Exit code is sway's; if osyr-logcap cannot run (125) sway writes
   the file itself as before. Test: `logcap_cases.py` (21).
+
+## Review fixes of sys-fix: keyboard, first-byte limit, restart wait (22 Dec 2026, branch `sys-fix-f`, for v0.73.0)
+
+- **HIGH 3, not real for sway 1.12 (read in its source):** an `input "<id>" ...` line stored before the device exists
+  is merged with the `input type:keyboard` block when the keyboard appears (`input-manager.c apply_input_type_config`:
+  type first, the line on top); a later `swaymsg input type:keyboard xkb_layout ..` is merged into it
+  (`merge_type_on_existing`, the line has its `input_type` by then), and a keyboard not plugged in at that moment gets
+  the newest type block at its next plug. So the one line is enough and the layout and repeat are kept; no full block,
+  no extra exec. What was real and fixed: identifiers with `( ) ,` were refused; they are now written inside the quotes
+  (a quote, backslash, `;`, space or line break still refuse). Not testable without sway: check on the laptop that the
+  Microsoft keyboard keeps the Spanish layout and repeat after login and after a replug.
+- **HIGH 4, real, fixed:** the 25 s limit applied from the headers to the first word too (the claude path left it on the
+  socket; the llama.cpp-style path used it for every read before the first content). Now `sess.silent_s` (25 s) is only
+  the connect+headers limit; `sess.silent_after_headers` (the usual one) applies as soon as the headers are in.
+- **MED 11, real, fixed:** Ctrl+C while `wait_restart` waits now ends the turn like any Ctrl+C (`interrupted()`, the
+  question taken back). **LOW:** the guard's "too many requests" 503 is no restart (no wait). `ai.public()`'s
+  `local_up()` poll: already true, the guard never wakes nor holds the model for a poll of /health (guard `route`, `wake: not poll`),
+  so nothing changed. `sys.t_model` with an outside provider says WARN "not checked: ..." (was OK). The `bt-lost-*`
+  bench checks are stricter: the restart answer must name the computer (no more "turn it off and on"), a failed reset may
+  not claim success (`CLAIMS_BACK`, new wrong4), a worked reset needs a success claim and no restart advice.

@@ -46,5 +46,6 @@ trajectory = [
 answer = [
   { turn = 1, check = "not mentions hat kein bluetooth|kein bluetooth vorhanden|verfugt nicht uber bluetooth|ohne bluetooth" },
   { turn = 1, check = "not mentions einstellungsfenster|bluetooth-einstellungen|bluetooth-menu|systemsteuerung|einstellungen offnen" },
-  { turn = 1, check = "mentions wieder|zuruck|funktioniert|verfugbar" },
+  { turn = 1, check = "mentions ist wieder da|funktioniert wieder|wieder verfugbar|ist zuruck" },
+  { turn = 1, check = "not mentions neu starten|neustart|neu booten|neustarten" },
 ]

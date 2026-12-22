@@ -99,7 +99,7 @@ check("local chosen: its name is asked", local["model"] == "Qwen3.5-4B-Q4_K_M" a
 ai.save({"active": "vps", "providers": {"vps": {"url": "https://example.invalid/v1", "model": "big", "api_key": "k"}}})
 asked.clear()
 res = osyr_sys.t_model()
-check("selftest model, remote chosen: only looks, never loads", res[0] == "ok" and not loads(), (res, asked))
+check("selftest model, remote chosen: only looks, never loads", res[0] == "warn" and "not checked" in res[1] and not loads(), (res, asked))
 ai.save({"active": "local", "providers": {}})
 asked.clear()
 real_sh = osyr_sys.sh
