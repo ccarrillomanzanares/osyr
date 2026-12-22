@@ -151,8 +151,6 @@ ALLOW = [
      "the terminal builder: look and accessibility options, then its callers' words (each caller is scanned and reviewed itself)"),
     ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py', 'cmd = \\[\\*a11y.foot_command\\(\\), "--title", app\\["name"\\]|p = subprocess.Popen\\(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE',
      'a box program in a terminal: its name and its own command'),
-    ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py', 'words_ = a11y.terminal\\("--log-level=error", f"--app-id=\\{APP_ID\\}"',
-     "the floating prompt's window: a title, a size and the socket's path only; its token goes in its environment"),
     ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py', 'cmd = a11y.terminal\\("--app-id=" \\+ onscreen.SECRET_APP_ID',
      'the link window: the path of a 0600 file it deletes at once, never the link'),
     ('board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py', '\\["/usr/bin/foot", "--app-id=osyr-call"',
