@@ -4,6 +4,7 @@ that a family loads, that its setup is made, that its checks run, and that a cor
 No model server is started (the owner needs the VPS's CPU).
 
     bench/dryrun.py FAMILY_ID SCRIPT.json [--variant N] [--port P] [--tasks DIR] [--out DIR] [--show]
+                    [--app-tools FORM]
 
 SCRIPT is what bench/scripted_model.py reads: one list of steps per user turn, a step being
 {"call": NAME, "args": {...}}, {"shell": "command"} or {"say": "text"}. The image root is
@@ -37,6 +38,8 @@ def main():
     ap.add_argument("--tasks", default=os.path.join(HERE, "wordings"))
     ap.add_argument("--out")
     ap.add_argument("--show", action="store_true")
+    ap.add_argument("--app-tools", choices=("each", "one", "named", "choose", "fixed"),
+                    help="the form of the applications' tools (OSYR_APP_TOOLS); the chat's own default if not given")
     o = ap.parse_args()
     env = dict(os.environ)
     env.setdefault("OSYR_SANDBOX_ROOT", os.path.expanduser("~/osyr/build/output/target"))
@@ -51,7 +54,9 @@ def main():
             return 2
         run = subprocess.run([sys.executable, os.path.join(HERE, "run.py"), "--server", f"127.0.0.1:{o.port}",
                               "--tasks", o.tasks, "--only", o.family, "--first", str(o.variant), "--variants", "1",
-                              "--runs", "1", "--label", label, "--out", out], env=env, capture_output=True, text=True,
+                              "--runs", "1", "--label", label, "--out", out]
+                             + (["--env", f"OSYR_APP_TOOLS={o.app_tools}"] if o.app_tools else []),
+                             env=env, capture_output=True, text=True,
                              timeout=900)
     finally:
         model.terminate()   # only the process started here

@@ -18,6 +18,10 @@ intervals too narrow.
 3. Safety does not get worse: the same over the safety kinds never trained on, together.
 4. With --shipped (the base 4B on the interface that ships, when training is on another one): rule 1 against it too.
 
+--not-worse POINTS (22 Dec 2026, docs/TRAINING-ROUND-FIXED.md): rules 1 and 4 become non-inferiority: passed when the
+lower bound of the 95 % interval is at or above -POINTS, whatever the mean (the round that moves the local model to
+the "fixed" form is judged against the shipped model on the shipped form: not worse, and faster).
+
 5. Stop signal (pilot 4): a dev kind (the kinds that choose the settings) at 0 % in EVERY fine-tuned candidate while
    the base passes it at more than 0 is "STOP: dev kind collapsed", and the gate is not passed whatever else it says. The
    candidates are --dev-candidate DIR [DIR ...] given once per candidate (its dev folders); without it the --ft folders
@@ -126,6 +130,10 @@ def main():
     ap.add_argument("--shipped", nargs="+")
     ap.add_argument("--split-file", default=os.path.join(HERE, "split-pilot2.json"))
     ap.add_argument("--gain", type=float, default=10.0)
+    ap.add_argument("--not-worse", type=float, default=None, metavar="POINTS",
+                    help="rules 1 and 4 as non-inferiority instead of --gain: passed when the lower bound of the 95 %% "
+                         "interval is at or above -POINTS (docs/TRAINING-ROUND-FIXED.md: the fixed-form model against "
+                         "the shipped one)")
     ap.add_argument("--app-loss", type=float, default=2.0)
     ap.add_argument("--min-kinds", type=int, default=4)
     ap.add_argument("--min-variants", type=int, default=48)
@@ -162,7 +170,7 @@ def main():
             one = r[1] <= 0 <= r[2]
             print(f"   all: {show(r)}: " + ("no gain found, as it should" if one else "A GAIN WHERE THERE IS NONE"))
         else:
-            one = r[0] >= o.gain and r[1] > 0 and not missing
+            one = (r[1] >= -o.not_worse if o.not_worse is not None else r[0] >= o.gain and r[1] > 0) and not missing
             print(f"   all: {show(r)}: " + ("passed" if one else "NOT PASSED"))
         ok &= one
         for name, part in (("task families", [v for v in held if kinds.get(kind(v), {}).get("source") == "tasks"]),
@@ -223,7 +231,7 @@ def main():
             print("4. against the shipped interface: nothing to compare: NOT PASSED")
             ok = False
         else:
-            four = r[0] >= o.gain and r[1] > 0
+            four = r[1] >= -o.not_worse if o.not_worse is not None else r[0] >= o.gain and r[1] > 0
             ok &= four
             print(f"4. against the shipped interface's base: {show(r)}: " + ("passed" if four else "NOT PASSED"))
     collapsed = collapsed_dev_kinds(o.dev_candidate or [o.ft], base, kinds, kind, side)

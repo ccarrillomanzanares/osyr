@@ -32,7 +32,12 @@ solution, then with a model that says the solution's answers and calls nothing, 
     skipped         its needs are not met (a tool that does not exist yet)
 
     bench/solvable.py [--only TEXT] [--tasks DIR]... [--split-file F] [--split S] [--variants N]
-                      [--jobs N] [--out DIR] [--label NAME] [--require-all] [--list]
+                      [--jobs N] [--out DIR] [--label NAME] [--require-all] [--list] [--app-tools FORM]
+
+--app-tools fixed proves the families under the "fixed" form (docs/APPS-PLAN.md), the one the local model is to be
+trained on (docs/TRAINING-ROUND-FIXED.md): the written solutions call the applications' tools by name, and the
+scripted model plays each such call as the app_call this form offers (scripted_model.as_offered); it is seen only
+when a use_ result of the conversation listed that tool with those arguments.
 
 Why (12 Dec 2026): in the exam after pilot 5 a quarter of the held-out tasks failed for every model, and in 47
 of the 80 dead kinds the cause was ours and not the models' (the test browser died in the session, the
@@ -548,12 +553,22 @@ def options(argv=None):
     ap.add_argument("--variants", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--minutes", type=int, default=5)
-    ap.add_argument("--env", action="append", default=["OSYR_APP_TOOLS=named"])
+    ap.add_argument("--env", action="append", default=None,
+                    help="KEY=VALUE for the chat (repeatable); OSYR_APP_TOOLS=named unless one is given")
+    ap.add_argument("--app-tools", choices=("each", "one", "named", "choose", "fixed"),
+                    help="the form of the applications' tools (docs/APPS-PLAN.md): OSYR_APP_TOOLS for every family")
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "solvable"))
     ap.add_argument("--label", default="last")
     ap.add_argument("--require-all", action="store_true")
     ap.add_argument("--list", action="store_true", help="only say which families have a solution")
     opts = ap.parse_args(argv)
+    # (the form of the applications' tools: named, as the exams, unless --app-tools or an --env names one; 22 Dec
+    # 2026: with the default in an "append" list, an --env OSYR_APP_TOOLS=fixed came after named instead of in its place)
+    opts.env = [e for e in opts.env or [] if not (opts.app_tools and e.startswith("OSYR_APP_TOOLS="))]
+    if opts.app_tools:
+        opts.env.append(f"OSYR_APP_TOOLS={opts.app_tools}")
+    elif not any(e.startswith("OSYR_APP_TOOLS=") for e in opts.env):
+        opts.env.insert(0, "OSYR_APP_TOOLS=named")
     opts.temperature, opts.no_shell, opts.write, opts.upstream = 0.0, False, False, None
     # (a work copy of the repository has no image root of its own: the main checkout's, as bench/dryrun.py does)
     if not os.environ.get("OSYR_SANDBOX_ROOT") and not any(

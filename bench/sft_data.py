@@ -13,8 +13,9 @@ answer, which only the run's own record has (the gate logs requests, not answers
 Each line of OUT: {"id", "family", "split", "tools", "chat_template_kwargs", "messages", "turns",
 "tool_lists", "systems"}, the messages ending with the final answer. "tools" is the last request's list;
 "turns" has one entry per assistant message, {"at": its index in messages, "tools": index in
-"tool_lists", "system": index in "systems"}: the tools and the system text of the request that turn
-answered (pilot 5, 11 Dec 2026: under "named" the list changes when an application opens, and
+"tool_lists", "system": index in "systems"} (and "chat": true for a turn the chat wrote itself, under "fixed" the
+use_ call of an application the person named: context, never loss): the tools and the system text of the request
+that turn answered (pilot 5, 11 Dec 2026: under "named" the list changes when an application opens, and
 pilot 4 trained every turn with the last request's list, so 45 % of its conversations taught calling
 a use_ tool their list did not have). A turn whose request is not in the logs has "tools": null;
 bench/pilot2_data.py --pilot5 drops such a conversation. Nothing from a held-out family is ever written: the
@@ -99,6 +100,13 @@ def system_of(body):
     return "\n\n".join(m.get("content") or "" for m in body.get("messages", []) if m.get("role") == "system")
 
 
+def chat_wrote(m):
+    """An assistant message the chat wrote itself, not the model: under "fixed" the use_ call of an application the
+    person named (Agent.open_named; its call id is open_<app>)."""
+    calls = m.get("tool_calls") or []
+    return bool(calls) and all(str(c.get("id") or "").startswith("open_") for c in calls if isinstance(c, dict))
+
+
 def per_turn(messages, best, candidates):
     """For every assistant message of a conversation (messages: the last request's, system first, and the final
     answer), the tools and system text of the request it answered: the logged request whose messages (without the
@@ -119,6 +127,13 @@ def per_turn(messages, best, candidates):
         return keys[k]
     for i, m in enumerate(plain):
         if m.get("role") != "assistant":
+            continue
+        if chat_wrote(m):
+            # (fixed: the chat's own use_ call of an application the person named, written after their message; no
+            # request was sent for it. Context only: it takes the last request's tools and system text, which under
+            # "fixed" are every request's, and is marked so that it is never in the loss)
+            turns.append({"at": lead + i, "tools": index(best.get("tools") or [], lists, lkey),
+                          "system": index(system_of(best), systems, skey), "chat": True})
             continue
         if i == len(plain) - 1 and not candidates:
             body = best

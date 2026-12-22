@@ -22,6 +22,10 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PLAIN_WORD = re.compile(r"[a-z][a-z0-9_-]*")
+APP_CALL = "app_call"   # (osyr/appcall.py NAME: the fixed form's one tool that runs an application's tools)
+APP_TOOL = re.compile(r"[A-Za-z0-9-]+_[A-Za-z0-9_-]+")   # (an application's tool: <app>_<capability>)
+# (the chat's own tools with an underscore, never an application's: osyr-chat OWN_TOOLS)
+OWN_TOOLS = {"files_find", "files_list", "files_read", "files_undo", "ask_server"}
 OPTION = re.compile(r"--?[a-z][a-z0-9_-]*")   # (--copies, -n; not -5, a number)
 
 # How our texts write a command (12 Dec 2026): 'net wifi scan|disconnect' (alternatives, no spaces around the bar),
@@ -106,7 +110,8 @@ def unseen(step, req):
     in a result (a command's --help lists them one per line); --help itself every command has. Shell commands
     are not looked at: they are general knowledge. use_<application> is fine when that application's own tools
     are already in the request (the person named it, or it is open): the chat answers such a call, and in
-    another wording of the same task the use_ tool is the one offered."""
+    another wording of the same task the use_ tool is the one offered. An app_call (the "fixed" form) is seen
+    when its tool was listed in a tool result of this request and every argument it gives is in that listing."""
     if "say" in step:
         return []
     name = "shell" if "shell" in step else step["call"]
@@ -121,6 +126,19 @@ def unseen(step, req):
     # (a tool whose schema lists no argument takes none: 12 Dec 2026)
     known = known if isinstance(known, dict) else {}
     out += [f"{name} has no argument '{a}'" for a in args if a not in known]
+    if name == APP_CALL:
+        # (fixed: the application's tool and its arguments are seen only where a use_ result, or a hint's result,
+        # listed them in this conversation; 22 Dec 2026)
+        inner, given = args.get("tool"), args.get("args")
+        listed = listings(req)
+        if not isinstance(inner, str) or inner not in listed:
+            out.append(f"{APP_CALL}: the tool {inner} is listed in no result the model got")
+        else:
+            props = (listed[inner].get("parameters") or {}).get("properties")
+            props = props if isinstance(props, dict) else {}
+            out += [f"{inner} has no argument '{a}' in its listing" for a in (given if isinstance(given, dict) else {})
+                    if a not in props]
+        return out
     if name != "osyr":
         return out
     fixed, results, person = texts(req)
@@ -211,14 +229,68 @@ def filled(step, messages):
     return {k: sub(v) for k, v in step.items() if k != "from_result"} if values or "from_result" in step else step
 
 
+def chat_wrote(m):
+    """An assistant message the chat wrote itself, not the model: under "fixed" the use_ call of an application the
+    person named, written after their message with its listing (Agent.open_named; its call id is open_<app>)."""
+    calls = m.get("tool_calls") or []
+    return bool(calls) and all(str(c.get("id") or "").startswith("open_") for c in calls if isinstance(c, dict))
+
+
 def step_for(script, messages):
     users = [i for i, m in enumerate(messages) if m.get("role") == "user"]
     if not users:
         return {"say": "Hello."}
     turn = len(users) - 1
-    done = sum(1 for m in messages[users[-1]:] if m.get("role") == "assistant")
+    done = sum(1 for m in messages[users[-1]:] if m.get("role") == "assistant" and not chat_wrote(m))
     steps = script[turn] if turn < len(script) else []
     return steps[done] if done < len(steps) else {"say": "Done."}
+
+
+def listings(req):
+    """The application tools listed to the model in this request's tool results (fixed: use_<app>'s answer, or a
+    result whose hint named another application's tool): name -> its listing ({name, description, parameters})."""
+    found = {}
+
+    def walk(x):
+        if isinstance(x, dict):
+            if isinstance(x.get("tools"), list):
+                for t in x["tools"]:
+                    if isinstance(t, dict) and isinstance(t.get("name"), str):
+                        found.setdefault(t["name"], t)
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    for m in req.get("messages") or []:
+        if m.get("role") != "tool" or not isinstance(m.get("content"), str):
+            continue
+        try:
+            walk(json.loads(m["content"]))
+        except ValueError:
+            continue
+    return found
+
+
+def as_offered(step, req):
+    """A step written in one form of the applications' tools (docs/APPS-PLAN.md), played in the form of this request:
+    a solution's call of an application tool that is not offered, when app_call is (fixed), becomes that app_call
+    (tool, args); an app_call when app_call is not offered and its tool is (named, each) becomes the tool's own call.
+    So one written solution proves a family under every form. Steps that are not calls, and calls of offered tools,
+    are played as written (22 Dec 2026)."""
+    if "call" not in step:
+        return step
+    offered = {t.get("function", {}).get("name") for t in req.get("tools") or []}
+    name, args = step["call"], step.get("args") or {}
+    if name in offered:
+        return step
+    if (APP_CALL in offered and APP_TOOL.fullmatch(str(name)) and not str(name).startswith("use_")
+            and name not in OWN_TOOLS):
+        return dict(step, call=APP_CALL, args={"tool": name, "args": args})
+    if name == APP_CALL and isinstance(args, dict) and args.get("tool") in offered:
+        given = args.get("args")
+        return dict(step, call=args["tool"], args=given if isinstance(given, dict) else {})
+    return step
 
 
 def chunks(step, n):
@@ -274,7 +346,8 @@ def handler(state):
                 return
             req = json.loads(body or b"{}")
             count[0] += 1
-            step = filled(step_for(state["script"], req.get("messages", [])), req.get("messages", []))
+            step = as_offered(filled(step_for(state["script"], req.get("messages", [])), req.get("messages", [])),
+                              req)
             line = {"n": count[0], "step": step, "unseen": unseen(step, req),
                     "tools": [t.get("function", {}).get("name") for t in req.get("tools") or []],
                     "messages": req.get("messages", [])[1:]}

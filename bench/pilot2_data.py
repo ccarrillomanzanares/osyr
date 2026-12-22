@@ -157,7 +157,7 @@ def main():
                 dropped[(source, why)] += 1
                 continue
             if o.pilot5:
-                from pilot5_turns import complete, unlisted
+                from pilot5_turns import chat_turns, complete, unlisted
                 if not complete(c):
                     dropped[(source, "a turn's request not known")] += 1
                     continue
@@ -168,7 +168,7 @@ def main():
                     ul = unlisted(c)
                     if ul:
                         c["unlisted_turns"] = ul
-                    mt = sorted(set(mt) | set(ul))
+                    mt = sorted(set(mt) | set(ul) | set(chat_turns(c)))   # (fixed: the chat's own use_ calls)
                 if mt:
                     c["mask_turns"] = mt
             src, langs = fam_info[c["family"]]

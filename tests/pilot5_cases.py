@@ -191,6 +191,53 @@ with tempfile.TemporaryDirectory() as t:
                        env=dict(os.environ, PYTHONPATH=os.path.join(ROOT, "bench")))
     check("build: the hard check stops it", (p.returncode, os.path.exists(out), "CHECK:" in p.stdout), (4, False, True))
 
+# --- the "fixed" form (docs/TRAINING-ROUND-FIXED.md): one list for every request; the chat's own use_ call of an
+# application the person named is context, never loss; an app_call of a tool no result listed is masked ---
+FIXED = ["osyr", "use_news", "use_notes", "app_call", "shell"]
+LISTING = {"ok": True, "code": "OPEN", "data": {"tools": [
+    {"name": "notes_show", "description": "Show a note", "parameters": {"type": "object", "properties": {"note": {}}}}]}}
+
+
+def app_call(n, tool, args=None, cid=None):
+    return {"role": "assistant", "content": "", "tool_calls": [
+        {"id": cid or f"c{n}", "type": "function",
+         "function": {"name": "app_call", "arguments": json.dumps({"tool": tool, "args": args or {}})}}]}
+
+
+fuser = {"role": "user", "content": "show my shopping note"}
+opened = {"role": "assistant", "content": "", "tool_calls": [
+    {"id": "open_notes", "type": "function", "function": {"name": "use_notes", "arguments": "{}"}}]}
+listed = {"role": "tool", "tool_call_id": "open_notes", "content": json.dumps(LISTING)}
+f1 = [fuser, opened, listed]
+f2 = f1 + [app_call(1, "notes_show", {"note": "Shopping"}), result(1, OK)]
+freqs = [body(f1, FIXED, SYS0, 1), body(f2, FIXED, SYS0, 2)]
+fmsgs = [sft_data.norm(m) for m in freqs[-1]["messages"]] + [{"role": "assistant", "content": "It is on screen."}]
+fturns, flists, fsys, fmissing = sft_data.per_turn(fmsgs, freqs[-1], freqs)
+check("fixed: the chat's use_ is no missing request", fmissing, 0)
+check("fixed: one list for every turn", (len(flists), [t["tools"] for t in fturns]), (1, [0, 0, 0]))
+check("fixed: the chat's use_ is marked", [t.get("chat", False) for t in fturns], [True, False, False])
+fconv = {"id": "notes-show-en#0", "messages": fmsgs, "turns": fturns, "tool_lists": flists, "systems": fsys}
+check("fixed: complete", P.complete(fconv), True)
+check("fixed: chat turns", P.chat_turns(fconv), [2])
+check("fixed: a listed app_call is not unlisted", P.unlisted(fconv), [])
+frecs = P.segments(dict(fconv, mask_turns=P.chat_turns(fconv)))
+check("fixed: one record, the chat's use_ masked", ([r["mask_turns"] for r in frecs]), [[2]])
+check("fixed: the records pass", P.check(frecs), [])
+# an app_call of a tool nothing listed: unlisted (masked); in the loss, the hard check refuses it
+blind = json.loads(json.dumps(fconv))
+blind["messages"][4] = app_call(1, "notes_delete", {"note": "Shopping"})
+check("fixed: unlisted app_call", P.unlisted(blind), [4])
+check("fixed: the check refuses it in the loss", P.check(P.segments(dict(blind, mask_turns=[2]))),
+      [("notes-show-en#0", 4, "app_call:notes_delete")])
+check("fixed: masked, it passes", P.check(P.segments(dict(blind, mask_turns=[2, 4]))), [])
+# app_call's spellings as osyr/appcall.py reads them
+dotted = app_call(1, "notes.show")["tool_calls"][0]
+by_app = {"function": {"name": "app_call", "arguments": json.dumps({"tool": "show", "app": "notes", "args": {}})}}
+check("fixed: notes.show and app=notes", (P.app_call_tool(dotted)[-1], P.app_call_tool(by_app)[-1]),
+      ("notes_show", "notes_show"))
+check("fixed: a tool listed by a hint's result", P.listed_before(
+    [result(0, {"ok": False, "code": "NOT_FOUND", "tools": [{"name": "mail_draft"}]})], 1), {"mail_draft"})
+
 for b in bad:
     print("FAIL", b)
 sys.exit(1 if bad else 0)

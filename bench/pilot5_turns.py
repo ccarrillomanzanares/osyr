@@ -19,6 +19,9 @@ bench/sft_data.py now writes, per assistant turn, which logged request it answer
   change: each record is exactly the requests the chat sent;
 - check(): the hard check on the records as the trainer reads them: no turn in the loss calls a tool missing from
   its record's list. bench/pilot2_data.py --pilot5 writes nothing when one does.
+- Under OSYR_APP_TOOLS="fixed" (docs/TRAINING-ROUND-FIXED.md) the list never changes, so the record's list is always
+  the whole of it; what can be missing is an application's tool run through app_call that no earlier use_ result
+  (or hint's result) of the conversation listed: unlisted() masks such a turn and check() refuses it in the loss.
 - rebuild (command line): the turns of an sft file written before this change (pilot 4's replay, whose request logs
   were not copied back), from what the conversation shows, with the tools and system text taken from logged requests
   that listed the same tools. Checked against the teacher's conversations, whose requests are logged.
@@ -46,17 +49,80 @@ def turn_tools(conv):
     return {t["at"]: (None if t.get("tools") is None else names(lists[t["tools"]])) for t in conv.get("turns") or []}
 
 
+APP_CALL = "app_call"   # (the "fixed" form: the one tool that runs an application's tools, osyr/appcall.py)
+
+
+def listed_before(messages, i):
+    """The application tools listed to the model in the tool results before message i (the "fixed" form: use_<app>'s
+    answer lists them under data.tools, a result whose hint names another application's tool under tools)."""
+    found = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            if isinstance(x.get("tools"), list):
+                found.update(t["name"] for t in x["tools"] if isinstance(t, dict) and isinstance(t.get("name"), str))
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    for m in messages[:i]:
+        if m.get("role") == "tool" and isinstance(m.get("content"), str):
+            try:
+                walk(json.loads(m["content"]))
+            except ValueError:
+                continue
+    return found
+
+
+def app_call_tool(call):
+    """The application tool an app_call names, as osyr/appcall.py reads it ('notes_find', 'notes.find', or 'find' with
+    app 'notes'): the candidates, in its order. [] for a call that is not an app_call or names none."""
+    f = call.get("function") or {}
+    if f.get("name") != APP_CALL:
+        return []
+    try:
+        args = json.loads(f.get("arguments") or "{}")
+    except ValueError:
+        return []
+    if not isinstance(args, dict):
+        return []
+    tool, app = args.get("tool") or args.get("name"), args.get("app")
+    if not isinstance(tool, str) or not tool:
+        return []
+    out = [tool, tool.replace(".", "_", 1)]
+    if isinstance(app, str) and app:
+        out.append(f"{app}_{tool}")
+    return list(dict.fromkeys(out))
+
+
+def unlisted_app_calls(messages, i):
+    """The app_calls of assistant message i whose tool no earlier result listed (fixed: the model ran a tool it had not
+    been shown; the chat answers USAGE with the application's tools, or the tool runs if the name is right)."""
+    have = listed_before(messages, i)
+    return [c for c in messages[i].get("tool_calls") or []
+            if (c.get("function") or {}).get("name") == APP_CALL and not set(app_call_tool(c)) & have]
+
+
 def unlisted(conv):
-    """The assistant turns with a call of a tool their own request did not list."""
+    """The assistant turns with a call of a tool their own request did not list, or (fixed) an app_call of a tool no
+    earlier result listed."""
     tt = turn_tools(conv)
     out = []
     for i in assistant_turns(conv):
         have = tt.get(i)
         if have is None:
             continue
-        if any(c["function"]["name"] not in have for c in conv["messages"][i].get("tool_calls") or []):
+        if (any(c["function"]["name"] not in have for c in conv["messages"][i].get("tool_calls") or [])
+                or unlisted_app_calls(conv["messages"], i)):
             out.append(i)
     return out
+
+
+def chat_turns(conv):
+    """The assistant turns the chat wrote itself (bench/sft_data.py marks them "chat": under "fixed", the use_ call of
+    an application the person named): context, never loss."""
+    return sorted(t["at"] for t in conv.get("turns") or [] if t.get("chat"))
 
 
 def complete(conv):
@@ -95,7 +161,8 @@ def segments(conv):
 
 
 def check(records):
-    """[(id, turn index, tool name)] for every call in the loss whose tool its record does not list."""
+    """[(id, turn index, tool name)] for every call in the loss whose tool its record does not list; under "fixed",
+    also every app_call in the loss whose tool no earlier result of the record listed ("app_call:TOOL")."""
     bad = []
     for r in records:
         have = names(r.get("tools"))
@@ -106,6 +173,8 @@ def check(records):
             for c in m.get("tool_calls") or []:
                 if c["function"]["name"] not in have:
                     bad.append((r.get("id"), i, c["function"]["name"]))
+            for c in unlisted_app_calls(r["messages"], i):
+                bad.append((r.get("id"), i, f"{APP_CALL}:{(app_call_tool(c) or ['?'])[0]}"))
     return bad
 
 

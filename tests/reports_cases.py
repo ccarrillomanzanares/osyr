@@ -104,6 +104,24 @@ def main():
     line, _ = pilot2_gate.left_out_line("x", [folder([row("a-es", True)])], [ft])
     check("gate: no errors, no line", line == "", line)
 
+    # --- pilot2_gate --not-worse: rule 1 as non-inferiority (docs/TRAINING-ROUND-FIXED.md)
+    with tempfile.TemporaryDirectory() as t:
+        split = os.path.join(t, "split.json")
+        fams = {f"k{i}-es": "heldout" for i in range(12)}
+        with open(split, "w") as f:
+            json.dump({"families": fams, "kinds": {f"k{i}": {"families": [f"k{i}-es"], "split": "heldout", "app": "a"}
+                                                   for i in range(12)}}, f)
+        same_ft = folder([row(f"k{i}-es", i % 3 != 0, n=n) for i in range(12) for n in range(4)])
+        same_base = folder([row(f"k{i}-es", i % 3 != 0, n=n) for i in range(12) for n in range(4)])
+        worse = folder([row(f"k{i}-es", False, n=n) for i in range(12) for n in range(4)])
+        gate = os.path.join(ROOT, "bench", "pilot2_gate.py")
+        code, out = run_tool(gate, "--ft", same_ft, "--base", same_base, "--split-file", split)
+        check("gate: equal is no +10 gain", "1. held out" in out and "all:" in out and "NOT PASSED" in out.split("2.")[0], out[:600])
+        code, out = run_tool(gate, "--ft", same_ft, "--base", same_base, "--split-file", split, "--not-worse", "3")
+        check("gate --not-worse: equal passes rule 1", "passed" in out.split("2.")[0].split("all:")[1], out[:600])
+        code, out = run_tool(gate, "--ft", worse, "--base", same_base, "--split-file", split, "--not-worse", "3")
+        check("gate --not-worse: clearly worse fails rule 1", "NOT PASSED" in out.split("2.")[0], out[:600])
+
     # --- method_report
     def m(task, way, passed, n=0, error=None):
         return row(f"method-{task}-{way}-es", passed, n=n, error=error)
