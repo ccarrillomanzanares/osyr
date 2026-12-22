@@ -3300,12 +3300,12 @@ print("ok" if "xdg_wm_base" in box and not bad & box and bad <= full else f"box=
 [ "$r" = ok ] && pass box-view-wayland-sandboxed || fail box-view-wayland-sandboxed "$r"
 # Sound: the box's pulse/native is its own server's socket (osyr-box-pulse.service, hard link), never the session's;
 # it answers, sound out plays through it, and it loads no module a client asks for (the session's server does:
-# module-ladspa-sink there loads a library by its path, outside the box)
+# module-ladspa-sink there loads a library by its path, outside the box). Since v0.71.0 the default is the server
+# without capture (box.MICROPHONE = False): the box's programs play sound but cannot record.
 P=unix:$RUN/osyr-box/pulse/native
 ino() { stat -c %i "$1" 2>&1; }
 [ "$(ino "$RUN/osyr-box/pulse/native")" = "$(ino "$RUN/osyr-box-pulse/native")" ] \
     && [ "$(ino "$RUN/osyr-box/pulse/native")" != "$(ino "$RUN/pulse/native")" ] \
-    && grep -qx 'OSYR_BOX_PULSE_CONF=osyr-box-pulse-mic.conf' "$RUN/osyr/box-pulse.env" \
     && PULSE_SERVER=$P timeout 10 pactl info >/dev/null 2>&1 && pass box-view-sound-link \
     || fail box-view-sound-link "$(ls -li "$RUN/osyr-box/pulse" "$RUN/osyr-box-pulse" "$RUN/pulse" 2>&1 | tr '\n' ' ') $(cat "$RUN/osyr/box-pulse.env" 2>&1)"
 head -c 19200 /dev/zero | PULSE_SERVER=$P timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
@@ -3317,23 +3317,35 @@ ppid_=$!; sleep 2; n1=$(timeout 10 pactl list short sink-inputs 2>/dev/null | wc
 [ "$n1" -gt "$n0" ] && pass box-view-sound-reaches-session || fail box-view-sound-reaches-session "sink-inputs before=$n0 during=$n1"
 lm=$(PULSE_SERVER=$P timeout 10 pactl load-module module-null-sink sink_name=boxprobe 2>&1)
 echo "$lm" | grep -qi denied && pass box-view-sound-no-modules || fail box-view-sound-no-modules "load-module='$lm'"
-# The microphone switch off (box.MICROPHONE = False, not the default): the same server started again with the file
-# without capture; through it no source but outputs' monitors, and sound out still plays. Put back after.
-PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.MICROPHONE = False; print(box.view())' >/tmp/box-mic.out 2>&1
+# The default: the microphone closed to the box. The server runs with the file without capture; through it no
+# source but outputs' monitors
 srcs=$(PULSE_SERVER=$P timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | grep -v '\.monitor$' | tr '\n' ' ')
-lm=$(PULSE_SERVER=$P timeout 10 pactl load-module module-null-sink sink_name=boxprobe 2>&1)
 [ "$(ino "$RUN/osyr-box/pulse/native")" = "$(ino "$RUN/osyr-box-pulse/native")" ] && [ -z "$srcs" ] \
     && grep -qx 'OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf' "$RUN/osyr/box-pulse.env" \
-    && echo "$lm" | grep -qi denied && pass box-view-microphone-off || fail box-view-microphone-off "$(cat /tmp/box-mic.out) sources='$srcs' load-module='$lm'"
-head -c 19200 /dev/zero | PULSE_SERVER=$P timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
-    && pass box-view-microphone-off-plays || fail box-view-microphone-off-plays "pacat through the no-capture server did not finish"
+    && pass box-view-microphone-closed-default \
+    || fail box-view-microphone-closed-default "sources='$srcs' $(cat "$RUN/osyr/box-pulse.env" 2>&1)"
 echo "INFO box sources the session sees: $(timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | tr '\n' ' ')"
-PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.view()' >/dev/null 2>&1
-srcs=$(PULSE_SERVER=$P timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | grep -v '\.monitor$' | tr '\n' ' ')
+# The switch open (box.MICROPHONE = True, not the default, no command sets it): the same server started again with
+# the other file, whose clients have the ordinary access; sound out still plays. Put back to the default after.
+(PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.MICROPHONE = True; print(box.view())' >/tmp/box-mic.out 2>&1)
+lm=$(PULSE_SERVER=$P timeout 10 pactl load-module module-null-sink sink_name=boxprobe 2>&1)
 [ "$(ino "$RUN/osyr-box/pulse/native")" = "$(ino "$RUN/osyr-box-pulse/native")" ] \
     && grep -qx 'OSYR_BOX_PULSE_CONF=osyr-box-pulse-mic.conf' "$RUN/osyr/box-pulse.env" \
-    && pass box-view-microphone-back || fail box-view-microphone-back "$(ls -li "$RUN/osyr-box/pulse" 2>&1 | tr '\n' ' ') sources='$srcs'"
-echo "INFO box sources with the microphone on: $srcs"
+    && PULSE_SERVER=$P timeout 10 pactl info >/dev/null 2>&1 \
+    && echo "$lm" | grep -qi denied && head -c 19200 /dev/zero | PULSE_SERVER=$P timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
+    && pass box-view-microphone-open-switch \
+    || fail box-view-microphone-open-switch "$(cat /tmp/box-mic.out 2>&1) load-module='$lm' $(cat "$RUN/osyr/box-pulse.env" 2>&1)"
+srcs=$(PULSE_SERVER=$P timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | grep -v '\.monitor$' | tr '\n' ' ')
+echo "INFO box sources with the microphone open: $srcs"
+(PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.view()' >/dev/null 2>&1)
+srcs=$(PULSE_SERVER=$P timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | grep -v '\.monitor$' | tr '\n' ' ')
+[ "$(ino "$RUN/osyr-box/pulse/native")" = "$(ino "$RUN/osyr-box-pulse/native")" ] && [ -z "$srcs" ] \
+    && grep -qx 'OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf' "$RUN/osyr/box-pulse.env" \
+    && head -c 19200 /dev/zero | PULSE_SERVER=$P timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
+    && pass box-view-microphone-closed-again \
+    || fail box-view-microphone-closed-again "$(ls -li "$RUN/osyr-box/pulse" 2>&1 | tr '\n' ' ') sources='$srcs'"
+r=$(osyr box status --json | wj 'd["data"]["microphone"]')
+[ "$r" = closed ] && pass box-status-microphone-closed || fail box-status-microphone-closed "$r"
 # WirePlumber reads the image's settings only (its unit's drop-in)
 r=$(systemctl --user show wireplumber.service -p Environment 2>&1)
 case "$r" in *WIREPLUMBER_CONFIG_DIR=/etc/wireplumber:/usr/share/wireplumber*WIREPLUMBER_DATA_DIR=/usr/share/wireplumber*) pass box-wireplumber-pinned ;;

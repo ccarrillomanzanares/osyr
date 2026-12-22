@@ -126,8 +126,11 @@ VIEW_WAYLAND = "wayland-0"   # the sandboxed Wayland socket in VIEW (osyr/wlsec.
 #   False: its clients come with access "osyr-box" (/usr/share/pipewire/osyr-box-pulse.conf), and WirePlumber gives
 #   them no capture node (/usr/share/wireplumber/scripts/client/osyr-box-access.lua): sound out only.
 # When that server cannot be started the box gets no sound at all, never the session's socket. A change takes effect
-# at the box's next start (the next session, or osyr box upgrade): the server is started again with the other file.
-MICROPHONE = True
+# at the box's next start (the next session, or osyr box upgrade): the server is started again with the other file
+# (a session whose file still says the other one, such as one written by an earlier build, gets the restart too).
+# False since v0.71.0 (the owner's decision, 22 Dec 2026): the box's programs play sound but cannot record. No
+# command opens it in this version; the planned way is a grant for one program at a time, like the camera's.
+MICROPHONE = False
 PULSE_BOX = "osyr-box-pulse/native"               # in $XDG_RUNTIME_DIR: osyr-box-pulse.service's socket
 PULSE_BOX_UNIT = "osyr-box-pulse.service"
 PULSE_BOX_ENV = "osyr/box-pulse.env"              # in $XDG_RUNTIME_DIR (hidden from the box): which of its two files
@@ -1245,14 +1248,17 @@ def status(args):
         raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot install programs (no container engine).")
     made = exists()
     data = {"created": made, "running": made and running(), "system": "Debian stable",
-            "programs": load("installed.json", []), "applications": [a["id"] for a in apps()], "free_mb": free_mb()}
+            "programs": load("installed.json", []), "applications": [a["id"] for a in apps()], "free_mb": free_mb(),
+            "microphone": "open" if MICROPHONE else "closed"}
     if made:
         data["x11"] = has_x11()
         data["memory_place_ok"] = memory_place_ok()
     text = ("The box has not been created yet: it is created when the first program is installed."
             if not made else
             f"Box with Debian stable, {'running' if data['running'] else 'stopped'}.\n"
-            f"Programs installed: {', '.join(data['programs']) or 'none'}"
+            f"Programs installed: {', '.join(data['programs']) or 'none'}\n"
+            + ("Microphone: open to the box's programs." if MICROPHONE else
+               "Microphone: closed to the box's programs (they play sound but cannot record).")
             + ("" if data["x11"] else "\nThis box was made before OSYR had X11 support: osyr box upgrade")
             + ("" if data["memory_place_ok"] else "\n" + OLD_MEMORY_PLACE))
     hint = (None if data.get("memory_place_ok", True) else OLD_MEMORY_PLACE) if made else \

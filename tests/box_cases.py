@@ -375,8 +375,10 @@ def view_cases(check):
     st, st2, ses = (os.stat(p) for p in (box_pulse, os.path.join(view, "pulse", "native"), os.path.join(run, "pulse", "native")))
     check("view-sound-is-the-boxs-own-server", (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev)
           and (ses.st_ino, ses.st_dev) != (st2.st_ino, st2.st_dev))
-    check("view-sound-server-with-microphone", open(os.path.join(run, "osyr", "box-pulse.env")).read()
-          == "OSYR_BOX_PULSE_CONF=osyr-box-pulse-mic.conf\n")
+    # the default since v0.71.0: the microphone closed to the box (its server runs with the file without capture)
+    check("view-sound-server-without-microphone", re.search(r"^MICROPHONE = False$", open(os.path.join(LIB, "osyr", "box.py")).read(), re.M)
+          and open(os.path.join(run, "osyr", "box-pulse.env")).read()
+          == "OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf\n")
     check("view-env-no-bus", env.get("DBUS_SESSION_BUS_ADDRESS") == "disabled:", env)
     check("view-env-no-control-sockets", not {"SWAYSOCK", "I3SOCK", "SSH_AUTH_SOCK", "GPG_AGENT_INFO"} & set(env)
           and env.get("DISPLAY") == ":0" and env.get("PULSE_SERVER") == f"unix:{run}/pulse/native"
@@ -455,37 +457,47 @@ def view_cases(check):
     ex = next((c for c in calls()[n:] if c[0] == "exec" and "hello" in c), [])
     check("view-wayland-refused", r.get("ok") and "wayland-0" not in tree(view)
           and not any(a.startswith("WAYLAND_DISPLAY") for a in ex), (r, tree(view), ex))
-    # The microphone switch: off, the same server is started again with the file without capture, and the box's link
-    # follows it; when the server does not come, the box gets no sound (never the session's own socket)
+    # The microphone switch: on (box.MICROPHONE = True, not the default), the same server is started again with the
+    # file with capture, and the box's link follows it; when the server does not come, the box gets no sound (never
+    # the session's own socket)
     slog = os.path.join(STATE, "systemctl.log")
     before = open(slog).read() if os.path.exists(slog) else ""
     old = os.stat(box_pulse).st_ino
     new_session()
-    r = osyr("box", "run", "hello", patch="box.MICROPHONE = False")
+    r = osyr("box", "run", "hello", patch="box.MICROPHONE = True")
     asked = open(slog).read()[len(before):] if os.path.exists(slog) else ""
     st, st2 = os.stat(box_pulse), os.stat(os.path.join(view, "pulse", "native"))
-    check("view-microphone-off", r.get("ok") and (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev) and st.st_ino != old
+    check("view-microphone-open-switch", r.get("ok") and (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev) and st.st_ino != old
           and "--user restart osyr-box-pulse.service" in asked
-          and open(os.path.join(run, "osyr", "box-pulse.env")).read() == "OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf\n",
+          and open(os.path.join(run, "osyr", "box-pulse.env")).read() == "OSYR_BOX_PULSE_CONF=osyr-box-pulse-mic.conf\n",
           (r, asked))
     new_session()
     before = open(slog).read()
-    r = osyr("box", "run", "hello", patch="box.MICROPHONE = False")
+    r = osyr("box", "run", "hello", patch="box.MICROPHONE = True")
     check("view-microphone-same-not-restarted", r.get("ok") and open(slog).read() == before, open(slog).read()[len(before):])
     os.unlink(box_pulse)
     open(os.path.join(STATE, "systemctl-broken"), "w").close()
     new_session()
-    r = osyr("box", "run", "hello", patch="box.MICROPHONE = False")
+    r = osyr("box", "run", "hello", patch="box.MICROPHONE = True")
     asked = open(slog).read()[len(before):]
-    check("view-microphone-off-no-server", r.get("ok") and "pulse/native" not in tree(view)
+    check("view-microphone-open-no-server", r.get("ok") and "pulse/native" not in tree(view)
           and "--user start osyr-box-pulse.service" in asked, (r, tree(view), asked))
     os.unlink(os.path.join(STATE, "systemctl-broken"))
     new_session()
+    r = osyr("box", "run", "hello", patch="box.MICROPHONE = True")
+    check("view-microphone-open-server-back", r.get("ok") and os.path.exists(os.path.join(view, "pulse", "native")), (r, tree(view)))
+    # A session whose file still says the microphone file (written by an earlier build, where the default was open,
+    # or by the switch above): the default closes it at the next start, the server started again with the other file
+    old = os.stat(box_pulse).st_ino
+    before = open(slog).read()
+    new_session()
     osyr("box", "run", "hello")
+    asked = open(slog).read()[len(before):]
     st, st2 = os.stat(box_pulse), os.stat(os.path.join(view, "pulse", "native"))
-    check("view-back-to-normal", tree(view) == ["pulse", "pulse/native"] and (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev)
-          and open(os.path.join(run, "osyr", "box-pulse.env")).read() == "OSYR_BOX_PULSE_CONF=osyr-box-pulse-mic.conf\n",
-          tree(view))
+    check("view-microphone-closed-again", tree(view) == ["pulse", "pulse/native"] and (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev)
+          and st.st_ino != old and "--user restart osyr-box-pulse.service" in asked
+          and open(os.path.join(run, "osyr", "box-pulse.env")).read() == "OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf\n",
+          (tree(view), asked))
 
 
 PINNED = {"CONTAINERS_CONF": "/usr/share/containers/osyr/containers.conf",
@@ -853,6 +865,12 @@ def main():
     check("box-sees-x11-sockets", f"{x11}:{x11}" in made and os.path.isdir(x11)
           and oct(os.stat(x11).st_mode & 0o7777) == "0o1777", text)
     check("box-status-x11", osyr("box", "status")["data"].get("x11") is True)
+    r, t = osyr("box", "status"), osyr_text("box", "status")
+    check("box-status-microphone-closed", r["data"].get("microphone") == "closed"
+          and "Microphone: closed to the box's programs" in t, (r, t))
+    r, t = osyr("box", "status", patch="box.MICROPHONE = True"), osyr_text("box", "status", patch="box.MICROPHONE = True")
+    check("box-status-microphone-open", r["data"].get("microphone") == "open"
+          and "Microphone: open to the box's programs" in t, (r, t))
     env_calls = [c for c in calls() if c[0] == "exec" and "-e" in c and "DISPLAY=:0" in c]
     check("no-display-when-none", not env_calls and not any(c[0] == "exec" and "DISPLAY=" in " ".join(c)
                                                             for c in calls()), calls()[-3:])

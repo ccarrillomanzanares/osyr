@@ -508,8 +508,9 @@ the session runs; through podman's own settings in the home), read the title of 
 the chat included, read the screen and the clipboard, and record the microphone with nothing on screen showing it. It
 needed a malicious program installed in the box: one the person or the assistant installed from Debian's archive, or
 a script or tool brought into the box. Nothing indicates that it was used.
-v0.71.0 closes all of these but the microphone, which the box keeps by default (`box.py` `MICROPHONE`, below). The
-changelog of v0.71.0 says the same in plain words.
+v0.71.0 closes all of these, the microphone included: since v0.71.0 the box's programs play sound but cannot record
+(`box.py` `MICROPHONE` is `False`, the owner's decision of 22 Dec 2026; below). The changelog of v0.71.0 says the
+same in plain words.
 
 #### The box's view of the session (layout 4, 22 Dec 2026)
 
@@ -632,9 +633,9 @@ the box can break now is its own server, which `box.py` starts again.
 `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, a folder the box does not see; the unit reads it with `EnvironmentFile`; a
 change starts the server again):
 
-- `True` (the default today): `/usr/share/pipewire/osyr-box-pulse-mic.conf`: its clients come with the ordinary
-  access: sound out and in;
-- `False`: `/usr/share/pipewire/osyr-box-pulse.conf`: its clients come with access `osyr-box`, which PipeWire's
+- `True`: `/usr/share/pipewire/osyr-box-pulse-mic.conf`: its clients come with the ordinary access: sound out and
+  in;
+- `False` (the default since v0.71.0): `/usr/share/pipewire/osyr-box-pulse.conf`: its clients come with access `osyr-box`, which PipeWire's
   `module-access` leaves without any permission until the session manager gives some; a WirePlumber script
   (`/usr/share/wireplumber/scripts/client/osyr-box-access.lua`, wanted by a virtual component of the `main` profile
   in `wireplumber.conf.d/50-osyr-box.conf`) gives them `rx` on everything and none on any capture node
@@ -657,10 +658,14 @@ were loaded, with them neither). OSYR's echo cancellers (`talk-echo-cancel.conf`
 separate `pipewire -c /usr/share/osyr/pipewire/...` processes started by OSYR, not modules a client loads; given by
 an absolute path, PipeWire reads that file and its own `.d` folder only (`conf.c` `get_abs_path`), never the home.
 
-The choice is the owner's: recommended `False` (a program of the box has no reason to record without a word; one
-that should, as a call program, would then need the switch or a grant like the camera's, not built). **v0.71.0 ships
-`True`**: a program of the box can record from the microphone, and nothing on the bar shows it (`● TALK` and `● REC`
-are OSYR's own recordings), as in every earlier version. A change takes effect at the box's next start.
+**v0.71.0 ships `False`** (the owner's decision, 22 Dec 2026): a program of the box has no reason to record
+without a word, and nothing on the bar would show it (`● TALK` and `● REC` are OSYR's own recordings). Up to v0.70.0
+a program of the box could record from the microphone. This version has no command that opens it for a program of the
+box: one that should record, such as a call program, cannot. The planned way is a grant for one program at a time,
+like the camera's (not built). A change of the constant takes effect at the box's next start; a session whose
+`box-pulse.env` still names the other file (an earlier build's, which named the microphone's) has the server started
+again with the right one at the first `osyr box` command or session start (`_box_pulse_conf` returns that it changed;
+`tests/box_cases.py` `view-microphone-closed-again`).
 
 **Existing boxes.** Mounts are fixed when a container is made, so `LAYOUT` is 4: the first ordinary command after the
 update makes the box again from its own saved image (`remake`: commit, create, start under a new name, renames;
@@ -811,7 +816,8 @@ None passes, so no check of the processes' ancestry was added.
 
 What must still be checked on a laptop (tests/vm-checks.sh, box section): from inside the box the bus, the user
 manager, sway's socket and the inbox are not there and `busctl --user` and `systemd-run --user` fail; a window shows;
-sound plays (through the box's own server); with the microphone off nothing records; the session's files are
+sound plays (through the box's own server); by default (the microphone closed) nothing records, and with the
+switch open the other file still works; the session's files are
 read-only in the box; DNS and the Internet work and 169.254.1.2 does not answer; the camera's container cannot write
 its root or reach the network.
 
@@ -1828,8 +1834,8 @@ camera's container: a view of its own) sees only a folder of its own (section 4,
 (3) the allowed program and what it starts may pass the pictures, or the open camera itself, on: since 22 Dec 2026
 its container has no network and writes only in the folder it was started in, and a camera still open by any program
 after it ended is said loudly and listed by `osyr box camera` (section 4, "The camera's container"). The microphone is
-not part of this: the box's sound is a server of its own, with or without capture (`box.py` `MICROPHONE`, section 4);
-the bar's `● TALK`/`● REC` are OSYR's own recordings only.
+not part of this: the box's sound is a server of its own, without capture since v0.71.0 (`box.py` `MICROPHONE`,
+section 4; no grant for one program yet); the bar's `● TALK`/`● REC` are OSYR's own recordings only.
 - **Not the browser's pages**: WPE WebKit is built without MediaStream and WebRTC, and cog refuses every
   permission request, so no page can ask for the camera or the microphone (CAMERA-PLAN 1: not now, and why).
 - **Not the local model** (`osyr-llama.service`: a dynamic account with `render` only).
@@ -3020,8 +3026,9 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 - Text that comes from outside is not yet treated differently from what the person typed, except the answers of the
   Falken applications (layer 1).
 - A program in the box can read and change the person's documents. The box shares the system's kernel.
-- A program in the box can record from the microphone, and nothing on screen shows it (`box.py` `MICROPHONE`, `True`
-  in v0.71.0; section 4, "The box's sound").
+- A program in the box cannot record from the microphone since v0.71.0 (`box.py` `MICROPHONE`, `False`), and no
+  command opens it for one; it can still record what the outputs play (their `.monitor`) and see the names of the
+  other programs' streams (section 4, "The box's sound").
 - Git run outside the box in a repository a program of the box could write runs what that program put in its
   `.git/config` or hooks (section 4, "What the session runs from the home").
 - From the box, an address of the computer other than the one pasta copies (a second network card, an IPv6 address)

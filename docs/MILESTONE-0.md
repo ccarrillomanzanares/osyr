@@ -3580,8 +3580,9 @@ MINOR (new commands and a new tool; nothing removed). Pieces, with their plan do
   folder as an allow-list (a sound server of its own, `osyr-box-pulse.service`; a sandboxed Wayland socket,
   `osyr/wlsec.py`; no session bus), podman's settings pinned to the image's (`usr/share/containers/osyr/`), the files
   the session runs from the home read-only in the box, git's own settings in the box, pasta without the computer's
-  address, foot's OSC 52 and notices off, `osyr box repair-home`. `box.MICROPHONE` is `True` (the box records the
-  microphone as before; the owner's decision is pending). New commands: `osyr box shell`, `osyr box term`,
+  address, foot's OSC 52 and notices off, `osyr box repair-home`. `box.MICROPHONE` is `False` (the owner's decision,
+  22 Dec 2026: the box's programs play sound but cannot record; no command opens it in v0.71.0, a grant per program
+  like the camera's is the planned way). New commands: `osyr box shell`, `osyr box term`,
   `osyr box camera` and `term --camera` (docs/SECURITY.md 11b). An existing box is made again at its first use.
 - **The other browser, step B6** (docs/OTHER-BROWSER-PHASE-B.md section 11): the vault fills Firefox's sign-in pages;
   the review's fixes (a private window in front gave the tab behind it, also in v0.70.0; `/look` after a Firefox fill;
