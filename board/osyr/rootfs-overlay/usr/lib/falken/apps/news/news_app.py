@@ -1474,6 +1474,37 @@ def _tick(t):
         os.close(fd)
 
 
+def next_due(t=None):
+    """When OSYR's timer must call tick next (seconds since the epoch), or None when News has nothing to do (no
+    sources, or neither alerts nor a daily briefing chosen). The same rules as _tick: the daily briefing at its time
+    (a retry READY_RETRY after a failed try, the next day once it is ready or the tries are spent), the alerts
+    ALERT_EVERY after the last check. Never in the past."""
+    t = now() if t is None else t
+    try:
+        s = load_settings() if os.path.exists(settings_path()) else None
+    except Exception:
+        return None
+    if not s or not my_sources(s) or not (s.get("daily") or s.get("alerts")):
+        return None
+    out = []
+    if s.get("alerts"):
+        out.append(read_json(state("alerts-checked.json"), {}).get("at", 0) + ALERT_EVERY)
+    d = s.get("daily")
+    if d and re.fullmatch(r"\d{2}:\d{2}", str(d.get("at"))):
+        day = max(today(t), str(d.get("from") or ""))
+        base = datetime.strptime(day, "%Y-%m-%d")
+        due = base.replace(hour=int(d["at"][:2]), minute=int(d["at"][3:])).timestamp()
+        if day == today(t):
+            tries = read_json(state("ready-tries.json"), {})
+            if read_json(state("ready.json"), {}).get("day") == day or \
+                    (tries.get("day") == day and tries.get("n", 0) >= READY_TRIES):
+                due = (base + timedelta(days=1)).replace(hour=int(d["at"][:2]), minute=int(d["at"][3:])).timestamp()
+            elif t >= due and tries.get("day") == day:
+                due = max(due, tries.get("last", 0) + READY_RETRY)
+        out.append(due)
+    return max(min(out), t) if out else None
+
+
 def check_alerts(s, sources, alert_title):
     started = time.monotonic()
     results = collect(sources, TICK_BUDGET)

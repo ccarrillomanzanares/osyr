@@ -25,6 +25,7 @@ from .. import appcall
 from .. import claude
 from .. import falkencli
 from .. import memory
+from .. import warmup
 from .. import shell as oshell
 from .. import shellguard
 from .apps import APP_CALL, Applications
@@ -161,6 +162,34 @@ STILL_WAITING = {"es": "Sigo esperando a {name}... {n} s hasta ahora.",
                  "de": "Ich warte weiter auf {name}... schon {n} s.",
                  "it": "Sto ancora aspettando {name}... {n} s finora.",
                  "pt": "Continuo à espera de {name}... {n} s até agora."}
+LOCAL_RESTARTING = {"es": "El modelo de este ordenador se está reiniciando; espero a que termine y lo intento otra vez.",
+                    "en": "The model on this computer is restarting; waiting for it and trying again.",
+                    "fr": "Le modèle de cet ordinateur redémarre ; j'attends qu'il soit prêt et je réessaie.",
+                    "ca": "El model d'aquest ordinador s'està reiniciant; espero que acabi i ho torno a provar.",
+                    "de": "Das Modell dieses Computers startet neu; ich warte darauf und versuche es noch einmal.",
+                    "it": "Il modello di questo computer si sta riavviando; aspetto che sia pronto e riprovo.",
+                    "pt": "O modelo deste computador está a reiniciar; espero que fique pronto e tento outra vez."}
+LOCAL_BACK_S = 300   # the longest wait for the local model to answer /health again after a restart
+
+
+def local_back(p, limit=LOCAL_BACK_S, sleep=time.sleep):
+    """True when the local model answers /health again (a restart of it, as /gpu or /model make, takes minutes). The
+    guard wakes it for this look; a request that got an empty answer or a 502/503 meanwhile never reached a model."""
+    root = p["url"].rstrip("/")
+    root = root[:-3] if root.endswith("/v1") else root
+    end = time.monotonic() + limit
+    while True:
+        try:
+            with urllib.request.urlopen(root + "/health", timeout=5) as r:
+                if r.status == 200:
+                    return True
+        except (urllib.error.URLError, OSError):
+            pass
+        if time.monotonic() >= end:
+            return False
+        sleep(3)
+
+
 RETRYING = {"es": "{name} no ha respondido; lo intento una vez más.",
             "en": "{name} has not answered; trying once more.",
             "fr": "{name} n'a pas répondu ; j'essaie encore une fois.",
@@ -219,7 +248,12 @@ class ServerSilent(TimeoutError):
 
 def answer_began(sess):
     """The answer has begun (sess.arrived): decided under the request's wait lock, so that a "still waiting" note is
-    either printed whole before the first word or not at all (wait_notice)."""
+    either printed whole before the first word or not at all (wait_notice). An answer after a resume also proves that
+    the connections work again (warmup.first_byte_limit)."""
+    try:
+        sess.resume_proved = warmup.resumed_at(warmup.uptime())
+    except Exception:  # noqa: BLE001 (only a hint)
+        pass
     lock = getattr(sess, "wait_lock", None)
     if lock is None:
         sess.arrived = True
@@ -1581,6 +1615,11 @@ class Agent:
                     state["heard"] = True
                     sess.headers_in = True  # (its API answers at once: the reading notice is for a server that reads)
                     state["sock"] = getattr(getattr(getattr(r, "fp", None), "raw", None), "_sock", None)
+                    after = getattr(sess, "silent_after_headers", None)
+                    if after and state["sock"] is not None and after > silent_s:
+                        # (the headers are in: the short first-byte limit of a resume no longer applies)
+                        state["limit"] = after
+                        state["sock"].settimeout(after)
                     rep = claude.read_stream(r, on_text=show, on_event=event)
             except (TimeoutError, urllib.error.URLError) as e:  # (nothing in time: the same as silence)
                 if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
@@ -1722,6 +1761,14 @@ class Agent:
         lang = getattr(sess, "spoken_lang", None) or self.turn_language(sess)  # (typed: from its words; else the usual one)
         remote = is_remote(sess)
         sess.silent_s = silent_limit(unread, tps, remote)  # (complete(): how long no data at all ends the wait)
+        sess.silent_after_headers = sess.silent_s  # (the limit once the headers are in: never the short one below)
+        short = warmup.first_byte_limit(warmup.uptime(), getattr(sess, "resume_proved", None), remote, p.get("llama_cpp"),
+                                        getattr(sess, "silent_retried", False))
+        if short and short < sess.silent_s:
+            # (right after a resume: a dead connection is found in 25 s, and the turn's one retry opens a new one. Only
+            # for connecting and the headers: once they are in, a model that thinks for a minute first is not cut off)
+            self.trace("resume_first_byte", **pinfo(p), limit_s=short, was_s=round(sess.silent_s))
+            sess.silent_s = short
         sess.headers_in = False  # (complete_claude: the Messages API answered with its headers)
         lock = sess.wait_lock = threading.Lock()  # (answer_began and still(): the note or the first word, never mixed)
         told = []  # (this request's own reading notice: one of the attempt before does not silence the first note)
@@ -1763,6 +1810,22 @@ class Agent:
             t.start()
         return Timers(timers)
 
+    def wait_restart(self, sess, why, steps_done):
+        """The local model is restarting (/gpu, /model, an update): its guard answers 502/503, or the stream was cut and
+        the reply came back empty. Once a turn: wait until it answers /health and ask again, never an empty reply and
+        never a bare error. Only for the local model, and only when no step of this turn has run (a request after a tool's
+        result is not repeated blindly). True when the request should be made again."""
+        p = getattr(sess, "provider", None) or {}
+        if not p.get("local") or getattr(sess, "restart_waited", False) or steps_done:
+            return False
+        sess.restart_waited = True
+        lang = (self.turn_language(sess) or "en")[:2]
+        self.trace("local_restart", why=why)
+        self.ui.say(f"{self.ui.DIM}[{LOCAL_RESTARTING.get(lang, LOCAL_RESTARTING['en'])}]{self.ui.RESET}")
+        ok = local_back(p)
+        self.trace("local_restart", why=why, back=ok)
+        return ok
+
     def complete(self, messages, sess):
         """One model reply, written as it arrives. (text, calls)."""
         if aiconf.messages_api(getattr(sess, "provider", None) or {}):
@@ -1772,13 +1835,14 @@ class Agent:
         t0, ntok = time.monotonic(), 0
         usage = timings = None
         barged = False
-        before_answer = getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S
+        headers_limit = getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S   # (connect + headers: may be the short one)
+        before_answer = getattr(sess, "silent_after_headers", None) or headers_limit   # (from the headers to the first word)
         t_data = time.monotonic()
         try:
             r = self.request(messages, sess)
         except (TimeoutError, urllib.error.URLError) as e:  # (no headers in time: the same as silence after them)
             if isinstance(e, TimeoutError) or isinstance(e.reason, TimeoutError):
-                raise ServerSilent(time.monotonic() - t_data, "start", limit=before_answer, heard=False) from None
+                raise ServerSilent(time.monotonic() - t_data, "start", limit=headers_limit, heard=False) from None
             raise
         with r as resp:  # (what the request gives is entered: a response, or a stand-in's list of lines)
             sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
@@ -3001,6 +3065,7 @@ class Agent:
         sess.noticed = False  # the person was told the first word is slow to come (wait_notice: once a turn)
         sess.retry_traced = False
         sess.silent_retried = False  # a remote provider's silence was tried again (once a turn)
+        sess.restart_waited = False  # the local model's restart was waited for (once a turn)
         sess.retry_since = None  # (wait_notice: when the retried request's wait began, for the notes' seconds)
         sess.compact = False  # the open applications' tools in fewer words (fit(): only while one turn needs it)
         sess.opened_unused, sess.used_apps = set(), set()  # (hop_guard: opened with use_ / their tools called, this turn)
@@ -3170,6 +3235,14 @@ class Agent:
             except urllib.error.HTTPError as e:
                 body = http_error_body(e)
                 self.trace("error", **pinfo(sess.provider), http=e.code, body=body[:300])
+                if e.code in (502, 503) and "too many" not in body:   # (the guard's 503 for too many requests is not a restart)
+                    try:
+                        again = self.wait_restart(sess, "http", ran_steps(messages, start))
+                    except KeyboardInterrupt:
+                        interrupted()  # (Ctrl+C while waiting for the model to come back)
+                        return
+                    if again:
+                        continue
                 if e.code == 400 and sess.tools and "tool" in body:
                     sess.tools = False  # provider without tools: carry on without them
                     self.ui.say(f"{D}[this provider does not support tools]{R}")
@@ -3238,6 +3311,14 @@ class Agent:
                 self.ui.say(f"\nERROR: {e}")
                 del messages[start:]
                 return
+            if not content and not calls:
+                try:
+                    again = self.wait_restart(sess, "empty", ran_steps(messages, start))
+                except KeyboardInterrupt:
+                    interrupted()  # (Ctrl+C while waiting for the model to come back)
+                    return
+                if again:
+                    continue
             if getattr(sess, "silent_retried", False) and not getattr(sess, "retry_traced", False):
                 sess.retry_traced = True
                 self.trace("silent_retry", **pinfo(sess.provider), outcome="answered")

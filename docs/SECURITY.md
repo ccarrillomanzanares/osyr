@@ -3101,3 +3101,41 @@ These are not faults waiting for a fix: they are how OSYR is built today.
 
 Write to `contact@ccmai.org` (not a public issue). Say what you found and how to reproduce it. A finding is made
 public when its fix is released.
+
+
+## Bluetooth recovery after sleep: two root paths (22 Dec 2026, for v0.73.0)
+
+An HP 15s with a Realtek RTL8822CE lost its USB Bluetooth adapter on every resume and got it back only after a restart.
+Two root paths were added; neither takes any input from an unprivileged user.
+
+- **`/usr/lib/osyr/osyr-bt-recover`** (root, `#!/usr/bin/python3 -I`, standard library only) runs with one fixed word:
+  `pre` (the systemd-sleep hook `usr/lib/systemd/system-sleep/osyr-bt-sleep`, synchronous, as root), `post`
+  (`osyr-bt-recover.service`, started by the same hook with `systemctl --no-block start`, so the resume never waits for
+  it), `note` (`osyr-bt-note.service`, a oneshot of its own after `bluetooth.service`, at every boot) and `reset`
+  (see below). It reads from files only records of its own in `/run/osyr` and `/var/lib/osyr` (root-written, 0644:
+  lines `dev=PORT ID removable|fixed|unknown 1|0`) and the USB ids in `/sys`; each value (a port name like `1-10`, an id
+  like `0bda:b00c`) is checked against a strict pattern before it is used to build a path
+  (`/sys/bus/usb/devices/NAME/authorized`, `usbN-portM/disable`); every program is run by absolute path with an argument
+  list, never a shell (`/usr/sbin/modprobe -r btusb`, `/usr/sbin/modprobe btusb`, `/usr/bin/logger`).
+- **It acts only on the device it recorded.** In order, each step logged: reload `btusb`; then, only if the USB id now
+  on the recorded port is the recorded one and it is not a hub (bDeviceClass 09), `authorized` 0 then 1 of that device;
+  then the power cycle of that port (`disable` 1 then 0), only if the port is empty or holds the recorded device. A port
+  that now holds another device (a stick, a keyboard, a hub) is not touched: the log says so and only the driver reload
+  has run. It never touches the xhci controller, a root hub or a hub.
+- **Lost or unplugged.** Only an adapter that is fixed (sysfs `removable`=fixed), not on USB, on the known list
+  (`0bda:b00c`) or lost once here counts as lost; a removable or unknown USB adapter that is gone is "unplugged" and
+  nothing is tried. The records expire: the boot-time `note` counts boots without the adapter and forgets the record
+  (and the lost-once record) after 5, or at once when another device is found on its port or the id on the port changed.
+  `osyr bt` says "disappeared" only for a record that can be lost.
+- **Before sleep** it unloads `btusb` (5 s limit) only for a listed adapter or one lost once on this computer
+  (`/var/lib/osyr/bt-lost`). A lock (`/run/osyr/bt-recover.lock`, `flock`) keeps `reset` and `post` from running together
+  (`reset` answers `BT_BUSY`). Several adapters are all recorded. The units have `NoNewPrivileges`,
+  `ProtectSystem=strict` with only `/var/lib/osyr` and, for the recovery, `/sys/devices` writable (`/run/osyr` is the
+  unit's own kept `RuntimeDirectory`), no network and no home. The record is written by a unit of its own, not an
+  `ExecStartPost` of `bluetooth.service` (bluez's sandbox would have made it read-only).
+- **`osyr-settings-root bt-reset`** (no arguments) runs `osyr-bt-recover reset` for `osyr bt reset`. It is an everyday
+  setting: the group `osyr-people` (and so every administrator) may run it with no password
+  (`/etc/sudoers.d/zz-osyr-settings`, listed in `secchecks.PEOPLE_RULES`; the shipped no-password rules are 17 now). The helper
+  passes on only the known keys of the program's one JSON line. The most a person can do with it is a reload of the
+  Bluetooth driver and, for the recorded adapter only, a re-authorization and a power cycle of its USB port: the adapter
+  and what is paired through it disconnect for some seconds. The assistant may run `bt reset` after the usual "Run ...?" question.

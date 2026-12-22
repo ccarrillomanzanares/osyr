@@ -14,7 +14,7 @@ import tempfile
 import time
 import wave
 
-from . import audio, clock, factorypw, power, security, slow, thermal, voice
+from . import audio, clock, factorypw, keyswap, power, security, slow, thermal, voice
 from .result import REPORT, Result
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
@@ -190,7 +190,13 @@ def t_sound():
 
 
 def t_model():
-    from . import llamaclient   # (through the model guard's socket)
+    from . import ai as aiconf, llamaclient   # (through the model guard's socket)
+    if not aiconf.provider().get("local"):
+        # An outside provider is chosen: the local model is not needed, so the test never loads it (22 Dec 2026: the
+        # diagnostic report's selftest started the 5 GB model on a computer that used a remote provider). It only looks.
+        if aiconf.local_up():
+            return "warn", "not checked: an outside provider is chosen (the local model is loaded, but not in use)"
+        return "warn", "not checked: an outside provider is chosen, so the local model is not loaded for this test"
     try:
         with llamaclient.urlopen(llamaclient.base("llama") + "/health", timeout=150) as r:   # (the test loads it if it is idle)
             ok = r.status == 200
@@ -289,3 +295,4 @@ def register(sub):
     power.register(s)
     security.register(s)
     clock.register(s)
+    keyswap.register(s)

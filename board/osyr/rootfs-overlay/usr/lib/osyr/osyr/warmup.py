@@ -127,14 +127,42 @@ def uptime(proc="/proc"):
         return None
 
 
-def since_resume(up, path=None):
-    """Seconds since the last resume (the image's sleep hook writes the uptime then), or None if there was none."""
+def resumed_at(up, path=None):
+    """When the last resume happened, as /proc/uptime's first field (the image's sleep hook writes it), or None."""
     try:
         with open(path or RESUMED) as f:
             at = float(f.read().split()[0])
     except (OSError, ValueError, IndexError):
         return None
-    return up - at if up is not None and 0 <= at <= up else None
+    return at if up is not None and 0 <= at <= up else None
+
+
+def since_resume(up, path=None):
+    """Seconds since the last resume (the image's sleep hook writes the uptime then), or None if there was none."""
+    at = resumed_at(up, path)
+    return None if at is None else up - at
+
+
+# 22 Dec 2026, the owner's laptop: wifi was back 2 s after a resume, yet the first request to the remote AI provider
+# waited 120 s (still_waiting 10/45/120) until Esc; the retry answered in 5 s. A connection started while the network
+# was settling (a lost SYN, a stale name lookup, a handshake that never completes) gets nothing and nothing says so.
+# Every request opens a connection of its own (urllib keeps none), so the fix is a short wait for the FIRST byte after a
+# resume, and the chat's one retry per turn (nothing came back at all: it cannot have been acted on twice).
+RESUME_FIRST_BYTE_S = 25      # no data at all for this long, right after a resume, is taken as a dead connection
+RESUME_WINDOW_S = 900         # "right after": this many seconds since the resume, and no answer has come since it
+
+
+def first_byte_limit(up, proved, remote, llama_cpp, retried, resumed=None):
+    """RESUME_FIRST_BYTE_S for a request that may have met a connection of the time before a resume, else None.
+    up: seconds since boot; proved: the resume stamp (resumed_at) at which an answer last arrived in this session, or
+    None; remote: a remote provider; llama_cpp: True for a llama.cpp server (it reads the whole prompt before its first
+    byte, and that takes minutes: never cut short); retried: this turn's retry has been used already."""
+    if not remote or llama_cpp is True or retried:
+        return None
+    at = resumed_at(up) if resumed is None else resumed
+    if at is None or up is None or up - at > RESUME_WINDOW_S or proved == at:
+        return None
+    return RESUME_FIRST_BYTE_S
 
 
 def since_login(session=None, folder=None, now=None):

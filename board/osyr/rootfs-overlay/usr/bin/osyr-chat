@@ -364,7 +364,8 @@ TOOLS = [
             "audio voice engine auto|natural|fast | audio voice echo auto|on|off: echo cancelling in /talk\n"
             "- ui brightness [<percent>|up|down] | ui lock|screen-off|suspend [--battery|--plugged] [<minutes>|off]: lock, "
             "screen off, sleep when unused | ui suspend now: sleep right now | ui lid suspend|lock|nothing --plugged | ui keyboard <layout code: es, us, gb, fr, "
-            "de, it, pt, latam...> | ui clock 24|12 "
+            "de, it, pt, latam...> | sys keyboard: list the keyboards | sys keyboard swap-alt-win on|off [<keyboard>]: swap the Alt and "
+            "Windows keys of one keyboard (when it sends them the wrong way round) | ui clock 24|12 "
             "| ui theme dark|light|contrast|classic | ui accent blue|green|teal|orange|pink|purple|amber|phosphor "
             "| ui welcome summary|greeting|brand: the chat's start screen\n"
             "- sys time | sys time zones <country or city> | sys time zone <Area/City>\n"
@@ -375,7 +376,7 @@ TOOLS = [
             " | screen list|off|on <laptop|monitor|monitor 2> | screen move <desktop|all> <screen>: the screens by name; never all off\n"
             "- meeting start [--call] | meeting stop|status|list | meeting show|delete [id] | meeting agenda [numbers]: "
             "record a meeting or call (summary and action items come after)\n"
-            "- bt status|scan|on|off | bt connect|disconnect|remove <name>\n"
+            "- bt status|scan|on|off | bt connect|disconnect|remove <name> | bt reset: brings back a Bluetooth adapter that disappeared (it happens after sleep)\n"
             "- sys selftest | sys thermal | sys power: shows the battery level and whether it is charging (it takes no arguments) | "
             "sys power limit [<watts>|default]: shows the processor's sustained power limit and temperature (bare), or sets it (asked first; administrator only; applied at every start while plugged in; 'default' = the firmware's own); with no number given, show it and ask which | "
             "sys diagnose: why it is slow, hot or noisy; "
@@ -2212,7 +2213,7 @@ def is_read_only(args):
     bare = [a for a in args if a not in ("--json", "--mic")]
     if bare in (["audio", "volume"], ["audio", "mic"], ["audio", "mic", "level"], ["audio", "mic", "use"], ["audio", "voice"],
                 ["audio", "voice", "engine"], ["ui", "brightness"], ["ui", "lock"], ["sys", "power"], ["sys", "sudo"],
-                ["sys", "power", "limit"], ["ui", "screen-off"], ["ui", "keyboard"], ["ai", "temperature"], ["ui", "clock"], ["sys", "time"], ["sys", "time", "zone"]):
+                ["sys", "power", "limit"], ["ui", "screen-off"], ["ui", "keyboard"], ["sys", "keyboard"], ["ai", "temperature"], ["ui", "clock"], ["sys", "time"], ["sys", "time", "zone"]):
         return True
     # (the settings of sleep and the lid, shown for one power source: still only a question)
     return [a for a in bare if a not in ("--battery", "--plugged")] in (["ui", "suspend"], ["ui", "lid"])
@@ -4393,6 +4394,9 @@ def main():
                     slash("/gpu", [security.SUDO, "osyr", "ai", "gpu", *words[:2]])
                 except KeyboardInterrupt:
                     print("\nStopped. /gpu shows where it was left.")
+                # (however it ended, the model may still be loading: the next question must not meet it half loaded)
+                if (getattr(sess, "provider", None) or {}).get("local"):
+                    wait_for_server()
             else:
                 subprocess.run(["osyr", "ai", "gpu", "status"])
                 print(f"{DIM}/gpu on tries the graphics card (kept only if faster), /gpu off goes back{RESET}")

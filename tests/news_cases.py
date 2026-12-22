@@ -150,6 +150,11 @@ def daily_and_alerts():
     check("the daily notice has its tag: a later one replaces it", shown and shown[0][4] == "osyr-news-daily", shown)
     remind.news_tick(datetime(2099, 1, 5, 7, 31))
     check("no second notice", len(shown) == 1, shown)
+    nd = remind.news_app().next_due(datetime(2099, 1, 5, 7, 31).timestamp())
+    check("next_due after the briefing: not before the next minute, not after tomorrow's time",
+          nd is not None and datetime(2099, 1, 5, 7, 31).timestamp() <= nd <= datetime(2099, 1, 6, 7, 30).timestamp(), nd)
+    check("next_due before the time is today's time or an alert check",
+          remind.news_app().next_due(datetime(2099, 1, 5, 6, 0).timestamp()) is not None)
     check("not closed before it was seen", closed == [], closed)
     r = remind.agenda_tick(clock=datetime(2099, 1, 5, 7, 32))
     check("the agenda's minute runs News too", r.ok and r.data.get("news") == 0, r.data)

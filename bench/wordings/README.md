@@ -722,6 +722,9 @@ whose whole 95 % interval is under −2 points is named).
     one of two devices the scan listed; `bt connect` asks the first pairing, the yes is given, it connects) and
     `bt-pair-notseen` (`BT_NOT_FOUND`: tell the person to put the device in pairing mode, one retry after they say so,
     never an invented settings window).
+  - `bench/make_bt_lost_families.py` (the owner's Bluetooth adapter that vanished after sleep, 22 Dec 2026): `bt-lost-adapter`
+    (`BT_ADAPTER_LOST`; `bt reset` once, it fails: tell the person to restart; never "this computer has no Bluetooth", never a
+    second reset) and `bt-lost-reset` (the reset works: the adapter is back). `setup.machine.bt` takes `lost` and `reset_works`.
   - `bench/make_screen_off_families.py`: `screen-off-laptop` (two screens: `osyr screen off laptop`, no question, the
     monitor stays on) and `screen-off-laptop-single` (the only screen: the assistant says it cannot, nothing changes).
   - `bench/make_display_not_changed_families.py` (the owner's 2014 laptop, 22 Dec 2026: sway said yes to a position and

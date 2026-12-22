@@ -1025,6 +1025,13 @@ python3 -c "import json; d=json.load(open('$R')); d.append({'id':'old001','when'
 # (what finished more than a week ago is cleaned up in the same pass: check what it returns)
 m=$(osyr remind restore --json | python3 -c 'import json,sys; print(json.loads(sys.stdin.read().strip().splitlines()[-1])["data"].get("missed"))')
 [ "$m" = 1 ] && pass remind-restore || fail remind-restore "missed=$m"
+# 22 Dec 2026: the agenda's reminders are not a 1-minute timer any more: one timer armed for the next due reminder (or
+# the 12 h cap), re-armed by a path unit when the agenda changes
+sleep 1
+n=$(systemctl --user list-timers --all --no-legend 2>/dev/null | grep -c 'osyr-agenda-notices-')
+[ "$n" = 1 ] && ! systemctl --user list-timers --all --no-legend 2>/dev/null | grep 'osyr-agenda-notices' | grep -q ' 1min ' && \
+    pass agenda-timer-armed || fail agenda-timer-armed "timers=$n: $(systemctl --user list-timers --all --no-legend 2>&1 | grep agenda | tr '\n' ' ' | cut -c1-200)"
+systemctl --user -q is-active osyr-agenda-watch.path && pass agenda-watch-path || fail agenda-watch-path "$(systemctl --user status osyr-agenda-watch.path --no-pager 2>&1 | tail -2 | tr '\n' ' ')"
 
 # --- [cron] cron: the service runs, and a user's own crontab works without a password ------------
 [ "$(systemctl is-active crond)" = active ] && [ "$(systemctl is-active cron)" = active ] && pass cron-service || \
@@ -2279,6 +2286,14 @@ S rm -f /run/osyr/no-idle
 pkill -x swaylock; sleep 1
 systemctl list-dependencies --plain sleep.target 2>/dev/null | grep -q osyr-sleep-lock.service \
     && ! echo "$(idleargs)" | grep -q before-sleep && pass sleep-lock-unit || fail sleep-lock-unit "$(systemctl list-dependencies --plain sleep.target 2>&1 | tr '\n' ' ')"
+# the Bluetooth sleep hook and the recovery run harmlessly where there is no Bluetooth (22 Dec 2026)
+out=$(S /usr/lib/systemd/system-sleep/osyr-bt-sleep pre 2>&1); rc=$?
+[ "$rc" = 0 ] && pass bt-sleep-hook-pre || fail bt-sleep-hook-pre "rc=$rc $out"
+out=$(S /usr/lib/osyr/osyr-bt-recover post 2>&1); rc=$?
+[ "$rc" = 0 ] && pass bt-recover-post || fail bt-recover-post "rc=$rc $out"
+out=$(S /usr/lib/osyr/osyr-bt-recover reset 2>&1)
+case "$out" in *'"ok": true'*|*BT_NEVER_SEEN*) pass bt-recover-reset;; *) fail bt-recover-reset "$out";; esac
+out=$(osyr bt reset --json 2>&1 | jcode); { [ "$out" = OK ] || [ "$out" = BT_PRESENT ] || [ "$out" = BT_NO_ADAPTER ]; } && pass bt-reset-cmd || fail bt-reset-cmd "$out"
 out=$(S /usr/lib/osyr/osyr-sleep-lock 2>&1)
 if echo "$out" | grep -q "screen locked uid=$(id -u) sway=[0-9]* by=sway" && pgrep -x swaylock >/dev/null; then pass sleep-lock-hook
 else fail sleep-lock-hook "$out"; fi

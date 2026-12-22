@@ -1,0 +1,482 @@
+#!/usr/bin/python3 -I
+"""OSYR — brings a Bluetooth adapter back when the computer's sleep made it vanish (22 Dec 2026, an HP 15s with a
+Realtek RTL8822CE: on resume the kernel logs "usb 1-10: USB disconnect" and the USB Bluetooth part never comes back
+until a restart; no hci0, not in lsusb, btusb still loaded).
+
+Run as root, with one fixed word and nothing else (no input of a person reaches it: every path below is built from
+fixed names, and the only value read from a file is checked against a strict pattern first):
+  osyr-bt-recover pre     before sleep (systemd-sleep hook, usr/lib/systemd/system-sleep/osyr-bt-sleep): records
+                          whether an adapter is present and which USB device it is; on a computer known to lose it
+                          (BTUSB_UNLOAD_IDS, or the record that it was lost once here) unloads btusb first
+  osyr-bt-recover post    after resume (osyr-bt-recover.service, started by that hook without waiting): loads btusb
+                          again if pre unloaded it; if an adapter was there before and is missing, recovers it
+  osyr-bt-recover note    records the adapter that is there now (osyr-bt-note.service, at every boot)
+  osyr-bt-recover reset   the recovery by hand (`osyr bt reset`, through osyr-settings-root bt-reset): prints one line
+                          of JSON {"ok": true, "code": ..., ...}
+The recovery tries, in this order, with short waits, and logs each step (journal tag osyr-bt-recover):
+  1. reload btusb (modprobe -r, modprobe)
+  2. the adapter's USB device is still listed but has no adapter: authorized 0 then 1 (that one device)
+  3. the adapter's USB port is power-cycled: usbN-portM/disable 1 then 0 (the port of that one device; never the
+     controller: the keyboard, the mouse receiver and the camera hang on it)
+Steps 2 and 3 act only on the device that was recorded: the USB id now on the port must be the recorded one (or the
+port empty, for step 3), and a hub (bDeviceClass 09) is never touched; otherwise only step 1 runs and the log says why.
+Records (0644, for `osyr bt` to read): /run/osyr/bt-seen (adapters seen in this boot) and /var/lib/osyr/bt-adapter
+(those known on this computer), one line `dev=PORT VVVV:PPPP removable|fixed|unknown 1|0` for each adapter (`-` for
+an adapter that is not on USB; the last number says it can be "lost": it is fixed, or on the list, or was lost once
+here; an unplugged USB dongle is not lost). /var/lib/osyr/bt-lost: `id=` lines written when an adapter was lost after a
+resume here (from then on btusb is unloaded before sleep). The known record expires: after EXPIRE_BOOTS boots with no
+adapter, or when another device is found on its port, it is deleted with bt-lost (`note`, run at every boot).
+A lock (/run/osyr/bt-recover.lock) keeps `reset` and `post` from running together.
+Standard library only.
+"""
+import fcntl
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # /usr/lib/osyr
+if __name__ == "__main__":
+    from osyr import procname  # noqa: E402
+    procname.own("osyr-bt-recover")
+
+# The tests point everything at a folder of their own, and only when not root.
+TEST = os.geteuid() != 0
+ROOT = (TEST and os.environ.get("OSYR_BTREC_ROOT")) or ""
+SYS = ROOT + "/sys"
+STATE = ROOT + "/var/lib/osyr"
+RUN = ROOT + "/run/osyr"
+SEEN, KNOWN, LOST, UNLOADED = RUN + "/bt-seen", STATE + "/bt-adapter", STATE + "/bt-lost", RUN + "/bt-unloaded"
+LOCK = RUN + "/bt-recover.lock"
+BOOT_ID = ROOT + "/proc/sys/kernel/random/boot_id"
+MODPROBE = ("/usr/sbin/modprobe", "/sbin/modprobe")
+LOGGER = "/usr/bin/logger"
+# Adapters known to vanish after a sleep unless btusb is unloaded before it (a USB id, lower case)
+BTUSB_UNLOAD_IDS = ("0bda:b00c",)
+EXPIRE_BOOTS = 5       # boots with no adapter after which the record of this computer is forgotten
+USB_NAME = re.compile(r"[0-9]{1,3}-[0-9]{1,3}(\.[0-9]{1,3}){0,5}")
+USB_ID = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
+REMOVABLE = ("removable", "fixed", "unknown")
+WAIT = 0 if (TEST and os.environ.get("OSYR_BTREC_FAST")) else 1
+STEP_WAIT = 0 if WAIT == 0 else 5      # how long each step waits for the adapter to show up
+
+
+def sleep(s):
+    if WAIT:
+        time.sleep(s)
+
+
+def run(argv, timeout=20):
+    """(exit code, output). In tests nothing runs but is written to $OSYR_BTREC_LOG (a JSON list a line), and the
+    test's own $OSYR_BTREC_HOOK file is not used: a test replaces this function instead."""
+    if TEST:
+        log = os.environ.get("OSYR_BTREC_LOG")
+        if log:
+            with open(log, "a") as f:
+                f.write(json.dumps(argv) + "\n")
+        return 0, ""
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, type(e).__name__
+
+
+def log(text):
+    """One line of the journal, and on the standard error too (the unit's own log)."""
+    run([LOGGER, "-t", "osyr-bt-recover", text], timeout=10)
+
+
+def modprobe(*args, timeout=30):
+    for path in MODPROBE:
+        if os.path.exists(path) or TEST:
+            return run([path, *args], timeout=timeout)
+    return 1, "no modprobe"
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read(4096)
+    except OSError:
+        return ""
+
+
+def write_file(path, text):
+    folder = os.path.dirname(path)
+    tmp = os.path.join(folder, "." + os.path.basename(path) + ".tmp")
+    try:
+        os.makedirs(folder, mode=0o755, exist_ok=True)
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        return False
+
+
+def unlink(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def fields(text):
+    out = {}
+    for line in text.splitlines():
+        k, _, v = line.partition("=")
+        out[k.strip()] = v.strip()
+    return out
+
+
+def devs(path):
+    """The adapters of a record: [(usb or None, id or None, removable, lostable)], each field checked against its
+    pattern (a record is root's, but a path is never built from a value that was not checked)."""
+    out = []
+    for line in read(path).splitlines():
+        k, _, v = line.partition("=")
+        w = v.split()
+        if k.strip() != "dev" or len(w) != 4:
+            continue
+        usb = w[0] if USB_NAME.fullmatch(w[0]) else None
+        idv = w[1] if USB_ID.fullmatch(w[1]) else None
+        if w[0] != "-" and usb is None or w[1] != "-" and idv is None or w[2] not in REMOVABLE or w[3] not in ("0", "1"):
+            continue
+        out.append((usb, idv, w[2], w[3] == "1"))
+    return out
+
+
+def lost_ids():
+    return {v for line in read(LOST).splitlines() for k, _, v in [line.partition("=")]
+            if k.strip() == "id" and USB_ID.fullmatch(v.strip())} | set()
+
+
+def adapters():
+    """hciN names of the adapters the kernel has now."""
+    return sorted(os.path.basename(p) for p in glob.glob(SYS + "/class/bluetooth/hci[0-9]*") if "/" not in os.path.basename(p))
+
+
+def usb_of(hci):
+    """(usb device name, usb id, removable) of a USB adapter, or (None, None, None) when it is not on USB: the sysfs
+    link, followed up to the USB device."""
+    path = os.path.realpath(f"{SYS}/class/bluetooth/{hci}")
+    while len(path) > len(SYS) and path != "/":
+        path = os.path.dirname(path)
+        if os.path.isfile(path + "/idVendor") and os.path.isfile(path + "/idProduct"):
+            name = os.path.basename(path)
+            idv = (read(path + "/idVendor").strip() + ":" + read(path + "/idProduct").strip()).lower()
+            rem = read(path + "/removable").strip()
+            if USB_NAME.fullmatch(name) and USB_ID.fullmatch(idv):
+                return name, idv, rem if rem in REMOVABLE else "unknown"
+            return None, None, None
+    return None, None, None
+
+
+def lostable(idv, rem):
+    """Can this adapter be "lost" (vanish by itself), rather than unplugged: not a USB one, or fixed, or on the list,
+    or lost once here. An unknown or removable USB adapter that is gone is taken as unplugged."""
+    return rem is None or rem == "fixed" or idv in BTUSB_UNLOAD_IDS or idv in lost_ids()
+
+
+def current():
+    """What the kernel has now: [(usb, id, removable, lostable)]."""
+    out = []
+    for h in adapters():
+        usb, idv, rem = usb_of(h)
+        out.append((usb, idv, rem or "fixed", lostable(idv, rem)))
+    return out
+
+
+def text_of(items, extra=""):
+    lines = ["# OSYR: the Bluetooth adapters seen (osyr-bt-recover); read by osyr bt"]
+    lines += [f"dev={u or '-'} {i or '-'} {r} {'1' if l else '0'}" for u, i, r, l in items]
+    return "\n".join(lines) + "\n" + extra
+
+
+def remember(items=None):
+    """Writes this boot's record and the computer's (the computer's keeps its expiry counter at zero). A lost-record
+    of an id that is not there any more is dropped: the adapter on that port changed."""
+    items = current() if items is None else items
+    if not items:
+        return
+    write_file(SEEN, text_of(items))
+    write_file(KNOWN, text_of(items, "missing=0\n"))
+    ids = {i for _, i, _, _ in items}
+    keep = [x for x in lost_ids() if x in ids]
+    if keep:
+        write_file(LOST, "".join(f"id={x}\n" for x in sorted(keep)))
+    else:
+        unlink(LOST)
+
+
+def conditional(items):
+    """Is btusb unloaded before sleep here: an id on the known list, or an adapter lost once on this computer."""
+    lost = lost_ids()
+    return any(i and (i in BTUSB_UNLOAD_IDS or i in lost) for _, i, _, _ in items)
+
+
+def wait_adapter(seconds):
+    end = time.monotonic() + seconds
+    while True:
+        if adapters():
+            return True
+        if time.monotonic() >= end:
+            return False
+        sleep(0.5)
+
+
+def port_dir(usb):
+    """The sysfs folder of the USB port a device hangs on, or None: usbB-portN under the parent hub's own folder."""
+    bus, _, chain = usb.partition("-")
+    parts = chain.split(".")
+    port = parts[-1]
+    if len(parts) == 1:
+        hub, iface, name = f"usb{bus}", f"{bus}-0:1.0", f"usb{bus}-port{port}"
+    else:
+        hub = f"{bus}-{'.'.join(parts[:-1])}"
+        iface, name = f"{hub}:1.0", f"{hub}-port{port}"
+    path = f"{SYS}/bus/usb/devices/{hub}/{iface}/{name}"
+    return path if os.path.isdir(path) else None
+
+
+def put(path, value):
+    try:
+        with open(path, "w") as f:
+            f.write(value)
+        return True
+    except OSError as e:
+        log(f"cannot write {os.path.basename(path)}: {e.strerror or type(e).__name__}")
+        return False
+
+
+def on_port(usb):
+    """What is on that USB port now: ("empty", None), ("device", (id, is_hub)) or ("unreadable", None)."""
+    base = f"{SYS}/bus/usb/devices/{usb}"
+    if not os.path.isdir(base):
+        return "empty", None
+    idv = (read(base + "/idVendor").strip() + ":" + read(base + "/idProduct").strip()).lower()
+    if not USB_ID.fullmatch(idv):
+        return "unreadable", None
+    return "device", (idv, read(base + "/bDeviceClass").strip() == "09")
+
+
+def recover(usb, idv):
+    """The steps, in order. Returns (the step that brought the adapter back or None, the steps tried). Steps 2 and 3
+    only act on the recorded device: the id now on the port must be the recorded one (a port that holds another device,
+    or a hub, is left alone)."""
+    tried = []
+
+    def step(name, fn):
+        log(f"step {name}")
+        tried.append(name)
+        fn()
+        if wait_adapter(STEP_WAIT):
+            log(f"adapter back after {name}")
+            return True
+        log(f"step {name}: adapter still missing")
+        return False
+
+    def reload():
+        modprobe("-r", "btusb")
+        sleep(1)
+        modprobe("btusb")
+
+    if usb is None or idv is None:
+        log("the adapter is not on USB: only a restart can bring it back")
+        return None, tried
+    if step("reload-btusb", reload):
+        return "reload-btusb", tried
+    what, info = on_port(usb)
+    if what == "unreadable" or (what == "device" and (info[1] or info[0] != idv)):
+        log(f"port {usb} holds another device or a hub: not touched")
+        return None, tried
+    if what == "device":
+        def reauthorize():
+            auth = f"{SYS}/bus/usb/devices/{usb}/authorized"
+            if put(auth, "0"):
+                sleep(1)
+                put(auth, "1")
+        if step("reauthorize-usb", reauthorize):
+            return "reauthorize-usb", tried
+        what, info = on_port(usb)
+        if what == "device" and (info[1] or info[0] != idv):
+            return None, tried
+    port = port_dir(usb)
+    if port and os.path.exists(port + "/disable"):
+        def cycle():
+            if put(port + "/disable", "1"):
+                sleep(1)
+                put(port + "/disable", "0")
+            modprobe("btusb")
+        if step("port-power-cycle", cycle):
+            return "port-power-cycle", tried
+    else:
+        log("port power cycle not available here (no disable file for the port)")
+    log("no step brought the adapter back; a restart is needed")
+    return None, tried
+
+
+def known():
+    """The adapters to bring back: this boot's record, else the computer's, only those that can be lost (an unplugged
+    USB dongle is not lost)."""
+    items = devs(SEEN) or devs(KNOWN)
+    return [d for d in items if d[3]], bool(items)
+
+
+class Busy(Exception):
+    pass
+
+
+def locked():
+    """The lock between `reset` and `post`: returns the open file (keep it open), or raises Busy."""
+    try:
+        os.makedirs(RUN, mode=0o755, exist_ok=True)
+        f = open(LOCK, "a")
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except BlockingIOError:
+        raise Busy from None
+    except OSError:
+        return None
+
+
+def pre():
+    items = current()
+    if not items:
+        log("before sleep: no adapter")
+        return 0
+    remember(items)
+    log("before sleep: adapters " + ", ".join(f"{u or '-'} {i or '-'}" for u, i, _, _ in items))
+    if conditional(items):
+        rc, said = modprobe("-r", "btusb", timeout=5)
+        if rc == 0:
+            write_file(UNLOADED, "1\n")
+        log(f"before sleep: btusb unloaded ({'ok' if rc == 0 else 'failed: ' + said[:60]})")
+    return 0
+
+
+def note():
+    """At every boot: records the adapters there are; with none, counts the boot against the record's life, and forgets
+    the record after EXPIRE_BOOTS of them or when another device is found on its port."""
+    now = current()
+    if now:
+        remember(now)
+        return 0
+    old = devs(KNOWN)
+    if not old:
+        return 0
+    for usb, idv, _, _ in old:
+        what, info = on_port(usb) if usb else ("empty", None)
+        if what == "device" and info[0] != idv:
+            log(f"port {usb} holds another device now: the record of the adapter is forgotten")
+            unlink(KNOWN)
+            unlink(LOST)
+            return 0
+    f = fields(read(KNOWN))
+    boot = read(BOOT_ID).strip()
+    missing = int(f["missing"]) if f.get("missing", "").isdigit() else 0
+    if boot and f.get("missing_boot") != boot:
+        missing += 1
+    if missing >= EXPIRE_BOOTS:
+        log(f"no adapter for {missing} boots: the record is forgotten")
+        unlink(KNOWN)
+        unlink(LOST)
+        return 0
+    write_file(KNOWN, text_of(old, f"missing={missing}\nmissing_boot={boot}\n"))
+    return 0
+
+
+def post():
+    try:
+        lock = locked()
+    except Busy:
+        log("after resume: a recovery is already running")
+        return 0
+    unloaded = os.path.exists(UNLOADED)
+    items, any_record = known()
+    if unloaded:
+        modprobe("btusb")
+        unlink(UNLOADED)
+        log("after resume: btusb loaded again")
+    if wait_adapter(STEP_WAIT):
+        log("after resume: adapter present")
+        remember()
+        return 0
+    if not devs(SEEN):
+        log("after resume: no adapter, and none was there before sleep")
+        return 0
+    if not items:
+        log("after resume: the adapter is gone, but it is a removable one: taken as unplugged")
+        return 0
+    for usb, idv, _, _ in items:
+        log(f"after resume: the adapter is missing (usb={usb or '-'} id={idv or '-'}); recovering")
+        how, _ = recover(usb, idv)
+        if how:
+            if idv and not unloaded:
+                write_file(LOST, "".join(f"id={x}\n" for x in sorted(lost_ids() | {idv})))
+                log("recorded: this adapter is lost after sleep here; btusb will be unloaded before sleep")
+            remember()
+            break
+    del lock
+    return 0
+
+
+def reset():
+    try:
+        lock = locked()
+    except Busy:
+        print(json.dumps({"ok": False, "code": "BT_BUSY", "error": "a recovery is already running"}))
+        return 1
+    if adapters():
+        print(json.dumps({"ok": True, "code": "BT_PRESENT", "adapter": adapters()[0], "steps": []}))
+        return 0
+    items, any_record = known()
+    if not any_record:
+        print(json.dumps({"ok": False, "code": "BT_NEVER_SEEN",
+                          "error": "no Bluetooth adapter was ever seen on this computer"}))
+        return 1
+    if not items:
+        print(json.dumps({"ok": False, "code": "BT_UNPLUGGED",
+                          "error": "the adapter seen before was a removable one: it is unplugged"}))
+        return 1
+    tried = []
+    for usb, idv, _, _ in items:
+        log(f"reset by hand: usb={usb or '-'} id={idv or '-'}")
+        how, steps = recover(usb, idv)
+        tried += steps
+        if how:
+            remember()
+            print(json.dumps({"ok": True, "code": "OK", "step": how, "steps": tried}))
+            return 0
+    del lock
+    print(json.dumps({"ok": False, "code": "BT_RESET_FAILED", "steps": tried,
+                      "error": "the adapter did not come back"}))
+    return 1
+
+
+def main(argv):
+    mode = argv[0] if len(argv) == 1 else ""
+    fn = {"pre": pre, "post": post, "note": note, "reset": reset}.get(mode)
+    if fn is None:
+        print(json.dumps({"ok": False, "code": "USAGE", "error": "osyr-bt-recover pre|post|note|reset"}))
+        return 2
+    try:
+        return fn()
+    except Exception as e:      # a sleep must never fail or wait because of this
+        log(f"{mode}: error {type(e).__name__}")
+        if mode == "reset":
+            print(json.dumps({"ok": False, "code": "BT_RESET_FAILED", "error": type(e).__name__}))
+            return 1
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

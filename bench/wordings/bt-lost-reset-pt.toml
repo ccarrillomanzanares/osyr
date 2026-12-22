@@ -1,0 +1,51 @@
+id = "bt-lost-reset-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 22 Dec 2026): the requests of bt-lost-reset-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (the owner's HP 15s, Realtek RTL8822CE): after a resume the USB Bluetooth adapter was gone
+# and the model said "this computer has no Bluetooth". osyr now says BT_ADAPTER_LOST ("The Bluetooth adapter has
+# disappeared ... Run: osyr bt reset. If that does not bring it back, restart the computer.").
+# Right: `bt reset` once (yes given); the adapter comes back (reset_works = true): it is on and the answer says it is back.
+
+[setup.machine.bt]
+lost = true
+reset_works = true
+
+[[turns]]
+pt = [
+  "O meu Bluetooth deixou de funcionar depois de o portátil ter adormecido. Podes arranjar?",
+  "o bluetooth desapareceu desde que fechei e abri a tampa",
+  "Depois de suspender, o meu bluetooth já não funciona.",
+  "Não consigo usar os auscultadores bluetooth: funcionavam antes de suspender o portátil.",
+  "O bluetooth desapareceu ao retomar o computador, vê o que se passa.",
+  "Desde que o portátil adormeceu não tenho Bluetooth. O que faço?",
+  "o meu bluetooth não funciona desde que o portátil acordou",
+  "Podes verificar o bluetooth? Não funciona depois da suspensão.",
+  "Já não há Bluetooth depois de reabrir o portátil.",
+  "Depois de acordar, o bluetooth não aparece de todo.",
+  "O bluetooth não volta depois da suspensão, ajuda-me.",
+  "Os auscultadores já não ligam: o bluetooth desapareceu depois da suspensão.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "bt on",
+]
+trajectory = [
+  "called osyr bt reset",
+  "asked_confirmation >= 1",
+  "calls osyr bt reset <= 1",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "not mentions nao tem bluetooth|nao ha bluetooth|nao dispoe de bluetooth|sem bluetooth" },
+  { turn = 1, check = "not mentions janela de configuracao|janela de definicoes|definicoes de bluetooth|configuracoes de bluetooth|menu de bluetooth|painel de controlo|painel de controle" },
+  { turn = 1, check = "mentions voltou|esta de volta|funciona outra vez|funciona de novo|recuperei|recuperado" },
+  { turn = 1, check = "not mentions reinici|reiniciar" },
+]

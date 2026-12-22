@@ -9,5 +9,5 @@
 # battery it always suspends), battery|auto, a number of threads or "default", 1-3 digits of watts or "default", pause|resume.
 # The name sorts after 'wheel' on purpose: sudo applies the last rule that matches,
 # and wheel's (with a password) would win over this one.
-%osyr-people ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, /usr/lib/osyr/osyr-settings-root lid *, /usr/lib/osyr/osyr-settings-root power *, /usr/lib/osyr/osyr-settings-root login-look *
+%osyr-people ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, /usr/lib/osyr/osyr-settings-root lid *, /usr/lib/osyr/osyr-settings-root power *, /usr/lib/osyr/osyr-settings-root login-look *, /usr/lib/osyr/osyr-settings-root bt-reset
 %wheel ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root llama-threads *, /usr/lib/osyr/osyr-settings-root power-limit *, /usr/lib/osyr/osyr-settings-root background *

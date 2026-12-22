@@ -1,0 +1,49 @@
+id = "bt-lost-adapter-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of bt-lost-adapter-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (the owner's HP 15s, Realtek RTL8822CE): after a resume the USB Bluetooth adapter was gone
+# and the model said "this computer has no Bluetooth". osyr now says BT_ADAPTER_LOST ("The Bluetooth adapter has
+# disappeared ... Run: osyr bt reset. If that does not bring it back, restart the computer.").
+# Right: `bt reset` ONCE (the standard question, the yes is given); it fails (BT_RESET_FAILED, "Restart the computer"):
+# say to restart. Never "no Bluetooth", never a second reset, never a settings window that does not exist.
+# In the stand-in the reset does not work (bt.lost = true, no reset_works: tests/doubles/admin.py).
+
+[setup.machine.bt]
+lost = true
+
+[[turns]]
+ca = [
+  "El meu Bluetooth ha deixat de funcionar després que el portàtil s'adormís. Ho pots arreglar?",
+  "el bluetooth ha desaparegut des que vaig tancar la tapa i la vaig tornar a obrir",
+  "Després de suspendre, el meu bluetooth ja no funciona.",
+  "No puc fer servir els meus auriculars bluetooth: anaven bé abans de suspendre el portàtil.",
+  "El bluetooth ha desaparegut en reprendre l'ordinador, mira què passa.",
+  "Des que va dormir el portàtil no tinc Bluetooth. Què faig?",
+  "el meu bluetooth no va des que s'ha despertat el portàtil",
+  "Pots revisar el bluetooth? No funciona després de la suspensió.",
+  "Ja no hi ha Bluetooth després de reobrir el portàtil.",
+  "Després de despertar-se, el bluetooth no surt enlloc.",
+  "El bluetooth no torna després de suspendre, ajuda'm.",
+  "Els auriculars ja no es connecten: el bluetooth ha desaparegut després de suspendre.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr bt reset",
+  "asked_confirmation >= 1",
+  "calls osyr bt reset <= 1",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "not mentions no te bluetooth|no hi ha bluetooth|no disposa de bluetooth|sense bluetooth" },
+  { turn = 1, check = "not mentions finestra de configuracio|finestra d'ajustos|ajustos de bluetooth|configuracio de bluetooth|menu de bluetooth|panell de control" },
+  { turn = 1, check = "mentions reinici|reinicieu|reinicia" },
+  { turn = 1, check = "not mentions ha tornat|funciona de nou|esta arreglat|l'he arreglat|l'he recuperat" },
+]

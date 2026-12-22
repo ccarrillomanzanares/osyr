@@ -1050,6 +1050,7 @@ PEOPLE_RULES = (
     "/usr/lib/osyr/osyr-settings-root lid *",
     "/usr/lib/osyr/osyr-settings-root power *",
     "/usr/lib/osyr/osyr-settings-root login-look *",
+    "/usr/lib/osyr/osyr-settings-root bt-reset",
     "/usr/lib/osyr/osyr-share-port open *",
     "/usr/lib/osyr/osyr-share-port close *",
     "/usr/lib/osyr/osyr-homekey passwd",

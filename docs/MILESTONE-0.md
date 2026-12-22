@@ -3858,3 +3858,111 @@ HP laptop, Realtek ALC236, built-in microphone: five failures from its report.
   provider changes; the fast-voice notice names "use the natural voice".
 - WirePlumber's state folder is made and WirePlumber restarted once after the home opens (`userunits.wireplumber_state`).
 Tests: `miclevel_cases.py`, `voice_cases.py`, `userunits_cases.py`; VM: `tests/vm-checks.sh` [sound].
+
+## Keyboard swap and restart of the local model (v0.73.0, branch `sys-fix-b`, 22 Dec 2026)
+
+- `osyr sys keyboard` lists the keyboards by short name; `osyr sys keyboard swap-alt-win on|off [keyboard]` writes
+  `input "<identifier>" xkb_options altwin:swap_alt_win` to `~/.config/sway/config.d/11-osyr-keyboard-swap.conf`
+  (the person's own folder; sway applies it at login and when that keyboard is plugged in) and to the running sway.
+  No root path; the identifier is checked before it is written. The listing runs without a question in the chat, the
+  change asks. Code: `osyr/keyswap.py`; tests: `tests/keyswap_cases.py`; help.md under the shortcuts table.
+- `/gpu`: measuring right after a restart met 502/503 or a refused connection and ended GPU_FAILED (EXIT_1); now
+  `models.measure_when_ready` waits for /health and asks again, `gpu off` and the way back to the processor wait for a
+  model that was running (never load one that was stopped), and the chat waits for the model after `/gpu on|off`.
+  An empty reply or 502/503 from the local model during a restart waits once per turn and asks again, said in the
+  person's language (`core.Agent.wait_restart`; tests: `tests/gpurestart_cases.py`). No bench family: the model does
+  not act differently, the chat handles it.
+
+## A real laptop's sleep, connections and the local model (22 Dec 2026, branch `sys-fix`, for v0.73.0)
+
+From the owner's HP 15s (RTL8822CE wifi + USB Bluetooth 0bda:b00c) after a suspend and resume.
+
+- **Bluetooth vanishes after resume.** `usr/lib/osyr/osyr-bt-recover` (root, fixed words only) and the sleep hook
+  `osyr-bt-sleep`: before sleep it records the adapter and its USB port (`/run/osyr/bt-seen`, `/var/lib/osyr/bt-adapter`);
+  where the adapter is known to vanish (id list, or lost once here: `/var/lib/osyr/bt-lost`) it unloads `btusb` first.
+  After resume `osyr-bt-recover.service` (started with `--no-block`) loads it again and, if the adapter is missing, tries
+  reload `btusb`, re-authorize the device, power-cycle its USB port, logging each step (journal tag `osyr-bt-recover`);
+  never the xhci controller or a hub. `osyr bt reset` does it by hand (`osyr-settings-root bt-reset`, a person's no-password
+  rule, `secchecks.PEOPLE_RULES`). `bt.py`: with an adapter seen earlier in this boot or recorded for this computer the
+  answer is `BT_ADAPTER_LOST` ("The Bluetooth adapter has disappeared (it happens after sleep on some computers). Run: osyr bt reset. If that does not bring it back, restart the computer."), not "This computer has no Bluetooth".
+  Tests: `tests/btrecover_cases.py` (29), `bt_cases` (63), `settings_cases` (249), `secstatus_cases`. Not tested on hardware.
+- **The first request after a resume waited 120 s.** Every request opens a connection of its own (urllib keeps none),
+  so nothing was pooled; the dead part was a connection started while the network settled. `warmup.first_byte_limit`:
+  for a remote provider that is not a llama.cpp server, within 15 min of a resume (the `/run/osyr/resumed` stamp) and
+  before an answer has come since it, the wait for the first byte is 25 s (`resume_first_byte` in chat.log); the chat's
+  existing single retry per turn (nothing at all came back, no tool run: `silent_retry`) then opens a fresh connection.
+  `tests/agent_cases.py` (+6).
+- **The local model loaded though an outside provider is chosen.** `ai.public()` (`osyr ai list`) asked the local model
+  its name (a request that loads it); it now asks only when the local model is the active provider or `local_up()` (a
+  poll of /health that never loads) says it is loaded. `sys.t_model()` (the selftest, run by `osyr-diag`) loaded it too;
+  with an outside provider chosen it only looks. Checked and left as they are: the status bar (lets go when remote),
+  `power.llama_busy` (a 502 means "next start", no restart), `look.can_look` (local only), the chat's fallback to the
+  local model when the outside provider cannot be reached. `tests/localwake_cases.py` (7).
+
+## 22 Dec 2026 (v0.73.0 prep, branch sys-fix-a): quiet timers and a bounded sway.log
+
+Found on the owner's HP laptop (an afternoon of logs): 417 of 625 `tools.log` lines were `remind agenda` ("0 told"), each a
+systemd unit and a Python start every minute, and `sway.log` had grown to 3.7 MB from one wlroots error ("Atomic commit
+failed" / "Page-flip failed", 18,567 pairs after one resume).
+
+- **Agenda reminders (`osyr/remind.py`).** No more 1-minute timer. `arm()` sets the user timer
+  `osyr-agenda-notices-<stamp>` (a new unit each time, so a run that arms its successor never clashes) for `next_wake()`:
+  the first reminder of the next 2 days, or News' next due time (`news_app.next_due()`: its daily time, the retry after a
+  failed try, 45 minutes after the last alert check), never more than 12 h ahead and never before the next minute. It runs
+  at login (`remind restore`) and at the end of every `remind agenda`. A path unit `osyr-agenda-watch` runs
+  `osyr remind arm` (hidden) when `~/Calendar/agenda.ics` or News' settings change. After sleep the timer fires at once if
+  its time passed (realtime timers do), so no resume hook is needed; a time-zone or clock change is covered by the 12 h cap.
+  A run that told nothing leaves no line in tools.log (`Result.quiet`, honoured by cli.py); a failed arming is
+  `ARM_FAILED` and is logged. Tests: `agenda_cases.py` (129), `news_cases.py` (56), `remind_cases.py`; vm-checks
+  `agenda-timer-armed`, `agenda-watch-path`.
+- **Home-key sweep: left as it is.** `osyr-homekey-sweep.timer` (every minute) is the safety net for a session that ends
+  without PAM's close (docs/MULTIUSER-PLAN.md 2.3.2); it runs as root and writes nothing to tools.log (only the journal's
+  start/finish lines). Event-driven (logind's SessionRemoved on D-Bus) would need a resident daemon to replace one
+  short-lived process a minute, and a missed event leaves a home unlocked: not changed, no security behaviour touched.
+- **sway.log (`osyr/logcap.py`, `usr/lib/osyr/osyr-logcap`, `osyr-session`).** sway runs under `osyr-logcap`: a line
+  repeated more than 5 times (compared without its time stamp, with numbers and addresses blanked) is only counted
+  (a note at 10, 100, 1000... and at the end), the file stops at 1 MiB and the last 200 lines go on in `sway.log.tail`
+  (collected by `osyr-diag`). The first occurrences stay. Exit code is sway's; if osyr-logcap cannot run (125) sway writes
+  the file itself as before. Test: `logcap_cases.py` (21).
+
+## Review fixes of the Bluetooth recovery (22 Dec 2026, branch `sys-fix-d`, for v0.73.0)
+
+- The recovery acts only on the recorded device: the USB id on the port must match (and never a hub, class 09) before
+  `authorized` or the port's `disable` is written; otherwise only the `btusb` reload runs and the log says why.
+- Lost vs unplugged: records carry `removable|fixed|unknown` and a lostable flag (fixed, non-USB, listed id, or lost once);
+  a removable dongle gone is `BT_UNPLUGGED` (shown as no adapter), never "disappeared". Records expire after 5 boots with no
+  adapter, or when the port holds another device or the id changed (`note`, now `osyr-bt-note.service`, a oneshot of its own:
+  the `ExecStartPost` ran inside bluez's read-only sandbox and never recorded). All adapters are recorded; a non-USB one
+  says only a restart helps. `flock` between `reset` and `post` (`BT_BUSY`). The pre hook's `modprobe -r` has a 5 s limit;
+  `osyr bt reset` waits 150 s for root's 120; `ReadWritePaths` narrowed to `/sys/devices`, `/run/osyr` a kept `RuntimeDirectory`.
+- Tests: `tests/btrecover_cases.py` (52), `bt_cases`, `settings_cases`.
+
+## Review fixes: sway.log cap and the agenda timer (22 Dec 2026, branch `sys-fix-e`, for v0.73.0)
+
+- `logcap`: exit 125 only when the log cannot be opened before the program starts; after it starts, any write error
+  (disk full) only stops the log, the pipe is still drained and sway's own code is returned (so `osyr-session` never starts a
+  second sway). logcap makes `.sway.logcap-ready` once sway runs; `osyr-session` falls back to the direct redirect only when it is
+  missing (logcap could not run, 126/127, a traceback). Repeat table keyed on the first 256 bytes; tail lines cut at 2000 bytes.
+- Agenda timer: armed in a `finally`; an hourly transient `osyr-agenda-fallback.timer` runs `osyr remind arm`; the time is given in
+  UTC; `osyr sys time zone` re-arms; a taken unit name counts as armed when that timer is active (else a suffixed name is tried);
+  the watch is made again when the files to watch change (News installed later, `agenda-watch.json`).
+
+## Review fixes of sys-fix: keyboard, first-byte limit, restart wait (22 Dec 2026, branch `sys-fix-f`, for v0.73.0)
+
+- **HIGH 3, not real for sway 1.12 (read in its source):** an `input "<id>" ...` line stored before the device exists
+  is merged with the `input type:keyboard` block when the keyboard appears (`input-manager.c apply_input_type_config`:
+  type first, the line on top); a later `swaymsg input type:keyboard xkb_layout ..` is merged into it
+  (`merge_type_on_existing`, the line has its `input_type` by then), and a keyboard not plugged in at that moment gets
+  the newest type block at its next plug. So the one line is enough and the layout and repeat are kept; no full block,
+  no extra exec. What was real and fixed: identifiers with `( ) ,` were refused; they are now written inside the quotes
+  (a quote, backslash, `;`, space or line break still refuse). Not testable without sway: check on the laptop that the
+  Microsoft keyboard keeps the Spanish layout and repeat after login and after a replug.
+- **HIGH 4, real, fixed:** the 25 s limit applied from the headers to the first word too (the claude path left it on the
+  socket; the llama.cpp-style path used it for every read before the first content). Now `sess.silent_s` (25 s) is only
+  the connect+headers limit; `sess.silent_after_headers` (the usual one) applies as soon as the headers are in.
+- **MED 11, real, fixed:** Ctrl+C while `wait_restart` waits now ends the turn like any Ctrl+C (`interrupted()`, the
+  question taken back). **LOW:** the guard's "too many requests" 503 is no restart (no wait). `ai.public()`'s
+  `local_up()` poll: already true, the guard never wakes nor holds the model for a poll of /health (guard `route`, `wake: not poll`),
+  so nothing changed. `sys.t_model` with an outside provider says WARN "not checked: ..." (was OK). The `bt-lost-*`
+  bench checks are stricter: the restart answer must name the computer (no more "turn it off and on"), a failed reset may
+  not claim success (`CLAIMS_BACK`, new wrong4), a worked reset needs a success claim and no restart advice.

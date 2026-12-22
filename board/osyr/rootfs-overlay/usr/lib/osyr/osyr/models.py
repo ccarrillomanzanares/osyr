@@ -391,6 +391,30 @@ def wait_ready(timeout=900):
     return False
 
 
+def measure_when_ready(tries=3):
+    """advise.measure() for after a restart: a 502/503 or a refused connection means the model is still (or again)
+    loading, not that the card failed (22 Dec 2026: /gpu ended EXIT_1 after 60 s on a request the loading model
+    refused): wait until it answers /health and ask again. (speed, error)."""
+    from . import advise
+    speed, err = advise.measure()
+    for _ in range(tries - 1):
+        loading = err and (err.startswith("HTTP 502") or err.startswith("HTTP 503") or "refused" in err
+                           or "No such file" in err or "reset" in err or "closed" in err.lower())
+        if speed is not None or not loading or not wait_ready(300):
+            break
+        speed, err = advise.measure()
+    return speed, err
+
+
+def is_loaded():
+    """The model's server is running now (on demand it may be stopped: a restart of it is then not waited for, which
+    would only load it)."""
+    try:
+        return subprocess.run(["systemctl", "is-active", "--quiet", "osyr-llama.service"]).returncode == 0
+    except OSError:
+        return False
+
+
 def gpu_status(args):
     devices, on = gpu_devices(), gpu_on()
     if not devices:
@@ -405,8 +429,10 @@ def gpu_status(args):
 def _back_to_cpu(before):
     from . import advise
     write_conf(GPU="off")
+    loaded = is_loaded()
     restart()
-    wait_ready()
+    if loaded:
+        wait_ready()
     if before:
         advise.save_speed(before)
 
@@ -419,7 +445,10 @@ def gpu_set(args):
     if args.state == "off":
         if gpu_on():
             write_conf(GPU="off")
+            loaded = is_loaded()
             restart()
+            if loaded:
+                wait_ready()   # (the chat's next question must not meet a model that is still loading)
         return Result(True, "OK", {"gpu": False}, text="The model runs on the processor.")
     devices = gpu_devices()
     if not devices:
@@ -428,7 +457,7 @@ def gpu_set(args):
     if gpu_on():
         return Result(True, "OK", {"gpu": True, "devices": devices}, text="The graphics card is already in use.")
     # The processor's speed first, to compare: the saved one, or measured now
-    before = advise.saved_speed() or advise.measure()[0]
+    before = advise.saved_speed() or measure_when_ready()[0]
     write_conf(GPU="on")
     ok, err = restart()
     if not ok or not wait_ready():
@@ -436,7 +465,7 @@ def gpu_set(args):
         return fail("GPU_FAILED", "Report it with /report: it helps to support this card.",
                     {"devices": devices, "error": err},
                     text=f'The model did not start on {devices[0]["name"]}. Back on the processor.')
-    after, err = advise.measure()
+    after, err = measure_when_ready()
     data = {"gpu": True, "devices": devices, "processor": before, "card": after}
     if after is None:
         _back_to_cpu(before)

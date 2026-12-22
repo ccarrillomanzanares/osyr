@@ -35,6 +35,7 @@ class Result:
         self.confirm = confirm
         self.text = text  # output for people; if missing, the JSON is used
         self.say = None   # a Falken application's answer in one sentence, to be spoken
+        self.quiet = False  # an ok answer that leaves no line in tools.log (a timer's run that did nothing)
         self.trace = None  # the detail of its line in tools.log: counts and fixed words only (osyr/trace.py)
 
     def as_dict(self):

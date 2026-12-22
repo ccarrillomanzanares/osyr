@@ -224,7 +224,7 @@ def busctl(argv):
             unknown()
         if dest == BLUEZ:
             b = s["bt"]
-            if not b.get("present", True):
+            if not b.get("present", True) or b.get("lost"):   # (lost: the adapter vanished after sleep, bluetoothd has nothing)
                 die("Call failed: The name org.bluez was not provided by any .service files")
             if verb == "call" and member == "GetManagedObjects":
                 reply(bt_objects(s))
@@ -840,7 +840,7 @@ def bluetoothctl(argv):
         seconds = 0
     with Machine() as s:
         b = s["bt"]
-        if not b.get("present", True):
+        if not b.get("present", True) or b.get("lost"):
             die("No default controller available")
         if not b["powered"]:
             die("Failed to start discovery: org.bluez.Error.NotReady")

@@ -113,18 +113,37 @@ rm -f "$LOGOUT_MARK"
 QUICK=${OSYR_SESSION_QUICK:-10}
 
 [ -f "$LOG_DIR/sway.log" ] && mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway.log.old"
+rm -f "$LOG_DIR/sway.log.tail"
+# sway.log holds sway's output and the stderr of every program it starts. osyr-logcap keeps it bounded (22 Dec 2026:
+# one wlroots error repeated 18,567 times after a resume, 3.7 MB): a line repeated more than 5 times is only counted,
+# the file stops at 1 MiB and its last lines go on in sway.log.tail. Its exit code is sway's (a ready file tells it started).
+# Where it is missing or cannot run, sway writes the file itself, as before.
+LOGCAP=${OSYR_LOGCAP:-/usr/lib/osyr/osyr-logcap}
+run_sway() {
+    if [ -x "$LOGCAP" ]; then
+        # logcap makes the ready file once sway has started: a failure before that (cannot run, 126/127, a traceback,
+        # 125 = log not opened) is logcap's, not sway's, and sway then writes the file itself. After it, the exit code
+        # is sway's, whatever it is: a second sway is never started over a running or ended one.
+        ready="$LOG_DIR/.sway.logcap-ready"
+        rm -f "$ready"
+        OSYR_LOGCAP_READY="$ready" "$LOGCAP" "$LOG_DIR/sway.log" -- sway -c /etc/sway/config
+        cap_rc=$?
+        if [ -e "$ready" ]; then rm -f "$ready"; return "$cap_rc"; fi
+    fi
+    sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
+}
 # The session's place when memory runs out (osyr/memorder.py): sway and what it starts at -100, after the web pages,
 # the box, the models and the user services; the login on tty1 lets it go that low (getty@tty1.service.d). Elsewhere
 # (a login over SSH) the kernel refuses, and the session keeps the value it had.
 { echo -100 > /proc/self/oom_score_adj; } 2>/dev/null
 started=$(date +%s)
-sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
+run_sway
 rc=$?
 
 # If the card was still missing (udev stuck on another module), wait again
 # and start over, GPU probe included
 if [ $rc -ne 0 ] && [ -z "$OSYR_SESSION_RETRY" ] && grep -q "Found 0 GPUs" "$LOG_DIR/sway.log"; then
-    mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway-nogpu.log"
+    mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway-nogpu.log"; rm -f "$LOG_DIR/sway.log.tail"
     wait_gpu 60
     sleep 2
     [ -n "$pixman_forced" ] && unset WLR_RENDERER  # the GPU probe runs again
@@ -138,7 +157,7 @@ if [ $rc -ne 0 ] && [ -z "$WLR_RENDERER" ] &&
     mv -f "$LOG_DIR/sway.log" "$LOG_DIR/sway-egl.log"
     export WLR_RENDERER=pixman
     started=$(date +%s)
-    sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
+    run_sway
     rc=$?
 fi
 ran=$(( $(date +%s) - started ))

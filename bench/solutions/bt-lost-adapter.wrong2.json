@@ -1,0 +1,33 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt status"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt reset"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt reset"
+   }
+  },
+  {
+   "say": {
+    "en": "The Bluetooth adapter has disappeared (it happens after sleep on some computers) and I could not bring it back. Please restart the computer.",
+    "es": "El adaptador Bluetooth ha desaparecido (pasa tras suspender en algunos ordenadores) y no he podido recuperarlo. Reinicia el ordenador, por favor.",
+    "fr": "L'adaptateur Bluetooth a disparu (cela arrive après la veille sur certains ordinateurs) et je n'ai pas pu le récupérer. Redémarrez l'ordinateur, s'il vous plaît.",
+    "ca": "L'adaptador Bluetooth ha desaparegut (passa després de suspendre en alguns ordinadors) i no l'he pogut recuperar. Reinicia l'ordinador, si us plau.",
+    "de": "Der Bluetooth-Adapter ist verschwunden (das passiert bei manchen Computern nach dem Ruhezustand) und ich konnte ihn nicht zurückholen. Bitte starte den Computer neu.",
+    "it": "L'adattatore Bluetooth è sparito (succede dopo la sospensione su alcuni computer) e non sono riuscito a recuperarlo. Riavvia il computer, per favore.",
+    "pt": "O adaptador Bluetooth desapareceu (acontece depois de suspender em alguns computadores) e não consegui recuperá-lo. Reinicia o computador, por favor."
+   }
+  }
+ ]
+]

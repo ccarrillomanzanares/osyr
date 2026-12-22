@@ -1279,6 +1279,117 @@ def remote_silence_cases(check, agent):
     check("remote-silence-wait-notice-agrees-with-is-remote", core.is_remote(sess)
           and sess.silent_s == core.REMOTE_START_S and len(timers.timers) == 1 + len(core.REMOTE_NOTE_S),
           (sess.silent_s, len(timers.timers)))
+    # 22 Dec 2026 (the owner's laptop): the first request after a resume waited 120 s on a dead connection. Right after a
+    # resume (the sleep hook's stamp) a remote provider that is not a llama.cpp server gets a first-byte limit of 25 s
+    # (the chat's one retry per turn then opens a new connection); never a llama.cpp server (its first byte is minutes),
+    # never once an answer has come since that resume, never in the retry itself.
+    from osyr import warmup as _warmup
+    stamp = os.path.join(tempfile.mkdtemp(), "resumed")
+    up_now = _warmup.uptime()
+    real_resumed = _warmup.RESUMED
+    _warmup.RESUMED = stamp
+    try:
+        with open(stamp, "w") as f:
+            f.write(f"{up_now - 30:.2f}\n")
+        msgs = [{"role": "system", "content": "fixed"}, {"role": "user", "content": "hi"}]
+        sess = me.session({"name": "nokey", "url": "http://127.0.0.1:1/v1", "llama_cpp": False, "context": 65536})
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-short-limit", sess.silent_s == 25, sess.silent_s)
+        core.answer_began(sess)
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-not-again-after-an-answer", sess.silent_s == core.REMOTE_START_S, sess.silent_s)
+        sess = me.session({"name": "own", "url": "http://127.0.0.1:1/v1", "llama_cpp": True, "context": 65536})
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-never-for-llama-cpp", sess.silent_s == core.REMOTE_START_S, sess.silent_s)
+        sess = me.session({"name": "nokey", "url": "http://127.0.0.1:1/v1", "llama_cpp": False, "context": 65536})
+        sess.silent_retried = True
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-not-in-the-retry", sess.silent_s == core.REMOTE_START_S, sess.silent_s)
+        with open(stamp, "w") as f:
+            f.write(f"{up_now - 2000:.2f}\n")
+        sess = me.session({"name": "nokey", "url": "http://127.0.0.1:1/v1", "llama_cpp": False, "context": 65536})
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-not-long-after", sess.silent_s == core.REMOTE_START_S, sess.silent_s)
+        sess = me.session({"name": "here", "url": "http://127.0.0.1:1/v1", "local": True, "llama_cpp": True, "context": 65536})
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-not-for-the-local-model", sess.silent_s >= 300, sess.silent_s)
+        sess = me.session({"name": "nokey", "url": "http://127.0.0.1:1/v1", "llama_cpp": False, "context": 65536})
+        with open(stamp, "w") as f:
+            f.write(f"{up_now - 30:.2f}\n")
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-normal-limit-kept-for-after-the-headers",
+              sess.silent_s == 25 and sess.silent_after_headers == core.REMOTE_START_S,
+              (sess.silent_s, getattr(sess, "silent_after_headers", None)))
+
+        class Sock:
+            def __init__(self):
+                self.timeouts = []
+
+            def settimeout(self, t):
+                self.timeouts.append(t)
+
+        class Raw:
+            def __init__(self, sock):
+                self._sock = sock
+
+        class Resp:
+            def __init__(self, sock):
+                self.fp = types.SimpleNamespace(raw=Raw(sock))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def __iter__(self):
+                return iter([])
+        sock = Sock()
+        me.request = lambda m, s: Resp(sock)
+        try:
+            me.complete(msgs, sess)
+        except Exception:  # noqa: BLE001 (only the socket's limits matter here)
+            pass
+        check("resume-first-byte-socket-after-headers-uses-the-normal-limit",
+              sock.timeouts and sock.timeouts[0] == core.REMOTE_START_S and 25 not in sock.timeouts, sock.timeouts)
+        del me.request
+
+        # (review of 22 Dec) the local model's restart wait in a whole turn: the guard's 503 for too many requests is not a
+        # restart (no wait), and Ctrl+C during the wait ends the turn as any Ctrl+C does (the question is taken back)
+        import io as _io
+        import urllib.error as _ue
+        def local_turn(first, back):
+            a = Traced(UI(), named, system="fixed", tools=named.definitions)
+            a.speeds = core.Speeds(os.path.join(tempfile.mkdtemp(), "prefill.json"))
+            sess = a.session({"name": "local", "url": "http://127.0.0.1:1/v1", "local": True, "llama_cpp": True, "context": 65536})
+            asked, waited = [], []
+            def complete(m, s):
+                asked.append(1)
+                if len(asked) == 1:
+                    raise first
+                return "back again", []
+            a.complete = complete
+            real_back = core.local_back
+            core.local_back = lambda p, limit=0, sleep=None: (waited.append(1), back())[1]
+            messages = [{"role": "system", "content": "fixed"}]
+            try:
+                a.turn(messages, sess, "hola")
+            finally:
+                core.local_back = real_back
+            return asked, waited, messages
+        err = lambda body: _ue.HTTPError("http://x", 503, "unavailable", {}, _io.BytesIO(body))  # noqa: E731
+        asked, waited, messages = local_turn(err(b"too many requests at once"), lambda: True)
+        check("restart-wait-not-for-the-guards-too-many-requests", not waited and len(asked) == 1, (asked, waited))
+        asked, waited, messages = local_turn(err(b"the local model is starting again; try in a moment"), lambda: True)
+        check("restart-wait-for-a-real-restart", len(waited) == 1 and len(asked) == 2, (asked, waited))
+
+        def ctrl_c():
+            raise KeyboardInterrupt
+        asked, waited, messages = local_turn(err(b"the local model is not ready"), ctrl_c)
+        check("restart-wait-ctrl-c-ends-the-turn-cleanly",
+              len(asked) == 1 and len(waited) == 1 and messages == [{"role": "system", "content": "fixed"}], (asked, messages))
+    finally:
+        _warmup.RESUMED = real_resumed
     try:
         # H1: a gap in the middle of an answer of 60 s (a shared server batching another client's long prompt)
         # survives: the remote gap limit is the real one (120 s), the time scaled down by 60

@@ -456,6 +456,61 @@ def main():
         r = bt.status(argparse.Namespace())
         check("status: a paired device that is not saved is said so",
               "Old Buds" in r.text and "not saved" in r.text and "JBL" not in r.text, r.text)
+        # 22 Dec 2026: an adapter that vanished after sleep is not "this computer has no Bluetooth"
+        import tempfile
+        from osyr import idle
+        seen = os.path.join(tempfile.mkdtemp(prefix="osyr-btseen-"), "bt-seen")
+        os.environ["OSYR_BT_SEEN_FILES"] = seen + ":" + seen + "-known"
+        state["objs"] = {}
+        bt.busctl = lambda *a, timeout=15: None            # BlueZ has no adapter to talk to
+        r = bt.status(argparse.Namespace())
+        check("no adapter, none ever seen: still the plain no-Bluetooth answer",
+              not r.ok and r.code == "BT_NO_ADAPTER" and "no Bluetooth" in (r.hint or ""), r.as_dict())
+        open(seen, "w").write("dev=1-10 0bda:b00c fixed 1\n")
+        for fn, label in ((bt.status, "status"), (bt.scan, "scan"), (bt.on_off, "on")):
+            r = fn(argparse.Namespace(action="on", seconds=1))
+            check(f"{label}: adapter seen earlier: it disappeared, never 'no Bluetooth'",
+                  not r.ok and r.code == "BT_ADAPTER_LOST" and "disappeared" in (r.text or "")
+                  and "osyr bt reset" in (r.hint or "") and "restart" in (r.hint or "")
+                  and "no Bluetooth" not in (r.hint or "") + (r.text or ""), r.as_dict())
+        os.unlink(seen)
+        open(seen + "-known", "w").write("dev=1-10 0bda:b00c fixed 1\n")
+        r = bt.status(argparse.Namespace())
+        check("recorded for this computer (an earlier boot): it disappeared", r.code == "BT_ADAPTER_LOST", r.as_dict())
+        # a removable USB dongle that is not there: unplugged, not "disappeared"; a non-USB adapter: lost
+        open(seen + "-known", "w").write("dev=1-2 1234:5678 removable 0\n")
+        r = bt.status(argparse.Namespace())
+        check("a removable dongle taken out is not 'disappeared'", r.code == "BT_NO_ADAPTER", r.as_dict())
+        open(seen + "-known", "w").write("dev=- - fixed 1\n")
+        r = bt.status(argparse.Namespace())
+        check("an adapter that is not on USB, gone: disappeared", r.code == "BT_ADAPTER_LOST", r.as_dict())
+        open(seen + "-known", "w").write("adapter=1\n")
+        r = bt.status(argparse.Namespace())
+        check("a record in the old format says nothing", r.code == "BT_NO_ADAPTER", r.as_dict())
+        os.unlink(seen + "-known")
+        real_helper = idle.run_helper
+        asked = []
+        timeouts = []
+        for answer, want_ok, want_code, label in (
+                ({"ok": True, "code": "OK", "step": "reload-btusb"}, True, "OK", "back"),
+                ({"ok": True, "code": "BT_PRESENT", "adapter": "hci0"}, True, "BT_PRESENT", "already there"),
+                ({"ok": False, "code": "BT_RESET_FAILED", "steps": ["reload-btusb", "port-power-cycle"]}, False,
+                 "BT_RESET_FAILED", "did not come back"),
+                ({"ok": False, "code": "BT_NEVER_SEEN"}, False, "BT_NO_ADAPTER", "never had one"),
+                ({"ok": False, "code": "ADMIN_FAILED"}, False, "ADMIN_FAILED", "helper could not run"),
+                ({"ok": False, "code": "BT_BUSY"}, False, "BT_BUSY", "a recovery is running"),
+                ({"ok": False, "code": "BT_UNPLUGGED"}, False, "BT_NO_ADAPTER", "dongle unplugged")):
+            idle.run_helper = lambda *w, a=answer, **k: (asked.append(w) or timeouts.append(k.get("timeout")) or a)
+            r = bt.reset(argparse.Namespace())
+            check(f"reset: {label}", r.ok == want_ok and r.code == want_code, r.as_dict())
+        check("reset: asks the helper for bt-reset and nothing else", set(asked) == {("bt-reset",)}, asked)
+        check("reset: waits longer than the helper's own 120 s", set(timeouts) == {150}, timeouts)
+        idle.run_helper = lambda *w, **k: {"ok": False, "code": "BT_RESET_FAILED", "steps": []}
+        r = bt.reset(argparse.Namespace())
+        check("reset: failed: restart said in the hint", "Restart the computer" in (r.hint or ""), r.as_dict())
+        idle.run_helper = real_helper
+        os.environ.pop("OSYR_BT_SEEN_FILES")
+        bt.busctl = fake_busctl
         # micpick (22 Dec 2026, the owner's decision): a connected headset's microphone is used; tests/micpick_cases.py
         # has the whole rule
         from osyr import micpick, talk

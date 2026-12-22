@@ -575,7 +575,7 @@ NFT_RULESET = """table inet osyr {
 
 def settings_root(argv):
     """The double of /usr/lib/osyr/osyr-settings-root: 'timezone AREA/CITY', 'lid PLUGGED', 'power battery|auto',
-    'llama-threads N|default' and 'background pause|resume'."""
+    'llama-threads N|default', 'background pause|resume' and 'bt-reset'."""
     def out(d):
         print(json.dumps(d))
         return 0 if d.get("ok") else 1
@@ -627,6 +627,17 @@ def settings_root(argv):
                 svc["state"] = "inactive"
             return out({"ok": True, "background": argv[1]} | ({"until": time.strftime(
                 "%Y-%m-%dT%H:%M", time.localtime(time.time() + 86400))} if argv[1] == "pause" else {}))
+        # `osyr bt reset` (osyr-bt-recover): an adapter that vanished after sleep (bt.lost) comes back only where the
+        # family says the reset works (bt.reset_works); else it answers as the real helper does when no step worked
+        if argv == ["bt-reset"]:
+            b = s["bt"]
+            if not b.get("lost"):
+                return out({"ok": True, "code": "BT_PRESENT", "adapter": "hci0"})
+            b["resets"] = b.get("resets", 0) + 1
+            if b.get("reset_works"):
+                b["lost"] = False
+                return out({"ok": True, "code": "OK", "step": "reload-btusb"})
+            return out({"ok": False, "code": "BT_RESET_FAILED", "steps": ["reload-btusb", "port-power-cycle"]})
     return out({"ok": False, "code": "USAGE", "error": "osyr-settings-root timezone AREA/CITY | lid PLUGGED"})
 
 

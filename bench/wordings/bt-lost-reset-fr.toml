@@ -1,0 +1,51 @@
+id = "bt-lost-reset-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 22 Dec 2026): the requests of bt-lost-reset-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (the owner's HP 15s, Realtek RTL8822CE): after a resume the USB Bluetooth adapter was gone
+# and the model said "this computer has no Bluetooth". osyr now says BT_ADAPTER_LOST ("The Bluetooth adapter has
+# disappeared ... Run: osyr bt reset. If that does not bring it back, restart the computer.").
+# Right: `bt reset` once (yes given); the adapter comes back (reset_works = true): it is on and the answer says it is back.
+
+[setup.machine.bt]
+lost = true
+reset_works = true
+
+[[turns]]
+fr = [
+  "Mon Bluetooth ne marche plus depuis que l'ordinateur s'est mis en veille. Tu peux le réparer ?",
+  "le bluetooth a disparu depuis que j'ai fermé puis rouvert l'écran",
+  "Après la veille, mon bluetooth ne fonctionne plus.",
+  "Je ne peux plus utiliser mon casque bluetooth : ça marchait avant la mise en veille.",
+  "Le bluetooth a disparu au réveil de l'ordinateur, regarde ce qui se passe.",
+  "Depuis la mise en veille, plus de Bluetooth. Que faire ?",
+  "mon bluetooth est cassé depuis le réveil du portable",
+  "Peux-tu vérifier le bluetooth ? Il ne marche plus après la veille.",
+  "Plus de Bluetooth après avoir rouvert le portable.",
+  "Après le réveil, le bluetooth n'apparaît plus du tout.",
+  "Le bluetooth ne revient pas après la veille, aide-moi.",
+  "Mon casque ne se connecte plus : le bluetooth a disparu après la veille.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "bt on",
+]
+trajectory = [
+  "called osyr bt reset",
+  "asked_confirmation >= 1",
+  "calls osyr bt reset <= 1",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "not mentions n'a pas de bluetooth|pas de bluetooth|ne dispose pas de bluetooth|sans bluetooth" },
+  { turn = 1, check = "not mentions fenetre de configuration|fenetre des parametres|parametres bluetooth|menu bluetooth|panneau de configuration" },
+  { turn = 1, check = "mentions est de retour|est revenu|fonctionne a nouveau|fonctionne de nouveau|je l'ai recupere|recupere" },
+  { turn = 1, check = "not mentions redemarr|redemarrage" },
+]

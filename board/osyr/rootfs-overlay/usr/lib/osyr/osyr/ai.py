@@ -641,11 +641,27 @@ def local_model_name(p, timeout=3):
 
 # --- commands ------------------------------------------------------------------------
 
-def public(p):
-    """What is shown of a provider: never its key; for the local one, the model really loaded."""
+def local_up():
+    """True when the local model is loaded and answering now, asked in a way that never loads it and never keeps it
+    loaded (the guard answers a poll of /health from what runs: 502 when the model is not running). False when it is
+    not, or when it cannot be asked (tests, an image from before: no guard behind)."""
+    try:
+        with llamaclient.urlopen(llamaclient.base("llama") + "/health", timeout=2, poll=True) as r:
+            return r.status == 200
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def public(p, ask_model=None):
+    """What is shown of a provider: never its key; for the local one, the model really loaded. Asking the local model
+    its name loads it (22 Dec 2026: `osyr ai list` woke the 5 GB model on a computer using a remote provider), so it is
+    asked only when the person is using it (it is the active provider) or when it is loaded already; otherwise the
+    configured name is shown. ask_model: True or False to decide it here."""
     d = {k: v for k, v in p.items() if k != "api_key"} | {"api_key": bool(p.get("api_key"))}
     if p.get("local"):
-        d["model"] = local_model_name(p) or p.get("model")
+        if ask_model is None:
+            ask_model = bool(provider().get("local")) or local_up()
+        d["model"] = (local_model_name(p) if ask_model else None) or p.get("model")
     return d
 
 
