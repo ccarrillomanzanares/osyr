@@ -26,8 +26,10 @@ and osyr-chat refuses them before they start (USER_ONLY).
 import errno
 import json
 import os
+import re
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -519,6 +521,10 @@ FILL_NOTICES = {
     "NOT_KEPT": daemon.NOT_KEPT,
     "NOT_FOUND": "Nothing was filled: that entry was deleted meanwhile.",
     "LOCKED": "Nothing was filled: the vault is locked. To open it: osyr passwords unlock in a terminal.",
+    # (a security refusal: never an invitation to press the key again)
+    "LINK_NOT_OURS": "Nothing was filled and no password was sent: the program the browser talks to the vault "
+                     "through is not OSYR's own. Restart the computer; if this comes back, report it (/report in the "
+                     "chat).",
 }
 FILL_NOTICE_QUIET = {"CANCELLED", "DECLINED", "UNANSWERED"}   # (the person's own no, or the vault locked meanwhile)
 FILL_NOTICE_GAP = 3.0   # seconds: the same notice again within it (a held key) is not shown again
@@ -677,16 +683,88 @@ def writable_place(path):
     return None
 
 
-def cannot_write(path, reason):
+def cannot_write(path, reason, partial=False):
+    more = (" A hidden file named ." + os.path.basename(path)[:60] + "...tmp, with part of it, may be left in that "
+            "folder: the next export there removes it, or delete it." if partial else "")
     return fail("CANNOT_WRITE", f"{path} cannot be written: {reason}. Choose another place, for example your "
-                                f"Documents folder.", {"file": path, "reason": reason})
+                                f"Documents folder.{more}", {"file": path, "reason": reason})
+
+
+TEMP_NAME = re.compile(r"\..{1,60}\.([1-9][0-9]{0,9})\.[0-9a-f]{8}\.tmp\Z", re.S)   # write_new_file's temporary files
+
+
+def clear_stale_temps(folder):
+    """Removes what an export killed partway left in `folder`: its own temporary files (TEMP_NAME) that are regular
+    files of this person's and whose process is gone. They may hold every password in plain text. Never follows a
+    link, never touches anything else. Never fails."""
+    try:
+        dfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return
+    try:
+        for name in os.listdir(dfd):
+            m = TEMP_NAME.fullmatch(name)
+            if not m or int(m.group(1)) == os.getpid() or os.path.exists(f"/proc/{m.group(1)}"):
+                continue
+            try:
+                st = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+                if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid():
+                    os.unlink(name, dir_fd=dfd)
+            except OSError:
+                pass
+    except OSError:
+        pass
+    finally:
+        os.close(dfd)
+
+
+RENAME_NOREPLACE = 1
+
+
+def rename_noreplace(src, dst):
+    """renameat2(RENAME_NOREPLACE): src becomes dst only if dst does not exist (FileExistsError otherwise). OSError
+    ENOSYS/EINVAL/ENOTSUP when the system or the file system does not do it."""
+    import ctypes
+    import ctypes.util
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
+        fn = libc.renameat2
+    except (OSError, AttributeError):
+        raise OSError(errno.ENOSYS, "no renameat2")
+    AT_FDCWD = -100
+    if fn(AT_FDCWD, os.fsencode(src), AT_FDCWD, os.fsencode(dst), RENAME_NOREPLACE) != 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e), dst)
+
+
+def copy_exclusive(data, path):
+    """The last way, where neither a hard link nor renameat2 works: the file made only if it does not exist
+    (O_CREAT|O_EXCL|O_NOFOLLOW) and written; removed again if the writing fails."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+    except BaseException:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+
+
+NO_LINKS = (errno.EPERM, errno.ENOTSUP, errno.EMLINK, errno.ENOSYS, errno.EXDEV)
 
 
 def write_new_file(path, data):
     """Writes `data` to a new file at `path` (mode 0600), never over one that exists and never leaving half a file:
-    it goes to a temporary name in the same folder and is put in place whole. Raises FileExistsError if it exists;
-    other OSErrors are the caller's to report. The temporary file is removed on any failure."""
+    it goes to a temporary name in the same folder and is put in place whole (a hard link; on FAT and exFAT, which
+    have none, renameat2 RENAME_NOREPLACE, or else an exclusive create of the file). Raises FileExistsError if it
+    exists; other OSErrors are the caller's to report. The temporary file is removed on any failure, and what an
+    export killed partway left in that folder is removed first (clear_stale_temps)."""
     folder, base = os.path.split(os.path.abspath(path))
+    clear_stale_temps(folder)
     tmp = os.path.join(folder, f".{base[:60]}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
@@ -696,21 +774,33 @@ def write_new_file(path, data):
             os.fsync(fh.fileno())
         try:
             os.link(tmp, path)       # fails if the name appeared meanwhile: nothing is overwritten
-            os.unlink(tmp)
         except FileExistsError:
             raise
         except OSError as e:
-            if e.errno not in (errno.EPERM, errno.ENOTSUP, errno.EMLINK, errno.ENOSYS, errno.EXDEV):
+            if e.errno not in NO_LINKS:
                 raise
-            if os.path.lexists(path):  # a file system with no hard links (FAT, exFAT): a rename, after one more look
-                raise FileExistsError(errno.EEXIST, "exists", path) from None
-            os.rename(tmp, path)
-    except BaseException:
+            try:
+                rename_noreplace(tmp, path)   # (FileExistsError if the name appeared meanwhile)
+                return
+            except FileExistsError:
+                raise
+            except OSError as e2:
+                if e2.errno not in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP, errno.EPERM):
+                    raise
+            copy_exclusive(data, path)
+    except BaseException as e:
         try:
             os.unlink(tmp)
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError:
+            if isinstance(e, OSError):
+                e.osyr_left = tmp   # (the caller says a hidden file may be left: cannot_write's partial)
         raise
+    try:
+        os.unlink(tmp)   # (the file is in place: a temporary name that cannot be removed does not undo that)
+    except OSError:
+        pass
 
 
 def export(args):
@@ -770,7 +860,7 @@ def export(args):
         except FileExistsError:
             return fail("EXISTS", f"{args.file} exists: choose another name.")
         except OSError as e:
-            return cannot_write(args.file, why_not(e))
+            return cannot_write(args.file, why_not(e), partial=bool(getattr(e, "osyr_left", None)))
         finally:
             if isinstance(data, bytearray):
                 ossl.zero(data)

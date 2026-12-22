@@ -248,6 +248,10 @@ def page_code(code, default):
     return code if code in PAGE_CODES else default
 
 
+LINK_NOT_OURS = ("The program at the browser's end is not OSYR's own browser link: the vault sent it nothing and "
+                 "nothing was filled.")
+
+
 class Refused(Exception):
     """A refusal: its code and hint (what the caller is told), and at, which check refused (a short word of ours, only
     for passwords.log: two refusals with the same code can then be told apart)."""
@@ -343,8 +347,9 @@ class Browser:
             s.connect(path)
             pid, uid = peer(s)
             if uid != os.getuid() or not self.link_ok(pid):
-                raise Refused("NO_BROWSER", "The browser's link is not the one OSYR ships: nothing is sent to it.",
-                              at="link_not_ours")
+                # (a security refusal, with a code of its own: never "the browser is not open", never "press the key
+                # again", docs/PASSWORDS-PLAN.md)
+                raise Refused("LINK_NOT_OURS", LINK_NOT_OURS, at="link_not_ours")
             # (a bytearray, zeroed once sent: an autofill carries the password, docs/OTHER-BROWSER-PHASE-B.md 11.4)
             line = bytearray(json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n")
             try:
@@ -422,7 +427,9 @@ class Browser:
         while True:
             try:
                 out = self.request(FX_LIST, timeout=FX_LIST["timeout"] + 4)
-            except Refused:
+            except Refused as e:
+                if e.code == "LINK_NOT_OURS":
+                    raise
                 out = {"ok": False, "error": "NO_LINK"}
             if out.get("error") not in ("HOST_GONE", "NO_LINK") or time.monotonic() >= deadline:
                 return out
@@ -528,15 +535,64 @@ def window_of(n):
     return (app if isinstance(app, str) else None, pid if isinstance(pid, int) and not isinstance(pid, bool) else None)
 
 
+PROMPTS = set()   # the pids of the vault's own windows this process has open (ask_person)
+
+
+def vault_window_ours(pid):
+    """The window with the vault's app id is really the vault's: any program can claim that app id, so its process
+    must be this vault's own, either the window that started this process (Super+P with the vault locked: the
+    terminal of `osyr passwords unlock --fill`, which started the vault, is still its parent's parent while the fill
+    runs) or a window this process opened itself (PROMPTS, or one under it)."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        return False
+    if descends(os.getpid(), pid):
+        return True
+    return any(descends(pid, p) for p in list(PROMPTS))
+
+
+def workspace_of(tree, node):
+    """The workspace in sway's tree that holds node, or None."""
+    todo, seen = [(tree, None)], 0
+    while todo and seen < 10000:
+        n, ws = todo.pop()
+        seen += 1
+        if not isinstance(n, dict):
+            continue
+        if n.get("type") == "workspace":
+            ws = n
+        if n is node:
+            return ws
+        todo.extend((c, ws) for c in sway_nodes(n))
+    return None
+
+
+def focused_node(tree):
+    todo, seen = [tree], 0
+    while todo and seen < 10000:
+        n = todo.pop()
+        seen += 1
+        if not isinstance(n, dict):
+            continue
+        if n.get("focused") is True and n.get("type") in ("con", "floating_con"):
+            return n
+        todo.extend(sway_nodes(n))
+    return None
+
+
 def front_for_fill(tree):
     """(app, pid, under_vault) of the window a fill is for: the one in front, or, when the vault's own window is in
     front (Super+P with the vault locked: the master password is typed in it and the fill follows at once, the owner's
-    laptop 22 Dec 2026), the window sway had focused just before it (the page the person pressed the key on). Nothing
-    else in front changes: the chat, a terminal, any other window is taken as it is."""
+    laptop 22 Dec 2026), the window sway had focused just before it (the page the person pressed the key on), looked
+    for only in the vault window's own workspace (a window not on show is never the one), and only when that window
+    is really the vault's (vault_window_ours). Nothing else in front changes: the chat, a terminal, any other window
+    is taken as it is."""
     app, pid = focused_window(tree)
-    if app != VAULT_APP_ID:
+    if app != VAULT_APP_ID or not vault_window_ours(pid):
         return app, pid, False
-    for n in focus_order(tree):
+    ws = workspace_of(tree, focused_node(tree))
+    if ws is None:
+        return app, pid, False
+    for n in focus_order(ws):
         if n.get("focused") is True:
             continue
         a, p = window_of(n)
@@ -612,6 +668,8 @@ def browser_in_front(b):
     try:
         out = b.request(FX_LIST, timeout=FX_LIST["timeout"] + 4)
     except Refused as e:
+        if e.code == "LINK_NOT_OURS":
+            raise   # (whatever is in front: nothing goes to a link that is not ours)
         if not ff_front:
             if e.code == "NO_BROWSER" and firefox_window_open(tree):
                 # (no link, Firefox open but not the window the key was pressed on: never "OSYR's browser is not
@@ -849,6 +907,7 @@ def ask_person(question, cancelled=lambda: False, said=None):
             proc = subprocess.Popen(prompt_command(path, size), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     env=dict(os.environ, **{PROMPT_TOKEN_ENV: token}),
                                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+            PROMPTS.add(proc.pid)
         except OSError:
             note("prompt_failed", "start")
             raise Refused("NO_SCREEN", "The vault's window did not open.")
@@ -903,6 +962,8 @@ def ask_person(question, cancelled=lambda: False, said=None):
             except OSError:
                 pass
         marker_hold(False, holder)
+        if proc is not None:
+            PROMPTS.discard(proc.pid)
         for p in (path,):
             try:
                 os.unlink(p)

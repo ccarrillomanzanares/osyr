@@ -1,10 +1,13 @@
 """Entry point of `osyr`: dispatches to the spaces (net, ui...)."""
 import argparse
 import contextlib
+import errno
 import io
+import os
 import re
 import sys
 import time
+import traceback
 
 from . import trace
 from . import a11y, ai, app, audio, backup, box, brief, bt, camera, clipboard, disk, doc, falkencli, files, meeting, memory, net, pdfform, printing, remind, routine, \
@@ -178,6 +181,54 @@ def traced_tool(p, words, application, result, crashed=False):
 
 GENERIC_CAPS = ("help", "undo", "hide", "account")  # known without asking the application
 
+# An OSError that fell through a command is the person's FILE_ERROR only when it is about the person's own files.
+# These errors are always about the disk or the rights where the file is (when it names a file that is not a program
+# being started)...
+DISK_ERRNOS = frozenset({errno.EROFS, errno.ENOSPC, errno.EDQUOT, errno.EACCES, errno.EPERM, errno.EIO, errno.ENODEV})
+# ...and these (no such file, not a folder, a link that goes nowhere, a folder...) only for a full path outside OSYR's
+# own places: a missing file under /usr/share/osyr or in ~/.config/osyr is a fault in OSYR itself
+SYSTEM_PLACES = ("/usr", "/etc", "/proc", "/sys", "/run")
+
+
+def _osyr_places():
+    home = os.path.expanduser("~")
+    return (os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "osyr"),
+            os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state"), "osyr"),
+            os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share"), "osyr"),
+            os.path.join(home, ".config", "osyr"), os.path.join(home, ".local", "state", "osyr"),
+            os.path.join(home, ".local", "share", "osyr"))
+
+
+def _starting_a_program(e):
+    """The error came from starting a program (subprocess, os.exec*): its filename is the program, OSYR's to have."""
+    for fs in traceback.extract_tb(e.__traceback__):
+        if os.path.basename(fs.filename) in ("subprocess.py", "os.py") and (
+                fs.name in ("_execute_child", "_fork_exec") or fs.name.startswith(("exec", "_exec", "spawn", "_spawn"))):
+            return True
+    return False
+
+
+def persons_file_error(e):
+    """True when an OSError that no command caught is about the person's own file or folder (FILE_ERROR, with the
+    reason in plain words); False for a fault in OSYR itself (INTERNAL_ERROR): a program that is missing or cannot be
+    started, a missing file of OSYR's own (/usr, /etc, /run, ~/.config/osyr...), an error with no file named."""
+    code, name = getattr(e, "errno", None), getattr(e, "filename", None)
+    if code not in FILE_ERRNOS or isinstance(name, (int, bool)) or not name:
+        return False
+    try:
+        name = os.fsdecode(name)
+    except (TypeError, ValueError):
+        return False
+    if _starting_a_program(e):
+        return False
+    if code in DISK_ERRNOS:
+        return True
+    if not name.startswith("/"):
+        return False
+    path = os.path.normpath(name)
+    inside = lambda top: path == top or path.startswith(top.rstrip("/") + "/")  # noqa: E731
+    return not any(inside(top) for top in SYSTEM_PLACES + _osyr_places())
+
 
 def main(argv=None):
     p = build_parser()
@@ -207,7 +258,7 @@ def main(argv=None):
         print()
         return 130
     except OSError as e:
-        if getattr(e, "errno", None) in FILE_ERRNOS and getattr(e, "filename", None):
+        if persons_file_error(e):
             # a file or folder that cannot be used (read-only disk, no permission, full disk...): the person's
             # problem, not a fault in OSYR; a command that knows better has already said so itself. The place is
             # still traced as a crash (tools.log), so that a command that should have caught it is found.

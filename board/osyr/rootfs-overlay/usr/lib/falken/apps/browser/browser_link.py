@@ -664,6 +664,20 @@ def fx_tab_answer(op, a):
     return {"ok": True}
 
 
+# What the link says to a host on engine.sock besides requests: that it took it, or why it does not (only the refusals
+# a host of the person's own Firefox meets in normal use: the setting off, another Firefox already linked; any other
+# peer is closed with nothing said). The host logs them (falken-browser-host: linked, refused).
+HOST_LINKED = b'{"linked": true}\n'
+
+
+def refuse_word(conn, why):
+    try:
+        conn.settimeout(1)
+        conn.sendall(json.dumps({"refused": why}).encode("ascii") + b"\n")
+    except OSError:
+        pass
+
+
 class FirefoxHost:
     """The connected host: requests to it by id, its answers, the documents of each tab it said."""
 
@@ -850,6 +864,7 @@ class Link:
                 said, self.off_said = self.off_said, True
             if not said:
                 note("engine_refused", "setting_off")
+            refuse_word(conn, "setting_off")
             conn.close()
             return
         with self.lock:
@@ -902,11 +917,17 @@ class Link:
                 self.host = host
         if old is False:
             note("engine_refused", "second_browser")
+            refuse_word(conn, "second_browser")
             conn.close()
             return
         if old:
             old.close()
         note("engine_linked")
+        try:   # (the host's log says "linked" when the link takes it, not when it goes: HOST_LINKED)
+            with host.wlock:
+                conn.sendall(HOST_LINKED)
+        except OSError:
+            pass
         self.tend_watch()
         host.reader(self)
 

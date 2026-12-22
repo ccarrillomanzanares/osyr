@@ -295,6 +295,15 @@ def readonly_cases():
     note = json.load(open(os.path.join(NOTES, "sdb1")))
     check("unopenable-note", rc == 0 and note["state"] == "failed" and "exfat" in note["reason"] and "superblock" in note["reason"], str(note))
     check("unopenable-told-why", SENT and "could not open" in SENT[-1][2] and "superblock" in SENT[-1][2], str(SENT))
+    # the note is the person's alone: root's, their group, 0640 (as /run/media/<person> is 0750), never 0644
+    st = os.stat(os.path.join(NOTES, "sdb1"))
+    acct = am.seat.account(1002)
+    gid = acct[2] if acct else 1002
+    own = [c for c in CHOWNS if c[0].endswith("/.sdb1.tmp")]
+    check("note-mode-0640", oct(st.st_mode & 0o777) == "0o640", oct(st.st_mode))
+    check("note-root-and-the-persons-group", own and own[-1][1:] == (0, gid), str(CHOWNS[-3:]))
+    check("note-no-tmp-left", sorted(os.listdir(NOTES)) == ["sdb1"], str(os.listdir(NOTES)))
+    check("note-says-its-disk", note.get("disk") == "sdb", str(note))
     # unplugging drops the note
     am.remove("sdb1")
     check("remove-drops-note", not os.listdir(NOTES), str(os.listdir(NOTES)))
@@ -317,6 +326,21 @@ def readonly_cases():
     check("list-rw-text-unchanged", "CARD: " + MEDIA + "/bob/CARD (vfat, " in r.text and "CARD" in r.text.split("\n")[1], r.text)
     check("list-not-opened", [b["name"] for b in r.data["not_opened"]] == ["HDD"] and "HDD: not opened (ntfs3): ntfs3 could not be read" in r.text, r.text)
     check("list-not-opened-own-only", "OTHER" not in r.text, r.text)
+    # a bogus partition that could not be opened beside one of the same disk that opened: not "not opened" (the
+    # disk named by the note, or worked out from the device's name); a note that is not a JSON object is skipped
+    json.dump({"uid": me, "name": "BOGUS", "device": "/dev/sdb2", "disk": "sdb", "fs": "vfat", "state": "failed",
+               "reason": "r"}, open(os.path.join(NOTES, "sdb2"), "w"))
+    json.dump({"uid": me, "name": "BOGUS2", "device": "/dev/sdc", "fs": "vfat", "state": "failed", "reason": "r"},
+              open(os.path.join(NOTES, "sdc"), "w"))
+    json.dump([1, 2], open(os.path.join(NOTES, "sdz1"), "w"))
+    json.dump({"uid": me, "device": ["x"]}, open(os.path.join(NOTES, "sdy1"), "w"))
+    r = disk.list_(None)
+    check("list-bogus-sibling-hidden", r.ok and "BOGUS" not in r.text and [b["name"] for b in r.data["not_opened"]] == ["HDD"],
+          r.text)
+    check("disk-of-names", [disk.disk_of(d) for d in ("/dev/sdq7", "/dev/sdq", "/dev/nvme3n1p2", "/dev/mmcblk4p1")]
+          == ["sdq", "sdq", "nvme3n1", "mmcblk4"])
+    for f in ("sdb2", "sdc", "sdz1", "sdy1"):
+        os.unlink(os.path.join(NOTES, f))
     for f in os.listdir(NOTES):
         os.unlink(os.path.join(NOTES, f))
     json.dump({"uid": me, "name": "HDD", "device": "/dev/sdd1", "fs": "ntfs3", "state": "failed", "reason": "r"},
@@ -336,6 +360,7 @@ def file_error_cases():
     import errno
     import io
     import contextlib
+    import json
     from osyr import cli as ocli
     real = disk.list_
 
@@ -350,6 +375,46 @@ def file_error_cases():
         disk.list_ = real
     out = buf.getvalue()
     check("oserror-is-a-plain-answer", '"FILE_ERROR"' in out and "the disk is read-only" in out and "INTERNAL" not in out, out)
+
+    # ...but only about the person's own files: OSYR's own faults stay INTERNAL_ERROR (review of 22 Dec 2026)
+    import subprocess as sp
+    home = os.path.expanduser("~")
+
+    def missing_program(a):
+        sp.run(["osyr-no-such-program-for-the-test"], capture_output=True)
+
+    def raiser(code, name):
+        def f(a):
+            raise OSError(code, os.strerror(code), name)
+        return f
+    for name, fn, want in (
+            ("missing-program", missing_program, "INTERNAL_ERROR"),
+            ("missing-under-usr", raiser(errno.ENOENT, "/usr/share/osyr/help.md"), "INTERNAL_ERROR"),
+            ("missing-in-etc", raiser(errno.ENOENT, "/etc/osyr/x.conf"), "INTERNAL_ERROR"),
+            ("missing-in-run", raiser(errno.ENOENT, "/run/osyr-disks/sdb1"), "INTERNAL_ERROR"),
+            ("missing-in-config-osyr", raiser(errno.ENOENT, os.path.join(home, ".config", "osyr", "x.json")), "INTERNAL_ERROR"),
+            ("missing-in-state-osyr", raiser(errno.ENOENT, os.path.join(home, ".local", "state", "osyr", "x")), "INTERNAL_ERROR"),
+            ("missing-in-share-osyr", raiser(errno.ENOENT, os.path.join(home, ".local", "share", "osyr", "x")), "INTERNAL_ERROR"),
+            ("missing-relative-name", raiser(errno.ENOENT, "x.json"), "INTERNAL_ERROR"),
+            ("missing-dotdot-into-usr", raiser(errno.ENOENT, "/home/../usr/share/osyr/x"), "INTERNAL_ERROR"),
+            ("no-file-named", raiser(errno.EROFS, None), "INTERNAL_ERROR"),
+            ("fd-not-a-name", raiser(errno.EIO, 3), "INTERNAL_ERROR"),
+            ("other-errno", raiser(errno.ECONNRESET, "/home/x/y"), "INTERNAL_ERROR"),
+            ("missing-person-file", raiser(errno.ENOENT, os.path.join(home, "Documents", "gone.odt")), "FILE_ERROR"),
+            ("missing-on-a-stick", raiser(errno.ENOENT, "/media/STICK/a.txt"), "FILE_ERROR"),
+            ("config-osyr-lookalike", raiser(errno.ENOENT, os.path.join(home, ".config", "osyrx", "a")), "FILE_ERROR"),
+            ("no-permission", raiser(errno.EACCES, os.path.join(home, "x")), "FILE_ERROR"),
+            ("full-disk-even-in-osyr-places", raiser(errno.ENOSPC, os.path.join(home, ".local", "state", "osyr", "x")), "FILE_ERROR"),
+            ("eio-relative", raiser(errno.EIO, "a.txt"), "FILE_ERROR")):
+        disk.list_ = fn
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                ocli.main(["disk", "list", "--json"])
+        finally:
+            disk.list_ = real
+        got = json.loads(buf.getvalue()).get("code")
+        check(f"file-error-scope {name}", got == want, buf.getvalue()[-300:])
 
 
 def eject_cases():

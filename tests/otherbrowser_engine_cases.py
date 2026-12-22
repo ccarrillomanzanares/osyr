@@ -1577,6 +1577,17 @@ def vault_over(top, under):
                 {"type": "floating_con", "id": 5, "focused": True, "app_id": top[0], "pid": top[1], "nodes": []}]}]}]}
 
 
+def vault_other_ws(top, under):
+    """A sway tree: top (app, pid) focused alone on workspace 1; under (app, pid) on workspace 2, focused just before."""
+    return {"type": "root", "id": 1, "focus": [2], "nodes": [
+        {"type": "output", "id": 2, "name": "out", "focus": [3, 6], "nodes": [
+            {"type": "workspace", "id": 3, "name": "1", "focus": [5], "nodes": [],
+             "floating_nodes": [
+                {"type": "floating_con", "id": 5, "focused": True, "app_id": top[0], "pid": top[1], "nodes": []}]},
+            {"type": "workspace", "id": 6, "name": "2", "focus": [4], "nodes": [
+                {"type": "con", "id": 4, "app_id": under[0], "pid": under[1], "nodes": []}]}]}]}
+
+
 class FakeSession:
     """The vault's open session, in memory (vault.Session's load())."""
     def __init__(self, entries):
@@ -1966,6 +1977,41 @@ def vault_cases(env):
             check("fx-fill: passwords.log says which check refused: fill_refused, why NO_BROWSER, at no_link",
                   {k: lastline.get(k) for k in ("event", "why", "at")}
                   == {"event": "fill_refused", "why": "NO_BROWSER", "at": "no_link"}, lastline)
+            # review of 22 Dec 2026: a window that only claims the vault's app id (its process is not the vault's,
+            # nor the window that started it) is taken as it is: never "the window under the vault's"
+            other = subprocess.Popen(["sleep", "60"])
+            try:
+                started.clear()
+                env.fox.fill_seen.clear()
+                env.forget_look()
+                front["tree"] = vault_over((onscreen.APP_ID, other.pid), ("osyr-other-browser", env.fox.fox.pid))
+                out, err = fill()
+                check("vault review: a window claiming the vault's app id, not the vault's process: the window under "
+                      "it is not taken, the link not started, nothing filled",
+                      err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and not started and not env.fox.fill_seen,
+                      (err, started))
+                check("vault review: vault_window_ours: this process and its prompts, never another process",
+                      daemon.vault_window_ours(os.getpid()) and not daemon.vault_window_ours(other.pid)
+                      and not daemon.vault_window_ours(1) and not daemon.vault_window_ours(True))
+                daemon.PROMPTS.add(other.pid)
+                try:
+                    check("vault review: a window the vault opened itself (its prompt) is the vault's",
+                          daemon.vault_window_ours(other.pid))
+                finally:
+                    daemon.PROMPTS.discard(other.pid)
+            finally:
+                other.kill()
+                other.wait()
+            # ...and the window under the vault's is looked for only on the vault window's own workspace
+            started.clear()
+            env.fox.fill_seen.clear()
+            env.forget_look()
+            front["tree"] = vault_other_ws((onscreen.APP_ID, os.getpid()), ("osyr-other-browser", env.fox.fox.pid))
+            check("vault review: front_for_fill: a Firefox window on another workspace is never the one under the "
+                  "vault's", daemon.front_for_fill(front["tree"])[2] is False, daemon.front_for_fill(front["tree"]))
+            out, err = fill()
+            check("vault review: Firefox focused last but on another workspace (not on show): the link not started, "
+                  "nothing filled", not started and not env.fox.fill_seen and err is not None, (err, started))
         finally:
             b.request = saved_request
             b.start_link = lambda: False

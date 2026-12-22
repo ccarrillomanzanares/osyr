@@ -83,6 +83,23 @@ TAB_NEEDS_URL = {"create", "go"}
 EVENTS = {"start", "end", "refused", "linked", "unlinked", "dropped", "busy", "too_big", "bad_frame"}
 
 
+def link_word(line):
+    """The link's own word on a line: "linked" for {"linked": true}, the reason (fixed words) for {"refused": WHY},
+    else None (a request, or anything else)."""
+    if not line.startswith(b'{"linked"') and not line.startswith(b'{"refused"'):
+        return None
+    try:
+        msg = json.loads(line.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if isinstance(msg, dict) and set(msg) == {"linked"} and msg["linked"] is True:
+        return "linked"
+    if isinstance(msg, dict) and set(msg) == {"refused"}:
+        why = msg["refused"]
+        return why if isinstance(why, str) and re.fullmatch(r"[a-z_]{1,24}", why) else "other"
+    return None
+
+
 def web_address(url):
     return isinstance(url, str) and 0 < len(url) <= URL_MAX and WEB.fullmatch(url) is not None
 
@@ -347,6 +364,7 @@ class Host:
         self.docs = {}         # tab -> its last "docs" event
         self.link = None       # the link's socket, while connected
         self.refused_said = False   # a link's refusal of this host is in the log already (said once)
+        self.early_said = False     # a link that closed at once saying nothing is in the log already (said once)
         self.link_lock = threading.Lock()
         self.bad = 0
         self.stop = threading.Event()
@@ -515,21 +533,22 @@ class Host:
             if ok:
                 with self.link_lock:
                     self.link = conn
-                if not self.refused_said:
-                    note("linked")
-                # (after a refusal, "linked" waits for the link's first word: a refusing link says nothing)
-                heard = self.read_link(conn, (lambda: note("linked")) if self.refused_said else None)
-                if heard or time.monotonic() - since > 5:
-                    if not heard and self.refused_said:
-                        note("linked")   # (kept a while, silent: linked all the same)
-                    self.refused_said = False
+                # The log says "linked" when the link takes this host (its {"linked": true}, or its first request),
+                # "refused" when it says why it does not (once, until a link takes the host again), and an ordinary
+                # early close with nothing said (the link restarting, a peer that is not the link) as "dropped
+                # link_closed", once: never as a refusal (the review of 22 Dec 2026)
+                said = {"linked": False, "refused": None}
+                self.read_link(conn, said)
+                if said["linked"]:
                     note("unlinked")
-                elif not self.refused_said:
-                    # A link that closes at once having said nothing refuses this host (the person's switch
-                    # browser.engine.firefox is off): said once, then nothing until a link keeps the host (the
-                    # owner's laptop, 22 Dec 2026: linked/unlinked every 2 s)
+                    self.refused_said = self.early_said = False
+                elif said["refused"]:
+                    if not self.refused_said:
+                        note("refused", "link_" + said["refused"])
                     self.refused_said = True
-                    note("unlinked", "refused")
+                elif not self.early_said:
+                    note("dropped", "link_closed")
+                    self.early_said = True
             with self.link_lock:
                 if self.link is conn:
                     self.link = None
@@ -544,26 +563,36 @@ class Host:
             wait = RETRY_FIRST if time.monotonic() - since > 5 else min(wait * 2, RETRY_MAX)
             self.stop.wait(wait)
 
-    def read_link(self, conn, first=None):
-        """Reads the link's lines until it goes; True if it said anything (first() is called when it first does)."""
-        buf, heard = b"", False
+    def read_link(self, conn, said):
+        """Reads the link's lines until it goes. said: {"linked", "refused"}, filled from the link's own words
+        ({"linked": true}, {"refused": WHY}) or its first request (which means it took the host); "linked" is logged
+        the moment it is known."""
+        buf = b""
         while not self.stop.is_set():
             try:
                 chunk = conn.recv(65536)
             except OSError:
-                return heard
+                return
             if not chunk:
-                return heard
-            if not heard and first:
-                first()
-            heard = True
+                return
             buf += chunk
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
-                if line:
-                    self.from_link(line)
+                if not line:
+                    continue
+                word = link_word(line)
+                if word == "linked" or (word is None and not said["linked"] and not said["refused"]):
+                    if not said["linked"]:
+                        said["linked"] = True
+                        note("linked")
+                    if word == "linked":
+                        continue
+                elif word is not None:
+                    said["refused"] = word
+                    continue
+                self.from_link(line)
             if len(buf) > LINE_MAX:
-                return heard
+                return
 
     # --- the extension's stdin
     def read_extension(self, fd=0):

@@ -63,18 +63,34 @@ def sh_err(name, *args):
     return p.returncode, text[-200:]
 
 
-def write_note(kname, note):
-    """The note for 'osyr disk list' (see disk.py): written whole under a temporary name, then renamed. Failing to
-    write it never stops the disk from being opened."""
+def write_note(kname, note, gid):
+    """The note for 'osyr disk list' (see disk.py): written whole under a temporary name, then renamed. Root's, readable
+    only by the person's group (0640): the label, the device and the reason are theirs, as /run/media/<person> is
+    (0750). Failing to write it never stops the disk from being opened."""
+    tmp = None
     try:
         os.makedirs(NOTES, mode=0o755, exist_ok=True)
         tmp = os.path.join(NOTES, f".{kname}.tmp")
-        with open(tmp, "w") as f:
+        try:
+            os.unlink(tmp)   # (a leftover, or anything planted there: never written through)
+        except FileNotFoundError:
+            pass
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(fd, "w") as f:
             json.dump(note, f)
-        os.chmod(tmp, 0o644)
+            f.flush()
+            _fchown(f.fileno(), 0, gid)
+            os.fchmod(f.fileno(), 0o640)
         os.rename(tmp, os.path.join(NOTES, kname))
+        tmp = None
     except OSError as e:
         print(f"osyr-automount: cannot write the note for {kname}: {e}", file=sys.stderr)
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def drop_note(kname):
@@ -213,8 +229,8 @@ def add(kname):
     gid = acct[2] if acct else uid
     if fs == "crypto_LUKS":
         notify.send_to_user("Encrypted disk connected", f"{label}: OSYR cannot open encrypted disks yet.", user=user)
-        write_note(kname, {"uid": uid, "name": label, "device": dev, "fs": fs, "state": "failed",
-                           "reason": "it is encrypted and OSYR cannot open encrypted disks yet"})
+        write_note(kname, {"uid": uid, "name": label, "device": dev, "disk": parent(dev) or kname, "fs": fs,
+                           "state": "failed", "reason": "it is encrypted and OSYR cannot open encrypted disks yet"}, gid)
         return 0
     base = f"{MEDIA}/{user}"
     base_fd = person_dir(user, uid, gid)
@@ -252,7 +268,8 @@ def add(kname):
         os.rmdir(target)
         why = f"{fs} could not be read" + (f" ({out})" if out else "")
         notify.send_to_user("Disk connected", f"{label}: could not open it: {why}.", user=user)
-        write_note(kname, {"uid": uid, "name": label, "device": dev, "fs": fs, "state": "failed", "reason": why})
+        write_note(kname, {"uid": uid, "name": label, "device": dev, "disk": parent(dev) or kname, "fs": fs,
+                           "state": "failed", "reason": why}, gid)
         # The user has been told: the service is not left "failed" (a USB stick without
         # a partition table sometimes shows a bogus partition that cannot be mounted)
         print(f"osyr-automount: mount {dev} ({fs}) failed: {out}", file=sys.stderr)
@@ -272,7 +289,8 @@ def add(kname):
                    "To write to it: start Windows, shut it down with Shift + Shut down, then plug the disk in again")
         else:
             why = f"it could not be opened for writing ({first})" if first else "it could not be opened for writing"
-        write_note(kname, {"uid": uid, "name": name, "device": dev, "fs": fs, "state": "readonly", "reason": why})
+        write_note(kname, {"uid": uid, "name": name, "device": dev, "disk": parent(dev) or kname, "fs": fs,
+                           "state": "readonly", "reason": why}, gid)
         notify.send_to_user("Disk connected (read-only)", f"{name} is in {target}, read-only: {why}. "
                             f"Before unplugging it: osyr disk eject {name}", user=user)
         return 0

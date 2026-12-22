@@ -796,7 +796,12 @@ Firefox tab fX", or refuses. THE GOVERNING RULE holds: a fill that cannot be don
    (`falken-passwords`) is in front, the window sway focused just before it counts as the one in front
    (`front_for_fill`): Super+P with the vault locked types the master password in that window and the fill follows at
    once (fixed 22 Dec 2026, after a fresh laptop refused with `NO_BROWSER`: the link was not running and was not started
-   because the vault's window, not Firefox's, was in front). With no link, Firefox open and another window in front, the
+   because the vault's window, not Firefox's, was in front). Since the review of 22 Dec 2026 that window is looked for
+   only on the vault window's own workspace (a window not on show is never the one), and only when the window with
+   that app id is really the vault's: its process is the one that started the vault (the terminal of `osyr passwords
+   unlock --fill`, still the vault's parent's parent during the fill) or one the vault opened itself (its prompts);
+   any program can claim the app id. A link that is not OSYR's (`link_ok` fails) is refused with its own code,
+   `LINK_NOT_OURS`, whatever is in front, and its notice does not invite pressing the key again. With no link, Firefox open and another window in front, the
    refusal is the "cannot tell" notice, not `NO_BROWSER`. Every refusal is logged in passwords.log as `fill_refused`
    with `why` (the code) and `at` (which check refused, a short word: `no_link`, `setting_off`, `cog_no_tabs`...).
 2. The link's `{"op": "firefox", "tabs": "list"}`. When the link does not run and a Firefox window is in front, the vault

@@ -321,6 +321,10 @@ if sys.argv[2] == "crash":
     def boom(args):
         raise ConnectionResetError(104, "reset by /home/someone/" + sys.argv[3] + "/x.md")
     doc.doc = boom
+if sys.argv[2] == "filecrash":
+    def boom(args):
+        raise PermissionError(13, "Permission denied", "/home/someone/" + sys.argv[3] + "/x.md")
+    doc.doc = boom
 sys.exit(cli.main(["doc", sys.argv[3], "--json"]))
 """
 
@@ -444,6 +448,21 @@ def traces_cases():
           and log[-1]["code"] == "INTERNAL_ERROR" and "cli.py:" in log[-1]["detail"]
           and log[-1]["detail"].endswith("; ConnectionResetError") and CANARY not in json.dumps(log)
           and '"INTERNAL_ERROR"' in p.stdout, (log, p.stdout[-300:], p.stderr[-300:]))
+    # A file error that falls through a command: the plain FILE_ERROR answer names the file (the person's own), but
+    # tools.log only says where it crashed, never the path (review of 22 Dec 2026)
+    os.remove(os.path.join(STATE, "tools.log"))
+    p = subprocess.run([sys.executable, "-I", "-c", RUN_CLI, lib, "filecrash", CANARY], env=env, capture_output=True,
+                       text=True, timeout=60)
+    try:
+        with open(os.path.join(STATE, "tools.log")) as f:
+            raw = f.read()
+        log = [json.loads(ln) for ln in raw.splitlines()]
+    except OSError:
+        raw, log = "", []
+    check("traces-cli-file-error-crash", log and log[-1]["tool"] == "doc" and log[-1]["event"] == "crash"
+          and log[-1]["code"] == "FILE_ERROR" and log[-1]["detail"].endswith("; PermissionError")
+          and CANARY not in raw and "/home/someone" not in raw and '"FILE_ERROR"' in p.stdout and CANARY in p.stdout,
+          (log, p.stdout[-300:], p.stderr[-300:]))
 
 
 def shots_cases():

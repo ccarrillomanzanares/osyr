@@ -2814,6 +2814,11 @@ link names Firefox as the browser looked at last and the window's pid is the con
 name alone can only make the vault refuse, never fill. Every refusal of a fill the person asked for with the key
 (Super+P, or the vault's own window after its master password) shows a notice in plain words, one at a time (each takes
 the place of the one before) and the same one not again within 3 s; their own no (Esc) shows nothing.
+When the vault's own window (`falken-passwords`) is in front, the window sway focused just before it is taken as the one
+the key was for only if it is on that window's own workspace, and only if the window with that app id is really the
+vault's (its process started the vault, or the vault opened it): any program can claim an app id (review of 22 Dec
+2026). A browser link that is not OSYR's is refused with a code of its own (`LINK_NOT_OURS`): nothing is sent to it and
+the notice does not invite pressing the key again.
 
 **The assistant and it.** In phase A the assistant does not read, fill or press anything in it: no extension of OSYR's, no
 native host, no Marionette, no remote debugging port. The launcher starts it with `--no-remote` (its remote service is off, so no other
