@@ -863,6 +863,7 @@ S(sock, H).serve_forever()
     temperature_refused_cases(check, complete, request)
     guard_cases(check)
     fixed_cases(check)
+    model_view_cases(check)
 
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
@@ -1758,6 +1759,43 @@ def fixed_cases(check):
     check("fixed-tools-never-change", len(tools) == 1 and len(sent) == 9, (len(tools), len(sent)))
     check("fixed-conversation-only-grows", grows, [len(b) for _, b in sent])
 
+
+def model_view_cases(check):
+    """22 Dec 2026, the owner's 2019 PC: `app list` (~1,200 tokens every time) and `bt scan` (2,100) in fewer words for
+    the model (for_model); and which of the chat's own calls change nothing (Chat.changes_state: a repeat of an
+    application's read after them is still "same as before")."""
+    built = [{"id": "notes", "name": "Notes", "where": "falken", "about": "the user's notes " * 8},
+             {"id": "browser", "name": "Browser", "where": "falken", "about": "the web browser " * 8, "desktops": ["2"],
+              "screens": ["laptop"]}]
+    progs = [{"id": "gimp", "name": "GIMP", "where": "system", "running": False},
+             {"id": "osyr-other-browser", "name": "Other browser", "where": "system", "running": True,
+              "also_called": "Firefox", "state": "installed", "desktops": ["3"]},
+             {"id": "inkscape", "name": "Inkscape", "where": "box", "running": False}]
+    res = {"ok": True, "code": "OK", "data": {"built_in": built, "applications": progs}, "hint": "To open a program: ..."}
+    whole = json.dumps(res)
+    out = chat.for_model(["app", "list"], res)
+    check("app-list-for-the-model", out["data"]["built_in"] == ["notes", {"id": "browser", "desktops": ["2"],
+                                                                         "screens": ["laptop"]}]
+          and out["data"]["applications"] == [{"id": "gimp", "name": "GIMP"},
+                                              {"id": "osyr-other-browser", "name": "Other browser", "running": True,
+                                               "also_called": "Firefox", "state": "installed", "desktops": ["3"]},
+                                              {"id": "inkscape", "name": "Inkscape", "where": "box"}]
+          and out["hint"] == res["hint"] and json.dumps(res) == whole, out)
+    dev = {"address": "AA:BB:CC:DD:EE:01", "name": "Headset", "type": "audio-headset", "paired": False, "connected": False,
+           "trusted": False, "bonded": False, "rssi": -50, "uuids": ["0000110b-0000-1000-8000-00805f9b34fb"] * 6}
+    res = {"ok": True, "code": "OK", "data": {"devices": [dev]}, "hint": "Run: osyr bt connect <name or address>"}
+    out = chat.for_model(["bt", "scan", "--seconds=8"], res)
+    check("bt-scan-for-the-model", out["data"]["devices"] == [{"address": "AA:BB:CC:DD:EE:01", "name": "Headset",
+                                                               "type": "audio-headset", "paired": False,
+                                                               "connected": False, "rssi": -50}]
+          and "uuids" in res["data"]["devices"][0], out)
+    failed = {"ok": False, "code": "BT_NO_ADAPTER", "data": {"devices": [dev]}}
+    check("for-the-model-only-results-that-went-well", chat.for_model(["bt", "scan"], failed) is failed)
+    quiet = chat.AGENT.changes_state
+    check("changes-state-own-reads", not quiet("osyr", {"command": "screen list"}) and not quiet("osyr", {"command": "app where browser"})
+          and not quiet("look", {}) and not quiet("files_read", {"path": "a"}) and quiet("osyr", {"command": "screen move all 3"})
+          and quiet("osyr", {"command": "app run gimp"}) and quiet("shell", {"command": "ls"}) and quiet("remember", {"text": "x"}),
+          "")
 
 
 if __name__ == "__main__":

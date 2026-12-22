@@ -8,10 +8,6 @@
     "args": {}
    },
    {
-    "call": "use_news",
-    "args": {}
-   },
-   {
     "call": "contacts_find",
     "args": {
      "words": "Vicente Oliva"

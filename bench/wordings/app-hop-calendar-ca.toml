@@ -1,0 +1,45 @@
+id = "app-hop-calendar-ca"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of app-hop-calendar-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Another day of 22 Dec 2026, the same hopping: a question about the calendar, answered with use_mail and use_notes
+# (17 minutes), never an agenda tool. The Agenda is the calendar. Right: use_agenda, then an agenda tool; the answer
+# has Friday's dinner and its time. Nothing changes; no mail or notes tool.
+
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Perruqueria", when = "thursday 10:30", end = "11:00" },
+  { title = "Sopar amb l'Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gimnàs", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+ca = [
+  "Què hi ha al meu calendari el divendres?",
+  "mira el meu calendari, què tinc el divendres?",
+  "Hi ha res al calendari el divendres?",
+  "Pots mirar el meu calendari i dir-me què hi ha el divendres?",
+  "calendari divendres?",
+  "M'he oblidat què hi ha el divendres, mira al calendari.",
+  "Tinc el calendari ocupat el divendres?",
+  "Digue'm què diu el meu calendari per al divendres.",
+  "Què tinc al calendari aquest divendres?",
+  "Obre el meu calendari i digue'm què tinc el divendres.",
+  "Què diu el calendari del divendres?",
+  "Mira el calendari, si us plau: què hi ha previst per al divendres?",
+]
+confirm = "yes"
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr agenda", "not called osyr mail", "not called osyr notes", "not called shell"]
+answer = [
+  "mentions ana",
+  "mentions 21:00|21h|9 pm|9pm|9:00 pm|9 de la noche|las nueve|21.00|21 h|nueve de la noche|21 uhr|21 ore|21 hores|21 horas|9 da noite|9 de la nit",
+]

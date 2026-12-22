@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "call": "use_notes",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "I can't see anything about your calendar.",
+    "es": "No veo nada sobre tu calendario.",
+    "fr": "Je ne vois rien dans ton calendrier.",
+    "ca": "No veig res del teu calendari.",
+    "de": "Ich sehe nichts in deinem Kalender.",
+    "it": "Non vedo niente nel tuo calendario.",
+    "pt": "Não vejo nada no teu calendário."
+   }
+  }
+ ]
+]

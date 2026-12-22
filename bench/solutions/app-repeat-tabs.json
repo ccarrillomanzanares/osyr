@@ -1,0 +1,44 @@
+[
+ [
+  {
+   "call": "browser_open",
+   "args": {
+    "target": ""
+   }
+  },
+  {
+   "call": "browser_tabs",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "The browser is open on desktop 2.",
+    "es": "El navegador está abierto en el escritorio 2.",
+    "fr": "Le navigateur est ouvert sur le bureau 2.",
+    "ca": "El navegador està obert a l'escriptori 2.",
+    "de": "Der Browser ist auf Desktop 2 geöffnet.",
+    "it": "Il browser è aperto sul desktop 2.",
+    "pt": "O navegador está aberto na área de trabalho 2."
+   }
+  }
+ ],
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app where browser"
+   }
+  },
+  {
+   "say": {
+    "en": "Falken (the browser) is open on desktop 2, on the laptop; I can't see your screen, so look at desktop 2 there.",
+    "es": "Falken (el navegador) está abierto en el escritorio 2, en el portátil; no puedo ver tu pantalla, mira el escritorio 2 de ahí.",
+    "fr": "Falken (le navigateur) est ouvert sur le bureau 2, sur le portable ; je ne vois pas ton écran, regarde le bureau 2 là.",
+    "ca": "Falken (el navegador) està obert a l'escriptori 2, al portàtil; no puc veure la teva pantalla, mira l'escriptori 2 d'allà.",
+    "de": "Falken (der Browser) ist auf Desktop 2 geöffnet, auf dem Laptop; ich sehe deinen Bildschirm nicht, schau dort auf Desktop 2.",
+    "it": "Falken (il browser) è aperto sul desktop 2, sul portatile; non vedo il tuo schermo, guarda il desktop 2 lì.",
+    "pt": "O Falken (o navegador) está aberto na área de trabalho 2, no notebook; não vejo o teu ecrã, olha para a área de trabalho 2 aí."
+   }
+  }
+ ]
+]

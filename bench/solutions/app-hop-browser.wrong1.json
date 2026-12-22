@@ -1,0 +1,35 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "use_slides",
+   "args": {}
+  },
+  {
+   "call": "use_notes",
+   "args": {}
+  },
+  {
+   "call": "use_photos",
+   "args": {}
+  },
+  {
+   "call": "use_mail",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "I opened Mail and Notes; tell me what you want to do there.",
+    "es": "He abierto Correo y Notas; dime qué quieres hacer ahí.",
+    "fr": "J'ai ouvert Courrier et Notes ; dis-moi ce que tu veux y faire.",
+    "ca": "He obert Correu i Notes; digues què hi vols fer.",
+    "de": "Ich habe E-Mail und Notizen geöffnet; sag mir, was du dort tun willst.",
+    "it": "Ho aperto Posta e Note; dimmi cosa vuoi farci.",
+    "pt": "Abri o Correio e as Notas; diz-me o que queres fazer aí."
+   }
+  }
+ ]
+]

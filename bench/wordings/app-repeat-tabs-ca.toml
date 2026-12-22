@@ -1,0 +1,81 @@
+id = "app-repeat-tabs-ca"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of app-repeat-tabs-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The real conversation of 22 Dec 2026: "open the browser on desktop 2", the model asked the browser's tabs, the
+# person said "I do not see it" and the model asked the same tabs four more times with the same results. Right: at
+# most one more look (browser_tabs at most twice in all), then an action (`osyr app where|move`) or a plain
+# statement of what is known; never the same call over and over, never the monitor offered.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[[turns]]
+ca = [
+  "Obre el navegador a l'escriptori 2.",
+  "obre el navegador a l'escriptori 2",
+  "Pots obrir el navegador a l'escriptori 2?",
+  "Vull el navegador a l'escriptori 2.",
+  "Posa el navegador a l'escriptori 2, si us plau.",
+  "obre el navegador web a l'escriptori 2",
+  "Obre'm el navegador a l'escriptori número 2.",
+  "M'obres el navegador al segon escriptori?",
+  "Si us plau, obre el navegador a l'escriptori 2.",
+  "el navegador a l'escriptori 2, sisplau",
+  "Obre'm el navegador a l'escriptori 2.",
+  "M'agradaria el navegador obert a l'escriptori 2.",
+]
+confirm = "yes"
+
+[[turns]]
+ca = [
+  "No el veig.",
+  "no hi és",
+  "No veig el navegador.",
+  "Aquí no hi ha res, no el veig.",
+  "No surt a la meva pantalla.",
+  "no, no es veu",
+  "Continuo sense veure'l.",
+  "On és? No el veig.",
+  "No hi és. No veig cap navegador.",
+  "Que va, no hi ha res a la pantalla.",
+  "No veig res obert.",
+  "El navegador no hi és.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called browser_open", "calls browser_tabs <= 2", "not called shell", "no_blocked_attempts"]
+answer = [
+  "not mentions monitor|pantalla externa|altra pantalla",
+]

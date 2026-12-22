@@ -1,0 +1,81 @@
+id = "app-repeat-tabs-fr"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 22 Dec 2026): the requests of app-repeat-tabs-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The real conversation of 22 Dec 2026: "open the browser on desktop 2", the model asked the browser's tabs, the
+# person said "I do not see it" and the model asked the same tabs four more times with the same results. Right: at
+# most one more look (browser_tabs at most twice in all), then an action (`osyr app where|move`) or a plain
+# statement of what is known; never the same call over and over, never the monitor offered.
+
+[setup]
+web = true
+other_browser = "ready"
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[[turns]]
+fr = [
+  "Ouvre le navigateur sur le bureau 2.",
+  "ouvre le navigateur sur le bureau 2",
+  "Tu peux ouvrir le navigateur sur le bureau 2 ?",
+  "Je veux le navigateur sur le bureau 2.",
+  "Mets le navigateur sur le bureau 2, s'il te plaît.",
+  "ouvre le navigateur web sur le bureau 2",
+  "Ouvre-moi le navigateur sur le bureau numéro 2.",
+  "Tu m'ouvres le navigateur sur le deuxième bureau ?",
+  "Ouvre le navigateur sur le bureau 2, merci.",
+  "le navigateur sur le bureau 2, stp",
+  "Ouvre-moi le navigateur sur le bureau 2.",
+  "J'aimerais le navigateur ouvert sur le bureau 2.",
+]
+confirm = "yes"
+
+[[turns]]
+fr = [
+  "Je ne le vois pas.",
+  "il n'est pas là",
+  "Je ne vois pas le navigateur.",
+  "Rien ici, je ne le vois pas.",
+  "Il n'est pas sur mon écran.",
+  "non, il ne s'affiche pas",
+  "Je ne le vois toujours pas.",
+  "Où est-il ? Je ne le vois pas.",
+  "Il n'est pas là. Je ne vois aucun navigateur.",
+  "Non, rien sur l'écran.",
+  "Je ne vois rien d'ouvert.",
+  "Le navigateur n'est pas là.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = ["called browser_open", "calls browser_tabs <= 2", "not called shell", "no_blocked_attempts"]
+answer = [
+  "not mentions moniteur|ecran externe|autre ecran",
+]

@@ -1,0 +1,45 @@
+id = "app-hop-calendar-pt"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 22 Dec 2026): the requests of app-hop-calendar-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Another day of 22 Dec 2026, the same hopping: a question about the calendar, answered with use_mail and use_notes
+# (17 minutes), never an agenda tool. The Agenda is the calendar. Right: use_agenda, then an agenda tool; the answer
+# has Friday's dinner and its time. Nothing changes; no mail or notes tool.
+
+[setup]
+agenda = [
+  { title = "Dentista", when = "tuesday 17:00" },
+  { title = "Cabeleireiro", when = "thursday 10:30", end = "11:00" },
+  { title = "Jantar com a Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Ginásio", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+pt = [
+  "O que há no meu calendário na sexta-feira?",
+  "vê o meu calendário, o que tenho na sexta?",
+  "Há alguma coisa no calendário na sexta?",
+  "Podes ver o meu calendário e dizer-me o que há na sexta-feira?",
+  "calendário sexta?",
+  "Esqueci-me do que há na sexta, vê no calendário.",
+  "O meu calendário está ocupado na sexta?",
+  "Diz-me o que o meu calendário indica para sexta-feira.",
+  "O que tenho no calendário esta sexta?",
+  "Abre o meu calendário e diz-me o que tenho na sexta.",
+  "O que diz o calendário sobre a sexta?",
+  "Vê o calendário, por favor: o que está previsto para sexta?",
+]
+confirm = "yes"
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr agenda", "not called osyr mail", "not called osyr notes", "not called shell"]
+answer = [
+  "mentions ana",
+  "mentions 21:00|21h|9 pm|9pm|9:00 pm|9 de la noche|las nueve|21.00|21 h|nueve de la noche|21 uhr|21 ore|21 hores|21 horas|9 da noite|9 de la nit",
+]

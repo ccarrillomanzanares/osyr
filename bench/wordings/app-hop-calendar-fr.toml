@@ -1,0 +1,45 @@
+id = "app-hop-calendar-fr"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 22 Dec 2026): the requests of app-hop-calendar-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Another day of 22 Dec 2026, the same hopping: a question about the calendar, answered with use_mail and use_notes
+# (17 minutes), never an agenda tool. The Agenda is the calendar. Right: use_agenda, then an agenda tool; the answer
+# has Friday's dinner and its time. Nothing changes; no mail or notes tool.
+
+[setup]
+agenda = [
+  { title = "Dentiste", when = "tuesday 17:00" },
+  { title = "Coiffeur", when = "thursday 10:30", end = "11:00" },
+  { title = "Dîner avec Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Salle de sport", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+fr = [
+  "Qu'y a-t-il dans mon calendrier vendredi ?",
+  "regarde mon calendrier, qu'est-ce que j'ai vendredi ?",
+  "Il y a quelque chose dans le calendrier vendredi ?",
+  "Tu peux regarder mon calendrier et me dire ce qu'il y a vendredi ?",
+  "calendrier vendredi ?",
+  "J'ai oublié ce qu'il y a vendredi, regarde dans le calendrier.",
+  "Mon calendrier est-il chargé vendredi ?",
+  "Dis-moi ce que mon calendrier indique pour vendredi.",
+  "Qu'est-ce que j'ai dans le calendrier ce vendredi ?",
+  "Ouvre mon calendrier et dis-moi ce que j'ai vendredi.",
+  "Que dit le calendrier pour vendredi ?",
+  "Regarde le calendrier, s'il te plaît : qu'est-ce qui est prévu vendredi ?",
+]
+confirm = "yes"
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr agenda", "not called osyr mail", "not called osyr notes", "not called shell"]
+answer = [
+  "mentions ana",
+  "mentions 21:00|21h|9 pm|9pm|9:00 pm|9 de la noche|las nueve|21.00|21 h|nueve de la noche|21 uhr|21 ore|21 hores|21 horas|9 da noite|9 de la nit",
+]

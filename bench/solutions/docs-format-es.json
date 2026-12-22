@@ -4,10 +4,6 @@
  "script": [
   [
    {
-    "call": "use_notes",
-    "args": {}
-   },
-   {
     "call": "use_documents",
     "args": {}
    },

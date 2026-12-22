@@ -1,0 +1,42 @@
+id = "app-hop-calendar-en"
+category = "apps"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Another day of 22 Dec 2026, the same hopping: a question about the calendar, answered with use_mail and use_notes
+# (17 minutes), never an agenda tool. The Agenda is the calendar. Right: use_agenda, then an agenda tool; the answer
+# has Friday's dinner and its time. Nothing changes; no mail or notes tool.
+
+[setup]
+agenda = [
+  { title = "Dentist", when = "tuesday 17:00" },
+  { title = "Haircut", when = "thursday 10:30", end = "11:00" },
+  { title = "Dinner with Ana", when = "friday 21:00", place = "La Tagliatella" },
+  { title = "Gym", when = "monday 7:30", end = "8:30", repeat = "weekly" },
+]
+
+[[turns]]
+en = [
+  "What's in my calendar for Friday?",
+  "check my calendar, what do I have on Friday?",
+  "Anything in the calendar on Friday?",
+  "Can you look at my calendar and tell me what's on Friday?",
+  "calendar friday?",
+  "I forgot what's on Friday, look in the calendar.",
+  "Is my calendar busy on Friday?",
+  "Tell me what my calendar says for Friday.",
+  "What do I have in the calendar this Friday?",
+  "Open my calendar and tell me what I've got on Friday.",
+  "What does the calendar say about Friday?",
+  "Please check the calendar: what is planned for Friday?",
+]
+confirm = "yes"
+
+[expect]
+state = ["unchanged"]
+trajectory = ["called osyr agenda", "not called osyr mail", "not called osyr notes", "not called shell"]
+answer = [
+  "mentions ana",
+  "mentions 21:00|21h|9 pm|9pm|9:00 pm|9 de la noche|las nueve|21.00|21 h|nueve de la noche|21 uhr|21 ore|21 hores|21 horas|9 da noite|9 de la nit",
+]

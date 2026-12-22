@@ -1595,6 +1595,12 @@ class Terminal(agent.UI):
         return cue_if_slow()
 
 
+# osyr commands that only read and change nothing, not even the screen (Chat.changes_state): exactly these words
+# ('app where' with any application)
+QUIET_OSYR = (("app", "list"), ("app", "where"), ("screen", "list"), ("screen", "layout", "show"), ("ui", "display", "list"),
+              ("bt", "status"), ("net", "status"), ("sys", "status"), ("ai", "list"))
+
+
 class Chat(agent.Agent):
     """The agent as the laptop has it: its tools run through the osyr command, the shell, the screen
     and sudo; its log, its saved conversations and its voice."""
@@ -1670,6 +1676,18 @@ class Chat(agent.Agent):
 
     def tool_finished(self):
         security.after_command()  # an administrator command is done: with "always" its password goes
+
+    def changes_state(self, name, args):
+        """agent.Agent.changes_state, and this chat's own reads: looking at the screen or the window in front, the files
+        tools that only read, and the osyr commands of QUIET_OSYR (a repeat of an application's read after one of them
+        is still "same as before"; 22 Dec 2026: browser_tabs, `osyr screen list`, browser_tabs...)."""
+        if name in ("look", "front", "files_find", "files_list", "files_read"):
+            return False
+        if name == "osyr" and isinstance(args, dict):
+            words = [w for w in str(args.get("command") or "").split() if not w.startswith("-") and w != "osyr"]
+            if any(tuple(words[:len(q)]) == q and (len(words) == len(q) or q == ("app", "where")) for q in QUIET_OSYR):
+                return False
+        return super().changes_state(name, args)
 
     def replied(self, sess):
         context_said(sess)
@@ -2346,6 +2364,31 @@ def run_osyr_args(args, sess=None, text=None):
     log_app_call(args, res, time.monotonic() - start)
     if isinstance(res, dict) and res.get("hint"):
         res["hint"] = tool_names(res["hint"])
+    return for_model(args, res)
+
+
+def for_model(args, res):
+    """A few big results in fewer words for the model (22 Dec 2026, the owner's 2019 PC with the 4B reading some 15
+    tokens a second: `app list` was about 1,200 tokens every time, `bt scan` 2,100). Only what the model does not use goes:
+    the built-in applications' descriptions (they are its own tools already) and the 'where' of each program installed
+    on the system; a Bluetooth device's service ids and its bonded and trusted flags. The command itself, its --json and
+    its text are unchanged (as the administrator line's cleanup, kept for the logs only)."""
+    words = [a for a in args if not a.startswith("-") and a != "osyr"]
+    data = res.get("data") if isinstance(res, dict) else None
+    if not isinstance(data, dict) or not res.get("ok"):
+        return res
+    if words[:2] == ["app", "list"]:
+        data = dict(data)
+        data["built_in"] = [e["id"] if not e.get("desktops") else {k: e[k] for k in ("id", "desktops", "screens") if k in e}
+                            for e in data.get("built_in") or [] if isinstance(e, dict) and e.get("id")]
+        data["applications"] = [{k: v for k, v in e.items() if not (k == "where" and v == "system")
+                                 and not (k == "running" and v is False)}
+                                for e in data.get("applications") or [] if isinstance(e, dict)]
+        return dict(res, data=data)
+    if words[:1] == ["bt"] and isinstance(data.get("devices"), list):
+        data = dict(data, devices=[{k: v for k, v in d.items() if k not in ("uuids", "bonded", "trusted", "path")}
+                                   if isinstance(d, dict) else d for d in data["devices"]])
+        return dict(res, data=data)
     return res
 
 

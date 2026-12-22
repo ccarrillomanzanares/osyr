@@ -3838,3 +3838,37 @@ whole prompt cold (354 s). Changed (`osyr/warmup.py` header, `osyr-chat` `warm_p
   newest per kind and account; the chat cannot reach the service's folder, and giving the guard file access was not
   worth it), and `osyr update image` carries the newest head whatever prompt it was saved for (its name cannot tell;
   one that does not match is never restored and is pruned at the next model start).
+
+## Guards against hopping and repeated reads, smaller lists for the model (22 Dec 2026, branch `chat-guards`, for v0.73.0)
+
+From the report of the owner's 2019 PC (v0.71.0, local 4B): one request went use_browser, use_slides, use_notes,
+use_photos, use_mail (five whole-prompt reads under "named", 52 minutes) and another use_mail, use_notes (17 minutes)
+for a calendar question; told "I do not see it", the model called browser_tabs five times with the same result.
+
+- Hopping (`Agent.hop_refusal`, core.py `MAX_APP_OPENS`): while an application opened for this message (by the
+  person's words or by use_) has had no tool called, a use_ of another one is not opened: the result
+  (`APP_NOT_OPENED`) names the open one and its tools and says to call one or answer; the tool list does not change.
+  It opens when the message names it, when the request's words point to it (LIKELY_APP, hop_notice's guess), when the
+  model asks for the same one again, once a message when only applications the person named are waiting (a request
+  may need two), or after a tool of the open one ran. At most 3 opened by the model per message. A refusal counts as
+  a repeat (two end the turn with the model's last word). Replaces `hop_guard` (its note came after the third
+  opening). The agenda's use_ tool now says "(calendar)" (+11 characters, ~3 tokens, of the fixed prompt);
+  LIKELY_APP knows calendrier/calendari/Kalender and the browser's names.
+- Repeats across turns (`Agent.same_as_before`): an application's quiet tool (`Applications.quiet`: readOnlyHint,
+  not open world, no view) called again with the same arguments gets "Same as before (code)..." instead of the result
+  when the result is the same, nothing that may change anything ran in between (`changes_state`; osyr-chat knows its
+  own reads, `QUIET_OSYR`), the same provider read it and the earlier result is still whole in the conversation. The
+  call still runs: a change made by hand shows. Traced as `tool` `REPEATED` with `earlier`.
+- `osyr app run Other browser` (two words, unquoted): the words together are the application when they name one
+  (`app.name_in_words`); otherwise APP_NO_SUCH_FILE's hint says to use the id or quote the name.
+- `app list` and `bt` device lists in fewer words for the model only (`for_model` in osyr-chat): no built-in
+  descriptions or `where: system`, no Bluetooth service ids; a sample list went from ~5,300 to ~1,500 characters, a
+  14-device scan from ~4,800 to ~1,800. The command's own output is unchanged.
+- Provider switch: nothing to build. The form already follows the provider at the switch (`set_app_form`, since
+  v0.50.0); the report's 2,086 tokens after `ai use vps` were the Notes listing under "fixed" read once at the end
+  (12,099 cached), not a re-read.
+- Tests: agent_cases (hop, same as before), turn_cases (for_model, changes_state), app_desktop_cases (two words).
+  Bench solutions that hopped (chat-recall-es, contacts-merge-twice-es, docs-format-es, call-group-link-es) lost their
+  useless use_ calls. Bench (bench/make_app_hop_families.py): app-hop-browser, app-hop-calendar and app-repeat-tabs,
+  es and en, measure-only fr, ca, de, it, pt; wrong solutions hop or repeat browser_tabs (verify.py cannot count use_
+  calls: a hop fails on the missing application tool and the answer).
