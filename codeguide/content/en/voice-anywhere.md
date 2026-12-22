@@ -61,7 +61,7 @@ the chat's window when it was frozen. Typed in the chat is never away.
 
 ## The `front` tool {#front-tool}
 
-The model has a `front` tool on the laptop. It takes no arguments and is meant for sentences that refer to the screen.
+The chat always offers the model a `front` tool. It takes no arguments and is meant for sentences that refer to the screen.
 The chat's `tool_front` calls {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#describe}}, which works in
 this order:
 

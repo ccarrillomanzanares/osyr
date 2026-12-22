@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: 9f455255
+commit: 74058ff4
 ---
 
 ## Why this piece exists {#why}
@@ -261,7 +261,7 @@ Every person's home starts with two files, `.bashrc` and `.bash_profile`, from o
 
 - `.bash_profile` reads `.bashrc`, and if no graphical session is running and the terminal is `/dev/tty1`, it runs
   `exec /usr/bin/osyr-session`. This is how a login on the first console becomes a desktop ([[when-you-log-in]]).
-- `.bashrc` sets a coloured prompt and two aliases, `ls` with colours and `chat` for `osyr-chat`, only in interactive shells.
+- `.bashrc` sets a coloured prompt and two aliases, `ls` with colours and `chat` for `osyr-chat`, only in interactive shells, and loads Tab completion of the `osyr` command ([[osyr-cli#completion]]).
 
 Files in a home are the person's, and root must never write there: a link planted in a home could make root change
 something else. So updates cannot change these files directly. Instead,

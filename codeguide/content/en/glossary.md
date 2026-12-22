@@ -6,7 +6,7 @@ order: 910
 kind: reference
 files:
   - docs/ARCHITECTURE.md
-commit: cd900f03
+commit: 74058ff4
 ---
 
 Each term has its own anchor, so a chapter can link to it as `[[glossary#term]]`. The terms are in alphabetical order.
@@ -37,6 +37,12 @@ can be opened with the ordinary `age` program on any computer. See [[everyday-to
 
 A function that turns a password into a key slowly and with a lot of memory, on purpose, so that guessing passwords
 costs time. OSYR uses it for the home keys and the disk. See [[people-and-homes#key-file]].
+
+### Away turn {#away-turn}
+
+A request made while the person was not in the chat's window (push to talk, conversation mode or the floating prompt
+over another window). In it, applications change no desktop and no focus unless the person asked to see something,
+and questions go to the floating prompt. See [[voice-anywhere#away]].
 
 ### baresip {#baresip}
 
@@ -163,6 +169,12 @@ says (in several wordings and languages) and what must be true afterwards. See [
 
 An image update that builds the new system from the files the computer already has and downloads only those that
 changed, all checked against a signed list. See [[updates#file-by-file]].
+
+### Floating prompt {#floating-prompt}
+
+The small window Super+A opens over any other one, where the person types to the assistant and reads its answers, for
+when they cannot speak or hear. It is the chat's own conversation, and the bar shows `● ASK` while it is up. See
+[[voice-anywhere#prompt]].
 
 ### foot {#foot}
 
@@ -429,6 +441,12 @@ one. See [[tests-and-bench#run]].
 A larger model the local model may hand a whole task to (the `ask_server` tool), after the person agrees. See
 [[assistant#providers]].
 
+### Security context {#security-context}
+
+A Wayland protocol with which a compositor such as sway marks the programs that connect through one socket as
+sandboxed, and hides from them the protocols that act on the whole desktop (typing for the person, copying the screen,
+the clipboard without the focus). The box's programs get such a socket. See [[the-box#view]].
+
 ### Sender keys {#sender-keys}
 
 In a group call, the keys each member seals their own voice with. They change when someone joins or leaves. See
@@ -590,6 +608,11 @@ The protocol between programs and the screen on OSYR's desktop. See [[desktop]].
 
 The standard way browsers send voice and video directly between two computers. OSYR's private calls use it. See
 [[calls#who]].
+
+### Window in front {#window-in-front}
+
+The window the person had in front of them when a request started, recorded by the chat from sway's own focus events,
+never named by the model. The `front` tool reads only that one. See [[voice-anywhere#front]].
 
 ### X-Wing {#x-wing}
 
