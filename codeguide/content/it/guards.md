@@ -3,7 +3,7 @@ id: guards
 title: Le guardie: che cosa può eseguire l'assistente e le domande che pone
 short: Guardie e domande
 summary: Il codice fisso tra il modello e il sistema: il classificatore della shell, i luoghi protetti, la domanda sì/sempre/no, i comandi da amministratore e la strada indietro degli strumenti per i file.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -101,7 +101,8 @@ premi per parlare. Tre tipi di righe potrebbero falsificarlo, quindi `signal_che
 | La riga | Che cosa succede |
 | --- | --- |
 | un segnale alla chat o a un processo intorno ad essa (`kill`, `pkill`, `killall` per numero, nome o schema; `skill`, `snice`) | rifiutata, `SIGNAL_REFUSED`: `protected_pids` guarda la chat stessa, la chat nominata nel suo pidfile, i loro genitori e i loro figli |
-| un segnale il cui bersaglio è scelto solo quando la riga viene eseguita (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, un ciclo) | rifiutata, `SIGNAL_REFUSED` |
+| un segnale il cui bersaglio è scelto solo quando la riga viene eseguita (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, un ciclo), o un bersaglio che non è un semplice numero (`+PID`, un numero con spazi) | rifiutata, `SIGNAL_REFUSED` |
+| una riga che imposta `FALKEN_FRONT` o `FALKEN_STAY` | rifiutata: sono impostazioni proprie della chat per le applicazioni che esegue ([[voice-anywhere#away]]) |
 | `osyr-voice` in qualsiasi forma (anche tramite `setsid`, `env`, `bash -c` o uno schema che potrebbe nominarlo) | rifiutata, `USER_ONLY`: i tasti della voce sono della persona |
 | `swaymsg`, `i3-msg` o `sway` con `exec` | rifiutata, `USE_OSYR_TOOL`: avvierebbe un programma fuori da ogni controllo |
 | `kill NUMERO` di un altro processo | chiede, con le parole "it stops or signals a process; a signal to the assistant's own chat could make it take words as yours" (`SIGNAL_SAYS`) |

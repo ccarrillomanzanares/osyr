@@ -3,7 +3,7 @@ id: voice
 title: Voce: ascoltare, parlare e conversare
 short: Voce
 summary: Premi per parlare, dettatura e conversazione a mani libere: registrazione con PipeWire, Cohere Transcribe 2.0 Nano (eseguito dal server di llama.cpp) per le parole, voci Piper tramite sherpa-onnx per le risposte.
-commit: 15a7791b
+commit: 4b3c7f34
 ---
 
 ## Perché esiste questo pezzo {#why}

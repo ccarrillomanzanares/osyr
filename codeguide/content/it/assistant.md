@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -146,7 +146,8 @@ Alcuni comandi `osyr` sono della persona e non vengono mai eseguiti dallo strume
 rispondono `USER_ONLY` ([[the-box#terminal]]). Nemmeno `browser engine firefox on` (lasciare che l'assistente lavori in Firefox) viene
 eseguito: `engine_request` mostra alla persona una domanda le cui parole sono fisse in OSYR (`falkencli.ENGINE_QUESTION`),
 a cui si risponde solo con la tastiera, e solo il suo sì attiva l'impostazione. Un no viene ricordato per la conversazione; in un turno
-che ha letto contenuto esterno la domanda non viene nemmeno mostrata (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` non chiede nulla.
+che ha letto contenuto esterno (`sess.read_outside`, anche nella modalità conversazione) la domanda non viene nemmeno mostrata
+(`ENGINE_NOT_FROM_OUTSIDE`), la stessa regola che trattiene lo strumento `front`. `firefox off` non chiede nulla.
 Quando una pagina si apre nel browser proprio di OSYR dopo che la persona aveva chiesto Firefox, `Agent.firefox_notice` aggiunge una frase
 al risultato perché la risposta dica che non era Firefox.
 

@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -78,7 +78,8 @@ sostituto. Ciò che non si può sostituire (il vero `useradd`, fare l'accesso su
 qui sotto. {{file:tests/procguard.py}} si assicura che ogni aiutante avviato da un test venga fermato, e le sue cartelle
 temporanee rimosse, anche quando il test viene interrotto.
 
-La voce ovunque ([[voice-anywhere]]) ha cinque suite: `tests/front_cases.py` (la finestra davanti e lo strumento `front`, con un albero sway finto), `tests/ask_cases.py` (il socket del prompt flottante, il controllo dell'interlocutore, il token, la regola dei tasti e la pulizia), `tests/anywhere_chat_cases.py` (i collegamenti della chat, la casella della voce e i file della registrazione nella cartella nascosta), `tests/stay_cases.py` (la modalità silenziosa `FALKEN_STAY`, e che l'anteprima di ogni capacità prenda il suo argomento `screen`) e `tests/screen_cmd_cases.py` (`osyr screen list|on|off|move` e il nuovo tentativo al collegamento a caldo). L'isolamento del box sta in `tests/box_cases.py` (con `tests/fake_podman.py`: l'elenco di ammessi della cartella di runtime, i file di sessione in sola lettura, le impostazioni fissate di podman, il container della fotocamera) e `tests/wlsec_cases.py` (il socket Wayland in gabbia contro un compositor finto); `tests/completion_cases.py` esegue il completamento con Tab in un vero bash ([[osyr-cli#completion]]), e `tests/bt_cases.py` copre la scoperta propria di `osyr bt connect` e i suoi controlli.
+La voce ovunque ([[voice-anywhere]]) ha cinque suite: `tests/front_cases.py` (la finestra davanti e lo strumento `front`, con un albero sway finto), `tests/ask_cases.py` (il socket del prompt flottante, il controllo dell'interlocutore, il token, la regola dei tasti e la pulizia), `tests/anywhere_chat_cases.py` (i collegamenti della chat, la casella della voce e i file della registrazione nella cartella nascosta), `tests/stay_cases.py` (la modalità silenziosa `FALKEN_STAY`, e che l'anteprima di ogni capacità prenda il suo argomento `screen`) e `tests/screen_cmd_cases.py` (`osyr screen list|on|off|move` e il nuovo tentativo al collegamento a caldo). L'isolamento del box sta in `tests/box_cases.py` (con `tests/fake_podman.py`: l'elenco di ammessi della cartella di runtime, i file di sessione in sola lettura, le impostazioni fissate di podman, il container della fotocamera) e `tests/wlsec_cases.py` (il socket Wayland in gabbia contro un compositor finto); `tests/va_review_cases.py` contiene uno o più casi per ogni rilievo della revisione indipendente della voce ovunque,
+ognuno dei quali fallisce sul codice prima della sua correzione; `tests/completion_cases.py` esegue il completamento con Tab in un vero bash ([[osyr-cli#completion]]), e `tests/bt_cases.py` copre la scoperta propria di `osyr bt connect` e i suoi controlli.
 
 ## I test dell'immagine in QEMU {#qemu}
 
@@ -95,9 +96,11 @@ La voce ovunque ([[voice-anywhere]]) ha cinque suite: `tests/front_cases.py` (la
 {{file:tests/vm-checks.sh}} è un lungo script di shell diviso in sezioni, ognuna che comincia con `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` in
 `run.py` lo taglia a quelle intestazioni, così `make test-vm ONLY=models,firstboot` esegue solo le sezioni nominate (con la
-parte iniziale dello script). Ogni controllo stampa `PASS name` o `FAIL name: detail`. La sezione `[box]` ora controlla anche,
-da dentro il box, che il bus di sessione, il gestore utente e il socket di sway non ci siano e che l'audio del box
-raggiunga il grafo audio della sessione.
+parte iniziale dello script). Ogni controllo stampa `PASS name` o `FAIL name: detail`. La sezione `[box]` ora controlla anche
+la vista del box sulla sessione (`box-view-*`: l'elenco di ammessi, le variabili, i socket fuori portata, il socket Wayland
+in gabbia, il server audio proprio del box, che non carica alcun modulo e raggiunge il grafo audio della sessione, e
+l'interruttore del microfono), e una sezione `[anywhere]` controlla il prompt flottante, il suo socket, i file nascosti della voce, la
+finestra davanti e la guardia nell'immagine avviata.
 
 I controlli della shell della chat nell'immagine (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) si aspettano la guardia della v0.65.0: una riga che nomina il terminale è rifiutata senza domanda; una che nasconde il nome (`p=/dev/tt; cat ${p}y`) riceve la sua domanda e poi è rifiutata dalla recinzione del kernel; e dopo ogni riga di shell da amministratore la password è dimenticata, quindi la successiva chiede di nuovo, qualunque sia l'impostazione.
 
