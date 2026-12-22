@@ -641,6 +641,115 @@ def cases_review_front():
         front.query, front.start_time = saved
 
 
+class Slow:
+    """subprocess.Popen for a launcher that has not ended (wait times out) and records the environment it was given."""
+    envs = []
+
+    def __init__(self, cmd, env=None, **kw):
+        Slow.envs.append(dict(env or {}))
+        self.returncode, self.stderr = None, io.BytesIO(b"")
+        if cmd and "osyr-other-browser" in " ".join(map(str, cmd)):
+            RUNNING["osyr-other-browser"] = [FX_PID]
+            SWAY.add(FX_PID, "osyr-other-browser", "5")
+        else:
+            RUNNING["gimp"] = [GIMP_PID + 50]
+            SWAY.add(GIMP_PID + 50, "gimp", SWAY.focused)
+
+    def wait(self, timeout=None):
+        raise subprocess.TimeoutExpired("x", timeout)
+
+
+def cases_rereview():
+    """The second review of 22 Dec 2026: a launcher still at work is not read; a started program's environment holds
+    neither the frozen window nor the desktop variable (the launcher's only); no old window is taken for a new one when
+    sway was not read before the start; every new window of the Other browser is placed; the chat drops the frozen
+    window after the call; an own window frozen as the front is refused."""
+    from osyr import other_browser as ob
+    real, saved = subprocess.Popen, (app.WINDOW_WAIT, app.DESKTOP_WAIT, app.OTHER_BROWSER_LOOK, app.LAUNCHER_WAIT)
+    app.WINDOW_WAIT = app.DESKTOP_WAIT = app.OTHER_BROWSER_LOOK = 0.1
+    subprocess.Popen = Slow
+    os.environ[app.FRONT_ENV] = "none"
+    try:
+        # 1: the launcher has not ended after its wait and a desktop was asked: no place is read, not APP_MOVE_FAILED
+        desk()
+        Slow.envs.clear()
+        r = app.run(A(app="Other browser", file=[], wait=0, desktop="2"))
+        check("R1: launcher unfinished, --desktop: not seen, never APP_MOVE_FAILED", r.ok and r.code == "OK"
+              and r.data.get("window_seen") is False and "desktop" not in r.data and "app where" in (r.hint or ""),
+              r.as_dict())
+        check("R1: the launcher was told the desktop", Slow.envs and Slow.envs[-1].get(app.OTHER_BROWSER_DESKTOP_ENV) == "2",
+              Slow.envs)
+        # 2: a started program has neither variable; the launcher has only the desktop one, never the frozen window
+        desk()
+        Slow.envs.clear()
+        app.run(A(app="gimp", file=[], wait=0, desktop="2"))
+        check("R2: a program's environment has neither variable", Slow.envs and app.FRONT_ENV not in Slow.envs[-1]
+              and app.OTHER_BROWSER_DESKTOP_ENV not in Slow.envs[-1], list(Slow.envs[-1]) if Slow.envs else None)
+        os.environ[app.OTHER_BROWSER_DESKTOP_ENV] = "9"
+        desk()
+        Slow.envs.clear()
+        app.run(A(app="gimp", file=[], wait=0, desktop=None))
+        check("R2: nor a stray desktop variable of the caller's", Slow.envs and app.OTHER_BROWSER_DESKTOP_ENV not in Slow.envs[-1],
+              list(Slow.envs[-1]) if Slow.envs else None)
+        os.environ.pop(app.OTHER_BROWSER_DESKTOP_ENV)
+        desk()
+        Slow.envs.clear()
+        app.run(A(app="Other browser", file=[], wait=0, desktop="2"))
+        check("R2: the launcher has the desktop, not the frozen window", Slow.envs
+              and Slow.envs[-1].get(app.OTHER_BROWSER_DESKTOP_ENV) == "2" and app.FRONT_ENV not in Slow.envs[-1], Slow.envs)
+        # 5: sway answers after the start but could not be read before: old windows are not taken for new ones
+        desk()
+        real_look, calls = desks.look, [0]
+
+        def look_late(*a, **k):
+            calls[0] += 1
+            return None if calls[0] == 1 else real_look(*a, **k)
+        desks.look = look_late
+        try:
+            r = app.run(A(app="gimp", file=[], wait=0, desktop=None))
+        finally:
+            desks.look = real_look
+        check("R5: no view before the start: no place said", r.ok and r.data.get("window_seen") is False
+              and "desktop" not in r.data, r.as_dict())
+        # 4: every new window of the Other browser's pid is moved, not only the first
+        sent = []
+        sv = (app.sway_windows, app.sway, ob.trace)
+        app.sway_windows = lambda: {91: {"pid": 77, "ws": 4, "name": "4"}, 92: {"pid": 77, "ws": 5, "name": "5"}}
+        app.sway = lambda *a: sent.append(" ".join(a)) or ""
+        ob.trace = lambda *a, **k: None
+        try:
+            ob.place(77, 2, wait=0.5)
+        finally:
+            app.sway_windows, app.sway, ob.trace = sv
+        check("R4: both windows moved", "[con_id=91] move container to workspace number 2" in sent
+              and "[con_id=92] move container to workspace number 2" in sent, sent)
+        # 6: the frozen front window is one of OSYR's own (the vault): refused, nothing moved
+        desk()
+        wid = SWAY.add(GIMP_PID + 1, "falken-passwords", "3", floating=True)
+        saved_front = (front.query, front.start_time)
+        front.start_time = lambda pid: 111
+        front.query = lambda *a, **k: None
+        try:
+            os.environ[app.FRONT_ENV] = front.to_env(snap_of(next(w for w in SWAY.windows if w["id"] == wid)))
+            SWAY.sent.clear()
+            r = app.move(A(words=["front", "2"]))
+            own = next(w for w in SWAY.windows if w["id"] == wid)
+            check("R6: an own window in front is not moved", not r.ok and not any("move container" in x for x in SWAY.sent)
+                  and own["ws"] == "3", (r.as_dict(), SWAY.sent))
+        finally:
+            front.query, front.start_time = saved_front
+        # 3: osyr-chat drops the frozen window after the call
+        chat = open(os.path.join(HERE, "..", "board", "osyr", "rootfs-overlay", "usr", "bin", "osyr-chat"),
+                    encoding="utf-8").read()
+        check("R3: osyr-chat pops the frozen window in a finally", "def _run_osyr_args(args, sess=None, text=None):" in chat
+              and "finally:\n        os.environ.pop(front.FRONT_ENV, None)" in chat)
+    finally:
+        subprocess.Popen = real
+        os.environ.pop(app.FRONT_ENV, None)
+        os.environ.pop(app.OTHER_BROWSER_DESKTOP_ENV, None)
+        app.WINDOW_WAIT, app.DESKTOP_WAIT, app.OTHER_BROWSER_LOOK, app.LAUNCHER_WAIT = saved
+
+
 def cases_review_browser():
     """M2: "the browser" is the one looked at last, in run, move and where; OSYR's own stays on desktop 2."""
     real = subprocess.Popen
@@ -874,7 +983,7 @@ def cases_falken():
 def main():
     try:
         for fn in (cases_target, cases_split, cases_move, cases_stuck, cases_refusals, cases_chat_front, cases_where,
-                   cases_run, cases_review_run, cases_review_launcher, cases_review_front, cases_review_browser,
+                   cases_run, cases_review_run, cases_review_launcher, cases_review_front, cases_rereview, cases_review_browser,
                    cases_review_said, cases_review_place, cases_trace, cases_double, cases_falken):
             try:
                 fn()

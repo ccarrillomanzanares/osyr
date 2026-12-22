@@ -500,7 +500,7 @@ def say(title, text, urgent=False):
 
 
 def place(pid, ws, wait=20.0):
-    """Moves the program's first window to workspace ws (a number, or a desktop's name: asked_desktop) if it opened
+    """Moves every window of the program to workspace ws (a number, or a desktop's name: asked_desktop) if it opened
     elsewhere, and shows it."""
     from . import app
     end = time.monotonic() + wait
@@ -509,13 +509,13 @@ def place(pid, ws, wait=20.0):
         wins = app.sway_windows() or {}
         mine = [(cid, w) for cid, w in wins.items() if w["pid"] == pid]
         if mine:
-            cid, w = mine[0]
-            if ws and w["ws"] != ws and w.get("name") != ws:
-                app.sway(f"[con_id={cid}]", "move", "container", "to", "workspace", *words)
-                app.sway("workspace", *words)
-            # (where it really is, read again: sway's word is not taken; `osyr app run` says it the same way)
-            now = (app.sway_windows() or {}).get(cid)
-            trace("placed", workspace=now["ws"] if now else None, wanted=ws, moved=bool(ws and w["ws"] != ws))
+            for cid, w in mine:
+                if ws and w["ws"] != ws and w.get("name") != ws:
+                    app.sway(f"[con_id={cid}]", "move", "container", "to", "workspace", *words)
+                    app.sway("workspace", *words)
+                # (where it really is, read again: sway's word is not taken; `osyr app run` says it the same way)
+                now = (app.sway_windows() or {}).get(cid)
+                trace("placed", workspace=now["ws"] if now else None, wanted=ws, moved=bool(ws and w["ws"] != ws))
             return True
         time.sleep(0.5)
     return False

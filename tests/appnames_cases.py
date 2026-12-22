@@ -73,9 +73,12 @@ for said in ("Other browser", "osyr-other-browser"):
     check(f"own-name-as-before-{said}", t.startswith("Other browser is open.") and "Firefox" not in t, t)
 
 # Not names for it
-for said in ("firefox beta", "firefox nightly", "the browser", "chrome", "firefoxes", "mozilla thunderbird"):
+for said in ("firefox beta", "firefox nightly", "chrome", "firefoxes", "mozilla thunderbird"):
     r = osyr("app", "run", said, "--wait", "1")
     check(f"not-it-{said!r}", r.get("code") == "APP_NOT_FOUND", r)
+# ("the browser" is OSYR's own browser, never the Other browser: since the desktops work it says so, 22 Dec 2026)
+r = osyr("app", "run", "the browser", "--wait", "1")
+check("not-it-'the browser'", r.get("code") == "APP_BUILT_IN", r)
 
 # An exact id wins: the box's or the system's own Firefox is opened by its id
 r = osyr("app", "run", "firefox-esr", "--wait", "1")

@@ -2173,6 +2173,15 @@ def engine_request(args, sess):
 
 
 def _run_osyr_args(args, sess=None, text=None):
+    """Runs one `osyr` command for the model (_run_osyr_args_inner). The frozen front window (FRONT_ENV) is in the
+    environment only during that call: nothing else this program starts inherits it (22 Dec 2026 re-review)."""
+    try:
+        return _run_osyr_args_inner(args, sess, text)
+    finally:
+        os.environ.pop(front.FRONT_ENV, None)
+
+
+def _run_osyr_args_inner(args, sess=None, text=None):
     os.environ.pop(SCAN_ALLOW_ENV, None)   # (only scan_read_refused sets it, for the one command it asked about)
     if args and args[0] == "osyr":
         args = args[1:]

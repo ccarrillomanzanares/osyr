@@ -149,7 +149,7 @@ def target(args):
         return None, None, apps.not_found(args.app, several)
     if not os.environ.get("WAYLAND_DISPLAY") or not os.environ.get("SWAYSOCK"):
         return None, None, fail("APP_NO_SESSION", "Programs are driven from the graphical session.")
-    wins = apps.window_nodes(app)
+    wins = apps.window_nodes(app, with_own=True)   # (an own window is refused below, by its name, not "not open")
     if not wins:
         return None, None, fail("APP_NOT_RUNNING", f"It has no window. Open it first: osyr app run {app['id']}",
                                 {"id": app["id"]}, text=f"{app['name']} is not open.")

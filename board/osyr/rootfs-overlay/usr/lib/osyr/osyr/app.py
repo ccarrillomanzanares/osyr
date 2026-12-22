@@ -264,7 +264,7 @@ def own_workspace(cons):
     return n if sway("workspace", "number", str(n)) is not None else None
 
 
-def window_nodes(app):
+def window_nodes(app, with_own=False):
     """The sway windows of this application (nodes of the tree, each with its workspace
     number as "ws", and "floating" for a dialog): those of its processes, and those that carry its name (a program
     started by a script has another process name) on its side of the fence. The box may
@@ -284,12 +284,13 @@ def window_nodes(app):
         stack += [(c, ws, True) for c in n.get("floating_nodes", [])]
         if n.get("pid"):
             found.append(dict(n, ws=ws, floating=floating))
-    return of_app(found, app, in_box)
+    return of_app(found, app, in_box, with_own=with_own)
 
 
-def of_app(nodes, app, in_box, mine=None):
+def of_app(nodes, app, in_box, mine=None, with_own=False):
     """Of these windows (sway's nodes), the application's: those of its processes, and those that carry its name on
-    its side of the fence (window_nodes). in_box: box_processes(); mine: own_processes(), if already read."""
+    its side of the fence (window_nodes). in_box: box_processes(); mine: own_processes(), if already read. with_own: OSYR's own windows of
+    the program too (app type/key must see them, to refuse them by name)."""
     boxed, ours = {pid for pid, _ in in_box}, set(pids(app, in_box, mine))
     want = {app["id"].lower(), binary(app).lower(), app["id"].lower().split(".")[-1]}
     found = []
@@ -299,7 +300,7 @@ def of_app(nodes, app, in_box, mine=None):
             continue
         name = (n.get("app_id") or (n.get("window_properties") or {}).get("class") or "").lower()
         named = name in want and (pid in boxed) == (app["where"] == "box")
-        if (pid in ours or named) and not own_window(n):
+        if (pid in ours or named) and (with_own or not own_window(n)):
             found.append(n)
     return found
 
@@ -478,8 +479,6 @@ def run(args):
         # opened elsewhere. The Other browser's launcher is told the desktop: it is the one that places its window)
         desks.show(tgt)
         workspace = None
-        if other:
-            env = dict(os.environ, **{OTHER_BROWSER_DESKTOP_ENV: tgt.label})
     elif other:
         # (its launcher finds a free desktop itself: choosing one here too made it skip one, the result saying 3 and
         # the window on 4)
@@ -487,6 +486,13 @@ def run(args):
     else:
         workspace = free_workspace()
     moved_view = bool(workspace) or tgt is not None or other
+    # (the program's own environment: never the window frozen for `app move` (FRONT_ENV), and the desktop variable only
+    # for the Other browser's launcher, the one that reads it)
+    env = dict(os.environ if env is None else env)
+    env.pop(FRONT_ENV, None)
+    env.pop(OTHER_BROWSER_DESKTOP_ENV, None)
+    if other and tgt is not None:
+        env[OTHER_BROWSER_DESKTOP_ENV] = tgt.label
     try:
         # (podman's settings pinned to the image's, box.podman_env: for the terminal too, which starts podman)
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -519,6 +525,12 @@ def run(args):
     except subprocess.TimeoutExpired:
         pass
     data = {"id": app["id"], "name": app["name"], "where": app["where"]}
+    if other and not ended and tgt is not None:
+        # (its launcher is still at work and may yet move the window: a place read now could be stale)
+        return not_seen(app, data, subject(args.app, app), tgt)
+    if view is None and os.environ.get("SWAYSOCK"):
+        # (the windows before the start are not known: an old one would pass for a new one, so no place is said)
+        return not_seen(app, data, subject(args.app, app), tgt)
     # Where its window really is, read from sway (22 Dec 2026: a result that said nothing of desktops, and a model that
     # said the place the person had asked for)
     found = await_windows(app, OTHER_BROWSER_LOOK if other else DESKTOP_WAIT if tgt is not None else WINDOW_WAIT, old)
