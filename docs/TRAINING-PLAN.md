@@ -285,6 +285,8 @@ Not in this round: fine-tuning the 35B and RL (never run; cost unknown), and the
 (editing by hand, importing invitations, time zones, SUMIF, mail threads), which no training fixes. Open points: only
 3 of the 21 new kinds are held out by exam 6's rule, so the hands-on trial is the main judge of the new habits; answers
 of the assistant that wrote the families are not used as training data unless the owner clears that with its terms.
+The round that moves the local model to the "fixed" form of the applications' tools (no whole re-read when an
+application opens) is planned in [TRAINING-ROUND-FIXED.md](TRAINING-ROUND-FIXED.md) (22 Dec 2026, not started).
 
 ## Budget and calendar (12 Nov 2026, superseded by the section above)
 
