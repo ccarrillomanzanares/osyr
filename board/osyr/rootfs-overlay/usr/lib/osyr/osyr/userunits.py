@@ -181,9 +181,16 @@ WP_FAILED = re.compile(r"failed to create directory|could not save|Required key 
 
 
 def journal_has_failure():
-    """Does this boot's journal of the person's WirePlumber show it could not use its state folder? (Counts only: the
+    """Does the journal of the person's WirePlumber, of its current run only (its InvocationID), show it could not use
+    its state folder? (Counts only: the
     text is never kept.)"""
-    p = subprocess.run(["journalctl", "--user", "-u", WP_UNIT, "-b", "-o", "cat", "--no-pager", "-n", "300"],
+    inv = systemctl("show", "-p", "InvocationID", "--value", WP_UNIT)
+    inv_id = inv.stdout.strip() if inv.returncode == 0 else ""
+    if not re.fullmatch(r"[0-9a-f]{32}", inv_id):
+        return False            # (no running instance to judge)
+    # only the instance running now: a later login of the same boot must not restart a healthy WirePlumber
+    p = subprocess.run(["journalctl", "--user", "-o", "cat", "--no-pager", "-n", "300",
+                        f"_SYSTEMD_INVOCATION_ID={inv_id}"],
                        capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
     return p.returncode == 0 and bool(WP_FAILED.search(p.stdout))
 

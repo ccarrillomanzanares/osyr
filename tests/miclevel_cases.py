@@ -730,8 +730,19 @@ def hot_cases():
     w = ml.Watch(tracer=lambda **kw: events.append(kw))
     n = w.start_check(-47.5, 0.0, -10.0)
     st = [e for e in events if e.get("what") == "start"]
-    check("start-lowers-steps", n == ml.START_STEPS and fake.volume < 0.5 and st and st[0]["taken"] == n, (n, fake.volume, events))
-    check("start-only-once", w.start_check(-47.5) == 0)
+    check("start-one-step-then-measures", n == 1 and 0.8 < fake.volume < 1.0 and st and st[0]["taken"] == 1, (n, fake.volume, events))
+    check("start-stops-when-floor-ok", w.start_check(-55.0) == 0 and w.start_check(-47.0) == 0 and fake.volume > 0.8)
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    w = ml.Watch(tracer=lambda **kw: None)
+    check("start-second-step-if-still-hot", w.start_check(-47.5) == 1 and w.start_check(-48.0) == 1 and w.start_check(-48.0) == 0
+          and fake.volume < 0.8, fake.volume)
+    check("start-sets-no-ceiling", w.ceiling is None, w.ceiling)
+    # a person heard too quietly afterwards may go back up past where it started
+    w.quiet = 0
+    for _ in range(3):
+        w.heard(-40.0)
+    check("start-quiet-raise-allowed", w.raised == 1, w.raised)
     reset_state()
     fake = install(FakeCards({"1": HP}, ACP_NODE))
     w = ml.Watch(tracer=lambda **kw: None)
@@ -754,8 +765,22 @@ def hot_cases():
     reset_state()
     fake = install(FakeCards({"1": HP}, HP_NODE))
     w = ml.Watch(tracer=lambda **kw: None)
-    check("start-amixer-card", w.start_check(-47.5) == ml.START_STEPS and fake.values("1", "Internal Mic Boost Volume") != [3, 3],
+    check("start-amixer-card", w.start_check(-47.5) == 1 and fake.values("1", "Internal Mic Boost Volume") != [3, 3],
           fake.values("1", "Internal Mic Boost Volume"))
+    # never a Bluetooth headset, nor a source with no card behind it, whatever its volume
+    reset_state()
+    fake = install(FakeCards({"1": HP}, BT_NODE))
+    w = ml.Watch(tracer=lambda **kw: None, opener=lambda src: (ml.PwLevel(dict(BT_NODE, id=56), 1.0), ""))
+    check("start-bluetooth-untouched", w.start_check(-47.5) == 0 and not [c for c in fake.calls if c[:2] == ["wpctl", "set-volume"]],
+          fake.calls)
+    w = ml.Watch(tracer=lambda **kw: None, opener=lambda src: (None, "no card"))
+    check("start-no-card-untouched", w.start_check(-47.5) == 0)
+    # a fan's floor: lowering for rejected utterances stops after REJECTED_MAX steps
+    reset_state()
+    fake = install(FakeCards({"1": HP}, ACP_NODE))
+    w = ml.Watch(tracer=lambda **kw: None)
+    steps = sum(bool(w.rejected(floor_db=-45.0)) for _ in range(40))
+    check("rejected-capped", steps == ml.REJECTED_MAX, steps)
 
 
 def main():

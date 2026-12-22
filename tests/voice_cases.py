@@ -3501,6 +3501,21 @@ def engine_cases():
             talk.time.monotonic, talk.wav_seconds = real_mono, real_wavs
         check("engine-measure-busy-uncertain", m and m["slow"] is False and m.get("uncertain") is True
               and m["provider"] == "local", m)
+        # the load average is high right after any model answer: never "busy" by itself; only the CPU pressure counts
+        real_load, real_open = talk.os.getloadavg, open
+        talk.os.getloadavg = lambda: (50.0, 50.0, 50.0)
+        try:
+            check("engine-busy-ignores-load-average", talk.cpu_busy() is False or os.path.exists("/proc/pressure/cpu"))
+        finally:
+            talk.os.getloadavg = real_load
+        # busy measures are taken again, but not for ever: the third one counts as it is
+        slow_m = {"seconds": 3.6, "audio_s": 1.4, "rtf": 2.57, "slow": False, "provider": "local", "uncertain": True}
+        s1 = talk.settle_tts(dict(slow_m), None)
+        s2 = talk.settle_tts(dict(slow_m), s1)
+        s3 = talk.settle_tts(dict(slow_m), s2)
+        check("engine-uncertain-three-times", s1["uncertain"] and s1["uncertain_n"] == 1 and s2["uncertain"]
+              and s2["uncertain_n"] == 2 and "uncertain" not in s3 and s3["slow"] is True, (s1, s2, s3))
+        check("engine-certain-untouched", talk.settle_tts({"slow": False, "seconds": 0.5}, s2) == {"slow": False, "seconds": 0.5})
         check("engine-stale", voice.tts_stale(m) and voice.tts_stale(None)
               and voice.tts_stale({"slow": True, "provider": "local"}, "remote")
               and not voice.tts_stale({"slow": True, "provider": "local"}, "local")
@@ -4244,8 +4259,8 @@ def noise_cases():
 
     # --- 22 Dec 2026: background words ("Mhm." was answered "¿Qué necesitas?" twice) --------------------------------------
     back = {"es": ["Mhm.", "Ajá.", "Aja, aja.", "Ya, ya.", "Uhum."], "en": ["Mm-hmm.", "Uh-huh.", "Mhm mhm.", "I see."],
-            "fr": ["Mhm.", "Hum hum.", "Ouais ouais."], "ca": ["Mhm.", "Ja ja."], "de": ["Mhm.", "Aha.", "Ach so."],
-            "it": ["Mhm.", "Mm mm.", "Ho capito."], "pt": ["Mhm.", "Hum hum.", "Pois."]}
+            "fr": ["Mhm.", "Hum hum.", "Ouais ouais."], "ca": ["Mhm.", "Aha."], "de": ["Mhm.", "Aha.", "Ach so."],
+            "it": ["Mhm.", "Mm mm."], "pt": ["Mhm.", "Hum hum."]}
     for lg, texts in back.items():
         for text in texts:
             check(f"backchannel-{lg}-{text}", talk.backchannel(text, lg), text)
@@ -4255,7 +4270,8 @@ def noise_cases():
                   and not any(e.get("step") == "unclear" for e in events), (delivered, said, events))
     for lg, text in (("es", "sí"), ("es", "Vale."), ("es", "Ok."), ("en", "Yes."), ("en", "Okay."), ("fr", "Oui."),
                      ("de", "Ja."), ("it", "Sì."), ("pt", "Sim."), ("ca", "Sí."), ("es", "Mhm, quiero música"),
-                     ("es", "Ya está")):
+                     ("es", "Ya está"), ("ca", "Ja ja."), ("de", "Ja ja."), ("it", "Ho capito."), ("pt", "Pois."),
+                     ("ca", "Ah vale."), ("en", "Ok ok.")):
         check(f"backchannel-answer-not-{lg}-{text}", not talk.backchannel(text, lg), text)
     # an answer to a question the assistant asked (its last reply ended in one) is kept, "mhm" and "sí" alike
     def after_question(text, reply, lg="es", wait=1.0):
@@ -4276,7 +4292,9 @@ def noise_cases():
     delivered, t = after_question("Mhm.", "¿Lo abro?", wait=talk.ASK_WINDOW_S + 5)
     check("backchannel-question-expires", delivered == [], delivered)
     delivered, t = after_question("Mhm.", "¿Lo abro? Lo he abierto ya.")
-    check("backchannel-last-sentence-decides", delivered == [], delivered)
+    check("backchannel-question-in-the-reply-counts", delivered == ["Mhm."], delivered)
+    delivered, t = after_question("Mhm.", "¿Lo borro? Dime.")
+    check("backchannel-question-then-more", delivered == ["Mhm."], delivered)
 
     # --- "I cannot hear you well": noise in a row, once per conversation, with the microphone's name -------------------
     def deaf_talk(lg="es", others=None, desc="Built-in Audio Analog Stereo", node="alsa_input.pci", bluetooth=False):
@@ -4294,7 +4312,7 @@ def noise_cases():
         for i in range(2):
             t.noise("sparse voice", 5.0, 0.2)
         check(f"deaf-{lg}-not-yet-at-two", not sp.said and not shown, shown)
-        t.noise("no voice", 5.0, 0.0)
+        t.noise("sparse voice", 5.0, 0.2)
         for i in range(4):
             t.noise("sparse voice", 5.0, 0.2)
         line = talk.words(lg, "deaf").format(mic="Built-in Audio Analog Stereo")
@@ -4311,31 +4329,58 @@ def noise_cases():
           "To use the headset instead, say: use the headset's microphone.", sp.said)
     # a kept utterance in between starts the count again; two in 20 s are enough
     t, clock, sp, events, shown = deaf_talk("es", [hp])
-    t.noise("no voice", 5.0, 0.0)
-    t.noise("no voice", 5.0, 0.0)
+    t.noise("sparse voice", 5.0, 0.2)
+    t.noise("sparse voice", 5.0, 0.2)
     t.reject_run = 0
-    t.noise("no voice", 5.0, 0.0)
+    t.noise("sparse voice", 5.0, 0.2)
     check("deaf-reset-by-kept", not sp.said)
+    # what says nothing about the microphone never counts: keys, knocks, made-up words, a stuck recogniser, other letters
     t, clock, sp, events, shown = deaf_talk("es", [hp])
+    for reason in ("no voice", "too many words", "loop", "foreign letters", "backchannel") * 3:
+        t.noise(reason, 5.0, 0.2)
+    check("deaf-only-what-had-voice", not sp.said and not shown, sp.said)
+    rej = []
+    t.watch = types.SimpleNamespace(rejected=lambda **kw: rej.append(kw))
+    t._cur_pcm = b"\0\0" * 16000
     t.noise("no voice", 5.0, 0.0)
+    t.noise("too many words", 5.0, 0.2)
+    check("watch-not-told-of-keys", rej == [], rej)
+    t.noise("no words", 5.0, 0.2)
+    check("watch-told-of-no-words", len(rej) == 1, rej)
+    # the microphone really in use is never offered: no node in the decision, the pinned source decides
+    t, clock, sp, events, shown = deaf_talk("es", [hp], node=None, bluetooth=False)
+    t.source = hp["name"]
+    for _ in range(3):
+        t.noise("no words", 5.0, 0.2)
+    check("deaf-never-offers-the-one-in-use", len(sp.said) == 1 and talk.words("es", "deaf_headset") not in sp.said[0][0]
+          and "mic use headset" not in shown[0], (sp.said, shown))
+    t, clock, sp, events, shown = deaf_talk("es", [{"name": "alsa_input.pci", "desc": "Built-in Audio Analog Stereo"}],
+                                            node=None)
+    for _ in range(3):
+        t.noise("no words", 5.0, 0.2)
+    check("deaf-same-mic-by-name-is-no-other", len(sp.said) == 1 and "mic list" not in shown[0] and "mic use" not in shown[0],
+          shown)
+    check("deaf-ca-text", talk.words("ca", "deaf").startswith("No et sento bé"))
+    t, clock, sp, events, shown = deaf_talk("es", [hp])
+    t.noise("sparse voice", 5.0, 0.2)
     clock.t += talk.DEAF_PAIR_S + 1
     t.noise("sparse voice", 5.0, 0.2)
     check("deaf-two-over-20-s", len(sp.said) == 1, sp.said)
     # no other microphone: said without the way to change; on a headset: the computer's
     t, clock, sp, events, shown = deaf_talk("es", [])
     for _ in range(3):
-        t.noise("no voice", 5.0, 0.0)
+        t.noise("sparse voice", 5.0, 0.2)
     check("deaf-no-other-mic-no-hint", len(sp.said) == 1 and "usa el micrófono" not in sp.said[0][0]
           and "mic use" not in shown[0] and "mic list" not in shown[0], (sp.said, shown))
     t, clock, sp, events, shown = deaf_talk("es", [{"name": "alsa_input.pci", "desc": "Built-in", "bluetooth": False}],
                                             desc="WH-1000XM4", node="bluez_input.AA_BB", bluetooth=True)
     for _ in range(3):
-        t.noise("no voice", 5.0, 0.0)
+        t.noise("sparse voice", 5.0, 0.2)
     check("deaf-on-headset-offers-computer", talk.words("es", "deaf_computer") in sp.said[0][0]
           and "osyr audio mic use computer" in shown[0] and "WH-1000XM4" in sp.said[0][0], (sp.said, shown))
     t, clock, sp, events, shown = deaf_talk("es", [{"name": "alsa_input.usb", "desc": "USB PnP", "bluetooth": False}])
     for _ in range(3):
-        t.noise("no voice", 5.0, 0.0)
+        t.noise("sparse voice", 5.0, 0.2)
     check("deaf-other-mic-list", talk.words("es", "deaf_other") in sp.said[0][0] and "osyr audio mic list" in shown[0], shown)
     # a backchannel is no noise; once said, never again in this conversation, and a new conversation says it again
     t, clock, sp, events, shown = deaf_talk("es", [hp])
@@ -4343,7 +4388,7 @@ def noise_cases():
         t.noise("backchannel", 1.0, 0.5)
     check("deaf-backchannel-is-not-noise", not sp.said, sp.said)
     for _ in range(9):
-        t.noise("no voice", 5.0, 0.0)
+        t.noise("sparse voice", 5.0, 0.2)
     check("deaf-once-per-conversation", len(sp.said) == 1, sp.said)
     t.deaf_told, t.reject_run = False, 0
     check("deaf-new-conversation-resets", t.deaf_told is False)

@@ -54,9 +54,10 @@ QUIET_DB = -30.0         # an utterance whose loudest moment is under this was h
 QUIET_IN_A_ROW = 3       # ...and this many in a row raise the level one step
 HOT_FLOOR_DB = -50.0     # a room floor above this (dBFS, the recogniser's quietest-frame measure) is a microphone set too hot:
                          # the HP laptop's built-in one at Capture 63/63 (+30 dB) had -48 and its speech was let go as noise
+REJECTED_MAX = 3         # steps a session takes this way at most (a fan's floor does not go away by lowering)
 REJECTED_IN_A_ROW = 2    # utterances in a row let go as noise, with the floor hot or clipped, lower the level one step
-START_STEPS = 4          # steps (3 dB each) taken at once at a session's start when the card's capture is at its maximum
-                         # and the floor is hot
+START_STEPS = 2          # steps (3 dB each) at a session's start, one at a time (the floor is measured again between
+                         # them), when an ALSA card's capture is at its maximum and the floor is hot
 SETTLE_FRAMES = 10       # frames skipped after a change (the sound already on its way)
 FLOOR_BOOSTED_DB = 10.0  # total gain (boost + capture) a card with a microphone boost keeps at least
 CAPTURE_STEP_DB = 3.0    # one step of 'Capture'
@@ -761,7 +762,8 @@ class Watch:
         self.ceiling = None      # the gain (dB) at which it clipped: never raised back to it
         self.quiet = 0           # utterances in a row whose loudest moment was under QUIET_DB
         self.rejects = 0         # utterances in a row let go as noise with a hot floor (rejected())
-        self.start_done = False
+        self.start_stage = 0
+        self.rejected_steps = 0
         self.raised = 0
         self._reset()
 
@@ -810,7 +812,7 @@ class Watch:
             self.give_up("the person chose the level (osyr audio mic level)", pct)
             return False
         gain = self.mixer.gain_db()
-        if gain is not None:
+        if gain is not None and (reason == "clipping" or pct > CLIP_HIGH):   # (only where it clipped)
             self.ceiling = gain if self.ceiling is None else min(self.ceiling, gain)
         move = self.mixer.next_step(pct)
         if move is None:
@@ -842,18 +844,19 @@ class Watch:
         return True
 
     def capture_at_max(self):
-        """Is the card's capture control at its maximum (the level a card has after every boot)? For a source whose
-        card cannot be read: the source's own volume at its maximum."""
+        """Is an ALSA card's capture control at its maximum (the level a card has after every boot)? Only a card whose
+        mixer is read: a Bluetooth headset, a USB microphone behind no control or a source with no card is never "at
+        its maximum" (its volume says nothing about a hot converter)."""
         if self.mixer is None:
             self.mixer, _why = self.opener(self.source)
         m = self.mixer
         if m is None:
             return False
         card = getattr(m, "mixer", None) if m.kind == "pipewire" else m
+        if card is None or str(getattr(getattr(card, "card", None), "bus", "")) == "bluetooth":
+            return False
         cap = getattr(card, "capture", None)
-        if cap is not None:
-            return cap.value >= cap.max
-        return m.kind == "pipewire" and m.volume >= 0.999
+        return cap is not None and cap.value >= cap.max
 
     def rejected(self, floor_db=None, clipped_pct=0.0, peak_db=None):
         """talk let an utterance go as noise (no voice, sparse voice, too many words, no words), measured at floor_db
@@ -862,37 +865,39 @@ class Watch:
         utterances that were kept). Never a level the person chose. True when it lowered."""
         hot = (floor_db is not None and floor_db > HOT_FLOOR_DB) or clipped_pct > CLIP_HIGH
         self.rejects = self.rejects + 1 if hot else 0
-        if self.rejects < REJECTED_IN_A_ROW or self.off:
+        if self.rejects < REJECTED_IN_A_ROW or self.off or self.rejected_steps >= REJECTED_MAX:
             return False
         self.rejects = 0
         why = f"floor {floor_db:.0f} dB" if floor_db is not None else "clipped"
         done = self.lower(clipped_pct, peak_db if peak_db is not None else -100.0, reason="rejected: " + why)
         if done:
+            self.rejected_steps += 1
             self.after = None
             self.settled = False
         return done
 
     def start_check(self, floor_db, clipped_pct=0.0, peak_db=None):
-        """Once, 3 s into a session: the capture control at its maximum (a card after a boot, with nothing remembered
-        for it) and a hot floor: START_STEPS steps at once, a sane start instead of minutes of clipping and of
-        words let go. Not for a level the person chose. Returns the steps taken."""
-        if self.start_done:
+        """In the first seconds of a session, twice at most (talk.py calls it at 3 s and, if it took a step, 1.5 s later,
+        with the floor measured again, only while the assistant is silent): the ALSA card's capture at its maximum (a card
+        after a boot, nothing remembered) and a floor over HOT_FLOOR_DB: one step each time (START_STEPS in all), stopping
+        when the floor is at or under it. Not for a level the person chose, a Bluetooth headset or a source with no card.
+        It sets no ceiling (nothing clipped): a person heard too quietly later may raise the level back. Returns the
+        steps taken by this call."""
+        if self.start_stage >= START_STEPS or self.off or floor_db is None:
             return 0
-        self.start_done = True
-        if self.off or floor_db is None or floor_db <= HOT_FLOOR_DB:
+        if floor_db <= HOT_FLOOR_DB:
+            self.start_stage = START_STEPS
             return 0
-        if not self.capture_at_max():
+        if self.start_stage == 0 and not self.capture_at_max():
+            self.start_stage = START_STEPS
             self.tracer(step="mic-level", what="start", ok=True, taken=0, floor_db=round(floor_db, 1),
-                        why="the capture is not at its maximum")
+                        why="not an ALSA card whose capture is at its maximum")
             return 0
-        n = 0
-        for _ in range(START_STEPS):
-            if not self.lower(clipped_pct, peak_db if peak_db is not None else -100.0, reason="start: hot floor"):
-                break
-            n += 1
+        self.start_stage += 1
+        n = int(self.lower(clipped_pct, peak_db if peak_db is not None else -100.0, reason="start: hot floor"))
         self.after = None
         self.skip = SETTLE_FRAMES
-        self.tracer(step="mic-level", what="start", ok=True, taken=n, floor_db=round(floor_db, 1),
+        self.tracer(step="mic-level", what="start", ok=True, taken=n, step_no=self.start_stage, floor_db=round(floor_db, 1),
                     level=self.mixer.describe() if self.mixer else "")
         return n
 

@@ -67,6 +67,10 @@ PROFILE_WAIT_S = 6.0  # a headset's switch to its hands-free profile is waited f
 BARGE_MS = 400      # voiced speech over the answer that stops it (a start alone is not enough: a noise)
 ECHO_TAIL_S = 0.5   # after the voice stops, the room still has it (the player's buffer, the echo)
 UNCLEAR_EVERY_S = 20.0  # "I didn't catch that" is said at most this often
+# What counts as "I could not make out a person": sounds that had voice in them and were not understood. Never a key
+# click or a knock ("no voice"), words made up for a hum ("too many words"), a stuck recogniser ("loop"), other letters
+# ("foreign letters"), or a backchannel: those say nothing about the microphone.
+REJECT_REASONS = ("no words", "unclear", "sparse voice")
 DEAF_RUN = 3            # utterances in a row let go as noise: "I cannot hear you well" (once per conversation)...
 DEAF_PAIR_S = 20.0      # ...or two of them over this many seconds without anything understood in between
 ASK_WINDOW_S = 120.0    # a reply that ended in a question is waiting for its answer this long (a lone "mhm" is not one)
@@ -174,7 +178,7 @@ WORDS = {
            "lost": "He perdut el micròfon amb què t'escoltava: deixo d'escoltar. Engega'l i torna'm a activar.",
            "missing": "El micròfon que vas triar no està connectat: deixo d'escoltar.",
            "unclear": "No t'he entès.",
-           "deaf": "No t'sento bé: t'escolto amb {mic}.",
+           "deaf": "No et sento bé: t'escolto amb {mic}.",
            "deaf_headset": "Si prefereixes els auriculars, digues: fes servir el micròfon dels auriculars.",
            "deaf_computer": "Si prefereixes el de l'ordinador, digues: fes servir el micròfon de l'ordinador.",
            "deaf_other": "Hi ha un altre micròfon: demana'm que el faci servir.",
@@ -273,13 +277,13 @@ YES_SOUNDS = {"mhm", "mm hmm", "mmhmm", "mm hm", "uh huh", "hein"}
 BACKCHANNEL = {
     "common": {"mhm", "mmhm", "mm hm", "mm hmm", "mmhmm", "hm hm", "hmhm", "uh huh", "uhuh", "uhum", "uhu", "aha", "ahá",
                "ajá", "aja", "ahã", "aham", "ahn", "ujum"},
-    "es": {"ya ya", "ajá ajá", "ajá ya", "ya ajá", "claro claro", "sí sí sí", "ah ya"},
-    "en": {"right right", "yeah yeah", "i see", "okay okay", "ok ok", "got it"},
-    "fr": {"ouais ouais", "hum hum", "ah ouais", "d'accord d'accord"},
-    "ca": {"ja ja", "ah vale", "val val"},
-    "de": {"aha aha", "mhm mhm", "ach so", "genau genau"},
-    "it": {"mm mm", "ah ok", "ho capito"},
-    "pt": {"hum hum", "pois pois", "pois", "ah pois"},
+    "es": {"ya ya", "ajá ajá", "ajá ya", "ya ajá", "claro claro", "ah ya"},
+    "en": {"right right", "yeah yeah", "i see", "got it"},
+    "fr": {"ouais ouais", "hum hum", "ah ouais"},
+    "ca": set(),
+    "de": {"aha aha", "mhm mhm", "ach so"},
+    "it": {"mm mm"},
+    "pt": {"hum hum"},
 }
 
 
@@ -1913,8 +1917,10 @@ TTS_SLOW_RTF = 0.7    # ...or slower than 0.7 of the sentence's own length. (Unt
                       # a laptop measured 0.77 s for 1.4 s of audio, 0.55, while the local model held the CPU, kept "slow"
                       # and the robotic voice stayed even on a remote provider, where Piper is fine. A measure under the
                       # limit now means "not slow": near the limit it is not the voice that is slow.)
-BUSY_LOAD = 0.7       # a measure taken with more than this load per core (or CPU pressure over BUSY_PRESSURE) says
-BUSY_PRESSURE = 25.0  # nothing about the voice: it is kept as "uncertain" and measured again at the next /talk
+BUSY_PRESSURE = 25.0  # a measure taken with the kernel's CPU pressure (the last 10 s) over this says nothing about the
+                      # voice: it is "uncertain" and measured again at the next /talk, at most UNCERTAIN_MAX times in all:
+                      # then the best one counts (the load average is not used: it is high right after any model answer)
+UNCERTAIN_MAX = 3
 
 
 def tts_slow(seconds, audio_s):
@@ -1926,19 +1932,27 @@ def provider_kind():
 
 
 def cpu_busy():
-    """Is the CPU busy right now (the local model reading a request, the speech model loading)? The load of the last
-    minute per core, or the kernel's CPU pressure (avg10), over their limits. False when neither can be read."""
-    try:
-        if os.getloadavg()[0] / max(1, os.cpu_count() or 1) > BUSY_LOAD:
-            return True
-    except OSError:
-        pass
+    """Is the CPU busy right now (the local model reading a request, the speech model loading)? The kernel's CPU
+    pressure over the last 10 s over BUSY_PRESSURE. False when it cannot be read."""
     try:
         with open("/proc/pressure/cpu") as f:
             m = re.search(r"some avg10=([\d.]+)", f.read())
         return bool(m) and float(m.group(1)) > BUSY_PRESSURE
     except (OSError, ValueError):
         return False
+
+
+def settle_tts(tts, prev):
+    """A measure taken while the CPU was busy (uncertain) is measured again next time, but not for ever: after
+    UNCERTAIN_MAX of them in a row the reading counts as it is (slow or not)."""
+    if not isinstance(tts, dict) or not tts.get("uncertain"):
+        return tts
+    n = (prev.get("uncertain_n", 1) if isinstance(prev, dict) and prev.get("uncertain") else 0) + 1
+    if n >= UNCERTAIN_MAX:
+        out = {k: v for k, v in tts.items() if k not in ("uncertain", "seconds_busy")}
+        out["slow"] = tts_slow(tts.get("seconds", 0), tts.get("audio_s", 0))
+        return out
+    return dict(tts, uncertain_n=n)
 
 
 def measure_tts(lang, run=None, kind=None, busy=None):
@@ -2035,7 +2049,7 @@ def speed_check(lang, show=None, measure_fn=None, models=None, force=False, now=
             except Exception:  # noqa: BLE001 (the voice's measure never stops the mode)
                 tts = None
             if tts:
-                known = dict(known, tts=tts)
+                known = dict(known, tts=settle_tts(tts, known.get("tts")))
                 save_speed(key, dict(known, model=known.get("model")), now)
         return dict(known, measured=False)
     if show:
@@ -2080,7 +2094,7 @@ def speed_check(lang, show=None, measure_fn=None, models=None, force=False, now=
         except Exception:  # noqa: BLE001 (the voice's measure never stops the mode)
             tts = None
         if tts:
-            result["tts"] = tts
+            result["tts"] = settle_tts(tts, None)
     save_speed(key, result, now)
     out = dict(result, measured=True)
     if keep is not None and result["ok"] and keep.proc and keep.proc.poll() is None:
@@ -2408,7 +2422,8 @@ class Talk:
         self.vad_in_speech = False
         self.barge_pending = False  # a start over the answer, not yet long enough to stop it
         self.unclear_at = None      # when "I didn't catch that" was said last
-        self.asked_at = None        # when the assistant's last reply ended in a question (a yes/no may follow)
+        self.asked_at = None        # when the assistant's last reply asked a question (a yes/no may follow)
+        self.reply_asked = False    # the reply being said has asked one already
         self.reject_run = 0         # utterances in a row let go as noise (nothing kept in between)
         self.reject_since = None    # when that run began
         self.deaf_told = False      # "I cannot hear you well" said in this conversation
@@ -3171,6 +3186,7 @@ class Talk:
         peak, starts = -100.0, 0
         raw_max = 0  # the largest sample in the first 8 s: 0 or 1 is digital silence (a muted or dead input)
         clipped = 0  # frames in the first 8 s with a sample at full scale (a microphone set too loud)
+        start_at, start_second = 150, False   # (frame of the next start_check; whether its first step was taken)
         own_clipped = 0  # ...and those that were the assistant's own voice (not counted)
         barge_frames = max(1, BARGE_MS // FRAME_MS)
         voice_checked = 0   # (how many frames the utterance had when its voice was last looked at, for a barge-in)
@@ -3216,11 +3232,20 @@ class Talk:
                     self.trace(step="level", seconds=3, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1),
                                clipped_pct=round(100.0 * clipped / n, 1),
                                **({"own_voice_clipped_pct": round(100.0 * own_clipped / n, 1)} if own_clipped else {}))
-                    if self.watch is not None and hasattr(self.watch, "start_check") and vad.floor is not None:
-                        try:  # (the card's capture at its maximum and a hot floor: a sane start, at once)
-                            self.watch.start_check(vad.floor, round(100.0 * clipped / n, 1), peak)
-                        except Exception as e:  # noqa: BLE001 (the level never stops the listening)
-                            self.trace(step="mic-level", what="cannot", ok=False, why=type(e).__name__)
+                # the sane start (miclevel.Watch.start_check): the card's capture at its maximum and a hot floor, one
+                # step at 3 s and, if the floor is still hot 1.5 s later, a second; only while the assistant is silent
+                # (its voice is not the room's floor), up to the 6th second
+                if n >= start_at and not own_voice and vad.floor is not None and self.watch is not None \
+                        and hasattr(self.watch, "start_check"):
+                    try:
+                        took = self.watch.start_check(vad.floor, round(100.0 * clipped / n, 1), peak)
+                    except Exception as e:  # noqa: BLE001 (the level never stops the listening)
+                        took = 0
+                        self.trace(step="mic-level", what="cannot", ok=False, why=type(e).__name__)
+                    start_at = n + 75 if took and not start_second else 10 ** 9
+                    start_second = start_second or bool(took)
+                elif n >= start_at and n > 325:
+                    start_at = 10 ** 9
                 if n == 400:
                     self.trace(step="level", seconds=8, peak_db=round(peak, 1), floor_db=round(vad.floor or -100, 1),
                                utterances=starts, clipped_pct=round(100.0 * clipped / n, 1))
@@ -3518,7 +3543,7 @@ class Talk:
         self.heard_counts["noise"] += 1
         self.trace(step="noise", reason=reason, audio_s=round(seconds, 1), voice_s=round(voiced, 2),
                    heard=dict(self.heard_counts), **kw)
-        if reason != "backchannel":
+        if reason in REJECT_REASONS:
             self._rejected(reason)
 
     def _rejected(self, reason):
@@ -3548,15 +3573,19 @@ class Talk:
         d = self.mic_pick or {}
         mic = (d.get("desc") or self.mic_name or "the default microphone")[:40]
         try:
-            others = [o for o in (self.others_fn() or []) if o.get("name") != d.get("node")]
+            used = d.get("node") or self.source
+            others = [o for o in (self.others_fn() or [])
+                      if o.get("name") != used and not (not used and o.get("desc") == d.get("desc"))
+                      and not (used and micpick.address_of(used) and micpick.address_of(o.get("name")) == micpick.address_of(used))]
         except Exception:  # noqa: BLE001
             others = []
         spoken = [words(lang, "deaf").format(mic=mic)]
         cmd = ""
-        if any(o.get("headset") or o.get("bluetooth") for o in others) and not d.get("bluetooth"):
+        in_use_bt = bool(d.get("bluetooth")) or micpick.is_bluetooth(d.get("node") or self.source)
+        if any(o.get("headset") or o.get("bluetooth") for o in others) and not in_use_bt:
             spoken.append(words(lang, "deaf_headset"))
             cmd = "osyr audio mic use headset"
-        elif others and d.get("bluetooth"):
+        elif others and in_use_bt:
             spoken.append(words(lang, "deaf_computer"))
             cmd = "osyr audio mic use computer"
         elif others:
@@ -3574,8 +3603,12 @@ class Talk:
     def _note_reply(self, sentence):
         """Remembers whether what the assistant said last is a question (feed, flush, say: each sentence)."""
         t = (sentence or "").strip()
-        if t:
-            self.asked_at = self.clock() if t.rstrip("\"')»”) ").endswith("?") else None
+        if not t:
+            return
+        if t.rstrip("\"')»”) ").endswith("?"):
+            self.asked_at, self.reply_asked = self.clock(), True
+        elif not self.reply_asked:
+            self.asked_at = None   # (a question earlier in the same reply still waits: "¿Lo borro? Dime.")
 
     def _heard(self, pcm, cut=None, floor_db=None, voiced=None):
         if screen_reading():
@@ -3880,6 +3913,7 @@ class Talk:
 
     def begin_turn(self):
         self.barged.clear()
+        self.reply_asked = False
         self.busy_turn, self.cued = True, False
         self.sentences = Sentences()
 
