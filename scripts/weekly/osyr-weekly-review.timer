@@ -1,0 +1,11 @@
+# OSYR — the package review every day at 06:00, Madrid time (docs/WEEKLY-BUILD.md).
+[Unit]
+Description=OSYR daily package review, 06:00 Europe/Madrid
+
+[Timer]
+OnCalendar=*-*-* 06:00:00 Europe/Madrid
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

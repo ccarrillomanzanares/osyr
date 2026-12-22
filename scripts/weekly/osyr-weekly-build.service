@@ -1,0 +1,20 @@
+# OSYR — the Sunday night build of the updated base (docs/WEEKLY-BUILD.md). A systemd USER unit of the build
+# account; not installed by anything: see docs/WEEKLY-BUILD.md, "Turning it on".
+[Unit]
+Description=OSYR weekly build of the updated base (never publishes)
+Documentation=file://%h/osyr/docs/WEEKLY-BUILD.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/osyr
+ExecStart=/usr/bin/python3 -I %h/osyr/scripts/weekly-build.py
+# A full build plus building back can take ~9 h; the script stops its own build at the cut time and mails when it
+# runs past Monday 08:00. This is only the last resort.
+TimeoutStartSec=14h
+# SIGTERM goes to the script, which stops its own build (its process group), writes the report and mails it.
+KillMode=mixed
+TimeoutStopSec=5min
+# The server also answers the owner's 35B model: the build gives way (CPU and disk) and never gains privileges.
+NoNewPrivileges=yes
+Nice=10
+IOSchedulingClass=idle

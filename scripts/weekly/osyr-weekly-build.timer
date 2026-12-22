@@ -1,0 +1,12 @@
+# OSYR — starts the weekly build on Sunday at 23:00, Madrid time (docs/WEEKLY-BUILD.md).
+[Unit]
+Description=OSYR weekly build, Sundays 23:00 Europe/Madrid
+
+[Timer]
+OnCalendar=Sun *-*-* 23:00:00 Europe/Madrid
+# Not Persistent: a Sunday missed (the server off) is NOT built late on Monday, during working hours.
+Persistent=false
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

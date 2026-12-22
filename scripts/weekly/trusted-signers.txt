@@ -1,0 +1,13 @@
+# OSYR weekly build: the keys whose signatures make an update SAFE (docs/WEEKLY-BUILD.md).
+# One key per line: FINGERPRINT (40 hex digits, the primary key) and what it may sign (buildroot or kernel).
+# A signature by any other key, or by a pinned key for another purpose, makes the update "needs a person".
+# The keys themselves live in the keyring ~/.config/osyr-weekly/trusted.gpg, which a person makes once
+# (docs/WEEKLY-BUILD.md, "Setting it up"); a key listed here but missing there fails the check, never passes it.
+# Adding a line is a security decision: check the fingerprint from two independent sources first.
+
+# Buildroot release tags. Seen on the tag 2026.08.1 (signer "Arnout Vandecappelle"), and on 2026.08.3.
+18C7DF2819C1733D822D599EA500D6EE9CB0E540  buildroot  # Arnout Vandecappelle
+
+# kernel.org's sha256sums.asc ("Kernel.org checksum autosigner <autosigner@kernel.org>"), seen on
+# https://www.kernel.org/pub/linux/kernel/v6.x/sha256sums.asc on 22 Dec 2026.
+B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1  kernel  # kernel.org checksum autosigner
