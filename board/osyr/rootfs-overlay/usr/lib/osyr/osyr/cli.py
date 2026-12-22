@@ -209,7 +209,9 @@ def main(argv=None):
     except OSError as e:
         if getattr(e, "errno", None) in FILE_ERRNOS and getattr(e, "filename", None):
             # a file or folder that cannot be used (read-only disk, no permission, full disk...): the person's
-            # problem, not a fault in OSYR; a command that knows better has already said so itself
+            # problem, not a fault in OSYR; a command that knows better has already said so itself. The place is
+            # still traced as a crash (tools.log), so that a command that should have caught it is found.
+            crashed = trace.crash(e)
             result = fail("FILE_ERROR", f"{e.filename}: {why_not(e)}.", {"file": str(e.filename), "reason": why_not(e)})
         else:
             crashed = trace.crash(e)
