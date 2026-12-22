@@ -2,7 +2,7 @@
 id: start-here
 title: "Hier beginnen: OSYR auf einer Seite"
 summary: Woraus OSYR besteht, wie die Teile aufeinander aufbauen, wo jeder im Repository liegt und wie dieser Leitfaden zu lesen ist.
-commit: 8ce24a20
+commit: c4f9d752
 ---
 
 ## Was OSYR ist {#what}

@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 8ce24a20
+commit: c4f9d752
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -98,8 +98,8 @@ cadascun fallant amb el codi d'abans de l'arreglament; `tests/completion_cases.p
 `run.py` el talla en aquestes capçaleres, de manera que `make test-vm ONLY=models,firstboot` executa només les seccions anomenades (amb la
 part inicial de l'script). Cada comprovació imprimeix `PASS name` o `FAIL name: detail`. La secció `[box]` ara també comprova
 la vista que té la caixa de la sessió (`box-view-*`: la llista permesa, les variables, els sòcols fora d'abast, el sòcol Wayland
-aïllat, el servidor de so propi de la caixa, que no carrega cap mòdul i arriba al graf de so de la sessió, i l'interruptor
-del micròfon), i una secció `[anywhere]` comprova l'indicador flotant, el seu sòcol, els fitxers de veu amagats, la
+aïllat, el servidor de so propi de la caixa, que no carrega cap mòdul i arriba al graf de so de la sessió, i el micròfon
+tancat per defecte i l'altre fitxer de l'interruptor), i una secció `[anywhere]` comprova l'indicador flotant, el seu sòcol, els fitxers de veu amagats, la
 finestra de davant i la guarda a la imatge arrencada.
 
 Les comprovacions de la shell del xat a la imatge (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperen la guarda de la v0.65.0: una línia que anomena el terminal es rebutja sense preguntar; una que amaga el nom (`p=/dev/tt; cat ${p}y`) rep la seva pregunta i després la tanca del nucli la rebutja; i després de cada línia de shell com a administrador s'oblida la contrasenya, així que la següent torna a preguntar, sigui quin sigui el paràmetre.

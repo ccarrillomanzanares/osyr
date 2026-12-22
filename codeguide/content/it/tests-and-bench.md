@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: 8ce24a20
+commit: c4f9d752
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -99,7 +99,7 @@ ognuno dei quali fallisce sul codice prima della sua correzione; `tests/completi
 parte iniziale dello script). Ogni controllo stampa `PASS name` o `FAIL name: detail`. La sezione `[box]` ora controlla anche
 la vista del box sulla sessione (`box-view-*`: l'elenco di ammessi, le variabili, i socket fuori portata, il socket Wayland
 in gabbia, il server audio proprio del box, che non carica alcun modulo e raggiunge il grafo audio della sessione, e
-l'interruttore del microfono), e una sezione `[anywhere]` controlla il prompt flottante, il suo socket, i file nascosti della voce, la
+il microfono chiuso per impostazione predefinita e l'altro file dell'interruttore), e una sezione `[anywhere]` controlla il prompt flottante, il suo socket, i file nascosti della voce, la
 finestra davanti e la guardia nell'immagine avviata.
 
 I controlli della shell della chat nell'immagine (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) si aspettano la guardia della v0.65.0: una riga che nomina il terminale è rifiutata senza domanda; una che nasconde il nome (`p=/dev/tt; cat ${p}y`) riceve la sua domanda e poi è rifiutata dalla recinzione del kernel; e dopo ogni riga di shell da amministratore la password è dimenticata, quindi la successiva chiede di nuovo, qualunque sia l'impostazione.

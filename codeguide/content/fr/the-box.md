@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: 15a7791b
+commit: c4f9d752
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -62,7 +62,7 @@ Le socket sous protection est fabriqué par {{file:board/osyr/rootfs-overlay/usr
 
 Le socket PulseAudio de la session (servi par `pipewire-pulse`) charge n'importe quel module qu'un client demande, et un module s'exécute hors de la boîte. Le `pulse/native` de la boîte est donc le socket de {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-pulse.service}}, une unité utilisateur que `box.py` démarre au besoin (jamais activée). Elle ne charge aucun module qu'un client demande (`pulse.allow-module-loading = false`), ne lit que les réglages de l'image (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) et joue dans le même graphe de son. Quand elle ne peut pas démarrer, la boîte n'a pas de son, jamais le socket de la session.
 
-Une constante, `MICROPHONE` dans `box.py` (maintenant `True`), choisit son fichier de réglages : {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (son en sortie et en entrée) ou {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, dont les clients arrivent avec l'accès `osyr-box` ; le script WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}} (chargé par {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) ne leur donne alors aucun nœud de capture. WirePlumber lui-même ne lit que les réglages et scripts de l'image ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), si bien qu'un fichier du dossier personnel ne peut pas rendre la capture. Le choix est écrit dans `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, que la boîte ne voit pas.
+Une constante, `MICROPHONE` dans `box.py` (`False` depuis la v0.71.0, décision du propriétaire : les programmes de la boîte jouent du son mais ne peuvent pas enregistrer ; aucune commande ne l'ouvre encore, le plan est une autorisation par programme comme pour la caméra), choisit son fichier de réglages : {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (son en sortie et en entrée) ou {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, dont les clients arrivent avec l'accès `osyr-box` ; le script WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}} (chargé par {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) ne leur donne alors aucun nœud de capture. WirePlumber lui-même ne lit que les réglages et scripts de l'image ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), si bien qu'un fichier du dossier personnel ne peut pas rendre la capture. Le choix est écrit dans `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, que la boîte ne voit pas ; quand ce fichier nomme l'autre (une session démarrée avec l'interrupteur dans l'autre sens), le serveur est redémarré.
 
 ### Les fichiers que la session exécute : en lecture seule {#session-files}
 

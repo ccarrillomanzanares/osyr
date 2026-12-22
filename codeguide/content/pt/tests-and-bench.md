@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: 8ce24a20
+commit: c4f9d752
 ---
 
 ## Porque existe esta peça {#why}
@@ -99,7 +99,7 @@ cada um a falhar no código antes da sua correção; `tests/completion_cases.py`
 parte inicial do script). Cada verificação imprime `PASS name` ou `FAIL name: detail`. A secção `[box]` verifica agora também
 a vista da caixa sobre a sessão (`box-view-*`: a lista de permitidos, as variáveis, os sockets fora de alcance, o socket
 Wayland em sandbox, o servidor de som próprio da caixa, que não carrega nenhum módulo e chega ao grafo de som da sessão,
-e o interruptor do microfone), e uma secção `[anywhere]` verifica o prompt flutuante, o seu socket, os ficheiros de voz
+e o microfone fechado por omissão e o outro ficheiro do interruptor), e uma secção `[anywhere]` verifica o prompt flutuante, o seu socket, os ficheiros de voz
 escondidos, a janela da frente e a guarda na imagem arrancada.
 
 As verificações da shell do chat na imagem (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperam a guarda da v0.65.0: uma linha que nomeia o terminal é recusada sem pergunta; uma que esconde o nome (`p=/dev/tt; cat ${p}y`) recebe a sua pergunta e depois é recusada pela vedação do kernel; e depois de cada linha de shell como administrador a palavra-passe é esquecida, por isso a seguinte volta a perguntar, seja qual for a definição.

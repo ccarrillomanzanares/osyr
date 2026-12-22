@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Pruebas, el arnés de QEMU y el benchmark
 short: Pruebas y benchmark
 summary: Cómo se comprueba OSYR: los conjuntos de pruebas nativos, las pruebas de la imagen en QEMU, el benchmark del asistente con familias de tareas y verificadores, y los datos hechos para el entrenamiento.
-commit: 8ce24a20
+commit: c4f9d752
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -95,7 +95,7 @@ La voz en cualquier parte ([[voice-anywhere]]) tiene cinco baterías: `tests/fro
 {{file:tests/vm-checks.sh}} es un largo script de shell cortado en secciones, cada una empezando por `# --- [nombre]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` en
 `run.py` lo corta por esas cabeceras, de modo que `make test-vm ONLY=models,firstboot` ejecuta solo las secciones nombradas (con la
-parte inicial del script). Cada comprobación imprime `PASS nombre` o `FAIL nombre: detalle`. La sección `[box]` también comprueba ahora la vista de la caja de la sesión (`box-view-*`: la lista de permitidos, las variables, los sockets fuera de alcance, el socket de Wayland aislado, el servidor de sonido propio de la caja, que no carga ningún módulo y llega al grafo de sonido de la sesión, y el interruptor del micrófono), y una sección `[anywhere]` comprueba el prompt flotante, su socket, los archivos de voz ocultos, la ventana de delante y la guardia en la imagen arrancada.
+parte inicial del script). Cada comprobación imprime `PASS nombre` o `FAIL nombre: detalle`. La sección `[box]` también comprueba ahora la vista de la caja de la sesión (`box-view-*`: la lista de permitidos, las variables, los sockets fuera de alcance, el socket de Wayland aislado, el servidor de sonido propio de la caja, que no carga ningún módulo y llega al grafo de sonido de la sesión, y el micrófono cerrado por defecto y el otro archivo del interruptor), y una sección `[anywhere]` comprueba el prompt flotante, su socket, los archivos de voz ocultos, la ventana de delante y la guardia en la imagen arrancada.
 
 Las comprobaciones de la shell del chat en la imagen (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperan la guarda de la v0.65.0: una línea que nombra el terminal se rechaza sin preguntar; una que oculta el nombre (`p=/dev/tt; cat ${p}y`) recibe su pregunta y luego la valla del kernel la rechaza; y tras cada línea de shell como administrador se olvida la contraseña, así que la siguiente vuelve a preguntar, sea cual sea el ajuste.
 

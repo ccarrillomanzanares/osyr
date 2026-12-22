@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: 15a7791b
+commit: c4f9d752
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -62,7 +62,7 @@ Den abgeschirmten Socket macht {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osy
 
 Der PulseAudio-Socket der Sitzung (von `pipewire-pulse` bedient) lädt jedes Modul, um das ein Client bittet, und ein Modul läuft außerhalb der Box. Deshalb ist das `pulse/native` der Box der Socket von {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-pulse.service}}, einer Benutzer-Unit, die `box.py` bei Bedarf startet (nie aktiviert). Sie lädt kein Modul, um das ein Client bittet (`pulse.allow-module-loading = false`), liest nur die Einstellungen des Images (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) und spielt in denselben Klanggraphen. Kann sie nicht starten, bekommt die Box keinen Ton, nie den Socket der Sitzung.
 
-Eine Konstante, `MICROPHONE` in `box.py` (jetzt `True`), wählt ihre Einstellungsdatei: {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (Ton hinaus und herein) oder {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, deren Clients mit dem Zugriff `osyr-box` kommen; das WirePlumber-Skript {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}} (geladen von {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) gibt ihnen dann keinen Aufnahmeknoten. WirePlumber selbst liest nur die Einstellungen und Skripte des Images ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), sodass eine Datei im Home die Aufnahme nicht zurückgeben kann. Die Wahl wird in `$XDG_RUNTIME_DIR/osyr/box-pulse.env` geschrieben, die die Box nicht sieht.
+Eine Konstante, `MICROPHONE` in `box.py` (`False` seit v0.71.0, Entscheidung des Eigentümers: die Programme der Box spielen Ton ab, können aber nicht aufnehmen; noch öffnet es kein Befehl, geplant ist eine Erlaubnis pro Programm wie bei der Kamera), wählt ihre Einstellungsdatei: {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (Ton hinaus und herein) oder {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, deren Clients mit dem Zugriff `osyr-box` kommen; das WirePlumber-Skript {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}} (geladen von {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) gibt ihnen dann keinen Aufnahmeknoten. WirePlumber selbst liest nur die Einstellungen und Skripte des Images ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), sodass eine Datei im Home die Aufnahme nicht zurückgeben kann. Die Wahl wird in `$XDG_RUNTIME_DIR/osyr/box-pulse.env` geschrieben, die die Box nicht sieht; nennt diese Datei die andere (eine Sitzung, die mit dem Schalter andersherum gestartet wurde), wird der Server neu gestartet.
 
 ### Dateien, die die Sitzung ausführt: nur lesbar {#session-files}
 

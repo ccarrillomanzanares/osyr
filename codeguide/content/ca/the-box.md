@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: 15a7791b
+commit: c4f9d752
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -104,14 +104,14 @@ fora de la caixa. Per això el `pulse/native` de la caixa és el sòcol de
 ajustos de la imatge (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) i reprodueix al mateix graf de so. Quan no pot arrencar, la caixa
 no té so, mai el sòcol de la sessió.
 
-Una constant, `MICROPHONE` a `box.py` (ara `True`), tria el seu fitxer d'ajustos:
+Una constant, `MICROPHONE` a `box.py` (`False` des de la v0.71.0, decisió del propietari: els programes de la caixa reprodueixen so però no poden gravar; cap ordre no l'obre encara, el pla és un permís per programa com el de la càmera), tria el seu fitxer d'ajustos:
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (so de sortida i d'entrada) o
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, els clients del qual arriben amb accés `osyr-box`;
 el guió de WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}}
 (carregat per {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) els dona llavors
 cap node de captura. El mateix WirePlumber només llegeix els ajustos i guions de la imatge
 ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), de manera que un fitxer a la carpeta personal
-no pot tornar la captura. L'elecció s'escriu a `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, que la caixa no veu.
+no pot tornar la captura. L'elecció s'escriu a `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, que la caixa no veu; quan aquest fitxer anomena l'altre (una sessió iniciada amb l'interruptor al revés), el servidor es torna a iniciar.
 
 ### Fitxers que executa la sessió: de només lectura {#session-files}
 

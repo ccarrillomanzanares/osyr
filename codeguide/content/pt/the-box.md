@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: 15a7791b
+commit: c4f9d752
 ---
 
 ## Porque existe esta peça {#why}
@@ -109,7 +109,7 @@ arranca quando é preciso (nunca ativada). Não carrega nenhum módulo que um cl
 (`pulse.allow-module-loading = false`), lê só as definições da imagem (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) e toca
 no mesmo grafo de som. Quando não consegue arrancar, a caixa fica sem som, nunca com o socket da sessão.
 
-Uma constante, `MICROPHONE` em `box.py` (agora `True`), escolhe o seu ficheiro de definições:
+Uma constante, `MICROPHONE` em `box.py` (`False` desde a v0.71.0, decisão do proprietário: os programas da caixa reproduzem som mas não podem gravar; nenhum comando o abre ainda, o plano é uma permissão por programa como a da câmara), escolhe o seu ficheiro de definições:
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (som de saída e de entrada) ou
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, cujos clientes chegam com o acesso `osyr-box`;
 o script do WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}}
@@ -117,7 +117,7 @@ o script do WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/s
 dá então nenhum nó de captura. O próprio WirePlumber lê só as definições e os scripts da imagem
 ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), por isso um ficheiro
 na pasta pessoal não pode devolver a captura. A escolha é escrita em `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, que a caixa
-não vê.
+não vê; quando esse ficheiro nomeia o outro (uma sessão iniciada com o interruptor ao contrário), o servidor é iniciado de novo.
 
 ### Ficheiros que a sessão executa: só de leitura {#session-files}
 

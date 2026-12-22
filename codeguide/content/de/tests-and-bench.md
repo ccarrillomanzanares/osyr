@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: 8ce24a20
+commit: c4f9d752
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -95,7 +95,7 @@ Sprache überall ([[voice-anywhere]]) hat fünf Suiten: `tests/front_cases.py` (
 {{file:tests/vm-checks.sh}} ist ein langes Shell-Skript, in Abschnitte geschnitten, die jeweils mit `# --- [name]` beginnen
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser` ...). `vm_sections` in
 `run.py` schneidet es an diesen Köpfen, sodass `make test-vm ONLY=models,firstboot` nur die genannten Abschnitte ausführt (mit dem
-Anfangsteil des Skripts). Jede Prüfung gibt `PASS name` oder `FAIL name: detail` aus. Der Abschnitt `[box]` prüft jetzt auch die Sicht der Box auf die Sitzung (`box-view-*`: die Erlaubnisliste, die Variablen, die unerreichbaren Sockets, den abgeschirmten Wayland-Socket, den eigenen Sound-Server der Box, der kein Modul lädt und den Klanggraphen der Sitzung erreicht, und den Mikrofonschalter), und ein Abschnitt `[anywhere]` prüft das schwebende Eingabefenster, seinen Socket, die versteckten Sprachdateien, das vordere Fenster und den Wächter im gestarteten Image.
+Anfangsteil des Skripts). Jede Prüfung gibt `PASS name` oder `FAIL name: detail` aus. Der Abschnitt `[box]` prüft jetzt auch die Sicht der Box auf die Sitzung (`box-view-*`: die Erlaubnisliste, die Variablen, die unerreichbaren Sockets, den abgeschirmten Wayland-Socket, den eigenen Sound-Server der Box, der kein Modul lädt und den Klanggraphen der Sitzung erreicht, und das standardmäßig geschlossene Mikrofon samt der anderen Datei des Schalters), und ein Abschnitt `[anywhere]` prüft das schwebende Eingabefenster, seinen Socket, die versteckten Sprachdateien, das vordere Fenster und den Wächter im gestarteten Image.
 
 Die Prüfungen der Chat-Shell im Image (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) erwarten den Wächter von v0.65.0: Eine Zeile, die das Terminal nennt, wird ohne Frage verweigert; eine, die den Namen versteckt (`p=/dev/tt; cat ${p}y`), bekommt ihre Frage und wird dann vom Zaun des Kernels verweigert; und nach jeder Administrator-Shellzeile ist das Passwort vergessen, sodass die nächste wieder fragt, egal welche Einstellung.
 

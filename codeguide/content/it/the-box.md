@@ -3,7 +3,7 @@ id: the-box
 title: Il box: i programmi che non sono in OSYR
 short: Il box
 summary: Perché il sistema non ha un gestore di pacchetti, come osyr box tiene un container Debian per persona per tutto il resto, e come osyr app apre i programmi e ci scrive dentro.
-commit: 15a7791b
+commit: c4f9d752
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -103,14 +103,14 @@ fuori dal box. Quindi il `pulse/native` del box è il socket di
 impostazioni dell'immagine (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) e riproduce nello stesso grafo audio. Quando non riesce ad avviarsi, il box
 resta senza audio, mai con il socket della sessione.
 
-Una costante, `MICROPHONE` in `box.py` (ora `True`), sceglie il suo file di impostazioni:
+Una costante, `MICROPHONE` in `box.py` (`False` dalla v0.71.0, decisione del proprietario: i programmi del box riproducono suoni ma non possono registrare; nessun comando lo apre ancora, il piano è un permesso per programma come quello della fotocamera), sceglie il suo file di impostazioni:
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (audio in uscita e in ingresso) oppure
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, i cui client arrivano con accesso `osyr-box`;
 lo script WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}}
 (caricato da {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) non dà
 allora loro alcun nodo di cattura. WirePlumber stesso legge solo le impostazioni e gli script dell'immagine
 ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), quindi un file nella cartella
-personale non può ridare la cattura. La scelta è scritta in `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, che il box non vede.
+personale non può ridare la cattura. La scelta è scritta in `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, che il box non vede; quando quel file nomina l'altro (una sessione avviata con l'interruttore al contrario), il server viene riavviato.
 
 ### I file che la sessione esegue: in sola lettura {#session-files}
 

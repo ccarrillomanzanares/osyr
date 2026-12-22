@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 8ce24a20
+commit: c4f9d752
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -95,7 +95,7 @@ La voix partout ([[voice-anywhere]]) a cinq suites : `tests/front_cases.py` (la 
 {{file:tests/vm-checks.sh}} est un long script shell découpé en sections, chacune commençant par `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` dans
 `run.py` le coupe à ces en-têtes, si bien que `make test-vm ONLY=models,firstboot` n'exécute que les sections nommées (avec la
-partie d'ouverture du script). Chaque contrôle affiche `PASS name` ou `FAIL name: detail`. La section `[box]` vérifie maintenant aussi la vue de la boîte sur la session (`box-view-*` : la liste autorisée, les variables, les sockets hors d'atteinte, le socket Wayland sous protection, le serveur de son propre à la boîte, qui ne charge aucun module et atteint le graphe de son de la session, et l'interrupteur du micro), et une section `[anywhere]` vérifie l'invite flottante, son socket, les fichiers cachés de la voix, la fenêtre au premier plan et la garde dans l'image démarrée.
+partie d'ouverture du script). Chaque contrôle affiche `PASS name` ou `FAIL name: detail`. La section `[box]` vérifie maintenant aussi la vue de la boîte sur la session (`box-view-*` : la liste autorisée, les variables, les sockets hors d'atteinte, le socket Wayland sous protection, le serveur de son propre à la boîte, qui ne charge aucun module et atteint le graphe de son de la session, et le micro fermé par défaut et l'autre fichier de l'interrupteur), et une section `[anywhere]` vérifie l'invite flottante, son socket, les fichiers cachés de la voix, la fenêtre au premier plan et la garde dans l'image démarrée.
 
 Les vérifications du shell du chat dans l'image (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) attendent la garde de la v0.65.0 : une ligne qui nomme le terminal est refusée sans question ; une qui cache le nom (`p=/dev/tt; cat ${p}y`) reçoit sa question puis est refusée par la clôture du noyau ; et après chaque ligne shell d'administrateur le mot de passe est oublié, donc la suivante redemande, quel que soit le réglage.
 
