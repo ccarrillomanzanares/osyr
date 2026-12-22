@@ -35,6 +35,15 @@ llama-cpp-depends: host-shaderc
 LLAMA_CPP_CONF_OPTS += -DVulkan_GLSLC_EXECUTABLE=$(HOST_DIR)/bin/glslc
 endif
 
+# llama-server: a slot's context checkpoints are dropped with its prompt (a restore from a saved file, a failed
+# restore, an erase), so a checkpoint of the sequence the slot held before is never loaded for a new one; the chat
+# restores saved prompts into its slot (board/osyr/patches/llama-cpp, 22 Dec 2026). (An image built before this needs
+# 'make llama-cpp-dirclean'.)
+define LLAMA_CPP_OSYR_CHECKPOINTS
+	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/board/osyr/patches/llama-cpp \*.patch
+endef
+LLAMA_CPP_POST_PATCH_HOOKS += LLAMA_CPP_OSYR_CHECKPOINTS
+
 # cog for the Falken browser (docs/BROWSER-PLAN.md): --sandbox-ro-path shows the web process, always in
 # bubblewrap with the WPE 2.0 API, the folder of the browser's link, read-only ($XDG_RUNTIME_DIR/falken/
 # browser-link, one socket that the web extension connects to). 0002 and 0003 (19 Dec 2026): the window's title and

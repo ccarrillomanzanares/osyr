@@ -204,6 +204,18 @@ def slot_cases():
         same = f.read() == want
     check("update-carries-newest-slot", got == "prefix-aaaaaaaaaaaaaaaa.bin" and files_in(dst) == [got] and same,
           (got, files_in(dst)))
+    # the newest head goes with the newest prefix (warmup.slot_name kind "head", 22 Dec 2026), not alone
+    pair = root("pair-root", (("prefix-u1000-aaaaaaaaaaaaaaaa.bin", 5000, 30), ("head-u1000-bbbbbbbbbbbbbbbb.bin", 4990, 20),
+                              ("head-u1000-cccccccccccccccc.bin", 10, 20)))
+    dstp = os.path.join(HOME, "pair-new-root")
+    os.makedirs(dstp)
+    got = image.carry_llama_slot(pair, dstp)
+    check("update-carries-head-too", got == "prefix-u1000-aaaaaaaaaaaaaaaa.bin" and files_in(dstp) == [
+        "head-u1000-bbbbbbbbbbbbbbbb.bin", "prefix-u1000-aaaaaaaaaaaaaaaa.bin"], (got, files_in(dstp)))
+    lone = root("lone-head-root", (("head-u1000-dddddddddddddddd.bin", 5000, 20),))
+    dstl = os.path.join(HOME, "lone-new-root")
+    os.makedirs(dstl)
+    check("update-head-not-alone", image.carry_llama_slot(lone, dstl) is None and not files_in(dstl), files_in(dstl))
     check("update-slot-private-0700", os.stat(private).st_mode & 0o777 == 0o700, oct(os.stat(private).st_mode))
     check("update-nothing-to-carry", image.carry_llama_slot(os.path.join(HOME, "empty-root"), dst) is None)
     # not enough room on the new system (the file and the margin): nothing written, told

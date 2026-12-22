@@ -231,11 +231,125 @@ def plan(tokens, read_tps, limit=WARM_LIMIT):
     return True, round(need), "fits"
 
 
-def slot_name(model, size, build, prefix, uid=None):
+def slot_name(model, size, build, prefix, uid=None, kind="prefix"):
     """The saved state's file name: whose it is (the account's uid: several people may share the computer one day,
     and each keeps their own newest states, osyr-llama), then a hash of the model file (name and size), the llama.cpp
     build and the prompt. llama-server takes a bare file name in one folder (--slot-save-path), so the uid is in the
-    name, not a folder of its own."""
+    name, not a folder of its own. kind "head": the prompt's head (head_text), kept, pruned and carried apart from the
+    whole prefixes (osyr-llama, image.carry_llama_slot)."""
     key = "\0".join((model or "", str(size or ""), build or "", prefix))
     uid = os.getuid() if uid is None else int(uid)
-    return f"prefix-u{uid}-" + hashlib.sha256(key.encode()).hexdigest()[:16] + ".bin"
+    return f"{'head' if kind == 'head' else 'prefix'}-u{uid}-" + hashlib.sha256(key.encode()).hexdigest()[:16] + ".bin"
+
+
+# --- The start of the prompt, saved in two pieces ----------------------------------------------------------------
+#
+# The local 4B's memory is partly recurrent (llama.cpp's llama_memory_recurrent): llama-server cannot take back part
+# of what it read, only go back to a "context checkpoint", which it makes at the end of each request's prompt (8 at
+# most, the oldest dropped first). A request whose prompt differs from the last one before the oldest checkpoint is
+# read again from its first token. Seen on the i5-1035G1 laptop on 22 Dec 2026: an application opened under the
+# "named" form puts its tools in the place of its use_ tool, inside the tool list at the very start of the prompt
+# (Qwen3.5's template writes the tools first); the next request had only its first 2,615 tokens in common with the
+# 8,045 read, and its ~10,000 tokens were read from zero (about 10 minutes at full CPU).
+#
+# So two states of the chat's fixed prompt are saved (osyr-chat warm_prefix): "head", the tokens before the first
+# use_ tool (template, the osyr tool: ~2,450 tokens), which no opened application changes, and "prefix", the whole
+# fixed prompt, as before. Before a request whose start changed (the tools, the system prompt, or the first
+# message: older turns dropped, a new conversation), the chat restores the longest saved state that is still the
+# start of the new prompt (restore_choice); llama-server then reads from there, not from zero. A wrong choice costs
+# speed only, never the answer: llama-server compares the tokens itself and reads from the first one that differs.
+
+# llama-server's context checkpoints per slot (its default, --ctx-checkpoints) and how near the end of the system
+# message a change must be for one of them to come before it (restore_choice)
+CHECKPOINTS = 8
+NEAR_END = 2000
+
+
+def first_stub(tools, stubs):
+    """The index of the first tool whose place can change (an application's use_ tool, replaced by its tools when it
+    opens), or None when there is none."""
+    for i, t in enumerate(tools or ()):
+        name = ((t or {}).get("function") or {}).get("name") if isinstance(t, dict) else None
+        if name in stubs:
+            return i
+    return None
+
+
+def head_text(prefix, tools, stubs):
+    """The fixed prompt's text before the first use_ tool's line (the head), or None if it cannot be told safely:
+    no use_ tool, its name not found once in the text, or a head too short to be worth a saved state."""
+    i = first_stub(tools, stubs)
+    if not i:
+        return None
+    mark = '"name": "' + tools[i]["function"]["name"] + '"'
+    at = prefix.find(mark)
+    if at < 0 or prefix.find(mark, at + 1) >= 0:
+        return None
+    cut = prefix.rfind("\n", 0, at)
+    return prefix[:cut] if cut >= 200 else None
+
+
+def common_tokens(a, b):
+    """How many leading tokens two token lists share (the head is read as the full prefix's first tokens: the text
+    cut alone may end in a token that the full text joins with the next character)."""
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def start_of(body):
+    """What a request's prompt starts with, to compare with the next one: its tools, its system message and the first
+    message after it (JSON text: compared, never kept anywhere but in memory)."""
+    import json
+    msgs = body.get("messages") or []
+    system = msgs[0].get("content") if msgs and msgs[0].get("role") == "system" else None
+    first = msgs[1] if msgs and msgs[0].get("role") == "system" and len(msgs) > 1 else (msgs[0] if msgs else None)
+    return {"tools": json.dumps(body.get("tools") or [], sort_keys=True),
+            "system": system if isinstance(system, str) else json.dumps(system, sort_keys=True),
+            "first": json.dumps(first, sort_keys=True)}
+
+
+def changed(last, now):
+    """Where the new request's start differs from the last one's: "tools", "system", "first" or None (the same
+    start: llama-server's own cache and checkpoints do better than any saved state). last None: nothing sent yet
+    (then only a saved state can be behind, and the start is compared with it by restore_choice). A last "first" of
+    None is not compared (the chat's first request after the read-ahead)."""
+    if last is None:
+        return "tools"
+    for k in ("tools", "system"):
+        if last.get(k) != now.get(k):
+            return k
+    if last.get("first") is not None and last.get("first") != now.get("first"):
+        return "first"
+    return None
+
+
+def restore_choice(last, now, saved):
+    """The saved state to restore before a request, or None. saved: what warm_prefix left
+    {"prefix": file or None, "head": file or None, "tools": [...], "system": str, "head_tools": n, "requests": requests
+    since the warm-up or the last restore}, files known to exist; now and last: start_of().
+    The whole prefix when this request's tools and system message are the saved prompt's, else the head when its
+    first head_tools tools are the saved ones (an opened application changes only what comes after), else None."""
+    import json
+    what = changed(last, now)
+    if not saved or what is None:
+        return None
+    if what == "system" and last and saved.get("requests", 0) < CHECKPOINTS:
+        # Only the system message changed (its end holds the memory notes): llama-server keeps a checkpoint at the end
+        # of each request's prompt but its last batch (n_batch, 512 tokens here), the last few still there. A change
+        # in the last NEAR_END characters is behind one of them: better than the head, so nothing is restored.
+        a, b = last.get("system") or "", now.get("system") or ""
+        if len(os.path.commonprefix([a, b])) >= len(a) - NEAR_END:
+            return None
+    tools = json.loads(now["tools"])
+    if (saved.get("prefix") and now["tools"] == json.dumps(saved.get("tools") or [], sort_keys=True)
+            and now["system"] == saved.get("system")):
+        return saved["prefix"]
+    n = saved.get("head_tools") or 0
+    if saved.get("head") and n and json.dumps(tools[:n], sort_keys=True) == json.dumps((saved.get("tools") or [])[:n],
+                                                                                    sort_keys=True):
+        return saved["head"]
+    return None

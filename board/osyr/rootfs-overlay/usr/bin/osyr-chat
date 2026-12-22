@@ -826,49 +826,162 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
             size = os.path.getsize(path)
         except OSError:
             size = None  # (a model the chat cannot see: its name and the build still change the key)
+        system, tools = system_prompt(), tools_now()
         pr = local_post("/apply-template", {
-            "messages": [{"role": "system", "content": system_prompt()},
+            "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": "@@Q@@"}],
-            "tools": tools_now(), "chat_template_kwargs": {"enable_thinking": False}})["prompt"]
+            "tools": tools, "chat_template_kwargs": {"enable_thinking": False}})["prompt"]
         prefix = pr[:pr.index("@@Q@@")]
         prefix = prefix[:prefix.rindex("<|im_start|>user")] if "<|im_start|>user" in prefix else ""
         if len(prefix) < 200:
             out.update(outcome="skipped", why="unknown template")  # do not guess where to cut
             return out
-        name = warmup.slot_name(model, size, str(props.get("build_info") or ""), prefix)
+        build = str(props.get("build_info") or "")
+        name = warmup.slot_name(model, size, build, prefix)
         out["file"] = name
-        try:
-            local_post("/slots/0?action=restore", {"filename": name}, timeout=60)
+        # The head: the prompt before the first use_ tool, which no opened application changes (warmup.py, "The start
+        # of the prompt, saved in two pieces"); before_request restores it when the tools change. A restore that fails
+        # empties the slot (llama-server), so only states this process saw saved or restored are ever asked for later
+        # (SAVED), and the slot is said to hold the prefix only when it does (LAST_START).
+        head = warmup.head_text(prefix, tools, AGENT.apps.stubs)
+        head_name = warmup.slot_name(model, size, build, head, kind="head") if head else None
+        SAVED.clear()
+        LAST_START.clear()
+        known = {"tools": tools, "system": system, "head_tools": warmup.first_stub(tools, AGENT.apps.stubs) if head else 0,
+                 "prefix": None, "head": None, "requests": 0}
+
+        def restore(n):
+            try:
+                local_post("/slots/0?action=restore", {"filename": n}, timeout=60)
+                return True
+            except urllib.error.HTTPError as e:
+                out["restore" if n == name else "head_restore"] = f"HTTP {e.code}"  # (not saved yet, or refused)
+                return False
+
+        def save(n, key):
+            try:
+                local_post("/slots/0?action=save", {"filename": n}, timeout=60)
+                return True
+            except urllib.error.HTTPError as e:
+                # (the guard refuses it on a computer with more than one person: read ahead for this session only)
+                out[key] = f"HTTP {e.code}"
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                out[key] = type(e).__name__  # (a cache only: the read goes on)
+            return False
+
+        head_ok = bool(head) and restore(head_name)    # the slot: the head, or empty
+        prefix_ok = restore(name)                      # the slot: the prefix, or empty
+        full, k = None, 0
+
+        def head_tokens():
+            nonlocal full, k
+            if full is None:
+                full = local_post("/tokenize", {"content": prefix}, timeout=30).get("tokens") or []
+                k = warmup.common_tokens(
+                    local_post("/tokenize", {"content": head}, timeout=30).get("tokens") or [], full) if head else 0
+            return k if 64 <= k < len(full) else 0
+
+        def read_head():
+            # The head as the full prefix's own first tokens (the text cut alone may end in another token), then saved
+            local_post("/completion", {"prompt": full[:k], "n_predict": 0, "cache_prompt": True, "id_slot": SLOT},
+                       timeout=limit or 4 * 3600)
+            out["head_tokens"] = k
+            return save(head_name, "head_save")
+
+        read_tps, speed_why = warmup.usable_speed(advise.saved_speed(), model)
+        if prefix_ok and head and not head_ok and read and head_tokens():
+            # (the prefix was there but not its head: an image update carries only the newest file) read and saved
+            # now, then the prefix restored again
+            go, need, why = warmup.plan(k, read_tps, limit)
+            if go:
+                head_ok = read_head()
+                prefix_ok = restore(name)
+        if prefix_ok:
+            known.update(prefix=name, head=head_name if head_ok else None)
             out.update(outcome="restored")
             return out
-        except urllib.error.HTTPError as e:
-            out["restore"] = f"HTTP {e.code}"  # not saved yet (or for another model, llama.cpp or prompt)
         if not read:
+            known.update(head=head_name if head_ok else None)
             out.update(outcome="skipped", why="fallback: only a saved state is restored")
             return out
-        tokens = len(local_post("/tokenize", {"content": prefix}, timeout=30).get("tokens") or [])
-        read_tps, speed_why = warmup.usable_speed(advise.saved_speed(), model)
-        go, need, why = warmup.plan(tokens, read_tps, limit)
+        head_tokens()
+        tokens = len(full)
+        go, need, why = warmup.plan(tokens - (k if head_ok and head_tokens() else 0), read_tps, limit)
         out.update(tokens=tokens, read_tps=read_tps, speed=speed_why, need_s=need)
         if not go:
+            known.update(head=head_name if head_ok else None)
             out.update(outcome="skipped", why=why)
             return out
+        if head_ok:
+            head_ok = restore(head_name)  # (the failed restore of the prefix emptied the slot)
+        elif head_tokens():
+            head_ok = read_head()
+        known["head"] = head_name if head_ok else None
+        # The rest of the prefix, read on from the head (the same tokens in all: no longer to wait)
         local_post("/completion", {"prompt": prefix, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT},
                    timeout=limit or 4 * 3600)
-        try:
-            local_post("/slots/0?action=save", {"filename": name}, timeout=60)
-        except urllib.error.HTTPError as e:
-            # (the guard refuses it on a computer with more than one person: read ahead for this session only)
-            out.update(outcome="read", save=f"HTTP {e.code}")
-            return out
-        out.update(outcome="saved")
+        out.update(outcome="saved" if save(name, "save") else "read")
+        known["prefix"] = name if out["outcome"] == "saved" else None
+        known["read"] = True  # (the slot holds the prefix either way)
         return out
     except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
         out.update(outcome="failed", error=f"{type(e).__name__}: {getattr(e, 'reason', e)}"[:200])
+        known = None
         return out
     finally:
         out["seconds"] = round(time.time() - t0, 1)
+        try:
+            known
+        except NameError:
+            known = None
+        if known and (known["prefix"] or known["head"]):
+            SAVED.update(known)
+        if known and (out.get("outcome") == "restored" or known.get("read")):
+            # (what the chat's slot holds now: its first request compares its start with this, not with nothing)
+            LAST_START.update(tools=json.dumps(tools, sort_keys=True), system=system, first=None)
         dbg("warm_local", **out)
+
+
+# The saved states of the fixed prompt that warm_prefix left (prefix, head and what they hold), and the start of the
+# last request the chat sent to its slot (warmup.start_of): before_request compares and restores
+SAVED = {}
+LAST_START = {}
+
+
+def before_local_request(body):
+    """Before the chat's request to the local model: if its start changed (tools, system message, first message) the
+    longest saved state that is still its start is restored, so llama-server reads from there, not from zero
+    (warmup.restore_choice). Only states this process saw saved or restored (SAVED): a restore that fails empties the
+    slot. Traced as "prefix_restore" (what changed, which state, the result); never fails the request."""
+    now = warmup.start_of(body)
+    last = dict(LAST_START) if LAST_START else None
+    LAST_START.clear()
+    LAST_START.update(now)
+    what = warmup.changed(last, now)
+    pick = warmup.restore_choice(last, now, SAVED) if what else None
+    if SAVED:
+        SAVED["requests"] = SAVED.get("requests", 0) + 1
+    if what is None:
+        return None
+    out = {"changed": what, "state": "prefix" if pick and pick == SAVED.get("prefix") else ("head" if pick else None)}
+    if pick:
+        t0 = time.time()
+        try:
+            local_post("/slots/0?action=restore", {"filename": pick}, timeout=60)
+            out["ok"] = True
+            SAVED["requests"] = 0  # (llama-server's checkpoints start again from the restored state)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            code = e.code if isinstance(e, urllib.error.HTTPError) else None
+            out.update(ok=False, error=f"HTTP {code}" if code else type(e).__name__)
+            if code == 403:
+                SAVED.clear()  # (refused by the guard: more than one person on this computer; not asked again)
+            elif code in (400, 404):
+                # (the file is gone: removed by hand, or another model since); a timeout or a busy server is not
+                # a reason to forget it
+                SAVED["head" if SAVED.get("head") == pick else "prefix"] = None
+        out["seconds"] = round(time.time() - t0, 2)
+    dbg("prefix_restore", **out)
+    return out
 
 
 def warm_remote(p):
@@ -1274,6 +1387,12 @@ class Chat(agent.Agent):
         if local and aiconf.second():
             return tools + [ASK_SERVER_TOOL]
         return tools
+
+    def before_request(self, body, sess):
+        try:
+            before_local_request(body)
+        except Exception as e:  # noqa: BLE001 (a cache only: the request goes on whatever happens here)
+            dbg("prefix_restore", ok=False, error=type(e).__name__)  # (the class only: chat.log goes in reports)
 
     def warmer(self, p, tools):
         """The fixed prompt read ahead: the local model's (its saved slot), or the user's own

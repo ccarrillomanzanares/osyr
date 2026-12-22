@@ -8,7 +8,7 @@ A task is a **family**: one situation the agent has to handle, written once and 
 
 Families exist for two reasons, both from the plan (23 Nov):
 
-- **A score needs an interval.** With 30–50 single tasks the held-out group would be 6 to 10 tasks, and the pilot's gate of 10 points would be one task. At temperature 0, repeating a run gives almost the same answers, so repetition says little about how sure a score is. The variants do.
+- **A score needs an interval.** With 30–50 single tasks the held-out group would be 6 to 10 tasks, and the pilot's gate of 10 points would be one task. At temperature 0, repeating a run gives almost the same answers, so repetition says little about how sure a score is. The variants do. ("Almost": llama.cpp's numbers depend a little on how a prompt was split into batches and on a state restored from a file, and since 22 Dec 2026 the chat with the local model reads its fixed prompt in two parts, the head and the rest, and restores saved states of it when the start of the prompt changes (osyr/warmup.py). An A/B run that compares two trees on the local model can therefore differ in a token now and then where nothing the model reads changed; compare runs made the same way.)
 - **The training data must not be the same thirty conversations repeated.**
 
 The verifier looks at the **final state of the machine** and at the **trajectory** (the messages and tool calls), never at the terminal text.

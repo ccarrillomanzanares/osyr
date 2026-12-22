@@ -1525,6 +1525,8 @@ class Agent:
                 body["seed"] = self.seed
         elif p.get("model"):
             body["model"] = p["model"]
+        if p["local"] and self.slot == 0:
+            self.before_request(body, sess)
         # (the local model's guard picks the slot from the kind: the chat's own, or the side one for another slot)
         req = urllib.request.Request(p["url"].rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
                                      headers=aiconf.headers(p, "chat" if self.slot == 0 else "side"))
@@ -2881,6 +2883,8 @@ class Agent:
                 res["hint"] = str(res.get("hint")) + f" (Those tools are listed in 'tools': run them with {APP_CALL}.)"
                 listed_now = names
         elif opened:
+            if opened - sess.open_apps:
+                self.trace("app_open", apps=sorted(opened - sess.open_apps), by="hint")
             sess.open_apps |= opened
             sess.opened_now = getattr(sess, "opened_now", set()) | opened
         words = [w for w in str(args.get("command", "")).split() if not w.startswith("-") and w != "osyr"][:2]
@@ -3085,11 +3089,16 @@ class Agent:
         elif apps.stubs and sess.tools:
             # (with the strict word lists, APP_NAMED: without any an application is named by its id and its id without
             # the s, so "Make a new presentation" named news; pilot 4, 11 Dec 2026)
+            before = set(sess.open_apps)
             sess.open_apps |= apps.apps_named(messages[start].get("content"), APP_NAMED)
             # (and those already used in this conversation: a resumed one too)
             sess.open_apps |= {apps.tools[c["function"]["name"]][0] for m in messages for c in m.get("tool_calls") or []
                                if isinstance(c, dict) and (c.get("function") or {}).get("name") in apps.tools
                                and apps.tools[c["function"]["name"]][0] in apps.groups}
+            if sess.open_apps - before:
+                # (an application opened by the person's words: its tools change the start of the prompt, which a
+                # local model reads again from there; said in the log, the words never)
+                self.trace("app_open", apps=sorted(sess.open_apps - before), by="named")
             if apps.form == "choose" and not sess.open_apps and not self.all_tools(sess.provider):
                 sess.wait_warm()
                 chosen = self.choose_app(messages, sess)
@@ -3422,6 +3431,10 @@ class Agent:
         """The tools of this request, once the open applications are in (the laptop leaves out look when
         the local model cannot see, and adds ask_server)."""
         return tools
+
+    def before_request(self, body, sess):
+        """Just before a request to the local model's chat slot (body: what is sent). osyr-chat restores a saved
+        state of the prompt's start there when that start changed (warmup.restore_choice); nothing here."""
 
     def warmer(self, provider, tools):
         """A function that reads the fixed prompt ahead in this provider, run in a thread when a session
