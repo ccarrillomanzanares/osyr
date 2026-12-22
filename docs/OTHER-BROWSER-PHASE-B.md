@@ -792,7 +792,13 @@ Every fill (the key, `osyr passwords fill`, the assistant's `browser.autofill`) 
 Firefox tab fX", or refuses. THE GOVERNING RULE holds: a fill that cannot be done in Firefox is refused, never done in cog.
 
 1. sway's focused window (`get_tree`, app id and pid). A browser window in front (Firefox's app ids, or cog's
-   `falken-browser.tN`) must agree with the link's answer below, or the fill is refused.
+   `falken-browser.tN`) must agree with the link's answer below, or the fill is refused. When the vault's own window
+   (`falken-passwords`) is in front, the window sway focused just before it counts as the one in front
+   (`front_for_fill`): Super+P with the vault locked types the master password in that window and the fill follows at
+   once (fixed 22 Dec 2026, after a fresh laptop refused with `NO_BROWSER`: the link was not running and was not started
+   because the vault's window, not Firefox's, was in front). With no link, Firefox open and another window in front, the
+   refusal is the "cannot tell" notice, not `NO_BROWSER`. Every refusal is logged in passwords.log as `fill_refused`
+   with `why` (the code) and `at` (which check refused, a short word: `no_link`, `setting_off`, `cog_no_tabs`...).
 2. The link's `{"op": "firefox", "tabs": "list"}`. When the link does not run and a Firefox window is in front, the vault
    starts it as the browser application does (`python3 -I -B <link>`, then `link_ok` as for every request) and gives
    Firefox's host up to 5 s to connect.

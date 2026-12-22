@@ -478,7 +478,8 @@ def copy(args):
 # words (the owner's laptop, 21 Dec 2026: refusals with nothing on screen). Their own no (Esc) shows nothing.
 FILL_NOTICES = {
     "OTHER_BROWSER": daemon.OTHER_BROWSER_UNSURE,   # (or the vault's own words for the case: OTHER_BROWSER_NOTICES)
-    "NO_BROWSER": "Nothing was filled: the vault fills in OSYR's browser, and it is not open.",
+    "NO_BROWSER": "Nothing was filled: no browser page the vault can fill was found. Click in the browser's sign-in "
+                  "page and press the key again.",
     "PAGE_NOT_READY": "Nothing was filled: the page is not ready yet. Wait until it has loaded and press the key again.",
     "PAGE_NOT_ANSWERING": "Nothing was filled: the page does not answer. It may still be loading: try again in a moment.",
     "PAGE_GONE": "Nothing was filled: the page was closed or changed.",

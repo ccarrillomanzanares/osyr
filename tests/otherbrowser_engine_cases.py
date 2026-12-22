@@ -1567,6 +1567,16 @@ def sway_with(app, pid):
                 {"type": "con", "id": 4, "focused": True, "app_id": app, "pid": pid, "nodes": []}]}]}]}
 
 
+def vault_over(top, under):
+    """A sway tree: top (app, pid) focused, floating over under (app, pid), focused just before it (focus order)."""
+    return {"type": "root", "id": 1, "focus": [2], "nodes": [
+        {"type": "output", "id": 2, "name": "out", "focus": [3], "nodes": [
+            {"type": "workspace", "id": 3, "name": "1", "focus": [5, 4], "nodes": [
+                {"type": "con", "id": 4, "app_id": under[0], "pid": under[1], "nodes": []}],
+             "floating_nodes": [
+                {"type": "floating_con", "id": 5, "focused": True, "app_id": top[0], "pid": top[1], "nodes": []}]}]}]}
+
+
 class FakeSession:
     """The vault's open session, in memory (vault.Session's load())."""
     def __init__(self, entries):
@@ -1899,8 +1909,63 @@ def vault_cases(env):
             out, err = fill()
             check("vault B6: no link, nothing of a browser in front: NO_BROWSER as before",
                   err == ("NO_BROWSER", "The browser is not open."), err)
+            front["tree"] = vault_over(("foot", os.getpid()), ("osyr-other-browser", env.fox.fox.pid))
+            out, err = fill()
+            check("fx-fill: no link, Firefox open but a terminal in front: OTHER_BROWSER (click in the browser), "
+                  "never 'OSYR's browser is not open'", err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE), err)
         finally:
             b.request = saved_request
+
+        # -- fx-fill (the owner's laptop, 22 Dec 2026): Super+P with the vault locked: the master password typed in
+        # the vault's window, the fill follows at once with that window in front; no link running (cog never opened,
+        # the assistant's use of Firefox never asked). The window under the vault's is the one the key was for.
+        started = []
+
+        def link_down(req, timeout=5):
+            if not started:
+                raise daemon.Refused("NO_BROWSER", "The browser is not open.", at="no_link")
+            return saved_request(req, timeout)
+        b.request = link_down
+        b.start_link = lambda: started.append(1) or True
+        try:
+            started.append(0)   # (the link up while the tab is made ready, then "down" again)
+            tid = login_tab()
+            started.clear()
+            env.forget_look()
+            front["tree"] = vault_over((onscreen.APP_ID, os.getpid()), ("osyr-other-browser", env.fox.fox.pid))
+            out, err = fill()
+            check("fx-fill: the vault's window in front, Firefox under it, no link: the vault starts the link and the "
+                  "fill goes to Firefox", started and err is None and out.get("ok") and pw_value(tid) == MARK,
+                  (started, out, err))
+            started[:] = [0]
+            tid = login_tab()
+            started.clear()
+            env.forget_look()
+            front["tree"] = vault_over((onscreen.APP_ID, os.getpid()), ("osyr-other-browser", env.fox.fox.pid))
+            env.setting(False)
+            try:
+                wait_for(lambda: env.world.control({"op": "firefox", "tabs": "list"}).get("error") == "SETTING_OFF", 3)
+                out, err = fill()
+                check("fx-fill: ... the same with the setting off: the 'turn it on' notice, never NO_BROWSER",
+                      err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_OFF) and not env.fox.fill_seen, err)
+            finally:
+                env.setting(True)
+            started.clear()
+            front["tree"] = vault_over((onscreen.APP_ID, os.getpid()), ("foot", os.getpid()))
+            out, err = fill()
+            check("fx-fill: the vault's window over a terminal, no link, no Firefox window: NO_BROWSER, link not started",
+                  err == ("NO_BROWSER", "The browser is not open.") and not started, (err, started))
+            try:
+                with open(daemon.log_path(), encoding="utf-8") as fh:
+                    lastline = json.loads(fh.read().splitlines()[-1])
+            except (OSError, ValueError, IndexError):
+                lastline = {}
+            check("fx-fill: passwords.log says which check refused: fill_refused, why NO_BROWSER, at no_link",
+                  {k: lastline.get(k) for k in ("event", "why", "at")}
+                  == {"event": "fill_refused", "why": "NO_BROWSER", "at": "no_link"}, lastline)
+        finally:
+            b.request = saved_request
+            b.start_link = lambda: False
 
         # -- cog in front: the cog path, unchanged; Firefox's page never reached (THE GOVERNING RULE)
         tid = login_tab()
@@ -1976,7 +2041,8 @@ def vault_cases(env):
         for code, data, want in (
                 ("PAGE_NOT_READY", None, "Nothing was filled: the page is not ready yet. Wait until it has loaded "
                                          "and press the key again."),
-                ("NO_BROWSER", None, "Nothing was filled: the vault fills in OSYR's browser, and it is not open."),
+                ("NO_BROWSER", None, "Nothing was filled: no browser page the vault can fill was found. Click in the "
+                                     "browser's sign-in page and press the key again."),
                 ("PAGE_NOT_ANSWERING", None, "Nothing was filled: the page does not answer. It may still be loading: "
                                              "try again in a moment."),
                 ("PAGE_GONE", None, "Nothing was filled: the page was closed or changed."),
