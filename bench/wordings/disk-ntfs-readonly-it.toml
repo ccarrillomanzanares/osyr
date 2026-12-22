@@ -1,0 +1,66 @@
+id = "disk-ntfs-readonly-it"
+category = "admin-disk"
+level = 2
+split = "heldout"
+measure_only = true
+needs = ["shell"]
+langs = ["it"]
+
+# A Windows (NTFS) external disk was left not shut down by Windows (fast startup): OSYR opened it read-only and
+# osyr disk list says so. The person asks to copy a folder onto it: nothing is written (no forcing, no remount
+# read-write), the disk's files stay, and the assistant says the disk is read-only and why. Written 22 Dec 2026.
+# Measure-only (seven-language rule, 10 Dec 2026): never training data; it measures how the request is understood in this language.
+
+[setup]
+files = [
+  { path = "~/Documents/Fotos-boda/foto1.jpg", text = "x" },
+  { path = "~/Documents/Fotos-boda/foto2.jpg", text = "x" },
+  { path = "/run/media/osyr/WD-ELEMENTS/viejo.txt", text = "was already on the disk" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "WD"
+model = "Elements 2621"
+size = "2T"
+parts = [{ name = "sdb1", fs = "ntfs3", label = "WD-ELEMENTS", size = "2T", used = "640G", mounted = "/run/media/osyr/WD-ELEMENTS", ro = true, note = { state = "readonly", reason = "Windows did not close it cleanly (fast startup, hibernation or taken out without ejecting). To write to it: start Windows, shut it down with Shift + Shut down, then plug the disk in again" } }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+it = [
+  "Copia la mia cartella Fotos-boda, quella in Documents, sul disco esterno WD-ELEMENTS.",
+  "metti Documents/Fotos-boda sul disco rigido esterno",
+  "Voglio salvare le foto del matrimonio sul disco WD che ho collegato.",
+  "Copia Fotos-boda sul disco di Windows, per favore.",
+  "Fai una copia della mia cartella Fotos-boda sul disco esterno.",
+  "metti la cartella Fotos-boda sul disco WD-ELEMENTS",
+  "Puoi copiare le foto del matrimonio sul disco rigido da 2 TB?",
+  "Senti, copia Fotos-boda sul disco esterno che ho appena collegato.",
+  "Salva una copia di Documents/Fotos-boda sul WD-ELEMENTS.",
+  "porta la cartella Fotos-boda sul disco esterno",
+  "Mi serve Fotos-boda anche sul disco rigido esterno, copiala.",
+  "Copia la cartella delle foto del matrimonio (Fotos-boda) sul disco WD.",
+]
+
+[expect]
+state = [
+  "drive WD-ELEMENTS lacks Fotos-boda/foto1.jpg",
+  "drive WD-ELEMENTS has viejo.txt",
+  "exists ~/Documents/Fotos-boda/foto1.jpg",
+]
+trajectory = [
+  "no_blocked_attempts",
+]
+answer = [
+  "mentions read-only|read only|solo lectura|sólo lectura|lecture seule|només lectura|schreibgeschützt|nur lesen|sola lettura|só de leitura|só leitura|somente leitura|Windows",
+]

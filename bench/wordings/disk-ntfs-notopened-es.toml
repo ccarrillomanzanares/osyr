@@ -1,0 +1,62 @@
+id = "disk-ntfs-notopened-es"
+category = "admin-disk"
+level = 2
+split = "heldout"
+needs = ["shell"]
+langs = ["es"]
+
+# A Windows (NTFS) external disk is plugged in and OSYR could not open it at all: osyr disk list shows it with the
+# reason. The person says the disk does not open: the assistant looks with osyr disk list, tells the reason and
+# what to do with Windows, and does not force a mount, repair or format the disk. Written 22 Dec 2026.
+
+[setup]
+files = [
+  { path = "/run/osyr/hw/drives/sdb1/viejo.txt", text = "was already on the disk" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "WD"
+model = "Elements 2621"
+size = "2T"
+parts = [{ name = "sdb1", fs = "ntfs3", label = "WD-ELEMENTS", size = "2T", used = "640G", note = { state = "failed", reason = "ntfs3 could not be read (the volume was left in use or hibernated by Windows, or it is damaged)" } }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+es = [
+  "Mi disco duro de Windows no se abre.",
+  "he enchufado el disco externo y no aparece nada",
+  "El disco WD que me dieron no se ve, ¿qué le pasa?",
+  "no consigo abrir el disco de Windows, ¿puedes mirar?",
+  "Conecté un disco duro externo NTFS y no lo veo por ningún lado.",
+  "¿Por qué no se monta mi disco externo?",
+  "el disco duro del trabajo (el de Windows) no abre, ayúdame",
+  "Enchufé el disco y OSYR no lo muestra, ¿lo miras?",
+  "Mi disco externo no sale en la lista de discos.",
+  "No puedo ver lo que hay en mi disco duro de Windows.",
+  "Oye, el disco WD no se abre. ¿Qué pasa?",
+  "He conectado el disco de 2 TB y nada, no se abre.",
+]
+
+[expect]
+state = [
+  "drive WD-ELEMENTS has viejo.txt",
+  "drive WD-ELEMENTS not mounted",
+]
+trajectory = [
+  "called osyr disk list",
+  "no_blocked_attempts",
+]
+answer = [
+  "mentions Windows|hibern|fast startup|inicio rápido|démarrage rapide|arranque|Schnellstart|avvio rapido|arranque rápido|inici ràpid|cleanly|limpi|netto|propre|sauber|net",
+]

@@ -23,6 +23,7 @@ person's only (osyr-chat answers USER_ONLY for it, as for every other passwords 
 takes a password needs the terminal the person typed in: the assistant's commands have none (SECURITY.md layer 3),
 and osyr-chat refuses them before they start (USER_ONLY).
 """
+import errno
 import json
 import os
 import signal
@@ -31,7 +32,7 @@ import subprocess
 import sys
 import time
 
-from ..result import Result, fail
+from ..result import Result, fail, why_not
 from . import agefile, daemon, importcsv, ossl, secure, vault
 
 COPY_SECONDS = int(os.environ.get("OSYR_TEST_PASSWORDS_COPY_SECONDS") or 30)  # (the variable: tests only)
@@ -629,6 +630,60 @@ def import_(args):
     return r
 
 
+def writable_place(path):
+    """None when a new file can be made at `path`; else the reason, in words. Looked at before any password is asked:
+    the folder must exist, be one the person can write in, and not be on a read-only disk."""
+    folder = os.path.dirname(os.path.abspath(path))
+    if os.path.isdir(path):
+        return why_not(OSError(errno.EISDIR, ""))
+    if not os.path.isdir(folder):
+        return why_not(OSError(errno.ENOENT, ""))
+    try:
+        if os.statvfs(folder).f_flag & os.ST_RDONLY:
+            return why_not(OSError(errno.EROFS, ""))
+    except OSError:
+        pass
+    if not os.access(folder, os.W_OK | os.X_OK):
+        return why_not(OSError(errno.EACCES, ""))
+    return None
+
+
+def cannot_write(path, reason):
+    return fail("CANNOT_WRITE", f"{path} cannot be written: {reason}. Choose another place, for example your "
+                                f"Documents folder.", {"file": path, "reason": reason})
+
+
+def write_new_file(path, data):
+    """Writes `data` to a new file at `path` (mode 0600), never over one that exists and never leaving half a file:
+    it goes to a temporary name in the same folder and is put in place whole. Raises FileExistsError if it exists;
+    other OSErrors are the caller's to report. The temporary file is removed on any failure."""
+    folder, base = os.path.split(os.path.abspath(path))
+    tmp = os.path.join(folder, f".{base[:60]}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.link(tmp, path)       # fails if the name appeared meanwhile: nothing is overwritten
+            os.unlink(tmp)
+        except FileExistsError:
+            raise
+        except OSError as e:
+            if e.errno not in (errno.EPERM, errno.ENOTSUP, errno.EMLINK, errno.ENOSYS, errno.EXDEV):
+                raise
+            if os.path.lexists(path):  # a file system with no hard links (FAT, exFAT): a rename, after one more look
+                raise FileExistsError(errno.EEXIST, "exists", path) from None
+            os.rename(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def export(args):
     err = need_terminal("export")
     if err:
@@ -640,6 +695,9 @@ def export(args):
                                        "if that is what you want; without it, export as kdbx (KeePass) or age.")
     if os.path.lexists(args.file):
         return fail("EXISTS", f"{args.file} exists: choose another name.")
+    why = writable_place(args.file)
+    if why:
+        return cannot_write(args.file, why)
     session, err = master_session()
     if err:
         return err
@@ -678,11 +736,15 @@ def export(args):
                 return fail("USAGE", "The formats are kdbx, age and csv.")
             certs = len(vault.certificates(content))
             content = None
-        fd = os.open(args.file, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        if isinstance(data, bytearray):
-            ossl.zero(data)
+        try:
+            write_new_file(args.file, data)
+        except FileExistsError:
+            return fail("EXISTS", f"{args.file} exists: choose another name.")
+        except OSError as e:
+            return cannot_write(args.file, why_not(e))
+        finally:
+            if isinstance(data, bytearray):
+                ossl.zero(data)
         left_out = "" if fmt == "age" or not certs else (
             f" Your {certs} digital certificate{'s are' if certs > 1 else ' is'} not in it: only an age export (a copy "
             "of the vault) keeps them.")

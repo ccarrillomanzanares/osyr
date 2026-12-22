@@ -20,7 +20,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")
 TMP = os.path.realpath(tempfile.mkdtemp(prefix="osyr-disk-"))
 BIN, STATE, MEDIA = (os.path.join(TMP, d) for d in ("bin", "state", "media"))
-for d in (BIN, STATE, MEDIA):
+NOTES = os.path.join(TMP, "notes")
+for d in (BIN, STATE, MEDIA, NOTES):
     os.makedirs(d)
 sys.path.insert(0, LIB)
 os.environ["OSYR_TEST_BIN"] = BIN
@@ -59,7 +60,16 @@ case "$*" in
 esac
 exit 0
 ''')
-for name in ("mount", "umount", "sync", "systemctl"):
+# mount: state/mountfail says what refuses: "rw" (only a read-write mount, as a volume Windows left dirty) or "all"
+script("mount", f'''echo "mount $*" >> {LOG}
+mode=$(cat {STATE}/mountfail 2>/dev/null)
+case "$mode" in
+  all) echo "wrong fs type, bad option, bad superblock" >&2; exit 32;;
+  rw) case "$*" in *,ro*) exit 0;; *) echo "mount: wrong fs type or volume is dirty" >&2; exit 32;; esac;;
+esac
+exit 0
+''')
+for name in ("umount", "sync", "systemctl"):
     script(name, f'echo "{name} $*" >> {LOG}\nexit 0\n')
 script("loginctl", f'''case "$1" in
   show-seat) cat {STATE}/seat;;
@@ -100,6 +110,13 @@ def reset(fs="vfat", label="STICK", mounted=""):
     with open(os.path.join(STATE, "mountpoint"), "w") as f:
         f.write(mounted + "\n" if mounted else "")
     open(os.path.join(STATE, "mounts"), "w").close()
+    for f in ("mountfail",):
+        try:
+            os.unlink(os.path.join(STATE, f))
+        except OSError:
+            pass
+    for f in os.listdir(NOTES):
+        os.unlink(os.path.join(NOTES, f))
 
 
 def load():
@@ -123,6 +140,8 @@ real_chown = os.chown
 os.chown = lambda path, uid, gid: CHOWNS.append((path, uid, gid))
 am._fchown = lambda fd, uid, gid: CHOWNS.append((os.readlink(f"/proc/self/fd/{fd}"), uid, gid))
 am.WAIT_STEP = 0.01
+am.NOTES = NOTES
+disk.NOTES = NOTES
 
 
 def mount_args():
@@ -247,6 +266,92 @@ def mount_cases():
     check("no-hard-coded-user", "USER_UID" not in src and '"/run/media/osyr"' not in src)
 
 
+def readonly_cases():
+    import json
+    # a Windows volume left dirty: the read-write mount is refused, so it is opened read-only, and says why
+    reset(fs="ntfs", label="WINDOWS")
+    screen(1002)
+    with open(os.path.join(STATE, "mountfail"), "w") as f:
+        f.write("rw")
+    SENT.clear()
+    am.add("sdb1")
+    m = mount_args()
+    check("ntfs-uses-ntfs3-rw-first", len(m) == 2 and "-t ntfs3" in m[0] and ",ro" not in m[0] and "uid=1002" in m[0], str(m))
+    check("ntfs-dirty-retried-read-only", ",ro" in m[1] and "force" not in " ".join(m), str(m))
+    note = json.load(open(os.path.join(NOTES, "sdb1")))
+    check("ntfs-dirty-note", note["state"] == "readonly" and "Windows" in note["reason"] and note["uid"] == 1002, str(note))
+    check("ntfs-dirty-told", SENT and "read-only" in SENT[-1][1] and "Windows" in SENT[-1][2], str(SENT))
+    # a volume that opens read-write has no note (and an old one is dropped)
+    reset(fs="ntfs", label="WINDOWS")
+    am.add("sdb1")
+    m = mount_args()
+    check("ntfs-clean-one-mount-read-write", len(m) == 1 and ",ro" not in m[0] and not os.listdir(NOTES), str(m))
+    # nothing opens it: not mounted, a note with the reason, the person is told, the service does not fail
+    reset(fs="exfat", label="BAD")
+    with open(os.path.join(STATE, "mountfail"), "w") as f:
+        f.write("all")
+    SENT.clear()
+    rc = am.add("sdb1")
+    note = json.load(open(os.path.join(NOTES, "sdb1")))
+    check("unopenable-note", rc == 0 and note["state"] == "failed" and "exfat" in note["reason"] and "superblock" in note["reason"], str(note))
+    check("unopenable-told-why", SENT and "could not open" in SENT[-1][2] and "superblock" in SENT[-1][2], str(SENT))
+    # unplugging drops the note
+    am.remove("sdb1")
+    check("remove-drops-note", not os.listdir(NOTES), str(os.listdir(NOTES)))
+    # the list: read-only shown as such, with the reason; what could not be opened shown with its reason, per person
+    mounts = os.path.join(TMP, "proc-mounts-ro")
+    with open(mounts, "w") as f:
+        f.write(f"/dev/sdb1 {MEDIA}/bob/WIN ntfs3 ro,nosuid,nodev,noexec 0 0\n/dev/sdc1 {MEDIA}/bob/CARD vfat rw,nosuid 0 0\n")
+    for d in ("bob/WIN", "bob/CARD"):
+        os.makedirs(f"{MEDIA}/{d}", exist_ok=True)
+    me = os.getuid()
+    for dev, n in (("sdb1", {"uid": me, "name": "WIN", "device": "/dev/sdb1", "fs": "ntfs3", "state": "readonly", "reason": "Windows did not close it"}),
+                   ("sdd1", {"uid": me, "name": "HDD", "device": "/dev/sdd1", "fs": "ntfs3", "state": "failed", "reason": "ntfs3 could not be read"}),
+                   ("sde1", {"uid": me + 1, "name": "OTHER", "device": "/dev/sde1", "fs": "vfat", "state": "failed", "reason": "x"})):
+        json.dump(n, open(os.path.join(NOTES, dev), "w"))
+    disk.FAKE_MOUNTS, disk.BASE = mounts, f"{MEDIA}/bob"
+    r = disk.list_(None)
+    byname = {d["name"]: d for d in r.data["disks"]}
+    check("list-read-only-flag", byname["WIN"]["read_only"] is True and byname["CARD"]["read_only"] is False, str(r.data))
+    check("list-read-only-text", "WIN:" in r.text and "ntfs3, read-only" in r.text and "Windows did not close it" in r.text, r.text)
+    check("list-rw-text-unchanged", "CARD: " + MEDIA + "/bob/CARD (vfat, " in r.text and "CARD" in r.text.split("\n")[1], r.text)
+    check("list-not-opened", [b["name"] for b in r.data["not_opened"]] == ["HDD"] and "HDD: not opened (ntfs3): ntfs3 could not be read" in r.text, r.text)
+    check("list-not-opened-own-only", "OTHER" not in r.text, r.text)
+    for f in os.listdir(NOTES):
+        os.unlink(os.path.join(NOTES, f))
+    json.dump({"uid": me, "name": "HDD", "device": "/dev/sdd1", "fs": "ntfs3", "state": "failed", "reason": "r"},
+              open(os.path.join(NOTES, "sdd1"), "w"))
+    with open(mounts, "w") as f:
+        f.write("")
+    r = disk.list_(None)
+    check("list-only-unopened", r.ok and r.data["disks"] == [] and "HDD: not opened" in r.text, r.text)
+    os.unlink(os.path.join(NOTES, "sdd1"))
+    check("list-nothing-unchanged", disk.list_(None).text == "No USB or external disk connected.")
+    src = open(os.path.join(LIB, "osyr-automount")).read()
+    check("never-forces-ntfs", "force" not in src.replace("Never forced", ""), "force option in the helper")
+
+
+def file_error_cases():
+    # an OSError about a file that falls through a command is a plain answer, not INTERNAL_ERROR
+    import errno
+    import io
+    import contextlib
+    from osyr import cli as ocli
+    real = disk.list_
+
+    def boom(a):
+        raise OSError(errno.EROFS, "Read-only file system", "/mnt/x/info")
+    disk.list_ = boom
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            ocli.main(["disk", "list", "--json"])
+    finally:
+        disk.list_ = real
+    out = buf.getvalue()
+    check("oserror-is-a-plain-answer", '"FILE_ERROR"' in out and "the disk is read-only" in out and "INTERNAL" not in out, out)
+
+
 def eject_cases():
     # bob has STICK mounted; alice asking for it gets nothing and bob's disk stays
     mounts = os.path.join(STATE, "mounts")
@@ -332,6 +437,8 @@ def unit_cases():
 def main():
     seat_cases()
     mount_cases()
+    readonly_cases()
+    file_error_cases()
     eject_cases()
     listing_cases()
     unit_cases()

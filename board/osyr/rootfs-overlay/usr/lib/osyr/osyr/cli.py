@@ -9,7 +9,7 @@ import time
 from . import trace
 from . import a11y, ai, app, audio, backup, box, brief, bt, camera, clipboard, disk, doc, falkencli, files, meeting, memory, net, pdfform, printing, remind, routine, \
     scan, schedule, screen, secstatus, share, sys as osyr_sys, translate, ui, update, version
-from .result import REPORT, fail
+from .result import FILE_ERRNOS, REPORT, fail, why_not
 from .passwords import cli as passwords_cli
 from .sync import cli as sync_cli
 from .call import cli as call_cli
@@ -206,6 +206,15 @@ def main(argv=None):
         trace.record(traced_tool(p, words, application, None), "interrupted", None, time.monotonic() - start)
         print()
         return 130
+    except OSError as e:
+        if getattr(e, "errno", None) in FILE_ERRNOS and getattr(e, "filename", None):
+            # a file or folder that cannot be used (read-only disk, no permission, full disk...): the person's
+            # problem, not a fault in OSYR; a command that knows better has already said so itself
+            result = fail("FILE_ERROR", f"{e.filename}: {why_not(e)}.", {"file": str(e.filename), "reason": why_not(e)})
+        else:
+            crashed = trace.crash(e)
+            result = fail("INTERNAL_ERROR", "A fault in OSYR itself, not something to try again. " + REPORT,
+                          {"error": f"{type(e).__name__}: {e}"})
     except Exception as e:  # the JSON contract holds even if something fails
         crashed = trace.crash(e)
         result = fail("INTERNAL_ERROR", "A fault in OSYR itself, not something to try again. " + REPORT,

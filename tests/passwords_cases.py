@@ -602,6 +602,54 @@ def command_cases():
         check("the KeePass export holds no password in clear", SECRETS[0].encode() not in open(kx, "rb").read())
     except ImportError:
         check("kdbx module", False)
+    # export to a place that cannot be written: said before any password is asked, never INTERNAL_ERROR
+    for what, dest, prep in (("no such folder", os.path.join(TMP, "nofolder", "o.kdbx"), None),
+                             ("a folder with no write permission", os.path.join(TMP, "ro-dir", "o.kdbx"), "ro-dir"),
+                             ("a name that is a folder", os.path.join(TMP, "a-folder"), "a-folder")):
+        if prep:
+            os.makedirs(os.path.join(TMP, prep), exist_ok=True)
+            if prep == "ro-dir":
+                os.chmod(os.path.join(TMP, prep), 0o500)
+        code, out = on_terminal(["passwords", "export", dest], [], timeout=30)
+        if what == "a name that is a folder":   # an existing name keeps its old answer
+            check("export onto a folder: the old answer", code != 0 and "exists" in out and "INTERNAL" not in out, out)
+        elif os.geteuid() == 0 and prep == "ro-dir":
+            pass
+        else:
+            check(f"export, {what}: said before asking a password", code != 0 and "cannot be written" in out
+                  and "Master password" not in out and "INTERNAL" not in out and not os.path.exists(dest), out)
+    os.chmod(os.path.join(TMP, "ro-dir"), 0o700)
+    import errno as _errno
+    real_statvfs = os.statvfs
+    os.statvfs = lambda p_: type("S", (), {"f_flag": os.ST_RDONLY})()
+    try:
+        why_ro = pcli.writable_place(os.path.join(TMP, "x-ro.kdbx"))
+    finally:
+        os.statvfs = real_statvfs
+    check("a read-only file system is seen before asking", why_ro == "the disk is read-only", str(why_ro))
+    # a write that fails half way leaves nothing behind, and says why (a full disk here)
+    real_fsync = os.fsync
+    def full(fd):
+        raise OSError(_errno.ENOSPC, "No space left on device")
+    os.fsync = full
+    dest = os.path.join(TMP, "half.kdbx")
+    try:
+        pcli.write_new_file(dest, b"data")
+        check("a failed write raises", False)
+    except OSError as e:
+        check("a failed write says the disk is full", e.errno == _errno.ENOSPC and pcli.why_not(e) == "the disk is full")
+    finally:
+        os.fsync = real_fsync
+    left = [n for n in os.listdir(TMP) if n.startswith(".half") or n == "half.kdbx"]
+    check("a failed write leaves no half file and no temporary one", not left, str(left))
+    pcli.write_new_file(dest, b"data")
+    check("a good write: 0600, whole, no temporary left", open(dest, "rb").read() == b"data"
+          and stat.S_IMODE(os.stat(dest).st_mode) == 0o600 and not [n for n in os.listdir(TMP) if n.startswith(".half")])
+    try:
+        pcli.write_new_file(dest, b"other")
+        check("an existing file is never overwritten", False)
+    except FileExistsError:
+        check("an existing file is never overwritten", open(dest, "rb").read() == b"data")
     # an import never stops for one bad entry (invented data)
     try:
         from osyr.passwords import kdbx as kx_mod

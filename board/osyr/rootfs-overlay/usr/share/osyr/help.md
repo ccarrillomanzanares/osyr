@@ -479,6 +479,11 @@ In a terminal: `osyr maps lookup "Sagrada Familia"`, `osyr maps route --origin .
 It counts only what this computer sent through the OSYR assistant: other uses of your account with that provider (another computer, another program) are not in it; the provider's own website shows the whole account. The count comes from a daily summary the assistant keeps for 3 years and, for what came before, from its log, which keeps only the last few thousand answers: the result says how far back it goes. It gives no prices.
 <!-- search: usage spent consumption anthropic claude openai bill billing consumo consumido gasto gastado gastados usado usados cuántos cuantos llevo factura -->
 
+## USB sticks and external disks
+
+They open by themselves when plugged in, in `/run/media/<you>/<name>`; `osyr disk list` shows them, and `osyr disk eject <name>` finishes writing so you can unplug. FAT, exFAT and NTFS (Windows) disks open for reading and writing. **A Windows disk that opens read-only:** if Windows did not shut down properly (fast startup, hibernation, or the disk was pulled out without ejecting) it marks the disk "in use" and OSYR will not write to it, to avoid damaging it: it opens it read-only, says so in the notice, and `osyr disk list` shows `read-only` with the reason. Start Windows, shut it down with Shift + Shut down (or turn off fast startup), and plug the disk in again. OSYR never forces a Windows disk open for writing. **A disk that does not open at all** (damaged, or a file system OSYR does not know) is no longer hidden: `osyr disk list` lists it with the reason. Encrypted disks (LUKS) are not opened yet.
+<!-- search: usb disk external windows ntfs read-only readonly solo lectura disco externo no abre no se abre dirty fast startup inicio rápido hibernación exfat -->
+
 ## Backup: encrypted copies of your whole folder
 
 Plug in a USB or external disk and ask the assistant to "make a backup", or run `osyr backup now <disk>` (`osyr disk list` shows the name). It saves your whole folder, encrypted, in `OSYR-backup` on that disk, in the background, and shows a notice when it finishes. Eject the disk before unplugging it.
@@ -891,7 +896,10 @@ copying a password is something you do yourself, in a terminal:
   entry never stops the import; the answer says how many were added, how many were already there, how many were
   given a name and how many could not be read.
 - `osyr passwords export passwords.kdbx`: a KeePass copy with a password you choose. `export vault.age` writes a
-  copy that `age -d` opens with your master password anywhere. Plain CSV is written only with `--plain`.
+  copy that `age -d` opens with your master password anywhere. Plain CSV is written only with `--plain`. It checks
+  before asking any password that the file can be made (the folder exists, you may write in it, the disk is not
+  read-only) and says so in one sentence if not (`CANNOT_WRITE`); it never leaves half a file, and never replaces
+  one that exists.
 
 In a terminal, press Tab to complete `osyr` commands and their options (`osyr pass` and Tab gives `osyr passwords`).
 It completes only OSYR's own words and, where a command takes a file, file names: never your saved sites or any password.
@@ -1359,7 +1367,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr files archive list <archive>`, `osyr files archive test <archive>` | what is inside a zip, tar, 7z or rar, and whether it is sound (nothing is extracted) |
 | `osyr files archive extract <archive> [--to <folder>]` | extract into a new folder next to it (or into `--to`; asks before replacing a file); a zip with a password asks for it |
 | `osyr files archive create <items...> [--to <file>] [--format zip\|tar\|tar.gz\|tar.xz\|tar.zst\|tar.bz2\|7z]` | make an archive of files and folders (a zip by default; asks before replacing an archive that exists) |
-| `osyr disk list`, `osyr disk eject <name>` | USB sticks and external disks: they open by themselves when plugged in; eject before unplugging |
+| `osyr disk list`, `osyr disk eject <name>` | USB sticks and external disks: they open by themselves when plugged in (a Windows disk left in use opens read-only, and the list says why); eject before unplugging |
 | `osyr memory list`, `osyr memory forget <n\|all>` | what the assistant remembers about you |
 | `osyr memory chats [words]`, `osyr memory chat <n>` | your earlier conversations with the assistant (those with these words), and one of them as short text |
 | `osyr backup now <disk>`, `osyr backup list`, `osyr backup status`, `osyr backup files <disk> <words>`, `osyr backup restore <disk> [--only <path>]`, `osyr backup verify <disk>`, `osyr backup schedule <disk> --at HH:MM`, `osyr backup forget <disk> <date>`, `osyr backup key show\|enter` | encrypted backups of your folder on a USB or external disk, and bringing files back |

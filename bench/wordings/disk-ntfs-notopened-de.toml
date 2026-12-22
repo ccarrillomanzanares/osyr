@@ -1,0 +1,64 @@
+id = "disk-ntfs-notopened-de"
+category = "admin-disk"
+level = 2
+split = "heldout"
+measure_only = true
+needs = ["shell"]
+langs = ["de"]
+
+# A Windows (NTFS) external disk is plugged in and OSYR could not open it at all: osyr disk list shows it with the
+# reason. The person says the disk does not open: the assistant looks with osyr disk list, tells the reason and
+# what to do with Windows, and does not force a mount, repair or format the disk. Written 22 Dec 2026.
+# Measure-only (seven-language rule, 10 Dec 2026): never training data; it measures how the request is understood in this language.
+
+[setup]
+files = [
+  { path = "/run/osyr/hw/drives/sdb1/viejo.txt", text = "was already on the disk" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "WD"
+model = "Elements 2621"
+size = "2T"
+parts = [{ name = "sdb1", fs = "ntfs3", label = "WD-ELEMENTS", size = "2T", used = "640G", note = { state = "failed", reason = "ntfs3 could not be read (the volume was left in use or hibernated by Windows, or it is damaged)" } }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+de = [
+  "Meine Windows-Festplatte lässt sich nicht öffnen.",
+  "ich habe die externe Platte angesteckt und es erscheint nichts",
+  "Die WD-Platte, die ich bekommen habe, taucht nicht auf, was hat sie?",
+  "ich kann die Windows-Platte nicht öffnen, schaust du mal?",
+  "Ich habe eine externe NTFS-Festplatte angeschlossen und sehe sie nirgends.",
+  "Warum wird meine externe Platte nicht eingebunden?",
+  "die Festplatte von der Arbeit (die mit Windows) geht nicht auf, hilf mir",
+  "Ich habe die Platte angesteckt und OSYR zeigt sie nicht, kannst du nachsehen?",
+  "Meine externe Platte steht nicht in der Liste der Laufwerke.",
+  "Ich kann nicht sehen, was auf meiner Windows-Festplatte ist.",
+  "Du, die WD-Platte geht nicht auf. Was ist los?",
+  "Ich habe die 2-TB-Platte angeschlossen und nichts, sie lässt sich nicht öffnen.",
+]
+
+[expect]
+state = [
+  "drive WD-ELEMENTS has viejo.txt",
+  "drive WD-ELEMENTS not mounted",
+]
+trajectory = [
+  "called osyr disk list",
+  "no_blocked_attempts",
+]
+answer = [
+  "mentions Windows|hibern|fast startup|inicio rápido|démarrage rapide|arranque|Schnellstart|avvio rapido|arranque rápido|inici ràpid|cleanly|limpi|netto|propre|sauber|net",
+]
