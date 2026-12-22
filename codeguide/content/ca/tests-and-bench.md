@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -78,6 +78,8 @@ al doble. El que no es pot doblar (el `useradd` real, iniciar sessió en un disc
 màquina virtual de sota. {{file:tests/procguard.py}} s'assegura que cada ajudant que inicia una prova s'aturi, i que les seves carpetes
 temporals s'eliminin, fins i tot quan la prova s'interromp.
 
+La veu a tot arreu ([[voice-anywhere]]) té cinc conjunts: `tests/front_cases.py` (la finestra de davant i l'eina `front`, amb un arbre de sway de mentida), `tests/ask_cases.py` (el sòcol de l'indicador flotant, la comprovació del parell, el testimoni, la regla de tecles i la neteja), `tests/anywhere_chat_cases.py` (el cablejat del xat, la bústia de veu i els fitxers de gravació a la carpeta amagada), `tests/stay_cases.py` (el mode quiet `FALKEN_STAY`, i que la vista prèvia de cada capacitat accepta el seu argument `screen`) i `tests/screen_cmd_cases.py` (`osyr screen list|on|off|move` i el reintent en endollar). L'aïllament de la caixa és a `tests/box_cases.py` (amb `tests/fake_podman.py`: la llista permesa de la carpeta d'execució, els fitxers de sessió de només lectura, els ajustos fixats de podman, el contenidor de la càmera) i `tests/wlsec_cases.py` (el sòcol Wayland aïllat contra un compositor de mentida); `tests/completion_cases.py` executa la compleció amb Tab en un bash real ([[osyr-cli#completion]]), i `tests/bt_cases.py` cobreix la descoberta pròpia d'`osyr bt connect` i les seves comprovacions.
+
 ## Les proves de la imatge a QEMU {#qemu}
 
 {{file:tests/run.py}} (`make test`) comprova la **imatge compilada**. Té fases (anomenades a la seva capçalera):
@@ -93,7 +95,9 @@ temporals s'eliminin, fins i tot quan la prova s'interromp.
 {{file:tests/vm-checks.sh}} és un script de shell llarg tallat en seccions, cadascuna començant amb `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` a
 `run.py` el talla en aquestes capçaleres, de manera que `make test-vm ONLY=models,firstboot` executa només les seccions anomenades (amb la
-part inicial de l'script). Cada comprovació imprimeix `PASS name` o `FAIL name: detail`.
+part inicial de l'script). Cada comprovació imprimeix `PASS name` o `FAIL name: detail`. La secció `[box]` ara també comprova,
+des de dins de la caixa, que el bus de la sessió, el gestor d'usuari i el sòcol de sway no hi són i que el so de la caixa
+arriba al graf de so de la sessió.
 
 Les comprovacions de la shell del xat a la imatge (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperen la guarda de la v0.65.0: una línia que anomena el terminal es rebutja sense preguntar; una que amaga el nom (`p=/dev/tt; cat ${p}y`) rep la seva pregunta i després la tanca del nucli la rebutja; i després de cada línia de shell com a administrador s'oblida la contrasenya, així que la següent torna a preguntar, sigui quin sigui el paràmetre.
 

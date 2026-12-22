@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 4983fa2a
+commit: 259f4a4b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -74,8 +74,11 @@ Che ci sia qualcosa di predisposto per mandare una conversazione fuori si decide
 
 ## Un turno, passo per passo {#turn}
 
-Un turno inizia quando premi Invio. `main()` in `osyr-chat` gestisce prima i comandi con barra (più sotto), poi chiama
-`turn()`, che è {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}.
+Un turno inizia quando premi Invio, quando premi per parlare o la modalità conversazione consegnano parole, o quando scrivi nel
+prompt flottante (Super+A). `main()` in `osyr-chat` gestisce prima i comandi con barra (più sotto), poi chiama
+`turn()`, che è {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}. Ogni richiesta
+porta con sé la finestra che era davanti quando è iniziata e se la persona era lontana dalla chat
+(`turn(..., front=, away=)`, tenuti come `sess.front` e `sess.away`); [[voice-anywhere]] spiega entrambi.
 
 1. **Inizio.** `Agent.turn` aggiunge il tuo messaggio alla conversazione con l'ora in cui è stato inviato (`sent_stamp()`;
    il prompt di sistema dice al modello che solo un `[sent ...]` alla fine di un messaggio è di OSYR). Azzera lo stato
@@ -126,6 +129,7 @@ Il modello può agire solo attraverso gli strumenti. L'elenco si costruisce in `
 | `write`, `edit` | creare o modificare un file di testo, con annullamento ([[guards]]) | solo con `OSYR_WRITE=1` (spenti per impostazione predefinita: il piccolo modello li usava male) |
 | `clipboard` | leggere, impostare e cercare nella cronologia delle copie | sempre |
 | `remember` | salvare una nota ("ricorda che mia sorella si chiama Ana") | sempre |
+| `front` | la finestra che era davanti quando è iniziata la richiesta, letta tramite il lettore proprio della sua applicazione ([[voice-anywhere#front-tool]]) | sempre; risponde una volta per turno |
 | `look` | fare una foto dello schermo e fare domande su di essa | sempre per un fornitore remoto; per il modello locale a meno che il suo server dica di non avere la vista e il server di visione su richiesta non sia configurato (`look_possible()`) |
 | `files_find`, `files_list`, `files_read` | i comandi dei file come strumenti a sé | solo quando esistono applicazioni |
 | `use_<app>`, `app_call`, `<app>_<capability>` | gli strumenti delle applicazioni | vedi sotto |
@@ -137,6 +141,14 @@ Ogni strumento è eseguito da un gestore (`tool_osyr`, `tool_shell`, `tool_look`
 senza disturbare te. `screen layout show` (la disposizione degli schermi che OSYR ricorda, [[desktop#screens]]) è nell'elenco dei comandi che si limitano a guardare, perciò viene eseguito senza domande; `screen layout forget` viene chiesto come qualsiasi modifica.
 
 `tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti.
+
+Alcuni comandi `osyr` sono della persona e non vengono mai eseguiti dallo strumento: `box shell`, `box term` e `box camera`
+rispondono `USER_ONLY` ([[the-box#terminal]]). Nemmeno `browser engine firefox on` (lasciare che l'assistente lavori in Firefox) viene
+eseguito: `engine_request` mostra alla persona una domanda le cui parole sono fisse in OSYR (`falkencli.ENGINE_QUESTION`),
+a cui si risponde solo con la tastiera, e solo il suo sì attiva l'impostazione. Un no viene ricordato per la conversazione; in un turno
+che ha letto contenuto esterno la domanda non viene nemmeno mostrata (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` non chiede nulla.
+Quando una pagina si apre nel browser proprio di OSYR dopo che la persona aveva chiesto Firefox, `Agent.firefox_notice` aggiunge una frase
+al risultato perché la risposta dica che non era Firefox.
 
 Quando una chiamata viene ripetuta e abbandonata (`repeated_hint` in `agent/core.py`), il modello riceve di nuovo il suggerimento del primo errore, qualunque sia (prima, solo per argomenti sbagliati). A un `use_<app>` ripetuto si dice come proseguire: con la forma `fixed`, di eseguire lo strumento che gli serve con la chiamata di applicazione (nome e argomenti), e con la forma `named`, che gli strumenti dell'applicazione sono già nella sua lista.
 
@@ -210,7 +222,8 @@ Il modello può essere lento, perciò tre pezzi ti tengono informato e occupato.
   [[desktop#welcome]]), l'avviso d'uso solo la prima volta (`welcome.disclaimer_due()`) e una riga a piè di pagina, sotto il
   prompt, che nomina l'assistente che risponde (un fornitore remoto come lo nomina la barra in alto, `ai.assistant_label()`; il modello locale come «Assistente su questo computer»). Un «sì» (o «va bene», «leggimelo»...) come primo messaggio dopo «Te lo leggo?» legge ciò che mostravano le schede, per intero, dai dati raccolti per loro (`read_summary()`), senza modello e senza rete; un «no» viene accolto senza altro; tutto il resto va al modello (`welcome.read_answer()`).
 - **Scrivere durante un turno** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` legge la tastiera mentre il modello lavora, `Queue`
-  conserva ciò che hai scritto o detto e risponde subito dopo, e `StatusLine` disegna una riga che dice che cosa sta succedendo
+  conserva ciò che hai scritto, detto o scritto nel prompt flottante (tipi `typed`, `voice`, `heard`, `prompt`, ciascuno con la
+  finestra davanti quando è iniziato) e risponde subito dopo, e `StatusLine` disegna una riga che dice che cosa sta succedendo
   ("Reading the instructions 47 %", "Using Notes...").
 
 ## Guardare lo schermo {#look}
@@ -225,7 +238,9 @@ l'immagine solo dopo una domanda, ogni volta. L'assistente guarda al massimo una
 Le righe che iniziano con `/` sono solo per te; il modello non può eseguirle. Comprendono `/clear` (una nuova conversazione),
 `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`,
 `/look` e `/pair`. Quelli rischiosi (`/install` cancella un disco, `/update` applica una versione, vedi [[updates]]) sono comandi
-con barra perché a iniziarli sia una persona e non un modello, e il prompt di sistema dice al modello di dirlo. Un comando con barra scritto dove si chiede un sì o un no (la domanda per un comando) è trattato come un no e poi fatto come il comando della chat che è (`slash_answer`); prima del 21 dicembre 2026 era preso come la risposta e al modello si diceva di seguirlo come un'istruzione.
+con barra perché a iniziarli sia una persona e non un modello, e il prompt di sistema dice al modello di dirlo. Una
+domanda di consenso di un turno la cui persona non è nella chat viene posta nel prompt flottante invece che nel terminale
+([[voice-anywhere#questions]]). Un comando con barra scritto dove si chiede un sì o un no (la domanda per un comando) è trattato come un no e poi fatto come il comando della chat che è (`slash_answer`); prima del 21 dicembre 2026 era preso come la risposta e al modello si diceva di seguirlo come un'istruzione.
 
 ## Aggiungere un fornitore remoto: /pair {#pair}
 

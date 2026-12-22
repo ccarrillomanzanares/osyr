@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Installare su disco e il primo avvio
 short: Installazione e primo avvio
 summary: osyr-install cancella un disco e vi prepara i due slot del sistema e una /home cifrata; osyr-firstboot poi, al primo avvio, chiede lingua, tastiera, fuso orario, password, rete e assistente.
-commit: 198f4c76
+commit: 259f4a4b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -173,7 +173,7 @@ I segreti non vanno mai su una riga di comando. Il programma scrive anche una ri
 La cartella personale di ogni persona parte con due file, `.bashrc` e `.bash_profile`, da un'unica fonte: {{dir:board/osyr/rootfs-overlay/usr/share/osyr/skel/}}. `post-build.sh` li installa in `/etc/skel`, che `osyr-homekey create` copia in ogni nuova cartella personale cifrata, e in `/home/osyr` per la chiavetta ([[build-and-image#postbuild]]).
 
 - `.bash_profile` legge `.bashrc` e, se non gira nessuna sessione grafica e il terminale è `/dev/tty1`, esegue `exec /usr/bin/osyr-session`. È così che un accesso sulla prima console diventa un desktop ([[when-you-log-in]]).
-- `.bashrc` imposta un prompt colorato e due alias, `ls` con i colori e `chat` per `osyr-chat`, solo nelle shell interattive.
+- `.bashrc` imposta un prompt colorato e due alias, `ls` con i colori e `chat` per `osyr-chat`, solo nelle shell interattive, e carica il completamento con Tab del comando `osyr` ([[osyr-cli#completion]]).
 
 I file in una cartella personale sono della persona, e root non deve mai scriverci: un link piantato in una cartella personale potrebbe far cambiare a root qualcos'altro. Quindi gli aggiornamenti non possono cambiare questi file direttamente. Invece {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-skel-sync}} gira **come la persona**, chiamato da `osyr-session` a ogni accesso, e chiama `sync()` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/skel.py}}. Segue la stessa regola a tre vie dell'aggiornatore del codice, con tre copie di ogni file: quello consegnato adesso (*new*), quello consegnato copiato l'ultima volta (*base*, conservato in `~/.local/state/osyr/skel-base`) e il file della persona (*current*):
 

@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Cosa succede quando chiedi all'assistente di fare qualcosa
 summary: Una richiesta dalla tastiera al risultato: osyr-chat, il modello, una chiamata di strumento, le guardie, il comando osyr e la risposta riletta.
-commit: 4983fa2a
+commit: 259f4a4b
 ---
 
 Questo percorso segue una richiesta: digiti **"rendi lo schermo più scuro, al 30 percento"** nella finestra dell'assistente. L'
@@ -63,7 +63,8 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
 9. Il nostro comando supera quei controlli. Ora la chat decide se chiedere. `is_read_only` è vero per i comandi che
    si limitano a guardare (`net status`, `ai list`...); `ui brightness` con un numero *cambia* qualcosa, quindi non è
    di sola lettura. La chat stampa la domanda nella finestra: `Run 'osyr ui brightness 30'? [y/a/N]`
-   (Eseguire ...?) (`ask` in `osyr-chat`).
+   (Eseguire ...?) (`ask` in `osyr-chat`). Se hai chiesto da un'altra finestra (premi per parlare, il prompt flottante), la domanda viene posta
+   invece nel prompt flottante, a cui si risponde con un tasto premuto da solo ([[voice-anywhere#questions]]).
 10. La tua risposta è una di tre. **y** lo esegue una volta. **a** (always, sempre) salva una regola nel file proprio della persona
     (`shell.add`); la regola è creata da `always_key`, che per `ui` e `audio` lascia fuori il livello, così "sempre" per
     la luminosità 30 copre anche la luminosità 60. Qualunque altra cosa è **no**; le parole che hai digitato vengono passate al modello come
@@ -78,7 +79,7 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
     file a un fornitore remoto, si aggiungono domande extra ("Send the content of ... to ...?", cioè "Inviare il contenuto di ... a ...?"). Con il modello locale
     nulla lascia il computer, quindi quella domanda non compare.
 
-Le righe di shell hanno più controlli di quelli che mostra questo elenco. Una riga che avvia un programma fuori dalla recinzione della chat, o chiama un aiutante che esegue `sudo -n` (`crontab`), è chiesta ogni volta, con il motivo stampato, e «sempre» non è offerto (`special` in `run_shell`). Una riga con diritti di amministratore gira in un gruppo di controllo proprio che finisce, con `sudo -k`, quando torna; ogni altra riga gira recintata dal kernel lontano dal terminale della chat. Vedi [[guards#fence]].
+Le righe di shell hanno più controlli di quelli che mostra questo elenco. Una riga che avvia un programma fuori dalla recinzione della chat, o chiama un aiutante che esegue `sudo -n` (`crontab`), è chiesta ogni volta, con il motivo stampato, e «sempre» non è offerto (`special` in `run_shell`). Una riga con diritti di amministratore gira in un gruppo di controllo proprio che finisce, con `sudo -k`, quando torna; ogni altra riga gira recintata dal kernel lontano dal terminale della chat. Vedi [[guards#fence]]. Una riga che manda un segnale alla chat o a un programma intorno ad essa, pilota i tasti della voce (`osyr-voice`) o avvia un programma tramite il desktop (`swaymsg exec`) è rifiutata del tutto ([[guards#signals]]).
 
 ## Il comando viene eseguito {#run}
 

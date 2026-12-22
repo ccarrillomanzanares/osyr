@@ -2,7 +2,7 @@
 id: glossary
 title: Glossar
 summary: Die Wörter, die dieser Leitfaden benutzt, jedes in ein oder zwei Sätzen erklärt, mit dem Kapitel, in dem es am meisten zählt.
-commit: 7ebac2db
+commit: 259f4a4b
 ---
 
 Jeder Begriff hat seinen eigenen Anker, sodass ein Kapitel ihn als `[[glossary#term]]` verlinken kann. Die Begriffe stehen in der alphabetischen Reihenfolge der englischen Fassung. Einige Wörter bedeuten bei OSYR zweierlei (Slot, Bereich, Manifest, Token, Wächter); ihre Einträge nennen beides.
@@ -26,6 +26,10 @@ Ein kleines, standardisiertes Format zur Dateiverschlüsselung. Der Passwort-Tre
 ### argon2id {#argon2id}
 
 Eine Funktion, die aus einem Passwort absichtlich langsam und mit viel Speicher einen Schlüssel macht, sodass das Erraten von Passwörtern Zeit kostet. OSYR benutzt sie für die Home-Schlüssel und die Festplatte. Siehe [[people-and-homes#key-file]].
+
+### Away-Runde {#away-turn}
+
+Eine Anfrage, die gestellt wurde, während die Person nicht im Fenster des Chats war (Push-to-talk, Gesprächsmodus oder das schwebende Eingabefenster über einem anderen Fenster). In ihr ändern Anwendungen weder Desktop noch Fokus, außer die Person wollte etwas sehen, und Fragen gehen an das schwebende Eingabefenster. Siehe [[voice-anywhere#away]].
 
 ### baresip {#baresip}
 
@@ -126,6 +130,10 @@ Im Benchmark eine Situation, die der Assistent bewältigen muss, als TOML-Datei 
 ### Datei-für-Datei-Update {#file-by-file}
 
 Ein Image-Update, das das neue System aus den Dateien baut, die der Computer schon hat, und nur die herunterlädt, die sich geändert haben, alle gegen eine signierte Liste geprüft. Siehe [[updates#file-by-file]].
+
+### Schwebendes Eingabefenster {#floating-prompt}
+
+Das kleine Fenster, das Super+A über jedem anderen öffnet, in dem die Person dem Assistenten schreibt und seine Antworten liest, für den Fall, dass sie nicht sprechen oder hören kann. Es ist das eigene Gespräch des Chats, und die Leiste zeigt `● ASK`, solange es oben ist. Siehe [[voice-anywhere#prompt]].
 
 ### foot {#foot}
 
@@ -340,6 +348,10 @@ Ein Kernel-Filter, der begrenzt, welche Systemaufrufe ein Programm machen darf. 
 
 Ein größeres Modell, dem das lokale Modell eine ganze Aufgabe übergeben darf (das Werkzeug `ask_server`), nachdem die Person zugestimmt hat. Siehe [[assistant#providers]].
 
+### Sicherheitskontext (Security context) {#security-context}
+
+Ein Wayland-Protokoll, mit dem ein Compositor wie sway die Programme, die sich über einen Socket verbinden, als abgeschirmt markiert und ihnen die Protokolle verbirgt, die auf den ganzen Desktop wirken (Tippen für die Person, den Bildschirm kopieren, die Zwischenablage ohne Fokus). Die Programme der Box bekommen einen solchen Socket. Siehe [[the-box#view]].
+
 ### Absenderschlüssel {#sender-keys}
 
 In einem Gruppenanruf die Schlüssel, mit denen jedes Mitglied seine eigene Stimme versiegelt. Sie ändern sich, wenn jemand beitritt oder geht. Siehe [[calls#group]].
@@ -471,6 +483,10 @@ Das Protokoll zwischen Programmen und dem Bildschirm auf OSYRs Desktop. Siehe [[
 ### WebRTC {#webrtc}
 
 Der Standardweg, wie Browser Sprache und Video direkt zwischen zwei Computern senden. OSYRs private Anrufe benutzen es. Siehe [[calls#who]].
+
+### Vorderes Fenster {#window-in-front}
+
+Das Fenster, das die Person vor sich hatte, als eine Anfrage begann, vom Chat aus swayss eigenen Fokusereignissen festgehalten und nie vom Modell benannt. Das Werkzeug `front` liest nur dieses. Siehe [[voice-anywhere#front]].
 
 ### X-Wing {#x-wing}
 

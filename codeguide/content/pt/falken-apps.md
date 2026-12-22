@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Porque existe esta peça {#why}
@@ -210,6 +210,14 @@ código:
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) é a tecla Super+O: um pequeno menu onde a
 pessoa escreve um endereço ou palavras, e depois executa `osyr browser open`, o mesmo ponto de entrada do assistente. Com a sua única opção, `--new-tab` (Super+T, Ctrl+T numa janela do navegador, o "+" da barra de separadores), o menu abre vazio, sem nada de nenhuma janela, e o que se escreve abre num separador novo (`osyr browser open --new-tab`).
 
+**Ficar onde a pessoa está.** Quando a pessoa falou ou escreveu a partir de outra janela ([[voice-anywhere#away]]), o chat
+define `FALKEN_STAY=1` no ambiente da aplicação. `quiet()` em
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#quiet}} faz então com que `open`, `tabs` e
+`follow --new-tab` ponham um separador novo ou mudado no espaço de trabalho 2 sem levar a pessoa (`switch=False`), e o
+resultado di-lo (`STAY_HINT`). Uma chamada com `screen` verdadeiro (a pessoa pediu para o ver) leva-a como antes. Para o
+Firefox o OSYR não pode saber se o Firefox moveu o ecrã por si, e a pista diz para não afirmar que a pessoa ficou. Uma
+mudança de separador no Firefox que o Firefox não fez falha com `FIREFOX_NO_SWITCH` em vez de dizer feito.
+
 **Onde a pessoa está.** A janela não tem barra própria: a plataforma Wayland do cog mantém para sempre o título "Cog", por
 isso um segundo patch do cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, aplicado a partir de
 `external.mk` como o primeiro) define o título de cada janela `falken-browser.*` a partir da própria vista:
@@ -249,8 +257,11 @@ entrada. O `0009` ({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.
 Wayland): a área de transferência própria do WebKit é uma tabela dentro do processo do cog, mantida vazia. Com o
 Ctrl+V da pessoa, o cog lê a área de transferência do ambiente de trabalho e envia-a à extensão web como mensagem de
 utilizador; a extensão (`on_user_message` em `extension.c`) dá ao elemento com o foco um evento `paste` com o texto, ou
-uma imagem PNG como ficheiro. Depois da tecla de copiar da pessoa ou de um clique, o que a página escreve na tabela
-num segundo passa para a área de transferência do ambiente de trabalho. Um script da página, sozinho, nunca a lê. O
+uma imagem PNG como ficheiro. Uma página só pode **escrever** na área de transferência como resultado de um clique, Enter, Espaço ou tecla de copiar
+da própria pessoa no separador à vista, e só sai a primeira escrita que chega ao cog dentro de 10 segundos desse gesto
+(antes de 21 de dezembro de 2026 o cog esperava um segundo, e o botão "copiar" de uma página ocupada dizia "copiado"
+sem sair nada). A cópia é só texto, no máximo 100 000 caracteres, e mostra um aviso de ambiente de trabalho "Copied from
+<site>" sem nada do conteúdo. O `browser press` do assistente nunca conta como gesto da pessoa. Um script da página, sozinho, nunca a lê. O
 WPE WebKit só executa Ctrl+C e Ctrl+A nos campos, por isso depois dessas teclas a extensão diz se o cog deve executar
 o Copiar ou Selecionar tudo do próprio motor. O `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) responde ao botão de ficheiro de uma página com
 `osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), um menu com o aspeto da pessoa. Lista a pasta pessoal e os discos USB, nunca nomes ocultos
@@ -269,7 +280,9 @@ O assistente também pode trabalhar no outro navegador (o Firefox da Mozilla, [[
 - **A ligação** recebe um terceiro socket, `engine.sock`, na mesma pasta privada dos outros. `Link.engine_came` recusa qualquer anfitrião enquanto a definição está desligada. Se não, `host_peer` só aceita um processo se tiver o id de utilizador da pessoa, for o Python do sistema a executar exatamente o ficheiro do anfitrião com o manifesto e o id da extensão como argumentos, e o seu pai for o Firefox da pessoa: um programa em `/home/.osyr/firefox` que só a conta do instalador possui, iniciado com exatamente os argumentos que o lançador dá. O ficheiro `firefox` da Mozilla é um pequeno stub que se torna `firefox-bin` no mesmo processo, por isso `firefox_launched_as` aceita o programa tal como está, ou o stub ao lado do seu `firefox-bin`. Uma página do Firefox conhece-se como `fx.<separador>.<documento>`, o seu separador como `f<número>`, e a ligação mascara o que o cofre preencheu como no cog.
 - **Que navegador.** A ligação segue os eventos de janela do sway (`Link.focus_event`) para saber que janela de navegador a pessoa olhou por último. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} escolhe o navegador uma vez por chamada a uma ferramenta: o Firefox quando foi o último olhado, senão o cog. A regra que manda está em {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: só duas coisas significam cog, a definição desligada, ou nenhum anfitrião ligado enquanto o Firefox não era o último olhado. Tudo o resto (uma resposta lenta, ocupada ou ilegível, ou o Firefox olhado por último sem anfitrião) falha com um código como `PAGE_NOT_ANSWERING`, e a ferramenta **nunca passa para o cog**. O Firefox à frente sem página de uma janela normal dá `OTHER_BROWSER_NO_PAGE`. A primeira chamada a uma ferramenta inicia a ligação e espera por ela até 30 segundos (`LINK_WAIT`), mas deixa de esperar assim que ela responde, por isso um computador lento já não falha com «a ligação não arrancou».
 - **Nomes.** `browser open` só com o nome de um navegador não é uma pesquisa na web: `browser_name_only` responde `OTHER_BROWSER` para o Firefox e `NOT_ON_OSYR` para o Chrome, Edge ou Safari, e a pista diz para o abrir com `app run Other browser`. Com mais palavras («firefox download») continua a ser uma pesquisa.
-- **O cofre ainda não preenche lá.** Um separador do Firefox recebe `OTHER_BROWSER_NO_AUTOFILL` da ferramenta do navegador, e o próprio preenchimento do cofre recusa com `OTHER_BROWSER`, a não ser que o cog fosse o último olhado ([[everyday-tools#passwords]]). Pergunta primeiro ao sway: uma janela do Firefox à frente recusa logo, mesmo com a definição desligada.
+- **A definição é da pessoa.** `osyr browser engine firefox on|off` é recusado a um programa (sem terminal). No chat o assistente pode pedi-lo, e a pessoa responde a uma pergunta cujas palavras o OSYR fixa ([[assistant#tools]]); só o seu sim escreve a definição.
+- **O cofre também preenche lá**, com a definição ligada, pela tecla da pessoa na janela do cofre, só no separador ativo da janela normal do Firefox olhada por último, o seu documento de topo, e só uma entrada exatamente da origem desse separador ([[everyday-tools#passwords]]). A palavra-passe vai do cofre, à ligação, ao anfitrião, ao fundo, ao script da página e ao campo só em memória; o caminho `fill` da ligação e o anfitrião passam as recusas como códigos e mascaram cada resposta. A origem é verificada três vezes com factos novos: pelo cofre, pelo fundo da extensão (`tabs.get`: ativo, não privado, na última janela normal com foco) e pelo script da página. Uma janela privada nunca é listada, lida nem preenchida: com uma à frente o cofre recusa. Depois de um preenchimento valem as mesmas regras que no cog (o mesmo leitor, a mesma máscara, a mesma pergunta de envio).
+- **Só para a ferramenta `front`**, `browser tabs` acrescenta `engine`, `firefox` e `looked_pid` quando o chat define `FALKEN_FRONT=1`, e o chat tira-os antes de qualquer coisa chegar ao modelo ([[voice-anywhere#front-tool]]).
 
 ## A barra de separadores do navegador {#tabbar}
 

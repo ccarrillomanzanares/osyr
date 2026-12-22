@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: 5abb2b9f
+commit: 74058ff4
 ---
 
 ## Why this piece exists {#why}
@@ -226,6 +226,14 @@ or words, then runs `osyr browser open`, the same entry point as the assistant. 
 (Super+T, Ctrl+T in a browser window, the tab bar's "+"), the menu comes empty, ignoring any window, and what is
 typed opens in a new tab (`osyr browser open --new-tab`).
 
+**Staying where the person is.** When the person spoke or typed from another window ([[voice-anywhere#away]]), the chat
+sets `FALKEN_STAY=1` in the application's environment. `quiet()` in
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#quiet}} then makes `open`, `tabs` and
+`follow --new-tab` place a new or switched tab on workspace 2 without moving the person (`switch=False`), and the
+result says so (`STAY_HINT`). A call with `screen` true (the person asked to see it) moves them as before. For Firefox
+OSYR cannot know whether Firefox moved the screen itself, and the hint says not to claim the person stayed. A Firefox
+tab switch that Firefox did not make fails with `FIREFOX_NO_SWITCH` instead of saying done.
+
 **Where the person is.** The window has no bar of its own: cog's Wayland platform keeps the title "Cog" for good, so a
 second patch to cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applied from
 `external.mk` like the first) sets the title of each `falken-browser.*` window from the view itself:
@@ -269,8 +277,11 @@ selected text) and takes the pointer's place from its enter event. `0009`
 (Wayland's `wl_data_device`): WebKit's own clipboard is a table inside cog's process, kept empty. On the person's
 Ctrl+V cog reads the desktop's clipboard and sends it to the web extension as a user message; the extension
 (`on_user_message` in `extension.c`) gives the focused element a `paste` event with the text, or a PNG picture as a
-file. After the person's copy key or a click, what the page writes in the table within a second becomes the desktop's
-clipboard. A page's script alone never reads it. WPE WebKit runs Ctrl+C and Ctrl+A only in fields, so after those keys
+file. A page may **write** to the clipboard only as the result of the person's own click, Enter, Space or copy key in the
+tab on show, and only the first write that reaches cog within 10 seconds of that gesture goes out (before 21 December
+2026 cog waited one second, and a busy page's "copy" button said "copied" while nothing went out). The copy is text
+only, at most 100,000 characters, and shows a desktop notice "Copied from <site>" with nothing of the content. The
+assistant's `browser press` never counts as the person's gesture. A page's script alone never reads it. WPE WebKit runs Ctrl+C and Ctrl+A only in fields, so after those keys
 the extension says whether cog should run the engine's own Copy or Select All. `0010`
 ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) answers a page's file button with `osyr-file-pick`
 ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), a menu in the person's look. It lists the home and the
@@ -289,7 +300,9 @@ The assistant can also work in the Other browser (Mozilla's Firefox, [[the-box#o
 - **The link** gets a third socket, `engine.sock`, in the same private folder as the others. `Link.engine_came` refuses every host while the setting is off. Otherwise `host_peer` accepts a process only if it has the person's user id, is the system Python running exactly the host file with the manifest and the extension id as its arguments, and its parent is the person's Firefox: a program in `/home/.osyr/firefox` that only the installer's account owns, started with exactly the arguments the launcher gives. Mozilla's `firefox` file is a small stub that turns into `firefox-bin` in the same process, so `firefox_launched_as` accepts the program as itself, or the stub next to its `firefox-bin`. A page of Firefox is known as `fx.<tab>.<document>`, its tab as `f<number>`, and the link masks what a vault filled in the same way as for cog.
 - **Which browser.** The link follows sway's window events (`Link.focus_event`) to know which browser window the person looked at last. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} chooses the browser once per tool call: Firefox when it was looked at last, otherwise cog. The governing rule is in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: only two things mean cog, the setting off, or no host connected while Firefox was not the one looked at last. Everything else (a slow, busy or unreadable answer, or Firefox looked at last with no host) fails with a code such as `PAGE_NOT_ANSWERING`, and the tool **never turns to cog** instead. Firefox in front with no page of a normal window gives `OTHER_BROWSER_NO_PAGE`. The first tool call starts the link and waits for it up to 30 seconds (`LINK_WAIT`), but stops waiting as soon as it answers, so a slow computer no longer fails with "the link did not start".
 - **Names.** `browser open` with only a browser's name is not a web search: `browser_name_only` answers `OTHER_BROWSER` for Firefox and `NOT_ON_OSYR` for Chrome, Edge or Safari, and the hint says to open it with `app run Other browser`. More words ("firefox download") are still a search.
-- **The vault does not fill there yet.** A Firefox tab gets `OTHER_BROWSER_NO_AUTOFILL` from the browser tool, and the vault's own fill refuses with `OTHER_BROWSER` unless cog was looked at last ([[everyday-tools#passwords]]). It asks sway first: a Firefox window in front refuses at once, even with the setting off.
+- **The setting is the person's.** `osyr browser engine firefox on|off` is refused for a program (no terminal). In the chat the assistant may ask for it, and the person answers a question whose words OSYR fixes ([[assistant#tools]]); only their yes writes the setting.
+- **The vault fills there too**, with the setting on, by the person's key in the vault's window, only into the active tab of the normal Firefox window looked at last, its top document, and only an entry of exactly that tab's origin ([[everyday-tools#passwords]]). The password goes vault, link, host, background, page script and field in memory only; the link's `fill` path and the host pass refusals as codes and mask every answer. The origin is checked three times with fresh facts: by the vault, by the extension's background (`tabs.get`: active, not private, in the last focused normal window) and by the page's script. A private window is never listed, read or filled: with one in front the vault refuses. After a fill, the same rules as on cog hold (the same reader, the same masking, the same send question).
+- **For the `front` tool only**, `browser tabs` adds `engine`, `firefox` and `looked_pid` when the chat sets `FALKEN_FRONT=1`, and the chat strips them before anything reaches the model ([[voice-anywhere#front-tool]]).
 
 ## The browser's own tab bar {#tabbar}
 

@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Auf die Festplatte installieren und der erste Start
 short: Installation & erster Start
 summary: osyr-install löscht eine Festplatte und legt die zwei System-Slots und ein verschlüsseltes /home an; osyr-firstboot fragt dann beim ersten Start nach Sprache, Tastatur, Zeitzone, Passwort, Netzwerk und Assistent.
-commit: 198f4c76
+commit: 259f4a4b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -175,7 +175,7 @@ Geheimnisse gehen nie in eine Befehlszeile. Das Programm schreibt am Ende auch e
 Das Home jeder Person beginnt mit zwei Dateien, `.bashrc` und `.bash_profile`, aus einer Quelle: {{dir:board/osyr/rootfs-overlay/usr/share/osyr/skel/}}. `post-build.sh` installiert sie nach `/etc/skel`, das `osyr-homekey create` in jedes neue verschlüsselte Home kopiert, und nach `/home/osyr` für den Stick ([[build-and-image#postbuild]]).
 
 - `.bash_profile` liest `.bashrc`, und wenn keine grafische Sitzung läuft und das Terminal `/dev/tty1` ist, führt es `exec /usr/bin/osyr-session` aus. So wird eine Anmeldung auf der ersten Konsole zu einem Desktop ([[when-you-log-in]]).
-- `.bashrc` setzt einen farbigen Prompt und zwei Aliase, `ls` mit Farben und `chat` für `osyr-chat`, nur in interaktiven Shells.
+- `.bashrc` setzt einen farbigen Prompt und zwei Aliase, `ls` mit Farben und `chat` für `osyr-chat`, nur in interaktiven Shells, und lädt die Tab-Vervollständigung des Befehls `osyr` ([[osyr-cli#completion]]).
 
 Dateien in einem Home gehören der Person, und root darf dort nie schreiben: Ein in ein Home eingeschmuggelter Link könnte root dazu bringen, etwas anderes zu ändern. Updates können diese Dateien also nicht direkt ändern. Stattdessen läuft {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-skel-sync}} **als die Person**, von `osyr-session` bei jeder Anmeldung aufgerufen, und ruft `sync()` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/skel.py}} auf. Es folgt derselben Drei-Wege-Regel wie der Code-Updater, mit drei Kopien jeder Datei: der jetzt ausgelieferten (*new*), der beim letzten Mal ausgelieferten, kopierten (*base*, in `~/.local/state/osyr/skel-base` aufbewahrt) und der Datei der Person (*current*):
 

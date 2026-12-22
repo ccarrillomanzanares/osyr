@@ -3,7 +3,7 @@ id: osyr-cli
 title: La orden osyr y sus respuestas en JSON
 short: La orden osyr
 summary: Una sola orden para la persona y para el asistente: cómo cli.py reparte el trabajo a cada espacio, la forma del resultado que devuelve toda orden, la ayuda para el modelo y la traza que deja cada ejecución.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -98,6 +98,12 @@ Un solo archivo contiene la documentación de usuario, {{file:board/osyr/rootfs-
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | da al proceso su propio nombre en `ps`, `pgrep` y `top`, para que `pkill python3` nunca termine el asistente ni los servicios de OSYR |
 
 `procname.own` escribe el nombre corto del kernel (`/proc/self/comm`, 15 bytes) y luego la línea de órdenes en la propia memoria del proceso (`/proc/self/mem`), sin ningún paquete extra. Si no puede, deja el nombre como estaba: nunca puede impedir que un programa arranque.
+
+## Compleción con Tab {#completion}
+
+En un terminal, Tab completa las órdenes de `osyr`. Las palabras vienen del propio analizador de la orden: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/completion.py}} recorre `build_parser()` y da, para cada nivel, sus subórdenes y opciones, y nombres de archivo solo donde un argumento recibe un archivo (por su nombre: `file`, `path`, `folder`...). Las opciones que llevan un secreto o se saltan una pregunta, y los pasos que se ejecutan al arrancar, se dejan fuera, como en la ayuda del asistente (`cli.HIDDEN_OPTION`). Las palabras son **estáticas**: no se lee nada de la caja fuerte, de los archivos ni del sistema cuando se pulsa Tab, así que es instantáneo y no puede revelar un secreto.
+
+{{file:scripts/gen-osyr-completion.py}} escribe el resultado como un script de bash autónomo, {{file:board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash}} (la imagen tiene la compleción integrada de bash pero no el paquete bash-completion), y `--check` falla cuando el archivo entregado no es lo que da el analizador ahora. El `.bashrc` de la persona lo carga ([[install-and-first-start]]). `tests/completion_cases.py` ejecuta compleciones reales en bash.
 
 ## Lo que esto da y lo que no {#limits}
 

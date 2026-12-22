@@ -2,7 +2,7 @@
 id: start-here
 title: Da qui si parte: OSYR in una pagina
 summary: Di cosa è fatto OSYR, come i pezzi si appoggiano uno sull'altro, dove vive ciascuno nel repository e come leggere il resto di questa guida.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Cos'è OSYR {#what}
@@ -18,7 +18,7 @@ Questa guida spiega il **codice**: cosa fa ogni pezzo, perché c'è e quali file
 Ogni riquadro è un capitolo. Leggila dal basso verso l'alto: ogni livello gira su quelli sotto.
 
 :::map
-Ciò che usi | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+Ciò che usi | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 L'assistente | assistant, guards, model-server
 L'unica interfaccia del sistema | osyr-cli
 Chi è alla tastiera | login-and-session, people-and-homes
@@ -35,7 +35,7 @@ In parole, dal basso:
 - **Le persone** accedono da una schermata di accesso; la cartella personale di ciascuna è cifrata con la sua chiave ([[login-and-session]], [[people-and-homes]]).
 - **Il comando `osyr`** è l'unica porta d'ingresso al sistema, sia per la persona sia per l'assistente: ogni azione è `osyr <spazio> <comando>` e ogni risposta è un breve JSON con un codice stabile ([[osyr-cli]]).
 - **L'assistente** è un ciclo attorno a un modello linguistico: legge le tue parole, il modello sceglie uno strumento, un codice fisso decide se quello può partire o deve prima chiederti il permesso, e il risultato torna al modello ([[assistant]], [[guards]]). Il modello gira in un server separato, dietro una guardia ([[model-server]]).
-- **Ciò che usi** sta in cima: il desktop [[glossary#sway|sway]], le applicazioni Falken (Note, Agenda, Posta, il browser...), la voce, le chiamate, la sincronizzazione e i tanti comandi di ogni giorno. I programmi che OSYR non include vanno in un container, il box ([[the-box]]).
+- **Ciò che usi** sta in cima: il desktop [[glossary#sway|sway]], le applicazioni Falken (Note, Agenda, Posta, il browser...), la voce (anche da qualsiasi finestra, [[voice-anywhere]]), le chiamate, la sincronizzazione e i tanti comandi di ogni giorno. I programmi che OSYR non include vanno in un container, il box ([[the-box]]).
 
 ## Sei regole dietro ogni decisione {#principles}
 

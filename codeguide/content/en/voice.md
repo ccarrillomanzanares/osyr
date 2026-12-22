@@ -11,6 +11,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/audio.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-voice
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-say-piper
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-speak-done
@@ -21,7 +22,7 @@ files:
   - package/alsa-ucm-conf/
   - package/sof-bin/
 commands: [audio]
-commit: a9e370ce
+commit: 74058ff4
 ---
 
 ## Why this piece exists {#why}
@@ -46,6 +47,8 @@ There are three ways to talk, and one way to listen to the answer.
 
 The three keys are set in {{file:board/osyr/rootfs-overlay/etc/sway/config}} and all call the program
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} (see [[desktop]] for how [[glossary#sway|sway]] binds keys).
+They work over any window, without going to the chat; a fourth key, Super+A, opens a floating prompt for a person who
+cannot speak or hear. What the assistant does with the window in front, and that prompt, are in [[voice-anywhere]].
 
 ## The pieces {#pieces}
 
@@ -75,12 +78,17 @@ Catalan; see [[voice#catalan]].
 ## Push to talk, step by step {#ptt}
 
 The program {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} has these commands: `start`, `stop`, `dictate`,
-`talk`, `transcribe FILE` (for tests) and `serve`. Every press is one process, started by sway.
+`talk`, `ask` (Super+A, [[voice-anywhere#prompt]]), `transcribe FILE` (for tests) and `serve`. Every press is one process, started by sway.
 
 1. **Key down: `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}})
    allows one recording at a time. `voice.start()` starts `pw-record` at 16 kHz, mono, 16-bit and writes its process
-   number in a pid file in the runtime folder (`/run/user/<uid>`). Only then does it silence OSYR's own voice
+   number in a pid file. The recording, that pid file and the press marks live in the **hidden** part of the runtime
+   folder, `$XDG_RUNTIME_DIR/osyr/` (made 0700 by `voice.private_dir`), written 0600 and read without following links
+   (`voice.write_private`, `read_private`), so that a command the assistant runs cannot plant or replace the voice
+   about to be understood. Only then does it silence OSYR's own voice
    (`stop_speaking`): the comments say that on a slow computer everything that can wait goes after the recorder.
+   The press also sends the chat a signal (`FRONT_SIGNAL`) so that it records which window was in front
+   ([[voice-anywhere#front]]).
 2. **The recogniser starts loading while you speak.** `ensure_server()` starts `osyr-voice serve` in the background. That
    process ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) runs `asr-server` on a socket in
    the runtime folder, with the model loaded, and keeps it for `IDLE_S` (300 seconds) after the last press. It uses
@@ -88,7 +96,7 @@ The program {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} has these comm
    not starved. If conversation mode already has a server running, that one is used.
 3. **Key up: `osyr-voice stop`.** `ptt.stop()` stops the recorder. A recording shorter than `MIN_SECONDS` (0.6 s,
    in `voice.py`) is dropped. If the release ran before the press had even started the recorder (a very quick tap),
-   a mark file `osyr-voice.released` tells the press to give up.
+   a mark file `voice.released` in the same hidden folder tells the press to give up.
 4. **Wait for your turn.** `ptt.queue()` gives each transcription a ticket and serves them in order, one at a
    time. The comment gives the reason: two separate readings at four threads on four cores took 31 s and 20 s for 2 s of
    speech that alone takes 5 s.
@@ -110,8 +118,11 @@ The program {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} has these comm
    The language heard is remembered (`heard` in `voice.json`) only after two readings in a row of at least `HEARD_WORDS` (6) words in it
    (`voice.remember_heard`), so one misread noise never changes it. With `osyr audio voice detect on`, every sentence is guessed and
    answered in its own language. If the language is Catalan, nothing is transcribed: see [[voice#catalan]].
-7. **Deliver.** `voice.deliver()` writes `{"text", "lang"}` to `osyr-chat.inbox` in the runtime folder and sends
-   `SIGUSR1` to the chat (its pid is in `osyr-chat.pid`). If an earlier message was not read yet, the new words are
+7. **Deliver.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#deliver}} writes `{"text", "lang"}` to
+   `$XDG_RUNTIME_DIR/osyr/chat.inbox` and sends `SIGUSR1` to the chat (its pid is in `osyr/chat.pid` there). The inbox
+   is written as a new private file renamed into place (`inbox_put`); the chat takes it by renaming it first and reads
+   only a plain file of the user's with one name, at most `INBOX_MAX` (64 KB) (`inbox_take`). Until v0.70.0 the inbox
+   sat at the top of the runtime folder, where any program of the person could write words the chat took as spoken. If an earlier message was not read yet, the new words are
    added after it. If no chat is open, you hear "No chat window is open." ([[assistant]] explains what the chat does
    with it; [[when-you-speak]] follows the whole path.)
 
@@ -190,6 +201,18 @@ piece. The answer is spoken sentence by sentence as the model writes it (`Senten
 The watchdog turns the mode off after `IDLE_S` (300 s) without speech, when the microphone stalls, or when the echo
 canceller dies, always saying why. When a call starts, `pause_for_call()` lets the microphone go and the mode
 comes back by itself when the call ends.
+
+## Which microphone: never a Bluetooth one by itself {#micpick}
+
+When a Bluetooth headset connects, the sound server makes its microphone the default. Recording from it switches the
+headset from music quality to the hands-free profile, and on a real laptop that switch broke the link.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#target}} therefore answers, for OSYR's own listening
+(push to talk, dictation, the microphone check of `osyr audio`), which source to record from: none (the default) in the
+usual case; when the default is a Bluetooth microphone, the best other source (built-in or wired), passed to
+`pw-record --target`; the Bluetooth one only when there is no other. Conversation mode applies the same rule when it
+picks its source (`talk.py`). The choice is logged by code only (`BT_MIC_SKIPPED`, `BT_MIC_ONLY`). The one switch for a
+later option to allow the headset's microphone is `ALLOW_BLUETOOTH_MIC` (now `False`). Calls and meetings do not go
+through here.
 
 ## The echo canceller's configuration {#echo}
 

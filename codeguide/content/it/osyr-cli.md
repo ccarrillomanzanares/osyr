@@ -3,7 +3,7 @@ id: osyr-cli
 title: Il comando osyr e le sue risposte JSON
 short: Il comando osyr
 summary: Un solo comando per la persona e per l'assistente: come cli.py smista verso ogni spazio, la forma del risultato che ogni comando restituisce, l'aiuto per il modello e la traccia che ogni esecuzione lascia.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -172,6 +172,20 @@ aggiornamento del codice o un ripristino della versione precedente ([[updates]])
 `procname.own` scrive il nome breve del kernel (`/proc/self/comm`, 15 byte) e poi la riga di comando nella memoria
 stessa del processo (`/proc/self/mem`), senza alcun pacchetto aggiuntivo. Se non ci riesce, lascia il nome com'era:
 non può mai impedire l'avvio di un programma.
+
+## Completamento con Tab {#completion}
+
+In un terminale, Tab completa i comandi `osyr`. Le parole vengono dal parser del comando stesso:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/completion.py}} percorre `build_parser()` e dà, a ogni livello,
+i suoi sottocomandi e le sue opzioni, e nomi di file solo dove un argomento prende un file (dal suo nome: `file`, `path`,
+`folder`...). Le opzioni che portano un segreto o saltano una domanda, e i passi eseguiti all'avvio, sono lasciate fuori, come
+nell'aiuto dell'assistente (`cli.HIDDEN_OPTION`). Le parole sono **statiche**: nulla viene letto dal vault, dai file o dal
+sistema quando si preme Tab, quindi è istantaneo e non può rivelare un segreto.
+
+{{file:scripts/gen-osyr-completion.py}} scrive il risultato come uno script bash autonomo,
+{{file:board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash}} (l'immagine ha il completamento incorporato di bash ma non
+il pacchetto bash-completion), e `--check` fallisce quando il file consegnato non è quello che dà ora il parser. Il `.bashrc`
+della persona lo carica con `source` ([[install-and-first-start]]). `tests/completion_cases.py` esegue completamenti veri in bash.
 
 ## Cosa dà e cosa non dà {#limits}
 

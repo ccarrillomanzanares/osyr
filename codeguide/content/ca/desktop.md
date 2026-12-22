@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: b68ce475
+commit: 259f4a4b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -56,9 +56,12 @@ inclou l'aspecte, enllaça les tecles i arrenca els ajudants de la sessió:
   marcades amb `--locked` també funcionen a la pantalla bloquejada: brillantor, volum i silenci, respondre o penjar una trucada,
   aturar una gravació de pantalla o de reunió, i llegir la pantalla en veu alta (que, allà, només diu que la pantalla és
   bloquejada).
-- **Regles per a les finestres.** Les finestres del navegador van a l'àrea de treball 2 en pestanyes; les finestres de les aplicacions Falken (finestres foot
+- **Regles per a les finestres.** Les finestres del navegador van a l'àrea de treball 2 en pestanyes (una finestra de cog s'hi mou; des de la v0.71.0 la
+  persona ja no hi és canviada); les finestres de les aplicacions Falken (finestres foot
   anomenades `falken-view`) s'obren sense agafar el teclat, de manera que la persona pugui continuar parlant ([[falken-apps]]); la
-  finestra de la caixa de contrasenyes i la finestra de preguntes de la reunió suren damunt de totes les àrees de treball.
+  finestra de la caixa de contrasenyes i la finestra de preguntes de la reunió suren damunt de totes les àrees de treball. Súper+A executa
+  `osyr-voice ask`, l'indicador flotant (id d'aplicació `osyr-ask`), que sura enmig de la pantalla i no s'obre mai a la pantalla
+  bloquejada ([[voice-anywhere#prompt]]).
 - **Arrencada** (línies `exec`): `osyr clipboard watch`, `osyr screen layout watch` (més avall, Pantalles), `osyr a11y apply` (`exec_always`: a cada arrencada i recàrrega),
   `osyr-idle`, `mako`, la restauració de recordatoris i rutines, el nivell del micròfon, l'avís d'una actualització no conservada,
   i per últim la finestra de la consola, `osyr-console`, en un terminal titulat «OSYR».
@@ -77,7 +80,8 @@ sway executa una barra d'estat. A `/etc/osyr/theme/sway.conf` el `status_command
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, un únic procés Python de llarga durada que imprimeix una línia cada 5 segons (o de seguida
 quan rep el senyal SIGUSR1, que envien les ordres de veu i de tecles). En els aspectes fosc i clar parla el protocol JSON de
 swaybar, amb colors i blocs; a l'aspecte clàssic imprimeix l'estat senzill d'una línia d'abans.
-Mostra, quan escau: la càmera i el micròfon en ús, l'assistent (a punt, arrencant o apagat per al model local; el proveïdor i el seu model per a un de remot), com de ple és el context del
+Mostra, quan escau: la càmera i el micròfon en ús, `● ASK` mentre l'indicador flotant real és present (només per a la
+finestra que ha arrencat el xat, `ask.live_window`), l'assistent (a punt, arrencant o apagat per al model local; el proveïdor i el seu model per a un de remot), com de ple és el context del
 xat, la xarxa, el volum, la bateria, la temperatura, la memòria lliure i l'hora. La xarxa fa servir
 `osyr.net`, les mateixes funcions que `osyr net status` (`net.connection()`: `ip` i els objectes d'iwd per D-Bus, 15 s cadascun; un motiu nou pel qual no ho pot saber va una vegada al registre de la barra). Les paraules vénen a la llengua del sistema (`theme.bar_words`). Un assistent remot l'anomena {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} («VPS QWEN4 35B»: el proveïdor i un nom curt del model, `short_model()`), que també fa servir la pantalla d'inici del xat, de manera que totes dues l'anomenen igual.
 
@@ -147,7 +151,7 @@ només les afirmacions que són certes en aquest ordinador (una carpeta personal
 | Programa | Què fa |
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arrenca foot amb `/etc/xdg/foot/foot.ini` i el contrast i la mida de lletra de la persona (`a11y.foot_command`); si alguna cosa falla, igualment obre foot normal. Els seus programes són normals quan s'acaba la memòria (100, [[login-and-session#memory]]), llevat del terminal del mateix xat |
-| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | els ajustos de foot: tipus de lletra, farciment, historial de 5000 línies, la paleta fosca; `pipe-visible` enllaçat a una tecla que cap teclat no té (per llegir en veu alta) |
+| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | els ajustos de foot: tipus de lletra, farciment, historial de 5000 línies, la paleta fosca; OSC 52 (un programa que llegeix o omple el porta-retalls) apagat i els avisos del propi terminal sense mostrar res, perquè un programa de la caixa també s'executa a foot ([[the-box#terminal]]); `pipe-visible` enllaçat a una tecla que cap teclat no té (per llegir en veu alta) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` amb `--run`) amb els colors i el tipus de lletra de l'aspecte de `theme.menu_args`; si falla, els colors clàssics. El que engega pren el lloc d'un programa normal quan s'acaba la memòria (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` a `~/Pictures/Screenshots`, conserva les 50 més noves, deixa traça del resultat |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | les tecles de l'editor de línia de l'assistent, llegit en lloc de `~/.inputrc` perquè un fitxer a la carpeta personal no pugui canviar el que escriu una tecla |
@@ -212,10 +216,24 @@ s'ignora), i després de cada aplicació, si no hi ha cap pantalla encesa, s'enc
 I el fitxer no és de fiar: l'estat és `~/.config/osyr/screen-layouts.json` (0600, escrit sencer i mogut
 al seu lloc; com a màxim `MAX_SETS` = 16 conjunts, i es descarta el que fa més temps que es va fer servir), cada camp es comprova en llegir,
 les ordres de sway es construeixen com a llistes d'arguments i mai per una shell, i un fitxer que no és nostre o que no es pot
-llegir es posa a part com a `screen-layouts.json.bad`. `osyr screen layout [show]` diu què es recorda per a les pantalles
+llegir es posa a part com a `screen-layouts.json.bad`. Quan apareix una pantalla que sway mostra connectada però inactiva (vista en un
+portàtil de 2014 el controlador gràfic del qual es va negar a encendre un monitor endollat amb la sessió oberta), el vigilant prova
+una vegada, per a aquella aparició, la seqüència d'alimentació de `screencmd.bring_on` (més avall), tret que la disposició recordada digui que la
+pantalla és apagada (`Watcher.hotplug`). `osyr screen layout [show]` diu què es recorda per a les pantalles
 connectades ara i `osyr screen layout forget` ho oblida; la línia del registre té recomptes i la marca i el model de les pantalles, mai
 un número de sèrie ni el nom d'un escriptori. Les comprovacions són a `tests/screenlayout_cases.py` (un sway de mentida) i a la
 secció `[screen-layout]` de `tests/vm-checks.sh` (el sway real de la imatge, amb la seva única pantalla virtual).
+
+**Pantalles pel nom.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py}} és `osyr screen list|on|off|move`:
+la persona (o l'assistent, per veu) anomena una pantalla amb paraules corrents, «laptop» (la interna), «monitor»,
+«monitor 2», o el nom propi de sway (`HDMI-A-1`). `list` dona el nom curt de cada pantalla, si és encesa o apagada, la mida i els escriptoris; `off`
+no apaga mai l'última pantalla encesa; `move ESCRIPTORI QUINA` mou un escriptori (o `all`) a aquesta pantalla. Són
+reversibles, de manera que l'assistent les executa sense preguntar. Canvien sway només en temps d'execució (no s'escriu res al
+fitxer d'`osyr ui display`), i el vigilant les desa com a elecció de la persona. `on` comprova que la pantalla s'hagi encès de
+debò; quan l'`enable` simple no ha funcionat, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py#bring_on}}
+ho prova una vegada: apaga l'alimentació de les altres pantalles, un segon, enable, dos segons, torna a encendre-les (sempre, en un
+`finally`). Si això també falla, la resposta és `SCREEN_NOT_ON`, mai «fet». El registre només té noms de connectors i recomptes
+(`screen output`: `ON_RETRY`, `ON_RECOVERED`, `ON_FAILED`...).
 
 ## Inactivitat, bloqueig i son {#idle}
 

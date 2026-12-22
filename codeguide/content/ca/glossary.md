@@ -2,7 +2,7 @@
 id: glossary
 title: Glossari
 summary: Les paraules que fa servir aquesta guia, cadascuna explicada en una o dues frases, amb el capítol on importa més.
-commit: 7ebac2db
+commit: 259f4a4b
 ---
 
 Cada terme té la seva pròpia àncora, de manera que un capítol hi pot enllaçar com a `[[glossary#terme]]`. Els termes són en l'ordre alfabètic de l'original en anglès.
@@ -33,6 +33,12 @@ es pot obrir amb el programa `age` normal en qualsevol ordinador. Vegeu [[everyd
 
 Una funció que converteix una contrasenya en una clau lentament i amb molta memòria, a propòsit, de manera que provar contrasenyes
 costi temps. OSYR la fa servir per a les claus de les carpetes personals i el disc. Vegeu [[people-and-homes#key-file]].
+
+### Torn d'absència {#away-turn}
+
+Una petició feta mentre la persona no era a la finestra del xat (prémer per parlar, el mode de conversa o l'indicador flotant
+sobre una altra finestra). En ella, les aplicacions no canvien cap escriptori ni cap focus tret que la persona hagi demanat veure alguna cosa,
+i les preguntes van a l'indicador flotant. Vegeu [[voice-anywhere#away]].
 
 ### baresip {#baresip}
 
@@ -159,6 +165,12 @@ Al benchmark, una situació que l'assistent ha de gestionar, escrita com a fitxe
 
 Una actualització d'imatge que construeix el sistema nou a partir dels fitxers que l'ordinador ja té i només baixa els que han
 canviat, tot comprovat amb una llista signada. Vegeu [[updates#file-by-file]].
+
+### Indicador flotant {#floating-prompt}
+
+La finestra petita que Súper+A obre sobre qualsevol altra, on la persona escriu a l'assistent i en llegeix les respostes, per a
+quan no pot parlar ni sentir. És la conversa mateixa del xat, i la barra mostra `● ASK` mentre és present. Vegeu
+[[voice-anywhere#prompt]].
 
 ### foot {#foot}
 
@@ -425,6 +437,12 @@ un. Vegeu [[tests-and-bench#run]].
 Un model més gran al qual el model local pot lliurar una tasca sencera (l'eina `ask_server`), després que la persona hi estigui d'acord. Vegeu
 [[assistant#providers]].
 
+### Context de seguretat {#security-context}
+
+Un protocol de Wayland amb què un compositor com sway marca els programes que es connecten per un sòcol com a
+aïllats, i els amaga els protocols que actuen sobre tot l'escriptori (escriure per la persona, copiar la pantalla,
+el porta-retalls sense tenir el focus). Els programes de la caixa reben un sòcol així. Vegeu [[the-box#view]].
+
 ### Claus de remitent {#sender-keys}
 
 En una trucada de grup, les claus amb què cada membre segella la seva pròpia veu. Canvien quan algú s'uneix o marxa. Vegeu
@@ -586,6 +604,11 @@ El protocol entre els programes i la pantalla a l'escriptori d'OSYR. Vegeu [[des
 
 La manera estàndard que els navegadors envien veu i vídeo directament entre dos ordinadors. Les trucades privades d'OSYR el fan servir. Vegeu
 [[calls#who]].
+
+### Finestra de davant {#window-in-front}
+
+La finestra que la persona tenia al davant quan va començar una petició, registrada pel xat a partir dels esdeveniments de focus
+propis de sway, mai anomenada pel model. L'eina `front` només llegeix aquesta. Vegeu [[voice-anywhere#front]].
 
 ### X-Wing {#x-wing}
 

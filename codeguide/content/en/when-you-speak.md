@@ -8,8 +8,8 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py
   - board/osyr/rootfs-overlay/etc/sway/config
-pieces: [voice, desktop, assistant]
-commit: 0089fc0c
+pieces: [voice, voice-anywhere, desktop, assistant]
+commit: 74058ff4
 ---
 
 This journey is **push to talk**: you hold **Super+Space**, speak, let go, and the assistant answers on the screen and aloud. (Dictation, **Super+Ctrl+Space**, shares
@@ -21,8 +21,9 @@ delivered to it. The names in bold are the programs that act at each step.
 1. **sway** sees the key. In {{file:board/osyr/rootfs-overlay/etc/sway/config}}, `bindsym --no-repeat $mod+space exec osyr-voice start` runs when the key goes down, and
    `bindsym --release $mod+space exec osyr-voice stop` when it comes up (`--no-repeat` so that holding the key does not start many recorders). See [[desktop]].
 2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) calls `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). It allows one recording at a time. If an older recording was started by a key more than
-   `LOST_S` (120 s) ago, its release was lost, and it is dropped.
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) starts **pw-record** (16 kHz, mono, 16-bit) writing a WAV in `/run/user/<uid>`, and writes its process number in a pid file.
+   `LOST_S` (120 s) ago, its release was lost, and it is dropped. It also sends the chat `FRONT_SIGNAL`, so the chat
+   records the window you had in front at that moment ([[voice-anywhere#front]]).
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) starts **pw-record** (16 kHz, mono, 16-bit) writing a WAV in the hidden folder `/run/user/<uid>/osyr/`, and writes its process number in a pid file there; a headset's Bluetooth microphone is never picked by itself ([[voice#micpick]]).
    Only after that does it silence OSYR's own voice (`stop_speaking`), so the microphone cannot hear the assistant, and asks the bar to show the recording mark.
 4. `ptt.ensure_server()` starts **osyr-voice serve** in the background if no recogniser is loaded. That process runs **asr-server** (llama.cpp's server with Cohere Transcribe) on a socket in the runtime folder, so the model loads while you speak.
    If conversation mode already has one, that is used. The server stays for 300 seconds after the last press (`IDLE_S`).
@@ -38,10 +39,11 @@ delivered to it. The names in bold are the programs that act at each step.
 
 ## To the chat and back {#chat}
 
-9. **osyr-voice** calls `voice.deliver()`, which writes `{"text", "lang"}` to `osyr-chat.inbox` in the runtime folder and sends the signal SIGUSR1 to **osyr-chat** (its pid is in `osyr-chat.pid`).
+9. **osyr-voice** calls `voice.deliver()`, which writes `{"text", "lang"}` to `chat.inbox` in the hidden folder `/run/user/<uid>/osyr/` and sends the signal SIGUSR1 to **osyr-chat** (its pid is in `chat.pid` there).
    Words already waiting in the inbox are kept: the new ones go after them. With no chat open you only hear "No chat window is open." and the step ends.
 10. **osyr-chat** wakes up, reads the inbox (`read_inbox`) and takes the words as your next message. It starts a turn with the spoken language, as if you had typed the line ([[assistant]] describes a turn:
-    the model, the tools, the guards).
+    the model, the tools, the guards). If you were in another window, the turn is **away**: it changes no desktop and
+    no focus, and any question it has for you is asked in the floating prompt ([[voice-anywhere]]).
 11. As the answer is finished, `answered()` in `osyr-chat` sees that your message was spoken (a spoken language is set) and calls `voice.speak()` with the answer. (In conversation mode the answer was already spoken piece by piece.)
 
 ## The spoken answer {#answer}
@@ -56,4 +58,5 @@ If you press **Super+Space** again while it speaks, step 3 cuts it off at once.
 ## Where to look next {#next}
 
 - [[voice]] explains each piece in more depth: the queue, the models, the engines, the microphone level.
+- [[voice-anywhere]] covers the window in front, the floating prompt (Super+A) and away turns.
 - [[calls]] covers what happens when the microphone is needed for a call instead.

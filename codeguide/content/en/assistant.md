@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: d98ffcaf
+commit: 74058ff4
 ---
 
 ## Why this piece exists {#why}
@@ -89,8 +89,11 @@ Whether anything is set up to send a conversation out is one test, {{file:board/
 
 ## One turn, step by step {#turn}
 
-A turn starts when you press Enter. `main()` in `osyr-chat` first handles the slash commands (below), then calls
-`turn()`, which is {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}.
+A turn starts when you press Enter, when push to talk or conversation mode delivers words, or when you type in the
+floating prompt (Super+A). `main()` in `osyr-chat` first handles the slash commands (below), then calls
+`turn()`, which is {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}. Each request
+carries the window that was in front when it started and whether the person was away from the chat
+(`turn(..., front=, away=)`, kept as `sess.front` and `sess.away`); [[voice-anywhere]] explains both.
 
 1. **Start.** `Agent.turn` adds your message to the conversation with the time it was sent (`sent_stamp()`; the system
    prompt tells the model that only a `[sent ...]` at the end of a message is OSYR's). It resets the per-turn state:
@@ -154,6 +157,7 @@ The model can only act through tools. The list is built in `osyr-chat` and offer
 | `write`, `edit` | create or change a text file, with undo ([[guards]]) | only with `OSYR_WRITE=1` (off by default: the small model misused them) |
 | `clipboard` | read, set and search the history of copies | always |
 | `remember` | save a note ("remember that my sister is called Ana") | always |
+| `front` | the window that was in front when the request started, read through its application's own reader ([[voice-anywhere#front-tool]]) | always; it answers once a turn |
 | `look` | take a picture of the screen and ask about it | always for a remote provider; for the local model unless its server says it has no vision and the on-demand vision server is not set up (`look_possible()`) |
 | `files_find`, `files_list`, `files_read` | the files commands as tools of their own | only when applications exist |
 | `use_<app>`, `app_call`, `<app>_<capability>` | the applications' tools | see below |
@@ -165,6 +169,14 @@ Each tool is run by a handler (`tool_osyr`, `tool_shell`, `tool_look`...) regist
 without bothering you. `screen layout show` (the screens' arrangement OSYR remembers, [[desktop#screens]]) is in the list of commands that only look, so it runs with no question; `screen layout forget` is asked like any change.
 
 `tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list.
+
+Some `osyr` commands are the person's own and never run from the tool: `box shell`, `box term` and `box camera`
+answer `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (letting the assistant work in Firefox) is not
+run either: `engine_request` shows the person a question whose words are fixed in OSYR (`falkencli.ENGINE_QUESTION`),
+answered only with the keyboard, and only their yes turns the setting on. A no is kept for the conversation; in a turn
+that has read outside content the question is not even shown (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` asks nothing.
+When a page opens in OSYR's own browser after the person asked for Firefox, `Agent.firefox_notice` adds one sentence
+to the result so that the answer says it was not Firefox.
 
 When a call is repeated and given up (`repeated_hint` in `agent/core.py`), the model gets the first failure's hint again, whatever the failure (before, only for wrong arguments). A repeated `use_<app>` is told how to go on: with the `fixed` form, to run the tool it needs through the app call (tool name and arguments), and with the `named` form, that the app's tools are already in its list.
 
@@ -241,7 +253,8 @@ The model can be slow, so three pieces keep you informed and busy.
   read it to you?" reads what the cards showed, in full, from the data gathered for them (`read_summary()`), with no
   model and no network; a "no" is taken quietly; anything else goes to the model (`welcome.read_answer()`).
 - **Typing during a turn** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` reads the keyboard while the model works, `Queue`
-  holds what you typed or said and answers it right after, and `StatusLine` draws one line saying what is happening
+  holds what you typed, said or wrote in the floating prompt (kinds `typed`, `voice`, `heard`, `prompt`, each with the
+  window in front when it began) and answers it right after, and `StatusLine` draws one line saying what is happening
   ("Reading the instructions 47 %", "Using Notes...").
 
 ## Looking at the screen {#look}
@@ -256,7 +269,9 @@ the picture only after a question, every time. The assistant looks at most once 
 Lines that start with `/` are for you only; the model cannot run them. They include `/clear` (a new conversation),
 `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`,
 `/look` and `/pair`. The risky ones (`/install` erases a disk, `/update` applies a version, see [[updates]]) are slash
-commands so that a person, not a model, starts them, and the system prompt tells the model to say so. A slash command typed where a yes or no is asked (the question for a command) is treated as a no and then done as the chat command it is (`slash_answer`); before 21 December 2026 it was taken as the answer and the model was told to follow it as an instruction.
+commands so that a person, not a model, starts them, and the system prompt tells the model to say so. A
+consent question of a turn whose person is not in the chat is asked in the floating prompt instead of the terminal
+([[voice-anywhere#questions]]). A slash command typed where a yes or no is asked (the question for a command) is treated as a no and then done as the chat command it is (`slash_answer`); before 21 December 2026 it was taken as the answer and the model was told to follow it as an instruction.
 
 ## Adding a remote provider: /pair {#pair}
 

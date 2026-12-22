@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 14072603
+commit: 259f4a4b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -107,7 +107,7 @@ La caixa ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) es con
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | la finestra petita on la persona confirma amb una tecla un emplenament automàtic |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/sendask.py}} | després d'un emplenament, la pregunta del xat «enviar el que ha respost el navegador al model remot?», en aquesta mateixa finestra |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | entrada només de terminal, memòria que no es pot bolcar |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importar i exportar (KeePass `.kdbx`, CSV del navegador) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importar i exportar (KeePass `.kdbx`, CSV del navegador); una entrada dolenta no atura mai una importació: una entrada sense títol ni adreça s'anomena «no name 1», «no name 2»..., i el resultat compta cada tipus (`import_text` a `cli.py`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | diu a les eines de captura de pantalla si ara pot haver-hi una contrasenya a la pantalla |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | llegeix el fitxer `.p12` / `.pfx` d'un certificat personal (OpenSSL mitjançant `ctypes`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | l'ajudant de certificats del navegador, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
@@ -129,7 +129,7 @@ La caixa demana el formulari a l'extensió web de la pàgina, i després obre la
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) que mostra el lloc i els noms d'usuari, cadascun amb una lletra aleatòria. Només omple
 la persona que prem una lletra; la contrasenya va directament a l'extensió, i només en una pàgina l'origen de la qual és
 exactament el de l'entrada i només al marc principal. Després `onscreen.py` fa que les eines de captura de pantalla refusin mentre una pàgina emplenada
-pugui mostrar encara la contrasenya. La caixa forta només omple per ara les pàgines del navegador Falken: tot ompliment (el Super+P de la persona, `osyr passwords fill` i l'autoompliment de l'assistent) passa primer per `not_the_other_browser` a `daemon.py`, que es nega amb `OTHER_BROWSER` («escriu-la allà») quan el navegador que la persona va mirar per última vegada pot ser Firefox, de manera que una contrasenya mai no es pot omplir en una pàgina que la persona no està mirant ([[falken-apps#firefox]]). Pregunta primer a sway (`focused_app_id`): una finestra de Firefox al davant es nega a l'instant, fins i tot amb l'ajust apagat, digui el que digui l'enllaç. Cada negativa a la tecla de la persona mostra un avís amb el motiu (`fill_notice` a `passwords/cli.py`); el seu propi no no mostra res.
+pugui mostrar encara la contrasenya. Tot ompliment (el Super+P de la persona, `osyr passwords fill` i l'autoompliment de l'assistent) passa primer per `browser_in_front` a `daemon.py`, que decideix el navegador: el navegador Falken, o l'altre navegador (Firefox) només mentre la persona ha deixat que l'assistent hi treballi, l'enllaç anomena Firefox com el navegador mirat per última vegada, i la finestra de davant és aquest mateix Firefox. Sempre que no es pugui saber, es nega amb `OTHER_BROWSER` i paraules per al cas (ajust apagat, Firefox encara no connectat, una finestra privada o cap pàgina, dubte), de manera que una contrasenya mai no es pot omplir en una pàgina que la persona no està mirant ([[falken-apps#firefox]]). Una finestra de Firefox al davant mai no deixa que un ompliment vagi al navegador Falken. A Firefox la caixa forta només omple el document superior de la pestanya activa, només una entrada de l'origen exacte d'aquesta pestanya, i l'origen es torna a comprovar per l'extensió i per l'script de la pàgina; quan no es pot saber el resultat, es diu a la persona que la pàgina pot haver estat emplenada (`MAYBE_FILLED`), i es distingeix una pàgina que llença un valor que no ha vist escriure (`NOT_KEPT`). Després d'un ompliment a Firefox, `onscreen.py` refusa captures de pantalla només mentre una pestanya de Firefox a la vista és en un lloc emplenat (`filled-fx`). Cada negativa a la tecla de la persona mostra un avís amb el motiu (`fill_notice` a `passwords/cli.py`); el seu propi no no mostra res.
 
 **Després d'un emplenament**, una pàgina podria tornar a escriure la contrasenya d'una manera que el navegador no
 pot amagar, així que un model remot rep el que respon el navegador només després del sí de la persona
@@ -264,7 +264,11 @@ desada pot ser errònia.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} és `osyr bt status|on|off|scan|connect|disconnect|remove`, sobre BlueZ amb `busctl`. `connect` aparella
 si cal, marca el dispositiu com a de confiança i connecta. Un dispositiu es troba per adreça o per nom; si en coincideixen dos, **no
 se'n tria cap**. Un dispositiu que mai no s'ha aparellat necessita un sí que en mostri el nom, l'adreça i el tipus. Un dispositiu que també diu que és
-un teclat no es converteix en de confiança i només en connecta el so.
+un teclat no es converteix en de confiança i només en connecta el so. Un dispositiu que no és entre els de BlueZ, o hi és però no s'ha aparellat mai, es busca amb una descoberta que `connect` fa ella mateixa i manté viva fins que acaba (BlueZ deixa anar aquest dispositiu uns 30 s després que acabi una descoberta); si no el troba, respon `BT_NOT_FOUND` amb què fer (mode d'aparellament). Escrita en un terminal, la pregunta del primer aparellament es fa allà mateix (`connect_here`); el xat rep `CONFIRM_REQUIRED` com abans.
+`connect` comprova el que afirma: el dispositiu és connectat (`is_connected`), i per a uns auriculars o un altaveu la sortida de so
+ha aparegut en `SINK_SECONDS` (10) i s'ha fet la de per defecte (`wait_sink`, `wpctl set-default`); si no,
+`BT_CONNECT_FAILED` o `BT_NO_SOUND`. L'escolta pròpia d'OSYR no grava mai pel micròfon d'uns auriculars per si mateixa
+([[voice#micpick]]).
 
 ## Discos {#disk}
 
@@ -308,6 +312,8 @@ d'OCR, i amb un proveïdor remot el xat pregunta abans que la pàgina surti de l
 mai amb «sempre». Només es fa a la sessió gràfica, i només després que la barra d'estat hagi dit que mostra
 `● CAM` per a aquesta foto (dins de `SHOWN_WAIT`, 3 s; si no, no hi ha foto). La barra també mostra `● CAM` per a qualsevol
 obertura de `/dev/video*`, de qualsevol programa, a partir de l'avís del mateix kernel (inotify). Les fotos van a `~/Pictures/Camera`.
+`camera.holders` troba els processos de la persona que tenen una càmera oberta pel dispositiu mateix, i per tant també un que la té
+sota un altre nom dins d'un contenidor (la càmera de la caixa, [[the-box#terminal]]).
 
 ## Reunions {#meeting}
 

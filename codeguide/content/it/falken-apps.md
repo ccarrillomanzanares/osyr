@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -202,6 +202,14 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) è il tasto Super+O: un piccolo menu dove la persona digita un indirizzo
 o delle parole, poi esegue `osyr browser open`, lo stesso punto d'ingresso dell'assistente. Con la sua unica opzione, `--new-tab` (Super+T, Ctrl+T in una finestra del browser, il "+" della barra delle schede), il menu si apre vuoto, senza nulla di alcuna finestra, e ciò che si digita si apre in una nuova scheda (`osyr browser open --new-tab`).
 
+**Restare dove sta la persona.** Quando la persona ha parlato o scritto da un'altra finestra ([[voice-anywhere#away]]), la chat
+imposta `FALKEN_STAY=1` nell'ambiente dell'applicazione. `quiet()` in
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#quiet}} fa allora sì che `open`, `tabs` e
+`follow --new-tab` mettano una scheda nuova o cambiata nell'area di lavoro 2 senza spostare la persona (`switch=False`), e il
+risultato lo dice (`STAY_HINT`). Una chiamata con `screen` vero (la persona ha chiesto di vederlo) la sposta come prima. Per Firefox
+OSYR non può sapere se Firefox ha spostato lo schermo da sé, e il suggerimento dice di non affermare che la persona è rimasta dov'era. Un cambio di
+scheda in Firefox che Firefox non ha fatto fallisce con `FIREFOX_NO_SWITCH` invece di dire fatto.
+
 **Dove si trova la persona.** La finestra non ha una barra propria: la piattaforma Wayland di cog mantiene per sempre il titolo "Cog", quindi
 una seconda patch a cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applicata da
 `external.mk` come la prima) imposta il titolo di ogni finestra `falken-browser.*` a partire dalla vista stessa:
@@ -242,8 +250,11 @@ del puntatore dal suo evento di entrata. `0009` ({{file:package/falken-browser-e
 `wl_data_device` di Wayland): gli appunti propri di WebKit sono una tabella dentro il processo di cog, tenuta vuota.
 Al Ctrl+V della persona, cog legge gli appunti della scrivania e li invia all'estensione web come messaggio utente;
 l'estensione (`on_user_message` in `extension.c`) dà all'elemento con il focus un evento `paste` con il testo, o
-un'immagine PNG come file. Dopo il tasto di copia della persona o un clic, ciò che la pagina scrive nella tabella entro
-un secondo passa agli appunti della scrivania. Uno script della pagina, da solo, non li legge mai. WPE WebKit esegue
+un'immagine PNG come file. Una pagina può **scrivere** negli appunti solo come risultato di un clic, Invio, Spazio o tasto di copia della persona nella
+scheda in vista, e solo la prima scrittura che arriva a cog entro 10 secondi da quel gesto esce (prima del 21 dicembre
+2026 cog aspettava un secondo, e il pulsante "copia" di una pagina occupata diceva "copiato" mentre non usciva nulla). La copia è solo
+testo, al massimo 100.000 caratteri, e mostra un avviso del desktop "Copied from <site>" senza nulla del contenuto. Il
+`browser press` dell'assistente non conta mai come gesto della persona. Uno script della pagina, da solo, non li legge mai. WPE WebKit esegue
 Ctrl+C e Ctrl+A solo nei campi, quindi dopo quei tasti l'estensione dice se cog deve eseguire il Copia o il Seleziona
 tutto del motore stesso. `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) risponde al pulsante file di una pagina con `osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), un menu
 con l'aspetto della persona. Elenca la cartella personale e i dischi USB, mai nomi nascosti né i luoghi che nomina
@@ -262,7 +273,9 @@ L'assistente può lavorare anche nell'altro browser (il Firefox di Mozilla, [[th
 - **Il collegamento** riceve un terzo socket, `engine.sock`, nella stessa cartella privata degli altri. `Link.engine_came` rifiuta qualsiasi host mentre l'impostazione è spenta. Altrimenti `host_peer` accetta un processo solo se ha l'id utente della persona, è il Python di sistema che esegue esattamente il file dell'host con il manifesto e l'id dell'estensione come argomenti, e il suo genitore è il Firefox della persona: un programma in `/home/.osyr/firefox` posseduto solo dall'account dell'installatore, avviato con esattamente gli argomenti che dà il lanciatore. Il file `firefox` di Mozilla è un piccolo stub che diventa `firefox-bin` nello stesso processo, quindi `firefox_launched_as` accetta il programma così com'è, oppure lo stub accanto al suo `firefox-bin`. Una pagina di Firefox si chiama `fx.<scheda>.<documento>`, la sua scheda `f<numero>`, e il collegamento maschera ciò che la cassaforte ha compilato come per cog.
 - **Quale browser.** Il collegamento segue gli eventi di finestra di sway (`Link.focus_event`) per sapere quale finestra di browser la persona ha guardato per ultima. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} sceglie il browser una volta per chiamata a uno strumento: Firefox quando è stato l'ultimo guardato, altrimenti cog. La regola che comanda è in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: solo due cose significano cog, l'impostazione spenta, o nessun host collegato mentre Firefox non era l'ultimo guardato. Tutto il resto (una risposta lenta, occupata o illeggibile, o Firefox guardato per ultimo senza host) fallisce con un codice come `PAGE_NOT_ANSWERING`, e lo strumento **non passa mai a cog**. Firefox davanti senza pagina di una finestra normale dà `OTHER_BROWSER_NO_PAGE`. La prima chiamata a uno strumento avvia il collegamento e lo aspetta fino a 30 secondi (`LINK_WAIT`), ma smette di aspettare appena risponde, quindi un computer lento non fallisce più con «il collegamento non è partito».
 - **Nomi.** `browser open` con solo il nome di un browser non è una ricerca sul web: `browser_name_only` risponde `OTHER_BROWSER` per Firefox e `NOT_ON_OSYR` per Chrome, Edge o Safari, e il suggerimento dice di aprirlo con `app run Other browser`. Con più parole («firefox download») resta una ricerca.
-- **La cassaforte non compila ancora lì.** Una scheda di Firefox riceve `OTHER_BROWSER_NO_AUTOFILL` dallo strumento del browser, e la compilazione della cassaforte stessa rifiuta con `OTHER_BROWSER` a meno che cog fosse l'ultimo guardato ([[everyday-tools#passwords]]). Chiede prima a sway: una finestra di Firefox davanti rifiuta subito, anche con l'impostazione spenta.
+- **L'impostazione è della persona.** `osyr browser engine firefox on|off` è rifiutato a un programma (nessun terminale). Nella chat l'assistente può chiederlo, e la persona risponde a una domanda le cui parole sono fisse in OSYR ([[assistant#tools]]); solo il suo sì scrive l'impostazione.
+- **La cassaforte compila anche lì**, con l'impostazione attiva, con il tasto della persona nella finestra della cassaforte, solo nella scheda attiva della normale finestra di Firefox guardata per ultima, nel suo documento principale, e solo una voce esattamente dell'origine di quella scheda ([[everyday-tools#passwords]]). La password va cassaforte, collegamento, host, background, script della pagina e campo solo in memoria; il percorso `fill` del collegamento e l'host passano i rifiuti come codici e mascherano ogni risposta. L'origine è controllata tre volte con fatti freschi: dalla cassaforte, dal background dell'estensione (`tabs.get`: attiva, non privata, nell'ultima finestra normale con il fuoco) e dallo script della pagina. Una finestra privata non viene mai elencata, letta o compilata: con una davanti la cassaforte rifiuta. Dopo una compilazione valgono le stesse regole di cog (lo stesso lettore, la stessa mascheratura, la stessa domanda di invio).
+- **Solo per lo strumento `front`**, `browser tabs` aggiunge `engine`, `firefox` e `looked_pid` quando la chat imposta `FALKEN_FRONT=1`, e la chat li toglie prima che qualcosa arrivi al modello ([[voice-anywhere#front-tool]]).
 
 ## La barra delle schede del browser {#tabbar}
 

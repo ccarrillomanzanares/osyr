@@ -13,6 +13,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/display.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screen.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screenlayout.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/a11y.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-a11y-take
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py
@@ -47,7 +48,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 0089fc0c
+commit: 74058ff4
 ---
 
 ## Why this piece exists {#why}
@@ -100,9 +101,12 @@ includes the look, binds the keys, and starts the session's helpers:
   marked `--locked` also work on the locked screen: brightness, volume and mute, answering or hanging up a call,
   stopping a screen or meeting recording, and reading the screen aloud (which, there, says only that the screen is
   locked).
-- **Rules for windows.** Browser windows go to workspace 2 in tabs; the windows of Falken applications (foot windows
+- **Rules for windows.** Browser windows go to workspace 2 in tabs (a cog window is moved there; since v0.71.0 the
+  person is no longer switched with it); the windows of Falken applications (foot windows
   named `falken-view`) open without taking the keyboard, so the person can go on talking ([[falken-apps]]); the
-  password vault's window and the meeting's question window float on top of every workspace.
+  password vault's window and the meeting's question window float on top of every workspace. Super+A runs
+  `osyr-voice ask`, the floating prompt (app id `osyr-ask`), which floats in the middle of the screen and never opens on
+  the locked screen ([[voice-anywhere#prompt]]).
 - **Start-up** (`exec` lines): `osyr clipboard watch`, `osyr screen layout watch` (below, Screens), `osyr a11y apply` (`exec_always`: at every start and reload),
   `osyr-idle`, `mako`, the restore of reminders and routines, the microphone level, the notice of an unkept update,
   and last the console window, `osyr-console`, in a terminal titled "OSYR".
@@ -121,7 +125,8 @@ sway runs a status bar. In `/etc/osyr/theme/sway.conf` the bar's `status_command
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, one long-running Python process that prints a line every 5 seconds (or at once
 when it gets the signal SIGUSR1, which voice and key commands send). In the dark and light looks it speaks swaybar's
 JSON protocol, with colours and blocks; in the classic look it prints the plain one-line status of before.
-It shows, when relevant: the camera and microphone in use, the assistant (ready, starting or off for the local model;
+It shows, when relevant: the camera and microphone in use, `● ASK` while the real floating prompt is up (only for the
+window the chat started, `ask.live_window`), the assistant (ready, starting or off for the local model;
 the provider and its model for a remote one), how full the chat's context is, network, volume, battery, temperature,
 free memory and the time. The network uses `osyr.net`, the same helpers as `osyr net status` (`net.connection()`: `ip`
 and iwd's objects over D-Bus, 15 s each; a new reason why it could not tell goes once to the bar's log). The words come in the system's language
@@ -211,7 +216,7 @@ only the claims that are true on this computer (an encrypted home, no online acc
 | Program | What it does |
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | starts foot with `/etc/xdg/foot/foot.ini` and the person's contrast and font size (`a11y.foot_command`); if anything fails it still opens plain foot. Its programs are ordinary ones when memory runs out (100, [[login-and-session#memory]]), except in the chat's own terminal |
-| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | foot's settings: font, padding, scrollback of 5000 lines, the dark palette; `pipe-visible` bound to a key no keyboard has (for reading aloud) |
+| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | foot's settings: font, padding, scrollback of 5000 lines, the dark palette; OSC 52 (a program reading or filling the clipboard) off and the terminal's own notices showing nothing, because a program of the box runs in foot too ([[the-box#terminal]]); `pipe-visible` bound to a key no keyboard has (for reading aloud) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (or `wmenu-run` with `--run`) with the look's colours and font from `theme.menu_args`; if that fails, the classic colours. What it starts takes an ordinary program's place when memory runs out (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` into `~/Pictures/Screenshots`, keeps the 50 newest, traces the result |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | the keys of the assistant's line editor, read instead of `~/.inputrc` so a file in the home cannot change what a key types |
@@ -276,10 +281,24 @@ is ignored), and after every apply, if no screen is on, the internal one (`eDP`,
 turned on. And the file is untrusted: the state is `~/.config/osyr/screen-layouts.json` (0600, written whole and moved
 into place; at most `MAX_SETS` = 16 sets, the one used longest ago is dropped), every field is checked on reading,
 the sway commands are built as lists of arguments and never through a shell, and a file that is not ours or cannot be
-read is set aside as `screen-layouts.json.bad`. `osyr screen layout [show]` tells what is remembered for the screens
+read is set aside as `screen-layouts.json.bad`. When a screen appears that sway shows connected but inactive (seen on a
+2014 laptop whose graphics driver refused to light a monitor plugged in with the session open), the watcher tries
+once, for that appearance, the power sequence of `screencmd.bring_on` (below), unless the remembered layout says the
+screen is off (`Watcher.hotplug`). `osyr screen layout [show]` tells what is remembered for the screens
 connected now and `osyr screen layout forget` forgets it; the log line has counts and the screens' make and model, never
 a serial number or a workspace's name. The checks are in `tests/screenlayout_cases.py` (a pretend sway) and the
 `[screen-layout]` section of `tests/vm-checks.sh` (the image's real sway, with its one virtual screen).
+
+**Screens by name.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py}} is `osyr screen list|on|off|move`:
+the person (or the assistant, by voice) names a screen in plain words, "laptop" (the internal one), "monitor",
+"monitor 2", or sway's own name (`HDMI-A-1`). `list` gives each screen's short name, on or off, size and desktops; `off`
+never turns off the last screen that is on; `move DESKTOP WHICH` moves a desktop (or `all`) to that screen. These are
+reversible, so the assistant runs them without a question. They change sway at run time only (nothing is written to
+the file of `osyr ui display`), and the watcher saves them as the person's choice. `on` checks that the screen really
+came on; when the plain `enable` did not work, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py#bring_on}}
+tries once: the other screens' power off, one second, enable, two seconds, their power back on (always, in a
+`finally`). If that fails too, the answer is `SCREEN_NOT_ON`, never "done". The log has connector names and counts
+only (`screen output`: `ON_RETRY`, `ON_RECOVERED`, `ON_FAILED`...).
 
 ## Idle, lock and sleep {#idle}
 

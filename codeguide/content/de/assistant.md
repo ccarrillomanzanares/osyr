@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: 4983fa2a
+commit: 259f4a4b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -50,7 +50,7 @@ Ob etwas eingerichtet ist, um ein Gespräch nach außen zu schicken, entscheidet
 
 ## Eine Runde, Schritt für Schritt {#turn}
 
-Eine Runde beginnt, wenn man Enter drückt. `main()` in `osyr-chat` behandelt zuerst die Slash-Befehle (unten) und ruft dann `turn()` auf, das {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}} ist.
+Eine Runde beginnt, wenn man Enter drückt, wenn Push-to-talk oder der Gesprächsmodus Worte zustellt oder wenn man im schwebenden Eingabefenster (Super+A) tippt. `main()` in `osyr-chat` behandelt zuerst die Slash-Befehle (unten) und ruft dann `turn()` auf, das {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}} ist. Jede Anfrage trägt das Fenster, das beim Beginn vorn war, und ob die Person vom Chat abwesend war (`turn(..., front=, away=)`, als `sess.front` und `sess.away` gehalten); [[voice-anywhere]] erklärt beides.
 
 1. **Start.** `Agent.turn` fügt die eigene Nachricht mit der Zeit ihres Sendens zum Gespräch hinzu (`sent_stamp()`; der System-Prompt sagt dem Modell, dass nur ein `[sent ...]` am Ende einer Nachricht von OSYR stammt). Es setzt den Zustand pro Runde zurück: nichts abgelehnt, nichts von außen gelesen, keine Wiederholungen.
 2. **Passend machen.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent._turn}} wirft zuerst die ältesten ganzen Runden weg, wenn das Gespräch über seinem Anteil am Kontext des Modells liegt (`Context.trim`: 75 %, `HISTORY_SHARE`; einmal darüber, kürzt es auf 60 %, `TRIM_TO`, sodass das nächste vollständige Neulesen weit weg ist).
@@ -80,6 +80,7 @@ Das Modell kann nur über Werkzeuge handeln. Die Liste wird in `osyr-chat` gebau
 | `write`, `edit` | eine Textdatei anlegen oder ändern, mit Rückgängigmachen ([[guards]]) | nur mit `OSYR_WRITE=1` (standardmäßig aus: Das kleine Modell missbrauchte sie) |
 | `clipboard` | den Verlauf der Kopien lesen, setzen und durchsuchen | immer |
 | `remember` | eine Notiz speichern („merk dir, dass meine Schwester Ana heißt“) | immer |
+| `front` | das Fenster, das beim Beginn der Anfrage vorn war, gelesen über den eigenen Leser seiner Anwendung ([[voice-anywhere#front-tool]]) | immer; es antwortet einmal pro Runde |
 | `look` | ein Bild des Bildschirms aufnehmen und danach fragen | immer bei einem entfernten Anbieter; beim lokalen Modell, außer sein Server sagt, er habe keine Vision, und der Vision-Server auf Abruf ist nicht eingerichtet (`look_possible()`) |
 | `files_find`, `files_list`, `files_read` | die Befehle von files als eigene Werkzeuge | nur wenn Anwendungen existieren |
 | `use_<app>`, `app_call`, `<app>_<capability>` | die Werkzeuge der Anwendungen | siehe unten |
@@ -88,6 +89,8 @@ Das Modell kann nur über Werkzeuge handeln. Die Liste wird in `osyr-chat` gebau
 Die Beschreibung des Werkzeugs `osyr` ist eine lange Liste der Befehle, die das Modell benutzen darf; sie ist Code, in `TOOLS` in `osyr-chat`. Jedes Werkzeug wird von einem Handler ausgeführt (`tool_osyr`, `tool_shell`, `tool_look` ...), registriert in `AGENT.handlers`. Bei `osyr` prüft `run_osyr_args()` den Befehl zuerst gegen den Parser und schickt einen falsch getippten mit seiner Hilfe an das Modell zurück, ohne einen zu belästigen. `screen layout show` (die Anordnung der Bildschirme, die OSYR sich merkt, [[desktop#screens]]) steht in der Liste der Befehle, die nur ansehen, und läuft deshalb ohne Frage; `screen layout forget` wird wie jede Änderung gefragt.
 
 `tests/toolcmds_cases.py` hält diese Liste ehrlich: Jeder Befehl, den der Parser kennt, muss im Text stehen oder in einer versteckten Liste mit dem Grund, warum er fehlt, und ein im Text genannter Befehl, den der Parser nicht kennt, fällt ebenfalls durch. Es gibt ihn, weil `osyr ai temperature` in keiner Zeile des Textes stand und das Modell ihn nicht finden konnte. Ein längerer Text lässt llama.cpp den Prompt einmal neu lesen, wie weiter unten für die Werkzeugliste gesagt.
+
+Einige `osyr`-Befehle gehören der Person und laufen nie über das Werkzeug: `box shell`, `box term` und `box camera` antworten `USER_ONLY` ([[the-box#terminal]]). Auch `browser engine firefox on` (dem Assistenten erlauben, in Firefox zu arbeiten) wird nicht ausgeführt: `engine_request` zeigt der Person eine Frage, deren Worte in OSYR festgelegt sind (`falkencli.ENGINE_QUESTION`), nur mit der Tastatur beantwortet, und erst ihr Ja schaltet die Einstellung ein. Ein Nein wird für das Gespräch behalten; in einer Runde, die Inhalt von außen gelesen hat, wird die Frage nicht einmal gezeigt (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` fragt nichts. Öffnet sich eine Seite im eigenen Browser von OSYR, nachdem die Person Firefox verlangt hat, fügt `Agent.firefox_notice` dem Ergebnis einen Satz hinzu, damit die Antwort sagt, dass es nicht Firefox war.
 
 Wird ein Aufruf wiederholt und aufgegeben (`repeated_hint` in `agent/core.py`), bekommt das Modell den Hinweis des ersten Fehlers noch einmal, gleich welcher Fehler es war (früher nur bei falschen Argumenten). Einem wiederholten `use_<app>` wird gesagt, wie es weitergeht: bei der Form `fixed`, das benötigte Werkzeug über den App-Aufruf auszuführen (Name und Argumente), bei der Form `named`, dass die Werkzeuge der App schon in seiner Liste stehen.
 
@@ -130,7 +133,7 @@ Das Modell kann langsam sein, deshalb halten drei Teile einen informiert und bes
 - **Der Startbildschirm.** Vor der ersten Eingabeaufforderung zeigt `main()` den Bildschirm, den die Person gewählt hat (`show_welcome()`; siehe
   [[desktop#welcome]]), den Nutzungshinweis nur beim ersten Mal (`welcome.disclaimer_due()`) und eine Fußzeile unter der
   Eingabeaufforderung, die den antwortenden Assistenten nennt (einen entfernten Anbieter so, wie die obere Leiste ihn nennt, `ai.assistant_label()`; das lokale Modell als „Assistent auf diesem Computer“). Ein „ja“ (oder „klar“, „lies es vor“...) als erste Nachricht nach „Soll ich es dir vorlesen?“ liest vor, was die Karten zeigten, vollständig, aus den für sie gesammelten Daten (`read_summary()`), ohne Modell und ohne Netz; ein „nein“ wird still angenommen; alles andere geht an das Modell (`welcome.read_answer()`).
-- **Tippen während einer Runde** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` liest die Tastatur, während das Modell arbeitet, `Queue` hält, was man getippt oder gesagt hat, und beantwortet es gleich danach, und `StatusLine` zeichnet eine Zeile, die sagt, was geschieht („Reading the instructions 47 %“ (Anweisungen werden gelesen), „Using Notes...“ (Notizen werden benutzt)).
+- **Tippen während einer Runde** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` liest die Tastatur, während das Modell arbeitet, `Queue` hält, was man getippt, gesagt oder im schwebenden Eingabefenster geschrieben hat (Arten `typed`, `voice`, `heard`, `prompt`, jede mit dem Fenster, das beim Beginn vorn war), und beantwortet es gleich danach, und `StatusLine` zeichnet eine Zeile, die sagt, was geschieht („Reading the instructions 47 %“ (Anweisungen werden gelesen), „Using Notes...“ (Notizen werden benutzt)).
 
 ## Den Bildschirm ansehen {#look}
 
@@ -138,7 +141,7 @@ Das Werkzeug `look` und `/look` rufen {{file:board/osyr/rootfs-overlay/usr/lib/o
 
 ## Slash-Befehle {#slash}
 
-Zeilen, die mit `/` beginnen, sind nur für einen selbst; das Modell kann sie nicht ausführen. Dazu gehören `/clear` (ein neues Gespräch), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` und `/pair`. Die riskanten (`/install` löscht eine Festplatte, `/update` wendet eine Version an, siehe [[updates]]) sind Slash-Befehle, damit eine Person, nicht ein Modell, sie startet, und der System-Prompt sagt dem Modell, das zu sagen. Ein Schrägstrich-Befehl, der dort getippt wird, wo ein Ja oder Nein gefragt ist (die Frage zu einem Befehl), gilt als Nein und wird dann als der Chat-Befehl ausgeführt, der er ist (`slash_answer`); vor dem 21. Dezember 2026 wurde er als Antwort genommen und dem Modell gesagt, ihm als Anweisung zu folgen.
+Zeilen, die mit `/` beginnen, sind nur für einen selbst; das Modell kann sie nicht ausführen. Dazu gehören `/clear` (ein neues Gespräch), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` und `/pair`. Die riskanten (`/install` löscht eine Festplatte, `/update` wendet eine Version an, siehe [[updates]]) sind Slash-Befehle, damit eine Person, nicht ein Modell, sie startet, und der System-Prompt sagt dem Modell, das zu sagen. Eine Einwilligungsfrage einer Runde, deren Person nicht im Chat ist, wird im schwebenden Eingabefenster statt im Terminal gestellt ([[voice-anywhere#questions]]). Ein Schrägstrich-Befehl, der dort getippt wird, wo ein Ja oder Nein gefragt ist (die Frage zu einem Befehl), gilt als Nein und wird dann als der Chat-Befehl ausgeführt, der er ist (`slash_answer`); vor dem 21. Dezember 2026 wurde er als Antwort genommen und dem Modell gesagt, ihm als Anweisung zu folgen.
 
 ## Einen entfernten Anbieter hinzufügen: /pair {#pair}
 

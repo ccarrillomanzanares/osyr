@@ -9,7 +9,7 @@ files:
   - docs/ARCHITECTURE.md
   - board/osyr/rootfs-overlay/
   - configs/osyr_x86_64_defconfig
-commit: 5abb2b9f
+commit: 74058ff4
 ---
 
 ## What OSYR is {#what}
@@ -31,7 +31,7 @@ written at its bottom.
 Each box is a chapter. Read it from the bottom up: each layer runs on the ones below it.
 
 :::map
-What you use | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+What you use | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 The assistant | assistant, guards, model-server
 The system's one interface | osyr-cli
 Who is at the keyboard | login-and-session, people-and-homes
@@ -55,8 +55,8 @@ In words, from the bottom:
 - **The assistant** is a loop around a language model: it reads your words, the model chooses a tool, fixed code
   decides whether that may run or must ask you first, and the result goes back to the model ([[assistant]],
   [[guards]]). The model itself runs in a separate server behind a guard ([[model-server]]).
-- **What you use** sits on top: the [[glossary#sway|sway]] desktop, the Falken applications (Notes, Agenda, Mail, the browser...), voice,
-  calls, sync, and the many everyday commands. Programs that OSYR does not include go into a container, the box
+- **What you use** sits on top: the [[glossary#sway|sway]] desktop, the Falken applications (Notes, Agenda, Mail, the browser...), voice
+  (also from any window, [[voice-anywhere]]), calls, sync, and the many everyday commands. Programs that OSYR does not include go into a container, the box
   ([[the-box]]).
 
 ## Six rules behind every decision {#principles}

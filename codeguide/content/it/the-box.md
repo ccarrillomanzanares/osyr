@@ -3,7 +3,7 @@ id: the-box
 title: Il box: i programmi che non sono in OSYR
 short: Il box
 summary: Perché il sistema non ha un gestore di pacchetti, come osyr box tiene un container Debian per persona per tutto il resto, e come osyr app apre i programmi e ci scrive dentro.
-commit: 2258e470
+commit: 15a7791b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -23,9 +23,10 @@ su un disco installato il box sta semplicemente dentro la cartella personale cif
 la cui cartella personale non è cifrata, non lo è nemmeno il box.
 
 :::why
-Il box tiene pulito il sistema; non diffida dei programmi. Un programma nel box gira come la persona, vede i
-file della persona, lo schermo e l'audio, e può leggere e modificare i documenti (lo dice l'intestazione del file stesso).
-Ciò che *non* vede sono le cartelle che contengono chiavi e password e lo stato di OSYR, come mostra la sezione successiva.
+Il box tiene pulito il sistema, prima di tutto. Un programma nel box gira come la persona, vede i file della persona,
+mostra finestre e riproduce suoni, e può leggere e modificare i documenti (lo dice l'intestazione del file stesso).
+Ciò che *non* vede sono le cartelle che contengono chiavi e password, lo stato di OSYR e i socket della sessione, con
+cui potrebbe agire fuori dal box, come mostra la sezione successiva.
 :::
 
 Tre file formano il pezzo:
@@ -38,19 +39,18 @@ Tutti e tre sono comandi dell'unico programma `osyr` ([[osyr-cli]]) e rispondono
 
 ## Che cosa vede e che cosa non vede il box {#sees}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#make_container}} costruisce il box con un solo `podman create`.
-Vi sono montati:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#make_container}} costruisce il box con un solo `podman create`;
+ciò che vede è l'elenco di {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#view_args}}:
 
 - la cartella personale della persona, nello stesso percorso (`-v $HOME:$HOME`);
-- la cartella di runtime della sessione (`$XDG_RUNTIME_DIR`), che contiene lo schermo [[glossary#wayland|Wayland]], l'audio e il bus di sessione;
+- al posto della cartella di runtime della sessione (`$XDG_RUNTIME_DIR`), **una cartella tutta sua** (`VIEW`, sezione successiva);
 - `/etc/localtime`, in sola lettura; `/dev/dri` (grafica) se esiste; e la cartella dei socket X11 (`X11_DIR`,
   `/tmp/.X11-unix`) perché i programmi che parlano solo X11 possano raggiungere lo Xwayland della sessione.
 
 **Nascosto** al box è l'elenco `HIDDEN` in `box.py`, che viene da `HIDDEN_DIRS` in
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, i portachiavi,
-le impostazioni, le conversazioni e i registri di OSYR, i dati di Falken, l'archivio del box stesso e le cartelle in cui l'altro browser trova programmi da eseguire o caricare (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` e le sue simili, [[the-box#other-browser]]). Ognuna è coperta da una cartella
-vuota in memoria (`COVER`, un piccolo `tmpfs` montato con `notmpcopyup`, così ciò che sta sotto non viene copiato dentro). Lo stesso
-si fa per due cartelle della cartella di runtime della sessione (`HIDDEN_RUNTIME`).
+le impostazioni, le conversazioni e i registri di OSYR, i dati di Falken, l'archivio del box stesso, le impostazioni di podman (`~/.config/containers`) e le cartelle in cui l'altro browser trova programmi da eseguire o caricare (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` e le sue simili, [[the-box#other-browser]]). Ognuna è coperta da una cartella
+vuota in memoria (`COVER`, un piccolo `tmpfs` montato con `notmpcopyup`, così ciò che sta sotto non viene copiato dentro).
 
 Due dettagli fanno tenere la copertura:
 
@@ -64,14 +64,82 @@ cartelle è un collegamento, un file o non è della persona: il motore metterebb
 nome vero.
 
 :::note
-Il box riceve anche l'ambiente della sessione (`env_args`: `WAYLAND_DISPLAY`, `DISPLAY`, il server audio, la lingua),
-così una finestra si apre sullo stesso desktop. Dentro è l'identità dell'utente (`--userns=keep-id`).
+Le variabili del box sono costruite da zero (`env_args`; `podman exec` non passa nulla di quelle di chi chiama): lo schermo, il
+server audio, la lingua. Non c'è `SWAYSOCK` né alcun socket dell'agente; il bus di sessione è spento per nome
+(`DBUS_SESSION_BUS_ADDRESS=disabled:`), quindi gli avvisi del desktop dei programmi del box non compaiono; `WAYLAND_DISPLAY` è
+impostato solo quando esiste il socket in gabbia; git nel box tiene le sue impostazioni in `~/.config/osyr-box/gitconfig`
+(`GIT_CONFIG_GLOBAL`). Dentro è l'identità dell'utente (`--userns=keep-id`).
 :::
+
+### La cartella della sessione: un elenco di ammessi {#view}
+
+La cartella di runtime della sessione contiene il bus di sessione, il socket del gestore utente, il socket di controllo di sway, i
+socket di PipeWire e i file propri di OSYR (tra cui la casella della voce). Un programma che li raggiungesse potrebbe avviare programmi fuori dal
+box. Perciò dal layout 4 il box riceve `$XDG_RUNTIME_DIR/osyr-box`, montata dove sta la cartella della sessione, e
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#view}} vi mette solo due cose a ogni avvio del box
+(dopo averla svuotata):
+
+- `pulse/native`, un collegamento fisico (hard link) al socket del server audio **proprio** del box (sotto), mai a quello della sessione;
+- `wayland-0`, un collegamento fisico a un socket Wayland che sway tratta come **in gabbia** (sandboxed).
+
+Nulla di ciò che compare dopo nella cartella della sessione è visto dal box. `box.py` tocca la cartella solo attraverso
+cartelle aperte senza seguire i collegamenti, perché i programmi del box possono scriverci.
+
+Il socket in gabbia è creato da {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/wlsec.py#sandboxed_socket}}, poche
+righe di Python che parlano direttamente il protocollo Wayland: chiedono a sway, tramite il protocollo
+`wp_security_context_manager_v1`, un socket in ascolto i cui client sono marcati come in gabbia (motore
+`org.osyr.box`, app id `osyr-box`). sway nasconde allora a quei programmi i protocolli privilegiati: scrivere o puntare
+al posto della persona, copiare lo schermo, leggere gli appunti senza il fuoco, l'elenco di tutte le finestre, i pannelli sopra
+ogni cosa, la schermata di blocco. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#wayland_listener}} crea uno di questi
+socket per ogni sway (in base al numero di processo di sway), nella cartella propria di OSYR, e lo riusa. Quando sway rifiuta, il box non riceve
+alcun socket Wayland e i suoi programmi ripiegano su X11.
+
+### L'audio: un server tutto suo {#sound}
+
+Il socket PulseAudio della sessione (servito da `pipewire-pulse`) carica qualsiasi modulo chieda un client, e un modulo gira
+fuori dal box. Quindi il `pulse/native` del box è il socket di
+{{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-pulse.service}}, un'unità utente che `box.py` avvia quando serve
+(mai abilitata). Non carica alcun modulo chiesto da un client (`pulse.allow-module-loading = false`), legge solo le
+impostazioni dell'immagine (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) e riproduce nello stesso grafo audio. Quando non riesce ad avviarsi, il box
+resta senza audio, mai con il socket della sessione.
+
+Una costante, `MICROPHONE` in `box.py` (ora `True`), sceglie il suo file di impostazioni:
+{{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (audio in uscita e in ingresso) oppure
+{{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, i cui client arrivano con accesso `osyr-box`;
+lo script WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}}
+(caricato da {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) non dà
+allora loro alcun nodo di cattura. WirePlumber stesso legge solo le impostazioni e gli script dell'immagine
+({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), quindi un file nella cartella
+personale non può ridare la cattura. La scelta è scritta in `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, che il box non vede.
+
+### I file che la sessione esegue: in sola lettura {#session-files}
+
+Un programma del box scrive nella cartella personale come la persona, e alcuni file della cartella personale vengono eseguiti più tardi fuori dal box: da
+bash, sway, il gestore utente, il server audio, git. Quei posti sono elencati in `zones.py` (`SESSION_FILES`,
+`SESSION_DIRS`: `.bashrc`, `.profile`, `.config/sway`, `.config/systemd`, `.config/autostart`, `.config/pipewire`,
+`.gitconfig` e altri) e `view_args` monta ciascuno su se stesso in **sola lettura** nel box.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#session_places}} ne crea prima uno mancante, così il mount ha
+un posto: vuoto, tranne `.bash_profile` e `.inputrc`, creati con ciò che bash e readline leggerebbero in loro assenza
+(`MADE_CONTENT`). Un collegamento lì ferma il box con `BOX_BAD_FOLDER`. `~/.local/bin` e `~/.local/lib` restano scrivibili
+di proposito: nulla della sessione gira da lì.
+
+### Le impostazioni di podman {#podman}
+
+Senza aiuto, podman legge impostazioni anche da `~/.config/containers`, dove un file potrebbe dare al container successivo
+un hook che gira fuori da esso o montarvi una cartella qualsiasi. Ogni chiamata a podman di OSYR gira con
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#podman_env}}: `CONTAINERS_CONF`, `CONTAINERS_STORAGE_CONF`
+e `REGISTRY_AUTH_FILE` puntano ai file dell'immagine in {{dir:board/osyr/rootfs-overlay/usr/share/containers/osyr}}, e le
+variabili che manderebbero podman altrove vengono eliminate (`PODMAN_ENV_DROP`). Ciò che le variabili non possono chiudere si chiude
+nascondendo `~/.config/containers` al box. Il file fissato
+{{file:board/osyr/rootfs-overlay/usr/share/containers/osyr/containers.conf}} dice anche alla rete del box (pasta)
+di non mappare nel box l'indirizzo del computer stesso (`--map-guest-addr none`). Una cartella non vuota lì
+viene annotata una volta a ogni avvio nel registro (`BOX_PODMAN_CONFIG_IGNORED`).
 
 ### Il numero di struttura {#layout}
 
 Ciò che il box nasconde può cambiare tra le versioni di OSYR. Il box porta un'etichetta, `osyr.box.layout`, e `box.py` ha
-`LAYOUT` (ora 3: il layout 3 ha aggiunto le cartelle dell'altro browser). A un box già esistente non si può aggiungere un mount, quindi quando l'etichetta è inferiore a `LAYOUT`, il comando successivo
+`LAYOUT` (ora 4: il layout 3 ha aggiunto le cartelle dell'altro browser, il layout 4 la cartella di runtime propria del box e i
+file di sessione in sola lettura). A un box già esistente non si può aggiungere un mount, quindi quando l'etichetta è inferiore a `LAYOUT`, il comando successivo
 che usa il box lo rifà con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
 conservandone i programmi (`ensure`). Un box a cui manca soltanto la cartella X11 non viene rifatto da solo: `osyr box status`
 e `osyr app run` indicano `osyr box upgrade`, che lo rifà a mano.
@@ -92,7 +160,8 @@ Se qualcosa lo interrompe (un errore, Ctrl+C, il limite di tempo della chat), il
 muore senza avere la possibilità di farlo viene sistemato dal successivo
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#settle}} e `tidy`), così a nessuno viene detto "nessun box" mentre i
 programmi stanno in un avanzo. Un file di blocco (`remake.lock`, `remake_lock`) consente un solo rifacimento alla volta; un altro comando
-riceve `BOX_BUSY`. `osyr box upgrade` lo fa a mano.
+riceve `BOX_BUSY`. Un rifacimento viene rifiutato, senza fermare nulla, mentre un programma del box è in esecuzione (`BOX_PROGRAMS_OPEN`,
+che li nomina) o ha la fotocamera (`BOX_CAMERA_IN_USE`). `osyr box upgrade` lo fa a mano.
 
 ## I comandi di `osyr box` {#box-commands}
 
@@ -106,6 +175,10 @@ riceve `BOX_BUSY`. `osyr box upgrade` lo fa a mano.
 | `osyr box search WORDS...` | `apt-cache search`, con librerie e pacchetti `-dev` in fondo |
 | `osyr box list` | i programmi richiesti, e le applicazioni trovate nel box |
 | `osyr box run COMMAND...` | esegue un comando nel box (limite di tempo predefinito 120 s, `--timeout`) |
+| `osyr box shell [FOLDER]` | un terminale dentro il box, solo per la persona (sezione successiva) |
+| `osyr box term PROGRAM...` | un programma del box con un terminale, solo per la persona; `--camera` gli dà la fotocamera |
+| `osyr box camera [allow\|forget PROGRAM [FILE]]` | quali programmi del box possono usare la fotocamera, solo per la persona |
+| `osyr box repair-home PATH...` | file della cartella personale che un programma del box ha dato a un altro proprietario, di nuovo della persona |
 | `osyr box update` | `apt-get upgrade` nel box; il suggerimento dice che non è l'aggiornamento di OSYR |
 | `osyr box upgrade` | rifà un box più vecchio, conservandone i programmi |
 | `osyr box convert FILE --to FORMAT` | converte un documento con LibreOffice (sezione successiva) |
@@ -130,6 +203,32 @@ Alcuni dettagli utili:
   il comando viene lasciato in esecuzione in uno spazio di lavoro suo e il risultato dice `running`; altrimenti aspetta
   la fine. L'output dato al modello è tagliato a `OUT_MAX`.
 - **I comandi di lettura non creano mai il box.** `search` senza box dice `BOX_NOT_CREATED` e spiega come installare.
+
+### Il terminale della persona e la fotocamera {#terminal}
+
+`osyr box shell` e `osyr box term` aprono il box nel terminale della persona stessa: `shell` esegue bash con il prompt
+`(box)`, `term` esegue un programma (per esempio uno strumento a riga di comando che vuole un terminale). Entrambi usano
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#terminal_session}} (`podman exec -it`, in una cartella dentro la
+cartella personale) ed entrambi sono **rifiutati all'assistente**: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#person_only}}
+risponde `USER_ONLY` quando l'ingresso non è un terminale o la variabile della chat `OSYR_CHAT_SESSION` è impostata.
+
+Il box stesso non ha mai la fotocamera. La persona può darla a **un solo programma**: `osyr box camera allow PROGRAM`
+registra il file a cui punta dentro il box (per un interprete come `python3`, il file dello script, mai l'interprete da solo) in
+`camera.json`, un file che il box non vede; `osyr box term --camera PROGRAM` lo avvia poi.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#camera_session}} lo esegue in un secondo container di breve durata
+(`osyr-box-camera`) sui file propri del box, in sola lettura, senza rete, con la cartella personale in sola lettura tranne la cartella in cui è
+stato avviato (`camera_writable`), una cartella di runtime propria e solo la fotocamera scelta, come `/dev/video0`. Uno alla
+volta (un blocco). Un avviso del desktop dice quando parte e quando finisce, la barra mostra `● CAM`, e `camera.log` riceve una riga a
+entrambe le estremità. Quando il programma è terminato, `box.py` cerca qualsiasi processo della persona che abbia ancora la fotocamera aperta
+(`camera.holders`, tramite il dispositivo stesso) e lo dice in un avviso che resta (`BOX_CAMERA_STILL_IN_USE`).
+
+Un programma eseguito come amministratore del box può dare file della cartella personale a un altro proprietario, così la persona non può più
+aprirli; `osyr box repair-home` li restituisce (`podman unshare chown`), solo dentro la cartella personale e mai l'archivio
+del box stesso.
+
+Il terminale stesso è regolato contro ciò che un programma al suo interno può chiedergli:
+{{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} disattiva OSC 52 (leggere o riempire gli appunti) e fa sì che gli avvisi
+propri del terminale non mostrino nulla.
 
 ### Convertire documenti {#convert}
 
@@ -165,7 +264,8 @@ risponde `APP_SEVERAL` e chiede quale.
 
 `run` sceglie il primo spazio di lavoro libero di sway dal terzo in poi (`FIRST_WORKSPACE`; il secondo è del browser) e ci va;
 Super+1 torna all'assistente (`HOME_WORKSPACE`). Un programma del box viene avviato con `podman exec`. Un programma
-che fallisce entro `--wait` secondi (3) viene segnalato con il suo errore; uno che conosce solo X11 e non trova uno schermo
+che fallisce entro `--wait` secondi (3) viene segnalato con il suo errore, e la persona viene riportata nello spazio di lavoro in cui era
+(`back_to`; prima, sempre in quello dell'assistente); uno che conosce solo X11 e non trova uno schermo
 riceve `APP_NEEDS_X11` e un suggerimento, che dice di eseguire `osyr box upgrade` se il box è vecchio
 (`x11_hint`). `stop` chiude prima le finestre (così il programma può ancora chiedere di salvare), e uccide i processi solo con
 `--force` o quando non c'era alcuna finestra. `builtin()` elenca le applicazioni Falken così che "quali browser hai"
@@ -179,8 +279,10 @@ non risponda "nessuno".
 Ogni chiamata passa per {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/drive.py#act}}:
 
 1. `target` trova la finestra e **rifiuta** (`TYPE_REFUSED`) un terminale (scrivere lì salterebbe i controlli della shell,
-   [[guards]]), una finestra Falken (lì risponde la persona), una finestra mentre è aperta la finestra del portachiavi delle password, e
-   una finestra il cui titolo sembra una password o un accesso (`SECRET`; si conosce solo il titolo).
+   [[guards]]), una finestra Falken e il prompt flottante (`osyr-ask`; lì risponde la persona), una finestra del browser (si usano invece gli
+   strumenti del browser), una finestra mentre è aperta la finestra del portachiavi delle password, e
+   una finestra il cui titolo sembra una password o un accesso (`SECRET`; si conosce solo il titolo). Il titolo di un browser non viene mai detto
+   all'assistente (`told_title`): lo imposta una pagina.
 2. **Chiede alla persona**, mostrando che cosa verrà scritto e dove. In un terminale chiede sì/no; per l'assistente
    restituisce `CONFIRM_REQUIRED` con un token (un hash dell'app e del testo), che una seconda chiamata passa come
    `--confirm`.
@@ -244,7 +346,11 @@ di lavoro libero in base al suo pid. Avviato dall'assistente, si apre vuoto:
 
 ## Che cosa non fa {#limits}
 
-- Il box è una comodità, non un muro di sicurezza: un programma al suo interno gira come la persona e può modificarne i documenti.
+- Il box è una comodità, non un muro di sicurezza completo: un programma al suo interno gira come la persona e può modificarne i documenti.
+  Non può raggiungere il bus della sessione, il socket di controllo di sway né il server audio della sessione, ma può aprire una finestra che
+  somiglia a quelle di OSYR (sway non vi disegna alcun segno), e i programmi X11 del box non sono tenuti separati tra loro.
+- Git eseguito fuori dal box in una cartella in cui un programma del box poteva scrivere esegue ciò che quel programma ha messo in `.git/config` o
+  nei suoi hook; `docs/SECURITY.md`, sezione 4, ha l'elenco completo di ciò che il box può e non può fare.
 - `osyr app type` non può sapere se una finestra chiede un segreto se non dal titolo.
 - I programmi nel box non vengono aggiornati dall'aggiornamento di OSYR ([[updates]]); lo fa `osyr box update`, e solo quando richiesto.
 - L'assistente non legge né pilota l'altro browser a meno che la persona lo attivi; la sua catena di fiducia è descritta in `docs/SECURITY.md`, livello 17.

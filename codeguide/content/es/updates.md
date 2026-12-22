@@ -3,7 +3,7 @@ id: updates
 title: "Actualizaciones: código firmado e imágenes nuevas del sistema"
 short: Actualizaciones
 summary: Cómo llega una versión nueva a un ordenador: etiquetas de git firmadas para el código, un manifiesto firmado para la imagen, la copia archivo a archivo en la otra ranura, el arranque a prueba y el camino de vuelta.
-commit: 61c23e6b
+commit: 259f4a4b
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -160,7 +160,7 @@ cada atributo quedan cubiertos por la firma de la versión.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#files_update}} comprueba que el sistema nuevo cabe en la ranura,
 crea allí un sistema de archivos ext4 limpio (`mkfs.ext4`), y `fill_tree` recorre la lista: un archivo cuyo sha256 coincide con el del
-sistema en marcha se copia (`copy_verified`); los demás se descargan como objetos (`fetch_objects`, con `curl`, a
+sistema en marcha se copia (`copy_verified`); los demás se descargan como objetos (`fetch_objects`, con `curl -q`, que no lee ningún `.curlrc` de la carpeta personal, a
 `/home/.osyr-update-objects`) y se desempaquetan (`unpack_object`), comprobando cada uno con su sha256. Después la ranura se monta
 de nuevo **de solo lectura** y `verify_tree` comprueba cada entrada con la lista (tipo, modo, propietario, hora, enlaces, atributos,
 contenido) y que no haya nada más.
