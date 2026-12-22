@@ -3852,3 +3852,29 @@ whole prompt cold (354 s). Changed (`osyr/warmup.py` header, `osyr-chat` `warm_p
   An empty reply or 502/503 from the local model during a restart waits once per turn and asks again, said in the
   person's language (`core.Agent.wait_restart`; tests: `tests/gpurestart_cases.py`). No bench family: the model does
   not act differently, the chat handles it.
+
+## A real laptop's sleep, connections and the local model (22 Dec 2026, branch `sys-fix`, for v0.73.0)
+
+From the owner's HP 15s (RTL8822CE wifi + USB Bluetooth 0bda:b00c) after a suspend and resume.
+
+- **Bluetooth vanishes after resume.** `usr/lib/osyr/osyr-bt-recover` (root, fixed words only) and the sleep hook
+  `osyr-bt-sleep`: before sleep it records the adapter and its USB port (`/run/osyr/bt-seen`, `/var/lib/osyr/bt-adapter`);
+  where the adapter is known to vanish (id list, or lost once here: `/var/lib/osyr/bt-lost`) it unloads `btusb` first.
+  After resume `osyr-bt-recover.service` (started with `--no-block`) loads it again and, if the adapter is missing, tries
+  reload `btusb`, re-authorize the device, power-cycle its USB port, logging each step (journal tag `osyr-bt-recover`);
+  never the xhci controller or a hub. `osyr bt reset` does it by hand (`osyr-settings-root bt-reset`, a person's no-password
+  rule, `secchecks.PEOPLE_RULES`). `bt.py`: with an adapter seen earlier in this boot or recorded for this computer the
+  answer is `BT_ADAPTER_LOST` ("The Bluetooth adapter has disappeared (it happens after sleep on some computers). Run: osyr bt reset. If that does not bring it back, restart the computer."), not "This computer has no Bluetooth".
+  Tests: `tests/btrecover_cases.py` (29), `bt_cases` (63), `settings_cases` (249), `secstatus_cases`. Not tested on hardware.
+- **The first request after a resume waited 120 s.** Every request opens a connection of its own (urllib keeps none),
+  so nothing was pooled; the dead part was a connection started while the network settled. `warmup.first_byte_limit`:
+  for a remote provider that is not a llama.cpp server, within 15 min of a resume (the `/run/osyr/resumed` stamp) and
+  before an answer has come since it, the wait for the first byte is 25 s (`resume_first_byte` in chat.log); the chat's
+  existing single retry per turn (nothing at all came back, no tool run: `silent_retry`) then opens a fresh connection.
+  `tests/agent_cases.py` (+6).
+- **The local model loaded though an outside provider is chosen.** `ai.public()` (`osyr ai list`) asked the local model
+  its name (a request that loads it); it now asks only when the local model is the active provider or `local_up()` (a
+  poll of /health that never loads) says it is loaded. `sys.t_model()` (the selftest, run by `osyr-diag`) loaded it too;
+  with an outside provider chosen it only looks. Checked and left as they are: the status bar (lets go when remote),
+  `power.llama_busy` (a 502 means "next start", no restart), `look.can_look` (local only), the chat's fallback to the
+  local model when the outside provider cannot be reached. `tests/localwake_cases.py` (7).
