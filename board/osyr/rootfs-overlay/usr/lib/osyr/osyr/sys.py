@@ -190,7 +190,13 @@ def t_sound():
 
 
 def t_model():
-    from . import llamaclient   # (through the model guard's socket)
+    from . import ai as aiconf, llamaclient   # (through the model guard's socket)
+    if not aiconf.provider().get("local"):
+        # An outside provider is chosen: the local model is not needed, so the test never loads it (22 Dec 2026: the
+        # diagnostic report's selftest started the 5 GB model on a computer that used a remote provider). It only looks.
+        if aiconf.local_up():
+            return "ok", "local model loaded and answering (not in use: an outside provider is chosen)"
+        return "ok", "local model not loaded (an outside provider is chosen, so it is not needed)"
     try:
         with llamaclient.urlopen(llamaclient.base("llama") + "/health", timeout=150) as r:   # (the test loads it if it is idle)
             ok = r.status == 200

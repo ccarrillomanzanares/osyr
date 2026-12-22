@@ -375,7 +375,7 @@ TOOLS = [
             " | screen list|off|on <laptop|monitor|monitor 2> | screen move <desktop|all> <screen>: the screens by name; never all off\n"
             "- meeting start [--call] | meeting stop|status|list | meeting show|delete [id] | meeting agenda [numbers]: "
             "record a meeting or call (summary and action items come after)\n"
-            "- bt status|scan|on|off | bt connect|disconnect|remove <name>\n"
+            "- bt status|scan|on|off | bt connect|disconnect|remove <name> | bt reset: brings back a Bluetooth adapter that disappeared (it happens after sleep)\n"
             "- sys selftest | sys thermal | sys power: shows the battery level and whether it is charging (it takes no arguments) | "
             "sys diagnose: why it is slow, hot or noisy; "
             "then only the sys fix it proposes\n"

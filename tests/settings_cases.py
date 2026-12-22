@@ -145,9 +145,29 @@ def helper_cases():
     people = " ".join(r[3] for r in settings if r[1] == "%osyr-people")
     wheel = " ".join(r[3] for r in settings if r[1] == "%wheel")
     H = "/usr/lib/osyr/osyr-settings-root "
-    check("sudoers-settings-people", people == ", ".join(H + w + " *" for w in ("timezone", "lid", "power", "login-look")), people)
+    check("sudoers-settings-people", people == ", ".join([H + w + " *" for w in ("timezone", "lid", "power", "login-look")] + [H + "bt-reset"]), people)
     check("sudoers-settings-wheel", wheel == ", ".join(H + w + " *" for w in ("llama-threads", "background")), wheel)
     check("sudoers-settings-two-rules", len(settings) == 2, str(settings))
+
+
+def bt_reset_cases():
+    log = os.path.join(TMP, "btreset.log")
+    good = json.dumps({"ok": True, "code": "OK", "step": "reload-btusb", "steps": ["reload-btusb"], "evil": "x"})
+    rc, r = helper("bt-reset", SUDO_UID="1001", OSYR_SETTINGS_OUTPUT=good, OSYR_SETTINGS_LOG=log)
+    check("bt-reset: a person may; the program's answer is passed on, only its known keys",
+          rc == 0 and r["ok"] and r["step"] == "reload-btusb" and "evil" not in r, str(r))
+    ran = [json.loads(l) for l in open(log)]
+    check("bt-reset: runs the recovery program by absolute path, with the one word reset",
+          ["/usr/lib/osyr/osyr-bt-recover", "reset"] in ran, str(ran))
+    bad = json.dumps({"ok": False, "code": "BT_RESET_FAILED", "steps": ["reload-btusb", "port-power-cycle"]})
+    rc, r = helper("bt-reset", SUDO_UID="1001", OSYR_SETTINGS_OUTPUT=bad, OSYR_SETTINGS_LOG=log)
+    check("bt-reset: a failure is passed on", rc == 1 and r["code"] == "BT_RESET_FAILED" and len(r["steps"]) == 2, str(r))
+    rc, r = helper("bt-reset", SUDO_UID="1001", OSYR_SETTINGS_OUTPUT="garbage", OSYR_SETTINGS_LOG=log)
+    check("bt-reset: no valid answer is a failure", rc == 1 and r["code"] == "BT_RESET_FAILED", str(r))
+    rc, r = helper("bt-reset", "x", SUDO_UID="1001", OSYR_SETTINGS_OUTPUT=good, OSYR_SETTINGS_LOG=log)
+    check("bt-reset: an argument is refused", rc == 1 and r["code"] == "USAGE", str(r))
+    rc, r = helper("bt-reset", SUDO_UID="4242", OSYR_SETTINGS_OUTPUT=good, OSYR_SETTINGS_LOG=log)
+    check("bt-reset: a stranger is refused", rc == 1 and r["code"] == "NOT_ALLOWED", str(r))
 
 
 def sudoers_rules():
@@ -752,6 +772,7 @@ def main():
     helper_cases()
     sudoers_cases()
     who_cases()
+    bt_reset_cases()
     idle_cases()
     time_cases()
     ui_cases()

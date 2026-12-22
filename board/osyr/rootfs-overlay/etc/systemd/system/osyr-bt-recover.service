@@ -1,0 +1,21 @@
+[Unit]
+Description=OSYR: bring the Bluetooth adapter back after sleep if it vanished
+Documentation=file:/usr/lib/osyr/osyr-bt-recover
+# Started (without waiting) by the sleep hook usr/lib/systemd/system-sleep/osyr-bt-sleep after every resume.
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-bt-recover post
+# Four steps of 5 s at the most, plus the waits
+TimeoutStartSec=90
+SyslogIdentifier=osyr-bt-recover
+# It writes /sys (the adapter's USB device and port) and loads a module, and records in two folders of its own.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/osyr /run/osyr /sys
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any

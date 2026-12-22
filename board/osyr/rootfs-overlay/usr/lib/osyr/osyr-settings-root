@@ -20,6 +20,9 @@ the login screen follows the administrator's look and not whoever logged in last
                                                   (sys power llama-restart), one reload a minute at most; logged
   osyr-settings-root background pause|resume      the daily update check stopped for 24 h at most (it comes back by
                                                   itself, or at the next start), or on again; logged
+  osyr-settings-root bt-reset                     brings a vanished Bluetooth adapter back (osyr bt reset): runs
+                                                  /usr/lib/osyr/osyr-bt-recover reset (no argument of the caller
+                                                  reaches it); logged there
   osyr-settings-root login-look THEME ACCENT LANG KEYBOARD
                                                   the login screen's copy of the person's look, accent, language
                                                   and keyboard (/var/lib/osyr/login-look.conf, osyr/login.py): four
@@ -56,7 +59,7 @@ ZONE = re.compile(r"[A-Za-z0-9_+-]{1,32}(/[A-Za-z0-9_+-]{1,32}){0,2}")
 PLUGGED = ("suspend", "lock", "ignore")
 PEOPLE_GROUP = "osyr-people"      # = multiuser.GROUP, ADMIN_GROUP (tests/settings_cases.py checks both)
 ADMIN_GROUP = "wheel"
-EVERYDAY = ("timezone", "lid", "power", "login-look")     # a person or an administrator (login-look: see above)
+EVERYDAY = ("timezone", "lid", "power", "login-look", "bt-reset")     # a person or an administrator (login-look: see above)
 ADMIN_ONLY = ("llama-threads", "background")
 
 
@@ -337,6 +340,26 @@ def login_look(words):
     return out(True, changed=True)
 
 
+BT_RECOVER = "/usr/lib/osyr/osyr-bt-recover"
+
+
+def bt_reset():
+    """osyr bt reset: the recovery of a Bluetooth adapter that vanished after sleep. The program says in one line of JSON
+    how it went; here only that line is passed on (anything else is a failure)."""
+    rc, said = run([BT_RECOVER, "reset"], timeout=120)
+    try:
+        res = json.loads((said or "").strip().splitlines()[-1])
+        if not isinstance(res, dict) or not isinstance(res.get("ok"), bool):
+            raise ValueError
+    except (ValueError, IndexError):
+        note(f"bt reset: no answer (exit {rc})")
+        return out(False, code="BT_RESET_FAILED", error=f"exit {rc}")
+    keep = {k: v for k, v in res.items() if k in ("code", "step", "steps", "adapter", "error")}
+    keep.pop("ok", None)
+    note(f"bt reset: {keep.get('code')}")
+    return out(res["ok"], **keep)
+
+
 def allowed(argv):
     """None when the caller may run this setting, else the refusal's JSON line's keyword arguments."""
     who = caller()
@@ -363,13 +386,15 @@ def main(argv):
         return llama_threads(argv[1])
     if len(argv) == 2 and argv[0] == "background":
         return background(argv[1])
+    if len(argv) == 1 and argv[0] == "bt-reset":
+        return bt_reset()
     if len(argv) == 5 and argv[0] == "login-look":
         if not caller()[2]:   # (allowed() has shown there is a caller)
             return out(True, changed=False, skipped="only an administrator's look is copied to the login screen")
         return login_look(argv[1:])
     return out(False, code="USAGE", error="osyr-settings-root timezone AREA/CITY | lid PLUGGED | power battery|auto | "
                                           "llama-threads N|default | background pause|resume | "
-                                          "login-look THEME ACCENT LANG KEYBOARD")
+                                          "login-look THEME ACCENT LANG KEYBOARD | bt-reset")
 
 
 if __name__ == "__main__":

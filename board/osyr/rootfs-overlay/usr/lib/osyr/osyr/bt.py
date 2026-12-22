@@ -8,6 +8,8 @@ such a device about 30 s after a discovery ends); if more than one fits, nothing
 radio reach can give their device the same name). A device never paired before is only
 paired after a yes to a question that shows its name, address and kind. A device that
 also says it is a keyboard is not trusted and only its sound is connected.
+An adapter that vanishes after sleep (some Realtek ones) comes back by itself after the resume
+(osyr-bt-recover); `osyr bt reset` does the same by hand.
 PipeWire picks up headphone sound with nothing else to do. Pairing without an
 agent uses BlueZ's "Just Works" mode, the one almost all headphones and
 speakers use; keyboards that ask for a PIN are not covered yet.
@@ -95,13 +97,48 @@ def public(d):
     return {k: v for k, v in d.items() if k != "path"}
 
 
+# The records osyr-bt-recover (root) keeps of an adapter it saw: one for this boot, one for this computer
+SEEN_FILES = ("/run/osyr/bt-seen", "/var/lib/osyr/bt-adapter")
+LOST_HINT = ("The Bluetooth adapter has disappeared (it happens after sleep on some computers). "
+             "Run: osyr bt reset. If that does not bring it back, restart the computer.")
+
+
+def adapter_was_seen():
+    """An adapter was seen earlier in this boot, or is recorded for this computer (osyr-bt-recover, a sleep hook and
+    bluetooth.service's start write the records): then a missing adapter has vanished, it is not that there never was one."""
+    files = (os.environ.get("OSYR_BT_SEEN_FILES", "").split(":") if os.environ.get("OSYR_BT_SEEN_FILES") is not None
+             and os.geteuid() != 0 else SEEN_FILES)
+    return any(os.path.isfile(f) for f in files if f)
+
+
 def no_bt(objs):
     # bluetooth.service only starts if /sys/class/bluetooth exists
     if objs is None and os.path.isdir("/sys/class/bluetooth"):
         return fail("BT_NO_SERVICE", "Run: systemctl status bluetooth",
                     text="The Bluetooth service is not running.")
+    if adapter_was_seen():
+        return fail("BT_ADAPTER_LOST", LOST_HINT, text="The Bluetooth adapter has disappeared.")
     return fail("BT_NO_ADAPTER", "This computer has no Bluetooth (or it is blocked).",
                 text="No Bluetooth adapter found.")
+
+
+def reset(args):
+    """osyr bt reset: the recovery of an adapter that vanished (after sleep), by the root helper; the same steps as
+    the one that runs after every resume (osyr-bt-recover)."""
+    from . import idle
+    res = idle.run_helper("bt-reset")
+    code = res.get("code")
+    if res.get("ok") and code == "BT_PRESENT":
+        return Result(True, "BT_PRESENT", {"adapter": res.get("adapter")}, text="Bluetooth is there: nothing to reset.")
+    if res.get("ok"):
+        return Result(True, "OK", {"step": res.get("step")}, text="The Bluetooth adapter is back.")
+    if code == "BT_NEVER_SEEN":
+        return fail("BT_NO_ADAPTER", "This computer has no Bluetooth (or it is blocked).",
+                    text="No Bluetooth adapter found.")
+    if code in (None, "ADMIN_FAILED", "NOT_ALLOWED"):
+        return fail("ADMIN_FAILED", "The reset could not run. Restart the computer.", text="The reset could not run.")
+    return fail("BT_RESET_FAILED", "The adapter did not come back. Restart the computer.",
+                {"steps": res.get("steps") or []}, text="The Bluetooth adapter did not come back.")
 
 
 def get_adapter():
@@ -465,6 +502,7 @@ def register(sub):
     s.add_parser("status", help="adapter and paired devices").set_defaults(func=status)
     s.add_parser("on", help="turn Bluetooth on").set_defaults(func=on_off)
     s.add_parser("off", help="turn Bluetooth off").set_defaults(func=on_off)
+    s.add_parser("reset", help="bring back an adapter that disappeared (after sleep)").set_defaults(func=reset)
     sc = s.add_parser("scan", help="look for nearby devices")
     sc.add_argument("--seconds", type=int, default=8)
     sc.set_defaults(func=scan)

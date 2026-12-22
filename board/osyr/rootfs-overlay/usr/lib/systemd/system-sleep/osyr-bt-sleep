@@ -1,0 +1,10 @@
+#!/bin/sh
+# OSYR — Bluetooth around sleep (usr/lib/osyr/osyr-bt-recover; 22 Dec 2026: an HP 15s's Realtek adapter vanished from
+# the USB bus on resume and stayed away until a restart). pre: records the adapter and, where it is known to vanish,
+# unloads btusb (a few hundred ms). post: starts the recovery in its own unit and returns at once, so that the resume
+# never waits for it. systemd-sleep runs this as root: $1 is pre or post; nothing else is read.
+case "$1" in
+    pre) /usr/lib/osyr/osyr-bt-recover pre ;;
+    post) /usr/bin/systemctl --no-block start osyr-bt-recover.service ;;
+esac
+exit 0

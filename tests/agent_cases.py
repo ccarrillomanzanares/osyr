@@ -1279,6 +1279,42 @@ def remote_silence_cases(check, agent):
     check("remote-silence-wait-notice-agrees-with-is-remote", core.is_remote(sess)
           and sess.silent_s == core.REMOTE_START_S and len(timers.timers) == 1 + len(core.REMOTE_NOTE_S),
           (sess.silent_s, len(timers.timers)))
+    # 22 Dec 2026 (the owner's laptop): the first request after a resume waited 120 s on a dead connection. Right after a
+    # resume (the sleep hook's stamp) a remote provider that is not a llama.cpp server gets a first-byte limit of 25 s
+    # (the chat's one retry per turn then opens a new connection); never a llama.cpp server (its first byte is minutes),
+    # never once an answer has come since that resume, never in the retry itself.
+    from osyr import warmup as _warmup
+    stamp = os.path.join(tempfile.mkdtemp(), "resumed")
+    up_now = _warmup.uptime()
+    real_resumed = _warmup.RESUMED
+    _warmup.RESUMED = stamp
+    try:
+        with open(stamp, "w") as f:
+            f.write(f"{up_now - 30:.2f}\n")
+        msgs = [{"role": "system", "content": "fixed"}, {"role": "user", "content": "hi"}]
+        sess = me.session({"name": "nokey", "url": "http://127.0.0.1:1/v1", "llama_cpp": False, "context": 65536})
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-short-limit", sess.silent_s == 25, sess.silent_s)
+        core.answer_began(sess)
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-not-again-after-an-answer", sess.silent_s == core.REMOTE_START_S, sess.silent_s)
+        sess = me.session({"name": "own", "url": "http://127.0.0.1:1/v1", "llama_cpp": True, "context": 65536})
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-never-for-llama-cpp", sess.silent_s == core.REMOTE_START_S, sess.silent_s)
+        sess = me.session({"name": "nokey", "url": "http://127.0.0.1:1/v1", "llama_cpp": False, "context": 65536})
+        sess.silent_retried = True
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-not-in-the-retry", sess.silent_s == core.REMOTE_START_S, sess.silent_s)
+        with open(stamp, "w") as f:
+            f.write(f"{up_now - 2000:.2f}\n")
+        sess = me.session({"name": "nokey", "url": "http://127.0.0.1:1/v1", "llama_cpp": False, "context": 65536})
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-not-long-after", sess.silent_s == core.REMOTE_START_S, sess.silent_s)
+        sess = me.session({"name": "here", "url": "http://127.0.0.1:1/v1", "local": True, "llama_cpp": True, "context": 65536})
+        me.wait_notice(msgs, sess, None).cancel()
+        check("resume-first-byte-not-for-the-local-model", sess.silent_s >= 300, sess.silent_s)
+    finally:
+        _warmup.RESUMED = real_resumed
     try:
         # H1: a gap in the middle of an answer of 60 s (a shared server batching another client's long prompt)
         # survives: the remote gap limit is the real one (120 s), the time scaled down by 60

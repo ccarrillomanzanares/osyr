@@ -25,6 +25,7 @@ from .. import appcall
 from .. import claude
 from .. import falkencli
 from .. import memory
+from .. import warmup
 from .. import shell as oshell
 from .. import shellguard
 from .apps import APP_CALL, Applications
@@ -219,7 +220,12 @@ class ServerSilent(TimeoutError):
 
 def answer_began(sess):
     """The answer has begun (sess.arrived): decided under the request's wait lock, so that a "still waiting" note is
-    either printed whole before the first word or not at all (wait_notice)."""
+    either printed whole before the first word or not at all (wait_notice). An answer after a resume also proves that
+    the connections work again (warmup.first_byte_limit)."""
+    try:
+        sess.resume_proved = warmup.resumed_at(warmup.uptime())
+    except Exception:  # noqa: BLE001 (only a hint)
+        pass
     lock = getattr(sess, "wait_lock", None)
     if lock is None:
         sess.arrived = True
@@ -1722,6 +1728,12 @@ class Agent:
         lang = getattr(sess, "spoken_lang", None) or self.turn_language(sess)  # (typed: from its words; else the usual one)
         remote = is_remote(sess)
         sess.silent_s = silent_limit(unread, tps, remote)  # (complete(): how long no data at all ends the wait)
+        short = warmup.first_byte_limit(warmup.uptime(), getattr(sess, "resume_proved", None), remote, p.get("llama_cpp"),
+                                        getattr(sess, "silent_retried", False))
+        if short and short < sess.silent_s:
+            # (right after a resume: a dead connection is found in 25 s, and the turn's one retry opens a new one)
+            self.trace("resume_first_byte", **pinfo(p), limit_s=short, was_s=round(sess.silent_s))
+            sess.silent_s = short
         sess.headers_in = False  # (complete_claude: the Messages API answered with its headers)
         lock = sess.wait_lock = threading.Lock()  # (answer_began and still(): the note or the first word, never mixed)
         told = []  # (this request's own reading notice: one of the attempt before does not silence the first note)
