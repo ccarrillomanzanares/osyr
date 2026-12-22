@@ -3,7 +3,7 @@ id: osyr-cli
 title: L'ordre osyr i les seves respostes JSON
 short: L'ordre osyr
 summary: Una sola ordre per a la persona i per a l'assistent: com cli.py reparteix cada ordre al seu espai, la forma del resultat que retorna cada ordre, l'ajuda per al model i la traça que deixa cada execució.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -165,6 +165,20 @@ La versió que mostra és `newest()` de `changes.md`, amb el `build-info` de la 
 `procname.own` escriu el nom curt del kernel (`/proc/self/comm`, 15 bytes) i després la línia d'ordres a la memòria pròpia del
 procés (`/proc/self/mem`), sense cap paquet addicional. Si no pot, deixa el nom com era: mai no pot
 impedir que un programa arrenqui.
+
+## Compleció amb Tab {#completion}
+
+En un terminal, Tab completa les ordres d'`osyr`. Les paraules vénen de l'analitzador de l'ordre mateixa:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/completion.py}} recorre `build_parser()` i dona, a cada nivell,
+les seves subordres i opcions, i noms de fitxer només on un argument en pren un (pel seu nom: `file`, `path`,
+`folder`...). Les opcions que porten un secret o se salten una pregunta, i els passos que s'executen a l'arrencada, es deixen fora, com a
+l'ajuda de l'assistent (`cli.HIDDEN_OPTION`). Les paraules són **estàtiques**: no es llegeix res de la caixa forta, dels fitxers ni del
+sistema quan es prem Tab, de manera que és instantani i no pot revelar cap secret.
+
+{{file:scripts/gen-osyr-completion.py}} escriu el resultat com un script de bash autocontingut,
+{{file:board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash}} (la imatge té la compleció incorporada de bash però no
+el paquet bash-completion), i `--check` falla quan el fitxer lliurat no és el que dona l'analitzador ara. El
+`.bashrc` de la persona l'carrega ([[install-and-first-start]]). `tests/completion_cases.py` executa compleccions reals a bash.
 
 ## El que això dona i el que no {#limits}
 

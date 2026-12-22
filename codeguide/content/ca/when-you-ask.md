@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Què passa quan demanes a l'assistent que faci alguna cosa
 summary: Una petició del teclat al resultat: osyr-chat, el model, una crida a una eina, les guardes, l'ordre osyr i la resposta que torna.
-commit: 4983fa2a
+commit: 259f4a4b
 ---
 
 Aquest recorregut segueix una petició: escrius **«fes la pantalla més fosca, un 30 per cent»** a la finestra de l'assistent. L'
@@ -63,7 +63,8 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
 9. La nostra ordre supera aquestes comprovacions. Ara el xat decideix si ha de preguntar. `is_read_only` és cert per a les ordres que
    només miren (`net status`, `ai list`...); `ui brightness` amb un nombre *canvia* alguna cosa, de manera que no és
    de només lectura. El xat imprimeix la pregunta a la finestra: `Run 'osyr ui brightness 30'? [y/a/N]`
-   (Executar `osyr ui brightness 30`? [s/a/N]) (`ask` a `osyr-chat`).
+   (Executar `osyr ui brightness 30`? [s/a/N]) (`ask` a `osyr-chat`). Si has preguntat des d'una altra finestra (prémer per parlar, l'indicador
+   flotant), la pregunta es fa a l'indicador flotant, i es respon amb una sola tecla premuda sola ([[voice-anywhere#questions]]).
 10. La teva resposta és una de tres. **y** l'executa una vegada. **a** (always, sempre) desa una regla al fitxer propi de la persona
     (`shell.add`); la regla la fa `always_key`, que per a `ui` i `audio` deixa fora el nivell, de manera que «sempre» per a
     lluminositat 30 també cobreix lluminositat 60. Qualsevol altra cosa és **no**; les paraules que has escrit es passen al model com a
@@ -78,7 +79,7 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
     fitxer a un proveïdor remot, s'afegeixen preguntes addicionals («Send the content of ... to ...?», Enviar el contingut de ... a ...?). Amb el model local
     res no surt de l'ordinador, de manera que aquesta pregunta no apareix.
 
-Les línies de shell tenen més comprovacions de les que mostra aquesta llista. Una línia que arrenca un programa fora de la tanca del xat, o crida un ajudant que executa `sudo -n` (`crontab`), es pregunta sempre, amb el motiu imprès, i no s'ofereix «sempre» (`special` a `run_shell`). Una línia amb drets d'administrador corre en un grup de control propi que s'acaba, amb `sudo -k`, quan torna; qualsevol altra línia corre tancada pel nucli lluny del terminal del xat. Vegeu [[guards#fence]].
+Les línies de shell tenen més comprovacions de les que mostra aquesta llista. Una línia que arrenca un programa fora de la tanca del xat, o crida un ajudant que executa `sudo -n` (`crontab`), es pregunta sempre, amb el motiu imprès, i no s'ofereix «sempre» (`special` a `run_shell`). Una línia amb drets d'administrador corre en un grup de control propi que s'acaba, amb `sudo -k`, quan torna; qualsevol altra línia corre tancada pel nucli lluny del terminal del xat. Vegeu [[guards#fence]]. Una línia que envia un senyal al xat o a un programa del voltant, que maneja les tecles de veu (`osyr-voice`) o que arrenca un programa mitjançant l'escriptori (`swaymsg exec`) es refusa del tot ([[guards#signals]]).
 
 ## L'ordre s'executa {#run}
 
