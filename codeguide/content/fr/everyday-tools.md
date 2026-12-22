@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 14072603
+commit: 259f4a4b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -106,7 +106,7 @@ Le coffre ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) est c
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | la petite fenêtre où la personne confirme un remplissage automatique avec une touche |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/sendask.py}} | après un remplissage, la question du chat « envoyer ce que le navigateur a répondu au modèle distant ? », dans cette même fenêtre |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | saisie réservée au terminal, mémoire qui ne peut pas être copiée sur disque |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import et export (KeePass `.kdbx`, CSV du navigateur) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import et export (KeePass `.kdbx`, CSV du navigateur) ; une mauvaise entrée n'arrête jamais un import : une entrée sans titre ni adresse est nommée « no name 1 », « no name 2 »..., et le résultat compte chaque sorte (`import_text` dans `cli.py`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | dit aux outils de capture d'écran si un mot de passe peut être à l'écran en ce moment |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | lit le fichier `.p12` / `.pfx` d'un certificat personnel (OpenSSL par `ctypes`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | l'assistant de certificat du navigateur, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
@@ -128,7 +128,7 @@ Le coffre demande le formulaire à l'extension web de la page, puis ouvre sa pro
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) qui montre le site et les noms d'utilisateur, chacun avec une lettre au hasard. Seule la
 personne qui appuie sur une lettre remplit ; le mot de passe va directement à l'extension, et seulement sur une page dont l'origine est
 exactement celle de l'entrée et seulement dans le cadre principal. `onscreen.py` fait ensuite refuser les outils de capture d'écran tant qu'une page remplie
-peut encore montrer le mot de passe. Le coffre ne remplit pour l'instant que les pages du navigateur Falken : tout remplissage (le Super+P de la personne, `osyr passwords fill` et le remplissage automatique de l'assistant) passe d'abord par `not_the_other_browser` dans `daemon.py`, qui refuse avec `OTHER_BROWSER` (« tapez-le là ») quand le navigateur regardé en dernier peut être Firefox, si bien qu'un mot de passe ne peut jamais être rempli dans une page que la personne ne regarde pas ([[falken-apps#firefox]]). Il interroge d'abord sway (`focused_app_id`) : une fenêtre de Firefox au premier plan refuse aussitôt, même avec le réglage désactivé, quoi que dise le lien. Chaque refus de la touche de la personne montre une notification avec la raison (`fill_notice` dans `passwords/cli.py`) ; son propre non ne montre rien.
+peut encore montrer le mot de passe. Tout remplissage (le Super+P de la personne, `osyr passwords fill` et le remplissage automatique de l'assistant) passe d'abord par `browser_in_front` dans `daemon.py`, qui décide du navigateur : le navigateur Falken, ou l'autre navigateur (Firefox) seulement tant que la personne y a laissé travailler l'assistant, que le lien nomme Firefox comme le navigateur regardé en dernier, et que la fenêtre au premier plan est bien ce Firefox. Chaque fois qu'on ne peut pas le savoir, il refuse avec `OTHER_BROWSER` et des mots pour le cas (réglage désactivé, Firefox pas encore connecté, fenêtre privée ou pas de page, incertain), si bien qu'un mot de passe ne peut jamais être rempli dans une page que la personne ne regarde pas ([[falken-apps#firefox]]). Une fenêtre de Firefox au premier plan ne laisse jamais un remplissage aller au navigateur Falken. Dans Firefox, le coffre ne remplit que le document de premier niveau de l'onglet actif, seulement une entrée de l'origine exacte de cet onglet, et l'origine est revérifiée par l'extension et par le script de la page ; quand on ne peut pas connaître le résultat, la personne est prévenue que la page a peut-être été remplie (`MAYBE_FILLED`), et une page qui jette une valeur qu'elle n'a pas vu taper est distinguée (`NOT_KEPT`). Après un remplissage dans Firefox, `onscreen.py` ne refuse les captures d'écran que tant qu'un onglet Firefox affiché est sur un site rempli (`filled-fx`). Chaque refus de la touche de la personne montre une notification avec la raison (`fill_notice` dans `passwords/cli.py`) ; son propre non ne montre rien.
 
 **Après un remplissage**, une page pourrait réécrire le mot de passe sous une forme que le navigateur ne peut pas
 cacher : un modèle distant ne reçoit donc ce que répond le navigateur qu'après le oui de la personne
@@ -242,7 +242,7 @@ faux.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} est `osyr bt status|on|off|scan|connect|disconnect|remove`, par BlueZ avec `busctl`. `connect` appaire
 si besoin, marque l'appareil comme de confiance et se connecte. Un appareil se trouve par son adresse ou son nom ; si deux correspondent, **rien n'est
 choisi**. Un appareil jamais appairé auparavant demande un oui qui montre son nom, son adresse et son genre. Un appareil qui dit aussi être
-un clavier n'est pas mis en confiance et seul son son se connecte.
+un clavier n'est pas mis en confiance et seul son son se connecte. Un appareil qui n'est pas parmi ceux de BlueZ, ou qui y est mais n'a jamais été appairé, est cherché par une découverte que `connect` lance lui-même et garde active jusqu'à la fin (BlueZ oublie un tel appareil environ 30 s après la fin d'une découverte) ; s'il n'est pas trouvé, il répond `BT_NOT_FOUND` avec ce qu'il faut faire (mode d'appairage). Tapée dans un terminal, la question du premier appairage est posée là même (`connect_here`) ; le chat reçoit `CONFIRM_REQUIRED` comme avant. `connect` vérifie ce qu'il affirme : l'appareil est connecté (`is_connected`), et pour un casque ou une enceinte sa sortie son est apparue dans les `SINK_SECONDS` (10) et a été rendue la sortie par défaut (`wait_sink`, `wpctl set-default`) ; sinon `BT_CONNECT_FAILED` ou `BT_NO_SOUND`. L'écoute propre d'OSYR n'enregistre jamais toute seule depuis le micro d'un casque ([[voice#micpick]]).
 
 ## Les disques {#disk}
 
@@ -285,7 +285,7 @@ d'OCR, et avec un fournisseur distant la conversation demande avant que la page 
 **La caméra** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/camera.py}}) a `status` et `photo`. Une photo demande **à chaque fois**, avec un ticket à usage unique et
 jamais « toujours ». Elle n'est prise que dans la session graphique, et seulement après que la barre d'état a dit qu'elle affiche
 `● CAM` pour cette photo (dans les `SHOWN_WAIT`, 3 s ; sinon il n'y a pas de photo). La barre affiche aussi `● CAM` pour toute
-ouverture de `/dev/video*`, par n'importe quel programme, d'après l'avis propre du noyau (inotify). Les photos vont dans `~/Pictures/Camera`.
+ouverture de `/dev/video*`, par n'importe quel programme, d'après l'avis propre du noyau (inotify). Les photos vont dans `~/Pictures/Camera`. `camera.holders` trouve les processus de la personne qui ont une caméra ouverte par le périphérique lui-même, donc aussi celui qui l'a sous un autre nom dans un conteneur (la caméra de la boîte, [[the-box#terminal]]).
 
 ## Les réunions {#meeting}
 

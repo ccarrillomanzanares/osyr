@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: 61c23e6b
+commit: 259f4a4b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -160,7 +160,7 @@ chaque attribut est couvert par la signature de la version.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#files_update}} vérifie que le nouveau système tient dans l'emplacement,
 y fabrique un système de fichiers ext4 tout neuf (`mkfs.ext4`), et `fill_tree` parcourt la liste : un fichier dont le sha256 correspond à celui du
-système en marche est copié (`copy_verified`) ; les autres sont téléchargés comme objets (`fetch_objects`, avec `curl`, dans
+système en marche est copié (`copy_verified`) ; les autres sont téléchargés comme objets (`fetch_objects`, avec `curl -q`, qui ne lit aucun `.curlrc` du dossier personnel, dans
 `/home/.osyr-update-objects`) et dépaquetés (`unpack_object`), chacun vérifié par son sha256. Ensuite l'emplacement est monté
 de nouveau en **lecture seule** et `verify_tree` vérifie chaque entrée par rapport à la liste (type, mode, propriétaire, heure, liens, attributs,
 contenu) et qu'il n'y a rien d'autre.

@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Ce qui se passe quand vous demandez à l'assistant de faire quelque chose
 summary: Une demande, du clavier au résultat : osyr-chat, le modèle, un appel d'outil, les garde-fous, la commande osyr et la réponse relue.
-commit: 4983fa2a
+commit: 259f4a4b
 ---
 
 Ce parcours suit une demande : vous tapez **« rends l'écran plus sombre, 30 pour cent »** dans la fenêtre de l'assistant. L'
@@ -63,7 +63,7 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
 9. Notre commande passe ces contrôles. Maintenant la conversation décide si elle demande. `is_read_only` est vrai pour les commandes qui
    ne font que regarder (`net status`, `ai list`...) ; `ui brightness` avec un nombre *change* quelque chose, donc ce n'est pas de la
    lecture seule. La conversation affiche la question dans la fenêtre : `Run 'osyr ui brightness 30'? [y/a/N]`
-   (`ask` dans `osyr-chat`).
+   (`ask` dans `osyr-chat`). Si vous avez demandé depuis une autre fenêtre (appuyer pour parler, l'invite flottante), la question est posée dans l'invite flottante, avec une réponse par une touche pressée seule ([[voice-anywhere#questions]]).
 10. Votre réponse est l'une de trois. **y** l'exécute une fois. **a** (toujours) enregistre une règle dans le fichier propre à la personne
     (`shell.add`) ; la règle est faite par `always_key`, qui pour `ui` et `audio` omet le niveau, si bien que « toujours » pour
     une luminosité de 30 couvre aussi une luminosité de 60. Tout le reste est **non** ; les mots que vous avez tapés sont remis au modèle comme
@@ -78,7 +78,7 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
     fichier à un fournisseur distant, des questions supplémentaires s'ajoutent (« Send the content of ... to ...? », Envoyer le contenu de ... à ... ?). Avec le modèle local,
     rien ne quitte l'ordinateur, donc cette question n'apparaît pas.
 
-Les lignes shell subissent plus de vérifications que cette liste n'en montre. Une ligne qui lance un programme hors de la clôture du chat, ou appelle une aide qui exécute `sudo -n` (`crontab`), est demandée à chaque fois, avec la raison affichée, et « toujours » n'est pas offert (`special` dans `run_shell`). Une ligne avec droits d'administrateur tourne dans un groupe de contrôle à elle, terminé, avec `sudo -k`, quand elle revient ; toute autre ligne tourne clôturée par le noyau loin du terminal du chat. Voir [[guards#fence]].
+Les lignes shell subissent plus de vérifications que cette liste n'en montre. Une ligne qui lance un programme hors de la clôture du chat, ou appelle une aide qui exécute `sudo -n` (`crontab`), est demandée à chaque fois, avec la raison affichée, et « toujours » n'est pas offert (`special` dans `run_shell`). Une ligne avec droits d'administrateur tourne dans un groupe de contrôle à elle, terminé, avec `sudo -k`, quand elle revient ; toute autre ligne tourne clôturée par le noyau loin du terminal du chat. Voir [[guards#fence]]. Une ligne qui envoie un signal au chat ou à un programme autour de lui, pilote les touches de la voix (`osyr-voice`) ou démarre un programme par le bureau (`swaymsg exec`) est refusée net ([[guards#signals]]).
 
 ## La commande s'exécute {#run}
 
