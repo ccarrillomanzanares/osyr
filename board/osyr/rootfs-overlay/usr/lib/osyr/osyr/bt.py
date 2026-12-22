@@ -19,7 +19,7 @@ import subprocess
 import sys
 import time
 
-from . import audio
+from . import audio, yesno
 from .net import busctl, run
 from .result import Result, fail
 
@@ -411,10 +411,10 @@ def connect_here(args):
     if (res.code == "CONFIRM_REQUIRED" and res.confirm and not getattr(args, "json", False)
             and sys.stdin.isatty() and sys.stdout.isatty()):
         try:
-            said = input(f"{res.text} [y/N] ").strip().lower()
+            said = yesno.yes(input(f"{res.text} [y/N] "))
         except (EOFError, KeyboardInterrupt):
-            said = ""
-        if said not in ("y", "yes"):
+            said = False
+        if not said:
             return fail("USER_DECLINED", None, {}, text="Not paired.")
         args.confirm = res.confirm
         return connect(args)
