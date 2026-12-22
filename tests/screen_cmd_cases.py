@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import screenlayout_cases as base  # noqa: E402  (its pretend sway, and its temporary home)
 from screenlayout_cases import SWAY as _plain, check, cli_run, count, desk, reset, state, tools_log  # noqa: E402,F401
-from osyr import cli, display, screencmd as sc, screenlayout as sl  # noqa: E402
+from osyr import cli, display, outputset, screencmd as sc, screenlayout as sl  # noqa: E402
 
 
 class Bug(base.Sway):
@@ -34,6 +34,7 @@ class Bug(base.Sway):
         if args[2] == "power":
             self.power[name] = args[3] == "on"
             self.log.append(("power", name, args[3]))
+            super().output(args)
             return
         if args[2] == "enable":
             self.log.append(("enable", name, None))
@@ -57,8 +58,7 @@ BUG = Bug()
 base.SWAY = BUG
 sl.sway = BUG.swaymsg
 display.swaymsg = BUG.swaymsg
-sc.SLEEP = lambda s: None
-sc.PATIENCE = 0.15
+outputset.SLEEP = lambda s: None
 
 
 def fresh(laptop_only=True):
@@ -248,13 +248,14 @@ def main():
     BUG.plug_dead_monitor("never")
 
     def boom(s):
-        raise RuntimeError("interrupted")
-    sc.SLEEP = boom
+        if s == outputset.POWER_OFF_WAIT:
+            raise RuntimeError("interrupted")
+    outputset.SLEEP = boom
     try:
         sc.bring_on("HDMI-A-1")
     except RuntimeError:
         pass
-    sc.SLEEP = lambda s: None
+    outputset.SLEEP = lambda s: None
     check("power-back-in-finally", BUG.power.get("eDP-1") is True and BUG.log[-1] == ("power", "eDP-1", "on"), str(BUG.log))
     # with the monitor and the laptop off nothing else is lit: no power to cycle, one more enable only, and no loop
     fresh()
@@ -327,6 +328,47 @@ def main():
     BUG.log.clear()
     w.tick()
     check("hotplug-reload-is-not-appearance", not any(c[0] == "power" for c in BUG.log), str(BUG.log))
+
+    # --- sway says yes and nothing changes (22 Dec 2026, radeon): `screen off` and `ui display` look again
+    two_screens()
+    BUG.frozen = "power"
+    r = run("off", "monitor")
+    seq = [(c[0], c[1], c[2]) for c in BUG.log]
+    check("off-frozen-recovers", r["ok"] and not BUG.get("HDMI-A-1")["active"] and BUG.get("eDP-1")["active"]
+          and seq == [("disable", "HDMI-A-1", None), ("power", "eDP-1", "off"), ("disable", "HDMI-A-1", None),
+                      ("power", "eDP-1", "on")] and BUG.get("eDP-1")["power"], f"{json.dumps(r)} {seq}")
+    check("off-frozen-logged", ("OFF_RETRY" in tools_log() and "OFF_RECOVERED" in tools_log()) or os.geteuid() == 0)
+    two_screens()
+    BUG.frozen = "never"
+    r = run("off", "monitor")
+    check("off-frozen-never", not r["ok"] and r["code"] == "SCREEN_NOT_OFF" and BUG.get("HDMI-A-1")["active"]
+          and BUG.get("eDP-1")["power"] and BUG.log.count(("power", "eDP-1", "off")) == 1, json.dumps(r))
+    outputset.drop_marker()
+    # `osyr ui display extend left` (the owner's case: the monitor to the other side)
+    two_screens()
+    sl.save_now()
+    BUG.frozen = "power"
+    r = cli_run(["ui", "display", "extend", "left"])
+    check("display-frozen-recovers", r["ok"] and BUG.get("HDMI-A-1")["rect"]["x"] == -1920
+          and BUG.get("eDP-1")["power"] and ("DISPLAY_CHANGE_RECOVERED" in tools_log() or os.geteuid() == 0), json.dumps(r)[:300])
+    two = next(x for x in state()["sets"] if len(x["screens"]) == 2)
+    mon = next(k for k in two["screens"] if k.startswith("Dell"))
+    check("display-frozen-recovered-saved", two["screens"][mon]["x"] == -1920, json.dumps(two))
+    two_screens()
+    sl.save_now()
+    w = sl.Watcher(debounce=0)
+    w.key = sl.key_of(sl.screens_now())
+    BUG.frozen = "never"
+    r = cli_run(["ui", "display", "extend", "left"])
+    check("display-frozen-never", not r["ok"] and r["code"] == "SCREEN_NOT_CHANGED" and "restart" in r["hint"]
+          and "did not change" in r["say"] and BUG.get("HDMI-A-1")["rect"]["x"] == 1366 and BUG.get("eDP-1")["power"],
+          json.dumps(r))
+    check("display-frozen-never-logged", "DISPLAY_CHANGE_FAILED" in tools_log() or os.geteuid() == 0)
+    BUG.get("HDMI-A-1")["scale"] = 1.25     # (as if half of a change had taken)
+    out = w.tick()
+    two = next(x for x in state()["sets"] if len(x["screens"]) == 2)
+    check("display-failed-not-saved", out == "kept" and two["screens"][mon]["scale"] == 1.0, f"{out} {json.dumps(two)}")
+    BUG.frozen = None
 
     # --- the parser, the help
     check("cli-valid", all(cli.validate(a) is None for a in (["screen", "list"], ["screen", "off", "laptop"],

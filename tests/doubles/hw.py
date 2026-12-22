@@ -510,7 +510,7 @@ def sway_output(o):
     cur = o["current_mode"]
     w, h = (round(cur["width"] / o["scale"]), round(cur["height"] / o["scale"])) if o["active"] else (0, 0)
     return {"name": o["name"], "make": o["make"], "model": o["model"], "serial": o["serial"],
-            "active": o["active"], "dpms": o["active"], "power": o["active"], "primary": False,
+            "active": o["active"], "dpms": o["active"], "power": o["active"] and o.get("power", True), "primary": False,
             "scale": o["scale"] if o["active"] else -1.0, "transform": "normal",
             "rect": {"x": o["x"], "y": o["y"], "width": w, "height": h},
             "current_mode": dict(cur, picture_aspect_ratio="none") if o["active"] else
@@ -547,6 +547,16 @@ def swaymsg(argv):
             if o is None:
                 die(f'Error: Unknown output {args[1]}', 2)
             what, val = args[2], args[3:]
+            if what == "power" and val[:1] in (["on"], ["off"]):
+                o["power"] = val[0] == "on"
+                print(json.dumps([{"success": True}]))
+                return
+            if any(x.get("frozen") for x in outs) and what in ("enable", "disable", "mode", "resolution", "res", "scale",
+                                                               "position", "pos"):
+                # a display with 'frozen = true': the graphics driver's fault seen on a 2014 laptop with radeon
+                # (22 Dec 2026): sway answers success and nothing changes, even with the other screens' power off
+                print(json.dumps([{"success": True}]))
+                return
             if what in ("enable", "disable"):
                 o["active"] = what == "enable"
             elif what in ("mode", "resolution", "res") and val:

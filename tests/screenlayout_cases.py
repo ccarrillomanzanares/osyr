@@ -46,6 +46,9 @@ class Sway:
         self.pending = []
         self.outputs = []
         self.workspaces = []
+        self.frozen = None      # "power": an output command answers success and changes nothing while two screens are
+        #                         lit (the 2014 laptop, radeon, 22 Dec 2026); "never": nothing ever changes
+        self.ignored = []       # the commands it answered and did not carry out
         self.plug_laptop()
 
     def mode(self, w, h, r=60000):
@@ -58,7 +61,7 @@ class Sway:
     def out(self, name, make, model, serial, w, h, x, active=True, scale=1.0, transform="normal", extra=(),
             **more):
         modes = [self.mode(w, h), *extra]
-        o = {"name": name, "make": make, "model": model, "serial": serial, "active": active, "scale": scale,
+        o = {"name": name, "make": make, "model": model, "serial": serial, "active": active, "power": True, "scale": scale,
              "transform": transform, "modes": modes, "non_desktop": False, **more}
         if active:
             o["current_mode"] = self.mode(w, h)
@@ -121,8 +124,17 @@ class Sway:
             next(w for w in self.workspaces if w["focused"])["output"] = args[4]
         return True, ""
 
+    def lit_count(self):
+        return sum(1 for o in self.outputs if o["active"] and o.get("power", True))
+
     def output(self, args):
         o = self.get(args[1])
+        if args[2] == "power":
+            o["power"] = args[3] == "on"
+            return
+        if self.frozen == "never" or (self.frozen == "power" and self.lit_count() > 1):
+            self.ignored.append(list(args))         # "Backend commit failed": answered, not done
+            return
         i = 2
         while i < len(args):
             w = args[i]
@@ -155,6 +167,8 @@ class Sway:
 SWAY = Sway()
 sl.sway = SWAY.swaymsg
 display.swaymsg = SWAY.swaymsg       # (the same pretend sway for the display commands)
+from osyr import outputset  # noqa: E402
+REAL_SLEEP = outputset.SLEEP
 
 
 def reset(laptop_only=True):
@@ -539,6 +553,11 @@ def main():
         check("log-has-no-workspace-names", "SAVED" in log and "APPLIED" in log and "exec" not in log, log[-400:])
         check("log-has-no-serial", "H4ZN800123" not in log and "S99" not in log and "Dell U2415" in log, log[-600:])
     more()
+    outputset.SLEEP = lambda t: None
+    try:
+        not_taken()
+    finally:
+        outputset.SLEEP = REAL_SLEEP
 
 
 def more():
@@ -725,6 +744,155 @@ def more():
     sl.save_now()
     keys = [sorted(k for k in x["screens"] if k != "BOE 0x07C9 0")[0] for x in state()["sets"]]
     check("sets-age-by-use", len(keys) == 16 and "Dell U2415 S00" in keys and "Dell U2415 S01" not in keys, str(keys))
+
+
+def not_taken():
+    """22 Dec 2026, the 2014 laptop (radeon, sway 1.12): `output HDMI-A-1 position 1366 0` answered success and changed
+    nothing; the layout was put back without effect and the watcher then saved the wrong arrangement. Each case here
+    failed before outputset.change()."""
+    import time
+    mon = "Dell U2415 H4ZN800123"
+    clock = [900.0]
+
+    def remembered():
+        return next(x for x in state()["sets"] if len(x["screens"]) == 2)["screens"][mon]
+
+    # sway answers success, and the change takes only once the other screen's power is off: recovered
+    desk()
+    sl.save_now()
+    fresh_session()
+    SWAY.frozen = "power"
+    n0 = count("LAYOUT_CHANGE_RETRY"), count("LAYOUT_CHANGE_RECOVERED")
+    seen_mid = []
+    real_output = SWAY.output
+
+    def spy(args):      # what OSYR's own marker and the snapshot say while the laptop's power is off
+        real_output(args)
+        if tuple(args[2:]) == ("power", "off"):
+            seen_mid.append((outputset.read_marker(), sl.look()[3]))
+    SWAY.output = spy
+    word = sl.apply_now()
+    SWAY.output = real_output
+    powers = [c for c in SWAY.sent if c[2:3] == ["power"]]
+    check("frozen-power-recovered", word == "APPLIED" and SWAY.get("HDMI-A-1")["rect"]["x"] == -1920
+          and SWAY.get("HDMI-A-1")["scale"] == 1.5, f"{word} {SWAY.sent}")
+    check("frozen-power-sequence", powers == [["output", "eDP-1", "power", "off"], ["output", "eDP-1", "power", "on"]]
+          and SWAY.get("eDP-1")["power"] and SWAY.get("eDP-1")["active"], str(powers))
+    check("frozen-power-logged", (count("LAYOUT_CHANGE_RETRY"), count("LAYOUT_CHANGE_RECOVERED")) == (n0[0] + 1, n0[1] + 1)
+          or os.geteuid() == 0, tools_log()[-400:])
+    m, snap = seen_mid[0] if seen_mid else (None, None)
+    check("marker-while-power-off", m is not None and m["pid"] == os.getpid() and m["failed"] is False, str(m))
+    check("power-off-is-not-screen-off", snap is not None and all(v["enabled"] for v in snap["screens"].values()), str(snap))
+    check("marker-gone-after", outputset.read_marker() is None and not outputset.take_failed())
+
+    # sway answers success and nothing ever changes: FAILED, one sequence, the power back, the memory kept
+    desk()
+    sl.save_now()
+    fresh_session()
+    SWAY.frozen = "never"
+    n0 = count("LAYOUT_CHANGE_FAILED")
+    word = sl.apply_now()
+    powers = [c for c in SWAY.sent if c[2:3] == ["power"]]
+    check("frozen-never-failed", word == "FAILED" and SWAY.get("HDMI-A-1")["rect"]["x"] == 1366, f"{word} {SWAY.sent}")
+    check("frozen-never-bounded", powers.count(["output", "eDP-1", "power", "off"]) == 1 and powers[-1][3] == "on"
+          and SWAY.get("eDP-1")["power"], str(powers))
+    check("frozen-never-logged", count("LAYOUT_CHANGE_FAILED") == n0 + 1 or os.geteuid() == 0)
+    check("frozen-never-marker-failed", (outputset.read_marker() or {}).get("failed") is True)
+    outputset.drop_marker()
+
+    # the watcher: its start fails, the echo of its own commands is not saved, the memory keeps the person's layout
+    desk()
+    sl.save_now()
+    fresh_session()
+    SWAY.frozen = "never"
+    w = sl.Watcher(debounce=1.5, clock=lambda: clock[0])
+    check("watch-start-failed", w.start() == "FAILED" and w.failed_seen is not None)
+    check("watch-start-marker-taken", outputset.read_marker() is None)
+    w.event('{"change": "unspecified"}')
+    clock[0] += 2
+    r = w.tick()
+    check("failed-apply-not-saved", r == "kept" and remembered()["x"] == -1920 and remembered()["scale"] == 1.5,
+          f"{r} {remembered()}")
+    check("failed-apply-logged", "KEPT_AFTER_FAILED" in tools_log() or os.geteuid() == 0)
+    w.event('{"change": "unspecified"}')
+    clock[0] += 2
+    check("failed-apply-still-kept", w.tick() == "kept" and remembered()["x"] == -1920)
+    # a desktop the person moves meanwhile is remembered, the screens stay as remembered
+    SWAY.swaymsg("workspace", "number", "1")
+    SWAY.swaymsg("move", "workspace", "to", "output", "eDP-1")
+    w.event('{"change": "move", "current": {}, "old": null}')
+    clock[0] += 2
+    r = w.tick()
+    two = next(x for x in state()["sets"] if len(x["screens"]) == 2)
+    check("failed-then-desktop-moved", r == "saved" and two["workspaces"].get("1") == "BOE 0x07C9 0"
+          and two["screens"][mon]["x"] == -1920, f"{r} {json.dumps(two)}")
+    # the person's own change of a screen afterwards is saved as usual
+    SWAY.frozen = None
+    SWAY.swaymsg("output", "HDMI-A-1", "scale", "1.25")
+    w.event('{"change": "unspecified"}')
+    clock[0] += 2
+    r = w.tick()
+    check("failed-then-persons-change-saved", r == "saved" and remembered()["scale"] == 1.25 and w.failed_seen is None,
+          f"{r} {remembered()}")
+
+    # a reload whose put-back fails is not saved either
+    desk()
+    sl.save_now()
+    w = sl.Watcher(debounce=1.5, clock=lambda: clock[0])
+    w.start()
+    SWAY.swaymsg("output", "HDMI-A-1", "scale", "1")       # (what a reload does to the run-time settings)
+    SWAY.frozen = "never"
+    w.event('{"change": "reload", "current": null, "old": null}')
+    clock[0] += 2
+    r1 = w.tick()
+    w.event('{"change": "unspecified"}')
+    clock[0] += 2
+    r2 = w.tick()
+    check("reload-failed-not-saved", r1 == "applied:FAILED" and r2 == "kept" and remembered()["scale"] == 1.5, f"{r1} {r2}")
+    SWAY.frozen = None
+
+    # another process of OSYR's is changing the screens: nothing saved until it is done
+    desk()
+    sl.save_now()
+    w = sl.Watcher(debounce=1.5, clock=lambda: clock[0])
+    w.start()
+    outputset.write_marker({"pid": os.getppid(), "until": time.time() + 30, "failed": False})
+    SWAY.swaymsg("output", "HDMI-A-1", "scale", "1")       # a half-done change of that process
+    w.event('{"change": "unspecified"}')
+    clock[0] += 2
+    n0 = count("WAIT_OWN_CHANGE")
+    r1, r2 = w.tick(), w.tick()
+    check("busy-not-saved", r1 == r2 == "busy" and remembered()["scale"] == 1.5 and w.dirty is not None, f"{r1} {r2}")
+    check("busy-logged-once", count("WAIT_OWN_CHANGE") - n0 == 1 or os.geteuid() == 0)
+    # ... and it failed: the marker says so, the half-done state is kept out
+    outputset.write_marker({"pid": os.getppid(), "until": time.time() + 30, "failed": True})
+    clock[0] += 2
+    r = w.tick()
+    check("other-failed-kept", r == "kept" and remembered()["scale"] == 1.5 and outputset.read_marker() is None, r)
+    # a marker whose process is gone, or past its time, or damaged, holds nothing up
+    for i, doc in enumerate(({"pid": 2 ** 22 + 12345, "until": time.time() + 30, "failed": False},
+                             {"pid": os.getppid(), "until": time.time() - 1, "failed": False},
+                             {"pid": os.getppid(), "until": time.time() + 10 ** 6, "failed": False},
+                             {"pid": "1", "until": 1, "failed": False})):
+        outputset.write_marker(doc)
+        check(f"marker-ignored-{i}", not outputset.other_busy(), str(doc))
+    outputset.drop_marker()
+    # the marker's own process does not hold up its own watcher
+    outputset.write_marker({"pid": os.getpid(), "until": time.time() + 30, "failed": False})
+    check("marker-own-pid", not outputset.other_busy())
+    outputset.drop_marker()
+
+    # the parts of a command it compares
+    s = {"enabled": True, "mode": (1920, 1080, 59951), "scale": 1.3333, "transform": "normal", "x": 1366, "y": 0}
+    check("matches", outputset.matches(s, outputset.wanted(["enable", "mode", "1920x1080@60Hz", "scale", "1.33",
+                                                          "transform", "normal", "position", "1366", "0"])))
+    check("matches-position", not outputset.matches(s, outputset.wanted(["position", "0", "0"])))
+    check("matches-mode", not outputset.matches(s, outputset.wanted(["mode", "1600x900"])))
+    check("matches-disable", not outputset.matches(s, outputset.wanted(["disable"]))
+          and outputset.matches(dict(s, enabled=False), outputset.wanted(["disable"])))
+    check("matches-transform", not outputset.matches(s, outputset.wanted(["transform", "90"])))
+    check("power-never-sent-by-change", outputset.change([["output", "eDP-1", "power", "off"]]).word == "DIRECT"
+          and SWAY.get("eDP-1")["power"])
 
 
 class Pipe:

@@ -7,9 +7,15 @@ in ~/.config/sway/config.d/50-osyr-displays.conf: when it is plugged in again,
 sway sets it up as it was. Sway does not mirror displays: wl-mirror does, a
 full-screen window on the target display that copies the source one.
 
-'mode' takes the display's name and the resolution in either order, and
+`mode` takes the display's name and the resolution in either order, and
 without a name it changes the only display, or the only external one; when
 the name is missing or unknown, the error lists the names there are.
+
+Sway's "success" is not trusted (22 Dec 2026: on a laptop with the radeon
+driver sway said yes to a position and nothing changed): every setting goes
+through outputset.change(), which looks at get_outputs again and retries once
+with the other screens' power off. A setting that still did not take is not
+written to the file and the command says so: SCREEN_NOT_CHANGED.
 """
 import json
 import os
@@ -96,13 +102,45 @@ def remember(o, setting):
         f.write("\n".join(lines) + "\n")
 
 
+NOT_CHANGED = "NOT_CHANGED"      # (apply's message when sway said yes and nothing changed)
+
+
 def apply(o, setting):
-    if not SETTING.fullmatch(setting) or not OUTPUT.fullmatch(o["name"]):
-        return False, "That is not a setting of a display."
-    ok, msg = swaymsg("output", o["name"], *setting.split())
-    if ok:
-        remember(o, setting)
-    return ok, msg
+    """(ok, message): sway refused it (its message), or it did not take (NOT_CHANGED), or it did (remembered)."""
+    return apply_many([(o, setting)])
+
+
+def apply_many(pairs):
+    """Several settings sent together, then checked together (one power sequence at most): (ok, message)."""
+    for o, setting in pairs:
+        if not SETTING.fullmatch(setting) or not OUTPUT.fullmatch(o["name"]):
+            return False, "That is not a setting of a display."
+    from . import outputset
+    commands = [["output", o["name"], *setting.split()] for o, setting in pairs]
+    got = outputset.change(commands, prefix="DISPLAY_", who="display")
+    for (o, setting), c in zip(pairs, commands):
+        if got.took(c):
+            remember(o, setting)
+    if got.refused:
+        return False, got.refused[0][1]
+    if got.word == "FAILED":
+        return False, NOT_CHANGED
+    return True, ""
+
+
+def not_changed(names):
+    r = fail("SCREEN_NOT_CHANGED", "Unplug the monitor's cable and plug it in again; if that does not help, restart the "
+             "computer with the monitor connected.", {"displays": names},
+             text="The screens did not change: sway accepted the setting, but the graphics driver did not carry it out, "
+                  "even after a second try with the other screens dark for a moment. Nothing was saved.")
+    r.say = "The screens did not change. Unplug the monitor and plug it in again, or restart with it connected."
+    return r
+
+
+def failed(msg, names):
+    if msg == NOT_CHANGED:
+        return not_changed(names)
+    return fail("UI_DISPLAY_FAILED", "Run: osyr ui display list", {"error": msg}, text=msg)
 
 
 def no_sway():
@@ -200,7 +238,7 @@ def display(args):
     else:
         return fail("UI_BAD_ACTION", "Run: osyr ui display --help")
     if not ok:
-        return fail("UI_DISPLAY_FAILED", "Run: osyr ui display list", {"error": msg}, text=msg)
+        return failed(msg, [o["name"]])
     note_layout()
     return Result(True, "OK", {"displays": outputs()}, text=show(outputs()))
 
@@ -218,17 +256,25 @@ def extend(outs, where):
     others = [o for o in outs if o is not main]
     if not others:
         return fail("UI_ONE_DISPLAY", "Plug in another display first.", text="There is only one display.")
-    for o in [main] + others:
-        if not o["enabled"]:
-            apply(o, "enable")
-    outs = outputs()
-    main = next(o for o in outs if o["name"] == main["name"])
-    for o in (x for x in outs if x["name"] != main["name"]):
-        w, h = o["width"] or 1920, o["height"] or 1080
-        pos = {"right": (main["width"], 0), "left": (-w, 0),
-               "above": (0, -h), "below": (0, main["height"])}.get(where, (main["width"], 0))
-        apply(o, f"position {pos[0]} {pos[1]}")
-    apply(main, "position 0 0")
+    from . import outputset
+    with outputset.busy():      # (the layout watcher saves nothing until the whole of it is done)
+        off = [o for o in [main] + others if not o["enabled"]]
+        if off:
+            ok, msg = apply_many([(o, "enable") for o in off])
+            if not ok:
+                return failed(msg, [o["name"] for o in off])
+        outs = outputs() or outs
+        main = next(o for o in outs if o["name"] == main["name"])
+        pairs = []
+        for o in (x for x in outs if x["name"] != main["name"]):
+            w, h = o["width"] or 1920, o["height"] or 1080
+            pos = {"right": (main["width"], 0), "left": (-w, 0),
+                   "above": (0, -h), "below": (0, main["height"])}.get(where, (main["width"], 0))
+            pairs.append((o, f"position {pos[0]} {pos[1]}"))
+        pairs.append((main, "position 0 0"))
+        ok, msg = apply_many(pairs)
+        if not ok:
+            return failed(msg, [o["name"] for o, _ in pairs])
     note_layout()
     return Result(True, "OK", {"displays": outputs()}, text=show(outputs()))
 
@@ -256,7 +302,9 @@ def mirror(outs, target_name):
     if dst is None or dst is src:
         return fail("UI_ONE_DISPLAY", "Plug in another display first.", text="There is no display to mirror to.")
     if not dst["enabled"]:
-        apply(dst, "enable")
+        ok, msg = apply(dst, "enable")
+        if not ok:
+            return failed(msg, [dst["name"]])
     p = subprocess.Popen(["wl-mirror", "--fullscreen-output", dst["name"], src["name"]], env=env(),
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)

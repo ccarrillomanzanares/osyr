@@ -22,23 +22,23 @@ enable, two seconds, their power on. `bring_on()` does that, once, only when the
 screen active, with the power always sent back on in a `finally`; it never touches `enable`/`disable` of the other
 screens, so it cannot leave the desktop without a screen that is lit. The watcher uses it once for each appearance of a
 screen (screenlayout.Watcher.hotplug). If it does not work the result says so (SCREEN_NOT_ON), never "done".
+Since 22 Dec 2026 that check and sequence are outputset.change(), shared by every writer of output settings (the
+same fault silently refused a position); `osyr screen off` goes through it too (SCREEN_NOT_OFF when it did not take).
 
 Log (tools.log, tool `screen output`; connector names and counts only, never a serial number): OFF, ON, ON_RETRY (the
-plain enable did not work: the power sequence starts), ON_RECOVERED, ON_FAILED, LAST_ON, MOVE_FAILED, POWER_BACK_FAILED, MOVED, and
-the watcher's HOTPLUG_ON_RETRY, HOTPLUG_ON_RECOVERED, HOTPLUG_ON_FAILED.
+plain enable did not work: the power sequence starts), ON_RECOVERED, ON_FAILED, OFF_RETRY, OFF_RECOVERED, OFF_FAILED,
+LAST_ON, MOVE_FAILED, POWER_BACK_FAILED, MOVED, and the watcher's HOTPLUG_ON_RETRY, HOTPLUG_ON_RECOVERED,
+HOTPLUG_ON_FAILED.
 """
 import re
 import time
 
+from . import outputset
 from . import screenlayout as sl
 from . import trace
 from .result import Result, fail
 
 TOOL = "screen output"
-SLEEP = time.sleep          # (the tests do not wait the seconds of the power sequence)
-PATIENCE = 1.5              # seconds sway is given to show a command's effect (it carries it out a moment later)
-POWER_OFF_WAIT = 1.0
-ENABLE_WAIT = 2.0
 DESKTOP = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,31}")      # what goes into a sway command: no spaces, no ; or ,
 LAPTOP_WORDS = ("laptop", "internal", "built in", "builtin", "laptop screen", "laptop display")
 MONITOR_WORDS = ("monitor", "external", "external monitor", "external screen", "external display")
@@ -111,43 +111,12 @@ def is_on(name):
     return any(s["name"] == name and s["enabled"] for s in (now or []))
 
 
-def wait_for(name, want, patience=PATIENCE, step=0.1):
-    """True when the screen is (want) on or off, looking until the patience is over."""
-    end = time.monotonic() + patience
-    while True:
-        if is_on(name) == want:
-            return True
-        if time.monotonic() >= end:
-            return False
-        time.sleep(step)
-
-
 def bring_on(name, prefix=""):
     """Makes the screen `name` active. "DIRECT" if a plain enable did it, "RECOVERED" if the power sequence did,
     "FAILED" if the screen is still not active (each time sway is looked at again). One enable and at most one
-    sequence: it never loops. The other screens' power is sent back on whatever happens."""
-    sl.sway("output", name, "enable")
-    if wait_for(name, True):
-        return "DIRECT"
-    others = [s["name"] for s in (sl.screens_now() or []) if s["enabled"] and s["name"] != name]
-    log("ok", prefix + "ON_RETRY", f"{len(others)} other screens' power off, enable, power on")
-    try:
-        for o in others:
-            sl.sway("output", o, "power", "off")
-        SLEEP(POWER_OFF_WAIT)
-        sl.sway("output", name, "enable")
-        SLEEP(ENABLE_WAIT)
-    finally:
-        for o in others:
-            ok, _ = sl.sway("output", o, "power", "on")
-            if not ok:
-                sl.sway("output", o, "power", "on")
-                log("fail", "POWER_BACK_FAILED", "a screen's power on was refused")
-    if wait_for(name, True):
-        log("ok", prefix + "ON_RECOVERED", name)
-        return "RECOVERED"
-    log("fail", prefix + "ON_FAILED", name)
-    return "FAILED"
+    sequence: it never loops. The other screens' power is sent back on whatever happens (outputset.change)."""
+    got = outputset.change([["output", name, "enable"]], label="ON", prefix=prefix, who=name)
+    return "FAILED" if got.refused else got.word
 
 
 # --- the commands ------------------------------------------------------------------------------------
@@ -219,11 +188,10 @@ def turn_off(args):
         r.say = f"I can't: {the(short)} is the only screen that is on."
         log("fail", "LAST_ON", short)
         return r
-    ok, msg = sl.sway("output", s["name"], "disable")
-    if not ok:
-        return fail("SCREEN_COMMAND_FAILED", "Run: osyr screen list", {"error": str(msg)[:80]},
+    got = outputset.change([["output", s["name"], "disable"]], label="OFF", who=s["name"])
+    if got.refused:
+        return fail("SCREEN_COMMAND_FAILED", "Run: osyr screen list", {"error": got.refused[0][1][:80]},
                     text=f"Sway did not turn {the(short)} off.")
-    wait_for(s["name"], False)
     sl.one_on(None, False)          # (never all off, whatever happened)
     if is_on(s["name"]):
         r = fail("SCREEN_NOT_OFF", "Run: osyr screen list", {"screen": short},

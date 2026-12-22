@@ -29,6 +29,11 @@ reload` makes sway forget its runtime output settings (OSYR itself reloads for t
 mode): the watcher takes it like a new set of screens, puts the layout back and saves nothing. A mode the screen does
 not offer is not asked for.
 
+Sway's `success` is not trusted (22 Dec 2026, the 2014 laptop with the radeon driver: a position answered yes and did
+not change; the watcher then saved the wrong arrangement): every output command here goes through outputset.change()
+(looked at again, retried once with the other screens' power off), and the watcher saves nothing while OSYR's own
+change runs nor what a FAILED change left behind (Watcher, outputset.py).
+
 The state is the person's own: ~/.config/osyr/screen-layouts.json (0600, written whole and moved into place), at most
 MAX_SETS sets (the one used longest ago dropped: a set is used when it is applied or saved), each field checked on reading (kinds, ranges, known keys only), since it ends in
 swaymsg commands: those are built as argument lists, never through a shell, from numbers and words of fixed lists,
@@ -125,6 +130,7 @@ def screens_now():
         modes = [(m.get("width"), m.get("height"), m.get("refresh")) for m in (o.get("modes") or [])
                  if isinstance(m, dict)]
         out.append({"name": o["name"], "id": ident, "label": label, "enabled": o.get("active") is True,
+                    "power": o.get("power") is not False,
                     "mode": (mode.get("width"), mode.get("height"), mode.get("refresh")) if mode else None,
                     "scale": o.get("scale"), "transform": o.get("transform"),
                     "x": rect.get("x"), "y": rect.get("y"), "modes": modes})
@@ -410,18 +416,20 @@ def apply_now():
             c = plan_screen(s, want[s["id"]], allow_off)
             if c:
                 commands.append(c)
-    failed = 0
-    for c in commands:
-        ok, _ = sway(*c)
-        failed += 0 if ok else 1
-        if ok and "scale" in c:     # the accessibility zoom goes on top of the scale kept here
-            try:
-                from . import a11y
-                a11y.base_changed(c[1], float(c[c.index("scale") + 1]))
-            except Exception:  # noqa: BLE001
-                pass
-    moved = place_workspaces(screens, found, want, allow_off)
-    fixed = one_on(screens, bool(commands))
+    from . import outputset
+    with outputset.busy():      # (the watcher, if this is not it, saves nothing meanwhile)
+        # sway's `success` is not trusted: each change is looked at again and retried once (outputset.py)
+        got = outputset.change(commands, prefix="LAYOUT_", who="layout")
+        failed = len(got.left) + len(got.refused)
+        for c in commands:
+            if got.took(c) and "scale" in c:     # the accessibility zoom goes on top of the scale kept here
+                try:
+                    from . import a11y
+                    a11y.base_changed(c[1], float(c[c.index("scale") + 1]))
+                except Exception:  # noqa: BLE001
+                    pass
+        moved = place_workspaces(screens, found, want, allow_off)
+        fixed = one_on(screens, bool(commands))
     word = "FAILED" if failed else ("APPLIED" if commands or moved or fixed else "UNCHANGED")
     if word != "UNCHANGED":
         log("fail" if failed else "ok", word, f"{len(commands)} screen commands, {moved} workspaces; {models(screens)}")
@@ -438,7 +446,8 @@ def one_on(screens, settle):
     if not now or any(s["enabled"] for s in now):
         return False
     pick = next((s for s in now if s["name"].startswith(INTERNAL)), now[0])
-    sway("output", pick["name"], "enable")
+    from . import outputset
+    outputset.change([["output", pick["name"], "enable"]], label="ON", prefix="FALLBACK_", who="never all off")
     log("ok", "NONE_ON_FIXED", f"{len(now)} screens; {pick['label']}")
     return True
 
@@ -480,7 +489,14 @@ class Watcher:
     """Debounces sway's events: after DEBOUNCE seconds of quiet it looks once. If the set of screens is not the one
     it saw last, or sway reloaded its configuration (which throws away every output setting made at run time), it
     puts back what is remembered for the set (and saves nothing: what sway shows then is not the person's choice); if
-    it is the same, it saves."""
+    it is the same, it saves.
+
+    What is never saved (22 Dec 2026, the 2014 laptop: sway said yes to a position, nothing changed, and the watcher
+    then remembered the wrong arrangement): nothing while another process of OSYR's is changing the screens
+    (outputset's marker: its transient `power off` and a half-applied change; the look is put off by one more quiet);
+    and after a change that FAILED (an apply of its own, or another process's marker marked failed), what sway shows
+    then is kept out of the memory for as long as it stays exactly that (`failed_seen`): the first change the person
+    makes after it is saved again."""
 
     def __init__(self, debounce=DEBOUNCE, clock=time.monotonic):
         self.debounce, self.clock = debounce, clock
@@ -489,11 +505,26 @@ class Watcher:
         self.reloaded = False
         self.tried = set()      # screens the hot-plug retry was made for (once for each appearance)
         self.stuck = set()      # screens that would not come on: not the person's choice, never saved as off
+        self.failed_seen = None     # the snapshot left by a change that failed: not the person's choice
+        self.waiting = False        # (the wait for another process's change is logged once)
+        self.kept_told = False
+
+    def applied(self, word):
+        """After an apply of its own: a FAILED one leaves what sway shows out of the memory (see the class)."""
+        from . import outputset
+        outputset.take_failed()     # (its own marker: handled here)
+        self.failed_seen = self.screens_part() if word == "FAILED" else None
+        return word
+
+    def screens_part(self):
+        seen = look()
+        self.kept_told = False
+        return seen[3]["screens"] if seen else None
 
     def start(self):
         screens = screens_now()
         self.key = key_of(screens) if screens else None
-        r = apply_now()
+        r = self.applied(apply_now())
         if r != "UNCHANGED":
             log("ok", "START_" + r, f"{len(screens or [])} screens")
         return r
@@ -505,7 +536,7 @@ class Watcher:
         if not screens or key_of(screens) == self.key:
             return None
         self.key = key_of(screens)
-        return apply_now()
+        return self.applied(apply_now())
 
     def event(self, line):
         """One line of the subscription: True if it is an event that can change the layout."""
@@ -552,11 +583,21 @@ class Watcher:
                 self.stuck.add(s["id"])
             else:
                 self.stuck.discard(s["id"])
-                apply_now()
+                self.applied(apply_now())
 
     def tick(self):
-        """The look after the quiet. Returns "applied:<word>", "saved", "same" or None."""
+        """The look after the quiet. Returns "applied:<word>", "saved", "same", "busy" (another process of OSYR's is
+        changing the screens: looked at again after one more quiet), "kept" (what sway shows is what a failed change
+        left: not saved) or None."""
+        from . import outputset
         self.dirty = None
+        if outputset.other_busy():
+            self.dirty = self.clock()
+            if not self.waiting:
+                log("ok", "WAIT_OWN_CHANGE", "another process is changing the screens")
+                self.waiting = True
+            return "busy"
+        self.waiting = False
         reloaded, self.reloaded = self.reloaded, False
         screens = screens_now()
         if not screens:
@@ -565,13 +606,29 @@ class Watcher:
         if key != self.key or reloaded:
             appeared = [] if reloaded else [i for i in key if i not in (self.key or [])]
             self.key = key
-            word = apply_now()
+            word = self.applied(apply_now())
             guarded("hotplug", lambda: self.hotplug(appeared))
             return "applied:" + word
+        if outputset.take_failed():     # another process's change failed: what is there now is not the person's
+            self.failed_seen = self.screens_part()
         self.stuck &= {s["id"] for s in screens if not s["enabled"]}
         if self.stuck:      # a screen that sway shows connected but would not come on is not the person's choice
             return "same"
-        r = save_now()
+        seen = look()
+        if self.failed_seen is not None and seen is not None:
+            cur, sets, before, now = seen
+            if now["screens"] == self.failed_seen:
+                # the screens are still as the failed change left them: their part is not saved; a desktop the
+                # person moved meanwhile is (with the screens as remembered)
+                if before is None or now["workspaces"] == before.get("workspaces", {}):
+                    if not self.kept_told:
+                        log("ok", "KEPT_AFTER_FAILED", "a change did not take: the remembered layout is kept")
+                        self.kept_told = True
+                    return "kept"
+                seen = (cur, sets, before, dict(now, screens=before["screens"]))
+            else:
+                self.failed_seen = None
+        r = save_now(seen)
         return None if r is None else ("saved" if r[0] else "same")
 
 

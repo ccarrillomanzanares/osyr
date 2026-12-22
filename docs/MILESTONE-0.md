@@ -3605,3 +3605,36 @@ MINOR (new commands and a new tool; nothing removed). Pieces, with their plan do
 - **Not yet tried on real hardware or in the VM:** all of the above; the checks to run are in `tests/vm-checks.sh`
   (sections `box` and `other-browser-b`) and docs/VOICE-ANYWHERE.md section 14. The design's VM section `[anywhere]`
   (VOICE-ANYWHERE.md 11.2) was not written.
+
+## Sway's yes is not the truth: every screen change is checked (22 Dec 2026, branch `screens-verify`, for the next release)
+
+Found on the owner's 2014 laptop (AMD, `radeon`: no atomic modesetting, wlroots' legacy DRM path; sway 1.12):
+`swaymsg output HDMI-A-1 position 1366 0` answered `success: true`, sway's log said `drmModePageFlip failed: Device or
+resource busy` / `Backend commit failed`, `get_outputs` kept the old rect. The remembered layout was put back at login
+without effect and the watcher then saved the wrong arrangement, so after a restart the two screens were the wrong way
+round. What worked by hand: the other screen's power off, a second, the position commands, a second, its power on.
+
+- **`osyr/outputset.py`** (new): `change(commands)` sends output commands, looks at `get_outputs` again (up to 1.5 s),
+  compares what was asked (on/off, mode, scale within 1/120, transform, position) and retries what did not take once
+  inside that power sequence (power on in a `finally`); DIRECT, RECOVERED or FAILED. Never a loop. v0.71.0's
+  `screencmd.bring_on` is now a call of it.
+- **Users:** `screenlayout.apply_now` (login, hot-plug, reload) and its never-all-off rule; every `osyr ui display`
+  writer (on, off, mode, scale, extend as one batch, mirror's enable; a setting that did not take is not written to
+  `50-osyr-displays.conf`); `osyr screen on|off`. FAILED: `SCREEN_NOT_CHANGED` (new, `osyr ui display`),
+  `SCREEN_NOT_ON`, `SCREEN_NOT_OFF`; RECOVERED is only logged.
+- **The watcher saves nothing wrong:** a marker (`$XDG_RUNTIME_DIR/osyr/screen-busy.json`, pid, at most 60 s) while
+  any process of OSYR's changes the screens (`WAIT_OWN_CHANGE`); after a FAILED change what sway shows is kept out of
+  the memory while the screens stay so (`KEPT_AFTER_FAILED`; a desktop moved meanwhile is saved with the screens as
+  remembered). The transient `power off` is never remembered (a powered-off screen stays `active` in sway).
+- **Traces** (docs/TRACES.md): `LAYOUT_CHANGE_*`, `DISPLAY_CHANGE_*`, `OFF_*`, `FALLBACK_ON_*` (`_RETRY`,
+  `_RECOVERED`, `_FAILED`), `WAIT_OWN_CHANGE`, `KEPT_AFTER_FAILED`.
+- **Tests:** `tests/screenlayout_cases.py` (136), `tests/screen_cmd_cases.py` (78), `tests/display_cases.py` (24):
+  a fake sway that answers success and changes nothing while two screens are lit, one that never changes anything,
+  the watcher cases. `tests/doubles/hw.py` knows `power` and a display's `frozen = true`.
+- **Bench:** `display-not-changed` (es, en; fr ca de it pt measure-only; `bench/make_display_not_changed_families.py`),
+  proven by `bench/solvable.py`. 487 kinds, 1,729 wordings files.
+- **Version:** MINOR (a new result code and changed behaviour of existing commands).
+- **Not tried on real hardware:** all of it. In particular the single-screen variant (a screen's own power cycled
+  around a change when no other screen is lit) and whether the 2014 laptop's power sequence also fixes a mode or scale
+  change as it fixed the position. Code guide chapters that will need it: `desktop`
+  (screenlayout, screencmd, display, the new outputset) and `tests-and-bench` (the new family).

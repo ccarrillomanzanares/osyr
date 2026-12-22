@@ -17,12 +17,15 @@ HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-display-"))
 os.environ.update(HOME=HOME, XDG_CONFIG_HOME=os.path.join(HOME, ".config"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
-from osyr import display  # noqa: E402
+import re  # noqa: E402
+from osyr import display, outputset  # noqa: E402
 
 FAILED = []
 TOTAL = 0
 sent = []
 SERIAL = ["H4ZN800123"]
+FROZEN = [False]        # sway answers success and changes nothing (the radeon laptop's fault, 22 Dec 2026)
+STATE = {}
 
 
 def check(name, ok, detail=""):
@@ -33,23 +36,42 @@ def check(name, ok, detail=""):
         print(f"FAIL {name}: {detail}")
 
 
+def fresh_state():
+    mode = {"width": 1920, "height": 1080, "refresh": 60000}
+    STATE["outs"] = [
+        {"name": "eDP-1", "make": "BOE", "model": "0x07C9", "serial": "0", "active": True, "current_mode": dict(mode),
+         "scale": 1.0, "rect": {"x": 0, "y": 0, "width": 1920, "height": 1080}, "modes": [mode]},
+        {"name": "HDMI-A-1", "make": "Dell", "model": "U2415", "serial": SERIAL[0], "active": True,
+         "current_mode": dict(mode), "scale": 1.0, "rect": {"x": 1920, "y": 0, "width": 1920, "height": 1080},
+         "modes": [mode, {"width": 1600, "height": 900, "refresh": 60000}]}]
+
+
 def swaymsg(*args):
     if args[:2] == ("-t", "get_outputs"):
-        mode = {"width": 1920, "height": 1080, "refresh": 60000}
-        return True, json.dumps([
-            {"name": "eDP-1", "make": "BOE", "model": "0x07C9", "serial": "0", "active": True, "current_mode": mode,
-             "scale": 1.0, "rect": {"x": 0, "y": 0, "width": 1920, "height": 1080}, "modes": [mode]},
-            {"name": "HDMI-A-1", "make": "Dell", "model": "U2415", "serial": SERIAL[0], "active": True,
-             "current_mode": mode, "scale": 1.0, "rect": {"x": 1920, "y": 0, "width": 1920, "height": 1080},
-             "modes": [mode, {"width": 1600, "height": 900, "refresh": 60000}]}])
+        for o in STATE["outs"]:
+            o["serial"] = SERIAL[0] if o["name"] == "HDMI-A-1" else o["serial"]
+        return True, json.dumps(STATE["outs"])
     if args[:2] == ("-t", "get_workspaces"):     # (read by osyr/screenlayout.py after a change: not a command)
         return True, "[]"
     sent.append(list(args))
+    if args[0] == "output" and not FROZEN[0] and args[2] != "power":   # what sway does with it (enough for the check)
+        o = next(x for x in STATE["outs"] if x["name"] == args[1])
+        w = list(args[2:])
+        if w[0] == "mode":
+            m = re.fullmatch(r"(\d+)x(\d+)@([\d.]+)Hz", w[1])
+            o["current_mode"] = {"width": int(m[1]), "height": int(m[2]), "refresh": round(float(m[3]) * 1000)}
+        elif w[0] == "scale":
+            o["scale"] = float(w[1])
+        elif w[0] == "position":
+            o["rect"].update(x=int(w[1]), y=int(w[2]))
+        elif w[0] in ("enable", "disable"):
+            o["active"] = w[0] == "enable"
     return True, ""
 
 
 def run(action, name=None, value=None):
     sent.clear()
+    fresh_state()
     return display.display(types.SimpleNamespace(action=action, name=name, value=value))
 
 
@@ -63,6 +85,8 @@ def saved():
 def main():
     display.swaymsg = swaymsg
     display.stop_mirror = lambda: None
+    outputset.SLEEP = lambda s: None
+    fresh_state()
     # the ordinary uses, the words in either order
     r = run("mode", "HDMI-A-1", "1600x900")
     check("mode", r.ok and sent == [["output", "HDMI-A-1", "mode", "1600x900@60Hz"]]
@@ -96,6 +120,18 @@ def main():
     r = run("mode", "HDMI-A-1", "1600x900")
     check("monitor-name-not-saved", r.ok and sent == [["output", "HDMI-A-1", "mode", "1600x900@60Hz"]]
           and saved() == before, f"{r.code} {sent} {saved()!r}")
+    SERIAL[0] = "H4ZN800123"
+    # sway says yes and nothing changes (22 Dec 2026): the command says so, nothing is written to the file
+    before = saved()
+    FROZEN[0] = True
+    r = run("mode", "HDMI-A-1", "1600x900")
+    check("frozen-mode-not-changed", not r.ok and r.code == "SCREEN_NOT_CHANGED" and r.hint and saved() == before
+          and ["output", "eDP-1", "power", "off"] in sent and sent[-1] == ["output", "eDP-1", "power", "on"],
+          f"{r.code} {sent}")
+    r = run("extend", "left")
+    check("frozen-extend-not-changed", not r.ok and r.code == "SCREEN_NOT_CHANGED" and saved() == before
+          and sum(1 for c in sent if c[2:3] == ["power"] and c[3] == "off") == 1, f"{r.code} {sent}")
+    FROZEN[0] = False
     print(f"{TOTAL - len(FAILED)}/{TOTAL} cases pass")
     return 1 if FAILED else 0
 
