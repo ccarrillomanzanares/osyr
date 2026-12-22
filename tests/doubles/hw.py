@@ -596,27 +596,44 @@ def swaymsg(argv):
                         floats[w["id"]] = {"id": w["id"] + 1000, "pid": w["pid"], "app_id": w["app_id"], "name": t,
                                            "type": "floating_con", "nodes": [], "floating_nodes": []}
             focus = focused_con(s, wins, floats)
+        # Which screen each desktop is on (desktop.outputs, {"4": "HDMI-A-1"}; the first screen otherwise) and which one
+        # each other screen shows (desktop.shown, {"HDMI-A-1": 4}; the focused desktop is always shown): 'osyr app
+        # where|move' say a desktop's screen (22 Dec 2026)
+        first = outs[0]["name"] if outs else "eDP-1"
+        placed = s.get("desktop", {}).get("outputs", {})
+
+        def out_of(n):
+            return placed.get(str(n), first)
+        shown = {out_of(desk["workspace"]): desk["workspace"]}
+        for o, n in s.get("desktop", {}).get("shown", {}).items():
+            shown.setdefault(o, n)
+        nums = sorted({1, desk["workspace"]} | {w["workspace"] for w in wins} | set(shown.values()))
         if args[:2] == ["-t", "get_workspaces"]:
-            nums = sorted({1, desk["workspace"]} | {w["workspace"] for w in wins})
-            print(json.dumps([{"num": n, "name": str(n), "focused": n == desk["workspace"], "visible": n == desk["workspace"],
-                               "output": outs[0]["name"] if outs else ""} for n in nums]))
+            print(json.dumps([{"num": n, "name": str(n), "focused": n == desk["workspace"],
+                               "visible": shown.get(out_of(n)) == n, "output": out_of(n)} for n in nums]))
             return
         if args[:2] == ["-t", "get_tree"]:
-            chat = {"id": 7, "pid": 671, "app_id": "foot", "name": "osyr-chat", "nodes": [], "floating_nodes": []}
+            chat = {"id": 7, "type": "con", "pid": 671, "app_id": "foot", "name": "osyr-chat", "nodes": [], "floating_nodes": []}
             spaces, floating = {}, {}
             for w in wins:
                 spaces.setdefault(w["workspace"], []).append(
-                    {"id": w["id"], "pid": w["pid"], "app_id": w["app_id"], "name": w["name"], "nodes": [], "floating_nodes": []})
+                    {"id": w["id"], "type": "con", "pid": w["pid"], "app_id": w["app_id"], "name": w["name"], "nodes": [],
+                     "floating_nodes": []})
                 if w["id"] in floats:
                     floating.setdefault(w["workspace"], []).append(floats[w["id"]])
             spaces.setdefault(1, []).insert(0, chat)
+            for n in nums:
+                spaces.setdefault(n, [])
             if focus is not None:
                 for n in [x for v in spaces.values() for x in v] + [x for v in floating.values() for x in v]:
                     n["focused"] = n["id"] == focus
-            print(json.dumps({"id": 1, "name": "root", "nodes": [{"id": 2, "name": outs[0]["name"] if outs else "eDP-1", "nodes": [
-                {"id": 10 + n, "type": "workspace", "num": n, "name": str(n), "nodes": nodes,
-                 "floating_nodes": floating.get(n, [])}
-                for n, nodes in sorted(spaces.items())], "floating_nodes": []}], "floating_nodes": []}))
+            names = [first] + sorted({out_of(n) for n in nums} - {first})
+            print(json.dumps({"id": 1, "name": "root", "nodes": [
+                {"id": 2 + i, "type": "output", "name": o, "nodes": [
+                    {"id": 10 + n, "type": "workspace", "num": n, "name": str(n), "nodes": nodes,
+                     "floating_nodes": floating.get(n, [])}
+                    for n, nodes in sorted(spaces.items()) if out_of(n) == o], "floating_nodes": []}
+                for i, o in enumerate(names)], "floating_nodes": []}))
             return
         if args[:1] == ["workspace"]:
             num = next((int(a) for a in args[1:] if a.isdigit()), None)
@@ -648,9 +665,11 @@ def swaymsg(argv):
             print(json.dumps([{"success": w is not None}]))
             return
         if m and args[1:6] == ["move", "container", "to", "workspace", "number"] and len(args) > 6 and args[6].isdigit():
-            # ('osyr box run' sends a program's new window to a workspace of its own)
+            # ('osyr box run' sends a program's new window to a workspace of its own; 'osyr app move' a program to the
+            # desktop the person names). desktop.stuck = true: sway answers success and nothing moves (the 2014 laptop's
+            # radeon driver did that to outputs, 22 Dec 2026: OSYR must look again, never take sway's word)
             w = next((x for x in wins if x["id"] == int(m[1])), None)
-            if w:
+            if w and not s.get("desktop", {}).get("stuck"):
                 for o in s.get("box", {}).get("opened", []):
                     if o["pid"] == w["pid"]:
                         o["workspace"] = int(args[6])

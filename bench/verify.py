@@ -2536,6 +2536,15 @@ def state(run, line):
     if w[0] == "program" and w[-1] == "installed" and len(w) in (3, 4):
         # the box of 'osyr box' (tests/doubles/box.py)
         return (w[1] in m.get("box", {}).get("packages", [])) == (len(w) == 3)
+    if w[0] == "app" and len(w) == 5 and w[2:4] in (["on", "desktop"], ["not", "desktop"]) and w[4].isdigit():
+        # a program of the box with a window on a desktop (osyr app move|run --desktop; the swaymsg double moves it
+        # unless desktop.stuck). 'app gimp not desktop 2': open, and not there
+        mine = [o for o in m.get("box", {}).get("opened", []) if o.get("app") == w[1] and o.get("open")]
+        there = any(o.get("workspace", 3) == int(w[4]) for o in mine)
+        return there if w[2] == "on" else bool(mine) and not there
+    if w[:2] == ["desktop", "shown"] and len(w) == 3 and w[2].isdigit():
+        # the desktop in front of the person at the end (the swaymsg double's desktop.workspace)
+        return (m.get("desktop") or {}).get("workspace", 1) == int(w[2])
     if w[0] == "app" and len(w) == 3 and w[2] in ("open", "closed"):
         # a program of the box with a window: 'closed' is opened in this conversation and no longer open
         mine = [o for o in m.get("box", {}).get("opened", []) if o.get("app") == w[1]]

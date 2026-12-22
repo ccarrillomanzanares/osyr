@@ -3251,6 +3251,29 @@ walk(json.load(sys.stdin))' | sort -n | tail -1)
 [ "$(echo "$r" | wj 'd["ok"]')" = True ] && [ -n "$ws" ] && [ "$ws" != None ] && [ "$tree" = "$ws" ] && pass app-run-box || fail app-run-box "$(echo "$r" | cut -c1-250) window on: $tree"
 r=$(OSYR_APPLICATIONS=/nonexistent osyr app list --json | wj '[a["running"] for a in d["data"]["applications"] if a["id"] == "foot"]')
 [ "$r" = "[True]" ] && pass app-list-running || fail app-list-running "$r"
+# A program moved to the desktop the person names (22 Dec 2026, osyr app move|where): checked in sway's tree, which is
+# what the command itself checks; the box's foot is the highest-numbered foot window (the chat's is on 1)
+footws() { swaymsg -t get_tree | python3 -c 'import json,sys
+def walk(n, ws=None):
+    ws = n.get("num", ws) if n.get("type") == "workspace" else ws
+    if n.get("pid") and n.get("app_id") == "foot": print(ws)
+    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
+walk(json.load(sys.stdin))' | sort -n | tail -1; }
+r=$(OSYR_APPLICATIONS=/nonexistent osyr app move foot 3 --json)
+[ "$(echo "$r" | wj 'd["ok"] and d["data"]["desktop"]')" = 3 ] && [ "$(footws)" = 3 ] && pass app-move-desktop-3 \
+    || fail app-move-desktop-3 "$(echo "$r" | cut -c1-250) window on: $(footws)"
+r=$(OSYR_APPLICATIONS=/nonexistent osyr app where foot --json)
+[ "$(echo "$r" | wj 'd["data"].get("desktop")')" = 3 ] && [ -n "$(echo "$r" | wj 'd["data"].get("screen") or ""')" ] \
+    && pass app-where || fail app-where "$(echo "$r" | cut -c1-250)"
+swaymsg workspace number 3 >/dev/null; sleep 1
+r=$(osyr app move front 4 --json)
+[ "$(echo "$r" | wj 'd["ok"] and d["data"]["desktop"]')" = 4 ] && [ "$(footws)" = 4 ] && pass app-move-front \
+    || fail app-move-front "$(echo "$r" | cut -c1-250) window on: $(footws)"
+[ "$(OSYR_APPLICATIONS=/nonexistent osyr app move foot 12 --json | jcode)" = APP_NO_DESKTOP ] && [ "$(footws)" = 4 ] \
+    && pass app-move-no-desktop || fail app-move-no-desktop "window on: $(footws)"
+r=$(osyr app where --json)
+echo "$r" | wj '[x["desktop"] for x in d["data"]["desktops"]]' | grep -q "'4'" && pass app-where-all || fail app-where-all "$(echo "$r" | cut -c1-250)"
+swaymsg workspace number 1 >/dev/null
 r=$(OSYR_APPLICATIONS=/nonexistent osyr app stop foot --json); sleep 2
 # (the system's own terminals, the same program outside the box, must still be there)
 [ "$(echo "$r" | wj 'd["ok"]')" = True ] && [ -z "$(podman top osyr-box comm | grep -x foot)" ] && pgrep -x foot >/dev/null && pass app-stop || fail app-stop "$(echo "$r" | cut -c1-200) outside: $(pgrep -x foot | tr '\n' ' ')"

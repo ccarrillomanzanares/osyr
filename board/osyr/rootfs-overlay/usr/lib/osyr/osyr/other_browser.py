@@ -391,6 +391,9 @@ def place(pid, ws, wait=20.0):
             if ws and w["ws"] != ws:
                 app.sway(f"[con_id={cid}]", "move", "container", "to", "workspace", "number", str(ws))
                 app.sway("workspace", "number", str(ws))
+            # (where it really is, read again: sway's word is not taken; `osyr app run` says it the same way)
+            now = (app.sway_windows() or {}).get(cid)
+            trace("placed", workspace=now["ws"] if now else None, wanted=ws, moved=bool(ws and w["ws"] != ws))
             return True
         time.sleep(0.5)
     return False

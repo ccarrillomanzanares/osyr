@@ -693,6 +693,24 @@ FX_STAY_HINT = ("It is open in Firefox. Whether Firefox moved the user's screen 
                 "not tell the user they stayed where they were.")
 
 
+def desktop_fields(pid):
+    """Where the window of this engine's process is: {"desktop", "screen", "desktop_shown"} (osyr/desks.py: read from
+    sway's tree, never assumed), or {} (no sway, no window yet, a tab behind the one on show). Data fields of the open's
+    result only (22 Dec 2026: asked to open the browser "on desktop 2", a model said it was there; the result said
+    nothing of desktops and the window was on another)."""
+    if not pid or not sway_ready():
+        return {}
+    try:
+        from osyr import desks
+        return desks.where_pid(pid)
+    except Exception:  # noqa: BLE001 (no osyr in this tree, or no answer: the open's result as before)
+        return {}
+
+
+def tab_pid(tab):
+    return next((t.get("pid") for t in load_tabs()["tabs"] if isinstance(t, dict) and t.get("id") == tab), None)
+
+
 def quiet(screen=False):
     """True when the person is not to be moved: FALKEN_STAY=1 and the call did not ask for the screen."""
     return os.environ.get("FALKEN_STAY") == "1" and not screen
@@ -1790,6 +1808,8 @@ def open_(target=None, new_tab=False, screen=False):
                 out = ok(out.data, say=out.say, hint=" ".join(h for h in (FX_BEHIND, out.hint) if h))
             if stay and new_tab:
                 out = with_hint(out, FX_STAY_HINT)
+            if isinstance(out.data, dict):
+                out.data.update(desktop_fields(fx.get("pid")))
             with tabs_lock():
                 st = load_tabs()
                 if front is False:
@@ -1808,6 +1828,8 @@ def open_(target=None, new_tab=False, screen=False):
         tab = st["current"]
         navigate(tab, "go", url)
     r = page_result(read_page(tab))
+    if isinstance(r.data, dict):
+        r.data.update(desktop_fields(tab_pid(tab)))
     if stay and started:
         r.hint = ((r.hint + " ") if r.hint else "") + STAY_HINT
     if fx is not None:   # (Firefox is there and the user looked at this browser last: a request for Firefox is not met by this)

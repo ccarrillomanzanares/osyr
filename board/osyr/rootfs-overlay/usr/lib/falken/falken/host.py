@@ -581,6 +581,19 @@ def open_view(app_name, title, cap_name, args):
     return "the window did not open"
 
 
+def view_place(app_name):
+    """Where the view's window is: {"desktop", "screen", "desktop_shown"} read from sway's tree by OSYR (osyr/desks.py),
+    or {} (no sway, no OSYR, the window not found). Data fields of the result only (22 Dec 2026: results that said
+    nothing of desktops, and a model that named the desktop the person had asked for)."""
+    if not os.environ.get("SWAYSOCK"):
+        return {}
+    try:
+        from osyr import desks
+        return desks.where_view(app_name)
+    except Exception:  # noqa: BLE001 (Falken runs without OSYR too)
+        return {}
+
+
 def hide(app_name):
     """Closes the application's view, if one is open."""
     if app_name not in load_manifests():
@@ -730,6 +743,8 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
             body = {"ok": False, "code": "NO_VIEW", "data": {"reason": why},
                     "hint": "It could not be put on the screen. Tell the user, and give them "
                             "the content in words instead."}
+        elif isinstance(body.get("data"), dict):
+            body["data"].update(view_place(app_name))
         view = None
 
     r = Result(bool(body.get("ok")), body.get("code", "OK"), body.get("data"), body.get("hint"),
