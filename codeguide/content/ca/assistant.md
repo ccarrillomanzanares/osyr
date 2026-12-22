@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -144,7 +144,8 @@ Algunes ordres d'`osyr` són només de la persona i no s'executen mai des de l'e
 responen `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar que l'assistent treballi a Firefox) tampoc
 s'executa: `engine_request` mostra a la persona una pregunta amb paraules fixes a OSYR (`falkencli.ENGINE_QUESTION`),
 que només es respon amb el teclat, i només el seu sí activa l'ajust. Un no es guarda per a la conversa; en un torn
-que ha llegit contingut de fora la pregunta ni tan sols es mostra (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` no pregunta res.
+que ha llegit contingut de fora (`sess.read_outside`, també al mode de conversa) la pregunta ni tan sols es mostra
+(`ENGINE_NOT_FROM_OUTSIDE`), la mateixa regla que reté l'eina `front`. `firefox off` no pregunta res.
 Quan una pàgina s'obre al navegador propi d'OSYR després que la persona hagi demanat Firefox, `Agent.firefox_notice` afegeix una frase
 al resultat perquè la resposta digui que no era Firefox.
 

@@ -3,7 +3,7 @@ id: guards
 title: Guardes: què pot executar l'assistent i les preguntes que fa
 short: Guardes i preguntes
 summary: El codi fix entre el model i el sistema: el classificador del shell, els llocs protegits, la pregunta sí/sempre/no, les ordres d'administrador i el camí de tornada de les eines de fitxers.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -102,7 +102,8 @@ prémer per parlar com a pròpies de la persona. Tres tipus de línies ho podrie
 | La línia | Què passa |
 | --- | --- |
 | un senyal al xat o a un procés del voltant (`kill`, `pkill`, `killall` per número, nom o patró; `skill`, `snice`) | es refusa, `SIGNAL_REFUSED`: `protected_pids` mira el xat mateix, el xat anomenat al seu fitxer de pid, els seus pares i els seus fills |
-| un senyal l'objectiu del qual només es tria quan la línia s'executa (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, un bucle) | es refusa, `SIGNAL_REFUSED` |
+| un senyal l'objectiu del qual només es tria quan la línia s'executa (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, un bucle), o un objectiu que no és un número simple (`+PID`, un número amb espais) | es refusa, `SIGNAL_REFUSED` |
+| una línia que posa `FALKEN_FRONT` o `FALKEN_STAY` | es refusa: són ajustos del xat mateix per a les aplicacions que executa ([[voice-anywhere#away]]) |
 | `osyr-voice` de qualsevol forma (també mitjançant `setsid`, `env`, `bash -c` o un patró que el pugui anomenar) | es refusa, `USER_ONLY`: les tecles de veu són de la persona |
 | `swaymsg`, `i3-msg` o `sway` amb `exec` | es refusa, `USE_OSYR_TOOL`: arrencaria un programa fora de totes les comprovacions |
 | `kill NÚMERO` d'un altre procés | es pregunta, amb les paraules «it stops or signals a process; a signal to the assistant's own chat could make it take words as yours» (`SIGNAL_SAYS`) |

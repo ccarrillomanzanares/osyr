@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Veu a tot arreu: la finestra de davant i l'indicador flotant
 short: Veu a tot arreu
 summary: Com prémer per parlar, el mode de conversa i un indicador flotant (Súper+A) arriben a l'assistent des de qualsevol finestra: la finestra de davant congelada pel sistema, l'eina front, preguntes fetes on és la persona i torns que deixen l'escriptori com era.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -51,7 +51,9 @@ d'aplicació. Quan es llegeix més tard i qualsevol dels tres difereix, la respo
 congeli el focus real de sway en aquell moment; res no pot escriure una finestra al registre.
 
 `front.is_away` decideix si una petició és **d'absència**: una petició de veu, sentida o d'indicador la persona de la qual no era a
-la finestra del xat quan es va congelar. Escrita al xat no és mai d'absència.
+la finestra del xat quan es va congelar. Escrita al xat no és mai d'absència. El xat sol a la pantalla compta com a ser al xat
+(`query_both` ho diu encara que no hi hagi cap altra finestra), i quan no es pot preguntar res a sway la persona es
+considera al xat: mai l'indicador per defecte.
 
 ## L'eina `front` {#front-tool}
 
@@ -79,8 +81,10 @@ Cada crida deixa una línia tènue al xat, també a l'indicador i a l'avís d'ab
 `[looked at: Mail]`, `[looked at: a terminal (not read)]`, `[could not look: the screen is locked]`. Una mirada que la persona
 no ha demanat es veu. El rastre només guarda codis, mai un títol ni el text d'una pàgina.
 
-L'eina `front` es rebutja en un torn que ja ha llegit contingut de fora (una pàgina, un correu, un resultat d'eina marcat com a
-contingut de fora).
+L'eina `front` es rebutja en un torn que ja ha llegit contingut de fora (un correu, una pàgina, una nota: el
+`sess.read_outside` de l'agent, també en un torn del mode de conversa): la resposta és `FRONT_AFTER_OUTSIDE` i la línia
+`[not looked at: this request already read outside text]`. Una mirada a la pantalla ha de venir de les paraules de la
+persona, no d'un text que el model acaba de llegir.
 
 ## Els torns d'absència deixen l'escriptori com era {#away}
 
@@ -89,8 +93,10 @@ l'entorn (mai heretat del propi del xat). El navegador Falken llavors obre i can
 persona a la seva àrea de treball, tret que la crida digui que la persona ha demanat veure'l (`screen=true`; [[falken-apps]]).
 `osyr app run` torna la persona a l'àrea de treball on era quan un programa no arrenca ([[the-box#app]]).
 La resposta de Súper+Espai es parla com abans; amb l'indicador tancat, un torn de veu d'absència també mostra dos avisos tranquils
-(`ask.notice_heard`, `ask.notice_answer`). Aquests avisos no porten cap paraula de la conversa: un diu que la petició s'ha
-sentit, l'altre que la resposta és a punt i que Súper+A la mostra.
+(`ask.notice_heard`, `ask.notice_answer`). Aquests avisos no porten cap paraula de la conversa (un avís viatja per una
+línia d'ordres que altres comptes poden llegir): el primer diu «L'OSYR t'ha sentit.», el segon «Resposta a punt: Super+A la mostra.»,
+amb com a molt el nom propi d'OSYR de l'aplicació que l'eina `front` ha mirat (`[Mail]`, mai un títol). Durant una
+compartició de pantalla, una gravació de pantalla o darrere el bloqueig, el primer no es mostra i el segon no porta cap nom.
 
 ## L'indicador flotant {#prompt}
 
@@ -101,16 +107,18 @@ la que ja és oberta:
 1. Es nega mentre la pantalla és bloquejada, i tanca la finestra quan el bloqueig surt.
 2. Primer acaba una finestra a pantalla completa (`end_fullscreen`), de manera que l'indicador no quedi mai amagat sota una pàgina que dibuixi un
    fals, i la barra mostra `● ASK` mentre l'indicador real és present (`osyr-status` pregunta a `ask.live_window`).
-3. Fa un sòcol a la carpeta d'execució amagada (`$XDG_RUNTIME_DIR/osyr/`, 0700) i un testimoni aleatori, i arrenca
-   {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} en una finestra foot (id d'aplicació `osyr-ask`) amb el testimoni al seu
-   entorn, mai a la línia d'ordres. La finestra se'l treu de l'entorn de seguida.
+3. Fa un sòcol a la carpeta d'execució amagada (`$XDG_RUNTIME_DIR/osyr/`, 0700) i un testimoni aleatori, hi escriu el
+   testimoni en un fitxer 0600, i arrenca {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} en una finestra foot (id
+   d'aplicació `osyr-ask`) amb només el camí d'aquest fitxer a l'entorn (`OSYR_ASK_TOKEN_FILE`), mai el testimoni i mai a la
+   línia d'ordres. La finestra llegeix el fitxer una vegada i l'elimina (`_take_token`), de manera que res del que foot arrenqui després el té.
 4. Només accepta un parell: un procés del mateix usuari, sota la finestra foot que ha arrencat, que digui el testimoni
    (comparat en temps constant). Qualsevol altra cosa es tanca i es deixa rastre.
 
 La finestra mostra els tres últims intercanvis (`HISTORY_EXCHANGES`), després el torn tal com s'escriu. Cada línia escrita es
 posa a la cua del xat com un missatge `prompt` (`Server.line`) i es tracta com les paraules escrites de la persona. Una línia que sembla
 una contrasenya es rebutja i no s'envia. Només alguns ordres del xat hi funcionen (`SLASH_OK`: `/new`, `/talk`, `/look`,
-`/stop` i alguna més); `/stop` atura el torn que s'està executant, com al xat. Els altres, i qualsevol contrasenya o
+`/stop` i alguna més). `/stop`, Ctrl+C a l'indicador (enviat com a `/stop`) i `/talk off` actuen a l'acte, com al xat,
+i no es posen mai a la cua (`control_line` a `osyr-chat`). Els altres, i qualsevol contrasenya o
 secret, necessiten la finestra pròpia del xat, i l'indicador ho diu. El text enviat a la finestra es neteja dues vegades (pel xat i per
 `osyr-ask`): només hi arriben caràcters imprimibles al terminal, mai una seqüència de control, marcat ni un enllaç. Escapada
 en una línia buida el tanca.
@@ -123,11 +131,17 @@ la caixa de contrasenyes ([[everyday-tools]]):
 
 - una lletra aleatòria per opció (`KEYS`; mai Y, N ni altres lletres fàcils de prémer per costum);
 - una lletra només compta premuda sola, després que la finestra hagi tingut el focus i 2 segons sense tecles;
-- Escapada és no, qualsevol altra tecla és no, i 60 segons sense resposta (`QUESTION_WAIT`) és no;
+- Escapada és no, i qualsevol altra tecla premuda sola és no (`wait_alone(other=True)`; la finestra pròpia de la caixa de
+  contrasenyes manté la seva regla), de manera que una lletra no es pot trobar provant tecles; 60 segons sense resposta (`QUESTION_WAIT`) també és no. Una
+  pregunta refusada per una altra tecla o pel límit de temps no es torna a fer en aquesta petició (es respon no fins a la
+  petició següent de la persona, `Server.new_turn`);
 - el text escrit mai no respon, ni tampoc una veu: el mode de conversa només diu les paraules fixes «A question is
   waiting in a window on the screen.»
 
-El terminal del xat imprimeix on ha anat la pregunta i la resposta.
+El text de la pregunta, que pot portar una ordre o paraules d'una pàgina, es dibuixa en un bloc on cada línia comença amb
+`│ `, com a molt 8 línies (`QUESTION_LINES`); les opcions són línies pròpies d'OSYR fora d'ell, de manera que un text no pot dibuixar una opció.
+Escriure durant una pregunta no respon res; l'indicador diu que hi ha una pregunta esperant. Després de la resposta, un indicador obert
+només per a la pregunta es tanca, i un que era obert torna el focus a la finestra que el tenia. El terminal del xat imprimeix on ha anat la pregunta i la resposta.
 
 ## El que això no fa {#limits}
 
