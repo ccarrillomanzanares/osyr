@@ -1059,6 +1059,7 @@ PEOPLE_RULES = (
 )
 WHEEL_RULES = (   # machine resources: administrators only
     "/usr/lib/osyr/osyr-settings-root llama-threads *",
+    "/usr/lib/osyr/osyr-settings-root power-limit *",
     "/usr/lib/osyr/osyr-settings-root background *",
 )
 NOPASSWD_SHIPPED = frozenset({f"%osyr-people|root|{c}" for c in PEOPLE_RULES} | {f"%wheel|root|{c}" for c in WHEEL_RULES})
