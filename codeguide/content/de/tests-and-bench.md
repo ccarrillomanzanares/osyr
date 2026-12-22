@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: 7da7a167109e
+commit: 223db53c87ef
 ---
 
 ## Warum es diesen Baustein gibt {#why}
