@@ -1615,6 +1615,11 @@ class Agent:
                     state["heard"] = True
                     sess.headers_in = True  # (its API answers at once: the reading notice is for a server that reads)
                     state["sock"] = getattr(getattr(getattr(r, "fp", None), "raw", None), "_sock", None)
+                    after = getattr(sess, "silent_after_headers", None)
+                    if after and state["sock"] is not None and after > silent_s:
+                        # (the headers are in: the short first-byte limit of a resume no longer applies)
+                        state["limit"] = after
+                        state["sock"].settimeout(after)
                     rep = claude.read_stream(r, on_text=show, on_event=event)
             except (TimeoutError, urllib.error.URLError) as e:  # (nothing in time: the same as silence)
                 if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
@@ -1756,10 +1761,12 @@ class Agent:
         lang = getattr(sess, "spoken_lang", None) or self.turn_language(sess)  # (typed: from its words; else the usual one)
         remote = is_remote(sess)
         sess.silent_s = silent_limit(unread, tps, remote)  # (complete(): how long no data at all ends the wait)
+        sess.silent_after_headers = sess.silent_s  # (the limit once the headers are in: never the short one below)
         short = warmup.first_byte_limit(warmup.uptime(), getattr(sess, "resume_proved", None), remote, p.get("llama_cpp"),
                                         getattr(sess, "silent_retried", False))
         if short and short < sess.silent_s:
-            # (right after a resume: a dead connection is found in 25 s, and the turn's one retry opens a new one)
+            # (right after a resume: a dead connection is found in 25 s, and the turn's one retry opens a new one. Only
+            # for connecting and the headers: once they are in, a model that thinks for a minute first is not cut off)
             self.trace("resume_first_byte", **pinfo(p), limit_s=short, was_s=round(sess.silent_s))
             sess.silent_s = short
         sess.headers_in = False  # (complete_claude: the Messages API answered with its headers)
@@ -1828,13 +1835,14 @@ class Agent:
         t0, ntok = time.monotonic(), 0
         usage = timings = None
         barged = False
-        before_answer = getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S
+        headers_limit = getattr(sess, "silent_s", None) or SILENT_UNKNOWN_S   # (connect + headers: may be the short one)
+        before_answer = getattr(sess, "silent_after_headers", None) or headers_limit   # (from the headers to the first word)
         t_data = time.monotonic()
         try:
             r = self.request(messages, sess)
         except (TimeoutError, urllib.error.URLError) as e:  # (no headers in time: the same as silence after them)
             if isinstance(e, TimeoutError) or isinstance(e.reason, TimeoutError):
-                raise ServerSilent(time.monotonic() - t_data, "start", limit=before_answer, heard=False) from None
+                raise ServerSilent(time.monotonic() - t_data, "start", limit=headers_limit, heard=False) from None
             raise
         with r as resp:  # (what the request gives is entered: a response, or a stand-in's list of lines)
             sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
@@ -3227,8 +3235,14 @@ class Agent:
             except urllib.error.HTTPError as e:
                 body = http_error_body(e)
                 self.trace("error", **pinfo(sess.provider), http=e.code, body=body[:300])
-                if e.code in (502, 503) and self.wait_restart(sess, "http", ran_steps(messages, start)):
-                    continue
+                if e.code in (502, 503) and "too many" not in body:   # (the guard's 503 for too many requests is not a restart)
+                    try:
+                        again = self.wait_restart(sess, "http", ran_steps(messages, start))
+                    except KeyboardInterrupt:
+                        interrupted()  # (Ctrl+C while waiting for the model to come back)
+                        return
+                    if again:
+                        continue
                 if e.code == 400 and sess.tools and "tool" in body:
                     sess.tools = False  # provider without tools: carry on without them
                     self.ui.say(f"{D}[this provider does not support tools]{R}")
@@ -3297,8 +3311,14 @@ class Agent:
                 self.ui.say(f"\nERROR: {e}")
                 del messages[start:]
                 return
-            if not content and not calls and self.wait_restart(sess, "empty", ran_steps(messages, start)):
-                continue
+            if not content and not calls:
+                try:
+                    again = self.wait_restart(sess, "empty", ran_steps(messages, start))
+                except KeyboardInterrupt:
+                    interrupted()  # (Ctrl+C while waiting for the model to come back)
+                    return
+                if again:
+                    continue
             if getattr(sess, "silent_retried", False) and not getattr(sess, "retry_traced", False):
                 sess.retry_traced = True
                 self.trace("silent_retry", **pinfo(sess.provider), outcome="answered")

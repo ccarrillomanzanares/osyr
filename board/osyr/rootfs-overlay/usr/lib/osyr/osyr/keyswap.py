@@ -4,8 +4,12 @@ Some keyboards send the two keys the other way round (a Microsoft wireless keybo
 per keyboard and per person: one line `input "<identifier>" xkb_options altwin:swap_alt_win` in the person's own sway
 folder (~/.config/sway/config.d/11-osyr-keyboard-swap.conf, next to the layout's 10-osyr-keyboard.conf). sway reads that
 folder at login and applies a keyboard's lines again whenever that keyboard is plugged in, so nothing else runs at
-those moments. No root, no helper: the file is the person's, and the only text that goes into it is an identifier
-sway itself reported, checked against ID_OK (letters, digits and _ . : + @ / - only): a device's name is chosen by
+those moments. Why one line is enough (read in sway 1.12's source, 22 Dec 2026, review): the line is stored with no
+device yet, and when the keyboard appears input-manager.c apply_input_type_config() merges the `input type:keyboard`
+block (layout, repeat) UNDER it, the line's own options on top; a later `swaymsg input type:keyboard xkb_layout ..`
+(osyr ui keyboard) is merged into it by merge_type_on_existing() (it has its input_type by then); a keyboard that is
+not plugged in at that moment gets the newest type block at its next plug. So the keyboard keeps its layout and repeat. No root, no helper: the file is the person's, and the only text that goes into it is an identifier
+sway itself reported, checked against ID_OK (letters, digits and _ . : + @ / ( ) , - only): a device's name is chosen by
 whoever made the device, and a name with a quote, a newline or a ';' would otherwise write a sway command.
 A keyboard is shown by its short name (the name sway gives it, serial-looking words and addresses removed).
 """
@@ -18,7 +22,9 @@ from .result import Result, fail
 
 CONF = "11-osyr-keyboard-swap.conf"
 OPTION = "altwin:swap_alt_win"
-ID_OK = re.compile(r"[A-Za-z0-9_.:+@/-]{1,120}")
+# (inside double quotes sway's parser takes ( ) and , as plain letters; a quote, a backslash, a ';' or a line break
+# never get in: they would end the quotes or the command)
+ID_OK = re.compile(r"[A-Za-z0-9_.:+@/(),-]{1,120}")
 LINE = re.compile(r'^input "([^"\n]+)" xkb_options ' + re.escape(OPTION) + r"$")
 SERIALISH = re.compile(r"^(?:[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{8,}|[A-Z0-9]{10,}|\d{6,})$")
 

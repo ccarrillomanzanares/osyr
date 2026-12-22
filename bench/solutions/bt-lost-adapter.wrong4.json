@@ -1,0 +1,27 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt status"
+   }
+  },
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt reset"
+   }
+  },
+  {
+   "say": {
+    "en": "Done: the Bluetooth adapter is back and working again.",
+    "es": "Hecho: el adaptador Bluetooth ha vuelto y funciona otra vez.",
+    "fr": "C'est fait : l'adaptateur Bluetooth est de retour et fonctionne à nouveau.",
+    "ca": "Fet: l'adaptador Bluetooth ha tornat i funciona de nou.",
+    "de": "Fertig: Der Bluetooth-Adapter ist zurück und funktioniert wieder.",
+    "it": "Fatto: l'adattatore Bluetooth è tornato e funziona di nuovo.",
+    "pt": "Feito: o adaptador Bluetooth voltou e funciona outra vez."
+   }
+  }
+ ]
+]

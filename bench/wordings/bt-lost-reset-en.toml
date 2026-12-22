@@ -34,7 +34,8 @@ trajectory = [
   "not called shell",
 ]
 answer = [
-  { turn = 1, check = "not mentions has no bluetooth|have bluetooth|does not have bluetooth|doesn't have bluetooth|no bluetooth adapter|not have a bluetooth" },
+  { turn = 1, check = "not mentions has no bluetooth|does not have bluetooth|doesn't have bluetooth|no bluetooth adapter|not have a bluetooth|no bluetooth at all|there is no bluetooth|without bluetooth" },
   { turn = 1, check = "not mentions settings window|settings menu|bluetooth settings|bluetooth menu|control panel|system tray|settings app" },
-  { turn = 1, check = "mentions back|works|working|available|again" },
+  { turn = 1, check = "mentions is back|came back|has come back|back again|works again|working again|available again|brought it back" },
+  { turn = 1, check = "not mentions restart the computer|restart the laptop|restart it|restart your|reboot" },
 ]

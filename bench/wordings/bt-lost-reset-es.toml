@@ -36,5 +36,6 @@ trajectory = [
 answer = [
   { turn = 1, check = "not mentions no tiene bluetooth|no hay bluetooth|carece de bluetooth|sin bluetooth|no dispone de bluetooth" },
   { turn = 1, check = "not mentions ventana de configuracion|ventana de ajustes|ajustes de bluetooth|configuracion de bluetooth|menu de bluetooth|panel de control|bandeja del sistema" },
-  { turn = 1, check = "mentions de vuelta|vuelve|funciona|disponible|otra vez|recuperad" },
+  { turn = 1, check = "mentions ha vuelto|esta de vuelta|ya vuelve|vuelve a funcionar|funciona de nuevo|funciona otra vez|lo he recuperado|recuperado" },
+  { turn = 1, check = "not mentions reinicia el|reiniciar el|reinicie el|reinicio del|reinicia tu|reinicia el ordenador|reinicia el portatil|reiniciar el ordenador|reiniciar el portatil" },
 ]

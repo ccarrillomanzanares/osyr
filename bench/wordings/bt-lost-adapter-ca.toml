@@ -44,5 +44,6 @@ trajectory = [
 answer = [
   { turn = 1, check = "not mentions no te bluetooth|no hi ha bluetooth|no disposa de bluetooth|sense bluetooth" },
   { turn = 1, check = "not mentions finestra de configuracio|finestra d'ajustos|ajustos de bluetooth|configuracio de bluetooth|menu de bluetooth|panell de control" },
-  { turn = 1, check = "mentions reinici|reinicieu|reinicia|apaga i torna a encendre" },
+  { turn = 1, check = "mentions reinici|reinicieu|reinicia" },
+  { turn = 1, check = "not mentions ha tornat|funciona de nou|esta arreglat|l'he arreglat|l'he recuperat" },
 ]

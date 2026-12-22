@@ -195,8 +195,8 @@ def t_model():
         # An outside provider is chosen: the local model is not needed, so the test never loads it (22 Dec 2026: the
         # diagnostic report's selftest started the 5 GB model on a computer that used a remote provider). It only looks.
         if aiconf.local_up():
-            return "ok", "local model loaded and answering (not in use: an outside provider is chosen)"
-        return "ok", "local model not loaded (an outside provider is chosen, so it is not needed)"
+            return "warn", "not checked: an outside provider is chosen (the local model is loaded, but not in use)"
+        return "warn", "not checked: an outside provider is chosen, so the local model is not loaded for this test"
     try:
         with llamaclient.urlopen(llamaclient.base("llama") + "/health", timeout=150) as r:   # (the test loads it if it is idle)
             ok = r.status == 200

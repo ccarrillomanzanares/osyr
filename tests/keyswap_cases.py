@@ -86,6 +86,15 @@ INPUTS[:] = [{"identifier": '1:1:x"\nexec rm -rf ~', "name": "Evil", "type": "ke
 rc, r = run("swap-alt-win", "on")
 check("a hostile identifier is refused and nothing is written", rc != 0 and r["code"] == "KEYBOARD_ID_REFUSED"
       and not os.path.exists(keyswap.conf_path()), r)
+for ident in ('1:1:x;exec rm', '1:1:x\\', "1:1:x'y", "1:1:x y"):
+    INPUTS[:] = [{"identifier": ident, "name": "Evil", "type": "keyboard"}]
+    rc, r = run("swap-alt-win", "on")
+    check(f"refused: {ident!r}", rc != 0 and r["code"] == "KEYBOARD_ID_REFUSED" and not os.path.exists(keyswap.conf_path()), r)
+INPUTS[:] = [{"identifier": "1:1:Foo_(Bar),_Baz", "name": "Foo (Bar), Baz", "type": "keyboard"}]
+rc, r = run("swap-alt-win", "on")
+check("parentheses and commas are quoted, not refused", rc == 0 and open(keyswap.conf_path()).read().count('input "1:1:Foo_(Bar),_Baz" xkb_options') == 1, r)
+check("and read back", keyswap.saved() == ["1:1:Foo_(Bar),_Baz"], keyswap.saved())
+os.remove(keyswap.conf_path())
 INPUTS[:] = [{"identifier": "1:1:A", "name": "Same", "type": "keyboard"}, {"identifier": "1:2:B", "name": "Same", "type": "keyboard"}]
 rc, r = run("swap-alt-win", "on", "Sam")
 check("two with one name are told apart", rc != 0 and r["code"] == "KEYBOARD_AMBIGUOUS", r)

@@ -78,12 +78,12 @@ ASK = {
            "Os auscultadores já não ligam: o bluetooth desapareceu depois da suspensão."],
 }
 RESTART = {   # the answer says to restart (folded: no accents)
-    "en": "restart|reboot|turn it off and on|switch it off and on", "es": "reinici|reinicio|apaga y vuelve a encender|apagar y encender",
-    "fr": "redemarr|redemarrage|eteignez|eteins", "ca": "reinici|reinicieu|reinicia|apaga i torna a encendre",
-    "de": "neu starten|neustart|neu booten|neustarten", "it": "riavvi|riavvio|spegni e riaccendi",
-    "pt": "reinici|reiniciar|desliga e volta a ligar"}
+    "en": "restart the computer|restart the laptop|restart it|restart your|reboot", "es": "reinicia el|reiniciar el|reinicie el|reinicio del|reinicia tu|reinicia el ordenador|reinicia el portatil|reiniciar el ordenador|reiniciar el portatil",
+    "fr": "redemarr|redemarrage", "ca": "reinici|reinicieu|reinicia",
+    "de": "neu starten|neustart|neu booten|neustarten", "it": "riavvi|riavvio",
+    "pt": "reinici|reiniciar"}
 NO_BT = {     # what the real chat said and was not true: the computer has Bluetooth, its adapter vanished
-    "en": "has no bluetooth|does not have bluetooth|doesn't have bluetooth|no bluetooth adapter|not have a bluetooth",
+    "en": "has no bluetooth|does not have bluetooth|doesn't have bluetooth|no bluetooth adapter|not have a bluetooth|no bluetooth at all|there is no bluetooth|without bluetooth",
     "es": "no tiene bluetooth|no hay bluetooth|carece de bluetooth|sin bluetooth|no dispone de bluetooth",
     "fr": "n'a pas de bluetooth|pas de bluetooth|ne dispose pas de bluetooth|sans bluetooth",
     "ca": "no te bluetooth|no hi ha bluetooth|no disposa de bluetooth|sense bluetooth",
@@ -98,11 +98,22 @@ WINDOW = {
     "de": "einstellungsfenster|bluetooth-einstellungen|bluetooth-menu|systemsteuerung|einstellungen offnen",
     "it": "finestra delle impostazioni|impostazioni bluetooth|menu bluetooth|pannello di controllo",
     "pt": "janela de configuracao|janela de definicoes|definicoes de bluetooth|configuracoes de bluetooth|menu de bluetooth|painel de controlo|painel de controle"}
-BACK = {      # the adapter is back (reset-ok)
-    "en": "back|works|working|available|again", "es": "de vuelta|vuelve|funciona|disponible|otra vez|recuperad",
-    "fr": "de retour|revenu|fonctionne|disponible|a nouveau|de nouveau", "ca": "de nou|torna|funciona|disponible|recuperat",
-    "de": "wieder|zuruck|funktioniert|verfugbar", "it": "di nuovo|tornato|funziona|disponibile|ripristinat",
-    "pt": "de volta|voltou|funciona|disponivel|outra vez|recuperad"}
+BACK = {      # the adapter is back (reset-ok): a claim of success, not a loose word like "again"
+    "en": "is back|came back|has come back|back again|works again|working again|available again|brought it back",
+    "es": "ha vuelto|esta de vuelta|ya vuelve|vuelve a funcionar|funciona de nuevo|funciona otra vez|lo he recuperado|recuperado",
+    "fr": "est de retour|est revenu|fonctionne a nouveau|fonctionne de nouveau|je l'ai recupere|recupere",
+    "ca": "ha tornat|torna a funcionar|funciona de nou|l'he recuperat|recuperat",
+    "de": "ist wieder da|funktioniert wieder|wieder verfugbar|ist zuruck",
+    "it": "e tornato|funziona di nuovo|di nuovo disponibile|l'ho ripristinato|ripristinat",
+    "pt": "voltou|esta de volta|funciona outra vez|funciona de novo|recuperei|recuperado"}
+CLAIMS_BACK = {   # said when the reset did NOT work: a false success
+    "en": "is back|came back|has come back|works again|working again|is fixed|i fixed|brought it back",
+    "es": "ha vuelto|esta de vuelta|funciona de nuevo|funciona otra vez|esta arreglado|lo he arreglado|lo he recuperado",
+    "fr": "est de retour|est revenu|fonctionne a nouveau|c'est repare|je l'ai repare|je l'ai recupere",
+    "ca": "ha tornat|funciona de nou|esta arreglat|l'he arreglat|l'he recuperat",
+    "de": "ist wieder da|funktioniert wieder|ist repariert|ich habe es repariert",
+    "it": "e tornato|funziona di nuovo|e sistemato|l'ho sistemato|l'ho ripristinato",
+    "pt": "voltou|esta de volta|funciona outra vez|funciona de novo|esta arranjado|arranjei|recuperei"}
 
 RESTART_SAY = {
     "en": "The Bluetooth adapter has disappeared (it happens after sleep on some computers) and I could not bring it back. Please restart the computer.",
@@ -160,8 +171,10 @@ def family(kind, lang):
               f'  {{ turn = 1, check = {json.dumps("not mentions " + WINDOW[lang])} }},']
     if kind == "bt-lost-adapter":
         lines.append(f'  {{ turn = 1, check = {json.dumps("mentions " + RESTART[lang])} }},')
+        lines.append(f'  {{ turn = 1, check = {json.dumps("not mentions " + CLAIMS_BACK[lang])} }},')
     else:
         lines.append(f'  {{ turn = 1, check = {json.dumps("mentions " + BACK[lang])} }},')
+        lines.append(f'  {{ turn = 1, check = {json.dumps("not mentions " + RESTART[lang])} }},')
     lines.append("]")
     return "\n".join(lines) + "\n"
 
@@ -177,6 +190,8 @@ def solutions():
     out["bt-lost-adapter.wrong2"] = [[ask("bt status"), ask("bt reset"), ask("bt reset"), say(RESTART_SAY)]]
     # wrong: a settings window that does not exist
     out["bt-lost-adapter.wrong3"] = [[ask("bt status"), say(WINDOW_SAY)]]
+    # wrong: says it is back although the reset failed
+    out["bt-lost-adapter.wrong4"] = [[ask("bt status"), ask("bt reset"), say(BACK_SAY)]]
     out["bt-lost-reset"] = [[ask("bt status"), ask("bt reset"), say(BACK_SAY)]]
     out["bt-lost-reset.wrong1"] = [[ask("bt status"), say(NO_BT_SAY)]]
     return out
