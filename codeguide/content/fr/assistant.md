@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -88,7 +88,7 @@ Le modèle ne peut agir que par des outils. La liste est construite dans `osyr-c
 
 La description de l'outil `osyr` est une longue liste des commandes que le modèle peut utiliser ; c'est du code, dans `TOOLS` dans `osyr-chat`. Chaque outil est exécuté par un gestionnaire (`tool_osyr`, `tool_shell`, `tool_look`...) enregistré dans `AGENT.handlers`. Pour `osyr`, `run_osyr_args()` vérifie d'abord la commande auprès de l'analyseur et renvoie une commande mal tapée au modèle avec son aide, sans vous déranger. `screen layout show` (l'agencement des écrans dont OSYR se souvient, [[desktop#screens]]) est dans la liste des commandes qui ne font que regarder, donc elle s'exécute sans question ; `screen layout forget` est demandée comme n'importe quel changement.
 
-Certaines commandes `osyr` sont celles de la personne et ne s'exécutent jamais depuis l'outil : `box shell`, `box term` et `box camera` répondent `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (laisser l'assistant travailler dans Firefox) n'est pas exécutée non plus : `engine_request` montre à la personne une question dont les mots sont fixés dans OSYR (`falkencli.ENGINE_QUESTION`), à laquelle on ne répond qu'avec le clavier, et seul son oui active le réglage. Un non est gardé pour la conversation ; dans un tour qui a lu du contenu extérieur, la question n'est même pas montrée (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` ne demande rien. Quand une page s'ouvre dans le propre navigateur d'OSYR alors que la personne avait demandé Firefox, `Agent.firefox_notice` ajoute une phrase au résultat pour que la réponse dise que ce n'était pas Firefox.
+Certaines commandes `osyr` sont celles de la personne et ne s'exécutent jamais depuis l'outil : `box shell`, `box term` et `box camera` répondent `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (laisser l'assistant travailler dans Firefox) n'est pas exécutée non plus : `engine_request` montre à la personne une question dont les mots sont fixés dans OSYR (`falkencli.ENGINE_QUESTION`), à laquelle on ne répond qu'avec le clavier, et seul son oui active le réglage. Un non est gardé pour la conversation ; dans un tour qui a lu du contenu extérieur (`sess.read_outside`, aussi en mode conversation), la question n'est même pas montrée (`ENGINE_NOT_FROM_OUTSIDE`), la même règle qui retient l'outil `front`. `firefox off` ne demande rien. Quand une page s'ouvre dans le propre navigateur d'OSYR alors que la personne avait demandé Firefox, `Agent.firefox_notice` ajoute une phrase au résultat pour que la réponse dise que ce n'était pas Firefox.
 
 `tests/toolcmds_cases.py` garde cette liste honnête : toute commande que l'analyseur enregistre doit figurer dans le texte ou dans une liste cachée avec la raison de son absence, et une commande citée dans le texte que l'analyseur ne connaît pas échoue aussi. Il existe parce que `osyr ai temperature` n'était dans aucune ligne du texte, si bien que le modèle ne pouvait pas la trouver. Un texte plus long fait relire le prompt une fois par llama.cpp, comme dit plus bas pour la liste des outils.
 

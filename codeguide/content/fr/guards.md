@@ -3,7 +3,7 @@ id: guards
 title: Les garde-fous : ce que l'assistant peut exécuter, et les questions qu'il pose
 short: Garde-fous et questions
 summary: Le code fixe entre le modèle et le système : le classeur de commandes shell, les endroits protégés, la question oui/toujours/non, les commandes d'administrateur et le chemin de retour des outils de fichiers.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -67,7 +67,8 @@ Depuis la v0.71.0, l'assistant peut être joint depuis n'importe quelle fenêtre
 | La ligne | Ce qui se passe |
 | --- | --- |
 | un signal au chat ou à un processus autour de lui (`kill`, `pkill`, `killall` par numéro, nom ou motif ; `skill`, `snice`) | refusée, `SIGNAL_REFUSED` : `protected_pids` regarde le chat lui-même, le chat nommé dans son fichier pid, leurs parents et leurs enfants |
-| un signal dont la cible n'est choisie qu'à l'exécution de la ligne (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, une boucle) | refusée, `SIGNAL_REFUSED` |
+| un signal dont la cible n'est choisie qu'à l'exécution de la ligne (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, une boucle), ou une cible qui n'est pas un simple nombre (`+PID`, un nombre avec des espaces) | refusée, `SIGNAL_REFUSED` |
+| une ligne qui fixe `FALKEN_FRONT` ou `FALKEN_STAY` | refusée : ce sont les propres réglages du chat pour les applications qu'il lance ([[voice-anywhere#away]]) |
 | `osyr-voice` sous toute forme (aussi par `setsid`, `env`, `bash -c` ou un motif qui peut le nommer) | refusée, `USER_ONLY` : les touches de la voix sont celles de la personne |
 | `swaymsg`, `i3-msg` ou `sway` avec `exec` | refusée, `USE_OSYR_TOOL` : cela démarrerait un programme hors de toute vérification |
 | `kill NUMÉRO` d'un autre processus | demandé, avec les mots « it stops or signals a process; a signal to the assistant's own chat could make it take words as yours » (`SIGNAL_SAYS`) |

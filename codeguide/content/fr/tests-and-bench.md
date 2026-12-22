@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -78,7 +78,7 @@ la doublure. Ce qui ne peut pas être doublé (le vrai `useradd`, une connexion 
 ci-dessous. {{file:tests/procguard.py}} s'assure que chaque assistant qu'un test lance est arrêté, et ses dossiers
 temporaires supprimés, même quand le test est interrompu.
 
-La voix partout ([[voice-anywhere]]) a cinq suites : `tests/front_cases.py` (la fenêtre au premier plan et l'outil `front`, avec un faux arbre de sway), `tests/ask_cases.py` (le socket de l'invite flottante, la vérification du pair, le jeton, la règle des touches et le nettoyage), `tests/anywhere_chat_cases.py` (le câblage du chat, la boîte aux lettres de la voix et les fichiers d'enregistrement dans le dossier caché), `tests/stay_cases.py` (le mode discret `FALKEN_STAY`, et que l'aperçu de chaque capacité prend son argument `screen`) et `tests/screen_cmd_cases.py` (`osyr screen list|on|off|move` et le nouvel essai au branchement à chaud). L'isolation de la boîte est dans `tests/box_cases.py` (avec `tests/fake_podman.py` : la liste autorisée du dossier d'exécution, les fichiers de session en lecture seule, les réglages épinglés de podman, le conteneur de la caméra) et `tests/wlsec_cases.py` (le socket Wayland sous protection face à un faux compositeur) ; `tests/completion_cases.py` exécute la complétion par Tab dans un vrai bash ([[osyr-cli#completion]]), et `tests/bt_cases.py` couvre la découverte propre de `osyr bt connect` et ses vérifications.
+La voix partout ([[voice-anywhere]]) a cinq suites : `tests/front_cases.py` (la fenêtre au premier plan et l'outil `front`, avec un faux arbre de sway), `tests/ask_cases.py` (le socket de l'invite flottante, la vérification du pair, le jeton, la règle des touches et le nettoyage), `tests/anywhere_chat_cases.py` (le câblage du chat, la boîte aux lettres de la voix et les fichiers d'enregistrement dans le dossier caché), `tests/stay_cases.py` (le mode discret `FALKEN_STAY`, et que l'aperçu de chaque capacité prend son argument `screen`) et `tests/screen_cmd_cases.py` (`osyr screen list|on|off|move` et le nouvel essai au branchement à chaud). L'isolation de la boîte est dans `tests/box_cases.py` (avec `tests/fake_podman.py` : la liste autorisée du dossier d'exécution, les fichiers de session en lecture seule, les réglages épinglés de podman, le conteneur de la caméra) et `tests/wlsec_cases.py` (le socket Wayland sous protection face à un faux compositeur) ; `tests/va_review_cases.py` contient un ou plusieurs cas pour chaque constat de la revue indépendante de la voix partout, chacun échouant sur le code d'avant son correctif ; `tests/completion_cases.py` exécute la complétion par Tab dans un vrai bash ([[osyr-cli#completion]]), et `tests/bt_cases.py` couvre la découverte propre de `osyr bt connect` et ses vérifications.
 
 ## Les tests de l'image dans QEMU {#qemu}
 
@@ -95,7 +95,7 @@ La voix partout ([[voice-anywhere]]) a cinq suites : `tests/front_cases.py` (la 
 {{file:tests/vm-checks.sh}} est un long script shell découpé en sections, chacune commençant par `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` dans
 `run.py` le coupe à ces en-têtes, si bien que `make test-vm ONLY=models,firstboot` n'exécute que les sections nommées (avec la
-partie d'ouverture du script). Chaque contrôle affiche `PASS name` ou `FAIL name: detail`. La section `[box]` vérifie maintenant aussi, depuis l'intérieur de la boîte, que le bus de la session, le gestionnaire de l'utilisateur et le socket de sway n'y sont pas et que le son de la boîte atteint le graphe de son de la session.
+partie d'ouverture du script). Chaque contrôle affiche `PASS name` ou `FAIL name: detail`. La section `[box]` vérifie maintenant aussi la vue de la boîte sur la session (`box-view-*` : la liste autorisée, les variables, les sockets hors d'atteinte, le socket Wayland sous protection, le serveur de son propre à la boîte, qui ne charge aucun module et atteint le graphe de son de la session, et l'interrupteur du micro), et une section `[anywhere]` vérifie l'invite flottante, son socket, les fichiers cachés de la voix, la fenêtre au premier plan et la garde dans l'image démarrée.
 
 Les vérifications du shell du chat dans l'image (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) attendent la garde de la v0.65.0 : une ligne qui nomme le terminal est refusée sans question ; une qui cache le nom (`p=/dev/tt; cat ${p}y`) reçoit sa question puis est refusée par la clôture du noyau ; et après chaque ligne shell d'administrateur le mot de passe est oublié, donc la suivante redemande, quel que soit le réglage.
 

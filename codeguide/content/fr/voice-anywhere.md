@@ -3,7 +3,7 @@ id: voice-anywhere
 title: La voix partout : la fenêtre au premier plan et l'invite flottante
 short: La voix partout
 summary: Comment appuyer pour parler, le mode conversation et une invite flottante (Super+A) atteignent l'assistant depuis n'importe quelle fenêtre : la fenêtre au premier plan figée par le système, l'outil front, les questions posées là où est la personne, et des tours qui laissent le bureau comme il était.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -36,7 +36,7 @@ Chaque partie suit une seule règle : ce que le système sait (quelle fenêtre a
 
 Le relevé figé (`Snapshot`) nomme la fenêtre par l'identifiant de conteneur de sway, son pid avec l'heure de démarrage du pid, et son id d'application. Quand il est lu plus tard et que l'un des trois diffère, la réponse est `FRONT_GONE`. Un programme peut tout au plus faire figer au chat le vrai focus de sway à ce moment ; rien ne peut écrire une fenêtre dans le relevé.
 
-`front.is_away` décide si une demande est une demande **à l'écart** : une demande par la voix, entendue ou par l'invite, dont la personne n'était pas dans la fenêtre du chat quand elle a été figée. Ce qui est tapé dans le chat n'est jamais à l'écart.
+`front.is_away` décide si une demande est une demande **à l'écart** : une demande par la voix, entendue ou par l'invite, dont la personne n'était pas dans la fenêtre du chat quand elle a été figée. Ce qui est tapé dans le chat n'est jamais à l'écart. Le chat seul à l'écran compte comme être dans le chat (`query_both` le dit même quand il n'y a aucune autre fenêtre), et quand on ne peut pas interroger sway du tout, la personne est supposée être dans le chat : jamais l'invite par défaut.
 
 ## L'outil `front` {#front-tool}
 
@@ -52,11 +52,11 @@ L'étape 5 ne lit jamais la fenêtre elle-même : l'arbre de sway, `/proc` et le
 
 Chaque appel laisse une ligne atténuée dans le chat, aussi dans l'invite et dans l'avis « à l'écart » (`visible_line`) : `[looked at: Mail]`, `[looked at: a terminal (not read)]`, `[could not look: the screen is locked]`. Un regard que la personne n'a pas demandé se voit. La trace ne garde que des codes, jamais un titre ni le texte d'une page.
 
-L'outil `front` est refusé dans un tour qui a déjà lu du contenu extérieur (une page, un courriel, un résultat d'outil marqué comme contenu extérieur).
+L'outil `front` est refusé dans un tour qui a déjà lu du contenu extérieur (un courriel, une page, une note : le `sess.read_outside` de l'agent, aussi dans un tour du mode conversation) : la réponse est `FRONT_AFTER_OUTSIDE` et la ligne `[not looked at: this request already read outside text]`. Un regard sur l'écran doit venir des propres mots de la personne, pas d'un texte que le modèle vient de lire.
 
 ## Les tours à l'écart laissent le bureau comme il était {#away}
 
-Quand un tour est à l'écart, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} donne à chaque appel d'application `FALKEN_STAY=1` dans son environnement (jamais hérité de celui du chat). Le navigateur Falken ouvre alors et change d'onglet sans amener la personne sur son espace de travail, sauf si l'appel dit que la personne a demandé à le voir (`screen=true` ; [[falken-apps]]). `osyr app run` ramène la personne à l'espace de travail où elle était quand un programme ne démarre pas ([[the-box#app]]). La réponse de Super+Espace est dite comme avant ; avec l'invite fermée, un tour de voix à l'écart montre aussi deux avis discrets (`ask.notice_heard`, `ask.notice_answer`). Ces avis ne portent aucun mot de la conversation : l'un dit que la demande a été entendue, l'autre que la réponse est prête et que Super+A la montre.
+Quand un tour est à l'écart, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} donne à chaque appel d'application `FALKEN_STAY=1` dans son environnement (jamais hérité de celui du chat). Le navigateur Falken ouvre alors et change d'onglet sans amener la personne sur son espace de travail, sauf si l'appel dit que la personne a demandé à le voir (`screen=true` ; [[falken-apps]]). `osyr app run` ramène la personne à l'espace de travail où elle était quand un programme ne démarre pas ([[the-box#app]]). La réponse de Super+Espace est dite comme avant ; avec l'invite fermée, un tour de voix à l'écart montre aussi deux avis discrets (`ask.notice_heard`, `ask.notice_answer`). Ces avis ne portent aucun mot de la conversation (un avis voyage sur une ligne de commande que d'autres comptes peuvent lire) : le premier dit « OSYR vous a entendu. », le second « Réponse prête : Super+A la montre. », avec au plus le nom qu'OSYR donne à l'application que l'outil `front` a regardée (`[Mail]`, jamais un titre). Pendant un partage d'écran, un enregistrement de l'écran ou derrière le verrou, le premier n'est pas montré et le second ne porte aucun nom.
 
 ## L'invite flottante {#prompt}
 
@@ -64,10 +64,10 @@ Super+A lance `osyr-voice ask`, qui envoie au chat `ASK_SIGNAL` (`SIGRTMIN+7`). 
 
 1. Il refuse tant que l'écran est verrouillé, et ferme la fenêtre quand le verrou monte.
 2. Il termine d'abord une fenêtre en plein écran (`end_fullscreen`), si bien que l'invite n'est jamais cachée sous une page qui en dessine une fausse, et la barre montre `● ASK` tant que la vraie invite est affichée (`osyr-status` interroge `ask.live_window`).
-3. Il fabrique un socket dans le dossier d'exécution caché (`$XDG_RUNTIME_DIR/osyr/`, 0700) et un jeton aléatoire, et démarre {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} dans une fenêtre foot (id d'application `osyr-ask`) avec le jeton dans son environnement, jamais sur sa ligne de commande. La fenêtre le sort aussitôt de son environnement.
+3. Il fabrique un socket dans le dossier d'exécution caché (`$XDG_RUNTIME_DIR/osyr/`, 0700) et un jeton aléatoire, écrit le jeton dans un fichier 0600 de ce dossier, et démarre {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} dans une fenêtre foot (id d'application `osyr-ask`) avec dans son environnement seulement le chemin de ce fichier (`OSYR_ASK_TOKEN_FILE`), jamais le jeton, et jamais sur sa ligne de commande. La fenêtre lit le fichier une fois et le supprime (`_take_token`), si bien que rien de ce que foot démarre ensuite ne l'a.
 4. Il n'accepte qu'un seul pair : un processus du même utilisateur, sous la fenêtre foot qu'il a démarrée, qui dit le jeton (comparé en temps constant). Tout le reste est fermé et tracé.
 
-La fenêtre montre les trois derniers échanges (`HISTORY_EXCHANGES`), puis le tour tel qu'il s'écrit. Chaque ligne tapée est mise en file pour le chat comme un message `prompt` (`Server.line`) et traitée comme les mots tapés de la personne. Une ligne qui ressemble à un mot de passe est refusée et n'est pas envoyée. Seules certaines commandes du chat y fonctionnent (`SLASH_OK` : `/new`, `/talk`, `/look`, `/stop` et quelques autres) ; `/stop` arrête le tour en cours, comme dans le chat. Les autres, et tout mot de passe ou secret, demandent la propre fenêtre du chat, et l'invite le dit. Le texte envoyé à la fenêtre est nettoyé deux fois (par le chat et par `osyr-ask`) : seuls des caractères imprimables arrivent au terminal, jamais une séquence de contrôle, un balisage ou un lien. Échap sur une ligne vide la ferme.
+La fenêtre montre les trois derniers échanges (`HISTORY_EXCHANGES`), puis le tour tel qu'il s'écrit. Chaque ligne tapée est mise en file pour le chat comme un message `prompt` (`Server.line`) et traitée comme les mots tapés de la personne. Une ligne qui ressemble à un mot de passe est refusée et n'est pas envoyée. Seules certaines commandes du chat y fonctionnent (`SLASH_OK` : `/new`, `/talk`, `/look`, `/stop` et quelques autres). `/stop`, Ctrl+C dans l'invite (envoyé comme `/stop`) et `/talk off` agissent aussitôt, comme dans le chat, et ne sont jamais mis en file (`control_line` dans `osyr-chat`). Les autres, et tout mot de passe ou secret, demandent la propre fenêtre du chat, et l'invite le dit. Le texte envoyé à la fenêtre est nettoyé deux fois (par le chat et par `osyr-ask`) : seuls des caractères imprimables arrivent au terminal, jamais une séquence de contrôle, un balisage ou un lien. Échap sur une ligne vide la ferme.
 
 ## Les questions vont là où est la personne {#questions}
 
@@ -75,10 +75,10 @@ Le `where_person` du chat décide où une question de consentement est posée : 
 
 - une lettre aléatoire par choix (`KEYS` ; jamais Y, N ni d'autres lettres faciles à presser par habitude) ;
 - une lettre ne compte que pressée seule, après que la fenêtre a eu le focus et 2 secondes sans touches ;
-- Échap est non, toute autre touche est non, et 60 secondes sans réponse (`QUESTION_WAIT`) est non ;
+- Échap est non, et toute autre touche pressée seule est non (`wait_alone(other=True)` ; la propre fenêtre du coffre garde sa règle), si bien qu'on ne peut pas trouver une lettre en essayant des touches ; 60 secondes sans réponse (`QUESTION_WAIT`) est non aussi. Une question refusée par une autre touche ou par le délai n'est pas reposée dans cette demande (la réponse est non jusqu'à la demande suivante de la personne, `Server.new_turn`) ;
 - un texte tapé ne répond jamais, ni une voix : le mode conversation ne dit que les mots fixes « A question is waiting in a window on the screen. » (Une question attend dans une fenêtre à l'écran.)
 
-Le terminal du chat imprime où la question est allée et la réponse.
+Le texte de la question, qui peut porter une commande ou les mots d'une page, est dessiné dans un bloc dont chaque ligne commence par `│ `, au plus 8 lignes (`QUESTION_LINES`) ; les choix sont des lignes d'OSYR hors de lui, si bien qu'un texte ne peut pas dessiner un choix. Taper pendant une question ne répond à rien ; l'invite dit qu'une question attend. Après la réponse, une invite ouverte seulement pour la question se ferme, et une qui était ouverte rend le focus à la fenêtre qui l'avait. Le terminal du chat imprime où la question est allée et la réponse.
 
 ## Ce que cela ne fait pas {#limits}
 
