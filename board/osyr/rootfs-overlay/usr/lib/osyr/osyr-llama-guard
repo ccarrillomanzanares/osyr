@@ -23,7 +23,7 @@ listens for it: osyr-llama-guard.socket and the two on-demand ones) and the guar
   answer time says nothing about A's text;
 - answers GET /slots itself with only {id, is_processing} (multiuser.slots_answer);
 - lets a slot be saved or restored only on a computer with one person (multiuser.one_person), only to or from a
-  file named for the caller's uid (multiuser.slot_file_ok: prefix-u<uid>-<hash>.bin), and saves only a slot the
+  file named for the caller's uid (multiuser.slot_file_ok: prefix-u<uid>-<hash>.bin or head-u<uid>-<hash>.bin), and saves only a slot the
   caller was the last to use; erase and other actions are refused;
 - (role llama) holds the agent's model loaded for as long as it serves a request that needs it: it connects to
   osyr-llama-wake's socket (--wake), which starts the model if it is not running and answers when it is ready; the
