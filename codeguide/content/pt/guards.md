@@ -3,7 +3,7 @@ id: guards
 title: Guardas: o que o assistente pode executar e as perguntas que faz
 short: Guardas e perguntas
 summary: O código fixo entre o modelo e o sistema: o classificador de shell, os sítios protegidos, a pergunta sim/sempre/não, os comandos de administrador e o caminho de volta das ferramentas de ficheiros.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Porque existe esta peça {#why}
@@ -108,7 +108,8 @@ quando a linha é verificada:
 | A linha | O que acontece |
 | --- | --- |
 | um sinal ao chat ou a um processo à sua volta (`kill`, `pkill`, `killall` por número, nome ou padrão; `skill`, `snice`) | recusada, `SIGNAL_REFUSED`: `protected_pids` olha para o próprio chat, o chat nomeado no seu ficheiro de pid, os seus pais e os seus filhos |
-| um sinal cujo alvo só é escolhido quando a linha corre (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, um ciclo) | recusada, `SIGNAL_REFUSED` |
+| um sinal cujo alvo só é escolhido quando a linha corre (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, um ciclo), ou um alvo que não é um número simples (`+PID`, um número com espaços) | recusada, `SIGNAL_REFUSED` |
+| uma linha que define `FALKEN_FRONT` ou `FALKEN_STAY` | recusada: são definições do próprio chat para as aplicações que executa ([[voice-anywhere#away]]) |
 | `osyr-voice` em qualquer forma (também através de `setsid`, `env`, `bash -c` ou de um padrão que o possa nomear) | recusada, `USER_ONLY`: as teclas de voz são da pessoa |
 | `swaymsg`, `i3-msg` ou `sway` com `exec` | recusada, `USE_OSYR_TOOL`: arrancaria um programa fora de todas as verificações |
 | `kill NÚMERO` de outro processo | pergunta, com as palavras "it stops or signals a process; a signal to the assistant's own chat could make it take words as yours" (`SIGNAL_SAYS`) |

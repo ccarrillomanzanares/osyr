@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Porque existe esta peça {#why}
@@ -155,8 +155,8 @@ Alguns comandos `osyr` são da própria pessoa e nunca correm a partir da ferram
 `box camera` respondem `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar o assistente trabalhar no
 Firefox) também não corre: `engine_request` mostra à pessoa uma pergunta cujas palavras estão fixas no OSYR
 (`falkencli.ENGINE_QUESTION`), respondida só com o teclado, e só o seu sim liga a definição. Um não fica guardado para a
-conversa; num turno que leu conteúdo de fora a pergunta nem sequer é mostrada (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off`
-não pergunta nada. Quando uma página abre no navegador do próprio OSYR depois de a pessoa ter pedido o Firefox,
+conversa; num turno que leu conteúdo de fora (`sess.read_outside`, também no modo de conversa) a pergunta nem sequer é mostrada
+(`ENGINE_NOT_FROM_OUTSIDE`), a mesma regra que segura a ferramenta `front`. `firefox off` não pergunta nada. Quando uma página abre no navegador do próprio OSYR depois de a pessoa ter pedido o Firefox,
 `Agent.firefox_notice` acrescenta uma frase ao resultado para que a resposta diga que não foi o Firefox.
 
 Quando uma chamada se repete e é abandonada (`repeated_hint` em `agent/core.py`), o modelo recebe de novo a indicação da primeira falha, seja qual for (antes, só com argumentos errados). A um `use_<app>` repetido diz-se como continuar: com a forma `fixed`, que execute a ferramenta de que precisa pela chamada de aplicação (nome e argumentos), e com a forma `named`, que as ferramentas da aplicação já estão na sua lista.

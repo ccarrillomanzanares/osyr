@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Voz em qualquer lado: a janela da frente e o prompt flutuante
 short: Voz em qualquer lado
 summary: Como o premir para falar, o modo de conversa e um prompt flutuante (Super+A) chegam ao assistente a partir de qualquer janela: a janela da frente congelada pelo sistema, a ferramenta front, perguntas feitas onde a pessoa está e turnos que deixam o ambiente de trabalho como estava.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Porque existe esta peça {#why}
@@ -53,7 +53,9 @@ programa pode, no máximo, fazer o chat congelar o foco real do sway nesse momen
 registo.
 
 `front.is_away` decide se um pedido é **de fora**: um pedido por voz, ouvido ou do prompt cuja pessoa não estava na
-janela do chat quando foi congelado. Escrito no chat nunca é de fora.
+janela do chat quando foi congelado. Escrito no chat nunca é de fora. O chat sozinho no ecrã conta como estar no chat (`query_both` di-lo mesmo quando não há
+outra janela), e quando não se pode perguntar nada ao sway a pessoa é dada como estando no chat: nunca o prompt por
+predefinição.
 
 ## A ferramenta `front` {#front-tool}
 
@@ -84,8 +86,10 @@ Cada chamada deixa uma linha ténue no chat, também no prompt e no aviso de for
 `[looked at: Mail]`, `[looked at: a terminal (not read)]`, `[could not look: the screen is locked]`. Um olhar que a
 pessoa não pediu vê-se. O registo guarda só códigos, nunca um título nem o texto de uma página.
 
-A ferramenta `front` é recusada num turno que já leu conteúdo de fora (uma página, um email, um resultado de ferramenta
-marcado como conteúdo de fora).
+A ferramenta `front` é recusada num turno que já leu conteúdo de fora (um email, uma página, uma nota: o
+`sess.read_outside` do agente, também num turno do modo de conversa): a resposta é `FRONT_AFTER_OUTSIDE` e a linha
+`[not looked at: this request already read outside text]`. Um olhar para o ecrã tem de vir das palavras da própria
+pessoa, não de um texto que o modelo acabou de ler.
 
 ## Os turnos de fora deixam o ambiente de trabalho como estava {#away}
 
@@ -95,8 +99,10 @@ então e muda de separador sem levar a pessoa ao seu espaço de trabalho, a não
 para o ver (`screen=true`; [[falken-apps]]). O `osyr app run` traz a pessoa de volta ao espaço de trabalho em que estava
 quando um programa falha ao arrancar ([[the-box#app]]). A resposta do Super+Espaço é falada como antes; com o prompt
 fechado, um turno de voz de fora mostra também dois avisos calmos (`ask.notice_heard`, `ask.notice_answer`). Estes
-avisos não levam nenhuma palavra da conversa: um diz que o pedido foi ouvido, o outro que a resposta está pronta e que o
-Super+A a mostra.
+avisos não levam nenhuma palavra da conversa (um aviso viaja numa linha de comandos que outras contas podem ler): o
+primeiro diz "O OSYR ouviu-te.", o segundo "Resposta pronta: Super+A mostra-a.", com no máximo o nome que o próprio
+OSYR dá à aplicação que a ferramenta `front` olhou (`[Mail]`, nunca um título). Durante uma partilha de ecrã, uma
+gravação do ecrã ou atrás do bloqueio, o primeiro não é mostrado e o segundo não leva nome.
 
 ## O prompt flutuante {#prompt}
 
@@ -108,16 +114,18 @@ está aberta:
 2. Termina primeiro uma janela em ecrã inteiro (`end_fullscreen`), para que o prompt nunca fique escondido por baixo de
    uma página que desenha um falso, e a barra mostra `● ASK` enquanto o prompt verdadeiro está aberto (o `osyr-status`
    pergunta a `ask.live_window`).
-3. Faz um socket na pasta de execução escondida (`$XDG_RUNTIME_DIR/osyr/`, 0700) e um token aleatório, e arranca o
-   {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} numa janela do foot (id de aplicação `osyr-ask`) com o token no seu
-   ambiente, nunca na linha de comandos. A janela tira-o do ambiente logo.
+3. Faz um socket na pasta de execução escondida (`$XDG_RUNTIME_DIR/osyr/`, 0700) e um token aleatório, escreve o token num ficheiro 0600 aí, e arranca o
+   {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} numa janela do foot (id de aplicação `osyr-ask`) só com o caminho
+   desse ficheiro no seu ambiente (`OSYR_ASK_TOKEN_FILE`), nunca o token e nunca na linha de comandos. A janela lê o ficheiro
+   uma vez e remove-o (`_take_token`), de modo que nada do que o foot arranque depois o tem.
 4. Aceita um só interlocutor: um processo do mesmo utilizador, por baixo da janela do foot que arrancou, que diga o token
    (comparado em tempo constante). Qualquer outro é fechado e registado.
 
 A janela mostra as últimas três trocas (`HISTORY_EXCHANGES`), depois o turno tal como vai sendo escrito. Cada linha
 escrita é posta em fila para o chat como uma mensagem `prompt` (`Server.line`) e tratada como as palavras escritas da
 pessoa. Uma linha que parece uma palavra-passe é recusada e não é enviada. Só alguns comandos do chat funcionam lá
-(`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` e mais alguns); o `/stop` pára o turno em curso, como no chat. Os outros, e
+(`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` e mais alguns). O `/stop`, o Ctrl+C no prompt (enviado como `/stop`) e o `/talk off` atuam logo, como no chat, e
+nunca ficam em fila (`control_line` no `osyr-chat`). Os outros, e
 toda a palavra-passe ou segredo, precisam da janela do próprio chat, e o prompt di-lo. O texto enviado à janela é limpo
 duas vezes (pelo chat e pelo `osyr-ask`): só chegam ao terminal caracteres imprimíveis, nunca uma sequência de controlo,
 marcação ou uma ligação. Escape numa linha vazia fecha-o.
@@ -130,11 +138,18 @@ cofre de palavras-passe ([[everyday-tools]]):
 
 - uma letra aleatória por escolha (`KEYS`; nunca Y, N nem outras letras fáceis de premir por hábito);
 - uma letra só conta premida sozinha, depois de a janela ter tido o foco e 2 segundos sem teclas;
-- Escape é não, qualquer outra tecla é não, e 60 segundos sem resposta (`QUESTION_WAIT`) é não;
+- Escape é não, e qualquer outra tecla premida sozinha é não (`wait_alone(other=True)`; a janela do próprio cofre mantém a
+  sua regra), de modo que uma letra não se descobre a tentar teclas; 60 segundos sem resposta (`QUESTION_WAIT`) também é
+  não. Uma pergunta recusada por outra tecla ou pelo limite de tempo não é feita outra vez nesse pedido (é respondida não
+  até ao pedido seguinte da pessoa, `Server.new_turn`);
 - o texto escrito nunca responde, nem uma voz: o modo de conversa diz só as palavras fixas "Há uma pergunta à espera
   numa janela do ecrã."
 
-O terminal do chat imprime para onde a pergunta foi e a resposta.
+O texto da pergunta, que pode levar um comando ou palavras de uma página, é desenhado num bloco em que cada linha começa
+por `│ `, no máximo 8 linhas (`QUESTION_LINES`); as escolhas são linhas do próprio OSYR fora dele, de modo que um texto não
+pode desenhar uma escolha. Escrever durante uma pergunta não responde a nada; o prompt diz que há uma pergunta à espera.
+Depois da resposta, um prompt aberto só para a pergunta fecha-se, e um que estava aberto devolve o foco à janela que o
+tinha. O terminal do chat imprime para onde a pergunta foi e a resposta.
 
 ## O que isto não faz {#limits}
 
