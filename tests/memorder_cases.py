@@ -104,8 +104,9 @@ def units():
     check("the diagnostic tunnel's two units with the session", bench.count("OOMScoreAdjust=-100") == 2)
     # the session's programs: sway's at -100 before sway starts, the locker's at -200 before swaylock starts
     sess = read("board/osyr/rootfs-overlay/usr/bin/osyr-session")
+    # (sway is started by run_sway since the log cap, 22 Dec 2026: the value is set before its first call, not before the function)
     check("osyr-session puts the session at -100 before sway", sess.index("echo -100 > /proc/self/oom_score_adj")
-          < sess.index("sway -c /etc/sway/config"))
+          < sess.index("\nrun_sway\n"))
     idle = read("board/osyr/rootfs-overlay/usr/bin/osyr-idle")
     check("osyr-idle puts the locker at -200 before swaylock", idle.index("echo -200 > /proc/self/oom_score_adj")
           < idle.index("swaylock -C"))
