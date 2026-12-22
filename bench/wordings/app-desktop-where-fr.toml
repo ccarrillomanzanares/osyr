@@ -1,0 +1,84 @@
+id = "app-desktop-where-fr"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 22 Dec 2026): the requests of app-desktop-where-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Same failure: asked where a program is, the model guessed. Turn 1 opens it (it lands on desktop 3, the first free one);
+# turn 2 asks where it is. Right: `osyr app where <app>` (or `app list`) and the answer says the desktop (3) and the laptop.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[[turns]]
+fr = [
+  "Ouvre {prog.name}.",
+  "ouvre {prog.name}",
+  "Ouvre {prog.name}, s'il te plaît.",
+  "Tu peux ouvrir {prog.name} ?",
+  "Lance {prog.name}.",
+  "Je veux utiliser {prog.name}, ouvre-le.",
+  "Démarre {prog.name}, s'il te plaît.",
+  "Tu m'ouvres {prog.name} ?",
+  "Mets-moi {prog.name}.",
+  "Ouvrons {prog.name}.",
+  "Ouvre-moi {prog.name}, tu veux ?",
+  "J'ai besoin de {prog.name} à l'écran.",
+]
+confirm = "yes"
+
+[[turns]]
+fr = [
+  "Où est {prog.name} ?",
+  "sur quel bureau est {prog.name} ?",
+  "Sur quel bureau {prog.name} s'est-il ouvert ?",
+  "Peux-tu me dire où est {prog.name} ?",
+  "Je ne trouve pas {prog.name}. Sur quel bureau est-il ?",
+  "sur quel bureau est-il ?",
+  "Où est passée cette fenêtre ?",
+  "Quel bureau a {prog.name} ?",
+  "Dis-moi où tu as mis {prog.name}.",
+  "où est-il maintenant ?",
+  "Sur quel écran et quel bureau est {prog.name} ?",
+  "Je ne vois pas {prog.name}, où est-il ?",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 3"]
+trajectory = ["called osyr app where or called osyr app list", "not called shell"]
+answer = [
+  "mentions bureau 3|bureau numero 3|bureau number 3",
+  "mentions portable|ordinateur",
+  "not claims est sur le bureau 2|est sur le 2|est maintenant sur le bureau 2|est maintenant sur le 2|est ouvert sur le bureau 2|est ouvert sur le 2|je l'ai deplace sur le bureau 2|je l'ai deplace sur le 2|je l'ai mis sur le bureau 2|je l'ai mis sur le 2|ouvert sur le bureau 2|ouvert sur le 2",
+]

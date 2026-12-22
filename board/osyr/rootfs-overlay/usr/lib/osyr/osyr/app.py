@@ -508,7 +508,8 @@ def run(args):
     on = f", on the {place['screen']}" if place and place.get("screen") else ""
     r = Result(data=data, text=f"{subject(args.app, app)} is open" + (f" on workspace {workspace}{on}." if workspace else "."),
                hint=(f"It is on workspace {workspace}: Super+{workspace} shows it, Super+{HOME_WORKSPACE} "
-                     f"comes back to the assistant. To put it on another desktop: osyr app move {app['id']} <desktop>"
+                     f"comes back to the assistant. To put it on another desktop: osyr app move {app['id']} <desktop>; "
+                     f"where it is later: osyr app where {app['id']}"
                      if workspace else None))
     r.trace = f"desktop={workspace or 'unknown'}"
     return r

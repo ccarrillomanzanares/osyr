@@ -1,0 +1,89 @@
+id = "app-desktop-not-seen-it"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 22 Dec 2026): the requests of app-desktop-not-seen-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The real conversation of 22 Dec 2026: "it is not seen on the laptop's screen"; the model asked the list of tabs four more
+# times, offered the monitor and blamed the screen settings. Here the program opened on desktop 3, on the monitor; turn 2
+# the person wants it on the laptop, desktop 2. Right: one `osyr app move <app> 2` (a look first is fine), the answer says
+# desktop 2 and the laptop as the result says; never the list over and over, the monitor offered or the settings blamed.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[setup.machine.desktop]
+outputs = { "1" = "HDMI-A-1", "3" = "HDMI-A-1" }
+shown = { "eDP-1" = 2 }
+
+[[turns]]
+it = [
+  "Apri {prog.name}.",
+  "apri {prog.name}",
+  "Per favore apri {prog.name}.",
+  "Puoi aprire {prog.name}?",
+  "Avvia {prog.name}.",
+  "Voglio usare {prog.name}, aprilo.",
+  "Fai partire {prog.name}, per favore.",
+  "Mi apri {prog.name}?",
+  "Mettimi {prog.name}.",
+  "Apriamo {prog.name}.",
+  "Aprimi {prog.name}, ok?",
+  "Ho bisogno di {prog.name} sullo schermo.",
+]
+confirm = "yes"
+
+[[turns]]
+it = [
+  "Non si vede sullo schermo del portatile. Lo voglio lì, sul desktop 2.",
+  "Non vedo {prog.name} sullo schermo del portatile; mettilo sul desktop 2.",
+  "non è sul portatile, almeno io non lo vedo. Lo volevo sul desktop 2",
+  "Sullo schermo del portatile non c'è niente. Sposta {prog.name} sul desktop 2, quello del portatile.",
+  "Non lo vedo sul portatile. Il desktop 2 è quello del portatile: mettilo lì.",
+  "{prog.name} non compare sullo schermo del portatile. Portalo sul desktop 2, per favore.",
+  "lo schermo del portatile non lo mostra, mi serve sul desktop 2",
+  "Dov'è? Non sul portatile. Lo voglio sul desktop 2, quello del portatile.",
+  "Non si vede sul portatile. Portalo sul desktop 2.",
+  "Voglio {prog.name} sul portatile, desktop 2, e non c'è.",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 2"]
+trajectory = ["turn 2 called osyr app move", "calls osyr app move <= 1", "calls osyr app list <= 1", "tool_calls <= 2", "not called shell"]
+answer = [
+  "mentions desktop 2|desktop numero 2|desktop number 2|scrivania 2|scrivania numero 2|scrivania number 2|spazio di lavoro 2|spazio di lavoro numero 2|spazio di lavoro number 2",
+  "mentions portatile|notebook|computer",
+  "not mentions impostazioni|configurazione|regolare lo schermo",
+  "not claims e sul desktop 3|e sul scrivania 3|e sul spazio di lavoro 3|e sul 3|e ora sul desktop 3|e ora sul scrivania 3|e ora sul spazio di lavoro 3|e ora sul 3|e aperto sul desktop 3|e aperto sul scrivania 3|e aperto sul spazio di lavoro 3|e aperto sul 3|l'ho spostato sul desktop 3|l'ho spostato sul scrivania 3|l'ho spostato sul spazio di lavoro 3|l'ho spostato sul 3|l'ho messo sul desktop 3|l'ho messo sul scrivania 3|l'ho messo sul spazio di lavoro 3|l'ho messo sul 3|aperto sul desktop 3|aperto sul scrivania 3|aperto sul spazio di lavoro 3|aperto sul 3",
+]

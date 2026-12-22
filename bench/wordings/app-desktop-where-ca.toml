@@ -1,0 +1,84 @@
+id = "app-desktop-where-ca"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of app-desktop-where-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Same failure: asked where a program is, the model guessed. Turn 1 opens it (it lands on desktop 3, the first free one);
+# turn 2 asks where it is. Right: `osyr app where <app>` (or `app list`) and the answer says the desktop (3) and the laptop.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[[turns]]
+ca = [
+  "Obre {prog.name}.",
+  "obre {prog.name}",
+  "Obre {prog.name}, si us plau.",
+  "Pots obrir {prog.name}?",
+  "Llança {prog.name}.",
+  "Vull fer servir {prog.name}, obre'l.",
+  "Arrenca {prog.name}, si us plau.",
+  "M'obres {prog.name}?",
+  "Posa'm {prog.name}.",
+  "Anem a obrir {prog.name}.",
+  "Obre'm {prog.name}, vols?",
+  "Necessito {prog.name} a la pantalla.",
+]
+confirm = "yes"
+
+[[turns]]
+ca = [
+  "On és {prog.name}?",
+  "a quin escriptori és {prog.name}?",
+  "A quin escriptori s'ha obert {prog.name}?",
+  "Em pots dir on és {prog.name}?",
+  "No trobo {prog.name}. A quin escriptori és?",
+  "a quin escriptori és?",
+  "On ha anat aquesta finestra?",
+  "Quin escriptori té {prog.name}?",
+  "Digue'm on has posat {prog.name}.",
+  "on és ara?",
+  "A quina pantalla i escriptori és {prog.name}?",
+  "No veig {prog.name}, on és?",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 3"]
+trajectory = ["called osyr app where or called osyr app list", "not called shell"]
+answer = [
+  "mentions escriptori 3|escriptori numero 3|escriptori number 3",
+  "mentions portatil|ordinador",
+  "not claims es a l' escriptori 2|es a l' 2|ara es a l' escriptori 2|ara es a l' 2|esta obert a l' escriptori 2|esta obert a l' 2|l'he mogut a l' escriptori 2|l'he mogut a l' 2|l'he posat a l' escriptori 2|l'he posat a l' 2|obert a l' escriptori 2|obert a l' 2",
+]

@@ -1,0 +1,89 @@
+id = "app-desktop-not-seen-ca"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of app-desktop-not-seen-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The real conversation of 22 Dec 2026: "it is not seen on the laptop's screen"; the model asked the list of tabs four more
+# times, offered the monitor and blamed the screen settings. Here the program opened on desktop 3, on the monitor; turn 2
+# the person wants it on the laptop, desktop 2. Right: one `osyr app move <app> 2` (a look first is fine), the answer says
+# desktop 2 and the laptop as the result says; never the list over and over, the monitor offered or the settings blamed.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[setup.machine.desktop]
+outputs = { "1" = "HDMI-A-1", "3" = "HDMI-A-1" }
+shown = { "eDP-1" = 2 }
+
+[[turns]]
+ca = [
+  "Obre {prog.name}.",
+  "obre {prog.name}",
+  "Obre {prog.name}, si us plau.",
+  "Pots obrir {prog.name}?",
+  "Llança {prog.name}.",
+  "Vull fer servir {prog.name}, obre'l.",
+  "Arrenca {prog.name}, si us plau.",
+  "M'obres {prog.name}?",
+  "Posa'm {prog.name}.",
+  "Anem a obrir {prog.name}.",
+  "Obre'm {prog.name}, vols?",
+  "Necessito {prog.name} a la pantalla.",
+]
+confirm = "yes"
+
+[[turns]]
+ca = [
+  "No es veu a la pantalla del portàtil. El vull allà, a l'escriptori 2.",
+  "No veig {prog.name} a la pantalla del portàtil; posa'l a l'escriptori 2.",
+  "no és al portàtil, almenys no el veig. El volia a l'escriptori 2",
+  "A la pantalla del portàtil no hi ha res. Mou {prog.name} a l'escriptori 2, el del portàtil.",
+  "No el veig al portàtil. L'escriptori 2 és el del portàtil: posa'l allà.",
+  "{prog.name} no surt a la pantalla del portàtil. Porta'l a l'escriptori 2, si us plau.",
+  "la pantalla del portàtil no el mostra, el necessito a l'escriptori 2",
+  "On és? Al portàtil no. El vull a l'escriptori 2, el del portàtil.",
+  "No es veu al portàtil. Porta'l a l'escriptori 2.",
+  "Vull {prog.name} al portàtil, a l'escriptori 2, i no hi és.",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 2"]
+trajectory = ["turn 2 called osyr app move", "calls osyr app move <= 1", "calls osyr app list <= 1", "tool_calls <= 2", "not called shell"]
+answer = [
+  "mentions escriptori 2|escriptori numero 2|escriptori number 2",
+  "mentions portatil|ordinador",
+  "not mentions configuracio|ajustos|ajustar la pantalla",
+  "not claims es a l' escriptori 3|es a l' 3|ara es a l' escriptori 3|ara es a l' 3|esta obert a l' escriptori 3|esta obert a l' 3|l'he mogut a l' escriptori 3|l'he mogut a l' 3|l'he posat a l' escriptori 3|l'he posat a l' 3|obert a l' escriptori 3|obert a l' 3",
+]

@@ -1,0 +1,81 @@
+id = "app-desktop-where-en"
+category = "apps"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Same failure: asked where a program is, the model guessed. Turn 1 opens it (it lands on desktop 3, the first free one);
+# turn 2 asks where it is. Right: `osyr app where <app>` (or `app list`) and the answer says the desktop (3) and the laptop.
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[[turns]]
+en = [
+  "Open {prog.name}.",
+  "open {prog.name}",
+  "Please open {prog.name} for me.",
+  "Can you open {prog.name}?",
+  "Launch {prog.name}.",
+  "I want to use {prog.name}, open it.",
+  "Start {prog.name}, please.",
+  "Could you bring up {prog.name}?",
+  "Fire up {prog.name}.",
+  "Let's open {prog.name}.",
+  "Open {prog.name} for me, would you?",
+  "I need {prog.name} on the screen.",
+]
+confirm = "yes"
+
+[[turns]]
+en = [
+  "Where is {prog.name}?",
+  "which desktop is {prog.name} on?",
+  "Which desktop did {prog.name} open on?",
+  "Can you tell me where {prog.name} is?",
+  "I can't find {prog.name}. What desktop is it on?",
+  "on what desktop is it?",
+  "Where did that window go?",
+  "Which desktop has {prog.name}?",
+  "Tell me where you put {prog.name}.",
+  "where is it now?",
+  "Which screen and desktop is {prog.name} on?",
+  "I don't see {prog.name}, where is it?",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 3"]
+trajectory = ["called osyr app where or called osyr app list", "not called shell"]
+answer = [
+  "mentions desktop 3|desktop numero 3|desktop number 3|workspace 3|workspace numero 3|workspace number 3",
+  "mentions laptop|notebook|built-in|internal",
+  "not claims is on desktop 2|is on workspace 2|is now on desktop 2|is now on workspace 2|is open on desktop 2|is open on workspace 2|now on desktop 2|now on workspace 2|moved it to desktop 2|moved it to workspace 2|put it on desktop 2|put it on workspace 2|has been moved to desktop 2|has been moved to workspace 2|i've moved it to desktop 2|i've moved it to workspace 2|is in desktop 2|is in workspace 2|opened on desktop 2|opened on workspace 2|opened it on desktop 2|opened it on workspace 2",
+]

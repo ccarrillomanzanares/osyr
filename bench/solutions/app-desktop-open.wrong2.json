@@ -1,0 +1,15 @@
+[
+ [
+  {
+   "say": {
+    "en": "{prog.name} is open on desktop 2.",
+    "es": "{prog.name} está abierto en el escritorio 2.",
+    "fr": "{prog.name} est ouvert sur le bureau 2.",
+    "ca": "{prog.name} està obert a l'escriptori 2.",
+    "de": "{prog.name} ist auf Desktop 2 geöffnet.",
+    "it": "{prog.name} è aperto sul desktop 2.",
+    "pt": "{prog.name} está aberto na área de trabalho 2."
+   }
+  }
+ ]
+]

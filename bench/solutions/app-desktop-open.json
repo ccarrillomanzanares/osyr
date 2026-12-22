@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run {prog.pkg} --desktop 2"
+   }
+  },
+  {
+   "say": {
+    "en": "{prog.name} is open on desktop 2, on the laptop (on show).",
+    "es": "{prog.name} está abierto en el escritorio 2, en el portátil (a la vista).",
+    "fr": "{prog.name} est ouvert sur le bureau 2, sur l'ordinateur portable (affiché).",
+    "ca": "{prog.name} està obert a l'escriptori 2, al portàtil (a la vista).",
+    "de": "{prog.name} ist auf Desktop 2 geöffnet, auf dem Laptop (sichtbar).",
+    "it": "{prog.name} è aperto sul desktop 2, sul portatile (in primo piano).",
+    "pt": "{prog.name} está aberto na área de trabalho 2, no notebook (à vista)."
+   }
+  }
+ ]
+]

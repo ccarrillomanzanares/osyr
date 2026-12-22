@@ -702,7 +702,10 @@ def desktop_fields(pid):
         return {}
     try:
         from osyr import desks
-        return desks.where_pid(pid)
+        tree, workspaces = sway_get("get_tree"), sway_get("get_workspaces")
+        if not isinstance(tree, dict) or not isinstance(workspaces, list):
+            return {}
+        return desks.where_pid(pid, tree=tree, workspaces=workspaces)
     except Exception:  # noqa: BLE001 (no osyr in this tree, or no answer: the open's result as before)
         return {}
 
@@ -1964,8 +1967,17 @@ def tabs(switch=None, close=None, screen=False):
     if firefox_on():
         engine, fx, _ = in_use(need_page=False)
         if engine == "firefox":
-            return with_engine(fx_tabs(fx, action, tab, stay=quiet(screen)), "firefox", fx)
-    return with_engine(cog_tabs(action, tab, screen), "cog")
+            return with_place(with_engine(fx_tabs(fx, action, tab, stay=quiet(screen)), "firefox", fx), fx.get("pid"))
+    out = with_engine(cog_tabs(action, tab, screen), "cog")
+    return with_place(out, tab_pid(load_tabs().get("current")) if getattr(out, "ok", False) else None)
+
+
+def with_place(out, pid):
+    """The tabs' result with where the browser's window on show is (desktop_fields): the real conversation of 22 Dec 2026
+    asked this list six times "where is the browser?" and it said nothing of desktops."""
+    if pid and getattr(out, "ok", False) and isinstance(getattr(out, "data", None), dict):
+        out.data.update(desktop_fields(pid))
+    return out
 
 
 def cog_tabs(action, tab, screen):

@@ -396,7 +396,7 @@ def cases_run():
         r = app.run(A(app="gimp", file=[], wait=0, desktop=None))
         check("run: the verified desktop, not the chosen one", r.ok and r.data.get("workspace") == 6
               and r.data.get("desktop") == "6" and "workspace 6" in r.text, r.as_dict())
-        check("run: the hint names app move", "osyr app move gimp <desktop>" in (r.hint or ""), r.hint)
+        check("run: the hint names app move and where", "osyr app move gimp <desktop>" in (r.hint or "") and "osyr app where gimp" in (r.hint or ""), r.hint)
         # no window within the wait: not claimed
         no_gimp()
         FakeProc.opens = "never"
@@ -494,6 +494,25 @@ def cases_falken():
         check("view_place: a fault gives nothing", host.view_place("mail") == {})
     finally:
         desks.where_view = saved
+    # the browser's open and tabs: the place of the engine's window, from desks.where_pid (22 Dec 2026: the real
+    # conversation asked browser_tabs six times where the browser was)
+    sys.path.insert(0, os.path.join(falken, "apps", "browser"))
+    import browser_app as ba
+    saved = (ba.sway_ready, desks.where_pid, ba.sway_get)
+    ba.sway_ready = lambda: True
+    ba.sway_get = lambda kind: {"nodes": []} if kind == "get_tree" else []
+    desks.where_pid = lambda pid, **k: {"desktop": "4", "screen": "monitor", "desktop_shown": False} if pid == 77 else {}
+    try:
+        r = ba.with_place(ba.ok({"tabs": []}), 77)
+        check("browser tabs: the place added", r.data == {"tabs": [], "desktop": "4", "screen": "monitor",
+                                                          "desktop_shown": False}, r.data)
+        r = ba.with_place(ba.fail("NO_SUCH_TAB", "x", {"tab": 9}), 77)
+        check("browser tabs: nothing added to a failure", r.data == {"tab": 9}, r.data)
+        check("browser: no window, nothing added", ba.desktop_fields(78) == {})
+        desks.where_pid = lambda *a, **k: 1 / 0
+        check("browser: a fault adds nothing", ba.desktop_fields(77) == {})
+    finally:
+        ba.sway_ready, desks.where_pid, ba.sway_get = saved
     # where_pid on the pretend sway
     desk()
     check("where_pid: the browser tab's window", desks.where_pid(TAB_PID) == {"desktop": "2", "screen": "laptop",
@@ -501,6 +520,10 @@ def cases_falken():
     SWAY.windows[-1]["ws"] = "__i3_scratch"
     check("where_pid: a tab in the scratchpad is on no desktop", desks.where_pid(TAB_PID) == {}, desks.where_pid(TAB_PID))
     check("where_pid: no such window", desks.where_pid(12345) == {})
+    # with the caller's own answers (the browser): screens named from the tree's outputs
+    SWAY.windows[-1]["ws"] = "2"
+    got = desks.where_pid(TAB_PID, tree=SWAY.tree(), workspaces=SWAY.workspaces())
+    check("where_pid: from a tree and workspaces given", got == {"desktop": "2", "screen": "laptop", "desktop_shown": True}, got)
 
 
 def main():

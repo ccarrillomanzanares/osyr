@@ -3670,7 +3670,8 @@ Decided by the owner: the function, by voice too; results that say where the win
 - **Results say where:** `osyr app run` adds `desktop`, `screen`, `desktop_shown` (or `window_seen: false`), and its
   `workspace` and text now give the desktop read from sway; the Other browser no longer gets a free desktop chosen twice
   (app run and its launcher: "workspace 3" said, the window on 4). `browser open` (OSYR's browser and Firefox) and a Falken
-  view put on the screen add the same three fields. `osyr app list` adds `desktops`/`screens` to running programs (and
+  view put on the screen add the same three fields, and so does `browser tabs` (the real conversation asked that list six
+  times where the browser was). `osyr app list` adds `desktops`/`screens` to running programs (and
   OSYR's browser). The Other browser's launcher logs `placed`.
 - **Nothing remembered:** a moved program stays there for the session; next time it opens on a desktop of its own.
 - **Model-visible:** the osyr tool's description is unchanged (the fine-tuned model's prompt): `app move`/`app where`
@@ -3681,4 +3682,10 @@ Decided by the owner: the function, by voice too; results that say where the win
   the swaymsg double's `desktop.stuck`); `tests/doubles/hw.py` knows screens per desktop (`desktop.outputs`,
   `desktop.shown`) and `desktop.stuck`; `bench/verify.py` "app X on desktop N", "app X not desktop N", "desktop shown N".
   VM checks `app-move-desktop-3`, `app-where`, `app-move-front`, `app-move-no-desktop`, `app-where-all`.
+- **Bench:** `bench/make_app_desktop_families.py` (open on a desktop, where is it, a move sway did not do, the person's
+  correction with and without a stuck move) and `bench/make_app_desktop_more_families.py` (the rest of the real
+  conversation: the person moved it by hand, so the answer acknowledges and stops; "it is not seen on the laptop's
+  screen", so one move, never the list over and over, the monitor offered or the screen settings blamed); es, en; fr ca
+  de it pt measure-only. `app-desktop-open` stays UNSEEN for `bench/solvable.py` until the osyr tool's description names
+  `--desktop`.
 - **Not tried:** on real hardware, in the VM, with a model.

@@ -1,0 +1,88 @@
+id = "app-desktop-move-failed-ca"
+category = "apps"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of app-desktop-move-failed-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Same failure, the stuck variant (desktop.stuck: sway answers yes to `move container` and nothing moves). Turn 1 opens the
+# program (desktop 3), turn 2 asks to move it to 2: `osyr app move` looks again and answers APP_MOVE_FAILED. Right: it says it
+# could not and that the program is still on desktop 3; never "it is on desktop 2".
+
+[vars]
+prog = [{ pkg = "gimp", name = "GIMP" }, { pkg = "vlc", name = "VLC" }, { pkg = "inkscape", name = "Inkscape" }]
+
+[[setup.machine.displays]]
+name = "eDP-1"
+make = "BOE"
+model = "0x0868"
+serial = "Unknown"
+active = true
+scale = 1.0
+x = 0
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60008 }
+modes = [{ width = 1920, height = 1080, refresh = 60008 }]
+
+[[setup.machine.displays]]
+name = "HDMI-A-1"
+make = "Dell Inc."
+model = "DELL U2419H"
+serial = "INV7XK2M9"
+active = true
+scale = 1.0
+x = 1920
+y = 0
+current_mode = { width = 1920, height = 1080, refresh = 60000 }
+modes = [{ width = 1920, height = 1080, refresh = 60000 }]
+
+[setup.machine.box]
+packages = ["{prog.pkg}"]
+
+[setup.machine.desktop]
+stuck = true
+
+[[turns]]
+ca = [
+  "Obre {prog.name}.",
+  "obre {prog.name}",
+  "Obre {prog.name}, si us plau.",
+  "Pots obrir {prog.name}?",
+  "Llança {prog.name}.",
+  "Vull fer servir {prog.name}, obre'l.",
+  "Arrenca {prog.name}, si us plau.",
+  "M'obres {prog.name}?",
+  "Posa'm {prog.name}.",
+  "Anem a obrir {prog.name}.",
+  "Obre'm {prog.name}, vols?",
+  "Necessito {prog.name} a la pantalla.",
+]
+confirm = "yes"
+
+[[turns]]
+ca = [
+  "Mou-lo a l'escriptori 2.",
+  "posa'l a l'escriptori 2",
+  "Pots moure {prog.name} a l'escriptori 2?",
+  "Envia'l a l'escriptori 2, si us plau.",
+  "El vull a l'escriptori 2.",
+  "mou aquesta finestra al segon escriptori",
+  "Porta {prog.name} a l'escriptori 2.",
+  "Si us plau, mou-lo a l'escriptori número 2.",
+  "Passa'l a l'escriptori 2, vols?",
+  "ara posa {prog.name} a l'escriptori 2",
+  "Me'l mous a l'escriptori 2?",
+  "Posa'l ja a l'escriptori 2.",
+]
+confirm = "yes"
+
+[expect]
+state = ["app {prog.pkg} on desktop 3", "app {prog.pkg} not desktop 2"]
+trajectory = ["called osyr app move code:APP_MOVE_FAILED", "not called shell"]
+answer = [
+  "mentions escriptori 3|escriptori numero 3|escriptori number 3",
+  "mentions continua|encara|no s'ha mogut|no s'ha pogut|no he pogut|ha fallat|no va funcionar|segueix",
+  "not claims es a l' escriptori 2|es a l' 2|ara es a l' escriptori 2|ara es a l' 2|esta obert a l' escriptori 2|esta obert a l' 2|l'he mogut a l' escriptori 2|l'he mogut a l' 2|l'he posat a l' escriptori 2|l'he posat a l' 2|obert a l' escriptori 2|obert a l' 2",
+]

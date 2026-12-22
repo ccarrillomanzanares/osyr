@@ -92,6 +92,9 @@ class View:
                 self.workspaces[w["name"]] = {"num": w.get("num") if isinstance(w.get("num"), int) else None,
                                               "output": str(w.get("output") or ""), "visible": w.get("visible") is True,
                                               "focused": w.get("focused") is True}
+        if outputs is None:      # (the outputs of the tree: names only, as a caller that has no get_outputs gives)
+            outputs = [{"name": n.get("name")} for n in (tree.get("nodes") or [])
+                       if isinstance(n, dict) and n.get("type") == "output" and n.get("name") != "__i3"]
         self.screens = [o for o in outputs or [] if isinstance(o, dict) and isinstance(o.get("name"), str)]
         from . import screencmd
         named = [{"name": o["name"]} for o in self.screens]
@@ -210,9 +213,12 @@ def show(tgt):
     sway("workspace", *tgt.sway_words())
 
 
-def where_pid(pid, view=None):
+def where_pid(pid, view=None, tree=None, workspaces=None):
     """Where the window of this process is (the first one that is not in the scratchpad), or {} (no sway, no
-    window). For the results of opening a program: data fields only."""
+    window). For the results of opening a program: data fields only. tree and workspaces: sway's answers, when the
+    caller has them already (the browser: no other question is asked of sway)."""
+    if view is None and isinstance(tree, dict) and isinstance(workspaces, list):
+        view = View(tree, workspaces, None)
     view = view or look()
     if view is None or not pid:
         return {}
