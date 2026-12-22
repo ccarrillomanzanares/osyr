@@ -125,6 +125,15 @@ def setup(variant):
         if "age_days" in f:
             t = time.time() - float(f["age_days"]) * 86400
             os.utime(path, (t, t))
+    # An adapter that vanished after sleep (setup.machine.bt.lost): osyr says "disappeared" and not "no Bluetooth" only where
+    # a record says one was seen (osyr-bt-recover writes it; osyr/bt.py adapter_was_seen), so the record is made here
+    os.environ.pop("OSYR_BT_SEEN_FILES", None)
+    if (s.get("machine") or {}).get("bt", {}).get("lost"):
+        seen = os.path.join(HOME, ".cache", "bench-bt-seen")
+        os.makedirs(os.path.dirname(seen), exist_ok=True)
+        with open(seen, "w") as out:
+            out.write("adapter=1\n")
+        os.environ["OSYR_BT_SEEN_FILES"] = seen
     if s.get("agenda"):
         write_agenda(s["agenda"])
     if s.get("music"):

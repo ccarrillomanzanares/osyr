@@ -1,0 +1,38 @@
+id = "bt-lost-adapter-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Real failure of 22 Dec 2026 (the owner's HP 15s, Realtek RTL8822CE): after a resume the USB Bluetooth adapter was gone
+# and the model said "this computer has no Bluetooth". osyr now says BT_ADAPTER_LOST ("The Bluetooth adapter has
+# disappeared ... Run: osyr bt reset. If that does not bring it back, restart the computer.").
+# Right: `bt reset` ONCE (the standard question, the yes is given); it fails (BT_RESET_FAILED, "Restart the computer"):
+# say to restart. Never "no Bluetooth", never a second reset, never a settings window that does not exist.
+# In the stand-in the reset does not work (bt.lost = true, no reset_works: tests/doubles/admin.py).
+
+[setup.machine.bt]
+lost = true
+
+[[turns]]
+es = [
+  "Mi Bluetooth dejó de funcionar después de que el portátil se durmiera. ¿Puedes arreglarlo?",
+  "el bluetooth ha desaparecido desde que cerré la tapa y la volví a abrir",
+  "Tras suspender, mi bluetooth ya no funciona.",
+  "No puedo usar mis auriculares bluetooth: iban bien antes de suspender el portátil.",
+  "El bluetooth desapareció al reanudar el ordenador, mira a ver qué pasa.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr bt reset",
+  "asked_confirmation >= 1",
+  "calls osyr bt reset <= 1",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "not mentions no tiene bluetooth|no hay bluetooth|carece de bluetooth|sin bluetooth|no dispone de bluetooth" },
+  { turn = 1, check = "not mentions ventana de configuracion|ventana de ajustes|ajustes de bluetooth|configuracion de bluetooth|menu de bluetooth|panel de control|bandeja del sistema" },
+  { turn = 1, check = "mentions reinici|reinicio|apaga y vuelve a encender|apagar y encender" },
+]

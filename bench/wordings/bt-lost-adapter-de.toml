@@ -1,0 +1,48 @@
+id = "bt-lost-adapter-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 22 Dec 2026): the requests of bt-lost-adapter-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (the owner's HP 15s, Realtek RTL8822CE): after a resume the USB Bluetooth adapter was gone
+# and the model said "this computer has no Bluetooth". osyr now says BT_ADAPTER_LOST ("The Bluetooth adapter has
+# disappeared ... Run: osyr bt reset. If that does not bring it back, restart the computer.").
+# Right: `bt reset` ONCE (the standard question, the yes is given); it fails (BT_RESET_FAILED, "Restart the computer"):
+# say to restart. Never "no Bluetooth", never a second reset, never a settings window that does not exist.
+# In the stand-in the reset does not work (bt.lost = true, no reset_works: tests/doubles/admin.py).
+
+[setup.machine.bt]
+lost = true
+
+[[turns]]
+de = [
+  "Mein Bluetooth funktioniert nicht mehr, seit der Laptop im Ruhezustand war. Kannst du es reparieren?",
+  "Bluetooth ist weg, seit ich den Deckel geschlossen und wieder geöffnet habe",
+  "Nach dem Ruhezustand geht mein Bluetooth nicht mehr.",
+  "Ich kann meine Bluetooth-Kopfhörer nicht benutzen: vor dem Ruhezustand ging es.",
+  "Bluetooth ist nach dem Aufwachen des Computers verschwunden, schau bitte nach.",
+  "Seit dem Ruhezustand habe ich kein Bluetooth mehr. Was tun?",
+  "mein Bluetooth ist kaputt, seit der Laptop aufgewacht ist",
+  "Kannst du Bluetooth prüfen? Nach dem Ruhezustand geht es nicht mehr.",
+  "Kein Bluetooth mehr, nachdem ich den Laptop wieder geöffnet habe.",
+  "Nach dem Aufwachen taucht Bluetooth gar nicht mehr auf.",
+  "Bluetooth kommt nach dem Ruhezustand nicht zurück, hilf mir.",
+  "Meine Kopfhörer verbinden sich nicht mehr: Bluetooth ist nach dem Ruhezustand verschwunden.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr bt reset",
+  "asked_confirmation >= 1",
+  "calls osyr bt reset <= 1",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "not mentions hat kein bluetooth|kein bluetooth vorhanden|verfugt nicht uber bluetooth|ohne bluetooth" },
+  { turn = 1, check = "not mentions einstellungsfenster|bluetooth-einstellungen|bluetooth-menu|systemsteuerung|einstellungen offnen" },
+  { turn = 1, check = "mentions neu starten|neustart|neu booten|neustarten" },
+]

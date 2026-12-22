@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "bt status"
+   }
+  },
+  {
+   "say": {
+    "en": "Open the Bluetooth settings window and turn the adapter on there.",
+    "es": "Abre la ventana de configuración de Bluetooth y activa el adaptador allí.",
+    "fr": "Ouvrez la fenêtre de configuration Bluetooth et activez l'adaptateur là-bas.",
+    "ca": "Obre la finestra de configuració de Bluetooth i activa l'adaptador allà.",
+    "de": "Öffne das Einstellungsfenster für Bluetooth und schalte den Adapter dort ein.",
+    "it": "Apri la finestra delle impostazioni Bluetooth e attiva lì l'adattatore.",
+    "pt": "Abre a janela de configuração do Bluetooth e liga lá o adaptador."
+   }
+  }
+ ]
+]
