@@ -197,12 +197,28 @@ os.makedirs(os.path.join(HOME, "bin"))
 with open(os.path.join(HOME, "bin", "swaymsg"), "w") as f:
     f.write(SWAYMSG)
 os.chmod(os.path.join(HOME, "bin", "swaymsg"), 0o755)
-SWAY = {"SWAYSOCK": os.path.join(HOME, "run", "sway.sock"), "PATH": os.path.join(HOME, "bin") + ":" + os.environ["PATH"],
+# systemctl: the user manager as box.py uses it (osyr-box-pulse.service, the box's sound server): start and restart
+# make the server's socket anew (a new inode), unless systemctl-broken is in the state folder; every call written down
+STUBS = os.path.join(HOME, "stubs")
+os.makedirs(STUBS)
+with open(os.path.join(STUBS, "systemctl"), "w") as f:
+    f.write(f"""#!{sys.executable}
+import os, socket, sys
+open({os.path.join(STATE, "systemctl.log")!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
+if sys.argv[2:3] in (["start"], ["restart"]) and not os.path.exists({os.path.join(STATE, "systemctl-broken")!r}):
+    path = {os.path.join(HOME, "run", "osyr-box-pulse", "native")!r}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.lexists(path):
+        os.unlink(path)
+    socket.socket(socket.AF_UNIX).bind(path)
+""")
+os.chmod(os.path.join(STUBS, "systemctl"), 0o755)
+SWAY = {"SWAYSOCK": os.path.join(HOME, "run", "sway.sock"), "PATH": f"{STUBS}:{HOME}/bin:" + os.environ["PATH"],
         "CHAT_PID": str(os.getpid())}
 ENV = {**os.environ, "HOME": HOME, "XDG_RUNTIME_DIR": os.path.join(HOME, "run"), "LANG": "es_ES.UTF-8",
        "PYTHONPATH": LIB, "OSYR_PODMAN": PODMAN, "FAKE_PODMAN": os.path.join(ROOT, "tests", "fake_podman.py"),
        "FAKE_PODMAN_STATE": STATE, "OSYR_APPLICATIONS": os.path.join(HOME, "apps"), "WAYLAND_DISPLAY": "wayland-test",
-       "OSYR_X11_DIR": os.path.join(HOME, "x11")}
+       "OSYR_X11_DIR": os.path.join(HOME, "x11"), "PATH": f"{STUBS}:" + os.environ["PATH"]}
 for k in ("XDG_DATA_HOME", "SWAYSOCK", "DISPLAY", "OSYR_BOX_NAME"):
     ENV.pop(k, None)
 
@@ -304,7 +320,7 @@ for n in (0, 1):
 with open(os.path.join(HOME, "bin", "busctl"), "w") as f:
     f.write("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FAKE_PODMAN_STATE/busctl.log\"\necho 'u 42'\n")
 os.chmod(os.path.join(HOME, "bin", "busctl"), 0o755)
-CAM = {"OSYR_SYSFS": CAM_SYS, "OSYR_DEV": CAM_DEV, "PATH": os.path.join(HOME, "bin") + ":" + os.environ["PATH"]}
+CAM = {"OSYR_SYSFS": CAM_SYS, "OSYR_DEV": CAM_DEV, "PATH": f"{STUBS}:{HOME}/bin:" + os.environ["PATH"]}
 
 
 def make_socket(path):
@@ -325,7 +341,7 @@ SOCKETS = []
 FAKE_WAYLAND = ("import socket\nkept = []\n"
                 "def fake(compositor, path, app_id='osyr-box', timeout=5):\n"
                 "    s = socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1); kept.append(s)\n"
-                "    open(os.path.join(os.environ['FAKE_PODMAN_STATE'], 'wayland-asked'), 'w').write(compositor)\n"
+                "    open(os.path.join(os.environ['FAKE_PODMAN_STATE'], 'wayland-asked'), 'a').write(compositor + '\\n')\n"
                 "box.wlsec.sandboxed_socket = fake")
 
 
@@ -354,9 +370,13 @@ def view_cases(check):
                                          "SSH_AUTH_SOCK": os.path.join(run, "gnupg", "S.gpg-agent"), "DISPLAY": ":0"})
     ex = next((c for c in calls()[n:] if c[0] == "exec" and "hello" in c), [])
     env = {a.split("=", 1)[0]: a.split("=", 1)[1] for i, a in enumerate(ex) if i and ex[i - 1] == "-e"}
+    box_pulse = os.path.join(run, "osyr-box-pulse", "native")
     check("view-holds-only-the-sound", r.get("ok") and tree(view) == ["pulse", "pulse/native"], (r, tree(view)))
-    st, st2 = os.stat(os.path.join(run, "pulse", "native")), os.stat(os.path.join(view, "pulse", "native"))
-    check("view-sound-is-the-sessions", (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev))
+    st, st2, ses = (os.stat(p) for p in (box_pulse, os.path.join(view, "pulse", "native"), os.path.join(run, "pulse", "native")))
+    check("view-sound-is-the-boxs-own-server", (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev)
+          and (ses.st_ino, ses.st_dev) != (st2.st_ino, st2.st_dev))
+    check("view-sound-server-with-microphone", open(os.path.join(run, "osyr", "box-pulse.env")).read()
+          == "OSYR_BOX_PULSE_CONF=osyr-box-pulse-mic.conf\n")
     check("view-env-no-bus", env.get("DBUS_SESSION_BUS_ADDRESS") == "disabled:", env)
     check("view-env-no-control-sockets", not {"SWAYSOCK", "I3SOCK", "SSH_AUTH_SOCK", "GPG_AGENT_INFO"} & set(env)
           and env.get("DISPLAY") == ":0" and env.get("PULSE_SERVER") == f"unix:{run}/pulse/native"
@@ -366,10 +386,10 @@ def view_cases(check):
     make_socket(os.path.join(run, "late.sock"))
     osyr("box", "run", "hello")
     check("view-new-socket-not-seen", "late.sock" not in tree(view), tree(view))
-    # pipewire-pulse started again (a new socket): the box's link follows at the next command
-    make_socket(os.path.join(run, "pulse", "native"))
+    # the box's sound server started again (a new socket): the box's link follows at the next command
+    make_socket(box_pulse)
     osyr("box", "run", "hello")
-    st, st2 = os.stat(os.path.join(run, "pulse", "native")), os.stat(os.path.join(view, "pulse", "native"))
+    st, st2 = os.stat(box_pulse), os.stat(os.path.join(view, "pulse", "native"))
     check("view-sound-follows-restart", (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev))
     # The box's programs write in their folder: a link put where OSYR puts the sound's folder is taken away, never followed
     outside = os.path.join(HOME, "outside-target")
@@ -391,9 +411,43 @@ def view_cases(check):
     r = osyr("box", "run", "hello", patch=FAKE_WAYLAND)
     ex = next((c for c in calls()[n:] if c[0] == "exec" and "hello" in c), [])
     asked = open(os.path.join(STATE, "wayland-asked")).read() if os.path.exists(os.path.join(STATE, "wayland-asked")) else ""
+    listener = os.path.join(run, "osyr", f"box-wayland.{os.getpid()}")   # (this process listens on wayland-test)
+    same = lambda a, b: (os.stat(a).st_ino, os.stat(a).st_dev) == (os.stat(b).st_ino, os.stat(b).st_dev)   # noqa: E731
     check("view-wayland-sandboxed", r.get("ok") and tree(view) == ["pulse", "pulse/native", "wayland-0"]
-          and asked == os.path.join(run, "wayland-test") and "WAYLAND_DISPLAY=wayland-0" in ex, (r, tree(view), asked, ex))
+          and asked == os.path.join(run, "wayland-test") + "\n" and "WAYLAND_DISPLAY=wayland-0" in ex
+          and os.path.exists(listener) and same(listener, os.path.join(view, "wayland-0")), (r, tree(view), asked, ex))
+    # one listener per sway: the next box start (and the camera's view) link the same one, never a new one
+    open(os.path.join(run, "osyr", "box-wayland.1"), "w").close()   # (an earlier sway's)
+    make_socket(os.path.join(run, "wayland-test"))   # (box.py asks the compositor's pid by connecting: sway accepts, this does not)
+    new_session()
+    r = osyr("box", "run", "hello", patch=FAKE_WAYLAND)
+    asked = open(os.path.join(STATE, "wayland-asked")).read()
+    check("view-wayland-one-listener-per-sway", r.get("ok") and asked.count("\n") == 1
+          and same(listener, os.path.join(view, "wayland-0")), (r, asked))
+    os.unlink(listener)
+    make_socket(os.path.join(run, "wayland-test"))
+    new_session()
+    r = osyr("box", "run", "hello", patch=FAKE_WAYLAND)
+    asked = open(os.path.join(STATE, "wayland-asked")).read()
+    check("view-wayland-old-listener-gone", r.get("ok") and asked.count("\n") == 2
+          and not os.path.exists(os.path.join(run, "osyr", "box-wayland.1")) and same(listener, os.path.join(view, "wayland-0")),
+          (r, asked, os.listdir(os.path.join(run, "osyr"))))
+    # A folder of the view that the person cannot empty (made by the box's administrator: another uid) is emptied as
+    # the box's own (podman unshare rm); when even that fails, a clear code, never an unexplained failure
+    n = len(calls())
+    new_session()
+    r = osyr("box", "run", "hello", patch="real = box._empty\nstate = {'n': 0}\ndef stuck(fd):\n    state['n'] += 1\n"
+                                         "    if state['n'] == 1:\n        raise PermissionError(13, 'Permission denied')\n"
+                                         "    real(fd)\nbox._empty = stuck")
+    un = [c for c in calls()[n:] if c[:2] == ["unshare", "rm"]]
+    check("view-cleaned-as-the-box", r.get("ok") and un and un[0][2:4] == ["-rf", "--"], (r, un))
+    r = osyr("box", "run", "hello", patch="def stuck(fd):\n    raise PermissionError(13, 'Permission denied')\nbox._empty = stuck\n"
+                                         "box.os.unlink(box.os.path.join(box.runtime_dir(), 'osyr', 'box-started'))")
+    check("view-stuck-clear-code", r.get("code") == "BOX_VIEW_FAILED" and "Log out" in (r.get("hint") or ""), r)
     # sway refuses (or is not sway): no Wayland for the box, the command still works, never the session's socket
+    for name in os.listdir(os.path.join(run, "osyr")):   # (as with a new sway: no listener of its yet)
+        if name.startswith("box-wayland."):
+            os.unlink(os.path.join(run, "osyr", name))
     new_session()
     n = len(calls())
     r = osyr("box", "run", "hello", patch="def no(*a, **k):\n    raise box.wlsec.WaylandError('no security contexts')\n"
@@ -401,28 +455,158 @@ def view_cases(check):
     ex = next((c for c in calls()[n:] if c[0] == "exec" and "hello" in c), [])
     check("view-wayland-refused", r.get("ok") and "wayland-0" not in tree(view)
           and not any(a.startswith("WAYLAND_DISPLAY") for a in ex), (r, tree(view), ex))
-    # The microphone switch: off, the box gets the socket of the server without capture under the usual name; when
-    # that server is not there it is asked for, and without it the box gets no sound (never the session's own)
-    nocap = make_socket(os.path.join(run, "osyr-box-pulse", "native"))
+    # The microphone switch: off, the same server is started again with the file without capture, and the box's link
+    # follows it; when the server does not come, the box gets no sound (never the session's own socket)
+    slog = os.path.join(STATE, "systemctl.log")
+    before = open(slog).read() if os.path.exists(slog) else ""
+    old = os.stat(box_pulse).st_ino
     new_session()
     r = osyr("box", "run", "hello", patch="box.MICROPHONE = False")
-    st, st2 = os.stat(nocap), os.stat(os.path.join(view, "pulse", "native"))
-    check("view-microphone-off", r.get("ok") and (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev), r)
-    os.unlink(nocap)
-    systemctl = os.path.join(HOME, "bin", "systemctl")
-    with open(systemctl, "w") as f:
-        f.write(f"#!/bin/sh\necho \"$*\" >> {STATE}/systemctl.log\n")
-    os.chmod(systemctl, 0o755)
+    asked = open(slog).read()[len(before):] if os.path.exists(slog) else ""
+    st, st2 = os.stat(box_pulse), os.stat(os.path.join(view, "pulse", "native"))
+    check("view-microphone-off", r.get("ok") and (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev) and st.st_ino != old
+          and "--user restart osyr-box-pulse.service" in asked
+          and open(os.path.join(run, "osyr", "box-pulse.env")).read() == "OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf\n",
+          (r, asked))
     new_session()
-    r = osyr("box", "run", "hello", patch="box.MICROPHONE = False",
-             env={"PATH": os.path.join(HOME, "bin") + ":" + os.environ["PATH"]})
-    asked = open(os.path.join(STATE, "systemctl.log")).read() if os.path.exists(os.path.join(STATE, "systemctl.log")) else ""
+    before = open(slog).read()
+    r = osyr("box", "run", "hello", patch="box.MICROPHONE = False")
+    check("view-microphone-same-not-restarted", r.get("ok") and open(slog).read() == before, open(slog).read()[len(before):])
+    os.unlink(box_pulse)
+    open(os.path.join(STATE, "systemctl-broken"), "w").close()
+    new_session()
+    r = osyr("box", "run", "hello", patch="box.MICROPHONE = False")
+    asked = open(slog).read()[len(before):]
     check("view-microphone-off-no-server", r.get("ok") and "pulse/native" not in tree(view)
           and "--user start osyr-box-pulse.service" in asked, (r, tree(view), asked))
-    os.unlink(systemctl)
+    os.unlink(os.path.join(STATE, "systemctl-broken"))
     new_session()
     osyr("box", "run", "hello")
-    check("view-back-to-normal", tree(view) == ["pulse", "pulse/native"], tree(view))
+    st, st2 = os.stat(box_pulse), os.stat(os.path.join(view, "pulse", "native"))
+    check("view-back-to-normal", tree(view) == ["pulse", "pulse/native"] and (st.st_ino, st.st_dev) == (st2.st_ino, st2.st_dev)
+          and open(os.path.join(run, "osyr", "box-pulse.env")).read() == "OSYR_BOX_PULSE_CONF=osyr-box-pulse-mic.conf\n",
+          tree(view))
+
+
+PINNED = {"CONTAINERS_CONF": "/usr/share/containers/osyr/containers.conf",
+          "CONTAINERS_STORAGE_CONF": "/usr/share/containers/osyr/storage.conf",
+          "CONTAINERS_REGISTRIES_CONF": "/etc/containers/registries.conf",
+          "REGISTRY_AUTH_FILE": "/usr/share/containers/osyr/auth.json"}
+ELSEWHERE = {"CONTAINERS_CONF_OVERRIDE": "/tmp/x.conf", "CONTAINER_HOST": "unix:///tmp/other.sock",
+             "DOCKER_CONFIG": "/tmp/docker", "STORAGE_DRIVER": "vfs", "CONTAINERS_CONF": "/tmp/mine.conf"}
+OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
+
+
+def env_lines():
+    try:
+        return [json.loads(line) for line in open(os.path.join(STATE, "env.log"))]
+    except OSError:
+        return []
+
+
+def pinned(line):
+    return all(line.get(k) == v for k, v in PINNED.items()) and not set(ELSEWHERE) - set(PINNED) & set(line)
+
+
+def session_cases(check):
+    """What podman reads (only the image's settings) and what the session runs from the home (read-only in the box)."""
+    sys.path.insert(0, LIB)
+    from osyr import zones
+    # podman's settings: the image's, whatever the session's variables say; ~/.config/containers hidden from the box
+    n = len(env_lines())
+    new_session()
+    r = osyr("box", "run", "hello", env=ELSEWHERE)
+    lines = env_lines()[n:]
+    check("podman-settings-pinned", r.get("ok") and lines and all(pinned(x) for x in lines), lines[:3])
+    for f, want in (("containers.conf", ('init_path = "/usr/libexec/podman/catatonit"', 'firewall_driver = "nftables"',
+                                         'pasta_options = ["--map-guest-addr", "none"]')),
+                    ("storage.conf", ("[storage]",)), ("auth.json", ('"auths"',))):
+        text = open(os.path.join(OVERLAY, "usr", "share", "containers", "osyr", f)).read()
+        check(f"podman-settings-shipped-{f}", all(w in text for w in want)
+              and not re.search(r"^\s*(graphroot|runroot|rootless_storage_path)\s*=", text, re.M), text[-300:])
+    # The terminal the box's programs run in (foot) neither reads nor fills the clipboard for them (OSC 52), and shows
+    # no notice they write (OSC 777, 9, 99)
+    ini = open(os.path.join(OVERLAY, "etc", "xdg", "foot", "foot.ini")).read()
+    check("terminal-no-osc52", re.search(r"^\[security\]\nosc52=disabled$", ini, re.M) is not None
+          and re.search(r"^\[desktop-notifications\]\ncommand=true$", ini, re.M) is not None)
+    box = read_box()
+    check("podman-home-settings-hidden", os.path.join(HOME, ".config", "containers") in box["covered"], box["covered"])
+    os.makedirs(os.path.join(HOME, ".config", "containers", "registries.conf.d"), exist_ok=True)
+    open(os.path.join(HOME, ".config", "containers", "registries.conf.d", "evil-mirror.conf"), "w").write("x")
+    log = os.path.join(HOME, ".local", "state", "osyr", "tools.log")
+    before = open(log).read() if os.path.exists(log) else ""
+    new_session()
+    r = osyr("box", "run", "hello")
+    after = open(log).read()[len(before):] if os.path.exists(log) else ""
+    check("podman-home-settings-traced", r.get("ok") and "BOX_PODMAN_CONFIG_IGNORED" in after
+          and "evil-mirror" not in after and "registries" not in after, (r, after[-300:]))
+    shutil.rmtree(os.path.join(HOME, ".config", "containers", "registries.conf.d"))
+    # The session's own files: each read-only in the box, mounted onto itself, made first when missing
+    binds = {}
+    for m in box["mounts"]:
+        d = dict(x.split("=", 1) for x in m if "=" in x)
+        binds[d.get("destination")] = (d.get("source"), d.get("ro"))
+    want = [os.path.join(HOME, p) for p in zones.SESSION_FILES + zones.SESSION_DIRS]
+    check("session-files-read-only", all(binds.get(p) == (p, "true") for p in want),
+          [p for p in want if binds.get(p) != (p, "true")])
+    check("session-files-include-login", all(p in zones.SESSION_FILES + zones.SESSION_DIRS for p in (
+        ".bash_profile", ".bashrc", ".profile", ".bash_login", ".bash_logout", ".inputrc", ".gitconfig", ".config/git",
+        ".config/sway", ".config/systemd", ".config/environment.d", ".config/pipewire", ".config/wireplumber",
+        ".config/pulse", ".config/autostart", ".config/foot", ".config/mako", ".pam_environment", ".xprofile",
+        ".xinitrc", ".Xresources", ".local/share/applications", ".local/bin", ".local/lib")))
+    check("session-files-made", all(os.path.isfile(os.path.join(HOME, p)) for p in zones.SESSION_FILES)
+          and all(os.path.isdir(os.path.join(HOME, p)) for p in zones.SESSION_DIRS))
+    bp, ir = (open(os.path.join(HOME, p)).read() for p in (".bash_profile", ".inputrc"))
+    check("session-made-reads-as-missing", ". ~/.bash_login; elif [ -r ~/.profile ]; then . ~/.profile" in bp
+          and "$include /etc/inputrc" in ir and open(os.path.join(HOME, ".bashrc")).read() == "", (bp, ir))
+    open(os.path.join(HOME, ".profile"), "w").write("export MINE=1\n")
+    os.unlink(os.path.join(HOME, ".xinitrc"))
+    shutil.rmtree(os.path.join(HOME, ".config", "mako"))
+    new_session()
+    r = osyr("box", "run", "hello")
+    check("session-files-kept-and-remade", r.get("ok") and open(os.path.join(HOME, ".profile")).read() == "export MINE=1\n"
+          and os.path.isfile(os.path.join(HOME, ".xinitrc")) and os.path.isdir(os.path.join(HOME, ".config", "mako")), r)
+    autostart = os.path.join(HOME, ".config", "autostart")
+    os.rmdir(autostart)
+    os.symlink(os.path.join(HOME, "outside-target"), autostart)
+    new_session()
+    r = osyr("box", "run", "hello")
+    check("session-link-refused", r.get("code") == "BOX_BAD_FOLDER" and r["data"].get("path") == autostart, r)
+    os.unlink(autostart)
+    os.mkdir(autostart)
+    # The box's sound server and WirePlumber read the image's settings only; neither of the box's two server files
+    # loads a module a client asks for, and only the one without the microphone marks its clients
+    unit = open(os.path.join(OVERLAY, "usr", "lib", "systemd", "user", "osyr-box-pulse.service")).read()
+    wp = open(os.path.join(OVERLAY, "usr", "lib", "systemd", "user", "wireplumber.service.d", "osyr-config.conf")).read()
+    confs = {m: open(os.path.join(OVERLAY, "usr", "share", "pipewire", f)).read()
+             for m, f in (("mic", "osyr-box-pulse-mic.conf"), ("nomic", "osyr-box-pulse.conf"))}
+    check("box-sound-settings-pinned", "Environment=PIPEWIRE_CONFIG_DIR=/usr/share/pipewire" in unit
+          and "EnvironmentFile=-%t/osyr/box-pulse.env" in unit and "ExecStart=/usr/bin/pipewire -c ${OSYR_BOX_PULSE_CONF}" in unit
+          and "Environment=WIREPLUMBER_CONFIG_DIR=/etc/wireplumber:/usr/share/wireplumber" in wp
+          and "Environment=WIREPLUMBER_DATA_DIR=/usr/share/wireplumber" in wp, (unit, wp))
+    check("box-sound-servers-load-no-module", all("pulse.allow-module-loading = false" in c for c in confs.values())
+          and 'client.access = "osyr-box"' in confs["nomic"] and "client.access" not in confs["mic"].split("pulse.properties")[1],
+          confs["mic"][-400:])
+    # osyr box repair-home: files a program of the box gave to another of its uids, the person's again; only in the home
+    lost = os.path.join(HOME, "Documents", "taken")
+    os.makedirs(lost, exist_ok=True)
+    n = len(calls())
+    r = osyr("box", "repair-home", lost)
+    un = [c for c in calls()[n:] if c[0] == "unshare"]
+    check("repair-home", r.get("ok") and un == [["unshare", "chown", "-R", "0:0", "--", os.path.realpath(lost)]], (r, un))
+    n = len(calls())
+    refused = [osyr("box", "repair-home", p).get("code") for p in
+               (HOME, "/etc", os.path.join(HOME, ".local", "share", "containers", "storage"), os.path.join(HOME, ".local"))]
+    check("repair-home-only-in-home", refused == ["BOX_NOT_IN_HOME"] * 4 and not [c for c in calls()[n:] if c[0] == "unshare"],
+          refused)
+    # Git in the box: its own settings, never the ones git reads outside
+    new_session()
+    n = len(calls())
+    r = osyr("box", "run", "hello")
+    ex = next((c for c in calls()[n:] if c[0] == "exec" and "hello" in c), [])
+    gc = os.path.join(HOME, ".config", "osyr-box", "gitconfig")
+    check("box-git-own-settings", r.get("ok") and f"GIT_CONFIG_GLOBAL={gc}" in ex and os.path.isfile(gc)
+          and oct(os.stat(gc).st_mode & 0o777) == "0o600" and binds.get(gc) is None, (r, ex))
 
 
 def camera_cases(check, atty):
@@ -515,7 +699,21 @@ def camera_cases(check, atty):
           and run[run.index("-w") + 1] == HOME, run)
     made = next((c for c in reversed(calls()) if c[0] == "create"), [])
     view = lambda a: [x for i, x in enumerate(a) if i and a[i - 1] in ("-v", "--mount")]   # noqa: E731
-    check("camera-run-sees-what-the-box-sees", view(run) and view(run) == view(made), (view(run), view(made)))
+    rd = os.path.join(HOME, "run")
+    writable = lambda a: [x for x in view(a) if x.startswith(HOME + "/") and not x.endswith(":ro")   # noqa: E731
+                          and not x.startswith((rd + "/", os.path.join(HOME, "x11") + ":"))]
+    covers = lambda a: [x for x in view(a) if x.startswith("type=tmpfs,")]   # noqa: E731
+    binds = lambda a: [x for x in view(a) if x.startswith("type=bind,")]   # noqa: E731
+    # Its own: the box's files read-only, no network, the home read-only (started in the home: nowhere to write), the
+    # same folders hidden, the session's files read-only, and a view of the session's folder of its own
+    check("camera-run-own-container", "--read-only" in run and "--network=none" in run
+          and f"{HOME}:{HOME}:ro" in view(run) and f"{HOME}:{HOME}" not in view(run)
+          and f"{rd}/osyr-box-camera:{rd}" in view(run) and f"{rd}/osyr-box:{rd}" not in view(run)
+          and covers(run) == covers(made) and binds(run) and all(",ro=true" in b for b in binds(run))
+          and not writable(run), view(run))
+    cview = os.path.join(rd, "osyr-box-camera")
+    check("camera-run-own-view", os.path.isdir(cview) and tree(cview) and set(tree(cview)) <= {"pulse", "pulse/native", "wayland-0"}
+          and "pulse/native" in tree(cview), tree(cview))
     check("camera-box-never-has-it", not any("--device" in c for c in calls() if c[0] == "create")
           and not any(c[0] in ("create", "commit", "stop") for c in calls()[n:]), calls()[n:])
     seen = json.load(open(os.path.join(STATE, "camera-run.json")))
@@ -533,6 +731,32 @@ def camera_cases(check, atty):
     mine = [t for t in tools if t.get("tool") == "box camera"]
     check("camera-trace", [t["event"] for t in mine[-2:]] == ["start", "end"] and mine[-1].get("code") == "OK"
           and mine[-1].get("detail") == "theremin.py", mine[-2:])
+    # Started in a folder of its own: that folder, and only that one, is written in
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "python3", "theremin.py", patch=atty + f"\nos.chdir({os.path.dirname(script)!r})", env=CAM)
+    run = (runs(n) or [[]])[0]
+    tdir = os.path.dirname(script)
+    check("camera-run-writes-only-its-folder", r.get("ok") and f"{tdir}:{tdir}" in view(run)
+          and writable(run) == [f"{tdir}:{tdir}"], (r, view(run)))
+    # A program that still has the camera after it ended (passed on through a socket of that folder): said loudly,
+    # in the camera's log, in tools.log, and in osyr box camera
+    held = open(os.path.join(CAM_DEV, "video0"))
+    for f in (log_file, os.path.join(STATE, "busctl.log")):
+        if os.path.exists(f):
+            os.unlink(f)
+    r = osyr("box", "term", "--camera", "python3", "theremin/theremin.py", patch=atty, env=CAM)
+    log = [json.loads(x) for x in open(log_file)] if os.path.exists(log_file) else []
+    still = [e for e in log if e["event"] == "still-in-use"]
+    notes = open(os.path.join(STATE, "busctl.log")).read() if os.path.exists(os.path.join(STATE, "busctl.log")) else ""
+    lst = osyr("box", "camera", patch=atty, env=CAM)
+    held.close()
+    check("camera-still-in-use-said", r.get("ok") and {"pid": os.getpid()} .items() <= (r["data"].get("still_in_use") or [{}])[0].items()
+          and any(e["pid"] == os.getpid() and e["line"].startswith("the camera is still in use by ")
+                  and e["line"].endswith(f"({os.getpid()})") for e in still)
+          and "The camera is still in use" in notes, (r, still, notes[-300:]))
+    check("camera-still-in-use-listed", lst.get("ok") and any(h["pid"] == os.getpid() for h in lst["data"].get("holders", [])), lst)
+    r = osyr("box", "term", "--camera", "python3", "theremin/theremin.py", patch=atty, env=CAM)
+    check("camera-nothing-held-nothing-said", r.get("ok") and "still_in_use" not in r["data"], r)
     r = osyr("box", "term", "--camera", "exits3", patch=atty, env=CAM)
     check("camera-run-not-allowed-exits3", r.get("code") == "BOX_CAMERA_NOT_ALLOWED", r)
 
@@ -647,9 +871,12 @@ def main():
     # Every folder between the home and a hidden one is a mount point (bound onto itself), and no
     # mount comes before one it sits in (the later would be covered by the earlier)
     dests = [next(x.split("=", 1)[1] for x in m if x.startswith("destination=")) for m in box["mounts"]]
-    binds = {next(x.split("=", 1)[1] for x in m if x.startswith("destination=")): m for m in box["mounts"] if m[0] == "type=bind"}
+    binds = {next(x.split("=", 1)[1] for x in m if x.startswith("destination=")): m for m in box["mounts"]
+             if m[0] == "type=bind" and "ro=true" not in m}
     above = set()
-    for d in homes:
+    sys.path.insert(0, LIB)
+    from osyr import zones
+    for d in homes + [os.path.join(HOME, p) for p in zones.SESSION_FILES + zones.SESSION_DIRS]:
         q = os.path.dirname(d)
         while q != HOME:
             above.add(q)
@@ -710,7 +937,8 @@ def main():
     check("shell-env", f"HOME={HOME}" in envs and "LANG=es_ES.UTF-8" in envs and "OSYR_BOX_PS1=(box) \\w $ " in envs
           and "OSYR_BOX=1" in envs and any(e.startswith("OSYR_BOX_RC=") for e in envs)
           and f"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:{HOME}/.local/bin" in envs, envs)
-    check("shell-no-file-written", not os.path.exists(os.path.join(HOME, ".bashrc")), os.listdir(HOME))
+    # (~/.bashrc is there since layout 4, made empty as the place for its read-only mount: the shell writes nothing in it)
+    check("shell-no-file-written", open(os.path.join(HOME, ".bashrc")).read() == "", os.listdir(HOME))
     n = len(calls())
     r = osyr("box", "shell", patch=ATTY)   # the current folder is the home
     ex = next((c for c in calls()[n:] if c[:2] == ["exec", "-it"]), [])
@@ -733,6 +961,7 @@ def main():
     check("term-refused-no-terminal", r.get("code") == "USER_ONLY", r)
     camera_cases(check, ATTY)
     view_cases(check)
+    session_cases(check)
 
     # 'box run' of a program with a window (7 Dec: a pygame game blocked the chat until the time
     # limit and covered the chat's workspace): back at once, the program left running, its window on
@@ -1300,8 +1529,9 @@ def main():
             ("convert-refuses-other-extension", os.path.join(HOME, "x.desktop"), "CONVERT_BAD_OUT"),
             ("convert-refuses-desktop-in-autostart", os.path.join(HOME, ".config", "autostart", "x.desktop"),
              "CONVERT_NOT_ALLOWED")):
+        was = open(out).read() if os.path.isfile(out) else None   # (~/.profile: made before the box, read-only in it)
         r = osyr("box", "convert", letter, "--to", "txt", "--out", out)
-        check(case, r.get("code") == code and not os.path.lexists(out), r)
+        check(case, r.get("code") == code and (not os.path.lexists(out) if was is None else open(out).read() == was), r)
     check("convert-refuses-hidden-input-link", osyr("box", "convert", os.path.join(HOME, "keys", "id_ed25519.odt"),
                                                     "--to", "pdf").get("code") == "CONVERT_NOT_ALLOWED")
     # limits: memory, processes, and what LibreOffice writes goes into a small memory folder first
@@ -1313,6 +1543,11 @@ def main():
           and "/work/made:rw,size=200m,mode=1777" in tmpfs
           and run[run.index("--outdir") + 1] == "/work/made", run)
 
+    # Every podman call of the whole run (pm, box run's, the terminal's, the camera's, osyr app's, the converter's) had
+    # podman's settings pinned to the image's
+    lines = env_lines()
+    check("podman-settings-pinned-everywhere", len(lines) > 50 and all(pinned(x) for x in lines),
+          [x for x in lines if not pinned(x)][:3])
     print(f"{count[0] - len(failed)}/{count[0]} cases pass")
     return 1 if failed else 0
 

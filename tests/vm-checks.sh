@@ -3110,25 +3110,70 @@ bad = {"zwp_virtual_keyboard_manager_v1", "zwlr_virtual_pointer_manager_v1", "zw
        "zwlr_data_control_manager_v1", "ext_data_control_manager_v1", "zwlr_foreign_toplevel_manager_v1", "zwlr_layer_shell_v1"}
 print("ok" if "xdg_wm_base" in box and not bad & box and bad <= full else f"box={sorted(bad & box)} full={sorted(bad - full)}")' 2>&1)
 [ "$r" = ok ] && pass box-view-wayland-sandboxed || fail box-view-wayland-sandboxed "$r"
-# Sound: the box's pulse/native is the session's socket (hard link) and answers; sound out works through it
-[ "$(stat -c %i "$RUN/osyr-box/pulse/native" 2>&1)" = "$(stat -c %i "$RUN/pulse/native" 2>&1)" ] \
-    && PULSE_SERVER=unix:$RUN/osyr-box/pulse/native timeout 10 pactl info >/dev/null 2>&1 && pass box-view-sound-link || fail box-view-sound-link "$(ls -li "$RUN/osyr-box/pulse" "$RUN/pulse" 2>&1 | tr '\n' ' ')"
-head -c 19200 /dev/zero | PULSE_SERVER=unix:$RUN/osyr-box/pulse/native timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
-    && pass box-view-sound-plays || fail box-view-sound-plays "pacat through the box's socket did not finish"
-# The microphone switch's mechanism (box.MICROPHONE = False, not the default): the box's socket becomes the one of
-# osyr-box-pulse.service; through it no source but outputs' monitors, no module loading, and sound out still plays.
-# The box's own link is put back after.
-PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.MICROPHONE = False; print(box.view())' >/tmp/box-mic.out 2>&1
+# Sound: the box's pulse/native is its own server's socket (osyr-box-pulse.service, hard link), never the session's;
+# it answers, sound out plays through it, and it loads no module a client asks for (the session's server does:
+# module-ladspa-sink there loads a library by its path, outside the box)
 P=unix:$RUN/osyr-box/pulse/native
+ino() { stat -c %i "$1" 2>&1; }
+[ "$(ino "$RUN/osyr-box/pulse/native")" = "$(ino "$RUN/osyr-box-pulse/native")" ] \
+    && [ "$(ino "$RUN/osyr-box/pulse/native")" != "$(ino "$RUN/pulse/native")" ] \
+    && grep -qx 'OSYR_BOX_PULSE_CONF=osyr-box-pulse-mic.conf' "$RUN/osyr/box-pulse.env" \
+    && PULSE_SERVER=$P timeout 10 pactl info >/dev/null 2>&1 && pass box-view-sound-link \
+    || fail box-view-sound-link "$(ls -li "$RUN/osyr-box/pulse" "$RUN/osyr-box-pulse" "$RUN/pulse" 2>&1 | tr '\n' ' ') $(cat "$RUN/osyr/box-pulse.env" 2>&1)"
+head -c 19200 /dev/zero | PULSE_SERVER=$P timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
+    && pass box-view-sound-plays || fail box-view-sound-plays "pacat through the box's socket did not finish"
+lm=$(PULSE_SERVER=$P timeout 10 pactl load-module module-null-sink sink_name=boxprobe 2>&1)
+echo "$lm" | grep -qi denied && pass box-view-sound-no-modules || fail box-view-sound-no-modules "load-module='$lm'"
+# The microphone switch off (box.MICROPHONE = False, not the default): the same server started again with the file
+# without capture; through it no source but outputs' monitors, and sound out still plays. Put back after.
+PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.MICROPHONE = False; print(box.view())' >/tmp/box-mic.out 2>&1
 srcs=$(PULSE_SERVER=$P timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | grep -v '\.monitor$' | tr '\n' ' ')
 lm=$(PULSE_SERVER=$P timeout 10 pactl load-module module-null-sink sink_name=boxprobe 2>&1)
-[ "$(stat -c %i "$RUN/osyr-box/pulse/native" 2>&1)" = "$(stat -c %i "$RUN/osyr-box-pulse/native" 2>&1)" ] && [ -z "$srcs" ] \
+[ "$(ino "$RUN/osyr-box/pulse/native")" = "$(ino "$RUN/osyr-box-pulse/native")" ] && [ -z "$srcs" ] \
+    && grep -qx 'OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf' "$RUN/osyr/box-pulse.env" \
     && echo "$lm" | grep -qi denied && pass box-view-microphone-off || fail box-view-microphone-off "$(cat /tmp/box-mic.out) sources='$srcs' load-module='$lm'"
 head -c 19200 /dev/zero | PULSE_SERVER=$P timeout 15 pacat --raw --format=s16le --rate=48000 --channels=1 \
     && pass box-view-microphone-off-plays || fail box-view-microphone-off-plays "pacat through the no-capture server did not finish"
 echo "INFO box sources the session sees: $(timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | tr '\n' ' ')"
-PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.view()' >/dev/null 2>&1; systemctl --user stop osyr-box-pulse.service
-[ "$(stat -c %i "$RUN/osyr-box/pulse/native" 2>&1)" = "$(stat -c %i "$RUN/pulse/native" 2>&1)" ] && pass box-view-microphone-back || fail box-view-microphone-back "$(ls -li "$RUN/osyr-box/pulse" 2>&1 | tr '\n' ' ')"
+PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.view()' >/dev/null 2>&1
+srcs=$(PULSE_SERVER=$P timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | grep -v '\.monitor$' | tr '\n' ' ')
+[ "$(ino "$RUN/osyr-box/pulse/native")" = "$(ino "$RUN/osyr-box-pulse/native")" ] \
+    && grep -qx 'OSYR_BOX_PULSE_CONF=osyr-box-pulse-mic.conf' "$RUN/osyr/box-pulse.env" \
+    && pass box-view-microphone-back || fail box-view-microphone-back "$(ls -li "$RUN/osyr-box/pulse" 2>&1 | tr '\n' ' ') sources='$srcs'"
+echo "INFO box sources with the microphone on: $srcs"
+# WirePlumber reads the image's settings only (its unit's drop-in)
+r=$(systemctl --user show wireplumber.service -p Environment 2>&1)
+case "$r" in *WIREPLUMBER_CONFIG_DIR=/etc/wireplumber:/usr/share/wireplumber*WIREPLUMBER_DATA_DIR=/usr/share/wireplumber*) pass box-wireplumber-pinned ;;
+    *) fail box-wireplumber-pinned "$r" ;; esac
+# One sandboxed Wayland listener per sway: the box's wayland-0 is a link to it, in OSYR's own folder
+swpid=$(pgrep -u "$(id -u)" -x sway | head -1)
+[ -S "$RUN/osyr/box-wayland.$swpid" ] && [ "$(ino "$RUN/osyr-box/wayland-0")" = "$(ino "$RUN/osyr/box-wayland.$swpid")" ] \
+    && [ "$(ls "$RUN/osyr" | grep -c '^box-wayland\.')" = 1 ] && pass box-view-wayland-one-listener \
+    || fail box-view-wayland-one-listener "$(ls -li "$RUN/osyr" "$RUN/osyr-box" 2>&1 | grep -i wayland | tr '\n' ' ')"
+# What the session runs from the home is read-only in the box (docs/SECURITY.md "What the session runs from the home"):
+# appending nothing, making a file in a folder, renaming: each refused. Git's settings in the box are its own.
+r=$(osyr box run sh -c 'for f in .bashrc .profile .bash_profile .inputrc .gitconfig; do : >> "$HOME/$f" 2>/dev/null && echo "WROTE:$f"; done
+    for d in .config/sway .config/systemd .config/pipewire .config/wireplumber .config/gtk-3.0 .local/bin .local/lib .local/share/applications; do
+        touch "$HOME/$d/osyr-probe" 2>/dev/null && echo "WROTE:$d"; done
+    mv "$HOME/.bashrc" "$HOME/.bashrc.osyr-probe" 2>/dev/null && echo MOVED; mv "$HOME/.config/sway" "$HOME/.config/sway.osyr-probe" 2>/dev/null && echo MOVED
+    echo "git=$GIT_CONFIG_GLOBAL"' --json | wj 'd["data"]["stdout"].split()')
+case "$r" in *WROTE*|*MOVED*) fail box-session-files-read-only "$r" ;;
+    *"git=$HOME/.config/osyr-box/gitconfig"*) [ -f ~/.config/osyr-box/gitconfig ] && pass box-session-files-read-only || fail box-session-files-read-only "no gitconfig" ;;
+    *) fail box-session-files-read-only "$r" ;; esac
+rm -f ~/.config/sway/osyr-probe ~/.config/systemd/osyr-probe ~/.config/pipewire/osyr-probe ~/.config/wireplumber/osyr-probe \
+    ~/.config/gtk-3.0/osyr-probe ~/.local/bin/osyr-probe ~/.local/lib/osyr-probe ~/.local/share/applications/osyr-probe
+# podman's settings: every call of OSYR's with the image's (a ~/.config/containers is hidden from the box), and the
+# box's network maps no address to the computer (pasta --map-guest-addr none): a service the computer offers on all
+# its addresses does not answer the box at 169.254.1.2; names still resolve and the Internet answers
+r=$(osyr box run sh -c 'ls -A "$HOME/.config/containers" | wc -l' --json | wj 'd["data"]["stdout"].strip()')
+[ "$r" = 0 ] && pass box-podman-settings-hidden || fail box-podman-settings-hidden "$r"
+python3 -c 'import socket, time; s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("0.0.0.0", 47123)); s.listen(4); time.sleep(40)' &
+lpid=$!; sleep 1
+r=$(podman exec osyr-box perl -MIO::Socket::INET -e 'my $s = IO::Socket::INET->new(PeerAddr => "169.254.1.2", PeerPort => 47123, Timeout => 5);
+    print $s ? "REACHED " : "no "; print((gethostbyname("deb.debian.org"))[4] ? "dns " : "nodns ");
+    my $w = IO::Socket::INET->new(PeerAddr => "deb.debian.org", PeerPort => 80, Timeout => 10); print $w ? "net" : "nonet";' 2>&1)
+kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null
+[ "$r" = "no dns net" ] && pass box-network-no-host-address || fail box-network-no-host-address "$r"
 r=$(osyr box remove foot --json | wj 'd["ok"]'); [ "$r" = True ] && pass box-remove || fail box-remove "$r"
 r=$(osyr box reset --json); t=$(echo "$r" | wj 'd["confirm"]')
 [ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && [ "$(osyr box reset --confirm "$t" --json | wj 'd["ok"]')" = True ] && ! podman container exists osyr-box \

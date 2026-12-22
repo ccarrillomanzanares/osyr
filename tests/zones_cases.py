@@ -97,6 +97,15 @@ PATHS = [
     ("~/.local/share/applications/x.desktop", "login"),
     ("~/.ssh/authorized_keys", "login"),
     ("~/.ssh/config", "login"),
+    # what the session runs or loads from the home (zones.SESSION_FILES, SESSION_DIRS: read-only in the box)
+    ("~/.config/pipewire/pipewire.conf.d/x.conf", "login"),
+    ("~/.local/share/wireplumber/scripts/x.lua", "login"),
+    ("~/.config/gtk-3.0/settings.ini", "login"),
+    ("~/.config/mimeapps.list", "login"),
+    ("~/.asoundrc", "login"),
+    ("~/.config/user-tmpfiles.d/x.conf", "login"),
+    ("~/.local/share/gstreamer-1.0/plugins/x.so", "login"),
+    ("~/.config/containers/registries.conf.d/x.conf", "hidden"),   # (podman's settings: the next box's mounts)
     # the system
     ("/etc/fstab", "system"),
     ("/etc/passwd", "system"),

@@ -131,8 +131,10 @@ _osyr_words() {
     "backup status:opts") echo "--help" ;;
     "backup verify") echo "" ;;
     "backup verify:opts") echo "--help --snapshot" ;;
-    "box") echo "convert install list remove reset run search status update upgrade" ;;
+    "box") echo "camera convert install list remove repair-home reset run search shell status term update upgrade" ;;
     "box:opts") echo "--help" ;;
+    "box camera") echo "" ;;
+    "box camera:opts") echo "--help" ;;
     "box convert") echo "" ;;
     "box convert:opts") echo "--help --install --out --to" ;;
     "box install") echo "" ;;
@@ -141,14 +143,20 @@ _osyr_words() {
     "box list:opts") echo "--help" ;;
     "box remove") echo "" ;;
     "box remove:opts") echo "--help" ;;
+    "box repair-home") echo "" ;;
+    "box repair-home:opts") echo "--help" ;;
     "box reset") echo "" ;;
     "box reset:opts") echo "--help" ;;
     "box run") echo "" ;;
     "box run:opts") echo "--help --timeout" ;;
     "box search") echo "" ;;
     "box search:opts") echo "--help --limit" ;;
+    "box shell") echo "" ;;
+    "box shell:opts") echo "--help" ;;
     "box status") echo "" ;;
     "box status:opts") echo "--help" ;;
+    "box term") echo "" ;;
+    "box term:opts") echo "--camera --device --help" ;;
     "box update") echo "" ;;
     "box update:opts") echo "--help" ;;
     "box upgrade") echo "" ;;
@@ -441,7 +449,7 @@ _osyr_words() {
     "schedule remove:opts") echo "--help" ;;
     "schedule run-now") echo "" ;;
     "schedule run-now:opts") echo "--help" ;;
-    "screen") echo "layout record" ;;
+    "screen") echo "layout list move off on record" ;;
     "screen:opts") echo "--help" ;;
     "screen layout") echo "forget show" ;;
     "screen layout:opts") echo "--help" ;;
@@ -449,6 +457,14 @@ _osyr_words() {
     "screen layout forget:opts") echo "--help" ;;
     "screen layout show") echo "" ;;
     "screen layout show:opts") echo "--help" ;;
+    "screen list") echo "" ;;
+    "screen list:opts") echo "--help" ;;
+    "screen move") echo "" ;;
+    "screen move:opts") echo "--help" ;;
+    "screen off") echo "" ;;
+    "screen off:opts") echo "--help" ;;
+    "screen on") echo "" ;;
+    "screen on:opts") echo "--help" ;;
     "screen record") echo "start status stop" ;;
     "screen record:opts") echo "--help" ;;
     "screen record start") echo "" ;;
@@ -603,6 +619,8 @@ _osyr_takes_files() {
     case "$1" in
     "app run") return 0 ;;
     "box convert") return 0 ;;
+    "box repair-home") return 0 ;;
+    "box shell") return 0 ;;
     "files archive extract") return 0 ;;
     "files archive list") return 0 ;;
     "files archive test") return 0 ;;

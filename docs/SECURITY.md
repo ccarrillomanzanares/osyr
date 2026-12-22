@@ -530,10 +530,13 @@ The folders that were covered stayed covered: `osyr` (the vault's socket, the ca
 session's folder is (`-v $run/osyr-box:$run`; `box.py` `VIEW`, `view()`). `XDG_RUNTIME_DIR` inside is unchanged.
 OSYR puts in it, when the box starts (the folder is emptied first, the box being stopped):
 
-- `pulse/native`: a **hard link** to a PulseAudio socket (below), not a mount, so a pipewire-pulse started again later
-  is followed at the next command (the link is checked by inode at every command);
-- `wayland-0`: a Wayland socket that sway treats as **sandboxed** (below), made once per box start; it lasts as long
-  as sway.
+- `pulse/native`: a **hard link** to the socket of the box's own PulseAudio server (below; never the session's), not
+  a mount, so a server started again later is followed at the next command (the link is checked by inode at every
+  command);
+- `wayland-0`: a hard link to a Wayland socket that sway treats as **sandboxed** (below). The socket itself is in
+  OSYR's own folder (`$XDG_RUNTIME_DIR/osyr/box-wayland.<sway's pid>`, which the box does not see), made once per
+  sway and reused by every later box start and by the camera's container (`box.py` `wayland_listener`; sway's pid
+  read from its socket, `SO_PEERCRED`): sway keeps a listener as long as it runs, so one per box start would pile up.
 
 Nothing else: not the bus, the user manager, sway's socket, the inbox, the voice files, PipeWire's own sockets, the
 terminal server, any agent, OSYR's or Falken's folders; and nothing that appears in the session's folder later.
@@ -548,8 +551,9 @@ The variables (`env_args`, used by `box run`, `osyr app`, `box shell`/`term` and
 from nothing, as before (podman exec passes none of the caller's): no `SWAYSOCK`, `I3SOCK`, `SSH_AUTH_SOCK`,
 `GPG_AGENT_INFO`. Changed: `DBUS_SESSION_BUS_ADDRESS=disabled:` (not unset: unset, libdbus and GDBus would look
 for `$XDG_RUNTIME_DIR/bus` or autolaunch one); `WAYLAND_DISPLAY=wayland-0`, only when the sandboxed socket was made
-(without it a program falls back to X11 through Xwayland). `DISPLAY`, `PULSE_SERVER`, the language and toolkit
-variables stay.
+(without it a program falls back to X11 through Xwayland); `GIT_CONFIG_GLOBAL=~/.config/osyr-box/gitconfig` (made
+empty, the person's): git in the box keeps its settings there, never in `~/.gitconfig` or `~/.config/git`, which git
+run outside reads (below). `DISPLAY`, `PULSE_SERVER`, the language and toolkit variables stay.
 
 **D-Bus: no session bus for the box.** Chosen over a filtering proxy (`xdg-dbus-proxy` 0.1.8 is in the image) and a
 private bus. A proxy would be one more long-running process per session for a small gain; a private bus a program
@@ -588,33 +592,59 @@ are still offered, but without the copy-capture manager they give nothing.
 
 **X11 is not restricted.** The X11 folder (`/tmp/.X11-unix`) is mounted as before, and Xwayland itself is a privileged
 client of sway. What an X11 program of the box can do there is limited to Xwayland: the other X11 windows (programs of
-the box: OSYR's own speak Wayland) can be read and given keys (XTEST); the Wayland clipboard reaches X11 programs
-through Xwayland's selection bridge (guess, not checked: in wlroots the bridge follows the seat's selection, so an X11
-client may read the clipboard without having the focus). No X11 program can reach Wayland-only windows' contents or
-keys.
+the box: OSYR's own speak Wayland) can be read and given keys (XTEST). The Wayland clipboard reaches X11 programs
+through Xwayland's selection bridge only while an X11 window has the focus: wlroots 0.20 refuses the request
+otherwise ("no xwayland surface focused", `xwayland/selection/outgoing.c` 418-423), so an X11 program of the box reads
+the clipboard only when it, or another X11 window, is the one the person is in, as a Wayland program does. No X11
+program can reach Wayland-only windows' contents or keys.
 
-**The microphone: a switch, not decided.** `box.py` `MICROPHONE` (one constant) decides which PulseAudio socket the
-box gets as `pulse/native`:
+**The box's sound: a server of its own, and the microphone switch.** The box never gets the session's
+pipewire-pulse socket. That server loads any module a client asks for, and OSYR needs that (`osyr/meeting.py` and
+`osyr/screen.py` load a null sink and two loopbacks to record a call or the screen; PipeWire 1.6.6 has no rule that
+allows it to one client and not another: `pulse.allow-module-loading` is one switch for the whole server,
+`module-protocol-pulse/pulse-server.c` 5087, and its pulse rules' quirks only block volumes and streams,
+`quirks.h`). A module runs as the server itself, outside the box: `module-ladspa-sink` loads a library by any path
+(a library the box wrote in the home: a program of the box running outside it), `module-pipe-sink` makes a pipe
+wherever it is told, `module-native-protocol-tcp` listens on the network (`spa/plugins/filter-graph/plugin_ladspa.c`
+256: a path that starts with `/` is given to `dlopen`; the plugin is in the image). Up to layout 3 (every published
+version) the box had that socket: **a program of the box could run code outside it**, as the person, by loading a
+library it wrote in the home into the session's sound server.
+Now the box's `pulse/native` is always the socket of `osyr-box-pulse.service` (a user unit started by `box.py` when
+needed, never enabled), a PulseAudio server of its own that loads no module a client asks for
+(`pulse.allow-module-loading = false`, "Access denied"), reads the image's settings only (`PIPEWIRE_CONFIG_DIR=
+/usr/share/pipewire` in the unit: never `~/.config/pipewire`, where a file could run a program with `context.exec`;
+checked with the image's PipeWire 1.6.6: without the variable such a file ran, with it the file was not read) and
+plays into the same sound graph. This also settles what was a limit: the box no longer shares the session's
+socket's inode (a program of the box could unlink or flood its own link and the session's server with it); what
+the box can break now is its own server, which `box.py` starts again.
+`box.py` `MICROPHONE` (one constant) decides which of its two files that server runs with (written by `box.py` in
+`$XDG_RUNTIME_DIR/osyr/box-pulse.env`, a folder the box does not see; the unit reads it with `EnvironmentFile`; a
+change starts the server again):
 
-- `True` (the default today, as before layout 4): the session's own pipewire-pulse socket: sound out and in, and
-  module loading into the session's sound server;
-- `False`: the socket of a PulseAudio server of its own, `osyr-box-pulse.service` (a user unit started by `box.py`
-  when needed, never enabled; `/usr/share/pipewire/osyr-box-pulse.conf`): its clients come with access `osyr-box`,
-  which PipeWire's `module-access` leaves without any permission until the session manager gives some; a WirePlumber
-  script (`/usr/share/wireplumber/scripts/client/osyr-box-access.lua`, wanted by a virtual component of the `main`
-  profile in `wireplumber.conf.d/50-osyr-box.conf`) gives them `rx` on everything and none on any capture node
-  (`Audio/Source*`, `Audio/Duplex`, `Video/Source*`), also one that appears later; and that server loads no module a
-  client asks for (`pulse.allow-module-loading = false`: a module runs as the server itself, unrestricted, so a
-  loopback from the microphone into a sink the client can record would undo the rule). A separate server and not a
-  second address of the session's, so that the session's server, which OSYR's recordings load modules into, is not
-  touched. When that server cannot be started the box gets no sound, never the ordinary socket.
+- `True` (the default today): `/usr/share/pipewire/osyr-box-pulse-mic.conf`: its clients come with the ordinary
+  access: sound out and in;
+- `False`: `/usr/share/pipewire/osyr-box-pulse.conf`: its clients come with access `osyr-box`, which PipeWire's
+  `module-access` leaves without any permission until the session manager gives some; a WirePlumber script
+  (`/usr/share/wireplumber/scripts/client/osyr-box-access.lua`, wanted by a virtual component of the `main` profile
+  in `wireplumber.conf.d/50-osyr-box.conf`) gives them `rx` on everything and none on any capture node
+  (`Audio/Source*`, `Audio/Duplex`, `Video/Source*`), also one that appears later.
   Checked on 22 Dec 2026 with the image's own PipeWire 1.6.6 and WirePlumber 0.5.14 started on this server (a null
-  sink and a null source): through the box's server the source is not listed, recording from it or from the default
+  sink and a null source): through that server the source is not listed, recording from it or from the default
   never gets data, a source added later is not listed, `pactl load-module` answers "Access denied"; through the
   ordinary socket all of them work. Not checked there: that playback through the box's server reaches the speakers
   (WirePlumber linked no stream at all on that server, ordinary ones neither): a VM check.
   What it does not stop: recording what the speakers play (the `.monitor` of an output: the output itself must stay
   visible to play to it), and the names of the other programs' streams.
+
+When the box's server cannot be started the box gets no sound, never the session's socket.
+WirePlumber, which applies that rule, reads the image's settings and scripts only (`wireplumber.service.d/
+osyr-config.conf`: `WIREPLUMBER_CONFIG_DIR=/etc/wireplumber:/usr/share/wireplumber`,
+`WIREPLUMBER_DATA_DIR=/usr/share/wireplumber`; WirePlumber 0.5 then looks nowhere else, `lib/wp/base-dirs.c`
+`lookup_dirs`): a fragment in `~/.config/wireplumber` could give capture back or load a script of its own from
+`~/.local/share/wireplumber` (checked with the image's WirePlumber: without the variables such a fragment and script
+were loaded, with them neither). OSYR's echo cancellers (`talk-echo-cancel.conf`, `call-echo-cancel.conf`) are
+separate `pipewire -c /usr/share/osyr/pipewire/...` processes started by OSYR, not modules a client loads; given by
+an absolute path, PipeWire reads that file and its own `.d` folder only (`conf.c` `get_abs_path`), never the home.
 
 The choice is the owner's: recommended `False` (a program of the box has no reason to record without a word; one
 that should, as a call program, would then need the switch or a grant like the camera's, not built). A change takes
@@ -627,9 +657,152 @@ It is refused, with nothing stopped or saved, while a program of the box runs (`
 remaking stops the box) or while a program has the camera (`BOX_CAMERA_IN_USE`); `osyr box upgrade` does the same by
 hand. After an update the computer has restarted, so the box is normally stopped and the remake simply happens.
 
+#### What podman reads (22 Dec 2026)
+
+Every podman call of OSYR (`box.py` `pm`, the `Popen`s of `box run`, `box shell`/`term` and the camera, `osyr app run`
+of a box program, `osyr/appsdiag.py`) runs with `box.podman_env()`: `CONTAINERS_CONF`, `CONTAINERS_STORAGE_CONF` and
+`REGISTRY_AUTH_FILE` pointing at `/usr/share/containers/osyr/` (shipped by the image), `CONTAINERS_REGISTRIES_CONF=
+/etc/containers/registries.conf`, and the variables that would send it elsewhere dropped (`CONTAINERS_CONF_OVERRIDE`,
+`CONTAINER_HOST`, `DOCKER_CONFIG`, `STORAGE_DRIVER`...). Without them podman also reads `~/.config/containers`, a
+folder the box saw until now: a `containers.conf` there can give the next container OCI hooks or a helper binary run
+outside (`hooks_dir`, `helper_binaries_dir`), a `mounts.conf` mounts any folder of the person's into every container,
+a `registries.conf.d` file sends `debian:stable` to another registry. Read from podman 5.7.0's code:
+
+| Setting | With the variables | Seen |
+|---|---|---|
+| `containers.conf` and its `.d` (home and system) | only the pinned file (`common/pkg/config` `systemConfigs`: `CONTAINERS_CONF` returns that one alone) | fact (code) |
+| `storage.conf` | only the pinned file (`storage/types` `DefaultConfigFile`, `loadDefaultStoreOptions`); it sets no paths, so the storage stays where it was | fact (code) |
+| `registries.conf` | the system's; **the home's `registries.conf.d` is still merged** (`image/v5/pkg/sysregistriesv2`, `userRegistriesDir`, no variable) | fact (code) |
+| `policy.json` | the home's when it exists (`common/pkg/config/default.go` 216-228; the path is `toml:"-"`, not settable) | fact (code) |
+| `mounts.conf`, `registries.d`, `certs.d` | the home's when they exist (`subscriptions.go` 197 for a rootless podman, `docker/registries_d.go` 33, `docker_client.go` 68) | fact (code) |
+| `auth.json`, `~/.docker/config.json` | only the pinned (empty) file: `REGISTRY_AUTH_FILE` makes it the path given, and the home's are skipped (`pkg/docker/config` `getAuthFilePaths`) | fact (code) |
+
+What the variables cannot close is closed by the folder: `~/.config/containers` is one of the hidden folders
+(`zones.OWN_DIRS`): covered in the box (layout 4), never read or written by the assistant. One that is not empty is
+traced once per box start (`BOX_PODMAN_CONFIG_IGNORED`, code only, `box.py` `podman_config_found`), and podman goes on.
+The pinned `containers.conf` repeats the two settings buildroot writes in `/etc/containers/containers.conf.d`
+(`init_path`, `firewall_driver`), which podman no longer reads for OSYR, and adds one (L5, below).
+
+**The box's network (pasta).** podman starts pasta with `--map-guest-addr 169.254.1.2` by default
+(`common/libnetwork/pasta/pasta_linux.go` 270-276): from the box that address is the computer's own address, so every
+service the computer offers on its network address answers the box. The pinned `containers.conf` sets
+`pasta_options = ["--map-guest-addr", "none"]` (passt 2025_06_11 `conf.c` `conf_nat`: "none" maps nothing; there is no
+`--no-map-guest-addr` option). podman's own `--no-map-gw` stays (the gateway is not the computer) and so does its
+DNS forwarder (`--dns-forward 169.254.1.1`, added only when no other is given). Checked here: the options reach podman
+(`tests/box_cases.py`). Not checked here (no podman, no network namespace on this server): that DNS and the Internet
+still work in the box and that 169.254.1.2 no longer answers: VM checks. What it does not close: an address of the
+computer other than the one pasta copies (a second network card, an IPv6 address) is reached like any other address.
+
+#### What the session runs from the home (22 Dec 2026)
+
+A program of the box writes in the home as the person. Some files of the home are read, and run, outside the box: by
+the login, by sway, by the user manager, by the sound server, by the programs the person starts in their terminal. A
+change there made by a program of the box acts outside it, later. Each place below is **read-only in the box**
+(`zones.SESSION_FILES`, `SESSION_DIRS`; `box.py` `view_args`: each bound onto itself `ro`, so it can neither be
+changed nor removed or renamed, nor can the folder above it be renamed: those are mount points too). A missing one is
+made first, outside, as the place for its mount (`box.py` `session_places`, at every start): empty, which reads as a
+missing one, except `~/.bash_profile` (made with the two lines that read what bash reads without it: `~/.bash_login`,
+else `~/.profile`) and `~/.inputrc` (`$include /etc/inputrc`, what readline reads without it). A link there, or one
+that is not the person's, stops the box with `BOX_BAD_FOLDER` naming it (the mount would land where the link points).
+The assistant gets a question before it writes to any of them (`zones.LOGIN`), but for `~/.config/foot`, read by
+nothing today.
+
+| Place in the home | Its reader outside the box | Covered |
+|---|---|---|
+| `.bash_profile`, `.bash_login`, `.profile` | bash on tty1 (`usr/share/osyr/skel/.bash_profile` 3-5 runs `osyr-session`), any login shell | yes |
+| `.bashrc`, `.bash_logout`, `.inputrc` | every bash of the person's terminal (skel `.bash_profile` 3), readline | yes |
+| `.pam_environment` | `pam_env` when `user_readenv=1` | yes |
+| `.config/sway` | `etc/sway/config` 210 `include ~/.config/sway/config.d/*` (exec lines) | yes |
+| `.config/systemd`, `.local/share/systemd` | the user manager's units (`osyr/userunits.py`, `osyr-user-units` at login) | yes |
+| `.config/environment.d` | the user manager's environment for every unit (`LD_PRELOAD` would do) | yes |
+| `.config/user-tmpfiles.d`, `.local/share/user-tmpfiles.d` | `systemd-tmpfiles-setup.service` (user, `--create`: it writes files anywhere the person can) | yes |
+| `.config/autostart` | `systemd-xdg-autostart-generator` (in the image) | yes |
+| `.config/dbus-1`, `.local/share/dbus-1` | the session bus's activation (`Exec=` of a service file) | yes |
+| `.config/pipewire`, `.config/pulse` | the session's pipewire and pipewire-pulse (`context.exec`, modules by path; `client.conf`) | yes |
+| `.config/wireplumber`, `.local/share/wireplumber`, `.local/state/wireplumber` | WirePlumber of the session (Lua scripts, rules; its saved defaults) | yes, and pinned in its unit |
+| `.config/alsa`, `.asoundrc` | alsa-lib in every ALSA program (a plugin is a library by its path) | yes |
+| `.config/gtk-3.0`, `.config/gtk-4.0` | GTK in Firefox (the other browser) and any GTK program: `gtk-modules` loads a module by path (`gtk/gtkmodules.c` 491) | yes |
+| `.config/fontconfig` | fontconfig in every program that draws text (`<include>`, font folders) | yes |
+| `.config/mimeapps.list`, `.local/share/applications` | GIO "open with" in Firefox (`Exec=` of a .desktop file); OSYR's own launcher reads `/usr/share/applications` only (`osyr/app.py` 22) | yes |
+| `.config/user-dirs.dirs` | `osyr/docsearch.py` 189-197 (the folders to index; checked again by `folder_refused`) | yes |
+| `.gitconfig`, `.config/git` | git run outside (`core.pager`, `core.fsmonitor`, `!` aliases run programs); the box's git has its own (`GIT_CONFIG_GLOBAL`) | yes |
+| `.config/lesskey`, `.exrc` | GNU less 704 (`#env LESSOPEN` runs a program on every file it opens; `decode.c` 446-455); busybox vi | yes (`.lesskey` and `.less` in the home are then never read: `.config/lesskey` comes first) |
+| `.config/mpv` | mpv run by the person (scripts, `run` bindings; OSYR's Videos runs it with `--no-config`) | yes (`~/.mpv` is then never read) |
+| `.local/share/gstreamer-1.0`, `.cache/gstreamer-1.0` | GStreamer in every program that plays media (plugins by path, and the registry that names them) | yes |
+| `.local/lib` | Python's user site (`usercustomize`) for a `python3` run without `-I`: every OSYR program runs with `-I` or `-s`, the person's own do not | yes |
+| `.local/bin` | nothing outside today (the session's `PATH` is `/usr/bin`, `/etc/profile`); a `.bashrc` that adds it is read-only now | yes (the box's own installers can no longer put programs there: they go in the box) |
+| `.xprofile`, `.xinitrc`, `.Xresources` | nothing in the image (no startx, xrdb or display manager) | yes, cheap |
+| `.config/foot`, `.config/mako`, `.config/swaylock`, `.config/swayidle` | nothing: foot, mako and swaylock are started with the image's file (`-c`, `osyr/a11y.py` 312, `etc/sway/config` 191, `osyr-idle` 57) | yes, cheap |
+| `.config/osyr` | `osyr-session` 59 (the language, read as data), and all of OSYR | hidden from the box (it does not need any of it) |
+| `.ssh`, `.gnupg` (`authorized_keys`, `rc`, `config`, `gpg.conf`) | sshd, ssh, gpg | hidden from the box |
+| `.mozilla/native-messaging-hosts`, `pkcs11-modules`, ... | Firefox (programs and libraries) | hidden from the box (layout 3) |
+| `.config/containers` | podman (above) | hidden from the box |
+| `.zshrc`, `.zprofile`, `.zshenv`, `.sway`, `.i3`, `.config/i3`, `.editrc` | nothing: no zsh in the image; sway is started with `-c /etc/sway/config` (`osyr-session` 121), so the old places are never looked at | no (not read) |
+| `.curlrc`, `.config/.curlrc` | curl run by the person; OSYR's own curl calls (`osyr/image.py` 488, 767) now start with `-q` (no `.curlrc`) | no (a person's own curl only) |
+| `.terminfo`, `.local/share/fonts`, `.local/share/mime` | ncurses, fontconfig, GIO: data parsed by programs outside, never run | no (data) |
+| `.cache/mesa_shader_cache*`, `.cache/fontconfig` | Mesa and fontconfig in every program: caches, checked by hash and build id | no (data; a cache poisoned for OSYR's Mesa would need its build id, guess) |
+| any git repository's `.git/config`, `.git/hooks` | git run outside in that repository (a hook or `core.fsmonitor` runs a program) | **no**: the box writes the person's files; git run outside in a folder the box could write runs what the box put there |
+
+**Git outside the box**, the last row, is the one place of this kind that stays open: a repository is a folder of the
+person's like any other. Run git outside on a repository a program of the box could change only after looking at
+its `.git/config` and hooks, or in the box (`osyr box shell`).
+
+#### The camera's container (22 Dec 2026)
+
+`osyr box term --camera` runs the allowed program in a container of its own on the box's files (`camera_session`):
+now `--read-only` (the box's files cannot be changed by it: nothing left there for the box's programs; `/tmp` and
+`/run` are its own, in memory), `--network=none` (what it sees can leave only by a file it saves), the home read-only
+but for the folder it was started in (`camera_writable`: none when that is the home itself or holds a hidden or
+read-only place), the folders the box hides hidden, and a view of the session's folder of its own,
+`$XDG_RUNTIME_DIR/osyr-box-camera` (`camera_view`: links to the same sound and Wayland sockets, made anew each time),
+never the box's folder.
+What it cannot stop: a program given the camera can pass it on. While it runs, a socket in the folder it may write
+in can hand the open camera to a program of the box (`SCM_RIGHTS`), or it can pass the pictures the same way. So
+when the program has ended, `box.py` looks at every process of the person's for a camera still open
+(`camera.holders`, by the device itself, so also one open under another name in a container) and, if there is one,
+says so loudly (a notice that stays, "the camera is still in use by PROGRAM (pid)", in the camera's log, `tools.log`
+`BOX_CAMERA_STILL_IN_USE`), and `osyr box camera` lists it. The bar's `● CAM` counted box processes already (the
+kernel's count of opens, and the same `/proc` look, which now also matches by device).
+
+#### The terminal (22 Dec 2026)
+
+A program of the box runs in foot (`osyr box shell`, `osyr box term`), and talks to it with escape sequences. foot's
+image file (`etc/xdg/foot/foot.ini`) now has `[security] osc52=disabled` (OSC 52 would read the clipboard, or fill
+it, for the program; nothing of OSYR uses it) and `[desktop-notifications] command=true` (OSC 777, 9 and 99 would show
+the program's text as a desktop notice; foot takes no empty command). The title stays settable (OSC 0/2, what the
+person sees in the tab bar); foot 1.26 never reports it back (`csi.c` 1380: CSI 21 t ignored). The assistant is never
+told a terminal's title: `osyr/drive.py` `target` refuses a terminal before any title is read, and `osyr app list`
+carries no titles.
+
+#### Availability: what the box can still break, and the way back
+
+- **The box's folder.** A program of the box can leave in its folder (`osyr-box`) files of another of the box's uids,
+  which the person cannot remove. Emptying it at the next start then falls back to `podman unshare rm -rf` on each
+  name (the person is root there, the box's uids theirs); if even that fails, `BOX_VIEW_FAILED` with the way out (log
+  out and in: the session's folder is emptied), never a box that does not start for no reason (`box.py` `view`).
+- **The home, locked out.** A program running as the box's administrator (a package's install script: `apt` runs as
+  root in the box) can `chown` files of the home to one of the box's uids (outside: 100000 and up) and `chmod 0700`
+  them: the person can no longer open or remove their own files. Damage to availability only (nothing is read that
+  the box could not read already). The way back: `osyr box repair-home PATH...` (`podman unshare chown -R 0:0` on each,
+  only inside the home, never the home itself or the box's own storage), or by hand
+  `podman unshare chown -R 0:0 PATH`.
+- **The sound.** A program of the box can break the box's own sound server (not the session's any more); it is
+  started again at the next command.
+
+#### Faking the person's terminal (L6)
+
+What only the person does (`osyr box shell`, `term`, `camera`) needs a terminal (`at_terminal`) and no
+`OSYR_CHAT_SESSION`. `tests/shellguard_cases.py` shows that the assistant's shell lets no way around it through
+without the person's question: a pty made with `script` (also busybox's), `python3 -c 'import pty...'`, `unbuffer`,
+`socat ... pty`, `expect`, `systemd-run --pty`, or a terminal window (`foot -e`), and the variable taken away with
+`env -u`, are asked; `setsid`, `unset ...;`, `env -i`, an empty `OSYR_CHAT_SESSION=`, `tmux` and `screen` are refused.
+None passes, so no check of the processes' ancestry was added.
+
 What must still be checked on a laptop (tests/vm-checks.sh, box section): from inside the box the bus, the user
 manager, sway's socket and the inbox are not there and `busctl --user` and `systemd-run --user` fail; a window shows;
-sound plays.
+sound plays (through the box's own server); with the microphone off nothing records; the session's files are
+read-only in the box; DNS and the Internet work and 169.254.1.2 does not answer; the camera's container cannot write
+its root or reach the network.
 
 ### 5. The first start and the passwords
 
@@ -1629,7 +1802,9 @@ interpreter, the script file: `python3 theremin.py`, never `python3` alone), by 
 kept in `~/.local/share/osyr/box/camera.json` (0600, a folder the box does not see); and starts it with `osyr box term
 --camera`. Both are refused to the assistant and without a terminal (`USER_ONLY`). The program runs in a second,
 short-lived container (`osyr-box-camera`, `--rm`) on the box's own running file system (`--rootfs` of its merged
-folder), with the same mounts as the box and only the chosen capture node, as `/dev/video0`; one at a time (a lock).
+folder, read-only, without network), with the box's mounts but the home read-only except the folder it was started
+in, a view of the session's folder of its own, and only the chosen capture node, as `/dev/video0`; one at a time (a
+lock).
 A desktop notice says when it starts and when it ends, the bar shows `● CAM` (the kernel's open count sees the same
 node), and `camera.log` (0600) gets a line at the start and at the end: program, script, camera, times, exit code.
 What holds: the box's other programs have no camera node and do not see the camera container's processes (its own
@@ -1638,10 +1813,12 @@ can change the allowed script, or a library it loads, before the person starts i
 path, not the contents; (2) up to layout 3 the box saw the session's folder whole except OSYR's own, with the
 session bus and the user manager's socket, so a program of the box could have the user manager start a program
 outside the box, as the person, which opens the camera like any program of theirs; from layout 4 the box (and the
-camera's container) sees only a folder of its own (section 4, "The box's view of the session"); (3) the allowed
-program and what it starts may pass the pictures on. The microphone is not part of this: the box's sound socket is
-the session's own or, with `box.py` `MICROPHONE = False`, one without capture (section 4); the bar's `● TALK`/`● REC`
-are OSYR's own recordings only.
+camera's container: a view of its own) sees only a folder of its own (section 4, "The box's view of the session");
+(3) the allowed program and what it starts may pass the pictures, or the open camera itself, on: since 22 Dec 2026
+its container has no network and writes only in the folder it was started in, and a camera still open by any program
+after it ended is said loudly and listed by `osyr box camera` (section 4, "The camera's container"). The microphone is
+not part of this: the box's sound is a server of its own, with or without capture (`box.py` `MICROPHONE`, section 4);
+the bar's `● TALK`/`● REC` are OSYR's own recordings only.
 - **Not the browser's pages**: WPE WebKit is built without MediaStream and WebRTC, and cog refuses every
   permission request, so no page can ask for the camera or the microphone (CAMERA-PLAN 1: not now, and why).
 - **Not the local model** (`osyr-llama.service`: a dynamic account with `render` only).

@@ -1,7 +1,9 @@
-# OSYR — sound for the programs of the box without the microphone (osyr/box.py MICROPHONE = False;
-# /usr/share/pipewire/osyr-box-pulse.conf). Started by box.py when the box starts and this is needed; never enabled.
+# OSYR — the sound of the programs of the box: a PulseAudio server of their own, never the session's (osyr/box.py;
+# /usr/share/pipewire/osyr-box-pulse.conf says why). Started by box.py when the box starts; never enabled.
+# Which of its two settings: the microphone switch (box.py MICROPHONE), written by box.py in %t/osyr/box-pulse.env
+# (a folder the box does not see): osyr-box-pulse.conf (no microphone) unless it says osyr-box-pulse-mic.conf.
 [Unit]
-Description=OSYR: sound for the box's programs (no recording)
+Description=OSYR: sound for the box's programs
 After=pipewire.service wireplumber.service
 Requires=pipewire.socket
 
@@ -10,7 +12,12 @@ Type=simple
 RuntimeDirectory=osyr-box-pulse
 RuntimeDirectoryMode=0700
 Environment=PULSE_RUNTIME_PATH=%t/osyr-box-pulse
-ExecStart=/usr/bin/pipewire -c osyr-box-pulse.conf
+# Its settings are the image's only: never ~/.config/pipewire (a file there could run a program, context.exec, or
+# load a module). PipeWire 1.6 reads only this folder when the variable is set (src/pipewire/conf.c get_envconf_path)
+Environment=PIPEWIRE_CONFIG_DIR=/usr/share/pipewire
+Environment=OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf
+EnvironmentFile=-%t/osyr/box-pulse.env
+ExecStart=/usr/bin/pipewire -c ${OSYR_BOX_PULSE_CONF}
 Restart=on-failure
 # with the session's own sound (osyr/memorder.py): its programs' sound is the box's, not the session's, but it is small
 OOMScoreAdjust=-100

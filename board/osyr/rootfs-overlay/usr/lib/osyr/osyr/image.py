@@ -485,7 +485,7 @@ def fetch_objects(base, wanted):
                 if os.path.exists(f"{where}/{s}.xz"):
                     os.unlink(f"{where}/{s}.xz")  # wrong size: not something to resume
                 f.write(f'url = "{quoted(base)}/{object_name(s)}"\noutput = "{quoted(where)}/{s}.xz"\n')
-        p = subprocess.run(["curl", "-fsSL", "--retry", "5", "--retry-delay", "5", "-A", USER_AGENT,
+        p = subprocess.run(["curl", "-q", "-fsSL", "--retry", "5", "--retry-delay", "5", "-A", USER_AGENT,
                             "--max-filesize", str(max(todo.values())), "--parallel", "--parallel-max", "4",
                             "-K", conf], capture_output=True, text=True)
         os.unlink(conf)
@@ -764,7 +764,7 @@ def download(m):
         if m["URL"].startswith("file://"):
             shutil.copyfile(m["URL"][7:], path)
         else:
-            p = subprocess.run(["curl", "-fL", "-C", "-", "--retry", "5", "--retry-delay", "5",
+            p = subprocess.run(["curl", "-q", "-fL", "-C", "-", "--retry", "5", "--retry-delay", "5",
                                 "-A", USER_AGENT, "-o", path, m["URL"]]
                                + (["-#"] if sys.stdout.isatty() else ["-sS"]))
             if p.returncode != 0:

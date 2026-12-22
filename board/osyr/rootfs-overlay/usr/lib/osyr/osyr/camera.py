@@ -21,6 +21,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import struct
 import subprocess
 import sys
@@ -77,12 +78,28 @@ def nodes():
     return sorted(glob.glob(os.path.join(DEV, "video[0-9]*")), key=_num)
 
 
+def _char_dev(path):
+    """The device number of the character device path leads to (an open file of /proc), or None."""
+    st = os.stat(path)
+    return st.st_rdev if stat.S_ISCHR(st.st_mode) else None
+
+
 def holders(paths=None):
     """[(pid, name)] of this user's processes that hold a camera node open (from /proc; another user's
     processes are not readable: for those the bar has the kernel's notice, Watch)."""
     want = {os.path.realpath(p) for p in (paths if paths is not None else nodes())}
     if not want:
         return []
+    # The devices themselves too: a program in a container (the box's camera, osyr box term --camera) has the node
+    # under the name it has there (/dev/video0), which may be another camera's name here, or none
+    devs = set()
+    for p in want:
+        try:
+            st = os.stat(p)
+        except OSError:
+            continue
+        if stat.S_ISCHR(st.st_mode):
+            devs.add(st.st_rdev)
     out = []
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -94,7 +111,8 @@ def holders(paths=None):
             continue
         for fd in fds:
             try:
-                if os.readlink(os.path.join(fd_dir, fd)) in want:
+                link = os.readlink(os.path.join(fd_dir, fd))
+                if link in want or (devs and link.startswith("/dev/") and _char_dev(os.path.join(fd_dir, fd)) in devs):
                     out.append((int(pid), _read(f"/proc/{pid}/comm") or "?"))
                     break
             except OSError:

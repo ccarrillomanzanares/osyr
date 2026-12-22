@@ -179,8 +179,9 @@ def converter():
         out["converter_image"] = "unknown (no podman)"
     else:
         try:
+            from . import box   # (podman's settings pinned to the image's)
             r = subprocess.run([podman, "image", "exists", os.environ.get("OSYR_CONVERT_IMAGE", "localhost/osyr-convert")],
-                               capture_output=True, timeout=60)
+                               capture_output=True, timeout=60, env=box.podman_env())
             out["converter_image"] = "installed" if r.returncode == 0 else "not installed"
         except (OSError, subprocess.TimeoutExpired):
             out["converter_image"] = "unknown (podman did not answer)"

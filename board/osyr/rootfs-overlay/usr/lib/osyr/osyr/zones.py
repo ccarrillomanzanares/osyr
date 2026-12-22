@@ -27,7 +27,8 @@ KEY_DIRS = (".ssh", ".gnupg", ".password-store", ".local/share/keyrings")
 OWN_DIRS = (".config/osyr", ".local/share/osyr", ".local/state/osyr",   # settings, conversations, logs
             ".local/share/falken", ".local/state/falken",              # Falken's log and pending confirmations
             ".cache/falken/browser",                                   # (WebKit's cache, where the Falken browser kept it before 7 Dec)
-            ".local/share/containers")                                 # the box itself
+            ".local/share/containers",                                 # the box itself
+            ".config/containers")                                      # podman's settings: the box's next mounts and hooks (osyr/box.py PODMAN_ENV)
 # Where Mozilla's Firefox (the other browser, docs/SECURITY.md 17) looks, per person, for programs and settings it
 # runs or loads outside any box: native messaging hosts (programs an extension may start), PKCS#11 modules (libraries),
 # managed storage (extensions' settings) and side-loaded extensions; in ~/.mozilla and, newer, ~/.config/mozilla
@@ -104,6 +105,27 @@ LOGIN = (".bash_profile", ".bash_login", ".bash_logout", ".bashrc", ".profile", 
          ".local/bin", ".local/share/applications", ".local/lib", ".local/share/systemd", ".local/share/dbus-1",
          ".config/dbus-1", ".gitconfig", ".config/git",
          ".ssh/authorized_keys", ".ssh/config", ".ssh/rc", ".ssh/environment")
+
+# What the session, or a program the person starts outside the box, reads and runs from the home: a change made
+# there by a program of the box would act outside it. Read-only in the box (osyr/box.py view_args), and a question
+# before the assistant writes there (LOGIN). Each one's reader, and what is not here and why: docs/SECURITY.md 4,
+# "What the session runs from the home". Files and folders apart: a missing one is made empty before the box
+# starts, as the place for its read-only mount (an empty one reads as a missing one; .bash_profile and .inputrc are
+# made with what bash and readline would read without them).
+SESSION_FILES = (".bash_profile", ".bash_login", ".bash_logout", ".bashrc", ".profile", ".inputrc",
+                 ".pam_environment", ".gitconfig", ".xprofile", ".xinitrc", ".Xresources", ".asoundrc", ".exrc",
+                 ".config/mimeapps.list", ".config/user-dirs.dirs", ".config/lesskey")
+SESSION_DIRS = (".config/sway", ".config/swaylock", ".config/swayidle", ".config/mako", ".config/foot",
+                ".config/systemd", ".config/environment.d", ".config/autostart", ".config/user-tmpfiles.d",
+                ".config/dbus-1", ".config/git", ".config/pipewire", ".config/wireplumber", ".config/pulse",
+                ".config/alsa", ".config/gtk-3.0", ".config/gtk-4.0", ".config/fontconfig", ".config/mpv",
+                ".local/bin", ".local/lib", ".local/share/applications", ".local/share/systemd",
+                ".local/share/dbus-1", ".local/share/user-tmpfiles.d", ".local/share/wireplumber",
+                ".local/state/wireplumber", ".local/share/gstreamer-1.0", ".cache/gstreamer-1.0")
+# (foot, mako and swaylock are started with the image's own file, -c: nothing reads those three today, so they are
+# read-only in the box all the same, but the assistant may write there without a question)
+LOGIN = LOGIN + tuple(p for p in SESSION_FILES + SESSION_DIRS
+                      if p not in LOGIN and p not in (".config/foot", ".config/mako", ".config/swaylock"))
 
 # --- SYSTEM -------------------------------------------------------------------------------
 SYSTEM = re.compile(

@@ -407,8 +407,9 @@ def run(args):
     before = focused_workspace()   # (where the person is: a failed start brings them back here)
     workspace = free_workspace()
     try:
+        # (podman's settings pinned to the image's, box.podman_env: for the terminal too, which starts podman)
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                             start_new_session=True, cwd=box.home())
+                             start_new_session=True, cwd=box.home(), env=box.podman_env() if app["where"] == "box" else None)
     except OSError as e:
         if workspace:
             back_to(before)

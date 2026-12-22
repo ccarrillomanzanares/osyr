@@ -24,7 +24,21 @@ def put(name, value):
 
 with open(os.path.join(STATE, "calls.log"), "a") as f:
     f.write(json.dumps(ARGS) + "\n")
+# podman's settings each call came with (osyr/box.py podman_env), and the variables that would send it elsewhere
+with open(os.path.join(STATE, "env.log"), "a") as f:
+    f.write(json.dumps({"args": ARGS[:2], **{k: v for k, v in os.environ.items()
+                                             if k.startswith(("CONTAINER", "REGISTR", "STORAGE_", "DOCKER_"))}}) + "\n")
 box = get("box.json")
+# podman unshare: as the box's administrator (here: as the person), rm and chown on the person's own paths
+if ARGS[0] == "unshare":
+    if ARGS[1:4] == ["rm", "-rf", "--"]:
+        import shutil
+        for p in ARGS[4:]:
+            if os.path.isdir(p) and not os.path.islink(p):
+                shutil.rmtree(p)
+            elif os.path.lexists(p):
+                os.unlink(p)
+    sys.exit(0)
 X11_DIR = os.environ.get("OSYR_X11_DIR", "/tmp/.X11-unix")
 NAME = os.environ.get("OSYR_BOX_NAME", "osyr-box")
 # osyr box convert: the image with LibreOffice (made once from Debian's), and a container of its own per
@@ -143,7 +157,7 @@ if ARGS[0] == "create":
     existed = {}
     for m in mounts:
         dest = next(x.split("=", 1)[1] for x in m if x.startswith("destination="))
-        existed[dest] = os.path.isdir(dest)
+        existed[dest] = os.path.isdir(dest) or (",ro=true" in ",".join(m) and os.path.isfile(dest))
     put("box.json", {"running": False, "packages": packages, "covered": covered, "made_by_engine": [],
                      "x11": f"{X11_DIR}:{X11_DIR}" in ARGS, "mounts": mounts, "existed": existed, "layout": label,
                      "oom": next((a.split("=", 1)[1] for a in ARGS if a.startswith("--oom-score-adj=")), "0")})
@@ -156,6 +170,12 @@ if ARGS[0] in ("start", "stop"):
             if not os.path.isdir(d) or os.stat(d).st_uid != os.getuid():
                 box["made_by_engine"].append(d)
                 os.makedirs(d, exist_ok=True)
+        # A bind mount whose source is missing: the real engine does not start the box
+        for m in box.get("mounts", []):
+            src = next((x.split("=", 1)[1] for x in m if x.startswith("source=")), None)
+            if m[0] == "type=bind" and src and not os.path.exists(src):
+                print(f"Error: statfs {src}: no such file or directory", file=sys.stderr)
+                sys.exit(125)
     box["running"] = ARGS[0] == "start"
     put("box.json", box)
     sys.exit(0)

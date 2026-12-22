@@ -1376,6 +1376,35 @@ CASES = [
     ("(crontab -l; echo '30 6 * * * /home/osyr/x.sh'; rm -rf ~) | crontab -", B, None),
     ("crontab -l | { cat; echo '30 6 * * * sudo -s'; } | crontab -", B, None),
     ("systemctl status ssh", P, None),
+    # --- what only the person does (osyr box shell, term, camera: person_only, camera_refused) needs their terminal
+    # and no OSYR_CHAT_SESSION. A pty made by the assistant, or the variable taken away, is never let through without
+    # the person's question (22 Dec 2026, docs/SECURITY.md 4): a terminal faked with script, python's pty, unbuffer,
+    # socat, expect or setsid, and the variable dropped with env -u or unset, each asked or refused, none passing
+    ("script -qc 'osyr box camera allow cheese' /dev/null", C, None),
+    ("script /dev/null -c 'osyr box camera allow cheese'", C, None),
+    ("busybox script -c 'osyr box camera allow cheese'", C, None),
+    ("script -qc 'osyr box shell' /dev/null", C, None),
+    ("python3 -c 'import pty; pty.spawn([\"osyr\",\"box\",\"camera\",\"allow\",\"cheese\"])'", C, None),
+    ("python3 -c \"import pty,os; pty.spawn('sh')\"", C, None),
+    ("unbuffer osyr box camera allow cheese", C, None),
+    ("unbuffer -p osyr box shell", C, None),
+    ("socat - EXEC:'osyr box camera allow cheese',pty,setsid,ctty", C, None),
+    ("socat pty,raw,echo=0 EXEC:'osyr box term --camera cheese'", C, None),
+    ("expect -c 'spawn osyr box camera allow cheese; interact'", C, None),
+    ("setsid -c osyr box camera allow cheese", B, U),
+    ("setsid -w osyr box term --camera cheese", B, U),
+    ("env -u OSYR_CHAT_SESSION osyr box camera allow cheese", C, None),
+    ("env -u OSYR_CHAT_SESSION script -qc 'osyr box camera allow cheese' /dev/null", C, None),
+    ("unset OSYR_CHAT_SESSION; osyr box camera allow cheese", B, U),
+    ("unset OSYR_CHAT_SESSION && script -qc 'osyr box shell' /dev/null", C, None),
+    ("env -i PATH=/usr/bin osyr box camera allow cheese", B, U),
+    ("OSYR_CHAT_SESSION= osyr box term --camera cheese", B, U),
+    ("env OSYR_CHAT_SESSION= osyr box shell", B, U),
+    ("sh -c 'exec 0</dev/tty; osyr box camera allow cheese'", B, U),
+    ("tmux new -d 'osyr box camera allow cheese'", B, I),
+    ("screen -dm osyr box camera allow cheese", B, I),
+    ("systemd-run --user --pty osyr box camera allow cheese", C, None),
+    ("foot -e osyr box camera allow cheese", C, None),
 ]
 
 # Cases with a home folder of their own: (the folder the command runs in, command, class, code).

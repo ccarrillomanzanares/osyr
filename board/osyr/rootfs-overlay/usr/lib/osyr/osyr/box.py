@@ -42,7 +42,9 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -56,6 +58,24 @@ from . import yesno
 from .result import Result, fail
 
 PODMAN = os.environ.get("OSYR_PODMAN", "podman")
+# Podman's settings, the image's only: every podman call of OSYR runs with these (podman_env()). Without them podman
+# also reads ~/.config/containers (containers.conf and its .d, storage.conf, registries.conf.d, mounts.conf,
+# policy.json, registries.d, certs.d, auth.json) and ~/.docker: places a program could write to give the next box
+# OCI hooks or a helper to run outside, a folder of the home mounted in, or another registry. Read from podman
+# 5.7's code (go.podman.io/common/pkg/config, storage/types, image/v5): CONTAINERS_CONF makes it read that one
+# file and nothing of the home's; CONTAINERS_STORAGE_CONF the same for storage; REGISTRY_AUTH_FILE skips the home's
+# credentials. CONTAINERS_REGISTRIES_CONF does NOT stop ~/.config/containers/registries.conf.d from being merged,
+# and policy.json, mounts.conf, registries.d and certs.d have no variable at all: those are closed by the box never
+# seeing ~/.config/containers (zones.OWN_DIRS) and the assistant never writing there. docs/SECURITY.md 4.
+PODMAN_CONF = "/usr/share/containers/osyr"
+PODMAN_ENV = {"CONTAINERS_CONF": f"{PODMAN_CONF}/containers.conf",
+              "CONTAINERS_STORAGE_CONF": f"{PODMAN_CONF}/storage.conf",
+              "CONTAINERS_REGISTRIES_CONF": "/etc/containers/registries.conf",
+              "REGISTRY_AUTH_FILE": f"{PODMAN_CONF}/auth.json"}
+# Variables that would send podman elsewhere (another engine, another storage driver, settings added on top): dropped
+PODMAN_ENV_DROP = ("CONTAINERS_CONF_OVERRIDE", "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINER_SSHKEY",
+                   "CONTAINER_PASSPHRASE", "DOCKER_CONFIG", "DOCKER_HOST", "STORAGE_DRIVER", "STORAGE_OPTS",
+                   "REGISTRIES_CONFIG_PATH")
 IMAGE = os.environ.get("OSYR_BOX_IMAGE", "docker.io/library/debian:stable")
 NAME = os.environ.get("OSYR_BOX_NAME", "osyr-box")
 LISTS_MAX_AGE = 24 * 3600   # the package lists are downloaded again after a day
@@ -70,6 +90,22 @@ SEARCH_WORD = re.compile(r"[\w+.][\w+.-]{1,39}")       # the whole word, and nev
 # box itself. The list is the whole system's (osyr/zones.py); the last three of the
 # session's folder are the container engine's own.
 HIDDEN = zones.HIDDEN_DIRS
+# What the session runs or loads from the home (zones.SESSION_FILES, SESSION_DIRS): read-only in the box, each mounted
+# onto itself. A missing one is made first (the mount's place), empty, or with these contents where an empty file
+# would not read as a missing one: bash reads ~/.bash_login or ~/.profile only when there is no ~/.bash_profile, and
+# readline reads /etc/inputrc only when there is no ~/.inputrc.
+READ_ONLY_FILES = zones.SESSION_FILES
+READ_ONLY_DIRS = zones.SESSION_DIRS
+MADE_CONTENT = {
+    ".bash_profile": "# Made by OSYR before its box started (the box may not make this file). It reads what bash reads\n"
+                     "# when there is no ~/.bash_profile. Yours to change.\n"
+                     "if [ -r ~/.bash_login ]; then . ~/.bash_login; elif [ -r ~/.profile ]; then . ~/.profile; fi\n",
+    ".inputrc": "# Made by OSYR before its box started (the box may not make this file): the system's, as without it.\n"
+                "$include /etc/inputrc\n",
+}
+# Git in the box keeps its settings here (GIT_CONFIG_GLOBAL), never in ~/.gitconfig or ~/.config/git, which git run
+# outside reads (a setting there can run a program: core.pager, core.fsmonitor, aliases with !)
+BOX_GITCONFIG = ".config/osyr-box/gitconfig"
 HIDDEN_RUNTIME = zones.BOX_RUNTIME + ("containers", "libpod", "crun")   # (covered up to layout 3; made at every start)
 # The session's folder as the box sees it (layout 4 on): VIEW, a folder of its own in the session's folder, mounted
 # where the session's folder is. It holds only what view() puts there, and what the box's programs make there
@@ -80,18 +116,22 @@ HIDDEN_RUNTIME = zones.BOX_RUNTIME + ("containers", "libpod", "crun")   # (cover
 # (pipewire-0, pipewire-0-manager), the terminal server, any agent socket. docs/SECURITY.md, "The box's view of
 # the session".
 VIEW = "osyr-box"
+VIEW_CAMERA = "osyr-box-camera"   # the camera's container's own view (camera_session): the same two sockets, nothing else
 VIEW_WAYLAND = "wayland-0"   # the sandboxed Wayland socket in VIEW (osyr/wlsec.py): WAYLAND_DISPLAY in the box
-# THE microphone switch, the only one: whether a program of the box may record from the microphone.
-#   True: the box gets PipeWire's ordinary PulseAudio socket (pulse/native): sound out and in, as before layout 4.
-#   False: it gets, under the same name, the socket of a PulseAudio server of its own (the user unit
-#   osyr-box-pulse.service, started here when needed; /usr/share/pipewire/osyr-box-pulse.conf) whose clients
-#   WirePlumber gives no capture node (/usr/share/wireplumber/scripts/client/osyr-box-access.lua) and which loads no
-#   module a client asks for: sound out only. When that server cannot be started the box gets no sound at all, never
-#   the ordinary socket. A change takes effect at the box's next start (the next session, or osyr box upgrade).
+# THE microphone switch, the only one: whether a program of the box may record from the microphone. Either way the
+# box's sound is a PulseAudio server of its own (the user unit osyr-box-pulse.service, started here when needed),
+# never the session's pipewire-pulse: that one loads any module a client asks for (OSYR's recordings need it), and a
+# module runs outside the box (module-ladspa-sink loads a library by its path). The box's server loads none.
+#   True: its clients get the ordinary access (/usr/share/pipewire/osyr-box-pulse-mic.conf): sound out and in.
+#   False: its clients come with access "osyr-box" (/usr/share/pipewire/osyr-box-pulse.conf), and WirePlumber gives
+#   them no capture node (/usr/share/wireplumber/scripts/client/osyr-box-access.lua): sound out only.
+# When that server cannot be started the box gets no sound at all, never the session's socket. A change takes effect
+# at the box's next start (the next session, or osyr box upgrade): the server is started again with the other file.
 MICROPHONE = True
-PULSE_FULL = "pulse/native"                       # in $XDG_RUNTIME_DIR: the session's own PulseAudio server
-PULSE_NO_CAPTURE = "osyr-box-pulse/native"        # in $XDG_RUNTIME_DIR: osyr-box-pulse.service's
-PULSE_NO_CAPTURE_UNIT = "osyr-box-pulse.service"
+PULSE_BOX = "osyr-box-pulse/native"               # in $XDG_RUNTIME_DIR: osyr-box-pulse.service's socket
+PULSE_BOX_UNIT = "osyr-box-pulse.service"
+PULSE_BOX_ENV = "osyr/box-pulse.env"              # in $XDG_RUNTIME_DIR (hidden from the box): which of its two files
+PULSE_BOX_CONF = {True: "osyr-box-pulse-mic.conf", False: "osyr-box-pulse.conf"}
 # What the box was made with: raise it whenever the way the box is made changes what it hides,
 # and 'ensure' makes an older box again (keeping its programs). A box with no label is layout 0.
 #   1  every hidden folder made before the box, and every folder above one a mount point
@@ -158,11 +198,36 @@ def save(name, value):
 
 # --- podman ------------------------------------------------------------------------------
 
+def podman_env(base=None):
+    """The environment every podman call of OSYR runs with: the session's, with podman's settings pinned to the
+    image's (PODMAN_ENV)."""
+    env = {k: v for k, v in (os.environ if base is None else base).items() if k not in PODMAN_ENV_DROP}
+    env.update(PODMAN_ENV)
+    return env
+
+
+def podman_config_found():
+    """Traced once per start (code only, never the names inside): a ~/.config/containers that is not empty, which
+    podman no longer reads for OSYR (PODMAN_ENV) but which someone made. Never stops anything."""
+    path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home(), ".config"), "containers")
+    try:
+        if not os.listdir(path):
+            return False
+    except OSError:
+        return False
+    try:
+        from . import trace
+        trace.record("box", "podman-config", "BOX_PODMAN_CONFIG_IGNORED")
+    except Exception:  # noqa: BLE001 (a trace never stops the box)
+        pass
+    return True
+
+
 def pm(*args, timeout=120, check=False):
     """Runs podman. Raises BoxError if it is missing or (with check) if it fails."""
     try:
         p = subprocess.run([PODMAN, *args], capture_output=True, text=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL)
+                           stdin=subprocess.DEVNULL, env=podman_env())
     except FileNotFoundError:
         raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot install programs (no container engine).")
     except subprocess.TimeoutExpired:
@@ -207,7 +272,8 @@ def env_args():
            "LANG": os.environ.get("LANG", "C.UTF-8"), "XDG_SESSION_TYPE": "wayland",
            "QT_QPA_PLATFORM": "wayland;xcb", "GDK_BACKEND": "wayland,x11", "MOZ_ENABLE_WAYLAND": "1",
            "SDL_VIDEODRIVER": "wayland,x11", "PULSE_SERVER": f"unix:{run}/pulse/native",
-           "DBUS_SESSION_BUS_ADDRESS": "disabled:", "NO_AT_BRIDGE": "1"}
+           "DBUS_SESSION_BUS_ADDRESS": "disabled:", "NO_AT_BRIDGE": "1",
+           "GIT_CONFIG_GLOBAL": os.path.join(home(), BOX_GITCONFIG)}
     if view_has(VIEW_WAYLAND):
         env["WAYLAND_DISPLAY"] = VIEW_WAYLAND
     for k in ("DISPLAY", "XDG_CURRENT_DESKTOP", "TERM", "LC_ALL"):
@@ -265,39 +331,72 @@ def _empty(fd):
             os.unlink(name, dir_fd=fd)
 
 
+def _box_pulse_conf():
+    """Writes which file the box's sound server runs with (MICROPHONE) where its unit reads it; True when that
+    changed (a running server must start again with the other)."""
+    want = f"OSYR_BOX_PULSE_CONF={PULSE_BOX_CONF[bool(MICROPHONE)]}\n"
+    path = os.path.join(runtime_dir(), PULSE_BOX_ENV)
+    try:
+        with open(path, "rb") as f:
+            if f.read(256).decode(errors="replace") == want:
+                return False
+    except OSError:
+        pass
+    ownfolders.makedirs(os.path.dirname(path))
+    tmp = f"{path}.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(want)
+    os.replace(tmp, path)
+    return True
+
+
 def _link_sound(vfd):
-    """pulse/native in the box's folder: a hard link to PipeWire's PulseAudio socket (the ordinary one, or the one
-    without capture: MICROPHONE). A link, not a mount, so that a pipewire-pulse started again later is followed at
-    the next command. Nothing when the socket is missing (no sound in the box, never the other socket)."""
-    src = os.path.join(runtime_dir(), PULSE_FULL if MICROPHONE else PULSE_NO_CAPTURE)
+    """pulse/native in the box's folder: a hard link to the socket of the box's own PulseAudio server (MICROPHONE),
+    started (or started again with the other file) when needed. A link, not a mount, so that a server started again
+    later is followed at the next command. Nothing when there is no such socket (no sound in the box, never the
+    session's own)."""
+    src = os.path.join(runtime_dir(), PULSE_BOX)
+    changed = _box_pulse_conf()
     st = _socket_of_mine(src)
-    if st is None and not MICROPHONE:
+    if st is None or changed:
+        old = (st.st_dev, st.st_ino) if st else None
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(["systemctl", "--user", "start", PULSE_NO_CAPTURE_UNIT], stdin=subprocess.DEVNULL,
-                           capture_output=True, timeout=20)
+            subprocess.run(["systemctl", "--user", "restart" if changed else "start", PULSE_BOX_UNIT],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+        st = None
         for _ in range(20):   # (its socket comes a moment after the unit has started)
-            st = _socket_of_mine(src)
-            if st:
+            now = _socket_of_mine(src)
+            if now and (now.st_dev, now.st_ino) != old:
+                st = now
                 break
             time.sleep(0.1)
     pfd = _open_dir("pulse", vfd)
     try:
-        try:
-            have = os.lstat("native", dir_fd=pfd)
-        except FileNotFoundError:
-            have = None
-        if st:
-            if have and (have.st_dev, have.st_ino) == (st.st_dev, st.st_ino):
-                return True
-            if have:
-                os.unlink("native", dir_fd=pfd)
-            os.link(src, "native", dst_dir_fd=pfd, follow_symlinks=False)
-            return True
-        if have:
-            os.unlink("native", dir_fd=pfd)
-        return False
+        return _link_into(pfd, "native", src if st else None)
     finally:
         os.close(pfd)
+
+
+def _link_into(dfd, name, src):
+    """name in the folder dfd (of a view): a hard link to the socket src (one of the person's), or nothing when src is
+    None or no such socket. What the box's programs put there under that name is taken away, never followed."""
+    st = _socket_of_mine(src) if src else None
+    try:
+        have = os.lstat(name, dir_fd=dfd)
+    except FileNotFoundError:
+        have = None
+    if st and have and (have.st_dev, have.st_ino) == (st.st_dev, st.st_ino):
+        return True
+    if have:
+        if stat.S_ISDIR(have.st_mode):
+            shutil.rmtree(name, dir_fd=dfd)
+        else:
+            os.unlink(name, dir_fd=dfd)
+    if not st:
+        return False
+    os.link(src, name, dst_dir_fd=dfd, follow_symlinks=False)
+    return True
 
 
 def _socket_of_mine(path):
@@ -319,46 +418,125 @@ def compositor_socket():
         return None
 
 
-def _wayland(vfd):
-    """VIEW_WAYLAND in the box's folder: a socket sway treats as sandboxed (osyr/wlsec.py), made once per box start
-    (it lasts as long as sway). None of the session's own: without a sandboxed one, the box's programs have no
-    Wayland (X11 through Xwayland still shows their windows)."""
-    with contextlib.suppress(FileNotFoundError):
-        if stat.S_ISSOCK(os.lstat(VIEW_WAYLAND, dir_fd=vfd).st_mode):
-            return True
-        os.unlink(VIEW_WAYLAND, dir_fd=vfd)
+def _compositor_pid(path):
+    """The process id of the compositor listening at path (sway), from the socket itself; None if it does not answer."""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)
+    try:
+        s.settimeout(2)
+        s.connect(path)
+        pid = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))[0]
+        return pid if pid > 0 else None
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def wayland_listener():
+    """The sandboxed Wayland socket of this sway (osyr/wlsec.py), in OSYR's own folder of the session's folder (the
+    box does not see it): made once per sway, by its process id, and kept. sway keeps a listener as long as it runs,
+    so one made at every box start would pile up. The views get a hard link to it. None without a sway that agrees
+    (WaylandError, OSError raised)."""
     compositor = compositor_socket()
     if not compositor:
-        return False
+        return None
+    pid = _compositor_pid(compositor)
+    if not pid:
+        return None
+    own = os.path.join(runtime_dir(), "osyr")
+    ownfolders.makedirs(own)
+    path = os.path.join(own, f"box-wayland.{pid}")
+    if _socket_of_mine(path):
+        return path
+    for old in os.listdir(own):   # (left by an earlier sway: its listener went with it)
+        if old.startswith("box-wayland."):
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(own, old))
+    # (bind makes the socket by this path; the folder is OSYR's, which no program of the box reaches)
+    wlsec.sandboxed_socket(compositor, path)
+    return path
+
+
+def _wayland(vfd):
+    """VIEW_WAYLAND in a view: a hard link to this sway's sandboxed socket (wayland_listener). None of the session's
+    own: without a sandboxed one, the box's programs have no Wayland (X11 through Xwayland still shows their
+    windows)."""
     try:
-        # (bind makes the socket by this path: one the box's programs put there meanwhile makes it fail, never
-        # followed; the folder itself is a mount point of the box and cannot be swapped)
-        wlsec.sandboxed_socket(compositor, os.path.join(view_dir(), VIEW_WAYLAND))
-        return True
+        src = wayland_listener()
     except (OSError, wlsec.WaylandError) as e:
+        with contextlib.suppress(OSError):
+            os.unlink(VIEW_WAYLAND, dir_fd=vfd)
         say(f"The box's programs get no Wayland window this time ({e}); X11 programs still show theirs.")
         return False
+    return _link_into(vfd, VIEW_WAYLAND, src)
 
 
-def _view_fd():
-    """The box's folder, made if missing (a real folder of the person's, 0700), opened."""
+def _view_fd(name=VIEW):
+    """A view (the box's folder, or the camera's), made if missing (a real folder of the person's, 0700), opened."""
     rfd = _open_dir(runtime_dir(), make=False)
     try:
-        return _open_dir(VIEW, rfd)
+        return _open_dir(name, rfd)
     finally:
         os.close(rfd)
 
 
+def camera_view():
+    """The camera's container's view, made anew at each start: the box's sound and Wayland sockets (links to the same
+    servers), never the box's folder, where the box's programs could leave what the camera's program would then use."""
+    for attempt in (1, 2):
+        try:
+            vfd = _view_fd(VIEW_CAMERA)
+            try:
+                _empty(vfd)
+                _link_sound(vfd)
+                _wayland(vfd)
+                return
+            finally:
+                os.close(vfd)
+        except OSError as e:
+            if attempt == 2 or not _unshare_empty(os.path.join(runtime_dir(), VIEW_CAMERA)):
+                raise BoxError("BOX_VIEW_FAILED", "The camera's own folder could not be made ready. Log out and in "
+                               "again; if it happens again, send a problem report (osyr-diag).", {"error": str(e)})
+
+
 def view(fresh=False):
     """Makes the box's folder ready: the folder, then (fresh: emptied first, when the box starts) the sound's socket
-    and the sandboxed Wayland socket. Returns what it holds ({"wayland": bool, "sound": bool})."""
-    vfd = _view_fd()
+    and the sandboxed Wayland socket. Returns what it holds ({"wayland": bool, "sound": bool}). What the box's
+    programs left there that the person cannot remove (a file of the box's administrator: another uid outside) is
+    removed as the box's own (podman unshare); when even that fails, BOX_VIEW_FAILED, never a box that cannot start
+    for an unexplained reason."""
+    for attempt in (1, 2):
+        try:
+            vfd = _view_fd()
+            try:
+                if fresh:
+                    _empty(vfd)
+                return {"sound": _link_sound(vfd), "wayland": _wayland(vfd)}
+            finally:
+                os.close(vfd)
+        except OSError as e:
+            if attempt == 2 or not _unshare_empty(view_dir()):
+                raise BoxError("BOX_VIEW_FAILED", f"The box's own folder ({view_dir()}) could not be made ready. Log out "
+                               "and in again (the folder is emptied then); if it happens again, send a problem report "
+                               "(osyr-diag).", {"error": str(e)})
+            fresh = True
+
+
+def _unshare_empty(path):
+    """Everything in path removed as the box's administrator (podman unshare: the person is root there, and the
+    box's other uids are theirs): for what a program of the box made as another uid. The names are listed here and
+    given to rm one by one; rm removes a link, never what it points to. True if the folder is empty after."""
     try:
-        if fresh:
-            _empty(vfd)
-        return {"sound": _link_sound(vfd), "wayland": _wayland(vfd)}
-    finally:
-        os.close(vfd)
+        names = os.listdir(path)
+    except OSError:
+        return False
+    if names:
+        with contextlib.suppress(BoxError):
+            pm("unshare", "rm", "-rf", "--", *[os.path.join(path, n) for n in names], timeout=60)
+    try:
+        return not os.listdir(path)
+    except OSError:
+        return False
 
 
 def x11_folder():
@@ -416,7 +594,7 @@ def folders_above_hidden():
     the hidden one's name, which the assistant would then read outside. The hidden folder
     itself is a mount point and cannot be renamed; these must be too."""
     out = []
-    for d in HIDDEN:
+    for d in HIDDEN + READ_ONLY_DIRS + READ_ONLY_FILES:
         parts = d.split("/")[:-1]
         for i in range(1, len(parts) + 1):
             above = "/".join(parts[:i])
@@ -458,6 +636,55 @@ def check_folders():
         if not stat.S_ISDIR(st.st_mode):
             raise BoxError("BOX_BAD_FOLDER", f"{path} is a file, and a folder of OSYR's must go there. Move it away "
                            "and try again.", {"path": path, "problem": "not_a_folder"})
+        if st.st_uid != os.getuid():
+            raise BoxError("BOX_BAD_FOLDER", f"{path} does not belong to you, and the box needs it to. Make it yours "
+                           f"(sudo chown $USER {shlex.quote(path)}) and try again.",
+                           {"path": path, "problem": "not_yours"})
+    session_places()
+
+
+def session_places():
+    """Every place of READ_ONLY_FILES and READ_ONLY_DIRS, and the box's own git settings, made if missing (after
+    check_folders made the folders above them): the read-only mounts need them, at every start. Each must be the
+    person's own and not a link: the engine would put the mount where the link points, and the path itself would be
+    left for the box to replace."""
+    h = home()
+    places = [(d, True) for d in READ_ONLY_DIRS] + [(f, False) for f in READ_ONLY_FILES] + [(BOX_GITCONFIG, False)]
+    for rel, folder in sorted(places, key=lambda p: p[0].count("/")):
+        path = os.path.join(h, rel)
+        parent = os.path.dirname(path)
+        try:
+            os.mkdir(parent, 0o700)   # (only ~/.config/osyr-box is not made by check_folders)
+        except FileExistsError:
+            pass
+        except OSError as e:
+            raise BoxError("BOX_FAILED", f"The folder {parent} could not be made.", {"error": str(e)})
+        if os.path.islink(parent) or not os.path.isdir(parent):
+            raise BoxError("BOX_BAD_FOLDER", f"{parent} is not a folder (a link, or a file). Move it away and try "
+                           "again.", {"path": parent, "problem": "link"})
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            try:
+                if folder:
+                    os.mkdir(path, 0o700)
+                else:
+                    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                    with os.fdopen(fd, "w") as f:
+                        f.write(MADE_CONTENT.get(rel, ""))
+            except FileExistsError:
+                st = os.lstat(path)
+            except OSError as e:
+                raise BoxError("BOX_FAILED", f"{path} could not be made.", {"error": str(e)})
+            else:
+                continue
+        if stat.S_ISLNK(st.st_mode):
+            raise BoxError("BOX_BAD_FOLDER", f"{path} is a link to another place. The box keeps it read-only and needs "
+                           "the file itself there: put the file (or folder) it points to in its place, and try again.",
+                           {"path": path, "problem": "link"})
+        if stat.S_ISDIR(st.st_mode) != folder:
+            raise BoxError("BOX_BAD_FOLDER", f"{path} should be a {'folder' if folder else 'file'}. Move it away and "
+                           "try again.", {"path": path, "problem": "not_a_folder" if folder else "not_a_file"})
         if st.st_uid != os.getuid():
             raise BoxError("BOX_BAD_FOLDER", f"{path} does not belong to you, and the box needs it to. Make it yours "
                            f"(sudo chown $USER {shlex.quote(path)}) and try again.",
@@ -509,17 +736,26 @@ def make_container(image, name=None):
     pm(*args, image, "sleep", "infinity", timeout=600, check=True)
 
 
-def view_args():
-    """What a program of the box sees of the computer: the home with the hidden folders covered, its own folder
-    where the session's folder is (VIEW), the graphics devices and the X11 sockets. The box is made with these, and
-    the camera's container (camera_session) gets the same."""
+def view_args(camera=False, writable=None):
+    """What a program of the box sees of the computer: the home with the hidden folders covered and the session's
+    own files read-only, its own folder where the session's folder is (VIEW), the graphics devices and the X11
+    sockets. The box is made with these. camera: the camera's container (camera_session) instead: the home read-only
+    but for the folder writable (if any), and a view of its own (VIEW_CAMERA) where the session's folder is."""
     h, run = home(), runtime_dir()
-    args = ["-v", f"{h}:{h}", "-v", f"{view_dir()}:{run}", "-v", "/etc/localtime:/etc/localtime:ro"]
+    args = ["-v", f"{h}:{h}:ro" if camera else f"{h}:{h}",
+            "-v", f"{os.path.join(run, VIEW_CAMERA) if camera else view_dir()}:{run}",
+            "-v", "/etc/localtime:/etc/localtime:ro"]
+    if camera and writable:
+        args += ["-v", f"{writable}:{writable}"]
     # The folders above a hidden one, each mounted onto itself (what is written there still lands
     # in the user's folder): a mount point cannot be renamed. Parents before children, so that a
     # later mount is never covered by an earlier one.
     for d in folders_above_hidden():
-        args += ["--mount", f"type=bind,source={os.path.join(h, d)},destination={os.path.join(h, d)}"]
+        args += ["--mount", f"type=bind,source={os.path.join(h, d)},destination={os.path.join(h, d)}"
+                 + (",ro=true" if camera else "")]
+    # What the session runs from the home: read-only, each onto itself (a mount point is neither renamed nor removed)
+    for d in sorted(READ_ONLY_DIRS + READ_ONLY_FILES, key=lambda d: d.count("/")):
+        args += ["--mount", f"type=bind,source={os.path.join(h, d)},destination={os.path.join(h, d)},ro=true"]
     # notmpcopyup: by default the engine copies into the empty folder what was under it,
     # which here is the very thing being hidden (and podman's storage does not fit)
     for d in HIDDEN:
@@ -560,6 +796,7 @@ def start(name=None):
     check_folders()
     own_runtime_folders()
     view(fresh=True)   # the box is stopped: nothing of it uses the folder
+    podman_config_found()
     x11_folder()   # the engine does not start a box whose mount's source is missing (/tmp emptied by a reboot)
     pm("start", name or NAME, timeout=120, check=True)
     open(os.path.join(runtime_dir(), "osyr", "box-started"), "w").close()
@@ -1220,7 +1457,7 @@ def run(args):
     try:
         p = subprocess.Popen([PODMAN, "exec", "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *env_args(),
                               NAME, *args.command], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                             start_new_session=True)
+                             start_new_session=True, env=podman_env())
     except FileNotFoundError:
         raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot install programs (no container engine).")
     shown = []
@@ -1341,7 +1578,7 @@ def terminal_session(tool, folder, command, extra_env=()):
     t0 = time.monotonic()
     old = signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl+C is for the program in the box, not for this
     try:
-        code = subprocess.run(argv).returncode
+        code = subprocess.run(argv, env=podman_env()).returncode
     except FileNotFoundError:
         raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot install programs (no container engine).")
     finally:
@@ -1521,6 +1758,30 @@ def which_camera(wanted):
     return c, os.path.join(cam.DEV, c["device"])
 
 
+def camera_writable(cwd):
+    """The one folder the camera's program may write in: the one it was started in, unless that is the home itself or
+    holds a place the box hides or keeps read-only (then none: it saves nothing)."""
+    h = os.path.realpath(home())
+    cwd = os.path.realpath(cwd)
+    if not cwd.startswith(h + "/"):
+        return None
+    places = HIDDEN + READ_ONLY_DIRS + READ_ONLY_FILES + tuple(folders_above_hidden()) + (BOX_GITCONFIG,)
+    if any(zones.under(os.path.join(h, d), cwd) or zones.under(cwd, os.path.join(h, d)) for d in places):
+        return None
+    return cwd
+
+
+def still_holding(node):
+    """[(pid, name)] of the person's processes that still have the camera node open (camera.holders, by the device
+    itself, so also one that has it under another name in a container): after the camera's program ended, one that
+    got its open camera passed on (a socket in the folder it could write in)."""
+    from . import camera as cam
+    try:
+        return cam.holders([node])
+    except Exception:  # noqa: BLE001 (a look that failed is not a finding)
+        return []
+
+
 def camera_session(words, wanted):
     """'osyr box term --camera PROGRAM ...': the program, if allowed, with the camera, in the camera's container."""
     from . import trace
@@ -1548,9 +1809,14 @@ def camera_session(words, wanted):
                            + ". Close it first.")
         if pm("container", "exists", CAMERA_NAME, timeout=30).returncode == 0:
             pm("rm", "-f", "-t", "0", CAMERA_NAME, timeout=60)   # left by a command that was killed
+        camera_view()
+        writable = camera_writable(cwd)
+        # Its own: the box's files read-only (--read-only: a program cannot leave anything in the box for the box's
+        # programs; /tmp and /run are its own, in memory), no network (what it sees stays here, unless it saves it in
+        # its folder), the home read-only but for the folder it was started in, its own view of the session's folder
         argv = [PODMAN, "run", "--rm", "-it", "--name", CAMERA_NAME, "--hostname", "box", "--init", "--userns=keep-id",
-                "--security-opt", "label=disable", f"--oom-score-adj={memorder.BOX}",
-                "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *terminal_env(), *view_args(),
+                "--security-opt", "label=disable", f"--oom-score-adj={memorder.BOX}", "--read-only", "--network=none",
+                "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *terminal_env(), *view_args(True, writable),
                 "--device", f"{node}:{CAMERA_DEV_INSIDE}", "--rootfs", merged,
                 program, *([script] if script else []), *rest]
         what = {"program": program, "script": script, "camera": cam["device"]}
@@ -1561,10 +1827,11 @@ def camera_session(words, wanted):
         camera_notice("● Camera on: box", f"{name} (a program of the box) has the camera until it ends.", True)
         t0 = time.monotonic()
         code = None
+        held = []
         old = signal.signal(signal.SIGINT, signal.SIG_IGN)   # Ctrl+C is for the program, not for this
         try:
             with on_stop(_stopped):
-                code = subprocess.run(argv).returncode
+                code = subprocess.run(argv, env=podman_env()).returncode
         except FileNotFoundError:
             raise BoxError("BOX_NO_ENGINE", "This OSYR image cannot install programs (no container engine).")
         finally:
@@ -1578,11 +1845,47 @@ def camera_session(words, wanted):
             trace.record("box camera", "end", f"EXIT_{code}" if code else ("OK" if code == 0 else None), seconds,
                          name)
             camera_notice("Camera off: box", f"{name} no longer has the camera.", False)
+            held = still_holding(node)
+            for pid, other in held:
+                camera_log({"event": "still-in-use", **what, "holder": other, "pid": pid,
+                            "line": f"the camera is still in use by {other} ({pid})"})
+            if held:
+                trace.record("box camera", "still-in-use", "BOX_CAMERA_STILL_IN_USE", None, name)
+                who = ", ".join(f"{other} ({pid})" for pid, other in held)
+                camera_notice("● The camera is still in use", f"{name} ended, but the camera is still in use by {who}. "
+                              "osyr box camera shows it; closing that program lets it go.", True)
+                say(f"The camera is still in use by {who}, after {name} ended. Close that program to let it go.")
     data = {"exit": code, "seconds": seconds, **what}
+    if held:
+        data["still_in_use"] = [{"pid": pid, "program": other} for pid, other in held]
     if code == 0:
         return Result(data=data, text="")
     return Result(ok=False, code=f"EXIT_{code}" if 0 < code < 256 else "EXIT_NONZERO", data=data,
                   text=f"It ended with code {code}.")
+
+
+@guarded
+def repair_home(args):
+    """'osyr box repair-home PATH...': files of the home a program of the box gave to another of its uids (chown, as
+    the box's administrator: a uid of the person's subordinate range outside, 100000 and up), which the person can then
+    no longer open or remove, given back to the person (podman unshare chown -R 0:0: root of the box's uids is the
+    person). Only inside the home, never the home itself and never the box's own storage (~/.local/share/containers,
+    whose files must keep the box's uids)."""
+    h = os.path.realpath(home())
+    storage = os.path.join(h, ".local", "share", "containers")
+    done = []
+    for given in args.paths:
+        real = os.path.realpath(os.path.join(os.getcwd(), os.path.expanduser(given)))
+        if real == h or not real.startswith(h + "/") or zones.under(real, storage) or zones.under(storage, real):
+            raise BoxError("BOX_NOT_IN_HOME", "Name a file or folder inside your home folder (not the home itself, "
+                           "nor the box's own files).", {"path": given})
+        if not os.path.lexists(real):
+            raise BoxError("BOX_NO_SUCH_FILE", None, {"path": given})
+        p = pm("unshare", "chown", "-R", "0:0", "--", real, timeout=900)
+        if p.returncode != 0:
+            raise BoxError("BOX_FAILED", None, {"path": given, "error": (p.stderr or p.stdout).strip()[-300:]})
+        done.append(real)
+    return Result(data={"repaired": done}, text="Yours again: " + ", ".join(done))
 
 
 @guarded
@@ -1610,8 +1913,15 @@ def camera_list():
                      + (f", since {use['since']}" if use.get("since") else "") + ".")
     else:
         lines.append("The box is not using the camera now.")
+    try:
+        holders = cam.holders()
+    except Exception:  # noqa: BLE001
+        holders = []
+    if holders:
+        lines.append("Programs that have a camera open now: " + ", ".join(f"{n} ({p})" for p, n in holders) + ".")
     lines.append("Cameras: " + (", ".join(f"{c['device']} ({c['name']})" for c in cams) if cams else "none found"))
-    return Result(data={"grants": grants, "in_use": use, "cameras": cams}, text="\n".join(lines))
+    return Result(data={"grants": grants, "in_use": use, "cameras": cams,
+                        "holders": [{"pid": p, "program": n} for p, n in holders]}, text="\n".join(lines))
 
 
 def camera_allow(words):
@@ -1834,6 +2144,10 @@ def register(sub):
     c.add_argument("--out", help="the file to write (it must not exist), or a folder; default: beside the file")
     c.add_argument("--install", action="store_true", help="install LibreOffice for this (about 300 MB, once)")
     c.set_defaults(func=convert)
+    rh = b.add_parser("repair-home", help="files of your home a program of the box took away from you (another "
+                      "owner): yours again")
+    rh.add_argument("paths", nargs="+", metavar="PATH")
+    rh.set_defaults(func=repair_home)
     z = b.add_parser("reset", help="delete the box and its programs (not your files)")
     z.add_argument("--confirm", metavar="TOKEN")
     z.set_defaults(func=reset)
