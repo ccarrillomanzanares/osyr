@@ -472,7 +472,7 @@ words, each limited and written to the system journal (`logger -t osyr-settings-
 power profile, as `osyr sys power apply`; nothing else; any person), and, from v0.60.0 for administrators only (the
 group `wheel`; the helper checks the caller again), `llama-threads N|default` (a cap on the local model's threads in
 `/etc/osyr/llama-threads.conf`, N in ASCII digits 1-256; the model reloads when idle, one reload a minute at most
-however often it is asked) and `background pause|resume` (the daily update check stopped for 24 hours at most, after
+however often it is asked) and `power-limit WATTS|default` (v0.73.0, administrators only: the processor's sustained power limit; the helper lets only 1-3 ASCII digits or `default` through and runs `osyr sys power limit-apply --set` as root, which checks the bounds against the processor's own powercap maximum, a floor of 5 W and a cap of 65 W, saves `/etc/osyr/power-limit.conf` (root, 0644, in a root folder) and writes only `constraint_0_power_limit_uw` (long term) of the package domains in `/sys/class/powercap`; `osyr-power-limit.service` applies it at start, on resume and on a power-source change, only while plugged in; the firmware's values are kept in `/run/osyr` for `default`; the assistant is refused it, USER_ONLY) and `background pause|resume` (the daily update check stopped for 24 hours at most, after
 which a timer of its own starts it again; a download already running is not touched). From v0.60.0 a person also runs
 three commands of the home-key helper without a password, about themselves only (`osyr-homekey passwd`, `recovery`
 and `status`, `/etc/sudoers.d/zz-osyr-homekey`; the helper takes the person from sudo, never from an argument, and

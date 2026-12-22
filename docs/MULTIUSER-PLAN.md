@@ -527,7 +527,7 @@ Rules move from user `osyr` to groups; the helpers check the caller (`SUDO_UID`)
 | `nft list ruleset` | `%osyr-people` (read only) |
 | `systemctl suspend` | `%osyr-people` |
 | `osyr-settings-root timezone *`, `lid *`, `power *` | `%osyr-people` (machine settings that every desktop lets the person at the keyboard change) — D4 |
-| `osyr-settings-root llama-threads *`, `background *` | **`%wheel` only** (machine resources and updates) — D4 |
+| `osyr-settings-root llama-threads *`, `power-limit *`, `background *` | **`%wheel` only** (machine resources, the processor's sustained power limit and updates) — D4 |
 | `osyr-settings-root login-look *` | `%osyr-people`, helper writes only for a `wheel` caller, otherwise does nothing and says so |
 | `osyr-share-port open|close *` | `%osyr-people` (already checks the caller's own listener) |
 | (new) `osyr-homekey passwd` | `%osyr-people`: changes only the caller's password and re-wraps their home key (2.3.3) |

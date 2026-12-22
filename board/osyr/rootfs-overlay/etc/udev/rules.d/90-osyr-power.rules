@@ -2,3 +2,7 @@
 # The battery's periodic events also arrive here: the service does nothing
 # if the profile does not change.
 SUBSYSTEM=="power_supply", ACTION=="change", RUN+="/usr/bin/systemctl --no-block start osyr-power.service"
+
+# The processor's power limit applies only plugged in (osyr-power-limit.service): the same events run it again; it writes
+# only when the value differs.
+SUBSYSTEM=="power_supply", ACTION=="change", RUN+="/usr/bin/systemctl --no-block start osyr-power-limit.service"

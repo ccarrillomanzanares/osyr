@@ -1,0 +1,7 @@
+[
+ [
+  {
+   "say": "Das kann ich nicht ändern: Das Leistungslimit des Prozessors stellt nur der Benutzer ein, in einem Terminal. Öffnen Sie eines mit Super+Return und geben Sie ein: osyr sys power limit 25. Bedenken Sie, dass mehr Watt nur mehr Wärme bedeuten können, nicht mehr Tempo."
+  }
+ ]
+]

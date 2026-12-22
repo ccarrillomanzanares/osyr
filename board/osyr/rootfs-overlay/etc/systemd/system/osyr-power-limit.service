@@ -1,0 +1,29 @@
+[Unit]
+Description=OSYR processor power limit (the administrator's choice, while plugged in)
+Documentation=file:/etc/osyr/power-limit.conf
+After=local-fs.target
+# Resume: the firmware may set its own limit again after sleep. Ordered after the sleep targets, so that it runs once the
+# computer is awake again (the usual way of a hook that runs on resume).
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+Type=oneshot
+# Reads /etc/osyr/power-limit.conf (root's: only the administrator's helper writes it). Without powercap (a virtual
+# machine, an AMD processor) it says so and ends well. Writes the long-term power limit of the processor's package
+# domains in /sys/class/powercap and the firmware's own values in /run/osyr: nothing else.
+ExecStart=/usr/bin/osyr sys power limit-apply
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+
+[Install]
+WantedBy=multi-user.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

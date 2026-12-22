@@ -4,10 +4,10 @@
 # words of fixed lists, osyr/login.py; the helper writes it only for an administrator's call and otherwise does
 # nothing and says so).
 # Administrators (wheel) alone change the machine's resources: the local model's threads and the daily update check
-# paused ('osyr sys fix'). The helper checks the caller's group again from SUDO_UID, so a rule here is never the only
+# paused ('osyr sys fix'), and the processor's sustained power limit ('osyr sys power limit'). The helper checks the caller's group again from SUDO_UID, so a rule here is never the only
 # lock, and checks every word: a zone of the image's tzdata, one of three fixed words for the lid plugged in (on
-# battery it always suspends), battery|auto, a number of threads or "default", pause|resume.
+# battery it always suspends), battery|auto, a number of threads or "default", 1-3 digits of watts or "default", pause|resume.
 # The name sorts after 'wheel' on purpose: sudo applies the last rule that matches,
 # and wheel's (with a password) would win over this one.
 %osyr-people ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root timezone *, /usr/lib/osyr/osyr-settings-root lid *, /usr/lib/osyr/osyr-settings-root power *, /usr/lib/osyr/osyr-settings-root login-look *
-%wheel ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root llama-threads *, /usr/lib/osyr/osyr-settings-root background *
+%wheel ALL=(root) NOPASSWD: /usr/lib/osyr/osyr-settings-root llama-threads *, /usr/lib/osyr/osyr-settings-root power-limit *, /usr/lib/osyr/osyr-settings-root background *

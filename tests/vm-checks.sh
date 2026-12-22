@@ -3982,6 +3982,13 @@ S nft list table inet osyr >/dev/null 2>&1 && [ "$(systemctl is-active osyr-fire
 [ "$(systemctl is-active osyr-diskwatch.service)" = active ] && pass diskwatch-runs-confined || fail diskwatch-runs-confined "$(systemctl is-active osyr-diskwatch.service)"
 [ -e /run/osyr/factory-checked ] && pass factory-check-wrote-flag || fail factory-check-wrote-flag "no /run/osyr/factory-checked: $(journalctl -b -u osyr-factory-check --no-pager -o cat 2>&1 | tail -3 | tr '\n' ' ')"
 [ -s /run/osyr/power.json ] && pass power-wrote-state || fail power-wrote-state "no /run/osyr/power.json: $(journalctl -b -u osyr-power --no-pager -o cat 2>&1 | tail -3 | tr '\n' ' ')"
+# the processor's power limit (v0.73.0): the VM has no powercap, so the unit must end well and say so (exit 0, unsupported)
+S systemctl start osyr-power-limit.service >/dev/null 2>&1
+[ "$(systemctl show -p Result --value osyr-power-limit.service)" = success ] && [ "$(systemctl show -p NoNewPrivileges --value osyr-power-limit.service)" = yes ] \
+    && pass power-limit-unit-harmless || fail power-limit-unit-harmless "$(systemctl show -p Result --value osyr-power-limit.service): $(journalctl -b -u osyr-power-limit --no-pager -o cat 2>&1 | tail -3 | tr '\n' ' ')"
+if [ ! -d /sys/class/powercap ] || ! ls /sys/class/powercap 2>/dev/null | grep -q '^intel-rapl'; then
+    osyr sys power limit --json 2>&1 | grep -q POWER_LIMIT_UNSUPPORTED && pass power-limit-unsupported-in-vm || fail power-limit-unsupported-in-vm "$(osyr sys power limit --json 2>&1 | tail -1)"
+fi
 [ "$(systemctl show -p Result --value osyr-version-sync.service)" = success ] && pass version-sync-confined || fail version-sync-confined "$(systemctl show -p Result --value osyr-version-sync.service)"
 # the disk mounted by osyr-automount must be seen by the session (no private mount namespace): a real removable disk
 # is not at hand in the VM, so what is read here is the settings of an instance of the unit (loaded, not started)

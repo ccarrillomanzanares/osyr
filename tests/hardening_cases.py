@@ -216,6 +216,10 @@ UNIT_WANT = {
     "osyr-power.service": (FULL + ["ProtectSystem=strict", "ProtectHome=read-only", "ReadWritePaths=/run",
                                    "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6", "IPAddressAllow=localhost"],
                            ("ProtectKernelTunables", "PrivateDevices")),     # it writes /sys (cpufreq) itself
+    # the processor's power limit (v0.73.0): sysfs powercap and /run/osyr only, no network at all
+    "osyr-power-limit.service": (FULL + ["ProtectSystem=strict", "ProtectHome=read-only", "ReadWritePaths=/run",
+                                         "RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any"],
+                                 ("ProtectKernelTunables", "PrivateDevices")),     # it writes /sys/class/powercap itself
     "osyr-version-sync.service": (FULL + ["ProtectHome=yes", "RestrictAddressFamilies=AF_UNIX"],
                                   ("ProtectSystem", "ReadWritePaths")),      # it rewrites /etc/os-release and build-info
     # early boot, with its own ordering history (the cycle that dropped the /tmp mount): nothing that adds a mount
@@ -258,7 +262,7 @@ def unit_cases():
             check(f"unit {name}: {line}", line in have, "missing")
         for key in forbid:
             check(f"unit {name}: no {key}", key not in u, f"{key} is in the unit: see the table in SECURITY.md")
-        if name == "osyr-diskwatch.service" or name == "osyr-factory-check.service" or name == "osyr-power.service":
+        if name == "osyr-diskwatch.service" or name == "osyr-factory-check.service" or name == "osyr-power.service" or name == "osyr-power-limit.service":
             # ReadWritePaths only where every written path is known: /run for the one folder /run/osyr
             if name != "osyr-diskwatch.service":
                 check(f"unit {name}: writes only under /run", u.get("ReadWritePaths") == ["/run"], str(u.get("ReadWritePaths")))

@@ -146,7 +146,7 @@ def helper_cases():
     wheel = " ".join(r[3] for r in settings if r[1] == "%wheel")
     H = "/usr/lib/osyr/osyr-settings-root "
     check("sudoers-settings-people", people == ", ".join(H + w + " *" for w in ("timezone", "lid", "power", "login-look")), people)
-    check("sudoers-settings-wheel", wheel == ", ".join(H + w + " *" for w in ("llama-threads", "background")), wheel)
+    check("sudoers-settings-wheel", wheel == ", ".join(H + w + " *" for w in ("llama-threads", "power-limit", "background")), wheel)
     check("sudoers-settings-two-rules", len(settings) == 2, str(settings))
 
 

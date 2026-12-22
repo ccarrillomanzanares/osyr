@@ -272,9 +272,17 @@ def register(s):
     p.set_defaults(func=show)
     # 10 Dec 2026, the owner's laptop: the model called 'osyr sys power battery' for the battery level
     p.usage_hint = ("'osyr sys power' with no words shows the battery and the power (plugged in or not); "
-                    "'apply' is only for the administrator to change the profile")
+                    "'apply' is only for the administrator to change the profile; 'limit' shows the processor's power limit")
     a = ps.add_parser("apply", help="apply the profile for the current power source (root)")
     a.add_argument("--profile", choices=("auto", "battery", "ac"), default="auto")
     a.add_argument("--force", action="store_true", help="apply even if it did not change")
     a.set_defaults(func=apply)
     ps.add_parser("llama-restart", help=argparse.SUPPRESS).set_defaults(func=llama_restart)
+    # The processor's sustained power limit (v0.73.0, powerlimit.py): shown by anyone, changed by an administrator
+    from . import powerlimit
+    lim = ps.add_parser("limit", help="the processor's sustained power limit: show, set <watts>, or default (administrator)")
+    lim.add_argument("value", nargs="?", metavar="WATTS|default", help="whole watts, or default for the firmware's own")
+    lim.set_defaults(func=powerlimit.limit)
+    la = ps.add_parser("limit-apply", help=argparse.SUPPRESS)   # the root unit and the settings helper
+    la.add_argument("--set", metavar="WATTS|default")
+    la.set_defaults(func=powerlimit.apply)

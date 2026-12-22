@@ -513,10 +513,12 @@ _osyr_words() {
     "sys diagnose:opts") echo "--help" ;;
     "sys fix") echo "" ;;
     "sys fix:opts") echo "--force --help --user" ;;
-    "sys power") echo "apply" ;;
+    "sys power") echo "apply limit" ;;
     "sys power:opts") echo "--help" ;;
     "sys power apply") echo "" ;;
     "sys power apply:opts") echo "--force --help --profile" ;;
+    "sys power limit") echo "" ;;
+    "sys power limit:opts") echo "--help" ;;
     "sys selftest") echo "" ;;
     "sys selftest:opts") echo "--help --only" ;;
     "sys status") echo "" ;;

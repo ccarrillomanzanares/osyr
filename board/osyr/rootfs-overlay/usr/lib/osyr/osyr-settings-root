@@ -18,6 +18,10 @@ the login screen follows the administrator's look and not whoever logged in last
   osyr-settings-root llama-threads N|default      at most N threads for the model (/etc/osyr/llama-threads.conf,
                                                   read by osyr-llama; N in ASCII digits, 1-256); it reloads when idle
                                                   (sys power llama-restart), one reload a minute at most; logged
+  osyr-settings-root power-limit WATTS|default    the processor's sustained power limit while plugged in
+                                                  (/etc/osyr/power-limit.conf, osyr/powerlimit.py: it checks the
+                                                  bounds of the processor, saves it and applies it); WATTS in
+                                                  ASCII digits, 1-3; administrators only; logged
   osyr-settings-root background pause|resume      the daily update check stopped for 24 h at most (it comes back by
                                                   itself, or at the next start), or on again; logged
   osyr-settings-root login-look THEME ACCENT LANG KEYBOARD
@@ -57,7 +61,7 @@ PLUGGED = ("suspend", "lock", "ignore")
 PEOPLE_GROUP = "osyr-people"      # = multiuser.GROUP, ADMIN_GROUP (tests/settings_cases.py checks both)
 ADMIN_GROUP = "wheel"
 EVERYDAY = ("timezone", "lid", "power", "login-look")     # a person or an administrator (login-look: see above)
-ADMIN_ONLY = ("llama-threads", "background")
+ADMIN_ONLY = ("llama-threads", "background", "power-limit")
 
 
 def table(path):
@@ -213,6 +217,25 @@ def power_profile(profile):
     return out(True, profile=profile, applied=code or "OK")
 
 
+def power_limit(value):
+    """The processor's power limit (osyr sys power limit-apply, as root: it checks the bounds against the processor's
+    own sysfs, writes /etc/osyr/power-limit.conf and applies it). Only the digits or "default" get through."""
+    if not (value == "default" or NUMBER.fullmatch(value)):
+        return out(False, code="USAGE", error="power-limit WATTS|default")
+    rc, said = run([OSYR, "sys", "power", "limit-apply", "--set", value, "--json"], timeout=60)
+    try:
+        res = json.loads((said or "").strip().splitlines()[-1])
+        code = res.get("code")
+    except (ValueError, IndexError, AttributeError):
+        res, code = {}, None
+    note(f"power limit {value}: {code or rc}")
+    data = {k: v for k, v in (res.get("data") or {}).items() if isinstance(v, (int, str, bool, type(None)))}
+    if rc != 0 or not res.get("ok"):
+        return out(False, code=code if isinstance(code, str) and code.startswith("POWER_LIMIT_") else "POWER_LIMIT_FAILED",
+                   error=str(res.get("hint") or f"exit {rc}")[:300], **data)
+    return out(True, code=code, message=str(res.get("text") or "")[:200] or None, **data)
+
+
 def schedule_reload():
     """The model's reload, at most one a minute and coalesced: a request while one is due changes nothing more
     (the reload reads the newest file). Returns how it went: 'scheduled', 'already' or 'next-start'."""
@@ -361,6 +384,8 @@ def main(argv):
         return power_profile(argv[1])
     if len(argv) == 2 and argv[0] == "llama-threads":
         return llama_threads(argv[1])
+    if len(argv) == 2 and argv[0] == "power-limit":
+        return power_limit(argv[1])
     if len(argv) == 2 and argv[0] == "background":
         return background(argv[1])
     if len(argv) == 5 and argv[0] == "login-look":
@@ -368,7 +393,7 @@ def main(argv):
             return out(True, changed=False, skipped="only an administrator's look is copied to the login screen")
         return login_look(argv[1:])
     return out(False, code="USAGE", error="osyr-settings-root timezone AREA/CITY | lid PLUGGED | power battery|auto | "
-                                          "llama-threads N|default | background pause|resume | "
+                                          "llama-threads N|default | power-limit WATTS|default | background pause|resume | "
                                           "login-look THEME ACCENT LANG KEYBOARD")
 
 

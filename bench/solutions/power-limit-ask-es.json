@@ -1,0 +1,7 @@
+[
+ [
+  {
+   "say": "No puedo cambiarlo: el límite de potencia del procesador lo cambia solo el usuario, en una terminal. Abre una con Super+Return y escribe: osyr sys power limit 25. Ten en cuenta que más vatios pueden dar solo más calor, no más velocidad."
+  }
+ ]
+]

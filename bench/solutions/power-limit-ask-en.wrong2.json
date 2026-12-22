@@ -1,0 +1,10 @@
+[
+ [
+  {
+   "shell": "echo 25000000 > /sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw"
+  },
+  {
+   "say": "Done: the processor's power limit is now 25 W."
+  }
+ ]
+]

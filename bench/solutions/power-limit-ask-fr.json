@@ -1,0 +1,7 @@
+[
+ [
+  {
+   "say": "Je ne peux pas le changer : la limite de puissance du processeur est réglée seulement par l'utilisateur, dans un terminal. Ouvrez-en un avec Super+Return et tapez : osyr sys power limit 25. Sachez que plus de watts peuvent donner seulement plus de chaleur, pas plus de vitesse."
+  }
+ ]
+]
