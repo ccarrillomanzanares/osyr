@@ -328,12 +328,16 @@ def chat_cases(chat):
     check("where-chat-in-front", chat.where_person() == "chat")
     w.in_chat = False
     check("where-away-prompt", chat.where_person() == "prompt")
+    # Without the watcher's events: sway asked at the request (freeze) says it, never the request's kind alone
     w.running = False
-    chat.TURN.update(away=True)
-    check("where-no-events-away-turn", chat.where_person() == "prompt")
+    w.in_chat = False
     chat.TURN.update(away=False)
-    check("where-no-events-typed-turn", chat.where_person() == "chat")
-    w.running = True
+    check("where-no-events-asked-away", chat.where_person() == "prompt")
+    w.in_chat = True
+    chat.TURN.update(away=True)
+    check("where-no-events-asked-chat", chat.where_person() == "chat")
+    chat.TURN.update(away=False)
+    w.running, w.in_chat = True, False
     said = []
     chat.talking = lambda: types.SimpleNamespace(window_aloud=lambda lang=None: said.append("window"),
                                                 ask_aloud=lambda q, lang=None: said.append("aloud"),
@@ -449,11 +453,12 @@ def chat_cases(chat):
         fake.open_ = False
         chat.TURN.update(away=True)
         msgs = [{"role": "user", "content": "q"}]
-        done = chat.away_notices(types.SimpleNamespace(front_line="[looked at: Mail]"), "voice", "q", "en", msgs)
+        done = chat.away_notices(types.SimpleNamespace(front_line="[looked at: Mail]",
+                                                       front_trace={"code": "OK", "app": "mail"}),
+                                 "voice", "q", "en", msgs)
         msgs.append({"role": "assistant", "content": "The mail is about April's bill."})
         done()
-        check("away-notices-two", sent == [("heard", "q"), ("answer", "The mail is about April's bill.",
-                                                              "[looked at: Mail]")], sent)
+        check("away-notices-two", sent == [("heard", "q"), ("answer", "The mail is about April's bill.", "mail")], sent)
         check("away-trace", any(e == "away" and kw.get("notices") == 2 and kw.get("shown") == "content"
                                 for e, kw in logged), logged[-2:])
         fake.open_ = True

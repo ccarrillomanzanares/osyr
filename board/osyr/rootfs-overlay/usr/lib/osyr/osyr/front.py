@@ -252,23 +252,30 @@ def _pids(fn):
 def query(excluded_pids, how="fallback", tree=None, chat_pids=None):
     """One get_tree: the focused window if it is not excluded; else (the chat or the prompt has the focus) the window
     focused last on a visible workspace that is not excluded. None when there is none (or no sway)."""
+    return query_both(excluded_pids, how, tree, chat_pids)[0]
+
+
+def query_both(excluded_pids, how="fallback", tree=None, chat_pids=None):
+    """query(), and whether the chat's own window has the focus: (snapshot or None, in_chat). in_chat is said also when
+    there is no snapshot (the chat alone on the screen: review of 22 Dec 2026, MED1); when sway cannot be asked at all,
+    the person is taken to be in the chat (as before the window was followed): never the prompt by default."""
     tree = sway_tree() if tree is None else tree
     if not isinstance(tree, dict):
-        return None
+        return None, True
     excluded = _pids(excluded_pids) if callable(excluded_pids) else set(excluded_pids or ())
     if excluded is None:
-        return None
+        return None, True
     chat = _pids(chat_pids) if callable(chat_pids) else excluded
     where = {id(n): (ws, o) for n, ws, o in placed(tree)}
     focused = next((n for n, _, _ in placed(tree) if n.get("focused")), None)
     in_chat = focused is not None and focused.get("pid") in (chat or set())
     if focused is not None and focused.get("pid") not in excluded:
-        return snap_of(focused, how, *where.get(id(focused), ("", "")), in_chat=in_chat)
+        return snap_of(focused, how, *where.get(id(focused), ("", "")), in_chat=in_chat), in_chat
     for ws in visible_workspaces(tree):
         for w in focus_order(ws):
             if w.get("pid") not in excluded:
-                return snap_of(w, how, *where.get(id(w), ("", "")), in_chat=in_chat)
-    return None
+                return snap_of(w, how, *where.get(id(w), ("", "")), in_chat=in_chat), in_chat
+    return None, in_chat
 
 
 def still_there(s, tree=None):
@@ -491,7 +498,7 @@ class Watcher:
         self.runner = runner
         self.trace = trace or (lambda event, **kw: None)
         self.current = None
-        self.in_chat = False      # an excluded window (the chat, the prompt) has the focus now
+        self.in_chat = True       # the chat's own window has the focus now (until sway says otherwise: in the chat)
         self.running = False      # the subscription is up
         self.proc = None
         self.thread = None
@@ -516,9 +523,11 @@ class Watcher:
         tries = 0
         while not self.stopped:
             try:
-                snap = query(self.excluded_pids, "fallback", chat_pids=self.chat_pids or self.excluded_pids)
+                snap, in_chat = query_both(self.excluded_pids, "fallback",
+                                           chat_pids=self.chat_pids or self.excluded_pids)
                 if snap is not None:
-                    self.current, self.in_chat = snap, snap.in_chat
+                    self.current = snap
+                self.in_chat = in_chat
                 p = self.runner([SWAYMSG, "-t", "subscribe", "-m", "-r", '["window"]'], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, close_fds=True)
             except (OSError, ValueError) as e:
@@ -587,7 +596,9 @@ class Watcher:
         if test_mode():
             return test_snapshot(how)
         if not self.running:
-            return query(self.excluded_pids, "fallback", chat_pids=self.chat_pids or self.excluded_pids)
+            snap, self.in_chat = query_both(self.excluded_pids, "fallback",
+                                            chat_pids=self.chat_pids or self.excluded_pids)
+            return snap
         cur, in_chat = self.current, self.in_chat
         return cur._replace(how=how, at=time.monotonic(), in_chat=in_chat) if cur is not None else None
 

@@ -37,7 +37,12 @@ import time
 import unicodedata
 
 ASK_SIGNAL = signal.SIGRTMIN + 7          # osyr-voice ask -> the chat: open the prompt (Super+A)
-TOKEN_ENV = "OSYR_ASK_TOKEN"              # the window's token: in its environment, never its argv
+TOKEN_ENV = "OSYR_ASK_TOKEN"              # (no longer used: the token is in a file, TOKEN_FILE_ENV)
+TOKEN_FILE_ENV = "OSYR_ASK_TOKEN_FILE"    # the path of a 0600 file in the hidden runtime folder with the window's token:
+                                          # the window reads it and removes it at once, so nothing foot starts later
+                                          # (its URL launcher) has the token (review of 22 Dec 2026, LOW f)
+QUESTION_LINES = 8                        # lines of a question's model-written part drawn at most (LOW g)
+QUESTION_PREFIX = "│ "                     # every line of that part starts with it; the choices never do
 APP_ID = "osyr-ask"
 KEYS = "ACDEFGHJKLMPRTUVWXZ"              # the letters a question asks for (passwords/daemon.KEYS: not Y N Q S O I B)
 QUESTION_WAIT = 60                        # seconds: no answer by then is no answer
@@ -72,7 +77,8 @@ WORDS = {
            "no_chat": "The assistant's chat is not open: Super+C opens it.",
            "not_ready": "The assistant's chat is still starting: try again in a moment.",
            "you_said": "You said", "shows_all": "Super+A shows all of it.",
-           "answer_ready": "Answer ready: Super+A shows it."},
+           "answer_ready": "Answer ready: Super+A shows it.", "other": "any other key",
+           "heard": "OSYR heard you.", "question_waiting": "A question is waiting: answer it first (its letter, or Esc)."},
     "es": {"title": "OSYR", "real": "OSYR — la barra muestra ● ASK mientras esta sea la de verdad.",
            "hint": "Escribe y pulsa Enter para preguntar. Esc cierra esta ventana.", "you": "Tú", "osyr": "OSYR",
            "yes": "sí, esta vez", "always": "siempre", "site": "sí, para este sitio", "press": "pulsa",
@@ -85,7 +91,8 @@ WORDS = {
            "no_chat": "El chat del asistente no está abierto: Super+C lo abre.",
            "not_ready": "El chat del asistente aún se está abriendo: prueba otra vez en un momento.",
            "you_said": "Has dicho", "shows_all": "Super+A lo muestra entero.",
-           "answer_ready": "Respuesta lista: Super+A la muestra."},
+           "answer_ready": "Respuesta lista: Super+A la muestra.", "other": "cualquier otra tecla",
+           "heard": "OSYR te ha oído.", "question_waiting": "Hay una pregunta esperando: respóndela primero (su letra, o Esc)."},
     "fr": {"title": "OSYR", "real": "OSYR — la barre affiche ● ASK tant que celle-ci est la vraie.",
            "hint": "Tape et appuie sur Entrée pour demander. Échap ferme cette fenêtre.", "you": "Toi",
            "osyr": "OSYR", "yes": "oui, cette fois", "always": "toujours", "site": "oui, pour ce site",
@@ -98,7 +105,8 @@ WORDS = {
            "no_chat": "Le chat de l'assistant n'est pas ouvert : Super+C l'ouvre.",
            "not_ready": "Le chat de l'assistant démarre encore : réessaie dans un instant.",
            "you_said": "Tu as dit", "shows_all": "Super+A montre tout.",
-           "answer_ready": "Réponse prête : Super+A la montre."},
+           "answer_ready": "Réponse prête : Super+A la montre.", "other": "toute autre touche",
+           "heard": "OSYR vous a entendu.", "question_waiting": "Une question attend : répondez-y d'abord (sa lettre, ou Échap)."},
     "ca": {"title": "OSYR", "real": "OSYR — la barra mostra ● ASK mentre aquesta sigui la de veritat.",
            "hint": "Escriu i prem Retorn per preguntar. Esc tanca aquesta finestra.", "you": "Tu", "osyr": "OSYR",
            "yes": "sí, aquesta vegada", "always": "sempre", "site": "sí, per a aquest lloc", "press": "prem",
@@ -111,7 +119,8 @@ WORDS = {
            "no_chat": "El xat de l'assistent no és obert: Super+C l'obre.",
            "not_ready": "El xat de l'assistent encara s'està obrint: torna-ho a provar d'aquí a un moment.",
            "you_said": "Has dit", "shows_all": "Super+A ho mostra sencer.",
-           "answer_ready": "Resposta a punt: Super+A la mostra."},
+           "answer_ready": "Resposta a punt: Super+A la mostra.", "other": "qualsevol altra tecla",
+           "heard": "L'OSYR t'ha sentit.", "question_waiting": "Hi ha una pregunta esperant: respon-la primer (la seva lletra, o Esc)."},
     "de": {"title": "OSYR", "real": "OSYR — die Leiste zeigt ● ASK, solange dies das echte Fenster ist.",
            "hint": "Tippen und Enter drücken, um zu fragen. Esc schließt dieses Fenster.", "you": "Du",
            "osyr": "OSYR", "yes": "ja, dieses Mal", "always": "immer", "site": "ja, für diese Seite",
@@ -125,7 +134,8 @@ WORDS = {
            "no_chat": "Der Chat des Assistenten ist nicht offen: Super+C öffnet ihn.",
            "not_ready": "Der Chat des Assistenten startet noch: versuche es gleich noch einmal.",
            "you_said": "Du hast gesagt", "shows_all": "Super+A zeigt alles.",
-           "answer_ready": "Antwort bereit: Super+A zeigt sie."},
+           "answer_ready": "Antwort bereit: Super+A zeigt sie.", "other": "jede andere Taste",
+           "heard": "OSYR hat dich gehört.", "question_waiting": "Eine Frage wartet: beantworte sie zuerst (ihr Buchstabe oder Esc)."},
     "it": {"title": "OSYR", "real": "OSYR — la barra mostra ● ASK finché questa è quella vera.",
            "hint": "Scrivi e premi Invio per chiedere. Esc chiude questa finestra.", "you": "Tu", "osyr": "OSYR",
            "yes": "sì, questa volta", "always": "sempre", "site": "sì, per questo sito", "press": "premi",
@@ -138,7 +148,8 @@ WORDS = {
            "no_chat": "La chat dell'assistente non è aperta: Super+C la apre.",
            "not_ready": "La chat dell'assistente si sta ancora avviando: riprova tra un momento.",
            "you_said": "Hai detto", "shows_all": "Super+A la mostra tutta.",
-           "answer_ready": "Risposta pronta: Super+A la mostra."},
+           "answer_ready": "Risposta pronta: Super+A la mostra.", "other": "qualsiasi altro tasto",
+           "heard": "OSYR ti ha sentito.", "question_waiting": "C'è una domanda in attesa: rispondi prima (la sua lettera, o Esc)."},
     "pt": {"title": "OSYR", "real": "OSYR — a barra mostra ● ASK enquanto esta for a verdadeira.",
            "hint": "Escreve e carrega em Enter para perguntar. Esc fecha esta janela.", "you": "Tu", "osyr": "OSYR",
            "yes": "sim, desta vez", "always": "sempre", "site": "sim, para este site", "press": "carrega em",
@@ -151,7 +162,8 @@ WORDS = {
            "no_chat": "O chat do assistente não está aberto: Super+C abre-o.",
            "not_ready": "O chat do assistente ainda está a abrir: tenta outra vez daqui a pouco.",
            "you_said": "Disseste", "shows_all": "Super+A mostra tudo.",
-           "answer_ready": "Resposta pronta: Super+A mostra-a."},
+           "answer_ready": "Resposta pronta: Super+A mostra-a.", "other": "qualquer outra tecla",
+           "heard": "O OSYR ouviu-te.", "question_waiting": "Há uma pergunta à espera: responde-lhe primeiro (a sua letra, ou Esc)."},
 }
 
 
@@ -490,9 +502,15 @@ class Server:
         self.snapshot = None
         self.buf = b""
         self.question = None          # {"q", "letters": {letter: choice}, "event", "answer", "by", "at"}
+        self.refused = set()          # questions answered no by a wrong key or no answer in time: not asked again
+        self.token_path = None        # this turn (new_turn() forgets them)
         self.opened_at = None
         self.is_locked = False
         self.thread = None
+
+    def new_turn(self):
+        """A new request of the person's: a question refused in the turn before may be asked again."""
+        self.refused = set()
 
     # -- language
     def lang(self):
@@ -621,10 +639,17 @@ class Server:
                 srv.setblocking(False)
                 self.srv = srv
                 self.token = secrets.token_hex(16)
+                self.token_path = os.path.join(d, f"ask-{secrets.token_hex(8)}.tok")
+                fd = os.open(self.token_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                             0o600)
+                with os.fdopen(fd, "w") as fh:
+                    fh.write(self.token)
                 lang = self.lang()
+                env = {k: v for k, v in os.environ.items() if k not in (TOKEN_ENV, TOKEN_FILE_ENV)}
+                env[TOKEN_FILE_ENV] = self.token_path
                 self.proc = self.runner(self.command(self.path, lang), stdin=subprocess.DEVNULL,
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                                        start_new_session=True, env=dict(os.environ, **{TOKEN_ENV: self.token}))
+                                        start_new_session=True, env=env)
             except (OSError, ValueError) as e:
                 self.log("ask", what="open", ok=False, error=type(e).__name__)
                 self._cleanup()
@@ -715,7 +740,16 @@ class Server:
             except subprocess.TimeoutExpired:
                 pass
 
+    def _drop_token_file(self):
+        if self.token_path:
+            try:
+                os.unlink(self.token_path)
+            except OSError:
+                pass
+            self.token_path = None
+
     def _cleanup(self):
+        self._drop_token_file()
         for s in (self.conn, self.srv):
             if s is not None:
                 try:
@@ -795,6 +829,7 @@ class Server:
         conn.settimeout(2)
         self.conn = conn
         self.buf = rest
+        self._drop_token_file()   # (the window read it; whatever reads it later finds nothing)
         self.log("ask", what="connected")
         try:
             items = history_items(self.history() or [])
@@ -846,8 +881,11 @@ class Server:
     def line(self, text):
         """A line typed in the prompt: the person's own words, queued for the chat as "prompt"."""
         if self.is_locked or self.question is not None:
-            # (nothing is taken behind the lock; typing never answers a question, and is not kept for later either)
+            # (nothing is taken behind the lock; typing never answers a question, and is not kept for later either:
+            # the window says so, LOW e)
             self.log("ask", what="dropped", reason="locked" if self.is_locked else "question")
+            if not self.is_locked:
+                self._send_raw({"t": "note", "text": self.w("question_waiting")})
             return
         text = one_line(text if isinstance(text, str) else "")
         if not text:
@@ -923,12 +961,22 @@ class Server:
             letters[k] = c
         q = {"q": secrets.token_hex(4), "letters": letters, "event": threading.Event(), "answer": "none",
              "by": None, "at": time.monotonic(), "text": clean(question_text, 2000)}
+        if q["text"] in self.refused:
+            # (answered no by a wrong key or not answered in time in this turn: not put to the person again; MED2)
+            self.log("ask", what="question", ok=False, reason="refused before")
+            return "no"
+        before = None                # the window that had the focus when the chat took it for this question
         with self._lock:
             if self.question is not None:
                 return "none"        # (one question at a time: the chat asks one after another)
             if self.is_open():
                 self.check_lock()    # (behind the lock: closed, and no question)
-            if self.is_open():
+            opened_here = not self.is_open()
+            if not opened_here:
+                try:
+                    before = focused_con(self.sway)[0]
+                except Exception:  # noqa: BLE001
+                    before = None
                 self.sway(f"[pid={self.proc.pid}]", "focus")   # (the question goes where the person can answer it)
             elif not self.open():
                 self.log("ask", what="question", ok=False)
@@ -951,7 +999,31 @@ class Server:
             if time.monotonic() - q["at"] > QUESTION_WAIT:
                 with self._lock:
                     self._answer("none", "timeout")
+        self._after_question(opened_here, before)
         return q["answer"]
+
+    def _after_question(self, opened_here, before):
+        """The keys typed next must not land in the prompt (LOW b): a prompt the chat opened for the question is
+        closed (the focus goes back to the window in front); one that was open gives the focus back to the window
+        that had it, when that is on a workspace on show."""
+        try:
+            if opened_here:
+                if self.is_open():
+                    self.close("question")
+                return
+            if isinstance(before, int) and self.proc is not None:
+                mine = None
+                try:
+                    rc, tree = self.sway("-t", "get_tree", "-r")
+                    mine = next((n.get("id") for n, _ws in walk(tree) if n.get("pid") == self.proc.pid), None) \
+                        if rc == 0 and isinstance(tree, dict) else None
+                except Exception:  # noqa: BLE001
+                    mine = None
+                if before != mine and con_on_show(self.sway, before):
+                    self.sway(f"[con_id={before}]", "focus")
+                    self.log("ask", what="focus_back")
+        except Exception:  # noqa: BLE001 (the answer stands)
+            pass
 
     def _send_question(self, q):
         self._send_raw({"t": "question", "q": q["q"], "text": q["text"],
@@ -975,6 +1047,8 @@ class Server:
             return
         self.question = None
         q["answer"], q["by"] = answer, by
+        if by in ("other", "timeout"):
+            self.refused.add(q["text"])
         self.log("ask", what="answer", answer=answer, by=by, seconds=round(time.monotonic() - q["at"], 1))
         if by in ("timeout", "no_window"):
             self._send_raw({"t": "unquestion", "q": q["q"], "text": self.w("none")})
@@ -1016,28 +1090,34 @@ def cut(text, n):
     return text if len(text) <= n else text[:n - 1].rstrip() + "…"
 
 
+def looked_word(app, lang=None):
+    """The front tool's look for a notice: only an application of OSYR's own list (its fixed name), never a title."""
+    try:
+        from . import front
+        if isinstance(app, str) and (app in front.FALKEN_APPS or app == "firefox"):
+            return front.app_said(app, lang)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def notice_heard(text, lang):
-    """At delivery of an away voice turn: "You said" and the words, cut to 160 characters. Nothing while the screen
-    is shared, recorded or locked."""
+    """At delivery of an away voice turn: "OSYR heard you." and nothing of what was said: a notice goes to the
+    notification server on a command line (busctl), which every local account can read (no secrets in argv; review
+    of 22 Dec 2026, MED3). Nothing while the screen is shared, recorded or locked."""
     if hidden():
         return False
     from . import notify
-    return notify.send(words(lang)["you_said"], markup_safe(cut(text, 160)), "low", timeout_ms=10000,
-                       replace=NOTICE_TAG, app=NOTICE_APP)
+    return notify.send("OSYR", words(lang)["heard"], "low", timeout_ms=10000, replace=NOTICE_TAG, app=NOTICE_APP)
 
 
 def notice_answer(text, lang, looked=None):
-    """At the end of an away voice turn: "OSYR", the first 240 characters of the answer, the front tool's visible line
-    when it was used (looked: that line, e.g. "[looked at: Mail]"), and "Super+A shows all of it." While the screen is
-    shared, recorded or locked: only "Answer ready: Super+A shows it." It takes the place of the "You said" notice."""
+    """At the end of an away voice turn: "Answer ready: Super+A shows it.", nothing of the answer (MED3); looked: the
+    front tool's application code (front.trace_fields' "app"), shown only as OSYR's own name for it ("[Mail]")."""
     from . import notify
     w = words(lang)
-    if hidden():
-        body = w["answer_ready"]
-    else:
-        parts = [cut(text, 240)]
-        if looked:
-            parts.append(cut(looked, 120))
-        parts.append(w["shows_all"])
-        body = "\n".join(p for p in parts if p)
+    body = w["answer_ready"]
+    name = None if hidden() else looked_word(looked, lang)
+    if name:
+        body += f" [{name}]"
     return notify.send("OSYR", markup_safe(body), "low", timeout_ms=10000, replace=NOTICE_TAG, app=NOTICE_APP)

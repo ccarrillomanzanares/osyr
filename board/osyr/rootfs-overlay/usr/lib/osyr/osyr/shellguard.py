@@ -1908,6 +1908,7 @@ FILE_PICK_OWN = re.compile(r"(?<![\w.-])osyr-file-pick(?![\w.-])|(?<![\w.-])osyr
 # chat or the programs around it (its parents, its children: kill, pkill, killall, skill, by number, name or pattern;
 # a target chosen when the line runs, by a variable, a substitution or another program's output, is refused too)
 VOICE_OWN = re.compile(r"(?<![\w.-])osyr-voice(?![\w.-])|(?<![\w.-])osyr-vo?i?c?e?[*?\[]|(?<![\w.-])osyr-v[\w-]*[*?\[]")
+CHAT_ENV = re.compile(r"(?<![\w-])FALKEN_(FRONT|STAY)(?![\w-])")   # (Chat.application_env's: never a line's)
 SWAY_EXEC = re.compile(r"(?<![\w./-])(?:[\w./-]*/)?(swaymsg|i3-msg|sway)(?![\w.-]).*?(?<![\w-])exec(_always)?(?![\w-])",
                        re.S)
 KILLERS = {"kill", "pkill", "killall", "killall5", "skill", "snice"}
@@ -2032,34 +2033,55 @@ def signal_check(prog, args):
                      "SIGNAL_REFUSED", hint=SIGNAL_HINT)
     pids, groups = protected_pids()
     if prog == "kill":
-        targets, i = [], 0
+        # (bash's kill and util-linux's: one signal first (-SIG, -s SIG, -n NUM, --signal SIG), then targets; after
+        # the signal, or after --, a -N is a process group. A target is plain digits, -digits (a group), %job (the
+        # line's own shell) or, for util-linux, a program's name; anything else (+N, ' N', N with letters) is not
+        # known: bash reads "+5" and " 5" as 5. Review of 22 Dec 2026, LOW a)
+        targets, i, sig_given, ended = [], 0, False, False
         while i < len(args):
             a = args[i]
-            if a in ("-s", "-n", "--signal", "-q", "--queue", "--timeout"):
+            if not ended and a in ("-s", "-n", "--signal"):
+                i, sig_given = i + 2, True
+                continue
+            if not ended and a in ("-q", "--queue", "--timeout"):
                 i += 2
                 continue
-            if a == "--":
-                targets += args[i + 1:]
-                break
-            if a.startswith("-") and (_is_signal_word(a) or a in ("-l", "-L", "-p", "-a", "--verbose", "--list",
-                                                                     "--table", "--pid", "--all")
-                                      or a.startswith(("--signal=", "--queue=", "--timeout="))):
+            if not ended and a == "--":
+                ended = True
+                i += 1
+                continue
+            if not ended and a.startswith(("--signal=", "--queue=", "--timeout=")):
+                sig_given = sig_given or a.startswith("--signal=")
+                i += 1
+                continue
+            if not ended and not sig_given and _is_signal_word(a):
+                i, sig_given = i + 1, True
+                continue
+            if not ended and a in ("-l", "-L", "-p", "-a", "--verbose", "--list", "--table", "--pid", "--all"):
                 i += 1
                 continue
             targets.append(a)
             i += 1
-        names = protected_names() if any(not re.fullmatch(r"-?\d+|%.*", t) for t in targets) else set()
+        names = None
         for t in targets:
-            if t.startswith("%"):
-                continue   # (a job of the line's own shell)
-            if re.fullmatch(r"-?\d+", t):
+            if t.startswith("%") or t in ("$!", "$$"):
+                continue   # (a job of the line's own shell, its last background job, the shell itself)
+            if re.fullmatch(r"[0-9]+", t):
                 n = int(t)
-                if n == 0 or (n > 0 and n in pids) or (n < 0 and -n in groups):
+                if n == 0 or n in pids:
                     return block("it would signal the assistant's own chat or a program around it", "SIGNAL_REFUSED",
                                  hint=SIGNAL_HINT)
-            elif os.path.basename(t) in names:
-                return block("it would signal the assistant's own chat or a program around it (by its name)",
-                             "SIGNAL_REFUSED", hint=SIGNAL_HINT)
+            elif re.fullmatch(r"-[0-9]+", t):
+                if int(t[1:]) <= 1 or int(t[1:]) in groups:
+                    return block("it would signal the assistant's own chat or a program around it", "SIGNAL_REFUSED",
+                                 hint=SIGNAL_HINT)
+            elif re.fullmatch(r"[A-Za-z_][\w.-]*|/[\w./-]+", t):
+                names = protected_names() if names is None else names
+                if os.path.basename(t) in names:
+                    return block("it would signal the assistant's own chat or a program around it (by its name)",
+                                 "SIGNAL_REFUSED", hint=SIGNAL_HINT)
+            else:
+                return block(f"which process '{t}' names is not plain to see", "SIGNAL_REFUSED", hint=SIGNAL_HINT)
         return None
     if prog == "killall":
         values = {"-s", "--signal", "-u", "--user", "-o", "--older-than", "-y", "--younger-than", "-n", "--ns",
@@ -6526,6 +6548,10 @@ def _classify(command, cwd, home, _root, said):
     for rx, why in RAW_BLOCK:
         if rx.search(command):
             return block(why)
+    if CHAT_ENV.search(command):
+        return block("FALKEN_FRONT and FALKEN_STAY are the chat's own settings for the applications it runs",
+                     "USE_OSYR_TOOL", hint="Not run. The applications are used through their tools; the chat sets "
+                                           "what they need.")
     if VOICE_OWN.search(command):
         return block("push to talk and the conversation mode are the user's own: the assistant never starts, stops "
                      "or drives the voice", "USER_ONLY", hint=VOICE_HINT)

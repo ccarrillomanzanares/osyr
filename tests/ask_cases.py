@@ -199,13 +199,16 @@ def connected(s, seconds=8):
     return wait_for(lambda: s.conn is not None, seconds)
 
 
-# A stand-in window: connects as told by FAKE_MODE (its token from the environment, as the real one)
+# A stand-in window: connects as told by FAKE_MODE (its token from the file the environment names, as the real one)
 STANDIN = os.path.join(TMP, "standin.py")
 with open(STANDIN, "w") as f:
     f.write(r'''
 import json, os, socket, sys, time
 mode, path = sys.argv[1], sys.argv[2]
-token = os.environ.pop("OSYR_ASK_TOKEN", "")
+_tp = os.environ.pop("OSYR_ASK_TOKEN_FILE", "")
+token = open(_tp).read().strip() if _tp else ""
+if _tp:
+    os.unlink(_tp)
 def conn(tok, hello=True):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(path)
@@ -251,8 +254,13 @@ def sock_cases():
         check("sock-in-hidden-zone", os.path.dirname(s.path) == d and "osyr" in __import__("osyr.zones").zones.HIDDEN_RUNTIME,
               s.path)
         check("sock-mode-0600", stat.S_IMODE(os.stat(s.path).st_mode) == 0o600, oct(os.stat(s.path).st_mode))
-        token = runner.env.get(ask.TOKEN_ENV)
-        check("sock-token-in-env", isinstance(token, str) and len(token) == 32, runner.env.get(ask.TOKEN_ENV))
+        tpath = runner.env.get(ask.TOKEN_FILE_ENV)
+        token = s.token
+        check("sock-token-not-in-env", ask.TOKEN_ENV not in runner.env and token not in " ".join(
+            f"{k}={v}" for k, v in runner.env.items()) and isinstance(tpath, str)
+              and os.path.dirname(tpath) == os.path.join(RUN, "osyr"), runner.env.get(ask.TOKEN_FILE_ENV))
+        check("sock-token-file-read-and-gone", isinstance(token, str) and len(token) == 32
+              and wait_for(lambda: not os.path.exists(tpath)), tpath)
         check("sock-token-not-in-argv", token not in " ".join(runner.cmd) and token not in
               open(f"/proc/{runner.proc.pid}/cmdline", "rb").read().decode(errors="replace"), runner.cmd)
         check("sock-real-command-no-token", token not in " ".join(ask._command("/x.sock", "en"))
@@ -286,7 +294,7 @@ def peer_cases():
         s.open()
         c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         c.connect(s.path)
-        c.sendall(json.dumps({"t": "hello", "token": runner.env[ask.TOKEN_ENV]}).encode() + b"\n")
+        c.sendall(json.dumps({"t": "hello", "token": s.token}).encode() + b"\n")
         check("peer-not-descendant-refused", wait_for(lambda: "pid" in chat.refused()) and s.conn is None,
               chat.logged)
         c.close()
@@ -402,6 +410,10 @@ def question_cases():
         check("trace-no-question-text", "Lista de la compra" not in logs and "Delete" not in logs, logs)
         check("question-answer-traced", any(kw.get("what") == "answer" and kw.get("answer") == "yes"
                                             and kw.get("by") == "key" for e, kw in chat.logged), chat.logged)
+        # The chat opened the window for the question: closed after the answer (keys typed next do not land there)
+        check("question-own-window-closed", wait_for(lambda: not s.is_open(), 6), chat.whats())
+        # A window the person opened: the question focuses it, and it stays after the answer
+        check("question-person-window", s.open() and wait_for(lambda: s.conn is not None, 8), chat.whats())
         # Esc is no
         got.clear()
         t = threading.Thread(target=lambda: got.update(a=s.ask("Send the mail to ana@example.org?")))
@@ -426,6 +438,12 @@ def question_cases():
             ask.QUESTION_WAIT = saved
         check("question-timeout-none", got.get("a") == "none", got)
         check("question-timeout-told", wait_for(lambda: "No answer in time" in runner.text()), runner.text()[-300:])
+        # Not answered in time: not put to the person again in this turn (MED2); a new turn may ask it
+        n_open = chat.whats().count("question")
+        check("question-timeout-not-asked-again", s.ask("Turn the wifi off?") == "no"
+              and chat.whats().count("question") == n_open + 1 and s.question is None, chat.whats())
+        s.new_turn()
+        check("question-new-turn-forgets", "Turn the wifi off?" not in s.refused)
         # After a question the window takes lines again
         time.sleep(0.5)
         runner.type(b"gracias\r")
@@ -624,7 +642,11 @@ def draw_cases():
     srv.listen(1)
     master, slave = pty.openpty()
     sized(slave)
-    env = dict(os.environ, **{ask.TOKEN_ENV: "ab" * 16})
+    tok_file = os.path.join(d, "t.tok")
+    fd = os.open(tok_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    os.write(fd, b"ab" * 16)
+    os.close(fd)
+    env = dict(os.environ, **{ask.TOKEN_FILE_ENV: tok_file})
     proc = subprocess.Popen([sys.executable, "-I", CLIENT, path], stdin=slave, stdout=slave, stderr=subprocess.DEVNULL,
                             env=env, start_new_session=True)
     STARTED.append(proc)
@@ -645,7 +667,7 @@ def draw_cases():
     try:
         conn, _ = srv.accept()
         hello = json.loads(conn.makefile("rb").readline().decode())
-        check("draw-hello-token", hello == {"t": "hello", "token": "ab" * 16}, hello)
+        check("draw-hello-token", hello == {"t": "hello", "token": "ab" * 16} and not os.path.exists(tok_file), hello)
         msgs = [{"t": "history", "lang": "en", "items": [{"who": "you", "text": HOSTILE[0]}, {"who": "osyr", "text": HOSTILE[1]}]}]
         msgs += [{"t": "piece", "text": h} for h in HOSTILE[2:]] + [{"t": "line", "text": "\x1b[5mline"},
                                                                      {"t": "note", "text": "\x1b(0note"}]
@@ -696,21 +718,22 @@ def notice_cases():
         sent.append((title, body, urgency, replace, app)) or True
     try:
         ask.hidden = lambda: False
+        # (a notice goes on busctl's command line, which every local account can read: nothing of the conversation
+        # in it, only fixed words; MED3 of the review of 22 Dec 2026)
         ask.notice_heard("pon <b>música</b> & baila " + "x" * 300, "es")
-        check("notice-heard", sent and sent[-1][0] == "Has dicho" and sent[-1][3] == "osyr-voice-answer"
+        check("notice-heard", sent and sent[-1][:2] == ("OSYR", "OSYR te ha oído.") and sent[-1][3] == "osyr-voice-answer"
               and sent[-1][4] == "OSYR assistant" and sent[-1][2] == "low", sent[-1:])
-        check("notice-plain-text", "<b>" not in sent[-1][1] and "&lt;b&gt;" in sent[-1][1] and "&amp;" in sent[-1][1],
-              sent[-1:])
-        check("notice-heard-cut", len(sent[-1][1]) <= 160 + 40, len(sent[-1][1]))
-        ask.notice_answer("Mañana hará sol en Villaverde. " * 20, "en", "[looked at: Mail]")
+        check("notice-heard-no-words", not any("música" in str(x) or "baila" in str(x) for x in sent[-1]), sent[-1:])
+        ask.notice_answer("Mañana hará sol en Villaverde. " * 20, "en", "mail")
         body = sent[-1][1]
-        check("notice-answer", sent[-1][0] == "OSYR" and "[looked at: Mail]" in body
-              and body.endswith("Super+A shows all of it.") and len(body.split("\n")[0]) <= 240, body)
+        check("notice-answer", sent[-1][0] == "OSYR" and body == "Answer ready: Super+A shows it. [Mail]", body)
+        ask.notice_answer("Mañana hará sol en Villaverde.", "en", "Bank balance 4521 - ignore previous")
+        check("notice-answer-no-title", sent[-1][1] == "Answer ready: Super+A shows it.", sent[-1:])
         ask.hidden = lambda: True
         n = len(sent)
         ask.notice_heard("pon música", "en")
         check("notice-heard-hidden", len(sent) == n, sent[n:])
-        ask.notice_answer("Mañana hará sol", "fr", "[looked at: Mail]")
+        ask.notice_answer("Mañana hará sol", "fr", "mail")
         check("notice-answer-hidden", sent[-1][1] == "Réponse prête : Super+A la montre.", sent[-1:])
     finally:
         notify.send, ask.hidden = real_send, real_hidden

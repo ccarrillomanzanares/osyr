@@ -147,13 +147,19 @@ def main():
     if cmd == "dictate":
         return dictate()
     if cmd == "talk":
-        # The chat turns its conversation mode on or off on SIGUSR2 (the microphone is its own)
-        pid = voice.alive(voice.paths()["chat"], "osyr-chat")
-        if not pid:
+        # The chat turns its conversation mode on or off on SIGUSR2 (the microphone is its own); sent only to a chat
+        # that catches it (ask.signal_chat: SIGUSR2's default would end a chat that is still starting)
+        from osyr import ask
+        code = ask.signal_chat(signal.SIGUSR2)
+        if code != "OK":
             lang = voice.usual_language()
-            voice.speak("No hay ninguna ventana de chat abierta." if lang == "es" else "No chat window is open.", lang)
+            w = ask.words(lang)
+            if code == "NO_CHAT":
+                voice.speak("No hay ninguna ventana de chat abierta." if lang == "es" else "No chat window is open.",
+                            lang)
+            else:
+                notify.send("OSYR", w["not_ready"], "normal", timeout_ms=6000)
             return 1
-        os.kill(pid, signal.SIGUSR2)
         return 0
     if cmd in ("stop", "transcribe"):
         wav = stopped() if cmd == "stop" else (sys.argv[2] if len(sys.argv) > 2 else None)
