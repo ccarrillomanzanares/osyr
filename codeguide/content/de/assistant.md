@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -90,7 +90,7 @@ Die Beschreibung des Werkzeugs `osyr` ist eine lange Liste der Befehle, die das 
 
 `tests/toolcmds_cases.py` hält diese Liste ehrlich: Jeder Befehl, den der Parser kennt, muss im Text stehen oder in einer versteckten Liste mit dem Grund, warum er fehlt, und ein im Text genannter Befehl, den der Parser nicht kennt, fällt ebenfalls durch. Es gibt ihn, weil `osyr ai temperature` in keiner Zeile des Textes stand und das Modell ihn nicht finden konnte. Ein längerer Text lässt llama.cpp den Prompt einmal neu lesen, wie weiter unten für die Werkzeugliste gesagt.
 
-Einige `osyr`-Befehle gehören der Person und laufen nie über das Werkzeug: `box shell`, `box term` und `box camera` antworten `USER_ONLY` ([[the-box#terminal]]). Auch `browser engine firefox on` (dem Assistenten erlauben, in Firefox zu arbeiten) wird nicht ausgeführt: `engine_request` zeigt der Person eine Frage, deren Worte in OSYR festgelegt sind (`falkencli.ENGINE_QUESTION`), nur mit der Tastatur beantwortet, und erst ihr Ja schaltet die Einstellung ein. Ein Nein wird für das Gespräch behalten; in einer Runde, die Inhalt von außen gelesen hat, wird die Frage nicht einmal gezeigt (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` fragt nichts. Öffnet sich eine Seite im eigenen Browser von OSYR, nachdem die Person Firefox verlangt hat, fügt `Agent.firefox_notice` dem Ergebnis einen Satz hinzu, damit die Antwort sagt, dass es nicht Firefox war.
+Einige `osyr`-Befehle gehören der Person und laufen nie über das Werkzeug: `box shell`, `box term` und `box camera` antworten `USER_ONLY` ([[the-box#terminal]]). Auch `browser engine firefox on` (dem Assistenten erlauben, in Firefox zu arbeiten) wird nicht ausgeführt: `engine_request` zeigt der Person eine Frage, deren Worte in OSYR festgelegt sind (`falkencli.ENGINE_QUESTION`), nur mit der Tastatur beantwortet, und erst ihr Ja schaltet die Einstellung ein. Ein Nein wird für das Gespräch behalten; in einer Runde, die Inhalt von außen gelesen hat (`sess.read_outside`, auch im Gesprächsmodus), wird die Frage nicht einmal gezeigt (`ENGINE_NOT_FROM_OUTSIDE`), dieselbe Regel, die das Werkzeug `front` zurückhält. `firefox off` fragt nichts. Öffnet sich eine Seite im eigenen Browser von OSYR, nachdem die Person Firefox verlangt hat, fügt `Agent.firefox_notice` dem Ergebnis einen Satz hinzu, damit die Antwort sagt, dass es nicht Firefox war.
 
 Wird ein Aufruf wiederholt und aufgegeben (`repeated_hint` in `agent/core.py`), bekommt das Modell den Hinweis des ersten Fehlers noch einmal, gleich welcher Fehler es war (früher nur bei falschen Argumenten). Einem wiederholten `use_<app>` wird gesagt, wie es weitergeht: bei der Form `fixed`, das benötigte Werkzeug über den App-Aufruf auszuführen (Name und Argumente), bei der Form `named`, dass die Werkzeuge der App schon in seiner Liste stehen.
 

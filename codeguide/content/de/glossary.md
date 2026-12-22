@@ -2,7 +2,7 @@
 id: glossary
 title: Glossar
 summary: Die Wörter, die dieser Leitfaden benutzt, jedes in ein oder zwei Sätzen erklärt, mit dem Kapitel, in dem es am meisten zählt.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 Jeder Begriff hat seinen eigenen Anker, sodass ein Kapitel ihn als `[[glossary#term]]` verlinken kann. Die Begriffe stehen in der alphabetischen Reihenfolge der englischen Fassung. Einige Wörter bedeuten bei OSYR zweierlei (Slot, Bereich, Manifest, Token, Wächter); ihre Einträge nennen beides.

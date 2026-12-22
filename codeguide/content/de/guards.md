@@ -3,7 +3,7 @@ id: guards
 title: "Wächter: was der Assistent ausführen darf und welche Fragen er stellt"
 short: Wächter & Fragen
 summary: Der feste Code zwischen dem Modell und dem System: der Shell-Klassifizierer, die geschützten Orte, die Frage Ja/Immer/Nein, Administratorbefehle und der Weg zurück bei den Datei-Werkzeugen.
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -67,7 +67,8 @@ Seit v0.71.0 ist der Assistent aus jedem Fenster erreichbar ([[voice-anywhere]])
 | Die Zeile | Was geschieht |
 | --- | --- |
 | ein Signal an den Chat oder einen Prozess um ihn (`kill`, `pkill`, `killall` mit Nummer, Name oder Muster; `skill`, `snice`) | abgelehnt, `SIGNAL_REFUSED`: `protected_pids` betrachtet den Chat selbst, den in seiner Pid-Datei genannten Chat, ihre Eltern und ihre Kinder |
-| ein Signal, dessen Ziel erst beim Ausführen der Zeile gewählt wird (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, eine Schleife) | abgelehnt, `SIGNAL_REFUSED` |
+| ein Signal, dessen Ziel erst beim Ausführen der Zeile gewählt wird (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, eine Schleife) oder ein Ziel, das keine einfache Zahl ist (`+PID`, eine Zahl mit Leerzeichen) | abgelehnt, `SIGNAL_REFUSED` |
+| eine Zeile, die `FALKEN_FRONT` oder `FALKEN_STAY` setzt | abgelehnt: Das sind die eigenen Einstellungen des Chats für die Anwendungen, die er ausführt ([[voice-anywhere#away]]) |
 | `osyr-voice` in jeder Form (auch über `setsid`, `env`, `bash -c` oder ein Muster, das es nennen kann) | abgelehnt, `USER_ONLY`: Die Sprachtasten gehören der Person |
 | `swaymsg`, `i3-msg` oder `sway` mit `exec` | abgelehnt, `USE_OSYR_TOOL`: Es würde ein Programm außerhalb jeder Prüfung starten |
 | `kill NUMBER` eines anderen Prozesses | gefragt, mit den Worten „it stops or signals a process; a signal to the assistant's own chat could make it take words as yours“ (`SIGNAL_SAYS`) |

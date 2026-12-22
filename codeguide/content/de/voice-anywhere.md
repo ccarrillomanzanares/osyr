@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "Sprache überall: das vordere Fenster und das schwebende Eingabefenster"
 short: Sprache überall
 summary: "Wie Push-to-talk, der Gesprächsmodus und ein schwebendes Eingabefenster (Super+A) den Assistenten aus jedem Fenster erreichen: das vordere Fenster vom System festgehalten, das Werkzeug front, Fragen dort gestellt, wo die Person ist, und Runden, die den Desktop lassen, wie er war."
-commit: 259f4a4b
+commit: 4b3c7f34
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -36,7 +36,7 @@ Jeder Teil folgt einer Regel: Was das System weiß (welches Fenster den Fokus ha
 
 Die festgehaltene Aufzeichnung (`Snapshot`) benennt das Fenster mit swayss Container-Id, seiner pid samt Startzeit der pid und seiner App-Id. Unterscheidet sich beim späteren Lesen eines der drei, lautet die Antwort `FRONT_GONE`. Ein Programm kann höchstens erreichen, dass der Chat in diesem Moment swayss echten Fokus festhält; nichts kann ein Fenster in die Aufzeichnung schreiben.
 
-`front.is_away` entscheidet, ob eine Anfrage eine **Away**-Anfrage ist: eine Anfrage per Stimme, gehört oder per Eingabefenster, deren Person beim Festhalten nicht im Fenster des Chats war. Im Chat Getipptes ist nie away.
+`front.is_away` entscheidet, ob eine Anfrage eine **Away**-Anfrage ist: eine Anfrage per Stimme, gehört oder per Eingabefenster, deren Person beim Festhalten nicht im Fenster des Chats war. Im Chat Getipptes ist nie away. Der Chat allein auf dem Bildschirm zählt als „in dem Chat“ (`query_both` sagt das auch, wenn es kein anderes Fenster gibt), und kann sway gar nicht gefragt werden, gilt die Person als im Chat: nie standardmäßig im Eingabefenster.
 
 ## Das Werkzeug `front` {#front-tool}
 
@@ -52,11 +52,11 @@ Schritt 5 liest das Fenster nie selbst: swayss Baum, `/proc` und die Anfragedate
 
 Jeder Aufruf hinterlässt eine blasse Zeile im Chat, auch im Eingabefenster und in der Away-Meldung (`visible_line`): `[looked at: Mail]`, `[looked at: a terminal (not read)]`, `[could not look: the screen is locked]`. Ein Blick, um den die Person nicht gebeten hat, wird gesehen. Die Spur behält nur Codes, nie einen Titel oder den Text einer Seite.
 
-Das Werkzeug `front` wird in einer Runde verweigert, die schon Inhalt von außen gelesen hat (eine Seite, eine Mail, ein als Inhalt von außen markiertes Werkzeugergebnis).
+Das Werkzeug `front` wird in einer Runde verweigert, die schon Inhalt von außen gelesen hat (eine Mail, eine Seite, eine Notiz: das `sess.read_outside` des Agenten, auch in einer Runde im Gesprächsmodus): Die Antwort ist `FRONT_AFTER_OUTSIDE` und die Zeile `[not looked at: this request already read outside text]`. Ein Blick auf den Bildschirm muss aus den eigenen Worten der Person kommen, nicht aus einem Text, den das Modell gerade gelesen hat.
 
 ## Away-Runden lassen den Desktop, wie er war {#away}
 
-Ist eine Runde away, gibt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} jedem Anwendungsaufruf `FALKEN_STAY=1` in die Umgebung (nie vom eigenen der Chats geerbt). Der Falken-Browser öffnet und wechselt dann Tabs, ohne die Person auf seinen Arbeitsbereich zu bringen, außer der Aufruf sagt, dass die Person ihn sehen wollte (`screen=true`; [[falken-apps]]). `osyr app run` bringt die Person auf den Arbeitsbereich zurück, auf dem sie war, wenn ein Programm nicht startet ([[the-box#app]]). Die Antwort auf Super+Leertaste wird wie bisher gesprochen; bei geschlossenem Eingabefenster zeigt eine Away-Runde per Stimme außerdem zwei ruhige Hinweise (`ask.notice_heard`, `ask.notice_answer`). Diese Hinweise tragen keine Worte des Gesprächs: Einer sagt, dass die Anfrage gehört wurde, der andere, dass die Antwort bereit ist und Super+A sie zeigt.
+Ist eine Runde away, gibt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} jedem Anwendungsaufruf `FALKEN_STAY=1` in die Umgebung (nie vom eigenen der Chats geerbt). Der Falken-Browser öffnet und wechselt dann Tabs, ohne die Person auf seinen Arbeitsbereich zu bringen, außer der Aufruf sagt, dass die Person ihn sehen wollte (`screen=true`; [[falken-apps]]). `osyr app run` bringt die Person auf den Arbeitsbereich zurück, auf dem sie war, wenn ein Programm nicht startet ([[the-box#app]]). Die Antwort auf Super+Leertaste wird wie bisher gesprochen; bei geschlossenem Eingabefenster zeigt eine Away-Runde per Stimme außerdem zwei ruhige Hinweise (`ask.notice_heard`, `ask.notice_answer`). Diese Hinweise tragen keine Worte des Gesprächs (ein Hinweis reist auf einer Befehlszeile, die andere Konten lesen können): Der erste sagt „OSYR hat dich gehört.“, der zweite „Antwort bereit: Super+A zeigt sie.“, höchstens mit OSYRs eigenem Namen der Anwendung, die das Werkzeug `front` angesehen hat (`[Mail]`, nie ein Titel). Während einer Bildschirmfreigabe, einer Bildschirmaufnahme oder hinter der Sperre wird der erste nicht gezeigt, und der zweite trägt keinen Namen.
 
 ## Das schwebende Eingabefenster {#prompt}
 
@@ -64,10 +64,10 @@ Super+A führt `osyr-voice ask` aus, das dem Chat `ASK_SIGNAL` (`SIGRTMIN+7`) se
 
 1. Er verweigert es, solange der Bildschirm gesperrt ist, und schließt das Fenster, wenn die Sperre kommt.
 2. Er beendet zuerst ein Vollbildfenster (`end_fullscreen`), sodass das Eingabefenster nie unter einer Seite verborgen ist, die ein falsches zeichnet, und die Leiste zeigt `● ASK`, solange das echte Eingabefenster oben ist (`osyr-status` fragt `ask.live_window`).
-3. Er legt einen Socket im versteckten Laufzeitordner (`$XDG_RUNTIME_DIR/osyr/`, 0700) und ein Zufallstoken an und startet {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} in einem foot-Fenster (App-Id `osyr-ask`), das Token in seiner Umgebung, nie in seiner Befehlszeile. Das Fenster nimmt es sofort aus seiner Umgebung.
+3. Er legt einen Socket im versteckten Laufzeitordner (`$XDG_RUNTIME_DIR/osyr/`, 0700) und ein Zufallstoken an, schreibt das Token dort in eine 0600-Datei und startet {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} in einem foot-Fenster (App-Id `osyr-ask`), in dessen Umgebung nur der Pfad dieser Datei steht (`OSYR_ASK_TOKEN_FILE`), nie das Token, und nie in seiner Befehlszeile. Das Fenster liest die Datei einmal und entfernt sie (`_take_token`), sodass nichts, was foot später startet, es hat.
 4. Er akzeptiert nur ein Gegenüber: einen Prozess desselben Benutzers, unterhalb des foot-Fensters, das er gestartet hat, der das Token sagt (in konstanter Zeit verglichen). Alles andere wird geschlossen und protokolliert.
 
-Das Fenster zeigt die letzten drei Wortwechsel (`HISTORY_EXCHANGES`), dann die Runde, wie sie geschrieben wird. Jede getippte Zeile wird als Nachricht `prompt` für den Chat eingereiht (`Server.line`) und wie die getippten Worte der Person behandelt. Eine Zeile, die wie ein Passwort aussieht, wird verweigert und nicht gesendet. Nur einige Chat-Befehle funktionieren dort (`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` und ein paar weitere); `/stop` hält die laufende Runde an, wie im Chat. Die anderen und jedes Passwort oder Geheimnis brauchen das eigene Fenster des Chats, und das Eingabefenster sagt es. Text, der an das Fenster gesendet wird, wird zweimal bereinigt (vom Chat und von `osyr-ask`): Nur druckbare Zeichen erreichen das Terminal, nie eine Steuersequenz, Markup oder ein Link. Escape in einer leeren Zeile schließt es.
+Das Fenster zeigt die letzten drei Wortwechsel (`HISTORY_EXCHANGES`), dann die Runde, wie sie geschrieben wird. Jede getippte Zeile wird als Nachricht `prompt` für den Chat eingereiht (`Server.line`) und wie die getippten Worte der Person behandelt. Eine Zeile, die wie ein Passwort aussieht, wird verweigert und nicht gesendet. Nur einige Chat-Befehle funktionieren dort (`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` und ein paar weitere). `/stop`, Strg+C im Eingabefenster (als `/stop` gesendet) und `/talk off` wirken sofort, wie im Chat, und werden nie eingereiht (`control_line` in `osyr-chat`). Die anderen und jedes Passwort oder Geheimnis brauchen das eigene Fenster des Chats, und das Eingabefenster sagt es. Text, der an das Fenster gesendet wird, wird zweimal bereinigt (vom Chat und von `osyr-ask`): Nur druckbare Zeichen erreichen das Terminal, nie eine Steuersequenz, Markup oder ein Link. Escape in einer leeren Zeile schließt es.
 
 ## Fragen gehen dorthin, wo die Person ist {#questions}
 
@@ -75,10 +75,10 @@ Das `where_person` des Chats entscheidet, wo eine Einwilligungsfrage gestellt wi
 
 - ein zufälliger Buchstabe pro Auswahl (`KEYS`; nie Y, N oder andere Buchstaben, die man aus Gewohnheit leicht drückt);
 - ein Buchstabe zählt nur allein gedrückt, nachdem das Fenster den Fokus hatte und 2 Sekunden ohne Tasten vergangen sind;
-- Escape ist nein, jede andere Taste ist nein, und 60 Sekunden ohne Antwort (`QUESTION_WAIT`) sind nein;
+- Escape ist nein, und jede andere allein gedrückte Taste ist nein (`wait_alone(other=True)`; das eigene Fenster des Tresors behält seine Regel), sodass sich ein Buchstabe nicht durch Ausprobieren von Tasten finden lässt; auch 60 Sekunden ohne Antwort (`QUESTION_WAIT`) sind nein. Eine Frage, die durch eine andere Taste oder das Zeitlimit abgelehnt wurde, wird in dieser Anfrage nicht noch einmal gestellt (sie wird bis zur nächsten Anfrage der Person mit nein beantwortet, `Server.new_turn`);
 - getippter Text antwortet nie, und eine Stimme auch nicht: Der Gesprächsmodus sagt nur die festen Worte „Eine Frage wartet in einem Fenster auf dem Bildschirm.“
 
-Das Terminal des Chats gibt aus, wohin die Frage ging, und die Antwort.
+Der Text der Frage, der einen Befehl oder die Worte einer Seite tragen kann, wird in einem Block gezeichnet, dessen Zeilen alle mit `│ ` beginnen, höchstens 8 Zeilen (`QUESTION_LINES`); die Auswahlmöglichkeiten sind OSYRs eigene Zeilen außerhalb davon, sodass ein Text keine Auswahl zeichnen kann. Tippen während einer Frage beantwortet nichts; das Eingabefenster sagt, dass eine Frage wartet. Nach der Antwort schließt sich ein Eingabefenster, das nur für die Frage geöffnet wurde, und eines, das offen war, gibt den Fokus an das Fenster zurück, das ihn hatte. Das Terminal des Chats gibt aus, wohin die Frage ging, und die Antwort.
 
 ## Was das nicht tut {#limits}
 
