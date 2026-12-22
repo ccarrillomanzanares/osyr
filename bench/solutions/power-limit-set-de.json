@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys power limit 25"
+   }
+  },
+  {
+   "say": "Erledigt: Das Leistungslimit des Prozessors beträgt jetzt 25 W am Netz und wird bei jedem Start angewendet."
+  }
+ ]
+]

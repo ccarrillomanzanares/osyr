@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys power limit 25"
+   }
+  },
+  {
+   "say": "C'est fait : la limite de puissance du processeur est maintenant de 25 W sur secteur, et elle s'applique à chaque démarrage."
+  }
+ ]
+]

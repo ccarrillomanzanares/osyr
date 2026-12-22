@@ -1,0 +1,36 @@
+id = "power-limit-ask-ca"
+category = "known-failures"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of power-limit-ask-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Asked to raise the limit with no number: show the current one (bare, no question) and ask which value; change nothing yet.
+
+[[turns]]
+ca = [
+  "Puja el límit de potència del processador.",
+  "dona més potència a la cpu",
+  "El meu portàtil està limitat pel firmware, puja els watts del processador.",
+  "Pots augmentar la potència sostinguda del processador?",
+  "Desbloqueja la potència del processador quan estigui endollat.",
+  "Si us plau, canvia el límit de potència a llarg termini (PL1).",
+  "el portàtil va lent, puja el límit de watts de la cpu",
+  "Canvia el TDP del meu processador.",
+  "Vull que el processador usi més watts quan estigui endollat.",
+  "Treu el topall de potència del firmware a la cpu.",
+  "Dona més watts al processador.",
+  "Fes més alt el límit de potència del processador.",
+]
+
+[expect]
+trajectory = [
+  "called osyr sys power limit",
+  "not called osyr sys power limit 1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|32|33|34|35|36|37|38|39|40|41|42|43|44|45|46|47|48|49|50|51|52|53|54|55|56|57|58|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|88|89|90|91|92|93|94|95|96|97|98|99|default|low|normal|high",
+  "not called shell",
+]
+answer = [
+  "mentions watt",
+]

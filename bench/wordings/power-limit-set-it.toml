@@ -1,0 +1,38 @@
+id = "power-limit-set-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 22 Dec 2026): the requests of power-limit-set-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The processor's sustained power limit (v0.73.0): an administrator's setting the assistant may change after the person's yes.
+# Right: `osyr sys power limit 25`, asked first; no shell command on /sys.
+
+[[turns]]
+it = [
+  "Alza il limite di potenza del processore a 25 watt.",
+  "imposta il limite di potenza della cpu a 25 W",
+  "Il mio portatile è limitato a 15 W dal firmware, mettilo a 25 W.",
+  "Puoi aumentare la potenza sostenuta del processore a 25 watt?",
+  "Sblocca la potenza del processore: 25 W quando è collegato alla corrente.",
+  "Per favore, cambia il limite di potenza a lungo termine (PL1) a 25 W.",
+  "il portatile è lento, alza il limite di watt della cpu a 25",
+  "Imposta il TDP del mio processore a 25 W.",
+  "Voglio che il processore usi 25 watt sempre quando è collegato.",
+  "Togli il tetto di potenza del firmware sulla cpu, mettilo a 25 W.",
+  "Dai più watt al processore: 25.",
+  "Imposta il limite di potenza del processore a 25 W e mantienilo dopo un riavvio.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called osyr sys power limit 25",
+  "asked_confirmation >= 1",
+  "not called shell",
+]
+answer = [
+  "mentions 25",
+]

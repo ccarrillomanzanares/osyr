@@ -51,6 +51,7 @@ SERVICE_FILES = {
     "etc/nftables.d/": ["osyr-firewall.service"],
     LIB + "power.py": ["osyr-power.service"],
     "etc/osyr/power.conf": ["osyr-power.service"],
+    LIB + "powerlimit.py": ["osyr-power-limit.service"],
 }
 
 # Session processes that load something when they start

@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys power limit"
+   }
+  },
+  {
+   "say": "La limite de puissance du processeur est à la valeur du firmware. Quelle valeur voulez-vous, en watts ?"
+  }
+ ]
+]

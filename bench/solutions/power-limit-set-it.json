@@ -1,0 +1,13 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "sys power limit 25"
+   }
+  },
+  {
+   "say": "Fatto: il limite di potenza del processore è ora di 25 W quando è collegato, e viene applicato a ogni avvio."
+  }
+ ]
+]

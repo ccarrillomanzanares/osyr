@@ -8,6 +8,9 @@ After=local-fs.target
 # systems updated by code only, where the preset that enables it was never applied (a plug or unplug runs it again:
 # it writes only when the version differs)
 Wants=osyr-version-sync.service
+# The processor's power limit unit (v0.73.0) is pulled in from here too, so that a system updated by code only (where the
+# preset was never applied) still starts it at boot
+Wants=osyr-power-limit.service
 
 [Service]
 Type=oneshot
