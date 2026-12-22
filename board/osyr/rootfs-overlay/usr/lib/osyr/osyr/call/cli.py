@@ -559,10 +559,10 @@ def pause_talk():
     """A call is about to take the microphone: the chat in conversation mode lets it go now, not at its next
     look (osyr/talk.py, CALL_SIGNAL; it comes back by itself when the call ends)."""
     try:
-        from .. import talk, voice
+        from .. import ask, talk, voice
         pid = voice.alive(talk.state_file(), "osyr-chat")
-        if pid:
-            os.kill(pid, talk.CALL_SIGNAL)
+        if pid and ask.handles(pid, talk.CALL_SIGNAL):   # (a real-time signal: its default would end a chat that
+            os.kill(pid, talk.CALL_SIGNAL)               # does not catch it yet)
     except Exception:  # noqa: BLE001 (the call goes on: the mode would pause at its next look anyway)
         pass
 

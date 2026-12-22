@@ -108,6 +108,12 @@ HIDDEN = {
     ("audio", "voice", "listen"): "no longer a choice since v0.63.0",
     ("box", "status"): "`box list` says it",
     ("box", "upgrade"): "after an OSYR upgrade, with its own message",
+    ("box", "shell"): "the person's own: a shell in the box, in a terminal (USER_ONLY; the assistant learns of it only "
+                      "from the refusal's hint)",
+    ("box", "term"): "the person's own: a terminal in the box (USER_ONLY; told only by the refusal's hint)",
+    ("box", "camera"): "the person's own: the camera into the box (USER_ONLY; told only by the refusal's hint)",
+    ("box", "repair-home"): "the person's own repair (files a box program took away from them), by decision not in the "
+                            "description; its own error messages name it",
     ("box", "convert"): "a document conversion: `doc` and the documents tools",
     ("print", "default"): "a setting of the person's printers",
     ("security", "list"): "the table of checks, behind `security status`",

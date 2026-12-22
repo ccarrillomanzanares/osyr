@@ -288,6 +288,22 @@ def lowd_cases(chat):
     i = src.index('cmd == "talk"') if 'cmd == "talk"' in src else src.index("SIGUSR2")
     check("lowd-voice-talk-checks", "ask.signal_chat(signal.SIGUSR2)" in src[i:i + 2000]
           and "os.kill(pid, signal.SIGUSR2)" not in src, "")
+    # The call's pause: only to a chat that catches the signal (its default would end the chat)
+    from osyr import ask as askm, voice
+    from osyr.call import cli as callcli
+    sent = []
+    real = (voice.alive, askm.handles, os.kill)
+    voice.alive = lambda path, name: 4242
+    os.kill = lambda pid, sig: sent.append((pid, sig))
+    try:
+        askm.handles = lambda pid, sig: False
+        callcli.pause_talk()
+        check("lowd-call-pause-not-to-a-chat-not-ready", sent == [], sent)
+        askm.handles = lambda pid, sig: True
+        callcli.pause_talk()
+        check("lowd-call-pause-sent-when-caught", sent == [(4242, talk.CALL_SIGNAL)], sent)
+    finally:
+        voice.alive, askm.handles, os.kill = real
     check("lowd-comment-fixed", "SIGUSR1 are set before the wait" not in open(os.path.join(OVERLAY, "bin",
                                                                                           "osyr-chat")).read())
 

@@ -566,6 +566,13 @@ def classic_terminals():
         new[k if "." in k else "main." + k] = v
     new.setdefault("colors-dark.dim-blend-towards", "black")
     old.setdefault("colors-dark.dim-blend-towards", "black")
+    # Deliberate additions since v0.51, security not look (v0.71.0): a program in the terminal cannot write the
+    # clipboard (OSC 52) nor send desktop notices through foot. Pinned to exactly these values; everything else equal.
+    ADDED = {"security.osc52": "disabled", "desktop-notifications.command": "true"}
+    check("classic-foot-security-additions", all(new.get(k) == v and k not in old for k, v in ADDED.items()),
+          {k: new.get(k) for k in ADDED})
+    for k in ADDED:
+        new.pop(k, None)
     check("classic-foot-is-v051", new == old, {k: (old.get(k), new.get(k)) for k in set(old) | set(new)
                                                 if old.get(k) != new.get(k)})
     theme.save({"theme": "classic", "accent": "blue"})

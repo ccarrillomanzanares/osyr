@@ -2616,6 +2616,194 @@ grep -q "^recording True state True" /tmp/talk-mode.out && pass talk-recording |
 grep -q "^cut True False" /tmp/talk-mode.out && pass talk-barge-in-cuts || fail talk-barge-in-cuts "$(grep '^cut' /tmp/talk-mode.out)"
 grep -q "^off False False False False False" /tmp/talk-mode.out && pass talk-off-closes-all || fail talk-off-closes-all "$(tail -2 /tmp/talk-mode.out | tr '\n' ' ')"
 
+# --- [anywhere] Voice anywhere (docs/VOICE-ANYWHERE.md 11.2): Super+A's floating prompt, its socket, the hidden voice files, the window in front, the guard ---
+# No model turn: the chat runs in a pseudo-terminal of this script's and gets only slash commands (/help) from the
+# prompt. QEMU has no KVM: every wait is bounded. Lines checked against the guard are only classified (data), never run.
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+AWR=$XDG_RUNTIME_DIR; AWD=/tmp/anywhere; rm -rf "$AWD"; mkdir -p "$AWD"
+AWLOG=${XDG_STATE_HOME:-$HOME/.local/state}/osyr/chat.log; AWTOOLS=${XDG_STATE_HOME:-$HOME/.local/state}/osyr/tools.log
+aw_wait() { n=$1; shift; i=0; while [ "$i" -lt "$n" ]; do "$@" && return 0; sleep 1; i=$((i+1)); done; return 1; }
+aw_py() { awc=$1; shift; python3 -I -c "import sys; sys.path.insert(0, '/usr/lib/osyr'); $awc" "$@"; }
+# the prompt's windows in sway's tree: "F:<pid>" floating, "T:<pid>" tiled
+aw_win() { swaymsg -t get_tree -r 2>/dev/null | python3 -I -c '
+import json, sys
+def walk(n, fl=False):
+    yield n, fl
+    for c in n.get("nodes", []):
+        yield from walk(c, False)
+    for c in n.get("floating_nodes", []):
+        yield from walk(c, True)
+try:
+    t = json.load(sys.stdin)
+except ValueError:
+    t = {}
+print(" ".join(("F" if fl else "T") + ":" + str(n.get("pid")) for n, fl in walk(t) if n.get("app_id") == "osyr-ask"))'; }
+aw_up() { [ -n "$(aw_win)" ]; }
+aw_down() { [ -z "$(aw_win)" ]; }
+aw_mark() { [ "$(aw_py 'from osyr import ask; print(bool(ask.live_window()))')" = True ]; }
+aw_nomark() { [ "$(aw_py 'from osyr import ask; print(bool(ask.live_window()))')" = False ]; }
+aw_lines() { wc -l < "$AWLOG" 2>/dev/null || echo 0; }
+aw_since() { tail -n +"$(($1 + 1))" "$AWLOG" 2>/dev/null; }
+aw_toolcode() { grep -a "\"$1\"" "$AWTOOLS" 2>/dev/null | tail -1 | python3 -I -c 'import json,sys; l=sys.stdin.read().strip(); print(json.loads(l).get("code") if l else "")'; }
+grep -q '^bindsym $mod+a exec osyr-voice ask$' /etc/sway/config && pass anywhere-superA-bound || fail anywhere-superA-bound "$(grep -n 'osyr-voice ask' /etc/sway/config)"
+grep -q 'for_window \[app_id="^osyr-ask$"\] floating enable' /etc/sway/config && pass anywhere-prompt-rule || fail anywhere-prompt-rule "no floating rule for osyr-ask"
+if pgrep -x -u "$(id -u)" osyr-chat >/dev/null; then
+    echo "INFO anywhere: a chat was already running (from an earlier section): ended first"
+    for p in $(pgrep -x -u "$(id -u)" osyr-chat); do kill "$p" 2>/dev/null; done; sleep 2
+fi
+# Without a chat: Super+A's command gives a notice and its trace code, and no window
+osyr-voice ask >/dev/null 2>&1; rc=$?
+[ "$rc" = 1 ] && [ "$(aw_toolcode 'voice ask')" = NO_CHAT ] && aw_down && pass anywhere-no-chat-notice || \
+    fail anywhere-no-chat-notice "rc=$rc code=$(aw_toolcode 'voice ask') win=$(aw_win)"
+# Push to talk without a chat: its files only in the hidden runtime folder, none at the old places
+rm -f "$AWR/osyr-voice.wav" "$AWR/osyr-voice.pid"
+osyr-voice start >/dev/null 2>&1; sleep 3
+[ -f "$AWR/osyr/voice.pid" ] && [ "$(stat -c %a "$AWR/osyr")" = 700 ] && [ ! -e "$AWR/osyr-voice.pid" ] && [ ! -e "$AWR/osyr-voice.wav" ] \
+    && pass anywhere-ptt-files-hidden || fail anywhere-ptt-files-hidden "$(ls -la "$AWR/osyr" "$AWR" 2>&1 | grep -i voice | tr '\n' ' ')"
+# (the recording: inside the 0700 folder, whatever mode pw-record gives the file itself)
+[ -f "$AWR/osyr/voice.wav" ] && [ ! -L "$AWR/osyr/voice.wav" ] && [ "$(stat -c %u "$AWR/osyr/voice.wav")" = "$(id -u)" ] \
+    && pass anywhere-ptt-wav-hidden || fail anywhere-ptt-wav-hidden "$(ls -la "$AWR/osyr" 2>&1 | tr '\n' ' ')"
+t0=$(date +%s); timeout 900 osyr-voice stop >/dev/null 2>&1; rc=$?
+c=$(aw_toolcode 'voice stop')
+case "$rc:$c" in
+    124:*) echo "INFO anywhere-ptt-stop: no answer in 900 s (QEMU without KVM: speech is checked on a real computer)" ;;
+    *:OK|*:NOTHING_HEARD|*:NO_CHAT|*:SHORT|*:NOT_RECORDING) pass anywhere-ptt-records; echo "INFO anywhere-ptt-stop: $c in $(($(date +%s) - t0)) s" ;;
+    *) fail anywhere-ptt-records "rc=$rc code=$c" ;;
+esac
+[ ! -e "$AWR/osyr/voice.pid" ] && [ ! -e "$AWR/osyr-voice.wav" ] && pass anywhere-ptt-cleaned || fail anywhere-ptt-cleaned "$(ls -la "$AWR/osyr" 2>&1 | tr '\n' ' ')"
+# The chat, in a pseudo-terminal of this script's (its own process, ended at the end of the section)
+cat > "$AWD/drive.py" <<'PYEOF'
+import os, pty, select, signal, sys, time
+out, stop = sys.argv[1], sys.argv[2]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("osyr-chat", ["osyr-chat"])
+with open(out + ".pid", "w") as f:
+    f.write(str(pid))
+end = time.time() + 1500
+with open(out, "ab", buffering=0) as log:
+    while time.time() < end and not os.path.exists(stop):
+        if select.select([fd], [], [], 0.5)[0]:
+            try:
+                d = os.read(fd, 4096)
+            except OSError:
+                break
+            if not d:
+                break
+            log.write(d)
+try:
+    os.kill(pid, signal.SIGTERM)
+    time.sleep(2)
+    os.kill(pid, signal.SIGKILL)
+except OSError:
+    pass
+PYEOF
+L0=$(aw_lines)
+python3 -I "$AWD/drive.py" "$AWD/chat.out" "$AWD/stop" >/dev/null 2>&1 & AWDRV=$!
+aw_ready() { [ -n "$(aw_py 'from osyr import ask, voice; p = voice.alive(voice.paths()["chat"], "osyr-chat"); print(p if p and ask.handles(p, ask.ASK_SIGNAL) else "")')" ]; }
+if aw_wait 600 aw_ready; then
+    pass anywhere-chat-ready
+    AWCHAT=$(cat "$AWR/osyr/chat.pid" 2>/dev/null)
+    [ "$(stat -c %a "$AWR/osyr")" = 700 ] && [ -f "$AWR/osyr/chat.pid" ] && [ ! -e "$AWR/osyr-chat.pid" ] \
+        && pass anywhere-chat-pidfile-hidden || fail anywhere-chat-pidfile-hidden "$(ls -la "$AWR" | grep -i chat | tr '\n' ' ')"
+    # The window in front, as the chat freezes it (codes only): a terminal in front
+    swaymsg exec "foot --app-id=aw-front-term sleep 600" >/dev/null 2>&1
+    aw_wait 60 sh -c 'swaymsg -t get_tree -r | grep -q "\"app_id\": \"aw-front-term\""'
+    swaymsg '[app_id="aw-front-term"] focus' >/dev/null 2>&1; sleep 2
+    r=$(aw_py "
+from osyr import front
+snap, in_chat = front.query_both({$AWCHAT}, 'prompt')
+print(front.freeze_fields(snap, True), in_chat)")
+    case "$r" in *"'kind': 'terminal'"*"'how': 'prompt'"*|*"'how': 'prompt'"*"'kind': 'terminal'"*) pass anywhere-front-terminal-kind ;;
+        *) fail anywhere-front-terminal-kind "$r" ;; esac
+    case "$r" in *aw-front-term*|*sleep*|*foot*) fail anywhere-front-codes-only "$r" ;; *) pass anywhere-front-codes-only ;; esac
+    # Super+A: the real prompt, floating, under the chat; the bar's mark while it is up
+    L1=$(aw_lines)
+    osyr-voice ask >/dev/null 2>&1; rc=$?
+    if [ "$rc" = 0 ] && aw_wait 90 aw_up; then
+        case "$(aw_win)" in F:*) pass anywhere-prompt-opens-floating ;; *) fail anywhere-prompt-opens-floating "$(aw_win)" ;; esac
+        aw_wait 30 aw_mark && pass anywhere-ask-mark-up || fail anywhere-ask-mark-up "no live window"
+        [ "$(aw_toolcode 'voice ask')" = OK ] && pass anywhere-ask-traced || fail anywhere-ask-traced "$(aw_toolcode 'voice ask')"
+        aw_wait 30 sh -c "tail -n +$((L1 + 1)) '$AWLOG' | grep -q '\"what\": \"connected\"'" && pass anywhere-prompt-connected || \
+            fail anywhere-prompt-connected "$(aw_since "$L1" | grep -a '"ask"' | tail -3 | tr '\n' ' ')"
+        # Its socket: the hidden runtime folder, 0600; a stranger without the token is refused, the real one stays
+        s=$(ls "$AWR"/osyr/ask-*.sock 2>/dev/null | head -1)
+        [ -S "$s" ] && [ "$(stat -c %a "$s")" = 600 ] && [ "$(stat -c %a "$AWR/osyr")" = 700 ] && pass anywhere-socket-private || \
+            fail anywhere-socket-private "$(ls -la "$AWR/osyr" 2>&1 | tr '\n' ' ')"
+        ls "$AWR"/osyr/ask-*.tok >/dev/null 2>&1 && fail anywhere-token-file-gone "$(ls "$AWR"/osyr/ask-*.tok)" || pass anywhere-token-file-gone
+        L2=$(aw_lines)
+        r=$(python3 -I - "$s" <<'PYEOF'
+import json, socket, sys
+c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+c.settimeout(10)
+try:
+    c.connect(sys.argv[1])
+    c.sendall(json.dumps({"t": "hello", "token": "00" * 16}).encode() + b"\n")
+    d = c.recv(4096)
+    print("closed" if not d else "answered " + d[:80].decode("utf-8", "replace"))
+except socket.timeout:
+    print("timeout")
+except OSError as e:
+    print("closed " + type(e).__name__)
+PYEOF
+)
+        case "$r" in closed*) true ;; *) false ;; esac && aw_since "$L2" | grep -q '"what": "refused"' && pass anywhere-socket-refuses-stranger || \
+            fail anywhere-socket-refuses-stranger "$r $(aw_since "$L2" | grep -a '"ask"' | tail -2 | tr '\n' ' ')"
+        echo "INFO anywhere-socket-refused: $(aw_since "$L2" | grep -a '"refused"' | tail -1 | cut -c1-160)"
+        aw_up && aw_mark && pass anywhere-real-prompt-kept || fail anywhere-real-prompt-kept "$(aw_win)"
+        # A line typed into the prompt reaches the chat's queue as the person's typing (kind prompt): /help, no model
+        L3=$(aw_lines)
+        swaymsg '[app_id="^osyr-ask$"] focus' >/dev/null 2>&1; sleep 1
+        wtype '/help' && sleep 0.5 && wtype -k Return
+        aw_wait 60 sh -c "tail -n +$((L3 + 1)) '$AWLOG' | grep '\"queued\"' | grep -q '\"kind\": \"prompt\"'" && pass anywhere-line-queued-as-prompt || \
+            fail anywhere-line-queued-as-prompt "$(aw_since "$L3" | grep -a '"queue"\|"ask"' | tail -3 | tr '\n' ' ')"
+        aw_since "$L3" | grep -q '"what": "slash"' && pass anywhere-line-slash-traced || \
+            echo "INFO anywhere-line-slash-traced: $(aw_since "$L3" | grep -a '"ask"' | tail -2 | tr '\n' ' ')"
+        # The old inbox is not read: a file there and SIGUSR1 deliver nothing
+        sleep 5; L4=$(aw_lines)
+        printf '{"text": "/help", "lang": "en"}' > "$AWR/osyr-chat.inbox"
+        kill -USR1 "$AWCHAT" 2>/dev/null; sleep 8
+        ! aw_since "$L4" | grep -q '"event": "queue"' && [ -f "$AWR/osyr-chat.inbox" ] && kill -0 "$AWCHAT" 2>/dev/null \
+            && pass anywhere-old-inbox-ignored || fail anywhere-old-inbox-ignored "$(aw_since "$L4" | tail -3 | tr '\n' ' ')"
+        rm -f "$AWR/osyr-chat.inbox"
+        # Escape on an empty line closes it, and the mark goes
+        swaymsg '[app_id="^osyr-ask$"] focus' >/dev/null 2>&1; sleep 1
+        wtype -k Escape
+        aw_wait 30 aw_down && aw_wait 30 aw_nomark && pass anywhere-esc-closes || fail anywhere-esc-closes "$(aw_win)"
+    else
+        fail anywhere-prompt-opens-floating "rc=$rc win=$(aw_win) $(aw_since "$L1" | grep -a '"ask"' | tail -3 | tr '\n' ' ')"
+    fi
+    # The guard (classified only): a signal to the chat, osyr-voice, swaymsg exec, the chat's own variables
+    for l in "kill -USR2 $AWCHAT" "kill -s SIGRTMIN+7 $AWCHAT" "kill -TERM +$AWCHAT" "osyr-voice ask" "setsid osyr-voice start" \
+             "swaymsg exec foot" "FALKEN_FRONT=1 osyr browser tabs" "env FALKEN_FRONT=1 /usr/lib/falken/apps/browser/browser_app.py tabs" \
+             "export FALKEN_STAY=1"; do
+        r=$(aw_py "
+from osyr import shellguard
+r = shellguard.classify(sys.argv[1], '$HOME', '$HOME')
+print(r['class'], r.get('code'))" "$l" 2>&1)
+        n=$(echo "$l" | tr -c 'A-Za-z0-9\n' '-' | tr -s '-' | sed 's/-$//' | sed "s/$AWCHAT/CHAT/")
+        case "$r" in block*) pass "anywhere-guard-$n" ;; *) fail "anywhere-guard-$n" "$r" ;; esac
+    done
+    # Behind the lock: Super+A opens nothing
+    swaymsg exec 'osyr-idle lock-now' >/dev/null 2>&1
+    if aw_wait 60 pgrep -x -u "$(id -u)" swaylock >/dev/null; then
+        sleep 2; L5=$(aw_lines)
+        osyr-voice ask >/dev/null 2>&1; sleep 10
+        aw_down && aw_nomark && pass anywhere-locked-no-prompt || fail anywhere-locked-no-prompt "$(aw_win)"
+        aw_since "$L5" | grep -q '"reason": "locked"' && pass anywhere-locked-traced || \
+            echo "INFO anywhere-locked-traced: $(aw_since "$L5" | grep -a '"ask"' | tail -2 | tr '\n' ' ')"
+        for p in $(pgrep -x -u "$(id -u)" swaylock); do kill -USR1 "$p"; done; sleep 2
+    else
+        echo "INFO anywhere-locked-no-prompt: swaylock did not start in 60 s"
+    fi
+    swaymsg '[app_id="aw-front-term"] kill' >/dev/null 2>&1
+else
+    fail anywhere-chat-ready "no chat catching the prompt's signal in 600 s: $(tail -c 300 "$AWD/chat.out" 2>/dev/null | tr -d '\033' | tr '\n' ' ')"
+fi
+touch "$AWD/stop"; wait "$AWDRV" 2>/dev/null
+aw_wait 20 sh -c '! kill -0 "$(cat '"$AWD"'/chat.out.pid 2>/dev/null)" 2>/dev/null' || echo "INFO anywhere: the chat did not end in 20 s"
+
 # --- [call] Calls (osyr call): baresip with its modules, its control on a 0600 Unix socket, no account no service (8 Dec) ---
 miss=""
 for m in ctrl_tcp uuid menu account g711 opus srtp stun ice turn pipewire auconv auresamp; do
