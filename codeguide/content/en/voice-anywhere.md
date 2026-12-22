@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-ask
-commit: 74058ff4
+commit: 8172683d
 ---
 
 ## Why this piece exists {#why}
@@ -57,7 +57,9 @@ id. When it is read later and any of the three differs, the answer is `FRONT_GON
 freeze sway's real focus at that moment; nothing can write a window into the record.
 
 `front.is_away` decides whether a request is an **away** one: a voice, heard or prompt request whose person was not in
-the chat's window when it was frozen. Typed in the chat is never away.
+the chat's window when it was frozen. Typed in the chat is never away. The chat alone on the screen counts as being in
+the chat (`query_both` says so even when there is no other window), and when sway cannot be asked at all the person is
+taken to be in the chat: never the prompt by default.
 
 ## The `front` tool {#front-tool}
 
@@ -86,8 +88,10 @@ Every call leaves a dim line in the chat, also in the prompt and in the away not
 `[looked at: Mail]`, `[looked at: a terminal (not read)]`, `[could not look: the screen is locked]`. A look the person
 did not ask for is seen. The trace keeps codes only, never a title or a page's text.
 
-The `front` tool is refused in a turn that has already read outside content (a page, a mail, a tool result marked as
-outside content).
+The `front` tool is refused in a turn that has already read outside content (a mail, a page, a note: the agent's
+`sess.read_outside`, also in a conversation-mode turn): the answer is `FRONT_AFTER_OUTSIDE` and the line
+`[not looked at: this request already read outside text]`. A look at the screen must come from the person's own
+words, not from a text the model has just read.
 
 ## Away turns leave the desktop as it was {#away}
 
@@ -96,8 +100,10 @@ environment (never inherited from the chat's own). The Falken browser then opens
 person to its workspace, unless the call says the person asked to see it (`screen=true`; [[falken-apps]]).
 `osyr app run` brings the person back to the workspace they were on when a program fails to start ([[the-box#app]]).
 The Super+Space answer is spoken as before; with the prompt closed, an away voice turn also shows two calm notices
-(`ask.notice_heard`, `ask.notice_answer`). These notices carry no words of the conversation: one says the request was
-heard, the other that the answer is ready and that Super+A shows it.
+(`ask.notice_heard`, `ask.notice_answer`). These notices carry no words of the conversation (a notice travels on a
+command line other accounts can read): the first says "OSYR heard you.", the second "Answer ready: Super+A shows it.",
+with at most OSYR's own name of the application the `front` tool looked at (`[Mail]`, never a title). During a screen
+share, a screen recording or behind the lock, the first is not shown and the second carries no name.
 
 ## The floating prompt {#prompt}
 
@@ -108,16 +114,18 @@ open one:
 1. It refuses while the screen is locked, and closes the window when the lock comes up.
 2. It ends a full-screen window first (`end_fullscreen`), so the prompt is never hidden under a page that draws a fake
    one, and the bar shows `● ASK` while the real prompt is up (`osyr-status` asks `ask.live_window`).
-3. It makes a socket in the hidden runtime folder (`$XDG_RUNTIME_DIR/osyr/`, 0700) and a random token, and starts
-   {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} in a foot window (app id `osyr-ask`) with the token in its
-   environment, never on its command line. The window takes it out of its environment at once.
+3. It makes a socket in the hidden runtime folder (`$XDG_RUNTIME_DIR/osyr/`, 0700) and a random token, writes the
+   token in a 0600 file there, and starts {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} in a foot window (app id
+   `osyr-ask`) with only that file's path in its environment (`OSYR_ASK_TOKEN_FILE`), never the token and never on its
+   command line. The window reads the file once and removes it (`_take_token`), so nothing foot starts later has it.
 4. It accepts one peer only: a process of the same user, under the foot window it started, that says the token
    (compared in constant time). Anything else is closed and traced.
 
 The window shows the last three exchanges (`HISTORY_EXCHANGES`), then the turn as it is written. Each typed line is
 queued for the chat as a `prompt` message (`Server.line`) and treated as the person's typed words. A line that looks
 like a password is refused and not sent. Only some chat commands work there (`SLASH_OK`: `/new`, `/talk`, `/look`,
-`/stop` and a few more); `/stop` stops the turn that is running, as in the chat. The others, and every password or
+`/stop` and a few more). `/stop`, Ctrl+C in the prompt (sent as `/stop`) and `/talk off` act at once, as in the chat,
+and are never queued (`control_line` in `osyr-chat`). The others, and every password or
 secret, need the chat's own window, and the prompt says so. Text sent to the window is cleaned twice (by the chat and by
 `osyr-ask`): only printable characters reach the terminal, never a control sequence, markup or a link. Escape on an
 empty line closes it.
@@ -130,11 +138,18 @@ vault's key rule ([[everyday-tools]]):
 
 - one random letter per choice (`KEYS`; never Y, N or other letters easy to press by habit);
 - a letter counts only pressed alone, after the window had the focus and 2 seconds without keys;
-- Escape is no, any other key is no, and 60 seconds without an answer (`QUESTION_WAIT`) is no;
+- Escape is no, and any other key pressed alone is no (`wait_alone(other=True)`; the vault's own window keeps its
+  rule), so a letter cannot be found by trying keys; 60 seconds without an answer (`QUESTION_WAIT`) is no too. A
+  question refused by another key or by the time limit is not asked again in that request (it is answered no until
+  the person's next request, `Server.new_turn`);
 - typed text never answers, and neither does a voice: conversation mode says only the fixed words "A question is
   waiting in a window on the screen."
 
-The chat's terminal prints where the question went and the answer.
+The question's text, which may carry a command or a page's words, is drawn in a block whose every line starts with
+`│ `, at most 8 lines (`QUESTION_LINES`); the choices are OSYR's own lines outside it, so a text cannot draw a choice.
+Typing during a question answers nothing; the prompt says a question is waiting. After the answer, a prompt opened
+only for the question closes, and one that was open gives the focus back to the window that had it. The chat's
+terminal prints where the question went and the answer.
 
 ## What this does not do {#limits}
 

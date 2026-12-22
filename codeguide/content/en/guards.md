@@ -16,7 +16,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
 commands: [sys sudo, files undo]
-commit: 74058ff4
+commit: 8172683d
 ---
 
 ## Why this piece exists {#why}
@@ -115,7 +115,8 @@ push to talk as the person's own. Three kinds of lines could fake that, so `sign
 | The line | What happens |
 | --- | --- |
 | a signal to the chat or a process around it (`kill`, `pkill`, `killall` by number, name or pattern; `skill`, `snice`) | refused, `SIGNAL_REFUSED`: `protected_pids` looks at the chat itself, the chat named in its pidfile, their parents and their children |
-| a signal whose target is chosen only when the line runs (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, a loop) | refused, `SIGNAL_REFUSED` |
+| a signal whose target is chosen only when the line runs (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, a loop), or a target that is not a plain number (`+PID`, a number with spaces) | refused, `SIGNAL_REFUSED` |
+| a line that sets `FALKEN_FRONT` or `FALKEN_STAY` | refused: they are the chat's own settings for the applications it runs ([[voice-anywhere#away]]) |
 | `osyr-voice` in any form (also through `setsid`, `env`, `bash -c` or a pattern that may name it) | refused, `USER_ONLY`: the voice keys are the person's |
 | `swaymsg`, `i3-msg` or `sway` with `exec` | refused, `USE_OSYR_TOOL`: it would start a program outside every check |
 | `kill NUMBER` of another process | asked, with the words "it stops or signals a process; a signal to the assistant's own chat could make it take words as yours" (`SIGNAL_SAYS`) |

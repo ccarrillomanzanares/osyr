@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: 74058ff4
+commit: 8172683d
 ---
 
 ## Why this piece exists {#why}
@@ -174,7 +174,8 @@ Some `osyr` commands are the person's own and never run from the tool: `box shel
 answer `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (letting the assistant work in Firefox) is not
 run either: `engine_request` shows the person a question whose words are fixed in OSYR (`falkencli.ENGINE_QUESTION`),
 answered only with the keyboard, and only their yes turns the setting on. A no is kept for the conversation; in a turn
-that has read outside content the question is not even shown (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` asks nothing.
+that has read outside content (`sess.read_outside`, also in conversation mode) the question is not even shown
+(`ENGINE_NOT_FROM_OUTSIDE`), the same rule that holds back the `front` tool. `firefox off` asks nothing.
 When a page opens in OSYR's own browser after the person asked for Firefox, `Agent.firefox_notice` adds one sentence
 to the result so that the answer says it was not Firefox.
 
