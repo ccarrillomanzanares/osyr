@@ -1285,10 +1285,11 @@ def slot_folder(dst):
 
 def carry_llama_slot(src, dst):
     """carry_one for the newest whole prefix and then the newest head (the prompt's start before its first use_ tool,
-    osyr-chat warm_prefix): the head only if the prefix went. Returns the prefix file's name, or None."""
+    osyr-chat warm_prefix). The head goes also alone: since v0.73.0 the read-ahead saves the head first and a slow
+    computer may have only the head (its whole prefix not finished yet; the next start reads on from the head).
+    Returns the prefix file's name, or None."""
     name = carry_one(src, dst, "prefix")
-    if name is not None:
-        carry_one(src, dst, "head")
+    carry_one(src, dst, "head")
     return name
 
 

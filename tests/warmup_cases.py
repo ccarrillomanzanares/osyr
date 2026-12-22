@@ -23,6 +23,7 @@ import socket
 import tempfile
 import threading
 import time
+import types
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import ThreadingMixIn, UnixStreamServer
@@ -75,6 +76,10 @@ class Llama(BaseHTTPRequestHandler):
     slot = []               # the tokens slot 0 holds: a failed restore empties it, as llama-server does
     joins = False           # a text that ends in "}" ends in another token than the same text followed by more
     drop_save = ()          # names whose save breaks the connection (not an HTTP error)
+    tps = None              # reading speed (tokens/s) of a slow computer: a read takes its time (None: at once)
+    stall = {}              # a prompt of this many tokens takes this many seconds more (a piece that is given up)
+    reads = []              # the tokens each /completion really read (not those the slot already held)
+    recurrent = False       # every prompt read from its first token (the slot taken by another program in between)
 
     @staticmethod
     def tokens(text):
@@ -96,7 +101,8 @@ class Llama(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(b)
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):   # (a client that gave up)
+            self.wfile.write(b)
         self.close_connection = True
 
     def do_GET(self):
@@ -123,9 +129,11 @@ class Llama(BaseHTTPRequestHandler):
             Llama.restored.append(body.get("filename"))
             if body.get("filename") in Llama.saved:
                 Llama.slot = list(Llama.saved[body["filename"]])
-                return self.j(200, {})
+                return self.j(200, {"id_slot": 0, "filename": body["filename"], "n_restored": len(Llama.slot)})
             Llama.slot = []
-            return self.j(400, {"error": "Unable to restore slot"})
+            # (llama-server b8117, server-context.cpp: a file that is not there, as one it cannot read)
+            return self.j(400, {"error": {"code": 400, "message": "Unable to restore slot, no available space in KV "
+                                          "cache or invalid slot save file", "type": "invalid_request_error"}})
         if self.path.startswith("/slots/0?action=save"):
             if Llama.refuse_save:
                 return self.j(403, {"error": {"code": 403, "type": "osyr_guard"}})
@@ -134,14 +142,21 @@ class Llama(BaseHTTPRequestHandler):
                 self.connection.shutdown(socket.SHUT_RDWR)
                 return
             Llama.saved[body.get("filename")] = list(Llama.slot)
-            return self.j(200, {})
+            return self.j(200, {"id_slot": 0, "filename": body.get("filename"), "n_saved": len(Llama.slot)})
         if self.path.startswith("/slots/"):
             return self.j(200, {})
         if self.path == "/completion":
             Llama.prompts.append(body.get("prompt"))
             p = body.get("prompt")
-            Llama.slot = list(p) if isinstance(p, list) else Llama.tokens(p or "")
-            return self.j(200, {"content": ""})
+            toks = list(p) if isinstance(p, list) else Llama.tokens(p or "")
+            read = len(toks) if Llama.recurrent else len(toks) - warmup.common_tokens(Llama.slot, toks)
+            Llama.reads.append(read)
+            if Llama.tps:
+                time.sleep(read / Llama.tps)
+            time.sleep(Llama.stall.get(len(toks), 0))
+            Llama.slot = toks
+            return self.j(200, {"content": "", "timings": {"prompt_n": read,
+                                                           "prompt_per_second": float(Llama.tps or 5000)}})
         self.j(404, {})
 
 
@@ -321,10 +336,14 @@ def head_flow():
         fresh()
         got = chat.warm_prefix(limit=None)
         saves = [p for p in Llama.posts if p.startswith("/slots/0?action=save")]
+        # (since v0.73.0 both stages are read as the prefix's own tokens, in pieces: here one piece each)
         check("head-read-then-prefix", got.get("outcome") == "saved" and got.get("head_tokens", 0) >= 64
-              and len(Llama.prompts) == 2 and isinstance(Llama.prompts[0], list)
-              and len(Llama.prompts[0]) == got["head_tokens"] and isinstance(Llama.prompts[1], str)
-              and len(saves) == 2 and len(Llama.saved) == 2, (got, Llama.posts, Llama.prompts[:1]))
+              and len(Llama.prompts) == 2 and all(isinstance(x, list) for x in Llama.prompts)
+              and len(Llama.prompts[0]) == got["head_tokens"] and Llama.prompts[1] == prefix_tokens()
+              and len(saves) == 2 and len(Llama.saved) == 2,
+              (got, Llama.posts, Llama.prompts[:1]))
+        check("head-saved-before-rest", [p for p in Llama.posts if p == "/completion" or p.startswith("/slots/0?action=save")]
+              == ["/completion", "/slots/0?action=save", "/completion", "/slots/0?action=save"], Llama.posts)
         check("head-saved-name", chat.SAVED.get("head") in Llama.saved and chat.SAVED.get("prefix") in Llama.saved
               and chat.SAVED["head"].startswith(f"head-u{me}-") and mu.slot_file_ok(chat.SAVED["head"], me)
               and chat.SAVED["prefix"].startswith(f"prefix-u{me}-"), chat.SAVED)
@@ -377,7 +396,9 @@ def head_flow():
         # the head is read and saved, then the prefix restored again, and the slot ends holding the prefix
         fresh()
         got = chat.warm_prefix(limit=None)
-        check("restored-head-missing-made", got.get("outcome") == "restored" and got.get("head_restore") == "HTTP 400"
+        # (the head's file was forgotten above when llama-server said 400: it is not asked for again, only made)
+        check("restored-head-missing-made", got.get("outcome") == "restored" and got.get("head_restore") == "not saved"
+              and Llama.restored == [chat.SAVED.get("prefix"), chat.SAVED.get("prefix")]
               and head in Llama.saved and chat.SAVED.get("head") == head and chat.SAVED.get("prefix")
               and Llama.slot == prefix_tokens() and chat.LAST_START.get("system") == "sys", (got, chat.SAVED))
         # both there: two restores, nothing read
@@ -436,6 +457,389 @@ def head_flow():
 head_flow()
 
 
+# --- The reading speed of the replies (22 Dec 2026, the i5-1035G1 laptop: planned from 27.8 tokens/s measured once on
+# the cool machine, read at 8.5-18.8 in its replies) ----------------------------------------------------------------
+
+def speed_from_replies():
+    setup = {"gpu": "off", "threads": "auto", "threads_batch": "auto", "cap": ""}
+    battery = dict(setup, threads="2")
+    now = 1_800_000_000
+    model = "Qwen3.5-4B-Q4_K_M.gguf"
+    rec_path = warmup.read_state("ai-read-speed.json")
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(rec_path)
+    rr = lambda m, n, tps, st=setup, when=now, resumed=None: warmup.record_read(m, n, tps, st, when, resumed)  # noqa
+    check("reads-short-not-kept", not rr(model, 120, 30) and warmup.read_record() is None)
+    check("reads-after-resume-not-kept", not rr(model, 900, 4, resumed=60) and warmup.read_record() is None
+          and rr(model, 900, 14, resumed=7200))
+    os.remove(rec_path)
+    for i, tps in enumerate((18.8, 8.5)):
+        rr(model, 600 + i, tps, when=now - 100 + i)
+    check("replies-need-three", warmup.replies_speed(warmup.read_record(), model, setup, now) is None)
+    for i, tps in enumerate((15, 15, 14, 16, 12, 17, 15.5)):
+        rr(model, 600 + i, tps, when=now - 90 + i)
+    rec = warmup.read_record()
+    reads = rec["setups"][json.dumps(setup, sort_keys=True)]
+    check("reads-last-kept", len(reads) == warmup.READ_SAMPLES and reads[-1][2] == 15.5, rec)
+    # the low quartile of the last eight: 8.5 12 14 15 15 15.5 16 17 -> 12
+    check("replies-low-quartile", warmup.replies_speed(rec, model, setup, now) == 12.0,
+          warmup.replies_speed(rec, model, setup, now))
+    measured = {"read_tps": 27.8, "write_tps": 5.1, "model": "Qwen3.5-4B-Q4_K_M", "when": now - 86400, "setup": setup,
+                "after_resume_s": None}
+    check("usable-slower-replies", warmup.usable_speed(measured, model, setup, now, rec) == (12.0, "replies"))
+    check("usable-slower-measured", warmup.usable_speed(dict(measured, read_tps=9), model, setup, now, rec) == (9, "measured"))
+    check("usable-replies-without-measure", warmup.usable_speed(None, model, setup, now, rec) == (12.0, "replies"))
+    check("usable-no-replies-as-before", warmup.usable_speed(measured, model, setup, now) == (27.8, "measured"))
+    check("replies-other-setup-ignored", warmup.replies_speed(rec, model, dict(setup, cap="2"), now) is None
+          and warmup.replies_speed(rec, "other.gguf", setup, now) is None)
+    check("replies-old-ignored", warmup.replies_speed(rec, model, setup, now + (warmup.SPEED_DAYS + 1) * 86400) is None)
+    # on battery (another setup) the reads are kept apart: back on mains, the mains' reads are still there
+    for tps in (6, 6.5, 7):
+        rr(model, 700, tps, st=battery)
+    rec = warmup.read_record()
+    check("setups-kept-apart", warmup.replies_speed(rec, model, battery, now) == 6.0
+          and warmup.replies_speed(rec, model, setup, now) == 12.0, rec)
+    rr("other.gguf", 900, 40)
+    check("reads-new-model-starts-again", list(warmup.read_record()["setups"].values()) == [[[now, 900, 40.0]]])
+    os.remove(rec_path)
+    # a reply of the local model goes to the record; a remote one's does not
+    old = chat.LOCAL_MODEL[0]
+    chat.LOCAL_MODEL[0] = model
+    try:
+        sess = type("S", (), {})()
+        sess.provider, sess.last = {"name": "local", "local": True}, {"read": 812, "cached": 20, "prompt_tps": 9.9}
+        chat.note_read_speed(sess)
+        sess.provider = {"name": "vps", "local": False}
+        sess.last = {"read": 900, "prompt_tps": 50.0}
+        chat.note_read_speed(sess)
+        got = warmup.read_record()
+        check("reply-read-recorded", got and [r[1:] for v in got["setups"].values() for r in v] == [[812, 9.9]], got)
+    finally:
+        chat.LOCAL_MODEL[0] = old
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(rec_path)
+    # the question's system message counts for the whole prefix (its end holds the memory notes)
+    check("request-needs-system", warmup.request_needs("prefix", BASE_TOOLS, BASE_TOOLS, 1, "sys", "sys")
+          and not warmup.request_needs("prefix", BASE_TOOLS, BASE_TOOLS, 1, "sys + a new note", "sys")
+          and not warmup.request_needs("prefix", BASE_TOOLS, BASE_TOOLS, 1, None, "sys")
+          and warmup.request_needs("head", BASE_TOOLS, BASE_TOOLS, 1, "other", "sys"))
+
+
+speed_from_replies()
+
+
+# --- The read in stages on a slow computer: the head saved first, the rest read on from it; pieces; the limit; a
+# piece given up; what is asked to be restored; a question that arrives meanwhile -------------------------------------
+
+def staged_flow():
+    from osyr import advise
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Llama)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    old = chat.BASE, chat.tools_now, chat.system_prompt, chat.AGENT.apps.stubs
+    knobs = {k: getattr(warmup, k) for k in ("CHUNK", "FIRST_CHUNK", "READ_MIN", "CHUNK_MIN_S", "CHUNK_SLACK")}
+    chat.BASE = f"http://127.0.0.1:{server.server_address[1]}"
+    chat.tools_now, chat.system_prompt, chat.AGENT.apps.stubs = (lambda: BASE_TOOLS), (lambda: "sys"), STUBS
+    warmup.CHUNK, warmup.FIRST_CHUNK, warmup.READ_MIN = 64, 32, 50
+    setup = warmup.llama_setup()
+
+    def fresh(tps, measured=None, keep=False, **kw):
+        Llama.with_tools, Llama.refuse_save, Llama.joins, Llama.drop_save = True, False, False, ()
+        Llama.tps, Llama.stall, Llama.recurrent = tps, {}, False
+        for k, v in kw.items():
+            setattr(Llama, k, v)
+        Llama.posts[:], Llama.prompts[:], Llama.restored[:], Llama.reads[:] = [], [], [], []
+        chat.WARM_WAIT["event"].clear()
+        chat.WARM_WAIT.update(tools=None, system=None)
+        if not keep:
+            Llama.saved, Llama.slot = {}, []
+            for f in ("warm-saved.json", "ai-read-speed.json", "warm-notes.json"):
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(warmup.read_state(f))
+        advise.save_speed({"read_tps": measured or tps, "write_tps": 1, "model": "q", "when": int(time.time()),
+                           "setup": setup, "after_resume_s": None})
+
+    def ops():
+        return [p.split("?action=")[-1] if "?action=" in p else p for p in Llama.posts
+                if p == "/completion" or "?action=" in p]
+    try:
+        # A slow computer (100 tokens/s here; the head is 314 tokens, the whole prefix 453): the limit fits the head
+        # (3.1 s, 3.9 with the margin) but not the rest after it: the head is saved, the rest is not begun, and no
+        # request is sent after the head's save
+        fresh(100)
+        got = chat.warm_prefix(limit=4.5)
+        k = got.get("head_tokens")
+        st = got.get("stages") or [{}, {}]
+        check("slow-head-saved-first", got.get("outcome") == "head" and len(Llama.saved) == 1
+              and chat.SAVED.get("head") in Llama.saved and chat.SAVED.get("prefix") is None
+              and st[0].get("outcome") == "saved" and st[1].get("outcome") == "not begun"
+              and ops()[-1] == "save" and sum(Llama.reads) == k, (got, ops()))
+        check("slow-head-in-pieces", [len(p) for p in Llama.prompts] == warmup.chunk_ends(0, k, 100)
+              and len(Llama.prompts) > 3, [len(p) for p in Llama.prompts])
+        check("slow-head-traced", "the rest" not in got.get("why", "") and "over the" in got.get("why", "")
+              and got.get("read_tps") == 100 and got.get("speed") == "measured" and got.get("read_tokens") == k
+              and got.get("read_tps_real"), got)
+        check("slow-head-slot-known", chat.LAST_START.get("system") == "sys" and chat.LAST_START.get("first") is None)
+        # The next start reads on from the head: the head restored (the whole prefix never saved: not asked for),
+        # only the rest read, then saved
+        fresh(100, keep=True)
+        got = chat.warm_prefix(limit=4.5)
+        check("resume-from-head", got.get("outcome") == "saved" and got.get("from_tokens") == k
+              and got.get("restore") == "not saved" and Llama.restored == [chat.SAVED.get("head")]
+              and sum(Llama.reads) == got.get("tokens") - k and chat.SAVED.get("prefix") in Llama.saved
+              and Llama.slot == Llama.saved[chat.SAVED["prefix"]], (got, Llama.restored, Llama.reads))
+        # and the one after restores both, reads nothing
+        fresh(100, keep=True)
+        got = chat.warm_prefix(limit=4.5)
+        check("then-restored", got.get("outcome") == "restored" and Llama.reads == [], got)
+
+        # A speed that says even the head cannot finish: nothing is read at all
+        fresh(100, measured=40)
+        got = chat.warm_prefix(limit=4.5)
+        check("too-slow-nothing-read", got.get("outcome") == "skipped" and Llama.reads == []
+              and got.get("stages", [{}])[0].get("outcome") == "not begun", got)
+        # The replies read slower than the measurement: the plan takes theirs
+        fresh(100, measured=300)
+        for _ in range(3):
+            warmup.record_read("q.gguf", 800, 40, setup, after_resume_s=None)
+        got = chat.warm_prefix(limit=4.5)
+        check("replies-speed-planned", got.get("read_tps") == 40 and got.get("speed") == "replies"
+              and got.get("outcome") == "skipped" and Llama.reads == [], got)
+        # The i5 laptop's case, at this scale: measured 2.78 times faster than it reads (27.8 against ~10 there).
+        # Planned from the measurement alone, the whole prefix "fits" 2.5 s and the read begins; its pieces show the
+        # real speed and the read stops before the limit, nothing past it. With the replies' speed recorded, the plan
+        # knows from the start: the head alone fits a 4.5 s limit and is saved
+        fresh(100, measured=278)
+        got = chat.warm_prefix(limit=2.5)
+        check("i5-measured-only-corrected", got.get("read_tps") == 278 and got.get("speed") == "measured"
+              and got.get("outcome") in ("stopped", "skipped") and got.get("seconds", 9) <= 2.5 + 0.3
+              and got.get("stopped", "").startswith("the rest of the head"), got)
+        fresh(100, measured=278)
+        for _ in range(3):
+            warmup.record_read("q.gguf", 800, 100, setup, after_resume_s=None)
+        got = chat.warm_prefix(limit=4.5)
+        check("i5-replies-plan-head", got.get("read_tps") == 100 and got.get("speed") == "replies"
+              and got.get("outcome") == "head" and len(Llama.saved) == 1, got)
+
+        # A piece that takes far longer than the speed says is given up (the server stops between batches); the head
+        # saved before it stays, and the next start reads on from it
+        warmup.CHUNK_MIN_S, warmup.CHUNK_SLACK = 0.2, 2
+        fresh(1000)
+        Llama.stall = {k + 64: 1.5}
+        got = chat.warm_prefix(limit=None)
+        st = got.get("stages") or [{}, {}]
+        check("piece-timeout-head-kept", got.get("outcome") == "head" and "a piece took over" in got.get("stopped", "")
+              and st[0].get("outcome") == "saved" and st[1].get("outcome") == f"stopped at {k}"
+              and chat.SAVED.get("head") in Llama.saved and chat.SAVED.get("prefix") is None, got)
+        time.sleep(1.6)   # (the stand-in server finishes the piece it was given)
+        fresh(1000, keep=True)
+        got = chat.warm_prefix(limit=None)
+        check("after-timeout-resumes", got.get("outcome") == "saved" and got.get("from_tokens") == k
+              and Llama.restored[0] == chat.SAVED.get("head") and sum(Llama.reads) == got.get("tokens") - k, got)
+        warmup.CHUNK_MIN_S, warmup.CHUNK_SLACK = knobs["CHUNK_MIN_S"], knobs["CHUNK_SLACK"]
+
+        # restore=HTTP 400 at every start (v0.71.0): a state never saved was asked for. With no record yet (the first
+        # start of this version) each is tried once; the 400 is remembered and never asked again
+        fresh(None)
+        got = chat.warm_prefix(limit=None, read=False)
+        check("no-record-tried-once", got.get("restore") == "HTTP 400" and got.get("head_restore") == "HTTP 400"
+              and len(Llama.restored) == 2 and warmup.load_saved() == {}, (got, Llama.restored))
+        fresh(None, keep=True)
+        got = chat.warm_prefix(limit=None, read=False)
+        check("400-not-asked-again", Llama.restored == [] and got.get("restore") == "not saved"
+              and got.get("head_restore") == "not saved", (got, Llama.restored))
+        # a state saved before this version (a record does not exist yet) is restored and then recorded
+        fresh(None)
+        chat.warm_prefix(limit=None)
+        names = dict(warmup.load_saved())
+        os.remove(warmup.read_state("warm-saved.json"))
+        fresh(None, keep=True)
+        got = chat.warm_prefix(limit=None)
+        check("older-state-restored-recorded", got.get("outcome") == "restored" and warmup.load_saved() == names,
+              (got, warmup.load_saved()))
+        # a restore that brings back another token count than its stage's is not trusted: forgotten, read again
+        pname = chat.SAVED["prefix"]
+        Llama.saved[pname] = Llama.saved[pname][:100]
+        fresh(None, keep=True)
+        got = chat.warm_prefix(limit=None)
+        check("restore-count-verified", got.get("restore") == f"100 tokens, not {got.get('tokens')}"
+              and got.get("outcome") == "saved" and got.get("from_tokens") == k
+              and len(Llama.saved[pname]) == got.get("tokens"), got)
+        # ...and before a request too
+        Llama.saved[chat.SAVED["head"]] = Llama.saved[chat.SAVED["head"]][:50]
+        chat.LAST_START.clear()
+        chat.LAST_START.update(warmup.start_of(body(BASE_TOOLS)))
+        r = chat.before_local_request(body([OSYR_T] + NOTES + [OTHER]))
+        check("request-restore-count-verified", r and r.get("ok") is False and r.get("tokens") == 50
+              and chat.SAVED.get("head") is None and r.get("state") == "head", (r, chat.SAVED))
+
+        # A question that arrives while the read-ahead runs, with the same tools: what it needs is read and saved
+        # whatever the limit (it would read the same tokens itself), and nothing else waits
+        fresh(300)
+        chat.AGENT.warm_waiting(None, BASE_TOOLS, "sys")
+        got = chat.warm_prefix(limit=0.3)
+        check("waiting-same-tools-saved", got.get("outcome") == "saved" and len(Llama.saved) == 2, got)
+        # with an application opened by its words: the head is shared and finished, the rest is not begun
+        fresh(300)
+        opened_t = [OSYR_T] + NOTES + [OTHER]
+        chat.AGENT.warm_waiting(None, opened_t)
+        got = chat.warm_prefix(limit=None)
+        check("waiting-other-tools-head-only", got.get("outcome") == "head"
+              and (got.get("stages") or [{}, {}])[1].get("outcome", "").startswith("not begun: a question")
+              and sum(Llama.reads) == k, got)
+        # the question arrives in the middle of the rest: the read stops at the end of the piece it is reading
+        fresh(100)
+        box = []
+        t = threading.Thread(target=lambda: box.append(chat.warm_prefix(limit=None)))
+        t.start()
+        for _ in range(400):
+            if any(len(p) > k for p in Llama.prompts):
+                break
+            time.sleep(0.01)
+        chat.AGENT.warm_waiting(None, opened_t)
+        t.join(30)
+        got = box[0] if box else {}
+        stop = (got.get("stages") or [{}, {}])[1].get("outcome", "")
+        at = int(stop.rsplit(" ", 1)[-1]) if stop.startswith("stopped at") else -1
+        check("waiting-mid-rest-stops", got.get("outcome") == "head" and k < at < got.get("tokens", 0)
+              and sum(Llama.reads) == at and "does not need" in got.get("stopped", ""), got)
+        # a request whose tools are not known (choose): nothing more is begun
+        fresh(300)
+        chat.AGENT.warm_waiting(None, None)
+        got = chat.warm_prefix(limit=None)
+        check("waiting-unknown-nothing", got.get("outcome") == "skipped" and Llama.reads == [], got)
+        # a new read-ahead forgets the question of the last one (cleared before its thread starts)
+        chat.AGENT.warm_waiting(None, BASE_TOOLS)
+        chat.AGENT.warmer({"name": "local", "local": True}, True)
+        check("warmer-clears-waiting", not chat.WARM_WAIT["event"].is_set() and chat.WARM_WAIT["tools"] is None)
+        check("request-needs", warmup.request_needs("head", opened_t, BASE_TOOLS, 1)
+              and not warmup.request_needs("prefix", opened_t, BASE_TOOLS, 1, "sys", "sys")
+              and warmup.request_needs("prefix", BASE_TOOLS, BASE_TOOLS, 1, "sys", "sys")
+              and not warmup.request_needs("head", None, BASE_TOOLS, 1)
+              and not warmup.request_needs("head", [tool("osyr", "new")] + BASE_TOOLS[1:], BASE_TOOLS, 1))
+        new_cases(fresh, k, opened_t)
+        check("chunk-ends", warmup.chunk_ends(0, 100, None) == [32, 96, 100] and warmup.chunk_ends(10, 10, 5) == []
+              and warmup.chunk_ends(0, 130, 9) == [64, 128, 130])
+        check("chunk-timeout", warmup.chunk_timeout(64, None, None) == 3600 and warmup.chunk_timeout(64, None, 50) == 50
+              and warmup.chunk_timeout(1024, 10, None) == 1024 / 10 * knobs["CHUNK_SLACK"]
+              and warmup.chunk_timeout(1024, 10, 100) == 100)
+    finally:
+        for k_, v in knobs.items():
+            setattr(warmup, k_, v)
+        Llama.with_tools = Llama.refuse_save = Llama.joins = False
+        Llama.drop_save, Llama.tps, Llama.stall, Llama.recurrent = (), None, {}, False
+        chat.WARM_WAIT["event"].clear()
+        chat.BASE, chat.tools_now, chat.system_prompt, chat.AGENT.apps.stubs = old
+        server.shutdown()
+        server.server_close()
+
+
+def new_cases(fresh, k, opened_t):
+    """The review of 22 Dec 2026 (branch warm-fix): cancel, the head read again under a restored prefix, saving
+    refused, two chats on one slot."""
+    from osyr.agent import core
+    # 1. a read-ahead not wanted any more (the person chose another provider) stops before its next piece; a new
+    # session start cancels the old one and no request waits for it
+    fresh(100)
+    box = []
+    t = threading.Thread(target=lambda: box.append(chat.warm_prefix(limit=None, cancel=chat.WARM_CANCEL[0])))
+    chat.AGENT.warmer({"name": "local", "local": True}, True)   # (a fresh cancel Event, as a session start makes)
+    t = threading.Thread(target=lambda: box.append(chat.warm_prefix(limit=None, cancel=chat.WARM_CANCEL[0])))
+    t.start()
+    for _ in range(400):
+        if len(Llama.prompts) >= 2:
+            break
+        time.sleep(0.01)
+    sess = types.SimpleNamespace(agent=chat.AGENT, provider={"name": "vps", "local": False}, tools=False,
+                                 warm=t)
+    core.Session.start_warm(sess)
+    t.join(30)
+    got = box[0] if box else {}
+    check("cancel-stops-read", got.get("stopped", "").startswith("not wanted") and sum(Llama.reads) < k
+          and sess.warm is None and chat.WARM_CANCEL[0].is_set(), (got, sess.warm))
+    src = open(os.path.join(LIB, "osyr", "agent", "core.py")).read()
+    check("warm-waiting-only-local", src.count('if (getattr(sess, "provider", None) or {}).get("local"):\n') >= 2
+          and "self.warm_waiting(sess, tools, first.get(\"content\"))" in src)
+
+    # 2. updated from v0.72.0: the prefix carried, not its head. The head is read again only while nobody waits; a
+    # question stops it at once and the prefix is restored; a head whose save fails is not read again this boot
+    def prefix_only():
+        fresh(300)
+        chat.warm_prefix(limit=None)
+        head = chat.SAVED["head"]
+        Llama.saved.pop(head)
+        os.remove(warmup.read_state("warm-saved.json"))   # (a v0.72.0 system: no record)
+        fresh(300, keep=True)
+        return head
+    head = prefix_only()
+    chat.AGENT.warm_waiting(None, BASE_TOOLS, "sys")
+    got = chat.warm_prefix(limit=None)
+    check("head-again-not-while-waiting", got.get("outcome") == "restored" and Llama.reads == []
+          and "head_again" not in got, got)
+    head = prefix_only()
+    Llama.tps = 100
+    box = []
+    t = threading.Thread(target=lambda: box.append(chat.warm_prefix(limit=None)))
+    t.start()
+    for _ in range(400):
+        if Llama.prompts:
+            break
+        time.sleep(0.01)
+    chat.AGENT.warm_waiting(None, BASE_TOOLS, "sys")
+    t.join(30)
+    got = box[0] if box else {}
+    check("head-again-yields", got.get("outcome") == "restored" and "question" in got.get("head_again", "")
+          and sum(Llama.reads) < k and Llama.slot == Llama.saved[chat.SAVED["prefix"]] and head not in Llama.saved,
+          got)
+    head = prefix_only()
+    Llama.drop_save = (head,)
+    got = chat.warm_prefix(limit=None)
+    n = len(Llama.reads)
+    fresh(300, keep=True)
+    again = chat.warm_prefix(limit=None)
+    check("head-again-failed-once", got.get("head_again") == "not saved" and n >= 1 and again.get("outcome") == "restored"
+          and Llama.reads == [] and warmup.load_notes().get("head_failed") == head, (got, again))
+
+    # 3. saving refused (the guard's 403 with more than one person; a full disk): noted, and the next start reads
+    # with the short limit only; once a save works again the note goes
+    fresh(300, refuse_save=True)
+    got = chat.warm_prefix()
+    again = chat.warm_prefix()
+    check("refused-short-limit", got.get("limit") == warmup.WARM_LIMIT and got.get("save") == "HTTP 403"
+          and again.get("limit") == warmup.SHORT_LIMIT and "refused" in again.get("short", "")
+          and warmup.load_notes().get("save_refused") == "HTTP 403", (got, again))
+    Llama.refuse_save = False
+    chat.warm_prefix()
+    check("refused-note-cleared", not warmup.load_notes().get("save_refused"), warmup.load_notes())
+    fresh(300)
+    one = chat.multiuser.one_person
+    chat.multiuser.one_person = lambda *a: False
+    try:
+        got = chat.warm_prefix()
+    finally:
+        chat.multiuser.one_person = one
+    check("two-people-short-limit", got.get("limit") == warmup.SHORT_LIMIT
+          and got.get("short") == "more than one person on this computer", got)
+    check("notes-per-boot", warmup.load_notes(boot="another-boot") == {})
+
+    # 4. two chats of one account: the second does not read ahead (the lock); a piece that llama-server read from
+    # its start again ends the read at once
+    fresh(300)
+    held = chat.warm_lock()
+    try:
+        got = chat.warm_prefix(limit=None)
+    finally:
+        held.close()
+    check("lock-second-chat-skips", held and got.get("outcome") == "skipped" and "another chat" in got.get("why", "")
+          and Llama.posts == [], got)
+    fresh(300, recurrent=True)
+    got = chat.warm_prefix(limit=None)
+    check("reread-stops", got.get("reread") and "again from its start" in got.get("stopped", "")
+          and len(Llama.prompts) == 2 and got.get("outcome") in ("stopped", "head"), (got, len(Llama.prompts)))
+
+
+staged_flow()
+
+
 # --- osyr-llama keeps the 3 newest of each kind and account apart; the llama.cpp patch that drops a slot's
 # checkpoints with its prompt is applied by external.mk and applies to the package's source ---------------------------
 
@@ -467,8 +871,13 @@ def llama_patch():
         os.makedirs(os.path.join(tmp, "tools", "server"))
         with open(built) as f, open(os.path.join(tmp, "tools", "server", "server-context.cpp"), "w") as g:
             g.write(f.read())
-        p = subprocess.run(["patch", "-p1", "--dry-run", "-d", tmp, "-i", os.path.join(pdir, patches[0])],
-                           capture_output=True, text=True)
+        run = lambda *extra: subprocess.run(["patch", "-p1", "--dry-run", "--batch", *extra, "-d", tmp, "-i",  # noqa
+                                              os.path.join(pdir, patches[0])], capture_output=True, text=True)
+        p = run()
+        stamp = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(built))), ".stamp_patched")
+        if os.path.exists(stamp) or "Reversed (or previously applied)" in p.stdout:
+            # (the build tree is already patched: the patch must come off it cleanly instead)
+            p = run("-R")
         check("llama-patch-applies", p.returncode == 0 and "FAILED" not in p.stdout and "fuzz" not in p.stdout,
               p.stdout + p.stderr)
 
