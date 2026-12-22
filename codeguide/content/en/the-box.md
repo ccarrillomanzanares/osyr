@@ -27,7 +27,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: 31242ec7
+commit: b67edd06e0c2
 ---
 
 ## Why this piece exists {#why}
@@ -420,6 +420,8 @@ workspace by its pid. Started by the assistant, it opens empty:
 would find programs to run holds anything
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): the other browser ships none. The
 assistant has no tools inside it unless the person turns on a setting ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` shows and drives the same state.
+
+**The vault's reminder** (not released yet: it arrives in the version after v0.71.0). The password vault fills Firefox only while the assistant's use of Firefox is on, with no second switch, so the launcher reminds the person once. After the window is placed, `launch` calls {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}}: when a vault exists, the switch is off and no marker file `vault-firefox-reminded` is in the person's state folder, it shows `VAULT_REMINDER` as a desktop notice (not a question), with the command that turns the switch on, and writes the marker. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} does the same when a vault is made or imported while the other browser is installed ([[everyday-tools#passwords]]).
 
 **Names.** Nothing in OSYR says "Firefox" in its own labels, but people and models do. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} recognises Firefox, Mozilla, Mozilla Firefox and Firefox ESR in any case (and "other browser" in the seven languages; a word more, such as "firefox beta", is not recognised), and `find` then picks the Other browser, unless an application with exactly that id exists. `osyr app list` shows its line as "Firefox" with its state: installed, not downloaded yet, being downloaded now, or not safe to open (`other_browser_state`, which changes nothing). When the launcher answers with code 75 (`INSTALLING`, it is being fetched) `osyr app run` says so and is not a failure. `osyr box install firefox` still works but its hint says OSYR already has Firefox as the Other browser ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). The other browser's cache is kept beside its profile (`cache_dir`; the launcher sets `XDG_CACHE_HOME`), not in `~/.cache/mozilla`, where v0.69.0 left it. `own_processes` reads `/proc` once for the whole application list, which was slow with the browser open.
 

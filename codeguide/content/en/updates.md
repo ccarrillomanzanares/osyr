@@ -25,7 +25,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update]
-commit: 31242ec7
+commit: b67edd06
 ---
 
 ## Why this piece exists {#why}
@@ -208,7 +208,10 @@ data, crontabs and a few more (`COPY_FILES`, `COPY_DIRS`; not `/etc/subuid` and 
 merge carries, and not `/etc/login.defs`, where the new image's own copy is the right one), the clone of the code repository, the person's changed files
 in `/etc/osyr` (`merge_osyr_conf`, a [[glossary#three-way-merge|three-way merge]] as above), the floor of `/var/lib/osyr/release`, and the `/home`
 line of `fstab`, with `nosuid,nodev` added (`home_line`). The model's saved prompt is carried only when there is at
-most one person (`carry_llama_slot`). Places that live on the encrypted home disk are not copied in clear
+most one person ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): the newest whole prompt (`prefix-...`) and, only if that went, the newest head
+(`head-...`, the prompt's start before the first application tool; the head is in the version after v0.71.0, not released yet). Each goes through `carry_one`: only a file of the
+single person's number, opened without following links (`open_newest_slot`, because the model's account could put links in that folder), copied under a temporary
+name and renamed, and only with room to spare. A failure is said and the update goes on: it is only a cache ([[model-server#saved-prompts]]). Places that live on the encrypted home disk are not copied in clear
 (`privstate`, see [[people-and-homes]]). The accounts are merged too (below).
 
 ## Trial, keep and rollback {#trial}

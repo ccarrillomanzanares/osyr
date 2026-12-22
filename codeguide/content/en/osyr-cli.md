@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
   - scripts/gen-osyr-completion.py
 commands: [version, doc]
-commit: 31242ec7
+commit: b67edd06e0c2
 ---
 
 ## Why this piece exists {#why}
@@ -80,7 +80,13 @@ parsing, so no command has to declare it.
 3. Otherwise parses the arguments. A mistake becomes the result `USAGE` with the hint "Run: osyr --help".
 4. Runs the command's function, `args.func(args)`, which returns a `Result` (below).
 5. If anything raises, the answer is still a result, `INTERNAL_ERROR`, with the hint "A fault in OSYR itself, not
-   something to try again" and the line that says how to report it. Ctrl+C ends with exit code 130.
+   something to try again" and the line that says how to report it. Ctrl+C ends with exit code 130. One kind of
+   fault is not a fault of OSYR: an `OSError` about a file or folder with one of the error numbers in `FILE_ERRNOS`
+   (read-only disk, no permission, full disk, no such folder...) becomes the result `FILE_ERROR`, with the place
+   and the reason in plain words from `why_not` (`_WHY` in `result.py`), because it is the person's problem. A command
+   that knows better has already answered in its own words (as `osyr passwords export` does with `CANNOT_WRITE`), so
+   this is the net under it; the place is still traced as a crash, so that a command that should have caught it is found.
+   (Not released yet: arrives in the version after v0.71.0.)
 6. **Leaves a trace** (`trace.record`) of the command's words, its result code and how long it took. Never its
    arguments or its answer. Traces are what the problem report collects ([[diagnostics]]). One exception: `clipboard
    record` runs at every copy, so only its failures are recorded.

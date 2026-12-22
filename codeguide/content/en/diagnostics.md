@@ -27,7 +27,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: 31242ec7
+commit: b67edd06e0c2
 ---
 
 ## Why this piece exists {#why}
@@ -65,7 +65,7 @@ Three rules keep the log harmless:
   its file name), it becomes one line and is cut to `DETAIL_MAX` (200) characters. `clean_fields` does the same for
   the free-text fields of the chat's own log.
 - **A crash names places, not messages.** `crash` writes `cli.py:71 main > box.py:412 make ; OSError`: file names,
-  line numbers, function names and the error's class, never the error's text (it could hold a title or a name).
+  line numbers, function names and the error's class, never the error's text (it could hold a title or a name). A file error that `cli.py` turns into the result `FILE_ERROR` ([[osyr-cli]]) is still traced as a crash, so that a command that should have handled it is found (not released yet: after v0.71.0).
 
 Nothing here may cost a tool its work: a log that cannot be written is skipped (`record` catches everything). The
 log is moved to `tools.log.old` past `LOG_MAX` (256 KiB). When root runs a command (the update from the chat, a
@@ -104,7 +104,7 @@ The sound test, `t_sound`, is the most interesting. It plays a 1000 Hz tone thro
 with the microphone, then looks for that tone in the recording with the Goertzel method (`goertzel`: the share of
 the signal's energy at one frequency). If the share is above 0.05, both speaker and microphone work. If the
 microphone recorded only silence it says so, and names the likely causes. The volume is raised only during the test
-and put back as it was. A short beep is heard on purpose.
+and put back as it was. A short beep is heard on purpose. It records from the default input on purpose: it checks that the default output reaches the default input, so unlike OSYR's listening it does not go through the one microphone rule in `micpick.py` ([[voice#micpick]]).
 
 ### Temperature and throttling {#thermal}
 

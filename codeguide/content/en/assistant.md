@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: 31242ec7
+commit: b67edd06
 ---
 
 ## Why this piece exists {#why}
@@ -102,7 +102,7 @@ carries the window that was in front when it started and whether the person was 
    its share of the model's context (`Context.trim`: 75 %, `HISTORY_SHARE`; once over, it cuts down to 60 %, `TRIM_TO`,
    so the next full re-read is far away).
 3. **Open the applications you named.** Words like "my notes" make that application's tools available (see
-   [[assistant#apps]]).
+   [[assistant#apps]]); each one that opens is traced as `app_open` (its name, never your words).
 4. **Ask the model.** Up to `MAX_STEPS` (12) times in a turn, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.complete}} sends a request
    and reads the answer as a stream, showing text as it comes. `Agent.outgoing` builds exactly what the provider sees
    (see [[assistant#reads]]).
@@ -168,7 +168,7 @@ Each tool is run by a handler (`tool_osyr`, `tool_shell`, `tool_look`...) regist
 `run_osyr_args()` checks the command against the parser first and sends a mistyped one back to the model with its help,
 without bothering you. `screen layout show` (the screens' arrangement OSYR remembers, [[desktop#screens]]) is in the list of commands that only look, so it runs with no question; `screen layout forget` is asked like any change.
 
-`tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list.
+`tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list. In the version after v0.71.0 (not released yet) the text gained one entry, `audio mic list|use [headset|computer|auto]` (the microphone OSYR listens with: [[voice#micpick]]); `audio mic list` and `audio mic use` with no argument only look, so they run with no question.
 
 Some `osyr` commands are the person's own and never run from the tool: `box shell`, `box term`, `box camera` and, in the version after v0.71.0 (not released yet), `box microphone`
 answer `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (letting the assistant work in Firefox) is not
@@ -243,7 +243,8 @@ The model can be slow, so three pieces keep you informed and busy.
   llama.cpp's build and the prompt (`slot_name()`). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py#plan}} skips the read when the measured speed
   says it cannot finish within 300 seconds (`WARM_LIMIT`, with a 25 % margin). On a computer with more than one person the guard refuses
   save and restore, so the prompt is only read for this session. For a remote llama.cpp server,
-  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} does the same and measures its reading speed.
+  {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.warm_up}} does the same and measures its reading speed. In the version after v0.71.0
+  (not released yet) the local model saves **two** states, not one: see "Two saved states" below.
 - **A remote provider at start.** If it cannot be reached over the network within 10 minutes of boot, resume or login,
   `wait_remote()` asks again every 5 seconds for up to 120 seconds (`REMOTE_WAIT`) before falling back to the local
   model. A server that answers with a refusal is not waited for. When the chat falls back, it says so in one plain
@@ -257,6 +258,48 @@ The model can be slow, so three pieces keep you informed and busy.
   holds what you typed, said or wrote in the floating prompt (kinds `typed`, `voice`, `heard`, `prompt`, each with the
   window in front when it began) and answers it right after, and `StatusLine` draws one line saying what is happening
   ("Reading the instructions 47 %", "Using Notes...").
+
+### Two saved states of the fixed prompt {#saved-states}
+
+*Not released yet: this arrives in the version after v0.71.0.*
+
+The local 4B model's memory is partly recurrent, so llama-server cannot take back part of what it read. It can only go
+back to a **context checkpoint**, which it makes at the end of each request's prompt (8 at most, the oldest dropped
+first). Seen on a laptop on 22 December 2026: opening an application under the `named` form puts its tools at the very
+start of the prompt (Qwen's template writes the tools first), the next request had only its first 2,615 tokens in
+common with the 8,045 already read, and about 10,000 tokens were read from zero, some ten minutes of processor time.
+
+So `warm_prefix()` saves two states of the chat's fixed prompt, each in its own file:
+
+- the **prefix**, the whole fixed prompt, as before (`prefix-u<uid>-<hash>.bin`);
+- the **head**, only the part before the first `use_<app>` tool (`head-u<uid>-<hash>.bin`; about 2,450 tokens: the
+  template and the `osyr` tool), which no application the person opens can change. `warmup.head_text` cuts it from the
+  text and says `None` when it cannot do so safely; `warmup.common_tokens` counts it as the full prefix's own first
+  tokens, because the cut text alone may end in a different token.
+
+`warmup.slot_name(..., kind="head")` makes the second name. Everything the function learned goes into `SAVED` (the
+files, the tools and system text they hold, how many requests since the last restore) and, once the slot holds the
+prompt, `LAST_START` (the start of the last request sent). A restore that fails empties the slot in llama-server, so only
+files this process saw saved or restored are ever asked for.
+
+Before each request to the chat's slot, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} (empty in the library;
+`Chat.before_request` in `osyr-chat` fills it) calls {{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#before_local_request}}. It compares the
+request's start (`warmup.start_of`: its tools, its system message and the first message after it) with the last one
+(`warmup.changed`: `tools`, `system`, `first` or nothing). When the start changed, `warmup.restore_choice` picks the
+longest saved state that is still the start of the new prompt: the prefix if the tools and the system message are the
+saved ones, else the head if its first `head_tools` tools are, else nothing. If only the end of the system message
+changed (the memory notes) and one of llama-server's own checkpoints is still behind that change, nothing is restored.
+A wrong choice costs speed only, never the answer: llama-server compares the tokens and reads from the first one that
+differs. The result is traced as `prefix_restore` (what changed, which state, whether it worked); a 403 from the guard
+(more than one person) makes the chat stop asking, a 400 or 404 (the file is gone) makes it forget that file, and any
+failure is only logged: the request goes on. The core also traces `app_open` (which applications opened, `by`
+`named` or `hint`) when an application's tools join the list, because that is what changes the start of the prompt;
+only the names are written, never your words.
+
+One more piece lives outside the chat: llama-server itself kept a slot's checkpoints when the slot's prompt was
+replaced by a restore, a failed restore or an erase, so a later request could load the memory of the sequence the slot
+held before. OSYR patches that in the server's source (`board/osyr/patches/llama-cpp`, applied by `external.mk`; see
+[[build-and-image#externalmk]] and [[model-server#saved-prompts]]).
 
 ## Looking at the screen {#look}
 

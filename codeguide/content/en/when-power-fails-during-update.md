@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: 74058ff4
+commit: b67edd06
 ---
 
 A laptop's battery can run out, or someone can pull the plug, at any second of an image update. This journey walks
@@ -52,7 +52,7 @@ what the next start does. The names in bold are the programs that act. The piece
    other slot is touched, so `keep` can never arm a half-written slot. *Cut here:* no effect on how the computer starts.
 4. **Writing the other slot.** `mkfs.ext4`, then the files copied and downloaded (`fill_tree`), or the whole image
    written (`write_root`), then `migrate`, `sync_code` and `enable_units`. File by file, the new file system is synced (`sync`) and read back (`verify_tree`) before the
-   next stage; the whole image is hashed as it is written and `fsync`ed. This takes minutes and is the most likely time for a cut. The file `/run/osyr/no-idle` keeps the computer from suspending meanwhile.
+   next stage; the whole image is hashed as it is written and `fsync`ed. This takes minutes and is the most likely time for a cut. (The local model's saved prompt is copied into the new system under a temporary name and renamed, so a cut leaves at most a stray temporary file in the slot that is rewritten anyway.) The file `/run/osyr/no-idle` keeps the computer from suspending meanwhile.
    *Cut here:* the other slot is a half-written file system, but `grubenv` has not been touched: `slot` is the running
    system and `try` is empty, so the next start is the same system as before. Two things are lost: the previous version
    in that slot (until the update is run again, `rollback` cannot go back to it) and the minutes spent. Downloads

@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/pam.d/sshd
   - board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-avahi.conf
 commands: [security]
-commit: 81f88ac1
+commit: b67edd06e0c2
 ---
 
 ## Why this piece exists {#why}

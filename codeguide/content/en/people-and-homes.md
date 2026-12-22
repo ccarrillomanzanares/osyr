@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/subgid
   - board/osyr/users.txt
 commands: [people]
-commit: e0d5bbb1
+commit: b67edd06
 ---
 
 ## Why this piece exists {#why}
@@ -93,7 +93,7 @@ An installed disk with encryption has two locks, one inside the other:
 
 1. **The `/home` volume** ([[glossary#luks|LUKS2]], made by `osyr-install`). Everyone who starts the computer types its start-up
    passphrase. It protects what belongs to the machine: wifi keys, Bluetooth pairings, the system journal, the
-   model's saved prompts, and the people's sealed keys. It is the household's lock, not a person's.
+   model's saved prompts (kept only on a computer with one person, named for that person's number: `prefix-u<uid>-...` and, in the version after v0.71.0, not released yet, `head-u<uid>-...`, see `slot_file_ok` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/multiuser.py#slot_file_ok}} and [[model-server#saved-prompts]]), and the people's sealed keys. It is the household's lock, not a person's.
 2. **Each person's home**, `/home/<name>`. It is a folder encrypted by the Linux kernel itself (*[[glossary#fscrypt|fscrypt]]*, policy
    version 2: AES-256-XTS for the contents, AES-256-CTS for file names) with its own random 64-byte key. Without
    that key, the files and even their names are unreadable, to another person, to an administrator while the person

@@ -22,7 +22,7 @@ files:
   - package/alsa-ucm-conf/
   - package/sof-bin/
 commands: [audio]
-commit: 8172683d
+commit: b67edd06
 ---
 
 ## Why this piece exists {#why}
@@ -164,7 +164,7 @@ It never blocks. What it does:
 
 ## Conversation mode {#talk}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} is the largest file of this piece (about 3,300 lines).
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} is the largest file of this piece (about 3,700 lines).
 The chat process owns it: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) is turned on and
 off only by the person. `Talk._start()` does this, in order:
 
@@ -202,17 +202,45 @@ The watchdog turns the mode off after `IDLE_S` (300 s) without speech, when the 
 canceller dies, always saying why. When a call starts, `pause_for_call()` lets the microphone go and the mode
 comes back by itself when the call ends.
 
-## Which microphone: never a Bluetooth one by itself {#micpick}
+## Which microphone: one rule for every listening {#micpick}
 
-When a Bluetooth headset connects, the sound server makes its microphone the default. Recording from it switches the
-headset from music quality to the hands-free profile, and on a real laptop that switch broke the link.
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#target}} therefore answers, for OSYR's own listening
-(push to talk, dictation, the microphone check of `osyr audio`), which source to record from: none (the default) in the
-usual case; when the default is a Bluetooth microphone, the best other source (built-in or wired), passed to
-`pw-record --target`; the Bluetooth one only when there is no other. Conversation mode applies the same rule when it
-picks its source (`talk.py`). The choice is logged by code only (`BT_MIC_SKIPPED`, `BT_MIC_ONLY`). The one switch for a
-later option to allow the headset's microphone is `ALLOW_BLUETOOTH_MIC` (now `False`). Calls and meetings do not go
-through here.
+*Not released yet: this arrives in the version after v0.71.0.* In v0.71.0 the rule was "never a headset's microphone by
+itself", because recording from it makes the headset switch from music quality to its hands-free profile, and on a real
+laptop that switch broke the link once. That rule had a worse effect: a person who muted the headset with its own
+button believed OSYR could not hear them, while conversation mode listened with the laptop's microphone. The owner
+decided otherwise, and {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} is now the one place that
+decides which microphone OSYR's own listening uses: conversation mode, push to talk, dictation, the floating prompt, the
+microphone check of `osyr audio` and meeting recordings. Calls and screen recordings with a microphone keep their own
+choice. The rule, in order ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#decide}}):
+
+1. **The one the person chose** (`osyr audio mic use`, kept in `voice.json` as `mic`), and nothing else: if it is not
+   there, listening does not start and says so (`MicMissing`, code `MIC_MISSING`).
+2. **Else a connected headset with a microphone.** Only a real headset counts (`is_headset_node`): WirePlumber's steady
+   source `bluez_input.<address>`, not a phone or a player sending its sound here.
+3. **Else the default microphone** (or the first real one when the default is not a microphone).
+
+The node is **pinned** for the whole listening: `record_argv()` gives `pw-record` `--target <node>` and
+`node.dont-reconnect`, and conversation mode does the same for the echo canceller's capture stream. Without it
+WirePlumber moves a stream whose device went away to the default one, silently. A headset is always recorded from its
+steady node, and OSYR sets no profile itself: WirePlumber switches the headset to hands-free while the stream is linked and
+back to music 2 s after (`micpick.is_headset_profile`, `audio.wait_headset_profile` for the check that waits for the
+switch). When the headset's microphone is in use, conversation mode says so at its start, with the warning that the
+headset's sound is of lower quality while it listens and that its mute button mutes OSYR.
+
+Push to talk decides through `micpick.target()` and keeps the decision 30 s (`CACHE_S`, in `mic-pick.json` in the hidden
+runtime folder), because reading PipeWire before every press would cut the first words; choosing a microphone, or a
+headset connecting or leaving, drops it (`forget()`). If the microphone differs from last time, the press says so once.
+Conversation mode (`Talk`) looks every 3 s (`LOOK_S`, in its own thread, with `micpick.node_names`): when its
+microphone is gone two looks in a row (`LOST_LOOKS`), `Talk.mic_lost` turns the mode off and says so on screen and aloud
+in the seven languages, and **never listens with another microphone instead**; a headset that connects later is offered
+once, never taken; and a new choice by the person (also made through the assistant) moves the mode once nobody speaks,
+reopening only the recorder and the canceller, not the recogniser. A call that pauses the mode brings it back on the
+same microphone, or stays off saying it was lost.
+
+The person's side is `osyr audio mic list` (the microphones, numbered, and the one OSYR listens with) and
+`osyr audio mic use [auto|headset|computer|<number>]` (see [[voice#audio]]); the assistant's `osyr` tool description in
+`osyr-chat` lists both. The logs hold codes only (`MIC_HEADSET`, `MIC_CHOSEN`, `MIC_DEFAULT`, `MIC_MISSING`,
+`MIC_UNREADABLE`, `NO_MIC`, `MIC_LOST`), never a headset's address or name (`public()` masks it).
 
 ## The echo canceller's configuration {#echo}
 
@@ -247,10 +275,12 @@ A source with no ALSA card under it (Bluetooth, virtual) is left alone.
 
 | Command | What it does |
 | --- | --- |
-| `osyr audio status` | the output and microphone in use and their volume |
+| `osyr audio status` | the output and microphone in use and their volume, and (not released yet) `listening`: the microphone OSYR listens with, why, the choice and how to change it |
 | `osyr audio volume [up\|down\|0-100] [--mic]` | show or set the volume (steps of 5) |
 | `osyr audio mute [on\|off\|toggle] [--mic]` | mute the output (or the microphone) |
-| `osyr audio mic [mute\|unmute\|level\|check]` | the microphone: mute it, set the card's gain (`low`, `medium`, `high`, a percentage, `auto`), or record a few seconds and judge the sound |
+| `osyr audio mic [mute\|unmute\|level\|check]` | the microphone OSYR listens with (not the default one, when they differ; not released yet): mute it, set the card's gain (`low`, `medium`, `high`, a percentage, `auto`), or record a few seconds and judge the sound |
+| `osyr audio mic list` | (not released yet) the microphones, numbered, marking the one OSYR listens with |
+| `osyr audio mic use [auto\|headset\|computer\|<number>]` | (not released yet) choose the microphone, kept in `voice.json` until changed; alone, it says which one and why |
 | `osyr audio test [text]` | say a test sentence with espeak |
 | `osyr audio voice status` | voice, speaker, listening mode, engine in use |
 | `osyr audio voice speaker N` | which speaker of the language's Piper voice reads aloud |
@@ -262,7 +292,7 @@ A source with no ALSA card under it (Bluetooth, virtual) is left alone.
 | `osyr audio voice detect on\|off` | detect the language of each sentence |
 
 Choices are saved in `~/.config/osyr/voice.json` (`PREFS` in `voice.py`). Failures are `Result` objects with codes
-such as `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER`
+such as `AUDIO_NO_SERVICE`, `AUDIO_NO_DEVICE`, `AUDIO_BAD_LEVEL`, `AUDIO_BAD_MIC`, `AUDIO_UNREADABLE`, `VOICE_NO_PIPER`, `VOICE_BAD_SPEAKER`
 (see [[osyr-cli]]).
 
 ## Catalan is not listened to {#catalan}

@@ -6,7 +6,7 @@ order: 900
 kind: reference
 files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
-commit: 1bdfbf54
+commit: b67edd06e0c2
 ---
 
 This list is not written by hand: the guide's builder asks the parser of the `osyr` command for every command and

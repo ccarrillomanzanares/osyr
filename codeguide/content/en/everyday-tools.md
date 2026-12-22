@@ -60,7 +60,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: 9764266c
+commit: b67edd06e0c2
 ---
 
 ## Why this piece exists {#why}
@@ -178,7 +178,10 @@ session and answers only the same user's programs (`SO_PEERCRED`).
 
 Which commands may the assistant run? `list` (sites and user names, never a password), `generate`, `fill`, `lock`,
 `status` and `delete` (asked). Anything that shows or takes a password (`show`, `copy`, `add`, `export`) needs the
-terminal the person typed in, so it is refused for the assistant with `USER_ONLY`. `copy` puts the password on the
+terminal the person typed in, so it is refused for the assistant with `USER_ONLY`. `export` looks at the place before it
+asks for the master password (`writable_place`): a folder that does not exist, is not writable or is on a read-only
+disk answers `CANNOT_WRITE` with the reason and a suggestion (`cannot_write`); the file is then written whole under a
+temporary name and put in place without overwriting (`write_new_file`; not released yet, after v0.71.0). `copy` puts the password on the
 clipboard for `COPY_SECONDS` (30) marked as a password, so the clipboard history skips it.
 
 **Autofill** ties this to the browser ([[falken-apps]]). `osyr passwords fill` asks the vault to fill a sign-in form.
@@ -187,6 +190,25 @@ The vault asks the page's web extension for the form, then opens its own window
 person pressing a letter fills; the password goes straight to the extension, and only on a page whose origin is
 exactly the entry's and only in the main frame. `onscreen.py` then makes screenshot tools refuse while a filled page
 may still show the password. Every fill (the person's Super+P, `osyr passwords fill` and the assistant's autofill) first goes through `browser_in_front` in `daemon.py`, which decides the browser: the Falken browser, or the other browser (Firefox) only while the person has let the assistant work there, the link names Firefox as the browser looked at last, and the window in front is that very Firefox. Whenever it cannot be told, it refuses with `OTHER_BROWSER` and words for the case (setting off, Firefox not connected yet, a private window or no page, unsure), so a password can never be filled into a page the person is not looking at ([[falken-apps#firefox]]). A Firefox window in front never lets a fill go to the Falken browser. In Firefox the vault fills only the active tab's top document, only an entry of exactly that tab's origin, and the origin is checked again by the extension and by the page's script; when the outcome cannot be known the person is told the page may have been filled (`MAYBE_FILLED`), and a page that throws away a value it did not see typed is told apart (`NOT_KEPT`). After a Firefox fill, `onscreen.py` refuses screenshots only while a Firefox tab on show is on a filled site (`filled-fx`). Every refusal of the person's key shows a notice with the reason (`fill_notice` in `passwords/cli.py`); their own no shows nothing.
+
+*Not released yet: this arrives in the version after v0.71.0.* Three things changed in the fill for the other browser.
+First, when the vault's own window is in front (Super+P with the vault locked: the master password is typed in it and
+the fill follows), `front_for_fill` in `daemon.py` takes the window sway had focused just before it, found by
+`focus_order`; the vault's own windows are those with the app id `VAULT_APP_ID` (`falken-passwords`). Any other window in
+front is taken as it is. Second, when there is no link but a Firefox window is open and is not the one in front, the
+refusal is `OTHER_BROWSER` (unsure), never "the browser is not open", which sent the person the wrong way
+(`firefox_window_open`). Third, each `Refused` carries a short word `at` that says which check refused; `note` writes it
+in `passwords.log` beside the code, so two refusals with the same code can be told apart (still fixed words only). On the
+browser's side, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} logs a link that closes at once without a word as one
+`unlinked` with the reason `refused` (the person's switch is off), and then stays quiet until a link keeps the host,
+instead of writing `linked` and `unlinked` every two seconds.
+
+The vault fills Firefox only while the assistant's use of Firefox (`browser.engine.firefox`) is on: there is no second
+switch. So the person is reminded, in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: `remind_at_launch` shows `VAULT_REMINDER` once as a
+desktop notice the first time the other browser opens while a vault exists and the switch is off (a marker file
+remembers it), and `vault_made` shows it when a vault is made or imported while the other browser is installed.
+`osyr passwords status` adds the same line while the other browser is installed and the switch is off
+(`firefox_line`; `firefox_switch_off` in the data).
 
 **After a fill**, a page could write the password back in a form the browser cannot hide, so a remote model gets
 what the browser answers only after the person's yes ([[when-you-ask#wrong]]). `sendask.py` asks it in the vault's
@@ -331,8 +353,11 @@ device about 30 s after a discovery ends); not found, it answers `BT_NOT_FOUND` 
 a terminal, the first-pairing question is asked right there (`connect_here`, with a yes read in any of the seven languages); the chat gets `CONFIRM_REQUIRED` as before.
 `connect` checks what it claims: the device is connected (`is_connected`), and for headphones or a speaker its sound
 output appeared within `SINK_SECONDS` (10) and was made the default (`wait_sink`, `wpctl set-default`); otherwise
-`BT_CONNECT_FAILED` or `BT_NO_SOUND`. OSYR's own listening never records from a headset's microphone by itself
-([[voice#micpick]]).
+`BT_CONNECT_FAILED` or `BT_NO_SOUND`. A headset's microphone is not set up here: the hint after `connect` (`SOUND_GOES`) says that, if the headset
+has one, OSYR listens with it from the next time listening starts, and that `osyr audio mic use computer` keeps the
+computer's. The decision is the one rule in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} ([[voice#micpick]]); `connect`, `disconnect` and `remove`
+only call `micpick.forget`, so that push to talk's kept decision is not used again. Not released yet: this arrives in
+the version after v0.71.0.
 
 ## Disks {#disk}
 
@@ -345,6 +370,16 @@ nobody logged in it waits for a login. `/run/media/<person>` is root's, so the p
 never touches the disk the system runs from. Encrypted ([[glossary#luks|LUKS]]) disks are not mounted; a notice says so. `eject` unmounts
 through one passwordless `sudo` rule, and the helper checks the disk is under the caller's own folder, so each person
 ejects only their own.
+
+**Disks that Windows left dirty** (not released yet: it arrives in the version after v0.71.0). A volume Windows did not
+close cleanly (fast startup, hibernation, taken out without ejecting) is refused for writing by the kernel. When the
+first `mount` fails, `add` in `osyr-automount` tries again with `ro`, never with a force option, because writing could
+corrupt what Windows left half done. The notice says the disk is read-only and why; a disk that cannot be opened at all
+gets the reason in its notice. In both cases `write_note` leaves a small JSON note in `/run/osyr-disks/<partition>`
+(`NOTES`; written by root, removed when the disk is unplugged by `drop_note`). `osyr disk list` reads the notes of the
+caller's own uid (`notes` in `disk.py`): a disk opened read-only is shown as read-only with its reason (`read_only` and
+`reason` in the JSON), and a disk that could not be opened is listed as "not opened" (`not_opened`, from `unopened`)
+instead of being hidden. The same helper only writes the note: it never stops a disk from being opened.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (service {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) reads the kernel
 log for I/O errors and "Medium not present" and warns on screen, at most once per 10 minutes (`QUIET`) per device.
 
@@ -388,6 +423,13 @@ under another name inside a container (the box's camera, [[the-box#terminal]]).
 - Starting asks first. A **call** is recorded only with `--call`, after a question saying that the other people are
   recorded too and that the law may require telling them, and OSYR says aloud that the call is being recorded.
 - Audio is 16 kHz WAV while recording and Opus in `~/Recordings` after (about 11 MB an hour).
+- The microphone is chosen by the one rule for every listening, `micpick.listening` ([[voice#micpick]]), when
+  `start_` runs: the one the person chose, else a connected headset's, else the default one. If there is a problem the
+  command refuses with `MEETING_` and the rule's code (for example `MEETING_MIC_MISSING`), pointing to `osyr audio mic
+  list`. The recorder is pinned to that microphone (`micpick.record_argv`; a call's loopback gets `source_dont_move=true`),
+  and the recorder looks at it every `LOOK_S` (3) seconds: gone twice in a row, the recording ends with the reason
+  `mic_lost` and a notice, and the notes are still made from what was recorded. Not released yet: this arrives in the
+  version after v0.71.0.
 - The recorder is a separate program, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetrec}}, that outlives the command. When it ends,
   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-meetwork}} makes the notes in the background at the lowest priority: it cuts the audio into
   chunks of about two minutes at a quiet moment, transcribes each with the speech model (Cohere Transcribe; a Catalan meeting stops with `MEETING_LANGUAGE_NOT_HEARD`, because that language cannot be listened to yet; a meeting on a Catalan system with no language set stops the same way, and for any other system the words of the first clear chunk decide the language, pinned only when the guess is clear, `GUESS_SURE`), then the assistant's model summarises in

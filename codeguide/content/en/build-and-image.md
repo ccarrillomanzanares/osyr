@@ -27,7 +27,7 @@ files:
   - scripts/weekly-build.py
   - scripts/weekly-guard.py
   - scripts/weekly/
-commit: 31242ec7
+commit: b67edd06
 ---
 
 ## Why this piece exists {#why}
@@ -148,6 +148,10 @@ and then adds options to packages that Buildroot already has, without copying th
   new Intel). At start, the program picks the fastest that the CPU can run. This is how a baseline build is still fast.
   The Vulkan (graphics card) backend needs the shader compiler `host-shaderc`, which `external.mk` also orders.
   [[model-server]] explains how the model then runs.
+- **llama-server's checkpoints** (not released yet, with the version after v0.71.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, a post-patch hook, applies the
+  patches in {{dir:board/osyr/patches/llama-cpp}} (one today: a slot's context checkpoints are dropped together with its prompt) with Buildroot's `APPLY_PATCHES`, the same
+  way the other patch folders under `board/osyr/patches/` are applied. A llama.cpp built before the patch existed needs `make llama-cpp-dirclean`. What the patch fixes is in
+  [[model-server#saved-prompts]].
 - **SQLite** with full-text search (`-DSQLITE_ENABLE_FTS5`), which document search needs and Buildroot does not offer.
 - **CUPS and SANE** (printing and scanning) are cut down after install: web pages, backends and the network scanner
   daemon are deleted, leaving only driverless printing and scanning.

@@ -25,8 +25,9 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/gguf.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/advise.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-gpu-probe
+  - board/osyr/patches/llama-cpp/
 commands: [ai local, ai gpu, ai advise]
-commit: e0d5bbb1
+commit: b67edd06
 ---
 
 ## Why this piece exists {#why}
@@ -80,7 +81,7 @@ What it decides, in order:
    restored, so the first message does not wait for it to be read. The script allows this only when the computer has
    one person (`one_person`): the saved prompt holds that person's memory notes and lives outside their encrypted
    home. With more people it deletes the saved files, does not give the server a save folder, and the guard refuses both
-   saving and restoring.
+   saving and restoring. How the files are named, kept and used is in [[model-server#saved-prompts]].
 
 Every server gets `--host <socket path>` (a unix socket, not a port) and `--cache-ram 0`. The second one turns off the
 server's in-memory prompt cache, which is shared by all requests and would let one person's prompt be reused for
@@ -138,7 +139,7 @@ What it does for each request (`Guard.route` and `Guard.take`, and `Server.handl
 5. **Hides the slots' text.** `GET /slots` is answered by the guard itself with only `id` and `is_processing`
    (`slots_answer`).
 6. **Limits saving.** A slot can be saved or restored only on a one-person computer, only to a file named for the
-   caller's number (`prefix-u<uid>-<hash>.bin`, `slot_file_ok`), and only if the caller used the slot last.
+   caller's number (`prefix-u<uid>-<hash>.bin`, and, in the version after v0.71.0 (not released yet), `head-u<uid>-<hash>.bin`; `slot_file_ok`), and only if the caller used the slot last.
 7. **Sets limits.** `MAX_CONNECTIONS` is 64 and `MAX_PER_UID` is 16, so one person cannot take every connection.
    A request must arrive within `REQUEST_SECONDS` (60), a body can be at most `MAX_BODY` (48 MB), and a client that
    stops reading for `SEND_SECONDS` (30) is dropped; the connection to llama-server is closed, which stops the work at
@@ -157,6 +158,36 @@ How the clients reach it: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/lla
 `http://llama.osyr-guard`, a name that never resolves. A small urllib handler (`GuardHandler`) sends any request for
 that name to the guard's unix socket instead of the network, so code that builds ordinary HTTP requests did not need
 to change. `urlopen(..., kind="chat")` adds the slot header.
+
+## The saved prompts {#saved-prompts}
+
+The files that `--slot-save-path` points to are the saved states of the chat's fixed prompt. They live in
+`/var/cache/osyr-llama/slots`, in the model account's own cache folder, and only while the computer has one person.
+
+- **Names.** `warmup.slot_name` makes `prefix-u<uid>-<16 hex>.bin`: the account's number, then a hash of the model file
+  (name and size), the llama.cpp build and the prompt. A new model, a new build or a changed prompt gives a new name, so
+  an old state is never loaded for the wrong thing. llama-server takes a bare file name in one folder, so the number is
+  in the name, not in a folder. In the version after v0.71.0 (not released yet) a second kind exists, `head-u<uid>-<hash>.bin`,
+  the start of the prompt before the first application tool; the chat's side is in [[assistant#saved-states]].
+- **What is kept.** At each start, `osyr-llama` lists the `.bin` files, newest first, and removes all but the 3 newest of
+  each group (the group is the name without its hash: `prefix-u<uid>`, `head-u<uid>`, and `prefix` for the old names with
+  no number). Whole prompts and heads are counted apart, so a flood of one never pushes out the other.
+- **Who may ask.** The guard accepts a `save` or `restore` only for a name that `multiuser.slot_file_ok` says is the
+  caller's: `SLOT_FILE_RE` allows `prefix` or `head`, then `-u<uid>-`, 16 hex digits and `.bin`.
+- **Updates carry it.** A new system image would otherwise start with no saved prompt, and reading it can take minutes on
+  a slow laptop. `image.carry_llama_slot` copies the newest prefix and then, only if the prefix went, the newest head
+  into the new slot ([[updates#migrate]]).
+
+:::note
+**The patch** (not released yet, with the version after v0.71.0). llama-server keeps *context checkpoints* for a slot:
+copies of its memory at the end of earlier prompts. As shipped, it kept them when the slot's prompt was replaced by
+`/slots/N?action=restore`, by a restore that failed (the slot is emptied) or by an erase. A later request whose tokens matched the new prompt
+beyond an old checkpoint could then load the memory of the sequence the slot held before. The patch
+{{dir:board/osyr/patches/llama-cpp}} (`0001-server-checkpoints-cleared-with-prompt.patch`, three added lines
+`prompt.checkpoints.clear()` in `tools/server/server-context.cpp`) makes the checkpoints go with the prompt. `external.mk`
+applies it after the source is unpacked (`LLAMA_CPP_POST_PATCH_HOOKS`, [[build-and-image#externalmk]]). The chat restores saved prompts
+into its slot all the time, so it needs this.
+:::
 
 ## The agent's model on demand {#on-demand}
 
