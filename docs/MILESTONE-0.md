@@ -3808,19 +3808,33 @@ the cool machine after the installation) while the replies read at 8.5-18.8 (med
 llama-server's answer to a restore of a missing file, which also empties the slot) and the first answers read the
 whole prompt cold (354 s). Changed (`osyr/warmup.py` header, `osyr-chat` `warm_prefix`):
 
-- The speed planned with is the slower of the measured one and the replies' own (`warmup.record_read`: reads of 300
-  tokens or more, the low quartile of the last 8, per model and setup, `ai-read-speed.json` beside `ai-speed.json`).
+- The speed planned with is the slower of the measured one and the replies' own (`warmup.record_read`: replies only,
+  reads of 300 tokens or more, not right after a resume, the low quartile of the last 8 once there are 3, kept per
+  model and per setup, so mains and battery do not wipe each other; `ai-read-speed.json` beside `ai-speed.json`).
 - Stages: the head (~2,450 tokens) is read and saved before the rest; a start that stops in between keeps it and the
   next one reads on from it. Each stage is read in pieces of 1,024 tokens (512 first while the speed is unknown), so
-  giving up happens between two requests, never in the middle of one; the real speed of the pieces corrects the plan.
+  the read-ahead gives up between two pieces; a piece given up on its timeout still runs on the server to the end of
+  its 512-token batch (about a minute at 8.5 tokens/s), traced as `stopped`. The real speed of the pieces corrects
+  the plan; a piece that llama-server read from its start again (`reread`: another program on slot 0) ends the read,
+  and only one read-ahead per account runs at a time (a lock in `XDG_RUNTIME_DIR`).
 - The limit is 900 s per start (was 300: the i5 could never finish its rest after the head, so its first answers
   would always read ~3,700 tokens cold);
   a stage the speed says cannot finish in what is left is not begun. The A8 (1.4 tokens/s) still never begins.
 - Only states this account saw saved are asked for (`warm-saved.json`); a restore counts only with its stage's token
   count (`n_restored`), also before a request (`prefix_restore`). `osyr update image` carries the head alone too.
+- Where nothing can be saved (more than one person, or a save refused this boot: `warm-notes.json`) the limit is
+  the old 300 s. A read-ahead not wanted any more (the person chose another provider, or a new one started) stops
+  before its next piece, and no request waits for it (`Session.start_warm`, `Chat.cancel_warm`). After an update from
+  v0.72.0 (prefix carried, no head) the head is read again only while no question waits, and only once per boot if
+  its save fails.
 - A question sent meanwhile used to wait for the whole read (the same prompt: no slower, but also when its tools
-  differed). Now the read finishes only the stage the question reads anyway (same tools: everything; an application
+  differed). Now the read finishes only the stage the question reads anyway (same tools and system message: everything; an application
   opened by its words: the head) and stops after the piece it is reading otherwise (`Agent.warm_waiting`).
 - Not done: no rule skips the read when the CPU is hot or on battery (none exists; the trace now carries the
   temperature and frequency at its start and end, to decide with evidence). Tests: `tests/warmup_cases.py` (stand-in
-  server with a reading speed, a stalled piece, 400s, wrong counts, questions arriving).
+  server with a reading speed, a stalled piece, 400s, wrong counts, questions arriving, cancel, refused saves, a
+  slot that keeps reading from the start).
+- Not changed after the review: old saved states are still pruned only when the model starts (osyr-llama keeps the 3
+  newest per kind and account; the chat cannot reach the service's folder, and giving the guard file access was not
+  worth it), and `osyr update image` carries the newest head whatever prompt it was saved for (its name cannot tell;
+  one that does not match is never restored and is pruned at the next model start).

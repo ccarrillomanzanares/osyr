@@ -21,6 +21,8 @@ import re
 os.environ["INPUTRC"] = "/etc/osyr/inputrc"
 import builtins
 import contextlib
+import fcntl
+import functools
 import datetime
 import readline  # (history and line editing in input(); a line typed during a turn is put back in it)
 import shlex
@@ -48,6 +50,7 @@ from osyr import ai as aiconf  # noqa: E402  (active provider: local or external
 from osyr import llamaclient  # noqa: E402  (the local model through its guard's socket)
 from osyr import warmup  # noqa: E402  (the fixed prompt read ahead; the wait for a remote provider at start)
 from osyr import advise  # noqa: E402  (the local model's measured speed, ai-speed.json)
+from osyr import multiuser  # noqa: E402  (one person on this computer: the saved prompts are allowed only then)
 from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)
 from osyr import falkencli  # noqa: E402  (the Falken applications' commands, as each one declares them)
@@ -790,7 +793,7 @@ WARM_REMOTE = os.environ.get("OSYR_WARM_REMOTE", "1") != "0"
 LOCAL_FALLBACK = [False]
 
 
-def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
+def warm_prefix(limit=warmup.WARM_LIMIT, read=True, cancel=None):
     """Leaves the fixed prompt (system + tools) already processed in the local model.
 
     The conversation is rendered with the server's template and cut before the
@@ -809,12 +812,17 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
 
     In stages (since v0.73.0, warmup.py's header): the head (the prompt before the first use_ tool) is read and saved,
     then the rest up to the whole prefix, saved; a start that stops in between keeps the head, and the next one reads
-    on from it. Each stage is read in pieces (warmup.chunk_ends), so giving up happens between two requests; a stage
+    on from it. Each stage is read in pieces (warmup.chunk_ends), so the read gives up between two pieces (the server
+    still ends the batch it is reading, up to ~a minute on a slow laptop); a stage
     the speed (warmup.usable_speed: the measured one or the replies', the slower) says cannot finish in what is left
     of the limit is not begun, and the speed is corrected by what the pieces really take. A question that arrives
     meanwhile (Chat.warm_waiting) has the stage it needs finished and saved, and the read stops before anything it
     does not need. Only states this account saw saved are asked for (warmup.load_saved), and a restore counts only
-    with the token count of its stage.
+    with the token count of its stage. Where nothing can be saved (more than one person, or the save refused this
+    boot: warmup.save_refused) the limit is warmup.SHORT_LIMIT. One read-ahead per account at a time (a lock in
+    XDG_RUNTIME_DIR: two chats would share slot 0 and read each other's pieces again); a piece that llama-server read
+    from the start again (reread) ends the stage. cancel: an Event set when this read-ahead is not wanted any more
+    (Chat.cancel_warm: another provider, a new read-ahead); it stops before its next piece.
     limit None: no limit (bench/real_remote.py warm). read False (a fallback to the local model): only a saved state
     is restored. Every outcome goes to chat.log ("warm_local"); a failure is not the user's problem: the first message
     processes the prompt as usual. Returns what happened (a dict, as traced).
@@ -823,7 +831,12 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
     out = {"limit": limit, **{f"start_{k}": v for k, v in heat().items() if k != "throttles"}}
     known, in_slot = None, False
     live = {"tokens": 0, "seconds": 0.0}   # what this start has read, and how long it took
+    cancel = cancel if cancel is not None else threading.Event()
+    lock = warm_lock()
     try:
+        if lock is False:
+            out.update(outcome="skipped", why="another chat of this account is reading ahead")
+            return out
         with llamaclient.urlopen(BASE + "/props", timeout=5) as r:
             props = json.load(r)
         path = props.get("model_path") or ""
@@ -870,6 +883,11 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
                  "prefix_n": tokens, "head_n": k or None, "requests": 0}
         record = [warmup.load_saved()]
         at_start = record[0]   # (what may be asked for: the record before this start changed it)
+        notes = warmup.load_notes()
+        refused = warmup.save_refused(notes, multiuser.one_person())
+        if refused and limit and limit > warmup.SHORT_LIMIT:
+            limit = warmup.SHORT_LIMIT   # (only this session gains from the read: not 15 minutes of CPU for it)
+            out.update(limit=limit, short=refused)
         stages = ([("head", k, head_name)] if k else []) + [("prefix", tokens, name)]
 
         def restore(kind, n, fname):
@@ -899,8 +917,12 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
             try:
                 got = local_post("/slots/0?action=save", {"filename": fname}, timeout=120).get("n_saved")
             except urllib.error.HTTPError as e:
-                # (the guard refuses it on a computer with more than one person: read ahead for this session only)
+                # (the guard refuses it on a computer with more than one person; llama-server answers 500 when it
+                # cannot write, a full disk: read ahead for this session only, and with the short limit until the next
+                # boot)
                 out[key] = f"HTTP {e.code}"
+                if e.code == 403 or e.code >= 500:
+                    notes.update(warmup.note("save_refused", f"HTTP {e.code}"))
                 return False
             except (urllib.error.URLError, OSError, ValueError) as e:
                 out[key] = type(e).__name__  # (a cache only: the read goes on)
@@ -909,6 +931,8 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
                 out[key] = f"{got} tokens, not {n}"
                 return False
             record[0] = warmup.remember_saved(record[0], fname, n)
+            if notes.get("save_refused"):
+                notes.update(warmup.note("save_refused", None))
             return True
 
         read_tps, speed_why = warmup.usable_speed(advise.saved_speed(), model, replies=warmup.read_record())
@@ -923,14 +947,22 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
                 return round(live["tokens"] / live["seconds"], 1)
             return read_tps
 
-        def read_stage(kind, have, end):
-            """Reads the prompt's tokens have..end in pieces; returns how far it got (== end: the stage is read)."""
+        halt = [False]   # (a reread: no further stage either)
+
+        def read_stage(kind, have, end, yield_to_question=False):
+            """Reads the prompt's tokens have..end in pieces; returns how far it got (== end: the stage is read).
+            yield_to_question: a read nobody's question needs (the head again under a restored prefix): any question
+            stops it."""
             nonlocal in_slot
             n = have
             for m in warmup.chunk_ends(have, end, read_tps):
-                needed = WARM_WAIT["event"].is_set() and warmup.request_needs(kind, WARM_WAIT["tools"], tools,
-                                                                              head_tools)
-                if WARM_WAIT["event"].is_set() and not needed:
+                if cancel.is_set():
+                    out["stopped"] = "not wanted any more (another provider, or a new read-ahead)"
+                    return n
+                waiting = WARM_WAIT["event"].is_set()
+                needed = waiting and not yield_to_question and warmup.request_needs(
+                    kind, WARM_WAIT["tools"], tools, head_tools, WARM_WAIT["system"], system)
+                if waiting and not needed:
                     out["stopped"] = "a question is waiting that does not need the rest"
                     return n
                 sp = speed_now()
@@ -943,17 +975,26 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
                     return n
                 t = time.time()
                 in_slot = True   # (from here the slot holds a start of this prompt, whatever happens)
-                r = local_post("/completion", {"prompt": full[:m], "n_predict": 0, "cache_prompt": True,
-                                               "id_slot": SLOT},
-                               timeout=warmup.chunk_timeout(m - n, sp, None if needed else left))
+                wait = warmup.chunk_timeout(m - n, sp, None if needed else left)
+                try:
+                    r = local_post("/completion", {"prompt": full[:m], "n_predict": 0, "cache_prompt": True,
+                                                   "id_slot": SLOT}, timeout=wait)
+                except TimeoutError:
+                    # (given up: llama-server still reads to the end of the batch it is in, then stops)
+                    out["stopped"] = f"a piece took over {round(wait)} s"
+                    live["seconds"] += time.time() - t
+                    return n
                 dt = time.time() - t
                 tm = r.get("timings") or {}
-                if isinstance(tm.get("prompt_n"), int) and tm["prompt_n"] > (m - n) + 64:
-                    out["reread"] = out.get("reread", 0) + tm["prompt_n"] - (m - n)   # (the cache did not hold)
                 live["tokens"] += m - n
                 live["seconds"] += dt
-                if warmup.record_read(model, tm.get("prompt_n"), tm.get("prompt_per_second")):
-                    out["speed_recorded"] = out.get("speed_recorded", 0) + 1
+                if isinstance(tm.get("prompt_n"), int) and tm["prompt_n"] > (m - n) + 16:
+                    # (llama-server read from the start again: its slot held something else, another program of this
+                    # account on slot 0 most likely; going on would read everything again at every piece)
+                    out["reread"] = tm["prompt_n"] - (m - n)
+                    out["stopped"] = "llama-server read the prompt again from its start"
+                    halt[0] = True
+                    return m
                 n = m
             return n
 
@@ -971,14 +1012,21 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
             have, in_slot = tokens, True
         elif got < 0:
             have, in_slot = 0, False     # (the failed restore emptied the slot)
-        if prefix_ok and k and not head_ok and read:
+        if (prefix_ok and k and not head_ok and read and not WARM_WAIT["event"].is_set() and not cancel.is_set()
+                and notes.get("head_failed") != head_name and not refused):
             # (the prefix was there but not its head: an image update before v0.73.0 carried only the newest prefix)
-            # read and saved now, then the prefix restored again
+            # read and saved now, then the prefix restored again. Nobody's question needs this read (the slot already
+            # holds the whole prefix): a question that arrives stops it, and a head whose save failed is not read again
+            # this boot (warm-notes.json)
             go, need, why = warmup.plan(k, read_tps, limit)
             if go:
                 in_slot = False
-                if read_stage("head", 0, k) == k:
+                out["head_again"] = "reading"
+                if read_stage("head", 0, k, yield_to_question=True) == k:
                     head_ok = save("head", k, head_name)
+                    if not head_ok:
+                        notes.update(warmup.note("head_failed", head_name))
+                out["head_again"] = "saved" if head_ok else out.get("stopped", "not saved")
                 prefix_ok = restore("prefix", tokens, name) > 0
                 in_slot = prefix_ok
         if prefix_ok:
@@ -1000,10 +1048,14 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
         for kind, end, fname in stages:
             if end <= have:
                 continue
+            if cancel.is_set():
+                out["stopped"] = "not wanted any more (another provider, or a new read-ahead)"
+                break
             left = deadline - time.time() if deadline else None
             sp = speed_now()
             waiting = WARM_WAIT["event"].is_set()
-            needed = waiting and warmup.request_needs(kind, WARM_WAIT["tools"], tools, head_tools)
+            needed = waiting and warmup.request_needs(kind, WARM_WAIT["tools"], tools, head_tools, WARM_WAIT["system"],
+                                                      system)
             go, need, why = warmup.plan(end - have, sp, None if left is None or needed else max(0, round(left)))
             st = {"stage": kind, "from": have, "to": end, "tps": sp, "need_s": need}
             stage_log.append(st)
@@ -1030,12 +1082,15 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
             st["outcome"] = "saved" if save(kind, end, fname) else "read"
             if st["outcome"] == "saved":
                 known[kind] = fname
+            if halt[0]:
+                break
         if have >= tokens:
             out["outcome"] = "saved" if known["prefix"] else "read"
             known["read"] = True  # (the slot holds the prefix either way)
         elif known["head"] and have >= k:
             out["outcome"] = "head"   # (the head is saved; the next start reads on from it)
-        elif stage_log and stage_log[0].get("outcome", "").startswith("not begun") and have == out["from_tokens"]:
+        elif not stage_log or (stage_log[0].get("outcome", "").startswith("not begun")
+                               and have == out["from_tokens"]):
             out["outcome"] = "skipped"
         else:
             out["outcome"] = "stopped"
@@ -1049,6 +1104,8 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
             out.update(read_tokens=live["tokens"], read_s=round(live["seconds"], 1),
                        read_tps_real=round(live["tokens"] / live["seconds"], 1) if live["seconds"] > 0 else None)
         out.update({f"end_{k}": v for k, v in heat().items() if k != "throttles"})
+        if lock:
+            lock.close()   # (the flock goes with it)
         if known and (known["prefix"] or known["head"]):
             SAVED.update(known)
         if known and in_slot:
@@ -1059,7 +1116,27 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
 
 
 # A question waiting for the read-ahead (Chat.warm_waiting): the event, and its tools (None: not known)
-WARM_WAIT = {"event": threading.Event(), "tools": None}
+WARM_WAIT = {"event": threading.Event(), "tools": None, "system": None}
+# The running read-ahead's cancel Event (Chat.cancel_warm)
+WARM_CANCEL = [threading.Event()]
+
+
+def warm_lock():
+    """This account's read-ahead lock (a flock in XDG_RUNTIME_DIR): the open file holding it, False when another
+    read-ahead of this account holds it, None when there is no runtime folder (no lock: as before)."""
+    run = os.environ.get("XDG_RUNTIME_DIR")
+    if not run or not os.path.isdir(run):
+        return None
+    try:
+        f = open(os.path.join(run, "osyr-warm.lock"), "a")
+    except OSError:
+        return None
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return False
+    return f
 # The local model's file name, as the read-ahead last saw it (/props): the replies' reading speed is kept for it
 LOCAL_MODEL = [None]
 
@@ -1540,15 +1617,24 @@ class Chat(agent.Agent):
         llama.cpp server's. Not for a fallback to the local model (LOCAL_FALLBACK)."""
         if p["local"]:
             # (a new read-ahead: no question waits for it yet; cleared here, before its thread starts, so a question
-            # sent at once is not missed)
-            WARM_WAIT["tools"] = None
+            # sent at once is not missed; its own cancel Event, which cancel_warm sets)
+            WARM_WAIT.update(tools=None, system=None)
             WARM_WAIT["event"].clear()
+            WARM_CANCEL[0] = threading.Event()
+            cancel = WARM_CANCEL[0]
         if p["local"] and LOCAL_FALLBACK[0]:
             # (a saved state is restored: milliseconds; the prompt is never read for a fallback)
-            return lambda: warm_prefix(read=False)
-        if p["local"] or (WARM_REMOTE and tools):
-            return warm_prefix if p["local"] else (lambda: warm_remote(p))
+            return lambda: warm_prefix(read=False, cancel=cancel)
+        if p["local"]:
+            return functools.partial(warm_prefix, cancel=cancel)
+        if WARM_REMOTE and tools:
+            return lambda: warm_remote(p)
         return None
+
+    def cancel_warm(self):
+        """The read-ahead of the local model is not wanted any more (Session.start_warm: another provider, or a new
+        read-ahead): it stops before its next piece."""
+        WARM_CANCEL[0].set()
 
     def turn_begins(self, sess, text):
         # The conversation's name from its first question, before any tool runs: a change made in the
@@ -1589,9 +1675,10 @@ class Chat(agent.Agent):
         context_said(sess)
         note_read_speed(sess)
 
-    def warm_waiting(self, sess, tools):
-        """A question waits for the read-ahead (warm_prefix): its tools say which stage it still needs."""
-        WARM_WAIT["tools"] = tools
+    def warm_waiting(self, sess, tools, system=None):
+        """A question to the local model waits for the read-ahead (warm_prefix): its tools and system message say
+        which stage it still needs."""
+        WARM_WAIT.update(tools=tools, system=system)
         WARM_WAIT["event"].set()
 
     def answered(self, answer, spoken_lang, sess):

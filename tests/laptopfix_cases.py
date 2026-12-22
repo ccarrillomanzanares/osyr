@@ -413,7 +413,7 @@ def chat_cases():
             sess = types.SimpleNamespace(provider=dict(local), start_warm=lambda: started.append(1))
             chat.Session.follow_active(sess)
             check("local-chosen-clears-fallback", chat.LOCAL_FALLBACK[0] is False and started == [1]
-                  and chat.AGENT.warmer(local, True) is chat.warm_prefix, (chat.LOCAL_FALLBACK, started))
+                  and getattr(chat.AGENT.warmer(local, True), "func", None) is chat.warm_prefix, (chat.LOCAL_FALLBACK, started))
         finally:
             chat.aiconf.provider = provider
             chat.LOCAL_FALLBACK[0] = False

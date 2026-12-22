@@ -25,12 +25,13 @@ What is decided here (osyr-chat does the requests and traces each decision in ch
   6,156 tokens needed ~430 s, hit the 300 s limit, nothing was saved, every start asked llama-server to restore a
   file that was never written (HTTP 400) and the first answers read the whole prompt cold (354 s). Since v0.73.0:
   the replies' own reading speed (record_read, a low quartile of the last READ_SAMPLES reads of READ_MIN tokens or
-  more) is the speed planned with when it is slower; the read goes in stages, the head first, saved, then the
-  whole prefix, saved (an interrupted start keeps the head and the next one reads on from it); each stage is read
-  in pieces of CHUNK tokens, so giving up happens between two requests and never leaves the server reading; the
-  limit is WARM_LIMIT for the whole start, and a stage the speed says cannot finish in what is left is not begun;
-  only files this account saw saved are asked for (load_saved), and a restored state counts only with the token
-  count it was saved with.
+  more, trusted from READ_TRUST of them) is the speed planned with when it is slower; the read goes in stages, the
+  head first, saved, then the whole prefix, saved (an interrupted start keeps the head and the next one reads on
+  from it); each stage is read in pieces of CHUNK tokens, so the read-ahead gives up between two pieces (a piece
+  that is given up still runs on the server to the end of its 512-token batch, about a minute at 8.5 tokens/s);
+  the limit is WARM_LIMIT for the whole start (SHORT_LIMIT where nothing can be saved: save_refused), and a stage
+  the speed says cannot finish in what is left is not begun; only files this account saw saved are asked for
+  (load_saved), and a restored state counts only with the token count it was saved with.
 - slot_name: the saved state's file name is a hash of the model file (name and size), the llama.cpp build and the
   prompt itself, so a state from another model, another llama.cpp or another prompt is never restored.
 - The saved state is carried to the new system on an image update (osyr/image.py, carry_llama_slot: SLOTS_DIR).
@@ -69,6 +70,9 @@ SESSIONS = os.environ.get("OSYR_LOGIND_SESSIONS", "/run/systemd/sessions")
 # waiting: a question that needs the same prompt is read along with it (request_needs).
 WARM_LIMIT = 900
 MARGIN = 1.25
+# Where the states cannot be saved (more than one person: the guard refuses; a full disk), the read-ahead helps only
+# this session: the old limit, not WARM_LIMIT (save_refused)
+SHORT_LIMIT = 300
 # The read goes in pieces of CHUNK tokens (a multiple of osyr-llama's batch of 512: the server stops a request only
 # between batches), FIRST_CHUNK while the speed is not known yet; a piece may take CHUNK_SLACK times what the speed
 # says (at least CHUNK_MIN_S) before it is given up
@@ -80,6 +84,8 @@ CHUNK_MIN_S = 60
 # READ_SAMPLES of them, and the low quartile of those planned with (a hot laptop reads slower than a cool one)
 READ_MIN = 300
 READ_SAMPLES = 8
+READ_TRUST = 3      # samples before the replies' speed is believed
+READ_SETUPS = 4     # setups kept apart (on mains, on battery, a cap...): a switch does not wipe the other's reads
 # A reading speed is believed this many days, and not when measured this soon after a resume
 SPEED_DAYS = 14
 SPEED_AFTER_RESUME = 600
@@ -287,42 +293,56 @@ def _save_json(path, data):
 
 def read_record():
     """The reading speeds of the last replies of the local model (ai-read-speed.json, beside ai-speed.json):
-    {"model", "setup", "reads": [[when, tokens, tokens/s], ...]}, or None."""
+    {"model", "setups": {setup key: [[when, tokens, tokens/s], ...]}}, or None. Only replies: the read-ahead's own
+    pieces read from the prompt's start, faster than a reply deep in a conversation, and are not mixed in."""
     return _load_json(read_state("ai-read-speed.json"))
 
 
-def record_read(model, tokens, tps, setup=None, now=None):
-    """One read of the local model (a reply's prompt_n and prompt_per_second, or a piece of the read-ahead): kept
-    when it is READ_MIN tokens or more; a new model or setup starts the record again. Returns whether it was kept."""
+def _setup_key(setup):
+    return json.dumps(setup, sort_keys=True)
+
+
+def record_read(model, tokens, tps, setup=None, now=None, after_resume_s="?"):
+    """One reply's read (its prompt_n and prompt_per_second): kept when it is READ_MIN tokens or more and not right
+    after a resume (the A8 read at half speed then); a new model starts the record again, each setup keeps its own.
+    after_resume_s: seconds since the last resume (None: none; "?": read now). Returns whether it was kept."""
     try:
         tokens, tps = int(tokens or 0), float(tps or 0)
     except (TypeError, ValueError):
         return False
     if tokens < READ_MIN or tps <= 0 or not model:
         return False
+    if after_resume_s == "?":
+        after_resume_s = since_resume(uptime())
+    if after_resume_s is not None and after_resume_s < SPEED_AFTER_RESUME:
+        return False
     setup = setup if setup is not None else llama_setup()
     now = time.time() if now is None else now
     rec = read_record() or {}
-    if _norm(rec.get("model")) != _norm(model) or rec.get("setup") != setup or not isinstance(rec.get("reads"), list):
-        rec = {"model": model, "setup": setup, "reads": []}
-    rec["reads"] = (rec["reads"] + [[int(now), tokens, round(tps, 2)]])[-READ_SAMPLES:]
+    if _norm(rec.get("model")) != _norm(model) or not isinstance(rec.get("setups"), dict):
+        rec = {"model": model, "setups": {}}
+    key = _setup_key(setup)
+    reads = rec["setups"].pop(key, None)
+    reads = reads if isinstance(reads, list) else []
+    rec["setups"][key] = (reads + [[int(now), tokens, round(tps, 2)]])[-READ_SAMPLES:]   # (the newest setup last)
+    rec["setups"] = dict(list(rec["setups"].items())[-READ_SETUPS:])
     _save_json(read_state("ai-read-speed.json"), rec)
     return True
 
 
 def replies_speed(rec, model, setup=None, now=None):
-    """The low quartile of the recent reads in rec (read_record()) for this model and setup, or None."""
-    if not rec or _norm(rec.get("model")) != _norm(model):
+    """The low quartile of the recent reads in rec (read_record()) for this model and setup, or None (fewer than
+    READ_TRUST of them)."""
+    if not rec or _norm(rec.get("model")) != _norm(model) or not isinstance(rec.get("setups"), dict):
         return None
-    if rec.get("setup") != (setup if setup is not None else llama_setup()):
-        return None
+    reads = rec["setups"].get(_setup_key(setup if setup is not None else llama_setup()))
     now = time.time() if now is None else now
     try:
-        got = sorted(float(r[2]) for r in rec.get("reads") or ()
+        got = sorted(float(r[2]) for r in reads or ()
                      if now - float(r[0]) <= SPEED_DAYS * 86400 and float(r[2]) > 0)
     except (TypeError, ValueError, IndexError):
         return None
-    return round(got[(len(got) - 1) // 4], 1) if got else None
+    return round(got[(len(got) - 1) // 4], 1) if len(got) >= READ_TRUST else None
 
 
 def plan(tokens, read_tps, limit=WARM_LIMIT):
@@ -357,16 +377,17 @@ def chunk_timeout(tokens, read_tps, left=None):
     return max(min(5.0, CHUNK_MIN_S), t if t is not None else 3600.0)
 
 
-def request_needs(kind, request_tools, tools, head_tools):
+def request_needs(kind, request_tools, tools, head_tools, request_system=None, system=None):
     """A question is waiting for the read-ahead (the chat's first request; request_tools: its tools, None when not
-    known). Does it read this stage's tokens anyway? The whole prefix when its tools are the read-ahead's; the head
-    when its first head_tools tools are (an opened application changes only what comes after). Then the stage is
-    finished and saved; otherwise the read-ahead stops at the end of the piece it is reading."""
+    known; request_system: its system message). Does it read this stage's tokens anyway? The whole prefix when its
+    tools and system message (the memory notes are in it) are the read-ahead's; the head when its first head_tools
+    tools are (an opened application changes only what comes after; the system message comes after the tools). Then
+    the stage is finished and saved; otherwise the read-ahead stops at the end of the piece it is reading."""
     if request_tools is None:
         return False
     dump = lambda t: json.dumps(t, sort_keys=True)  # noqa: E731
     if kind == "prefix":
-        return dump(request_tools) == dump(tools)
+        return dump(request_tools) == dump(tools) and request_system is not None and request_system == system
     return bool(head_tools) and dump(list(request_tools)[:head_tools]) == dump(list(tools)[:head_tools])
 
 
@@ -406,6 +427,44 @@ def forget_saved(rec, name):
     rec = {k: v for k, v in (rec or {}).items() if k != name}
     _save_json(read_state("warm-saved.json"), rec)
     return rec
+
+
+# What the read-ahead learnt about this computer (warm-notes.json): saving refused (the guard's 403 with more than one
+# person, a full disk), and a head whose save failed. Kept until the boot changes (the condition may have changed).
+
+def boot_id(path="/proc/sys/kernel/random/boot_id"):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def load_notes(boot=None):
+    """The notes of this boot ({} after a new boot)."""
+    rec = _load_json(read_state("warm-notes.json")) or {}
+    return rec if rec.get("boot") == (boot_id() if boot is None else boot) else {}
+
+
+def note(key, value, boot=None):
+    """Sets (value None: clears) one note of this boot. Returns the notes."""
+    rec = load_notes(boot)
+    rec["boot"] = boot_id() if boot is None else boot
+    if value is None:
+        rec.pop(key, None)
+    else:
+        rec[key] = value
+    _save_json(read_state("warm-notes.json"), rec)
+    return rec
+
+
+def save_refused(notes, one_person=True):
+    """Why nothing can be saved here (the read-ahead then gets SHORT_LIMIT), or None."""
+    if not one_person:
+        return "more than one person on this computer"
+    if notes.get("save_refused"):
+        return f"saving refused this boot ({notes['save_refused']})"
+    return None
 
 
 def slot_name(model, size, build, prefix, uid=None, kind="prefix"):

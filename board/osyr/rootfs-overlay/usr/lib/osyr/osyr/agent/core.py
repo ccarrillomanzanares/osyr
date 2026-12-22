@@ -1049,7 +1049,11 @@ class Session:
         self.start_warm()
 
     def start_warm(self):
-        """The fixed prompt read ahead while the person types (agent.warm(provider), when there is one)."""
+        """The fixed prompt read ahead while the person types (agent.warm(provider), when there is one). The one
+        before is not wanted any more (another provider, or read again): it is told to stop (cancel_warm) and no
+        request waits for it."""
+        self.agent.cancel_warm()
+        self.warm = None
         target = self.agent.warmer(self.provider, self.tools)
         if target is not None:
             self.warm = threading.Thread(target=target, daemon=True)
@@ -3100,7 +3104,8 @@ class Agent:
                 # local model reads again from there; said in the log, the words never)
                 self.trace("app_open", apps=sorted(sess.open_apps - before), by="named")
             if apps.form == "choose" and not sess.open_apps and not self.all_tools(sess.provider):
-                self.warm_waiting(sess, None)
+                if (getattr(sess, "provider", None) or {}).get("local"):
+                    self.warm_waiting(sess, None)
                 sess.wait_warm()
                 chosen = self.choose_app(messages, sess)
                 self.trace("choose", app=chosen)
@@ -3122,7 +3127,10 @@ class Agent:
                 tools = self.tools_now(sess.provider["local"], sess) if sess.tools else None
                 waiting = self.wait_notice(messages, sess, tools)  # (the warm-up's wait counts: the person waits)
                 try:
-                    self.warm_waiting(sess, tools)   # (the read-ahead finishes only what this request needs)
+                    if (getattr(sess, "provider", None) or {}).get("local"):
+                        # (the local read-ahead finishes only what this request needs: its tools and system message)
+                        first = messages[0] if messages and messages[0].get("role") == "system" else {}
+                        self.warm_waiting(sess, tools, first.get("content"))
                     sess.wait_warm()  # so they do not compete for the server's single slot
                     content, calls = self.complete(messages, sess)
                 finally:
@@ -3443,9 +3451,14 @@ class Agent:
         starts, or None."""
         return None
 
-    def warm_waiting(self, sess, tools):
-        """A request is about to wait for the read-ahead (sess.wait_warm); tools: the ones it will send (None: not a
-        chat request). osyr-chat's read-ahead then finishes only the stage this request reads anyway."""
+    def warm_waiting(self, sess, tools, system=None):
+        """A request to the local model is about to wait for the read-ahead (sess.wait_warm); tools: the ones it will
+        send (None: not a chat request), system: its system message. osyr-chat's read-ahead then finishes only the
+        stage this request reads anyway."""
+
+    def cancel_warm(self):
+        """The running read-ahead is not wanted any more (Session.start_warm): osyr-chat's stops before its next
+        piece; nothing here."""
 
     def turn_begins(self, sess, text):
         """A turn starts (the person's message is already in the conversation), before any tool runs."""
