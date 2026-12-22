@@ -41,7 +41,9 @@ GUARD_CHANGED = {
 DELIBERATE = {"doc web browser tabs", "guard tab bar", "doc topics"}
 # The one line of the chat's command list that is not the browser's, added on purpose (21 Dec 2026, the screens'
 # remembered layout: `screen layout show|forget`): taken out of this tree's tools before the comparison
-OTHER_LINES = (# (22 Dec 2026, the one microphone rule: `audio mic list|use` ends the audio line of the osyr tool's command list)
+OTHER_LINES = (# (22 Dec 2026, power-limit: `sys power limit` sits in the osyr tool's command list, between `sys power` and `sys diagnose`)
+               "sys power limit [<watts>|default]: shows the processor's sustained power limit and temperature (bare), or sets it (asked first; administrator only; applied at every start while plugged in; 'default' = the firmware's own); with no number given, show it and ask which | ",
+               # (22 Dec 2026, the one microphone rule: `audio mic list|use` ends the audio line of the osyr tool's command list)
                " | audio mic list|use [headset|computer|auto]",
                " | screen layout show|forget: the arrangement of the screens OSYR remembers",
                " | screen list|off|on <laptop|monitor|monitor 2> | screen move <desktop|all> <screen>: the screens by name; never all off",
