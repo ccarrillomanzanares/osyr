@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um computador: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: 259f4a4b
+commit: d53a29fb
 ---
 
 ## Porque existe esta peça {#why}
@@ -315,7 +315,8 @@ Esta parte corre no servidor de construção e no computador do dono, não nos c
 3. **Assinatura, no computador do dono.** {{file:scripts/sign-release.sh}} obtém o commit do GitHub, mostra-o e
    pergunta. Assina a etiqueta `vX.Y.Z` (com "OSYR vX.Y.Z" e o sha256 da imagem lá dentro) e o manifesto, verifica ambos
    contra os `update-signers` desse mesmo commit, e só então os envia para o servidor.
-4. **Segunda execução, o mesmo comando.** Envia o `main` e a etiqueta, verifica a assinatura do manifesto e que a etiqueta
+4. **Segunda execução, o mesmo comando.** (As duas execuções de `img`, `vbox` e `hyperv` perguntam primeiro ao `scripts/weekly-guard.py`
+   se a construção semanal tem a pasta de construção, e param se a tiver: [[build-and-image#weekly]]; ainda não publicada.) Envia o `main` e a etiqueta, verifica a assinatura do manifesto e que a etiqueta
    nomeia o sha256 desta imagem, depois publica a imagem de atualização, a imagem, a lista e os objetos, e o manifesto
    **por último** (quem o lê já encontra o que ele nomeia), verificando de fora que o site serve os mesmos
    bytes. O `scripts/publish.sh vbox` faz depois o `.ova` do VirtualBox. O `scripts/publish.sh hyperv` faz da mesma forma o `osyr.vhdx.zip` (experimental, não testado no Hyper-V): um VHDX dinâmico de 32 GiB, verificado com `qemu-img` e arrancado no QEMU em BIOS e em UEFI, e posto num zip.

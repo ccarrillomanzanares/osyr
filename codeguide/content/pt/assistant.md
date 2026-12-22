@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: 4b3c7f34
+commit: d53a29fb
 ---
 
 ## Porque existe esta peça {#why}
@@ -151,8 +151,8 @@ com a sua ajuda, um comando mal escrito, sem o incomodar a si. `screen layout sh
 
 `tests/toolcmds_cases.py` mantém essa lista honesta: todo o comando que o analisador regista tem de estar no texto ou numa lista oculta com o motivo de ficar de fora, e um comando citado no texto que o analisador não conhece também falha. Existe porque `osyr ai temperature` não estava em nenhuma linha do texto e o modelo não o conseguia encontrar. Um texto mais longo faz o llama.cpp reler o prompt uma vez, como se diz mais abaixo para a lista de ferramentas.
 
-Alguns comandos `osyr` são da própria pessoa e nunca correm a partir da ferramenta: `box shell`, `box term` e
-`box camera` respondem `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar o assistente trabalhar no
+Alguns comandos `osyr` são da própria pessoa e nunca correm a partir da ferramenta: `box shell`, `box term`, `box camera` e, na versão a seguir à v0.71.0 (ainda não publicada), `box microphone`
+respondem `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar o assistente trabalhar no
 Firefox) também não corre: `engine_request` mostra à pessoa uma pergunta cujas palavras estão fixas no OSYR
 (`falkencli.ENGINE_QUESTION`), respondida só com o teclado, e só o seu sim liga a definição. Um não fica guardado para a
 conversa; num turno que leu conteúdo de fora (`sess.read_outside`, também no modo de conversa) a pergunta nem sequer é mostrada

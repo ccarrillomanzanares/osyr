@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Cosa succede quando chiedi all'assistente di fare qualcosa
 summary: Una richiesta dalla tastiera al risultato: osyr-chat, il modello, una chiamata di strumento, le guardie, il comando osyr e la risposta riletta.
-commit: 4b3c7f34
+commit: d53a29fb
 ---
 
 Questo percorso segue una richiesta: digiti **"rendi lo schermo più scuro, al 30 percento"** nella finestra dell'assistente. L'

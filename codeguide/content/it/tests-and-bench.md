@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: dec18148
+commit: d53a29fb
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -54,6 +54,8 @@ L'altro browser ha suite proprie: `tests/otherbrowser_cases.py` (la policy dell'
 
 Alcuni pezzi più recenti hanno suite proprie, ciascuna con un sistema finto: `tests/screenlayout_cases.py` fa la parte di uno sway finto per la disposizione ricordata degli schermi ([[desktop#screens]]) e, nella versione successiva alla v0.71.0 (non ancora rilasciata), per il cambiamento controllato di `osyr/outputset.py` ([[desktop#verified]]): uno sway che risponde sì e non cambia nulla mentre due schermi sono accesi, e uno che non cambia mai nulla (`tests/screen_cmd_cases.py`, `tests/display_cases.py` e `tests/a11y_cases.py` controllano che cosa risponde ogni comando), `tests/memorder_cases.py` controlla l'ordine della memoria e `tests/llamawake_cases.py` il risveglio e lo scaricamento del modello locale ([[model-server]]).
 
+La build settimanale ha `tests/weekly_cases.py` (non ancora rilasciato, con la versione successiva alla v0.71.0): la logica di decisione di `scripts/weekly-review.py`, `scripts/weekly-build.py` e `scripts/weekly-guard.py` ([[build-and-image#weekly]]) su dati finti, mai una vera build. `tests/box_cases.py` ha acquisito i casi del permesso del microfono del box (`mic-*`: rifiutato all'assistente e senza terminale, un programma per il suo file, container e server audio propri, mai quelli del box), e `tests/vm-checks.sh` i suoi controlli `box-microphone-*` per l'immagine avviata ([[the-box#terminal]]).
+
 La guardia della shell ha le proprie suite: `tests/shellguard_cases.py` (il lettore e la rete di sicurezza, con gli elenchi di account e di involucri controllati interi contro i file dell'immagine) e `tests/security_cases.py`, che apre un pty proprio per verificare che la recinzione del kernel rifiuti davvero ogni via verso il terminale della chat e che i residui di una riga da amministratore vengano terminati.
 
 ### Sostituti di prova: un computer finto {#doubles}
@@ -92,6 +94,8 @@ ognuno dei quali fallisce sul codice prima della sua correzione; `tests/completi
 | `install` | `osyr-install` dalla chiavetta a un secondo disco, che viene poi avviato in BIOS e in UEFI |
 | `install`, parte `multiuser` | un'installazione con una prima persona e una `/home` cifrata, una seconda persona aggiunta con `osyr people add` (il cui primo accesso, sulla console seriale, risponde ai passi del primo accesso: una password e una frase di recupero proprie, `first_login_change`), e i controlli `[multiuser]` eseguiti come ciascuna di loro (parte di `install`; da solo: `ONLY=multiuser`); quando un passo dei giri della schermata fallisce, il test salva `m2-diag-<passo>.txt` (segni, sessioni, tracce, log di sway, focus, journal, testo di tty1) |
 | `boot DISK` | avvia un disco pubblicabile in BIOS e UEFI; lo usa `scripts/publish.sh` ([[updates]]) |
+
+`run.py` rifiuta prima `vm`, `install` e `all`, con il motivo, mentre `scripts/weekly-guard.py` dice che la build settimanale occupa la cartella (con `OSYR_TEST_OUT` impostato questo controllo viene saltato; [[build-and-image#weekly]]).
 
 {{file:tests/vm-checks.sh}} è un lungo script di shell diviso in sezioni, ognuna che comincia con `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` in

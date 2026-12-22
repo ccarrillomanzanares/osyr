@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: dec18148
+commit: d53a29fb
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -54,6 +54,8 @@ L'altre navegador té les seves pròpies bateries: `tests/otherbrowser_cases.py`
 
 Algunes peces més noves tenen bateries pròpies, cadascuna amb un sistema de mentida: `tests/screenlayout_cases.py` fa de sway de mentida per a la disposició recordada de les pantalles ([[desktop#screens]]) i, a la versió posterior a la v0.71.0 (encara no publicada), per al canvi comprovat d'`osyr/outputset.py` ([[desktop#verified]]): un sway que respon que sí i no canvia res mentre dues pantalles són enceses, i un que no canvia mai res (`tests/screen_cmd_cases.py`, `tests/display_cases.py` i `tests/a11y_cases.py` comproven què respon cada ordre), `tests/memorder_cases.py` comprova l'ordre de la memòria i `tests/llamawake_cases.py` el despertar i el descarregar del model local ([[model-server]]).
 
+La compilació setmanal té `tests/weekly_cases.py` (encara no publicat, amb la versió posterior a la v0.71.0): la lògica de decisió de `scripts/weekly-review.py`, `scripts/weekly-build.py` i `scripts/weekly-guard.py` ([[build-and-image#weekly]]) amb dades falses, mai una compilació real. `tests/box_cases.py` ha guanyat els casos del permís de micròfon de la caixa (`mic-*`: rebutjat a l'assistent i sense terminal, un programa pel seu fitxer, el seu propi contenidor i servidor de so, mai els de la caixa), i `tests/vm-checks.sh` les seves comprovacions `box-microphone-*` per a la imatge arrencada ([[the-box#terminal]]).
+
 La guarda de la shell té les seves pròpies bateries: `tests/shellguard_cases.py` (el lector i la xarxa de seguretat, amb les llistes de comptes i d'envolcalls comprovades senceres contra els fitxers de la imatge) i `tests/security_cases.py`, que obre un pty propi per comprovar que la tanca del nucli rebutja de debò tots els camins al terminal del xat i que el que deixa una línia d'administrador s'acaba.
 
 ### Dobles: un ordinador de mentida {#doubles}
@@ -92,6 +94,8 @@ cadascun fallant amb el codi d'abans de l'arreglament; `tests/completion_cases.p
 | `install` | `osyr-install` del llapis a un segon disc, que després s'arrenca en BIOS i en UEFI |
 | `install`, part `multiuser` | una instal·lació amb una primera persona i un `/home` xifrat, una segona persona afegida amb `osyr people add` (el primer inici de sessió de la qual, a la consola sèrie, respon els passos del primer inici de sessió: una contrasenya i una frase de recuperació pròpies, `first_login_change`), i les comprovacions `[multiuser]` s'executen com a cadascuna (part d'`install`; sola: `ONLY=multiuser`); quan falla un pas de les rondes de la pantalla, la prova desa `m2-diag-<pas>.txt` (marques, sessions, traces, registre de sway, focus, diari, text de tty1) |
 | `boot DISK` | arrenca un disc publicable en BIOS i UEFI; `scripts/publish.sh` ho fa servir ([[updates]]) |
+
+`run.py` rebutja primer `vm`, `install` i `all`, amb el motiu, mentre `scripts/weekly-guard.py` diu que la compilació setmanal té la carpeta (si `OSYR_TEST_OUT` és definit, se salta aquesta comprovació; [[build-and-image#weekly]]).
 
 {{file:tests/vm-checks.sh}} és un script de shell llarg tallat en seccions, cadascuna començant amb `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` a

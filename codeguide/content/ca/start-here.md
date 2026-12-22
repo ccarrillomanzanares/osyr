@@ -2,7 +2,7 @@
 id: start-here
 title: Comença aquí: OSYR en una pàgina
 summary: De què està fet OSYR, com les peces se situen les unes damunt de les altres, on viu cadascuna al repositori, i com llegir la resta d'aquesta guia.
-commit: dec18148
+commit: d53a29fb
 ---
 
 ## Què és OSYR {#what}
@@ -51,6 +51,8 @@ En paraules, de baix cap a dalt:
 - **El que fas servir** és a dalt de tot: l'escriptori [[glossary#sway|sway]], les aplicacions Falken (Notes, Agenda, Mail, el navegador...), la veu
   (també des de qualsevol finestra, [[voice-anywhere]]), les trucades, la sincronització, i les moltes ordres de cada dia. Els programes que OSYR no inclou van en un contenidor, la caixa
   ([[the-box]]).
+- **Entre versions**, una tasca programada al servidor de compilació revisa cada paquet de la imatge i, les nits de diumenge,
+  compila les actualitzacions segures de la base i n'arrenca el resultat; mai no publica ([[build-and-image#weekly]], encara no publicat).
 
 ## Sis regles darrere de cada decisió {#principles}
 

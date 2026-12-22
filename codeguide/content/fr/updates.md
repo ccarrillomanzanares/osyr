@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: 259f4a4b
+commit: d53a29fb
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -315,7 +315,8 @@ Cette partie s'exécute sur le serveur de compilation et sur l'ordinateur du pro
 3. **Signature, sur l'ordinateur du propriétaire.** {{file:scripts/sign-release.sh}} récupère le commit sur GitHub, le montre et
    demande. Il signe le tag `vX.Y.Z` (avec « OSYR vX.Y.Z » et le sha256 de l'image à l'intérieur) et le manifeste, vérifie les deux
    par rapport aux `update-signers` de ce même commit, et seulement alors les envoie au serveur.
-4. **Seconde exécution, la même commande.** Elle pousse `main` et le tag, vérifie la signature du manifeste et que le tag
+4. **Seconde exécution, la même commande.** (Les deux exécutions de `img`, `vbox` et `hyperv` demandent d'abord à `scripts/weekly-guard.py`
+   si la construction hebdomadaire tient le dossier de construction, et s'arrêtent si c'est le cas : [[build-and-image#weekly]] ; pas encore publiée.) Elle pousse `main` et le tag, vérifie la signature du manifeste et que le tag
    nomme le sha256 de cette image, puis publie l'image de mise à jour, l'image, la liste et les objets, et le manifeste
    **en dernier** (celui qui le lit trouve déjà ce qu'il nomme), en vérifiant de l'extérieur que le site web sert les mêmes
    octets. `scripts/publish.sh vbox` fabrique ensuite le `.ova` de VirtualBox. `scripts/publish.sh hyperv` fabrique de la même façon `osyr.vhdx.zip` (expérimental, non essayé sur Hyper-V) : un VHDX dynamique de 32 GiB, vérifié avec `qemu-img` et démarré dans QEMU en BIOS et en UEFI, puis mis dans un zip.

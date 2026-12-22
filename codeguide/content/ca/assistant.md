@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 4b3c7f34
+commit: d53a29fb
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -140,7 +140,7 @@ sense molestar-te. `screen layout show` (la disposició de les pantalles que OSY
 
 `tests/toolcmds_cases.py` manté aquesta llista honesta: tota ordre que l'analitzador registra ha d'estar al text o en una llista oculta amb el motiu de deixar-la fora, i una ordre anomenada al text que l'analitzador no coneix també falla. Existeix perquè `osyr ai temperature` no era en cap línia del text i el model no la podia trobar. Un text més llarg fa que llama.cpp torni a llegir el prompt una vegada, com es diu més avall per a la llista d'eines.
 
-Algunes ordres d'`osyr` són només de la persona i no s'executen mai des de l'eina: `box shell`, `box term` i `box camera`
+Algunes ordres d'`osyr` són només de la persona i no s'executen mai des de l'eina: `box shell`, `box term`, `box camera` i, a la versió posterior a la v0.71.0 (encara no publicada), `box microphone`
 responen `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar que l'assistent treballi a Firefox) tampoc
 s'executa: `engine_request` mostra a la persona una pregunta amb paraules fixes a OSYR (`falkencli.ENGINE_QUESTION`),
 que només es respon amb el teclat, i només el seu sí activa l'ajust. Un no es guarda per a la conversa; en un torn

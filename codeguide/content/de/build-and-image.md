@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: 259f4a4b
+commit: d53a29fb
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -149,6 +149,18 @@ Ein vollständiger Build braucht etwa 80 GB, und die Festplatte lief einmal mitt
 2. Es verlangt freien Platz: `OSYR_MIN_FREE_GB`, 30 GB, wenn `build/output/build` existiert, 100 GB für einen Build von Grund auf. Ist weniger da, beginnt der Build nicht, und das Skript listet die größten Posten auf.
 
 `make prune` führt nur Schritt 1 aus.
+
+## Der wöchentliche Build {#weekly}
+
+*Noch nicht veröffentlicht: das liegt auf dem Zweig der Version nach v0.71.0, und nichts im Image hängt davon ab.* Zwei Programme laufen auf dem Build-Server, als Benutzer-Units des Build-Kontos (die Units liegen in {{dir:scripts/weekly/}}; nichts installiert sie, `docs/WEEKLY-BUILD.md` sagt, wie man sie ein- und ausschaltet). Sie gehören nicht zum Image. Der Entwurf steht in diesem Dokument; hier ist die Karte des Codes.
+
+- {{file:scripts/weekly-review.py}} läuft jeden Tag um 06:00 (`osyr-weekly-review.timer`). Für jedes Paket des Images und für das, was OSYR außerhalb von Buildroot festlegt (Buildroot selbst, den Kernel, die Firefox-Untergrenze, die Modelle), holt es die Version aus Buildroots eigenem `make show-info` in einem Wegwerf-Ordner, die neueste Version des Ursprungs und die bekannten CVEs und schreibt `review.json` und `review.txt` nach `~/.local/state/osyr-weekly`. Es liest den Baum nur. Mit `--mail-on-change` schickt es nur dann eine Mail, wenn etwas Neues Aufmerksamkeit braucht.
+- {{file:scripts/weekly-build.py}} läuft sonntags um 23:00 (`osyr-weekly-build.timer`). Es wendet von sich aus nur **sichere** Updates an: einen Buildroot-Punkt-Release derselben Serie, dessen signiertes Git-Tag gegen die Schlüssel in {{file:scripts/weekly/trusted-signers.txt}} geprüft wird und dessen neuer Baum keine Option, kein Paket, keine Lizenz und keinen Hash ändert, auf die wir uns stützen, und eine Kernel-Patchstufe, deren sha256 aus der signierten Liste von kernel.org stammt. Alles andere wird nur als „braucht eine Person“ gemeldet. Es arbeitet auf einem Zweig `weekly-YYYYMMDD`, baut, startet das Image in QEMU und schickt den Bericht per Mail. Schlägt etwas fehl, baut es den Ordner auf den letzten guten Commit zurück. Es veröffentlicht, signiert, pusht oder mergt nie.
+- {{file:scripts/weekly-guard.py}} ist das kleine Stück, das der Rest des Repositorys aufruft: Es sagt, ob der wöchentliche Build den Build-Ordner hält (eine Sperre im Zustandsordner und die Datei `build/WEEKLY-BUILD-RUNNING`, die bleibt, wenn ein Lauf stirbt). `scripts/publish.sh` ruft es für `img`, `vbox` und `hyperv` auf ([[updates#publishing]]) und `tests/run.py` für `vm`, `install` und `all` ([[tests-and-bench#qemu]]); beide halten mit dem Grund an, wenn es mit 1 endet. Die eigene Startprüfung des wöchentlichen Builds gibt das Kennzeichen des Laufs weiter (`OSYR_WEEKLY_TOKEN`), das die Markierung trägt.
+
+:::why
+Ein Build von Grund auf dauert Stunden und überschreibt `build/output`, den Ordner, den auch das Veröffentlichungsskript und die Image-Tests benutzen. Eine Sperre und eine sichtbare Markierung machen „niemand sonst benutzt den Ordner in der Zwischenzeit“ zu einer Regel des Codes statt einer Gewohnheit, und ein Lauf, der gestorben ist, lässt die Markierung zurück, sodass dem Ordner nicht getraut wird, bis eine Person nachgesehen hat.
+:::
 
 ## post-image.sh und genimage: das Image {#image}
 

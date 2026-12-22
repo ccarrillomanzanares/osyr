@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: 259f4a4b
+commit: d53a29fb
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -315,7 +315,8 @@ Questa parte gira sul server di build e sul computer del proprietario, non sui c
 3. **Firma, sul computer del proprietario.** {{file:scripts/sign-release.sh}} scarica il commit da GitHub, lo mostra e
    chiede. Firma il tag `vX.Y.Z` (con "OSYR vX.Y.Z" e lo sha256 dell'immagine all'interno) e il manifest, verifica entrambi
    rispetto agli `update-signers` di quello stesso commit, e solo allora li invia al server.
-4. **Seconda esecuzione, lo stesso comando.** Invia `main` e il tag, controlla la firma del manifest e che il tag
+4. **Seconda esecuzione, lo stesso comando.** (Entrambe le esecuzioni di `img`, `vbox` e `hyperv` chiedono prima a `scripts/weekly-guard.py`
+   se la build settimanale occupa la cartella di build, e si fermano se è così: [[build-and-image#weekly]]; non ancora rilasciato.) Invia `main` e il tag, controlla la firma del manifest e che il tag
    nomini lo sha256 di questa immagine, poi pubblica l'immagine di aggiornamento, l'immagine, l'elenco e gli oggetti, e il manifest
    **per ultimo** (chi lo legge trova già ciò che nomina), controllando dall'esterno che il sito web serva gli stessi
    byte. `scripts/publish.sh vbox` crea poi l'`.ova` per VirtualBox. `scripts/publish.sh hyperv` crea allo stesso modo `osyr.vhdx.zip` (sperimentale, non provato su Hyper-V): un VHDX dinamico di 32 GiB, controllato con `qemu-img` e avviato in QEMU in BIOS e in UEFI, poi messo in uno zip.

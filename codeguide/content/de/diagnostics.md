@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: 8ce24a20
+commit: d53a29fb
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -223,7 +223,7 @@ kurze Geschwindigkeitsmessung, das Netzwerk, den Installationszustand des andere
 
 **Was es nie sammelt.** Es nimmt keine Schlüssel von KI-Anbietern, keine WLAN-Passwörter (`/var/lib/iwd` bleibt unberührt), nicht den Text
 von Erinnerungen (nur, wie viele es sind) und nicht `shell.log` (jeder Befehl, den der Assistent ausgeführt hat). Die Logs aus dem
-Zustandsordner der Person werden **namentlich** gesendet: die Liste `SENT_LOGS`, und eine zweite Liste, `NEVER_SENT_LOGS`, mit Logs, die bleiben. Darunter sind `browser-host.log` (der Nachrichtenvermittler des anderen Browsers) und `camera.log` (jede Nutzung der Kamera der Box, mit den Programmnamen der Person) samt ihren `.old`. Ein
+Zustandsordner der Person werden **namentlich** gesendet: die Liste `SENT_LOGS`, und eine zweite Liste, `NEVER_SENT_LOGS`, mit Logs, die bleiben. Darunter sind `browser-host.log` (der Nachrichtenvermittler des anderen Browsers) und `camera.log` (jede Nutzung der Kamera der Box, mit den Programmnamen der Person; in der Version nach v0.71.0, noch nicht veröffentlicht, auch `microphone.log`, dasselbe für das Mikrofon) samt ihren `.old`. Ein
 neues Log wird nicht gesendet, bis jemand entscheidet, dass es soll; der Test `tests/diag_cases.py` schlägt fehl, wenn der Baum ein Log
 schreiben kann, das in keiner der beiden Listen steht. Die Falken-Anwendungen ([[falken-apps]]) werden nur dadurch beschrieben, wie sie arbeiten:
 `osyr-diag-apps` startet jede einzeln und meldet Anzahlen und Ja/Nein-Antworten, nie eine Notiz, eine Mail oder einen Titel.

@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: 8ce24a20
+commit: d53a29fb
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -221,7 +221,7 @@ par `run`, qui la limite à `RUN_TIMEOUT` secondes (20 par défaut) pour que rie
 
 **Ce qu'il ne collecte jamais.** Il ne prend pas les clés des fournisseurs d'IA, les mots de passe wifi (`/var/lib/iwd` est laissé tranquille), le texte
 des rappels (seulement combien il y en a), ni `shell.log` (chaque commande que l'assistant a lancée). Les journaux du
-dossier d'état de la personne sont envoyés **par nom** : la liste `SENT_LOGS`, et une seconde liste, `NEVER_SENT_LOGS`, des journaux qui restent. Parmi eux, `browser-host.log` (le relais de messages de l'autre navigateur) et `camera.log` (chaque usage de la caméra de la boîte, avec les noms des programmes de la personne), et leurs `.old`. Un
+dossier d'état de la personne sont envoyés **par nom** : la liste `SENT_LOGS`, et une seconde liste, `NEVER_SENT_LOGS`, des journaux qui restent. Parmi eux, `browser-host.log` (le relais de messages de l'autre navigateur) et `camera.log` (chaque usage de la caméra de la boîte, avec les noms des programmes de la personne ; dans la version après la v0.71.0, pas encore publiée, aussi `microphone.log`, la même chose pour le microphone), et leurs `.old`. Un
 nouveau journal n'est pas envoyé tant que quelqu'un n'a pas décidé qu'il devait l'être ; le test `tests/diag_cases.py` échoue si l'arbre peut
 écrire un journal qui n'est dans aucune des deux listes. Les applications Falken ([[falken-apps]]) ne sont décrites que par leur fonctionnement :
 `osyr-diag-apps` lance chacune à part et rapporte des nombres et des réponses oui/non, jamais une note, un courriel ou un titre.

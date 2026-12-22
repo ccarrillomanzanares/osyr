@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 8ce24a20
+commit: d53a29fb
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -225,7 +225,7 @@ mitjançant `run`, que la limita a `RUN_TIMEOUT` segons (20 per defecte) perquè
 
 **Què no recull mai.** No agafa les claus dels proveïdors d'IA, les contrasenyes de wifi (`/var/lib/iwd` es deixa estar), el text
 dels recordatoris (només quants n'hi ha), ni `shell.log` (cada ordre que ha executat l'assistent). Els registres de la carpeta
-d'estat de la persona s'envien **pel nom**: la llista `SENT_LOGS`, i una segona llista, `NEVER_SENT_LOGS`, de registres que es queden. Entre ells hi ha `browser-host.log` (el pont de missatges de l'altre navegador) i `camera.log` (cada ús de la càmera de la caixa, amb els noms dels programes de la persona), i els seus `.old`. Un
+d'estat de la persona s'envien **pel nom**: la llista `SENT_LOGS`, i una segona llista, `NEVER_SENT_LOGS`, de registres que es queden. Entre ells hi ha `browser-host.log` (el pont de missatges de l'altre navegador) i `camera.log` (cada ús de la càmera de la caixa, amb els noms dels programes de la persona; a la versió posterior a la v0.71.0, encara no publicada, també `microphone.log`, el mateix per al micròfon), i els seus `.old`. Un
 registre nou no s'envia fins que algú decideix que s'ha d'enviar; la prova `tests/diag_cases.py` falla si l'arbre pot
 escriure un registre que no és a cap de les dues llistes. Les aplicacions de Falken ([[falken-apps]]) només es descriuen pel seu funcionament:
 `osyr-diag-apps` en inicia cadascuna a part i informa de recomptes i respostes sí/no, mai d'una nota, un correu ni un títol.

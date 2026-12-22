@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: dec18148
+commit: d53a29fb
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -54,6 +54,8 @@ Der andere Browser hat eigene Suiten: `tests/otherbrowser_cases.py` (die Richtli
 
 Einige neuere Teile haben eigene Suiten, jede mit einem vorgetäuschten System: `tests/screenlayout_cases.py` spielt ein vorgetäuschtes sway für die gemerkte Anordnung der Bildschirme ([[desktop#screens]]) und, in der Version nach v0.71.0 (noch nicht veröffentlicht), für die geprüfte Änderung von `osyr/outputset.py` ([[desktop#verified]]): ein sway, das Ja antwortet und nichts ändert, während zwei Bildschirme leuchten, und eines, das nie etwas ändert (`tests/screen_cmd_cases.py`, `tests/display_cases.py` und `tests/a11y_cases.py` prüfen, was jeder Befehl antwortet), `tests/memorder_cases.py` prüft die Reihenfolge des Gedächtnisses und `tests/llamawake_cases.py` das Aufwecken und Entladen des lokalen Modells ([[model-server]]).
 
+Der wöchentliche Build hat `tests/weekly_cases.py` (noch nicht veröffentlicht, mit der Version nach v0.71.0): die Entscheidungslogik von `scripts/weekly-review.py`, `scripts/weekly-build.py` und `scripts/weekly-guard.py` ([[build-and-image#weekly]]) mit erfundenen Daten, nie ein echter Build. `tests/box_cases.py` bekam die Fälle der Mikrofon-Erlaubnis der Box (`mic-*`: dem Assistenten und ohne Terminal verweigert, ein Programm durch seine Datei, ein eigener Container und Tonserver, nie der der Box) und `tests/vm-checks.sh` seine Prüfungen `box-microphone-*` für das gestartete Image ([[the-box#terminal]]).
+
 Der Shell-Wächter hat eigene Suiten: `tests/shellguard_cases.py` (der Leser und das Auffangnetz, mit den Listen für Konten und Hüllen, die ganz gegen die Dateien des Images geprüft werden) und `tests/security_cases.py`, das ein eigenes Pty öffnet, um zu prüfen, dass der Zaun des Kernels wirklich jeden Weg zum Terminal des Chats verweigert und dass die Reste einer Administratorzeile beendet werden.
 
 ### Testattrappen: ein vorgetäuschter Computer {#doubles}
@@ -91,6 +93,8 @@ Sprache überall ([[voice-anywhere]]) hat fünf Suiten: `tests/front_cases.py` (
 | `install` | `osyr-install` vom Stick auf einen zweiten Datenträger, der dann in BIOS und in UEFI gestartet wird |
 | `install`, Teil `multiuser` | eine Installation mit einer ersten Person und einem verschlüsselten `/home`, einer zweiten Person, mit `osyr people add` hinzugefügt (deren erste Anmeldung auf der seriellen Konsole die Schritte der ersten Anmeldung beantwortet: ein eigenes Passwort und ein eigener Wiederherstellungssatz, `first_login_change`), und die `[multiuser]`-Prüfungen laufen als jede von ihnen (Teil von `install`; allein: `ONLY=multiuser`); schlägt ein Schritt der Runden des Anmeldebildschirms fehl, speichert der Test `m2-diag-<Schritt>.txt` (Markierungen, Sitzungen, Traces, sway-Log, Fokus, Journal, Text von tty1) |
 | `boot DISK` | startet einen veröffentlichbaren Datenträger in BIOS und UEFI; `scripts/publish.sh` nutzt es ([[updates]]) |
+
+`run.py` verweigert `vm`, `install` und `all` zuerst, mit dem Grund, solange `scripts/weekly-guard.py` sagt, dass der wöchentliche Build den Ordner hält (ist `OSYR_TEST_OUT` gesetzt, entfällt diese Prüfung; [[build-and-image#weekly]]).
 
 {{file:tests/vm-checks.sh}} ist ein langes Shell-Skript, in Abschnitte geschnitten, die jeweils mit `# --- [name]` beginnen
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser` ...). `vm_sections` in

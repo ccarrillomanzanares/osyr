@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: 259f4a4b
+commit: d53a29fb
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -149,6 +149,36 @@ Una build completa usa circa 80 GB, e il disco una volta si è riempito a metà 
 2. Richiede spazio libero: `OSYR_MIN_FREE_GB`, 30 GB quando `build/output/build` esiste, 100 GB per una build da zero. Se ce n'è meno, la build non parte e lo script elenca gli elementi più grandi.
 
 `make prune` esegue solo il passo 1.
+
+## La build settimanale {#weekly}
+
+*Non ancora rilasciata: è sul ramo della versione successiva alla v0.71.0 e nulla nell'immagine ne dipende.* Due
+programmi girano sul server di build, come unit utente dell'account di build (le unit sono in {{dir:scripts/weekly/}}; nulla
+le installa, `docs/WEEKLY-BUILD.md` dice come attivarle e disattivarle). Non fanno parte dell'immagine. Il
+progetto è in quel documento; questa è la mappa del codice.
+
+- {{file:scripts/weekly-review.py}} gira ogni giorno alle 06:00 (`osyr-weekly-review.timer`). Per ogni pacchetto dell'immagine
+  e per ciò che OSYR fissa fuori da Buildroot (Buildroot stesso, il kernel, il minimo di Firefox, i modelli) ricava
+  la versione dal `make show-info` di Buildroot stesso in una cartella temporanea, la versione più recente a monte e i CVE noti,
+  e scrive `review.json` e `review.txt` in `~/.local/state/osyr-weekly`. Legge soltanto l'albero. Con
+  `--mail-on-change` manda una email solo quando qualcosa di nuovo richiede attenzione.
+- {{file:scripts/weekly-build.py}} gira la domenica alle 23:00 (`osyr-weekly-build.timer`). Applica da solo solo gli
+  aggiornamenti **sicuri**: una point release di Buildroot della stessa serie il cui tag git firmato si verifica con le chiavi elencate in
+  {{file:scripts/weekly/trusted-signers.txt}} e il cui nuovo albero non cambia nessuna opzione, pacchetto, licenza o hash su cui contiamo,
+  e un livello di patch del kernel il cui sha256 proviene dall'elenco firmato di kernel.org. Tutto il resto è solo segnalato come
+  "serve una persona". Lavora su un ramo `weekly-YYYYMMDD`, costruisce, avvia l'immagine in QEMU e manda il rapporto per email.
+  Se qualcosa fallisce riporta la cartella all'ultimo commit buono. Non pubblica, firma, invia o unisce mai.
+- {{file:scripts/weekly-guard.py}} è il piccolo pezzo che il resto del repository chiama: dice se la build settimanale
+  occupa la cartella di build (un blocco nella cartella di stato, e il file `build/WEEKLY-BUILD-RUNNING`, che resta quando una
+  esecuzione muore). `scripts/publish.sh` lo chiama per `img`, `vbox` e `hyperv` ([[updates#publishing]]) e `tests/run.py`
+  per `vm`, `install` e `all` ([[tests-and-bench#qemu]]); entrambi si fermano con il motivo quando esce con 1. Il controllo di avvio
+  della build settimanale passa il token dell'esecuzione (`OSYR_WEEKLY_TOKEN`), che il segno porta con sé.
+
+:::why
+Una build da zero richiede ore e riscrive `build/output`, la cartella che usano anche lo script di pubblicazione e i test
+dell'immagine. Un blocco e un segno visibile fanno di "nessun altro usa la cartella nel frattempo" una regola del codice, non
+un'abitudine, e un'esecuzione morta lascia il segno, così la cartella non è considerata affidabile finché una persona non l'ha guardata.
+:::
 
 ## post-image.sh e genimage: l'immagine {#image}
 

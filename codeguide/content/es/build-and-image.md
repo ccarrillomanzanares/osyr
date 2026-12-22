@@ -3,7 +3,7 @@ id: build-and-image
 title: "La construcción: de este repositorio a una imagen"
 short: Construcción e imagen
 summary: Cómo Buildroot, el defconfig, nuestros paquetes y los scripts posteriores convierten este repositorio en osyr.img, y qué comprobaciones detienen una construcción defectuosa.
-commit: 259f4a4b
+commit: d53a29fb
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -149,6 +149,18 @@ Una construcción completa usa unos 80 GB, y el disco se llenó una vez a mitad 
 2. Exige espacio libre: `OSYR_MIN_FREE_GB`, 30 GB cuando existe `build/output/build`, 100 GB para una construcción desde cero. Si hay menos, la construcción no empieza y el script lista los elementos más grandes.
 
 `make prune` ejecuta solo el paso 1.
+
+## La construcción semanal {#weekly}
+
+*Aún no publicado: está en la rama de la versión posterior a la v0.71.0 y nada de la imagen depende de ello.* Dos programas se ejecutan en el servidor de construcción, como unidades de usuario de la cuenta de construcción (unidades en {{dir:scripts/weekly/}}; nada las instala, `docs/WEEKLY-BUILD.md` dice cómo activarlas y desactivarlas). No forman parte de la imagen. El diseño está en ese documento; esto es el mapa del código.
+
+- {{file:scripts/weekly-review.py}} se ejecuta cada día a las 06:00 (`osyr-weekly-review.timer`). Para cada paquete de la imagen y para lo que OSYR fija fuera de Buildroot (el propio Buildroot, el kernel, el mínimo de Firefox, los modelos) obtiene la versión con el propio `make show-info` de Buildroot en una carpeta de trabajo, la versión más nueva de origen y los CVE conocidos, y escribe `review.json` y `review.txt` en `~/.local/state/osyr-weekly`. Solo lee el árbol. Con `--mail-on-change` manda correo solo cuando algo nuevo necesita atención.
+- {{file:scripts/weekly-build.py}} se ejecuta los domingos a las 23:00 (`osyr-weekly-build.timer`). Por sí mismo aplica solo actualizaciones **seguras**: una versión de mantenimiento de Buildroot de la misma serie cuya etiqueta git firmada se verifica con las claves listadas en {{file:scripts/weekly/trusted-signers.txt}} y cuyo árbol nuevo no cambia ninguna opción, paquete, licencia ni hash en que nos apoyamos, y un nivel de parche del kernel cuyo sha256 sale de la lista firmada de kernel.org. Todo lo demás solo se informa como «necesita a una persona». Trabaja en una rama `weekly-YYYYMMDD`, construye, arranca la imagen en QEMU y manda el informe por correo. Si algo falla, devuelve la carpeta de construcción al último commit bueno. Nunca publica, firma, sube ni fusiona.
+- {{file:scripts/weekly-guard.py}} es la pieza pequeña a la que llama el resto del repositorio: dice si la construcción semanal tiene la carpeta de construcción (un bloqueo en la carpeta de estado, y el archivo `build/WEEKLY-BUILD-RUNNING`, que se queda cuando una ejecución muere). `scripts/publish.sh` lo llama para `img`, `vbox` y `hyperv` ([[updates#publishing]]) y `tests/run.py` para `vm`, `install` y `all` ([[tests-and-bench#qemu]]); ambos se detienen con el motivo cuando sale con 1. La comprobación de arranque de la propia construcción semanal pasa la ficha de la ejecución (`OSYR_WEEKLY_TOKEN`), que la marca lleva.
+
+:::why
+Una construcción desde cero tarda horas y reescribe `build/output`, la carpeta que también usan el script de publicación y las pruebas de la imagen. Un bloqueo y una marca visible hacen de «nadie más usa la carpeta mientras tanto» una regla del código y no una costumbre, y una ejecución que murió deja la marca, de modo que la carpeta no se da por buena hasta que una persona la haya mirado.
+:::
 
 ## post-image.sh y genimage: la imagen {#image}
 

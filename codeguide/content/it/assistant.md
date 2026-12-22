@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 4b3c7f34
+commit: d53a29fb
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -142,7 +142,7 @@ senza disturbare te. `screen layout show` (la disposizione degli schermi che OSY
 
 `tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti.
 
-Alcuni comandi `osyr` sono della persona e non vengono mai eseguiti dallo strumento: `box shell`, `box term` e `box camera`
+Alcuni comandi `osyr` sono della persona e non vengono mai eseguiti dallo strumento: `box shell`, `box term`, `box camera` e, nella versione successiva alla v0.71.0 (non ancora rilasciata), `box microphone`
 rispondono `USER_ONLY` ([[the-box#terminal]]). Nemmeno `browser engine firefox on` (lasciare che l'assistente lavori in Firefox) viene
 eseguito: `engine_request` mostra alla persona una domanda le cui parole sono fisse in OSYR (`falkencli.ENGINE_QUESTION`),
 a cui si risponde solo con la tastiera, e solo il suo sì attiva l'impostazione. Un no viene ricordato per la conversazione; in un turno

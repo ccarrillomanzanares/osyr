@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: 259f4a4b
+commit: d53a29fb
 ---
 
 ## Porque existe esta peça {#why}
@@ -263,6 +263,37 @@ Uma construção completa usa cerca de 80 GB, e o disco já se encheu a meio de 
    raiz. Se houver menos, a construção não arranca e o script lista os maiores itens.
 
 `make prune` executa só o passo 1.
+
+## A construção semanal {#weekly}
+
+*Ainda não publicada: isto está no ramo da versão a seguir à v0.71.0 e nada na imagem depende disto.* Dois programas correm
+no servidor de construção, como unidades de utilizador da conta de construção (unidades em {{dir:scripts/weekly/}}; nada as
+instala, o `docs/WEEKLY-BUILD.md` diz como as ligar e desligar). Não fazem parte da imagem. O desenho está nesse documento;
+isto é o mapa do código.
+
+- {{file:scripts/weekly-review.py}} corre todos os dias às 06:00 (`osyr-weekly-review.timer`). Para cada pacote da imagem
+  e para o que o OSYR fixa fora do Buildroot (o próprio Buildroot, o kernel, o piso do Firefox, os modelos) obtém a versão
+  pelo próprio `make show-info` do Buildroot numa pasta temporária, a versão mais recente a montante e os CVE conhecidos,
+  e escreve `review.json` e `review.txt` em `~/.local/state/osyr-weekly`. Só lê a árvore. Com `--mail-on-change` só envia
+  correio quando algo novo precisa de atenção.
+- {{file:scripts/weekly-build.py}} corre aos domingos às 23:00 (`osyr-weekly-build.timer`). Aplica sozinho apenas
+  atualizações **seguras**: uma versão pontual do Buildroot da mesma série cuja etiqueta git assinada se verifica contra as
+  chaves listadas em {{file:scripts/weekly/trusted-signers.txt}} e cuja árvore nova não altera nenhuma opção, pacote,
+  licença ou hash em que confiamos, e um nível de patch do kernel cujo sha256 vem da lista assinada do kernel.org. Tudo o
+  resto é só relatado como "precisa de uma pessoa". Trabalha num ramo `weekly-YYYYMMDD`, constrói, arranca a imagem no
+  QEMU e envia o relatório por correio. Se algo falhar, reconstrói a pasta até ao último commit bom. Nunca publica, assina,
+  envia nem junta.
+- {{file:scripts/weekly-guard.py}} é a pequena peça que o resto do repositório chama: diz se a construção semanal tem a
+  pasta de construção (um bloqueio na pasta de estado, e o ficheiro `build/WEEKLY-BUILD-RUNNING`, que fica quando uma
+  execução morre). O `scripts/publish.sh` chama-o para `img`, `vbox` e `hyperv` ([[updates#publishing]]) e o `tests/run.py`
+  para `vm`, `install` e `all` ([[tests-and-bench#qemu]]); ambos param com o motivo quando sai com 1. A verificação de
+  arranque da própria construção semanal passa o testemunho da execução (`OSYR_WEEKLY_TOKEN`), que a marca contém.
+
+:::why
+Uma construção de raiz demora horas e reescreve `build/output`, a pasta que o script de publicação e os testes da imagem
+também usam. Um bloqueio e uma marca visível fazem de "ninguém mais usa a pasta entretanto" uma regra do código, não um
+hábito, e uma execução que morreu deixa a marca, de modo que a pasta não é de confiança até uma pessoa a ter visto.
+:::
 
 ## post-image.sh e genimage: a imagem {#image}
 

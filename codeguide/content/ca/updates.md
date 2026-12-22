@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: 259f4a4b
+commit: d53a29fb
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -315,7 +315,8 @@ Aquesta part s'executa al servidor de compilació i a l'ordinador del propietari
 3. **Signar, a l'ordinador del propietari.** {{file:scripts/sign-release.sh}} baixa el commit de GitHub, el mostra i
    pregunta. Signa l'etiqueta `vX.Y.Z` (amb «OSYR vX.Y.Z» i el sha256 de la imatge a dins) i el manifest, verifica tots dos
    contra els `update-signers` d'aquell mateix commit, i només llavors els envia al servidor.
-4. **Segona execució, la mateixa ordre.** Puja `main` i l'etiqueta, comprova la signatura del manifest i que l'etiqueta
+4. **Segona execució, la mateixa ordre.** (Les dues execucions d'`img`, `vbox` i `hyperv` demanen primer a `scripts/weekly-guard.py`
+   si la compilació setmanal té la carpeta de compilació, i s'aturen si la té: [[build-and-image#weekly]]; encara no publicat.) Puja `main` i l'etiqueta, comprova la signatura del manifest i que l'etiqueta
    anomeni el sha256 d'aquesta imatge, després publica la imatge d'actualització, la imatge, la llista i els objectes, i el manifest
    **al final** (qui el llegeix ja hi troba el que anomena), comprovant des de fora que el web serveix els mateixos
    bytes. `scripts/publish.sh vbox` fa després el `.ova` de VirtualBox. `scripts/publish.sh hyperv` fa igual `osyr.vhdx.zip` (experimental, sense provar a Hyper-V): un VHDX dinàmic de 32 GiB, comprovat amb `qemu-img` i arrencat a QEMU en BIOS i en UEFI, i posat en un zip.

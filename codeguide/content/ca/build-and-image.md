@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 259f4a4b
+commit: d53a29fb
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -252,6 +252,36 @@ abans de cada `make`:
    Si n'hi ha menys, la compilació no comença i l'script llista els elements més grans.
 
 `make prune` només executa el pas 1.
+
+## La compilació setmanal {#weekly}
+
+*Encara no publicat: és a la branca de la versió posterior a la v0.71.0 i res de la imatge no en depèn.* Dos programes
+s'executen al servidor de compilació, com a unitats d'usuari del compte de compilació (unitats a {{dir:scripts/weekly/}}; res
+no les instal·la, `docs/WEEKLY-BUILD.md` diu com activar-les i desactivar-les). No formen part de la imatge. El
+disseny és en aquest document; això és el mapa del codi.
+
+- {{file:scripts/weekly-review.py}} s'executa cada dia a les 06:00 (`osyr-weekly-review.timer`). Per a cada paquet de la imatge
+  i per a allò que OSYR fixa fora de Buildroot (el mateix Buildroot, el kernel, el mínim de Firefox, els models) obté
+  la versió del `make show-info` de Buildroot en una carpeta de prova, la versió més nova de l'origen i les CVE conegudes,
+  i escriu `review.json` i `review.txt` a `~/.local/state/osyr-weekly`. Només llegeix l'arbre. Amb
+  `--mail-on-change` només envia un correu quan hi ha alguna cosa nova que requereix atenció.
+- {{file:scripts/weekly-build.py}} s'executa els diumenges a les 23:00 (`osyr-weekly-build.timer`). Només aplica ell sol les
+  actualitzacions **segures**: una versió de manteniment de Buildroot de la mateixa sèrie l'etiqueta git signada de la qual es verifica amb les claus llistades a
+  {{file:scripts/weekly/trusted-signers.txt}} i l'arbre nou de la qual no canvia cap opció, paquet, llicència ni hash en què confiem,
+  i un nivell de pedaç del kernel el sha256 del qual ve de la llista signada de kernel.org. Tota la resta només s'informa com a
+  «cal una persona». Treballa en una branca `weekly-YYYYMMDD`, compila, arrenca la imatge a QEMU i envia l'informe per correu.
+  Si alguna cosa falla, torna a deixar la carpeta a l'últim commit bo. Mai no publica, signa, puja ni fusiona.
+- {{file:scripts/weekly-guard.py}} és la petita peça que crida la resta del repositori: diu si la compilació setmanal
+  té la carpeta de compilació (un bloqueig a la carpeta d'estat, i el fitxer `build/WEEKLY-BUILD-RUNNING`, que es queda quan una
+  execució mor). `scripts/publish.sh` el crida per a `img`, `vbox` i `hyperv` ([[updates#publishing]]) i `tests/run.py`
+  per a `vm`, `install` i `all` ([[tests-and-bench#qemu]]); tots dos s'aturen amb el motiu quan surt amb 1. La comprovació
+  d'arrencada de la mateixa compilació setmanal passa el testimoni de l'execució (`OSYR_WEEKLY_TOKEN`), que la marca porta.
+
+:::why
+Una compilació des de zero triga hores i reescriu `build/output`, la carpeta que també fan servir l'script de publicació i les
+proves d'imatge. Un bloqueig i una marca visible fan de «ningú més no fa servir la carpeta mentrestant» una regla del codi, no
+un costum, i una execució que ha mort deixa la marca, de manera que la carpeta no es fia fins que una persona l'ha mirada.
+:::
 
 ## post-image.sh i genimage: la imatge {#image}
 

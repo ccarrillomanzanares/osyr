@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: c4f9d752
+commit: d53a29fb
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -104,7 +104,7 @@ fora de la caixa. Per això el `pulse/native` de la caixa és el sòcol de
 ajustos de la imatge (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) i reprodueix al mateix graf de so. Quan no pot arrencar, la caixa
 no té so, mai el sòcol de la sessió.
 
-Una constant, `MICROPHONE` a `box.py` (`False` des de la v0.71.0, decisió del propietari: els programes de la caixa reprodueixen so però no poden gravar; cap ordre no l'obre encara, el pla és un permís per programa com el de la càmera), tria el seu fitxer d'ajustos:
+Una constant, `MICROPHONE` a `box.py` (`False` des de la v0.71.0, decisió del propietari: els programes de la caixa reprodueixen so però no poden gravar; cap ordre no l'activa: el que obre el micròfon és un permís per a un programa, més avall), tria el seu fitxer d'ajustos:
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (so de sortida i d'entrada) o
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, els clients del qual arriben amb accés `osyr-box`;
 el guió de WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}}
@@ -112,6 +112,10 @@ el guió de WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/s
 cap node de captura. El mateix WirePlumber només llegeix els ajustos i guions de la imatge
 ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), de manera que un fitxer a la carpeta personal
 no pot tornar la captura. L'elecció s'escriu a `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, que la caixa no veu; quan aquest fitxer anomena l'altre (una sessió iniciada amb l'interruptor al revés), el servidor es torna a iniciar.
+
+*Encara no publicat: el paràgraf següent arriba a la versió posterior a la v0.71.0.* Un programa tanmateix pot rebre el
+micròfon, per un segon servidor de so que no és el de la caixa: vegeu «El terminal de la persona, la càmera i el micròfon»
+([[the-box#terminal]]).
 
 ### Fitxers que executa la sessió: de només lectura {#session-files}
 
@@ -162,7 +166,7 @@ mor sense tenir l'oportunitat de fer-ho la neteja la següent
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#settle}} i `tidy`), de manera que a ningú no se li digui «no hi ha caixa» mentre els
 programes són en una de sobrant. Un fitxer de bloqueig (`remake.lock`, `remake_lock`) permet una sola refeta alhora; una altra ordre
 rep `BOX_BUSY`. Una refeta es rebutja, sense aturar res, mentre un programa de la caixa s'executa (`BOX_PROGRAMS_OPEN`,
-anomenant-los) o té la càmera (`BOX_CAMERA_IN_USE`). `osyr box upgrade` ho fa a mà.
+anomenant-los) o té la càmera (`BOX_CAMERA_IN_USE`) o el micròfon (`BOX_MICROPHONE_IN_USE`, encara no publicat). `osyr box upgrade` ho fa a mà.
 
 ## Les ordres d'`osyr box` {#box-commands}
 
@@ -177,8 +181,9 @@ anomenant-los) o té la càmera (`BOX_CAMERA_IN_USE`). `osyr box upgrade` ho fa 
 | `osyr box list` | els programes demanats, i les aplicacions trobades a la caixa |
 | `osyr box run ORDRE...` | executa una ordre a la caixa (límit de temps per defecte 120 s, `--timeout`) |
 | `osyr box shell [CARPETA]` | un terminal dins de la caixa, només per a la persona (secció següent) |
-| `osyr box term PROGRAMA...` | un programa de la caixa amb un terminal, només per a la persona; `--camera` li dona la càmera |
+| `osyr box term PROGRAMA...` | un programa de la caixa amb un terminal, només per a la persona; `--camera` li dona la càmera, `--microphone` el micròfon (encara no publicat; no tots dos alhora) |
 | `osyr box camera [allow\|forget PROGRAMA [FITXER]]` | quins programes de la caixa poden fer servir la càmera, només per a la persona |
+| `osyr box microphone [allow\|forget PROGRAMA [FITXER]]` | quins programes de la caixa poden fer servir el micròfon, només per a la persona (encara no publicat) |
 | `osyr box repair-home CAMÍ...` | fitxers de la carpeta personal que un programa de la caixa va donar a un altre propietari, tornats a la persona |
 | `osyr box update` | `apt-get upgrade` a la caixa; la seva pista diu que no és l'actualització d'OSYR |
 | `osyr box upgrade` | torna a fer una caixa més antiga, conservant-ne els programes |
@@ -205,7 +210,7 @@ Alguns detalls que val la pena conèixer:
   el final. La sortida que es dona al model es talla a `OUT_MAX`.
 - **Les ordres de lectura no creen mai la caixa.** `search` sense caixa diu `BOX_NOT_CREATED` i explica com instal·lar.
 
-### El terminal de la persona i la càmera {#terminal}
+### El terminal de la persona, la càmera i el micròfon {#terminal}
 
 `osyr box shell` i `osyr box term` obren la caixa al terminal propi de la persona: `shell` executa bash amb el prompt
 `(box)`, `term` executa un programa (per exemple una eina d'ordres que vol un terminal). Tots dos fan servir
@@ -222,6 +227,30 @@ es va arrencar (`camera_writable`), una carpeta d'execució pròpia i només la 
 vegada (un bloqueig). Un avís d'escriptori diu quan comença i acaba, la barra mostra `● CAM` i `camera.log` rep una línia als
 dos extrems. Quan el programa ha acabat, `box.py` busca qualsevol procés de la persona que encara tingui la càmera oberta
 (`camera.holders`, pel dispositiu mateix) i ho diu en un avís que es queda (`BOX_CAMERA_STILL_IN_USE`).
+
+**El micròfon, de la mateixa manera** (*encara no publicat: arriba a la versió posterior a la v0.71.0*). El servidor de so
+propi de la caixa no pot gravar (`MICROPHONE = False`) i no sap distingir els programes dels seus clients, de manera que un permís
+«per a un programa» no es podria mantenir dins la caixa. Per això el permís és per a un programa iniciat a part.
+`osyr box microphone allow PROGRAMA` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_allow}}) escriu el
+programa, o per a un intèrpret el fitxer del guió, a `microphone.json` (0600, amagat a la caixa); `forget` el torna a treure,
+i `osyr box microphone` sol els llista. Tots dos són només de la persona
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#microphone_refused}}: `USER_ONLY` per a l'assistent o sense
+terminal, i el xat rebutja l'ordre abans d'executar-la). Llavors `osyr box term --microphone PROGRAMA` crida
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_session}}. Construeix el tipus de contenidor de la càmera
+(`osyr-box-mic`: els fitxers de la caixa de només lectura, sense xarxa, la carpeta personal de només lectura excepte la carpeta on
+es va arrencar, un a la vegada per un bloqueig, sense càmera, `--camera` i `--microphone` mai alhora) amb una vista pròpia de la carpeta
+d'execució de la sessió (`VIEW_MIC`, feta per `camera_view(..., mic=True)`). El `pulse/native` de la vista és el sòcol de
+{{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-mic-pulse.service}}, un segon servidor de so iniciat per a
+l'execució i aturat quan el programa acaba. Els seus ajustos
+({{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-mic-pulse.conf}}) no carreguen cap mòdul que un client demani i fan que
+els seus clients arribin amb accés `osyr-box-mic`; el guió de WirePlumber `osyr-box-access.lua` els dona els micròfons
+reals (un node de captura d'una targeta de so o d'un dispositiu Bluetooth) i amaga tots els altres nodes de captura, també un de virtual o
+poc clar. Aquest sòcol només és enllaçat a la vista d'aquell contenidor i enlloc més, de manera que els programes de la caixa
+no hi tenen mai cap camí. Un avís diu quan es dona el micròfon i quan torna, `microphone.log` rep una línia a
+cada extrem (programa i hores, mai el que s'ha sentit), i `osyr box status` diu qui el pot tenir i si és en ús.
+No es mostra a la barra (`● TALK` i `● REC` són els enregistraments propis d'OSYR). No impedeix que el programa gravi
+el que sonen els altaveus, com ja pot fer qualsevol programa de la caixa, ni que passi el que ha sentit per la carpeta
+on pot escriure. Una refeta, `reset` o una actualització de la caixa es rebutja mentre s'executa (`BOX_MICROPHONE_IN_USE`).
 
 Un programa executat com a administrador de la caixa pot donar fitxers de la carpeta personal a un altre propietari, de manera que la persona ja no
 els pugui obrir; `osyr box repair-home` els torna (`podman unshare chown`), només dins de la carpeta personal i mai l'emmagatzematge propi de la

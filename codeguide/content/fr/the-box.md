@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: c4f9d752
+commit: d53a29fb
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -62,7 +62,11 @@ Le socket sous protection est fabriqué par {{file:board/osyr/rootfs-overlay/usr
 
 Le socket PulseAudio de la session (servi par `pipewire-pulse`) charge n'importe quel module qu'un client demande, et un module s'exécute hors de la boîte. Le `pulse/native` de la boîte est donc le socket de {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-pulse.service}}, une unité utilisateur que `box.py` démarre au besoin (jamais activée). Elle ne charge aucun module qu'un client demande (`pulse.allow-module-loading = false`), ne lit que les réglages de l'image (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) et joue dans le même graphe de son. Quand elle ne peut pas démarrer, la boîte n'a pas de son, jamais le socket de la session.
 
-Une constante, `MICROPHONE` dans `box.py` (`False` depuis la v0.71.0, décision du propriétaire : les programmes de la boîte jouent du son mais ne peuvent pas enregistrer ; aucune commande ne l'ouvre encore, le plan est une autorisation par programme comme pour la caméra), choisit son fichier de réglages : {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (son en sortie et en entrée) ou {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, dont les clients arrivent avec l'accès `osyr-box` ; le script WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}} (chargé par {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) ne leur donne alors aucun nœud de capture. WirePlumber lui-même ne lit que les réglages et scripts de l'image ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), si bien qu'un fichier du dossier personnel ne peut pas rendre la capture. Le choix est écrit dans `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, que la boîte ne voit pas ; quand ce fichier nomme l'autre (une session démarrée avec l'interrupteur dans l'autre sens), le serveur est redémarré.
+Une constante, `MICROPHONE` dans `box.py` (`False` depuis la v0.71.0, décision du propriétaire : les programmes de la boîte jouent du son mais ne peuvent pas enregistrer ; aucune commande ne l'active : ce qui ouvre le microphone est une autorisation pour un programme, plus bas), choisit son fichier de réglages : {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (son en sortie et en entrée) ou {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, dont les clients arrivent avec l'accès `osyr-box` ; le script WirePlumber {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}} (chargé par {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/wireplumber.conf.d/50-osyr-box.conf}}) ne leur donne alors aucun nœud de capture. WirePlumber lui-même ne lit que les réglages et scripts de l'image ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), si bien qu'un fichier du dossier personnel ne peut pas rendre la capture. Le choix est écrit dans `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, que la boîte ne voit pas ; quand ce fichier nomme l'autre (une session démarrée avec l'interrupteur dans l'autre sens), le serveur est redémarré.
+
+*Pas encore publié : le paragraphe suivant arrive dans la version après la v0.71.0.* Un programme peut tout de même recevoir le
+microphone, par un second serveur de son qui n'est pas celui de la boîte : voir « Le terminal de la personne, la caméra et le microphone »
+([[the-box#terminal]]).
 
 ### Les fichiers que la session exécute : en lecture seule {#session-files}
 
@@ -87,7 +91,7 @@ Une boîte reçoit sa place quand la mémoire manque au moment où elle est fait
 3. Il construit la nouvelle boîte à partir de cette image sous un autre nom (`NEW`, `osyr-box-new`) et la démarre.
 4. Alors seulement les noms changent : l'ancienne boîte devient `OLD`, la nouvelle prend le nom, l'ancienne est supprimée.
 
-Si quoi que ce soit l'arrête (une erreur, Ctrl+C, la limite de temps du chat), l'ancienne boîte est remise sous son nom. Une commande qui meurt sans avoir la possibilité de le faire est rangée ensuite par la suivante ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#settle}} et `tidy`), pour que personne ne se fasse dire « pas de boîte » pendant que les programmes sont dans un reste. Un fichier verrou (`remake.lock`, `remake_lock`) n'autorise qu'une refonte à la fois ; une autre commande reçoit `BOX_BUSY`. Une refonte est refusée, sans rien arrêter, tant qu'un programme de la boîte s'exécute (`BOX_PROGRAMS_OPEN`, qui les nomme) ou a la caméra (`BOX_CAMERA_IN_USE`). `osyr box upgrade` le fait à la main.
+Si quoi que ce soit l'arrête (une erreur, Ctrl+C, la limite de temps du chat), l'ancienne boîte est remise sous son nom. Une commande qui meurt sans avoir la possibilité de le faire est rangée ensuite par la suivante ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#settle}} et `tidy`), pour que personne ne se fasse dire « pas de boîte » pendant que les programmes sont dans un reste. Un fichier verrou (`remake.lock`, `remake_lock`) n'autorise qu'une refonte à la fois ; une autre commande reçoit `BOX_BUSY`. Une refonte est refusée, sans rien arrêter, tant qu'un programme de la boîte s'exécute (`BOX_PROGRAMS_OPEN`, qui les nomme) ou a la caméra (`BOX_CAMERA_IN_USE`) ou le microphone (`BOX_MICROPHONE_IN_USE`, pas encore publié). `osyr box upgrade` le fait à la main.
 
 ## Les commandes de `osyr box` {#box-commands}
 
@@ -102,8 +106,9 @@ Si quoi que ce soit l'arrête (une erreur, Ctrl+C, la limite de temps du chat), 
 | `osyr box list` | les programmes demandés, et les applications trouvées dans la boîte |
 | `osyr box run COMMAND...` | exécute une commande dans la boîte (limite de temps par défaut 120 s, `--timeout`) |
 | `osyr box shell [FOLDER]` | un terminal dans la boîte, pour la personne seulement (section suivante) |
-| `osyr box term PROGRAM...` | un programme de la boîte avec un terminal, pour la personne seulement ; `--camera` lui donne la caméra |
+| `osyr box term PROGRAM...` | un programme de la boîte avec un terminal, pour la personne seulement ; `--camera` lui donne la caméra, `--microphone` le microphone (pas encore publié ; pas les deux ensemble) |
 | `osyr box camera [allow\|forget PROGRAM [FILE]]` | quels programmes de la boîte peuvent utiliser la caméra, pour la personne seulement |
+| `osyr box microphone [allow\|forget PROGRAM [FILE]]` | quels programmes de la boîte peuvent utiliser le microphone, pour la personne seulement (pas encore publié) |
 | `osyr box repair-home PATH...` | des fichiers du dossier personnel qu'un programme de la boîte a donnés à un autre propriétaire, rendus à la personne |
 | `osyr box update` | `apt-get upgrade` dans la boîte ; son indice dit que ce n'est pas la mise à jour d'OSYR |
 | `osyr box upgrade` | refait une boîte plus ancienne, en gardant ses programmes |
@@ -121,11 +126,35 @@ Quelques détails à connaître :
 - **`box run` et les fenêtres.** Il exécute la commande avec des fichiers pour la sortie, pas des tubes, et pendant qu'elle s'exécute il surveille les fenêtres de [[glossary#sway|sway]] ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#new_windows}}). Si une fenêtre de la boîte apparaît, la commande est laissée en marche sur un espace de travail à elle et le résultat dit `running` ; sinon il attend la fin. La sortie donnée au modèle est coupée à `OUT_MAX`.
 - **Les commandes de lecture ne créent jamais la boîte.** `search` sans boîte dit `BOX_NOT_CREATED` et explique comment installer.
 
-### Le terminal de la personne et la caméra {#terminal}
+### Le terminal de la personne, la caméra et le microphone {#terminal}
 
 `osyr box shell` et `osyr box term` ouvrent la boîte dans le propre terminal de la personne : `shell` lance bash avec l'invite `(box)`, `term` lance un programme (par exemple un outil en ligne de commande qui veut un terminal). Tous deux utilisent {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#terminal_session}} (`podman exec -it`, dans un dossier à l'intérieur du dossier personnel) et tous deux sont **refusés à l'assistant** : {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#person_only}} répond `USER_ONLY` quand l'entrée n'est pas un terminal ou que la variable du chat `OSYR_CHAT_SESSION` est fixée.
 
 La boîte elle-même n'a jamais la caméra. La personne peut la donner à **un seul programme** : `osyr box camera allow PROGRAM` enregistre le fichier auquel il correspond dans la boîte (pour un interpréteur comme `python3`, le fichier du script, jamais l'interpréteur seul) dans `camera.json`, un fichier que la boîte ne voit pas ; `osyr box term --camera PROGRAM` le démarre alors. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#camera_session}} l'exécute dans un second conteneur de courte durée (`osyr-box-camera`) sur les propres fichiers de la boîte, en lecture seule, sans réseau, avec le dossier personnel en lecture seule sauf le dossier où il a été démarré (`camera_writable`), un dossier d'exécution à lui et seulement la caméra choisie, comme `/dev/video0`. Un seul à la fois (un verrou). Un avis de bureau dit quand il démarre et quand il finit, la barre montre `● CAM`, et `camera.log` reçoit une ligne aux deux bouts. Quand le programme est terminé, `box.py` cherche tout processus de la personne qui a encore la caméra ouverte (`camera.holders`, d'après le périphérique lui-même) et le dit dans un avis qui reste (`BOX_CAMERA_STILL_IN_USE`).
+
+**Le microphone, de la même façon** (*pas encore publié : il arrive dans la version après la v0.71.0*). Le propre serveur de son de la boîte
+ne peut pas enregistrer (`MICROPHONE = False`), et il ne peut pas distinguer les programmes de ses clients, si bien qu'une permission « pour un
+programme » ne pourrait pas être tenue à l'intérieur de la boîte. L'autorisation vaut donc pour un programme démarré à part.
+`osyr box microphone allow PROGRAM` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_allow}}) écrit le
+programme, ou pour un interpréteur le fichier du script, dans `microphone.json` (0600, caché à la boîte) ; `forget` le
+retire, et `osyr box microphone` seul les liste. Les deux sont réservés à la personne
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#microphone_refused}} : `USER_ONLY` pour l'assistant ou sans
+terminal, et le chat refuse la commande avant qu'elle s'exécute). `osyr box term --microphone PROGRAM` appelle alors
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_session}}. Il construit un conteneur du genre de celui de la caméra
+(`osyr-box-mic` : les fichiers de la boîte en lecture seule, pas de réseau, le dossier personnel en lecture seule sauf le dossier où il a été démarré, un seul à la
+fois par un verrou, pas de caméra, `--camera` et `--microphone` jamais ensemble) avec une vue à lui du dossier de la session
+(`VIEW_MIC`, faite par `camera_view(..., mic=True)`). Le `pulse/native` de la vue est la prise de
+{{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-mic-pulse.service}}, un second serveur de son démarré pour
+l'exécution et arrêté quand le programme se termine. Ses réglages
+({{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-mic-pulse.conf}}) ne chargent aucun module qu'un client demande et font
+arriver ses clients avec l'accès `osyr-box-mic` ; le script WirePlumber `osyr-box-access.lua` leur donne les vrais
+microphones (un nœud de capture d'une carte son ou d'un appareil Bluetooth) et cache tout autre nœud de capture, virtuel ou
+peu clair compris. Cette prise est liée dans la vue de ce seul conteneur et nulle part ailleurs, si bien que les programmes de la boîte
+n'ont jamais de chemin vers elle. Un avis dit quand le microphone est donné et quand il est rendu, `microphone.log` reçoit une ligne à
+chaque bout (programme et heures, jamais ce qui a été entendu), et `osyr box status` dit qui peut l'avoir et s'il est utilisé.
+Il n'est pas montré dans la barre (`● TALK` et `● REC` sont les propres enregistrements d'OSYR). Il n'empêche pas le programme d'enregistrer
+ce que jouent les haut-parleurs, comme peut déjà le faire tout programme de la boîte, ni de transmettre ce qu'il a entendu par le dossier où il
+peut écrire. Une refonte, un `reset` ou une mise à niveau de la boîte est refusé pendant qu'il s'exécute (`BOX_MICROPHONE_IN_USE`).
 
 Un programme exécuté comme administrateur de la boîte peut donner des fichiers du dossier personnel à un autre propriétaire, si bien que la personne ne peut plus les ouvrir ; `osyr box repair-home` les rend (`podman unshare chown`), seulement dans le dossier personnel et jamais dans le propre stockage de la boîte.
 
