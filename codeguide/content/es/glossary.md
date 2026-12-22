@@ -2,7 +2,7 @@
 id: glossary
 title: Glosario
 summary: Las palabras que usa esta guía, cada una explicada en una o dos frases, con el capítulo donde más importa.
-commit: 7ebac2db
+commit: 259f4a4b
 ---
 
 Cada término tiene su propia ancla, así que un capítulo puede enlazarlo como `[[glossary#term]]`. Los términos están en el orden alfabético del inglés original. Unas pocas palabras significan dos cosas en OSYR (ranura, espacio, manifiesto, token, guardia); sus entradas dicen ambas.
@@ -26,6 +26,10 @@ Un formato de cifrado de archivos pequeño y estándar. El almacén de contrase�
 ### argon2id {#argon2id}
 
 Una función que convierte una contraseña en una clave de forma lenta y con mucha memoria, a propósito, para que adivinar contraseñas cueste tiempo. OSYR la usa para las claves de las carpetas personales y para el disco. Mira [[people-and-homes#key-file]].
+
+### Turno «fuera» {#away-turn}
+
+Una petición hecha mientras la persona no estaba en la ventana del chat (pulsar para hablar, el modo conversación o el prompt flotante sobre otra ventana). En ella, las aplicaciones no cambian ningún escritorio ni ningún foco salvo que la persona haya pedido ver algo, y las preguntas van al prompt flotante. Mira [[voice-anywhere#away]].
 
 ### baresip {#baresip}
 
@@ -126,6 +130,10 @@ En el benchmark, una situación que el asistente debe manejar, escrita como un a
 ### Actualización archivo a archivo {#file-by-file}
 
 Una actualización de imagen que construye el sistema nuevo a partir de los archivos que el ordenador ya tiene y descarga solo los que cambiaron, todo comprobado contra una lista firmada. Mira [[updates#file-by-file]].
+
+### Prompt flotante {#floating-prompt}
+
+La ventana pequeña que Super+A abre sobre cualquier otra, donde la persona escribe al asistente y lee sus respuestas, para cuando no puede hablar ni oír. Es la propia conversación del chat, y la barra muestra `● ASK` mientras está abierto. Mira [[voice-anywhere#prompt]].
 
 ### foot {#foot}
 
@@ -340,6 +348,10 @@ Un filtro del kernel que limita qué llamadas al sistema puede hacer un programa
 
 Un modelo más grande al que el modelo local puede pasar una tarea entera (la herramienta `ask_server`), después de que la persona esté de acuerdo. Mira [[assistant#providers]].
 
+### Contexto de seguridad (security context) {#security-context}
+
+Un protocolo de Wayland con el que un compositor como sway marca como aislados los programas que se conectan por un socket, y les oculta los protocolos que actúan sobre todo el escritorio (escribir por la persona, copiar la pantalla, el portapapeles sin tener el foco). Los programas de la caja reciben un socket así. Mira [[the-box#view]].
+
 ### Claves de emisor {#sender-keys}
 
 En una llamada de grupo, las claves con las que cada miembro sella su propia voz. Cambian cuando alguien se une o se va. Mira [[calls#group]].
@@ -471,6 +483,10 @@ El protocolo entre los programas y la pantalla en el escritorio de OSYR. Mira [[
 ### WebRTC {#webrtc}
 
 La forma estándar en que los navegadores envían voz y vídeo directamente entre dos ordenadores. Las llamadas privadas de OSYR lo usan. Mira [[calls#who]].
+
+### Ventana de delante {#window-in-front}
+
+La ventana que la persona tenía delante cuando empezó una petición, anotada por el chat a partir de los propios eventos de foco de sway, nunca nombrada por el modelo. La herramienta `front` lee solo esa. Mira [[voice-anywhere#front]].
 
 ### X-Wing {#x-wing}
 
