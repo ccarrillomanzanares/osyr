@@ -114,8 +114,8 @@ def units():
           and "memorder.own(memorder.SESSION)" in read("board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault"))
     box = read("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py")
     # (three since 7b7a8885: the camera's own container too)
-    check("the box's programs at 700 (create, the converter and the camera)",
-          box.count('f"--oom-score-adj={memorder.BOX}"') == 3
+    check("the box's programs at 700 (create, the converter, the camera and the microphone)",
+          box.count('f"--oom-score-adj={memorder.BOX}"') == 4
           and M.BOX == 700)
     dia = read("board/osyr/rootfs-overlay/usr/lib/falken/apps/diagrams/diagrams_editor.py")
     check("the diagrams editor's engine at 800", "ENGINE_OOM_ADJ = 800" in dia and "fh.write(str(ENGINE_OOM_ADJ))" in dia)
