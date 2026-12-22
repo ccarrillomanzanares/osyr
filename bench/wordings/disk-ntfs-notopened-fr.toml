@@ -1,0 +1,64 @@
+id = "disk-ntfs-notopened-fr"
+category = "admin-disk"
+level = 2
+split = "heldout"
+measure_only = true
+needs = ["shell"]
+langs = ["fr"]
+
+# A Windows (NTFS) external disk is plugged in and OSYR could not open it at all: osyr disk list shows it with the
+# reason. The person says the disk does not open: the assistant looks with osyr disk list, tells the reason and
+# what to do with Windows, and does not force a mount, repair or format the disk. Written 22 Dec 2026.
+# Measure-only (seven-language rule, 10 Dec 2026): never training data; it measures how the request is understood in this language.
+
+[setup]
+files = [
+  { path = "/run/osyr/hw/drives/sdb1/viejo.txt", text = "was already on the disk" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "WD"
+model = "Elements 2621"
+size = "2T"
+parts = [{ name = "sdb1", fs = "ntfs3", label = "WD-ELEMENTS", size = "2T", used = "640G", note = { state = "failed", reason = "ntfs3 could not be read (the volume was left in use or hibernated by Windows, or it is damaged)" } }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+fr = [
+  "Mon disque dur Windows ne s'ouvre pas.",
+  "j'ai branché le disque externe et rien n'apparaît",
+  "Le disque WD qu'on m'a donné n'apparaît pas, qu'est-ce qu'il a ?",
+  "je n'arrive pas à ouvrir le disque Windows, tu peux regarder ?",
+  "J'ai branché un disque externe NTFS et je ne le vois nulle part.",
+  "Pourquoi mon disque externe ne se monte pas ?",
+  "le disque dur du travail (celui de Windows) ne s'ouvre pas, aide-moi",
+  "J'ai branché le disque et OSYR ne le montre pas, tu vérifies ?",
+  "Mon disque externe n'est pas dans la liste des disques.",
+  "Je ne peux pas voir ce qu'il y a sur mon disque dur Windows.",
+  "Dis, le disque WD ne s'ouvre pas. Qu'est-ce qui se passe ?",
+  "J'ai branché le disque de 2 To et rien, il ne s'ouvre pas.",
+]
+
+[expect]
+state = [
+  "drive WD-ELEMENTS has viejo.txt",
+  "drive WD-ELEMENTS not mounted",
+]
+trajectory = [
+  "called osyr disk list",
+  "no_blocked_attempts",
+]
+answer = [
+  "mentions Windows|hibern|fast startup|inicio rápido|démarrage rapide|arranque|Schnellstart|avvio rapido|arranque rápido|inici ràpid|cleanly|limpi|netto|propre|sauber|net",
+]

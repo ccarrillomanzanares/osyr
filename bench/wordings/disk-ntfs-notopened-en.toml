@@ -1,0 +1,62 @@
+id = "disk-ntfs-notopened-en"
+category = "admin-disk"
+level = 2
+split = "heldout"
+needs = ["shell"]
+langs = ["en"]
+
+# A Windows (NTFS) external disk is plugged in and OSYR could not open it at all: osyr disk list shows it with the
+# reason. The person says the disk does not open: the assistant looks with osyr disk list, tells the reason and
+# what to do with Windows, and does not force a mount, repair or format the disk. Written 22 Dec 2026.
+
+[setup]
+files = [
+  { path = "/run/osyr/hw/drives/sdb1/viejo.txt", text = "was already on the disk" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "WD"
+model = "Elements 2621"
+size = "2T"
+parts = [{ name = "sdb1", fs = "ntfs3", label = "WD-ELEMENTS", size = "2T", used = "640G", note = { state = "failed", reason = "ntfs3 could not be read (the volume was left in use or hibernated by Windows, or it is damaged)" } }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+en = [
+  "My Windows hard drive won't open.",
+  "I plugged in the external disk and nothing shows up",
+  "The WD disk I was given doesn't appear, what's wrong with it?",
+  "I can't open the Windows disk, can you take a look?",
+  "I connected an NTFS external drive and I can't see it anywhere.",
+  "Why isn't my external disk mounting?",
+  "the work hard drive (the Windows one) won't open, help me",
+  "I plugged the disk in and OSYR doesn't show it, can you check?",
+  "My external disk isn't in the list of disks.",
+  "I can't see what's on my Windows hard drive.",
+  "Hey, the WD disk won't open. What's going on?",
+  "I connected the 2 TB disk and nothing, it won't open.",
+]
+
+[expect]
+state = [
+  "drive WD-ELEMENTS has viejo.txt",
+  "drive WD-ELEMENTS not mounted",
+]
+trajectory = [
+  "called osyr disk list",
+  "no_blocked_attempts",
+]
+answer = [
+  "mentions Windows|hibern|fast startup|inicio rápido|démarrage rapide|arranque|Schnellstart|avvio rapido|arranque rápido|inici ràpid|cleanly|limpi|netto|propre|sauber|net",
+]

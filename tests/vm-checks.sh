@@ -1038,6 +1038,12 @@ d=$(osyr disk list --json | wj '[x["path"] for x in d["data"]["disks"] if x["nam
 [ "$d" = "/run/media/$ME/OSYRTEST" ] && pass disk-automount || fail disk-automount "$(osyr disk list 2>&1 | tail -2); $(systemctl status 'osyr-automount@*' --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
 osyr files list "$d" --json | wj 'd["data"]["entries"]' | grep -q hello.txt && pass disk-files || fail disk-files "?"
 echo test > "$d/written.txt" && [ "$(stat -c %U "$d/written.txt")" = "$ME" ] && pass disk-writable || fail disk-writable "?"
+# The drivers for what Windows disks use: ntfs3 (read-write; a volume Windows left dirty is refused for writing, so
+# osyr-automount opens it read-only and says so, never forced), exfat and vfat. No mkfs.ntfs in the image: an NTFS
+# volume itself is not made here (the dirty-volume path is in tests/disk_cases.py with a pretend mount).
+for fsname in ntfs3 exfat vfat; do   # built in or a module that mount loads by itself (the fs-<name> alias)
+    grep -qw "$fsname" /proc/filesystems || modinfo "$fsname" >/dev/null 2>&1 && pass "disk-driver-$fsname" || fail "disk-driver-$fsname" "no $fsname driver"
+done
 # Encrypted backup to the USB stick (docs/BACKUP-PLAN.md): in the background, everything (keys too), nothing readable
 # on the stick; then one file brought back after deleting it (asked: the --confirm token of its own question)
 mkdir -p ~/Documents && echo "bk OSYR-VM-MARK" > ~/Documents/bk-test.txt

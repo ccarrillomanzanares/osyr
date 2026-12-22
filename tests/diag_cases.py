@@ -319,7 +319,7 @@ sys.path.insert(0, sys.argv[1])
 from osyr import cli, doc
 if sys.argv[2] == "crash":
     def boom(args):
-        open("/home/someone/" + sys.argv[3] + "/x.md")
+        raise ConnectionResetError(104, "reset by /home/someone/" + sys.argv[3] + "/x.md")
     doc.doc = boom
 sys.exit(cli.main(["doc", sys.argv[3], "--json"]))
 """
@@ -442,7 +442,7 @@ def traces_cases():
         log = []
     check("traces-cli-crash", log and log[-1]["tool"] == "doc" and log[-1]["event"] == "crash"
           and log[-1]["code"] == "INTERNAL_ERROR" and "cli.py:" in log[-1]["detail"]
-          and log[-1]["detail"].endswith("; FileNotFoundError") and CANARY not in json.dumps(log)
+          and log[-1]["detail"].endswith("; ConnectionResetError") and CANARY not in json.dumps(log)
           and '"INTERNAL_ERROR"' in p.stdout, (log, p.stdout[-300:], p.stderr[-300:]))
 
 

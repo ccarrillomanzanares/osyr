@@ -1,4 +1,5 @@
 """Common result of the commands and its output (JSON or text)."""
+import errno
 import json
 import sys
 
@@ -7,6 +8,22 @@ import sys
 # the hints too and follows them, and it must not run osyr-diag itself (it takes minutes
 # and asks questions).
 REPORT = "To report it, the user types /report in the chat, or runs osyr-diag in a terminal."
+
+
+# Why a file or folder could not be used, in the words a person understands (by the error number).
+_WHY = {errno.EROFS: "the disk is read-only", errno.EACCES: "you have no permission there",
+        errno.EPERM: "you have no permission there", errno.ENOSPC: "the disk is full",
+        errno.EDQUOT: "the disk is full (your space is used up)", errno.ENOENT: "there is no such folder or file",
+        errno.ENOTDIR: "a part of that path is not a folder", errno.EISDIR: "that name is a folder",
+        errno.ENAMETOOLONG: "the name is too long", errno.EEXIST: "it already exists",
+        errno.EIO: "the disk gave an error (it may be failing or unplugged)", errno.ENODEV: "the disk is not there",
+        errno.ELOOP: "that name is a link that goes nowhere"}
+FILE_ERRNOS = frozenset(_WHY)
+
+
+def why_not(e):
+    """The reason in plain words for an OSError about a file (see _WHY); the system's own text otherwise."""
+    return _WHY.get(getattr(e, "errno", None)) or (getattr(e, "strerror", None) or "unknown error").lower()
 
 
 class Result:

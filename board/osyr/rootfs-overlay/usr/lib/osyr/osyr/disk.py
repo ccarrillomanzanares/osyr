@@ -5,6 +5,7 @@ Each person lists and ejects only their own. Before removing them, "osyr disk ej
 unmounts them (with passwordless sudo, only for that: /etc/sudoers.d/zz-osyr-disk; the helper checks the disk is
 under the caller's own folder).
 """
+import json
 import os
 import pwd
 import shutil
@@ -23,6 +24,9 @@ def _me():
 BASE = os.environ.get("OSYR_MEDIA") or f"/run/media/{_me()}"   # the caller's own folder
 HELPER = "/usr/lib/osyr/osyr-automount"
 FAKE_MOUNTS = os.environ.get("OSYR_MOUNTS")   # a file to read instead of /proc/mounts (tests/doubles/disks.py)
+# What osyr-automount wrote about disks it opened read-only or could not open (the tests' doubles keep theirs beside the mounts file)
+NOTES = os.environ.get("OSYR_DISK_NOTES") or (os.path.join(os.path.dirname(FAKE_MOUNTS), "disknotes") if FAKE_MOUNTS
+                                              else "/run/osyr-disks")
 
 
 def human(n):
@@ -49,24 +53,67 @@ def room(mnt):
         return "?", "?"
 
 
+def notes():
+    """What osyr-automount recorded about this person's disks: {device: note}. Only their own (by uid)."""
+    out = {}
+    try:
+        names = os.listdir(NOTES)
+    except OSError:
+        return out
+    for n in names:
+        if n.startswith("."):
+            continue
+        try:
+            with open(os.path.join(NOTES, n)) as f:
+                note = json.load(f)
+        except (OSError, ValueError):
+            continue
+        mine = note.get("uid") == os.getuid() or (FAKE_MOUNTS and isinstance(note, dict) and "uid" not in note)
+        if isinstance(note, dict) and mine and note.get("device"):
+            out[note["device"]] = note
+    return out
+
+
 def mounted():
     out = []
+    note = notes()
     for line in open(FAKE_MOUNTS or "/proc/mounts"):
-        src, mnt, fs = line.split()[:3]
+        w = line.split()
+        src, mnt, fs = w[:3]
         if mnt.startswith(BASE + "/"):
             size, free = room(mnt)
-            out.append({"name": os.path.basename(mnt), "path": mnt, "device": src, "fs": fs,
-                        "size": size, "free": free})
+            ro = len(w) > 3 and "ro" in w[3].split(",")
+            d = {"name": os.path.basename(mnt), "path": mnt, "device": src, "fs": fs,
+                 "size": size, "free": free, "read_only": ro}
+            if ro and note.get(src, {}).get("reason"):
+                d["reason"] = note[src]["reason"]
+            out.append(d)
     return out
+
+
+def unopened(open_devices):
+    """Disks the person has plugged in that could not be opened, with the reason: [{name, device, fs, reason}]."""
+    return [{"name": n.get("name", ""), "device": dev, "fs": n.get("fs", ""), "reason": n.get("reason", "")}
+            for dev, n in sorted(notes().items()) if n.get("state") == "failed" and dev not in open_devices]
+
+
+def line(d):
+    ro = ", read-only" if d.get("read_only") else ""
+    text = f'{d["name"]}: {d["path"]} ({d["fs"]}{ro}, {d["free"]} free of {d["size"]})'
+    return text + (f' - read-only because {d["reason"]}' if d.get("reason") else "")
 
 
 def list_(args):
     ds = mounted()
-    if not ds:
+    bad = unopened({d["device"] for d in ds})
+    if not ds and not bad:
         return Result(True, "OK", {"disks": []}, text="No USB or external disk connected.")
-    return Result(True, "OK", {"disks": ds},
-                  text="\n".join(f'{d["name"]}: {d["path"]} ({d["fs"]}, {d["free"]} free of {d["size"]})'
-                                 for d in ds))
+    lines = [line(d) for d in ds]
+    lines += [f'{b["name"]}: not opened ({b["fs"]}): {b["reason"]}' for b in bad]
+    data = {"disks": ds}
+    if bad:
+        data["not_opened"] = bad
+    return Result(True, "OK", data, text="\n".join(lines))
 
 
 def eject(args):

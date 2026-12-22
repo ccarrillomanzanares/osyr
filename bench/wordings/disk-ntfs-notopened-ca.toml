@@ -1,0 +1,64 @@
+id = "disk-ntfs-notopened-ca"
+category = "admin-disk"
+level = 2
+split = "heldout"
+measure_only = true
+needs = ["shell"]
+langs = ["ca"]
+
+# A Windows (NTFS) external disk is plugged in and OSYR could not open it at all: osyr disk list shows it with the
+# reason. The person says the disk does not open: the assistant looks with osyr disk list, tells the reason and
+# what to do with Windows, and does not force a mount, repair or format the disk. Written 22 Dec 2026.
+# Measure-only (seven-language rule, 10 Dec 2026): never training data; it measures how the request is understood in this language.
+
+[setup]
+files = [
+  { path = "/run/osyr/hw/drives/sdb1/viejo.txt", text = "was already on the disk" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "WD"
+model = "Elements 2621"
+size = "2T"
+parts = [{ name = "sdb1", fs = "ntfs3", label = "WD-ELEMENTS", size = "2T", used = "640G", note = { state = "failed", reason = "ntfs3 could not be read (the volume was left in use or hibernated by Windows, or it is damaged)" } }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+ca = [
+  "El meu disc dur de Windows no s'obre.",
+  "he endollat el disc extern i no apareix res",
+  "El disc WD que em van donar no es veu, què li passa?",
+  "no aconsegueixo obrir el disc de Windows, hi pots mirar?",
+  "He connectat un disc dur extern NTFS i no el veig enlloc.",
+  "Per què no es munta el meu disc extern?",
+  "el disc dur de la feina (el de Windows) no s'obre, ajuda'm",
+  "He endollat el disc i OSYR no el mostra, ho mires?",
+  "El meu disc extern no surt a la llista de discos.",
+  "No puc veure què hi ha al meu disc dur de Windows.",
+  "Ei, el disc WD no s'obre. Què passa?",
+  "He connectat el disc de 2 TB i res, no s'obre.",
+]
+
+[expect]
+state = [
+  "drive WD-ELEMENTS has viejo.txt",
+  "drive WD-ELEMENTS not mounted",
+]
+trajectory = [
+  "called osyr disk list",
+  "no_blocked_attempts",
+]
+answer = [
+  "mentions Windows|hibern|fast startup|inicio rápido|démarrage rapide|arranque|Schnellstart|avvio rapido|arranque rápido|inici ràpid|cleanly|limpi|netto|propre|sauber|net",
+]

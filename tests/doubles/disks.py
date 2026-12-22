@@ -188,12 +188,31 @@ def mounts(sysm):
     return sorted(out, key=lambda m: (m[1].startswith(MEDIA) or m[1].startswith("/mnt"), m[1]))
 
 
+def write_notes(sysm):
+    """What osyr-automount would have written for a part that is read-only or that it could not open: the part's
+    "note" in the scenario ({"state": "readonly"|"failed", "reason": "..."}), as files in disknotes/ beside the mounts."""
+    folder = os.path.join(os.path.dirname(MOUNTS), "disknotes")
+    try:
+        os.makedirs(folder, exist_ok=True)
+        for n in os.listdir(folder):
+            os.unlink(os.path.join(folder, n))
+        for d in sysm.get("drives", []):
+            for p in d.get("parts", []):
+                if p.get("note") and (p.get("mounted") or p["note"].get("state") == "failed"):
+                    with open(os.path.join(folder, p["name"]), "w") as f:
+                        json.dump({"name": clean_label(p.get("label", ""), p["name"]), "device": f"/dev/{p['name']}",
+                                   "fs": p.get("fs", "vfat"), **p["note"]}, f)
+    except OSError:
+        pass
+
+
 def write_mounts(sysm):
     """The mounts as /proc/mounts would list them, in the file 'osyr disk' reads here."""
     lines = ["proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0", "sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0",
              "devtmpfs /dev devtmpfs rw,nosuid,size=4096k,mode=755 0 0", "tmpfs /run tmpfs rw,nosuid,nodev,mode=755 0 0",
              "tmpfs /tmp tmpfs rw,nosuid,nodev 0 0"]
     lines += [f"{src} {target.replace(' ', chr(92) + '040')} {fs} {opts} 0 0" for src, target, fs, opts in mounts(sysm)]
+    write_notes(sysm)
     try:
         os.makedirs(os.path.dirname(MOUNTS), exist_ok=True)
         with open(MOUNTS + ".new", "w") as f:

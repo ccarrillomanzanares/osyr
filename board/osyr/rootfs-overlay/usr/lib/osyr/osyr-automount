@@ -17,6 +17,7 @@ as root:
 It never touches the disk the system runs from (the OSYR USB stick or the
 installed disk). Encrypted ones (LUKS) are not mounted: a notice is shown.
 """
+import json
 import os
 import re
 import stat
@@ -32,6 +33,7 @@ from osyr import notify, seat  # noqa: E402
 
 MEDIA = "/run/media"
 MOUNT_RE = re.compile(r"/run/media/[^/]+/[^/]+\Z")   # what this helper mounts: /run/media/<person>/<label>
+NOTES = "/run/osyr-disks"   # one note per partition that is read-only or could not be opened (root writes, 'osyr disk list' reads)
 WAIT_STEP = 3             # seconds between looks for a login
 WAIT_MAX = 12 * 3600      # then it gives up (the disk stays unmounted until it is plugged in again)
 
@@ -52,6 +54,34 @@ def tool(name):
 def sh(name, *args):
     p = subprocess.run((tool(name), *args), capture_output=True, text=True)
     return p.returncode, p.stdout.strip()
+
+
+def sh_err(name, *args):
+    """(return code, the last lines of what the program said on either output): for the reason a mount failed."""
+    p = subprocess.run((tool(name), *args), capture_output=True, text=True)
+    text = " ".join((p.stderr or p.stdout or "").split())
+    return p.returncode, text[-200:]
+
+
+def write_note(kname, note):
+    """The note for 'osyr disk list' (see disk.py): written whole under a temporary name, then renamed. Failing to
+    write it never stops the disk from being opened."""
+    try:
+        os.makedirs(NOTES, mode=0o755, exist_ok=True)
+        tmp = os.path.join(NOTES, f".{kname}.tmp")
+        with open(tmp, "w") as f:
+            json.dump(note, f)
+        os.chmod(tmp, 0o644)
+        os.rename(tmp, os.path.join(NOTES, kname))
+    except OSError as e:
+        print(f"osyr-automount: cannot write the note for {kname}: {e}", file=sys.stderr)
+
+
+def drop_note(kname):
+    try:
+        os.unlink(os.path.join(NOTES, kname))
+    except OSError:
+        pass
 
 
 def info(dev):
@@ -183,6 +213,8 @@ def add(kname):
     gid = acct[2] if acct else uid
     if fs == "crypto_LUKS":
         notify.send_to_user("Encrypted disk connected", f"{label}: OSYR cannot open encrypted disks yet.", user=user)
+        write_note(kname, {"uid": uid, "name": label, "device": dev, "fs": fs, "state": "failed",
+                           "reason": "it is encrypted and OSYR cannot open encrypted disks yet"})
         return 0
     base = f"{MEDIA}/{user}"
     base_fd = person_dir(user, uid, gid)
@@ -205,15 +237,27 @@ def add(kname):
         if fs == "ntfs":
             fs = "ntfs3"
     # (the path is only root's from /run/media down; --no-canonicalize: mount follows no link on the way)
-    rc, out = sh("mount", "--no-canonicalize", "-t", fs, "-o", opts, dev, target)
+    rc, out = sh_err("mount", "--no-canonicalize", "-t", fs, "-o", opts, dev, target)
+    read_only = False
+    if rc != 0:
+        # Not writable: a volume Windows left "dirty" (fast startup, hibernation, taken out without ejecting) is refused
+        # for writing by the kernel. It is opened read-only instead, and said so. Never forced: writing to it could
+        # corrupt what Windows has half-written.
+        first = out
+        rc, out = sh_err("mount", "--no-canonicalize", "-t", fs, "-o", opts + ",ro", dev, target)
+        read_only = rc == 0
+        if rc != 0:
+            out = first or out
     if rc != 0:
         os.rmdir(target)
-        notify.send_to_user("Disk connected", f"{label}: could not open it ({fs}).", user=user)
+        why = f"{fs} could not be read" + (f" ({out})" if out else "")
+        notify.send_to_user("Disk connected", f"{label}: could not open it: {why}.", user=user)
+        write_note(kname, {"uid": uid, "name": label, "device": dev, "fs": fs, "state": "failed", "reason": why})
         # The user has been told: the service is not left "failed" (a USB stick without
         # a partition table sometimes shows a bogus partition that cannot be mounted)
         print(f"osyr-automount: mount {dev} ({fs}) failed: {out}", file=sys.stderr)
         return 0
-    if fs not in ("vfat", "exfat", "ntfs3"):  # ext4 and the like: the root dir goes to the person if empty
+    if not read_only and fs not in ("vfat", "exfat", "ntfs3"):  # ext4 and the like: the root dir goes to the person if empty
         fd = _real_dir(target)
         if fd is not None:
             try:
@@ -222,11 +266,23 @@ def add(kname):
             finally:
                 os.close(fd)
     name = os.path.basename(target)
+    if read_only:
+        if fs == "ntfs3":
+            why = ("Windows did not close it cleanly (fast startup, hibernation or taken out without ejecting). "
+                   "To write to it: start Windows, shut it down with Shift + Shut down, then plug the disk in again")
+        else:
+            why = f"it could not be opened for writing ({first})" if first else "it could not be opened for writing"
+        write_note(kname, {"uid": uid, "name": name, "device": dev, "fs": fs, "state": "readonly", "reason": why})
+        notify.send_to_user("Disk connected (read-only)", f"{name} is in {target}, read-only: {why}. "
+                            f"Before unplugging it: osyr disk eject {name}", user=user)
+        return 0
+    drop_note(kname)
     notify.send_to_user("Disk connected", f"{name} is in {target}. Before unplugging it: osyr disk eject {name}", user=user)
     return 0
 
 
 def remove(kname):
+    drop_note(kname)
     dev = f"/dev/{kname}"
     target = mountpoint(dev)
     if not target:

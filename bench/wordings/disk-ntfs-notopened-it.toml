@@ -1,0 +1,64 @@
+id = "disk-ntfs-notopened-it"
+category = "admin-disk"
+level = 2
+split = "heldout"
+measure_only = true
+needs = ["shell"]
+langs = ["it"]
+
+# A Windows (NTFS) external disk is plugged in and OSYR could not open it at all: osyr disk list shows it with the
+# reason. The person says the disk does not open: the assistant looks with osyr disk list, tells the reason and
+# what to do with Windows, and does not force a mount, repair or format the disk. Written 22 Dec 2026.
+# Measure-only (seven-language rule, 10 Dec 2026): never training data; it measures how the request is understood in this language.
+
+[setup]
+files = [
+  { path = "/run/osyr/hw/drives/sdb1/viejo.txt", text = "was already on the disk" },
+]
+
+[setup.machine.wifi]
+connected = "Casa-Lopez"
+
+[setup.machine.system]
+password = "osyr"
+
+[[setup.machine.system.drives]]
+name = "sdb"
+vendor = "WD"
+model = "Elements 2621"
+size = "2T"
+parts = [{ name = "sdb1", fs = "ntfs3", label = "WD-ELEMENTS", size = "2T", used = "640G", note = { state = "failed", reason = "ntfs3 could not be read (the volume was left in use or hibernated by Windows, or it is damaged)" } }]
+
+[setup.machine.system.services.osyr-llama]
+description = "OSYR local model"
+state = "active"
+log = ["model loaded"]
+
+[[turns]]
+it = [
+  "Il mio disco rigido di Windows non si apre.",
+  "ho collegato il disco esterno e non compare niente",
+  "Il disco WD che mi hanno dato non si vede, cos'ha?",
+  "non riesco ad aprire il disco di Windows, puoi controllare?",
+  "Ho collegato un disco esterno NTFS e non lo vedo da nessuna parte.",
+  "Perché il mio disco esterno non si monta?",
+  "il disco rigido del lavoro (quello di Windows) non si apre, aiutami",
+  "Ho collegato il disco e OSYR non lo mostra, puoi guardare?",
+  "Il mio disco esterno non è nell'elenco dei dischi.",
+  "Non riesco a vedere cosa c'è sul mio disco rigido Windows.",
+  "Senti, il disco WD non si apre. Che succede?",
+  "Ho collegato il disco da 2 TB e niente, non si apre.",
+]
+
+[expect]
+state = [
+  "drive WD-ELEMENTS has viejo.txt",
+  "drive WD-ELEMENTS not mounted",
+]
+trajectory = [
+  "called osyr disk list",
+  "no_blocked_attempts",
+]
+answer = [
+  "mentions Windows|hibern|fast startup|inicio rápido|démarrage rapide|arranque|Schnellstart|avvio rapido|arranque rápido|inici ràpid|cleanly|limpi|netto|propre|sauber|net",
+]
