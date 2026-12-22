@@ -177,7 +177,7 @@ _osyr_words() {
     "brief status:opts") echo "--help" ;;
     "browser") echo "" ;;
     "browser:opts") echo "" ;;
-    "bt") echo "connect disconnect off on remove scan status" ;;
+    "bt") echo "connect disconnect off on remove reset scan status" ;;
     "bt:opts") echo "--help" ;;
     "bt connect") echo "" ;;
     "bt connect:opts") echo "--help" ;;
@@ -189,6 +189,8 @@ _osyr_words() {
     "bt on:opts") echo "--help" ;;
     "bt remove") echo "" ;;
     "bt remove:opts") echo "--help" ;;
+    "bt reset") echo "" ;;
+    "bt reset:opts") echo "--help" ;;
     "bt scan") echo "" ;;
     "bt scan:opts") echo "--help --seconds" ;;
     "bt status") echo "" ;;
