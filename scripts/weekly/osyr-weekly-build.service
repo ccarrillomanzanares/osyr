@@ -14,3 +14,7 @@ TimeoutStartSec=14h
 # SIGTERM goes to the script, which stops its own build (its process group), writes the report and mails it.
 KillMode=mixed
 TimeoutStopSec=5min
+# The server also answers the owner's 35B model: the build gives way (CPU and disk) and never gains privileges.
+NoNewPrivileges=yes
+Nice=10
+IOSchedulingClass=idle

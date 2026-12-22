@@ -231,13 +231,36 @@ def signature_ok(status_text, signers, purpose):
     return True, f"good signature by {fpr}"
 
 
-def gpgv_check(sig_path, data_path, keyring=KEYRING):
-    """gpgv's status text for a detached or clear signature (data_path None for clearsigned), '' without a keyring."""
-    if not os.path.isfile(keyring) or not shutil.which("gpgv"):
-        return ""
-    cmd = ["gpgv", "--status-fd", "1", "--keyring", keyring, sig_path] + ([data_path] if data_path else [])
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    return r.stdout
+def keyring_problem(keyring):
+    """Why a keyring cannot be used, or None. The path must be absolute: gpgv reads a bare name from its own home."""
+    if not os.path.isabs(keyring or ""):
+        return f"the keyring path {keyring!r} is not absolute"
+    if not os.path.isfile(keyring):
+        return f"no keyring at {keyring} (a person sets it up once: docs/WEEKLY-BUILD.md)"
+    if not shutil.which("gpgv"):
+        return "gpgv is not installed"
+    return None
+
+
+def gpgv_check(sig_path, data_path, keyring=None):
+    """(status text, verified text) for a detached signature (data_path) or a clearsigned file (data_path None). The
+    verified text is what gpgv itself wrote out (--output) for a clearsigned file, or the data file gpgv checked; it
+    is None unless gpgv ended with 0. ('', None) without a usable keyring."""
+    keyring = keyring or KEYRING
+    if keyring_problem(keyring):
+        return "", None
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "verified")
+        cmd = ["gpgv", "--status-fd", "1", "--keyring", keyring] + ([] if data_path else ["--output", out]) + \
+            [sig_path] + ([data_path] if data_path else [])
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            return r.stdout, None
+        try:
+            with open(data_path or out, encoding="utf-8", errors="replace") as f:
+                return r.stdout, f.read()
+        except OSError:
+            return r.stdout, None
 
 
 def split_tag(tag_text):
@@ -249,26 +272,80 @@ def split_tag(tag_text):
     return tag_text[:i], tag_text[i:]
 
 
-def verify_git_tag(git_dir, tag, signers, keyring=KEYRING):
-    """(ok, why) for a Buildroot release tag in a git repository: gpgv on the tag object's own signature."""
-    r = subprocess.run(["git", "--git-dir", git_dir, "cat-file", "tag", tag], capture_output=True, text=True)
+def tag_header(payload):
+    """{'object', 'type', 'tag'} from the header of a tag object's (signed) text."""
+    out = {}
+    for line in payload.split("\n\n", 1)[0].splitlines():
+        k, _, v = line.partition(" ")
+        if k in ("object", "type", "tag") and k not in out:
+            out[k] = v.strip()
+    return out
+
+
+def check_tag_payload(payload, tag):
+    """(ok, why): the signed text names this very tag and a commit (a signed tag of another release cannot be passed
+    off under this name)."""
+    h = tag_header(payload)
+    if h.get("type") != "commit":
+        return False, f"the signed tag points at a {h.get('type') or 'nothing'}, not a commit"
+    if h.get("tag") != tag:
+        return False, f"the signed tag text says 'tag {h.get('tag')}', not 'tag {tag}'"
+    if not re.match(r"^[0-9a-f]{40}$", h.get("object") or ""):
+        return False, "the signed tag text has no commit id"
+    return True, h["object"]
+
+
+def tag_object_id(git_dir, tag):
+    r = subprocess.run(["git", "--git-dir", git_dir, "rev-parse", "--verify", "-q", f"refs/tags/{tag}"],
+                       capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def verify_git_tag(git_dir, tag, signers, keyring=None):
+    """(ok, why) for a Buildroot release tag in a git repository: gpgv on the tag object's own signature, and the
+    signed text must say 'type commit' and 'tag <tag>'. On success `why` ends with the tag object's id."""
+    r = subprocess.run(["git", "--git-dir", git_dir, "cat-file", "tag", f"refs/tags/{tag}"], capture_output=True,
+                       text=True)
     if r.returncode != 0:
         return False, f"tag {tag} is not an annotated tag here"
     payload, sig = split_tag(r.stdout)
     if not sig:
         return False, f"tag {tag} is not signed"
-    if not os.path.isfile(keyring):
-        return False, f"no keyring at {keyring} (a person sets it up once: docs/WEEKLY-BUILD.md)"
+    keyring = keyring or KEYRING
+    problem = keyring_problem(keyring)
+    if problem:
+        return False, problem
     with tempfile.TemporaryDirectory() as d:
         p, s = os.path.join(d, "payload"), os.path.join(d, "payload.asc")
         with open(p, "w") as f:
             f.write(payload)
         with open(s, "w") as f:
             f.write(sig)
-        return signature_ok(gpgv_check(s, p, keyring), signers, "buildroot")
+        status, verified = gpgv_check(s, p, keyring)
+    if verified is None:
+        return False, "gpgv did not accept the signature"
+    ok, why = signature_ok(status, signers, "buildroot")
+    if not ok:
+        return ok, why
+    good, what = check_tag_payload(verified, tag)
+    if not good:
+        return False, what
+    return True, f"{why}; tag object {tag_object_id(git_dir, tag)}"
 
 
 # --- network (all answers are data) ---------------------------------------------------------------------------------
+
+class HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to another https address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlparse(newurl).scheme != "https":
+            raise urllib.error.URLError(f"redirect to a non-https address refused: {newurl[:120]}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(HttpsOnlyRedirect)
+
 
 class Net:
     def __init__(self, offline=False, timeout=30):
@@ -282,7 +359,7 @@ class Net:
             return None
         req = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "*/*"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with OPENER.open(req, timeout=self.timeout) as r:
                 body = r.read(MAX_BODY + 1)
         except (urllib.error.URLError, OSError, ValueError) as e:
             self.errors.append(f"{url}: {getattr(e, 'reason', e)}")
@@ -365,6 +442,22 @@ def lost_options(defconfig_syms, new_config_syms):
         elif new_config_syms[k] != v and not (v.startswith('"$(') or "$(" in v):
             lost.append(f"{k} (now {new_config_syms[k]})")
     return sorted(lost)
+
+
+CONFIG_LOCAL = re.compile(r"^BR2_(DEFCONFIG|EXTERNAL\w*)$")   # (where and from which commit the tree was read)
+
+
+def config_changes(old_syms, new_syms):
+    """Every difference between the old and new Buildroot's full .config for our defconfig: (lost, changed, added).
+    Lost: set before, gone now; changed: another value; added: new now (only reported: a new option of the new
+    Buildroot is usually there; a package it would add is caught by the package list)."""
+    old_syms = {k: v for k, v in old_syms.items() if not CONFIG_LOCAL.match(k)}
+    new_syms = {k: v for k, v in new_syms.items() if not CONFIG_LOCAL.match(k)}
+    lost = sorted(k for k in old_syms if k not in new_syms)
+    changed = sorted(f"{k} ({old_syms[k]} -> {new_syms[k]})" for k in old_syms if k in new_syms and
+                     old_syms[k] != new_syms[k])
+    added = sorted(f"{k}={new_syms[k]}" for k in new_syms if k not in old_syms)
+    return lost, changed, added
 
 
 def packages_of(info, tree):
@@ -590,6 +683,15 @@ def classify(r):
             why.append("could not compare the new tree's packages with ours")
         if br.get("gone"):
             why.append("packages that would leave the image: " + ", ".join(br["gone"]))
+        down = [f"{c['name']} {c['from']} -> {c['to']}" for c in br.get("changes") or []
+                if c.get("from") and c.get("to") and version_key(c["to"]) < version_key(c["from"])]
+        if down:
+            why.append("versions that would go DOWN: " + ", ".join(down))
+        cc = br.get("config_changes") or {}
+        for key, label in (("lost", "options the full .config would lose"),
+                           ("changed", "options whose value would change")):
+            if cc.get(key):
+                why.append(f"{label}: " + ", ".join(cc[key][:10]) + (" ..." if len(cc[key]) > 10 else ""))
         added = [n for n in br.get("added") or [] if not n.startswith("host-")]
         if added:
             why.append("packages that would enter the image: " + ", ".join(added))
@@ -650,6 +752,12 @@ def render_text(r):
     if br.get("gone") or br.get("added"):
         L.append(f"  packages it removes: {', '.join(br.get('gone') or []) or 'none'}; adds: "
                  f"{', '.join(br.get('added') or []) or 'none'}")
+    cc = br.get("config_changes") or {}
+    if any(cc.values()):
+        L.append(f"  its .config for our defconfig: {len(cc.get('lost') or [])} options lost, "
+                 f"{len(cc.get('changed') or [])} changed, {len(cc.get('added') or [])} added")
+    if br.get("not_compared"):
+        L.append(f"  not compared: {br['not_compared']}")
     if br.get("newer_series"):
         L.append(f"  newer series: {', '.join(br['newer_series'])}")
     L.append(f"Kernel {k.get('current')}: " + (f"{k['newest']} is the newest of the series" +
@@ -838,23 +946,31 @@ def inspect_buildroot(tree, state, current, point, signers, pkgs, log):
         out["tag_why"] = f"fetch failed: {r.stderr.strip()[-200:]}"
         out["changes"] = None
         return out
+    new_tree = os.path.join(state, f"buildroot-{point}")
+    scratch = os.path.join(state, f"br-config-{point}")
     out["tag_verified"], out["tag_why"] = verify_git_tag(git, point, signers)
+    if out["tag_verified"]:
+        out["tag_object"] = tag_object_id(git, point)
     # a .hash line for the same file name in both trees with another sha256: an archive with the same name is the same
     # version published again (suspicious); a licence file of a package whose version did not change means its
     # licence text changed. Only the packages of our image count.
     out["hash_changes"] = same_version_hash_changes(git, current, point)
-    new_tree = os.path.join(state, f"buildroot-{point}")
-    if not os.path.isfile(os.path.join(new_tree, "Makefile")):
-        shutil.rmtree(new_tree, ignore_errors=True)
-        os.makedirs(new_tree)
-        a = subprocess.Popen(["git", "--git-dir", git, "archive", f"refs/tags/{point}"], stdout=subprocess.PIPE)
-        t = subprocess.run(["tar", "-x", "-C", new_tree], stdin=a.stdout)
-        a.wait()
-        if a.returncode or t.returncode:
-            out["defconfig_error"] = "could not unpack the new tree"
-            out["changes"] = None
-            return out
-    scratch = os.path.join(state, f"br-config-{point}")
+    # Nothing of an unverified tree is unpacked or run (its Makefile is code): the comparison waits for a good
+    # signature. A tree unpacked by an earlier run is never reused either.
+    shutil.rmtree(new_tree, ignore_errors=True)
+    shutil.rmtree(scratch, ignore_errors=True)
+    if not out["tag_verified"]:
+        out["changes"] = None
+        out["not_compared"] = "the new tree is not unpacked or run before its tag signature is good"
+        return out
+    os.makedirs(new_tree)
+    a = subprocess.Popen(["git", "--git-dir", git, "archive", out["tag_object"]], stdout=subprocess.PIPE)
+    t = subprocess.run(["tar", "-x", "-C", new_tree], stdin=a.stdout)
+    a.wait()
+    if a.returncode or t.returncode:
+        out["defconfig_error"] = "could not unpack the new tree"
+        out["changes"] = None
+        return out
     info = show_info(tree, new_tree, scratch, log)
     if not info:
         out["defconfig_error"] = "defconfig or show-info failed (see the job log)"
@@ -862,6 +978,9 @@ def inspect_buildroot(tree, state, current, point, signers, pkgs, log):
         return out
     out["lost_options"] = lost_options(config_symbols(os.path.join(tree, "configs", DEFCONFIG)),
                                        config_symbols(os.path.join(scratch, ".config")))
+    lost, changed, added = config_changes(config_symbols(os.path.join(state, "br-config", ".config")),
+                                          config_symbols(os.path.join(scratch, ".config")))
+    out["config_changes"] = {"lost": lost, "changed": changed, "added": added}
     changes, added, gone = compare_trees(pkgs, packages_of(info, tree))
     out["changes"], out["added"], out["gone"] = changes, added, gone
     out["same_version_hash_changes"] = suspicious_hashes(out["hash_changes"], pkgs, changes)
@@ -872,33 +991,68 @@ ARCHIVE = re.compile(r"\.(tar(\.\w+)?|tgz|tbz2|txz|zip|gz|bz2|xz|zst)$")
 
 
 def suspicious_hashes(hash_changes, pkgs, changes):
-    """From [(package folder, file name)] whose sha256 changed: those of packages in our image where it means a
-    published file changed under the same name (an archive), or a licence text changed while the version did not."""
+    """From [(package folder, file name[, 'changed'|'removed'])]: those of packages in our image where it means a
+    published file changed under the same name (an archive), a licence text changed while the version did not, or a
+    hash Buildroot checked is gone while the version did not change."""
     names = {p["name"] for p in pkgs} | {p["name"][5:] for p in pkgs if p["name"].startswith("host-")}
+    versions = {}
+    for p in pkgs:
+        if p.get("version"):
+            versions.setdefault(p["name"][5:] if p["name"].startswith("host-") else p["name"], set()).add(p["version"])
     bumped = {c["name"] for c in changes if c["from"] != c["to"]}
     bumped |= {n[5:] for n in bumped if n.startswith("host-")}
     out = []
-    for pkg, name in hash_changes:
+    for item in hash_changes:
+        pkg, name = item[0], item[1]
+        how = item[2] if len(item) > 2 else "changed"
         if pkg not in names:
             continue
-        if ARCHIVE.search(name) or pkg not in bumped:
+        if how == "removed":
+            # (a .hash file lists several versions, as linux.hash does: an archive of a version we do not use may go;
+            # the archive of the version we build, or a licence file of an unchanged package, may not)
+            ours = not ARCHIVE.search(name) or any(v in name for v in versions.get(pkg, ()))
+            if pkg not in bumped and ours:
+                out.append(f"{pkg}:{name} (hash removed)")
+        elif ARCHIVE.search(name) or pkg not in bumped:
             out.append(f"{pkg}:{name}")
     return sorted(out)
 
 
-def same_version_hash_changes(git, a, b):
-    """'.hash' files whose sha256 for the SAME file name differs between two Buildroot tags (a version bump renames
-    the file, so a same-name change means the published file changed: suspicious)."""
-    r = subprocess.run(["git", "--git-dir", git, "diff", "-U0", a, b, "--", "*.hash"], capture_output=True, text=True)
+HASH_LINE = re.compile(r"^([+-])(md5|sha1|sha224|sha256|sha384|sha512)\s+([0-9a-fA-F]+)\s+(\S+)")
+
+
+def parse_hash_diff(text):
+    """[(package, file name, 'changed'|'removed')] from 'git diff' of .hash files: any hash type; a file name whose
+    hash of some type is different, or whose hash line (or whole .hash file) is gone."""
     old, new = {}, {}
-    cur = None
-    for line in r.stdout.splitlines():
-        if line.startswith("+++ b/"):
-            cur = line[6:]
-        m = re.match(r"^([+-])sha256\s+([0-9a-f]{64})\s+(\S+)", line)
-        if m and cur:
-            (old if m.group(1) == "-" else new)[(cur, m.group(3))] = m.group(2)
-    return sorted((pkg_of_hash_file(f), name) for (f, name), h in new.items() if (f, name) in old and old[(f, name)] != h)
+    cur_old = cur_new = None
+    for line in text.splitlines():
+        if line.startswith("--- "):
+            cur_old = line[6:] if line.startswith("--- a/") else None
+            continue
+        if line.startswith("+++ "):
+            cur_new = line[6:] if line.startswith("+++ b/") else None
+            continue
+        m = HASH_LINE.match(line)
+        if not m:
+            continue
+        f = (cur_new or cur_old) if m.group(1) == "+" else (cur_old or cur_new)
+        if f:
+            (old if m.group(1) == "-" else new)[(f, m.group(4), m.group(2))] = m.group(3).lower()
+    out = set()
+    for (f, name, kind), h in old.items():
+        if (f, name, kind) in new:
+            if new[(f, name, kind)] != h:
+                out.add((pkg_of_hash_file(f), name, "changed"))
+        elif not any(k[0] == f and k[1] == name for k in new):
+            out.add((pkg_of_hash_file(f), name, "removed"))
+    return sorted(out)
+
+
+def same_version_hash_changes(git, a, b):
+    """The .hash entries that changed or disappeared between two Buildroot tags (parse_hash_diff)."""
+    r = subprocess.run(["git", "--git-dir", git, "diff", "-U0", a, b, "--", "*.hash"], capture_output=True, text=True)
+    return parse_hash_diff(r.stdout)
 
 
 def pkg_of_hash_file(path):
@@ -914,16 +1068,22 @@ def kernel_sums(net, version, signers, state):
     if text is None:
         out["sums_why"] = "could not download sha256sums.asc"
         return out
-    out["sha256"] = parse_sums(text, f"linux-{version}.tar.xz")
-    if not os.path.isfile(KEYRING):
-        out["sums_why"] = f"no keyring at {KEYRING} (a person sets it up once: docs/WEEKLY-BUILD.md)"
+    problem = keyring_problem(KEYRING)
+    if problem:
+        out["sums_why"] = problem
         return out
     os.makedirs(state, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=state) as d:
         p = os.path.join(d, "sha256sums.asc")
         with open(p, "w") as f:
             f.write(text)
-        out["sums_verified"], out["sums_why"] = signature_ok(gpgv_check(p, None), signers, "kernel")
+        status, verified = gpgv_check(p, None)
+    if verified is None:
+        out["sums_why"] = "gpgv did not accept the signature"
+        return out
+    out["sums_verified"], out["sums_why"] = signature_ok(status, signers, "kernel")
+    # only what gpgv itself says was signed is read
+    out["sha256"] = parse_sums(verified, f"linux-{version}.tar.xz") if out["sums_verified"] else None
     return out
 
 

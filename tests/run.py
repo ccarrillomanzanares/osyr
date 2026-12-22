@@ -2823,6 +2823,12 @@ def main():
         print(f"ONLY: no part called {', '.join(unknown)}.\n  vm: {' '.join(vm_parts)}\n"
               f"  install: {' '.join(INSTALL_PARTS)}")
         return 2
+    # the weekly build (scripts/weekly-build.py) holds this folder: no boot from it meanwhile (its own boot check
+    # passes the run's token)
+    if which in ("vm", "install", "all") and not os.environ.get("OSYR_TEST_OUT"):
+        g = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "weekly-guard.py"), ROOT])
+        if g.returncode != 0:
+            return 2
     os.makedirs(RESULTS, exist_ok=True)
     log = open(f"{RESULTS}/run-{time.strftime('%Y%m%d-%H%M')}-{which}.log", "w")
     if os.path.exists(f"{TARGET}/etc/osyr/build-info"):

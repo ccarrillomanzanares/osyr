@@ -8,6 +8,8 @@ import datetime
 import importlib.util
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -49,6 +51,66 @@ def base_review(**kw):
     for k, v in kw.items():
         r[k].update(v) if isinstance(v, dict) else r.__setitem__(k, v)
     return r
+
+
+def job_args(tree, state, **kw):
+    a = dict(tree=tree, state=state, dry_run=False, no_mail=True, offline=True, deadline=None,
+             skip_night_test_guard=False, ignore_linger=True)
+    a.update(kw)
+    return argparse.Namespace(**a)
+
+
+def quiet(f, *a, **k):
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        return f(*a, **k)
+
+
+def git(*args, cwd=None, env=None):
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                       env=dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+                                GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
+                                GIT_COMMITTER_EMAIL="t@example.invalid", **(env or {})))
+    if r.returncode:
+        raise RuntimeError(f"git {' '.join(args)}: {r.stderr}")
+    return r.stdout.strip()
+
+
+_KEY = {}
+
+
+def test_key(d):
+    """A throw-away signing key (its own GNUPGHOME under d): (gnupghome, keyring path, fingerprint)."""
+    if d in _KEY:
+        return _KEY[d]
+    home = os.path.join(d, "gnupg")
+    os.makedirs(home, mode=0o700)
+    env = dict(os.environ, GNUPGHOME=home)
+    subprocess.run(["gpg", "--batch", "--passphrase", "", "--quick-gen-key", "weekly-test@example.invalid", "ed25519",
+                    "sign", "1d"], env=env, capture_output=True, check=True)
+    out = subprocess.run(["gpg", "--batch", "--with-colons", "--list-keys"], env=env, capture_output=True,
+                         text=True).stdout
+    fpr = [x.split(":")[9] for x in out.splitlines() if x.startswith("fpr:")][0]
+    keyring = os.path.join(d, "trusted.gpg")
+    with open(keyring, "wb") as f:
+        f.write(subprocess.run(["gpg", "--batch", "--export", fpr], env=env, capture_output=True).stdout)
+    _KEY[d] = (home, keyring, fpr)
+    return _KEY[d]
+
+
+def fake_buildroot(d, home, fpr, versions=("2026.08.1", "2026.08.3"), lie=None):
+    """A git repository with a signed tag per version, each tree's Makefile saying its BR2_VERSION (lie: {tag: the
+    version that tag's Makefile says instead})."""
+    up = os.path.join(d, "upstream")
+    os.makedirs(up)
+    git("init", "-q", "-b", "master", cwd=up)
+    for v in versions:
+        open(os.path.join(up, "Makefile"), "w").write(f"export BR2_VERSION := {(lie or {}).get(v, v)}\n")
+        git("add", "Makefile", cwd=up)
+        git("commit", "-q", "-m", v, cwd=up)
+        git("-c", f"user.signingkey={fpr}", "tag", "-s", "-m", f"Release {v}", v, cwd=up, env={"GNUPGHOME": home})
+    return up
 
 
 # --- versions -------------------------------------------------------------------------------------------------------
@@ -320,11 +382,18 @@ def publish_waiting_for_signature():
     with tempfile.TemporaryDirectory() as d:
         c = "e96a7e5f437fa91e5f82e0a7427017b8430a69a6"
         none = wb.publish_halfway(d, c, "01129ff1")
-        open(os.path.join(d, "osyr-e96a7e5.img.xz.manifest"), "w").close()
-        waiting = wb.publish_halfway(d, c, "01129ff1ade1")
+        man = os.path.join(d, "osyr-e96a7e5.img.xz.manifest")
+        open(man, "w").close()
+        waiting, n1 = wb.publish_halfway(d, c, "01129ff1ade1")
         done = wb.publish_halfway(d, c, c)
-        old = wb.publish_halfway(d, "1111111aaaa", "01129ff1")
-    return none is None and waiting and "half-way" in waiting and done is None and old is None, waiting
+        other = wb.publish_halfway(d, "1111111aaaa", "01129ff1")
+        os.utime(man, (time.time() - 8 * 86400, time.time() - 8 * 86400))
+        stale, note = wb.publish_halfway(d, c, "01129ff1ade1")           # L11: a week without a signature
+        open(man + ".sig", "w").close()
+        signed, n2 = wb.publish_halfway(d, c, "01129ff1ade1")            # signed: still blocks however old
+    return (none == (None, None) and waiting and "half-way" in waiting and n1 is None and done == (None, None)
+            and other == (None, None) and stale is None and "8 days" in note and "no longer kept" in note
+            and signed and n2 is None), (waiting, stale, note, signed)
 
 
 def night_test_guard():
@@ -399,10 +468,14 @@ def dirclean_for_an_incremental_build():
                "board/osyr/patches/wmenu/0002-y.patch", "package/osyr-call-rtc/src/main.c",
                "package/greetd/greetd.mk", "external.mk", "board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py",
                "configs/osyr_x86_64_defconfig"]
-    pk, notes = wb.dirclean_plan(changed, {"falken-browser-ext", "osyr-call-rtc", "falken-tabbar"})
-    real = wb.local_packages(ROOT)
-    return (pk == ["cog", "falken-browser-ext", "osyr-call-rtc", "wmenu"] and len(notes) == 2
-            and {"falken-browser-ext", "falken-tabbar", "osyr-pam-home"} <= real and "greetd" not in real), (pk, notes)
+    pk, notes = wb.dirclean_plan(changed + ["package/shaderc/0001-x.patch"],
+                                 {"falken-browser-ext": ["falken-browser-ext"], "shaderc": ["host-shaderc"]})
+    real = wb.package_targets(ROOT)
+    # M8: every changed package of package/ (greetd is not a local package), host- for a host-only one
+    return (pk == ["cog", "falken-browser-ext", "greetd", "host-shaderc", "osyr-call-rtc", "wmenu"]
+            and len(notes) == 3 and any("greetd.mk" in n for n in notes)
+            and real.get("shaderc") == ["host-shaderc"] and real.get("greetd") == ["greetd"]
+            and real.get("falken-browser-ext") == ["falken-browser-ext"]), (pk, notes)
 
 
 # --- time and decisions ---------------------------------------------------------------------------------------------
@@ -414,13 +487,23 @@ def deadline_and_cut():
     dl = wb.default_deadline(sun)
     dl2 = wb.default_deadline(mon_early)
     cut = wb.cut_time(dl, 4, 0.5)
-    return (dl == datetime.datetime(2026, 12, 28, 8, 0, tzinfo=tz) and cut.hour == 3 and cut.minute == 30
-            and dl2 == datetime.datetime(2026, 12, 28, 8, 0, tzinfo=tz)), (dl, dl2, cut)
+    # M1: the update's own boot check is kept back too; its budget ends when building back must start (03:30)
+    at_0240 = wb.boot_budget(datetime.datetime(2026, 12, 28, 2, 40, tzinfo=tz), dl, 4, 0.5)
+    at_0325 = wb.boot_budget(datetime.datetime(2026, 12, 28, 3, 25, tzinfo=tz), dl, 4, 0.5)
+    return (dl == datetime.datetime(2026, 12, 28, 8, 0, tzinfo=tz) and cut.hour == 3 and cut.minute == 0
+            and dl2 == datetime.datetime(2026, 12, 28, 8, 0, tzinfo=tz) and at_0240 == 50 * 60
+            and at_0325 == 5 * 60), (dl, dl2, cut, at_0240)
 
 
 def rollback_decisions():
-    return (wb.decide(True, True, False) == "success" and wb.decide(False, False, False) == "rollback"
-            and wb.decide(True, False, False) == "rollback" and wb.decide(True, True, True) == "rollback"
+    ok, bad = {"ok": True}, {"ok": False, "rc": 1}
+    qemu, late = {"ok": False, "not_run": "qemu"}, {"ok": False, "not_run": "time"}
+    return (wb.decide(True, ok, False) == "success" and wb.decide(False, bad, False) == "rollback"
+            and wb.decide(True, bad, False) == "rollback" and wb.decide(True, ok, True) == "rollback"
+            and wb.decide(True, qemu, False) == "unchecked"          # L6: kept, not rolled back
+            and wb.decide(True, late, False) == "rollback"           # M1: no time for its boot check
+            and wb.decide(False, qemu, False) == "rollback"
+            and wb.exit_code({"outcome": "unchecked", "folder_ok": True}) == 4
             and wb.rollback_mode("full") == "full" and wb.rollback_mode("incremental") == "incremental"
             and wb.rollback_mode("incremental", incremental_failed=True) == "full"
             and wb.exit_code({"refused": ["x"]}) == 3 and wb.exit_code({"outcome": "success"}) == 0
@@ -462,8 +545,7 @@ def a_held_lock_refuses_the_job():
         state = os.path.join(d, "state")
         other = wb.Lock(os.path.join(state, "lock"))
         other.acquire("pid 99 since Sunday")
-        args = argparse.Namespace(tree=os.path.join(d, "tree"), state=state, dry_run=False, no_mail=True,
-                                  offline=True, deadline=None, skip_night_test_guard=False)
+        args = job_args(os.path.join(d, "tree"), state)
         os.makedirs(os.path.join(d, "tree", "build"))
         import contextlib
         import io
@@ -486,6 +568,427 @@ def units_are_as_documented():
     return ("OnCalendar=Sun *-*-* 23:00:00 Europe/Madrid" in t and "Persistent=false" in t
             and "weekly-build.py" in s and "publish" not in s.split("[Service]")[1].lower()
             and "--mail-on-change" in r and "enable-linger" in doc and "systemctl --user disable --now" in doc)
+
+
+# --- the review's fixes (22 Dec 2026 review) ------------------------------------------------------------------------
+
+def signed_tag_must_name_itself():
+    """H2: a signed tag of another release, stored under this tag's name, is refused; the payload must say
+    'type commit' and 'tag <name>'."""
+    with tempfile.TemporaryDirectory() as d:
+        home, keyring, fpr = test_key(d)
+        up = fake_buildroot(d, home, fpr, versions=("2026.08.2",))
+        obj = git("rev-parse", "refs/tags/2026.08.2", cwd=up)
+        git("update-ref", "refs/tags/2026.08.3", obj, cwd=up)      # the 2026.08.2 tag passed off as 2026.08.3
+        gd = os.path.join(up, ".git")
+        good = rv.verify_git_tag(gd, "2026.08.2", {fpr: "buildroot"}, keyring)
+        fake = rv.verify_git_tag(gd, "2026.08.3", {fpr: "buildroot"}, keyring)
+        stranger = rv.verify_git_tag(gd, "2026.08.2", {FPR_X: "buildroot"}, keyring)
+        relative = rv.verify_git_tag(gd, "2026.08.2", {fpr: "buildroot"}, "trusted.gpg")       # L5
+    units = (rv.check_tag_payload(f"object {'a' * 40}\ntype commit\ntag 2026.08.3\ntagger x\n\nmsg\n", "2026.08.3")
+             == (True, "a" * 40)
+             and not rv.check_tag_payload(f"object {'a' * 40}\ntype tree\ntag 2026.08.3\n\n", "2026.08.3")[0]
+             and not rv.check_tag_payload(f"object {'a' * 40}\ntype commit\ntag 2026.08.2\n\n", "2026.08.3")[0]
+             and not rv.check_tag_payload("type commit\ntag 2026.08.3\n\n", "2026.08.3")[0]
+             # a 'tag' line in the message body does not count
+             and not rv.check_tag_payload(f"object {'a' * 40}\ntype commit\n\ntag 2026.08.3\n", "2026.08.3")[0])
+    return (good[0] and obj in good[1] and not fake[0] and "tag 2026.08.2" in fake[1] and not stranger[0]
+            and not relative[0] and "not absolute" in relative[1] and units), (good, fake, stranger, relative)
+
+
+def unverified_tree_is_never_unpacked():
+    """H1: with a bad tag signature nothing of the new tree is unpacked or run, and an old unpacked tree goes."""
+    with tempfile.TemporaryDirectory() as d:
+        home, keyring, fpr = test_key(d)
+        up = fake_buildroot(d, home, fpr)
+        state = os.path.join(d, "state")
+        stale = os.path.join(state, "buildroot-2026.08.3")
+        os.makedirs(stale)
+        open(os.path.join(stale, "Makefile"), "w").write("all:\n\ttouch PWNED\n")
+        calls = []
+        real_show, real_url, real_kr = rv.show_info, rv.BR_URL, rv.KEYRING
+        rv.show_info = lambda *a, **k: calls.append(a) or {}
+        rv.BR_URL, rv.KEYRING = up, keyring
+        try:
+            bad = rv.inspect_buildroot(ROOT, state, "2026.08.1", "2026.08.3", {FPR_X: "buildroot"}, [], lambda m: 0)
+            gone = not os.path.exists(stale)
+            good = rv.inspect_buildroot(ROOT, state, "2026.08.1", "2026.08.3", {fpr: "buildroot"}, [], lambda m: 0)
+            unpacked = os.path.isfile(os.path.join(stale, "Makefile")) and "touch" not in open(
+                os.path.join(stale, "Makefile")).read()
+        finally:
+            rv.show_info, rv.BR_URL, rv.KEYRING = real_show, real_url, real_kr
+    return (not bad["tag_verified"] and bad["changes"] is None and "not unpacked" in bad["not_compared"] and gone
+            and len(calls) == 1 and good["tag_verified"] and re_hex(good.get("tag_object")) and unpacked), \
+        (bad, calls, good)
+
+
+def re_hex(x):
+    return bool(x) and len(x) == 40 and all(c in "0123456789abcdef" for c in x)
+
+
+def versions_going_down_and_config_changes():
+    """H2: a version going DOWN needs a person; L1: so does any change in the full .config."""
+    down, p1 = rv.classify(base_review(buildroot={"changes": [{"name": "expat", "from": "2.11.0", "to": "2.9.0",
+                                                               "licence_from": "MIT", "licence_to": "MIT"}]}))
+    cfg, p2 = rv.classify(base_review(buildroot={"config_changes": {"lost": [], "changed": ['BR2_X ("1" -> "2")'],
+                                                                    "added": []}}))
+    cfg2, p3 = rv.classify(base_review(buildroot={"config_changes": {"lost": ["BR2_Y"], "changed": [], "added": []}}))
+    same, _ = rv.classify(base_review(buildroot={"config_changes": {"lost": [], "changed": [],
+                                                                    "added": ['BR2_GOPROXY="x"']}}))
+    lost, changed, added = rv.config_changes({"BR2_A": "y", "BR2_B": "y", "BR2_V": '"1"', "BR2_DEFCONFIG": '"/a"',
+                                              "BR2_EXTERNAL_OSYR_VERSION": '"v1"'},
+                                             {"BR2_A": "y", "BR2_V": '"2"', "BR2_GOPROXY": '"x"', "BR2_DEFCONFIG": '"/b"',
+                                              "BR2_EXTERNAL_OSYR_VERSION": '"v2"'})
+    return (not any(s["kind"] == "buildroot" for s in down) and any("go DOWN" in p["why"] for p in p1)
+            and not any(s["kind"] == "buildroot" for s in cfg) and any("BR2_X" in p["why"] for p in p2)
+            and not any(s["kind"] == "buildroot" for s in cfg2) and any("BR2_Y" in p["why"] for p in p3)
+            and any(s["kind"] == "buildroot" for s in same)
+            and lost == ["BR2_B"] and changed == ['BR2_V ("1" -> "2")'] and added == ['BR2_GOPROXY="x"']), (p1, p2)
+
+
+def every_hash_type_and_deleted_hashes():
+    """L2: any hash type, removed lines and deleted .hash files count."""
+    diff = ("diff --git a/package/expat/expat.hash b/package/expat/expat.hash\n--- a/package/expat/expat.hash\n"
+            "+++ b/package/expat/expat.hash\n"
+            f"-sha512  {'a' * 128}  expat-2.9.0.tar.xz\n+sha512  {'b' * 128}  expat-2.9.0.tar.xz\n"
+            f"-sha256  {'c' * 64}  COPYING\n"
+            "diff --git a/package/zlib/zlib.hash b/package/zlib/zlib.hash\n--- a/package/zlib/zlib.hash\n"
+            "+++ /dev/null\n"
+            f"-sha256  {'d' * 64}  zlib-1.3.tar.xz\n"
+            "--- a/package/curl/curl.hash\n+++ b/package/curl/curl.hash\n"
+            f"-sha256  {'e' * 64}  curl-8.1.tar.xz\n+sha256  {'f' * 64}  curl-8.2.tar.xz\n"
+            "--- a/linux/linux.hash\n+++ b/linux/linux.hash\n"
+            f"-sha256  {'1' * 64}  linux-6.18.55.tar.xz\n+sha256  {'2' * 64}  linux-6.18.60.tar.xz\n"
+            f"-sha256  {'3' * 64}  linux-6.18.10.tar.xz\n")
+    hc = rv.parse_hash_diff(diff)
+    pkgs = [{"name": "expat", "version": "2.9.0"}, {"name": "zlib", "version": "1.3"}, {"name": "curl"},
+            {"name": "linux", "version": "6.18.10"}]
+    sus = rv.suspicious_hashes(hc, pkgs, [{"name": "curl", "from": "8.1", "to": "8.2"}])
+    return (("expat", "expat-2.9.0.tar.xz", "changed") in hc and ("expat", "COPYING", "removed") in hc
+            and ("zlib", "zlib-1.3.tar.xz", "removed") in hc and ("curl", "curl-8.1.tar.xz", "removed") in hc
+            and sus == ["expat:COPYING (hash removed)", "expat:expat-2.9.0.tar.xz",
+                        "linux:linux-6.18.10.tar.xz (hash removed)",       # (the version we build; 6.18.55 may go)
+                        "zlib:zlib-1.3.tar.xz (hash removed)"]), (hc, sus)
+
+
+def gpgv_output_only_signed_text():
+    """L3: the kernel's list is read from gpgv's own --output, only with exit 0: text added around the signed part is
+    never read."""
+    with tempfile.TemporaryDirectory() as d:
+        home, keyring, fpr = test_key(d)
+        src = os.path.join(d, "sums")
+        open(src, "w").write(f"{SHA}  linux-6.18.70.tar.xz\n")
+        subprocess.run(["gpg", "--batch", "--yes", "--clearsign", "-u", fpr, src], env=dict(os.environ, GNUPGHOME=home),
+                       check=True, capture_output=True)
+        asc = src + ".asc"
+        text = open(asc).read()
+        open(asc, "w").write(text + f"{'2' * 64}  linux-6.18.71.tar.xz\n")
+        st, verified = rv.gpgv_check(asc, None, keyring)
+        bad = os.path.join(d, "bad.asc")
+        open(bad, "w").write(text.replace(SHA, "1" * 64))
+        st2, v2 = rv.gpgv_check(bad, None, keyring)
+        st3, v3 = rv.gpgv_check(asc, None, os.path.join(d, "missing.gpg"))
+    return (rv.signature_ok(st, {fpr: "kernel"}, "kernel")[0] and SHA in verified and "6.18.71" not in verified
+            and v2 is None and (st3, v3) == ("", None)), (verified, v2)
+
+
+def redirects_stay_on_https():
+    """L4: a redirect to http (or anything not https) is refused."""
+    import urllib.error
+    import urllib.request
+    h = rv.HttpsOnlyRedirect()
+    req = urllib.request.Request("https://example.invalid/a")
+    try:
+        h.redirect_request(req, None, 302, "Found", {}, "http://example.invalid/b")
+        refused = False
+    except urllib.error.URLError:
+        refused = True
+    ok = h.redirect_request(req, None, 302, "Found", {}, "https://example.invalid/b")
+    return refused and ok is not None and ok.full_url == "https://example.invalid/b"
+
+
+def apply_buildroot_update_checks():
+    """H2/L12: the update re-checks the tag in build/buildroot, requires the object the review verified and
+    Buildroot's own BR2_VERSION after the checkout."""
+    res = {}
+    with tempfile.TemporaryDirectory() as d:
+        home, keyring, fpr = test_key(d)
+        up = fake_buildroot(d, home, fpr, versions=("2026.08.1", "2026.08.3", "2026.08.4"),
+                            lie={"2026.08.4": "2026.08.9"})
+        tree = os.path.join(d, "tree")
+        os.makedirs(os.path.join(tree, "scripts", "weekly"))
+        git("init", "-q", "-b", "main", cwd=tree)
+        open(os.path.join(tree, "Makefile"), "w").write("BR_VERSION := 2026.08.1\n")
+        open(os.path.join(tree, "scripts", "weekly", "trusted-signers.txt"), "w").write(f"{fpr} buildroot\n")
+        git("add", ".", cwd=tree)
+        git("commit", "-q", "-m", "base", cwd=tree)
+        br = os.path.join(tree, "build", "buildroot")
+        git("clone", "-q", "--branch", "2026.08.1", up, br)
+        right = git("rev-parse", "refs/tags/2026.08.3", cwd=up)
+        real_kr = wb.review_mod.KEYRING
+        wb.review_mod.KEYRING = keyring
+        try:
+            for name, to, want in (("other-object", "2026.08.3", "f" * 40), ("lying-tree", "2026.08.4", None),
+                                   ("good", "2026.08.3", right)):
+                git("checkout", "-q", "-f", "main", cwd=tree)
+                git("checkout", "-q", "--detach", "refs/tags/2026.08.1", cwd=br)
+                job = quiet(wb.Job, job_args(tree, os.path.join(d, "state")))
+                if want is None:
+                    want = git("rev-parse", f"refs/tags/{to}", cwd=up)
+                applied = quiet(job.apply_updates, [{"kind": "buildroot", "from": "2026.08.1", "to": to}],
+                                {"buildroot": {"tag_object": want}})
+                res[name] = (applied, job.r["needs_person"], job.br_tag(),
+                             open(os.path.join(tree, "Makefile")).read())
+        finally:
+            wb.review_mod.KEYRING = real_kr
+    o, li, g = res["other-object"], res["lying-tree"], res["good"]
+    return (not o[0] and "not the one the review checked" in o[1][0]["why"] and o[2] == "2026.08.1"
+            and "2026.08.1" in o[3]
+            and not li[0] and "BR2_VERSION 2026.08.9" in li[1][0]["why"] and li[2] == "2026.08.1" and "2026.08.1" in li[3]
+            and len(g[0]) == 1 and not g[1] and g[2] == "2026.08.3" and "BR_VERSION := 2026.08.3" in g[3]), res
+
+
+def a_dead_run_is_reported_not_overwritten():
+    """H3: the previous run's running.json or mark left while the lock is free: refused, 'the previous run died'
+    mailed, the folder marked broken; nothing of the dead run's files overwritten."""
+    out = []
+    for leave in ("running", "marker"):
+        with tempfile.TemporaryDirectory() as d:
+            state, tree = os.path.join(d, "state"), os.path.join(d, "tree")
+            os.makedirs(os.path.join(tree, "build"))
+            os.makedirs(state)
+            if leave == "running":
+                json.dump({"start": "2026-12-27T23:00:00+01:00", "start_ts": 1, "touched": True},
+                          open(os.path.join(state, "running.json"), "w"))
+            else:
+                open(os.path.join(tree, "build", wb.MARKER), "w").write("The weekly build runs: pid 1\n")
+            job = quiet(wb.Job, job_args(tree, state))
+            mails = []
+            job.mail = lambda subj, body: mails.append((subj, body))
+            rc = quiet(job.run)
+            broken = json.load(open(os.path.join(state, "broken.json")))
+            out.append((rc, mails, broken, os.path.exists(os.path.join(tree, "build", wb.MARKER)),
+                        os.path.exists(os.path.join(state, "running.json"))))
+    return all(rc == 3 and "NOT STARTED" in m[0][1] and "previous weekly run" in m[0][1] and "died" in m[0][1]
+               and "died" in b["why"] and not mk and not rj for rc, m, b, mk, rj in out), out
+
+
+def last_good_needs_a_passed_boot():
+    """H3/M6: only a commit whose boot check passed (recorded, or published) is the last good one; the Buildroot
+    versions must agree."""
+    a, b, c = "a" * 40, "b" * 40, "c" * 40
+    r1 = wb.choose_last_good(a, {"commit": a}, b)
+    r2 = wb.choose_last_good(a, {"commit": c}, b)
+    r3 = wb.choose_last_good(a, None, b)
+    r4 = wb.choose_last_good(a, None, None)
+    r5 = wb.choose_last_good(b, None, b)
+    return (r1 == (a, None) and r2[0] == c and "did not boot-check" in r2[1] and r3[0] == b and r4[0] is None
+            and r5 == (b, None)
+            and wb.consistency("2026.08.1", "2026.08.1", "2026.08.1") is None
+            and "disagree" in wb.consistency("2026.08.1", "2026.08.3", "2026.08.1")
+            and "disagree" in wb.consistency("2026.08.1", "2026.08.1", "2026.08.3")
+            and "records no" in wb.consistency(None, "2026.08.1", "2026.08.1")
+            and wb.makefile_br("x\nBR_VERSION := 2026.08.1\n") == "2026.08.1"), (r2, r3, r4)
+
+
+def image_records_its_buildroot():
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "target", "etc"))
+        open(os.path.join(d, "target", "etc", "os-release"), "w").write(
+            'ID=buildroot\nNAME=OSYR\nVERSION="0.71.0"\nBUILDROOT_VERSION=2026.08.1\n')
+        v = wb.folder_buildroot(d)
+    post = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
+    return v == "2026.08.1" and 'echo "BUILDROOT_VERSION=$br"' in post, v
+
+
+def log_and_finish_survive_a_full_disk():
+    """H3: the report is mailed first, from memory, even when nothing can be written."""
+    with tempfile.TemporaryDirectory() as d:
+        tree = os.path.join(d, "tree")
+        os.makedirs(os.path.join(tree, "build"))
+        job = quiet(wb.Job, job_args(tree, os.path.join(d, "state")))
+
+        class Full:
+            def write(self, _):
+                raise OSError(28, "No space left on device")
+
+            def flush(self):
+                raise OSError(28, "No space left on device")
+        job.logf = Full()
+        mails = []
+        job.mail = lambda subj, body: mails.append(subj)
+        real = wb.save_json, wb.write
+
+        def full(*a, **k):
+            raise OSError(28, "No space left on device")
+        wb.save_json, wb.write = full, full
+        try:
+            job.r.update(outcome="rollback", folder_ok=False)
+            rc = quiet(job.finish)
+            quiet(job.log, "still alive")
+        finally:
+            wb.save_json, wb.write = real
+    return rc == 2 and mails and "FAILED" in mails[0], (rc, mails)
+
+
+def stopped_before_touching_puts_back():
+    """M3: stopped before the folder changed: the tree and Buildroot are put back, the folder counts as fine. Stopped
+    after: the report says in capitals that it is half built (L7)."""
+    res = []
+    for touched in (False, True):
+        with tempfile.TemporaryDirectory() as d:
+            tree = os.path.join(d, "tree")
+            os.makedirs(os.path.join(tree, "build"))
+            job = quiet(wb.Job, job_args(tree, os.path.join(d, "state")))
+            calls = []
+
+            def checks():
+                job.touched_folder = touched
+                raise wb.Stopped("SIGTERM")
+            job.checks = checks
+            job.put_back = lambda: calls.append("put_back") or True
+            job.describe_state = lambda: "tree on main"
+            job.mail = lambda subj, body: calls.append(body)
+            rc = quiet(job.run)
+            res.append((rc, calls, job.r.get("folder_ok"), os.path.exists(os.path.join(tree, "build", wb.MARKER))))
+    (rc0, c0, ok0, m0), (rc1, c1, ok1, m1) = res
+    return (c0[0] == "put_back" and ok0 is True and not m0 and "HALF BUILT" not in c0[1]
+            and "put_back" not in c1 and ok1 is False and "THE FOLDER IS HALF BUILT" in c1[0] and rc1 == 2
+            and not m1), res
+
+
+def rollback_always_puts_back():
+    """M4: building back that fails half way still puts the tree on main and Buildroot on main's version."""
+    with tempfile.TemporaryDirectory() as d:
+        tree = os.path.join(d, "tree")
+        os.makedirs(os.path.join(tree, "build"))
+        job = quiet(wb.Job, job_args(tree, os.path.join(d, "state")))
+        job.r.update(last_good="a" * 40, last_good_buildroot="2026.08.1")
+        calls = []
+        job.git = lambda *a, **k: calls.append(a) or "x"
+        job.br_tag = lambda: "2026.08.3"
+
+        def boom(*a, **k):
+            raise RuntimeError("disk full")
+        job.build_folder = boom
+        job.put_back = lambda: calls.append("put_back")
+        try:
+            quiet(job.rollback, "full")
+            raised = False
+        except RuntimeError:
+            raised = True
+    return raised and calls[-1] == "put_back" and job.r["folder_ok"] is False, calls
+
+
+def subject_says_where_the_tree_is():
+    """M5/L6: the subject and first line say the tree is left on the weekly branch, and NOT CHECKED."""
+    r = {"date": "d", "outcome": "success", "branch": "weekly-20261227", "left_on_branch": True, "folder_ok": True,
+         "run_dir": "/r"}
+    u = dict(r, outcome="unchecked", boot={"ok": False, "not_run": "qemu", "summary": "not run: another QEMU"})
+    s1, s2 = wb.subject_of(r), wb.subject_of(u)
+    t1, t2 = wb.render_report(r), wb.render_report(u)
+    return ("LEFT ON weekly-20261227" in s1 and "LEFT ON weekly-20261227" in t1.splitlines()[0]
+            and "NOT CHECKED" in s2 and "NOT CHECKED" in t2 and "Boot check (firstboot,system,falken): NOT CHECKED" in t2
+            and wb.subject_of(dict(r, left_on_branch=False)) == "[OSYR] Weekly build: built and booted"), (s1, s2, t2)
+
+
+def boot_check_within_its_time():
+    """M1/L6: no time left: not tried; another QEMU all along: not run, 'qemu'."""
+    with tempfile.TemporaryDirectory() as d:
+        tree = os.path.join(d, "tree")
+        os.makedirs(os.path.join(tree, "build"))
+        job = quiet(wb.Job, job_args(tree, os.path.join(d, "state")))
+        ran = []
+        job.run_logged = lambda *a, **k: ran.append(a) or (0, False)
+        late = quiet(job.boot_check, budget=5 * 60)
+        job.qemu_busy = lambda: ["QEMU runs: pid 1"]
+        real_sleep, real_wait = wb.time.sleep, wb.QEMU_WAIT
+        wb.time.sleep, wb.QEMU_WAIT = (lambda s: None), 0
+        try:
+            busy = quiet(job.boot_check, budget=60 * 60)
+        finally:
+            wb.time.sleep, wb.QEMU_WAIT = real_sleep, real_wait
+    return late["not_run"] == "time" and busy["not_run"] == "qemu" and not ran, (late, busy)
+
+
+def guard_for_publish_and_tests():
+    """M2: scripts/weekly-guard.py blocks while the weekly lock is held or its mark is there, except for the run's own
+    boot check (its token); publish.sh and tests/run.py call it."""
+    g = load("weekly_guard", os.path.join(ROOT, "scripts", "weekly-guard.py"))
+    with tempfile.TemporaryDirectory() as d:
+        tree, state = os.path.join(d, "tree"), os.path.join(d, "state")
+        os.makedirs(os.path.join(tree, "build"))
+        free = g.blocked(tree, state)
+        lock = wb.Lock(os.path.join(state, "lock"))
+        lock.acquire("pid 5 since Sunday")
+        held = g.blocked(tree, state)
+        open(os.path.join(tree, "build", g.MARKER), "w").write("The weekly build runs: pid 5\ntoken: abc\n")
+        own = g.blocked(tree, state, token="abc")
+        other = g.blocked(tree, state, token="xyz")
+        lock.release()
+        dead = g.blocked(tree, state)
+        os.unlink(os.path.join(tree, "build", g.MARKER))
+        after = g.blocked(tree, state)
+        rc = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "weekly-guard.py"), tree],
+                            env=dict(os.environ, OSYR_WEEKLY_STATE=state)).returncode
+    pub = open(os.path.join(ROOT, "scripts", "publish.sh")).read()
+    run = open(os.path.join(ROOT, "tests", "run.py")).read()
+    return (free is None and "pid 5 since Sunday" in held and own is None and other and "died" in dead
+            and after is None and rc == 0 and 'scripts/weekly-guard.py" "$ROOT" || exit 1' in pub
+            and '"weekly-guard.py"' in run
+            and wb.MARKER == g.MARKER), (free, held, own, other, dead)
+
+
+def broken_mark_and_clear():
+    """M7: a finished build newer than the broken mark clears it; --clear-broken does too."""
+    with tempfile.TemporaryDirectory() as d:
+        tree, state = os.path.join(d, "tree"), os.path.join(d, "state")
+        os.makedirs(os.path.join(tree, "build"))
+        os.makedirs(state)
+        json.dump({"date": "x", "since": 100, "why": "w"}, open(os.path.join(state, "broken.json"), "w"))
+        rc = quiet(wb.main, ["--tree", tree, "--state", state, "--clear-broken"])
+        gone = not os.path.exists(os.path.join(state, "broken.json"))
+    return (wb.broken_cleared({"since": 100}, "abc", 200) and not wb.broken_cleared({"since": 100}, "abc", 50)
+            and not wb.broken_cleared({"since": 100}, None, 200) and not wb.broken_cleared(None, "abc", 200)
+            and rc == 0 and gone)
+
+
+def linger_is_required():
+    """L9."""
+    real = wb.subprocess.run
+    out = []
+    for answer in ("no\n", "yes\n"):
+        wb.subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a, 0, answer, "")
+        try:
+            out.append(wb.linger_problem("someone"))
+        finally:
+            wb.subprocess.run = real
+    return out[0] and "enable-linger someone" in out[0] and out[1] is None, out
+
+
+def run_folders_are_unique():
+    """L10: two runs in the same second never share a folder."""
+    with tempfile.TemporaryDirectory() as d:
+        tree = os.path.join(d, "tree")
+        os.makedirs(os.path.join(tree, "build"))
+        a = quiet(wb.Job, job_args(tree, os.path.join(d, "state")))
+        real = wb.os.getpid
+        wb.os.getpid = lambda: real() + 1
+        try:
+            b = quiet(wb.Job, job_args(tree, os.path.join(d, "state")))
+        finally:
+            wb.os.getpid = real
+        c = quiet(wb.Job, job_args(tree, os.path.join(d, "state")))   # (same pid, maybe the same second)
+        dirs = {a.run_dir, b.run_dir, c.run_dir}
+    return len(dirs) == 3, dirs
+
+
+def units_give_way():
+    """L8: both services: NoNewPrivileges, Nice=10, IOSchedulingClass=idle."""
+    u = os.path.join(ROOT, "scripts", "weekly")
+    return all(all(x in open(os.path.join(u, n)).read() for x in ("NoNewPrivileges=yes", "Nice=10",
+                                                                  "IOSchedulingClass=idle"))
+               for n in ("osyr-weekly-build.service", "osyr-weekly-review.service"))
 
 
 CASES = [
@@ -522,6 +1025,26 @@ CASES = [
     ("report-texts", report_texts),
     ("a-held-lock-refuses-the-job", a_held_lock_refuses_the_job),
     ("units-are-as-documented", units_are_as_documented),
+    ("signed-tag-must-name-itself", signed_tag_must_name_itself),
+    ("unverified-tree-is-never-unpacked", unverified_tree_is_never_unpacked),
+    ("versions-going-down-and-config-changes", versions_going_down_and_config_changes),
+    ("every-hash-type-and-deleted-hashes", every_hash_type_and_deleted_hashes),
+    ("gpgv-output-only-signed-text", gpgv_output_only_signed_text),
+    ("redirects-stay-on-https", redirects_stay_on_https),
+    ("apply-buildroot-update-checks", apply_buildroot_update_checks),
+    ("a-dead-run-is-reported-not-overwritten", a_dead_run_is_reported_not_overwritten),
+    ("last-good-needs-a-passed-boot", last_good_needs_a_passed_boot),
+    ("image-records-its-buildroot", image_records_its_buildroot),
+    ("log-and-finish-survive-a-full-disk", log_and_finish_survive_a_full_disk),
+    ("stopped-before-touching-puts-back", stopped_before_touching_puts_back),
+    ("rollback-always-puts-back", rollback_always_puts_back),
+    ("subject-says-where-the-tree-is", subject_says_where_the_tree_is),
+    ("boot-check-within-its-time", boot_check_within_its_time),
+    ("guard-for-publish-and-tests", guard_for_publish_and_tests),
+    ("broken-mark-and-clear", broken_mark_and_clear),
+    ("linger-is-required", linger_is_required),
+    ("run-folders-are-unique", run_folders_are_unique),
+    ("units-give-way", units_give_way),
 ]
 
 if __name__ == "__main__":

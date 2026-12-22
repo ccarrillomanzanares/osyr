@@ -8,6 +8,7 @@ Documentation=file://%h/osyr/docs/WEEKLY-BUILD.md
 Type=oneshot
 WorkingDirectory=%h/osyr
 ExecStart=/usr/bin/python3 -I %h/osyr/scripts/weekly-review.py --mail-on-change
+NoNewPrivileges=yes
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=2h

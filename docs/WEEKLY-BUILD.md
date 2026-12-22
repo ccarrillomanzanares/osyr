@@ -56,12 +56,18 @@ The Sunday build applies only **safe** updates by itself. There are two kinds:
 
 1. **A Buildroot point release of the same stable series** (2026.08.1 -> 2026.08.3). All of these must hold:
    - Its git tag is signed by a key listed for `buildroot` in `scripts/weekly/trusted-signers.txt`. The signature
-     is checked with `gpgv` against the keyring a person made (see "Setting it up").
-   - The new tree takes our defconfig without losing any option we set.
-   - No package enters or leaves the image.
+     is checked with `gpgv` against the keyring a person made (see "Setting it up"), and the signed text must say
+     `type commit` and `tag <that version>`: a signed tag of another release cannot pass under this name. Nothing
+     of the new tree is unpacked or run (its `make show-info`) before that check passes.
+   - The new tree takes our defconfig without losing any option we set, and its full `.config` for our defconfig
+     is the same as the old one's: no option lost or changed (options the new Buildroot adds are reported).
+   - No package enters or leaves the image, and no package version goes down.
    - No licence of a package in the image changes.
-   - No hash changes for a file whose name did not change (that would mean a file was published again under the
-     same version).
+   - No hash of any type changes, or disappears, for a file whose name did not change (that would mean a file was
+     published again under the same version).
+
+   The Sunday build fetches the tag again into `build/buildroot`, checks its signature again, requires the very tag
+   object the review checked, and after the checkout requires Buildroot's own `BR2_VERSION` to be that version.
 
    After that, Buildroot itself checks every download against the `.hash` files of that signed tree, as it always
    does.
@@ -89,25 +95,37 @@ branch, as with any other change. Nothing reported this way is ever applied by t
 
 At 23:00 on Sunday `scripts/weekly-build.py`:
 
-1. **Takes the lock** (`~/.local/state/osyr-weekly/lock`) and writes `build/WEEKLY-BUILD-RUNNING`, so people and
-   programs can see it runs (`scripts/weekly-build.py --status`). It refuses to start, changes nothing and mails
-   why, if any of these holds:
+1. **Takes the lock** (`~/.local/state/osyr-weekly/lock`) and writes `build/WEEKLY-BUILD-RUNNING` and
+   `~/.local/state/osyr-weekly/running.json`, so people and programs can see it runs
+   (`scripts/weekly-build.py --status`). `scripts/publish.sh` (img, vbox, hyperv) and `tests/run.py` (vm, install)
+   refuse to run while the lock is held or the mark is there (`scripts/weekly-guard.py`). It refuses to start,
+   changes nothing and mails why, if any of these holds:
+   - the previous weekly run died without its report (a reboot, a kill, a full disk): its `running.json` or the
+     mark is still there while nobody holds the lock. The mail says "the previous run died; the folder may be
+     broken", and the folder counts as broken (below);
    - another build of this tree, a QEMU, `tests/run.py`, `bench/run.py` or a publishing script runs;
    - the night test (`osyr-lambda-bench`) runs;
+   - the build account does not linger (its timers would stop at logout; `--ignore-linger` for a run by hand);
    - a publish of the folder's image is half way, waiting for the owner's signature (its
-     `build/osyr-<commit>.img.xz.manifest` is there and that commit is not the published one);
+     `build/osyr-<commit>.img.xz.manifest` is there and that commit is not the published one). After 7 days
+     without a signature it is only noted;
    - the published image has not had its night test yet and the folder holds it. Building would make the 02:00
      test skip. `--skip-night-test-guard` builds anyway;
    - the tree is not on `main` or is not clean;
    - `build/buildroot` is not at the Makefile's version, or has local changes;
-   - the folder does not hold a finished build of a clean commit. Without one there is no good state to go back to;
-   - the previous weekly run left the folder broken;
+   - the folder does not hold a finished build of a clean commit, or the Buildroot versions disagree: the image's
+     `/etc/os-release` `BUILDROOT_VERSION`, the tag `build/buildroot` is at, and `BR_VERSION` in the `Makefile` of
+     the folder's commit must be the same;
+   - the folder was left broken (`~/.local/state/osyr-weekly/broken.json`). The mark goes by itself when a
+     finished build newer than it is in the folder, or with `scripts/weekly-build.py --clear-broken`;
    - less than 30 GB are free.
-2. **Records the last good state**: the commit in `build/output/target/etc/osyr/build-info` and Buildroot's
-   version.
+2. **Chooses the last good state**: a commit whose boot check passed. That is the one this job recorded in
+   `~/.local/state/osyr-weekly/last-good.json` after a passed boot check, or the published image. The folder's own
+   build is used when it is one of them; otherwise the report notes that building back goes to the other one.
 3. **Reviews** (without the CVE scan, which the daily review does) and keeps the safe updates.
 4. **Branches** `weekly-YYYYMMDD` from `main` (so the week's fixes are in) and commits each safe update there.
-5. **Builds**, with all output in `build.log` and the real exit code kept:
+5. **Looks again** for another build, QEMU or publish that started meanwhile; if one did, it puts the tree back and
+   stops, the folder untouched. Then it **builds**, with all output in `build.log` and the real exit code kept:
    - *With a base update*, the whole `build/output` is deleted and built from scratch. The downloads in
      `build/buildroot/dl` and ccache are kept. A new Buildroot point release changes the toolchain (2026.08.3
      moves glibc), and a new kernel changes the kernel headers every package is built against. Buildroot does not
@@ -118,27 +136,36 @@ At 23:00 on Sunday `scripts/weekly-build.py`:
      downloads already there.
    - *Without one*, the normal build: the defconfig applied again, then a `dirclean` of every package Buildroot
      would not notice changed since the folder's commit, then `per-package-stale.py --fix` and `make`. Those
-     packages are local packages, the cog patches in `package/falken-browser-ext/cog/`, and the hook patches in
+     packages are every package of `package/` whose folder changed (`host-<name>` for a host-only one), cog for
+     the patches in `package/falken-browser-ext/cog/`, and the packages of the hook patches in
      `board/osyr/patches/<package>/`. When `falken-browser-ext` is dircleaned, the old
      `build/output/target/usr/share/osyr/firefox/falken-browser.xpi` is removed too. A changed `external.mk` or
      defconfig is only noted: which package needs a dirclean for a changed option is a person's call.
 6. **Boot check**: `ONLY=firstboot,system,falken python3 tests/run.py vm` (about 15 minutes; one QEMU at a time:
-   it waits up to 30 minutes for another to end).
+   it waits up to 30 minutes for another to end). Only after it passes is the build recorded as the last good
+   one. If another QEMU kept running, the build is kept but not recorded, and the report says `boot NOT CHECKED`.
+   If less than 15 minutes are left before building back must start, the check is not tried and the folder is
+   built back.
 7. **On failure** (build, boot check, or the time limit below), it builds back. It checks out the last good
    commit and Buildroot's old version, builds (from scratch if the failed build was from scratch; otherwise the
-   normal build first, then from scratch if that fails) and boot-checks again. Then the tree goes back to `main`.
-   The weekly branch stays for a person to look at.
+   normal build first, then from scratch if that fails) and boot-checks again. Whatever happens, the tree then goes
+   back to `main` and `build/buildroot` to `main`'s version; the report says where the tree, Buildroot and the
+   folder are. The weekly branch stays for a person to look at.
 8. **Writes** `result.json` and `report.txt` and **mails** the report. It mails through `~/lambda-run/mail.py`,
    which holds mail between 21:00 and 08:30, so the report arrives at 08:30 on Monday.
 
 **The time limit.** The deadline is Monday 08:00. Building back takes up to `OSYR_WEEKLY_ROLLBACK_HOURS` (4 h, or
-1.15 times the last measured build from scratch if that is longer), plus 30 minutes to boot. So the updated build
-is stopped at about **03:30**. Only its own process group is stopped. The folder is then built back. Building back
-is never stopped. If it runs past 08:00, a mail says so at once (it arrives at 08:30), and the final report says it
-too. With the numbers of 14 Dec, the worst night is an update, a failed boot and a rollback from scratch: about
-23:15 to 07:45.
+1.15 times the last measured build from scratch if that is longer), plus 30 minutes for the update's own boot check
+and 30 minutes for the boot check after building back. So the updated build is stopped at about **03:00**, and
+its boot check gets only the time left before 03:30. Only its own process group is stopped. The folder is then
+built back. Building back is never stopped. If it runs past 08:00, a mail says so at once (it arrives at 08:30),
+and the final report says it too. With the numbers of 14 Dec, the worst night is an update whose boot check fails
+at its limit and a rollback from scratch: the update 23:00 to 02:40, its boot check to 03:30, building back to
+about 07:10, its boot check to about 07:25. Only a boot check that hangs to its own limit (90 minutes) after
+building back runs past 08:00.
 
-**On success.** With a base update, the tree is left on the weekly branch. The folder and `build/buildroot` were
+**On success.** With a base update, the tree is left on the weekly branch, and the mail's subject and first line
+say so ("tree LEFT ON weekly-YYYYMMDD"). The folder and `build/buildroot` were
 built from that branch, and `main` still names the old Buildroot and kernel. A normal build from `main` would mix
 the two. A person reviews the branch and fast-forwards `main` to it. Or they run `scripts/weekly-build.py
 --restore` (the tree back to `main`, Buildroot back to `main`'s version; then the folder needs a build from
@@ -160,11 +187,14 @@ The first line is the outcome:
   good commit ...` says how that went). If the line `THE BUILD FOLDER IS NOT IN A WORKING STATE` appears, building
   back failed too. Nobody should build, boot or publish from the folder until a person rebuilds it. The next
   Sunday run refuses to start until then;
+- `built, but the boot was NOT CHECKED`: another QEMU kept running; the build is kept, not recorded as good;
+- `STOPPED`: the job was stopped. If the folder had started to change, the report says in capitals that it is
+  half built;
 - `NOT STARTED`: the reasons follow. Nothing was changed.
 
 Then: what was updated, the build (how, exit code, minutes), the boot check (`N/M passed`), the "needs a person"
 list, notes (for example, docs that still name the old versions), the CVE count of the latest daily review, and
-where the logs are: `~/.local/state/osyr-weekly/runs/<date>/`, with `job.log` (every step and command),
+where the logs are: `~/.local/state/osyr-weekly/runs/<date-time-pid>/` (one folder per run), with `job.log` (every step and command),
 `build.log`, `boot.log`, `rollback-build.log`, `rollback-boot.log`, `review.json` and `result.json`.
 
 ## Setting it up (once, by a person)
@@ -209,8 +239,13 @@ systemctl --user disable --now osyr-weekly-review.timer     # no more daily revi
 systemctl --user stop osyr-weekly-build.service             # stop a build that runs now
 ```
 
-Stopping a running build sends it SIGTERM. It stops its own build, writes the report and mails it. It does not
-build back, so the report says the folder may be half built. Build the folder again before using it.
+Stopping a running build sends it SIGTERM. It stops its own build, mails the report and writes it. It does not
+build back, so the report says the folder is half built and the folder counts as broken. Build the folder again
+before using it, then `scripts/weekly-build.py --clear-broken` (or let the next run see the newer finished build).
+If it was stopped before the folder changed, the tree and Buildroot go back to `main` and nothing is marked.
+
+The units run with `Nice=10`, `IOSchedulingClass=idle` and `NoNewPrivileges=yes`: the server also serves the
+owner's 35B model, and the build gives way to it.
 
 ## Settings
 
@@ -219,10 +254,11 @@ Environment variables, for a run by hand or with `Environment=` in a unit:
 | Variable | Default | Meaning |
 |---|---|---|
 | `OSYR_WEEKLY_STATE` | `~/.local/state/osyr-weekly` | lock, logs, review, NVD copy |
-| `OSYR_WEEKLY_KEYRING` | `~/.config/osyr-weekly/trusted.gpg` | the keys for the signatures |
+| `OSYR_WEEKLY_KEYRING` | `~/.config/osyr-weekly/trusted.gpg` | the keys for the signatures (an absolute path) |
 | `OSYR_WEEKLY_MAIL` | `~/lambda-run/mail.py` | the mail sender (`mail.py SUBJECT < body`) |
 | `OSYR_WEEKLY_ROLLBACK_HOURS` | 4 | the time kept for building back |
-| `OSYR_WEEKLY_BOOT_HOURS` | 0.5 | the time kept for a boot check |
+| `OSYR_WEEKLY_BOOT_HOURS` | 0.5 | the time kept for each boot check |
+| `OSYR_WEEKLY_BOOT_TIMEOUT` | 5400 | the longest a boot check may run, in seconds |
 | `OSYR_WEEKLY_MIN_FREE_GB` | 30 | the free disk the build needs to start |
 | `OSYR_WEEKLY_NVD_MIN_FREE_GB` | 50 | the free disk to make the NVD copy |
 
@@ -233,3 +269,6 @@ And `--deadline ISO-TIME` moves the deadline for one run.
 The decision logic has fake-data tests (`tests/weekly_cases.py`). The review and the dry run were run on this
 server on 22 Dec 2026. The real build path has not run yet: branching, building in the folder, booting, and
 building back. The first real Sunday is its first test, so read its report and `job.log`.
+
+Exit codes: 0 built and booted, 1 failed and built back, 2 failed and the folder is not working, 3 refused, 4 built
+but the boot not checked.

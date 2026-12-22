@@ -31,6 +31,10 @@ set -e
 ROOT="$(readlink -f "$(dirname "$0")/..")"
 # no private name in a tracked file (list in local/private-names); a match stops the publish
 "$ROOT/scripts/check-private-names.sh" || exit 1
+# nothing is published from the build folder while the weekly build holds it (docs/WEEKLY-BUILD.md)
+case "${1:-}" in
+    img|vbox|hyperv) python3 -I "$ROOT/scripts/weekly-guard.py" "$ROOT" || exit 1 ;;
+esac
 IMG="$ROOT/build/output/images/osyr.img"
 INFO="$ROOT/build/output/target/etc/osyr/build-info"
 RELEASES="${OSYR_RELEASES:-/var/www/ccmai.org/osyr/releases}"
