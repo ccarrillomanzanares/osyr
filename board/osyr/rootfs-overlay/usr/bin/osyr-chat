@@ -472,7 +472,8 @@ TOOLS = [
         "name": "front",
         "description": ("Only when the user's words point at what they have in front of them ('this', 'this mail', "
                         "'this page', 'here', 'what I'm looking at'): what that window is and, when OSYR can read it, "
-                        "what it says. Not for anything else: for their mail, notes or the web use those tools."),
+                        "what it says. Not for anything else"
+                        + (": for their mail, notes or the web use those tools." if APPS else ".")),
         "parameters": {"type": "object", "properties": {}}}},
 ]
 # With applications installed, the files commands are tools of their own too, for the same reason
