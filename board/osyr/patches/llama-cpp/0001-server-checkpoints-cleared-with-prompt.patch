@@ -1,0 +1,38 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] server: a slot's context checkpoints go with its prompt
+
+llama-server (b8117) keeps a slot's context checkpoints (the saved states of a recurrent or SWA model's memory
+at the end of earlier prompts) when the slot's prompt is replaced: a slot restored from a file
+(/slots/N?action=restore), a restore that failed (the slot is emptied) and prompt_clear (an erase, a failed
+decode). A later request whose tokens match the new prompt past one of those old positions could then load the
+memory of the sequence the slot held before. OSYR's chat restores saved prompts into its slot (osyr-chat
+warm_prefix and before_local_request): the checkpoints now go whenever the prompt they belong to goes.
+
+Applied by OSYR (external.mk, LLAMA_CPP_POST_PATCH_HOOKS).
+---
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -134,6 +134,7 @@
+ 
+         llama_memory_seq_rm(llama_get_memory(ctx), id, -1, -1);
+         prompt.tokens.clear();
++        prompt.checkpoints.clear();
+     }
+ 
+     std::vector<common_adapter_lora_info> lora;
+@@ -1842,12 +1843,15 @@
+                     size_t nread = llama_state_seq_load_file(ctx, filepath.c_str(), slot->id, tokens.data(), tokens.size(), &token_count);
+                     if (nread == 0) {
+                         slot->prompt.tokens.clear(); // KV may already been invalidated?
++                        slot->prompt.checkpoints.clear();
+                         send_error(task, "Unable to restore slot, no available space in KV cache or invalid slot save file", ERROR_TYPE_INVALID_REQUEST);
+                         break;
+                     }
+                     tokens.resize(token_count);
+                     slot->prompt.tokens.clear();
+                     slot->prompt.tokens.insert(tokens);
++                    // the checkpoints were taken from the sequence the slot held before: not this one
++                    slot->prompt.checkpoints.clear();
+ 
+                     const int64_t t_end = ggml_time_us();
+                     const double t_restore_ms = (t_end - t_start) / 1000.0;

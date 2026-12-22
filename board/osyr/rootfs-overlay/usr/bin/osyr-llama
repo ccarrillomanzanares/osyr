@@ -168,8 +168,9 @@ fi
 
 # State of the agent's fixed prompt (system + tools) saved on disk:
 # osyr-chat restores it and the first message does not wait for it to be processed
-# (~50 s on the HP 15s). See warm_prefix in osyr-chat. The 3 most recent of each account are kept
-# (prefix-u<uid>-<hash>.bin, warmup.slot_name; the older prefix-<hash>.bin count as one more group).
+# (~50 s on the HP 15s). See warm_prefix in osyr-chat. The 3 most recent of each account are kept, the whole
+# prompts and their heads apart (prefix-u<uid>-<hash>.bin and head-u<uid>-<hash>.bin, warmup.slot_name; the older
+# prefix-<hash>.bin count as one more group).
 # Only on a computer with one person (D16): the saved prompt holds that person's memory notes and is kept outside
 # their encrypted home. With more than one person nothing is saved and what was saved before is removed; the first
 # answer after a login then reads the fixed prompt (the guard also refuses save and restore then).

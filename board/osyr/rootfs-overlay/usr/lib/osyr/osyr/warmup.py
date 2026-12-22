@@ -231,14 +231,15 @@ def plan(tokens, read_tps, limit=WARM_LIMIT):
     return True, round(need), "fits"
 
 
-def slot_name(model, size, build, prefix, uid=None):
+def slot_name(model, size, build, prefix, uid=None, kind="prefix"):
     """The saved state's file name: whose it is (the account's uid: several people may share the computer one day,
     and each keeps their own newest states, osyr-llama), then a hash of the model file (name and size), the llama.cpp
     build and the prompt. llama-server takes a bare file name in one folder (--slot-save-path), so the uid is in the
-    name, not a folder of its own."""
+    name, not a folder of its own. kind "head": the prompt's head (head_text), kept, pruned and carried apart from the
+    whole prefixes (osyr-llama, image.carry_llama_slot)."""
     key = "\0".join((model or "", str(size or ""), build or "", prefix))
     uid = os.getuid() if uid is None else int(uid)
-    return f"prefix-u{uid}-" + hashlib.sha256(key.encode()).hexdigest()[:16] + ".bin"
+    return f"{'head' if kind == 'head' else 'prefix'}-u{uid}-" + hashlib.sha256(key.encode()).hexdigest()[:16] + ".bin"
 
 
 # --- The start of the prompt, saved in two pieces ----------------------------------------------------------------
@@ -257,6 +258,12 @@ def slot_name(model, size, build, prefix, uid=None):
 # message: older turns dropped, a new conversation), the chat restores the longest saved state that is still the
 # start of the new prompt (restore_choice); llama-server then reads from there, not from zero. A wrong choice costs
 # speed only, never the answer: llama-server compares the tokens itself and reads from the first one that differs.
+
+# llama-server's context checkpoints per slot (its default, --ctx-checkpoints) and how near the end of the system
+# message a change must be for one of them to come before it (restore_choice)
+CHECKPOINTS = 8
+NEAR_END = 2000
+
 
 def first_stub(tools, stubs):
     """The index of the first tool whose place can change (an application's use_ tool, replaced by its tools when it
@@ -322,12 +329,21 @@ def changed(last, now):
 
 def restore_choice(last, now, saved):
     """The saved state to restore before a request, or None. saved: what warm_prefix left
-    {"prefix": file, "head": file or None, "tools": [...], "system": str, "head_tools": n}; now and last: start_of().
+    {"prefix": file or None, "head": file or None, "tools": [...], "system": str, "head_tools": n, "requests": requests
+    since the warm-up or the last restore}, files known to exist; now and last: start_of().
     The whole prefix when this request's tools and system message are the saved prompt's, else the head when its
     first head_tools tools are the saved ones (an opened application changes only what comes after), else None."""
     import json
-    if not saved or changed(last, now) is None:
+    what = changed(last, now)
+    if not saved or what is None:
         return None
+    if what == "system" and last and saved.get("requests", 0) < CHECKPOINTS:
+        # Only the system message changed (its end holds the memory notes): llama-server keeps a checkpoint at the end
+        # of each request's prompt but its last batch (n_batch, 512 tokens here), the last few still there. A change
+        # in the last NEAR_END characters is behind one of them: better than the head, so nothing is restored.
+        a, b = last.get("system") or "", now.get("system") or ""
+        if len(os.path.commonprefix([a, b])) >= len(a) - NEAR_END:
+            return None
     tools = json.loads(now["tools"])
     if (saved.get("prefix") and now["tools"] == json.dumps(saved.get("tools") or [], sort_keys=True)
             and now["system"] == saved.get("system")):

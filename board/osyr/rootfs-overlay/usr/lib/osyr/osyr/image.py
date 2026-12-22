@@ -1235,8 +1235,9 @@ def slot_file_mine(name, uids):
     return bool(LEGACY_SLOT_RE.match(name)) or (m is not None and (not uids or int(m.group(1)) in uids))
 
 
-def open_newest_slot(src, uids=None):
-    """The newest saved state under src, opened for reading: (fd, name, size) or None. The folder belongs to the
+def open_newest_slot(src, uids=None, kind="prefix"):
+    """The newest saved state under src of this kind ("prefix" or "head", warmup.slot_name), opened for reading:
+    (fd, name, size) or None. The folder belongs to the
     model's service user (DynamicUser), which could put links there: the folder is opened without following one
     (every part of the path), each file too (O_NOFOLLOW), and only a regular file is taken (fstat on the fd)."""
     fd = os.open(src, os.O_RDONLY | os.O_DIRECTORY)
@@ -1247,7 +1248,7 @@ def open_newest_slot(src, uids=None):
             fd = nxt
         best = None
         for name in os.listdir(fd):
-            if not (name.startswith("prefix-") and name.endswith(".bin")) or not slot_file_mine(name, uids or ()):
+            if not (name.startswith(kind + "-") and name.endswith(".bin")) or not slot_file_mine(name, uids or ()):
                 continue
             st = os.stat(name, dir_fd=fd, follow_symlinks=False)
             if stat.S_ISREG(st.st_mode) and (best is None or st.st_mtime > best[1]):
@@ -1283,6 +1284,15 @@ def slot_folder(dst):
 
 
 def carry_llama_slot(src, dst):
+    """carry_one for the newest whole prefix and then the newest head (the prompt's start before its first use_ tool,
+    osyr-chat warm_prefix): the head only if the prefix went. Returns the prefix file's name, or None."""
+    name = carry_one(src, dst, "prefix")
+    if name is not None:
+        carry_one(src, dst, "head")
+    return name
+
+
+def carry_one(src, dst, kind="prefix"):
     """The local model's fixed prompt already read (osyr-chat's warm_prefix; minutes on a slow laptop, 24 on the
     A8 one) goes to the new system too: only the newest file (198 MB for 4,441 tokens of the 4B; three are kept).
     Its name says which model, llama.cpp and prompt it is for (osyr/warmup.py), so a new version that changed any
@@ -1297,7 +1307,7 @@ def carry_llama_slot(src, dst):
     if len(who) > 1:
         return None
     try:
-        got = open_newest_slot(src, {uid for _, uid in who})
+        got = open_newest_slot(src, {uid for _, uid in who}, kind)
     except FileNotFoundError:
         return None
     except OSError as e:

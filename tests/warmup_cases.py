@@ -15,12 +15,15 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import re
 import os
 import subprocess
 import sys
+import socket
 import tempfile
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import ThreadingMixIn, UnixStreamServer
 
@@ -65,10 +68,20 @@ check("name-per-prompt", n != warmup.slot_name("q.gguf", 5, "b8117", "another pr
 
 class Llama(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    posts, saved, headers_seen = [], set(), []
+    posts, saved, headers_seen = [], {}, []
     refuse_save = False
     with_tools = False      # /apply-template writes the tools first, as Qwen3.5's template does
     prompts, restored = [], []
+    slot = []               # the tokens slot 0 holds: a failed restore empties it, as llama-server does
+    joins = False           # a text that ends in "}" ends in another token than the same text followed by more
+    drop_save = ()          # names whose save breaks the connection (not an HTTP error)
+
+    @staticmethod
+    def tokens(text):
+        out = [zlib.crc32(text[i:i + 4].encode()) for i in range(0, len(text) - len(text) % 4, 4)]
+        if Llama.joins and out and text.endswith("}"):
+            out[-1] = -1
+        return out
 
     def log_message(self, *a):
         pass
@@ -105,19 +118,29 @@ class Llama(BaseHTTPRequestHandler):
                                     + body["messages"][0]["content"] + "<|im_end|>\n<|im_start|>user\n@@Q@@"})
             return self.j(200, {"prompt": "<|im_start|>system\n" + "x" * 4000 + "<|im_end|>\n<|im_start|>user\n@@Q@@"})
         if self.path == "/tokenize":
-            return self.j(200, {"tokens": list(range(len(body.get("content", "")) // 4))})
+            return self.j(200, {"tokens": Llama.tokens(body.get("content", ""))})
         if self.path.startswith("/slots/0?action=restore"):
             Llama.restored.append(body.get("filename"))
-            return self.j(200, {}) if body.get("filename") in Llama.saved else self.j(404, {"error": "no"})
+            if body.get("filename") in Llama.saved:
+                Llama.slot = list(Llama.saved[body["filename"]])
+                return self.j(200, {})
+            Llama.slot = []
+            return self.j(400, {"error": "Unable to restore slot"})
         if self.path.startswith("/slots/0?action=save"):
             if Llama.refuse_save:
                 return self.j(403, {"error": {"code": 403, "type": "osyr_guard"}})
-            Llama.saved.add(body.get("filename"))
+            if body.get("filename") in Llama.drop_save:
+                self.close_connection = True
+                self.connection.shutdown(socket.SHUT_RDWR)
+                return
+            Llama.saved[body.get("filename")] = list(Llama.slot)
             return self.j(200, {})
         if self.path.startswith("/slots/"):
             return self.j(200, {})
         if self.path == "/completion":
             Llama.prompts.append(body.get("prompt"))
+            p = body.get("prompt")
+            Llama.slot = list(p) if isinstance(p, list) else Llama.tokens(p or "")
             return self.j(200, {"content": ""})
         self.j(404, {})
 
@@ -192,7 +215,7 @@ def refused_save():
     old = chat.BASE
     chat.BASE = f"http://127.0.0.1:{server.server_address[1]}"
     try:
-        Llama.refuse_save, Llama.saved = True, set()
+        Llama.refuse_save, Llama.saved = True, {}
         Llama.posts[:], Llama.headers_seen[:] = [], []
         got = chat.warm_prefix(limit=None)
         check("save-refused-still-read", got.get("outcome") == "read" and got.get("save") == "HTTP 403"
@@ -254,7 +277,14 @@ check("app-opened-head", warmup.changed(last, start(body(opened))) == "tools"
       and warmup.restore_choice(last, start(body(opened)), SAVED_T) == "H.bin")
 check("first-changed-prefix", warmup.changed(last, start(body(BASE_TOOLS, first="other"))) == "first"
       and warmup.restore_choice(last, start(body(BASE_TOOLS, first="other")), SAVED_T) == "P.bin")
-check("system-changed-head", warmup.restore_choice(last, start(body(BASE_TOOLS, system="sys2")), SAVED_T) == "H.bin")
+check("system-end-changed-checkpoint", warmup.restore_choice(last, start(body(BASE_TOOLS, system="sys2")), SAVED_T)
+      is None)  # (llama-server's own checkpoint, its last batch before the end, comes before a change this late)
+longsys = "S" * 5000
+last_long = start(body(BASE_TOOLS, system=longsys))
+check("system-early-changed-head",
+      warmup.restore_choice(last_long, start(body(BASE_TOOLS, system="T" + longsys[1:])), SAVED_T) == "H.bin")
+check("system-end-changed-late-head", warmup.restore_choice(
+    last, start(body(BASE_TOOLS, system="sys2")), dict(SAVED_T, requests=warmup.CHECKPOINTS)) == "H.bin")
 check("head-changed-none", warmup.restore_choice(last, start(body([tool("osyr", "new")] + BASE_TOOLS[1:])), SAVED_T)
       is None)
 check("app-closed-again-prefix",
@@ -274,9 +304,21 @@ def head_flow():
     old = chat.BASE, chat.tools_now, chat.system_prompt, chat.AGENT.apps.stubs
     chat.BASE = f"http://127.0.0.1:{server.server_address[1]}"
     chat.tools_now, chat.system_prompt, chat.AGENT.apps.stubs = (lambda: BASE_TOOLS), (lambda: "sys"), STUBS
-    try:
-        Llama.with_tools, Llama.saved, Llama.refuse_save = True, set(), False
+
+    def fresh(**kw):
+        Llama.with_tools, Llama.refuse_save, Llama.joins, Llama.drop_save = True, False, False, ()
+        for k, v in kw.items():
+            setattr(Llama, k, v)
         Llama.posts[:], Llama.prompts[:], Llama.restored[:] = [], [], []
+
+    def prefix_tokens():
+        pr = Llama.tokens("<|im_start|>system\n# Tools\n\n<tools>" + "".join("\n" + json.dumps(t) for t in BASE_TOOLS)
+                          + "\n</tools>\n\nsys<|im_end|>\n")
+        return pr
+    try:
+        # nothing saved yet: the head is read and saved, then the rest of the prefix from it
+        Llama.saved, Llama.slot = {}, []
+        fresh()
         got = chat.warm_prefix(limit=None)
         saves = [p for p in Llama.posts if p.startswith("/slots/0?action=save")]
         check("head-read-then-prefix", got.get("outcome") == "saved" and got.get("head_tokens", 0) >= 64
@@ -284,8 +326,11 @@ def head_flow():
               and len(Llama.prompts[0]) == got["head_tokens"] and isinstance(Llama.prompts[1], str)
               and len(saves) == 2 and len(Llama.saved) == 2, (got, Llama.posts, Llama.prompts[:1]))
         check("head-saved-name", chat.SAVED.get("head") in Llama.saved and chat.SAVED.get("prefix") in Llama.saved
-              and chat.SAVED["head"] != chat.SAVED["prefix"] and mu.slot_file_ok(chat.SAVED["head"], me), chat.SAVED)
-        Llama.restored[:] = []  # (the read-ahead's own try, before anything was saved)
+              and chat.SAVED["head"].startswith(f"head-u{me}-") and mu.slot_file_ok(chat.SAVED["head"], me)
+              and chat.SAVED["prefix"].startswith(f"prefix-u{me}-"), chat.SAVED)
+        check("head-is-prefix-start", Llama.saved[chat.SAVED["prefix"]][:len(Llama.saved[chat.SAVED["head"]])]
+              == Llama.saved[chat.SAVED["head"]] and Llama.slot == prefix_tokens())
+        Llama.restored[:] = []  # (the read-ahead's own tries, before anything was saved)
         check("last-start-after-warm", chat.LAST_START.get("first") is None and chat.LAST_START.get("system") == "sys")
         # the first request, nothing opened: llama-server's own cache, no restore
         r = chat.before_local_request(body(BASE_TOOLS))
@@ -296,36 +341,139 @@ def head_flow():
         # an application opens: the head is restored before the request
         r = chat.before_local_request(body(opened))
         check("opened-restores-head", r and r.get("state") == "head" and r.get("ok")
-              and Llama.restored == [chat.SAVED["head"]], (r, Llama.restored))
+              and Llama.restored == [chat.SAVED["head"]] and Llama.slot == Llama.saved[chat.SAVED["head"]],
+              (r, Llama.restored))
         # older turns dropped with the application closed again: the whole prefix
         r = chat.before_local_request(body(BASE_TOOLS, first="later"))
         check("trim-restores-prefix", r and r.get("state") == "prefix" and Llama.restored[-1] == chat.SAVED["prefix"],
               (r, Llama.restored))
-        # a state that is gone (an image update carries only the newest file): not asked again
-        Llama.saved.discard(chat.SAVED["head"])
+        # a transient error (the guard's 503, a server that is busy): the state is not forgotten
+        busy = Llama.do_POST
+
+        def unavailable(self):
+            if self.path.startswith("/slots/0?action=restore"):
+                self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                return self.j(503, {"error": "busy"})
+            return busy(self)
+        Llama.do_POST = unavailable
+        try:
+            r = chat.before_local_request(body(opened, first="later"))
+        finally:
+            Llama.do_POST = busy
+        check("transient-error-kept", r and r.get("ok") is False and r.get("error") == "HTTP 503"
+              and chat.SAVED.get("head") and chat.SAVED.get("prefix"), (r, chat.SAVED))
+        # a file that is gone (400 from llama-server): forgotten, not asked for again
         head = chat.SAVED["head"]
-        r = chat.before_local_request(body(opened, first="later"))
-        check("head-gone-forgotten", r and r.get("ok") is False and chat.SAVED.get("head") is None
-              and chat.SAVED.get("prefix"), (r, chat.SAVED))
+        kept = Llama.saved.pop(head)
+        r = chat.before_local_request(body(BASE_TOOLS, first="again"))   # (back to the prefix)
+        r = chat.before_local_request(body(opened, first="again"))
+        check("head-gone-forgotten", r and r.get("ok") is False and r.get("error") == "HTTP 400"
+              and chat.SAVED.get("head") is None and chat.SAVED.get("prefix"), (r, chat.SAVED))
         n = len(Llama.restored)
-        r = chat.before_local_request(body(BASE_TOOLS[:1] + NOTES, first="later"))
+        r = chat.before_local_request(body(BASE_TOOLS[:1] + NOTES, first="again"))
         check("head-gone-not-tried", len(Llama.restored) == n and r and r.get("state") is None, (r, Llama.restored))
-        Llama.saved.add(head)
-        # a computer with more than one person: the head save is refused, nothing is restored later
-        Llama.refuse_save, Llama.saved = True, set()
-        Llama.posts[:], Llama.prompts[:], Llama.restored[:] = [], [], []
+
+        # A new chat after an image update: the prefix is there, its head is not (only the newest file is carried):
+        # the head is read and saved, then the prefix restored again, and the slot ends holding the prefix
+        fresh()
+        got = chat.warm_prefix(limit=None)
+        check("restored-head-missing-made", got.get("outcome") == "restored" and got.get("head_restore") == "HTTP 400"
+              and head in Llama.saved and chat.SAVED.get("head") == head and chat.SAVED.get("prefix")
+              and Llama.slot == prefix_tokens() and chat.LAST_START.get("system") == "sys", (got, chat.SAVED))
+        # both there: two restores, nothing read
+        fresh()
+        got = chat.warm_prefix(limit=None)
+        check("restored-both", got.get("outcome") == "restored" and Llama.prompts == []
+              and Llama.restored == [head, chat.SAVED["prefix"]] and Llama.slot == prefix_tokens(), (got, Llama.restored))
+        # the head there, the prefix not: the head restored again after the failed restore emptied the slot, then the
+        # rest read from it
+        pname = chat.SAVED["prefix"]
+        Llama.saved.pop(pname)
+        fresh()
+        got = chat.warm_prefix(limit=None)
+        check("head-there-prefix-read", got.get("outcome") == "saved" and Llama.restored == [head, pname, head]
+              and len(Llama.prompts) == 1 and pname in Llama.saved and Llama.slot == prefix_tokens(),
+              (got, Llama.restored, len(Llama.prompts)))
+        # a fallback (read False) with nothing saved: nothing known, and the slot not said to hold the prefix
+        Llama.saved = {}
+        fresh()
+        got = chat.warm_prefix(limit=None, read=False)
+        check("fallback-nothing-known", got.get("outcome") == "skipped" and chat.SAVED == {} and not chat.LAST_START
+              and Llama.slot == [], (got, chat.SAVED, chat.LAST_START))
+        # the head's text alone ends in another token than inside the prefix: what is read is the prefix's own start
+        Llama.saved = {}
+        fresh(joins=True)
+        got = chat.warm_prefix(limit=None)
+        full = prefix_tokens()
+        check("head-token-boundary", got.get("outcome") == "saved" and isinstance(Llama.prompts[0], list)
+              and Llama.prompts[0] == full[:len(Llama.prompts[0])] and len(Llama.prompts[0]) >= 64
+              and Llama.saved[chat.SAVED["head"]] == full[:len(Llama.prompts[0])], (got, Llama.prompts[:1]))
+        # the head's save breaks the connection (not an HTTP error): the prefix is still read and saved
+        Llama.saved = {}
+        fresh(drop_save=(head,))
+        got = chat.warm_prefix(limit=None)
+        check("head-save-broken-prefix-read", got.get("outcome") == "saved" and got.get("head_save")
+              and chat.SAVED.get("head") is None and chat.SAVED.get("prefix") in Llama.saved
+              and Llama.slot == prefix_tokens(), (got, chat.SAVED))
+        # a computer with more than one person: the saves are refused, nothing is restored later, but the slot holds
+        # the prefix (read for this session)
+        Llama.saved = {}
+        fresh(refuse_save=True)
         got = chat.warm_prefix(limit=None)
         Llama.restored[:] = []
         check("two-people-no-saved", got.get("outcome") == "read" and got.get("head_save") == "HTTP 403"
-              and chat.SAVED == {} and chat.before_local_request(body(opened)) is not None and Llama.restored == [],
+              and chat.SAVED == {} and chat.LAST_START.get("system") == "sys"
+              and chat.before_local_request(body(opened)) is not None and Llama.restored == [],
               (got, chat.SAVED, Llama.restored))
     finally:
-        Llama.with_tools = Llama.refuse_save = False
+        Llama.with_tools = Llama.refuse_save = Llama.joins = False
+        Llama.drop_save = ()
         chat.BASE, chat.tools_now, chat.system_prompt, chat.AGENT.apps.stubs = old
         server.shutdown()
         server.server_close()
 
 
 head_flow()
+
+
+# --- osyr-llama keeps the 3 newest of each kind and account apart; the llama.cpp patch that drops a slot's
+# checkpoints with its prompt is applied by external.mk and applies to the package's source ---------------------------
+
+def prune():
+    src = open(os.path.join(OVERLAY, "bin", "osyr-llama")).read()
+    line = next(x for x in src.splitlines() if "awk -F/" in x)
+    prog = re.search(r"awk -F/ '([^']*)'", line).group(1)
+    names = [f"/s/prefix-u1000-{i:016x}.bin" for i in range(4)] + [f"/s/head-u1000-{i:016x}.bin" for i in range(2)]
+    # (newest first, as ls -t gives them)
+    out = subprocess.run(["awk", "-F/", prog], input="\n".join(names) + "\n", capture_output=True, text=True).stdout
+    check("prune-kinds-apart", out.split() == [names[3]], out)
+
+
+def llama_patch():
+    mk = open(os.path.join(ROOT, "external.mk")).read()
+    pdir = os.path.join(ROOT, "board", "osyr", "patches", "llama-cpp")
+    patches = sorted(os.listdir(pdir))
+    check("llama-patch-hooked", "LLAMA_CPP_POST_PATCH_HOOKS += LLAMA_CPP_OSYR_CHECKPOINTS" in mk
+          and "board/osyr/patches/llama-cpp \\*.patch" in mk and patches, patches)
+    text = open(os.path.join(pdir, patches[0])).read()
+    check("llama-patch-clears", text.count("+        prompt.checkpoints.clear();") == 1
+          and text.count("+                    slot->prompt.checkpoints.clear();") == 1
+          and text.count("+                        slot->prompt.checkpoints.clear();") == 1, text[-600:])
+    # applies to llama.cpp's source as built, when a build tree is there (a copy: the tree is never written)
+    built = os.path.join(os.path.dirname(ROOT), "osyr", "build", "output", "build", "llama-cpp-b8117", "tools",
+                         "server", "server-context.cpp")
+    if os.path.exists(built):
+        tmp = tempfile.mkdtemp(prefix="osyr-llama-patch-")
+        os.makedirs(os.path.join(tmp, "tools", "server"))
+        with open(built) as f, open(os.path.join(tmp, "tools", "server", "server-context.cpp"), "w") as g:
+            g.write(f.read())
+        p = subprocess.run(["patch", "-p1", "--dry-run", "-d", tmp, "-i", os.path.join(pdir, patches[0])],
+                           capture_output=True, text=True)
+        check("llama-patch-applies", p.returncode == 0 and "FAILED" not in p.stdout and "fuzz" not in p.stdout,
+              p.stdout + p.stderr)
+
+
+prune()
+llama_patch()
 print(f"{len(names) - len(bad)}/{len(names)} cases pass")
 sys.exit(1 if bad else 0)

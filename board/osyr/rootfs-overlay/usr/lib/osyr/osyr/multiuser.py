@@ -411,7 +411,7 @@ GUARD_GET_PATHS = ("/health", "/props", "/slots", "/v1/models")   # the rest of 
 SLOT_HEADER = "X-OSYR-Slot"                            # the client says the kind; the guard picks the slot
 SLOTS = {"chat": 0, "side": 1}                         # side: look, diag, advise, brief, meeting, hwtest
 SLOT_DEFAULT = "side"
-SLOT_FILE_RE = re.compile(r"prefix-u(\d+)-[0-9a-f]{16}\.bin\Z")   # warmup.slot_name
+SLOT_FILE_RE = re.compile(r"(?:prefix|head)-u(\d+)-[0-9a-f]{16}\.bin\Z")   # warmup.slot_name (prefix, head)
 
 
 def slot_for(kind):
@@ -425,7 +425,8 @@ def slots_answer(raw):
 
 
 def slot_file_ok(filename, uid):
-    """True when a saved slot's file name belongs to this uid (prefix-u<uid>-<16 hex>.bin)."""
+    """True when a saved slot's file name belongs to this uid (prefix-u<uid>-<16 hex>.bin, or head-u<uid>-... for the
+    prompt's head)."""
     m = SLOT_FILE_RE.match(filename or "") if isinstance(filename, str) else None
     return bool(m) and int(m.group(1)) == int(uid)
 
