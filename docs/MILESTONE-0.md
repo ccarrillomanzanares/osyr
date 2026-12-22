@@ -3838,3 +3838,17 @@ whole prompt cold (354 s). Changed (`osyr/warmup.py` header, `osyr-chat` `warm_p
   newest per kind and account; the chat cannot reach the service's folder, and giving the guard file access was not
   worth it), and `osyr update image` carries the newest head whatever prompt it was saved for (its name cannot tell;
   one that does not match is never restored and is pruned at the next model start).
+
+## Keyboard swap and restart of the local model (v0.73.0, branch `sys-fix-b`, 22 Dec 2026)
+
+- `osyr sys keyboard` lists the keyboards by short name; `osyr sys keyboard swap-alt-win on|off [keyboard]` writes
+  `input "<identifier>" xkb_options altwin:swap_alt_win` to `~/.config/sway/config.d/11-osyr-keyboard-swap.conf`
+  (the person's own folder; sway applies it at login and when that keyboard is plugged in) and to the running sway.
+  No root path; the identifier is checked before it is written. The listing runs without a question in the chat, the
+  change asks. Code: `osyr/keyswap.py`; tests: `tests/keyswap_cases.py`; help.md under the shortcuts table.
+- `/gpu`: measuring right after a restart met 502/503 or a refused connection and ended GPU_FAILED (EXIT_1); now
+  `models.measure_when_ready` waits for /health and asks again, `gpu off` and the way back to the processor wait for a
+  model that was running (never load one that was stopped), and the chat waits for the model after `/gpu on|off`.
+  An empty reply or 502/503 from the local model during a restart waits once per turn and asks again, said in the
+  person's language (`core.Agent.wait_restart`; tests: `tests/gpurestart_cases.py`). No bench family: the model does
+  not act differently, the chat handles it.

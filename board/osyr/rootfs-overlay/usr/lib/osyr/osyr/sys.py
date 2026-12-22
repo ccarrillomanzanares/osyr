@@ -14,7 +14,7 @@ import tempfile
 import time
 import wave
 
-from . import audio, clock, factorypw, power, security, slow, thermal, voice
+from . import audio, clock, factorypw, keyswap, power, security, slow, thermal, voice
 from .result import REPORT, Result
 
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
@@ -289,3 +289,4 @@ def register(sub):
     power.register(s)
     security.register(s)
     clock.register(s)
+    keyswap.register(s)

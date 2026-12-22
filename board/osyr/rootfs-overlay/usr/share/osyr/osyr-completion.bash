@@ -507,12 +507,16 @@ _osyr_words() {
     "sync off:opts") echo "--help" ;;
     "sync on") echo "" ;;
     "sync on:opts") echo "--help --name" ;;
-    "sys") echo "diagnose fix power selftest status sudo thermal time" ;;
+    "sys") echo "diagnose fix keyboard power selftest status sudo thermal time" ;;
     "sys:opts") echo "--help" ;;
     "sys diagnose") echo "" ;;
     "sys diagnose:opts") echo "--help" ;;
     "sys fix") echo "" ;;
     "sys fix:opts") echo "--force --help --user" ;;
+    "sys keyboard") echo "swap-alt-win" ;;
+    "sys keyboard:opts") echo "--help" ;;
+    "sys keyboard swap-alt-win") echo "" ;;
+    "sys keyboard swap-alt-win:opts") echo "--help" ;;
     "sys power") echo "apply" ;;
     "sys power:opts") echo "--help" ;;
     "sys power apply") echo "" ;;
