@@ -3798,3 +3798,29 @@ section above (branches `screens-verify`, `talk-mic`, `app-desktop`, `disk-fix`,
   (`docs/TRAINING-ROUND-FIXED.md`), new families. The weekly build (`docs/WEEKLY-BUILD.md`) is scripts, not in the image.
 - Fixes: three stale cases of v0.71.0's tests (update, laptopfix, memorder); the front tool's description.
 - Not tried on real hardware: placement with a second monitor, a lost headset, a real dirty NTFS disk, the box's microphone.
+
+## The read-ahead in stages, planned from the replies' speed (22 Dec 2026, branch `warm-fix`, for v0.73.0)
+
+Seen in a report of the i5-1035G1 laptop (4 cores, thermally limited), v0.71.0: the read-ahead of the fixed prompt
+failed at every start, six times in a day. It planned 216-233 s from 27.8 tokens/s (`osyr ai advise`, measured once on
+the cool machine after the installation) while the replies read at 8.5-18.8 (median ~15): the 6,156 tokens needed
+~430 s, hit the 300 s limit, nothing was saved, every start asked for a file never written (`restore=HTTP 400`:
+llama-server's answer to a restore of a missing file, which also empties the slot) and the first answers read the
+whole prompt cold (354 s). Changed (`osyr/warmup.py` header, `osyr-chat` `warm_prefix`):
+
+- The speed planned with is the slower of the measured one and the replies' own (`warmup.record_read`: reads of 300
+  tokens or more, the low quartile of the last 8, per model and setup, `ai-read-speed.json` beside `ai-speed.json`).
+- Stages: the head (~2,450 tokens) is read and saved before the rest; a start that stops in between keeps it and the
+  next one reads on from it. Each stage is read in pieces of 1,024 tokens (512 first while the speed is unknown), so
+  giving up happens between two requests, never in the middle of one; the real speed of the pieces corrects the plan.
+- The limit is 900 s per start (was 300: the i5 could never finish its rest after the head, so its first answers
+  would always read ~3,700 tokens cold);
+  a stage the speed says cannot finish in what is left is not begun. The A8 (1.4 tokens/s) still never begins.
+- Only states this account saw saved are asked for (`warm-saved.json`); a restore counts only with its stage's token
+  count (`n_restored`), also before a request (`prefix_restore`). `osyr update image` carries the head alone too.
+- A question sent meanwhile used to wait for the whole read (the same prompt: no slower, but also when its tools
+  differed). Now the read finishes only the stage the question reads anyway (same tools: everything; an application
+  opened by its words: the head) and stops after the piece it is reading otherwise (`Agent.warm_waiting`).
+- Not done: no rule skips the read when the CPU is hot or on battery (none exists; the trace now carries the
+  temperature and frequency at its start and end, to decide with evidence). Tests: `tests/warmup_cases.py` (stand-in
+  server with a reading speed, a stalled piece, 400s, wrong counts, questions arriving).

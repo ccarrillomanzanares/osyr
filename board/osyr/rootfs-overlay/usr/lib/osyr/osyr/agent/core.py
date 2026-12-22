@@ -3100,6 +3100,7 @@ class Agent:
                 # local model reads again from there; said in the log, the words never)
                 self.trace("app_open", apps=sorted(sess.open_apps - before), by="named")
             if apps.form == "choose" and not sess.open_apps and not self.all_tools(sess.provider):
+                self.warm_waiting(sess, None)
                 sess.wait_warm()
                 chosen = self.choose_app(messages, sess)
                 self.trace("choose", app=chosen)
@@ -3121,6 +3122,7 @@ class Agent:
                 tools = self.tools_now(sess.provider["local"], sess) if sess.tools else None
                 waiting = self.wait_notice(messages, sess, tools)  # (the warm-up's wait counts: the person waits)
                 try:
+                    self.warm_waiting(sess, tools)   # (the read-ahead finishes only what this request needs)
                     sess.wait_warm()  # so they do not compete for the server's single slot
                     content, calls = self.complete(messages, sess)
                 finally:
@@ -3440,6 +3442,10 @@ class Agent:
         """A function that reads the fixed prompt ahead in this provider, run in a thread when a session
         starts, or None."""
         return None
+
+    def warm_waiting(self, sess, tools):
+        """A request is about to wait for the read-ahead (sess.wait_warm); tools: the ones it will send (None: not a
+        chat request). osyr-chat's read-ahead then finishes only the stage this request reads anyway."""
 
     def turn_begins(self, sess, text):
         """A turn starts (the person's message is already in the conversation), before any tool runs."""

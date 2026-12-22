@@ -807,22 +807,28 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
     does not save with the vision projector loaded (501 "not supported by
     multimodal"): that is why vision runs in another server (VISION=ondemand).
 
-    Not started when the measured reading speed says it cannot finish within its
-    limit (warmup.plan, with the speed measured for this model and setup:
-    warmup.usable_speed): the server would go on to the end of its batch after
-    the chat gave up. limit None: no limit (bench/real_remote.py warm).
-    read False (a fallback to the local model): only a saved state is restored.
-    Every outcome goes to chat.log ("warm_local"); a failure is not the user's
-    problem: the first message processes the prompt as usual.
-    Returns what happened (a dict, as traced).
+    In stages (since v0.73.0, warmup.py's header): the head (the prompt before the first use_ tool) is read and saved,
+    then the rest up to the whole prefix, saved; a start that stops in between keeps the head, and the next one reads
+    on from it. Each stage is read in pieces (warmup.chunk_ends), so giving up happens between two requests; a stage
+    the speed (warmup.usable_speed: the measured one or the replies', the slower) says cannot finish in what is left
+    of the limit is not begun, and the speed is corrected by what the pieces really take. A question that arrives
+    meanwhile (Chat.warm_waiting) has the stage it needs finished and saved, and the read stops before anything it
+    does not need. Only states this account saw saved are asked for (warmup.load_saved), and a restore counts only
+    with the token count of its stage.
+    limit None: no limit (bench/real_remote.py warm). read False (a fallback to the local model): only a saved state
+    is restored. Every outcome goes to chat.log ("warm_local"); a failure is not the user's problem: the first message
+    processes the prompt as usual. Returns what happened (a dict, as traced).
     """
     t0 = time.time()
-    out = {"limit": limit}
+    out = {"limit": limit, **{f"start_{k}": v for k, v in heat().items() if k != "throttles"}}
+    known, in_slot = None, False
+    live = {"tokens": 0, "seconds": 0.0}   # what this start has read, and how long it took
     try:
         with llamaclient.urlopen(BASE + "/props", timeout=5) as r:
             props = json.load(r)
         path = props.get("model_path") or ""
         model = os.path.basename(path)
+        LOCAL_MODEL[0] = model or None
         try:
             size = os.path.getsize(path)
         except OSError:
@@ -840,63 +846,141 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
         build = str(props.get("build_info") or "")
         name = warmup.slot_name(model, size, build, prefix)
         out["file"] = name
-        # The head: the prompt before the first use_ tool, which no opened application changes (warmup.py, "The start
-        # of the prompt, saved in two pieces"); before_request restores it when the tools change. A restore that fails
-        # empties the slot (llama-server), so only states this process saw saved or restored are ever asked for later
-        # (SAVED), and the slot is said to hold the prefix only when it does (LAST_START).
+        # The prefix as tokens, as a request's prompt is made (add_special); the head as the prefix's own first tokens
+        # (the text cut alone may end in another token). The head: the prompt before the first use_ tool, which no
+        # opened application changes (warmup.py, "The start of the prompt, saved in two pieces"); before_request
+        # restores it when the tools change. A restore that fails empties the slot (llama-server), so only states this
+        # process saw saved or restored are ever asked for later (SAVED), and the slot is said to hold the start of
+        # the prompt only when it does (LAST_START).
+        full = local_post("/tokenize", {"content": prefix, "add_special": True}, timeout=30).get("tokens") or []
         head = warmup.head_text(prefix, tools, AGENT.apps.stubs)
+        k = warmup.common_tokens(local_post("/tokenize", {"content": head, "add_special": True}, timeout=30)
+                                 .get("tokens") or [], full) if head else 0
+        if not 64 <= k < len(full):
+            head, k = None, 0
         head_name = warmup.slot_name(model, size, build, head, kind="head") if head else None
+        tokens = len(full)
+        out["tokens"] = tokens
+        if k:
+            out["head_tokens"] = k
         SAVED.clear()
         LAST_START.clear()
-        known = {"tools": tools, "system": system, "head_tools": warmup.first_stub(tools, AGENT.apps.stubs) if head else 0,
-                 "prefix": None, "head": None, "requests": 0}
+        head_tools = warmup.first_stub(tools, AGENT.apps.stubs) if head else 0
+        known = {"tools": tools, "system": system, "head_tools": head_tools, "prefix": None, "head": None,
+                 "prefix_n": tokens, "head_n": k or None, "requests": 0}
+        record = [warmup.load_saved()]
+        at_start = record[0]   # (what may be asked for: the record before this start changed it)
+        stages = ([("head", k, head_name)] if k else []) + [("prefix", tokens, name)]
 
-        def restore(n):
+        def restore(kind, n, fname):
+            """The stage's saved state into the slot: n (its tokens, as many as it was saved with), 0 (not asked:
+            never saved here; the slot as it was) or -1 (asked and failed: the slot is empty)."""
+            key = "restore" if kind == "prefix" else "head_restore"
+            if not warmup.may_restore(at_start, fname) and fname not in (record[0] or {}):
+                out[key] = "not saved"
+                return 0
             try:
-                local_post("/slots/0?action=restore", {"filename": n}, timeout=60)
-                return True
+                got = local_post("/slots/0?action=restore", {"filename": fname}, timeout=60).get("n_restored")
             except urllib.error.HTTPError as e:
-                out["restore" if n == name else "head_restore"] = f"HTTP {e.code}"  # (not saved yet, or refused)
-                return False
+                out[key] = f"HTTP {e.code}"  # (403: the guard, more than one person)
+                if e.code in (400, 404):
+                    record[0] = warmup.forget_saved(record[0], fname)   # (not there: not asked for again)
+                return -1
+            if got != n:
+                out[key] = f"{got} tokens, not {n}"
+                record[0] = warmup.forget_saved(record[0], fname)
+                return -1
+            if (record[0] or {}).get(fname) != n:
+                record[0] = warmup.remember_saved(record[0], fname, n)
+            return n
 
-        def save(n, key):
+        def save(kind, n, fname):
+            key = "save" if kind == "prefix" else "head_save"
             try:
-                local_post("/slots/0?action=save", {"filename": n}, timeout=60)
-                return True
+                got = local_post("/slots/0?action=save", {"filename": fname}, timeout=120).get("n_saved")
             except urllib.error.HTTPError as e:
                 # (the guard refuses it on a computer with more than one person: read ahead for this session only)
                 out[key] = f"HTTP {e.code}"
+                return False
             except (urllib.error.URLError, OSError, ValueError) as e:
                 out[key] = type(e).__name__  # (a cache only: the read goes on)
-            return False
+                return False
+            if got is not None and got != n:
+                out[key] = f"{got} tokens, not {n}"
+                return False
+            record[0] = warmup.remember_saved(record[0], fname, n)
+            return True
 
-        head_ok = bool(head) and restore(head_name)    # the slot: the head, or empty
-        prefix_ok = restore(name)                      # the slot: the prefix, or empty
-        full, k = None, 0
+        read_tps, speed_why = warmup.usable_speed(advise.saved_speed(), model, replies=warmup.read_record())
+        measured = warmup.measured_speed(advise.saved_speed(), model)[0]
+        out.update(read_tps=read_tps, speed=speed_why, measured_tps=measured,
+                   replies_tps=warmup.replies_speed(warmup.read_record(), model))
+        deadline = t0 + limit if limit else None
 
-        def head_tokens():
-            nonlocal full, k
-            if full is None:
-                full = local_post("/tokenize", {"content": prefix}, timeout=30).get("tokens") or []
-                k = warmup.common_tokens(
-                    local_post("/tokenize", {"content": head}, timeout=30).get("tokens") or [], full) if head else 0
-            return k if 64 <= k < len(full) else 0
+        def speed_now():
+            # what this read has really taken, once a piece of READ_MIN tokens or more has been read
+            if live["tokens"] >= warmup.READ_MIN and live["seconds"] > 0:
+                return round(live["tokens"] / live["seconds"], 1)
+            return read_tps
 
-        def read_head():
-            # The head as the full prefix's own first tokens (the text cut alone may end in another token), then saved
-            local_post("/completion", {"prompt": full[:k], "n_predict": 0, "cache_prompt": True, "id_slot": SLOT},
-                       timeout=limit or 4 * 3600)
-            out["head_tokens"] = k
-            return save(head_name, "head_save")
+        def read_stage(kind, have, end):
+            """Reads the prompt's tokens have..end in pieces; returns how far it got (== end: the stage is read)."""
+            nonlocal in_slot
+            n = have
+            for m in warmup.chunk_ends(have, end, read_tps):
+                needed = WARM_WAIT["event"].is_set() and warmup.request_needs(kind, WARM_WAIT["tools"], tools,
+                                                                              head_tools)
+                if WARM_WAIT["event"].is_set() and not needed:
+                    out["stopped"] = "a question is waiting that does not need the rest"
+                    return n
+                sp = speed_now()
+                left = deadline - time.time() if deadline else None
+                if not needed and left is not None and sp and (end - n) / sp * warmup.MARGIN > left:
+                    out["stopped"] = f"the rest of the {kind} needs ~{round((end - n) / sp)} s, {round(left)} s left"
+                    return n
+                if not needed and left is not None and left <= 0:
+                    out["stopped"] = "limit reached"
+                    return n
+                t = time.time()
+                in_slot = True   # (from here the slot holds a start of this prompt, whatever happens)
+                r = local_post("/completion", {"prompt": full[:m], "n_predict": 0, "cache_prompt": True,
+                                               "id_slot": SLOT},
+                               timeout=warmup.chunk_timeout(m - n, sp, None if needed else left))
+                dt = time.time() - t
+                tm = r.get("timings") or {}
+                if isinstance(tm.get("prompt_n"), int) and tm["prompt_n"] > (m - n) + 64:
+                    out["reread"] = out.get("reread", 0) + tm["prompt_n"] - (m - n)   # (the cache did not hold)
+                live["tokens"] += m - n
+                live["seconds"] += dt
+                if warmup.record_read(model, tm.get("prompt_n"), tm.get("prompt_per_second")):
+                    out["speed_recorded"] = out.get("speed_recorded", 0) + 1
+                n = m
+            return n
 
-        read_tps, speed_why = warmup.usable_speed(advise.saved_speed(), model)
-        if prefix_ok and head and not head_ok and read and head_tokens():
-            # (the prefix was there but not its head: an image update carries only the newest file) read and saved
-            # now, then the prefix restored again
+        # The longest saved stage into the slot (the head first, then the whole prefix on top)
+        have = 0
+        head_ok = False
+        if k:
+            got = restore("head", k, head_name)
+            head_ok = got > 0
+            have = k if head_ok else 0
+            in_slot = head_ok
+        got = restore("prefix", tokens, name)
+        prefix_ok = got > 0
+        if prefix_ok:
+            have, in_slot = tokens, True
+        elif got < 0:
+            have, in_slot = 0, False     # (the failed restore emptied the slot)
+        if prefix_ok and k and not head_ok and read:
+            # (the prefix was there but not its head: an image update before v0.73.0 carried only the newest prefix)
+            # read and saved now, then the prefix restored again
             go, need, why = warmup.plan(k, read_tps, limit)
             if go:
-                head_ok = read_head()
-                prefix_ok = restore(name)
+                in_slot = False
+                if read_stage("head", 0, k) == k:
+                    head_ok = save("head", k, head_name)
+                prefix_ok = restore("prefix", tokens, name) > 0
+                in_slot = prefix_ok
         if prefix_ok:
             known.update(prefix=name, head=head_name if head_ok else None)
             out.update(outcome="restored")
@@ -905,42 +989,87 @@ def warm_prefix(limit=warmup.WARM_LIMIT, read=True):
             known.update(head=head_name if head_ok else None)
             out.update(outcome="skipped", why="fallback: only a saved state is restored")
             return out
-        head_tokens()
-        tokens = len(full)
-        go, need, why = warmup.plan(tokens - (k if head_ok and head_tokens() else 0), read_tps, limit)
-        out.update(tokens=tokens, read_tps=read_tps, speed=speed_why, need_s=need)
-        if not go:
-            known.update(head=head_name if head_ok else None)
-            out.update(outcome="skipped", why=why)
-            return out
-        if head_ok:
-            head_ok = restore(head_name)  # (the failed restore of the prefix emptied the slot)
-        elif head_tokens():
-            head_ok = read_head()
+        if head_ok and have == 0:
+            head_ok = restore("head", k, head_name) > 0   # (the failed restore of the prefix emptied the slot)
+            have = k if head_ok else 0
+            in_slot = head_ok
         known["head"] = head_name if head_ok else None
-        # The rest of the prefix, read on from the head (the same tokens in all: no longer to wait)
-        local_post("/completion", {"prompt": prefix, "n_predict": 0, "cache_prompt": True, "id_slot": SLOT},
-                   timeout=limit or 4 * 3600)
-        out.update(outcome="saved" if save(name, "save") else "read")
-        known["prefix"] = name if out["outcome"] == "saved" else None
-        known["read"] = True  # (the slot holds the prefix either way)
+        out["from_tokens"] = have
+        # Each stage not saved yet: planned with the speed and what is left of the limit, read, saved
+        stage_log = out["stages"] = []   # (in the trace also when a piece fails: the stage it was reading)
+        for kind, end, fname in stages:
+            if end <= have:
+                continue
+            left = deadline - time.time() if deadline else None
+            sp = speed_now()
+            waiting = WARM_WAIT["event"].is_set()
+            needed = waiting and warmup.request_needs(kind, WARM_WAIT["tools"], tools, head_tools)
+            go, need, why = warmup.plan(end - have, sp, None if left is None or needed else max(0, round(left)))
+            st = {"stage": kind, "from": have, "to": end, "tps": sp, "need_s": need}
+            stage_log.append(st)
+            if kind == "prefix" or not k:
+                out["need_s"] = need
+            if waiting and not needed:
+                st["outcome"] = "not begun: a question is waiting that does not need it"
+                break
+            if not go:
+                st["outcome"] = "not begun"
+                out["why"] = why
+                break
+            t = time.time()
+            st["outcome"] = "reading"
+            try:
+                got = read_stage(kind, have, end)
+            finally:
+                st["seconds"] = round(time.time() - t, 1)
+            if got < end:
+                st["outcome"] = f"stopped at {got}"
+                have = got
+                break
+            have = end
+            st["outcome"] = "saved" if save(kind, end, fname) else "read"
+            if st["outcome"] == "saved":
+                known[kind] = fname
+        if have >= tokens:
+            out["outcome"] = "saved" if known["prefix"] else "read"
+            known["read"] = True  # (the slot holds the prefix either way)
+        elif known["head"] and have >= k:
+            out["outcome"] = "head"   # (the head is saved; the next start reads on from it)
+        elif stage_log and stage_log[0].get("outcome", "").startswith("not begun") and have == out["from_tokens"]:
+            out["outcome"] = "skipped"
+        else:
+            out["outcome"] = "stopped"
         return out
     except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
         out.update(outcome="failed", error=f"{type(e).__name__}: {getattr(e, 'reason', e)}"[:200])
-        known = None
         return out
     finally:
         out["seconds"] = round(time.time() - t0, 1)
-        try:
-            known
-        except NameError:
-            known = None
+        if live["tokens"]:
+            out.update(read_tokens=live["tokens"], read_s=round(live["seconds"], 1),
+                       read_tps_real=round(live["tokens"] / live["seconds"], 1) if live["seconds"] > 0 else None)
+        out.update({f"end_{k}": v for k, v in heat().items() if k != "throttles"})
         if known and (known["prefix"] or known["head"]):
             SAVED.update(known)
-        if known and (out.get("outcome") == "restored" or known.get("read")):
-            # (what the chat's slot holds now: its first request compares its start with this, not with nothing)
-            LAST_START.update(tools=json.dumps(tools, sort_keys=True), system=system, first=None)
+        if known and in_slot:
+            # (the chat's slot holds a start of this prompt, the whole prefix or less: its first request compares its
+            # start with this, not with nothing; the same start reads on from what is there)
+            LAST_START.update(tools=json.dumps(known["tools"], sort_keys=True), system=known["system"], first=None)
         dbg("warm_local", **out)
+
+
+# A question waiting for the read-ahead (Chat.warm_waiting): the event, and its tools (None: not known)
+WARM_WAIT = {"event": threading.Event(), "tools": None}
+# The local model's file name, as the read-ahead last saw it (/props): the replies' reading speed is kept for it
+LOCAL_MODEL = [None]
+
+
+def note_read_speed(sess):
+    """A reply of the local model: how fast it read its prompt goes to warmup.record_read (reads of READ_MIN tokens or
+    more), the speed the next read-ahead plans with when it is slower than the measured one."""
+    last = getattr(sess, "last", None) or {}
+    if (getattr(sess, "provider", None) or {}).get("local") and LOCAL_MODEL[0]:
+        warmup.record_read(LOCAL_MODEL[0], last.get("read"), last.get("prompt_tps"))
 
 
 # The saved states of the fixed prompt that warm_prefix left (prefix, head and what they hold), and the start of the
@@ -967,9 +1096,19 @@ def before_local_request(body):
     out = {"changed": what, "state": "prefix" if pick and pick == SAVED.get("prefix") else ("head" if pick else None)}
     if pick:
         t0 = time.time()
+        kind = "head" if SAVED.get("head") == pick else "prefix"
+        want = SAVED.get(kind + "_n")
         try:
-            local_post("/slots/0?action=restore", {"filename": pick}, timeout=60)
-            out["ok"] = True
+            got = local_post("/slots/0?action=restore", {"filename": pick}, timeout=60).get("n_restored")
+            out["tokens"] = got
+            if want and got != want:
+                # (another state under this name: not trusted, not asked for again; llama-server reads from the first
+                # token that differs, so the answer is right either way)
+                out.update(ok=False, error=f"{got} tokens, not {want}")
+                SAVED[kind] = None
+                warmup.forget_saved(warmup.load_saved(), pick)
+            else:
+                out["ok"] = True
             SAVED["requests"] = 0  # (llama-server's checkpoints start again from the restored state)
         except (urllib.error.URLError, OSError, ValueError) as e:
             code = e.code if isinstance(e, urllib.error.HTTPError) else None
@@ -979,7 +1118,8 @@ def before_local_request(body):
             elif code in (400, 404):
                 # (the file is gone: removed by hand, or another model since); a timeout or a busy server is not
                 # a reason to forget it
-                SAVED["head" if SAVED.get("head") == pick else "prefix"] = None
+                SAVED[kind] = None
+                warmup.forget_saved(warmup.load_saved(), pick)
         out["seconds"] = round(time.time() - t0, 2)
     dbg("prefix_restore", **out)
     return out
@@ -1398,6 +1538,11 @@ class Chat(agent.Agent):
     def warmer(self, p, tools):
         """The fixed prompt read ahead: the local model's (its saved slot), or the user's own
         llama.cpp server's. Not for a fallback to the local model (LOCAL_FALLBACK)."""
+        if p["local"]:
+            # (a new read-ahead: no question waits for it yet; cleared here, before its thread starts, so a question
+            # sent at once is not missed)
+            WARM_WAIT["tools"] = None
+            WARM_WAIT["event"].clear()
         if p["local"] and LOCAL_FALLBACK[0]:
             # (a saved state is restored: milliseconds; the prompt is never read for a fallback)
             return lambda: warm_prefix(read=False)
@@ -1442,6 +1587,12 @@ class Chat(agent.Agent):
 
     def replied(self, sess):
         context_said(sess)
+        note_read_speed(sess)
+
+    def warm_waiting(self, sess, tools):
+        """A question waits for the read-ahead (warm_prefix): its tools say which stage it still needs."""
+        WARM_WAIT["tools"] = tools
+        WARM_WAIT["event"].set()
 
     def answered(self, answer, spoken_lang, sess):
         # (also when an application says the person asked to hear its answer: News' "léemelo", read_aloud)

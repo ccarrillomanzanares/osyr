@@ -56,11 +56,15 @@ def check(name, ok, detail=""):
 
 def plan_cases():
     go, need, why = warmup.plan(4758, 1.4)
-    check("plan-a8-after-resume-skips", not go and need == 3399 and "over the 300 s limit" in why, (go, need, why))
+    check("plan-a8-after-resume-skips", not go and need == 3399 and "over the 900 s limit" in why, (go, need, why))
     check("plan-a8-best-speed-skips", warmup.plan(4758, 3.2)[0] is False, warmup.plan(4758, 3.2))
     check("plan-fast-goes", warmup.plan(4758, 30)[:2] == (True, 159), warmup.plan(4758, 30))
-    # 4758 / 17 = 280 s: under the limit, but not with the margin (a request that would just miss it)
-    check("plan-margin", warmup.plan(4758, 17)[0] is False, warmup.plan(4758, 17))
+    # 4758 / 5.5 = 865 s: under the limit, but not with the margin (a request that would just miss it)
+    check("plan-margin", warmup.plan(4758, 5.5)[0] is False, warmup.plan(4758, 5.5))
+    # the i5-1035G1 laptop (22 Dec 2026): 6,156 tokens at the replies' ~12 tokens/s fit the 900 s limit; at 27.8 the old
+    # 300 s one "fitted" too, and the read then needed ~430 s
+    check("plan-i5-fits-new-limit", warmup.plan(6156, 12)[0] is True and warmup.plan(6156, 27.8, 300)[0] is True
+          and warmup.plan(6156, 15, 300)[0] is False)
     check("plan-unmeasured-goes", warmup.plan(4758, None) == (True, None, "speed not measured"))
     check("plan-no-limit-goes", warmup.plan(4758, 1.4, None) == (True, None, "no limit"))
 
@@ -204,7 +208,7 @@ def slot_cases():
         same = f.read() == want
     check("update-carries-newest-slot", got == "prefix-aaaaaaaaaaaaaaaa.bin" and files_in(dst) == [got] and same,
           (got, files_in(dst)))
-    # the newest head goes with the newest prefix (warmup.slot_name kind "head", 22 Dec 2026), not alone
+    # the newest head goes with the newest prefix (warmup.slot_name kind "head", 22 Dec 2026)
     pair = root("pair-root", (("prefix-u1000-aaaaaaaaaaaaaaaa.bin", 5000, 30), ("head-u1000-bbbbbbbbbbbbbbbb.bin", 4990, 20),
                               ("head-u1000-cccccccccccccccc.bin", 10, 20)))
     dstp = os.path.join(HOME, "pair-new-root")
@@ -215,7 +219,10 @@ def slot_cases():
     lone = root("lone-head-root", (("head-u1000-dddddddddddddddd.bin", 5000, 20),))
     dstl = os.path.join(HOME, "lone-new-root")
     os.makedirs(dstl)
-    check("update-head-not-alone", image.carry_llama_slot(lone, dstl) is None and not files_in(dstl), files_in(dstl))
+    # (since v0.73.0 the head goes alone too: the read-ahead saves it first, and a slow computer may not have
+    # finished its whole prefix yet)
+    check("update-head-alone", image.carry_llama_slot(lone, dstl) is None
+          and files_in(dstl) == ["head-u1000-dddddddddddddddd.bin"], files_in(dstl))
     check("update-slot-private-0700", os.stat(private).st_mode & 0o777 == 0o700, oct(os.stat(private).st_mode))
     check("update-nothing-to-carry", image.carry_llama_slot(os.path.join(HOME, "empty-root"), dst) is None)
     # not enough room on the new system (the file and the margin): nothing written, told
@@ -273,7 +280,8 @@ def slot_cases():
 
 class Llama(BaseHTTPRequestHandler):
     posts = []
-    saved = set()
+    saved = {}      # file name: the tokens it holds
+    held = 0        # the tokens slot 0 holds
 
     def log_message(self, *a):
         pass
@@ -304,11 +312,18 @@ class Llama(BaseHTTPRequestHandler):
         if self.path == "/tokenize":
             return self.j(200, {"tokens": list(range(len(body.get("content", "")) // 4))})
         if self.path.startswith("/slots/0?action=restore"):
-            return self.j(200, {}) if body.get("filename") in Llama.saved else self.j(404, {"error": "no"})
+            # (as llama-server: how many tokens came back; a file that is not there, 400)
+            if body.get("filename") in Llama.saved:
+                Llama.held = Llama.saved[body["filename"]]
+                return self.j(200, {"n_restored": Llama.held})
+            Llama.held = 0
+            return self.j(400, {"error": {"code": 400, "message": "Unable to restore slot"}})
         if self.path.startswith("/slots/0?action=save"):
-            Llama.saved.add(body.get("filename"))
-            return self.j(200, {})
+            Llama.saved[body.get("filename")] = Llama.held
+            return self.j(200, {"n_saved": Llama.held})
         if self.path == "/completion":
+            p = body.get("prompt")
+            Llama.held = len(p) if isinstance(p, list) else len(p or "") // 4
             return self.j(200, {"content": ""})
         self.j(404, {})
 
@@ -341,22 +356,23 @@ def chat_cases():
         def speed(tps, **kw):
             advise.save_speed(dict({"read_tps": tps, "write_tps": 0.5, "model": "q", "when": int(time.time()),
                                     "setup": setup, "after_resume_s": None}, **kw))
-        # 1. slow reading measured (the A8 after a resume): the read-ahead is not started, and it says why
-        speed(1.4)
+        # 1. slow reading measured (the A8 after a resume; 1.0 tokens/s: this pretend prompt is 1,007 tokens, the A8's was
+        # 4,758 at 1.4): the read-ahead is not started, and it says why
+        speed(1.0)
         Llama.posts[:] = []
         got = chat.warm_prefix()
         check("warm-slow-skipped", got.get("outcome") == "skipped" and "/completion" not in Llama.posts
-              and got.get("tokens") == 1007 and got.get("read_tps") == 1.4, (got, Llama.posts))
+              and got.get("tokens") == 1007 and got.get("read_tps") == 1.0, (got, Llama.posts))
         ev = log_events(chat, "warm_local")
-        check("warm-slow-traced", ev and ev[-1].get("outcome") == "skipped" and "over the 300 s limit" in ev[-1]["why"], ev)
+        check("warm-slow-traced", ev and ev[-1].get("outcome") == "skipped" and "over the 900 s limit" in ev[-1]["why"], ev)
         # a slow speed measured right after a resume, or for another model, is not believed: it reads (within its limit)
-        speed(1.4, after_resume_s=30)
+        speed(1.0, after_resume_s=30)
         Llama.posts[:] = []
         got = chat.warm_prefix()
         check("warm-speed-after-resume-ignored", got.get("outcome") == "saved" and got.get("read_tps") is None
               and got.get("speed") == "speed measured right after a resume", got)
         Llama.saved.clear()
-        speed(1.4, model="another-model")
+        speed(1.0, model="another-model")
         got = chat.warm_prefix()
         check("warm-speed-other-model-ignored", got.get("speed") == "speed measured with another model", got)
         # 2. fast enough: read, saved, and the next time restored without reading
@@ -369,8 +385,8 @@ def chat_cases():
         again = chat.warm_prefix()
         check("warm-restored", again.get("outcome") == "restored" and again.get("file") == got.get("file")
               and "/completion" not in Llama.posts, (again, Llama.posts))
-        # 3. the bench's read-ahead has no limit: it reads even at 1.4 tokens/s
-        speed(1.4)
+        # 3. the bench's read-ahead has no limit: it reads even at 1.0 tokens/s
+        speed(1.0)
         Llama.saved.clear()
         Llama.posts[:] = []
         got = chat.warm_prefix(limit=None)
