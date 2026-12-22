@@ -938,8 +938,15 @@ content script answers only its port, which only our background holds; it listen
 
 The person (notices after the key; `passwords/cli.py`; the code is `OTHER_BROWSER` in each):
 - setting off, Firefox in front: "Nothing was filled: the vault fills in the other browser (Firefox) only while the
-  assistant's use of it is turned on. To turn it on, run in a terminal: osyr browser engine firefox on. To copy the
-  password instead: osyr passwords copy NAME."
+  assistant's use of Firefox is on; turning it on also lets the assistant read and act in Firefox's pages when you ask
+  it. To turn it on, run in a terminal: osyr browser engine firefox on (to turn it off: osyr browser engine firefox
+  off). To copy the password instead: osyr passwords copy NAME." (One switch, the owner's decision of 22 Dec 2026, and
+  a reminder of it: the launcher shows `other_browser.VAULT_REMINDER` once as a notice the first time the other
+  browser opens while a vault exists and the switch is off (marker `~/.local/state/osyr/vault-firefox-reminded`), and
+  again when a vault is made or imported with the other browser installed; `osyr passwords status` adds the same line
+  while the switch is off. With the switch off the host's log says the link's refusal once (`unlinked`, why
+  `refused`) instead of linked/unlinked every 2 s; the host still tries every 2 s, so that it is back within the
+  vault's 5 s wait once the switch is turned on.)
 - no host: "Nothing was filled: Firefox is not connected to OSYR yet. Wait a moment and press the key again."
 - private window or no tab: "Nothing was filled: the Firefox window in front is a private window or shows no page. The
   vault never fills a private window."

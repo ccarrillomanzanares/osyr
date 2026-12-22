@@ -145,9 +145,11 @@ def master_session(create=False):
                     ossl.zero(pw)
                     continue
                 try:
-                    return vault.create(pw), None
+                    made = vault.create(pw)
                 finally:
                     ossl.zero(pw)
+                firefox_reminder()
+                return made, None
             return None, fail("CANCELLED", "No vault was made.")
         finally:
             os.close(tty)
@@ -168,6 +170,25 @@ def master_session(create=False):
         finally:
             ossl.zero(pw)
     return None, fail("WRONG_PASSWORD", "That is not the vault's master password.")
+
+
+def firefox_reminder():
+    """A vault was made or imported: the once-only reminder that it fills Firefox only with the assistant's use of
+    Firefox on (other_browser.vault_made). Never fails."""
+    try:
+        from .. import other_browser
+        other_browser.vault_made()
+    except Exception:  # noqa: BLE001 (a reminder is a help)
+        pass
+
+
+def firefox_line():
+    """The reminder's line for status while the switch is off and the other browser is installed, or None."""
+    try:
+        from .. import other_browser
+        return other_browser.vault_reminder_line()
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def with_vault(req, create=False):
@@ -200,11 +221,16 @@ def as_result(out, text=None):
 
 def status(args):
     out = call({"op": "status"})
+    line = firefox_line() if vault.exists() else None
+    more = f"\n{line}" if line else ""
     if out is None:
-        return Result(data={"unlocked": False, "vault": vault.exists()},
-                      text="The vault is locked." if vault.exists() else "There is no vault yet.")
-    return as_result(out, lambda o: f"The vault is open ({o['entries']} entries); it locks in "
-                                    f"{max(1, o['locks_in'] // 60)} minutes without use.")
+        return Result(data={"unlocked": False, "vault": vault.exists(), "firefox_switch_off": line is not None},
+                      text=("The vault is locked." if vault.exists() else "There is no vault yet.") + more)
+    r = as_result(out, lambda o: f"The vault is open ({o['entries']} entries); it locks in "
+                                 f"{max(1, o['locks_in'] // 60)} minutes without use." + more)
+    if r.ok and isinstance(r.data, dict):
+        r.data["firefox_switch_off"] = line is not None
+    return r
 
 
 def unlock(args):
@@ -624,6 +650,8 @@ def import_(args):
     out = with_vault({"op": "import", "entries": items}, create=True)
     items = data = None
     r = as_result(out, lambda o: import_text(o, kind))
+    if r.ok:
+        firefox_reminder()
     if r.ok and kind == "CSV":
         r.hint = (f"{args.file} holds your passwords in plain text: delete it now that they are in the vault "
                   f"(rm {args.file}), and empty the Trash if it went there.")

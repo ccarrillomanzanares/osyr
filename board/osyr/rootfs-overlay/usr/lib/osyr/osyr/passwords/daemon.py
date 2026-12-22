@@ -449,8 +449,9 @@ class Browser:
 OTHER_BROWSER_UNSURE = ("Nothing was filled: the vault cannot tell which browser you are looking at. Click in the "
                         "browser's window and press the key again.")
 OTHER_BROWSER_OFF = ("Nothing was filled: the vault fills in the other browser (Firefox) only while the assistant's use "
-                     "of it is turned on. To turn it on, run in a terminal: osyr browser engine firefox on. To copy the "
-                     "password instead: osyr passwords copy NAME.")
+                     "of Firefox is on; turning it on also lets the assistant read and act in Firefox's pages when you "
+                     "ask it. To turn it on, run in a terminal: osyr browser engine firefox on (to turn it off: osyr "
+                     "browser engine firefox off). To copy the password instead: osyr passwords copy NAME.")
 OTHER_BROWSER_NOT_LINKED = ("Nothing was filled: Firefox is not connected to OSYR yet. Wait a moment and press the key "
                             "again.")
 OTHER_BROWSER_NO_PAGE = ("Nothing was filled: the Firefox window in front is a private window or shows no page. The "

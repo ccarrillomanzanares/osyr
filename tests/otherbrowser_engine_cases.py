@@ -1873,6 +1873,9 @@ def vault_cases(env):
             check("vault B6: the setting off, Firefox in front: refused, the notice says it fills there only with the "
                   "assistant's use of it on, and the command", err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_OFF)
                   and "osyr browser engine firefox on" in daemon.OTHER_BROWSER_OFF and not env.fox.fill_seen, err)
+            check("fx-fill: the 'turn it on' notice also says how to turn it off and what else it allows",
+                  "osyr browser engine firefox off" in daemon.OTHER_BROWSER_OFF
+                  and "read and act in Firefox's pages" in daemon.OTHER_BROWSER_OFF, daemon.OTHER_BROWSER_OFF)
         finally:
             env.setting(True)
 

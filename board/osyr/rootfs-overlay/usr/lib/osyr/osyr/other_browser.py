@@ -274,6 +274,89 @@ def rollback(args=None):
                   text=f"{NAME} is back to version {st.get('version')}; {st.get('held')} will not be installed again.")
 
 
+# --- The vault and the other browser: one switch, and a reminder of it (the owner's decision, 22 Dec 2026) ----------
+# The vault fills Firefox only while the assistant's use of Firefox (browser.engine.firefox) is on: no second switch.
+# So the person is told once: the first time the other browser opens while a vault exists and the switch is off, and
+# again when a vault is made or imported while the other browser is installed. `osyr passwords status` says it too.
+
+VAULT_REMINDER = ("Your password vault fills sign-in pages in Firefox (the other browser) only while the assistant's "
+                  "use of Firefox is on; turning it on also lets the assistant read and act in Firefox's pages when "
+                  "you ask it. To turn it on, run in a terminal: osyr browser engine firefox on (to turn it off: osyr "
+                  "browser engine firefox off). Without it, copy a password with: osyr passwords copy NAME.")
+VAULT_REMINDER_TAG = "vault-firefox"
+
+
+def reminder_marker():
+    d = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr")
+    return os.path.join(d, "vault-firefox-reminded")
+
+
+def firefox_setting_on():
+    """The person's switch browser.engine.firefox, read as the browser's link reads it (off when anything is wrong)."""
+    from . import falkencli
+    return falkencli.engine_firefox_on()
+
+
+def vault_exists():
+    try:
+        from .passwords import vault
+        return vault.exists()
+    except Exception:  # noqa: BLE001 (no vault that can be told: no reminder)
+        return False
+
+
+def is_installed():
+    try:
+        installed()
+        return True
+    except Exception:  # noqa: BLE001 (NOT_INSTALLED, an unsafe install: not one the vault could fill)
+        return False
+
+
+def vault_reminder_line():
+    """The reminder for `osyr passwords status`, or None: the other browser installed and the switch off."""
+    return VAULT_REMINDER if is_installed() and not firefox_setting_on() else None
+
+
+def show_vault_reminder():
+    """The reminder as a desktop notice (not a question), and the marker that it was shown. True if shown."""
+    try:
+        d = os.path.dirname(reminder_marker())
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        fd = os.open(reminder_marker(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
+    except OSError:
+        pass
+    trace("vault-reminder")
+    try:
+        from . import notify
+        return bool(notify.send("OSYR passwords", VAULT_REMINDER, timeout_ms=0, replace=VAULT_REMINDER_TAG,
+                                app="OSYR passwords"))
+    except Exception:  # noqa: BLE001 (a notice is a help)
+        return False
+
+
+def remind_at_launch():
+    """The launcher, after the other browser opened: the reminder once, when a vault exists and the switch is off."""
+    if os.path.lexists(reminder_marker()) or not vault_exists() or firefox_setting_on():
+        return False
+    return show_vault_reminder()
+
+
+def vault_made():
+    """A vault was just made or filled by an import: the reminder now when the other browser is installed and the
+    switch is off; otherwise it is left for the other browser's first opening (the marker removed)."""
+    try:
+        if is_installed() and not firefox_setting_on():
+            return show_vault_reminder()
+        if not is_installed():
+            os.unlink(reminder_marker())
+    except OSError:
+        pass
+    return False
+
+
 def register(sub):
     p = sub.add_parser("other-browser", help="the other browser: whether it is up to date, update it now")
     s = p.add_subparsers(dest="ob_action", required=True)
@@ -517,6 +600,7 @@ def launch(argv):
             pass
         if not place(child.pid, ws):
             trace("no-window", pid=child.pid)
+        remind_at_launch()
         return 0
     except Refused as e:
         trace("refused", code=e.code)

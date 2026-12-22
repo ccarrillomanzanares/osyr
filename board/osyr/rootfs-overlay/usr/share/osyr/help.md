@@ -829,7 +829,9 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   off), and only your yes turns it on; a no leaves it off and the assistant does not ask again in that conversation.
   Or, in a terminal (Super+Return), run `osyr browser engine firefox on`. Then the assistant can read and act on the
   pages of the other browser when its window is the one you looked at last, from its next action, and the password
-  vault's Super+P fills its sign-in pages (below). Only you can turn this on: the assistant cannot answer the
+  vault's Super+P fills its sign-in pages (below): the vault fills the other browser only while this is on, and OSYR
+  reminds you of it once (a notice the first time the other browser opens while you have a vault, and `osyr passwords
+  status`). Only you can turn this on: the assistant cannot answer the
   question, and no page or message can. `osyr browser engine` shows which browsers it may use and whether the other
   browser is installed and running; `osyr browser engine firefox off` turns it off again. With it on, the assistant
   reads, fills in and presses buttons there the way it does in the Falken browser
