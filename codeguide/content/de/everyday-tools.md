@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 4b3c7f34
+commit: 8ce24a20
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -242,7 +242,7 @@ heard).` oder, wenn das Netz gehört, aber nicht verbunden wird, dass das gespei
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} ist `osyr bt status|on|off|scan|connect|disconnect|remove`, über BlueZ mit `busctl`. `connect` koppelt,
 falls nötig, markiert das Gerät als vertrauenswürdig und verbindet. Ein Gerät wird über Adresse oder Name gefunden; passen zwei, wird **nichts
 ausgewählt**. Ein noch nie gekoppeltes Gerät braucht ein Ja, das seinen Namen, seine Adresse und seine Art zeigt. Ein Gerät, das sich auch als
-Tastatur meldet, wird nicht als vertrauenswürdig eingestuft, und nur sein Ton wird verbunden. Ein Gerät, das nicht unter den Geräten von BlueZ ist oder dort ist, aber nie gekoppelt wurde, wird durch eine Suche gesucht, die `connect` selbst ausführt und am Leben hält, bis es fertig ist (BlueZ verwirft ein solches Gerät etwa 30 s nach dem Ende einer Suche); wird es nicht gefunden, antwortet es `BT_NOT_FOUND` mit dem, was zu tun ist (Kopplungsmodus). In einem Terminal getippt, wird die Frage der ersten Kopplung gleich dort gestellt (`connect_here`); der Chat bekommt wie bisher `CONFIRM_REQUIRED`. `connect` prüft, was es behauptet: Das Gerät ist verbunden (`is_connected`), und bei Kopfhörern oder einem Lautsprecher ist sein Tonausgang innerhalb von `SINK_SECONDS` (10) erschienen und wurde zum Standard gemacht (`wait_sink`, `wpctl set-default`); sonst `BT_CONNECT_FAILED` oder `BT_NO_SOUND`. OSYRs eigenes Zuhören nimmt nie von selbst vom Mikrofon eines Headsets auf ([[voice#micpick]]).
+Tastatur meldet, wird nicht als vertrauenswürdig eingestuft, und nur sein Ton wird verbunden. Ein Gerät, das nicht unter den Geräten von BlueZ ist oder dort ist, aber nie gekoppelt wurde, wird durch eine Suche gesucht, die `connect` selbst ausführt und am Leben hält, bis es fertig ist (BlueZ verwirft ein solches Gerät etwa 30 s nach dem Ende einer Suche); wird es nicht gefunden, antwortet es `BT_NOT_FOUND` mit dem, was zu tun ist (Kopplungsmodus). In einem Terminal getippt, wird die Frage der ersten Kopplung gleich dort gestellt (`connect_here`, mit einem Ja, das in jeder der sieben Sprachen gelesen wird); der Chat bekommt wie bisher `CONFIRM_REQUIRED`. `connect` prüft, was es behauptet: Das Gerät ist verbunden (`is_connected`), und bei Kopfhörern oder einem Lautsprecher ist sein Tonausgang innerhalb von `SINK_SECONDS` (10) erschienen und wurde zum Standard gemacht (`wait_sink`, `wpctl set-default`); sonst `BT_CONNECT_FAILED` oder `BT_NO_SOUND`. OSYRs eigenes Zuhören nimmt nie von selbst vom Mikrofon eines Headsets auf ([[voice#micpick]]).
 
 ## Datenträger {#disk}
 

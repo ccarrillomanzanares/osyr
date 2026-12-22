@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: 4b3c7f34
+commit: 8ce24a20
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -241,7 +241,7 @@ la contraseña guardada puede estar mal.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} es `osyr bt status|on|off|scan|connect|disconnect|remove`, sobre BlueZ con `busctl`. `connect` empareja
 si hace falta, marca el dispositivo como de confianza y conecta. Un dispositivo se encuentra por dirección o por nombre; si coinciden dos, **no se
 elige ninguno**. Un dispositivo que nunca se había emparejado necesita un sí que muestre su nombre, su dirección y su tipo. Un dispositivo que dice ser además
-un teclado no se marca de confianza y solo se conecta su sonido. Un dispositivo que no está entre los de BlueZ, o está pero nunca se emparejó, se busca con un descubrimiento que `connect` ejecuta él mismo y mantiene vivo hasta terminar (BlueZ descarta un dispositivo así unos 30 s después de que acabe un descubrimiento); si no se encuentra, responde `BT_NOT_FOUND` con qué hacer (modo de emparejamiento). Escrita en un terminal, la pregunta del primer emparejamiento se hace allí mismo (`connect_here`); el chat recibe `CONFIRM_REQUIRED` como antes. `connect` comprueba lo que afirma: el dispositivo está conectado (`is_connected`) y, para unos auriculares o un altavoz, su salida de sonido apareció dentro de `SINK_SECONDS` (10) y se hizo la predeterminada (`wait_sink`, `wpctl set-default`); si no, `BT_CONNECT_FAILED` o `BT_NO_SOUND`. La escucha propia de OSYR nunca graba por sí sola del micrófono de unos auriculares ([[voice#micpick]]).
+un teclado no se marca de confianza y solo se conecta su sonido. Un dispositivo que no está entre los de BlueZ, o está pero nunca se emparejó, se busca con un descubrimiento que `connect` ejecuta él mismo y mantiene vivo hasta terminar (BlueZ descarta un dispositivo así unos 30 s después de que acabe un descubrimiento); si no se encuentra, responde `BT_NOT_FOUND` con qué hacer (modo de emparejamiento). Escrita en un terminal, la pregunta del primer emparejamiento se hace allí mismo (`connect_here`, con un sí leído en cualquiera de los siete idiomas); el chat recibe `CONFIRM_REQUIRED` como antes. `connect` comprueba lo que afirma: el dispositivo está conectado (`is_connected`) y, para unos auriculares o un altavoz, su salida de sonido apareció dentro de `SINK_SECONDS` (10) y se hizo la predeterminada (`wait_sink`, `wpctl set-default`); si no, `BT_CONNECT_FAILED` o `BT_NO_SOUND`. La escucha propia de OSYR nunca graba por sí sola del micrófono de unos auriculares ([[voice#micpick]]).
 
 ## Discos {#disk}
 

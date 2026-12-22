@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: 4b3c7f34
+commit: 8ce24a20
 ---
 
 ## Porque existe esta peça {#why}
@@ -265,7 +265,7 @@ um teclado não é posto como de confiança e só o seu som se liga. Um disposit
 está mas nunca foi emparelhado, é procurado por uma descoberta que o próprio `connect` executa e mantém viva até acabar
 (o BlueZ larga um tal dispositivo cerca de 30 s depois de uma descoberta acabar); se não for encontrado, responde
 `BT_NOT_FOUND` com o que fazer (modo de emparelhamento). Escrito num terminal, a pergunta do primeiro emparelhamento é
-feita ali mesmo (`connect_here`); o chat recebe `CONFIRM_REQUIRED` como antes. O `connect` verifica o que afirma: o
+feita ali mesmo (`connect_here`, com um sim lido em qualquer das sete línguas); o chat recebe `CONFIRM_REQUIRED` como antes. O `connect` verifica o que afirma: o
 dispositivo está ligado (`is_connected`), e para auscultadores ou uma coluna a sua saída de som apareceu dentro de
 `SINK_SECONDS` (10) e foi feita a predefinida (`wait_sink`, `wpctl set-default`); senão `BT_CONNECT_FAILED` ou
 `BT_NO_SOUND`. A escuta do próprio OSYR nunca grava do microfone de um auricular por si só ([[voice#micpick]]).

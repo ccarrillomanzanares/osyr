@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 4b3c7f34
+commit: 8ce24a20
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -242,7 +242,7 @@ faux.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} est `osyr bt status|on|off|scan|connect|disconnect|remove`, par BlueZ avec `busctl`. `connect` appaire
 si besoin, marque l'appareil comme de confiance et se connecte. Un appareil se trouve par son adresse ou son nom ; si deux correspondent, **rien n'est
 choisi**. Un appareil jamais appairé auparavant demande un oui qui montre son nom, son adresse et son genre. Un appareil qui dit aussi être
-un clavier n'est pas mis en confiance et seul son son se connecte. Un appareil qui n'est pas parmi ceux de BlueZ, ou qui y est mais n'a jamais été appairé, est cherché par une découverte que `connect` lance lui-même et garde active jusqu'à la fin (BlueZ oublie un tel appareil environ 30 s après la fin d'une découverte) ; s'il n'est pas trouvé, il répond `BT_NOT_FOUND` avec ce qu'il faut faire (mode d'appairage). Tapée dans un terminal, la question du premier appairage est posée là même (`connect_here`) ; le chat reçoit `CONFIRM_REQUIRED` comme avant. `connect` vérifie ce qu'il affirme : l'appareil est connecté (`is_connected`), et pour un casque ou une enceinte sa sortie son est apparue dans les `SINK_SECONDS` (10) et a été rendue la sortie par défaut (`wait_sink`, `wpctl set-default`) ; sinon `BT_CONNECT_FAILED` ou `BT_NO_SOUND`. L'écoute propre d'OSYR n'enregistre jamais toute seule depuis le micro d'un casque ([[voice#micpick]]).
+un clavier n'est pas mis en confiance et seul son son se connecte. Un appareil qui n'est pas parmi ceux de BlueZ, ou qui y est mais n'a jamais été appairé, est cherché par une découverte que `connect` lance lui-même et garde active jusqu'à la fin (BlueZ oublie un tel appareil environ 30 s après la fin d'une découverte) ; s'il n'est pas trouvé, il répond `BT_NOT_FOUND` avec ce qu'il faut faire (mode d'appairage). Tapée dans un terminal, la question du premier appairage est posée là même (`connect_here`, avec un oui lu dans n'importe laquelle des sept langues) ; le chat reçoit `CONFIRM_REQUIRED` comme avant. `connect` vérifie ce qu'il affirme : l'appareil est connecté (`is_connected`), et pour un casque ou une enceinte sa sortie son est apparue dans les `SINK_SECONDS` (10) et a été rendue la sortie par défaut (`wait_sink`, `wpctl set-default`) ; sinon `BT_CONNECT_FAILED` ou `BT_NO_SOUND`. L'écoute propre d'OSYR n'enregistre jamais toute seule depuis le micro d'un casque ([[voice#micpick]]).
 
 ## Les disques {#disk}
 

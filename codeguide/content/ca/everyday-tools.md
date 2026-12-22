@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 4b3c7f34
+commit: 8ce24a20
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -264,7 +264,7 @@ desada pot ser errònia.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} és `osyr bt status|on|off|scan|connect|disconnect|remove`, sobre BlueZ amb `busctl`. `connect` aparella
 si cal, marca el dispositiu com a de confiança i connecta. Un dispositiu es troba per adreça o per nom; si en coincideixen dos, **no
 se'n tria cap**. Un dispositiu que mai no s'ha aparellat necessita un sí que en mostri el nom, l'adreça i el tipus. Un dispositiu que també diu que és
-un teclat no es converteix en de confiança i només en connecta el so. Un dispositiu que no és entre els de BlueZ, o hi és però no s'ha aparellat mai, es busca amb una descoberta que `connect` fa ella mateixa i manté viva fins que acaba (BlueZ deixa anar aquest dispositiu uns 30 s després que acabi una descoberta); si no el troba, respon `BT_NOT_FOUND` amb què fer (mode d'aparellament). Escrita en un terminal, la pregunta del primer aparellament es fa allà mateix (`connect_here`); el xat rep `CONFIRM_REQUIRED` com abans.
+un teclat no es converteix en de confiança i només en connecta el so. Un dispositiu que no és entre els de BlueZ, o hi és però no s'ha aparellat mai, es busca amb una descoberta que `connect` fa ella mateixa i manté viva fins que acaba (BlueZ deixa anar aquest dispositiu uns 30 s després que acabi una descoberta); si no el troba, respon `BT_NOT_FOUND` amb què fer (mode d'aparellament). Escrita en un terminal, la pregunta del primer aparellament es fa allà mateix (`connect_here`, amb un sí llegit en qualsevol de les set llengües); el xat rep `CONFIRM_REQUIRED` com abans.
 `connect` comprova el que afirma: el dispositiu és connectat (`is_connected`), i per a uns auriculars o un altaveu la sortida de so
 ha aparegut en `SINK_SECONDS` (10) i s'ha fet la de per defecte (`wait_sink`, `wpctl set-default`); si no,
 `BT_CONNECT_FAILED` o `BT_NO_SOUND`. L'escolta pròpia d'OSYR no grava mai pel micròfon d'uns auriculars per si mateixa

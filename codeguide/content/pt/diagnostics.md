@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 61c23e6b
+commit: 8ce24a20
 ---
 
 ## Porque existe esta peça {#why}
@@ -225,7 +225,7 @@ através de `run`, que o limita a `RUN_TIMEOUT` segundos (20 por omissão) para 
 
 **O que nunca recolhe.** Não leva as chaves dos fornecedores de IA, as palavras-passe da wifi (`/var/lib/iwd` fica de parte), o texto
 dos lembretes (só quantos há), nem o `shell.log` (cada comando que o assistente executou). Os registos da pasta de estado
-da pessoa são enviados **pelo nome**: a lista `SENT_LOGS`, e uma segunda lista, `NEVER_SENT_LOGS`, de registos que ficam. Um
+da pessoa são enviados **pelo nome**: a lista `SENT_LOGS`, e uma segunda lista, `NEVER_SENT_LOGS`, de registos que ficam. Entre eles estão `browser-host.log` (a ponte de mensagens do outro navegador) e `camera.log` (cada uso da câmara da caixa, com os nomes dos programas da pessoa), e os seus `.old`. Um
 registo novo não é enviado até alguém decidir que deve ser; o teste `tests/diag_cases.py` falha se a árvore puder
 escrever um registo que não esteja em nenhuma das listas. As aplicações Falken ([[falken-apps]]) são descritas apenas pelo seu funcionamento:
 `osyr-diag-apps` inicia cada uma à parte e relata contagens e respostas sim/não, nunca uma nota, um correio ou um título.

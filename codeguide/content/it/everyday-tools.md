@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: 4b3c7f34
+commit: 8ce24a20
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -264,7 +264,7 @@ se serve, segna il dispositivo come fidato e si connette. Un dispositivo si trov
 se ne sceglie nessuno**. Un dispositivo mai abbinato prima richiede un sì che mostra il suo nome, indirizzo e tipo. Un dispositivo che dice anche di essere
 una tastiera non viene reso fidato e si connette solo il suo audio. Un dispositivo che non è tra quelli di BlueZ, o c'è ma non è mai stato abbinato, viene cercato da una scoperta che `connect` esegue da sé e tiene viva finché ha finito (BlueZ scarta un tale
 dispositivo circa 30 s dopo la fine di una scoperta); se non lo trova, risponde `BT_NOT_FOUND` con che cosa fare (modalità di abbinamento). Scritto in
-un terminale, la domanda del primo abbinamento viene posta lì (`connect_here`); la chat riceve `CONFIRM_REQUIRED` come prima.
+un terminale, la domanda del primo abbinamento viene posta lì (`connect_here`, con un sì letto in una qualsiasi delle sette lingue); la chat riceve `CONFIRM_REQUIRED` come prima.
 `connect` controlla ciò che afferma: il dispositivo è connesso (`is_connected`), e per cuffie o altoparlante la sua uscita audio
 è comparsa entro `SINK_SECONDS` (10) ed è diventata quella predefinita (`wait_sink`, `wpctl set-default`); altrimenti
 `BT_CONNECT_FAILED` o `BT_NO_SOUND`. L'ascolto proprio di OSYR non registra mai da solo dal microfono di una cuffia
