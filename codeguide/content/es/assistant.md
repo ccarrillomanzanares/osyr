@@ -3,7 +3,7 @@ id: assistant
 title: "El asistente: el bucle del chat, sus herramientas y sus proveedores"
 short: El asistente
 summary: osyr-chat y el núcleo del agente: un turno desde tus palabras hasta el modelo y vuelta, las herramientas fijas, las herramientas de las aplicaciones, la memoria, el modelo local y los proveedores remotos.
-commit: 4983fa2a
+commit: 259f4a4b
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -50,7 +50,7 @@ Que haya algo preparado para enviar una conversación fuera es una sola comproba
 
 ## Un turno, paso a paso {#turn}
 
-Un turno empieza cuando pulsas Enter. `main()` en `osyr-chat` gestiona primero las órdenes con barra (más abajo), y luego llama a `turn()`, que es {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}.
+Un turno empieza cuando pulsas Enter, cuando pulsar para hablar o el modo conversación entregan palabras, o cuando escribes en el prompt flotante (Super+A). `main()` en `osyr-chat` gestiona primero las órdenes con barra (más abajo), y luego llama a `turn()`, que es {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}. Cada petición lleva la ventana que estaba delante cuando empezó y si la persona estaba lejos del chat (`turn(..., front=, away=)`, guardados como `sess.front` y `sess.away`); [[voice-anywhere]] explica ambas cosas.
 
 1. **Inicio.** `Agent.turn` añade tu mensaje a la conversación con la hora a la que se envió (`sent_stamp()`; el prompt del sistema le dice al modelo que solo un `[sent ...]` al final de un mensaje es de OSYR). Reinicia el estado de cada turno: nada rechazado, nada leído de fuera, sin repeticiones.
 2. **Hacer que quepa.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent._turn}} primero descarta los turnos enteros más antiguos si la conversación pasa de su parte del contexto del modelo (`Context.trim`: 75 %, `HISTORY_SHARE`; una vez pasado, recorta hasta el 60 %, `TRIM_TO`, para que la siguiente relectura completa quede lejos).
@@ -80,12 +80,15 @@ El modelo solo puede actuar mediante herramientas. La lista se construye en `osy
 | `write`, `edit` | crear o cambiar un archivo de texto, con deshacer ([[guards]]) | solo con `OSYR_WRITE=1` (apagado por omisión: el modelo pequeño las usaba mal) |
 | `clipboard` | leer, fijar y buscar en el historial de copias | siempre |
 | `remember` | guardar una nota («recuerda que mi hermana se llama Ana») | siempre |
+| `front` | la ventana que estaba delante cuando empezó la petición, leída a través del lector propio de su aplicación ([[voice-anywhere#front-tool]]) | siempre; responde una vez por turno |
 | `look` | hacer una captura de la pantalla y preguntar por ella | siempre para un proveedor remoto; para el modelo local salvo que su servidor diga que no tiene visión y no esté configurado el servidor de visión a demanda (`look_possible()`) |
 | `files_find`, `files_list`, `files_read` | las órdenes de archivos como herramientas propias | solo cuando existen aplicaciones |
 | `use_<app>`, `app_call`, `<app>_<capability>` | las herramientas de las aplicaciones | mira más abajo |
 | `ask_server` | pasar la tarea al segundo modelo | solo para el modelo local, y solo cuando hay un segundo modelo fijado |
 
 La descripción de la herramienta `osyr` es una lista larga de las órdenes que el modelo puede usar; es código, en `TOOLS` en `osyr-chat`. Cada herramienta la ejecuta un manejador (`tool_osyr`, `tool_shell`, `tool_look`...) registrado en `AGENT.handlers`. Para `osyr`, `run_osyr_args()` comprueba primero la orden con el analizador y devuelve al modelo una mal escrita con su ayuda, sin molestarte a ti. `screen layout show` (la disposición de las pantallas que OSYR recuerda, [[desktop#screens]]) está en la lista de órdenes que solo miran, así que se ejecuta sin preguntar; `screen layout forget` se pregunta como cualquier cambio.
+
+Algunas órdenes de `osyr` son propias de la persona y nunca se ejecutan desde la herramienta: `box shell`, `box term` y `box camera` responden `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (dejar que el asistente trabaje en Firefox) tampoco se ejecuta: `engine_request` muestra a la persona una pregunta cuyas palabras están fijas en OSYR (`falkencli.ENGINE_QUESTION`), que se contesta solo con el teclado, y solo su sí activa el ajuste. Un no se guarda durante la conversación; en un turno que ha leído contenido de fuera la pregunta ni siquiera se muestra (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` no pregunta nada. Cuando una página se abre en el navegador propio de OSYR después de que la persona pidiera Firefox, `Agent.firefox_notice` añade una frase al resultado para que la respuesta diga que no fue Firefox.
 
 `tests/toolcmds_cases.py` mantiene esa lista honesta: todo comando que el analizador registra debe estar en el texto o en una lista oculta con el motivo de dejarlo fuera, y un comando nombrado en el texto que el analizador no conoce también falla. Existe porque `osyr ai temperature` no estaba en ninguna línea del texto y el modelo no podía encontrarlo. Un texto más largo hace que llama.cpp vuelva a leer el prompt una vez, como se dice más abajo para la lista de herramientas.
 
@@ -130,7 +133,7 @@ El modelo puede ser lento, así que tres piezas te mantienen informado y ocupado
 - **La pantalla de inicio.** Antes del primer indicador, `main()` enseña la pantalla que eligió la persona (`show_welcome()`; ver
   [[desktop#welcome]]), el aviso de uso solo la primera vez (`welcome.disclaimer_due()`) y una línea al pie, bajo el
   indicador, que nombra al asistente que responde (un proveedor remoto como lo nombra la barra superior, `ai.assistant_label()`; el modelo local como «Asistente en este ordenador»). Un «sí» (o «vale», «léemelo»...) como primer mensaje tras «¿Te lo leo?» lee lo que enseñaban las tarjetas, completo, con los datos reunidos para ellas (`read_summary()`), sin modelo y sin red; un «no» se acepta sin más; cualquier otra cosa va al modelo (`welcome.read_answer()`).
-- **Escribir durante un turno** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` lee el teclado mientras el modelo trabaja, `Queue` guarda lo que escribiste o dijiste y lo responde justo después, y `StatusLine` dibuja una línea que dice qué está pasando («Reading the instructions 47 %» («Leyendo las instrucciones 47 %»), «Using Notes...» («Usando Notas...»)).
+- **Escribir durante un turno** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` lee el teclado mientras el modelo trabaja, `Queue` guarda lo que escribiste, dijiste o escribiste en el prompt flotante (tipos `typed`, `voice`, `heard`, `prompt`, cada uno con la ventana de delante de cuando empezó) y lo responde justo después, y `StatusLine` dibuja una línea que dice qué está pasando («Reading the instructions 47 %» («Leyendo las instrucciones 47 %»), «Using Notes...» («Usando Notas...»)).
 
 ## Mirar la pantalla {#look}
 
@@ -138,7 +141,7 @@ La herramienta `look` y `/look` llaman a {{file:board/osyr/rootfs-overlay/usr/li
 
 ## Órdenes con barra {#slash}
 
-Las líneas que empiezan por `/` son solo para ti; el modelo no puede ejecutarlas. Incluyen `/clear` (una conversación nueva), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` y `/pair`. Las arriesgadas (`/install` borra un disco, `/update` aplica una versión, mira [[updates]]) son órdenes con barra para que las inicie una persona, no un modelo, y el prompt del sistema le dice al modelo que lo diga. Una orden con barra escrita donde se pide un sí o un no (la pregunta por una orden) se trata como un no y luego se hace como la orden del chat que es (`slash_answer`); antes del 21 de diciembre de 2026 se tomaba como la respuesta y se le decía al modelo que la siguiera como una instrucción.
+Las líneas que empiezan por `/` son solo para ti; el modelo no puede ejecutarlas. Incluyen `/clear` (una conversación nueva), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` y `/pair`. Las arriesgadas (`/install` borra un disco, `/update` aplica una versión, mira [[updates]]) son órdenes con barra para que las inicie una persona, no un modelo, y el prompt del sistema le dice al modelo que lo diga. Una pregunta de consentimiento de un turno cuya persona no está en el chat se hace en el prompt flotante en lugar de en el terminal ([[voice-anywhere#questions]]). Una orden con barra escrita donde se pide un sí o un no (la pregunta por una orden) se trata como un no y luego se hace como la orden del chat que es (`slash_answer`); antes del 21 de diciembre de 2026 se tomaba como la respuesta y se le decía al modelo que la siguiera como una instrucción.
 
 ## Añadir un proveedor remoto: /pair {#pair}
 

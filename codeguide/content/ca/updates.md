@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: 61c23e6b
+commit: 259f4a4b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -160,7 +160,7 @@ cada atribut queda cobert per la signatura de la versió.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#files_update}} comprova que el sistema nou càpiga a la ranura,
 hi fa un sistema de fitxers ext4 nou (`mkfs.ext4`), i `fill_tree` recorre la llista: un fitxer el sha256 del qual coincideix amb el del
-sistema en marxa es copia (`copy_verified`); els altres es baixen com a objectes (`fetch_objects`, amb `curl`, a
+sistema en marxa es copia (`copy_verified`); els altres es baixen com a objectes (`fetch_objects`, amb `curl -q`, que no llegeix cap `.curlrc` de la carpeta personal, a
 `/home/.osyr-update-objects`) i es desempaqueten (`unpack_object`), cadascun comprovat contra el seu sha256. Després la ranura es munta
 de nou en **només lectura** i `verify_tree` comprova cada entrada contra la llista (tipus, mode, propietari, hora, enllaços, atributs,
 contingut) i que no hi hagi res més.

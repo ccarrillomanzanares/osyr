@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -78,6 +78,8 @@ die Attrappe zeigen lässt. Was sich nicht nachbilden lässt (das echte `useradd
 virtuellen Maschinen unten überlassen. {{file:tests/procguard.py}} sorgt dafür, dass jeder Helfer, den ein Test startet, gestoppt und seine temporären
 Ordner entfernt werden, auch wenn der Test unterbrochen wird.
 
+Sprache überall ([[voice-anywhere]]) hat fünf Suiten: `tests/front_cases.py` (das vordere Fenster und das Werkzeug `front`, mit einem vorgetäuschten sway-Baum), `tests/ask_cases.py` (Socket, Gegenstellenprüfung, Token, Tastenregel und Bereinigung des schwebenden Eingabefensters), `tests/anywhere_chat_cases.py` (die Verdrahtung des Chats, der Posteingang der Stimme und die Aufnahmedateien im versteckten Ordner), `tests/stay_cases.py` (der stille Modus `FALKEN_STAY` und dass die Vorschau jeder Fähigkeit ihr Argument `screen` annimmt) und `tests/screen_cmd_cases.py` (`osyr screen list|on|off|move` und der Wiederholungsversuch beim Anstecken). Die Isolation der Box steht in `tests/box_cases.py` (mit `tests/fake_podman.py`: die Erlaubnisliste des Laufzeitordners, die nur lesbaren Sitzungsdateien, die festgesteckten Einstellungen von podman, der Container der Kamera) und `tests/wlsec_cases.py` (der abgeschirmte Wayland-Socket gegen einen vorgetäuschten Compositor); `tests/completion_cases.py` lässt die Tab-Vervollständigung in einer echten bash laufen ([[osyr-cli#completion]]), und `tests/bt_cases.py` deckt die eigene Suche von `osyr bt connect` und seine Prüfungen ab.
+
 ## Die Image-Tests in QEMU {#qemu}
 
 {{file:tests/run.py}} (`make test`) prüft das **gebaute Image**. Es hat Phasen (in seinem Kopf benannt):
@@ -93,7 +95,7 @@ Ordner entfernt werden, auch wenn der Test unterbrochen wird.
 {{file:tests/vm-checks.sh}} ist ein langes Shell-Skript, in Abschnitte geschnitten, die jeweils mit `# --- [name]` beginnen
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser` ...). `vm_sections` in
 `run.py` schneidet es an diesen Köpfen, sodass `make test-vm ONLY=models,firstboot` nur die genannten Abschnitte ausführt (mit dem
-Anfangsteil des Skripts). Jede Prüfung gibt `PASS name` oder `FAIL name: detail` aus.
+Anfangsteil des Skripts). Jede Prüfung gibt `PASS name` oder `FAIL name: detail` aus. Der Abschnitt `[box]` prüft jetzt auch von innen der Box, dass der Sitzungsbus, der Benutzer-Manager und swayss Socket nicht da sind und dass der Ton der Box den Klanggraphen der Sitzung erreicht.
 
 Die Prüfungen der Chat-Shell im Image (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) erwarten den Wächter von v0.65.0: Eine Zeile, die das Terminal nennt, wird ohne Frage verweigert; eine, die den Namen versteckt (`p=/dev/tt; cat ${p}y`), bekommt ihre Frage und wird dann vom Zaun des Kernels verweigert; und nach jeder Administrator-Shellzeile ist das Passwort vergessen, sodass die nächste wieder fragt, egal welche Einstellung.
 

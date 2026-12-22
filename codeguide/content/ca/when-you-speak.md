@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Què passa quan mantens premut Súper+Espai i parles
 summary: De prémer la tecla a la resposta en veu: la gravació, Cohere Transcribe, el torn del xat i la veu de Piper.
-commit: b68ce475
+commit: 259f4a4b
 ---
 
 Aquest recorregut és **prem per parlar**: mantens premut **Súper+Espai**, parles, deixes anar, i l'assistent respon a la pantalla i en veu alta. (El dictat, **Súper+Ctrl+Espai**, comparteix
@@ -14,8 +14,9 @@ s'hi lliura. Els noms en negreta són els programes que actuen a cada pas.
 1. **sway** veu la tecla. A {{file:board/osyr/rootfs-overlay/etc/sway/config}}, `bindsym --no-repeat $mod+space exec osyr-voice start` s'executa quan la tecla baixa, i
    `bindsym --release $mod+space exec osyr-voice stop` quan puja (`--no-repeat` perquè mantenir la tecla no iniciï molts gravadors). Vegeu [[desktop]].
 2. **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) crida `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). Permet una sola gravació alhora. Si una gravació més antiga es va iniciar amb una tecla fa més de
-   `LOST_S` (120 s), s'ha perdut el seu alliberament, i s'abandona.
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) inicia **pw-record** (16 kHz, mono, 16 bits) escrivint un WAV a `/run/user/<uid>`, i escriu el seu número de procés en un fitxer pid.
+   `LOST_S` (120 s), s'ha perdut el seu alliberament, i s'abandona. També envia al xat `FRONT_SIGNAL`, de manera que el xat
+   registra la finestra que tenies al davant en aquell moment ([[voice-anywhere#front]]).
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) inicia **pw-record** (16 kHz, mono, 16 bits) escrivint un WAV a la carpeta amagada `/run/user/<uid>/osyr/`, i hi escriu el seu número de procés en un fitxer pid; el micròfon Bluetooth d'uns auriculars no es tria mai per si mateix ([[voice#micpick]]).
    Només després silencia la veu pròpia d'OSYR (`stop_speaking`), de manera que el micròfon no pugui sentir l'assistent, i demana a la barra que mostri la marca de gravació.
 4. `ptt.ensure_server()` inicia **osyr-voice serve** en segon pla si no hi ha cap reconeixedor carregat. Aquest procés executa **asr-server** (el servidor de llama.cpp amb Cohere Transcribe) en un socket de la carpeta d'execució, de manera que el model es carrega mentre parles.
    Si el mode de conversa ja en té un, es fa servir aquell. El servidor es queda 300 segons després de l'última pulsació (`IDLE_S`).
@@ -31,10 +32,11 @@ s'hi lliura. Els noms en negreta són els programes que actuen a cada pas.
 
 ## Al xat i de tornada {#chat}
 
-9. **osyr-voice** crida `voice.deliver()`, que escriu `{"text", "lang"}` a `osyr-chat.inbox` a la carpeta d'execució i envia el senyal SIGUSR1 a **osyr-chat** (el seu pid és a `osyr-chat.pid`).
+9. **osyr-voice** crida `voice.deliver()`, que escriu `{"text", "lang"}` a `chat.inbox` a la carpeta amagada `/run/user/<uid>/osyr/` i envia el senyal SIGUSR1 a **osyr-chat** (el seu pid és a `chat.pid`, allà mateix).
    Les paraules que ja esperen a la safata d'entrada es conserven: les noves van després. Sense cap xat obert només sents «No chat window is open.» (No hi ha cap finestra de xat oberta.) i el pas acaba.
 10. **osyr-chat** es desperta, llegeix la safata d'entrada (`read_inbox`) i pren les paraules com el teu missatge següent. Inicia un torn amb la llengua parlada, com si haguessis escrit la línia ([[assistant]] descriu un torn:
-    el model, les eines, les guardes).
+    el model, les eines, les guardes). Si ets en una altra finestra, el torn és **d'absència**: no canvia cap escriptori ni
+    cap focus, i qualsevol pregunta que et faci es fa a l'indicador flotant ([[voice-anywhere]]).
 11. Quan la resposta s'acaba, `answered()` a `osyr-chat` veu que el teu missatge va ser parlat (hi ha una llengua parlada fixada) i crida `voice.speak()` amb la resposta. (En el mode de conversa la resposta ja s'havia dit tros a tros.)
 
 ## La resposta en veu {#answer}
@@ -49,4 +51,5 @@ Si prems **Súper+Espai** de nou mentre parla, el pas 3 la talla a l'acte.
 ## On mirar després {#next}
 
 - [[voice]] explica cada peça amb més profunditat: la cua, els models, els motors, el nivell del micròfon.
+- [[voice-anywhere]] cobreix la finestra de davant, l'indicador flotant (Súper+A) i els torns d'absència.
 - [[calls]] cobreix què passa quan el micròfon fa falta per a una trucada.

@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 5abb2b9f
+commit: 15a7791b
 ---
 
 ## Why this piece exists {#why}
@@ -90,6 +90,8 @@ the double. What cannot be doubled (the real `useradd`, logging in on a real dis
 tests below. {{file:tests/procguard.py}} makes sure that every helper a test starts is stopped, and its temporary
 folders removed, even when the test is interrupted.
 
+Voice anywhere ([[voice-anywhere]]) has five suites: `tests/front_cases.py` (the window in front and the `front` tool, with a pretend sway tree), `tests/ask_cases.py` (the floating prompt's socket, peer check, token, key rule and cleaning), `tests/anywhere_chat_cases.py` (the chat's wiring, the voice inbox and the recording files in the hidden folder), `tests/stay_cases.py` (the quiet mode `FALKEN_STAY`, and that every capability's preview takes its `screen` argument) and `tests/screen_cmd_cases.py` (`osyr screen list|on|off|move` and the hot-plug retry). The box's isolation is in `tests/box_cases.py` (with `tests/fake_podman.py`: the runtime folder's allow-list, the read-only session files, podman's pinned settings, the camera's container) and `tests/wlsec_cases.py` (the sandboxed Wayland socket against a pretend compositor); `tests/completion_cases.py` runs the Tab completion in a real bash ([[osyr-cli#completion]]), and `tests/bt_cases.py` covers `osyr bt connect`'s own discovery and its checks.
+
 ## The image tests in QEMU {#qemu}
 
 {{file:tests/run.py}} (`make test`) checks the **built image**. It has phases (named in its header):
@@ -105,7 +107,9 @@ folders removed, even when the test is interrupted.
 {{file:tests/vm-checks.sh}} is one long shell script cut into sections, each starting with `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` in
 `run.py` cuts it at those headers, so `make test-vm ONLY=models,firstboot` runs only the sections named (with the
-script's opening part). Every check prints `PASS name` or `FAIL name: detail`.
+script's opening part). Every check prints `PASS name` or `FAIL name: detail`. The `[box]` section now also checks,
+from inside the box, that the session bus, the user manager and sway's socket are not there and that the box's sound
+reaches the session's sound graph.
 
 The chat-shell checks in the image (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) expect the guard of v0.65.0: a line that names the terminal is refused with no question; one that hides the name (`p=/dev/tt; cat ${p}y`) gets its question and is then refused by the kernel's fence; and after every administrator shell line the password is forgotten, so the next one asks again, whatever the setting.
 

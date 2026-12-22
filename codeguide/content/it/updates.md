@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: 61c23e6b
+commit: 259f4a4b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -160,7 +160,7 @@ attributo è coperto dalla firma della release.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#files_update}} controlla che il nuovo sistema entri nello slot,
 crea lì un file system ext4 nuovo (`mkfs.ext4`), e `fill_tree` percorre l'elenco: un file il cui sha256 corrisponde a quello del sistema
-in funzione viene copiato (`copy_verified`); gli altri vengono scaricati come oggetti (`fetch_objects`, con `curl`, in
+in funzione viene copiato (`copy_verified`); gli altri vengono scaricati come oggetti (`fetch_objects`, con `curl -q`, che non legge alcun `.curlrc` della cartella personale, in
 `/home/.osyr-update-objects`) e decompressi (`unpack_object`), ciascuno controllato rispetto al suo sha256. Poi lo slot viene montato
 di nuovo in **sola lettura** e `verify_tree` controlla ogni voce rispetto all'elenco (tipo, modo, proprietario, data, link, attributi,
 contenuto) e che non ci sia nient'altro.

@@ -3,7 +3,7 @@ id: voice
 title: Veu: escoltar, parlar i conversar
 short: Veu
 summary: Prémer per parlar, el dictat i la conversa sense mans: gravar amb PipeWire, Cohere Transcribe 2.0 Nano (executat pel servidor de llama.cpp) per a les paraules, veus Piper mitjançant sherpa-onnx per a les respostes.
-commit: d53b6165
+commit: 15a7791b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -28,6 +28,8 @@ Hi ha tres maneres de parlar, i una manera d'escoltar la resposta.
 
 Les tres tecles es fixen a {{file:board/osyr/rootfs-overlay/etc/sway/config}} i totes criden el programa
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} (vegeu [[desktop]] per a com [[glossary#sway|sway]] enllaça les tecles).
+Funcionen sobre qualsevol finestra, sense anar al xat; una quarta tecla, Súper+A, obre un indicador flotant per a una persona
+que no pot parlar ni sentir. Què fa l'assistent amb la finestra de davant, i aquest indicador, són a [[voice-anywhere]].
 
 ## Les peces {#pieces}
 
@@ -56,12 +58,17 @@ el català; vegeu [[voice#catalan]].
 ## Prémer per parlar, pas a pas {#ptt}
 
 El programa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} té aquestes ordres: `start`, `stop`, `dictate`,
-`talk`, `transcribe FITXER` (per a proves) i `serve`. Cada pulsació és un procés, arrencat per sway.
+`talk`, `ask` (Súper+A, [[voice-anywhere#prompt]]), `transcribe FITXER` (per a proves) i `serve`. Cada pulsació és un procés, arrencat per sway.
 
 1. **Tecla premuda: `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}})
    permet una gravació alhora. `voice.start()` arrenca `pw-record` a 16 kHz, mono, 16 bits i escriu el número del seu procés
-   en un fitxer pid a la carpeta d'execució (`/run/user/<uid>`). Només llavors silencia la veu pròpia d'OSYR
+   en un fitxer pid. La gravació, aquest fitxer pid i les marques de pulsació viuen a la part **amagada** de la carpeta
+   d'execució, `$XDG_RUNTIME_DIR/osyr/` (feta amb mode 0700 per `voice.private_dir`), s'hi escriuen amb mode 0600 i es llegeixen sense
+   seguir enllaços (`voice.write_private`, `read_private`), de manera que una ordre que executi l'assistent no pugui plantar ni
+   substituir la veu que està a punt d'entendre's. Només llavors silencia la veu pròpia d'OSYR
    (`stop_speaking`): els comentaris diuen que en un ordinador lent tot el que pot esperar va després del gravador.
+   La pulsació també envia al xat un senyal (`FRONT_SIGNAL`) perquè registri quina finestra era al davant
+   ([[voice-anywhere#front]]).
 2. **El reconeixedor comença a carregar-se mentre parles.** `ensure_server()` arrenca `osyr-voice serve` en segon pla. Aquest
    procés ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) executa `asr-server` en un sòcol de
    la carpeta d'execució, amb el model carregat, i el manté durant `IDLE_S` (300 segons) després de l'última pulsació. Fa servir
@@ -69,7 +76,7 @@ El programa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} té aquestes o
    es quedi sense recursos. Si el mode de conversa ja té un servidor en marxa, es fa servir aquest.
 3. **Tecla deixada anar: `osyr-voice stop`.** `ptt.stop()` atura el gravador. Una gravació més curta que `MIN_SECONDS` (0,6 s,
    a `voice.py`) es descarta. Si el deixar anar s'ha executat abans que la pulsació hagi arrencat el gravador (un toc molt ràpid),
-   un fitxer de marca `osyr-voice.released` diu a la pulsació que es rendeixi.
+   un fitxer de marca `voice.released` a la mateixa carpeta amagada diu a la pulsació que es rendeixi.
 4. **Esperar el teu torn.** `ptt.queue()` dona un número a cada transcripció i les serveix per ordre, una alhora. El comentari en dona el motiu: dues lectures separades amb quatre fils en quatre nuclis van trigar 31 s i 20 s per a 2 s de
    veu que sols en triga 5.
 5. **Transcriure.** `voice.recognise()` fa servir el servidor carregat si n'hi ha (`ptt.transcribe_with_server`). Si no se n'ha pogut tenir cap, n'arrenca
@@ -81,8 +88,11 @@ El programa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} té aquestes o
    avantatge de `GUESS_SURE`, 0,3). Quan la deducció no és clara, es fa servir la llengua esperada. La llengua sentida es recorda (`heard` a `voice.json`) només després de dues lectures seguides d'almenys `HEARD_WORDS` (6) paraules en aquesta llengua (`voice.remember_heard`), de manera que un soroll mal llegit no la canvia mai. Amb
    `osyr audio voice detect on`, cada frase es dedueix i es respon en la seva pròpia llengua. Si la llengua és el català, no es transcriu res:
    vegeu [[voice#catalan]].
-7. **Lliurar.** `voice.deliver()` escriu `{"text", "lang"}` a `osyr-chat.inbox` a la carpeta d'execució i envia
-   `SIGUSR1` al xat (el seu pid és a `osyr-chat.pid`). Si un missatge anterior encara no s'ha llegit, les paraules noves
+7. **Lliurar.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#deliver}} escriu `{"text", "lang"}` a
+   `$XDG_RUNTIME_DIR/osyr/chat.inbox` i envia `SIGUSR1` al xat (el seu pid és a `osyr/chat.pid`, allà mateix). La
+   bústia s'escriu com un fitxer privat nou que es reanomena al seu lloc (`inbox_put`); el xat se l'emporta reanomenant-lo
+   primer i només llegeix un fitxer normal de l'usuari amb un sol nom, com a màxim `INBOX_MAX` (64 KB) (`inbox_take`). Fins a la v0.70.0 la bústia
+   era a dalt de tot de la carpeta d'execució, on qualsevol programa de la persona podia escriure paraules que el xat prenia per dites. Si un missatge anterior encara no s'ha llegit, les paraules noves
    s'afegeixen després. Si no hi ha cap xat obert, sents «No chat window is open.» (No hi ha cap finestra de xat oberta.) ([[assistant]] explica què fa el xat
    amb això; [[when-you-speak]] segueix tot el camí.)
 
@@ -161,6 +171,18 @@ tros. La resposta es parla frase per frase a mesura que el model l'escriu (`Sent
 El guardià desactiva el mode després de `IDLE_S` (300 s) sense parla, quan el micròfon s'encalla, o quan el cancel·lador
 d'eco mor, dient sempre per què. Quan comença una trucada, `pause_for_call()` deixa anar el micròfon i el mode
 torna per si mateix quan la trucada acaba.
+
+## Quin micròfon: mai un de Bluetooth per si mateix {#micpick}
+
+Quan es connecta uns auriculars Bluetooth, el servidor de so en fa el micròfon per defecte. Gravar-hi canvia els
+auriculars de la qualitat de música al perfil de mans lliures, i en un portàtil real aquest canvi va trencar l'enllaç.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#target}} respon, doncs, per a l'escolta pròpia d'OSYR
+(prémer per parlar, dictat, la comprovació del micròfon d'`osyr audio`), de quina font s'ha de gravar: cap (la de
+per defecte) en el cas habitual; quan la de per defecte és un micròfon Bluetooth, la millor altra font (integrada o amb cable), passada a
+`pw-record --target`; el de Bluetooth només quan no n'hi ha cap altra. El mode de conversa aplica la mateixa regla quan
+tria la seva font (`talk.py`). L'elecció només es registra amb codis (`BT_MIC_SKIPPED`, `BT_MIC_ONLY`). L'únic interruptor per a una
+opció futura que permeti el micròfon dels auriculars és `ALLOW_BLUETOOTH_MIC` (ara `False`). Les trucades i les reunions no passen
+per aquí.
 
 ## La configuració del cancel·lador d'eco {#echo}
 

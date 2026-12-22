@@ -3,7 +3,7 @@ id: assistant
 title: L'assistant : la boucle du chat, ses outils et ses fournisseurs
 short: L'assistant
 summary: osyr-chat et le cœur de l'agent : un tour de vos mots jusqu'au modèle et retour, les outils fixes, les outils des applications, la mémoire, le modèle local et les fournisseurs distants.
-commit: 4983fa2a
+commit: 259f4a4b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -50,7 +50,7 @@ Savoir si quelque chose est prévu pour envoyer une conversation à l'extérieur
 
 ## Un tour, pas à pas {#turn}
 
-Un tour commence quand vous appuyez sur Entrée. `main()` dans `osyr-chat` traite d'abord les commandes à barre oblique (ci-dessous), puis appelle `turn()`, qui est {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}.
+Un tour commence quand vous appuyez sur Entrée, quand appuyer pour parler ou le mode conversation livre des mots, ou quand vous tapez dans l'invite flottante (Super+A). `main()` dans `osyr-chat` traite d'abord les commandes à barre oblique (ci-dessous), puis appelle `turn()`, qui est {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}. Chaque demande porte la fenêtre qui était au premier plan quand elle a commencé et si la personne était à l'écart du chat (`turn(..., front=, away=)`, gardés comme `sess.front` et `sess.away`) ; [[voice-anywhere]] explique les deux.
 
 1. **Début.** `Agent.turn` ajoute votre message à la conversation avec l'heure d'envoi (`sent_stamp()` ; le prompt système dit au modèle que seul un `[sent ...]` à la fin d'un message est d'OSYR). Il remet à zéro l'état par tour : rien de refusé, rien lu de l'extérieur, pas de répétitions.
 2. **Le faire tenir.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent._turn}} abandonne d'abord les plus anciens tours entiers si la conversation dépasse sa part du contexte du modèle (`Context.trim` : 75 %, `HISTORY_SHARE` ; une fois dépassé, il coupe jusqu'à 60 %, `TRIM_TO`, pour que la prochaine relecture complète soit lointaine).
@@ -80,12 +80,15 @@ Le modèle ne peut agir que par des outils. La liste est construite dans `osyr-c
 | `write`, `edit` | créer ou modifier un fichier texte, avec annulation ([[guards]]) | seulement avec `OSYR_WRITE=1` (désactivé par défaut : le petit modèle s'en servait mal) |
 | `clipboard` | lire, fixer et chercher dans l'historique des copies | toujours |
 | `remember` | enregistrer une note (« souviens-toi que ma sœur s'appelle Ana ») | toujours |
+| `front` | la fenêtre qui était au premier plan quand la demande a commencé, lue par le propre lecteur de son application ([[voice-anywhere#front-tool]]) | toujours ; il ne répond qu'une fois par tour |
 | `look` | prendre une image de l'écran et poser une question dessus | toujours pour un fournisseur distant ; pour le modèle local sauf si son serveur dit qu'il n'a pas de vision et que le serveur de vision à la demande n'est pas installé (`look_possible()`) |
 | `files_find`, `files_list`, `files_read` | les commandes de fichiers comme outils à part | seulement quand des applications existent |
 | `use_<app>`, `app_call`, `<app>_<capability>` | les outils des applications | voir ci-dessous |
 | `ask_server` | confier la tâche au second modèle | seulement pour le modèle local, et seulement quand un second modèle est fixé |
 
 La description de l'outil `osyr` est une longue liste des commandes que le modèle peut utiliser ; c'est du code, dans `TOOLS` dans `osyr-chat`. Chaque outil est exécuté par un gestionnaire (`tool_osyr`, `tool_shell`, `tool_look`...) enregistré dans `AGENT.handlers`. Pour `osyr`, `run_osyr_args()` vérifie d'abord la commande auprès de l'analyseur et renvoie une commande mal tapée au modèle avec son aide, sans vous déranger. `screen layout show` (l'agencement des écrans dont OSYR se souvient, [[desktop#screens]]) est dans la liste des commandes qui ne font que regarder, donc elle s'exécute sans question ; `screen layout forget` est demandée comme n'importe quel changement.
+
+Certaines commandes `osyr` sont celles de la personne et ne s'exécutent jamais depuis l'outil : `box shell`, `box term` et `box camera` répondent `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (laisser l'assistant travailler dans Firefox) n'est pas exécutée non plus : `engine_request` montre à la personne une question dont les mots sont fixés dans OSYR (`falkencli.ENGINE_QUESTION`), à laquelle on ne répond qu'avec le clavier, et seul son oui active le réglage. Un non est gardé pour la conversation ; dans un tour qui a lu du contenu extérieur, la question n'est même pas montrée (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` ne demande rien. Quand une page s'ouvre dans le propre navigateur d'OSYR alors que la personne avait demandé Firefox, `Agent.firefox_notice` ajoute une phrase au résultat pour que la réponse dise que ce n'était pas Firefox.
 
 `tests/toolcmds_cases.py` garde cette liste honnête : toute commande que l'analyseur enregistre doit figurer dans le texte ou dans une liste cachée avec la raison de son absence, et une commande citée dans le texte que l'analyseur ne connaît pas échoue aussi. Il existe parce que `osyr ai temperature` n'était dans aucune ligne du texte, si bien que le modèle ne pouvait pas la trouver. Un texte plus long fait relire le prompt une fois par llama.cpp, comme dit plus bas pour la liste des outils.
 
@@ -130,7 +133,7 @@ Le modèle peut être lent, donc trois pièces vous gardent informé et occupé.
 - **L'écran d'accueil.** Avant la première invite, `main()` montre l'écran choisi par la personne (`show_welcome()` ; voir
   [[desktop#welcome]]), l'avis d'utilisation seulement la première fois (`welcome.disclaimer_due()`) et une ligne de pied, sous
   l'invite, qui nomme l'assistant qui répond (un fournisseur distant comme la barre du haut le nomme, `ai.assistant_label()` ; le modèle local comme « Assistant sur cet ordinateur »). Un « oui » (ou « d'accord », « lis-le-moi »...) comme premier message après « Je te le lis ? » lit ce que montraient les cartes, en entier, à partir des données réunies pour elles (`read_summary()`), sans modèle ni réseau ; un « non » est pris sans rien dire ; tout le reste va au modèle (`welcome.read_answer()`).
-- **Taper pendant un tour** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` lit le clavier pendant que le modèle travaille, `Queue` garde ce que vous avez tapé ou dit et y répond juste après, et `StatusLine` dessine une ligne qui dit ce qui se passe (« Reading the instructions 47 % », « Using Notes... »).
+- **Taper pendant un tour** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` lit le clavier pendant que le modèle travaille, `Queue` garde ce que vous avez tapé, dit ou écrit dans l'invite flottante (types `typed`, `voice`, `heard`, `prompt`, chacun avec la fenêtre au premier plan au début) et y répond juste après, et `StatusLine` dessine une ligne qui dit ce qui se passe (« Reading the instructions 47 % », « Using Notes... »).
 
 ## Regarder l'écran {#look}
 
@@ -138,7 +141,7 @@ L'outil `look` et `/look` appellent {{file:board/osyr/rootfs-overlay/usr/lib/osy
 
 ## Les commandes à barre oblique {#slash}
 
-Les lignes qui commencent par `/` sont pour vous seul ; le modèle ne peut pas les exécuter. Elles comprennent `/clear` (une nouvelle conversation), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` et `/pair`. Les risquées (`/install` efface un disque, `/update` applique une version, voir [[updates]]) sont des commandes à barre oblique pour que ce soit une personne, pas un modèle, qui les lance, et le prompt système dit au modèle de le dire. Une commande à barre oblique tapée là où l'on attend un oui ou un non (la question pour une commande) est traitée comme un non, puis faite comme la commande du chat qu'elle est (`slash_answer`) ; avant le 21 décembre 2026 elle était prise pour la réponse et l'on disait au modèle de la suivre comme une instruction.
+Les lignes qui commencent par `/` sont pour vous seul ; le modèle ne peut pas les exécuter. Elles comprennent `/clear` (une nouvelle conversation), `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`, `/look` et `/pair`. Les risquées (`/install` efface un disque, `/update` applique une version, voir [[updates]]) sont des commandes à barre oblique pour que ce soit une personne, pas un modèle, qui les lance, et le prompt système dit au modèle de le dire. Une question de consentement d'un tour dont la personne n'est pas dans le chat est posée dans l'invite flottante plutôt que dans le terminal ([[voice-anywhere#questions]]). Une commande à barre oblique tapée là où l'on attend un oui ou un non (la question pour une commande) est traitée comme un non, puis faite comme la commande du chat qu'elle est (`slash_answer`) ; avant le 21 décembre 2026 elle était prise pour la réponse et l'on disait au modèle de la suivre comme une instruction.
 
 ## Ajouter un fournisseur distant : /pair {#pair}
 

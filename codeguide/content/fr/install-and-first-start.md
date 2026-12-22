@@ -3,7 +3,7 @@ id: install-and-first-start
 title: L'installation sur disque et le premier démarrage
 short: Installation, 1er démarrage
 summary: osyr-install efface un disque et y installe les deux emplacements système et un /home chiffré ; osyr-firstboot demande ensuite, au premier démarrage, la langue, le clavier, le fuseau horaire, le mot de passe, le réseau et l'assistant.
-commit: 198f4c76
+commit: 259f4a4b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -175,7 +175,7 @@ Les secrets ne vont jamais sur une ligne de commande. Le programme écrit aussi 
 Le dossier personnel de chaque personne commence avec deux fichiers, `.bashrc` et `.bash_profile`, issus d'une même source : {{dir:board/osyr/rootfs-overlay/usr/share/osyr/skel/}}. `post-build.sh` les installe dans `/etc/skel`, que `osyr-homekey create` copie dans chaque nouveau dossier personnel chiffré, et dans `/home/osyr` pour la clé ([[build-and-image#postbuild]]).
 
 - `.bash_profile` lit `.bashrc`, et si aucune session graphique ne tourne et que le terminal est `/dev/tty1`, il exécute `exec /usr/bin/osyr-session`. C'est ainsi qu'une connexion sur la première console devient un bureau ([[when-you-log-in]]).
-- `.bashrc` fixe une invite colorée et deux alias, `ls` avec des couleurs et `chat` pour `osyr-chat`, seulement dans les shells interactifs.
+- `.bashrc` fixe une invite colorée et deux alias, `ls` avec des couleurs et `chat` pour `osyr-chat`, seulement dans les shells interactifs, et charge la complétion par Tab de la commande `osyr` ([[osyr-cli#completion]]).
 
 Les fichiers d'un dossier personnel appartiennent à la personne, et root ne doit jamais y écrire : un lien planté dans un dossier personnel pourrait faire changer à root autre chose. Les mises à jour ne peuvent donc pas modifier ces fichiers directement. À la place, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-skel-sync}} s'exécute **comme la personne**, appelé par `osyr-session` à chaque connexion, et appelle `sync()` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/skel.py}}. Il suit la même règle à trois voies que le programme de mise à jour du code, avec trois copies de chaque fichier : celui livré maintenant (*new*), celui livré copié la dernière fois (*base*, conservé dans `~/.local/state/osyr/skel-base`), et le fichier de la personne (*current*) :
 

@@ -25,7 +25,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update]
-commit: e0d5bbb1
+commit: 74058ff4
 ---
 
 ## Why this piece exists {#why}
@@ -182,7 +182,7 @@ attribute is covered by the release signature.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#files_update}} checks that the new system fits the slot,
 makes a fresh ext4 file system there (`mkfs.ext4`), and `fill_tree` walks the list: a file whose sha256 matches the
-running system's is copied (`copy_verified`); the others are downloaded as objects (`fetch_objects`, with `curl`, to
+running system's is copied (`copy_verified`); the others are downloaded as objects (`fetch_objects`, with `curl -q`, which reads no `.curlrc` of the home, to
 `/home/.osyr-update-objects`) and unpacked (`unpack_object`), each checked against its sha256. Then the slot is mounted
 again **read-only** and `verify_tree` checks every entry against the list (type, mode, owner, time, links, attributes,
 content) and that nothing else is there.

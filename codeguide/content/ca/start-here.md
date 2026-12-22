@@ -2,7 +2,7 @@
 id: start-here
 title: Comença aquí: OSYR en una pàgina
 summary: De què està fet OSYR, com les peces se situen les unes damunt de les altres, on viu cadascuna al repositori, i com llegir la resta d'aquesta guia.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Què és OSYR {#what}
@@ -24,7 +24,7 @@ escrit al peu.
 Cada caixa és un capítol. Llegeix-lo de baix cap a dalt: cada capa s'executa sobre les de sota.
 
 :::map
-El que fas servir | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+El que fas servir | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 L'assistent | assistant, guards, model-server
 L'única interfície del sistema | osyr-cli
 Qui és al teclat | login-and-session, people-and-homes
@@ -48,8 +48,8 @@ En paraules, de baix cap a dalt:
 - **L'assistent** és un bucle al voltant d'un model de llenguatge: llegeix les teves paraules, el model tria una eina, codi fix
   decideix si això pot executar-se o t'ha de preguntar primer, i el resultat torna al model ([[assistant]],
   [[guards]]). El model mateix s'executa en un servidor separat darrere d'una guarda ([[model-server]]).
-- **El que fas servir** és a dalt de tot: l'escriptori [[glossary#sway|sway]], les aplicacions Falken (Notes, Agenda, Mail, el navegador...), la veu,
-  les trucades, la sincronització, i les moltes ordres de cada dia. Els programes que OSYR no inclou van en un contenidor, la caixa
+- **El que fas servir** és a dalt de tot: l'escriptori [[glossary#sway|sway]], les aplicacions Falken (Notes, Agenda, Mail, el navegador...), la veu
+  (també des de qualsevol finestra, [[voice-anywhere]]), les trucades, la sincronització, i les moltes ordres de cada dia. Els programes que OSYR no inclou van en un contenidor, la caixa
   ([[the-box]]).
 
 ## Sis regles darrere de cada decisió {#principles}

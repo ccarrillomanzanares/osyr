@@ -19,8 +19,11 @@ files:
   - board/osyr/rootfs-overlay/usr/share/osyr/changes.md
   - scripts/changes-md.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/completion.py
+  - board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
+  - scripts/gen-osyr-completion.py
 commands: [version, doc]
-commit: 5abb2b9f
+commit: 74058ff4
 ---
 
 ## Why this piece exists {#why}
@@ -182,6 +185,20 @@ The version it shows is `newest()` from `changes.md`, falling back to the image'
 `procname.own` writes the kernel's short name (`/proc/self/comm`, 15 bytes) and then the command line in the process's
 own memory (`/proc/self/mem`), without any extra package. If it cannot, it leaves the name as it was: it can never
 stop a program from starting.
+
+## Tab completion {#completion}
+
+In a terminal, Tab completes `osyr` commands. The words come from the command's own parser:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/completion.py}} walks `build_parser()` and gives, for every level,
+its sub-commands and options, and file names only where an argument takes a file (by its name: `file`, `path`,
+`folder`...). Options that carry a secret or skip a question, and the steps run at boot, are left out, as in the
+assistant's help (`cli.HIDDEN_OPTION`). The words are **static**: nothing is read from the vault, the files or the
+system when Tab is pressed, so it is instant and cannot give a secret away.
+
+{{file:scripts/gen-osyr-completion.py}} writes the result as a self-contained bash script,
+{{file:board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash}} (the image has bash's built-in completion but not
+the bash-completion package), and `--check` fails when the shipped file is not what the parser gives now. The person's
+`.bashrc` sources it ([[install-and-first-start]]). `tests/completion_cases.py` runs real completions in bash.
 
 ## What this does and does not give {#limits}
 

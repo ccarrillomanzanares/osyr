@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Qué ocurre cuando le pides algo al asistente
 summary: Una petición, del teclado al resultado: osyr-chat, el modelo, una llamada a una herramienta, las guardias, la orden osyr y la respuesta devuelta.
-commit: 4983fa2a
+commit: 259f4a4b
 ---
 
 Este recorrido sigue una petición: escribes **«oscurece la pantalla, un 30 por ciento»** en la ventana del asistente. El
@@ -63,7 +63,7 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
 9. Nuestra orden pasa esas comprobaciones. Ahora el chat decide si pregunta. `is_read_only` es verdadero para las órdenes que
    solo miran (`net status`, `ai list`...); `ui brightness` con un número *cambia* algo, así que no es de solo
    lectura. El chat imprime la pregunta en la ventana: `Run 'osyr ui brightness 30'? [y/a/N]`
-   («¿Ejecutar...?», `ask` en `osyr-chat`).
+   («¿Ejecutar...?», `ask` en `osyr-chat`). Si preguntaste desde otra ventana (pulsar para hablar, el prompt flotante), la pregunta se hace en el prompt flotante, contestada con una sola tecla pulsada sola ([[voice-anywhere#questions]]).
 10. Tu respuesta es una de tres. **y** la ejecuta una vez. **a** (siempre) guarda una regla en el archivo propio de la persona
     (`shell.add`); la regla la hace `always_key`, que para `ui` y `audio` deja fuera el nivel, de modo que «siempre» para
     brillo 30 también cubre brillo 60. Cualquier otra cosa es **no**; las palabras que escribiste se le pasan al modelo como
@@ -78,7 +78,7 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
     archivo a un proveedor remoto, se añaden preguntas extra («Send the content of ... to ...?», ¿Enviar el contenido de ... a ...?). Con el modelo local
     no sale nada del ordenador, así que esa pregunta no aparece.
 
-A las líneas de shell se les hacen más comprobaciones de las que muestra esta lista. Una línea que arranca un programa fuera de la valla del chat, o llama a un ayudante que ejecuta `sudo -n` (`crontab`), se pregunta siempre, con el motivo impreso, y no se ofrece «siempre» (`special` en `run_shell`). Una línea con derechos de administrador corre en un grupo de control propio que se termina, con `sudo -k`, cuando vuelve; cualquier otra línea corre cercada por el kernel lejos del terminal del chat. Véase [[guards#fence]].
+A las líneas de shell se les hacen más comprobaciones de las que muestra esta lista. Una línea que arranca un programa fuera de la valla del chat, o llama a un ayudante que ejecuta `sudo -n` (`crontab`), se pregunta siempre, con el motivo impreso, y no se ofrece «siempre» (`special` en `run_shell`). Una línea con derechos de administrador corre en un grupo de control propio que se termina, con `sudo -k`, cuando vuelve; cualquier otra línea corre cercada por el kernel lejos del terminal del chat. Véase [[guards#fence]]. Una línea que envía una señal al chat o a un programa de alrededor, maneja las teclas de voz (`osyr-voice`) o arranca un programa a través del escritorio (`swaymsg exec`) se rechaza de plano ([[guards#signals]]).
 
 ## Se ejecuta la orden {#run}
 

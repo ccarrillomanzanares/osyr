@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 4983fa2a
+commit: 259f4a4b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -72,8 +72,11 @@ Que hi hagi alguna cosa preparada per enviar una conversa fora és una sola comp
 
 ## Un torn, pas a pas {#turn}
 
-Un torn comença quan prems Intro. `main()` a `osyr-chat` gestiona primer les ordres amb barra (més avall), després crida
-`turn()`, que és {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}.
+Un torn comença quan prems Intro, quan prémer per parlar o el mode de conversa lliuren paraules, o quan escrius a
+l'indicador flotant (Súper+A). `main()` a `osyr-chat` gestiona primer les ordres amb barra (més avall), després crida
+`turn()`, que és {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}. Cada petició
+porta la finestra que era al davant quan va començar i si la persona era fora del xat
+(`turn(..., front=, away=)`, guardats com `sess.front` i `sess.away`); [[voice-anywhere]] explica totes dues coses.
 
 1. **Començar.** `Agent.turn` afegeix el teu missatge a la conversa amb l'hora a què s'ha enviat (`sent_stamp()`; el prompt del
    sistema diu al model que només un `[sent ...]` al final d'un missatge és d'OSYR). Reinicia l'estat per torn:
@@ -124,6 +127,7 @@ El model només pot actuar mitjançant eines. La llista es construeix a `osyr-ch
 | `write`, `edit` | crear o canviar un fitxer de text, amb desfer ([[guards]]) | només amb `OSYR_WRITE=1` (apagat per defecte: el model petit les feia servir malament) |
 | `clipboard` | llegir, posar i cercar a l'historial de còpies | sempre |
 | `remember` | desar una nota («recorda que la meva germana es diu Ana») | sempre |
+| `front` | la finestra que era al davant quan va començar la petició, llegida mitjançant el lector propi de la seva aplicació ([[voice-anywhere#front-tool]]) | sempre; respon una vegada per torn |
 | `look` | fer una foto de la pantalla i preguntar-ne | sempre per a un proveïdor remot; per al model local tret que el seu servidor digui que no té visió i el servidor de visió sota demanda no estigui configurat (`look_possible()`) |
 | `files_find`, `files_list`, `files_read` | les ordres de fitxers com a eines pròpies | només quan hi ha aplicacions |
 | `use_<app>`, `app_call`, `<app>_<capability>` | les eines de les aplicacions | vegeu més avall |
@@ -135,6 +139,14 @@ Cada eina l'executa un gestor (`tool_osyr`, `tool_shell`, `tool_look`...) regist
 sense molestar-te. `screen layout show` (la disposició de les pantalles que OSYR recorda, [[desktop#screens]]) és a la llista d'ordres que només miren, de manera que s'executa sense cap pregunta; `screen layout forget` es pregunta com qualsevol canvi.
 
 `tests/toolcmds_cases.py` manté aquesta llista honesta: tota ordre que l'analitzador registra ha d'estar al text o en una llista oculta amb el motiu de deixar-la fora, i una ordre anomenada al text que l'analitzador no coneix també falla. Existeix perquè `osyr ai temperature` no era en cap línia del text i el model no la podia trobar. Un text més llarg fa que llama.cpp torni a llegir el prompt una vegada, com es diu més avall per a la llista d'eines.
+
+Algunes ordres d'`osyr` són només de la persona i no s'executen mai des de l'eina: `box shell`, `box term` i `box camera`
+responen `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar que l'assistent treballi a Firefox) tampoc
+s'executa: `engine_request` mostra a la persona una pregunta amb paraules fixes a OSYR (`falkencli.ENGINE_QUESTION`),
+que només es respon amb el teclat, i només el seu sí activa l'ajust. Un no es guarda per a la conversa; en un torn
+que ha llegit contingut de fora la pregunta ni tan sols es mostra (`ENGINE_NOT_FROM_OUTSIDE`). `firefox off` no pregunta res.
+Quan una pàgina s'obre al navegador propi d'OSYR després que la persona hagi demanat Firefox, `Agent.firefox_notice` afegeix una frase
+al resultat perquè la resposta digui que no era Firefox.
 
 Quan una crida es repeteix i s'abandona (`repeated_hint` a `agent/core.py`), el model rep un altre cop la indicació del primer error, sigui quin sigui (abans, només amb arguments erronis). A un `use_<app>` repetit se li diu com continuar: amb la forma `fixed`, que executi l'eina que necessita amb la crida d'aplicació (nom i arguments), i amb la forma `named`, que les eines de l'aplicació ja són a la seva llista.
 
@@ -208,7 +220,8 @@ El model pot ser lent, de manera que tres peces et mantenen informat i ocupat.
   [[desktop#welcome]]), l'avís d'ús només la primera vegada (`welcome.disclaimer_due()`) i una línia al peu, sota
   l'indicador, que anomena l'assistent que respon (un proveïdor remot com l'anomena la barra superior, `ai.assistant_label()`; el model local com a «Assistent en aquest ordinador»). Un «sí» (o «d'acord», «llegeix-m'ho»...) com a primer missatge després de «T'ho llegeixo?» llegeix el que mostraven les targetes, sencer, amb les dades reunides per a elles (`read_summary()`), sense model i sense xarxa; un «no» s'accepta sense més; qualsevol altra cosa va al model (`welcome.read_answer()`).
 - **Escriure durant un torn** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` llegeix el teclat mentre el model treballa, `Queue`
-  guarda el que has escrit o dit i ho respon tot seguit, i `StatusLine` dibuixa una línia que diu què està passant
+  guarda el que has escrit, dit o posat a l'indicador flotant (tipus `typed`, `voice`, `heard`, `prompt`, cadascun amb la
+  finestra de davant quan va començar) i ho respon tot seguit, i `StatusLine` dibuixa una línia que diu què està passant
   («Reading the instructions 47 %», «Using Notes...»).
 
 ## Mirar la pantalla {#look}
@@ -223,7 +236,9 @@ la imatge només després d'una pregunta, cada vegada. L'assistent mira com a m�
 Les línies que comencen per `/` són només teves; el model no les pot executar. Inclouen `/clear` (una conversa nova),
 `/resume`, `/history`, `/update`, `/install`, `/report`, `/ai`, `/model`, `/gpu`, `/permissions`, `/talk`, `/speak`,
 `/look` i `/pair`. Les arriscades (`/install` esborra un disc, `/update` aplica una versió, vegeu [[updates]]) són ordres
-amb barra perquè les arrenqui una persona, no un model, i el prompt del sistema diu al model que ho digui. Una ordre amb barra escrita on es demana un sí o un no (la pregunta per una ordre) es tracta com un no i després es fa com l'ordre del xat que és (`slash_answer`); abans del 21 de desembre de 2026 es prenia com la resposta i es deia al model que la seguís com una instrucció.
+amb barra perquè les arrenqui una persona, no un model, i el prompt del sistema diu al model que ho digui. Una
+pregunta de consentiment d'un torn la persona del qual no és al xat es fa a l'indicador flotant en lloc del terminal
+([[voice-anywhere#questions]]). Una ordre amb barra escrita on es demana un sí o un no (la pregunta per una ordre) es tracta com un no i després es fa com l'ordre del xat que és (`slash_answer`); abans del 21 de desembre de 2026 es prenia com la resposta i es deia al model que la seguís com una instrucció.
 
 ## Afegir un proveïdor remot: /pair {#pair}
 

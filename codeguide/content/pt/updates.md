@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um computador: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: 61c23e6b
+commit: 259f4a4b
 ---
 
 ## Porque existe esta peça {#why}
@@ -160,7 +160,7 @@ atributo é coberto pela assinatura da versão.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#files_update}} verifica que o sistema novo cabe na ranhura,
 cria lá um sistema de ficheiros ext4 novo (`mkfs.ext4`), e `fill_tree` percorre a lista: um ficheiro cujo sha256 coincide com o do
-sistema em execução é copiado (`copy_verified`); os outros são descarregados como objetos (`fetch_objects`, com `curl`, para
+sistema em execução é copiado (`copy_verified`); os outros são descarregados como objetos (`fetch_objects`, com `curl -q`, que não lê nenhum `.curlrc` da pasta pessoal, para
 `/home/.osyr-update-objects`) e desempacotados (`unpack_object`), cada um verificado pelo seu sha256. Depois a ranhura é montada
 de novo **só de leitura** e `verify_tree` verifica cada entrada contra a lista (tipo, modo, dono, hora, ligações, atributos,
 conteúdo) e que não há mais nada lá.

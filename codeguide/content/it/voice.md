@@ -3,7 +3,7 @@ id: voice
 title: Voce: ascoltare, parlare e conversare
 short: Voce
 summary: Premi per parlare, dettatura e conversazione a mani libere: registrazione con PipeWire, Cohere Transcribe 2.0 Nano (eseguito dal server di llama.cpp) per le parole, voci Piper tramite sherpa-onnx per le risposte.
-commit: d53b6165
+commit: 15a7791b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -28,6 +28,8 @@ Ci sono tre modi di parlare e un modo di ascoltare la risposta.
 
 I tre tasti sono impostati in {{file:board/osyr/rootfs-overlay/etc/sway/config}} e chiamano tutti il programma
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} (vedi [[desktop]] per come [[glossary#sway|sway]] associa i tasti).
+Funzionano su qualsiasi finestra, senza andare alla chat; un quarto tasto, Super+A, apre un prompt flottante per chi
+non può parlare o sentire. Che cosa fa l'assistente con la finestra davanti, e quel prompt, sono in [[voice-anywhere]].
 
 ## I pezzi {#pieces}
 
@@ -56,12 +58,17 @@ catalano; vedi [[voice#catalan]].
 ## Premi per parlare, passo per passo {#ptt}
 
 Il programma {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} ha questi comandi: `start`, `stop`, `dictate`,
-`talk`, `transcribe FILE` (per i test) e `serve`. Ogni pressione è un processo, avviato da sway.
+`talk`, `ask` (Super+A, [[voice-anywhere#prompt]]), `transcribe FILE` (per i test) e `serve`. Ogni pressione è un processo, avviato da sway.
 
 1. **Tasto premuto: `osyr-voice start`.** `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}})
    consente una sola registrazione alla volta. `voice.start()` avvia `pw-record` a 16 kHz, mono, 16 bit e scrive il numero del suo processo
-   in un file pid nella cartella di runtime (`/run/user/<uid>`). Solo allora mette a tacere la voce di OSYR
+   in un file pid. La registrazione, quel file pid e i segni delle pressioni stanno nella parte **nascosta** della cartella di
+   runtime, `$XDG_RUNTIME_DIR/osyr/` (creata 0700 da `voice.private_dir`), scritti 0600 e letti senza seguire i collegamenti
+   (`voice.write_private`, `read_private`), così un comando eseguito dall'assistente non può inserire o sostituire la voce
+   che sta per essere capita. Solo allora mette a tacere la voce di OSYR
    (`stop_speaking`): i commenti dicono che su un computer lento tutto ciò che può aspettare va dopo il registratore.
+   La pressione invia anche alla chat un segnale (`FRONT_SIGNAL`) perché registri quale finestra era davanti
+   ([[voice-anywhere#front]]).
 2. **Il riconoscitore inizia a caricarsi mentre parli.** `ensure_server()` avvia `osyr-voice serve` in background. Quel
    processo ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#serve}}) esegue `asr-server` su un socket nella
    cartella di runtime, con il modello caricato, e lo tiene per `IDLE_S` (300 secondi) dopo l'ultima pressione. Usa
@@ -69,7 +76,7 @@ Il programma {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} ha questi com
    viene affamato. Se la modalità conversazione ha già un server in esecuzione, si usa quello.
 3. **Tasto rilasciato: `osyr-voice stop`.** `ptt.stop()` ferma il registratore. Una registrazione più corta di `MIN_SECONDS` (0,6 s,
    in `voice.py`) viene scartata. Se il rilascio è avvenuto prima che la pressione avesse nemmeno avviato il registratore (un tocco velocissimo),
-   un file segno `osyr-voice.released` dice alla pressione di rinunciare.
+   un file segno `voice.released` nella stessa cartella nascosta dice alla pressione di rinunciare.
 4. **Aspetta il tuo turno.** `ptt.queue()` dà a ogni trascrizione un biglietto e le serve in ordine, una alla
    volta. Il commento ne dà il motivo: due letture separate a quattro thread su quattro core hanno impiegato 31 s e 20 s per 2 s di
    voce che da sola ne richiede 5.
@@ -90,8 +97,11 @@ Il programma {{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}} ha questi com
    La lingua sentita viene ricordata (`heard` in `voice.json`) solo dopo due letture di fila di almeno `HEARD_WORDS` (6) parole in quella lingua
    (`voice.remember_heard`), così un rumore letto male non la cambia mai. Con `osyr audio voice detect on`, ogni frase viene indovinata e riceve
    risposta nella sua lingua. Se la lingua è il catalano, non viene trascritto nulla: vedi [[voice#catalan]].
-7. **Consegnare.** `voice.deliver()` scrive `{"text", "lang"}` in `osyr-chat.inbox` nella cartella di runtime e invia
-   `SIGUSR1` alla chat (il suo pid è in `osyr-chat.pid`). Se un messaggio precedente non è ancora stato letto, le nuove parole vengono
+7. **Consegnare.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#deliver}} scrive `{"text", "lang"}` in
+   `$XDG_RUNTIME_DIR/osyr/chat.inbox` e invia `SIGUSR1` alla chat (il suo pid è in `osyr/chat.pid`, lì). La casella
+   è scritta come un nuovo file privato rinominato al suo posto (`inbox_put`); la chat la prende rinominandola prima e legge
+   solo un file semplice dell'utente con un solo nome, al massimo `INBOX_MAX` (64 KB) (`inbox_take`). Fino alla v0.70.0 la
+   casella stava in cima alla cartella di runtime, dove qualsiasi programma della persona poteva scrivere parole che la chat prendeva per dette a voce. Se un messaggio precedente non è ancora stato letto, le nuove parole vengono
    aggiunte dopo di esso. Se non c'è alcuna chat aperta, senti "No chat window is open." (Nessuna finestra di chat aperta.) ([[assistant]] spiega che cosa fa la chat
    con esso; [[when-you-speak]] segue l'intero percorso.)
 
@@ -170,6 +180,18 @@ successivo. La risposta viene pronunciata frase per frase mentre il modello la s
 Il cane da guardia spegne la modalità dopo `IDLE_S` (300 s) senza parlato, quando il microfono si blocca, o quando il cancellatore
 d'eco muore, dicendo sempre perché. Quando parte una chiamata, `pause_for_call()` lascia andare il microfono e la modalità
 torna da sola quando la chiamata finisce.
+
+## Quale microfono: mai uno Bluetooth da solo {#micpick}
+
+Quando si collega una cuffia Bluetooth, il server audio ne fa il microfono predefinito. Registrare da esso fa passare la
+cuffia dalla qualità musicale al profilo viva voce, e su un vero portatile quel passaggio ha interrotto il collegamento.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py#target}} risponde quindi, per l'ascolto proprio di OSYR
+(premi per parlare, dettatura, la verifica del microfono di `osyr audio`), da quale sorgente registrare: nessuna (il predefinito) nel
+caso solito; quando il predefinito è un microfono Bluetooth, la migliore altra sorgente (integrata o cablata), passata a
+`pw-record --target`; quella Bluetooth solo quando non ce n'è un'altra. La modalità conversazione applica la stessa regola quando
+sceglie la sua sorgente (`talk.py`). La scelta viene registrata solo con codici (`BT_MIC_SKIPPED`, `BT_MIC_ONLY`). L'unico interruttore per
+una futura opzione che consenta il microfono della cuffia è `ALLOW_BLUETOOTH_MIC` (ora `False`). Chiamate e riunioni non
+passano da qui.
 
 ## La configurazione del cancellatore d'eco {#echo}
 

@@ -3551,6 +3551,20 @@ No version is decided yet. The work waits for a release; details in the plan doc
   into `$XDG_RUNTIME_DIR/osyr/` (`voice.write_private`, `read_private`). `completion.py`'s usage line says `python3 -I`.
   Tests: `tests/shellguard_cases.py` (VOICE_SIGNAL), `tests/anywhere_chat_cases.py` (recording-*),
   `tests/browser_sealed_cases.py` (GUARD_CHANGED: the two neighbours whose answer changed on purpose).
+- **The independent review (22 Dec 2026, no HIGH).** The chat alone on screen is "in the chat" (`front.query_both`; sway
+  not answering: in the chat). In the prompt, any other key alone is a no (`wait_alone(other=True)`, the vault's
+  default unchanged), said in the hint line, and a question answered no that way or by time is not asked again in the
+  request (`Server.new_turn`). The away notices carry no words (busctl's argv): "OSYR heard you." / "Answer ready:
+  Super+A shows it." with OSYR's own app name at most. `front` after outside text in the turn: FRONT_AFTER_OUTSIDE;
+  the engine question refused after outside text also in a heard turn (`sess.read_outside`, set by `core.to_model`).
+  `/stop`, Ctrl+C and `/talk off` from the prompt act at once (`control_line`), never queued. `kill` targets the guard
+  cannot read (`+N`, `' N'`) refused; lines setting `FALKEN_FRONT`/`FALKEN_STAY` refused. The focus goes back after a
+  question (or the prompt the chat opened closes); SIGUSR2 and the call signal caught at the start, `osyr-voice talk`
+  signals only a chat that catches it; a line typed during a question gets a note; the token is in a file the window
+  reads and removes; the question's text is drawn in a "│ " block, the choices after it in OSYR's own "  ▶ " block.
+  Tests: `tests/va_review_cases.py` (new), `tests/ask_cases.py`, `tests/anywhere_chat_cases.py`. Left for its owner:
+  `call/cli.py`'s `pause_talk` sends the call signal without the `ask.handles` check (harmless now that the chat
+  catches it from the start).
 - **Needs a real desktop:** VOICE-ANYWHERE.md 14, and: a question routed to the prompt while the person types in a page;
   the mirror's look in the prompt during a long answer; Firefox in front read after "this page" with the setting on;
   the update relaunch with Super+Space pressed during it.

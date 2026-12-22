@@ -696,16 +696,27 @@ question in its own window (8.5), and the coordinator's added requirements of se
 
 1. **Away notices carry no content.** Section 9.4 had "You said" with the words heard, then the first 240 characters of
    the answer and the `[looked at: …]` line. Built: two fixed notices only, "OSYR heard you." at delivery and "Answer
-   ready: Super+A shows it." at the end, in the seven languages, whatever is on the screen; the answer is read in the
-   prompt or the chat. (The `away` trace's `shown` field still says content or no-content.)
+   ready: Super+A shows it." at the end (with at most OSYR's own name of the application looked at, "[Mail]", never a
+   title), in the seven languages; none during a screen share, a recording or behind the lock. A notice goes to the
+   notification server on a command line, which every local account can read: so no words of the conversation. The
+   answer is read in the prompt or the chat.
 2. **Any other key is a no.** Section 8.5 counted only the random letters and Esc. Built: at a consent question in the
-   prompt, a key that is not one of the letters answers no (`by=other` in the `ask` trace), as Esc does.
+   prompt, a key pressed alone that is not one of the letters answers no (`by=other` in the `ask` trace), as Esc does,
+   so the letter cannot be found by trying keys; a question answered no that way is not put again in that request. The
+   question's text is drawn in its own block (lines starting with "│ ", at most 8), the choices after it in OSYR's
+   fixed block.
 3. **`front` is refused after outside content.** Section 6 offered it in every turn. Built: in a turn that has already
-   read outside content (a page, a mail, any result marked as outside), `front` is refused, so words read there cannot
-   make the assistant look at the person's screen.
+   read outside content (a page, a mail, any result marked as outside), `front` is refused (`FRONT_AFTER_OUTSIDE`), so
+   words read there cannot make the assistant look at the person's screen; the same holds for the question that turns
+   on the assistant's use of Firefox, also in heard turns. A line the model runs cannot set `FALKEN_FRONT` or
+   `FALKEN_STAY` (`USE_OSYR_TOOL`).
 4. **`/stop` in the prompt stops the turn.** Section 8.3 had Ctrl+C send `/stop` as a line. Built: `/stop` typed in the
-   prompt, or Ctrl+C there, stops the turn that is running, as `/stop` in the chat does, instead of waiting in the queue
-   behind it.
+   prompt, or Ctrl+C there (sent as `/stop`), and `/talk off` act at once on the turn that is running, as in the chat,
+   instead of waiting in the queue behind it; `/stop` with no turn running does nothing.
+9. **The prompt's token** travels in a 0600 file of the hidden runtime folder whose path is in the window's environment
+   (`OSYR_ASK_TOKEN_FILE`), read once and removed by `osyr-ask`, not in the environment itself (8.1 step 3).
+10. **"In the chat"** is whenever the chat's own window has the focus, also when it is alone on the screen; when sway
+    cannot be asked, the person is taken to be in the chat (questions in the terminal, never the prompt by default).
 5. **The traces** (10.1) differ in their words: `ask` has `by` = key, esc, other, timeout, closed, locked or no_window,
    and `what` also focus, connected, secret, dropped, focus_back and error; `voice ask` also answers `NOT_READY` (a chat
    that is open but not handling the key yet). Not built: the `stay` field in apps.log and the browser's `place` log line

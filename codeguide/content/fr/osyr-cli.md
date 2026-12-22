@@ -3,7 +3,7 @@ id: osyr-cli
 title: La commande osyr et ses réponses JSON
 short: La commande osyr
 summary: Une seule commande pour la personne et l'assistant : comment cli.py répartit vers chaque espace, la forme du résultat que renvoie chaque commande, l'aide pour le modèle, et la trace que laisse chaque exécution.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -98,6 +98,12 @@ Un seul fichier contient la documentation utilisateur, {{file:board/osyr/rootfs-
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | donne au processus son propre nom dans `ps`, `pgrep` et `top`, pour que `pkill python3` ne termine jamais l'assistant ni les services d'OSYR |
 
 `procname.own` écrit le nom court du noyau (`/proc/self/comm`, 15 octets) puis la ligne de commande dans la propre mémoire du processus (`/proc/self/mem`), sans aucun paquet supplémentaire. S'il n'y arrive pas, il laisse le nom tel quel : il ne peut jamais empêcher un programme de démarrer.
+
+## La complétion par Tab {#completion}
+
+Dans un terminal, Tab complète les commandes `osyr`. Les mots viennent de l'analyseur propre de la commande : {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/completion.py}} parcourt `build_parser()` et donne, pour chaque niveau, ses sous-commandes et options, et des noms de fichiers seulement là où un argument prend un fichier (d'après son nom : `file`, `path`, `folder`...). Les options qui portent un secret ou sautent une question, et les étapes lancées au démarrage, sont laissées de côté, comme dans l'aide de l'assistant (`cli.HIDDEN_OPTION`). Les mots sont **statiques** : rien n'est lu dans le coffre, les fichiers ou le système quand on presse Tab, si bien que c'est instantané et ne peut pas trahir un secret.
+
+{{file:scripts/gen-osyr-completion.py}} écrit le résultat sous la forme d'un script bash autonome, {{file:board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash}} (l'image a la complétion intégrée de bash mais pas le paquet bash-completion), et `--check` échoue quand le fichier livré n'est pas ce que donne l'analyseur maintenant. Le `.bashrc` de la personne le charge ([[install-and-first-start]]). `tests/completion_cases.py` exécute de vraies complétions dans bash.
 
 ## Ce que cela donne et ne donne pas {#limits}
 

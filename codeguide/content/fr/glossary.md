@@ -2,7 +2,7 @@
 id: glossary
 title: Glossaire
 summary: Les mots que ce guide emploie, chacun expliqué en une phrase ou deux, avec le chapitre où il compte le plus.
-commit: 7ebac2db
+commit: 259f4a4b
 ---
 
 Chaque terme a sa propre ancre, si bien qu'un chapitre peut y renvoyer par `[[glossary#terme]]`. Les termes sont rangés dans l'ordre alphabétique de leur nom anglais (celui de l'ancre) ; le nom anglais est rappelé entre parenthèses quand il diffère. Quelques mots ont deux sens dans OSYR (emplacement, espace, manifeste, jeton, garde-fou) ; leurs entrées donnent les deux.
@@ -30,6 +30,10 @@ Ce qu'OSYR retient d'un ensemble d'écrans connectés : lesquels sont allumés, 
 ### argon2id {#argon2id}
 
 Une fonction qui transforme un mot de passe en clé lentement et avec beaucoup de mémoire, exprès, pour que deviner des mots de passe coûte du temps. OSYR l'utilise pour les clés des dossiers personnels et pour le disque. Voir [[people-and-homes#key-file]].
+
+### Tour à l'écart (away turn) {#away-turn}
+
+Une demande faite pendant que la personne n'était pas dans la fenêtre du chat (appuyer pour parler, mode conversation ou invite flottante au-dessus d'une autre fenêtre). Dans un tel tour, les applications ne changent ni bureau ni focus, sauf si la personne a demandé à voir quelque chose, et les questions vont dans l'invite flottante. Voir [[voice-anywhere#away]].
 
 ### baresip {#baresip}
 
@@ -130,6 +134,10 @@ Dans le banc d'essai, une situation que l'assistant doit gérer, écrite sous fo
 ### Mise à jour fichier par fichier (file-by-file update) {#file-by-file}
 
 Une mise à jour d'image qui construit le nouveau système à partir des fichiers que l'ordinateur a déjà et ne télécharge que ceux qui ont changé, le tout vérifié par rapport à une liste signée. Voir [[updates#file-by-file]].
+
+### Invite flottante (floating prompt) {#floating-prompt}
+
+La petite fenêtre que Super+A ouvre au-dessus de n'importe quelle autre, où la personne tape à l'assistant et lit ses réponses, pour quand elle ne peut pas parler ou entendre. C'est la propre conversation du chat, et la barre montre `● ASK` tant qu'elle est affichée. Voir [[voice-anywhere#prompt]].
 
 ### foot {#foot}
 
@@ -339,6 +347,10 @@ Un filtre du noyau qui limite les appels système qu'un programme peut faire. Le
 
 Un modèle plus gros auquel le modèle local peut confier toute une tâche (l'outil `ask_server`), après l'accord de la personne. Voir [[assistant#providers]].
 
+### Contexte de sécurité (security context) {#security-context}
+
+Un protocole Wayland par lequel un compositeur comme sway marque les programmes qui se connectent par un même socket comme étant sous protection, et leur cache les protocoles qui agissent sur tout le bureau (taper à la place de la personne, copier l'écran, le presse-papiers sans avoir le focus). Les programmes de la boîte reçoivent un tel socket. Voir [[the-box#view]].
+
 ### Clés d'émetteur (sender keys) {#sender-keys}
 
 Dans un appel de groupe, les clés avec lesquelles chaque membre scelle sa propre voix. Elles changent quand quelqu'un arrive ou part. Voir [[calls#group]].
@@ -470,6 +482,10 @@ Le protocole entre les programmes et l'écran sur le bureau d'OSYR. Voir [[deskt
 ### WebRTC {#webrtc}
 
 La façon standard dont les navigateurs envoient voix et vidéo directement entre deux ordinateurs. Les appels privés d'OSYR l'utilisent. Voir [[calls#who]].
+
+### Fenêtre au premier plan (window in front) {#window-in-front}
+
+La fenêtre que la personne avait devant elle quand une demande a commencé, notée par le chat d'après les propres événements de focus de sway, jamais nommée par le modèle. L'outil `front` ne lit que celle-là. Voir [[voice-anywhere#front]].
 
 ### X-Wing {#x-wing}
 

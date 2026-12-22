@@ -2,7 +2,7 @@
 id: glossary
 title: Glossário
 summary: As palavras que este guia usa, cada uma explicada numa ou duas frases, com o capítulo onde mais importa.
-commit: 7ebac2db
+commit: 259f4a4b
 ---
 
 Cada termo tem a sua própria âncora, para que um capítulo possa ligar-se a ele como `[[glossary#termo]]`. Os termos
@@ -36,6 +36,12 @@ palavra-passe mestra, por isso pode ser aberto com o programa `age` normal em qu
 Uma função que transforma uma palavra-passe numa chave devagar e com muita memória, de propósito, para que adivinhar
 palavras-passe custe tempo. O OSYR usa-a para as chaves das pastas pessoais e para o disco. Veja
 [[people-and-homes#key-file]].
+
+### Turno de fora {#away-turn}
+
+Um pedido feito enquanto a pessoa não estava na janela do chat (premir para falar, modo de conversa ou o prompt
+flutuante sobre outra janela). Nele, as aplicações não mudam nenhum ambiente de trabalho nem nenhum foco a não ser que a
+pessoa tenha pedido para ver algo, e as perguntas vão para o prompt flutuante. Veja [[voice-anywhere#away]].
 
 ### baresip {#baresip}
 
@@ -164,6 +170,12 @@ pessoa diz (em várias formulações e línguas) e o que tem de ser verdade depo
 
 Uma atualização de imagem que constrói o sistema novo a partir dos ficheiros que o computador já tem e descarrega só os
 que mudaram, tudo verificado contra uma lista assinada. Veja [[updates#file-by-file]].
+
+### Prompt flutuante {#floating-prompt}
+
+A pequena janela que o Super+A abre sobre qualquer outra, onde a pessoa escreve ao assistente e lê as suas respostas,
+para quando não pode falar nem ouvir. É a própria conversa do chat, e a barra mostra `● ASK` enquanto está aberta. Veja
+[[voice-anywhere#prompt]].
 
 ### foot {#foot}
 
@@ -438,6 +450,12 @@ início de sessão usam um. Veja [[tests-and-bench#run]].
 Um modelo maior a quem o modelo local pode entregar uma tarefa inteira (a ferramenta `ask_server`), depois de a pessoa
 concordar. Veja [[assistant#providers]].
 
+### Contexto de segurança (security context) {#security-context}
+
+Um protocolo Wayland com o qual um compositor como o sway marca como em sandbox os programas que se ligam por um socket
+e lhes esconde os protocolos que atuam sobre todo o ambiente de trabalho (escrever pela pessoa, copiar o ecrã, a área de
+transferência sem ter o foco). Os programas da caixa recebem um socket assim. Veja [[the-box#view]].
+
 ### Chaves do emissor (sender keys) {#sender-keys}
 
 Numa chamada de grupo, as chaves com que cada membro sela a sua própria voz. Mudam quando alguém entra ou sai. Veja
@@ -604,6 +622,11 @@ O protocolo entre os programas e o ecrã no ambiente de trabalho do OSYR. Veja [
 
 A forma padrão de os navegadores enviarem voz e vídeo diretamente entre dois computadores. As chamadas privadas do OSYR
 usam-na. Veja [[calls#who]].
+
+### Janela da frente (window in front) {#window-in-front}
+
+A janela que a pessoa tinha à frente quando um pedido começou, registada pelo chat a partir dos próprios eventos de foco
+do sway, nunca nomeada pelo modelo. A ferramenta `front` lê só essa. Veja [[voice-anywhere#front]].
 
 ### X-Wing {#x-wing}
 

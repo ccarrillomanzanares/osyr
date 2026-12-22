@@ -16,7 +16,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
 commands: [sys sudo, files undo]
-commit: f49f50dc
+commit: 74058ff4
 ---
 
 ## Why this piece exists {#why}
@@ -103,7 +103,27 @@ names it would send to the network that the person did not type (`sends`).
 7. **The whole line.** The worst verdict of the simple commands wins. A background `&`, several lines, a program
    started from a path (`./ls`), or an unknown variable also lower `pass` to `confirm`.
 
-One block is tuned to a real failure of 21 December 2026: asked "is Firefox installed?", the model ran `which firefox`, found nothing and tried to install it. In OSYR, Firefox is the Other browser, a program outside the shell's path ([[the-box#other-browser]]). So a command named `firefox` (or `mozilla-firefox`, `firefox-esr`), and `which`, `dpkg`, `apt`, `snap` and the like when they name it, are blocked with `USE_OSYR_TOOL` and `FIREFOX_HINT`, which says to open it with `app run "Other browser"`. The same hint is added when `osyr` is run in the shell to install or search for it.
+One block is tuned to a real failure of 21 December 2026: asked "is Firefox installed?", the model ran `which firefox`, found nothing and tried to install it. In OSYR, Firefox is the Other browser, a program outside the shell's path ([[the-box#other-browser]]). So a command named `firefox` (or `mozilla-firefox`, `firefox-esr`), and `which`, `dpkg`, `apt`, `snap` and the like when they name it, are blocked with `USE_OSYR_TOOL` and `FIREFOX_HINT`, which says to open it with `app run "Other browser"`. The same hint is added when `osyr` is run in the shell to install or search for it, and also when the command comes
+after `exec`, `env` with options or a redirection to a file (`firefox_led`).
+
+### Signals, the voice and the desktop {#signals}
+
+Since v0.71.0 the assistant can be reached from any window ([[voice-anywhere]]), and the chat takes words that arrive by
+push to talk as the person's own. Three kinds of lines could fake that, so `signal_check` and its neighbours in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} decide them when the line is checked:
+
+| The line | What happens |
+| --- | --- |
+| a signal to the chat or a process around it (`kill`, `pkill`, `killall` by number, name or pattern; `skill`, `snice`) | refused, `SIGNAL_REFUSED`: `protected_pids` looks at the chat itself, the chat named in its pidfile, their parents and their children |
+| a signal whose target is chosen only when the line runs (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, a loop) | refused, `SIGNAL_REFUSED` |
+| `osyr-voice` in any form (also through `setsid`, `env`, `bash -c` or a pattern that may name it) | refused, `USER_ONLY`: the voice keys are the person's |
+| `swaymsg`, `i3-msg` or `sway` with `exec` | refused, `USE_OSYR_TOOL`: it would start a program outside every check |
+| `kill NUMBER` of another process | asked, with the words "it stops or signals a process; a signal to the assistant's own chat could make it take words as yours" (`SIGNAL_SAYS`) |
+| a typing program (`wtype`, `ydotool`, `xdotool`...) | asked: it types or clicks into the windows as if it were the person |
+| an interpreter's code or a script (`python3 -c`, `bash script.sh`) | asked, saying "it runs code that can do anything you can" (`RUNS_CODE`) |
+
+The voice files (the inbox, the recording, the chat's pidfile) are in the hidden runtime folder, so a line that writes
+or reads them is refused by the zones below ([[voice#ptt]]).
 
 Some checks are tuned to real failures. `git` is read-only only if the repository's own settings cannot make git run a
 program (`git_repo_runs`). A name that a lookup or a ping (`ping`, `dig`, `host`, `nslookup`, `getent`, `resolvectl`) would send to the
@@ -127,8 +147,8 @@ It has three sets:
 
 | Set | Examples | What happens |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, password stores, `/etc/shadow`, `/etc/ssh`, Wi-Fi keys, shell histories, OSYR's own settings and conversations (`~/.config/osyr`, `~/.local/state/osyr`), the session's `/run/user/<uid>/osyr`, the folders where the other browser finds programs to run (`~/.mozilla/native-messaging-hosts` and its kin, [[the-box#other-browser]]), Firefox's cache (`~/.cache/mozilla`) | never read, never changed by the assistant |
-| **LOGIN** | `~/.bashrc`, `~/.bash_profile`, sway and systemd user config, `~/.local/bin`, `~/.ssh/config` | read freely; a write always asks, with a warning line |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, password stores, `/etc/shadow`, `/etc/ssh`, Wi-Fi keys, shell histories, OSYR's own settings and conversations (`~/.config/osyr`, `~/.local/state/osyr`), the session's `/run/user/<uid>/osyr`, the folders where the other browser finds programs to run (`~/.mozilla/native-messaging-hosts` and its kin, [[the-box#other-browser]]), Firefox's cache (`~/.cache/mozilla`), podman's settings (`~/.config/containers`) | never read, never changed by the assistant |
+| **LOGIN** | `~/.bashrc`, `~/.bash_profile`, sway and systemd user config, `~/.local/bin`, `~/.ssh/config`, and every file the session runs from the home (`SESSION_FILES`, `SESSION_DIRS`, also read-only in the box, [[the-box#session-files]]) | read freely; a write always asks, with a warning line |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | writes are blocked |
 
 `hidden(path)` answers "keys", "own" or "app" (what an application keeps for itself, such as the notes' trash) or
@@ -234,7 +254,7 @@ One fact caused two risks: a command of the model shares the chat's terminal wit
 - **A line without administrator rights is fenced by the kernel.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} builds a Landlock ruleset that allows everything except the terminal devices (`/dev/pts`, `ptmx`, `tty`, and the chat's own console or serial device, found by its device number); {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} applies it, with `no_new_privs`, just before bash starts. The kernel judges the file a path ends at, so no way of spelling a path gets round it. Where Landlock is missing or the launcher fails, the line does not run unless the person is asked about that very line, with no "always". The price: programs that make a terminal of their own (`tmux`, `screen`, `script`, `ssh -t`) and setuid helpers (`swaylock` or `podman` by hand) do not work from the assistant's shell; the `osyr` tools for the lock and the box are not fenced.
 - **A line with administrator rights keeps the terminal**, because sudo needs it, so no fence is possible. `terminal_reach` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} refuses what it can read: a word that is or may be a terminal device (also built with variables, patterns, links or `$(...)`), and `sudo -S` and `-A`. This check is not complete; the person's approval of the line they are shown is the control.
 - **Each administrator line runs in a control group of its own** (`_admin_line` and `end_line` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}): it is started through `systemd-run --user --scope`. When the line ends, or times out, or is interrupted, the chat makes the kernel end everything in the scope (`cgroup.kill`), sweeps the terminal's session for what the line started (`sweep`, `strays`), and runs `sudo -k`. Nothing an administrator line leaves keeps running or keeps the password, and that is why `task` and `minutes` no longer carry between two administrator shell commands. On the image, if no scope can be made the line is refused; a leftover that cannot be killed makes the next administrator line refuse. The chat itself is not dumpable (`protect_self`).
-- **Lines that ask a program outside the fence to act** (`systemd-run --user`, `swaymsg exec`, `at`, a cron entry, `dbus-send`, typing keys) always ask, never offer "always", and print why (`outside`). A `swaymsg` command that names a browser window (`osyr-other-browser`, `falken-browser`) asks too (`BROWSERS_REASON`), because the assistant's browser tools work on the browser window the person looked at last, and moving the focus would change that. `crontab`, `osyr-status` and `osyr-firstboot` call `sudo -n` themselves, which the fence would stop, so they run only in whole known shapes (`wrapper_shape`), in a session with no terminal.
+- **Lines that ask a program outside the fence to act** (`systemd-run --user`, `at`, a cron entry, `dbus-send`, typing keys) always ask (`swaymsg exec` is refused, [[guards#signals]]), never offer "always", and print why (`outside`). A `swaymsg` command that names a browser window (`osyr-other-browser`, `falken-browser`) asks too (`BROWSERS_REASON`), because the assistant's browser tools work on the browser window the person looked at last, and moving the focus would change that. `crontab`, `osyr-status` and `osyr-firstboot` call `sudo -n` themselves, which the fence would stop, so they run only in whole known shapes (`wrapper_shape`), in a session with no terminal.
 
 Accounts are the person's own: the account tools and the files that define who exists and who administers (`useradd`, `passwd`, `usermod`, `/etc/passwd`, sudo's rules, `pam.d`...) are refused with `USER_ONLY`, and the model is told to point to `osyr people`. `account_line` reads the line the way bash will, and a backstop (`backstop`) refuses what it cannot read in full whenever the line would run with the rights.
 

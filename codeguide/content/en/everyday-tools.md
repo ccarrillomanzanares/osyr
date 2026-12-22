@@ -60,7 +60,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: f49f50dc
+commit: 74058ff4
 ---
 
 ## Why this piece exists {#why}
@@ -164,7 +164,7 @@ The vault ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) is bu
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/prompt.py}} | the small window where the person confirms an autofill with a key |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/sendask.py}} | after a fill, the chat's question "send what the browser answered to the remote model?", in that same window |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/secure.py}} | terminal-only input, memory that cannot be dumped |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import and export (KeePass `.kdbx`, browser CSV) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import and export (KeePass `.kdbx`, browser CSV); one bad entry never stops an import: an entry with no title or address is named "no name 1", "no name 2"..., and the result counts each kind (`import_text` in `cli.py`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | tells screenshot tools whether a password may be on screen now |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | reads a personal certificate's `.p12` / `.pfx` file (OpenSSL through `ctypes`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | the browser's certificate helper, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
@@ -186,7 +186,7 @@ The vault asks the page's web extension for the form, then opens its own window
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) showing the site and user names, each with a random letter. Only the
 person pressing a letter fills; the password goes straight to the extension, and only on a page whose origin is
 exactly the entry's and only in the main frame. `onscreen.py` then makes screenshot tools refuse while a filled page
-may still show the password. The vault fills only the Falken browser's pages for now: every fill (the person's Super+P, `osyr passwords fill` and the assistant's autofill) first goes through `not_the_other_browser` in `daemon.py`, which refuses with `OTHER_BROWSER` ("type it there") when the browser the person looked at last may be Firefox, so a password can never be filled into a page they are not looking at ([[falken-apps#firefox]]). It asks sway first (`focused_app_id`): a Firefox window in front refuses at once, even with the setting off, whatever the link says. Every refusal of the person's key shows a notice with the reason (`fill_notice` in `passwords/cli.py`); their own no shows nothing.
+may still show the password. Every fill (the person's Super+P, `osyr passwords fill` and the assistant's autofill) first goes through `browser_in_front` in `daemon.py`, which decides the browser: the Falken browser, or the other browser (Firefox) only while the person has let the assistant work there, the link names Firefox as the browser looked at last, and the window in front is that very Firefox. Whenever it cannot be told, it refuses with `OTHER_BROWSER` and words for the case (setting off, Firefox not connected yet, a private window or no page, unsure), so a password can never be filled into a page the person is not looking at ([[falken-apps#firefox]]). A Firefox window in front never lets a fill go to the Falken browser. In Firefox the vault fills only the active tab's top document, only an entry of exactly that tab's origin, and the origin is checked again by the extension and by the page's script; when the outcome cannot be known the person is told the page may have been filled (`MAYBE_FILLED`), and a page that throws away a value it did not see typed is told apart (`NOT_KEPT`). After a Firefox fill, `onscreen.py` refuses screenshots only while a Firefox tab on show is on a filled site (`filled-fx`). Every refusal of the person's key shows a notice with the reason (`fill_notice` in `passwords/cli.py`); their own no shows nothing.
 
 **After a fill**, a page could write the password back in a form the browser cannot hide, so a remote model gets
 what the browser answers only after the person's yes ([[when-you-ask#wrong]]). `sendask.py` asks it in the vault's
@@ -325,7 +325,14 @@ not joined, that the saved password may be wrong.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} is `osyr bt status|on|off|scan|connect|disconnect|remove`, over BlueZ with `busctl`. `connect` pairs
 if needed, marks the device trusted and connects. A device is found by address or name; if two match, **nothing is
 picked**. A device never paired before needs a yes that shows its name, address and kind. A device that also says it is
-a keyboard is not trusted and only its sound connects.
+a keyboard is not trusted and only its sound connects. A device that is not among BlueZ's devices, or is there but was
+never paired, is looked for by a discovery `connect` runs itself and keeps alive until it is done (BlueZ drops such a
+device about 30 s after a discovery ends); not found, it answers `BT_NOT_FOUND` with what to do (pairing mode). Typed in
+a terminal, the first-pairing question is asked right there (`connect_here`); the chat gets `CONFIRM_REQUIRED` as before.
+`connect` checks what it claims: the device is connected (`is_connected`), and for headphones or a speaker its sound
+output appeared within `SINK_SECONDS` (10) and was made the default (`wait_sink`, `wpctl set-default`); otherwise
+`BT_CONNECT_FAILED` or `BT_NO_SOUND`. OSYR's own listening never records from a headset's microphone by itself
+([[voice#micpick]]).
 
 ## Disks {#disk}
 
@@ -369,6 +376,8 @@ program, and with a remote provider the chat asks before the page leaves the com
 never "always". It is taken only in the graphical session, and only after the status bar has said it is showing
 `● CAM` for this photo (within `SHOWN_WAIT`, 3 s; otherwise there is no photo). The bar also shows `● CAM` for any
 open of `/dev/video*`, by any program, from the kernel's own notice (inotify). Photos go to `~/Pictures/Camera`.
+`camera.holders` finds the person's processes that hold a camera open by the device itself, so also one that has it
+under another name inside a container (the box's camera, [[the-box#terminal]]).
 
 ## Meetings {#meeting}
 

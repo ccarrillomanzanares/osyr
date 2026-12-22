@@ -1034,6 +1034,7 @@ class Session:
         self.listed, self.listed_tools = set(), set()
         self.memory_block = None  # the memory block of the local system prompt, as this conversation began (fixed)
         self.tainted = False    # this turn read outside content (1.2): see turn()
+        self.read_outside = False   # ...from an application, whatever the turn's start (a heard turn is tainted)
         self.changed = []       # what the applications changed in a tainted turn (F.5)
         self.from_app = None    # the application that answered the call being run, and its capability
         self.front = None       # the window in front frozen for the request running (turn(front=)); never the model's
@@ -2411,6 +2412,7 @@ class Agent:
         if not (came and isinstance(res, dict) and falken_outside(*came)):
             return clip(json.dumps(res, ensure_ascii=False), limit)
         sess.tainted = True
+        sess.read_outside = True   # (text from outside read in this turn: also in a heard turn, tainted from its start)
         return clip(json.dumps({**res, "note": OUTSIDE_NOTE}, ensure_ascii=False), limit)
 
     def handed(self, name, text, sess):
@@ -3001,6 +3003,7 @@ class Agent:
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
         # starts tainted, as if it had read outside content: what would then ask asks)
         sess.tainted = bool(heard)
+        sess.read_outside = False   # (front and engine_request: refused once this turn read outside text)
         sess.changed = []     # what the applications changed in a tainted turn, told at its end (F.5)
         home = (sess.provider, sess.ctx, sess.tools)
         self.heard = bool(heard)

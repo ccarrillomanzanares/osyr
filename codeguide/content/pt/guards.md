@@ -3,7 +3,7 @@ id: guards
 title: Guardas: o que o assistente pode executar e as perguntas que faz
 short: Guardas e perguntas
 summary: O código fixo entre o modelo e o sistema: o classificador de shell, os sítios protegidos, a pergunta sim/sempre/não, os comandos de administrador e o caminho de volta das ferramentas de ficheiros.
-commit: 14072603
+commit: 259f4a4b
 ---
 
 ## Porque existe esta peça {#why}
@@ -95,7 +95,28 @@ conteúdo chegaria ao modelo (`reads`), se se usa `sudo` (`root`), os ficheiros 
 7. **A linha inteira.** Ganha o pior veredicto dos comandos simples. Um `&` em segundo plano, várias linhas, um programa
    arrancado de um caminho (`./ls`), ou uma variável desconhecida também baixam `pass` para `confirm`.
 
-Um bloqueio está afinado com uma falha real de 21 de dezembro de 2026: perguntado «o Firefox está instalado?», o modelo executou `which firefox`, não encontrou nada e tentou instalá-lo. No OSYR, o Firefox é o outro navegador, um programa fora do PATH da shell ([[the-box#other-browser]]). Assim, um comando chamado `firefox` (ou `mozilla-firefox`, `firefox-esr`), e `which`, `dpkg`, `apt`, `snap` e semelhantes quando o nomeiam, são bloqueados com `USE_OSYR_TOOL` e `FIREFOX_HINT`, que diz para o abrir com `app run "Other browser"`. A mesma pista junta-se quando `osyr` é executado na shell para o instalar ou procurar.
+Um bloqueio está afinado com uma falha real de 21 de dezembro de 2026: perguntado «o Firefox está instalado?», o modelo executou `which firefox`, não encontrou nada e tentou instalá-lo. No OSYR, o Firefox é o outro navegador, um programa fora do PATH da shell ([[the-box#other-browser]]). Assim, um comando chamado `firefox` (ou `mozilla-firefox`, `firefox-esr`), e `which`, `dpkg`, `apt`, `snap` e semelhantes quando o nomeiam, são bloqueados com `USE_OSYR_TOOL` e `FIREFOX_HINT`, que diz para o abrir com `app run "Other browser"`. A mesma pista junta-se quando `osyr` é executado na shell para o instalar ou procurar, e também quando o comando vem
+depois de `exec`, de `env` com opções ou de um redirecionamento para um ficheiro (`firefox_led`).
+
+### Sinais, a voz e o ambiente de trabalho {#signals}
+
+Desde a v0.71.0 o assistente pode ser alcançado a partir de qualquer janela ([[voice-anywhere]]), e o chat toma as
+palavras que chegam pelo premir para falar como da própria pessoa. Três tipos de linhas podiam falsificar isso, por isso
+`signal_check` e os seus vizinhos em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} decidem-nas
+quando a linha é verificada:
+
+| A linha | O que acontece |
+| --- | --- |
+| um sinal ao chat ou a um processo à sua volta (`kill`, `pkill`, `killall` por número, nome ou padrão; `skill`, `snice`) | recusada, `SIGNAL_REFUSED`: `protected_pids` olha para o próprio chat, o chat nomeado no seu ficheiro de pid, os seus pais e os seus filhos |
+| um sinal cujo alvo só é escolhido quando a linha corre (`kill $X`, `kill $(pgrep ...)`, `xargs kill`, `find -exec kill`, um ciclo) | recusada, `SIGNAL_REFUSED` |
+| `osyr-voice` em qualquer forma (também através de `setsid`, `env`, `bash -c` ou de um padrão que o possa nomear) | recusada, `USER_ONLY`: as teclas de voz são da pessoa |
+| `swaymsg`, `i3-msg` ou `sway` com `exec` | recusada, `USE_OSYR_TOOL`: arrancaria um programa fora de todas as verificações |
+| `kill NÚMERO` de outro processo | pergunta, com as palavras "it stops or signals a process; a signal to the assistant's own chat could make it take words as yours" (`SIGNAL_SAYS`) |
+| um programa que escreve (`wtype`, `ydotool`, `xdotool`...) | pergunta: escreve ou clica nas janelas como se fosse a pessoa |
+| o código de um interpretador ou um script (`python3 -c`, `bash script.sh`) | pergunta, dizendo "it runs code that can do anything you can" (`RUNS_CODE`) |
+
+Os ficheiros da voz (a caixa de entrada, a gravação, o ficheiro de pid do chat) estão na pasta de execução escondida,
+por isso uma linha que os escreva ou leia é recusada pelas zonas abaixo ([[voice#ptt]]).
 
 Algumas verificações estão afinadas por falhas reais. O `git` só é de leitura se as definições do próprio repositório
 não conseguirem fazer o git executar um programa (`git_repo_runs`). Um nome que uma consulta ou um ping (`ping`, `dig`,
@@ -121,8 +142,8 @@ de escrita, pelo `osyr files` e pela caixa ([[the-box]]). Tem três conjuntos:
 
 | Conjunto | Exemplos | O que acontece |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, armazéns de palavras-passe, `/etc/shadow`, `/etc/ssh`, chaves wifi, históricos da shell, as definições e conversas do próprio OSYR (`~/.config/osyr`, `~/.local/state/osyr`), o `/run/user/<uid>/osyr` da sessão, as pastas onde o outro navegador encontra programas para executar (`~/.mozilla/native-messaging-hosts` e as suas parentes, [[the-box#other-browser]]), a cache do Firefox (`~/.cache/mozilla`) | nunca lidos, nunca alterados pelo assistente |
-| **LOGIN** | `~/.bashrc`, `~/.bash_profile`, configuração do sway e do systemd do utilizador, `~/.local/bin`, `~/.ssh/config` | lidos livremente; uma escrita pergunta sempre, com uma linha de aviso |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, armazéns de palavras-passe, `/etc/shadow`, `/etc/ssh`, chaves wifi, históricos da shell, as definições e conversas do próprio OSYR (`~/.config/osyr`, `~/.local/state/osyr`), o `/run/user/<uid>/osyr` da sessão, as pastas onde o outro navegador encontra programas para executar (`~/.mozilla/native-messaging-hosts` e as suas parentes, [[the-box#other-browser]]), a cache do Firefox (`~/.cache/mozilla`), as definições do podman (`~/.config/containers`) | nunca lidos, nunca alterados pelo assistente |
+| **LOGIN** | `~/.bashrc`, `~/.bash_profile`, configuração do sway e do systemd do utilizador, `~/.local/bin`, `~/.ssh/config`, e todos os ficheiros que a sessão executa a partir da pasta pessoal (`SESSION_FILES`, `SESSION_DIRS`, também só de leitura na caixa, [[the-box#session-files]]) | lidos livremente; uma escrita pergunta sempre, com uma linha de aviso |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | as escritas são bloqueadas |
 
 `hidden(path)` responde "keys", "own" ou "app" (o que uma aplicação guarda para si, como o lixo das notas) ou nada.
@@ -239,7 +260,7 @@ Um só facto causava dois riscos: um comando do modelo partilha com a pessoa o t
 - **Uma linha sem direitos de administrador é vedada pelo kernel.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} constrói um conjunto de regras Landlock que permite tudo exceto os dispositivos de terminal (`/dev/pts`, `ptmx`, `tty` e o dispositivo de consola ou série do próprio chat, achado pelo seu número de dispositivo); {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} aplica-o, com `no_new_privs`, mesmo antes de o bash arrancar. O kernel julga o ficheiro a que um caminho leva, por isso nenhuma forma de o escrever o contorna. Onde falta o Landlock ou o lançador falha, a linha não corre a menos que se pergunte à pessoa por essa mesma linha, sem «sempre». O preço: os programas que criam um terminal próprio (`tmux`, `screen`, `script`, `ssh -t`) e os auxiliares setuid (`swaylock` ou `podman` à mão) não funcionam a partir da shell do assistente; as ferramentas `osyr` do bloqueio e da caixa não são vedadas.
 - **Uma linha com direitos de administrador mantém o terminal**, porque o sudo precisa dele, logo não se pode vedar. `terminal_reach` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} recusa o que consegue ler: uma palavra que é ou pode ser um dispositivo de terminal (também construída com variáveis, padrões, ligações ou `$(...)`), e `sudo -S` e `-A`. Esta verificação não é completa; o controlo é a aprovação da pessoa da linha que lhe é mostrada.
 - **Cada linha de administrador corre num grupo de controlo próprio** (`_admin_line` e `end_line` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}): é lançada com `systemd-run --user --scope`. Quando a linha acaba, esgota o tempo ou é interrompida, o chat faz o kernel terminar tudo o que está no grupo (`cgroup.kill`), varre a sessão do terminal à procura do que a linha lançou (`sweep`, `strays`) e executa `sudo -k`. Nada do que uma linha de administrador deixa continua a correr nem guarda a palavra-passe, e por isso `task` e `minutes` já não se arrastam entre dois comandos de shell como administrador. Na imagem, se não se puder criar o grupo a linha é recusada; um resto que não se consiga matar faz recusar a linha de administrador seguinte. O próprio chat não é despejável (`protect_self`).
-- **As linhas que pedem a um programa fora da vedação que aja** (`systemd-run --user`, `swaymsg exec`, `at`, uma entrada do cron, `dbus-send`, premir teclas) perguntam sempre, nunca oferecem «sempre» e dizem porquê (`outside`). Um comando `swaymsg` que nomeia uma janela de navegador (`osyr-other-browser`, `falken-browser`) também pergunta (`BROWSERS_REASON`), porque as ferramentas de navegador do assistente trabalham na janela de navegador que a pessoa olhou por último, e mudar o foco alteraria isso. `crontab`, `osyr-status` e `osyr-firstboot` chamam eles próprios `sudo -n`, que a vedação travaria, por isso só correm em formas inteiras conhecidas (`wrapper_shape`), numa sessão sem terminal.
+- **As linhas que pedem a um programa fora da vedação que aja** (`systemd-run --user`, `at`, uma entrada do cron, `dbus-send`, premir teclas) perguntam sempre (`swaymsg exec` é recusado, [[guards#signals]]), nunca oferecem «sempre» e dizem porquê (`outside`). Um comando `swaymsg` que nomeia uma janela de navegador (`osyr-other-browser`, `falken-browser`) também pergunta (`BROWSERS_REASON`), porque as ferramentas de navegador do assistente trabalham na janela de navegador que a pessoa olhou por último, e mudar o foco alteraria isso. `crontab`, `osyr-status` e `osyr-firstboot` chamam eles próprios `sudo -n`, que a vedação travaria, por isso só correm em formas inteiras conhecidas (`wrapper_shape`), numa sessão sem terminal.
 
 As contas são da pessoa: as ferramentas de contas e os ficheiros que definem quem existe e quem administra (`useradd`, `passwd`, `usermod`, `/etc/passwd`, as regras do sudo, `pam.d`...) são recusados com `USER_ONLY`, e diz-se ao modelo que remeta para `osyr people`. `account_line` lê a linha como o bash fará, e uma rede de segurança (`backstop`) recusa o que não consegue ler por inteiro sempre que a linha correria com os direitos.
 

@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -205,6 +205,14 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) és la tecla Súper+O: un menú petit on la persona escriu una adreça
 o paraules, i després executa `osyr browser open`, el mateix punt d'entrada que l'assistent. Amb la seva única opció, `--new-tab` (Súper+T, Ctrl+T en una finestra del navegador, el "+" de la barra de pestanyes), el menú surt buit, sense res de cap finestra, i el que s'escriu s'obre en una pestanya nova (`osyr browser open --new-tab`).
 
+**Quedar-se on és la persona.** Quan la persona ha parlat o escrit des d'una altra finestra ([[voice-anywhere#away]]), el xat
+posa `FALKEN_STAY=1` a l'entorn de l'aplicació. `quiet()` a
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#quiet}} fa llavors que `open`, `tabs` i
+`follow --new-tab` posin una pestanya nova o canviada a l'àrea de treball 2 sense moure la persona (`switch=False`), i el
+resultat ho diu (`STAY_HINT`). Una crida amb `screen` cert (la persona ha demanat veure-ho) la mou com abans. Per a Firefox
+OSYR no pot saber si Firefox ha mogut la pantalla ell mateix, i la pista diu que no s'afirmi que la persona s'ha quedat. Un canvi de
+pestanya de Firefox que Firefox no ha fet falla amb `FIREFOX_NO_SWITCH` en lloc de dir fet.
+
 **On és la persona.** La finestra no té barra pròpia: la plataforma Wayland de cog manté el títol «Cog» per sempre, així que
 un segon pedaç de cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, aplicat des de
 `external.mk` com el primer) posa el títol de cada finestra `falken-browser.*` a partir de la vista mateixa:
@@ -248,8 +256,11 @@ del seu esdeveniment d'entrada. `0009` ({{file:package/falken-browser-ext/cog/00
 Wayland): el porta-retalls propi de WebKit és una taula dins del procés de cog, que es manté buida. Amb el Ctrl+V de
 la persona, cog llegeix el porta-retalls de l'escriptori i l'envia a l'extensió web com a missatge d'usuari;
 l'extensió (`on_user_message` a `extension.c`) dona a l'element amb el focus un esdeveniment `paste` amb el text, o
-una imatge PNG com a fitxer. Després de la tecla de copiar de la persona o d'un clic, el que la pàgina escriu a la
-taula en un segon passa al porta-retalls de l'escriptori. Un script de la pàgina, tot sol, mai no el llegeix. WPE
+una imatge PNG com a fitxer. Una pàgina només pot **escriure** al porta-retalls com a resultat d'un clic, Intro, Espai o tecla de copiar de la persona a la
+pestanya a la vista, i només la primera escriptura que arriba a cog dins dels 10 segons d'aquest gest surt (abans del 21 de
+desembre de 2026 cog esperava un segon, i el botó «copia» d'una pàgina ocupada deia «copiat» sense que res sortís). La còpia és només
+text, de com a màxim 100.000 caràcters, i mostra un avís d'escriptori «Copied from <lloc>» sense res del contingut. El
+`browser press` de l'assistent no compta mai com a gest de la persona. Un script de la pàgina, tot sol, mai no el llegeix. WPE
 WebKit executa Ctrl+C i Ctrl+A només als camps, així que després d'aquestes tecles l'extensió diu si cog ha
 d'executar el Copia o Selecciona-ho tot del motor mateix. `0010` ({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) respon al botó de fitxer d'una pàgina amb
 `osyr-file-pick` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), un menú amb l'aspecte de la persona. Llista la carpeta personal i els discos USB, mai noms
@@ -268,7 +279,9 @@ L'assistent també pot treballar a l'altre navegador (el Firefox de Mozilla, [[t
 - **L'enllaç** rep un tercer sòcol, `engine.sock`, a la mateixa carpeta privada que els altres. `Link.engine_came` refusa qualsevol amfitrió mentre l'ajust és apagat. Si no, `host_peer` accepta un procés només si té l'id d'usuari de la persona, és el Python del sistema executant exactament el fitxer de l'amfitrió amb el manifest i l'id de l'extensió com a arguments, i el seu pare és el Firefox de la persona: un programa a `/home/.osyr/firefox` que només posseeix el compte de l'instal·lador, arrencat amb exactament els arguments que dona el llançador. El fitxer `firefox` de Mozilla és un petit stub que es converteix en `firefox-bin` en el mateix procés, així que `firefox_launched_as` accepta el programa tal qual, o l'stub al costat del seu `firefox-bin`. Una pàgina de Firefox es coneix com `fx.<pestanya>.<document>`, la seva pestanya com `f<número>`, i l'enllaç emmascara el que ha omplert la caixa forta igual que amb cog.
 - **Quin navegador.** L'enllaç segueix els esdeveniments de finestra de sway (`Link.focus_event`) per saber quina finestra de navegador va mirar la persona per última vegada. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} tria el navegador un cop per crida a una eina: Firefox quan va ser l'últim que es va mirar, si no cog. La regla que mana és a {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: només dues coses signifiquen cog, l'ajust apagat, o cap amfitrió connectat mentre Firefox no era l'últim mirat. Tota la resta (una resposta lenta, ocupada o il·legible, o Firefox mirat en últim lloc sense amfitrió) falla amb un codi com `PAGE_NOT_ANSWERING`, i l'eina **mai passa a cog**. Firefox al davant sense pàgina d'una finestra normal dona `OTHER_BROWSER_NO_PAGE`. La primera crida a una eina arrenca l'enllaç i l'espera fins a 30 segons (`LINK_WAIT`), però deixa d'esperar tan bon punt respon, així que un ordinador lent ja no falla amb «l'enllaç no ha arrencat».
 - **Noms.** `browser open` amb només el nom d'un navegador no és una cerca web: `browser_name_only` respon `OTHER_BROWSER` per a Firefox i `NOT_ON_OSYR` per a Chrome, Edge o Safari, i la pista diu que s'obri amb `app run Other browser`. Amb més paraules («firefox download») continua sent una cerca.
-- **La caixa forta encara no omple allà.** Una pestanya de Firefox rep `OTHER_BROWSER_NO_AUTOFILL` de l'eina del navegador, i l'ompliment de la caixa forta es nega amb `OTHER_BROWSER` tret que cog fos l'últim mirat ([[everyday-tools#passwords]]). Pregunta primer a sway: una finestra de Firefox al davant es nega a l'instant, fins i tot amb l'ajust apagat.
+- **L'ajust és de la persona.** `osyr browser engine firefox on|off` es refusa a un programa (sense terminal). Al xat l'assistent el pot demanar, i la persona respon una pregunta amb paraules que fixa OSYR ([[assistant#tools]]); només el seu sí escriu l'ajust.
+- **La caixa forta omple també allà**, amb l'ajust activat, per la tecla de la persona a la finestra de la caixa forta, només a la pestanya activa de la finestra normal de Firefox mirada per última vegada, el seu document superior, i només una entrada de l'origen exacte d'aquesta pestanya ([[everyday-tools#passwords]]). La contrasenya va caixa forta, enllaç, amfitrió, fons, script de la pàgina i camp només a la memòria; el camí `fill` de l'enllaç i l'amfitrió passen les negatives com a codis i emmascaren cada resposta. L'origen es comprova tres vegades amb fets nous: per la caixa forta, pel fons de l'extensió (`tabs.get`: activa, no privada, a l'última finestra normal amb el focus) i per l'script de la pàgina. Una finestra privada mai no es llista, es llegeix ni s'omple: amb una al davant la caixa forta es nega. Després d'un ompliment, valen les mateixes regles que a cog (el mateix lector, el mateix emmascarament, la mateixa pregunta d'enviament).
+- **Només per a l'eina `front`**, `browser tabs` afegeix `engine`, `firefox` i `looked_pid` quan el xat posa `FALKEN_FRONT=1`, i el xat els treu abans que res arribi al model ([[voice-anywhere#front-tool]]).
 
 ## La barra de pestanyes del navegador {#tabbar}
 

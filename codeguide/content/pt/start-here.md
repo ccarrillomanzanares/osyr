@@ -2,7 +2,7 @@
 id: start-here
 title: Comece aqui: o OSYR numa página
 summary: De que é feito o OSYR, como as peças assentam umas nas outras, onde está cada uma no repositório e como ler o resto deste guia.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## O que é o OSYR {#what}
@@ -24,7 +24,7 @@ fim do capítulo.
 Cada caixa é um capítulo. Leia de baixo para cima: cada camada corre sobre as que estão por baixo.
 
 :::map
-O que usa | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+O que usa | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 O assistente | assistant, guards, model-server
 A única interface do sistema | osyr-cli
 Quem está ao teclado | login-and-session, people-and-homes
@@ -50,7 +50,8 @@ Por palavras, a partir de baixo:
   código fixo decide se isso pode correr ou se tem de lhe perguntar primeiro, e o resultado volta ao modelo
   ([[assistant]], [[guards]]). O próprio modelo corre num servidor separado, atrás de uma guarda ([[model-server]]).
 - **O que usa** fica por cima: o ambiente de trabalho [[glossary#sway|sway]], as aplicações Falken (Notas, Agenda,
-  Correio, o navegador...), a voz, as chamadas, a sincronização e os muitos comandos do dia a dia. Os programas que o
+  Correio, o navegador...), a voz
+  (também a partir de qualquer janela, [[voice-anywhere]]), as chamadas, a sincronização e os muitos comandos do dia a dia. Os programas que o
   OSYR não inclui vão para um contentor, a caixa ([[the-box]]).
 
 ## Seis regras por trás de cada decisão {#principles}

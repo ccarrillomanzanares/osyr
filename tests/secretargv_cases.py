@@ -82,6 +82,11 @@ PROCESS_CALLS = {"Popen", "run", "call", "check_call", "check_output", "getoutpu
 # Reviewed findings: (path, a regular expression the source line matches, why it stays). An entry that matches
 # nothing any more fails too (stale-allow): the list says only what is true.
 ALLOW = [
+    ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py",
+     r'words_ = a11y\.terminal\("--log-level=error", f"--app-id=\{APP_ID\}", "--title", words\(lang\)\["title"\],',
+     "the floating prompt's window: foot is given its app id, the fixed title, its size, the client's path and the "
+     "socket's path; the token is in a 0600 file of the hidden runtime folder (only its path in the environment), "
+     "read and removed by the window at once"),
     ("board/osyr/rootfs-overlay/usr/bin/osyr-chat",
      r"""return \["sh", "-c", '"\$@"; trap "" INT; printf "\\\\n%s " "\$0"; read _; :', line, \*argv\]""",
      "held_command: the words are the fixed command of the window (osyr mail account) and the fixed, translated "

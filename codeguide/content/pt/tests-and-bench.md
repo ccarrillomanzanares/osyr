@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: 2258e470
+commit: 259f4a4b
 ---
 
 ## Porque existe esta peça {#why}
@@ -78,6 +78,8 @@ o duplo. O que não se pode duplicar (o verdadeiro `useradd`, iniciar sessão nu
 abaixo. {{file:tests/procguard.py}} garante que cada auxiliar que um teste inicia é parado, e as suas pastas
 temporárias removidas, mesmo quando o teste é interrompido.
 
+A voz em qualquer lado ([[voice-anywhere]]) tem cinco suites: `tests/front_cases.py` (a janela da frente e a ferramenta `front`, com uma árvore de sway de faz-de-conta), `tests/ask_cases.py` (o socket do prompt flutuante, a verificação do interlocutor, o token, a regra das teclas e a limpeza), `tests/anywhere_chat_cases.py` (a ligação do chat, a caixa de entrada da voz e os ficheiros de gravação na pasta escondida), `tests/stay_cases.py` (o modo quieto `FALKEN_STAY`, e que a pré-visualização de cada capacidade aceita o seu argumento `screen`) e `tests/screen_cmd_cases.py` (`osyr screen list|on|off|move` e a nova tentativa ao ligar um ecrã). O isolamento da caixa está em `tests/box_cases.py` (com `tests/fake_podman.py`: a lista de permitidos da pasta de execução, os ficheiros da sessão só de leitura, as definições fixadas do podman, o contentor da câmara) e `tests/wlsec_cases.py` (o socket Wayland em sandbox contra um compositor de faz-de-conta); `tests/completion_cases.py` executa o completar com Tab num bash real ([[osyr-cli#completion]]), e `tests/bt_cases.py` cobre a própria descoberta do `osyr bt connect` e as suas verificações.
+
 ## Os testes da imagem no QEMU {#qemu}
 
 {{file:tests/run.py}} (`make test`) verifica a **imagem construída**. Tem fases (nomeadas no seu cabeçalho):
@@ -93,7 +95,9 @@ temporárias removidas, mesmo quando o teste é interrompido.
 {{file:tests/vm-checks.sh}} é um longo script de shell cortado em secções, cada uma a começar por `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). O `vm_sections` em
 `run.py` corta-o nesses cabeçalhos, de modo que `make test-vm ONLY=models,firstboot` só executa as secções nomeadas (com a
-parte inicial do script). Cada verificação imprime `PASS name` ou `FAIL name: detail`.
+parte inicial do script). Cada verificação imprime `PASS name` ou `FAIL name: detail`. A secção `[box]` verifica agora também, de dentro da caixa,
+que o bus da sessão, o gestor de utilizador e o socket do sway não estão lá e que o som da caixa chega ao grafo de som
+da sessão.
 
 As verificações da shell do chat na imagem (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperam a guarda da v0.65.0: uma linha que nomeia o terminal é recusada sem pergunta; uma que esconde o nome (`p=/dev/tt; cat ${p}y`) recebe a sua pergunta e depois é recusada pela vedação do kernel; e depois de cada linha de shell como administrador a palavra-passe é esquecida, por isso a seguinte volta a perguntar, seja qual for a definição.
 

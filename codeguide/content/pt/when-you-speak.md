@@ -2,7 +2,7 @@
 id: when-you-speak
 title: O que acontece quando mantém Super+Espaço premido e fala
 summary: Da tecla premida à resposta falada: a gravação, o Cohere Transcribe, o turno da conversa e a voz Piper.
-commit: b68ce475
+commit: 259f4a4b
 ---
 
 Este percurso é o **premir para falar**: mantém **Super+Espaço** premido, fala, larga, e o assistente responde no ecrã e em voz alta. (O ditado, **Super+Ctrl+Espaço**, partilha
@@ -14,8 +14,9 @@ entregue a ela. Os nomes a negrito são os programas que atuam em cada passo.
 1. O **sway** vê a tecla. Em {{file:board/osyr/rootfs-overlay/etc/sway/config}}, `bindsym --no-repeat $mod+space exec osyr-voice start` executa quando a tecla desce, e
    `bindsym --release $mod+space exec osyr-voice stop` quando sobe (`--no-repeat` para que manter a tecla premida não inicie muitos gravadores). Veja [[desktop]].
 2. O **osyr-voice start** ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-voice}}) chama `ptt.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ptt.py#start}}). Permite uma gravação de cada vez. Se uma gravação mais antiga foi iniciada por uma tecla há mais de
-   `LOST_S` (120 s), a sua libertação perdeu-se, e ela é largada.
-3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) inicia o **pw-record** (16 kHz, mono, 16 bits) a escrever um WAV em `/run/user/<uid>`, e escreve o seu número de processo num ficheiro pid.
+   `LOST_S` (120 s), a sua libertação perdeu-se, e ela é largada. Envia também ao chat `FRONT_SIGNAL`, para que o chat registe a janela que tinha à
+   frente nesse momento ([[voice-anywhere#front]]).
+3. `voice.start()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#start}}) inicia o **pw-record** (16 kHz, mono, 16 bits) a escrever um WAV na pasta escondida `/run/user/<uid>/osyr/`, e escreve aí o seu número de processo num ficheiro pid; o microfone Bluetooth de um auricular nunca é escolhido por si só ([[voice#micpick]]).
    Só depois disso silencia a própria voz do OSYR (`stop_speaking`), para que o microfone não oiça o assistente, e pede à barra que mostre a marca de gravação.
 4. `ptt.ensure_server()` inicia o **osyr-voice serve** em segundo plano se não há nenhum reconhecedor carregado. Esse processo corre o **asr-server** (o servidor do llama.cpp com o Cohere Transcribe) num socket da pasta de execução, de modo que o modelo carrega enquanto fala.
    Se o modo de conversa já tem um, usa-se esse. O servidor fica 300 segundos depois da última pressão (`IDLE_S`).
@@ -31,10 +32,11 @@ entregue a ela. Os nomes a negrito são os programas que atuam em cada passo.
 
 ## Para a conversa e de volta {#chat}
 
-9. O **osyr-voice** chama `voice.deliver()`, que escreve `{"text", "lang"}` em `osyr-chat.inbox` na pasta de execução e envia o sinal SIGUSR1 ao **osyr-chat** (o seu pid está em `osyr-chat.pid`).
+9. O **osyr-voice** chama `voice.deliver()`, que escreve `{"text", "lang"}` em `chat.inbox` na pasta escondida `/run/user/<uid>/osyr/` e envia o sinal SIGUSR1 ao **osyr-chat** (o seu pid está aí em `chat.pid`).
    As palavras que já esperam na caixa de entrada são mantidas: as novas vão a seguir. Sem conversa aberta só ouve "No chat window is open." (Não há nenhuma janela de conversa aberta.) e o passo termina.
 10. O **osyr-chat** acorda, lê a caixa de entrada (`read_inbox`) e toma as palavras como a sua mensagem seguinte. Inicia um turno com a língua falada, como se tivesse escrito a linha ([[assistant]] descreve um turno:
-    o modelo, as ferramentas, as guardas).
+    o modelo, as ferramentas, as guardas). Se estava noutra janela, o turno é **de fora**: não muda nenhum ambiente de
+    trabalho nem nenhum foco, e qualquer pergunta que tenha para si é feita no prompt flutuante ([[voice-anywhere]]).
 11. Quando a resposta termina, `answered()` no `osyr-chat` vê que a sua mensagem foi falada (há uma língua falada definida) e chama `voice.speak()` com a resposta. (No modo de conversa a resposta já foi falada por partes.)
 
 ## A resposta falada {#answer}
@@ -49,4 +51,5 @@ Se premir **Super+Espaço** de novo enquanto ela fala, o passo 3 corta-a logo.
 ## Onde olhar a seguir {#next}
 
 - [[voice]] explica cada peça com mais profundidade: a fila, os modelos, os motores, o nível do microfone.
+- [[voice-anywhere]] trata da janela da frente, do prompt flutuante (Super+A) e dos turnos de fora.
 - [[calls]] trata do que acontece quando o microfone é preciso para uma chamada.

@@ -988,21 +988,29 @@ def status_refresh():
         st.set(text)
 
 
-def on_typed_line(line):
-    """A line typed during a turn: a few commands run at once, everything else waits for the turn's end."""
-    words = line.strip()
+def control_line(words):
+    """/stop and turning conversation mode off, at once, from the chat's own typing or the floating prompt (the same
+    path for both; any thread): True when the line was one of them (never queued as a message: review of 22 Dec 2026,
+    MED5). /stop with no turn running does nothing (a SIGINT then would reach the chat's own prompt and close it)."""
     if words == "/stop":
         with TURN_LOCK:
-            # (only while the turn runs: a SIGINT after it never reaches the prompt, where it would close the chat)
             if TURN_RUNNING:
                 dbg("queue", what="stop")
                 print(f"{DIM}[stopping]{RESET}")
                 os.kill(os.getpid(), signal.SIGINT)  # (the same as Ctrl+C: what was done stays)
-        return
+        return True
     if words in ("/talk", "/talk off") and TALK is not None and TALK.on and not TALK.halting:
         dbg("queue", what="talk off")
         TALK_OFF.append(True)
         TALK.halt("key")
+        return True
+    return False
+
+
+def on_typed_line(line):
+    """A line typed during a turn: a few commands run at once, everything else waits for the turn's end."""
+    words = line.strip()
+    if control_line(words):
         return
     n = QUEUE.add(words, "typed", front=freeze_front("typed"))
     print(f"{DIM}[queued ({n}): sent after this answer]{RESET} {words}")
@@ -2027,7 +2035,9 @@ def engine_request(args, sess):
         return {"ok": False, "code": "USER_ONLY", "data": {}, "hint": falkencli.ENGINE_USER_ONLY}
     if sess is not None and getattr(sess, "engine_declined", False):
         return {"ok": False, "code": "USER_DECLINED", "data": {}, "hint": falkencli.ENGINE_DECLINED}
-    if sess is not None and getattr(sess, "tainted", False) and not AGENT.heard:
+    if sess is not None and (getattr(sess, "read_outside", False)
+                             or (getattr(sess, "tainted", False) and not AGENT.heard)):
+        # (read_outside: this turn read text from an application, also in a heard turn, whose taint is from its start)
         print(f"{DIM}[not run: this turn read text from outside]{RESET}")
         return {"ok": False, "code": "ENGINE_NOT_FROM_OUTSIDE", "data": {}, "hint": falkencli.ENGINE_FROM_OUTSIDE}
     if not ask_yes(falkencli.ENGINE_QUESTION):
@@ -2319,7 +2329,7 @@ def _run_osyr_args(args, sess=None, text=None):
                 and res["data"] and res.get("code") not in ("USAGE", "USER_DECLINED", "CONFIRM_FAILED"):
             res["note"] = OUTSIDE_NOTE
             if sess is not None:
-                sess.tainted = True
+                sess.tainted = sess.read_outside = True
         # A form's boxes may hold the person's data already (a form filled before): asked as for files read
         if (sess and not sess.provider["local"] and words[:3] == ["pdf", "form", "fields"] and res.get("ok")
                 and not ask_yes(f'Send the boxes of the form {res["data"].get("file")} (and what is already written in '
@@ -2703,7 +2713,18 @@ def tool_front(args, sess):
     """The window in front (docs/VOICE-ANYWHERE.md 4): the one the system froze when this request started, never one
     the model names. Every piece of content comes from an application's own reader through run_command (run_app:
     F.6, the send question after a fill, the outside-content mark). At most once a turn (front.describe), and every
-    call leaves its line in the chat (and in the prompt, and the away notice): the person sees each look."""
+    call leaves its line in the chat (and in the prompt, and the away notice): the person sees each look. After the
+    turn read outside content (a mail, a page, a note: not the "heard" taint of conversation mode), never: the look
+    is the person's own words' (review of 22 Dec 2026, MED4)."""
+    if getattr(sess, "read_outside", False):
+        sess.front_called = True
+        sess.front_trace = {"code": "FRONT_AFTER_OUTSIDE", "kind": None, "app": None, "reader": None, "guard": None,
+                            "chars": 0}
+        line = FRONT_AFTER_OUTSIDE_LINE
+        sess.front_line = line
+        AGENT.ui.say(f"{DIM}{line}{RESET}")
+        dbg("tool", tool="front", ok=False, **front.trace_fields(sess))
+        return {"ok": False, "code": "FRONT_AFTER_OUTSIDE", "data": {}, "hint": FRONT_AFTER_OUTSIDE_HINT}
     res = front.describe(getattr(sess, "front", None), sess, lambda words, text=None: front_run(words, sess, text),
                          bool(sess.provider.get("local")))
     res = without_probe(res)
@@ -2714,6 +2735,9 @@ def tool_front(args, sess):
     return res
 
 
+FRONT_AFTER_OUTSIDE_HINT = ("Not looked: this turn already read text from outside, and the window in front is looked at "
+                            "only on the user's own words. If they want it, they ask again.")
+FRONT_AFTER_OUTSIDE_LINE = "[not looked at: this request already read outside text]"
 FRONT_PROBE = ("engine", "firefox", "looked_pid")   # (browser tabs' fields for the front tool only: never the model's)
 
 
@@ -3097,6 +3121,10 @@ def prompt_history():
 
 
 def prompt_queue(text, kind, lang, front=None):
+    """A line of the floating prompt's (its thread): /stop, Ctrl+C there (sent as /stop) and /talk off act at once as
+    in the chat; anything else waits in the queue as the person's typed words."""
+    if control_line(" ".join(str(text).split())):
+        return
     QUEUE.add(text, kind, lang, front=front)
     status_refresh()
 
@@ -3116,10 +3144,12 @@ def handle_anywhere_signals():
     signal.signal(front.FRONT_SIGNAL, on_front)
     signal.signal(askwin.ASK_SIGNAL, lambda *_: ASK.on_signal() if ASK is not None else None)
     signal.signal(signal.SIGUSR1, on_voice)
+    signal.signal(signal.SIGUSR2, on_talk_key)          # (osyr-voice talk: also only to a chat that catches it)
+    signal.signal(talk.CALL_SIGNAL, on_call_soon)       # (a real-time signal: its default would end the chat)
     signal.pthread_sigmask(signal.SIG_UNBLOCK, ANYWHERE_SIGNALS)
 
 
-ANYWHERE_SIGNALS = (signal.SIGUSR1, signal.SIGUSR2, front.FRONT_SIGNAL, askwin.ASK_SIGNAL)
+ANYWHERE_SIGNALS = (signal.SIGUSR1, signal.SIGUSR2, front.FRONT_SIGNAL, askwin.ASK_SIGNAL, talk.CALL_SIGNAL)
 
 
 def start_anywhere():
@@ -3143,7 +3173,9 @@ def where_person():
     if ASK is None or not interactive():
         return "chat"
     w = WATCHER
-    if w is not None and w.running:
+    if w is not None:
+        # (in_chat: sway's focus, followed or asked at the request (front.query_both); the chat alone on the screen
+        # is in the chat, and when sway cannot be asked, the chat it is: never the prompt by default)
         return "chat" if w.in_chat else "prompt"
     return "prompt" if TURN.get("away") else "chat"
 
@@ -3207,7 +3239,8 @@ def away_notices(sess, how, text, lang, messages):
         try:
             hidden = askwin.hidden()
             if ASK is None or not ASK.is_open():
-                sent[0] += bool(askwin.notice_answer(answer, lang, getattr(sess, "front_line", None)))
+                looked = front.trace_fields(sess).get("app") if getattr(sess, "front_line", None) else None
+                sent[0] += bool(askwin.notice_answer(answer, lang, looked))
         except Exception as e:  # noqa: BLE001
             hidden = True
             dbg("away", what="notice failed", error=type(e).__name__)
@@ -3832,9 +3865,8 @@ def main():
         show_welcome(kind_w, lang_ui, provider, cards, style)
         signal.signal(signal.SIGWINCH, on_resize)
 
-    # (osyr-voice's pidfile and SIGUSR1 are set before the wait for a remote provider: voice_ready)
-    signal.signal(signal.SIGUSR2, on_talk_key)
-    signal.signal(talk.CALL_SIGNAL, on_call_soon)
+    # (SIGUSR1, SIGUSR2, the call's and the anywhere signals are caught at the very start of main():
+    # handle_anywhere_signals; the pidfile is written before the wait for a remote provider: voice_ready)
 
     warning = factorypw.warning()  # (written at boot by osyr-factory-check)
     if warning:
@@ -4043,6 +4075,8 @@ def main():
             digest_question(sess.provider)  # (a provider switched to since the chat started)
         dbg("front", **front.freeze_fields(snap, away))   # (codes only: never a title)
         TURN.update(how=how, away=away)
+        if ASK is not None:
+            ASK.new_turn()   # (a question refused in the turn before may be asked again)
         mirror({"t": "you", "text": text, "how": "typed" if how in ("typed", "queued", "prompt") else how})
         notices = away_notices(sess, how, text, lang, messages)
         sess.front_line = None

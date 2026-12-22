@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
 pieces: [assistant, model-server, guards, osyr-cli]
-commit: d98ffcaf
+commit: 74058ff4
 ---
 
 This journey follows one request: you type **"make the screen darker, 30 percent"** in the assistant's window. The
@@ -71,7 +71,8 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
 9. Our command passes those checks. Now the chat decides whether to ask. `is_read_only` is true for commands that
    only look (`net status`, `ai list`...); `ui brightness` with a number *changes* something, so it is not
    read-only. The chat prints the question in the window: `Run 'osyr ui brightness 30'? [y/a/N]`
-   (`ask` in `osyr-chat`).
+   (`ask` in `osyr-chat`). If you asked from another window (push to talk, the floating prompt), the question is put
+   in the floating prompt instead, answered with one key pressed alone ([[voice-anywhere#questions]]).
 10. Your answer is one of three. **y** runs it once. **a** (always) saves a rule in the person's own file
     (`shell.add`); the rule is made by `always_key`, which for `ui` and `audio` leaves out the level, so "always" for
     brightness 30 also covers brightness 60. Anything else is **no**; the words you typed are handed to the model as
@@ -87,7 +88,7 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
     file to a remote provider, extra questions are added ("Send the content of ... to ...?"). With the local model
     nothing leaves the computer, so that question does not appear.
 
-Shell lines get more checks than this list shows. A line that starts a program outside the chat's fence, or calls a helper that runs `sudo -n` (`crontab`), is asked about every time, with the reason printed, and "always" is not offered (`special` in `run_shell`). A line with administrator rights runs in a control group of its own that is ended, with `sudo -k`, when it returns; any other line runs fenced by the kernel away from the chat's terminal. See [[guards#fence]].
+Shell lines get more checks than this list shows. A line that starts a program outside the chat's fence, or calls a helper that runs `sudo -n` (`crontab`), is asked about every time, with the reason printed, and "always" is not offered (`special` in `run_shell`). A line with administrator rights runs in a control group of its own that is ended, with `sudo -k`, when it returns; any other line runs fenced by the kernel away from the chat's terminal. See [[guards#fence]]. A line that signals the chat or a program around it, drives the voice keys (`osyr-voice`) or starts a program through the desktop (`swaymsg exec`) is refused outright ([[guards#signals]]).
 
 ## The command runs {#run}
 

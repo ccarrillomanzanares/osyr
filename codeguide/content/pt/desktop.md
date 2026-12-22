@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: b68ce475
+commit: 259f4a4b
 ---
 
 ## Porque existe esta peça {#why}
@@ -59,10 +59,12 @@ quando algum o pede). Depois inclui o aspeto, associa as teclas e arranca os aux
   e de brilho chamam `osyr audio` e `osyr ui`. As teclas marcadas `--locked` também funcionam no ecrã bloqueado:
   brilho, volume e silêncio, atender ou desligar uma chamada, parar uma gravação de ecrã ou de reunião, e ler o ecrã em
   voz alta (o que, aí, diz apenas que o ecrã está bloqueado).
-- **Regras para janelas.** As janelas do navegador vão para o espaço de trabalho 2 em separadores; as janelas das
+- **Regras para janelas.** As janelas do navegador vão para o espaço de trabalho 2 em separadores (uma janela do cog é
+  levada para lá; desde a v0.71.0 a pessoa já não muda com ela); as janelas das
   aplicações Falken (janelas foot chamadas `falken-view`) abrem sem tomar o teclado, para que a pessoa possa continuar
   a falar ([[falken-apps]]); a janela do cofre de palavras-passe e a janela de perguntas da reunião flutuam por cima de
-  todos os espaços de trabalho.
+  todos os espaços de trabalho. O Super+A executa `osyr-voice ask`, o prompt flutuante (id de aplicação `osyr-ask`), que
+  flutua no meio do ecrã e nunca abre no ecrã bloqueado ([[voice-anywhere#prompt]]).
 - **Arranque** (linhas `exec`): `osyr clipboard watch`, `osyr screen layout watch` (abaixo, Ecrãs), `osyr a11y apply` (`exec_always`: em cada arranque e
   recarregamento), `osyr-idle`, `mako`, a restauração de lembretes e rotinas, o nível do microfone, o aviso de uma
   atualização não mantida e, por fim, a janela da consola, `osyr-console`, num terminal com o título "OSYR".
@@ -82,7 +84,8 @@ O sway executa uma barra de estado. Em `/etc/osyr/theme/sway.conf` o `status_com
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-status}}, um processo Python de longa duração que escreve uma linha a cada
 5 segundos (ou logo que recebe o sinal SIGUSR1, que os comandos de voz e de teclas enviam). Nos aspetos escuro e claro
 fala o protocolo JSON da swaybar, com cores e blocos; no aspeto clássico escreve o estado simples de uma linha de
-antes. Mostra, quando relevante: a câmara e o microfone em uso, o assistente (pronto, a arrancar ou desligado para o modelo local; o fornecedor e o seu modelo para um remoto), quão cheio
+antes. Mostra, quando relevante: a câmara e o microfone em uso, `● ASK` enquanto o prompt flutuante verdadeiro está aberto (só para a janela que o chat
+arrancou, `ask.live_window`), o assistente (pronto, a arrancar ou desligado para o modelo local; o fornecedor e o seu modelo para um remoto), quão cheio
 está o contexto do chat, a rede, o volume, a bateria, a temperatura, a memória livre e a hora. A rede usa `osyr.net`, o
 mesmas funções do `osyr net status` (`net.connection()`: o `ip` e os objetos do iwd por D-Bus, 15 s cada um; um motivo novo por que não o consegue saber vai uma vez para o registo da barra). As palavras vêm na língua do sistema (`theme.bar_words`). Um assistente remoto é nomeado por {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#remote_label}} («VPS QWEN4 35B»: o fornecedor e um nome curto do modelo, `short_model()`), que o ecrã inicial do chat também usa, por isso ambos o nomeiam da mesma forma.
 
@@ -156,7 +159,7 @@ só as afirmações que são verdadeiras neste computador (uma pasta pessoal cif
 | Programa | O que faz |
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arranca o foot com `/etc/xdg/foot/foot.ini` e o contraste e o tamanho de letra da pessoa (`a11y.foot_command`); se algo falhar, abre mesmo assim o foot simples. Os seus programas são normais quando a memória acaba (100, [[login-and-session#memory]]), exceto no terminal do próprio chat |
-| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | as definições do foot: tipo de letra, margens, histórico de 5000 linhas, a paleta escura; `pipe-visible` associado a uma tecla que nenhum teclado tem (para ler em voz alta) |
+| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | as definições do foot: tipo de letra, margens, histórico de 5000 linhas, a paleta escura; o OSC 52 (um programa a ler ou preencher a área de transferência) desligado e os avisos do próprio terminal sem mostrar nada, porque um programa da caixa também corre no foot ([[the-box#terminal]]); `pipe-visible` associado a uma tecla que nenhum teclado tem (para ler em voz alta) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (ou `wmenu-run` com `--run`) com as cores e o tipo de letra do aspeto vindos de `theme.menu_args`; se falhar, as cores clássicas. O que arranca toma o lugar de um programa normal quando a memória acaba (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` para `~/Pictures/Screenshots`, guarda as 50 mais recentes, regista o resultado no rasto |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | as teclas do editor de linha do assistente, lido em vez de `~/.inputrc` para que um ficheiro no home não possa mudar o que uma tecla escreve |
@@ -228,11 +231,25 @@ parte é ignorada), e, depois de cada aplicação, se nenhum ecrã estiver ligad
 ou, se não houver, o primeiro. E o ficheiro não é de confiança: o estado está em `~/.config/osyr/screen-layouts.json`
 (0600, escrito por inteiro e movido para o lugar; no máximo `MAX_SETS` = 16 conjuntos, deixa-se cair o usado há mais
 tempo), cada campo é verificado ao ler, os comandos do sway são construídos como listas de argumentos e nunca através
-de uma shell, e um ficheiro que não é nosso ou que não se consegue ler é posto de lado como `screen-layouts.json.bad`.
-`osyr screen layout [show]` diz o que está recordado para os ecrãs ligados agora e `osyr screen layout forget` esquece-o;
+de uma shell, e um ficheiro que não é nosso ou que não se consegue ler é posto de lado como `screen-layouts.json.bad`. Quando aparece um ecrã que o sway mostra ligado mas inativo (visto num
+portátil de 2014 cujo controlador gráfico recusou acender um monitor ligado com a sessão aberta), o vigilante tenta
+uma vez, para essa aparição, a sequência de energia de `screencmd.bring_on` (abaixo), a não ser que a disposição
+recordada diga que o ecrã está desligado (`Watcher.hotplug`). `osyr screen layout [show]` diz o que está recordado para os ecrãs ligados agora e `osyr screen layout forget` esquece-o;
 a linha do registo tem contagens e a marca e o modelo dos ecrãs, nunca um número de série nem o nome de um espaço de
 trabalho. As verificações estão em `tests/screenlayout_cases.py` (um sway de faz-de-conta) e na secção `[screen-layout]`
 de `tests/vm-checks.sh` (o sway verdadeiro da imagem, com o seu único ecrã virtual).
+
+**Ecrãs pelo nome.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py}} é `osyr screen list|on|off|move`:
+a pessoa (ou o assistente, por voz) nomeia um ecrã em palavras simples, "laptop" (o interno), "monitor", "monitor 2", ou
+o próprio nome do sway (`HDMI-A-1`). `list` dá o nome curto de cada ecrã, se está ligado ou desligado, o tamanho e os
+ambientes de trabalho; `off` nunca desliga o último ecrã ligado; `move DESKTOP WHICH` move um ambiente de trabalho (ou
+`all`) para esse ecrã. Estas ações são reversíveis, por isso o assistente executa-as sem perguntar. Mudam o sway só em
+tempo de execução (nada é escrito no ficheiro de `osyr ui display`), e o vigilante guarda-as como escolha da pessoa. O
+`on` verifica que o ecrã acendeu mesmo; quando o simples `enable` não funcionou,
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py#bring_on}} tenta uma vez: a energia dos outros ecrãs
+desliga-se, um segundo, enable, dois segundos, a energia deles volta a ligar-se (sempre, num `finally`). Se isso também
+falha, a resposta é `SCREEN_NOT_ON`, nunca "feito". O registo só tem nomes de conectores e contagens (`screen output`:
+`ON_RETRY`, `ON_RECOVERED`, `ON_FAILED`...).
 
 ## Inatividade, bloqueio e suspensão {#idle}
 
