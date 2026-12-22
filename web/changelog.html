@@ -57,6 +57,27 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.72.0 — 2026-12-22</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>A program on the desktop you name: <code>osyr app run &lt;program&gt; --desktop 3</code> opens it there, <code>osyr app move &lt;program&gt; 3</code> moves its windows, and <code>osyr app where</code> says which desktop and screen they are on; or just ask, by voice or typing ("open the browser on desktop 2"). The answer says where the window really is (read from the desktop, never assumed), and says so if it did not go where you asked.</li>
+<li>The local model re-reads less: the start of the conversation (the instructions and the tools) is saved apart and brought back when an application opens or a conversation starts, so the first answer waits less. After an update, the saved start is carried over too. The model's server carries a small patch for this.</li>
+<li>Conversation mode listens with the headset's microphone when a headset is connected, and keeps that choice until you change it: <code>osyr audio mic list</code> shows the microphones, <code>osyr audio mic use headset|computer|auto|&lt;number&gt;</code> chooses. If the microphone is lost (the headset switched off), listening stops and says so instead of going on in silence or on another microphone.</li>
+<li>A Windows (NTFS) disk that Windows left dirty (fast start, hibernation) opens read-only and says so; <code>osyr disk list</code> shows read-only and unopened disks with the reason. <code>osyr passwords export</code> checks the place before asking for the master password and answers <code>CANNOT_WRITE</code> if it cannot be written; a problem with one of your files is now <code>FILE_ERROR</code>, with a plain answer, instead of a crash report.</li>
+<li>The password vault fills the other browser with the vault locked (Super+P), refusals say which check refused, a link that is not OSYR's own is <code>LINK_NOT_OURS</code>, and the assistant's switch for the other browser is reminded once.</li>
+<li><code>osyr ai pair</code> and <code>osyr ai add</code> check the address before any request (<code>AI_BAD_URL</code> for a mistyped one), try the other key headers and the <code>/v1</code> ending, and give advice for each kind of failure; the reason is kept in the tools log.</li>
+<li>The box: <code>osyr box microphone allow &lt;program&gt;</code> and <code>osyr box term --microphone &lt;program&gt;</code> open the microphone for one program you name, in a sound server of its own; <code>forget</code> takes it back. The box's other programs still cannot record. Yours alone; the assistant never opens it.</li>
+<li>A change of the screens is verified: OSYR looks again at what the desktop really did and tries once more; another change in progress answers <code>SCREENS_BUSY</code>, and the assistant says so instead of claiming it worked.</li>
+<li>The benchmark: a fixed form of the application tools can be proven without a model, and the plan of the training round that moves the local model to it is written. New kinds of task for desktops, the headset microphone, disks and screens, in the seven languages. The weekly review and the Sunday build of the system's packages are scripts of the project on the build server (not in the image); they never publish.</li>
+</ul>
+<h3>fixes</h3>
+<ul><li>Several tests of v0.71.0 were out of date (the code was right) and were updated.</li>
+<li>The tool for the front window names mail, notes and web tools only when those applications are offered.</li>
+</ul>
+<p class="dl">Not yet tried on real hardware: the desktop placement with a second monitor, the headset microphone on a lost headset, and a dirty NTFS disk from a real Windows computer; all were tried with stand-ins in the tests.</p>
+</div>
+
+<div class="ver-block">
 <h2>v0.71.0 — 2026-12-22</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

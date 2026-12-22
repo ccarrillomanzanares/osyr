@@ -3606,7 +3606,7 @@ MINOR (new commands and a new tool; nothing removed). Pieces, with their plan do
   (sections `box` and `other-browser-b`) and docs/VOICE-ANYWHERE.md section 14. The design's VM section `[anywhere]`
   (VOICE-ANYWHERE.md 11.2) was not written.
 
-## Sway's yes is not the truth: every screen change is checked (22 Dec 2026, branch `screens-verify`, for the next release)
+## Sway's yes is not the truth: every screen change is checked (22 Dec 2026, branch `screens-verify`, for v0.72.0)
 
 Found on the owner's 2014 laptop (AMD, `radeon`: no atomic modesetting, wlroots' legacy DRM path; sway 1.12):
 `swaymsg output HDMI-A-1 position 1366 0` answered `success: true`, sway's log said `drmModePageFlip failed: Device or
@@ -3652,7 +3652,7 @@ round. What worked by hand: the other screen's power off, a second, the position
 - **Disks and file errors (22 Dec 2026, branch `disk-fix`).** (1) `osyr-automount`: a mount that the kernel refuses for writing (an NTFS volume Windows left dirty by fast startup or hibernation: ntfs3 refuses a read-write mount unless `force` is given, which OSYR never gives) is retried with `ro`; the notice says "read-only" and why; a disk that cannot be opened at all gets the reason in the notice. Both leave a note in `/run/osyr-disks/<partition>` (JSON, root-written, removed on unplugging) that `osyr disk list` reads for the person's own uid: a disk opened read-only is shown `read-only` (with `read_only` and `reason` in `--json`), and a disk that could not be opened is listed as "not opened" (`not_opened` in `--json`) instead of hidden. No kernel option changed: `CONFIG_NTFS3_FS=m` was already on (and `CONFIG_NTFS_FS=m`, only the old read-only name `ntfs`, which is why a hand mount with `-t ntfs` came out `ro`). (2) `osyr passwords export` checks the destination before asking any password and writes through a temporary file (0600) renamed into place; `CANNOT_WRITE` says why. (3) `osyr` turns an `OSError` about a file or folder (read-only disk, no permission, full disk, no such folder) that no command caught into `FILE_ERROR` with the reason, not `INTERNAL_ERROR`. Tests: `tests/disk_cases.py`, `tests/passwords_cases.py`; families `disk-ntfs-readonly` and `disk-ntfs-notopened` (`bench/make_disk_ntfs_families.py`).
 - **Review fixes for disks and the vault (22 Dec 2026, branch `review-fix-72`).** `FILE_ERROR` only for the person's own files (a missing program, a missing file under /usr, /etc, /run or ~/.config/osyr and the like stay `INTERNAL_ERROR`); the notes in `/run/osyr-disks` are root:<the person's group> 0640; a failed partition beside one of the same disk that opened is not listed `not opened`. `passwords export` on FAT/exFAT puts the file in place with renameat2 RENAME_NOREPLACE (else an exclusive create), never over a file; removes stale temporary files of killed exports; a temporary name that cannot be removed after a good write is not a failure. The vault's fill takes the window under the vault's only on its workspace and only when that window is really the vault's; a link that is not ours is `LINK_NOT_OURS` with its own notice. The Firefox reminder is truly once (a session flag when its marker cannot be written); `passwords status` checks the switch first and only cheaply whether Firefox is installed. The host's log says `linked` when the link takes it, and an early silent close is `dropped link_closed`, not a refusal (the link now says `{"linked": true}` or `{"refused": why}`). Tests in disk, diag, passwords, otherbrowser, otherbrowser_b, otherbrowser_engine.
 
-## The headset's microphone: one rule for every listening, kept until the person changes it (22 Dec 2026, branch `talk-mic`, for the next release)
+## The headset's microphone: one rule for every listening, kept until the person changes it (22 Dec 2026, branch `talk-mic`, for v0.72.0)
 
 Real failure (a laptop with a Bluetooth headset, v0.71.0): conversation mode listened with the laptop's built-in
 microphone both times it was turned on (chat.log `talk` `mic`: "Built-in Audio Analog Stereo",
@@ -3711,7 +3711,7 @@ keeps that device until the person changes it.
 - **Version:** MINOR (new commands, changed behaviour of every listening path).
 - **Not tried on real hardware:** all of it (see the checklist in the branch's report).
 
-## A program on the desktop the person names (22 Dec 2026, branch `app-desktop`, for the next release)
+## A program on the desktop the person names (22 Dec 2026, branch `app-desktop`, for v0.72.0)
 
 A real failure of v0.71.0 (the fine-tuned 4B, a laptop with a monitor: desktops 1 and 4 on the monitor, 2 on the
 laptop): "abre el navegador en el escritorio 2". The browser opened on its own desktop (4), as every program does; the
@@ -3779,3 +3779,22 @@ Decided by the owner: the function, by voice too; results that say where the win
     `verify.py` "window X on desktop N" (the swaymsg double's `desktop.windows`, and `swaymsg bench-window` for the
     Other browser's stand-in, which now ends like the real launcher). VM check `app-move-chat-stays`.
 - **Not tried:** on real hardware, in the VM, with a model.
+
+## v0.72.0 (22 Dec 2026): programs on the desktop you name, saved prompt head, the headset's microphone, disks and file errors
+
+MINOR (new commands and visible behaviour; `docs/VERSIONING.md`). What it brings, each piece described in its own
+section above (branches `screens-verify`, `talk-mic`, `app-desktop`, `disk-fix`, `fx-fill`, `speed-4b`, `pair-fix`,
+`box-mic`, `weekly-build`, `train-fixed`):
+
+- `osyr app run --desktop`, `app move`, `app where`; results say the window's real desktop and screen.
+- The local model's saved prompt head and prefix restored when an application opens or a conversation starts
+  (`head-u<uid>-<hash>.bin`; llama.cpp patch for context checkpoints; carried over by `osyr update image`).
+- One rule for the microphone of every listening (`osyr audio mic list|use`); a lost microphone stops the mode and says so.
+- NTFS left dirty opens read-only; `osyr disk list` shows it; `osyr passwords export` checks the place (`CANNOT_WRITE`);
+  `FILE_ERROR`; the vault fills the other browser with the vault locked; `LINK_NOT_OURS`; one reminder of the switch.
+- `osyr ai pair|add`: address checked (`AI_BAD_URL`), key headers and `/v1` tried, advice per failure.
+- The box: `osyr box microphone allow|forget`, `osyr box term --microphone` (its own sound server, per program).
+- Every screen change verified (`SCREENS_BUSY`); bench: fixed-form proof, training-round plan
+  (`docs/TRAINING-ROUND-FIXED.md`), new families. The weekly build (`docs/WEEKLY-BUILD.md`) is scripts, not in the image.
+- Fixes: three stale cases of v0.71.0's tests (update, laptopfix, memorder); the front tool's description.
+- Not tried on real hardware: placement with a second monitor, a lost headset, a real dirty NTFS disk, the box's microphone.

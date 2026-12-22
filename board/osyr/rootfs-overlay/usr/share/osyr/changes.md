@@ -1,6 +1,21 @@
 # OSYR: what each version brought
 
 
+## v0.72.0 — 2026-12-22
+### changes
+- A program on the desktop you name: `osyr app run <program> --desktop 3` opens it there, `osyr app move <program> 3` moves its windows, and `osyr app where` says which desktop and screen they are on; or just ask, by voice or typing ("open the browser on desktop 2"). The answer says where the window really is (read from the desktop, never assumed), and says so if it did not go where you asked.
+- The local model re-reads less: the start of the conversation (the instructions and the tools) is saved apart and brought back when an application opens or a conversation starts, so the first answer waits less. After an update, the saved start is carried over too. The model's server carries a small patch for this.
+- Conversation mode listens with the headset's microphone when a headset is connected, and keeps that choice until you change it: `osyr audio mic list` shows the microphones, `osyr audio mic use headset|computer|auto|<number>` chooses. If the microphone is lost (the headset switched off), listening stops and says so instead of going on in silence or on another microphone.
+- A Windows (NTFS) disk that Windows left dirty (fast start, hibernation) opens read-only and says so; `osyr disk list` shows read-only and unopened disks with the reason. `osyr passwords export` checks the place before asking for the master password and answers `CANNOT_WRITE` if it cannot be written; a problem with one of your files is now `FILE_ERROR`, with a plain answer, instead of a crash report.
+- The password vault fills the other browser with the vault locked (Super+P), refusals say which check refused, a link that is not OSYR's own is `LINK_NOT_OURS`, and the assistant's switch for the other browser is reminded once.
+- `osyr ai pair` and `osyr ai add` check the address before any request (`AI_BAD_URL` for a mistyped one), try the other key headers and the `/v1` ending, and give advice for each kind of failure; the reason is kept in the tools log.
+- The box: `osyr box microphone allow <program>` and `osyr box term --microphone <program>` open the microphone for one program you name, in a sound server of its own; `forget` takes it back. The box's other programs still cannot record. Yours alone; the assistant never opens it.
+- A change of the screens is verified: OSYR looks again at what the desktop really did and tries once more; another change in progress answers `SCREENS_BUSY`, and the assistant says so instead of claiming it worked.
+- The benchmark: a fixed form of the application tools can be proven without a model, and the plan of the training round that moves the local model to it is written. New kinds of task for desktops, the headset microphone, disks and screens, in the seven languages. The weekly review and the Sunday build of the system's packages are scripts of the project on the build server (not in the image); they never publish.
+### fixes
+- Several tests of v0.71.0 were out of date (the code was right) and were updated.
+- The tool for the front window names mail, notes and web tools only when those applications are offered.
+
 ## v0.71.0 — 2026-12-22
 ### changes
 - Voice from any window: holding Super+Space and the hands-free conversation work wherever you are, and nothing moves you to the chat. When you ask about what you have in front of you ("what is this mail about?", "what does this page say?", "here"), the assistant can look at the window that was in front when you started speaking or typing, and only that one; every look shows a line such as `[looked at: Mail]`. It reads OSYR's applications, OSYR's browser and, if you let the assistant use it, the other browser; never terminals, the password vault, private windows, programs of the box or anything while the screen is locked, and not after it has read outside content (a page, a mail) in the same request. What it does for you while you are in another window stays out of your way: a web page opens on workspace 2 (Super+2 shows it) unless you asked to see it.
@@ -82,12 +97,3 @@
 ### fixes
 - A site that asks for a certificate without requiring one now loads (it never did: the browser cancelled the page).
 - The address bar of the browser (Ctrl+L, Super+O) no longer fails to open when the keyboard that pressed the key is gone at that moment.
-
-## v0.66.0 — 2026-12-19
-### changes
-- The assistant answers in the language of your latest message (before, in the language the computer is set to). A message with no words in a language (a number, a name, "ok") keeps the language of the conversation.
-### fixes
-- Agenda no longer changes or deletes a different appointment when the one you asked for does not exist: it says so and lists the closest ones. An appointment is found only when all the words you said are in its title.
-- A day said together with the title ("the dinner with Ana on Friday") is read as the day, not as part of the title.
-- Mail search says when it stopped after the newest 3,000 mails of a folder, and which folders, instead of suggesting another date.
-- The mail list says how many mails of the whole folder are unread when that differs from the ones listed. Since v0.65.0 it said ", none unread" when none of the listed mails was unread, even when an older mail in the folder was.
