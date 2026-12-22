@@ -3648,3 +3648,50 @@ round. What worked by hand: the other screen's power off, a second, the position
   around a change when no other screen is lit) and whether the 2014 laptop's power sequence also fixes a mode or scale
   change as it fixed the position. Code guide chapters that will need it: `desktop`
   (screenlayout, screencmd, display, the new outputset) and `tests-and-bench` (the new family).
+
+## The headset's microphone: one rule for every listening, kept until the person changes it (22 Dec 2026, branch `talk-mic`, for the next release)
+
+Real failure (a laptop with a Bluetooth headset, v0.71.0): conversation mode listened with the laptop's built-in
+microphone both times it was turned on (chat.log `talk` `mic`: "Built-in Audio Analog Stereo",
+`alsa_input.pci-…analog-stereo`), although the headset had been connected with `osyr bt connect`. That was v0.71.0's
+own rule (`micpick.py`: never a headset's microphone by itself, after the hands-free switch failed once on 21 Dec).
+The person mutes listening with the headset's own button (it beeps in call mode), so OSYR heard them when they
+believed it could not. The owner's decision: conversation mode uses the headset's microphone when it is connected and
+keeps that device until the person changes it.
+
+- **`osyr/micpick.py`** is the one place for every listening path (conversation mode, push to talk, dictation, the
+  floating prompt, `osyr audio mic check`, meeting recordings): (a) the microphone the person chose
+  (`osyr audio mic use`, kept in `voice.json` as `mic`), and only it: not there, listening does not start and says so
+  (`MIC_MISSING`); (b) else a connected headset with a microphone; (c) else the default one. Calls and screen
+  recordings with `--mic` keep their own (not "listening").
+- **Pinned:** every recorder gets `--target <node>` with `node.dont-reconnect` (pw-record, and the echo canceller's
+  capture stream), so WirePlumber never moves a stream to the laptop's microphone when the headset goes. A headset is
+  recorded from WirePlumber's steady source `bluez_input.<address>` (`bluez5.loopback`), whose use makes WirePlumber
+  0.5.14 switch the headset to its hands-free profile while the stream lasts and back to music 2 s after it
+  (`autoswitch-bluetooth-profile.lua`; OSYR sets no profile itself).
+- **Conversation mode:** says at the start which microphone and why ("listening with X (a headset is connected)",
+  and that the headset's sound is of lower quality while it listens and its mute button mutes it); looks every 3 s
+  (`pw-cli ls Node`): its microphone gone twice in a row (or the stream ended with it) stops the mode and says so on
+  screen and aloud (`lost`, seven languages), never another microphone instead; a headset connected later is offered
+  once (`mic-available`), never taken; a new choice by the person (`osyr audio mic use`, also through the assistant)
+  moves it once nobody speaks and no answer is under way; the headset's switch to its call mode is traced
+  (`bt-profile`) and a headset that never switches is told.
+- **Commands:** `osyr audio mic list` (numbered, which one OSYR listens with), `osyr audio mic use
+  [headset|computer|auto|<number>|<name>]` (alone: which and why); `osyr audio status` has `listening` (device, why,
+  choice, how to change it). `bt connect`'s hint now says OSYR listens with a headset's microphone from the next start.
+  Meetings: `MEETING_MIC_MISSING`, and a recording whose microphone went away ends with the reason `mic_lost` and a
+  notice (seven languages).
+- **Traces** (docs/TRACES.md): tools.log `audio mic` `MIC_HEADSET|MIC_CHOSEN|MIC_DEFAULT|MIC_UNKNOWN|MIC_MISSING|NO_MIC|
+  MIC_LOST|MIC_USE_*`; chat.log `talk` `mic-choice`, `mic` (with `why`, `pinned`, a headset's node as
+  `bluez_input.<headset>`, never its address or name), `mic` `line: lost`, `mic-available`, `mic-change`,
+  `bt-profile`; push to talk's `voice start` `MIC_MISSING`.
+- **Tests:** `tests/micpick_cases.py` (80: the rule, parsing, pinning, the commands, the bench's stand-in, the mode
+  with a fake microphone: lost, offered, moved, profile); `bt_cases`, `voice_cases`, `miclevel`, `meeting`, `turn`,
+  `ptt`, `anywhere_chat` pass. `tests/doubles/hw.py`: a connected `audio-headset` has its `bluez_input.ADDRESS` source.
+- **Bench:** `mic-use-headset`, `mic-which`, `mic-headset-mute` (es, en; fr ca de it pt measure-only;
+  `bench/make_mic_use_families.py`); not dry-run yet (needs an image with the new command).
+- **Model-visible:** new commands and their help; `audio status`'s new `listening` data; `bt connect`'s hint
+  (`SOUND_GOES`). The osyr tool's description and the system prompt are unchanged: the model only finds
+  `audio mic use` through `audio status`'s data and `audio mic list`'s hint.
+- **Version:** MINOR (new commands, changed behaviour of every listening path).
+- **Not tried on real hardware:** all of it (see the checklist in the branch's report).

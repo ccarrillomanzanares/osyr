@@ -106,7 +106,24 @@ def status(args):
         lines.append(f'Mic:    {data["input"]["device"]}  {"MUTED" if in_v[1] else str(in_v[0]) + "%"}')
     else:
         lines.append("Mic:    none")
+    d = micpick.listening()
+    data["listening"] = listening_data(d)
+    lines.append("OSYR listens with: " + listening_line(d) + ". Change it: osyr audio mic use headset|computer|auto "
+                 "(osyr audio mic list shows them)")
     return Result(True, "OK", data, STILL_BAD, text="\n".join(lines))
+
+
+def listening_data(d):
+    return {"device": d["desc"], "why": d["why"], "headset": d["bluetooth"], "problem": d["problem"],
+            "choice": (micpick.choice() or {}).get("use", "auto"),
+            "change": "osyr audio mic use headset|computer|auto (osyr audio mic list shows them)"}
+
+
+def listening_line(d):
+    """The microphone OSYR's own listening uses (micpick.py) and why, in plain words."""
+    if d["problem"]:
+        return f"nothing: {d['problem']}"
+    return f"{d['desc']} ({micpick.WHY_WORDS.get(d['why'], d['why'])})"
 
 
 def volume(args):
@@ -182,9 +199,13 @@ def mic(args):
         return mic_level(args)
     if args.state == "check":
         return mic_check(args)
+    if args.state == "use":
+        return mic_use(args)
+    if args.state == "list":
+        return mic_list(args)
     if args.value:
-        return fail("AUDIO_BAD_LEVEL", "Use: osyr audio mic [mute|unmute|level [auto|low|medium|high|0-100]|check]",
-                    {"value": args.value})
+        return fail("AUDIO_BAD_LEVEL", "Use: osyr audio mic [mute|unmute|level [auto|low|medium|high|0-100]|check|"
+                    "list|use [auto|headset|computer|<number>]]", {"value": args.value})
     cur = get_volume(SOURCE)
     if cur is None:
         return no_audio()
@@ -195,6 +216,80 @@ def mic(args):
         cur = get_volume(SOURCE)
         refresh_bar()
     return mic_result(cur)
+
+
+MIC_USE_HINT = ("Choose: osyr audio mic use headset (a connected headset's microphone), computer (the computer's own), "
+                "<number> (from osyr audio mic list) or auto (a headset when one is connected, else the default)")
+
+
+def _inputs():
+    """The microphones as micpick sees them (numbered from 1), and the default one's name."""
+    rc, out, _ = run(["pw-dump"], timeout=15)
+    out = out if rc == 0 else ""
+    return micpick.sources(out), micpick.default_of(out), out
+
+
+def mic_list(args):
+    """osyr audio mic list: the microphones there are, numbered, which one OSYR listens with and why."""
+    srcs, default, dump = _inputs()
+    if not srcs:
+        return fail("AUDIO_NO_MIC", "Run: osyr audio status", {}, text="No microphone found.")
+    d = micpick.decide(srcs, default, micpick.choice(), looked=True)
+    rows, lines = [], []
+    for i, s in enumerate(srcs, 1):
+        uses = s["name"] == d["node"]
+        rows.append({"number": i, "device": s["desc"], "headset": s["bluetooth"], "default": s["name"] == default,
+                     "listening": uses})
+        lines.append(f'{i}. {s["desc"]}' + (" (headset)" if s["bluetooth"] else "")
+                     + (" (default)" if s["name"] == default else "") + ("  <- OSYR listens with it" if uses else ""))
+    lines.append("OSYR listens with: " + listening_line(d))
+    return Result(True, "OK", {"microphones": rows, "listening": listening_data(d)}, MIC_USE_HINT,
+                  text="\n".join(lines))
+
+
+def mic_use(args):
+    """osyr audio mic use [auto|headset|computer|<number>|<name>]: the microphone OSYR's own listening uses
+    (conversation mode, push to talk, dictation, the floating prompt, meetings), kept in voice.json across restarts
+    until changed. Alone: which one and why. Conversation mode that is on moves to it once nobody speaks."""
+    word = (args.value or "").strip()
+    if not word:
+        d = micpick.listening()
+        return Result(True, "OK", listening_data(d), MIC_USE_HINT,
+                      text=f"OSYR listens with: {listening_line(d)}. Choice: {micpick.chosen_words(micpick.choice())}.")
+    low = word.lower()
+    if low in ("auto", "headset", "computer"):
+        c = None if low == "auto" else {"use": low}
+    else:
+        srcs, default, _ = _inputs()
+        if low.isdigit():
+            n = int(low)
+            if not 1 <= n <= len(srcs):
+                return fail("AUDIO_BAD_MIC", "See the numbers: osyr audio mic list", {"number": n, "microphones": len(srcs)},
+                            text=f"There is no microphone number {n} (there are {len(srcs)}).")
+            s = srcs[n - 1]
+        else:
+            fits = [x for x in srcs if low in (x["desc"] or "").lower()]
+            if len(fits) != 1:
+                return fail("AUDIO_BAD_MIC", "See them: osyr audio mic list; " + MIC_USE_HINT,
+                            {"matches": len(fits)}, text=(f'No microphone is called "{word}".' if not fits else
+                                                          f'{len(fits)} microphones fit "{word}": use its number.'))
+            s = fits[0]
+        c = {"use": "node", "node": s["name"], "name": s["desc"]}
+    try:
+        micpick.save_choice(c)
+    except OSError as e:
+        return fail("AUDIO_FAILED", REPORT, {"error": type(e).__name__}, text="The choice could not be saved.")
+    from . import trace
+    trace.record("audio mic", "ok", "MIC_USE_" + (c["use"] if c else "auto").upper())
+    d = micpick.listening(chosen=c)
+    now = listening_line(d)
+    text = (f"Microphone: {micpick.chosen_words(c)}, kept until you change it. OSYR listens with: {now}."
+            if c else f"Microphone: automatic (a headset when one is connected, else the default). Now: {now}.")
+    if d["bluetooth"] and not d["problem"]:
+        text += " While OSYR listens, the headset is in call mode: its sound is of lower quality."
+    hint = ("Conversation mode, if it is on, moves to it as soon as nobody is speaking." if not d["problem"] else
+            "Turn the headset on (osyr bt connect <name>), or: osyr audio mic use computer")
+    return Result(True, "OK", dict(listening_data(d), choice=(c or {}).get("use", "auto")), hint, text=text)
 
 
 NO_MIXER_HINT = ("This microphone's level cannot be changed by OSYR (no gain control on its card, a Bluetooth or "
@@ -263,9 +358,11 @@ def record_seconds(seconds, out):
     try:
         mic = micpick.target()
         p = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16",
-                              *(["--target", mic] if mic else []), out],
+                              *micpick.record_argv(mic), out],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                              start_new_session=True)
+    except micpick.MicMissing as e:
+        return e.strerror
     except OSError as e:
         return f"pw-record could not start: {e.strerror or type(e).__name__}"
     end = time.monotonic() + seconds
@@ -529,11 +626,14 @@ def register(sub):
     m.add_argument("--mic", action="store_true", help="the microphone instead of the output "
                    "(clearer: osyr audio mic mute|unmute)")
     m.set_defaults(func=mute)
-    mi = s.add_parser("mic", help="the microphone: mute or unmute it, its hardware level, a test")
-    mi.add_argument("state", nargs="?", choices=list(MIC_STATES) + ["level", "check"],
+    mi = s.add_parser("mic", help="the microphone: mute or unmute it, its hardware level, a test, which one OSYR "
+                      "listens with")
+    mi.add_argument("state", nargs="?", choices=list(MIC_STATES) + ["level", "check", "list", "use"],
                     help="mute (or off): it hears nothing; unmute (or on): it hears; level: the sound card's "
-                         "own gain (alone: show it); check: record a few seconds while you speak and say how it sounds")
-    mi.add_argument("value", nargs="?", help="for level: auto, low, medium, high or a percentage (0-100)")
+                         "own gain (alone: show it); check: record a few seconds while you speak and say how it sounds; "
+                         "list: the microphones and which one OSYR listens with; use: choose it (kept until changed)")
+    mi.add_argument("value", nargs="?", help="for level: auto, low, medium, high or a percentage (0-100); for use: "
+                    "headset, computer, auto or a number from list")
     mi.add_argument("--seconds", type=int, default=5, help="for check: how long it records (default 5)")
     mi.set_defaults(func=mic)
     t = s.add_parser("test", help="play a short spoken test")

@@ -60,6 +60,10 @@ CUE_AFTER = 2.5     # seconds a tool runs before "one moment" is said
 ECHO_S = 6.0        # an utterance that repeats what the assistant said this recently is its own echo
 ECHO_LIKE = 0.75    # (the share of the heard words found, in order, in what it said)
 STALL_S = 5.0       # the microphone gives nothing for this long while it is read: it stopped
+LOOK_S = 3.0        # how often the mode looks whether its microphone is still there (micpick.node_names), whether a
+                    # headset came, and whether the person chose another microphone
+LOST_LOOKS = 2      # looks in a row without the microphone that end the listening (one can fall in a profile switch)
+PROFILE_WAIT_S = 6.0  # a headset's switch to its hands-free profile is waited for this long (for the log and a warning)
 BARGE_MS = 400      # voiced speech over the answer that stops it (a start alone is not enough: a noise)
 ECHO_TAIL_S = 0.5   # after the voice stops, the room still has it (the player's buffer, the echo)
 UNCLEAR_EVERY_S = 20.0  # "I didn't catch that" is said at most this often
@@ -133,30 +137,37 @@ LIGHT = {"es": "Este ordenador va justo: hablo sin cancelación de eco y no te e
 WORDS = {
     "es": {"cue": "Un momento.", "confirm": "Para confirmar, escribe s y pulsa Intro.",
            "on": "Te escucho.", "off": "Conversación terminada.", "idle": "Cinco minutos sin hablar: dejo de escuchar.",
+           "lost": "He perdido el micrófono con el que te escuchaba: dejo de escuchar. Enciéndelo y vuelve a activarme.",
            "unclear": "No te he entendido.",
            "window": "Hay una pregunta esperando en una ventana de la pantalla."},
     "en": {"cue": "One moment.", "confirm": "To confirm, type y and press Enter.",
            "on": "I'm listening.", "off": "Conversation ended.", "idle": "Five minutes without speech: I stop listening.",
+           "lost": "I lost the microphone I was listening with: I stop listening. Turn it on and start me again.",
            "unclear": "I didn't catch that.",
            "window": "A question is waiting in a window on the screen."},
     "fr": {"cue": "Un instant.", "confirm": "Pour confirmer, tape o et appuie sur Entrée.",
            "on": "Je t'écoute.", "off": "Conversation terminée.",
-           "idle": "Cinq minutes sans parler : j'arrête d'écouter.", "unclear": "Je n'ai pas compris.",
+           "idle": "Cinq minutes sans parler : j'arrête d'écouter.",
+           "lost": "J'ai perdu le micro avec lequel je t'écoutais : j'arrête d'écouter. Rallume-le et relance-moi.", "unclear": "Je n'ai pas compris.",
            "window": "Une question attend dans une fenêtre à l'écran."},
     "ca": {"cue": "Un moment.", "confirm": "Per confirmar, escriu s i prem Retorn.",
            "on": "T'escolto.", "off": "Conversa acabada.", "idle": "Cinc minuts sense parlar: deixo d'escoltar.",
+           "lost": "He perdut el micròfon amb què t'escoltava: deixo d'escoltar. Engega'l i torna'm a activar.",
            "unclear": "No t'he entès.",
            "window": "Hi ha una pregunta esperant en una finestra de la pantalla."},
     "de": {"cue": "Einen Moment.", "confirm": "Zum Bestätigen tippe j und drücke Enter.",
            "on": "Ich höre zu.", "off": "Gespräch beendet.", "idle": "Fünf Minuten ohne Sprechen: Ich höre auf zuzuhören.",
+           "lost": "Ich habe das Mikrofon verloren, mit dem ich dir zugehört habe: Ich höre auf zuzuhören. Schalte es ein und starte mich neu.",
            "unclear": "Das habe ich nicht verstanden.",
            "window": "Eine Frage wartet in einem Fenster auf dem Bildschirm."},
     "it": {"cue": "Un momento.", "confirm": "Per confermare, scrivi s e premi Invio.",
            "on": "Ti ascolto.", "off": "Conversazione terminata.",
-           "idle": "Cinque minuti senza parlare: smetto di ascoltare.", "unclear": "Non ho capito.",
+           "idle": "Cinque minuti senza parlare: smetto di ascoltare.",
+           "lost": "Ho perso il microfono con cui ti ascoltavo: smetto di ascoltare. Riaccendilo e riattivami.", "unclear": "Non ho capito.",
            "window": "C'è una domanda che aspetta in una finestra sullo schermo."},
     "pt": {"cue": "Um momento.", "confirm": "Para confirmar, escreve s e carrega em Enter.",
            "on": "Estou a ouvir.", "off": "Conversa terminada.", "idle": "Cinco minutos sem falar: deixo de ouvir.",
+           "lost": "Perdi o microfone com que te ouvia: deixo de ouvir. Liga-o e volta a ativar-me.",
            "unclear": "Não percebi.",
            "window": "Há uma pergunta à espera numa janela do ecrã."},
 }
@@ -306,51 +317,35 @@ def parse_inspect(text):
     return out
 
 
-def pick_source(inspect_text, dump_text):
-    """(node name to record from or None for the default, what to call it, problem or None).
-    The default microphone when it really is one; when there is none, or it is not a microphone (the
-    chat would record what the computer plays: silence to every question), the first real
-    microphone in the graph; and a problem when there is no microphone at all."""
+def pick_source(inspect_text, dump_text, chosen=None):
+    """(node name to record from or None, what to call it, problem or None), by micpick's one rule (a chosen
+    microphone, else a connected headset's, else the default one: micpick.py). The default source as `wpctl inspect`
+    shows it counts too when pw-dump does not list it; a default that is not a microphone (a loudspeaker's monitor:
+    the chat would record silence) is never taken. Kept for the tests and old callers: find_source() is the mode's."""
+    d = pick_decision(inspect_text, dump_text, chosen)
+    return d["node"], d["desc"], d["problem"]
+
+
+def pick_decision(inspect_text, dump_text, chosen=None):
     info = parse_inspect(inspect_text)
+    srcs = micpick.sources(dump_text)
     name = info.get("node.name")
-    desc = info.get("node.description") or info.get("node.nick") or name
-    # (a Bluetooth headset's microphone is never picked by itself: recording from it switches the headset to
-    # the hands-free profile, which broke the link on a real laptop; micpick.py says why and where to allow it)
-    bluetooth = micpick.is_bluetooth(name) and not micpick.ALLOW_BLUETOOTH_MIC
-    if info.get("media.class") == "Audio/Source" and name and not name.startswith("osyr-talk") and not bluetooth:
-        return name, desc or name, None
+    if info.get("media.class") == "Audio/Source" and name and not name.startswith("osyr-talk") \
+            and all(s["name"] != name for s in srcs):
+        srcs.insert(0, {"name": name, "desc": info.get("node.description") or info.get("node.nick") or name,
+                        "bluetooth": micpick.is_bluetooth(name)})
     try:
-        nodes = json.loads(dump_text or "[]")
+        looked = bool(info) or bool(json.loads(dump_text or "[]"))
     except ValueError:
-        nodes = []
-    nodes = nodes if isinstance(nodes, list) else []
-    if bluetooth:
-        other = micpick.other_source(dump_text)
-        if other:
-            micpick.told("BT_MIC_SKIPPED")
-            for n in nodes:
-                props = ((n.get("info") or {}).get("props") or {}) if isinstance(n, dict) else {}
-                if props.get("node.name") == other:
-                    return other, props.get("node.description") or other, None
-        micpick.told("BT_MIC_ONLY")
-        return name, desc or name, None
-    for n in nodes:
-        props = ((n.get("info") or {}).get("props") or {}) if isinstance(n, dict) else {}
-        nm = props.get("node.name") or ""
-        if props.get("media.class") == "Audio/Source" and nm and not nm.startswith("osyr-talk"):
-            return nm, props.get("node.description") or nm, None
-    if not info and not nodes:
-        return None, "the default microphone (could not be looked up)", None
-    return None, "none", "no microphone was found"
+        looked = bool(info)
+    default = name if info.get("media.class") == "Audio/Source" else micpick.default_of(dump_text)
+    return micpick.decide(srcs, default, chosen, looked=looked)
 
 
 def find_source():
-    def run(argv):
-        try:
-            return subprocess.run(argv, capture_output=True, text=True, timeout=5).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            return ""
-    return pick_source(run(["wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"]), run(["pw-dump"]))
+    """The listening device for conversation mode: micpick's decision (a dict: node, desc, why, bluetooth, problem,
+    code)."""
+    return micpick.listening()
 
 
 def _die_with_parent(sig=signal.SIGTERM):
@@ -2023,7 +2018,9 @@ class EchoCancel:
             marker = f'node.name        = "{self.capture}"'
             if marker not in text:
                 return self.conf
-            text = text.replace(marker, marker + f'\n                target.object    = "{source}"', 1)
+            # (pinned: a capture stream whose microphone goes away is not moved to the default one: micpick.py)
+            text = text.replace(marker, marker + f'\n                target.object    = "{source}"'
+                                f'\n                node.dont-reconnect = true', 1)
             d = os.path.join(voice.runtime_dir(), "osyr")
             os.makedirs(d, exist_ok=True)
             path = os.path.join(d, os.path.basename(self.conf))
@@ -2098,12 +2095,13 @@ class EchoCancel:
 
 def microphone(target=None, strict=None):
     """Raw 16 kHz mono 16-bit samples from the microphone, through a pipe (never a file). With a
-    target (the echo canceller's source) the stream never moves to another microphone if the target
-    goes away: it ends, and the mode goes off saying why (never silently without echo cancellation)."""
+    target (the microphone picked, or the echo canceller's source) the stream never moves to another microphone
+    if the target goes away: it ends, and the mode goes off saying why (never silently with the laptop's
+    microphone, nor without echo cancellation: micpick.py)."""
     argv = ["pw-record", "--rate", str(RATE), "--channels", "1", "--format", "s16", "--raw"]
     if target:
         argv += ["--target", target]
-        if strict if strict is not None else target == AEC_SOURCE:
+        if strict if strict is not None else True:
             argv += ["-P", "{ node.dont-reconnect = true }"]
     errpath, err = _err_file("mic.err")
     try:
@@ -2208,8 +2206,25 @@ class Talk:
 
     def __init__(self, deliver, show=print, mic=None, stt=None, speaker=None, aec=None,
                  clock=time.monotonic, idle_s=IDLE_S, tick=TICK_S, stall_s=STALL_S, log=None, pick=None,
-                 speed=None, slow_after=1.5, mic_watch=None, call_busy=None, on_speech=None):
+                 speed=None, slow_after=1.5, mic_watch=None, call_busy=None, on_speech=None,
+                 names=None, choice=None, profile=None, look_s=LOOK_S):
         self.deliver, self.show = deliver, show
+        # The listening device (micpick.py: one rule for every listening). names() -> the audio sources there now
+        # (or None: unknown), choice() -> the person's saved choice, profile(node) -> a headset's card profile.
+        # A fake microphone in the tests has no PipeWire behind it: nothing is looked at unless they are given
+        fake = mic is not None
+        self.names = names if names is not None else (None if fake else micpick.node_names)
+        self.choice_fn = choice if choice is not None else ((lambda: None) if fake else micpick.choice)
+        self.profile_fn = profile if profile is not None else (
+            None if fake else (lambda node: micpick.bt_profile(node, micpick._run(["pw-dump"]))))
+        self.look_s = look_s
+        self.mic_pick = None        # the decision the mode started with (micpick.decide's dict)
+        self.mic_choice = None      # the person's choice when it started (a change is the person's: it moves then)
+        self.source = None          # the microphone's node, pinned while the mode is on
+        self.looked_at = 0.0
+        self.missing = 0            # looks in a row that did not find it
+        self.headset_told = False   # "a headset microphone is available" said (once while the mode is on)
+        self.mic_line = ""          # "listening with X (why)": said when the mode starts
         # on_speech(): called at the start of each utterance (the chat freezes the window in front then:
         # docs/VOICE-ANYWHERE.md 3.2); never stops the listening
         self.on_speech = on_speech
@@ -2404,12 +2419,19 @@ class Talk:
                    model=os.path.basename(getattr(self.stt, "model", "") or ""))
         # the real microphone first: the echo canceller's capture stream follows it too (not WirePlumber's
         # default source, which may be a loudspeaker's monitor: it would record silence)
-        source, self.mic_name = None, ""
+        source, self.mic_name, self.mic_pick = None, "", None
+        self.mic_choice = self._choice()
         if self.mic_factory is None or self.pick_given:
-            source, self.mic_name, problem = self.pick()
-            if problem:
+            d = self._pick()
+            source, self.mic_name, self.mic_pick = d["node"], d["desc"], d
+            micpick.told(d["code"])
+            self.trace(step="mic-choice", code=d["code"], why=d["why"], kind="headset" if d["bluetooth"] else "computer",
+                       choice=(self.mic_choice or {}).get("use", "auto"))
+            if d["problem"]:
                 self.stt.stop()
-                return self.fail_start("mic", f"Talk: {problem}", device=self.mic_name)
+                return self.fail_start("mic", f"Talk: {d['problem']}", code=d["code"],
+                                       device=self._log_desc(d))
+        self.source, self.missing, self.headset_told, self.looked_at = source, 0, False, self.clock()
         self.watch = None
         if self.mic_watch is not None:
             if self.mic_factory is None:
@@ -2429,7 +2451,8 @@ class Talk:
         elif self.aec.available():
             self.with_aec = self.aec.start(source=source)
             aec_failed = not self.with_aec
-            self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""), source=source or "default",
+            self.trace(step="echo-cancel", ok=self.with_aec, error=getattr(self.aec, "why", ""),
+                       source=micpick.public(source) or "default",
                        latency=aec_latency(getattr(self.aec, "conf", None)))
             if self.with_aec and getattr(self.aec, "nice_failed", lambda: False)():
                 self.trace(step="aec_nice_failed", ok=False, nice=self.aec.nice, wanted=AEC_NICE)
@@ -2445,6 +2468,7 @@ class Talk:
         self.speaker.notify = self.note
         # the microphone read: the echo canceller's source, else the real microphone picked
         target = AEC_SOURCE if self.with_aec else source
+        heard_with = self.mic_name or "the default microphone"
         if self.with_aec:
             self.mic_name = (self.mic_name or "default microphone") + " (echo cancelled)"
         try:
@@ -2454,8 +2478,10 @@ class Talk:
             self.aec.stop()
             return self.fail_start("mic", f"Talk: the microphone could not be opened ({e})", device=self.mic_name,
                                    target=target)
-        self.trace(step="mic", ok=True, device=self.mic_name or "default", target=target or "default",
-                   source=source or "default", aec=self.with_aec, rate=RATE)
+        self.trace(step="mic", ok=True, device=self._log_desc(self.mic_pick) if self.mic_pick else
+                   (self.mic_name or "default"), target=micpick.public(target) or "default",
+                   source=micpick.public(source) or "default", aec=self.with_aec, rate=RATE,
+                   why=(self.mic_pick or {}).get("why"), pinned=bool(target))
         # (osyr call signalled while this started: kept, and acted on once the listener runs, below)
         call_soon = self.halting == "call" and self.call_soon_at is not None and self.call_soon_at >= began
         self.on, self.last, self.stopped_why = True, self.clock(), None
@@ -2472,18 +2498,153 @@ class Talk:
             self.trace(step="pause", why="call", during="start")
             self.halt("call")   # (the new microphone ends: the listener pauses for the call)
         self._tell_light()
+        if (self.mic_pick or {}).get("bluetooth") and source and self.profile_fn is not None:
+            threading.Thread(target=self._check_profile, args=(source,), daemon=True).start()
+        self.mic_line = self.mic_words(heard_with)   # (the chat says it with the mode's start: which, and why)
+        return True, self._echo_words(prefs, aec_failed)
+
+    def mic_words(self, desc):
+        """Which microphone it listens with and why: said when the mode starts (and kept in the log as codes)."""
+        d = self.mic_pick or {}
+        why = micpick.WHY_WORDS.get(d.get("why"), "")
+        line = f"listening with {desc}" + (f" ({why})" if why and d else "")
+        if d.get("bluetooth"):
+            line += ("; while I listen the headset is in call mode, so its sound is of lower quality (its mute button "
+                     "mutes me)")
+        return line
+
+    def _echo_words(self, prefs, aec_failed):
         if self.with_aec:
-            return True, "with echo cancellation"
+            return "with echo cancellation"
         if self.light:
-            return True, ("WITHOUT echo cancellation (this computer is slow): it does not listen while it speaks; "
-                          "osyr audio voice echo on to change it")
+            return ("WITHOUT echo cancellation (this computer is slow): it does not listen while it speaks; "
+                    "osyr audio voice echo on to change it")
         if prefs.get("echo") == "off":
-            return True, ("WITHOUT echo cancellation (you turned it off): use headphones, or speak up to interrupt"
-                          if self.interrupt else "WITHOUT echo cancellation (you turned it off); it does not listen "
-                          "while it speaks")
+            return ("WITHOUT echo cancellation (you turned it off): use headphones, or speak up to interrupt"
+                    if self.interrupt else "WITHOUT echo cancellation (you turned it off); it does not listen "
+                    "while it speaks")
         if aec_failed:
-            return True, "WITHOUT echo cancellation: the echo canceller did not start; speak up to interrupt"
-        return True, "WITHOUT echo cancellation: speak up to interrupt"
+            return "WITHOUT echo cancellation: the echo canceller did not start; speak up to interrupt"
+        return "WITHOUT echo cancellation: speak up to interrupt"
+
+    # the listening device (micpick.py): chosen once at the start, kept; lost is said; a change is the person's
+    def _choice(self):
+        try:
+            return self.choice_fn()
+        except Exception:  # noqa: BLE001 (a damaged voice.json is no choice)
+            return None
+
+    def _pick(self):
+        r = self.pick()
+        if isinstance(r, dict):
+            return r
+        node, desc, problem = r   # (an old-style picker: node, name, problem)
+        return {"node": node, "desc": desc, "problem": problem, "why": "default",
+                "bluetooth": micpick.is_bluetooth(node), "code": "NO_MIC" if problem else "MIC_DEFAULT"}
+
+    @staticmethod
+    def _log_desc(d):
+        """What the log says of a device: a computer's card by its description, a headset only as "headset" (its
+        name may be the person's)."""
+        d = d or {}
+        return "headset" if d.get("bluetooth") else (d.get("desc") or "default")
+
+    def _check_profile(self, node):
+        """A headset: WirePlumber puts it in its hands-free profile once the microphone is read (micpick.py).
+        Waited for PROFILE_WAIT_S, for the log; if it never does, the person is told (it may hear nothing)."""
+        end, name = time.monotonic() + PROFILE_WAIT_S, None
+        while self.on and time.monotonic() < end:
+            try:
+                name = self.profile_fn(node)
+            except Exception:  # noqa: BLE001
+                name = None
+            if micpick.is_headset_profile(name):
+                break
+            time.sleep(0.5)
+        if not self.on:
+            return
+        ok = micpick.is_headset_profile(name)
+        self.trace(step="bt-profile", ok=ok, profile=name or "unknown")
+        if not ok:
+            self.warn("Talk: the headset did not switch to its call mode, so its microphone may give no sound. If I "
+                      "do not hear you: osyr audio mic use computer, then turn conversation mode off and on",
+                      step="bt-profile")
+
+    def _look(self):
+        """Every look_s: is the microphone still there, did a headset come, did the person choose another?
+        True when the mode went off or is being moved (the watcher stops)."""
+        if self.names is None:
+            return False
+        try:
+            names = self.names()
+        except Exception:  # noqa: BLE001
+            names = None
+        if names is not None and self.source:
+            if micpick.present(self.source, names) is False:
+                self.missing += 1
+                if self.missing >= LOST_LOOKS:
+                    self.mic_lost()
+                    return True
+            else:
+                self.missing = 0
+        if names is not None and not self.headset_told and self.mic_choice is None \
+                and not (self.mic_pick or {}).get("bluetooth"):
+            if micpick.new_headset(names, self.source):
+                self.headset_told = True
+                self.trace(step="mic-available", kind="headset", kept=self._log_desc(self.mic_pick))
+                self.show(f"[a headset microphone is connected now; I keep listening with {self.mic_desc()}. To "
+                          "listen with the headset: turn conversation mode off and on (Super+Alt+Space twice), or "
+                          "osyr audio mic use headset (or say \"use the headset's microphone\")]")
+        now = self._choice()
+        if now != self.mic_choice:
+            return self._chosen_again(now)
+        return False
+
+    def mic_desc(self):
+        return (self.mic_pick or {}).get("desc") or "the default microphone"
+
+    def _chosen_again(self, now):
+        """The person chose another microphone while the mode is on (osyr audio mic use, also through the
+        assistant): it moves to it once nobody speaks and no answer is under way; a choice that is not connected
+        is said and the microphone in use is kept."""
+        speaking = bool(self.speaker and self.speaker.busy())
+        if self.busy_turn or speaking or self.vad_in_speech:
+            return False   # (looked at again at the next look)
+        self.mic_choice = now
+        d = self._pick()
+        self.trace(step="mic-change", code=d["code"], choice=(now or {}).get("use", "auto"),
+                   kind="headset" if d["bluetooth"] else "computer", same=d["node"] == self.source)
+        if d["problem"]:
+            self.show(f"[{d['problem']}; I keep listening with {self.mic_desc()}]")
+            return False
+        if d["node"] == self.source:
+            return False
+        self.show(f"[conversation mode: changing to the microphone you chose ({d['desc']})...]")
+        self.stop("microphone changed")
+        ok, how = self.start(by="mic-change")
+        self.show(f"[conversation mode on again ({self.mic_line}; {how})]" if ok else
+                  f"[conversation mode stays off: {how}]")
+        return True
+
+    def mic_lost(self, how="gone"):
+        """The microphone it listened with went away (a headset turned off or out of reach, a USB microphone
+        unplugged): the mode stops and says so, on screen and aloud. Never another microphone instead: the person
+        may be muting this one with its own button, believing it is the only one that hears."""
+        desc = self.mic_desc()
+        self.trace(step="mic", ok=False, line="lost", how=how, code="MIC_LOST", device=self._log_desc(self.mic_pick),
+                   why=(self.mic_pick or {}).get("why"))
+        micpick.told("MIC_LOST")
+        self.show(f"[conversation mode off: I lost the microphone I was listening with ({desc}): turned off or out of "
+                  "reach. I do not switch to another one by myself. Turn it on and press Super+Alt+Space (or /talk) "
+                  "again, or choose another: osyr audio mic use computer]")
+        lang = self.speech_lang()
+        self.stop("microphone lost")
+        if self.speaker:
+            try:
+                self.speaker.target = None   # (the echo canceller's sink is gone with the mode)
+                self.speaker.say(words(lang, "lost"), lang)
+            except Exception:  # noqa: BLE001
+                pass
 
     def halt(self, why="off"):
         """Off, from a signal handler: no lock, no print, no waiting. Only a flag and a signal to the
@@ -2674,6 +2835,10 @@ class Talk:
             if self.call_busy():
                 self.pause_for_call(seen=True)
                 return
+            if self.look_s and now - self.looked_at >= self.look_s:
+                self.looked_at = now
+                if self._look():
+                    return
             since = self.reading_since
             if since is not None and now - since > self.stall_s:
                 others = other_recorders(getattr(self.mic, "pid", None))
@@ -2760,6 +2925,8 @@ class Talk:
                 elif self.on:
                     if self._aec_died():
                         self._aec_gone()
+                    elif self._gone_now():
+                        self.mic_lost("stream ended")
                     else:
                         rc = self.mic.poll() if hasattr(self.mic, "poll") else None
                         err = err_tail(getattr(self.mic, "err_path", None))
@@ -2885,6 +3052,23 @@ class Talk:
                     self.barge_pending = False
                     self.trace(step="backlog", dropped_s=round(gone / (2 * RATE), 2),
                                waited_s=round(time.monotonic() - heard_at, 1))
+
+    def _gone_now(self):
+        """The stream ended: because its microphone is not there any more? (a few looks, the node goes a moment
+        after the stream ends)"""
+        if self.names is None or not self.source:
+            return False
+        for _ in range(4):
+            try:
+                there = micpick.present(self.source, self.names())
+            except Exception:  # noqa: BLE001
+                there = None
+            if there is False:
+                return True
+            if there is None:
+                return False
+            time.sleep(0.25)
+        return False
 
     def _mic_lowered(self, kind):
         """The card's gain went down (once while the mode is on): told in the person's language."""

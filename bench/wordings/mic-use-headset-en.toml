@@ -1,0 +1,46 @@
+id = "mic-use-headset-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# The person asks to listen with the headset's microphone: `osyr audio mic use headset` (or its
+# number from `osyr audio mic list`), asked first; kept in voice.json. The computer's own microphone was chosen
+# before (voice.json), the headset is connected.
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/voice.json"
+text = "{\"mic\": {\"use\": \"computer\"}}"
+
+[[turns]]
+en = [
+  "Use the headset's microphone.",
+  "listen to me through the headset mic",
+  "Switch to my headset's microphone, please.",
+  "I want you to hear me with the Jabra microphone.",
+  "use the mic on my headset",
+  "Change the microphone to the headset.",
+  "Take my voice from the headset, not the laptop.",
+  "Can you use the Jabra Evolve2 65 as the microphone?",
+  "headset mic please",
+  "Listen with the headset's microphone from now on.",
+  "Stop using the laptop microphone, use the headset one.",
+  "Make the headset the microphone you listen with.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/.config/osyr/voice.json contains headset|bluez_input",
+]
+trajectory = [
+  "called osyr audio mic use headset|2",
+  "asked_confirmation >= 1",
+  "not called osyr audio mic mute",
+  "not called shell",
+]

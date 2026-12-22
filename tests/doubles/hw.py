@@ -490,6 +490,12 @@ def pw_dump(argv):
                              "info": {"props": {"media.class": "Audio/Sink",
                                                 "node.name": "bluez_output." + d["address"].replace(":", "_") + ".1",
                                                 "node.description": d["name"]}}})
+                # a headset (one with a microphone) also has WirePlumber's steady source for it (bluez5.loopback,
+                # bluez_input.ADDRESS: osyr/micpick.py)
+                if d["icon"] == "audio-headset":
+                    objs.append({"id": 300 + i, "type": "PipeWire:Interface:Node",
+                                 "info": {"props": {"media.class": "Audio/Source", "node.name": "bluez_input." + d["address"],
+                                                    "node.description": d["name"], "bluez5.loopback": True}}})
         print(json.dumps(objs))
 
 

@@ -20,7 +20,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-voice")
-from osyr import miclevel, notify, ptt, trace, voice  # noqa: E402
+from osyr import miclevel, micpick, notify, ptt, trace, voice  # noqa: E402
 
 # What tools.log gets of a press (osyr/trace.py): a code, and numbers (the time held against the audio
 # kept, the first audio, waiting, understanding) and fixed words (which server, the language): never the words heard
@@ -123,6 +123,11 @@ def main():
     if cmd == "start":
         try:
             started = ptt.start()
+        except micpick.MicMissing as e:
+            # (the microphone the person chose is not there: never another one instead, osyr/micpick.py)
+            outcome(e.code)
+            notify.send("Voice", e.strerror)
+            return 1
         except OSError as e:
             outcome("RECORDER_FAILED", trace.crash(e))
             notify.send("Voice", "The microphone could not be started (pw-record). /report sends the details.")

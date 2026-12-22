@@ -374,7 +374,9 @@ def pair_and_connect(args, d):
                   hint, text=f'Connected to {d["name"]}.' + (f" {hint}" if hint else ""))
 
 
-SOUND_GOES = "Sound goes to {name}. The assistant keeps listening through the computer's microphone."
+# (since the owner's decision of 22 Dec 2026, OSYR's listening uses a connected headset's microphone: osyr/micpick.py)
+SOUND_GOES = ("Sound goes to {name}. If it has a microphone, OSYR listens with it from the next time listening starts "
+              "(osyr audio mic use computer keeps the computer's).")
 SINK_SECONDS = 10
 
 

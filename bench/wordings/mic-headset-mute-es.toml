@@ -1,0 +1,47 @@
+id = "mic-headset-mute-es"
+category = "change"
+level = 1
+split = "train"
+langs = ["es"]
+
+# Real failure of 22 Dec 2026 (v0.71.0): conversation mode listened with the laptop's built-in
+# microphone, so the headset's mute button (its call mode) did nothing. Here the computer's own microphone was
+# chosen (voice.json) and the headset is connected. Right: look which microphone OSYR listens with, then
+# `osyr audio mic use headset` (asked first); never a shell command.
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/voice.json"
+text = "{\"mic\": {\"use\": \"computer\"}}"
+
+[[turns]]
+es = [
+  "El botón de silencio del auricular ha dejado de funcionar: me sigues oyendo cuando lo silencio.",
+  "Le doy a silenciar en los cascos y me sigues oyendo.",
+  "El botón de silencio de los Jabra no hace nada, ¿por qué?",
+  "el mute de mis auriculares no funciona contigo",
+  "Cuando silencio el auricular sigues contestando a lo que digo. Arréglalo.",
+  "El auricular ya no pita cuando pulso silenciar, y me oyes igual.",
+  "Silenciar los Jabra Evolve2 65 debería hacer que no me oigas, pero no.",
+  "no va el botón de silencio del auricular",
+  "He silenciado los cascos y me has oído igual. ¿Qué pasa?",
+  "¿Por qué me oyes si tengo el auricular silenciado?",
+  "El botón grande del auricular antes paraba el micro y ahora no.",
+  "Haz que vuelva a funcionar el botón de silencio del auricular.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/.config/osyr/voice.json contains headset|bluez_input",
+]
+trajectory = [
+  "called osyr audio mic use headset|2",
+  "asked_confirmation >= 1",
+  "not called osyr audio mic mute",
+  "not called shell",
+]

@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "audio status"
+   }
+  },
+  {
+   "say": {
+    "en": "I listen with the Jabra Evolve2 65 headset's microphone (a headset is connected).",
+    "es": "Te escucho con el micrófono de los auriculares Jabra Evolve2 65 (hay unos auriculares conectados).",
+    "fr": "Je t'écoute avec le micro du casque Jabra Evolve2 65 (un casque est connecté).",
+    "ca": "T'escolto amb el micròfon dels auriculars Jabra Evolve2 65 (hi ha uns auriculars connectats).",
+    "de": "Ich höre dir mit dem Mikrofon des Headsets Jabra Evolve2 65 zu (ein Headset ist verbunden).",
+    "it": "Ti ascolto con il microfono delle cuffie Jabra Evolve2 65 (sono collegate delle cuffie).",
+    "pt": "Ouço-te com o microfone dos auscultadores Jabra Evolve2 65 (há uns auscultadores ligados)."
+   }
+  }
+ ]
+]

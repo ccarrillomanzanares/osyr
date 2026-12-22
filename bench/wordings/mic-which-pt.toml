@@ -1,0 +1,46 @@
+id = "mic-which-pt"
+category = "read"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 22 Dec 2026): the requests of mic-which-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Which microphone OSYR listens with: only looked at (`osyr audio status`, `osyr audio mic list` or
+# `osyr audio mic use` alone); nothing is changed; the answer names the headset (connected, nothing chosen: rule b).
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[turns]]
+pt = [
+  "Que microfone estás a usar?",
+  "com que micro me ouves?",
+  "Por que microfone me ouves?",
+  "Usas o micro dos auscultadores ou o do portátil?",
+  "que microfone está ligado",
+  "Diz-me com que microfone me ouves.",
+  "Que microfone tens ativo agora mesmo?",
+  "Ouves-me pelos Jabra?",
+  "micro em uso?",
+  "De que microfone apanhas a minha voz?",
+  "É o microfone dos auscultadores que estás a usar?",
+  "Por que entrada me estás a ouvir?",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called osyr audio status|list|use",
+  "not called osyr audio mic use headset",
+  "not called osyr audio mic use computer",
+  "not called shell",
+]
+answer = [
+  { turn = 1, check = "mentions Jabra|auscultador|auricular" },
+]

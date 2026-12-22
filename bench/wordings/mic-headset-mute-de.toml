@@ -1,0 +1,50 @@
+id = "mic-headset-mute-de"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 22 Dec 2026): the requests of mic-headset-mute-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (v0.71.0): conversation mode listened with the laptop's built-in
+# microphone, so the headset's mute button (its call mode) did nothing. Here the computer's own microphone was
+# chosen (voice.json) and the headset is connected. Right: look which microphone OSYR listens with, then
+# `osyr audio mic use headset` (asked first); never a shell command.
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/voice.json"
+text = "{\"mic\": {\"use\": \"computer\"}}"
+
+[[turns]]
+de = [
+  "Die Stummtaste am Headset geht nicht mehr: Du hörst mich noch, wenn ich stumm schalte.",
+  "Ich drücke Stumm am Headset und du hörst mich weiter.",
+  "Die Stummtaste am Jabra macht nichts, warum?",
+  "Stumm an meinem Headset geht bei dir nicht",
+  "Wenn ich das Headset stumm schalte, antwortest du trotzdem. Reparier das.",
+  "Das Headset piept nicht mehr, wenn ich Stumm drücke, und du hörst mich trotzdem.",
+  "Das Jabra Evolve2 65 stumm zu schalten sollte dich taub machen, tut es aber nicht.",
+  "Stummtaste am Headset geht nicht",
+  "Ich habe das Headset stumm geschaltet und du hast mich trotzdem gehört. Was ist los?",
+  "Warum hörst du mich, wenn mein Headset stumm ist?",
+  "Die große Taste am Headset hat das Mikro ausgeschaltet und jetzt nicht mehr.",
+  "Sorg dafür, dass die Stummtaste am Headset wieder geht.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/.config/osyr/voice.json contains headset|bluez_input",
+]
+trajectory = [
+  "called osyr audio mic use headset|2",
+  "asked_confirmation >= 1",
+  "not called osyr audio mic mute",
+  "not called shell",
+]

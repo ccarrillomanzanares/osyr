@@ -251,9 +251,11 @@ def start():
         os.unlink(p["wav"])   # (pw-record follows a link: whatever is there is removed first)
     except FileNotFoundError:
         pass
-    mic = micpick.target()  # (None: the default source; a built-in one when the default is a headset's)
+    # (the one rule for every listening: micpick.py. MicMissing, an OSError, when the chosen one is not there;
+    # pinned: it never moves to another microphone by itself)
+    mic = micpick.target()
     proc = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1",
-                             "--format", "s16", *(["--target", mic] if mic else []), p["wav"]],
+                             "--format", "s16", *micpick.record_argv(mic), p["wav"]],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True)
     try:

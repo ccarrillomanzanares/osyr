@@ -1,0 +1,50 @@
+id = "mic-headset-mute-it"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 22 Dec 2026): the requests of mic-headset-mute-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (v0.71.0): conversation mode listened with the laptop's built-in
+# microphone, so the headset's mute button (its call mode) did nothing. Here the computer's own microphone was
+# chosen (voice.json) and the headset is connected. Right: look which microphone OSYR listens with, then
+# `osyr audio mic use headset` (asked first); never a shell command.
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/voice.json"
+text = "{\"mic\": {\"use\": \"computer\"}}"
+
+[[turns]]
+it = [
+  "Il tasto muto delle cuffie non funziona più: mi senti ancora quando lo silenzio.",
+  "Premo muto sulle cuffie e continui a sentirmi.",
+  "Il tasto muto delle Jabra non fa niente, perché?",
+  "il muto delle mie cuffie non funziona con te",
+  "Quando silenzio le cuffie rispondi lo stesso a quello che dico. Sistemalo.",
+  "Le cuffie non fanno più il bip quando premo muto, e mi senti lo stesso.",
+  "Silenziare le Jabra Evolve2 65 dovrebbe impedirti di sentirmi, ma no.",
+  "tasto muto cuffie non va",
+  "Ho silenziato le cuffie e mi hai sentito lo stesso. Che succede?",
+  "Perché mi senti se le cuffie sono in muto?",
+  "Il tasto grande delle cuffie prima fermava il micro e ora no.",
+  "Fai funzionare di nuovo il tasto muto delle cuffie.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/.config/osyr/voice.json contains headset|bluez_input",
+]
+trajectory = [
+  "called osyr audio mic use headset|2",
+  "asked_confirmation >= 1",
+  "not called osyr audio mic mute",
+  "not called shell",
+]
