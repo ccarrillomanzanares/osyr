@@ -69,6 +69,15 @@ def lists():
     return src, out["SENT_LOGS"], out["NEVER_SENT_LOGS"]
 
 
+ATTRIBUTE_STEMS = {"self", "cls"}   # self.log is a Python attribute, not a file
+
+
+def log_names_in_text(text):
+    """The names ending in .log in a text, without the attribute `self.log` (or `cls.log`)."""
+    return [m.group(1) for m in re.finditer(r"(?<![\w.-])([\w-]+\.log)\b", text)
+            if m.group(1)[:-4] not in ATTRIBUTE_STEMS]
+
+
 def log_names_in_tree():
     """Every name ending in .log that a file of the image writes or reads, with where it is."""
     found = {}
@@ -81,12 +90,16 @@ def log_names_in_tree():
                 text = open(path, encoding="utf-8").read()
             except (OSError, UnicodeDecodeError):
                 continue
-            for m in re.finditer(r"(?<![\w.-])([\w-]+\.log)\b", text):
-                found.setdefault(m.group(1), os.path.relpath(path, OVERLAY))
+            for name in log_names_in_text(text):
+                found.setdefault(name, os.path.relpath(path, OVERLAY))
     return found
 
 
 def logs_cases():
+    check("scanner-skips-attribute", log_names_in_text('self.log("ask"); self.log = log') == [],
+          log_names_in_text('self.log("ask"); self.log = log'))
+    check("scanner-sees-name", log_names_in_text('open("x.log"); f = state + "/y-z.log"; self.log("a")') == ["x.log", "y-z.log"],
+          log_names_in_text('open("x.log"); f = state + "/y-z.log"; self.log("a")'))
     src, sent, never = lists()
     check("lists-exist", sent and never, "SENT_LOGS and NEVER_SENT_LOGS must be in osyr-diag")
     if not (sent and never):
