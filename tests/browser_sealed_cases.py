@@ -28,6 +28,16 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "89b1f2a2"
 # What may differ, on purpose (said in docs/BROWSER-PLAN.md section 14): the help's text about the browser, and the
 # shell guard's answer to the tab bar's own programs (a command no training example has: its own refusal, 20 Dec 2026)
 # The list of osyr doc's topics may grow with the help: the other browser's section (docs/SECURITY.md 17) added one
+# The shell guard's two deliberate answers among the neighbours (SECURITY.md 17b, 22 Dec 2026): exactly these lines,
+# exactly these answers; every other neighbour answers as before
+GUARD_CHANGED = {
+    "wtype -k p": {"class": "confirm", "code": None, "hint": None,
+                   "reason": "it types or clicks into the windows on the screen as if it were you"},
+    "swaymsg exec osyr-diag": {"class": "block", "code": "USE_OSYR_TOOL",
+                               "hint": "Not run. Programs are started with the osyr tool (app run <name>), never "
+                                       "through the desktop's own exec.",
+                               "reason": "it asks the desktop to start a program, outside every check"},
+}
 DELIBERATE = {"doc web browser tabs", "guard tab bar", "doc topics"}
 # The one line of the chat's command list that is not the browser's, added on purpose (21 Dec 2026, the screens'
 # remembered layout: `screen layout show|forget`): taken out of this tree's tools before the comparison
@@ -261,6 +271,11 @@ def main():
             print(f"FAIL the deliberate `screen` parameter of browser open and tabs: {removed} places found, "
                   f"{SCREEN_PLACES} expected")
             return 1
+        for line, now in GUARD_CHANGED.items():
+            if b.get("guard neighbours", {}).get(line) != now:
+                print(f"FAIL the guard's deliberate answer to {line!r}: {b.get('guard neighbours', {}).get(line)}")
+                return 1
+            b["guard neighbours"][line] = a["guard neighbours"][line]
         bad = [k for k in a if a[k] != b.get(k) and k not in DELIBERATE] + [k for k in b if k not in a]
         for k in sorted(DELIBERATE):
             print(f"(deliberate, the help's text: {k} {'differs' if a.get(k) != b.get(k) else 'is the same'})")

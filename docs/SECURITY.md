@@ -511,8 +511,8 @@ the box could reach, as the person, in that folder:
 | `bus` (dbus.socket, enabled in `sockets.target.wants`) | talk to every program on the session bus; ask the user manager (`org.freedesktop.systemd1`) to start any program **outside** the box (`systemd-run --user`); send desktop notices | fact (unit files in the image) |
 | `systemd/private` (the user manager) | the same without the bus: `systemctl --user`, start units, change the environment of every unit started later | fact (systemd) |
 | `sway-ipc.<uid>.<pid>.sock` (sway; `osyr-hwtest` looks it up there) | `swaymsg exec` runs any command outside the box; read every window's title and app id; move, close or focus any window; change keyboard bindings and outputs | fact |
-| `osyr-chat.inbox` (`osyr/voice.py`) | write words that the chat takes as the person's own spoken request | fact |
-| `osyr-voice-<pid>.wav`, `osyr-voice.press/.released` (`osyr/ptt.py`) | read the person's voice while it is recorded; fake a push-to-talk press | fact |
+| `osyr/chat.inbox` (`osyr/voice.py`; until v0.70.0 `osyr-chat.inbox`, at the top) | write words that the chat takes as the person's own spoken request | fact |
+| `osyr/voice.wav`, `osyr/voice-<pid>.wav`, `osyr/voice.pid`, `osyr/voice.press/.released` (`osyr/ptt.py`, `osyr/voice.py`; until v0.70.0 `osyr-voice*` at the top) | read the person's voice while it is recorded; plant or replace it; fake a push-to-talk press | fact |
 | `osyr-pair-*` (`osyr/pair.py`) | read a pairing key while it is made | fact (short-lived) |
 | `osyr-say.*` (`osyr-say-piper`) | read what the assistant is about to say | fact (short-lived) |
 | `pipewire-0` and `pipewire-0-manager` (pipewire.socket) | full access to the sound graph: record any source, change routing, defaults and volumes; the manager socket is unrestricted | fact |
@@ -2769,23 +2769,27 @@ and the chat would take the words as the person's. Now:
 | Way in | How it is closed | Proven by |
 |---|---|---|
 | A shell line writing the inbox (`echo/printf/tee/dd/cp/mv/ln/install/rsync > …/osyr/chat.inbox`, through `cd`, `.`, `//`, `/proc/self/cwd`) | The inbox and the chat's pidfile are in `$XDG_RUNTIME_DIR/osyr/` (0700, hidden zone): the shell guard refuses every one | `anywhere_chat_cases` guard-block |
-| The box (`osyr box run`) | The hidden runtime folders are covered in the box, and its own pid namespace cannot signal the chat | `zones.BOX_RUNTIME` |
+| The box (`osyr box run`) | From layout 4 the box sees none of the session's runtime folder but the sound's socket (an allow-list; the hidden folders were covered before), and its own pid namespace cannot signal the chat | `zones.BOX_RUNTIME`, box_cases view cases |
 | A planted inbox (a link, a hard link, a FIFO, a file open to others, too big, not an object; the folder replaced by a link) | `voice.inbox_take`: renamed to a private name, opened without following links, only a plain file of this user with one link, mode 0600-like, at most 64 KB, then removed; the folder is opened without following a link and made 0700 again if an older program left it open | inbox-refuses-* |
 | SIGUSR1 to the chat (anyone's `kill`) | Harmless by design: it only makes the chat look at its in-memory queue and the hidden inbox | sigusr1-alone-delivers-nothing |
 | `FRONT_SIGNAL`, `ASK_SIGNAL` | Harmless: the first records sway's real focus (and only for the next dictation, within 5 minutes), the second opens the real prompt, visible, whose lines still need the person's keys; caught before anything else in `main()` and kept blocked through a relaunch, so a real-time signal's default can never end the chat | signals-caught-* |
 | SIGUSR2 | Turns conversation mode on or off: what it hears is heard (tainted), never the person's typed words; the bar shows `● TALK` | (by design) |
-| `pkill`/`killall` by the chat's name | Refused by the guard | guard-block |
-| `kill -<signal> <pid>`, an interpreter's code (`python3 -c`, `perl -e`), a script, `bash -c`, `osyr-voice …`, `setsid`/`systemd-run`/`swaymsg exec` of it, `wtype` | Asked: the guard never lets them pass without the person's yes | guard-confirm |
+| A signal to the chat or a program around it (`kill`, `/bin/kill`, `busybox kill`, `exec`/`env`/`timeout kill`, by number, `-s`, `-n`, `-SIGRTMIN+6`, a process group, `0`; `pkill`/`killall` by name or pattern; `skill`, `snice`) | Refused (`SIGNAL_REFUSED`): the guard runs inside the chat and looks, when the line is checked, at the chat (itself and the pidfile's), its parents up to the first process and all its children; `pkill` is asked of `pgrep` with the same words, `killall` and a name given to `kill` are matched with those processes' names; `skill` and `snice` always | shellguard_cases voice/signal |
+| A signal whose target is chosen when the line runs (`kill $X`, `kill $PPID`, `kill $(pgrep …)`, backticks, `xargs kill`, `find -exec kill`, `parallel kill`, a loop) | Refused (`SIGNAL_REFUSED`); `$!` and `$$`, the line's own, are not | shellguard_cases voice/signal |
+| Reading the chat's pidfile | Refused: it is in the hidden runtime folder | shellguard (zones) |
+| `osyr-voice` in any form (direct, `setsid`, `nohup`, `env`, `exec`, `systemd-run`, `swaymsg exec`, `bash -c`, inside an interpreter's code as written, a glob that may name it) | Refused (`USER_ONLY`): the keys are the person's | shellguard_cases voice/signal |
+| `swaymsg`/`i3-msg`/`sway` with `exec` or `exec_always` | Refused (`USE_OSYR_TOOL`): it would start a program outside the fence and every check, as the person | shellguard_cases voice/signal |
+| `kill <number>` of another process | Asked, and the question says what it can do: "it stops or signals a process; a signal to the assistant's own chat could make it take words as yours" | shellguard_cases voice/signal |
+| `wtype`, `ydotool`, `dotool`, `xdotool`, `wlrctl` | Asked: "it types or clicks into the windows on the screen as if it were you" | shellguard_cases voice/signal |
+| An interpreter's code (`python3 -c`, `perl -e`, a script, `bash script.sh`) | Asked: "it runs code that can do anything you can (read, change or send your files, type, signal your programs)" | shellguard_cases voice/signal |
+| The push-to-talk recording, its recorder's pid, the press and release marks | In `$XDG_RUNTIME_DIR/osyr/` with the inbox (refused to lines, hidden from the box); written 0600 and read without following links, only plain files of this user's with one name (`voice.write_private`, `read_private`); a link where the recorder writes is removed before it starts | anywhere_chat_cases recording-* |
 
-What remains, plainly: (1) a line the person **says yes to** that runs code (an interpreter, a script, `swaymsg exec`,
-`systemd-run`) runs as the person and can do what the person can: write the hidden inbox, signal the chat, or type with
-`wtype` into the chat or the prompt. The guard's question for `kill` says "it stops a process", which does not tell the
-person it could deliver words; a rule that refuses signals to the chat's pid and `osyr-voice` from a line is the next
-step (shellguard). (2) The recording itself is `$XDG_RUNTIME_DIR/osyr-voice*.wav`, outside the hidden folder: a line said
-yes to could replace it during a press (the guard asks for it: "it creates or changes files"); moving it into the hidden
-folder is the next step (ptt.py). (3) The box mounts the whole runtime folder except the covered ones, so sway's IPC
-socket (`sway-ipc.*.sock`) is reachable from a program in the box, and `swaymsg exec` from there runs on the host,
-outside the box and outside the guard; to be checked on a laptop and covered (box.py).
+What remains, plainly: code the person **says yes to** (an interpreter, a script, a program of their own) runs as the
+person and can do what the person can, the guard cannot follow it: write the hidden folder, signal the chat, or type
+into the chat or the prompt. The question says so in those words. A process the chat did not start and that is not
+around it (a program of the person's) is asked about, not refused, when the assistant signals it by number.
+The box sees none of this: its view of the runtime folder is an allow-list holding the sound's socket only (sway's IPC
+socket, and so `swaymsg exec` from the box, is not in it; `tests/box_cases.py` view cases).
 
 ## Priorities
 

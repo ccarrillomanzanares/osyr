@@ -3542,6 +3542,15 @@ No version is decided yet. The work waits for a release; details in the plan doc
   to the session's `/tmp` then. `browser.open`'s preview did not take `screen`: every open with `screen=true` that
   asked first failed with INTERNAL (show-the-page); fixed, with a check over every capability's preview
   (`tests/stay_cases.py`). `front-terminal` is in `bench/solutions/refused.json` (FRONT_TERMINAL is the right answer).
+- **The guard and the person's voice (22 Dec 2026).** Refused from a line: any signal to the chat or a process around it
+  (looked at when the line is checked: itself, the pidfile's chat, their parents and children; `pkill` through `pgrep`,
+  `killall` and `kill <name>` by name; `skill`, `snice` always), a signal whose target is chosen when the line runs
+  (`$X`, `$(…)`, backticks, `xargs`, `find -exec`, loops), `osyr-voice` in any form, `swaymsg`/`i3-msg`/`sway` with `exec`.
+  Asked with truthful words: `kill <number>` of another process, the typing programs, interpreters and scripts
+  ("it runs code that can do anything you can"). The push-to-talk recording, its recorder's pid and the press marks moved
+  into `$XDG_RUNTIME_DIR/osyr/` (`voice.write_private`, `read_private`). `completion.py`'s usage line says `python3 -I`.
+  Tests: `tests/shellguard_cases.py` (VOICE_SIGNAL), `tests/anywhere_chat_cases.py` (recording-*),
+  `tests/browser_sealed_cases.py` (GUARD_CHANGED: the two neighbours whose answer changed on purpose).
 - **Needs a real desktop:** VOICE-ANYWHERE.md 14, and: a question routed to the prompt while the person types in a page;
   the mirror's look in the prompt during a long answer; Firefox in front read after "this page" with the setting on;
   the update relaunch with Super+Space pressed during it.
