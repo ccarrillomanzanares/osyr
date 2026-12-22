@@ -1049,10 +1049,12 @@ def vault_reminder_cases(tmp):
     world = {"vault": True, "on": False, "installed": True}
     shown = []
     saved = (ob.vault_exists, ob.firefox_setting_on, ob.is_installed, notify.send, os.environ.get("XDG_STATE_HOME"),
-             pcli.call, pvault.exists)
+             pcli.call, pvault.exists, ob.looks_installed)
+    looked = []
     ob.vault_exists = lambda: world["vault"]
     ob.firefox_setting_on = lambda: world["on"]
     ob.is_installed = lambda: world["installed"]
+    ob.looks_installed = lambda: looked.append(1) or world["installed"]
     notify.send = lambda *a, **k: shown.append((a, k)) or True
     os.environ["XDG_STATE_HOME"] = state
     try:
@@ -1068,17 +1070,50 @@ def vault_reminder_cases(tmp):
         world["on"], world["vault"] = False, False
         check("reminder-not-without-vault", not ob.remind_at_launch() and len(shown) == 1)
         world["vault"] = True
-        ob.show_vault_reminder()
         shown.clear()
         check("reminder-vault-made-installed", ob.vault_made() and len(shown) == 1, shown)
+        # review of 22 Dec 2026: truly once, also across vault creations and imports
+        check("reminder-vault-made-once", not ob.vault_made() and not ob.remind_at_launch() and len(shown) == 1, shown)
+        os.unlink(ob.reminder_marker())
         world["installed"] = False
         shown.clear()
         check("reminder-vault-made-not-installed", not ob.vault_made() and not shown
               and not os.path.exists(ob.reminder_marker()), shown)
         check("reminder-then-first-launch", ob.remind_at_launch() and len(shown) == 1, shown)
+        os.unlink(ob.reminder_marker())
+        # the marker cannot be written (a file where its folder goes): once a session, by the runtime flag
+        bad_state = tempfile.mkdtemp(dir=tmp)
+        with open(os.path.join(bad_state, "osyr"), "w") as f:
+            f.write("not a folder")
+        run = tempfile.mkdtemp(dir=tmp)
+        saved_run = os.environ.get("XDG_RUNTIME_DIR")
+        os.environ["XDG_STATE_HOME"], os.environ["XDG_RUNTIME_DIR"] = bad_state, run
+        try:
+            shown.clear()
+            check("reminder-unwritable-marker-once-a-session", ob.remind_at_launch() and not ob.remind_at_launch()
+                  and not ob.vault_made() and len(shown) == 1 and os.path.exists(ob.reminder_session_flag()), shown)
+            os.environ.pop("XDG_RUNTIME_DIR")
+            shown.clear()
+            check("reminder-nothing-writable-not-shown", not ob.remind_at_launch() and not ob.vault_made() and not shown,
+                  shown)
+        finally:
+            os.environ["XDG_STATE_HOME"] = state
+            if saved_run is None:
+                os.environ.pop("XDG_RUNTIME_DIR", None)
+            else:
+                os.environ["XDG_RUNTIME_DIR"] = saved_run
         check("reminder-line-not-installed", ob.vault_reminder_line() is None)
         world["installed"] = True
         check("reminder-line-off", ob.vault_reminder_line() == t)
+        # status looks at the switch first, then only a cheap look (never the whole check of every file)
+        full = []
+        ob.is_installed = lambda: full.append(1) or world["installed"]
+        looked.clear()
+        world["on"] = True
+        check("reminder-line-switch-first", ob.vault_reminder_line() is None and not looked and not full, (looked, full))
+        world["on"] = False
+        check("reminder-line-cheap-look", ob.vault_reminder_line() == t and looked and not full, (looked, full))
+        ob.is_installed = lambda: world["installed"]
         pcli.call = lambda req, timeout=None: None
         pvault.exists = lambda: True
         r = pcli.status(None)
@@ -1096,7 +1131,7 @@ def vault_reminder_cases(tmp):
               and launch_src.index("trace(\"start\"") < launch_src.index("remind_at_launch()"))
     finally:
         (ob.vault_exists, ob.firefox_setting_on, ob.is_installed, notify.send, old_state, pcli.call,
-         pvault.exists) = saved
+         pvault.exists, ob.looks_installed) = saved
         if old_state is None:
             os.environ.pop("XDG_STATE_HOME", None)
         else:

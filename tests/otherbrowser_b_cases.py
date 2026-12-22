@@ -1130,26 +1130,35 @@ def setting_off_cases(world, real):
         check("setting off: refused, and said once in the log", link.host is None and len(
             [e for e in world.events("engine_refused")[k:] if e.get("why") == "setting_off"]) == 1,
             world.events("engine_refused")[k:])
-        hev = [e for e in world.host_events()[hk:] if e.get("event") in ("linked", "unlinked")]
-        check("fx-fill: setting off: the host's log says the refusal once (unlinked, refused), no linked/unlinked "
-              "every 2 s", len([e for e in hev if e.get("why") == "refused"]) == 1 and len(hev) <= 3, hev)
+        hev = world.host_events()[hk:]
+        after_off = hev[next((i for i, e in enumerate(hev) if e.get("event") == "unlinked"), -1) + 1:]
+        check("fx-fill: setting off: the host's log says the link's refusal once (refused, link_setting_off), no "
+              "linked/unlinked every 2 s, never an early drop taken for a refusal",
+              [e.get("why") for e in after_off if e.get("event") == "refused"] == ["link_setting_off"]
+              and not [e for e in after_off if e.get("event") in ("linked", "unlinked", "dropped")], hev)
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(world.engine_path)
         s.settimeout(3)
+        got = b""
         try:
-            closed = s.recv(10) == b""
+            while True:
+                chunk = s.recv(100)
+                if not chunk:
+                    break
+                got += chunk
         except OSError:
-            closed = True
+            got = None
         s.close()
-        check("setting off: any program connecting to engine.sock is closed at once", closed and link.host is None)
+        check("setting off: any program connecting to engine.sock is told the refusal and closed at once",
+              got == b'{"refused": "setting_off"}\n' and link.host is None, got)
         check("setting off: the tab op says SETTING_OFF",
               link.answer({"op": "firefox", "tabs": "list"}).get("error") == "SETTING_OFF")
     finally:
         world.setting(True)
     check("setting on again: the real host connects again by itself", wait_for(lambda: world.host_is(real), 8))
-    check("fx-fill: setting on again: the host's log says linked again",
-          wait_for(lambda: [e for e in world.host_events()[hk:] if e.get("event") == "linked"], 5),
-          world.host_events()[hk:])
+    check("fx-fill: setting on again: the host's log says linked again, when it links (not when it goes)",
+          wait_for(lambda: [e for e in world.host_events()[hk:] if e.get("event") == "linked"], 5)
+          and world.host_events()[-1].get("event") == "linked", world.host_events()[hk:])
     if tab is not None:
         check("setting on again: its pages are back",
               wait_for(lambda: link.answer({"op": "pages", "tab": f"f{tab}"})["pages"], 3))
@@ -2200,12 +2209,76 @@ def policy_cases(jsc, tmp):
                                                                tmp).strip() == "true")
 
 
+def host_link_log_cases(hm, tmp):
+    """The host's log of its link (review of 22 Dec 2026): "linked" when the link takes it, not when it goes; a link
+    that closes at once saying nothing is an ordinary early drop (dropped link_closed, once), never a refusal; the
+    link's own refusal is "refused" with its reason, once until a link takes the host again."""
+    state = tempfile.mkdtemp(dir=tmp)
+    saved = (os.environ.get("FALKEN_STATE"), hm.RETRY_FIRST, hm.RETRY_MAX, hm.Host.connect)
+    os.environ["FALKEN_STATE"] = state
+    hm.RETRY_FIRST, hm.RETRY_MAX = 0.01, 0.02
+    plan = [b"", b"", b'{"refused": "setting_off"}\n', b'{"refused": "setting_off"}\n', b'{"linked": true}\n', b"",
+            b'{"refused": "setting_off"}\n']
+    seen = []
+    h = hm.Host("153.0", out_fd=os.open(os.devnull, os.O_WRONLY))
+
+    def fake_connect(self):
+        if not plan:
+            self.stop.set()
+            return None
+        a, b = socket.socketpair()
+        words = plan.pop(0)
+
+        def peer():
+            b.recv(65536)   # (the host's hello)
+            if words:
+                b.sendall(words)
+            if words == b'{"linked": true}\n':
+                time.sleep(0.3)
+                seen.append([e["event"] for e in events()])
+            b.close()
+        threading.Thread(target=peer, daemon=True).start()
+        return a
+
+    def events():
+        try:
+            with open(os.path.join(state, "browser-host.log")) as fh:
+                return [json.loads(x) for x in fh]
+        except OSError:
+            return []
+    hm.Host.connect = fake_connect
+    try:
+        t = threading.Thread(target=h.link_loop, daemon=True)
+        t.start()
+        t.join(20)
+        got = [(e["event"], e.get("why")) for e in events()]
+        check("host log: two early silent closes: one 'dropped link_closed', never 'refused'",
+              got[:1] == [("dropped", "link_closed")] and ("unlinked", "refused") not in got, got)
+        check("host log: the link's refusal: 'refused link_setting_off' once", got[1:2] == [("refused", "link_setting_off")]
+              and [g for g in got if g[0] == "refused"].count(("refused", "link_setting_off")) == 2, got)
+        check("host log: 'linked' written when the link takes the host, before it goes",
+              seen and seen[0][-1] == "linked" and got[2:4] == [("linked", None), ("unlinked", None)], (seen, got))
+        check("host log: after a link took the host, an early close and a refusal are said again (once each)",
+              got[4:] == [("dropped", "link_closed"), ("refused", "link_setting_off")], got)
+        check("host: link_word reads only the link's own two words",
+              hm.link_word(b'{"linked": true}') == "linked" and hm.link_word(b'{"refused": "x_y"}') == "x_y"
+              and hm.link_word(b'{"refused": "Bad Word!"}') == "other" and hm.link_word(b'{"linked": 1}') is None
+              and hm.link_word(b'{"id": 1, "tabs": "list"}') is None)
+    finally:
+        (fs, hm.RETRY_FIRST, hm.RETRY_MAX, hm.Host.connect) = saved
+        if fs is None:
+            os.environ.pop("FALKEN_STATE", None)
+        else:
+            os.environ["FALKEN_STATE"] = fs
+
+
 def main():
     bl = load("browser_link_b", os.path.join(APP, "browser_link.py"))
     hm = load("falken_browser_host", HOST)
     tmp = tempfile.mkdtemp(prefix="osyr-obb-js-")
     try:
         host_rule_cases(hm)
+        host_link_log_cases(hm, tmp)
         file_cases()
         xpi_cases(tmp)
         world = World(bl)

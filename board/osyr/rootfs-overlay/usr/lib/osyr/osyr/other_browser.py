@@ -276,8 +276,11 @@ def rollback(args=None):
 
 # --- The vault and the other browser: one switch, and a reminder of it (the owner's decision, 22 Dec 2026) ----------
 # The vault fills Firefox only while the assistant's use of Firefox (browser.engine.firefox) is on: no second switch.
-# So the person is told once: the first time the other browser opens while a vault exists and the switch is off, and
-# again when a vault is made or imported while the other browser is installed. `osyr passwords status` says it too.
+# So the person is told once, ever: the first time the other browser opens while a vault exists and the switch is
+# off, or, if that comes first, when a vault is made or imported while the other browser is installed and the switch is
+# off. A marker in ~/.local/state/osyr says it was shown; if it cannot be written (a full or read-only disk), a flag in
+# $XDG_RUNTIME_DIR keeps it to once a session, and with neither it is not shown. `osyr passwords status` says it too,
+# every time, while the switch is off and the other browser is installed.
 
 VAULT_REMINDER = ("Your password vault fills sign-in pages in Firefox (the other browser) only while the assistant's "
                   "use of Firefox is on; turning it on also lets the assistant read and act in Firefox's pages when "
@@ -289,6 +292,18 @@ VAULT_REMINDER_TAG = "vault-firefox"
 def reminder_marker():
     d = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr")
     return os.path.join(d, "vault-firefox-reminded")
+
+
+def reminder_session_flag():
+    """The once-a-session flag, for when the marker cannot be written: in $XDG_RUNTIME_DIR (gone at logout), or None."""
+    run = os.environ.get("XDG_RUNTIME_DIR") or ""
+    return os.path.join(run, "osyr", "vault-firefox-reminded") if run.startswith("/") else None
+
+
+def reminded():
+    """The reminder was shown already: the marker (ever) or the session's flag."""
+    flag = reminder_session_flag()
+    return os.path.lexists(reminder_marker()) or bool(flag and os.path.lexists(flag))
 
 
 def firefox_setting_on():
@@ -313,21 +328,43 @@ def is_installed():
         return False
 
 
+def looks_installed():
+    """A cheap look, for `osyr passwords status`: the other browser is part of this image and a version is in place
+    (its 'current' link). installed() checks every file of it, which is too slow to run at every status."""
+    try:
+        return owner_uid() is not None and bool(fu.target(base(), "current"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def vault_reminder_line():
-    """The reminder for `osyr passwords status`, or None: the other browser installed and the switch off."""
-    return VAULT_REMINDER if is_installed() and not firefox_setting_on() else None
+    """The reminder for `osyr passwords status`, or None: the switch off (looked at first) and the other browser
+    installed (a cheap look)."""
+    if firefox_setting_on():
+        return None
+    return VAULT_REMINDER if looks_installed() else None
+
+
+def _mark(path):
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
+        return True
+    except OSError:
+        return False
 
 
 def show_vault_reminder():
-    """The reminder as a desktop notice (not a question), and the marker that it was shown. True if shown."""
-    try:
-        d = os.path.dirname(reminder_marker())
-        os.makedirs(d, mode=0o700, exist_ok=True)
-        fd = os.open(reminder_marker(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
-    except OSError:
-        pass
+    """The reminder as a desktop notice (not a question), once: never when it was shown already (reminded), and only
+    after the marker, or failing that the session's flag, is written. True if shown."""
+    if reminded():
+        return False
+    flag = reminder_session_flag()
+    if not _mark(reminder_marker()) and not (flag and _mark(flag)):
+        trace("vault-reminder-unmarked")   # (neither could be written: not shown, or it would come every time)
+        return False
     trace("vault-reminder")
     try:
         from . import notify
@@ -339,19 +376,17 @@ def show_vault_reminder():
 
 def remind_at_launch():
     """The launcher, after the other browser opened: the reminder once, when a vault exists and the switch is off."""
-    if os.path.lexists(reminder_marker()) or not vault_exists() or firefox_setting_on():
+    if reminded() or not vault_exists() or firefox_setting_on():
         return False
     return show_vault_reminder()
 
 
 def vault_made():
-    """A vault was just made or filled by an import: the reminder now when the other browser is installed and the
-    switch is off; otherwise it is left for the other browser's first opening (the marker removed)."""
+    """A vault was just made or filled by an import: the reminder now, once, when the other browser is installed and
+    the switch is off; otherwise it is left for the other browser's first opening."""
     try:
-        if is_installed() and not firefox_setting_on():
+        if not reminded() and not firefox_setting_on() and is_installed():
             return show_vault_reminder()
-        if not is_installed():
-            os.unlink(reminder_marker())
     except OSError:
         pass
     return False
