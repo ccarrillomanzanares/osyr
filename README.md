@@ -219,6 +219,8 @@ The image is written to `build/output/images/osyr.img`. Write it to a USB stick 
 
 Publishing (maintainers): `OSYR_FILE_UPDATE=1 scripts/publish.sh img vX.Y.Z` writes the manifest unsigned and prints the command to run on the computer that holds the release key (`scripts/sign-release.sh`: it signs the tag and the manifest and sends them back); the same `publish.sh` command again checks the signatures and publishes. Then `scripts/publish.sh vbox` makes the VirtualBox appliance and `scripts/publish.sh hyperv` the experimental Hyper-V disk (`osyr.vhdx.zip`: a dynamic VHDX from the published image, booted in QEMU before publishing). All regenerate the website from `web/`. With no new version in 90 days, `scripts/renew-manifest.sh` renews the published manifest the same way.
 
+The weekly build (maintainers, [docs/WEEKLY-BUILD.md](docs/WEEKLY-BUILD.md)): `scripts/weekly-review.py` lists every package of the image with its newest version and known CVEs. On Sunday nights `scripts/weekly-build.py` builds main with the safe base updates in the same build folder: a signed Buildroot point release of the same branch, or the kernel's patch level with its signed sha256. It then boots the image in QEMU and mails the result. It never publishes, and it builds the folder back if anything fails.
+
 ## Layout
 
 | Path | Contents |

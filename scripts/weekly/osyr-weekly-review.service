@@ -1,0 +1,13 @@
+# OSYR — the daily package review (docs/WEEKLY-BUILD.md): versions, the safe updates, CVEs. It only reads the build
+# folder; its own files are in ~/.local/state/osyr-weekly. Mails only when something is new.
+[Unit]
+Description=OSYR daily package review (reads only)
+Documentation=file://%h/osyr/docs/WEEKLY-BUILD.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/osyr
+ExecStart=/usr/bin/python3 -I %h/osyr/scripts/weekly-review.py --mail-on-change
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h
