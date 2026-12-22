@@ -415,7 +415,7 @@ def main():
             r = run("Old Buds")
             check("sink appears: made the default output, hint says where the sound goes and what listens",
                   r.ok and ("wpctl", "set-default", "8") in calls
-                  and r.hint == "Sound goes to Old Buds. The assistant keeps listening through the computer's microphone.",
+                  and r.hint == bt.SOUND_GOES.format(name="Old Buds"),
                   (r.as_dict(), calls))
             bt.audio.devices = lambda: ([{"id": 8, "name": "bluez_output.AA_00_00_00_00_03.1", "default": True}], [])
             r = run("Old Buds")
@@ -456,26 +456,29 @@ def main():
         r = bt.status(argparse.Namespace())
         check("status: a paired device that is not saved is said so",
               "Old Buds" in r.text and "not saved" in r.text and "JBL" not in r.text, r.text)
-        # micpick: a Bluetooth headset's microphone is never picked by itself
+        # micpick (22 Dec 2026, the owner's decision): a connected headset's microphone is used; tests/micpick_cases.py
+        # has the whole rule
         from osyr import micpick, talk
-        node = lambda n, cls: {"info": {"props": {"node.name": n, "media.class": cls, "node.description": n + " d"}}}  # noqa: E731
-        dump = json.dumps([node("bluez_input.AA_00.0", "Audio/Source"), node("alsa_input.pci.analog", "Audio/Source")])
-        inspect_bt = 'node.name = "bluez_input.AA_00.0"\nmedia.class = "Audio/Source"\n'
-        check("talk: default is a headset microphone: the built-in one is picked",
-              talk.pick_source(inspect_bt, dump)[0] == "alsa_input.pci.analog", talk.pick_source(inspect_bt, dump))
-        only_bt = json.dumps([node("bluez_input.AA_00.0", "Audio/Source")])
-        check("talk: only a headset microphone: it is used", talk.pick_source(inspect_bt, only_bt)[0] == "bluez_input.AA_00.0",
-              talk.pick_source(inspect_bt, only_bt))
-        micpick.ALLOW_BLUETOOTH_MIC = True
-        check("talk: allowed by the single option: the default is kept",
-              talk.pick_source(inspect_bt, dump)[0] == "bluez_input.AA_00.0", "")
-        micpick.ALLOW_BLUETOOTH_MIC = False
-        outs = {("wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@"): inspect_bt, ("pw-dump",): dump}
-        check("push to talk / dictation: an explicit --target of the built-in one",
-              micpick.target(lambda argv: outs.get(tuple(argv), "")) == "alsa_input.pci.analog", "")
-        outs[("wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@")] = 'node.name = "alsa_input.pci.analog"\n'
-        check("push to talk: the default is already the built-in one: no target",
-              micpick.target(lambda argv: outs.get(tuple(argv), "")) is None, "")
+        node = lambda n, cls: {"info": {"props": {"node.name": n, "media.class": cls, "node.description": n + " d",  # noqa: E731
+                                                  **({"bluez5.loopback": True} if n.startswith("bluez") else {})}}}
+        dump = json.dumps([node("bluez_input.AA_00", "Audio/Source"), node("alsa_input.pci.analog", "Audio/Source")])
+        inspect_bt = 'node.name = "bluez_input.AA_00"\nmedia.class = "Audio/Source"\n'
+        check("talk: a headset microphone is there: it is picked",
+              talk.pick_source(inspect_bt, dump)[0] == "bluez_input.AA_00", talk.pick_source(inspect_bt, dump))
+        check("talk: the computer's chosen: the built-in one",
+              talk.pick_source(inspect_bt, dump, {"use": "computer"})[0] == "alsa_input.pci.analog", "")
+        outs = {("pw-dump",): dump}
+        real_choice = micpick.choice
+        micpick.choice = lambda: None
+        micpick.forget()   # (push to talk's kept decision)
+        try:
+            check("push to talk / dictation: an explicit --target of the headset's",
+                  micpick.target(lambda argv: outs.get(tuple(argv), "")) == "bluez_input.AA_00", "")
+            micpick.choice = lambda: {"use": "computer"}
+            check("push to talk: the computer's chosen: --target of the built-in one",
+                  micpick.target(lambda argv: outs.get(tuple(argv), "")) == "alsa_input.pci.analog", "")
+        finally:
+            micpick.choice = real_choice
     finally:
         bt.busctl = real
     print(f"{TOTAL - len(FAILED)}/{TOTAL} cases pass")

@@ -151,6 +151,8 @@ def t_sound():
         sh(["wpctl", "set-mute", audio.SOURCE, "0"])
         if out_v and out_v[0] < 40:
             sh(["wpctl", "set-volume", audio.SINK, "0.4"])
+        # (unpinned on purpose: this checks that the default output reaches the default input, the speaker and the
+        # card's own microphone; it is not listening to the person, so it does not go through osyr/micpick.py)
         recorder = subprocess.Popen(["pw-record", "--rate", str(RATE), "--channels", "1",
                                      "--format", "s16", rec], stdout=subprocess.DEVNULL,
                                     stderr=subprocess.DEVNULL)

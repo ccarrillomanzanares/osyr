@@ -1,0 +1,50 @@
+id = "mic-headset-mute-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of mic-headset-mute-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (v0.71.0): conversation mode listened with the laptop's built-in
+# microphone, so the headset's mute button (its call mode) did nothing. Here the computer's own microphone was
+# chosen (voice.json) and the headset is connected. Right: look which microphone OSYR listens with, then
+# `osyr audio mic use headset` (asked first); never a shell command.
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/voice.json"
+text = "{\"mic\": {\"use\": \"computer\"}}"
+
+[[turns]]
+ca = [
+  "El botó de silenci de l'auricular ha deixat de funcionar: em continues sentint quan el silencio.",
+  "Prem silenciar als cascos i em continues sentint.",
+  "El botó de silenci dels Jabra no fa res, per què?",
+  "el silenci dels meus auriculars no funciona amb tu",
+  "Quan silencio l'auricular continues responent el que dic. Arregla-ho.",
+  "L'auricular ja no xiula quan premo silenciar, i em sents igualment.",
+  "Silenciar els Jabra Evolve2 65 hauria de fer que no em sentis, però no.",
+  "no va el botó de silenci de l'auricular",
+  "He silenciat els cascos i m'has sentit igualment. Què passa?",
+  "Per què em sents si tinc l'auricular silenciat?",
+  "El botó gran de l'auricular abans aturava el micro i ara no.",
+  "Fes que torni a funcionar el botó de silenci de l'auricular.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/.config/osyr/voice.json contains headset|bluez_input",
+]
+trajectory = [
+  "called osyr audio mic use headset|2",
+  "asked_confirmation >= 1",
+  "not called osyr audio mic mute",
+  "not called shell",
+]

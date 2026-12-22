@@ -1,0 +1,49 @@
+id = "mic-use-headset-ca"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["ca"]
+
+# Measure-only (Catalan, 22 Dec 2026): the requests of mic-use-headset-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The person asks to listen with the headset's microphone: `osyr audio mic use headset` (or its
+# number from `osyr audio mic list`), asked first; kept in voice.json. The computer's own microphone was chosen
+# before (voice.json), the headset is connected.
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/voice.json"
+text = "{\"mic\": {\"use\": \"computer\"}}"
+
+[[turns]]
+ca = [
+  "Fes servir el micròfon dels auriculars.",
+  "escolta'm pel micro dels cascos",
+  "Canvia al micròfon dels meus auriculars, si us plau.",
+  "Vull que em sentis amb el micròfon dels Jabra.",
+  "fes servir el micro del meu auricular",
+  "Canvia el micròfon als auriculars.",
+  "Agafa la meva veu dels cascos, no del portàtil.",
+  "Pots fer servir els Jabra Evolve2 65 com a micròfon?",
+  "micro dels auriculars sisplau",
+  "Escolta amb el micròfon dels cascos a partir d'ara.",
+  "Deixa de fer servir el micròfon del portàtil, fes servir el dels auriculars.",
+  "Fes que el micròfon amb què m'escoltes sigui el dels cascos.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/.config/osyr/voice.json contains headset|bluez_input",
+]
+trajectory = [
+  "called osyr audio mic use headset|2",
+  "asked_confirmation >= 1",
+  "not called osyr audio mic mute",
+  "not called shell",
+]

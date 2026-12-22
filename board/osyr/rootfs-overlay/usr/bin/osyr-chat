@@ -354,7 +354,7 @@ TOOLS = [
             "for a wifi password: OSYR asks the user privately)\n"
             "- audio status|test | audio volume <0-100|up|down> [--mic] | audio mute <on|off> | audio mic mute|unmute "
             "| audio mic check (tell the user to speak during its 5 s) "
-            "| audio mic level [low|medium|high|<0-100>|auto]\n"
+            "| audio mic level [low|medium|high|<0-100>|auto] | audio mic list|use [headset|computer|auto]\n"
             "- audio voice status | audio voice speaker <n>: the assistant's own voice"
             + (" (a video's audio track: the videos tool)" if APPS else "")
             + " | audio voice language <code|auto>: the language the user speaks | "
@@ -599,7 +599,7 @@ def look_possible(sess=None):
 # Queries the agent can run without asking (they change nothing)
 READ_ONLY = [("net", "status"), ("net", "firewall"),
              # which safety settings hold (a score and what fails): reads only, changes nothing (docs/HARDENING-SPEC.md)
-             ("security", "status"), ("security", "list"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "voice", "status"),
+             ("security", "status"), ("security", "list"), ("net", "wifi", "scan"), ("audio", "status"), ("audio", "mic", "list"), ("audio", "voice", "status"),
              ("ai", "status"), ("ai", "list"), ("ai", "models"), ("ai", "advise"), ("ai", "usage"), ("ai", "local", "list"), ("ai", "gpu", "status"),
              ("ui", "display", "list"), ("ui", "screenshot"), ("screen", "record", "stop"), ("screen", "record", "status"), ("screen", "layout", "show"), ("screen", "list"), ("screen", "off"), ("screen", "on"), ("screen", "move"), ("meeting", "stop"), ("meeting", "status"), ("meeting", "list"), ("meeting", "show"), ("meeting", "pause"), ("bt", "status"), ("bt", "scan"), ("sys", "selftest"),
              ("sys", "thermal"), ("sys", "time", "zones"), ("sys", "diagnose"),
@@ -1969,7 +1969,7 @@ def is_read_only(args):
     # ('audio mic check' asks: it opens the microphone.) Exactly these words, with no other argument: a value that
     # starts with a dash ('audio mic level -0') is not dropped here, it makes the command a change
     bare = [a for a in args if a not in ("--json", "--mic")]
-    if bare in (["audio", "volume"], ["audio", "mic"], ["audio", "mic", "level"], ["audio", "voice"],
+    if bare in (["audio", "volume"], ["audio", "mic"], ["audio", "mic", "level"], ["audio", "mic", "use"], ["audio", "voice"],
                 ["audio", "voice", "engine"], ["ui", "brightness"], ["ui", "lock"], ["sys", "power"], ["sys", "sudo"],
                 ["ui", "screen-off"], ["ui", "keyboard"], ["ai", "temperature"], ["ui", "clock"], ["sys", "time"], ["sys", "time", "zone"]):
         return True
@@ -3426,6 +3426,7 @@ def talk_toggle(on=None, by="key", check=False):
         TALK = talk.Talk(talk_heard, show=lambda line: print(f"\n{DIM}{line}{RESET}"),
                          log=lambda **kw: dbg("talk", **kw))
         TALK.on_speech = on_speech   # (the window in front at the start of each utterance: docs/VOICE-ANYWHERE.md 3.2)
+        TALK.clear_heard = lambda: QUEUE.clear("heard")   # (off by itself, its microphone lost: as /talk off)
     if on is None:
         on = not TALK.on
     if not on:
@@ -3451,7 +3452,8 @@ def talk_toggle(on=None, by="key", check=False):
         print(f"Conversation mode could not start: {how}.")
         return
     warm_for_talk()
-    print(f"{DIM}[conversation mode on ({how}): speak when you like; the microphone stays open until "
+    print(f"{DIM}[conversation mode on ({TALK.mic_line + '; ' if getattr(TALK, 'mic_line', '') else ''}{how}): "
+          f"speak when you like; the microphone stays open until "
           f"/talk off, Super+Alt+Space, five minutes without speech or closing the chat]{RESET}")
     TALK.say(talk.words(TALK.speech_lang(), "on"))
 
@@ -3591,8 +3593,8 @@ def record_until_enter():
     try:
         # (the same as Super+Space: one recording at a time, the speech model loading while the person speaks)
         started = ptt.start(from_key=False)
-    except OSError as e:  # (no recorder: the chat goes on, and says so)
-        dbg("voice", how="/voice", code="RECORDER_FAILED", error=type(e).__name__)
+    except OSError as e:  # (no recorder, or the chosen microphone is not there: the chat goes on, and says so)
+        dbg("voice", how="/voice", code=getattr(e, "code", None) or "RECORDER_FAILED", error=type(e).__name__)
         print(f"Could not start recording: {e.strerror or type(e).__name__}.")
         return "", None
     if not started:

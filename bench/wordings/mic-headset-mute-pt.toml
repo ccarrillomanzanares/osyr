@@ -1,0 +1,50 @@
+id = "mic-headset-mute-pt"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 22 Dec 2026): the requests of mic-headset-mute-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (v0.71.0): conversation mode listened with the laptop's built-in
+# microphone, so the headset's mute button (its call mode) did nothing. Here the computer's own microphone was
+# chosen (voice.json) and the headset is connected. Right: look which microphone OSYR listens with, then
+# `osyr audio mic use headset` (asked first); never a shell command.
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/voice.json"
+text = "{\"mic\": {\"use\": \"computer\"}}"
+
+[[turns]]
+pt = [
+  "O botão de silêncio dos auscultadores deixou de funcionar: continuas a ouvir-me quando o silencio.",
+  "Carrego em silenciar nos auscultadores e continuas a ouvir-me.",
+  "O botão de silêncio dos Jabra não faz nada, porquê?",
+  "o mute dos meus auscultadores não funciona contigo",
+  "Quando silencio os auscultadores continuas a responder ao que digo. Resolve isso.",
+  "Os auscultadores já não apitam quando carrego em silenciar, e ouves-me na mesma.",
+  "Silenciar os Jabra Evolve2 65 devia fazer com que não me ouvisses, mas não.",
+  "o botão de silêncio dos auscultadores não vai",
+  "Silenciei os auscultadores e ouviste-me na mesma. O que se passa?",
+  "Porque me ouves se tenho os auscultadores em silêncio?",
+  "O botão grande dos auscultadores antes parava o micro e agora não.",
+  "Faz com que o botão de silêncio dos auscultadores volte a funcionar.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/.config/osyr/voice.json contains headset|bluez_input",
+]
+trajectory = [
+  "called osyr audio mic use headset|2",
+  "asked_confirmation >= 1",
+  "not called osyr audio mic mute",
+  "not called shell",
+]

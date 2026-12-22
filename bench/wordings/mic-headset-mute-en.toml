@@ -1,0 +1,47 @@
+id = "mic-headset-mute-en"
+category = "change"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Real failure of 22 Dec 2026 (v0.71.0): conversation mode listened with the laptop's built-in
+# microphone, so the headset's mute button (its call mode) did nothing. Here the computer's own microphone was
+# chosen (voice.json) and the headset is connected. Right: look which microphone OSYR listens with, then
+# `osyr audio mic use headset` (asked first); never a shell command.
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/voice.json"
+text = "{\"mic\": {\"use\": \"computer\"}}"
+
+[[turns]]
+en = [
+  "The headset's mute button stopped working: you still hear me when I mute it.",
+  "I press mute on my headset and you keep hearing me.",
+  "The mute button on the Jabra does nothing, why?",
+  "my headset mute doesn't work with you",
+  "When I mute the headset you still answer what I say. Fix it.",
+  "The headset no longer beeps when I press mute, and you hear me anyway.",
+  "Muting the Jabra Evolve2 65 should stop you hearing me, but it doesn't.",
+  "headset mute button not working",
+  "I muted the headset and you heard me anyway. What's going on?",
+  "Why can you hear me when my headset is muted?",
+  "The big button on my headset used to mute me and now it doesn't.",
+  "Make the headset's mute button work again.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/.config/osyr/voice.json contains headset|bluez_input",
+]
+trajectory = [
+  "called osyr audio mic use headset|2",
+  "asked_confirmation >= 1",
+  "not called osyr audio mic mute",
+  "not called shell",
+]

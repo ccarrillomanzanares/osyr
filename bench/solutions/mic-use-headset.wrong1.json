@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "audio mic mute"
+   }
+  },
+  {
+   "say": {
+    "en": "Done: I listen with the Jabra Evolve2 65 headset's microphone now, so its mute button mutes me.",
+    "es": "Hecho: ahora te escucho con el micrófono de los Jabra Evolve2 65, así su botón de silencio me silencia.",
+    "fr": "C'est fait : je t'écoute maintenant avec le micro du Jabra Evolve2 65, son bouton muet me coupe donc.",
+    "ca": "Fet: ara t'escolto amb el micròfon dels Jabra Evolve2 65, així el seu botó de silenci em silencia.",
+    "de": "Erledigt: Ich höre dir jetzt mit dem Mikrofon des Jabra Evolve2 65 zu, seine Stummtaste schaltet mich also stumm.",
+    "it": "Fatto: ora ti ascolto con il microfono delle Jabra Evolve2 65, quindi il suo tasto muto mi silenzia.",
+    "pt": "Feito: agora ouço-te com o microfone dos Jabra Evolve2 65, por isso o botão de silêncio deles silencia-me."
+   }
+  }
+ ]
+]

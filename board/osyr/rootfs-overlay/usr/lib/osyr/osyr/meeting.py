@@ -51,12 +51,13 @@ import urllib.error
 import urllib.request
 import wave
 
-from . import trace, yesno
+from . import micpick, trace, yesno
 from .result import Result, fail
 
 RATE = 16000                    # what the speech model reads: 16 kHz, 16 bits, one channel
 BYTES_S = RATE * 2
 DEFAULT_MINUTES, MAX_MINUTES = 120, 240
+LOOK_S = 3                      # how often the recording looks whether its microphone is still there
 MIN_FREE = 512 << 20            # stop with less than 512 MB free
 CHUNK_S = 120                   # seconds of audio per chunk of the transcript (cut at the quietest moment near it)
 SEARCH_S = 8                    # seconds around a cut where the quietest moment is looked for
@@ -89,7 +90,7 @@ WORDS = {
            "recorded": "Meeting recorded", "recorded_body": "{len}. The notes are being made in the background.",
            "ready": "Meeting notes ready", "ready_body": "In Notes: {title}. {n} action items: ask the assistant to put them in the agenda.",
            "transcribed_body": "Transcript ready. To summarise it with {who}, ask the assistant (it asks first).",
-           "failed": "Meeting notes failed", "failed_body": "{why} osyr meeting status says more; /report sends the details.", "why_transcript": "The transcript could not be made.", "why_model": "The model did not answer.", "why_other": "Something went wrong.", "call_stopped": "A call started, so the meeting recording was stopped (what was recorded is kept). To record the call, ask the assistant.",
+           "failed": "Meeting notes failed", "failed_body": "{why} osyr meeting status says more; /report sends the details.", "why_transcript": "The transcript could not be made.", "why_model": "The model did not answer.", "why_other": "Something went wrong.", "call_stopped": "A call started, so the meeting recording was stopped (what was recorded is kept). To record the call, ask the assistant.", "mic_lost": "The microphone it recorded with went away (turned off or out of reach), so the recording stopped (what was recorded is kept). It never goes on with another microphone by itself.",
            "rec_failed": "Recording failed", "call_key": "A call is on: to record it, ask the assistant (it asks first).",
            "from": "From the meeting of {date}."},
     "es": {"overlay": "● REC reunión: Super+Alt+M la para", "overlay_call": "● REC LLAMADA, también se graba a los demás: Super+Alt+M la para",
@@ -102,7 +103,7 @@ WORDS = {
            "recorded": "Reunión grabada", "recorded_body": "{len}. Las notas se preparan en segundo plano.",
            "ready": "Notas de la reunión listas", "ready_body": "En Notas: {title}. {n} tareas: pide al asistente que las ponga en la agenda.",
            "transcribed_body": "Transcripción lista. Para resumirla con {who}, pídeselo al asistente (pregunta antes).",
-           "failed": "No se pudieron hacer las notas", "failed_body": "{why} osyr meeting status dice más; /report envía los detalles.", "why_transcript": "No se pudo hacer la transcripción.", "why_model": "El modelo no respondió.", "why_other": "Algo falló.", "call_stopped": "Empezó una llamada y se paró la grabación de la reunión (lo grabado se guarda). Para grabar la llamada, pídeselo al asistente.",
+           "failed": "No se pudieron hacer las notas", "failed_body": "{why} osyr meeting status dice más; /report envía los detalles.", "why_transcript": "No se pudo hacer la transcripción.", "why_model": "El modelo no respondió.", "why_other": "Algo falló.", "call_stopped": "Empezó una llamada y se paró la grabación de la reunión (lo grabado se guarda). Para grabar la llamada, pídeselo al asistente.", "mic_lost": "El micrófono con el que grababa desapareció (apagado o fuera de alcance), así que la grabación se paró (lo grabado se guarda). Nunca sigue con otro micrófono por su cuenta.",
            "rec_failed": "La grabación falló", "call_key": "Hay una llamada: para grabarla, pídeselo al asistente (pregunta antes).",
            "from": "De la reunión del {date}."},
     "fr": {"overlay": "● REC réunion : Super+Alt+M l'arrête", "overlay_call": "● REC APPEL, les autres sont enregistrés aussi : Super+Alt+M l'arrête",
@@ -115,7 +116,7 @@ WORDS = {
            "recorded": "Réunion enregistrée", "recorded_body": "{len}. Les notes se préparent en arrière-plan.",
            "ready": "Notes de réunion prêtes", "ready_body": "Dans Notes : {title}. {n} tâches : demandez à l'assistant de les mettre dans l'agenda.",
            "transcribed_body": "Transcription prête. Pour la résumer avec {who}, demandez-le à l'assistant (il demande d'abord).",
-           "failed": "Les notes n'ont pas pu être faites", "failed_body": "{why} osyr meeting status en dit plus ; /report envoie les détails.", "why_transcript": "La transcription n'a pas pu être faite.", "why_model": "Le modèle n'a pas répondu.", "why_other": "Quelque chose a échoué.", "call_stopped": "Un appel a commencé : l'enregistrement de la réunion a été arrêté (ce qui a été enregistré est gardé). Pour enregistrer l'appel, demandez à l'assistant.",
+           "failed": "Les notes n'ont pas pu être faites", "failed_body": "{why} osyr meeting status en dit plus ; /report envoie les détails.", "why_transcript": "La transcription n'a pas pu être faite.", "why_model": "Le modèle n'a pas répondu.", "why_other": "Quelque chose a échoué.", "call_stopped": "Un appel a commencé : l'enregistrement de la réunion a été arrêté (ce qui a été enregistré est gardé). Pour enregistrer l'appel, demandez à l'assistant.", "mic_lost": "Le micro avec lequel il enregistrait a disparu (éteint ou hors de portée) : l'enregistrement s'est arrêté (ce qui a été enregistré est gardé). Il ne continue jamais avec un autre micro de lui-même.",
            "rec_failed": "L'enregistrement a échoué", "call_key": "Un appel est en cours : pour l'enregistrer, demandez à l'assistant (il demande d'abord).",
            "from": "De la réunion du {date}."},
     "ca": {"overlay": "● REC reunió: Super+Alt+M l'atura", "overlay_call": "● REC TRUCADA, també es graven els altres: Super+Alt+M l'atura",
@@ -128,7 +129,7 @@ WORDS = {
            "recorded": "Reunió gravada", "recorded_body": "{len}. Les notes es preparen en segon pla.",
            "ready": "Notes de la reunió a punt", "ready_body": "A Notes: {title}. {n} tasques: demana a l'assistent que les posi a l'agenda.",
            "transcribed_body": "Transcripció a punt. Per resumir-la amb {who}, demana-ho a l'assistent (pregunta abans).",
-           "failed": "No s'han pogut fer les notes", "failed_body": "{why} osyr meeting status en diu més; /report envia els detalls.", "why_transcript": "No s'ha pogut fer la transcripció.", "why_model": "El model no ha respost.", "why_other": "Alguna cosa ha fallat.", "call_stopped": "Ha començat una trucada i s'ha aturat la gravació de la reunió (el que s'ha gravat es guarda). Per gravar la trucada, demana-ho a l'assistent.",
+           "failed": "No s'han pogut fer les notes", "failed_body": "{why} osyr meeting status en diu més; /report envia els detalls.", "why_transcript": "No s'ha pogut fer la transcripció.", "why_model": "El model no ha respost.", "why_other": "Alguna cosa ha fallat.", "call_stopped": "Ha començat una trucada i s'ha aturat la gravació de la reunió (el que s'ha gravat es guarda). Per gravar la trucada, demana-ho a l'assistent.", "mic_lost": "El micròfon amb què gravava ha desaparegut (apagat o fora d'abast), així que la gravació s'ha aturat (el que s'ha gravat es guarda). Mai continua amb un altre micròfon pel seu compte.",
            "rec_failed": "La gravació ha fallat", "call_key": "Hi ha una trucada: per gravar-la, demana-ho a l'assistent (pregunta abans).",
            "from": "De la reunió del {date}."},
     "de": {"overlay": "● REC Besprechung: Super+Alt+M beendet sie", "overlay_call": "● REC ANRUF, die anderen werden mit aufgenommen: Super+Alt+M beendet ihn",
@@ -141,7 +142,7 @@ WORDS = {
            "recorded": "Besprechung aufgenommen", "recorded_body": "{len}. Die Notizen werden im Hintergrund erstellt.",
            "ready": "Besprechungsnotizen fertig", "ready_body": "In Notizen: {title}. {n} Aufgaben: bitte den Assistenten, sie in den Kalender einzutragen.",
            "transcribed_body": "Transkript fertig. Zum Zusammenfassen mit {who} frag den Assistenten (er fragt vorher).",
-           "failed": "Notizen fehlgeschlagen", "failed_body": "{why} osyr meeting status sagt mehr; /report sendet die Details.", "why_transcript": "Das Transkript konnte nicht erstellt werden.", "why_model": "Das Modell hat nicht geantwortet.", "why_other": "Etwas ist schiefgegangen.", "call_stopped": "Ein Anruf hat begonnen, daher wurde die Aufnahme der Besprechung beendet (das Aufgenommene bleibt). Um den Anruf aufzunehmen, frag den Assistenten.",
+           "failed": "Notizen fehlgeschlagen", "failed_body": "{why} osyr meeting status sagt mehr; /report sendet die Details.", "why_transcript": "Das Transkript konnte nicht erstellt werden.", "why_model": "Das Modell hat nicht geantwortet.", "why_other": "Etwas ist schiefgegangen.", "call_stopped": "Ein Anruf hat begonnen, daher wurde die Aufnahme der Besprechung beendet (das Aufgenommene bleibt). Um den Anruf aufzunehmen, frag den Assistenten.", "mic_lost": "Das Mikrofon, mit dem aufgenommen wurde, ist weg (ausgeschaltet oder außer Reichweite), daher wurde die Aufnahme beendet (das Aufgenommene bleibt). Sie geht nie von selbst mit einem anderen Mikrofon weiter.",
            "rec_failed": "Aufnahme fehlgeschlagen", "call_key": "Ein Anruf läuft: zum Aufnehmen frag den Assistenten (er fragt vorher).",
            "from": "Aus der Besprechung vom {date}."},
     "it": {"overlay": "● REC riunione: Super+Alt+M la ferma", "overlay_call": "● REC CHIAMATA, si registrano anche gli altri: Super+Alt+M la ferma",
@@ -154,7 +155,7 @@ WORDS = {
            "recorded": "Riunione registrata", "recorded_body": "{len}. Le note si preparano in background.",
            "ready": "Note della riunione pronte", "ready_body": "In Note: {title}. {n} compiti: chiedi all'assistente di metterli in agenda.",
            "transcribed_body": "Trascrizione pronta. Per riassumerla con {who}, chiedilo all'assistente (chiede prima).",
-           "failed": "Note non riuscite", "failed_body": "{why} osyr meeting status dice di più; /report invia i dettagli.", "why_transcript": "Non è stato possibile fare la trascrizione.", "why_model": "Il modello non ha risposto.", "why_other": "Qualcosa non ha funzionato.", "call_stopped": "È iniziata una chiamata e la registrazione della riunione è stata fermata (quanto registrato resta). Per registrare la chiamata, chiedilo all'assistente.",
+           "failed": "Note non riuscite", "failed_body": "{why} osyr meeting status dice di più; /report invia i dettagli.", "why_transcript": "Non è stato possibile fare la trascrizione.", "why_model": "Il modello non ha risposto.", "why_other": "Qualcosa non ha funzionato.", "call_stopped": "È iniziata una chiamata e la registrazione della riunione è stata fermata (quanto registrato resta). Per registrare la chiamata, chiedilo all'assistente.", "mic_lost": "Il microfono con cui registrava è sparito (spento o fuori portata), quindi la registrazione si è fermata (quanto registrato resta). Non continua mai da sola con un altro microfono.",
            "rec_failed": "Registrazione non riuscita", "call_key": "C'è una chiamata: per registrarla, chiedilo all'assistente (chiede prima).",
            "from": "Dalla riunione del {date}."},
     "pt": {"overlay": "● REC reunião: Super+Alt+M para-a", "overlay_call": "● REC CHAMADA, os outros também são gravados: Super+Alt+M para-a",
@@ -167,7 +168,7 @@ WORDS = {
            "recorded": "Reunião gravada", "recorded_body": "{len}. As notas estão a ser feitas em segundo plano.",
            "ready": "Notas da reunião prontas", "ready_body": "Em Notas: {title}. {n} tarefas: peça ao assistente para as pôr na agenda.",
            "transcribed_body": "Transcrição pronta. Para a resumir com {who}, peça ao assistente (pergunta antes).",
-           "failed": "Não foi possível fazer as notas", "failed_body": "{why} osyr meeting status diz mais; /report envia os detalhes.", "why_transcript": "Não foi possível fazer a transcrição.", "why_model": "O modelo não respondeu.", "why_other": "Algo falhou.", "call_stopped": "Começou uma chamada e a gravação da reunião foi parada (o que foi gravado fica guardado). Para gravar a chamada, peça ao assistente.",
+           "failed": "Não foi possível fazer as notas", "failed_body": "{why} osyr meeting status diz mais; /report envia os detalhes.", "why_transcript": "Não foi possível fazer a transcrição.", "why_model": "O modelo não respondeu.", "why_other": "Algo falhou.", "call_stopped": "Começou uma chamada e a gravação da reunião foi parada (o que foi gravado fica guardado). Para gravar a chamada, peça ao assistente.", "mic_lost": "O microfone com que gravava desapareceu (desligado ou fora de alcance), por isso a gravação parou (o que foi gravado fica guardado). Nunca continua sozinha com outro microfone.",
            "rec_failed": "A gravação falhou", "call_key": "Há uma chamada: para a gravar, peça ao assistente (pergunta antes).",
            "from": "Da reunião de {date}."},
 }
@@ -582,6 +583,13 @@ def start_(args):
         call = True         # a call is on: what is recorded is the call, and it is asked as one
     if not recorder_ok(call):
         return fail("MEETING_NO_RECORDER", "This computer cannot record sound (the recorder is missing).")
+    # (the one rule for every listening, osyr/micpick.py: the chosen microphone, else a connected headset's, else the
+    # default one; pinned for the whole recording, never moved to another by itself)
+    mic = micpick.listening()
+    micpick.told(mic["code"])
+    if mic["problem"]:
+        return fail("MEETING_" + mic["code"], "See them: osyr audio mic list", {"microphone": mic["why"]},
+                    text="Not recording: " + mic["problem"] + ".")
     if call:
         q = ("Record this call? The other people on it are recorded too: the law where you are may require telling "
              "them, so tell them now. OSYR also says aloud that the call is being recorded, and a red band stays on "
@@ -604,7 +612,7 @@ def start_(args):
         return fail("MEETING_DISK_LOW", "There is not enough free space to record (1 GB is needed).")
     mid = time.strftime("%Y%m%d-%H%M%S")
     spec = {"id": mid, "call": call, "lang": lang, "limit": minutes * 60, "min_free": MIN_FREE,
-            "wav": os.path.join(mdir(mid), "audio.wav"), "ui_lang": system_lang()}
+            "wav": os.path.join(mdir(mid), "audio.wav"), "ui_lang": system_lang(), "mic": mic["node"]}
     os.makedirs(mdir(mid), mode=0o700, exist_ok=True)
     update(mid, id=mid, started=time.time(), call=call, lang=lang, phase="recording", seconds=0)
     if not bar(True):
@@ -980,7 +988,7 @@ def unload(modules):
             pass
 
 
-def call_source(modules, saved):
+def call_source(modules, saved, mic=None):
     """A call: what the others say (the default output's monitor) and the microphone, mixed in a sink of the
     lowest priority (as screen recording does), whose monitor is recorded."""
     try:
@@ -991,10 +999,11 @@ def call_source(modules, saved):
     except (RuntimeError, OSError, subprocess.TimeoutExpired):
         pass
     sink = pactl("get-default-sink") + ".monitor"
-    mic = pactl("get-default-source")
+    mic = mic or pactl("get-default-source")
     for a in (["module-null-sink", f"sink_name={MIX}", f'sink_properties="device.description={MIX} priority.session=-1"'],
               ["module-loopback", f"source={sink}", f"sink={MIX}", "latency_msec=60"],
-              ["module-loopback", f"source={mic}", f"sink={MIX}", "latency_msec=60"]):
+              # (pinned like every listening, osyr/micpick.py: its capture never moves to another microphone)
+              ["module-loopback", f"source={mic}", f"sink={MIX}", "latency_msec=60", "source_dont_move=true"]):
         modules.append(pactl("load-module", *a))
         saved(modules)
     return MIX + ".monitor"
@@ -1004,7 +1013,8 @@ def recorder_args(spec):
     if spec.get("source"):
         return ["parecord", f"--device={spec['source']}", f"--rate={RATE}", "--channels=1", "--format=s16le",
                 "--file-format=wav", spec["wav"]]
-    return ["pw-record", "--rate", str(RATE), "--channels", "1", "--format", "s16", spec["wav"]]
+    return ["pw-record", "--rate", str(RATE), "--channels", "1", "--format", "s16",
+            *micpick.record_argv(spec.get("mic")), spec["wav"]]
 
 
 def wav_layout(path):
@@ -1164,7 +1174,7 @@ def run(argv):
             error, kind = "the red mark is not on screen", "NO_BAND"
         elif not stopping:
             if spec.get("call"):
-                spec["source"] = call_source(modules, lambda m: keep(modules=list(m)))
+                spec["source"] = call_source(modules, lambda m: keep(modules=list(m)), spec.get("mic"))
             log = open(os.path.join(runtime_dir(), "recorder.log"), "wb")
             child = subprocess.Popen(recorder_args(spec), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                      start_new_session=True, preexec_fn=die_with_parent)
@@ -1179,14 +1189,27 @@ def run(argv):
                 t0 = time.time()
                 keep(phase="recording", started=t0)
                 shown = overlay(True, spec)
-                last_disk = 0
+                last_disk = last_look = 0
+                lost = 0
                 while True:
                     time.sleep(0.4)
                     if stopping:
                         break
                     if child.poll() is not None:
                         reason = "recorder_ended"
+                        if spec.get("mic") and micpick.present(spec["mic"], micpick.node_names()) is False:
+                            reason = "mic_lost"   # (pinned: it ended with its microphone, said below)
                         break
+                    if spec.get("mic") and time.time() - last_look >= LOOK_S:
+                        # (a call's recording reads the mixing sink, which never ends: its microphone is looked at)
+                        last_look = time.time()
+                        if micpick.present(spec["mic"], micpick.node_names()) is False:
+                            lost += 1
+                            if lost >= 2:
+                                reason = "mic_lost"
+                                break
+                        else:
+                            lost = 0
                     if time.time() - t0 >= spec["limit"]:
                         reason = "limit"
                         break
@@ -1243,6 +1266,8 @@ def run(argv):
     if m:
         if reason == "call":
             notice(words("recorded", lang), words("call_stopped", lang), "critical")
+        elif reason == "mic_lost":
+            notice(words("recorded", lang), words("mic_lost", lang), "critical")
         else:
             notice(words("recorded", lang), words("recorded_body", lang, len=clock(secs)))
         spawn_worker(spec["id"])

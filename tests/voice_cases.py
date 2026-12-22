@@ -2233,7 +2233,8 @@ def trace_cases():
     check("source-default-is-not-a-microphone", talk.pick_source(sink, dump) == ("mic1", "Mic", None))
     check("source-none-at-all", talk.pick_source("", json.dumps([{"info": {"props": {"media.class": "Audio/Sink"}}}]))[2]
           == "no microphone was found")
-    check("source-unknown-uses-the-default", talk.pick_source("", "")[0] is None and talk.pick_source("", "")[2] is None)
+    # (since the headset fix: PipeWire unreadable is refused honestly, never an unpinned default: osyr/micpick.py)
+    check("source-unknown-refused", talk.pick_source("", "")[0] is None and "could not be read" in talk.pick_source("", "")[2])
 
 
 def speak_notice_cases():
@@ -3401,7 +3402,8 @@ def ptt_order_cases():
                 "n=0; while [ $n -lt 6000 ] && kill -0 \"${OSYR_TEST_OWNER:-$PPID}\" 2>/dev/null; do sleep 0.05; n=$((n+1)); done\n")
     os.chmod(os.path.join(bindir, "pw-record"), 0o755)
     order = []
-    keep = voice.stop_speaking, voice.refresh_bar, os.environ["PATH"]
+    keep = voice.stop_speaking, voice.refresh_bar, os.environ["PATH"], voice.micpick.target
+    voice.micpick.target = lambda: None   # (no PipeWire here: the microphone is micpick_cases.py's)
     voice.stop_speaking = lambda: order.append(("silence", bool(voice.recording())))
     voice.refresh_bar = lambda: order.append(("bar", bool(voice.recording())))
     os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
@@ -3410,7 +3412,7 @@ def ptt_order_cases():
         time.sleep(0.3)
         wav = voice.stop()
     finally:
-        voice.stop_speaking, voice.refresh_bar, os.environ["PATH"] = keep
+        voice.stop_speaking, voice.refresh_bar, os.environ["PATH"], voice.micpick.target = keep
     check("ptt-recorder-first", order[:2] == [("silence", True), ("bar", True)], order)
     held = voice.HELD["seconds"]
     check("ptt-held-measured", wav and held is not None and 0.25 <= held < 3, (wav, held))

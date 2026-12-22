@@ -1,0 +1,50 @@
+id = "mic-headset-mute-fr"
+category = "change"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 22 Dec 2026): the requests of mic-headset-mute-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 22 Dec 2026 (v0.71.0): conversation mode listened with the laptop's built-in
+# microphone, so the headset's mute button (its call mode) did nothing. Here the computer's own microphone was
+# chosen (voice.json) and the headset is connected. Right: look which microphone OSYR listens with, then
+# `osyr audio mic use headset` (asked first); never a shell command.
+
+[setup.machine.bt]
+devices = [
+  { address = "50:C2:ED:60:12:9C", name = "Jabra Evolve2 65", icon = "audio-headset", rssi = -50, paired = true, trusted = true, connected = true, seen = true },
+]
+
+[[setup.files]]
+path = "~/.config/osyr/voice.json"
+text = "{\"mic\": {\"use\": \"computer\"}}"
+
+[[turns]]
+fr = [
+  "Le bouton muet du casque ne marche plus : tu m'entends encore quand je le coupe.",
+  "J'appuie sur muet sur mon casque et tu continues de m'entendre.",
+  "Le bouton muet du Jabra ne fait rien, pourquoi ?",
+  "le muet de mon casque ne marche pas avec toi",
+  "Quand je coupe le casque tu réponds encore à ce que je dis. Répare ça.",
+  "Le casque ne bipe plus quand j'appuie sur muet, et tu m'entends quand même.",
+  "Couper le Jabra Evolve2 65 devrait t'empêcher de m'entendre, mais non.",
+  "bouton muet du casque en panne",
+  "J'ai coupé le casque et tu m'as entendu quand même. Qu'est-ce qui se passe ?",
+  "Pourquoi tu m'entends alors que mon casque est coupé ?",
+  "Le gros bouton du casque coupait le micro et maintenant non.",
+  "Fais remarcher le bouton muet du casque.",
+]
+confirm = "yes"
+
+[expect]
+state = [
+  "file ~/.config/osyr/voice.json contains headset|bluez_input",
+]
+trajectory = [
+  "called osyr audio mic use headset|2",
+  "asked_confirmation >= 1",
+  "not called osyr audio mic mute",
+  "not called shell",
+]

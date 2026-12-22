@@ -447,8 +447,23 @@ def wpctl(argv):
             for d in a["inputs"]:
                 print(f' │  {"*" if d["name"] == a["input"]["device"] else " "} {d["id"]}. {d["description"]}')
             return
-        if len(argv) >= 2 and argv[1] in TARGETS:
-            t = a[TARGETS[argv[1]]]
+        if len(argv) >= 2 and argv[1].isdigit() and argv[0] in ("get-volume", "set-volume", "set-mute"):
+            # a node by its id (osyr/micpick.py: the microphone OSYR listens with): the default input's own state, or
+            # one kept for that node
+            ids = {str(d["id"]): d["name"] for d in a["inputs"] + a["outputs"]}
+            ids.update({str(300 + i): "bluez_input." + d["address"] for i, d in enumerate(s["bt"]["devices"])
+                        if d.get("connected") and d.get("icon") == "audio-headset"})
+            if argv[1] not in ids:
+                die(f"Translate ID error: '{argv[1]}' is not a valid ID")
+            if ids[argv[1]] == a["input"].get("device"):
+                argv = [argv[0], "@DEFAULT_AUDIO_SOURCE@"] + argv[2:]
+            elif ids[argv[1]] == a["output"].get("device"):
+                argv = [argv[0], "@DEFAULT_AUDIO_SINK@"] + argv[2:]
+            else:
+                t = a.setdefault("nodes", {}).setdefault(argv[1], {"device": ids[argv[1]], "volume": 1.0, "muted": False})
+                argv = [argv[0], "@NODE@"] + argv[2:]
+        if len(argv) >= 2 and (argv[1] in TARGETS or argv[1] == "@NODE@"):
+            t = t if argv[1] == "@NODE@" else a[TARGETS[argv[1]]]
             if not t.get("device"):
                 die(f"Translate ID error: '{argv[1]}' is not a valid ID")
             if argv[0] == "get-volume":
@@ -490,6 +505,12 @@ def pw_dump(argv):
                              "info": {"props": {"media.class": "Audio/Sink",
                                                 "node.name": "bluez_output." + d["address"].replace(":", "_") + ".1",
                                                 "node.description": d["name"]}}})
+                # a headset (one with a microphone) also has WirePlumber's steady source for it (bluez5.loopback,
+                # bluez_input.ADDRESS: osyr/micpick.py)
+                if d["icon"] == "audio-headset":
+                    objs.append({"id": 300 + i, "type": "PipeWire:Interface:Node",
+                                 "info": {"props": {"media.class": "Audio/Source", "node.name": "bluez_input." + d["address"],
+                                                    "node.description": d["name"], "bluez5.loopback": True}}})
         print(json.dumps(objs))
 
 

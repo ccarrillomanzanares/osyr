@@ -20,7 +20,7 @@ sys.path.insert(0, os.environ.get("OSYR_LIB", "/usr/lib/osyr"))
 if __name__ == "__main__":
     from osyr import procname  # noqa: E402  (its own name in ps and pgrep, not python3)
     procname.own("osyr-voice")
-from osyr import miclevel, notify, ptt, trace, voice  # noqa: E402
+from osyr import miclevel, micpick, notify, ptt, trace, voice  # noqa: E402
 
 # What tools.log gets of a press (osyr/trace.py): a code, and numbers (the time held against the audio
 # kept, the first audio, waiting, understanding) and fixed words (which server, the language): never the words heard
@@ -42,6 +42,7 @@ def stopped():
         outcome("OK", ptt.summary())
     elif had and not running:
         outcome("RECORDER_DIED")
+        micpick.forget()   # (its microphone may have gone: the next press decides again)
         try:
             os.unlink(voice.paths()["pid"])  # (told once, not again at the next release)
         except OSError:
@@ -123,6 +124,11 @@ def main():
     if cmd == "start":
         try:
             started = ptt.start()
+        except micpick.MicMissing as e:
+            # (the microphone the person chose is not there: never another one instead, osyr/micpick.py)
+            outcome(e.code)
+            notify.send("Voice", e.strerror + " See them: osyr audio mic list.")
+            return 1
         except OSError as e:
             outcome("RECORDER_FAILED", trace.crash(e))
             notify.send("Voice", "The microphone could not be started (pw-record). /report sends the details.")
@@ -132,6 +138,10 @@ def main():
             # or a quick tap whose release ran first: no recording left running)
             outcome("RELEASED_FIRST" if ptt.LAST.get("tap") else "ALREADY_RECORDING")
             return 0
+        if micpick.CHANGED:
+            # (another microphone than last time, e.g. the headset went away: said once, by name, never silently)
+            notify.send("Voice", f"Listening with {micpick.CHANGED.get('to')} (last time: "
+                        f"{micpick.CHANGED.get('from')}). Choose: osyr audio mic use headset|computer|auto")
         front = front_signal()   # (the chat records the window in front at the press: docs/VOICE-ANYWHERE.md 3.2)
         first, spawn = ptt.LAST.get("first_s"), ptt.press_info().get("spawn_s")
         outcome("OK", ", ".join(x for x in (

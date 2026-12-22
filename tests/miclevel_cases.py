@@ -650,7 +650,7 @@ def check_cases():
     # the command: a fake recorder writes the WAV; the result says what to do; the WAV is deleted
     old = audio.record_seconds, audio.get_volume
 
-    def fake_record(secs, out):
+    def fake_record(secs, out, ready=None):
         with wave.open(out, "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)
@@ -663,7 +663,7 @@ def check_cases():
         r = audio.mic(ns(state="check"))
         check("check-command", r.ok and r.data["verdict"] == "clipping" and "osyr audio mic level low" in r.text
               and "Internal Mic Boost 3/3" in r.data["level"] and not os.path.exists(fake_record.path), (r.ok, r.text))
-        audio.record_seconds = lambda secs, out: "pw-record ended by itself (exit 1)"
+        audio.record_seconds = lambda secs, out, ready=None: "pw-record ended by itself (exit 1)"
         r = audio.mic(ns(state="check"))
         check("check-recorder-failed", not r.ok and r.code == "AUDIO_RECORD_FAILED", r.code)
     finally:
