@@ -18,7 +18,7 @@ Dieser Leitfaden erklärt den **Code**: was jeder Teil tut, warum es ihn gibt un
 Jedes Kästchen ist ein Kapitel. Von unten nach oben lesen: Jede Schicht läuft auf den Schichten darunter.
 
 :::map
-Was man benutzt | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+Was man benutzt | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 Der Assistent | assistant, guards, model-server
 Die einzige Schnittstelle des Systems | osyr-cli
 Wer an der Tastatur sitzt | login-and-session, people-and-homes

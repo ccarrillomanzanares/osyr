@@ -31,7 +31,7 @@ written at its bottom.
 Each box is a chapter. Read it from the bottom up: each layer runs on the ones below it.
 
 :::map
-What you use | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+What you use | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 The assistant | assistant, guards, model-server
 The system's one interface | osyr-cli
 Who is at the keyboard | login-and-session, people-and-homes

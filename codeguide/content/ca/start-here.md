@@ -24,7 +24,7 @@ escrit al peu.
 Cada caixa és un capítol. Llegeix-lo de baix cap a dalt: cada capa s'executa sobre les de sota.
 
 :::map
-El que fas servir | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+El que fas servir | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 L'assistent | assistant, guards, model-server
 L'única interfície del sistema | osyr-cli
 Qui és al teclat | login-and-session, people-and-homes

@@ -18,7 +18,7 @@ Questa guida spiega il **codice**: cosa fa ogni pezzo, perché c'è e quali file
 Ogni riquadro è un capitolo. Leggila dal basso verso l'alto: ogni livello gira su quelli sotto.
 
 :::map
-Ciò che usi | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+Ciò che usi | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 L'assistente | assistant, guards, model-server
 L'unica interfaccia del sistema | osyr-cli
 Chi è alla tastiera | login-and-session, people-and-homes

@@ -24,7 +24,7 @@ fim do capítulo.
 Cada caixa é um capítulo. Leia de baixo para cima: cada camada corre sobre as que estão por baixo.
 
 :::map
-O que usa | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+O que usa | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 O assistente | assistant, guards, model-server
 A única interface do sistema | osyr-cli
 Quem está ao teclado | login-and-session, people-and-homes

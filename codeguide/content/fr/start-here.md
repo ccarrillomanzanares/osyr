@@ -18,7 +18,7 @@ Ce guide explique le **code** : ce que fait chaque pièce, pourquoi elle existe,
 Chaque case est un chapitre. Lisez-la de bas en haut : chaque couche s'appuie sur celles du dessous.
 
 :::map
-Ce que vous utilisez | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+Ce que vous utilisez | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 L'assistant | assistant, guards, model-server
 L'interface unique du système | osyr-cli
 Qui est au clavier | login-and-session, people-and-homes

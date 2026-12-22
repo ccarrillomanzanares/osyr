@@ -18,7 +18,7 @@ Esta guía explica el **código**: qué hace cada pieza, por qué está ahí y q
 Cada caja es un capítulo. Léelo de abajo arriba: cada capa funciona sobre las de debajo.
 
 :::map
-Lo que usas | desktop, falken-apps, voice, calls, sync-and-sharing, everyday-tools, the-box
+Lo que usas | desktop, falken-apps, voice, voice-anywhere, calls, sync-and-sharing, everyday-tools, the-box
 El asistente | assistant, guards, model-server
 La única interfaz del sistema | osyr-cli
 Quién está al teclado | login-and-session, people-and-homes
