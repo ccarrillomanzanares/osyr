@@ -116,6 +116,14 @@ eines han de cabre-hi totes. Vegeu [[model-server]] i [[assistant#turn]].
 El fitxer d'opcions triades de Buildroot (`configs/osyr_x86_64_defconfig`): l'arquitectura, el kernel, els paquets i
 la disposició de la imatge. Vegeu [[build-and-image#defconfig]].
 
+### Escriptori {#desk}
+
+Un dels espais de treball de sway (Super+1 a Super+5), cadascun en una pantalla. `osyr app move` i `osyr app run --desktop` anomenen un escriptori pel seu número, per un altre que ja existeixi o pel nom d'una pantalla. Encara no publicat. Mira [[the-box]].
+
+### Nota de disc {#disk-note}
+
+Un fitxer petit a `/run/osyr-disks` que el muntador automàtic escriu sobre un llapis o disc que ha obert, de root i un grup, mode 0640, amb un camp `disk`. Encara no publicat. Mira [[everyday-tools#disk]].
+
 ### Dobles {#doubles}
 
 Programes petits que fan servir les proves en lloc dels reals (`iwctl`, `systemctl`, la bateria...) i que responen amb
@@ -161,6 +169,10 @@ OSYR porta una còpia. Vegeu [[falken-apps]].
 Al benchmark, una situació que l'assistent ha de gestionar, escrita com a fitxer TOML: l'estat inicial, el que diu la persona
 (en diverses formulacions i llengües) i el que ha de ser cert després. Vegeu [[tests-and-bench#family]].
 
+### Error de fitxer {#file-error}
+
+El codi de resultat `FILE_ERROR`: un error del sistema operatiu sobre un fitxer o carpeta de la mateixa persona, dit amb paraules clares. Un programa que falta o un fitxer d'OSYR que falta continua sent `INTERNAL_ERROR` (ho decideix `persons_file_error`). Encara no publicat. Mira [[osyr-cli]].
+
 ### Actualització fitxer a fitxer {#file-by-file}
 
 Una actualització d'imatge que construeix el sistema nou a partir dels fitxers que l'ordinador ja té i només baixa els que han
@@ -176,6 +188,10 @@ quan no pot parlar ni sentir. És la conversa mateixa del xat, i la barra mostra
 
 Un programa de terminal. OSYR el fa servir per al seu terminal, per al text de la pantalla d'inici de sessió i per a les vistes de Falken. Vegeu
 [[login-and-session#terms]].
+
+### Finestra del davant fixada {#front-window-freeze}
+
+La finestra del davant es llegeix una vegada en començar una petició i es passa a `OSYR_FRONT_WINDOW`, perquè un programa obert mentrestant no es prengui per ella. Encara no publicat. Mira [[voice-anywhere]].
 
 ### fscrypt {#fscrypt}
 
@@ -316,6 +332,10 @@ franceses, catalanes, alemanyes, italianes i portugueses). Sempre és reservada 
 `osyr-call-rtc`, el programa C++ que porta la veu i el vídeo d'una trucada privada amb WebRTC i segella cada fotograma.
 Vegeu [[calls#helper]].
 
+### micpick {#micpick}
+
+El mòdul `micpick.py`: l'únic lloc que decideix de quin micròfon grava cada escolta d'OSYR (l'escollit, si no uns auriculars Bluetooth, si no el predeterminat), fixat durant tota la sessió. Encara no publicat. Mira [[everyday-tools]].
+
 ### must_change {#must-change}
 
 Una marca al fitxer de clau d'una persona, posada quan un administrador ha triat la contrasenya (`osyr people add`, `osyr people
@@ -347,6 +367,10 @@ El nom d'una partició fet de la signatura del disc i el número de la partició
 Un compte de l'ordinador al grup `osyr-people`, amb una carpeta personal que només ella pot obrir. Vegeu
 [[people-and-homes#roles]].
 
+### Lloc (place) {#place}
+
+El camp del resultat d'una aplicació que diu on és realment la seva finestra (el seu escriptori i la seva pantalla), llegit de l'arbre de sway i mai suposat. Encara no publicat. Mira [[the-box]].
+
 ### Piper {#piper}
 
 Les veus de so natural amb què parla OSYR, executades pel programa sherpa-onnx. Vegeu [[voice#pieces]].
@@ -374,6 +398,10 @@ en un magatzem a la `/home` xifrada i muntades amb bind al seu lloc a cada arren
 El paquet de registres i resultats de proves que `osyr-diag` empaqueta i, després que la persona digui que sí, envia al receptor del projecte.
 Deixa fora claus i contrasenyes del wifi, i de les aplicacions només agafa recomptes, mai una nota ni un
 correu. Vegeu [[diagnostics#diag]].
+
+### Cap del prompt {#prompt-head}
+
+El començament del prompt fix del xat, fins a la primera eina d'aplicació, desat com a estat propi (`head-u<uid>-<hash>.bin`) al costat del prompt sencer. Encara no publicat. Mira [[assistant#saved-states]].
 
 ### Protector {#protector}
 
@@ -431,6 +459,10 @@ senyalització de trucades i les claus de les carpetes personals són segellats.
 
 Un filtre del kernel que limita quines crides al sistema pot fer un programa. Les sessions del benchmark i la pantalla d'inici de sessió en fan servir
 un. Vegeu [[tests-and-bench#run]].
+
+### Prompt desat {#saved-prompt}
+
+L'estat desat del prompt fix del xat: un fitxer `prefix-u<uid>-<hash>.bin` que llama-server escriu i torna a llegir, perquè una engegada no hagi de llegir tot el prompt una altra vegada. Mira [[model-server#saved-prompts]].
 
 ### Segon model {#second-model}
 
@@ -595,6 +627,10 @@ o si estan en conflicte. Vegeu [[sync-and-sharing#cycle]].
 
 Una finestra que mostra el document o la llista d'una aplicació Falken a la persona i s'actualitza sola; l'assistent només rep
 un resum curt. Vegeu [[falken-apps#views]].
+
+### Avís de la caixa de contrasenyes {#vault-reminder}
+
+La línia d'una sola vegada que es mostra en crear o importar una caixa de contrasenyes, i que diu que Firefox només s'omple mitjançant l'ús que l'assistent fa de la caixa. Encara no publicat. Mira [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

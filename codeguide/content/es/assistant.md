@@ -3,7 +3,7 @@ id: assistant
 title: "El asistente: el bucle del chat, sus herramientas y sus proveedores"
 short: El asistente
 summary: osyr-chat y el núcleo del agente: un turno desde tus palabras hasta el modelo y vuelta, las herramientas fijas, las herramientas de las aplicaciones, la memoria, el modelo local y los proveedores remotos.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -92,6 +92,8 @@ Algunas órdenes de `osyr` son propias de la persona y nunca se ejecutan desde l
 
 `tests/toolcmds_cases.py` mantiene esa lista honesta: todo comando que el analizador registra debe estar en el texto o en una lista oculta con el motivo de dejarlo fuera, y un comando nombrado en el texto que el analizador no conoce también falla. Existe porque `osyr ai temperature` no estaba en ninguna línea del texto y el modelo no podía encontrarlo. Un texto más largo hace que llama.cpp vuelva a leer el prompt una vez, como se dice más abajo para la lista de herramientas. En la versión posterior a la v0.71.0 (aún no publicada) el texto ganó una entrada, `audio mic list|use [headset|computer|auto]` (el micrófono con el que OSYR escucha: [[voice#micpick]]); `audio mic list` y `audio mic use` sin argumento solo miran, así que se ejecutan sin preguntar.
 
+En la misma versión cambió la línea de las aplicaciones: ahora dice `app run <id> [file] [--desktop <n>] | app move <id|front> <desktop> | app where [<id>]: which desktop and screen`, de modo que el modelo puede abrir o mover un programa a un [[glossary#desk]] y preguntar dónde está. `app move front` debe significar la ventana que la persona miraba cuando empezó la petición, no la que tenga el foco cuando se ejecuta la orden (para entonces puede ser la propia ventana del chat). Por eso `_run_osyr_args` en `osyr-chat` borra la variable `OSYR_FRONT_WINDOW` y, en cada orden `app`, la fija desde `sess.front`: la ventana congelada como valor de entorno (`front.to_env`; su contenedor, su pid y la hora de arranque, nunca su título). `osyr app move` la lee de nuevo en `app.py` (`FRONT_ENV`); véanse [[glossary#front-window-freeze]] y [[voice-anywhere]]. La palabra `chat` en `app move` es la ventana propia del chat.
+
 Cuando una llamada se repite y se abandona (`repeated_hint` en `agent/core.py`), el modelo recibe otra vez la indicación del primer fallo, sea cual sea (antes, solo con argumentos erróneos). A un `use_<app>` repetido se le dice cómo seguir: con la forma `fixed`, que ejecute la herramienta que necesita con la llamada de aplicación (nombre y argumentos), y con la forma `named`, que las herramientas de la aplicación ya están en su lista.
 
 ### Las aplicaciones como herramientas {#apps}
@@ -169,9 +171,28 @@ Escribir una clave de 100 caracteres en un ordenador es un fastidio, así que `/
 2. El servidor responde con un código corto y una dirección web, que el ordenador muestra (y como código QR si existe `qrencode`).
 3. En un móvil u otro ordenador abres {{file:scripts/pair.html}}, eliges el proveedor y pegas la clave. La página la cifra en el navegador con la clave pública del ordenador (RSA-OAEP, SHA-256).
 4. El ordenador consulta cada dos segundos (hasta 600 veces), descarga la clave cifrada, la descifra con la clave privada y borra la carpeta.
-5. Muestra lo que llegó, te deja poner un nombre al proveedor, comprueba que el servidor responde, te deja elegir un modelo, lo guarda (`ai.add`) y ofrece cambiar a él.
+5. Antes de cualquier petición, `ai.bad_url` rechaza una dirección con mala forma (abajo). Luego pide a `ai.connect` que llegue al servidor, muestra lo que llegó, te deja poner un nombre al proveedor, te deja elegir un modelo, lo guarda (`ai.add`) y ofrece cambiar a él.
 
 El servidor solo guarda texto cifrado, como máximo diez minutos (`PAIR_TTL`), y lo borra en cuanto se entrega. Es {{file:scripts/diag-server.py}}, en el servidor web de OSYR, en `https://ccmai.org/osyr-diag/pair` salvo que se fije `OSYR_PAIR_SERVER` ([[diagnostics]] trata el resto de ese programa).
+
+## Cuando el servidor no la acepta {#pair-checks}
+
+La mayoría de los emparejamientos fallidos no son una clave mala sino una dirección mal escrita o un servidor que quiere la clave de otra manera. En la versión posterior a la v0.71.0 (aún no publicada) `osyr ai add` y `osyr ai pair` lo resuelven en tres pasos, todos en
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py}}.
+
+1. **Primero se comprueba la dirección.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#url_problem}} dice qué falla en una dirección que no sea
+   `https://host[:port]/v1` (la forma `URL_FORM`; `http://` se acepta): vacía, con un espacio, sin `https://`, con un nombre de usuario o una clave antes del nombre del servidor, sin un nombre de servidor válido, con el puerto vacío (`https://host:/8443/v1` tiene dos puntos y ningún número) o con un puerto fuera de 1 a 65535. No se corrige nada: se le dice a la persona.
+   `ai.bad_url` lo convierte en el fallo `AI_BAD_URL` y no se hace ninguna petición. {{file:scripts/pair.html}} tiene la misma regla en JavaScript
+   (`urlProblem`), de modo que el móvil lo avisa antes de cifrar o enviar nada, y `pair.py` vuelve a comprobarla cuando llegan los datos.
+2. **Se llega al servidor una vez y se averigua qué quiere.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#connect}} hace como mucho 4 peticiones (`probe_detail`
+   es una). La primera va a la dirección dada. Con un 404 en una dirección que no acaba en `/v1`, va una más con `/v1` añadido. Con un 401 o 403 cuando se dio una clave, va una con cada otra manera de enviarla de `KEY_HEADERS` (`Authorization`, `X-API-Key`, `api-key`). La clave va solo a la dirección que dio la persona (o a esa con `/v1`), en una cabecera. Al modelo local y a Anthropic se les pregunta una sola vez. Lo que se cambió vuelve como notas, que se muestran como `Note: ...` y se guardan en el `fixed` del resultado.
+3. **Un fallo recibe un consejo según su clase.** `probe_detail` clasifica la respuesta en un `kind` (`key`, `not-found`, `forbidden`, `address`, `name`, `network`,
+   `certificate`, `server`, `answer`), y `ADVICE` tiene una línea de qué comprobar para cada uno. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#unreachable}} lo pone en la pista y en el texto de
+   `AI_UNREACHABLE`, con `kind` y `status` en `data`.
+
+El motivo también se guarda para la traza ([[diagnostics]]): `unreachable` pone `reason=<código HTTP, network, name, certificate o answer> requests=<n>` y un cambio logrado pone
+`fixed=v1` o `fixed=key-header`, de modo que `tools.log` muestra por qué falló un emparejamiento, nunca la clave, la dirección ni una cabecera. Por último, `AI_UNKNOWN_PROVIDER`
+(`unknown_provider`) ahora lista los proveedores de este ordenador y cómo añadir uno, porque el modelo lee esa pista.
 
 ## Contar tokens: usage {#usage}
 

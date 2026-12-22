@@ -3,7 +3,7 @@ id: model-server
 title: El servidor del model local i la seva guarda
 short: Servidor del model i guarda
 summary: Com llama-server executa el model local sota un compte propi, per què cada programa hi arriba mitjançant osyr-llama-guard, i com es trien, es baixen i es mesuren els models.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Per què existeix aquesta peça {#why}

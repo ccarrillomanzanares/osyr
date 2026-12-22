@@ -3,7 +3,7 @@ id: osyr-cli
 title: La orden osyr y sus respuestas en JSON
 short: La orden osyr
 summary: Una sola orden para la persona y para el asistente: cómo cli.py reparte el trabajo a cada espacio, la forma del resultado que devuelve toda orden, la ayuda para el modelo y la traza que deja cada ejecución.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -34,7 +34,11 @@ Un **espacio** es la primera palabra después de `osyr`: `net`, `ui`, `files`, `
 2. Comprueba si la primera palabra es una **aplicación Falken** (`falken_app`): una palabra que no es uno de los espacios propios de osyr pero es el nombre de una aplicación instalada, como en `osyr notes list`. Esas órdenes no están en el analizador; cada aplicación declara las suyas, y `falkencli.run` las gestiona ([[falken-apps]]). Un espacio propio de osyr gana siempre a una aplicación con el mismo nombre.
 3. Si no, analiza los argumentos. Un error se convierte en el resultado `USAGE` con la pista «Run: osyr --help» («Ejecuta: osyr --help»).
 4. Ejecuta la función de la orden, `args.func(args)`, que devuelve un `Result` (más abajo).
-5. Si algo lanza una excepción, la respuesta sigue siendo un resultado, `INTERNAL_ERROR`, con la pista «A fault in OSYR itself, not something to try again» («Un fallo del propio OSYR, no algo que haya que reintentar») y la línea que dice cómo informar. Ctrl+C termina con el código de salida 130. Una clase de fallo no es un fallo de OSYR: un `OSError` sobre un archivo o una carpeta con uno de los números de error de `FILE_ERRNOS` (disco de solo lectura, sin permiso, disco lleno, no existe la carpeta...) se convierte en el resultado `FILE_ERROR`, con el lugar y el motivo en palabras sencillas de `why_not` (`_WHY` en `result.py`), porque es un problema de la persona. Una orden que lo sabe mejor ya ha respondido con sus propias palabras (como hace `osyr passwords export` con `CANNOT_WRITE`), así que esto es la red de debajo; el lugar se sigue trazando como un cuelgue, para que se encuentre una orden que debería haberlo recogido. (Aún no publicado: llega en la versión posterior a la v0.71.0.)
+5. Si algo lanza una excepción, la respuesta sigue siendo un resultado, `INTERNAL_ERROR`, con la pista «A fault in OSYR itself, not something to try again» («Un fallo del propio OSYR, no algo que haya que reintentar») y la línea que dice cómo informar. Ctrl+C termina con el código de salida 130. Una clase de fallo no es un fallo de OSYR: un `OSError` sobre un archivo o una carpeta con uno de los números de error de `FILE_ERRNOS` (disco de solo lectura, sin permiso, disco lleno, no existe la carpeta...) se convierte en el resultado `FILE_ERROR`, con el lugar y el motivo en palabras sencillas de `why_not` (`_WHY` en `result.py`), porque es un problema de la persona. Una orden que lo sabe mejor ya ha respondido con sus propias palabras (como hace `osyr passwords export` con `CANNOT_WRITE`), así que esto es la red de debajo; el lugar se sigue trazando como un cuelgue, para que se encuentre una orden que debería haberlo recogido.
+   Qué `OSError` cuenta lo decide `persons_file_error` en `cli.py`: los errores de disco (`DISK_ERRNOS`: solo lectura, lleno, sin permiso, entrada/salida) cuentan siempre que nombren un archivo,
+   pero «no existe el archivo» y parecidos solo con una ruta completa fuera de los sitios propios de OSYR (`SYSTEM_PLACES` y las carpetas `osyr` de la persona); un error al arrancar un programa, o un archivo propio de OSYR que falta,
+   sigue siendo `INTERNAL_ERROR` ([[glossary#file-error]]).
+   (Aún no publicado: llega en la versión posterior a la v0.71.0.)
 6. **Deja una traza** (`trace.record`) de las palabras de la orden, su código de resultado y cuánto tardó. Nunca sus argumentos ni su respuesta. Las trazas son lo que recoge el informe de problemas ([[diagnostics]]). Una excepción: `clipboard record` se ejecuta en cada copia, así que solo se registran sus fallos.
 7. Imprime el resultado y sale con 0 (`ok`) o 1.
 

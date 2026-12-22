@@ -2,7 +2,7 @@
 id: commands
 title: Totes les ordres d'osyr
 summary: La llista completa d'ordres d'osyr, llegida de l'analitzador de la línia d'ordres mateixa quan es va construir aquesta guia, amb el fitxer que implementa cadascuna i el capítol que l'explica.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 Aquesta llista no s'escriu a mà: el constructor de la guia demana a l'analitzador de l'ordre `osyr` totes les ordres i

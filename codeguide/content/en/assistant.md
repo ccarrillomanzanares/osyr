@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: b67edd06
+commit: a0763992
 ---
 
 ## Why this piece exists {#why}
@@ -169,6 +169,8 @@ Each tool is run by a handler (`tool_osyr`, `tool_shell`, `tool_look`...) regist
 without bothering you. `screen layout show` (the screens' arrangement OSYR remembers, [[desktop#screens]]) is in the list of commands that only look, so it runs with no question; `screen layout forget` is asked like any change.
 
 `tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list. In the version after v0.71.0 (not released yet) the text gained one entry, `audio mic list|use [headset|computer|auto]` (the microphone OSYR listens with: [[voice#micpick]]); `audio mic list` and `audio mic use` with no argument only look, so they run with no question.
+
+In the same version the line about applications changed: it now reads `app run <id> [file] [--desktop <n>] | app move <id|front> <desktop> | app where [<id>]: which desktop and screen`, so the model can open or move a program to a [[glossary#desk]] and ask where it is. `app move front` must mean the window the person was looking at when the request began, not whatever has the focus when the command runs (by then it may be the chat's own window). So `_run_osyr_args` in `osyr-chat` clears the variable `OSYR_FRONT_WINDOW` and, for every `app` command, sets it from `sess.front`: the frozen window as an environment value (`front.to_env`; its container, pid and start time, never its title). `osyr app move` reads it back in `app.py` (`FRONT_ENV`); see [[glossary#front-window-freeze]] and [[voice-anywhere]]. The word `chat` in `app move` is the chat's own window.
 
 Some `osyr` commands are the person's own and never run from the tool: `box shell`, `box term`, `box camera` and, in the version after v0.71.0 (not released yet), `box microphone`
 answer `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (letting the assistant work in Firefox) is not
@@ -329,12 +331,35 @@ Typing a 100-character key on a computer is painful, so `/pair` runs `osyr ai pa
    encrypts it in the browser with the computer's public key (RSA-OAEP, SHA-256).
 4. The computer polls every two seconds (up to 600), downloads the encrypted key, decrypts it with the private key and
    deletes the folder.
-5. It shows what arrived, lets you name the provider, checks the server answers, lets you choose a model, saves it
-   (`ai.add`) and offers to switch to it.
+5. Before any request, `ai.bad_url` refuses an address of the wrong shape (below). It then asks `ai.connect` to reach the server, shows
+   what arrived, lets you name the provider, lets you choose a model, saves it (`ai.add`) and offers to switch to it.
 
 The server only ever holds ciphertext, for at most ten minutes (`PAIR_TTL`), and deletes it once delivered. It is {{file:scripts/diag-server.py}}, on the OSYR web server,
 at `https://ccmai.org/osyr-diag/pair` unless `OSYR_PAIR_SERVER` is set ([[diagnostics]] covers the rest of that
 program).
+
+## When the server will not take it {#pair-checks}
+
+Most failed pairings are not a bad key but a badly typed address or a server that wants the key sent another way. In the
+version after v0.71.0 (not released yet) `osyr ai add` and `osyr ai pair` handle this in three steps, all in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py}}.
+
+1. **The address is checked first.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#url_problem}} says what is wrong with an address that is not
+   `https://host[:port]/v1` (the form `URL_FORM`; `http://` is accepted): empty, a space, no `https://`, a user name or key before the server's name, no valid
+   server name, an empty port (`https://host:/8443/v1` has a colon and no number) or a port outside 1 to 65535. Nothing is corrected, the person is told.
+   `ai.bad_url` turns it into the failure `AI_BAD_URL`, and no request is made. {{file:scripts/pair.html}} has the same rule in JavaScript
+   (`urlProblem`), so a phone is told before anything is encrypted or sent, and `pair.py` checks again when the data arrives.
+2. **The server is reached once, then worked out.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#connect}} makes at most 4 requests (`probe_detail`
+   is one). The first goes to the address given. On a 404 where the address does not end in `/v1`, one more goes with `/v1` added. On a 401 or 403 when a key was
+   given, one goes with each other way of sending it from `KEY_HEADERS` (`Authorization`, `X-API-Key`, `api-key`). The key goes only to the address the person gave (or that address
+   with `/v1`), in a header. The local model and Anthropic are asked once. What was changed comes back as notes, shown as `Note: ...` and kept in the result's `fixed`.
+3. **A failure gets advice by kind.** `probe_detail` sorts the answer into a `kind` (`key`, `not-found`, `forbidden`, `address`, `name`, `network`,
+   `certificate`, `server`, `answer`), and `ADVICE` has one line of what to check for each. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#unreachable}} puts it in the hint and the text of
+   `AI_UNREACHABLE`, with `kind` and `status` in `data`.
+
+The reason is also kept for the trace ([[diagnostics]]): `unreachable` sets `reason=<HTTP code, network, name, certificate or answer> requests=<n>` and a successful change sets
+`fixed=v1` or `fixed=key-header`, so `tools.log` shows why a pairing failed, never the key, the address or a header. Last, `AI_UNKNOWN_PROVIDER`
+(`unknown_provider`) now lists the providers on this computer and how to add one, because the model reads that hint.
 
 ## Counting tokens: usage {#usage}
 

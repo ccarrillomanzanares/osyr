@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Cosa succede quando chiedi all'assistente di fare qualcosa
 summary: Una richiesta dalla tastiera al risultato: osyr-chat, il modello, una chiamata di strumento, le guardie, il comando osyr e la risposta riletta.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 Questo percorso segue una richiesta: digiti **"rendi lo schermo più scuro, al 30 percento"** nella finestra dell'assistente. L'
@@ -95,7 +95,7 @@ Le righe di shell hanno più controlli di quelli che mostra questo elenco. Una r
     comando, il codice di risultato e il tempo, mai gli argomenti) e cattura ogni crash, che diventa il codice
     `INTERNAL_ERROR` invece di un fallimento silenzioso. Un errore su un file o una cartella che nessun comando ha intercettato (disco in sola lettura, nessun permesso, disco pieno, cartella inesistente)
     diventa invece `FILE_ERROR`, con il luogo e il motivo in parole semplici (`why_not` in
-    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); viene comunque tracciato come crash, così si trova un comando che avrebbe dovuto intercettarlo (versione successiva alla v0.71.0, non ancora rilasciata).
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); viene comunque tracciato come crash, così si trova un comando che avrebbe dovuto intercettarlo. Contano solo i file propri della persona: un programma che manca o un file proprio di OSYR che manca resta `INTERNAL_ERROR` (`persons_file_error` in `cli.py`; [[glossary#file-error]]). Tutto questo è della versione successiva alla v0.71.0, non ancora rilasciata.
 15. Se il comando risponde `CONFIRM_REQUIRED` con un token, la chat fa un'altra domanda che mostra cosa
     farà. Dopo il tuo sì esegue di nuovo il comando con `--confirm <token>` aggiunto. Il token non viene mai mostrato al modello
     (`rules.sealed`).

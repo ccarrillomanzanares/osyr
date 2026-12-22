@@ -119,6 +119,14 @@ ferramentas têm de caber todas. Veja [[model-server]] e [[assistant#turn]].
 O ficheiro de opções escolhidas do Buildroot (`configs/osyr_x86_64_defconfig`): a arquitetura, o kernel, os pacotes e a
 disposição da imagem. Veja [[build-and-image#defconfig]].
 
+### Área de trabalho {#desk}
+
+Um dos espaços de trabalho do sway (Super+1 a Super+5), cada um num ecrã. `osyr app move` e `osyr app run --desktop` indicam uma área de trabalho pelo número, por outra já existente ou pelo nome de um ecrã. Ainda não publicado. Ver [[the-box]].
+
+### Nota de disco {#disk-note}
+
+Um pequeno ficheiro em `/run/osyr-disks` que a montagem automática escreve sobre uma pen ou um disco que abriu, de root e de um grupo, modo 0640, com um campo `disk`. Ainda não publicado. Ver [[everyday-tools#disk]].
+
 ### Duplos de teste {#doubles}
 
 Pequenos programas usados pelos testes que fazem as vezes dos verdadeiros (`iwctl`, `systemctl`, a bateria...) e
@@ -166,6 +174,10 @@ de que o OSYR leva uma cópia. Veja [[falken-apps]].
 No benchmark, uma situação que o assistente tem de tratar, escrita como um ficheiro TOML: o estado inicial, o que a
 pessoa diz (em várias formulações e línguas) e o que tem de ser verdade depois. Veja [[tests-and-bench#family]].
 
+### Erro de ficheiro {#file-error}
+
+O código de resultado `FILE_ERROR`: um erro do sistema operativo sobre um ficheiro ou pasta da própria pessoa, dito em palavras simples. Um programa em falta ou um ficheiro do OSYR em falta continua a ser `INTERNAL_ERROR` (decide `persons_file_error`). Ainda não publicado. Ver [[osyr-cli]].
+
 ### Atualização ficheiro a ficheiro {#file-by-file}
 
 Uma atualização de imagem que constrói o sistema novo a partir dos ficheiros que o computador já tem e descarrega só os
@@ -181,6 +193,10 @@ para quando não pode falar nem ouvir. É a própria conversa do chat, e a barra
 
 Um programa de terminal. O OSYR usa-o para o seu terminal, para o texto do ecrã de início de sessão e para as vistas do
 Falken. Veja [[login-and-session#terms]].
+
+### Janela da frente fixada {#front-window-freeze}
+
+A janela da frente é lida uma vez no início de um pedido e passada em `OSYR_FRONT_WINDOW`, para que um programa aberto entretanto não seja tomado por ela. Ainda não publicado. Ver [[voice-anywhere]].
 
 ### fscrypt {#fscrypt}
 
@@ -324,6 +340,10 @@ francês, catalão, alemão, italiano e português). Está sempre reservada. Vej
 `osyr-call-rtc`, o programa C++ que leva a voz e o vídeo de uma chamada privada com WebRTC e sela cada frame. Veja
 [[calls#helper]].
 
+### micpick {#micpick}
+
+O módulo `micpick.py`: o único sítio que decide de que microfone grava cada escuta do OSYR (o escolhido, senão um auricular Bluetooth, senão o predefinido), fixo durante toda a sessão. Ainda não publicado. Ver [[everyday-tools]].
+
 ### must_change {#must-change}
 
 Uma marca no ficheiro de chave de uma pessoa, definida quando um administrador escolheu a palavra-passe
@@ -357,6 +377,10 @@ por ele (`root=PARTUUID=...-02` para a ranhura A). Veja [[boot-and-slots#grub]].
 Uma conta do computador no grupo `osyr-people`, com uma pasta pessoal que só ela pode abrir. Veja
 [[people-and-homes#roles]].
 
+### Lugar (place) {#place}
+
+O campo do resultado de uma aplicação que diz onde está realmente a sua janela (área de trabalho e ecrã), lido da árvore do sway e nunca suposto. Ainda não publicado. Ver [[the-box]].
+
 ### Piper {#piper}
 
 As vozes de som natural com que o OSYR fala, executadas pelo programa sherpa-onnx. Veja [[voice#pieces]].
@@ -385,6 +409,10 @@ modelo) mantidas num armazém no `/home` cifrado e montadas no lugar (bind mount
 O pacote de registos e resultados de testes que o `osyr-diag` junta e, depois de a pessoa dizer que sim, envia ao
 recetor do projeto. Deixa de fora chaves e palavras-passe wifi, e das aplicações só leva contagens, nunca uma nota nem
 um correio. Veja [[diagnostics#diag]].
+
+### Cabeça do prompt {#prompt-head}
+
+O início do prompt fixo do chat, até à primeira ferramenta de aplicação, guardado como estado próprio (`head-u<uid>-<hash>.bin`) ao lado do prompt inteiro. Ainda não publicado. Ver [[assistant#saved-states]].
 
 ### Protetor {#protector}
 
@@ -444,6 +472,10 @@ sincronização, a sinalização das chamadas e as chaves das pastas pessoais s�
 
 Um filtro do kernel que limita as chamadas de sistema que um programa pode fazer. As sessões do benchmark e o ecrã de
 início de sessão usam um. Veja [[tests-and-bench#run]].
+
+### Prompt guardado {#saved-prompt}
+
+O estado guardado do prompt fixo do chat: um ficheiro `prefix-u<uid>-<hash>.bin` que o llama-server escreve e volta a ler, para que um arranque não tenha de ler o prompt todo outra vez. Ver [[model-server#saved-prompts]].
 
 ### Segundo modelo {#second-model}
 
@@ -613,6 +645,10 @@ versões é mais nova ou se estão em conflito. Veja [[sync-and-sharing#cycle]].
 
 Uma janela que mostra à pessoa o documento ou a lista de uma aplicação Falken e se atualiza sozinha; o assistente só
 recebe um resumo curto. Veja [[falken-apps#views]].
+
+### Aviso do cofre {#vault-reminder}
+
+A linha mostrada uma só vez quando se cria ou importa um cofre de palavras-passe, a dizer que o Firefox só é preenchido através do uso que o assistente faz do cofre. Ainda não publicado. Ver [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

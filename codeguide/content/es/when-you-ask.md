@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Qué ocurre cuando le pides algo al asistente
 summary: Una petición, del teclado al resultado: osyr-chat, el modelo, una llamada a una herramienta, las guardias, la orden osyr y la respuesta devuelta.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 Este recorrido sigue una petición: escribes **«oscurece la pantalla, un 30 por ciento»** en la ventana del asistente. El
@@ -93,7 +93,7 @@ A las líneas de shell se les hacen más comprobaciones de las que muestra esta 
     `data`, `hint`, `confirm`. Con `--json` imprime esa única línea. `main` también escribe una línea en el registro de herramientas (las palabras de la
     orden, el código de resultado y el tiempo, nunca los argumentos) y captura cualquier cuelgue, que se convierte en el código
     `INTERNAL_ERROR` en vez de un fallo silencioso. Un error de archivo o carpeta que ninguna orden captó (un disco de solo lectura, falta de permiso, un disco lleno, una carpeta inexistente) se convierte en `FILE_ERROR`, con el lugar y el motivo en palabras sencillas (`why_not` en
-    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); sigue anotándose como un cuelgue, así que se encuentra la orden que debió captarlo (versión posterior a la v0.71.0, aún no publicada).
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); sigue anotándose como un cuelgue, así que se encuentra la orden que debió captarlo. Solo cuentan los archivos propios de la persona: un programa que falta o un archivo propio de OSYR que falta sigue siendo `INTERNAL_ERROR` (`persons_file_error` en `cli.py`; [[glossary#file-error]]). Todo esto es de la versión posterior a la v0.71.0, aún no publicada.
 15. Si la orden responde `CONFIRM_REQUIRED` con un token, el chat hace una pregunta más mostrando lo que va a
     hacer. Tras tu sí vuelve a ejecutar la orden con `--confirm <token>` añadido. El token nunca se muestra al modelo
     (`rules.sealed`).

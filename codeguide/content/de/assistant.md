@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -90,6 +90,8 @@ Die Beschreibung des Werkzeugs `osyr` ist eine lange Liste der Befehle, die das 
 
 `tests/toolcmds_cases.py` hält diese Liste ehrlich: Jeder Befehl, den der Parser kennt, muss im Text stehen oder in einer versteckten Liste mit dem Grund, warum er fehlt, und ein im Text genannter Befehl, den der Parser nicht kennt, fällt ebenfalls durch. Es gibt ihn, weil `osyr ai temperature` in keiner Zeile des Textes stand und das Modell ihn nicht finden konnte. Ein längerer Text lässt llama.cpp den Prompt einmal neu lesen, wie weiter unten für die Werkzeugliste gesagt. In der Version nach v0.71.0 (noch nicht veröffentlicht) bekam der Text einen Eintrag mehr, `audio mic list|use [headset|computer|auto]` (das Mikrofon, mit dem OSYR zuhört: [[voice#micpick]]); `audio mic list` und `audio mic use` ohne Argument sehen nur nach, laufen also ohne Frage.
 
+In derselben Version hat sich die Zeile über die Anwendungen geändert: Sie lautet jetzt `app run <id> [file] [--desktop <n>] | app move <id|front> <desktop> | app where [<id>]: which desktop and screen`, sodass das Modell ein Programm auf einen [[glossary#desk]] öffnen oder verschieben und fragen kann, wo es ist. `app move front` muss das Fenster meinen, das die Person ansah, als die Anfrage begann, nicht das, das gerade den Fokus hat, wenn der Befehl läuft (dann kann es das Fenster des Chats selbst sein). Deshalb löscht `_run_osyr_args` in `osyr-chat` die Variable `OSYR_FRONT_WINDOW` und setzt sie bei jedem `app`-Befehl aus `sess.front`: das eingefrorene Fenster als Umgebungswert (`front.to_env`; sein Container, seine pid und seine Startzeit, nie sein Titel). `osyr app move` liest sie in `app.py` zurück (`FRONT_ENV`); siehe [[glossary#front-window-freeze]] und [[voice-anywhere]]. Das Wort `chat` in `app move` ist das eigene Fenster des Chats.
+
 Einige `osyr`-Befehle gehören der Person und laufen nie über das Werkzeug: `box shell`, `box term`, `box camera` und, in der Version nach v0.71.0 (noch nicht veröffentlicht), `box microphone` antworten `USER_ONLY` ([[the-box#terminal]]). Auch `browser engine firefox on` (dem Assistenten erlauben, in Firefox zu arbeiten) wird nicht ausgeführt: `engine_request` zeigt der Person eine Frage, deren Worte in OSYR festgelegt sind (`falkencli.ENGINE_QUESTION`), nur mit der Tastatur beantwortet, und erst ihr Ja schaltet die Einstellung ein. Ein Nein wird für das Gespräch behalten; in einer Runde, die Inhalt von außen gelesen hat (`sess.read_outside`, auch im Gesprächsmodus), wird die Frage nicht einmal gezeigt (`ENGINE_NOT_FROM_OUTSIDE`), dieselbe Regel, die das Werkzeug `front` zurückhält. `firefox off` fragt nichts. Öffnet sich eine Seite im eigenen Browser von OSYR, nachdem die Person Firefox verlangt hat, fügt `Agent.firefox_notice` dem Ergebnis einen Satz hinzu, damit die Antwort sagt, dass es nicht Firefox war.
 
 Wird ein Aufruf wiederholt und aufgegeben (`repeated_hint` in `agent/core.py`), bekommt das Modell den Hinweis des ersten Fehlers noch einmal, gleich welcher Fehler es war (früher nur bei falschen Argumenten). Einem wiederholten `use_<app>` wird gesagt, wie es weitergeht: bei der Form `fixed`, das benötigte Werkzeug über den App-Aufruf auszuführen (Name und Argumente), bei der Form `named`, dass die Werkzeuge der App schon in seiner Liste stehen.
@@ -169,9 +171,28 @@ Einen Schlüssel von 100 Zeichen auf einem Computer zu tippen ist mühsam, also 
 2. Der Server antwortet mit einem kurzen Code und einer Webadresse, die der Computer zeigt (und als QR-Code, wenn `qrencode` existiert).
 3. Auf einem Handy oder einem anderen Computer öffnet man {{file:scripts/pair.html}}, wählt den Anbieter und fügt den Schlüssel ein. Die Seite verschlüsselt ihn im Browser mit dem öffentlichen Schlüssel des Computers (RSA-OAEP, SHA-256).
 4. Der Computer fragt alle zwei Sekunden ab (bis zu 600 Mal), lädt den verschlüsselten Schlüssel herunter, entschlüsselt ihn mit dem privaten Schlüssel und löscht den Ordner.
-5. Er zeigt, was angekommen ist, lässt einen den Anbieter benennen, prüft, dass der Server antwortet, lässt ein Modell wählen, speichert es (`ai.add`) und bietet an, dorthin zu wechseln.
+5. Vor jeder Anfrage weist `ai.bad_url` eine Adresse in falscher Form zurück (unten). Dann lässt er `ai.connect` den Server erreichen, zeigt, was angekommen ist, lässt einen den Anbieter benennen, lässt ein Modell wählen, speichert es (`ai.add`) und bietet an, dorthin zu wechseln.
 
 Der Server hält immer nur Chiffretext, höchstens zehn Minuten lang (`PAIR_TTL`), und löscht ihn, sobald er zugestellt ist. Es ist {{file:scripts/diag-server.py}} auf dem OSYR-Webserver, unter `https://ccmai.org/osyr-diag/pair`, außer `OSYR_PAIR_SERVER` ist gesetzt ([[diagnostics]] behandelt den Rest dieses Programms).
+
+## Wenn der Server sie nicht annimmt {#pair-checks}
+
+Die meisten gescheiterten Kopplungen liegen nicht an einem falschen Schlüssel, sondern an einer falsch getippten Adresse oder an einem Server, der den Schlüssel anders haben will. In der Version nach v0.71.0 (noch nicht veröffentlicht) lösen `osyr ai add` und `osyr ai pair` das in drei Schritten, alle in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py}}.
+
+1. **Zuerst wird die Adresse geprüft.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#url_problem}} sagt, was an einer Adresse falsch ist, die nicht
+   `https://host[:port]/v1` ist (die Form `URL_FORM`; `http://` wird akzeptiert): leer, mit einem Leerzeichen, ohne `https://`, mit einem Benutzernamen oder Schlüssel vor dem Servernamen, ohne gültigen Servernamen, mit leerem Port (`https://host:/8443/v1` hat einen Doppelpunkt und keine Zahl) oder mit einem Port außerhalb von 1 bis 65535. Nichts wird korrigiert: Die Person wird informiert.
+   `ai.bad_url` macht daraus den Fehler `AI_BAD_URL`, und es wird keine Anfrage gestellt. {{file:scripts/pair.html}} hat dieselbe Regel in JavaScript
+   (`urlProblem`), sodass das Handy es meldet, bevor etwas verschlüsselt oder gesendet wird, und `pair.py` prüft erneut, wenn die Daten ankommen.
+2. **Der Server wird einmal erreicht, dann wird ermittelt, was er will.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#connect}} stellt höchstens 4 Anfragen (`probe_detail`
+   ist eine). Die erste geht an die angegebene Adresse. Bei einem 404 für eine Adresse, die nicht auf `/v1` endet, geht eine weitere mit angehängtem `/v1` hinaus. Bei einem 401 oder 403, wenn ein Schlüssel angegeben wurde, geht je eine mit jeder anderen Art, ihn zu senden, aus `KEY_HEADERS` (`Authorization`, `X-API-Key`, `api-key`). Der Schlüssel geht nur an die Adresse, die die Person angegeben hat (oder an diese mit `/v1`), in einem Header. Das lokale Modell und Anthropic werden nur einmal gefragt. Was geändert wurde, kommt als Hinweise zurück, angezeigt als `Note: ...` und im `fixed` des Ergebnisses gehalten.
+3. **Ein Fehler bekommt einen Rat nach seiner Art.** `probe_detail` sortiert die Antwort in ein `kind` (`key`, `not-found`, `forbidden`, `address`, `name`, `network`,
+   `certificate`, `server`, `answer`), und `ADVICE` hat für jedes eine Zeile, was zu prüfen ist. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#unreachable}} setzt ihn in den Hinweis und den Text von
+   `AI_UNREACHABLE`, mit `kind` und `status` in `data`.
+
+Der Grund wird auch für die Spur gehalten ([[diagnostics]]): `unreachable` setzt `reason=<HTTP-Code, network, name, certificate oder answer> requests=<n>`, und eine gelungene Änderung setzt
+`fixed=v1` oder `fixed=key-header`, sodass `tools.log` zeigt, warum eine Kopplung scheiterte, nie den Schlüssel, die Adresse oder einen Header. Zuletzt listet `AI_UNKNOWN_PROVIDER`
+(`unknown_provider`) jetzt die Anbieter dieses Computers und wie man einen hinzufügt, weil das Modell diesen Hinweis liest.
 
 ## Tokens zählen: usage {#usage}
 

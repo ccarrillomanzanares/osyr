@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -41,7 +41,7 @@ Tres reglas mantienen el registro inofensivo:
   el nombre del archivo), se queda en una línea y se corta a `DETAIL_MAX` (200) caracteres. `clean_fields` hace lo mismo con
   los campos de texto libre del registro propio del chat.
 - **Un cuelgue nombra lugares, no mensajes.** `crash` escribe `cli.py:71 main > box.py:412 make ; OSError`: nombres de archivo,
-  números de línea, nombres de función y la clase del error, nunca el texto del error (podría contener un título o un nombre). Un error de archivo que `cli.py` convierte en el resultado `FILE_ERROR` ([[osyr-cli]]) se sigue trazando como un cuelgue, para que se encuentre una orden que debería haberlo manejado (aún no publicado: después de la v0.71.0).
+  números de línea, nombres de función y la clase del error, nunca el texto del error (podría contener un título o un nombre). Un error de archivo que `cli.py` convierte en el resultado `FILE_ERROR` ([[osyr-cli]]) se sigue trazando como un cuelgue, para que se encuentre una orden que debería haberlo manejado (aún no publicado: después de la v0.71.0). Solo un error sobre un archivo propio de la persona cuenta como `FILE_ERROR` (`persons_file_error` en `cli.py`): un programa que falta, un archivo que falta de los propios de OSYR (bajo `/usr`, `/etc`, `/run` o `~/.config/osyr`) o un error sin archivo nombrado sigue siendo `INTERNAL_ERROR`, un fallo de OSYR mismo.
 
 Nada de esto puede costarle a una herramienta su trabajo: un registro que no se puede escribir se salta (`record` captura todo). El
 registro se mueve a `tools.log.old` al pasar de `LOG_MAX` (256 KiB). Cuando root ejecuta una orden (la actualización desde el chat, un

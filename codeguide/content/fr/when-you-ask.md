@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Ce qui se passe quand vous demandez à l'assistant de faire quelque chose
 summary: Une demande, du clavier au résultat : osyr-chat, le modèle, un appel d'outil, les garde-fous, la commande osyr et la réponse relue.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 Ce parcours suit une demande : vous tapez **« rends l'écran plus sombre, 30 pour cent »** dans la fenêtre de l'assistant. L'
@@ -93,7 +93,7 @@ Les lignes shell subissent plus de vérifications que cette liste n'en montre. U
     `data`, `hint`, `confirm`. Avec `--json`, il affiche cette seule ligne. `main` écrit aussi une ligne dans le journal des outils (les mots de la
     commande, le code de résultat et le temps, jamais les arguments) et attrape tout plantage, qui devient le code
     `INTERNAL_ERROR` au lieu d'un échec silencieux. Une erreur de fichier ou de dossier qu'aucune commande n'a attrapée (un disque en lecture seule, pas de permission, un disque plein, un dossier qui n'existe pas) devient plutôt `FILE_ERROR`, avec le lieu et la raison en mots simples (`why_not` dans
-    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}) ; elle est quand même tracée comme un plantage, pour qu'une commande qui aurait dû l'attraper soit trouvée (version après la v0.71.0, pas encore publiée).
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}) ; elle est quand même tracée comme un plantage, pour qu'une commande qui aurait dû l'attraper soit trouvée. Seuls les fichiers propres à la personne comptent : un programme qui manque ou un fichier propre à OSYR qui manque reste `INTERNAL_ERROR` (`persons_file_error` dans `cli.py` ; [[glossary#file-error]]). Tout cela est de la version après la v0.71.0, pas encore publiée.
 15. Si la commande répond `CONFIRM_REQUIRED` avec un jeton, la conversation pose une question de plus qui montre ce qu'elle va
     faire. Après votre oui, elle relance la commande avec `--confirm <token>` ajouté. Le jeton n'est jamais montré au modèle
     (`rules.sealed`).

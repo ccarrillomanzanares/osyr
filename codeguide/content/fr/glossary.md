@@ -95,6 +95,14 @@ La quantité de texte (comptée en jetons) qu'un modèle de langage peut prendre
 
 Le fichier d'options choisies de Buildroot (`configs/osyr_x86_64_defconfig`) : l'architecture, le noyau, les paquets et la disposition de l'image. Voir [[build-and-image#defconfig]].
 
+### Bureau {#desk}
+
+L'un des espaces de travail de sway (Super+1 à Super+5), chacun sur un écran. `osyr app move` et `osyr app run --desktop` désignent un bureau par son numéro, par un autre qui existe déjà ou par le nom d'un écran. Pas encore publié. Voir [[the-box]].
+
+### Note de disque {#disk-note}
+
+Un petit fichier dans `/run/osyr-disks` que le montage automatique écrit à propos d'une clé ou d'un disque qu'il a ouvert, à root et un groupe, mode 0640, avec un champ `disk`. Pas encore publié. Voir [[everyday-tools#disk]].
+
 ### Doublures (doubles) {#doubles}
 
 De petits programmes utilisés par les tests qui remplacent les vrais (`iwctl`, `systemctl`, la batterie...) et répondent dans le même format, pour que le code puisse être testé sans le matériel. Voir [[tests-and-bench#doubles]].
@@ -131,6 +139,10 @@ L'une des applications propres d'OSYR (Notes, Agenda, Mail, le navigateur...). E
 
 Dans le banc d'essai, une situation que l'assistant doit gérer, écrite sous forme de fichier TOML : l'état de départ, ce que dit la personne (en plusieurs formulations et langues) et ce qui doit être vrai ensuite. Voir [[tests-and-bench#family]].
 
+### Erreur de fichier {#file-error}
+
+Le code de résultat `FILE_ERROR` : une erreur du système d'exploitation à propos d'un fichier ou d'un dossier de la personne, dite en mots simples. Un programme absent ou un fichier d'OSYR absent reste `INTERNAL_ERROR` (c'est `persons_file_error` qui décide). Pas encore publié. Voir [[osyr-cli]].
+
 ### Mise à jour fichier par fichier (file-by-file update) {#file-by-file}
 
 Une mise à jour d'image qui construit le nouveau système à partir des fichiers que l'ordinateur a déjà et ne télécharge que ceux qui ont changé, le tout vérifié par rapport à une liste signée. Voir [[updates#file-by-file]].
@@ -142,6 +154,10 @@ La petite fenêtre que Super+A ouvre au-dessus de n'importe quelle autre, où la
 ### foot {#foot}
 
 Un programme de terminal. OSYR l'utilise pour son terminal, pour le texte de l'écran de connexion et pour les vues Falken. Voir [[login-and-session#terms]].
+
+### Fenêtre de devant figée {#front-window-freeze}
+
+La fenêtre de devant est lue une fois au début d'une demande et transmise dans `OSYR_FRONT_WINDOW`, pour qu'un programme ouvert entre-temps ne soit pas pris pour elle. Pas encore publié. Voir [[voice-anywhere]].
 
 ### fscrypt {#fscrypt}
 
@@ -255,6 +271,10 @@ Une famille du banc d'essai utilisée seulement pour mesurer, jamais pour entra�
 
 `osyr-call-rtc`, le programme C++ qui porte la voix et la vidéo d'un appel privé avec WebRTC et scelle chaque trame. Voir [[calls#helper]].
 
+### micpick {#micpick}
+
+Le module `micpick.py` : l'unique endroit qui décide de quel micro chaque écoute d'OSYR enregistre (celui choisi, sinon un casque Bluetooth, sinon celui par défaut), fixé pour toute la session. Pas encore publié. Voir [[everyday-tools]].
+
 ### must_change {#must-change}
 
 Un drapeau dans le fichier de clé d'une personne, fixé quand un administrateur a choisi le mot de passe (`osyr people add`, `osyr people password`). À la connexion suivante, la personne doit choisir un autre mot de passe et reçoit une nouvelle phrase de récupération ; la même écriture efface le drapeau. Voir [[people-and-homes#must-change]].
@@ -279,6 +299,10 @@ Le nom d'une partition fait de la signature du disque et du numéro de la partit
 
 Un compte de l'ordinateur dans le groupe `osyr-people`, avec un dossier personnel que seule elle peut ouvrir. Voir [[people-and-homes#roles]].
 
+### Emplacement (place) {#place}
+
+Le champ du résultat d'une application qui dit où se trouve vraiment sa fenêtre (son bureau et son écran), lu dans l'arbre de sway et jamais supposé. Pas encore publié. Voir [[the-box]].
+
 ### Piper {#piper}
 
 Les voix naturelles avec lesquelles parle OSYR, exécutées par le programme sherpa-onnx. Voir [[voice#pieces]].
@@ -302,6 +326,10 @@ Les dossiers personnels du système (clés wifi, appairages Bluetooth, crontabs,
 ### Rapport de problème (problem report) {#problem-report}
 
 Le paquet de journaux et de résultats de tests qu'`osyr-diag` empaquette et, une fois que la personne a dit oui, envoie au récepteur du projet. Il laisse de côté les clés et les mots de passe wifi, et des applications il ne prend que des comptes, jamais une note ni un mail. Voir [[diagnostics#diag]].
+
+### Tête du prompt {#prompt-head}
+
+Le début du prompt fixe du chat, jusqu'au premier outil d'application, enregistré comme un état à part (`head-u<uid>-<hash>.bin`) à côté du prompt entier. Pas encore publié. Voir [[assistant#saved-states]].
 
 ### Protecteur (protector) {#protector}
 
@@ -342,6 +370,10 @@ Chiffré de sorte que seul le détenteur d'une clé puisse l'ouvrir, et que tout
 ### seccomp {#seccomp}
 
 Un filtre du noyau qui limite les appels système qu'un programme peut faire. Les sessions du banc d'essai et l'écran de connexion en utilisent un. Voir [[tests-and-bench#run]].
+
+### Prompt enregistré {#saved-prompt}
+
+L'état enregistré du prompt fixe du chat : un fichier `prefix-u<uid>-<hash>.bin` que llama-server écrit et relit, pour qu'un démarrage n'ait pas à relire tout le prompt. Voir [[model-server#saved-prompts]].
 
 ### Second modèle (second model) {#second-model}
 
@@ -474,6 +506,10 @@ Une petite table « appareil : combien de changements il a faits », gardée ave
 ### Vue (view) {#view}
 
 Une fenêtre qui montre à la personne le document ou la liste d'une application Falken et se rafraîchit toute seule ; l'assistant n'en reçoit qu'un court résumé. Voir [[falken-apps#views]].
+
+### Rappel du coffre {#vault-reminder}
+
+La ligne affichée une seule fois quand un coffre de mots de passe est créé ou importé, disant que Firefox n'est rempli que par l'usage que l'assistant fait du coffre. Pas encore publié. Voir [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

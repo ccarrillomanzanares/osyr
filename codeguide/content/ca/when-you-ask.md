@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Què passa quan demanes a l'assistent que faci alguna cosa
 summary: Una petició del teclat al resultat: osyr-chat, el model, una crida a una eina, les guardes, l'ordre osyr i la resposta que torna.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 Aquest recorregut segueix una petició: escrius **«fes la pantalla més fosca, un 30 per cent»** a la finestra de l'assistent. L'
@@ -95,7 +95,7 @@ Les línies de shell tenen més comprovacions de les que mostra aquesta llista. 
     el codi de resultat i el temps, mai els arguments) i captura qualsevol caiguda, que es converteix en el codi
     `INTERNAL_ERROR` en lloc d'un error silenciós. Un error sobre un fitxer o una carpeta que cap ordre no ha captat (un disc de només lectura, sense permís, un disc ple, una carpeta que no hi és)
     es converteix en `FILE_ERROR`, amb el lloc i el motiu en paraules clares (`why_not` a
-    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); tot i així es registra com a caiguda, de manera que es troba l'ordre que l'hauria d'haver captat (versió posterior a la v0.71.0, encara no publicada).
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); tot i així es registra com a caiguda, de manera que es troba l'ordre que l'hauria d'haver captat. Només compten els fitxers propis de la persona: un programa que falta o un fitxer propi d'OSYR que falta continua sent `INTERNAL_ERROR` (`persons_file_error` a `cli.py`; [[glossary#file-error]]). Tot això és de la versió posterior a la v0.71.0, encara no publicada.
 15. Si l'ordre respon `CONFIRM_REQUIRED` amb un testimoni, el xat fa una pregunta més mostrant què farà. Després del teu sí torna a executar l'ordre amb `--confirm <token>` afegit. El testimoni no es mostra mai al model
     (`rules.sealed`).
 

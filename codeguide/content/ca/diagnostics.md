@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -41,7 +41,7 @@ Tres regles mantenen el registre inofensiu:
   el nom del fitxer), es converteix en una sola línia i es talla a `DETAIL_MAX` (200) caràcters. `clean_fields` fa el mateix per als
   camps de text lliure del registre propi del xat.
 - **Una caiguda anomena llocs, no missatges.** `crash` escriu `cli.py:71 main > box.py:412 make ; OSError`: noms de fitxer, nombres de
-  línia, noms de funció i la classe de l'error, mai el text de l'error (podria contenir un títol o un nom). Un error de fitxer que `cli.py` converteix en el resultat `FILE_ERROR` ([[osyr-cli]]) es continua traçant com una caiguda, perquè es trobi una ordre que ho hauria d'haver gestionat (encara no publicat: després de la v0.71.0).
+  línia, noms de funció i la classe de l'error, mai el text de l'error (podria contenir un títol o un nom). Un error de fitxer que `cli.py` converteix en el resultat `FILE_ERROR` ([[osyr-cli]]) es continua traçant com una caiguda, perquè es trobi una ordre que ho hauria d'haver gestionat (encara no publicat: després de la v0.71.0). Només un error sobre un fitxer propi de la persona compta com a `FILE_ERROR` (`persons_file_error` a `cli.py`): un programa que falta, un fitxer propi d'OSYR que falta (sota `/usr`, `/etc`, `/run` o `~/.config/osyr`) o un error sense cap fitxer anomenat continua sent `INTERNAL_ERROR`, una falta d'OSYR mateix.
 
 Res d'això no pot fer que una eina perdi la seva feina: un registre que no es pot escriure s'omet (`record` ho captura tot). El
 registre es mou a `tools.log.old` quan passa de `LOG_MAX` (256 KiB). Quan root executa una ordre (l'actualització des del xat, un

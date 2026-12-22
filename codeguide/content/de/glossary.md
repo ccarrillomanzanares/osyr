@@ -91,6 +91,14 @@ Wie viel Text (in Tokens gezählt) ein Sprachmodell auf einmal aufnehmen kann: D
 
 Buildroots Datei der gewählten Optionen (`configs/osyr_x86_64_defconfig`): die Architektur, der Kernel, die Pakete und das Image-Layout. Siehe [[build-and-image#defconfig]].
 
+### Desktop (Arbeitsfläche) {#desk}
+
+Einer der Arbeitsbereiche von sway (Super+1 bis Super+5), jeder auf einem Bildschirm. `osyr app move` und `osyr app run --desktop` benennen einen Desktop mit seiner Nummer, mit einem anderen vorhandenen oder mit dem Namen eines Bildschirms. Noch nicht veröffentlicht. Siehe [[the-box]].
+
+### Datenträger-Notiz {#disk-note}
+
+Eine kleine Datei in `/run/osyr-disks`, die der automatische Einhängedienst über einen geöffneten Stick oder Datenträger schreibt, root und einer Gruppe gehörend, Modus 0640, mit einem Feld `disk`. Noch nicht veröffentlicht. Siehe [[everyday-tools#disk]].
+
 ### Testattrappen {#doubles}
 
 Kleine Programme, die die Tests anstelle der echten benutzen (`iwctl`, `systemctl`, der Akku ...) und im selben Format antworten, sodass der Code ohne die Hardware getestet werden kann. Siehe [[tests-and-bench#doubles]].
@@ -127,6 +135,10 @@ Eine der eigenen Anwendungen von OSYR (Notizen, Kalender, Mail, der Browser ...)
 
 Im Benchmark eine Situation, die der Assistent bewältigen muss, als TOML-Datei geschrieben: der Ausgangszustand, was die Person sagt (in mehreren Formulierungen und Sprachen) und was danach wahr sein muss. Siehe [[tests-and-bench#family]].
 
+### Dateifehler {#file-error}
+
+Der Ergebniscode `FILE_ERROR`: ein Betriebssystemfehler zu einer eigenen Datei oder einem eigenen Ordner der Person, in einfachen Worten gesagt. Ein fehlendes Programm oder eine fehlende Datei von OSYR selbst bleibt `INTERNAL_ERROR` (`persons_file_error` entscheidet). Noch nicht veröffentlicht. Siehe [[osyr-cli]].
+
 ### Datei-für-Datei-Update {#file-by-file}
 
 Ein Image-Update, das das neue System aus den Dateien baut, die der Computer schon hat, und nur die herunterlädt, die sich geändert haben, alle gegen eine signierte Liste geprüft. Siehe [[updates#file-by-file]].
@@ -138,6 +150,10 @@ Das kleine Fenster, das Super+A über jedem anderen öffnet, in dem die Person d
 ### foot {#foot}
 
 Ein Terminalprogramm. OSYR benutzt es für sein Terminal, für den Text des Anmeldebildschirms und für Falken-Ansichten. Siehe [[login-and-session#terms]].
+
+### Festgehaltenes vorderstes Fenster {#front-window-freeze}
+
+Das vorderste Fenster wird einmal beim Start einer Anfrage gelesen und in `OSYR_FRONT_WINDOW` weitergegeben, damit ein inzwischen geöffnetes Programm nicht für es gehalten wird. Noch nicht veröffentlicht. Siehe [[voice-anywhere]].
 
 ### fscrypt {#fscrypt}
 
@@ -251,6 +267,10 @@ Eine Benchmark-Familie, die nur zum Messen benutzt wird, nie zum Training, was a
 
 `osyr-call-rtc`, das C++-Programm, das Stimme und Video eines privaten Anrufs mit WebRTC trägt und jeden Frame versiegelt. Siehe [[calls#helper]].
 
+### micpick {#micpick}
+
+Das Modul `micpick.py`: die eine Stelle, die entscheidet, von welchem Mikrofon jedes Zuhören von OSYR aufnimmt (ein gewähltes, sonst ein Bluetooth-Headset, sonst das Standardmikrofon), für die ganze Sitzung festgelegt. Noch nicht veröffentlicht. Siehe [[everyday-tools]].
+
 ### must_change {#must-change}
 
 Ein Flag in der Schlüsseldatei einer Person, gesetzt, wenn ein Administrator das Passwort gewählt hat (`osyr people add`, `osyr people password`). Bei der nächsten Anmeldung muss die Person ein anderes Passwort wählen und bekommt einen neuen Wiederherstellungssatz; dasselbe Schreiben löscht das Flag. Siehe [[people-and-homes#must-change]].
@@ -275,6 +295,10 @@ Der Name einer Partition, gebildet aus der Signatur der Festplatte und der Numme
 
 Ein Konto des Computers in der Gruppe `osyr-people`, mit einem Home, das nur sie öffnen kann. Siehe [[people-and-homes#roles]].
 
+### Ort (place) {#place}
+
+Das Feld im Ergebnis einer Anwendung, das sagt, wo ihr Fenster wirklich ist (Desktop und Bildschirm), aus dem Baum von sway gelesen und nie angenommen. Noch nicht veröffentlicht. Siehe [[the-box]].
+
 ### Piper {#piper}
 
 Die natürlich klingenden Stimmen, mit denen OSYR spricht, ausgeführt vom Programm sherpa-onnx. Siehe [[voice#pieces]].
@@ -298,6 +322,10 @@ Die persönlichen Ordner des Systems (WLAN-Schlüssel, Bluetooth-Kopplungen, Cro
 ### Problembericht {#problem-report}
 
 Das Bündel aus Protokollen und Testergebnissen, das `osyr-diag` packt und, nachdem die Person ja gesagt hat, an den Empfänger des Projekts sendet. Es lässt Schlüssel und WLAN-Passwörter aus und nimmt von den Anwendungen nur Zählwerte, nie eine Notiz oder eine Mail. Siehe [[diagnostics#diag]].
+
+### Prompt-Kopf {#prompt-head}
+
+Der Anfang des festen Prompts des Chats bis zum ersten Anwendungswerkzeug, als eigener Zustand gespeichert (`head-u<uid>-<hash>.bin`) neben dem ganzen Prompt. Noch nicht veröffentlicht. Siehe [[assistant#saved-states]].
 
 ### Schlüsselschutz {#protector}
 
@@ -343,6 +371,10 @@ So verschlüsselt, dass nur der Besitzer eines Schlüssels es öffnen kann und j
 ### seccomp {#seccomp}
 
 Ein Kernel-Filter, der begrenzt, welche Systemaufrufe ein Programm machen darf. Die Sitzungen des Benchmarks und der Anmeldebildschirm benutzen einen. Siehe [[tests-and-bench#run]].
+
+### Gespeicherter Prompt {#saved-prompt}
+
+Der gespeicherte Zustand des festen Prompts des Chats: eine Datei `prefix-u<uid>-<hash>.bin`, die llama-server schreibt und wieder liest, damit ein Start nicht den ganzen Prompt neu lesen muss. Siehe [[model-server#saved-prompts]].
 
 ### Zweites Modell {#second-model}
 
@@ -475,6 +507,10 @@ Eine kleine Tabelle „Gerät: wie viele Änderungen es gemacht hat“, mit jede
 ### Ansicht {#view}
 
 Ein Fenster, das der Person das Dokument oder die Liste einer Falken-Anwendung zeigt und sich selbst aktualisiert; der Assistent bekommt nur eine kurze Zusammenfassung. Siehe [[falken-apps#views]].
+
+### Tresor-Hinweis {#vault-reminder}
+
+Die einmalige Zeile, die beim Anlegen oder Importieren eines Passworttresors erscheint und sagt, dass Firefox nur über die Nutzung des Tresors durch den Assistenten ausgefüllt wird. Noch nicht veröffentlicht. Siehe [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

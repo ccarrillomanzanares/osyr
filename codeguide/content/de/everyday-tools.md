@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -121,8 +121,21 @@ Sitzung und antwortet nur den Programmen desselben Benutzers (`SO_PEERCRED`).
 
 Welche Befehle darf der Assistent ausführen? `list` (Seiten und Benutzernamen, nie ein Passwort), `generate`, `fill`, `lock`,
 `status` und `delete` (mit Nachfrage). Alles, was ein Passwort zeigt oder entgegennimmt (`show`, `copy`, `add`, `export`), braucht
-das Terminal, in dem die Person getippt hat, und wird dem Assistenten deshalb mit `USER_ONLY` verweigert. `export` sieht sich den Ort an, bevor es nach dem Hauptpasswort fragt (`writable_place`): Ein Ordner, der nicht existiert, nicht beschreibbar ist oder auf einem schreibgeschützten Datenträger liegt, antwortet `CANNOT_WRITE` mit dem Grund und einem Vorschlag (`cannot_write`); die Datei wird dann ganz unter einem vorläufigen Namen geschrieben und ohne Überschreiben an ihren Platz gelegt (`write_new_file`; noch nicht veröffentlicht, nach v0.71.0). `copy` legt das Passwort für
+das Terminal, in dem die Person getippt hat, und wird dem Assistenten deshalb mit `USER_ONLY` verweigert. `export` sieht sich den Ort an, bevor es nach dem Hauptpasswort fragt (`writable_place`): Ein Ordner, der nicht existiert, nicht beschreibbar ist oder auf einem schreibgeschützten Datenträger liegt, antwortet `CANNOT_WRITE` mit dem Grund und einem Vorschlag (`cannot_write`); die Datei wird dann ganz unter einem vorläufigen Namen geschrieben und ohne Überschreiben an ihren Platz gelegt (`write_new_file`; noch nicht veröffentlicht, nach v0.71.0: siehe
+„Wo ein Export geschrieben wird“ unten). `copy` legt das Passwort für
 `COPY_SECONDS` (30) in die Zwischenablage, als Passwort markiert, sodass der Zwischenablageverlauf es überspringt.
+
+### Wo ein Export geschrieben wird {#export-place}
+
+*Noch nicht veröffentlicht: kommt in der Version nach v0.71.0.* Oft wird auf einen USB-Stick exportiert, und FAT- und exFAT-Sticks kennen keine harten Links, die der erste Weg zum Ablegen der Datei braucht. `write_new_file` schreibt die Daten unter einem versteckten vorläufigen Namen im selben Ordner (`.NAME.PID.ZUFALL.tmp`, Modus 0600) und versucht dann drei Wege, ohne je eine bestehende Datei zu überschreiben:
+
+1. ein harter Link auf den endgültigen Namen (`os.link`), danach wird der vorläufige Name entfernt;
+2. wo es keine harten Links gibt (`NO_LINKS`: FAT, exFAT), `rename_noreplace`, der Systemaufruf `renameat2` mit
+   `RENAME_NOREPLACE`: Das Umbenennen scheitert, wenn der Name inzwischen aufgetaucht ist;
+3. wo das System oder das Dateisystem auch das nicht kann, `copy_exclusive`: Die Datei wird nur angelegt, wenn sie nicht
+   existiert (`O_CREAT|O_EXCL|O_NOFOLLOW`), geschrieben und wieder entfernt, wenn das Schreiben scheitert.
+
+Ein Export, der mittendrin abgebrochen wird, kann seine vorläufige Datei zurücklassen, die alle Passwörter im Klartext enthalten kann; darum läuft in diesem Ordner zuerst `clear_stale_temps`: Es entfernt nur Namen, die zu `TEMP_NAME` passen, reguläre Dateien dieser Person sind und deren Prozess nicht mehr existiert, und folgt nie einem Link. Liegt die Datei an ihrem Platz und lässt sich nur ihr vorläufiger Name nicht entfernen, ist das kein Fehler. Scheitert ein Export und lässt sich die vorläufige Datei nicht entfernen, fügt `cannot_write` hinzu, dass eine versteckte Datei im Ordner übrig sein kann. Die Datei ist nur für die Person lesbar (0600), aber ein FAT-, exFAT- oder NTFS-Datenträger kennt keinen Besitzer pro Datei, sodass jeder, der den Stick hält, sie lesen kann (die Hilfe sagt das und rät für einen Stick zum kdbx- oder age-Export).
 
 **Automatisches Ausfüllen** verbindet das mit dem Browser ([[falken-apps]]). `osyr passwords fill` bittet den Tresor, ein Anmeldeformular auszufüllen.
 Der Tresor fragt die Web-Erweiterung der Seite nach dem Formular und öffnet dann sein eigenes Fenster
@@ -141,14 +154,14 @@ Ablehnung `OTHER_BROWSER` (unsicher), nie „der Browser ist nicht offen“, was
 neben den Code in `passwords.log`, sodass zwei Ablehnungen mit demselben Code unterschieden werden können (weiterhin nur feste Wörter). Auf der
 Seite des Browsers verzeichnet {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} einen Link, der sofort und ohne ein Wort schließt, als ein einziges
 `unlinked` mit dem Grund `refused` (der Schalter der Person ist aus) und schweigt dann, bis ein Link den Host behält,
-statt alle zwei Sekunden `linked` und `unlinked` zu schreiben.
+statt alle zwei Sekunden `linked` und `unlinked` zu schreiben. Eine spätere Prüfung brachte drei weitere Regeln (ebenfalls noch nicht veröffentlicht). Das Fenster unter dem des Tresors wird nur genommen, wenn es auf dem eigenen Arbeitsbereich des Tresorfensters liegt (`workspace_of`, ein Fenster, das nicht zu sehen ist, ist also nie das richtige) und nur, wenn das Tresorfenster wirklich das des Tresors ist (`vault_window_ours`): Jedes Programm kann die App-ID behaupten, also muss sein Prozess der eigene dieses Tresors sein oder einer, den er selbst geöffnet hat (`PROMPTS`). Ist das Programm am Browser-Ende des Links nicht OSYRs eigenes (`link_ok` sagt nein), lautet die Verweigerung `LINK_NOT_OURS`, eine Sicherheitsverweigerung, die nie „der Browser ist nicht offen“ und nie „drücke die Taste noch einmal“ heißt: Der Tresor schickt ihm nichts, und `fill_notice` sagt der Person, den Computer neu zu starten und es zu melden, wenn es wiederkommt (`browser_in_front` lässt sie durch, welches Fenster auch vorn ist).
 
 Der Tresor füllt Firefox nur aus, solange die Nutzung von Firefox durch den Assistenten (`browser.engine.firefox`) an ist: Es gibt keinen zweiten
 Schalter. Darum wird die Person in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} erinnert: `remind_at_launch` zeigt `VAULT_REMINDER` einmal als
 Desktop-Hinweis, wenn der andere Browser zum ersten Mal öffnet, während ein Tresor existiert und der Schalter aus ist (eine Markierungsdatei
 merkt es sich), und `vault_made` zeigt ihn, wenn ein Tresor angelegt oder importiert wird, während der andere Browser installiert ist.
 `osyr passwords status` fügt dieselbe Zeile hinzu, solange der andere Browser installiert und der Schalter aus ist
-(`firefox_line`; `firefox_switch_off` in den Daten).
+(`firefox_line`; `firefox_switch_off` in den Daten). Noch nicht veröffentlicht: Der Hinweis kommt nur einmal, was von beidem zuerst eintritt: `show_vault_reminder` tut nichts, wenn `reminded` sagt, dass er schon gezeigt wurde, und schreibt die Markierung (`~/.local/state/osyr/vault-firefox-reminded`), bevor es etwas zeigt. Lässt sich die Markierung nicht schreiben (voller oder schreibgeschützter Datenträger), begrenzt ein Flag in `$XDG_RUNTIME_DIR` ihn auf einmal pro Anmeldesitzung; mit keinem von beiden wird er nicht gezeigt, kommt also nie bei jedem Start. `status` sieht zuerst auf den Schalter und erst dann, billig, ob der Browser da ist (`vault_reminder_line`, `looks_installed`), weil eine volle Prüfung der Browserdateien für jedes status zu langsam ist.
 
 **Nach einem Ausfüllen** könnte eine Seite das Passwort in einer Form zurückschreiben, die der Browser nicht verbergen
 kann; deshalb bekommt ein entferntes Modell, was der Browser antwortet, erst nach dem Ja der Person
@@ -284,10 +297,10 @@ sauber geschlossen hat (Schnellstart, Ruhezustand, ohne Auswerfen abgezogen), le
 erste `mount` fehl, versucht `add` in `osyr-automount` es noch einmal mit `ro`, nie mit einer Erzwingen-Option, weil Schreiben kaputt machen
 könnte, was Windows halb fertig hinterlassen hat. Die Meldung sagt, dass der Datenträger schreibgeschützt ist und warum; ein Datenträger,
 der gar nicht geöffnet werden kann, bekommt den Grund in seiner Meldung. In beiden Fällen legt `write_note` eine kleine JSON-Notiz in
-`/run/osyr-disks/<partition>` ab (`NOTES`; von root geschrieben, von `drop_note` entfernt, wenn der Datenträger abgezogen wird). `osyr disk list` liest die
+`/run/osyr-disks/<partition>` ab (`NOTES`; von root geschrieben, von `drop_note` entfernt, wenn der Datenträger abgezogen wird). Die Notiz enthält Bezeichnung, Gerät und den Grund des Datenträgers, die der Person gehören, darum wird sie (noch nicht veröffentlicht) als `root:<Gruppe der Person>` mit Modus 0640 angelegt (vorher 0644): unter einem vorläufigen Namen geschrieben, der zuvor entfernt wird, falls dort etwas liegt, mit `O_EXCL|O_NOFOLLOW` angelegt, dann umbenannt. Sie trägt auch ein Feld `disk`, den ganzen Datenträger, zu dem die Partition gehört (`disk_of` in `disk.py`: „sdb“ für `/dev/sdb1`, aus `/sys` gelesen, sonst aus dem Namen). `osyr disk list` liest die
 Notizen der eigenen uid des Aufrufers (`notes` in `disk.py`): Ein schreibgeschützt geöffneter Datenträger wird mit seinem Grund als schreibgeschützt gezeigt
 (`read_only` und `reason` im JSON), und ein Datenträger, der nicht geöffnet werden konnte, wird als „nicht geöffnet“ aufgelistet (`not_opened`, aus `unopened`),
-statt versteckt zu werden. Derselbe Helfer schreibt nur die Notiz: Er hindert nie einen Datenträger daran, geöffnet zu werden.
+statt versteckt zu werden, außer einer fehlgeschlagenen Partition neben einer anderen desselben ganzen Datenträgers, die sich geöffnet hat (`unopened` vergleicht die `disk`-Felder): Ein USB-Stick ohne Partitionstabelle zeigt manchmal eine falsche Partition, die sich nicht einhängen lässt, während der Stick selbst offen ist. Derselbe Helfer schreibt nur die Notiz: Er hindert nie einen Datenträger daran, geöffnet zu werden.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (Dienst {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) liest das Kernel-Log
 auf E/A-Fehler und „Medium not present“ und warnt auf dem Bildschirm, höchstens einmal pro 10 Minuten (`QUIET`) und Gerät.
 

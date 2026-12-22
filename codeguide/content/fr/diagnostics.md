@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -41,7 +41,7 @@ Trois règles gardent le journal inoffensif :
   son nom de fichier), il devient une seule ligne et est coupé à `DETAIL_MAX` (200) caractères. `clean_fields` fait de même pour
   les champs de texte libre du propre journal de la conversation.
 - **Un plantage nomme des lieux, pas des messages.** `crash` écrit `cli.py:71 main > box.py:412 make ; OSError` : des noms de fichiers,
-  des numéros de ligne, des noms de fonctions et la classe de l'erreur, jamais le texte de l'erreur (il pourrait contenir un titre ou un nom). Une erreur de fichier que `cli.py` transforme en résultat `FILE_ERROR` ([[osyr-cli]]) est tout de même tracée comme un plantage, pour qu'on trouve une commande qui aurait dû la gérer (pas encore publié : après la v0.71.0).
+  des numéros de ligne, des noms de fonctions et la classe de l'erreur, jamais le texte de l'erreur (il pourrait contenir un titre ou un nom). Une erreur de fichier que `cli.py` transforme en résultat `FILE_ERROR` ([[osyr-cli]]) est tout de même tracée comme un plantage, pour qu'on trouve une commande qui aurait dû la gérer (pas encore publié : après la v0.71.0). Seule une erreur sur un fichier propre à la personne compte comme `FILE_ERROR` (`persons_file_error` dans `cli.py`) : un programme manquant, un fichier manquant d'OSYR lui-même (sous `/usr`, `/etc`, `/run` ou `~/.config/osyr`) ou une erreur sans fichier nommé reste `INTERNAL_ERROR`, une faute d'OSYR lui-même.
 
 Rien ici ne doit coûter à un outil son travail : un journal qui ne peut pas être écrit est sauté (`record` attrape tout). Le
 journal est déplacé vers `tools.log.old` au-delà de `LOG_MAX` (256 Kio). Quand root lance une commande (la mise à jour depuis la conversation, un

@@ -60,7 +60,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: b67edd06e0c2
+commit: a0763992
 ---
 
 ## Why this piece exists {#why}
@@ -181,8 +181,30 @@ Which commands may the assistant run? `list` (sites and user names, never a pass
 terminal the person typed in, so it is refused for the assistant with `USER_ONLY`. `export` looks at the place before it
 asks for the master password (`writable_place`): a folder that does not exist, is not writable or is on a read-only
 disk answers `CANNOT_WRITE` with the reason and a suggestion (`cannot_write`); the file is then written whole under a
-temporary name and put in place without overwriting (`write_new_file`; not released yet, after v0.71.0). `copy` puts the password on the
+temporary name and put in place without overwriting (`write_new_file`; not released yet, after v0.71.0: see
+"Where an export is written" below). `copy` puts the password on the
 clipboard for `COPY_SECONDS` (30) marked as a password, so the clipboard history skips it.
+
+### Where an export is written {#export-place}
+
+*Not released yet: this arrives in the version after v0.71.0.* A person often exports to a USB stick, and FAT and exFAT
+sticks have no hard links, which the first way of putting the file in place needs. `write_new_file` writes the data to
+a hidden temporary name in the same folder (`.NAME.PID.RANDOM.tmp`, mode 0600), then tries three ways, never
+overwriting a file that exists:
+
+1. a hard link to the final name (`os.link`), then the temporary name is removed;
+2. where there are no hard links (`NO_LINKS`: FAT, exFAT), `rename_noreplace`, the system call `renameat2` with
+   `RENAME_NOREPLACE`: the rename fails if the name appeared meanwhile;
+3. where the system or the file system does not do that either, `copy_exclusive`: the file is created only if it does
+   not exist (`O_CREAT|O_EXCL|O_NOFOLLOW`), written, and removed again if the writing fails.
+
+An export that is killed partway can leave its temporary file, which may hold every password in plain text, so
+`clear_stale_temps` runs first in that folder: it removes only names that fit `TEMP_NAME`, that are regular files of
+this person and whose process is gone, and never follows a link. If the file is in place but its temporary name cannot be
+removed, that is not a failure. If an export fails and the temporary file cannot be removed, `cannot_write` adds that a
+hidden file may be left in the folder. The file is made readable only by the person (0600), but a FAT, exFAT or NTFS
+disk keeps no owner per file, so whoever holds the stick can read it (the help says so and advises the kdbx or age
+export for a stick).
 
 **Autofill** ties this to the browser ([[falken-apps]]). `osyr passwords fill` asks the vault to fill a sign-in form.
 The vault asks the page's web extension for the form, then opens its own window
@@ -201,14 +223,26 @@ refusal is `OTHER_BROWSER` (unsure), never "the browser is not open", which sent
 in `passwords.log` beside the code, so two refusals with the same code can be told apart (still fixed words only). On the
 browser's side, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} logs a link that closes at once without a word as one
 `unlinked` with the reason `refused` (the person's switch is off), and then stays quiet until a link keeps the host,
-instead of writing `linked` and `unlinked` every two seconds.
+instead of writing `linked` and `unlinked` every two seconds. A later review made three more rules (also not released
+yet). The window under the vault's own is taken only when it is on the vault window's own workspace (`workspace_of`, so a
+window not on show is never the one) and only when the vault window is really the vault's (`vault_window_ours`): any
+program can claim the app id, so its process must be this vault's own or one it opened itself (`PROMPTS`). When the
+program at the browser's end of the link is not OSYR's own (`link_ok` says no), the refusal is `LINK_NOT_OURS`, a
+security refusal that is never "the browser is not open" and never "press the key again": the vault sends it nothing,
+and `fill_notice` tells the person to restart the computer and report it if it comes back (`browser_in_front` lets it
+through whatever window is in front).
 
 The vault fills Firefox only while the assistant's use of Firefox (`browser.engine.firefox`) is on: there is no second
 switch. So the person is reminded, in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: `remind_at_launch` shows `VAULT_REMINDER` once as a
 desktop notice the first time the other browser opens while a vault exists and the switch is off (a marker file
 remembers it), and `vault_made` shows it when a vault is made or imported while the other browser is installed.
 `osyr passwords status` adds the same line while the other browser is installed and the switch is off
-(`firefox_line`; `firefox_switch_off` in the data).
+(`firefox_line`; `firefox_switch_off` in the data). Not released yet: the notice comes once, whichever of the two
+happens first: `show_vault_reminder` does nothing when `reminded` says it was shown, and it writes the marker
+(`~/.local/state/osyr/vault-firefox-reminded`) before it shows anything. If the marker cannot be written (a full or
+read-only disk), a flag in `$XDG_RUNTIME_DIR` limits it to once per login session; with neither it is not shown, so it
+never comes at every start. `status` looks at the switch first and only then, cheaply, at whether the browser is there
+(`vault_reminder_line`, `looks_installed`), because a full check of the browser's files is too slow for every status.
 
 **After a fill**, a page could write the password back in a form the browser cannot hide, so a remote model gets
 what the browser answers only after the person's yes ([[when-you-ask#wrong]]). `sendask.py` asks it in the vault's
@@ -376,10 +410,16 @@ close cleanly (fast startup, hibernation, taken out without ejecting) is refused
 first `mount` fails, `add` in `osyr-automount` tries again with `ro`, never with a force option, because writing could
 corrupt what Windows left half done. The notice says the disk is read-only and why; a disk that cannot be opened at all
 gets the reason in its notice. In both cases `write_note` leaves a small JSON note in `/run/osyr-disks/<partition>`
-(`NOTES`; written by root, removed when the disk is unplugged by `drop_note`). `osyr disk list` reads the notes of the
+(`NOTES`; written by root, removed when the disk is unplugged by `drop_note`). The note holds the disk's label, device
+and the reason, which are the person's own, so (not released yet) it is made `root:<the person's group>` with mode 0640
+(it was 0644): written under a temporary name that is first removed if something is there, created with
+`O_EXCL|O_NOFOLLOW`, then renamed. It also carries a `disk` field, the whole disk the partition belongs to (`disk_of` in
+`disk.py`: "sdb" for `/dev/sdb1`, read from `/sys`, else from the name). `osyr disk list` reads the notes of the
 caller's own uid (`notes` in `disk.py`): a disk opened read-only is shown as read-only with its reason (`read_only` and
 `reason` in the JSON), and a disk that could not be opened is listed as "not opened" (`not_opened`, from `unopened`)
-instead of being hidden. The same helper only writes the note: it never stops a disk from being opened.
+instead of being hidden, except a failed partition that sits beside another of the same whole disk that did open (`unopened`
+compares the `disk` fields): a USB stick without a partition table sometimes shows a bogus partition that cannot be
+mounted, while the stick itself is open. The same helper only writes the note: it never stops a disk from being opened.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (service {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) reads the kernel
 log for I/O errors and "Medium not present" and warns on screen, at most once per 10 minutes (`QUIET`) per device.
 

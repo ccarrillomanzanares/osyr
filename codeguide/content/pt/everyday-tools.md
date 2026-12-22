@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Porque existe esta peça {#why}
@@ -121,8 +121,29 @@ sessão e só responde aos programas do mesmo utilizador (`SO_PEERCRED`).
 
 Que comandos pode o assistente executar? `list` (sites e nomes de utilizador, nunca uma palavra-passe), `generate`, `fill`, `lock`,
 `status` e `delete` (com pergunta). Tudo o que mostra ou leva uma palavra-passe (`show`, `copy`, `add`, `export`) precisa do
-terminal em que a pessoa escreveu, por isso é recusado ao assistente com `USER_ONLY`. O `export` olha para o lugar antes de pedir a palavra-passe principal (`writable_place`): uma pasta que não existe, não é gravável ou está num disco só de leitura responde `CANNOT_WRITE` com o motivo e uma sugestão (`cannot_write`); o ficheiro é então escrito inteiro com um nome temporário e posto no seu lugar sem substituir (`write_new_file`; ainda não publicado, depois da v0.71.0). O `copy` põe a palavra-passe na
+terminal em que a pessoa escreveu, por isso é recusado ao assistente com `USER_ONLY`. O `export` olha para o lugar antes de pedir a palavra-passe principal (`writable_place`): uma pasta que não existe, não é gravável ou está num disco só de leitura responde `CANNOT_WRITE` com o motivo e uma sugestão (`cannot_write`); o ficheiro é então escrito inteiro com um nome temporário e posto no seu lugar sem substituir (`write_new_file`; ainda não publicado, depois da v0.71.0: ver «Onde se escreve uma exportação» abaixo). O `copy` põe a palavra-passe na
 área de transferência durante `COPY_SECONDS` (30) marcada como palavra-passe, para que o histórico da área de transferência a ignore.
+
+### Onde se escreve uma exportação {#export-place}
+
+*Ainda não publicado: chega na versão seguinte à v0.71.0.* Muitas vezes exporta-se para uma pen USB, e as pens FAT e exFAT não têm
+ligações rígidas, de que precisa a primeira maneira de pôr o ficheiro no seu lugar. O `write_new_file` escreve os dados com um
+nome temporário escondido na mesma pasta (`.NOME.PID.ALEATORIO.tmp`, modo 0600) e depois tenta três maneiras, sem nunca
+substituir um ficheiro que exista:
+
+1. uma ligação rígida para o nome final (`os.link`), e depois o nome temporário é removido;
+2. onde não há ligações rígidas (`NO_LINKS`: FAT, exFAT), o `rename_noreplace`, a chamada de sistema `renameat2` com
+   `RENAME_NOREPLACE`: a mudança de nome falha se o nome apareceu entretanto;
+3. onde o sistema ou o sistema de ficheiros também não o faz, o `copy_exclusive`: o ficheiro só é criado se não existir
+   (`O_CREAT|O_EXCL|O_NOFOLLOW`), é escrito, e volta a ser removido se a escrita falhar.
+
+Uma exportação interrompida a meio pode deixar o seu ficheiro temporário, que pode conter todas as palavras-passe em texto
+simples, por isso o `clear_stale_temps` corre primeiro nessa pasta: remove só os nomes que cabem em `TEMP_NAME`, que são
+ficheiros normais desta pessoa e cujo processo já não existe, e nunca segue uma ligação. Se o ficheiro já está no seu lugar mas o
+nome temporário não se consegue remover, isso não é uma falha. Se uma exportação falha e o ficheiro temporário não se consegue
+remover, o `cannot_write` acrescenta que pode ficar um ficheiro escondido na pasta. O ficheiro fica legível só pela pessoa (0600),
+mas um disco FAT, exFAT ou NTFS não guarda dono por ficheiro, por isso quem tiver a pen pode lê-lo (a ajuda di-lo e aconselha a
+exportação kdbx ou age para uma pen).
 
 O **preenchimento automático** liga isto ao navegador ([[falken-apps]]). O `osyr passwords fill` pede ao cofre que preencha um formulário de início de sessão.
 O cofre pede o formulário à extensão web da página, e depois abre a sua própria janela
@@ -141,14 +162,26 @@ recusa é `OTHER_BROWSER` (incerto), nunca «o navegador não está aberto», qu
 no `passwords.log` ao lado do código, para que duas recusas com o mesmo código se possam distinguir (continuam a ser só palavras fixas). Do lado
 do navegador, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} regista uma ligação que se fecha logo e sem uma palavra como um só
 `unlinked` com o motivo `refused` (o interruptor da pessoa está desligado), e depois fica calado até uma ligação manter o anfitrião,
-em vez de escrever `linked` e `unlinked` de dois em dois segundos.
+em vez de escrever `linked` e `unlinked` de dois em dois segundos. Uma revisão posterior trouxe mais três regras (também ainda não
+publicadas). A janela debaixo da do cofre só é tomada se estiver no espaço de trabalho da própria janela do cofre
+(`workspace_of`, de modo que uma janela que não está à vista nunca é a escolhida) e só quando a janela do cofre é mesmo a do cofre
+(`vault_window_ours`): qualquer programa pode reclamar o app id, por isso o seu processo tem de ser o deste cofre ou um que ele
+próprio abriu (`PROMPTS`). Quando o programa na ponta da ligação do lado do navegador não é do próprio OSYR (`link_ok` diz que
+não), a recusa é `LINK_NOT_OURS`, uma recusa de segurança que nunca é «o navegador não está aberto» nem «carregue outra vez na
+tecla»: o cofre não lhe envia nada, e o `fill_notice` diz à pessoa que reinicie o computador e que, se voltar, o comunique
+(o `browser_in_front` deixa-a passar, seja qual for a janela da frente).
 
 O cofre só preenche o Firefox enquanto o uso do Firefox pelo assistente (`browser.engine.firefox`) está ligado: não há um segundo
 interruptor. Por isso a pessoa é lembrada, em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: o `remind_at_launch` mostra `VAULT_REMINDER` uma vez como
 aviso no ambiente de trabalho na primeira vez que o outro navegador abre enquanto existe um cofre e o interruptor está desligado (um ficheiro
 de marca lembra-o), e o `vault_made` mostra-o quando um cofre é criado ou importado enquanto o outro navegador está instalado.
 O `osyr passwords status` acrescenta a mesma linha enquanto o outro navegador está instalado e o interruptor desligado
-(`firefox_line`; `firefox_switch_off` nos dados).
+(`firefox_line`; `firefox_switch_off` nos dados). Ainda não publicado: o aviso vem uma só vez, o que acontecer primeiro:
+o `show_vault_reminder` não faz nada quando o `reminded` diz que já foi mostrado, e escreve a marca
+(`~/.local/state/osyr/vault-firefox-reminded`) antes de mostrar o que quer que seja. Se a marca não se consegue escrever (disco
+cheio ou só de leitura), uma bandeira em `$XDG_RUNTIME_DIR` limita-o a uma vez por sessão; sem nenhuma das duas não é mostrado, por isso
+nunca vem em cada arranque. O `status` olha primeiro para o interruptor e só depois, de forma barata, para se o navegador está lá
+(`vault_reminder_line`, `looks_installed`), porque uma verificação completa dos ficheiros do navegador é lenta de mais para cada `status`.
 
 **Depois de um preenchimento**, uma página poderia voltar a escrever a palavra-passe de uma forma que o navegador não
 consegue esconder, por isso um modelo remoto recebe o que o navegador responde só depois do sim da pessoa
@@ -310,10 +343,16 @@ fechou limpamente (arranque rápido, hibernação, retirado sem ejetar) é recus
 primeiro `mount` falha, o `add` no `osyr-automount` tenta de novo com `ro`, nunca com uma opção de forçar, porque escrever poderia
 corromper o que o Windows deixou a meio. O aviso diz que o disco é só de leitura e porquê; um disco que não se consegue
 abrir de todo recebe o motivo no seu aviso. Nos dois casos o `write_note` deixa uma pequena nota JSON em
-`/run/osyr-disks/<partition>` (`NOTES`; escrita pelo root, removida pelo `drop_note` quando o disco é desligado). O `osyr disk list` lê as
+`/run/osyr-disks/<partition>` (`NOTES`; escrita pelo root, removida pelo `drop_note` quando o disco é desligado). A nota contém a etiqueta
+do disco, o dispositivo e o motivo, que são da própria pessoa, por isso (ainda não publicado) é feita `root:<grupo da pessoa>` com modo 0640
+(era 0644): escrita com um nome temporário que primeiro se remove se houver algo lá, criada com `O_EXCL|O_NOFOLLOW`, e depois
+renomeada. Leva também um campo `disk`, o disco inteiro a que a partição pertence (`disk_of` em `disk.py`: «sdb» para `/dev/sdb1`,
+lido de `/sys`, ou então do nome). O `osyr disk list` lê as
 notas do uid de quem chama (`notes` em `disk.py`): um disco aberto só de leitura é mostrado como só de leitura com o seu motivo
 (`read_only` e `reason` no JSON), e um disco que não se conseguiu abrir é listado como «não aberto» (`not_opened`, a partir de `unopened`)
-em vez de ficar escondido. O mesmo auxiliar só escreve a nota: nunca impede que um disco seja aberto.
+em vez de ficar escondido, exceto uma partição falhada ao lado de outra do mesmo disco inteiro que abriu (o `unopened` compara os
+campos `disk`): uma pen USB sem tabela de partições mostra por vezes uma partição falsa que não se consegue montar, enquanto a própria
+pen está aberta. O mesmo auxiliar só escreve a nota: nunca impede que um disco seja aberto.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (serviço {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) lê o registo
 do kernel à procura de erros de E/S e de "Medium not present" e avisa no ecrã, no máximo uma vez por 10 minutos (`QUIET`) por dispositivo.
 

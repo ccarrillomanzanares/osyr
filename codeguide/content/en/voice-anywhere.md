@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-ask
-commit: 8172683d
+commit: a0763992
 ---
 
 ## Why this piece exists {#why}
@@ -60,6 +60,19 @@ freeze sway's real focus at that moment; nothing can write a window into the rec
 the chat's window when it was frozen. Typed in the chat is never away. The chat alone on the screen counts as being in
 the chat (`query_both` says so even when there is no other window), and when sway cannot be asked at all the person is
 taken to be in the chat: never the prompt by default.
+
+### The frozen window in the chat's commands {#front-env}
+
+Not released yet (after v0.71.0). The frozen window ([[glossary#front-window-freeze]]) also answers "move this window to
+desktop 2". Before each `osyr app` command, `osyr-chat` puts the window of the request into the command's environment as
+`OSYR_FRONT_WINDOW` (`FRONT_ENV`; it is removed first, so an old value never stays). The value is made by
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#to_env}}: the container id, the pid, the pid's start time and
+the app id or X11 class, as JSON, never a title, or `none` when there was no window. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#from_env}}
+reads it back as a `Snapshot`, and `still_there` checks again that the id, the pid, its start time and the app id are
+all the same before `osyr app move front` or `osyr app where front` ([[the-box#desktops]]) touches anything; if not,
+the answer is `APP_FRONT_GONE`. The live focus is never used from the chat: by the time the command runs it may be the
+chat's own window. Outside the chat (a terminal command) the variable is absent and the live focus is used, the
+terminal's own windows left out. `osyr-chat` removes the variable again as soon as the call has ended (`_run_osyr_args`), so nothing else it starts inherits it, and `app run` keeps it out of the programs it starts.
 
 ## The `front` tool {#front-tool}
 

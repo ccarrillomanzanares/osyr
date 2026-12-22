@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "La voz en cualquier parte: la ventana de delante y el prompt flotante"
 short: Voz en cualquier parte
 summary: Cómo pulsar para hablar, el modo conversación y un prompt flotante (Super+A) llegan al asistente desde cualquier ventana: la ventana de delante fijada por el sistema, la herramienta front, las preguntas hechas donde está la persona y los turnos que dejan el escritorio como estaba.
-commit: 4b3c7f34
+commit: a0763992
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -37,6 +37,10 @@ Cada parte sigue una sola regla: lo que el sistema sabe (qué ventana tenía el 
 El registro fijado (`Snapshot`) nombra la ventana por el id de contenedor de sway, su pid con la hora de arranque del pid y su id de aplicación. Cuando se lee más tarde y cualquiera de los tres difiere, la respuesta es `FRONT_GONE`. Un programa, como mucho, puede conseguir que el chat fije el foco real de sway en ese momento; nada puede escribir una ventana en el registro.
 
 `front.is_away` decide si una petición es **«fuera»**: una petición por voz, oída o del prompt cuya persona no estaba en la ventana del chat cuando se fijó. Lo escrito en el chat nunca es «fuera». El chat solo en la pantalla cuenta como estar en el chat (`query_both` lo dice incluso cuando no hay otra ventana), y cuando no se puede preguntar a sway en absoluto se da por hecho que la persona está en el chat: nunca el prompt por omisión.
+
+### La ventana congelada en las órdenes del chat {#front-env}
+
+aún no publicado (después de la v0.71.0). La ventana congelada ([[glossary#front-window-freeze]]) responde también a «mueve esta ventana al escritorio 2». Antes de cada orden `osyr app`, `osyr-chat` pone la ventana de la petición en el entorno de la orden como `OSYR_FRONT_WINDOW` (`FRONT_ENV`; se borra antes, así que un valor viejo nunca se queda). El valor lo hace {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#to_env}}: el id de contenedor, el pid, la hora de arranque del pid y el app id o la clase X11, como JSON, nunca un título, o `none` cuando no había ventana. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py#from_env}} lo lee de nuevo como un `Snapshot`, y `still_there` comprueba otra vez que el id, el pid, su hora de arranque y el app id siguen siendo los mismos antes de que `osyr app move front` u `osyr app where front` ([[the-box#desktops]]) toquen nada; si no, la respuesta es `APP_FRONT_GONE`. Desde el chat nunca se usa el foco en vivo: cuando la orden se ejecuta puede ser la propia ventana del chat. Fuera del chat (una orden en un terminal) la variable no existe y se usa el foco en vivo, sin contar las ventanas del propio terminal. `osyr-chat` quita la variable otra vez en cuanto termina la llamada (`_run_osyr_args`), de modo que nada más de lo que arranca la hereda, y `app run` la deja fuera de los programas que arranca.
 
 ## La herramienta `front` {#front-tool}
 

@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: b67edd06e0c2
+commit: a0763992
 ---
 
 ## Why this piece exists {#why}
@@ -149,6 +149,11 @@ capability again every 0.3 seconds (`POLL`), so it always shows the work as it i
 as sixel (a terminal image format) when it can. A view that is up holds a lock (`view_alive`), so no stale process
 number can be wrong. The assistant gets only the short `data` of the answer, not the view.
 
+Not released yet (after v0.71.0): the call's `data` also says where the view's window is. After a view opens, the host
+calls {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#view_place}}, which asks OSYR's `desks.where_view`
+([[the-box#desktops]]) and adds `desktop`, `screen` and `desktop_shown` ([[glossary#place]]); without sway or without OSYR
+it adds nothing.
+
 `osyr <app> hide` closes the window. A window that crashes leaves its traceback in `~/.local/state/falken/views.err`
 (`error_file`); past 64 KB (`ERR_MAX`) the file is moved aside to `views.err.old` and a new one is started.
 
@@ -234,6 +239,15 @@ result says so (`STAY_HINT`). A call with `screen` true (the person asked to see
 OSYR cannot know whether Firefox moved the screen itself, and the hint says not to claim the person stayed. A Firefox
 tab switch that Firefox did not make fails with `FIREFOX_NO_SWITCH` instead of saying done.
 
+**Where the browser's window is** (not released yet: after v0.71.0). `browser open` and `browser tabs` add the place of
+the window on show to their result's data: `desktop`, `screen` and `desktop_shown`, read from sway by
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#desktop_fields}} (through `desks.where_pid`,
+[[the-box#desktops]]; of several windows of one process, the one looked at last). A new cog tab is put on desktop 2 by
+sway's rule, so after an open or a switch the window is read again for up to `PLACE_SETTLE` (1 s) until it is there, and
+the place said is the one it stays on. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#with_place}}
+does it for the tabs' results. With no sway, no window yet, or a tab behind the one on show, the fields are left out. The
+reason is a real conversation of 22 Dec 2026 that asked "where is the browser?" six times and got no word of desktops.
+
 **Where the person is.** The window has no bar of its own: cog's Wayland platform keeps the title "Cog" for good, so a
 second patch to cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applied from
 `external.mk` like the first) sets the title of each `falken-browser.*` window from the view itself:
@@ -301,11 +315,16 @@ The assistant can also work in the Other browser (Mozilla's Firefox, [[the-box#o
 - **Which browser.** The link follows sway's window events (`Link.focus_event`) to know which browser window the person looked at last. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} chooses the browser once per tool call: Firefox when it was looked at last, otherwise cog. The governing rule is in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: only two things mean cog, the setting off, or no host connected while Firefox was not the one looked at last. Everything else (a slow, busy or unreadable answer, or Firefox looked at last with no host) fails with a code such as `PAGE_NOT_ANSWERING`, and the tool **never turns to cog** instead. Firefox in front with no page of a normal window gives `OTHER_BROWSER_NO_PAGE`. The first tool call starts the link and waits for it up to 30 seconds (`LINK_WAIT`), but stops waiting as soon as it answers, so a slow computer no longer fails with "the link did not start".
 - **Names.** `browser open` with only a browser's name is not a web search: `browser_name_only` answers `OTHER_BROWSER` for Firefox and `NOT_ON_OSYR` for Chrome, Edge or Safari, and the hint says to open it with `app run Other browser`. More words ("firefox download") are still a search.
 - **The setting is the person's.** `osyr browser engine firefox on|off` is refused for a program (no terminal). In the chat the assistant may ask for it, and the person answers a question whose words OSYR fixes ([[assistant#tools]]); only their yes writes the setting.
-- **A refused host says so once.** A link whose setting is off closes the host's connection without a word. The host
-  (`Host` in `falken-browser-host`, `refused_said`) used to log `linked` and `unlinked` every two seconds; now a link
-  that closes at once and silent is logged as one `unlinked` with the reason `refused`, and nothing more until a link
-  keeps the host (it says something or lasts more than 5 seconds). Not released yet: after v0.71.0.
-- **The vault fills there too**, with the setting on, by the person's key in the vault's window, only into the active tab of the normal Firefox window looked at last, its top document, and only an entry of exactly that tab's origin ([[everyday-tools#passwords]]). The password goes vault, link, host, background, page script and field in memory only; the link's `fill` path and the host pass refusals as codes and mask every answer. The origin is checked three times with fresh facts: by the vault, by the extension's background (`tabs.get`: active, not private, in the last focused normal window) and by the page's script. A private window is never listed, read or filled: with one in front the vault refuses. When the vault's own window is in front (Super+P), the fill is for the window focused just before it, and a refusal now carries a short word that tells which check refused, in `passwords.log` only (not released yet, after v0.71.0; see [[everyday-tools#passwords]]). After a fill, the same rules as on cog hold (the same reader, the same masking, the same send question).
+- **The link says what it did; the host logs only that.** Not released yet (after v0.71.0). A link that takes a host
+  sends it the line `{"linked": true}` (`HOST_LINKED`), and one that refuses it, `{"refused": WHY}` with a fixed word
+  (`refuse_word`; `setting_off` or `second_browser`, the only refusals a person's own Firefox meets). The host
+  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host#link_word}}, `Host.read_link`) logs
+  `linked` when it hears `{"linked": true}` or the link's first request, `refused` with the reason (`link_setting_off`,
+  `link_second_browser`; once, until a link takes the host again) when it hears a refusal, and a link that closes at
+  once with no word (the link restarting, a program that is not the link) as one `dropped` with `link_closed`, never as a
+  refusal. Before, the host logged `linked` and `unlinked` every two seconds when the setting was off, and then one
+  `unlinked` with `refused`.
+- **The vault fills there too**, with the setting on, by the person's key in the vault's window, only into the active tab of the normal Firefox window looked at last, its top document, and only an entry of exactly that tab's origin ([[everyday-tools#passwords]]). The password goes vault, link, host, background, page script and field in memory only; the link's `fill` path and the host pass refusals as codes and mask every answer. The origin is checked three times with fresh facts: by the vault, by the extension's background (`tabs.get`: active, not private, in the last focused normal window) and by the page's script. A private window is never listed, read or filled: with one in front the vault refuses. When the vault's own window is in front (Super+P), the fill is for the window focused just before it, and a refusal now carries a short word that tells which check refused, in `passwords.log` only (not released yet, after v0.71.0; see [[everyday-tools#passwords]]). After a fill, the same rules as on cog hold (the same reader, the same masking, the same send question). Not released yet (after v0.71.0): the window the fill follows is looked for only on the vault window's own workspace, and only if that window is really the vault's; and a link that is not OSYR's own gives the refusal `LINK_NOT_OURS`, never "the browser is not open" (details in [[everyday-tools#passwords]]).
 - **For the `front` tool only**, `browser tabs` adds `engine`, `firefox` and `looked_pid` when the chat sets `FALKEN_FRONT=1`, and the chat strips them before anything reaches the model ([[voice-anywhere#front-tool]]).
 
 ## The browser's own tab bar {#tabbar}

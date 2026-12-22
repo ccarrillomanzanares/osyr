@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -140,6 +140,8 @@ sense molestar-te. `screen layout show` (la disposició de les pantalles que OSY
 
 `tests/toolcmds_cases.py` manté aquesta llista honesta: tota ordre que l'analitzador registra ha d'estar al text o en una llista oculta amb el motiu de deixar-la fora, i una ordre anomenada al text que l'analitzador no coneix també falla. Existeix perquè `osyr ai temperature` no era en cap línia del text i el model no la podia trobar. Un text més llarg fa que llama.cpp torni a llegir el prompt una vegada, com es diu més avall per a la llista d'eines. A la versió posterior a la v0.71.0 (encara no publicada) el text ha guanyat una entrada, `audio mic list|use [headset|computer|auto]` (el micròfon amb què OSYR escolta: [[voice#micpick]]); `audio mic list` i `audio mic use` sense argument només miren, de manera que s'executen sense cap pregunta.
 
+A la mateixa versió va canviar la línia de les aplicacions: ara diu `app run <id> [file] [--desktop <n>] | app move <id|front> <desktop> | app where [<id>]: which desktop and screen`, de manera que el model pot obrir o moure un programa a un [[glossary#desk]] i preguntar on és. `app move front` ha de voler dir la finestra que la persona mirava quan va començar la petició, no la que tingui el focus quan s'executa l'ordre (aleshores pot ser la finestra del mateix xat). Per això `_run_osyr_args` a `osyr-chat` esborra la variable `OSYR_FRONT_WINDOW` i, a cada ordre `app`, la fixa a partir de `sess.front`: la finestra congelada com a valor d'entorn (`front.to_env`; el seu contenidor, el pid i l'hora d'arrencada, mai el títol). `osyr app move` la torna a llegir a `app.py` (`FRONT_ENV`); vegeu [[glossary#front-window-freeze]] i [[voice-anywhere]]. La paraula `chat` a `app move` és la finestra pròpia del xat.
+
 Algunes ordres d'`osyr` són només de la persona i no s'executen mai des de l'eina: `box shell`, `box term`, `box camera` i, a la versió posterior a la v0.71.0 (encara no publicada), `box microphone`
 responen `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar que l'assistent treballi a Firefox) tampoc
 s'executa: `engine_request` mostra a la persona una pregunta amb paraules fixes a OSYR (`falkencli.ENGINE_QUESTION`),
@@ -271,12 +273,30 @@ Escriure una clau de 100 caràcters en un ordinador és penós, de manera que `/
    la xifra al navegador amb la clau pública de l'ordinador (RSA-OAEP, SHA-256).
 4. L'ordinador consulta cada dos segons (fins a 600), baixa la clau xifrada, la desxifra amb la clau privada i
    esborra la carpeta.
-5. Mostra el que ha arribat, et deixa posar nom al proveïdor, comprova que el servidor respongui, et deixa triar un model, el desa
-   (`ai.add`) i ofereix canviar-hi.
+5. Abans de qualsevol petició, `ai.bad_url` rebutja una adreça amb mala forma (a sota). Després demana a `ai.connect` que arribi al servidor, mostra el que ha arribat, et deixa posar nom al proveïdor, et deixa triar un model, el desa (`ai.add`) i ofereix canviar-hi.
 
 El servidor només guarda mai text xifrat, com a màxim deu minuts (`PAIR_TTL`), i l'esborra un cop lliurat. És {{file:scripts/diag-server.py}}, al servidor web d'OSYR,
 a `https://ccmai.org/osyr-diag/pair` tret que `OSYR_PAIR_SERVER` estigui posat ([[diagnostics]] cobreix la resta d'aquell
 programa).
+
+## Quan el servidor no l'accepta {#pair-checks}
+
+La majoria dels aparellaments fallits no són una clau dolenta sinó una adreça mal escrita o un servidor que vol la clau d'una altra manera. A la versió posterior a la v0.71.0 (encara no publicada) `osyr ai add` i `osyr ai pair` ho resolen en tres passos, tots a
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py}}.
+
+1. **Primer es comprova l'adreça.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#url_problem}} diu què falla en una adreça que no sigui
+   `https://host[:port]/v1` (la forma `URL_FORM`; `http://` s'accepta): buida, amb un espai, sense `https://`, amb un nom d'usuari o una clau abans del nom del servidor, sense un nom de servidor vàlid, amb el port buit (`https://host:/8443/v1` té dos punts i cap número) o amb un port fora de 1 a 65535. No es corregeix res: s'ho diu a la persona.
+   `ai.bad_url` ho converteix en la fallada `AI_BAD_URL` i no es fa cap petició. {{file:scripts/pair.html}} té la mateixa regla en JavaScript
+   (`urlProblem`), de manera que el mòbil ho avisa abans de xifrar o enviar res, i `pair.py` la torna a comprovar quan arriben les dades.
+2. **S'arriba al servidor una vegada i s'esbrina què vol.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#connect}} fa com a màxim 4 peticions (`probe_detail`
+   n'és una). La primera va a l'adreça donada. Amb un 404 en una adreça que no acaba en `/v1`, en va una més amb `/v1` afegit. Amb un 401 o 403 quan s'ha donat una clau, en va una amb cada altra manera d'enviar-la de `KEY_HEADERS` (`Authorization`, `X-API-Key`, `api-key`). La clau va només a l'adreça que ha donat la persona (o a aquella amb `/v1`), en una capçalera. Al model local i a Anthropic se'ls pregunta una sola vegada. El que s'ha canviat torna com a notes, que es mostren com `Note: ...` i es desen al `fixed` del resultat.
+3. **Una fallada rep un consell segons la seva classe.** `probe_detail` classifica la resposta en un `kind` (`key`, `not-found`, `forbidden`, `address`, `name`, `network`,
+   `certificate`, `server`, `answer`), i `ADVICE` té una línia de què comprovar per a cadascun. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ai.py#unreachable}} el posa a la pista i al text de
+   `AI_UNREACHABLE`, amb `kind` i `status` a `data`.
+
+El motiu també es desa per a la traça ([[diagnostics]]): `unreachable` posa `reason=<codi HTTP, network, name, certificate o answer> requests=<n>` i un canvi aconseguit posa
+`fixed=v1` o `fixed=key-header`, de manera que `tools.log` mostra per què ha fallat un aparellament, mai la clau, l'adreça ni una capçalera. Finalment, `AI_UNKNOWN_PROVIDER`
+(`unknown_provider`) ara llista els proveïdors d'aquest ordinador i com afegir-ne un, perquè el model llegeix aquesta pista.
 
 ## Comptar tokens: usage {#usage}
 

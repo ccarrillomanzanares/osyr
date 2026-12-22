@@ -2,7 +2,7 @@
 id: commands
 title: Todos os comandos osyr
 summary: A lista completa dos comandos osyr, lida do próprio analisador da linha de comandos quando este guia foi construído, com o ficheiro que implementa cada um e o capítulo que o explica.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 Esta lista não é escrita à mão: o construtor do guia pergunta ao analisador do comando `osyr` por cada comando e

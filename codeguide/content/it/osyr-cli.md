@@ -3,7 +3,7 @@ id: osyr-cli
 title: Il comando osyr e le sue risposte JSON
 short: Il comando osyr
 summary: Un solo comando per la persona e per l'assistente: come cli.py smista verso ogni spazio, la forma del risultato che ogni comando restituisce, l'aiuto per il modello e la traccia che ogni esecuzione lascia.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -62,7 +62,11 @@ prima di analizzarlo, così nessun comando deve dichiararlo.
 4. Esegue la funzione del comando, `args.func(args)`, che restituisce un `Result` (sotto).
 5. Se qualcosa solleva un'eccezione, la risposta è comunque un risultato, `INTERNAL_ERROR`, con il suggerimento "A
    fault in OSYR itself, not something to try again" (Un guasto di OSYR stesso, non qualcosa da riprovare) e la riga
-   che dice come segnalarlo. Ctrl+C termina con codice di uscita 130. Un tipo di guasto non è un guasto di OSYR: un `OSError` su un file o una cartella con uno dei numeri di errore in `FILE_ERRNOS` (disco di sola lettura, nessun permesso, disco pieno, cartella inesistente...) diventa il risultato `FILE_ERROR`, con il luogo e il motivo in parole semplici da `why_not` (`_WHY` in `result.py`), perché è un problema della persona. Un comando che sa fare meglio ha già risposto con parole sue (come fa `osyr passwords export` con `CANNOT_WRITE`), quindi questa è la rete sotto di lui; il luogo viene comunque tracciato come crash, così si trova un comando che avrebbe dovuto intercettarlo. (Non ancora rilasciato: arriva nella versione successiva alla v0.71.0.)
+   che dice come segnalarlo. Ctrl+C termina con codice di uscita 130. Un tipo di guasto non è un guasto di OSYR: un `OSError` su un file o una cartella con uno dei numeri di errore in `FILE_ERRNOS` (disco di sola lettura, nessun permesso, disco pieno, cartella inesistente...) diventa il risultato `FILE_ERROR`, con il luogo e il motivo in parole semplici da `why_not` (`_WHY` in `result.py`), perché è un problema della persona. Un comando che sa fare meglio ha già risposto con parole sue (come fa `osyr passwords export` con `CANNOT_WRITE`), quindi questa è la rete sotto di lui; il luogo viene comunque tracciato come crash, così si trova un comando che avrebbe dovuto intercettarlo.
+   Quale `OSError` conta lo decide `persons_file_error` in `cli.py`: gli errori del disco (`DISK_ERRNOS`: sola lettura, pieno, nessun permesso, ingresso/uscita) contano sempre quando nominano un file,
+   ma «nessun file di questo nome» e simili solo per un percorso completo fuori dai luoghi propri di OSYR (`SYSTEM_PLACES` e le cartelle `osyr` della persona); un errore nell'avvio di un programma, o un file proprio di OSYR che manca,
+   resta `INTERNAL_ERROR` ([[glossary#file-error]]).
+   (Non ancora rilasciato: arriva nella versione successiva alla v0.71.0.)
 6. **Lascia una traccia** (`trace.record`) delle parole del comando, del suo codice di risultato e di quanto tempo è
    durato. Mai i suoi argomenti né la sua risposta. Le tracce sono ciò che raccoglie la segnalazione di problema
    ([[diagnostics]]). Un'eccezione: `clipboard record` viene eseguito a ogni copia, quindi si registrano solo i suoi

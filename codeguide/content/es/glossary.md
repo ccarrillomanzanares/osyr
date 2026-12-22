@@ -91,6 +91,14 @@ Cuánto texto (contado en tokens) puede asimilar de una vez un modelo de lenguaj
 
 El archivo de opciones elegidas de Buildroot (`configs/osyr_x86_64_defconfig`): la arquitectura, el kernel, los paquetes y la disposición de la imagen. Mira [[build-and-image#defconfig]].
 
+### Escritorio {#desk}
+
+Uno de los espacios de trabajo de sway (Super+1 a Super+5), cada uno en una pantalla. `osyr app move` y `osyr app run --desktop` nombran un escritorio por su número, por otro que ya exista o por el nombre de una pantalla. Aún no publicado. Mira [[the-box]].
+
+### Nota de disco {#disk-note}
+
+Un archivo pequeño en `/run/osyr-disks` que el montador automático escribe sobre un lápiz o disco que ha abierto, de root y un grupo, modo 0640, con un campo `disk`. Aún no publicado. Mira [[everyday-tools#disk]].
+
 ### Dobles {#doubles}
 
 Pequeños programas que usan las pruebas para hacerse pasar por los reales (`iwctl`, `systemctl`, la batería...) y responden con el mismo formato, de modo que el código se pueda probar sin el hardware. Mira [[tests-and-bench#doubles]].
@@ -127,6 +135,10 @@ Una de las aplicaciones propias de OSYR (Notas, Agenda, Correo, el navegador...)
 
 En el benchmark, una situación que el asistente debe manejar, escrita como un archivo TOML: el estado inicial, lo que dice la persona (con varias formulaciones e idiomas) y lo que debe ser cierto después. Mira [[tests-and-bench#family]].
 
+### Error de archivo {#file-error}
+
+El código de resultado `FILE_ERROR`: un error del sistema operativo sobre un archivo o carpeta de la propia persona, dicho en palabras claras. Un programa que falta o un archivo de OSYR que falta sigue siendo `INTERNAL_ERROR` (lo decide `persons_file_error`). Aún no publicado. Mira [[osyr-cli]].
+
 ### Actualización archivo a archivo {#file-by-file}
 
 Una actualización de imagen que construye el sistema nuevo a partir de los archivos que el ordenador ya tiene y descarga solo los que cambiaron, todo comprobado contra una lista firmada. Mira [[updates#file-by-file]].
@@ -138,6 +150,10 @@ La ventana pequeña que Super+A abre sobre cualquier otra, donde la persona escr
 ### foot {#foot}
 
 Un programa de terminal. OSYR lo usa para su terminal, para el texto de la pantalla de entrada y para las vistas de Falken. Mira [[login-and-session#terms]].
+
+### Ventana de delante fijada {#front-window-freeze}
+
+La ventana de delante se lee una vez al empezar una petición y se pasa en `OSYR_FRONT_WINDOW`, para que un programa abierto entretanto no se tome por ella. Aún no publicado. Mira [[voice-anywhere]].
 
 ### fscrypt {#fscrypt}
 
@@ -251,6 +267,10 @@ Una familia del benchmark que se usa solo para medir, nunca para entrenar, diga 
 
 `osyr-call-rtc`, el programa en C++ que lleva la voz y el vídeo de una llamada privada con WebRTC y sella cada fotograma. Mira [[calls#helper]].
 
+### micpick {#micpick}
+
+El módulo `micpick.py`: el único sitio que decide de qué micrófono graba cada escucha de OSYR (el elegido, si no un auricular Bluetooth, si no el predeterminado), fijado durante toda la sesión. Aún no publicado. Mira [[everyday-tools]].
+
 ### must_change {#must-change}
 
 Una marca en el archivo de clave de una persona, fijada cuando un administrador eligió la contraseña (`osyr people add`, `osyr people password`). En el inicio de sesión siguiente la persona debe elegir una contraseña distinta y recibe una frase de recuperación nueva; la misma escritura borra la marca. Mira [[people-and-homes#must-change]].
@@ -275,6 +295,10 @@ El nombre de una partición, hecho de la firma del disco y el número de la part
 
 Una cuenta del ordenador en el grupo `osyr-people`, con una carpeta personal que solo ella puede abrir. Mira [[people-and-homes#roles]].
 
+### Lugar (place) {#place}
+
+El campo del resultado de una aplicación que dice dónde está realmente su ventana (su escritorio y su pantalla), leído del árbol de sway y nunca supuesto. Aún no publicado. Mira [[the-box]].
+
 ### Piper {#piper}
 
 Las voces de sonido natural con las que habla OSYR, ejecutadas por el programa sherpa-onnx. Mira [[voice#pieces]].
@@ -298,6 +322,10 @@ Las carpetas personales del sistema (claves del wifi, emparejamientos de Bluetoo
 ### Informe de problemas {#problem-report}
 
 El paquete de registros y resultados de pruebas que `osyr-diag` reúne y, después de que la persona diga que sí, envía al receptor del proyecto. Deja fuera las claves y las contraseñas del wifi, y de las aplicaciones toma solo recuentos, nunca una nota ni un correo. Mira [[diagnostics#diag]].
+
+### Cabeza del prompt {#prompt-head}
+
+El comienzo del prompt fijo del chat, hasta la primera herramienta de aplicación, guardado como estado propio (`head-u<uid>-<hash>.bin`) junto al prompt entero. Aún no publicado. Mira [[assistant#saved-states]].
 
 ### Protector {#protector}
 
@@ -343,6 +371,10 @@ Cifrado de modo que solo quien tiene una clave pueda abrirlo, y que cualquier ca
 ### seccomp {#seccomp}
 
 Un filtro del kernel que limita qué llamadas al sistema puede hacer un programa. Las sesiones del benchmark y la pantalla de entrada usan uno. Mira [[tests-and-bench#run]].
+
+### Prompt guardado {#saved-prompt}
+
+El estado guardado del prompt fijo del chat: un archivo `prefix-u<uid>-<hash>.bin` que llama-server escribe y vuelve a leer, para que un arranque no tenga que leer todo el prompt otra vez. Mira [[model-server#saved-prompts]].
 
 ### Segundo modelo {#second-model}
 
@@ -475,6 +507,10 @@ Una pequeña tabla «dispositivo: cuántos cambios hizo», guardada con cada ele
 ### Vista {#view}
 
 Una ventana que muestra a la persona el documento o la lista de una aplicación Falken y se actualiza sola; el asistente recibe solo un resumen corto. Mira [[falken-apps#views]].
+
+### Aviso de la caja de contraseñas {#vault-reminder}
+
+La línea de una sola vez que se muestra al crear o importar una caja de contraseñas, y que dice que Firefox solo se rellena mediante el uso que el asistente hace de la caja. Aún no publicado. Mira [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

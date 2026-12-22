@@ -2,7 +2,7 @@
 id: when-you-ask
 title: O que acontece quando pede ao assistente para fazer algo
 summary: Um pedido do teclado ao resultado: o osyr-chat, o modelo, uma chamada de ferramenta, as guardas, o comando osyr e a resposta lida de volta.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 Este percurso segue um pedido: escreve **"escurece o ecrã, 30 por cento"** na janela do assistente. O
@@ -94,7 +94,7 @@ As linhas de shell têm mais verificações do que esta lista mostra. Uma linha 
     `data`, `hint`, `confirm`. Com `--json` imprime essa linha única. O `main` também escreve uma linha no registo de ferramentas (as palavras do
     comando, o código de resultado e o tempo, nunca os argumentos) e apanha qualquer erro fatal, que se torna o código
     `INTERNAL_ERROR` em vez de uma falha silenciosa. Um erro sobre um ficheiro ou pasta que nenhum comando apanhou (um disco só de leitura, falta de permissão, um disco cheio, uma pasta que não existe) torna-se antes `FILE_ERROR`, com o lugar e o motivo em palavras simples (`why_not` em
-    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); continua registado como uma falha, para se encontrar um comando que o devia ter apanhado (versão a seguir à v0.71.0, ainda não publicada).
+    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/result.py#why_not}}); continua registado como uma falha, para se encontrar um comando que o devia ter apanhado. Só contam os ficheiros próprios da pessoa: um programa que falta ou um ficheiro próprio do OSYR que falta continua a ser `INTERNAL_ERROR` (`persons_file_error` em `cli.py`; [[glossary#file-error]]). Tudo isto é da versão a seguir à v0.71.0, ainda não publicada.
 15. Se o comando responde `CONFIRM_REQUIRED` com um token, a conversa faz mais uma pergunta que mostra o que vai
     fazer. Depois do seu sim executa o comando de novo com `--confirm <token>` acrescentado. O token nunca é mostrado ao modelo
     (`rules.sealed`).

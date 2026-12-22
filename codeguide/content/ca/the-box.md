@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: 7da7a167109e
+commit: a0763992
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -289,7 +289,9 @@ respon `APP_SEVERAL` i pregunta quin.
 | Ordre | Què fa |
 | --- | --- |
 | `osyr app list` | primer les aplicacions Falken incorporades, després els programes del sistema i de la caixa, amb `running` |
-| `osyr app run NOM [FITXER...]` | l'obre en una àrea de treball pròpia |
+| `osyr app run NAME [FILE...] [--desktop N]` | l'obre en un escriptori propi, o en el que s'indiqui (encara no publicat: `--desktop`) |
+| `osyr app move APP DESKTOP` | mou les seves finestres a un escriptori (encara no publicat) |
+| `osyr app where [APP]` | diu en quin escriptori i pantalla són les seves finestres; sense nom, tots els escriptoris (encara no publicat) |
 | `osyr app stop NOM [--force]` | tanca les seves finestres com ho faria el botó de la finestra; `--force` acaba els processos |
 
 `run` tria la primera àrea de treball lliure de sway a partir de la tercera (`FIRST_WORKSPACE`; la segona és la del navegador) i hi va;
@@ -299,7 +301,36 @@ que falla dins de `--wait` segons (3) s'informa amb el seu error, i la persona t
 rep `APP_NEEDS_X11` i una pista, que diu que s'executi `osyr box upgrade` si la caixa és vella
 (`x11_hint`). `stop` primer tanca les finestres (de manera que el programa encara pugui demanar desar), i només mata processos amb
 `--force` o quan no hi havia cap finestra. `builtin()` llista les aplicacions Falken perquè «quins navegadors tens»
-no respongui «cap».
+no respongui «cap». A la versió posterior a la v0.71.0 (encara no publicat), `run` diu a més on és de debò la finestra, tal com la llegeix de sway {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#await_windows}} (fins a `WINDOW_WAIT`, 4 segons; `DESKTOP_WAIT`, 15, amb `--desktop`): vegeu [[the-box#desktops]].
+
+## On són les finestres i com moure-les {#desktops}
+
+A la versió posterior a la v0.71.0 (encara no publicat). Un **escriptori** és aquí una de les àrees de treball de sway (Super+1 a Super+5; cada escriptori viu en una pantalla, amb el nom que li dóna `osyr screen list`: `laptop`, `monitor`, `monitor 2`). Està **a la vista** quan és el que mostra una pantalla. [[glossary#desk]] és el número que diu la persona. El motiu d'aquest codi és un error real (22 des 2026): una persona va demanar el navegador «a l'escriptori 2», el resultat no deia res d'escriptoris i el model va respondre que hi era, falsament i dues vegades més després de ser corregit. Des d'aleshores tot resultat que obre un programa diu on és la seva finestra, llegit de sway, mai suposat.
+
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/desks.py}} fa la feina per a les ordres del xat, les aplicacions Falken i les eines del navegador:
+
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/desks.py#look}} llegeix una vegada l'arbre, les àrees de treball i les sortides de sway en una `View`; només llegeix l'id de contenidor, el pid, l'app id, l'escriptori i la pantalla d'una finestra, mai el seu títol. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/desks.py#View.where}} dóna `{"desktop", "screen", "desktop_shown"}` (una finestra al scratchpad de sway no és en cap escriptori) i {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/desks.py#where_pid}} el lloc d'un procés (de diverses finestres, la mirada en darrer lloc, per l'ordre de focus de sway, mai la primera de l'arbre).
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/desks.py#target}} converteix el que s'ha dit en un escriptori: un número d'1 a `MAX_NUMBER` (5; un que encara no existeix es crea, perquè les tecles arriben només fins al 5), el número o nom d'un escriptori que existeix, o el nom d'una pantalla (l'escriptori que mostra). Qualsevol altra cosa és `APP_NO_DESKTOP`; una pantalla apagada ho diu.
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/desks.py#move}} envia els contenidors a l'escriptori i després llegeix sway una altra vegada fins que tots hi són, com a molt `VERIFY_WAIT` (1,5 s). L'«èxit» de sway mai no es creu (al portàtil radeon del projecte ho va dir per a moviments que no van passar): el resultat és `APP_MOVE_FAILED`, amb on són de debò les finestres.
+
+`osyr app move` i `osyr app where` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#move}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#where}}) prenen el que la persona ha nomenat: una aplicació, `chat`, `front` (la finestra de davant) o `browser`. Les paraules «a l'escriptori número» davant del número, en els set idiomes, no formen part del nom (`split_move`). Els resultats porten el lloc com a camps de dades (`desktop`, `screen`, `desktop_shown` i `windows` quan són en diversos escriptoris), `osyr app list` afegeix `desktops` i `screens` a un programa obert, i els resultats de les eines del navegador també els porten ([[falken-apps#browser]]). No es recorda res: un programa mogut es queda allà durant la sessió i a l'arrencada següent s'obre de nou en un escriptori propi. Els errors:
+
+| Codi | Quan |
+| --- | --- |
+| `APP_NO_SESSION` | no hi ha sway a qui preguntar |
+| `APP_NO_DESKTOP` | no és un escriptori (o és una pantalla apagada) |
+| `APP_NOT_RUNNING` | el programa no té finestra |
+| `APP_MOVE_FAILED` | sway no ha posat les finestres allà; el resultat diu on són |
+| `APP_WINDOW_GONE` | la finestra s'ha tancat mentre es movia |
+| `APP_FRONT_GONE`, `APP_FRONT_NONE` | la finestra de davant ja no hi és, o no n'hi ha cap a part del xat |
+| `APP_OWN_WINDOW` | finestra privada pròpia d'OSYR (la caixa de contrasenyes, una pregunta): mai es mou |
+| `APP_DESKTOP_FIXED` | es va demanar que el navegador d'OSYR sortís de l'escriptori 2, on viu la seva barra de pestanyes |
+
+Hi ha tres decisions a `app.py` que convé conèixer:
+
+- **«El navegador» és el que es va mirar en darrer lloc.** `said_browser` i `browser_meant` llegeixen l'ordre de focus de sway i responen `own` (el navegador d'OSYR, per defecte) o `other` (l'Altre navegador); `run`, `move` i `where` fan servir aquest únic significat. El navegador propi d'OSYR s'obre amb la seva eina, de manera que `osyr app run browser` sobre ell dóna `APP_BUILT_IN` tret que tingui finestra.
+- **La finestra de davant congelada.** `front` i `this window` signifiquen la finestra congelada quan va començar la petició, no el focus en viu, que a hores d'ara pot ser la finestra mateixa del xat. El xat dóna a cada ordre `osyr app` aquesta finestra a la variable d'entorn `OSYR_FRONT_WINDOW` (`FRONT_ENV`; [[voice-anywhere#front-env]]), i `front_window` la llegeix de nou amb `still_there`: la mateixa finestra, o `APP_FRONT_GONE`. Vegeu [[glossary#front-window-freeze]].
+- **Una finestra nova, no una de vella.** `run` anota les finestres del programa abans d'arrencar-lo, perquè només una finestra nova sigui la que ha obert. Un programa que encara no té finestra respon `window_seen: false` i la pista «no l'obris una altra vegada» (`not_seen`), mai un lloc endevinat. [[glossary#place]] és el nom d'aquests camps.
 
 ## Escriure en un programa: `osyr app type` i `key` {#drive}
 
@@ -370,7 +401,9 @@ perfil sota `~/.local/share/falken/` que les eines de fitxers no veuen mai ([[gu
 àrea de treball lliure segons el seu pid. Si l'arrenca l'assistent, s'obre buit:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} hi rebutja llavors una adreça. També es nega a arrencar mentre una de les carpetes on el navegador trobaria programes per executar contingui res ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): l'altre navegador no en porta cap. L'assistent no té eines dins seu tret que la persona activi un ajust ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` mostra i maneja el mateix estat.
 
-**El recordatori de la caixa forta** (encara no publicat: arriba amb la versió posterior a la v0.71.0). La caixa forta de contrasenyes omple Firefox només mentre l'ús de Firefox per l'assistent és activat, sense un segon interruptor, de manera que el llançador ho recorda un cop a la persona. Després de col·locar la finestra, `launch` crida {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}}: quan existeix una caixa forta, l'interruptor és apagat i no hi ha un fitxer marcador `vault-firefox-reminded` a la carpeta d'estat de la persona, mostra `VAULT_REMINDER` com a avís d'escriptori (no una pregunta), amb l'ordre que encén l'interruptor, i escriu el marcador. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} fa el mateix quan es crea o importa una caixa forta amb l'altre navegador instal·lat ([[everyday-tools#passwords]]).
+**Un sol col·locador per a la seva finestra.** Encara no publicat (després de la v0.71.0). Amb `osyr app run "Other browser" --desktop N`, `app.py` passa l'escriptori a `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`) i el llançador és l'**únic col·locador** de la seva finestra ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} la llegeix; `place` mou la finestra i després llegeix sway una altra vegada per anotar on és). `run` espera el llançador (`LAUNCHER_WAIT`, 25 s) i només comprova on és la finestra: mai no la mou una segona vegada. Sense `--desktop`, el llançador tria ell mateix un escriptori lliure i `run` no en tria un altre (això una vegada li va fer saltar-ne un: el resultat deia 3 i la finestra era al 4). Una còpia que ja és oberta només es porta al davant, i el resultat diu `already_open`. `run` dóna al programa que arrenca un entorn sense `OSYR_FRONT_WINDOW` i (excepte per a aquest llançador) sense `OSYR_OTHER_BROWSER_DESKTOP`. Si el llançador no ha acabat després d'aquesta espera i es va demanar un escriptori, no es llegeix cap lloc, perquè encara pot moure la finestra: la resposta és la de «no vista» (`window_seen` fals, la pista anomena `osyr app where`), mai `APP_MOVE_FAILED`. `place` mou totes les finestres del procés del llançador, no només la primera.
+
+**El recordatori de la caixa de contrasenyes** (encara no publicat: arriba a la versió posterior a la v0.71.0). La caixa de contrasenyes omple Firefox només mentre l'ús de Firefox per l'assistent és activat, sense un segon interruptor, de manera que OSYR ho recorda **una sola vegada, per sempre**. Després de col·locar la finestra, `launch` crida {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}}: quan existeix una caixa i l'interruptor és apagat, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#show_vault_reminder}} mostra `VAULT_REMINDER` com a avís de l'escriptori (no una pregunta), amb l'ordre que encén l'interruptor. Abans escriu la marca `vault-firefox-reminded` a la carpeta d'estat de la persona; si no es pot escriure (disc ple o de només lectura) hi escriu en lloc seu un indicador a `$XDG_RUNTIME_DIR`, de manera que surt una vegada per sessió, i sense cap dels dos no es mostra (`reminded` llegeix tots dos). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} fa el mateix quan es crea o s'importa una caixa amb l'altre navegador instal·lat ([[everyday-tools#passwords]]), i `osyr passwords status` repeteix la línia cada vegada mentre l'interruptor sigui apagat. Mira primer l'interruptor i després, de manera barata, si hi ha una versió al seu lloc (`looks_installed`; la comprovació completa de cada fitxer, `installed`, era massa lenta per a un estat). Vegeu [[glossary#vault-reminder]].
 
 **Els noms.** Res a OSYR diu «Firefox» a les seves pròpies etiquetes, però les persones i els models sí. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} reconeix Firefox, Mozilla, Mozilla Firefox i Firefox ESR en qualsevol cas (i «other browser» en els set idiomes; una paraula de més, com «firefox beta», no es reconeix), i `find` tria llavors l'altre navegador, tret que existeixi una aplicació amb exactament aquest id. `osyr app list` mostra la seva línia com a «Firefox» amb el seu estat: instal·lat, encara sense descarregar, descarregant-se ara o no segur d'obrir (`other_browser_state`, que no canvia res). Quan el llançador respon amb el codi 75 (`INSTALLING`, s'està descarregant) `osyr app run` ho diu i no és un error. `osyr box install firefox` encara funciona, però la seva pista diu que OSYR ja té Firefox com a l'altre navegador ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). La memòria cau de l'altre navegador es desa al costat del seu perfil (`cache_dir`; el llançador posa `XDG_CACHE_HOME`), no a `~/.cache/mozilla`, on la va deixar la v0.69.0. `own_processes` llegeix `/proc` una sola vegada per a tota la llista d'aplicacions, que era lenta amb el navegador obert.
 
