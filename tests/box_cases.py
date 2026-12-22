@@ -205,12 +205,19 @@ with open(os.path.join(STUBS, "systemctl"), "w") as f:
     f.write(f"""#!{sys.executable}
 import os, socket, sys
 open({os.path.join(STATE, "systemctl.log")!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
+mic = "osyr-box-mic-pulse.service" in sys.argv
+path = {os.path.join(HOME, "run", "osyr-box-pulse", "native")!r}
+if mic:
+    path = {os.path.join(HOME, "run", "osyr-box-mic-pulse", "native")!r}
+if sys.argv[2:3] == ["stop"] and os.path.lexists(path):
+    os.unlink(path)
 if sys.argv[2:3] in (["start"], ["restart"]) and not os.path.exists({os.path.join(STATE, "systemctl-broken")!r}):
-    path = {os.path.join(HOME, "run", "osyr-box-pulse", "native")!r}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if os.path.lexists(path):
         os.unlink(path)
     socket.socket(socket.AF_UNIX).bind(path)
+    if mic:
+        open({os.path.join(STATE, "mic-ino")!r}, "w").write(str(os.lstat(path).st_ino))
 """)
 os.chmod(os.path.join(STUBS, "systemctl"), 0o755)
 SWAY = {"SWAYSOCK": os.path.join(HOME, "run", "sway.sock"), "PATH": f"{STUBS}:{HOME}/bin:" + os.environ["PATH"],
@@ -817,6 +824,193 @@ def camera_cases(check, atty):
     check("camera-usage", r.get("code") == "USAGE", r)
 
 
+def microphone_cases(check, atty):
+    """osyr box microphone and osyr box term --microphone: the person's alone; one program, by its file; its own
+    container and its own sound server, never the box's."""
+    boxdir = os.path.join(HOME, ".local", "share", "osyr", "box")
+    grants_file, log_file = os.path.join(boxdir, "microphone.json"), os.path.join(boxdir, "microphone.log")
+    proj = os.path.join(HOME, "recorder")
+    os.makedirs(proj, exist_ok=True)
+    script = os.path.join(proj, "rec.py")
+    open(script, "w").write("import sounddevice\n")
+    open(os.path.join(proj, "other.py"), "w").write("print(1)\n")
+    runs = lambda since: [c for c in calls()[since:] if c[0] == "run"]   # noqa: E731
+    rd = os.path.join(HOME, "run")
+    slog = os.path.join(STATE, "systemctl.log")
+    env = {"PATH": f"{STUBS}:{HOME}/bin:" + os.environ["PATH"]}
+
+    # Never the assistant, never without a terminal: nothing is resolved, written or started
+    n = len(calls())
+    r = osyr("box", "microphone", env=env)
+    check("mic-refused-no-terminal", r.get("code") == "USER_ONLY" and "Super+Return" in r.get("hint", ""), r)
+    r = osyr("box", "microphone", "allow", "python3", "recorder/rec.py", patch=atty,
+             env={**env, "OSYR_CHAT_SESSION": "/x/chat.json"})
+    check("mic-allow-refused-from-chat", r.get("code") == "USER_ONLY" and not os.path.exists(grants_file), r)
+    r = osyr("box", "term", "--microphone", "python3", "recorder/rec.py", patch=atty,
+             env={**env, "OSYR_CHAT_SESSION": "/x/chat.json"})
+    check("mic-term-refused-from-chat", r.get("code") == "USER_ONLY", r)
+    r = osyr("box", "term", "--microphone", "python3", "recorder/rec.py", env=env)
+    check("mic-term-refused-no-terminal", r.get("code") == "USER_ONLY", r)
+    check("mic-refusals-touch-nothing", not any(c[0] in ("exec", "run") for c in calls()[n:]), calls()[n:])
+
+    # The default: nobody has it, and the box says so
+    r = osyr("box", "microphone", patch=atty, env=env)
+    text = osyr_text("box", "microphone", patch=atty, env=env)
+    check("mic-list-empty", r.get("ok") and r["data"]["grants"] == [] and r["data"]["in_use"] is None
+          and r["data"]["box"] == "closed" and "No program of the box may use the microphone" in text, (r, text))
+    st = osyr("box", "status")
+    check("mic-status-closed-default", st["data"]["microphone"] == "closed" and st["data"]["microphone_programs"] == []
+          and "Microphone: closed to the box's programs (they play sound but cannot record)." in osyr_text("box", "status"), st)
+    for case, words in (("mic-interpreter-alone", ["python3"]), ("mic-interpreter-option", ["python3", "-c", "x"]),
+                        ("mic-env-alone", ["env", "python3"]), ("mic-script-outside-home", ["python3", "/etc/hostname"]),
+                        ("mic-script-hidden", ["python3", ".ssh/x.py"])):
+        r = osyr("box", "microphone", "allow", *words, patch=atty, env=env)
+        check(case, r.get("code") == "BOX_CAMERA_NEEDS_FILE" and not os.path.exists(grants_file)
+              and ("osyr box microphone allow" in r.get("hint", "") or "must be a file" in r.get("hint", "")), r)
+    r = osyr("box", "microphone", "allow", "nothere", patch=atty, env=env)
+    check("mic-allow-unknown-program", r.get("code") == "BOX_NO_SUCH_COMMAND", r)
+    text = osyr_text("box", "microphone", "allow", "python3", "recorder/rec.py", patch=atty, env=env)
+    g = json.load(open(grants_file)) if os.path.exists(grants_file) else {}
+    check("mic-allow-script", g.get("grants", [{}])[0].get("program") == "/usr/bin/python3.13"
+          and g["grants"][0].get("script") == script and len(g["grants"]) == 1
+          and "may use the microphone, when you start it with: osyr box term --microphone python3 recorder/rec.py" in text,
+          (text, g))
+    check("mic-grants-private", os.path.exists(grants_file) and os.stat(grants_file).st_mode & 0o777 == 0o600
+          and os.stat(log_file).st_mode & 0o777 == 0o600)
+    check("mic-grant-is-not-the-cameras", not os.path.exists(os.path.join(boxdir, "camera.json"))
+          or "recorder" not in open(os.path.join(boxdir, "camera.json")).read())
+    r = osyr("box", "microphone", "allow", "python3", "recorder/rec.py", patch=atty, env=env)
+    check("mic-allow-again", r.get("ok") and r["data"].get("already") and len(json.load(open(grants_file))["grants"]) == 1, r)
+    r = osyr("box", "microphone", "allow", "cheese", patch=atty, env=env)
+    check("mic-allow-program", r.get("ok") and r["data"]["allowed"]["program"] == "/usr/bin/cheese", r)
+    check("mic-allow-logged", [json.loads(x)["event"] for x in open(log_file)] == ["allow", "allow"])
+    r, text = osyr("box", "microphone", patch=atty, env=env), osyr_text("box", "microphone", patch=atty, env=env)
+    check("mic-list", r.get("ok") and len(r["data"]["grants"]) == 2 and f"/usr/bin/python3.13 {script}" in text
+          and "The box is not using the microphone now." in text
+          and "Every other program of the box has no microphone" in text, text)
+    st = osyr("box", "status")
+    stext = osyr_text("box", "status")
+    check("mic-status-says-who", st["data"]["microphone"] == "closed"
+          and sorted(st["data"]["microphone_programs"]) == sorted([f"/usr/bin/python3.13 {script}", "/usr/bin/cheese"])
+          and "closed to the box's programs" in stext and "/usr/bin/cheese" in stext and "--microphone" in stext, (st, stext))
+    check("mic-box-never-opened", re.search(r"^MICROPHONE = False$", open(os.path.join(LIB, "osyr", "box.py")).read(), re.M)
+          and not os.path.exists(os.path.join(rd, "osyr-box-mic-pulse", "native"))
+          and open(os.path.join(rd, "osyr", "box-pulse.env")).read() == "OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf\n")
+
+    # Only the allowed file; only with --microphone
+    n = len(calls())
+    r = osyr("box", "term", "--microphone", "python3", "recorder/other.py", patch=atty, env=env)
+    check("mic-other-script-refused", r.get("code") == "BOX_MICROPHONE_NOT_ALLOWED"
+          and "osyr box microphone allow python3 recorder/other.py" in r.get("hint", "") and not runs(n), r)
+    r = osyr("box", "term", "--microphone", "hello", patch=atty, env=env)
+    check("mic-not-allowed-program", r.get("code") == "BOX_MICROPHONE_NOT_ALLOWED" and not runs(n), r)
+    r = osyr("box", "term", "--microphone", "--camera", "cheese", patch=atty, env=env)
+    check("mic-and-camera-one-at-a-time", r.get("code") == "USAGE" and not runs(n), r)
+    r = osyr("box", "term", "--microphone", "--device", "video0", "cheese", patch=atty, env=env)
+    check("mic-device-is-the-cameras", r.get("code") == "USAGE" and not runs(n), r)
+    r = osyr("box", "term", "--camera", "cheese", patch=atty, env=env)   # allowed the microphone, not the camera
+    check("mic-grant-gives-no-camera", r.get("code") == "BOX_CAMERA_NOT_ALLOWED" and not runs(n), r)
+    n = len(calls())
+    r = osyr("box", "term", "cheese", patch=atty, env=env)
+    check("mic-plain-term-has-none", any(c[:2] == ["exec", "-it"] for c in calls()[n:]) and not runs(n), calls()[n:])
+    check("mic-plain-term-no-mic-server", "osyr-box-mic-pulse.service" not in (open(slog).read() if os.path.exists(slog) else ""))
+
+    # Started: its own container on the box's files, its own view with the mic server's socket and not the box's
+    for f in (log_file, os.path.join(STATE, "busctl.log")):
+        if os.path.exists(f):
+            os.unlink(f)
+    n = len(calls())
+    r = osyr("box", "term", "--microphone", "python3", "recorder/rec.py", "--seconds", "3", patch=atty, env=env)
+    run = (runs(n) or [[]])[0]
+    uid = f"{os.getuid()}:{os.getgid()}"
+    check("mic-run-ok", r.get("ok") and r["data"]["program"] == "/usr/bin/python3.13" and r["data"]["script"] == script, r)
+    check("mic-run-argv", run[:5] == ["run", "--rm", "-it", "--name", "osyr-box-mic"]
+          and run[run.index("--rootfs") + 1:] == ["/fake/storage/overlay/1a2b/merged", "/usr/bin/python3.13", script,
+                                                  "--seconds", "3"]
+          and "--device" not in run and run[run.index("--user") + 1] == uid and "--userns=keep-id" in run, run)
+    view = lambda a: [x for i, x in enumerate(a) if i and a[i - 1] in ("-v", "--mount")]   # noqa: E731
+    check("mic-run-own-container", "--read-only" in run and "--network=none" in run
+          and f"{HOME}:{HOME}:ro" in view(run) and f"{rd}/osyr-box-mic:{rd}" in view(run)
+          and f"{rd}/osyr-box:{rd}" not in view(run) and f"{rd}/osyr-box-camera:{rd}" not in view(run), view(run))
+    mview = os.path.join(rd, "osyr-box-mic")
+    ino = int(open(os.path.join(STATE, "mic-ino")).read()) if os.path.exists(os.path.join(STATE, "mic-ino")) else -1
+    check("mic-run-own-view", set(tree(mview)) <= {"pulse", "pulse/native", "wayland-0"} and "pulse/native" in tree(mview)
+          and os.stat(os.path.join(mview, "pulse", "native")).st_ino == ino
+          and os.stat(os.path.join(mview, "pulse", "native")).st_ino != os.stat(os.path.join(rd, "osyr-box", "pulse", "native")).st_ino,
+          (tree(mview), ino))
+    check("mic-box-view-has-no-mic-socket", os.stat(os.path.join(rd, "osyr-box", "pulse", "native")).st_ino != ino
+          and tree(os.path.join(rd, "osyr-box")) == ["pulse", "pulse/native"], tree(os.path.join(rd, "osyr-box")))
+    calls_sys = [l.split() for l in open(slog).read().splitlines()]
+    mic_calls = [c for c in calls_sys if "osyr-box-mic-pulse.service" in c]
+    check("mic-server-started-then-stopped", [c[1] for c in mic_calls] == ["restart", "stop"]
+          and not os.path.exists(os.path.join(rd, "osyr-box-mic-pulse", "native")), (mic_calls,))
+    check("mic-box-never-changed", not any("--device" in c for c in calls() if c[0] == "create")
+          and not any(c[0] in ("create", "commit", "stop") for c in calls()[n:])
+          and open(os.path.join(rd, "osyr", "box-pulse.env")).read() == "OSYR_BOX_PULSE_CONF=osyr-box-pulse.conf\n", calls()[n:])
+    log = [json.loads(x) for x in open(log_file)] if os.path.exists(log_file) else []
+    check("mic-log", [e["event"] for e in log] == ["start", "end"] and all(e["program"] == "/usr/bin/python3.13"
+                                                                           and e["script"] == script for e in log)
+          and log[1]["exit"] == 0 and "seconds" in log[1] and set(log[0]) == {"t", "event", "program", "script"}
+          and os.stat(log_file).st_mode & 0o777 == 0o600, log)
+    notes = open(os.path.join(STATE, "busctl.log")).read().splitlines() if os.path.exists(os.path.join(STATE, "busctl.log")) else []
+    check("mic-notices", len(notes) == 2 and "● Microphone on: box" in notes[0] and "rec.py (a program of the box) "
+          "has the microphone until it ends." in notes[0] and "OSYR microphone" in notes[0]
+          and "Microphone off: box" in notes[1] and "rec.py no longer has the microphone." in notes[1], notes)
+    tools = [json.loads(x) for x in open(os.path.join(HOME, ".local", "state", "osyr", "tools.log"))]
+    mine = [t for t in tools if t.get("tool") == "box microphone"]
+    check("mic-trace", [t["event"] for t in mine[-2:]] == ["start", "end"] and mine[-1].get("code") == "OK"
+          and mine[-1].get("detail") == "rec.py", mine[-2:])
+    check("mic-trace-no-secrets", "--seconds" not in json.dumps(mine) and "--seconds" not in open(log_file).read())
+    # a server that does not start: nothing is given, said, logged, and no program runs
+    open(os.path.join(STATE, "systemctl-broken"), "w").close()
+    n = len(calls())
+    r = osyr("box", "term", "--microphone", "python3", "recorder/rec.py", patch=atty, env=env)
+    os.unlink(os.path.join(STATE, "systemctl-broken"))
+    log = [json.loads(x) for x in open(log_file)]
+    check("mic-no-server-no-program", r.get("code") == "BOX_MICROPHONE_FAILED" and not runs(n)
+          and log[-1]["event"] == "refused" and not os.path.exists(os.path.join(boxdir, "microphone.use")), (r, log[-1]))
+    # a container left by a command that was killed is removed first
+    open(os.path.join(STATE, "camera-left"), "w").close()
+    r = osyr("box", "term", "--microphone", "cheese", patch=atty, env=env)
+    check("mic-run-second-program", r.get("ok"), r)
+    # while a program has the microphone: a second one is refused, the list says so, the box is not deleted or remade
+    import fcntl as _f
+    with open(os.path.join(boxdir, "microphone.lock"), "w") as lock:
+        _f.flock(lock, _f.LOCK_EX)
+        json.dump({"program": "/usr/bin/cheese", "script": "", "since": "10:00"},
+                  open(os.path.join(boxdir, "microphone.use"), "w"))
+        n = len(calls())
+        r = osyr("box", "term", "--microphone", "python3", "recorder/rec.py", patch=atty, env=env)
+        check("mic-one-at-a-time", r.get("code") == "BOX_MICROPHONE_IN_USE" and "/usr/bin/cheese" in r.get("hint", "")
+              and not runs(n), r)
+        text = osyr_text("box", "microphone", patch=atty, env=env)
+        check("mic-list-in-use", "in use by the box now: /usr/bin/cheese, since 10:00" in text, text)
+        stext = osyr_text("box", "status")
+        check("mic-status-in-use", "The microphone is in use by the box now: /usr/bin/cheese." in stext
+              and osyr("box", "status")["data"]["microphone_in_use"] == "/usr/bin/cheese", stext)
+        r = osyr("box", "reset", "--confirm", "reset")
+        check("mic-reset-waits", r.get("code") == "BOX_MICROPHONE_IN_USE" and os.path.exists(BOX), r)
+    os.unlink(os.path.join(boxdir, "microphone.use"))
+
+    # Taken back
+    r = osyr("box", "microphone", "forget", "python3", "recorder/rec.py", patch=atty, env=env)
+    check("mic-forget", r.get("ok") and [g["program"] for g in json.load(open(grants_file))["grants"]] == ["/usr/bin/cheese"]
+          and os.stat(grants_file).st_mode & 0o777 == 0o600, r)
+    n = len(calls())
+    r = osyr("box", "term", "--microphone", "python3", "recorder/rec.py", patch=atty, env=env)
+    check("mic-forgotten-refused", r.get("code") == "BOX_MICROPHONE_NOT_ALLOWED" and not runs(n), r)
+    r = osyr("box", "microphone", "forget", "python3", "recorder/rec.py", patch=atty, env=env)
+    check("mic-forget-unknown", r.get("code") == "BOX_MICROPHONE_NOT_ALLOWED", r)
+    r = osyr("box", "microphone", "forget", "/usr/bin/cheese", patch=atty, env=env)
+    check("mic-forget-by-path", r.get("ok") and json.load(open(grants_file))["grants"] == [], r)
+    events = [json.loads(x)["event"] for x in open(log_file)]
+    check("mic-forget-logged", events.count("forget") == 2, events)
+    r = osyr("box", "microphone", "allow", patch=atty, env=env)
+    check("mic-usage", r.get("code") == "USAGE", r)
+    st = osyr("box", "status")
+    check("mic-status-none-again", st["data"]["microphone_programs"] == [] and st["data"]["microphone_in_use"] is None, st)
+
+
 def main():
     failed = []
     count = [0]
@@ -982,6 +1176,7 @@ def main():
     r = osyr("box", "term", "hello")
     check("term-refused-no-terminal", r.get("code") == "USER_ONLY", r)
     camera_cases(check, ATTY)
+    microphone_cases(check, ATTY)
     view_cases(check)
     session_cases(check)
 

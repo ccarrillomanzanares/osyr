@@ -3346,6 +3346,31 @@ srcs=$(PULSE_SERVER=$P timeout 10 pactl list short sources 2>&1 | awk '{print $2
     || fail box-view-microphone-closed-again "$(ls -li "$RUN/osyr-box/pulse" 2>&1 | tr '\n' ' ') sources='$srcs'"
 r=$(osyr box status --json | wj 'd["data"]["microphone"]')
 [ "$r" = closed ] && pass box-status-microphone-closed || fail box-status-microphone-closed "$r"
+# One program given the microphone (osyr box microphone, osyr box term --microphone; box.mic_session): a sound server of
+# its own, started for the run (here by hand, with the view the program's container gets), apart from the box's. The
+# socket is linked only into osyr-box-mic; the box's view and server are untouched; stopping the unit removes it.
+r=$(osyr box microphone --json </dev/null 2>&1 | wj 'd["code"]')
+[ "$r" = USER_ONLY ] && pass box-microphone-command-needs-terminal || fail box-microphone-command-needs-terminal "$r"
+r=$(osyr box status --json | wj 'd["data"]["microphone_programs"]')
+[ "$r" = "[]" ] && pass box-microphone-nobody-by-default || fail box-microphone-nobody-by-default "$r"
+(PYTHONPATH=/usr/lib/osyr python3 -c 'from osyr import box; box.camera_view(box.VIEW_MIC, mic=True)' >/tmp/box-micview.out 2>&1)
+M="unix:$RUN/osyr-box-mic/pulse/native"
+msrcs=$(PULSE_SERVER=$M timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | grep -v '\.monitor$' | tr '\n' ' ')
+lm=$(PULSE_SERVER=$M timeout 10 pactl load-module module-null-sink sink_name=micprobe 2>&1)
+echo "INFO box microphone program's sources: $msrcs (a microphone on this computer: yes if any)"
+[ "$(ino "$RUN/osyr-box-mic/pulse/native")" = "$(ino "$RUN/osyr-box-mic-pulse/native")" ] \
+    && [ "$(ino "$RUN/osyr-box-mic/pulse/native")" != "$(ino "$RUN/osyr-box/pulse/native")" ] \
+    && [ ! -e "$RUN/osyr-box/pulse/native-mic" ] && ! ls -R "$RUN/osyr-box" | grep -q mic \
+    && echo "$lm" | grep -qi denied \
+    && pass box-microphone-own-server || fail box-microphone-own-server "$(cat /tmp/box-micview.out) $(ls -liR "$RUN/osyr-box-mic" 2>&1 | tr '\n' ' ') load-module='$lm'"
+bsrcs=$(PULSE_SERVER=$P timeout 10 pactl list short sources 2>&1 | awk '{print $2}' | grep -v '\.monitor$' | tr '\n' ' ')
+[ -z "$bsrcs" ] && pass box-microphone-box-still-closed || fail box-microphone-box-still-closed "sources='$bsrcs'"
+# nothing but microphones to record from: no virtual or duplex source (a real sound card's capture only)
+vs=$(PULSE_SERVER=$M timeout 10 pactl list sources 2>&1 | grep -ci 'device.class = "filter"\|node.virtual = "true"')
+[ "$vs" = 0 ] && pass box-microphone-only-microphones || fail box-microphone-only-microphones "virtual sources seen: $vs ($msrcs)"
+systemctl --user stop osyr-box-mic-pulse.service
+[ ! -S "$RUN/osyr-box-mic-pulse/native" ] && ! systemctl --user is-active --quiet osyr-box-mic-pulse.service \
+    && pass box-microphone-server-stops || fail box-microphone-server-stops "$(ls -l "$RUN/osyr-box-mic-pulse" 2>&1 | tr '\n' ' ')"
 # WirePlumber reads the image's settings only (its unit's drop-in)
 r=$(systemctl --user show wireplumber.service -p Environment 2>&1)
 case "$r" in *WIREPLUMBER_CONFIG_DIR=/etc/wireplumber:/usr/share/wireplumber*WIREPLUMBER_DATA_DIR=/usr/share/wireplumber*) pass box-wireplumber-pinned ;;

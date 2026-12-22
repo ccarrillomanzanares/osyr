@@ -176,7 +176,7 @@ flowchart TB
 
 - Everything the box holds lives in your home folder (`~/.local/share/containers`), so it survives system updates; `osyr box reset` empties it.
 - It needs the Internet and free disk space (it refuses below 500 MB): if OSYR runs from the USB stick, install it to disk first.
-- Programs without a window run with `osyr box run <command>`. In a terminal, `osyr box shell` and `osyr box term <program>` are yours alone; `osyr box term --camera <program>` gives the camera to one program you allowed (`osyr box camera allow`).
+- Programs without a window run with `osyr box run <command>`. In a terminal, `osyr box shell` and `osyr box term <program>` are yours alone; `osyr box term --camera <program>` gives the camera to one program you allowed (`osyr box camera allow`); `osyr box term --microphone <program>` does the same for the microphone, which is closed to every other program (`osyr box microphone allow`).
 - Since v0.71.0 the box sees none of the session's runtime folder but a sound server of its own and a Wayland socket that cannot type into, read or capture other windows, and the files the session runs from the home (shell files, the desktop's settings) are read-only in it. What a program of the box can still do: [docs/SECURITY.md](docs/SECURITY.md), section 4 and "Limits by design".
 
 ## Requirements

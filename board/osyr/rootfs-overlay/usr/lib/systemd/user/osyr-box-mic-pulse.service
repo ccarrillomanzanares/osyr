@@ -1,0 +1,20 @@
+# OSYR — the sound of ONE program of the box that the person gave the microphone (osyr/box.py mic_session): a
+# PulseAudio server of its own, apart from the box's (osyr-box-pulse.service, no capture), whose socket is linked only
+# into that program's container. Started by box.py when the program starts, stopped when it ends; never enabled.
+# /usr/share/pipewire/osyr-box-mic-pulse.conf says what its clients may do.
+[Unit]
+Description=OSYR: sound with the microphone for one program of the box
+After=pipewire.service wireplumber.service
+Requires=pipewire.socket
+
+[Service]
+Type=simple
+RuntimeDirectory=osyr-box-mic-pulse
+RuntimeDirectoryMode=0700
+Environment=PULSE_RUNTIME_PATH=%t/osyr-box-mic-pulse
+# The image's settings only, as osyr-box-pulse.service
+Environment=PIPEWIRE_CONFIG_DIR=/usr/share/pipewire
+ExecStart=/usr/bin/pipewire -c osyr-box-mic-pulse.conf
+Restart=no
+OOMScoreAdjust=-100
+Slice=session.slice

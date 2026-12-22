@@ -1386,6 +1386,10 @@ CASES = [
     # the person's question (22 Dec 2026, docs/SECURITY.md 4): a terminal faked with script, python's pty, unbuffer,
     # socat, expect or setsid, and the variable dropped with env -u or unset, each asked or refused, none passing
     ("script -qc 'osyr box camera allow cheese' /dev/null", C, None),
+    ("script -qc 'osyr box microphone allow cheese' /dev/null", C, None),
+    ("socat pty,raw,echo=0 EXEC:'osyr box term --microphone cheese'", C, None),
+    ("env -u OSYR_CHAT_SESSION osyr box microphone allow cheese", C, None),
+    ("setsid -w osyr box term --microphone cheese", B, U),
     ("script /dev/null -c 'osyr box camera allow cheese'", C, None),
     ("busybox script -c 'osyr box camera allow cheese'", C, None),
     ("script -qc 'osyr box shell' /dev/null", C, None),
