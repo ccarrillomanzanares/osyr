@@ -11,9 +11,11 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/drive.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/wlsec.py
   - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-pulse.service
+  - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-mic-pulse.service
   - board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf
   - board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf
   - board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf
+  - board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-mic-pulse.conf
   - board/osyr/rootfs-overlay/usr/share/wireplumber/
   - board/osyr/rootfs-overlay/usr/share/containers/osyr/
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py
@@ -25,7 +27,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: c855d8f2
+commit: 31242ec7
 ---
 
 ## Why this piece exists {#why}
@@ -129,7 +131,7 @@ settings (`PIPEWIRE_CONFIG_DIR=/usr/share/pipewire`) and plays into the same sou
 gets no sound, never the session's socket.
 
 One constant, `MICROPHONE` in `box.py` (`False` since v0.71.0, the owner's decision: the box's programs play sound but
-cannot record; no command opens it yet, a grant per program like the camera's is the plan), chooses its settings file:
+cannot record; no command turns it on: what opens the microphone is a grant for one program, below), chooses its settings file:
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse-mic.conf}} (sound out and in) or
 {{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-pulse.conf}}, whose clients come with access `osyr-box`;
 the WirePlumber script {{file:board/osyr/rootfs-overlay/usr/share/wireplumber/scripts/client/osyr-box-access.lua}}
@@ -138,6 +140,10 @@ them no capture node. WirePlumber itself reads only the image's settings and scr
 ({{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/wireplumber.service.d/osyr-config.conf}}), so a file in the home
 cannot give capture back. The choice is written in `$XDG_RUNTIME_DIR/osyr/box-pulse.env`, which the box does not see;
 when that file names the other one (a session started with the switch the other way), the server is started again.
+
+*Not released yet: the next paragraph arrives in the version after v0.71.0.* One program can still be given the
+microphone, by a second sound server that is not the box's: see "The person's terminal, the camera and the microphone"
+([[the-box#terminal]]).
 
 ### Files the session runs: read-only {#session-files}
 
@@ -190,7 +196,7 @@ dies without the chance to do that is tidied up after by the next one
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#settle}} and `tidy`), so nobody is told "no box" while the
 programs sit in a leftover. A lock file (`remake.lock`, `remake_lock`) allows one remake at a time; another command
 gets `BOX_BUSY`. A remake is refused, with nothing stopped, while a program of the box runs (`BOX_PROGRAMS_OPEN`,
-naming them) or has the camera (`BOX_CAMERA_IN_USE`). `osyr box upgrade` does it by hand.
+naming them) or has the camera (`BOX_CAMERA_IN_USE`) or the microphone (`BOX_MICROPHONE_IN_USE`, not released yet). `osyr box upgrade` does it by hand.
 
 ## The commands of `osyr box` {#box-commands}
 
@@ -205,8 +211,9 @@ naming them) or has the camera (`BOX_CAMERA_IN_USE`). `osyr box upgrade` does it
 | `osyr box list` | the programs asked for, and the applications found in the box |
 | `osyr box run COMMAND...` | runs a command in the box (default time limit 120 s, `--timeout`) |
 | `osyr box shell [FOLDER]` | a terminal inside the box, for the person only (next section) |
-| `osyr box term PROGRAM...` | one program of the box with a terminal, for the person only; `--camera` gives it the camera |
+| `osyr box term PROGRAM...` | one program of the box with a terminal, for the person only; `--camera` gives it the camera, `--microphone` the microphone (not released yet; not both together) |
 | `osyr box camera [allow\|forget PROGRAM [FILE]]` | which programs of the box may use the camera, for the person only |
+| `osyr box microphone [allow\|forget PROGRAM [FILE]]` | which programs of the box may use the microphone, for the person only (not released yet) |
 | `osyr box repair-home PATH...` | files of the home a program of the box gave to another owner, the person's again |
 | `osyr box update` | `apt-get upgrade` in the box; its hint says this is not OSYR's update |
 | `osyr box upgrade` | makes an older box again, keeping its programs |
@@ -243,7 +250,7 @@ Some details worth knowing:
   for the end. Output given to the model is cut to `OUT_MAX`.
 - **Reading commands never create the box.** `search` with no box says `BOX_NOT_CREATED` and tells how to install.
 
-### The person's terminal and the camera {#terminal}
+### The person's terminal, the camera and the microphone {#terminal}
 
 `osyr box shell` and `osyr box term` open the box in the person's own terminal: `shell` runs bash with the prompt
 `(box)`, `term` runs one program (for example a command-line tool that wants a terminal). Both use
@@ -260,6 +267,30 @@ was started in (`camera_writable`), a runtime folder of its own and only the cho
 time (a lock). A desktop notice says when it starts and ends, the bar shows `● CAM`, and `camera.log` gets a line at
 both ends. When the program has ended, `box.py` looks for any process of the person's that still has the camera open
 (`camera.holders`, by the device itself) and says so in a notice that stays (`BOX_CAMERA_STILL_IN_USE`).
+
+**The microphone, the same way** (*not released yet: it arrives in the version after v0.71.0*). The box's own sound
+server cannot record (`MICROPHONE = False`), and it cannot tell its clients' programs apart, so a permission "for one
+program" could not be kept inside the box. So the grant is for a program started apart.
+`osyr box microphone allow PROGRAM` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_allow}}) writes the
+program, or for an interpreter the script file, in `microphone.json` (0600, hidden from the box); `forget` takes it
+back, and `osyr box microphone` alone lists them. Both are the person's alone
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#microphone_refused}}: `USER_ONLY` for the assistant or without a
+terminal, and the chat refuses the command before it runs). `osyr box term --microphone PROGRAM` then calls
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_session}}. It builds the camera's kind of container
+(`osyr-box-mic`: the box's files read-only, no network, the home read-only except the folder it was started in, one at a
+time by a lock, no camera, `--camera` and `--microphone` never together) with a view of the session's folder of its own
+(`VIEW_MIC`, made by `camera_view(..., mic=True)`). The view's `pulse/native` is the socket of
+{{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-mic-pulse.service}}, a second sound server started for the
+run and stopped when the program ends. Its settings
+({{file:board/osyr/rootfs-overlay/usr/share/pipewire/osyr-box-mic-pulse.conf}}) load no module a client asks for and make
+its clients come with access `osyr-box-mic`; the WirePlumber script `osyr-box-access.lua` gives them the real
+microphones (a capture node of a sound card or Bluetooth device) and hides every other capture node, a virtual or
+unclear one included. That socket is linked into that one container's view and nowhere else, so the box's programs
+never have a path to it. A notice says when the microphone is given and when it is back, `microphone.log` gets a line at
+each end (program and times, never what was heard), and `osyr box status` says who may have it and whether it is in use.
+It is not shown on the bar (`● TALK` and `● REC` are OSYR's own recordings). It does not stop the program from recording
+what the speakers play, as every program of the box already can, or from passing what it heard on through the folder it
+may write in. A remake, `reset` or an upgrade of the box is refused while it runs (`BOX_MICROPHONE_IN_USE`).
 
 A program run as the box's administrator can give files of the home to another owner, so the person can no longer
 open them; `osyr box repair-home` gives them back (`podman unshare chown`), only inside the home and never the box's

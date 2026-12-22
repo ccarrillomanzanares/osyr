@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: 8172683d
+commit: 31242ec7
 ---
 
 ## Why this piece exists {#why}
@@ -170,7 +170,7 @@ without bothering you. `screen layout show` (the screens' arrangement OSYR remem
 
 `tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list.
 
-Some `osyr` commands are the person's own and never run from the tool: `box shell`, `box term` and `box camera`
+Some `osyr` commands are the person's own and never run from the tool: `box shell`, `box term`, `box camera` and, in the version after v0.71.0 (not released yet), `box microphone`
 answer `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (letting the assistant work in Firefox) is not
 run either: `engine_request` shows the person a question whose words are fixed in OSYR (`falkencli.ENGINE_QUESTION`),
 answered only with the keyboard, and only their yes turns the setting on. A no is kept for the conversation; in a turn

@@ -9,7 +9,7 @@ files:
   - docs/ARCHITECTURE.md
   - board/osyr/rootfs-overlay/
   - configs/osyr_x86_64_defconfig
-commit: 0b62893b
+commit: 31242ec7
 ---
 
 ## What OSYR is {#what}
@@ -58,6 +58,8 @@ In words, from the bottom:
 - **What you use** sits on top: the [[glossary#sway|sway]] desktop, the Falken applications (Notes, Agenda, Mail, the browser...), voice
   (also from any window, [[voice-anywhere]]), calls, sync, and the many everyday commands. Programs that OSYR does not include go into a container, the box
   ([[the-box]]).
+- **Between releases**, a scheduled job on the build server reviews every package of the image and, on Sunday nights,
+  builds the safe base updates and boots the result; it never publishes ([[build-and-image#weekly]], not released yet).
 
 ## Six rules behind every decision {#principles}
 

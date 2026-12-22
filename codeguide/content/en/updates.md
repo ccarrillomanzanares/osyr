@@ -25,7 +25,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update]
-commit: 74058ff4
+commit: 31242ec7
 ---
 
 ## Why this piece exists {#why}
@@ -337,7 +337,8 @@ This part runs on the build server and on the owner's computer, not on computers
 3. **Signing, on the owner's computer.** {{file:scripts/sign-release.sh}} fetches the commit from GitHub, shows it and
    asks. It signs the tag `vX.Y.Z` (with "OSYR vX.Y.Z" and the image's sha256 inside) and the manifest, verifies both
    against the `update-signers` of that very commit, and only then sends them to the server.
-4. **Second run, the same command.** It pushes `main` and the tag, checks the manifest's signature and that the tag
+4. **Second run, the same command.** (Both runs of `img`, `vbox` and `hyperv` first ask `scripts/weekly-guard.py`
+   whether the weekly build holds the build folder, and stop if it does: [[build-and-image#weekly]]; not released yet.) It pushes `main` and the tag, checks the manifest's signature and that the tag
    names this image's sha256, then publishes the update image, the image, the list and objects, and the manifest
    **last** (whoever reads it already finds what it names), checking from outside that the website serves the same
    bytes. `scripts/publish.sh vbox` makes the VirtualBox `.ova` afterwards. `scripts/publish.sh hyperv` makes `osyr.vhdx.zip` the same way (experimental, not tested on Hyper-V): a dynamic 32 GiB VHDX, checked with `qemu-img` and booted in QEMU in BIOS and in UEFI, then put in a zip.

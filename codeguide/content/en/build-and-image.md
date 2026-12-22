@@ -23,7 +23,11 @@ files:
   - scripts/download-model.sh
   - scripts/per-package-stale.py
   - scripts/disk-guard.sh
-commit: 74058ff4
+  - scripts/weekly-review.py
+  - scripts/weekly-build.py
+  - scripts/weekly-guard.py
+  - scripts/weekly/
+commit: 31242ec7
 ---
 
 ## Why this piece exists {#why}
@@ -269,6 +273,36 @@ before every `make`:
    If there is less, the build does not start and the script lists the largest items.
 
 `make prune` runs only step 1.
+
+## The weekly build {#weekly}
+
+*Not released yet: this is on the branch for the version after v0.71.0 and nothing in the image depends on it.* Two
+programs run on the build server, as user units of the build account (units in {{dir:scripts/weekly/}}; nothing
+installs them, `docs/WEEKLY-BUILD.md` says how to turn them on and off). They are not part of the image. The
+design is in that document; this is the map of the code.
+
+- {{file:scripts/weekly-review.py}} runs every day at 06:00 (`osyr-weekly-review.timer`). For each package of the image
+  and for what OSYR pins outside Buildroot (Buildroot itself, the kernel, the Firefox floor, the models) it gets the
+  version from Buildroot's own `make show-info` in a scratch folder, the newest upstream version and the known CVEs,
+  and writes `review.json` and `review.txt` in `~/.local/state/osyr-weekly`. It only reads the tree. With
+  `--mail-on-change` it mails only when something new needs attention.
+- {{file:scripts/weekly-build.py}} runs on Sundays at 23:00 (`osyr-weekly-build.timer`). It applies only **safe**
+  updates by itself: a Buildroot point release of the same series whose signed git tag verifies against the keys listed in
+  {{file:scripts/weekly/trusted-signers.txt}} and whose new tree changes no option, package, licence or hash we rely
+  on, and a kernel patch level whose sha256 comes from kernel.org's signed list. Everything else is only reported as
+  "needs a person". It works on a branch `weekly-YYYYMMDD`, builds, boots the image in QEMU, and mails the report.
+  If anything fails it builds the folder back to the last good commit. It never publishes, signs, pushes or merges.
+- {{file:scripts/weekly-guard.py}} is the small piece the rest of the repository calls: it says whether the weekly
+  build holds the build folder (a lock in the state folder, and the file `build/WEEKLY-BUILD-RUNNING`, which stays when a
+  run dies). `scripts/publish.sh` calls it for `img`, `vbox` and `hyperv` ([[updates#publishing]]) and `tests/run.py`
+  for `vm`, `install` and `all` ([[tests-and-bench#qemu]]); both stop with the reason when it exits 1. The weekly
+  build's own boot check passes the run's token (`OSYR_WEEKLY_TOKEN`), which the mark carries.
+
+:::why
+A build from scratch takes hours and rewrites `build/output`, the folder the publishing script and the image tests also
+use. One lock and one visible mark make "nobody else uses the folder meanwhile" a rule of the code, not a habit, and a
+run that died leaves the mark, so the folder is not trusted until a person has looked.
+:::
 
 ## post-image.sh and genimage: the image {#image}
 

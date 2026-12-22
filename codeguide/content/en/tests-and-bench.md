@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 0b62893b
+commit: 31242ec7
 ---
 
 ## Why this piece exists {#why}
@@ -66,6 +66,8 @@ The other browser has its own suites: `tests/otherbrowser_cases.py` (the image's
 
 Some newer pieces have suites of their own, each with a pretend system: `tests/screenlayout_cases.py` plays a pretend sway for the remembered layout of the screens ([[desktop#screens]]) and, in the version after v0.71.0 (not released yet), for the checked change of `osyr/outputset.py` ([[desktop#verified]]): a sway that answers yes and changes nothing while two screens are lit, and one that never changes anything (`tests/screen_cmd_cases.py`, `tests/display_cases.py` and `tests/a11y_cases.py` check what each command answers), `tests/memorder_cases.py` checks the memory order and `tests/llamawake_cases.py` the waking and unloading of the local model ([[model-server]]).
 
+The weekly build has `tests/weekly_cases.py` (not released yet, with the version after v0.71.0): the decision logic of `scripts/weekly-review.py`, `scripts/weekly-build.py` and `scripts/weekly-guard.py` ([[build-and-image#weekly]]) on fake data, never a real build. `tests/box_cases.py` gained the cases of the box's microphone grant (`mic-*`: refused to the assistant and without a terminal, one program by its file, its own container and sound server, never the box's), and `tests/vm-checks.sh` its `box-microphone-*` checks for the booted image ([[the-box#terminal]]).
+
 The shell guard has its own suites: `tests/shellguard_cases.py` (the reader and the backstop, with the account and wrapper lists kept whole against the image's files) and `tests/security_cases.py`, which opens a pty of its own to check that the kernel's fence really refuses every way to the chat's terminal and that an administrator line's leftovers are ended.
 
 ### Doubles: a pretend computer {#doubles}
@@ -104,6 +106,8 @@ each failing on the code before its fix; `tests/completion_cases.py` runs the Ta
 | `install` | `osyr-install` from the stick to a second disk, which is then booted in BIOS and in UEFI |
 | `install`, part `multiuser` | an install with a first person and an encrypted `/home`, a second person added with `osyr people add` (whose first login, on the serial console, answers the first-login steps: a password and a recovery phrase of their own, `first_login_change`), and the `[multiuser]` checks run as each of them (part of `install`; alone: `ONLY=multiuser`); when a step of the screen's rounds fails, the test saves `m2-diag-<step>.txt` (marks, sessions, traces, sway log, focus, journal, tty1's text) |
 | `boot DISK` | boots a publishable disk in BIOS and UEFI; `scripts/publish.sh` uses it ([[updates]]) |
+
+`run.py` refuses `vm`, `install` and `all` first, with the reason, while `scripts/weekly-guard.py` says the weekly build holds the folder (`OSYR_TEST_OUT` set skips this check; [[build-and-image#weekly]]).
 
 {{file:tests/vm-checks.sh}} is one long shell script cut into sections, each starting with `# --- [name]`
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` in
