@@ -4016,3 +4016,7 @@ The two grants were already independent (camera.json and microphone.json, own co
 ## small-73 item 2 (23 Dec 2026, for v0.73.0): USB "safe to remove"
 
 `osyr disk eject` already said "<name> can be unplugged now." on success. New: when the disk is busy it says "Do not unplug <name> yet: it is still in use by <programs>" (names of the person's own programs, read from /proc, never arguments) and the command to run again; other failures say "Do not unplug". `osyr disk list` with no disk adds that a phone on a cable is not a disk (MTP is not supported) when /sys shows an imaging-class or MTP interface. Tests: `unplug_cases` (disk_cases).
+
+## small-73 item 3 (23 Dec 2026, for v0.73.0): NO_ENTRY_FOR_SITE names near sites
+
+The vault's answer carries `near` (site names of entries with the same registered domain: www., a subdomain, http, another port; never users or secrets) and `near_count`. The person's notice and a typed `osyr passwords fill` in a terminal show the names; the assistant (browser autofill, `osyr passwords fill` without a terminal) gets only the count and "see osyr passwords list", because site names reach it only through `list` (which asks first after outside content). Tests in passwords_cases (vault_cases, fill_cases).

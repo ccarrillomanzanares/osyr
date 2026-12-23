@@ -320,6 +320,24 @@ def vault_cases():
           "https://fass.de" and vault.origin("xn--fa-hia.de") == "https://xn--fa-hia.de")
     check("a host IDNA 2003 would change (ß, final sigma) gets no origin: never filled on the wrong site",
           vault.origin("faß.de") == "" and vault.origin("https://ςa.gr/login") == "")
+    cont = {"entries": [vault.new_entry("shop.example", "ana-user", "pw1", url="https://shop.example/x"),
+                        vault.new_entry("old.shop.example", "bob-user", "pw2", url="http://old.shop.example:8080/"),
+                        vault.new_entry("other.example", "cy-user", "pw3", url="https://other.example/"),
+                        vault.new_entry("shop.co.uk", "dee-user", "pw4", url="https://www.shop.co.uk/"),
+                        vault.new_entry("myshop.example", "eve-user", "pw5", url="https://myshop.example/")]}
+    names, count = vault.near_sites(cont, "https://www.shop.example")
+    check("near sites: same registered domain, by site name only", names == ["http://old.shop.example:8080", "shop.example"]
+          and count == 2 and "user" not in json.dumps(names) and "pw" not in json.dumps(names), (names, count))
+    check("near sites: not another domain, a longer name or the exact origin",
+          vault.near_sites(cont, "https://shop.example")[0] == ["http://old.shop.example:8080"]
+          and vault.near_sites(cont, "https://nothing.example") == ([], 0)
+          and vault.near_sites(cont, "https://shop.co.uk")[0] == ["www.shop.co.uk"], vault.near_sites(cont, "https://shop.co.uk"))
+    check("near words: names for the person, only a count otherwise, never more than the names",
+          "Saved for a similar site: shop.example, www.shop.co.uk" in pcli.near_words(["shop.example", "www.shop.co.uk"], 2)
+          and "ana" not in pcli.near_words(["shop.example"], 1)
+          and pcli.near_words(["shop.example"], 2, names=False) == " 2 entries are saved for a similar site: see osyr "
+          "passwords list in a terminal." and "shop.example" not in pcli.near_words(["shop.example"], 1, names=False)
+          and pcli.near_words([], 0) == "", pcli.near_words(["shop.example"], 2, names=False))
     e = vault.new_entry("bank.example", "u", "p", origin_from_site=False)
     check("an import takes the origin from its address column only, never from the title", e["origin"] == "", e)
     e = vault.new_entry("My bank", "u", "p", url="https://bank.example/in", origin_from_site=False)
@@ -1259,6 +1277,22 @@ def fill_cases():
     host.call("browser.open", {"target": "https://shop.example.evil.example/login"}, None, request="test")
     r = host.call("browser.autofill", {}, None, request="test")
     check("no fill on another origin", r.code in ("NO_ENTRY_FOR_SITE", "NO_LOGIN_FORM"), host.as_dict(r))
+    # a near site (www.): the assistant is told how many, never which; the notice for the person names the site
+    host.call("browser.open", {"target": "https://www.shop.example/login"}, None, request="test")
+    r = host.call("browser.autofill", {}, None, request="test")
+    d = json.dumps(host.as_dict(r))
+    check("near site: the assistant's answer counts, without site names or users", r.code == "NO_ENTRY_FOR_SITE"
+          and "1 entry is saved for a similar site" in d and "osyr passwords list" in d and "ana@example.org" not in d
+          and '"near' not in d and "https://shop.example" not in d.replace("www.shop.example", ""), d)
+    r, _ = osyr("passwords", "fill")
+    d = json.dumps(r)
+    check("near site: osyr passwords fill without a terminal says a count only", r.get("code") == "NO_ENTRY_FOR_SITE"
+          and "saved for a similar site: see osyr passwords list" in d and "ana@example.org" not in d
+          and '"near' not in d, r)
+    out = ask({"op": "fill"})
+    check("near site: the vault's own answer carries the names for the person's notice",
+          out.get("code") == "NO_ENTRY_FOR_SITE" and out["data"]["near"] == ["shop.example"]
+          and out["data"]["near_count"] == 1 and "ana@example.org" not in json.dumps(out), out)
     # only the window the vault started answers it (the window here waits 5 s and says nothing)
     prompt_answers("first")
     ask({"op": "lock"})

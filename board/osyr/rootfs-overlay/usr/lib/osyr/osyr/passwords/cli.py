@@ -530,6 +530,21 @@ FILL_NOTICE_QUIET = {"CANCELLED", "DECLINED", "UNANSWERED"}   # (the person's ow
 FILL_NOTICE_GAP = 3.0   # seconds: the same notice again within it (a held key) is not shown again
 
 
+def near_words(near, count, names=True):
+    """What to add to NO_ENTRY_FOR_SITE: entries saved for a similar site (same registered domain: www., a subdomain,
+    http, another port). names=True: the site names, for the person (their notice, their own terminal); else only how many,
+    for the assistant's side: it sees site names only when it lists them (and that asks first after outside content)."""
+    near = [str(n)[:80] for n in (near or []) if isinstance(n, str)][:5]
+    count = count if isinstance(count, int) and count > 0 else len(near)
+    if not count:
+        return ""
+    if not names or not near:
+        return (f" {count} {'entry is' if count == 1 else 'entries are'} saved for a similar site: see osyr passwords "
+                "list in a terminal.")
+    return (" Saved for a similar site: " + ", ".join(near) + (f" and {count - len(near)} more" if count > len(near) else "")
+            + ". If it is yours, add the password for the site you are on (osyr passwords add) and delete the old one.")
+
+
 def fill_notice(out):
     """Shows the notice for a refused fill; one at a time (it takes the place of the one before), and the same one
     not again within FILL_NOTICE_GAP seconds. True if shown."""
@@ -539,6 +554,8 @@ def fill_notice(out):
     site = str((out.get("data") or {}).get("site") or "this site")[:200]
     text = FILL_NOTICES.get(code, "Nothing was filled" + (f": {out['hint']}" if out.get("hint") else f" ({code}).")
                             ).replace("{site}", site)
+    if code == "NO_ENTRY_FOR_SITE":
+        text += near_words((out.get("data") or {}).get("near"), (out.get("data") or {}).get("near_count"))
     if code == "OTHER_BROWSER" and out.get("hint") in daemon.OTHER_BROWSER_NOTICES:
         text = out["hint"]   # (the other browser's case, in the vault's own words: docs/OTHER-BROWSER-PHASE-B.md 11.7)
     stamp = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"osyr-passwords-notice-{os.getuid()}")
@@ -592,6 +609,10 @@ def fill(args):
     if isinstance(out, dict) and not out.get("ok") and (getattr(args, "window", False) or getattr(args, "fill", False)):
         # (the person's key, Super+P, or the vault's own window after it: nothing shows the answer but a notice)
         fill_notice(out)
+    if isinstance(out, dict) and out.get("code") == "NO_ENTRY_FOR_SITE":
+        data = out.get("data") or {}
+        near, count = data.pop("near", None), data.pop("near_count", None)
+        out = dict(out, data=data, hint=(out.get("hint") or "") + near_words(near, count, secure.on_terminal()))
     return as_result(out, lambda o: f"Filled the sign-in for {o['site']} ({o['user']}). Nothing was sent: the "
                                     "page's button signs in.")
 

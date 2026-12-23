@@ -26,7 +26,7 @@ def sensitive(f):
 
 
 def site_pages():
-    return {
+    pages = {
         "https://duckduckgo.com/": {"title": "DuckDuckGo", "text": "Search the web privately.", "items": [
             {"kind": "field", "type": "search", "name": "q", "label": "Search"}]},
         "https://shop.example/": {"title": "Shop", "text": "Welcome to the shop. Prices start at 5 euros.\n"
@@ -68,6 +68,8 @@ def site_pages():
         ] + [{"kind": "button", "label": "Send it", "submit": "big"}],
             "forms": {"big": {"action": "https://shop.example/big", "method": "post"}}},
     }
+    pages["https://www.shop.example/login"] = pages["https://shop.example/login"]   # a near site (www.): the vault tests
+    return pages
 
 
 class Page:

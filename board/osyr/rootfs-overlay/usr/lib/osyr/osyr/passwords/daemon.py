@@ -1178,8 +1178,10 @@ class Vault:
         found = vault.for_origin(content, page_origin)
         site = page_origin.split("://", 1)[-1]
         if not found:
+            near, count = vault.near_sites(content, page_origin)
             raise Refused("NO_ENTRY_FOR_SITE", f"The vault has no password for {site} (exactly this address). "
-                                               "The person adds one: osyr passwords add.", {"site": site})
+                                               "The person adds one: osyr passwords add.",
+                          {"site": site, "near": near, "near_count": count})
         users = [e.get("user") or "(no user name)" for e in found][:len(KEYS)]
         choice = ask_person({"action": "fill", "site": page_origin, "choices": users})
         if choice is None:
@@ -1234,11 +1236,13 @@ class Vault:
         with self.lock:
             content = self.session.load()
         found = vault.for_origin(content, page_origin)
+        near, count = vault.near_sites(content, page_origin) if not found else ([], 0)
         content = None
         site = page_origin.split("://", 1)[-1]
         if not found:
             raise Refused("NO_ENTRY_FOR_SITE", f"The vault has no password for {site} (exactly this address). "
-                                               "The person adds one: osyr passwords add.", {"site": site})
+                                               "The person adds one: osyr passwords add.",
+                          {"site": site, "near": near, "near_count": count})
         users = [e.get("user") or "(no user name)" for e in found][:len(KEYS)]
         choice = ask_person({"action": "fill", "site": page_origin, "choices": users})
         if choice is None:

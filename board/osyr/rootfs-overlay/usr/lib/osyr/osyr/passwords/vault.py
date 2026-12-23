@@ -377,6 +377,36 @@ def for_origin(content, page_origin):
     return [e for e in content["entries"] if e.get("origin") and e["origin"] == page_origin]
 
 
+_SECOND_LEVEL = {"co", "com", "org", "net", "gov", "ac", "edu", "or", "ne", "go"}
+
+
+def registrable(host):
+    """The name a site is registered under, roughly ("shop.example.co.uk" -> "example.co.uk"): the last two labels, three
+    when the second to last is a common second-level word under a two-letter country. A look for near matches only,
+    never a security decision (a fill still needs exactly the origin)."""
+    labels = host.lower().rstrip(".").split(".")
+    if len(labels) <= 2:
+        return ".".join(labels)
+    n = 3 if len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL else 2
+    return ".".join(labels[-n:])
+
+
+def near_sites(content, page_origin, limit=5):
+    """(names, count): the sites of entries that share the page's registrable domain but are not exactly its origin
+    (www., another subdomain, http instead of https, another port): their SITE names only, as `list` shows them (a
+    scheme or port only when it differs), never a user name or anything else. count is the whole number of such sites."""
+    want = registrable((page_origin.split("://", 1)[-1]).split(":")[0])
+    names = set()
+    for e in content["entries"]:
+        o = e.get("origin") or ""
+        if not o or o == page_origin or "://" not in o:
+            continue
+        scheme, host = o.split("://", 1)
+        if registrable(host.split(":")[0]) == want:
+            names.add(host if scheme == "https" else f"{scheme}://{host}")
+    return sorted(names)[:limit], len(names)
+
+
 def add(content, entry):
     if len(content["entries"]) >= ENTRIES_MAX:
         raise VaultError("BAD_ENTRY", "The vault is full.")
