@@ -22,7 +22,7 @@ files:
   - package/alsa-ucm-conf/
   - package/sof-bin/
 commands: [audio]
-commit: ca048e4e
+commit: 6356ef9a
 ---
 
 ## Why this piece exists {#why}

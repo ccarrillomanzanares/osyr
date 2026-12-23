@@ -6,7 +6,7 @@ order: 910
 kind: reference
 files:
   - docs/ARCHITECTURE.md
-commit: 12633d11
+commit: 6356ef9a
 ---
 
 Each term has its own anchor, so a chapter can link to it as `[[glossary#term]]`. The terms are in alphabetical order.
@@ -44,6 +44,10 @@ A request made while the person was not in the chat's window (push to talk, conv
 over another window). In it, applications change no desktop and no focus unless the person asked to see something,
 and questions go to the floating prompt. See [[voice-anywhere#away]].
 
+### Backchannel {#backchannel}
+
+A listener's sound or "go on" word (`mhm`, `uh huh`, `got it`). In conversation mode an utterance made only of such words is let go in silence, unless the assistant has just asked a question. See [[voice#talk]].
+
 ### baresip {#baresip}
 
 A small SIP phone program. OSYR's ordinary phone calls (`osyr call` with a provider account) run through it. See
@@ -58,6 +62,10 @@ Bluetooth pairings) at their usual places under `/var`. See [[boot-and-slots#pri
 
 Each person's container with Debian inside, where extra programs are installed with Debian's own tools, since OSYR
 itself has no package manager. See [[the-box]].
+
+### btusb {#btusb}
+
+The kernel driver for USB Bluetooth adapters. On a computer known to lose its adapter after sleep, OSYR unloads it before sleep and loads it again after, and reloads it as the first step of a recovery. Not yet released. See [[everyday-tools#bt-recover]].
 
 ### Buildroot {#buildroot}
 
@@ -89,6 +97,10 @@ is in the middle of the call. See [[calls#handshake]].
 
 The code that reads a shell command the assistant wants to run and sorts it as `pass` (only reads), `confirm` (ask the
 person) or `block` (never run). See [[guards#classifier]].
+
+### Clipping {#clipping}
+
+Frames of the microphone that reach the top of the scale, so the sound is cut flat. When too many do, OSYR lowers the microphone's gain one step and measures again. See [[voice#miclevel]].
 
 ### Cohere Transcribe {#cohere-transcribe}
 
@@ -247,6 +259,10 @@ measures what the model can do, not what it remembers. See [[tests-and-bench#fam
 The one-line suggested next step in every `osyr` answer. The model follows it, so hints are written with care. See
 [[osyr-cli#result]].
 
+### Hop refusal {#hop-refusal}
+
+The assistant's refusal to open one more application while an application already opened for this message has had none of its tools called. The result is `APP_NOT_OPENED`, naming the open application. Not yet released. See [[assistant#hops]].
+
 ### Host {#host}
 
 In Falken, the part of the operating system that starts the applications and does everything around a capability:
@@ -340,6 +356,10 @@ See [[calls#helper]].
 
 The module `micpick.py`: the one place that decides which microphone every OSYR listening records from (a chosen one, else a Bluetooth headset, else the default), pinned for the whole session. New in v0.72.0. See [[everyday-tools]].
 
+### MTP {#mtp}
+
+The file-transfer mode of phones and cameras connected by cable. OSYR does not support it: a phone in that mode is not opened as a disk, and `osyr disk list` says so and points to `osyr share` or a USB stick. See [[everyday-tools#disk]].
+
 ### must_change {#must-change}
 
 A flag in a person's key file, set when an administrator chose the password (`osyr people add`, `osyr people
@@ -383,9 +403,17 @@ The natural-sounding voices OSYR speaks with, run by the program sherpa-onnx. Se
 
 The sound server: every recording and playing goes through it. See [[voice#pieces]].
 
+### PL1 {#pl1}
+
+Intel's name for a processor's sustained power limit: how many watts it may draw for a long time. Many laptops ship with it lower than the processor allows; `osyr sys power limit` can raise it. See [[diagnostics#power-limit]].
+
 ### podman {#podman}
 
 The program that runs containers as the person, without root. The box uses it. See [[the-box]].
+
+### powercap and RAPL {#powercap}
+
+The kernel's interface (`/sys/class/powercap`, with Intel's RAPL domains) for reading and setting a processor's power limits. OSYR writes only the long-term limit there; a computer without it (a virtual machine, an AMD processor) answers `POWER_LIMIT_UNSUPPORTED`. See [[diagnostics#power-limit]].
 
 ### Private call {#private-call}
 
@@ -421,6 +449,10 @@ A server that answers the assistant's chat requests: the local model, or a remot
 
 A program that pretends to be a whole computer. OSYR's image tests start the image in it. See
 [[tests-and-bench#qemu]].
+
+### Quiet call {#quiet-call}
+
+A call of an application's tool that only reads and gives the same answer each time, and reads neither the open world nor the screen. It is not counted as a change, and when repeated unchanged the model is told "Same as before". Not yet released. See [[assistant#same-as-before]].
 
 ### Recovery key {#recovery-key}
 
@@ -649,6 +681,10 @@ The standard way browsers send voice and video directly between two computers. O
 
 The window the person had in front of them when a request started, recorded by the chat from sway's own focus events,
 never named by the model. The `front` tool reads only that one. See [[voice-anywhere#front]].
+
+### WirePlumber {#wireplumber}
+
+The program that chooses the sound devices and keeps their volumes for PipeWire. It starts with the person's manager; OSYR mends its state folder at login, and a WirePlumber script keeps the box away from the microphone. See [[login-and-session#user-units]].
 
 ### X-Wing {#x-wing}
 

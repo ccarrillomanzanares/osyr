@@ -48,7 +48,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/user/
   - board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/
   - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice
-commit: ca048e4e
+commit: 6356ef9a
 ---
 
 ## Why this piece exists {#why}
@@ -297,9 +297,10 @@ graphics error was repeated 18,567 times, 3.7 MB in an afternoon. So `osyr-sessi
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), in its function `run_sway`:
 
 - a line is compared without its time stamp and with its numbers blanked (`key_of`); the first `REPEAT_FIRST` (5)
-  times it is written as it came, after that it is only counted, and a line "(the line above repeated N more
-  times...)" is written when the count reaches 10, 100, 1000... and at the end;
-- the file stops growing at `CAP` (1 MiB); the last `TAIL_LINES` (200) lines go on in `sway.log.tail`, rewritten every
+  times it is written as it came, after that it is only counted, and a line "(the next line repeated, N more
+  times so far: ...)" is written when the count reaches 10, 100, 1000..., and "(a line repeated N more times in all:
+  ...)" at the end for the others;
+- the file stops growing at `CAP` (1 MiB; one line, naming the log file, says so); the last `TAIL_LINES` (200) lines go on in `sway.log.tail`, rewritten every
   few seconds and at the end, so the end of a long session is still there;
 - the log is the person's own file (0600, never followed through a link); a write that fails stops the log, never sway.
   SIGTERM, SIGHUP, SIGINT and SIGQUIT are passed on to sway.

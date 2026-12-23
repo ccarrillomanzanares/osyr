@@ -65,7 +65,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: ca048e4e
+commit: 6356ef9a
 ---
 
 ## Why this piece exists {#why}
@@ -444,7 +444,7 @@ has no Bluetooth".
 
 `osyr bt reset` (`reset` in `bt.py`) runs the same steps by hand, through the root helper `osyr-settings-root bt-reset`
 ([[security-hardening]]), which any person may use. A lock (`/run/osyr/bt-recover.lock`) keeps it from running at the
-same time as the recovery after a resume (`BT_BUSY`). The answers: `BT_PRESENT` (the adapter is there, nothing to do),
+same time as the recovery after a resume (`BT_BUSY`). If the lock file cannot be made, the recovery runs without it and logs why (the error name only). The answers: `BT_PRESENT` (the adapter is there, nothing to do),
 `OK` with the step that worked, `BT_NO_ADAPTER` (none was ever seen, or the one seen was a USB dongle that is not
 plugged in), or `BT_RESET_FAILED` with the steps tried and the advice to restart. Every step is logged in the journal
 with the tag `osyr-bt-recover`. An adapter that is not on USB cannot be brought back this way: only a restart does it.

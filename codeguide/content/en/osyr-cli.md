@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
   - scripts/gen-osyr-completion.py
 commands: [version, doc]
-commit: ca048e4e
+commit: 6356ef9a
 ---
 
 ## Why this piece exists {#why}
@@ -89,7 +89,7 @@ parsing, so no command has to declare it.
    Which `OSError` counts is decided by `persons_file_error` in `cli.py`: disk errors (`DISK_ERRNOS`: read-only, full, no permission, input/output) always do when they name a file,
    but "no such file" and the like only for a full path outside OSYR's own places (`SYSTEM_PLACES` and the person's `osyr` folders); an error from starting a program, or a missing
    file of OSYR itself, stays `INTERNAL_ERROR` ([[glossary#file-error]]).
-   (New in v0.72.0: arrives in v0.72.0.)
+   (New in v0.72.0.)
 6. **Leaves a trace** (`trace.record`) of the command's words, its result code and how long it took. Never its
    arguments or its answer. Traces are what the problem report collects ([[diagnostics]]). Two exceptions record only
    failures: `clipboard record`, which runs at every copy, and a result marked `quiet` (since v0.73.0: an ok answer
