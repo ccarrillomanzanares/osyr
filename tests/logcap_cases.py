@@ -124,6 +124,10 @@ try:
 except OSError:
     pass
 check("no-ready-file-when-the-program-did-not-start", not os.path.exists(ready))
+# the ready file cannot be made after the program started: its own exit code, so that the session does not start it twice
+os.environ[logcap.READY_ENV] = os.path.join(TMP, "no", "such", "dir", "ready")
+rc = logcap.run(os.path.join(TMP, "r.log"), [sys.executable, "-c", "open(%r,'a').write('ran')" % os.path.join(TMP, "ran2")], drain=0.1)
+check("ready-file-cannot-be-made-says-the-program-ran", rc == logcap.RAN_UNMARKED == 123 and os.path.exists(os.path.join(TMP, "ran2")), rc)
 del os.environ[logcap.READY_ENV]
 # the repeat table is keyed on a bounded prefix; tail lines are cut
 k = logcap.key_of(b"x" * 100000)
@@ -164,6 +168,8 @@ out, n, d = session("#!/bin/sh\n: > \"$OSYR_LOGCAP_READY\"\nsway\nexit 4\n")
 check("session-logcap-started-keeps-sways-code-and-no-second-sway", out.endswith("rc=4") and n == 1, (out, n))
 out, n, d = session("#!/bin/sh\n: > \"$OSYR_LOGCAP_READY\"\nexit 1\n")
 check("session-ready-then-failure-is-not-retried", out.endswith("rc=1") and n == 0, (out, n))
+out, n, d = session("#!/bin/sh\nsway\nexit 123\n")
+check("session-ran-unmarked-is-not-retried", out.endswith("rc=1") and n == 1, (out, n))
 
 
 if FAILED:

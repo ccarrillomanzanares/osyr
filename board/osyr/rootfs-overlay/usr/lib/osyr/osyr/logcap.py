@@ -3,7 +3,7 @@ limit; for sway.log (usr/bin/osyr-session). One resume made wlroots write the sa
 failed: Device or resource busy", "Page-flip failed") 18,567 times, 3.7 MB in an afternoon, and every program the
 desktop starts writes its stderr there too.
 
-  osyr-logcap LOG -- PROGRAM ARGS...     runs PROGRAM; its exit code is ours (128+N when a signal N ended it; 125 only when the log could not be opened, before the program starts; a write that fails later stops the log, never the program)
+  osyr-logcap LOG -- PROGRAM ARGS...     runs PROGRAM; its exit code is ours (128+N when a signal N ended it; 125 only when the log could not be opened, before the program starts; a write that fails later stops the log, never the program; 123 when the program ran but the ready file of $OSYR_LOGCAP_READY could not be made: its own code is then said on stderr)
 
 Rules, so that what matters is never lost:
   * a line is compared without its time stamp and with its numbers and addresses blanked; the first REPEAT_FIRST
@@ -32,6 +32,7 @@ MAX_KEYS = 2000
 KEY_BYTES = 256
 TAIL_LINE_BYTES = 2000   # a line kept in the tail is cut here
 READY_ENV = "OSYR_LOGCAP_READY"   # a file made once the program has started: before that, a failure is logcap's own
+RAN_UNMARKED = 123   # the program ran but the ready file could not be made: osyr-session must not start it again
 _TIME = re.compile(rb"^\d\d:\d\d:\d\d(\.\d+)? ")
 _NUM = re.compile(rb"0x[0-9a-fA-F]+|\d+")
 
@@ -126,11 +127,12 @@ def run(path, argv, drain=None):
     w = Writer(path)                 # (an OSError here is "could not open the log": nothing has started yet)
     p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     ready = os.environ.get(READY_ENV)
+    unmarked = False
     if ready:
         try:
             os.close(os.open(ready, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600))
         except OSError:
-            pass
+            unmarked = True    # (the program is running and the caller cannot be told by the file: by the code, below)
     try:
         feed(w, p, drain)
     except Exception as e:           # noqa: BLE001 (the program runs on: only its log stops; always its code)
@@ -142,7 +144,12 @@ def run(path, argv, drain=None):
         except Exception:                  # noqa: BLE001
             pass
     rc = p.wait()
-    return rc if rc >= 0 else 128 - rc
+    rc = rc if rc >= 0 else 128 - rc
+    if unmarked:
+        print(f"osyr-logcap: the program ran (code {rc}) but the ready file could not be made: exit {RAN_UNMARKED}",
+              file=sys.stderr)
+        return RAN_UNMARKED
+    return rc
 
 
 def feed(w, p, drain):

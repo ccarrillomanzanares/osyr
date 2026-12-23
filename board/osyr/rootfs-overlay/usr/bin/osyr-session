@@ -129,6 +129,8 @@ run_sway() {
         OSYR_LOGCAP_READY="$ready" "$LOGCAP" "$LOG_DIR/sway.log" -- sway -c /etc/sway/config
         cap_rc=$?
         if [ -e "$ready" ]; then rm -f "$ready"; return "$cap_rc"; fi
+        # 123 = sway ran but logcap could not make the ready file: sway's own code is only in logcap's message
+        [ "$cap_rc" -eq 123 ] && return 1
     fi
     sway -c /etc/sway/config > "$LOG_DIR/sway.log" 2>&1
 }
