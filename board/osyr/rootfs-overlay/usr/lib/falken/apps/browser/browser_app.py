@@ -2830,6 +2830,11 @@ def autofill():
                             "password in a terminal (osyr passwords copy NAME) and pastes it."}.get(
             code, "Nothing was filled. The user can type the password in the window.")
         data.update({k: (out.get("data") or {}).get(k) for k in ("site",) if (out.get("data") or {}).get(k)})
+        near = (out.get("data") or {}).get("near_count")
+        if code == "NO_ENTRY_FOR_SITE" and isinstance(near, int) and near > 0:
+            # only how many: the site names are the person's to look at (osyr passwords list), not part of this answer
+            hint += (f" {near} {'entry is' if near == 1 else 'entries are'} saved for other addresses: the user can "
+                     "see them with osyr passwords list in a terminal.")
         return fail(code, hint, data)
     return ok(data, say=f"Filled the sign-in for {shown(data.get('site'), 60)} ({shown(data.get('user'), 60)}).",
               hint="Nothing was sent yet: pressing the form's sign-in button sends it (browser.press).")

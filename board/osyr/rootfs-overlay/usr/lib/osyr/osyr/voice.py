@@ -699,6 +699,16 @@ def tts_measure():
     return t if isinstance(t, dict) and isinstance(t.get("slow"), bool) else None
 
 
+def tts_measured_when():
+    """When the natural voice was last measured here (seconds since the epoch), or None."""
+    try:
+        with open(speed_file()) as f:
+            w = (json.load(f) or {}).get("when")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return w if isinstance(w, (int, float)) and not isinstance(w, bool) and w > 0 else None
+
+
 def provider_kind():
     """"local" (the model runs on this computer and holds its CPU while it works) or "remote"; "local" if unknown."""
     try:

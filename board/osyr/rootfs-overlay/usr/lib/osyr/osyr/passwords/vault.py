@@ -25,6 +25,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import secrets
 import stat
 import string
@@ -375,6 +376,52 @@ def find(content, words):
 def for_origin(content, page_origin):
     """The entries filled on a page: exactly its origin, nothing else (not a parent domain, not http for https)."""
     return [e for e in content["entries"] if e.get("origin") and e["origin"] == page_origin]
+
+
+_SECOND_LEVEL = {"co", "com", "org", "net", "gov", "ac", "edu", "or", "ne", "go"}
+
+
+def registrable(host):
+    """The name a site is registered under, roughly ("shop.example.co.uk" -> "example.co.uk"): the last two labels, three
+    when the second to last is a common second-level word under a two-letter country. A look for near matches only,
+    never a security decision (a fill still needs exactly the origin)."""
+    labels = host.lower().rstrip(".").split(".")
+    if len(labels) <= 2:
+        return ".".join(labels)
+    n = 3 if len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL else 2
+    return ".".join(labels[-n:])
+
+
+def near_sites(content, page_origin, limit=5):
+    """(names, count): entries saved for another ADDRESS that could be the same service. names: the site names of those
+    with the same host as the page, give or take a leading www. (another scheme or port: "shop.example" for the page
+    "www.shop.example"), as `list` shows them; never a user name or anything else. count: those AND the entries of other
+    hosts under the same registered domain ("a.example.com" for "b.example.com"), which are only counted, never named:
+    without a public-suffix list on the image, "victim.github.io" and "evil.github.io" look alike, and naming one on the
+    other's page would push the person to type a saved password there. Nothing here is a decision about a fill (a fill
+    still needs exactly the origin)."""
+    def plain(host):
+        return host.split(":")[0][4:] if host.startswith("www.") else host.split(":")[0]
+    page_host = page_origin.split("://", 1)[-1].split(":")[0]
+    want = registrable(page_host)
+    names, count = set(), 0
+    for e in content["entries"]:
+        o = e.get("origin") or ""
+        if not o or o == page_origin or "://" not in o:
+            continue
+        scheme, host = o.split("://", 1)
+        if registrable(host.split(":")[0]) != want:
+            continue
+        count += 1
+        if plain(host) == plain(page_host):
+            names.add(clean_site(host if scheme == "https" else f"{scheme}://{host}"))
+    return sorted(names)[:limit], count
+
+
+def clean_site(text):
+    """A site name safe to show in a notice: only the characters of an address, at most 80 (the entries may come from an
+    import: a control character, a line end or markup would otherwise reach the notice daemon)."""
+    return re.sub(r"[^A-Za-z0-9.:/_-]", "", str(text))[:80]
 
 
 def add(content, entry):

@@ -355,6 +355,74 @@ def readonly_cases():
     check("never-forces-ntfs", "force" not in src.replace("Never forced", ""), "force option in the helper")
 
 
+def unplug_cases():
+    """The words around unplugging: safe now, not safe (and who holds it), and the phone on a cable (never root)."""
+    import subprocess as sp
+    root = tempfile.mkdtemp(prefix="osyr-disk-unplug-", dir=TMP)
+    mnt = os.path.join(root, "media", "STICK")
+    proc = os.path.join(root, "proc")
+    os.makedirs(mnt)
+    for pid, comm, link in (("11", "mpv", mnt + "/song.mp3"), ("12", "bash", mnt), ("13", "nano", root + "/elsewhere"),
+                            ("14", "other", mnt + "x/near")):
+        os.makedirs(os.path.join(proc, pid, "fd"))
+        open(os.path.join(proc, pid, "comm"), "w").write(comm + "\n")
+        os.symlink(link, os.path.join(proc, pid, "fd" if pid != "12" else "", "3" if pid != "12" else "cwd"))
+    check("holders-by-name-only", disk.holders(mnt, proc) == ["bash", "mpv"], disk.holders(mnt, proc))
+    real_uid = os.getuid
+    os.getuid = lambda: real_uid() + 1   # the processes of another person: not listed
+    try:
+        others = disk.holders(mnt, proc)
+    finally:
+        os.getuid = real_uid
+    check("holders-only-the-callers-own-programs", others == [], others)
+    real_mounted, real_run = disk.mounted, sp.run
+
+    class Done:
+        def __init__(self, rc, err=""):
+            self.returncode, self.stderr, self.stdout = rc, err, ""
+    class A:
+        name = "STICK"
+    try:
+        disk.mounted = lambda: [{"name": "STICK", "path": mnt, "device": "/dev/sdq1", "fs": "vfat", "size": "1 GB",
+                                 "free": "1 GB", "read_only": False}]
+        disk.PROC = proc
+        disk.subprocess.run = lambda *a, **k: Done(1, "STICK is in use: close what is using it and try again")
+        r = disk.eject(A())
+        check("eject-busy-says-who", not r.ok and r.code == "DISK_BUSY" and r.data["in_use_by"] == ["bash", "mpv"]
+              and "Do not unplug STICK yet" in r.hint and "bash, mpv" in r.hint and "osyr disk eject STICK" in r.hint,
+              (r.code, r.hint, r.data))
+        disk.subprocess.run = lambda *a, **k: Done(1, "umount: weird failure")
+        r = disk.eject(A())
+        check("eject-failed-says-do-not-unplug", r.code == "DISK_EJECT_FAILED" and "Do not unplug STICK" in r.hint, r.hint)
+        disk.subprocess.run = lambda *a, **k: Done(0)
+        r = disk.eject(A())
+        check("eject-ok-says-unplug", r.ok and r.text == "STICK can be unplugged now.", r.text)
+    finally:
+        disk.mounted, disk.subprocess.run, disk.PROC = real_mounted, real_run, "/proc"
+    # the phone on a cable: only with a phone-class interface and no disk
+    sysfs = os.path.join(root, "sys")
+    dev = os.path.join(sysfs, "bus", "usb", "devices", "1-2:1.0")
+    os.makedirs(dev)
+    open(os.path.join(dev, "bInterfaceClass"), "w").write("08\n")
+    disk.SYSFS = sysfs
+    mounts = os.path.join(root, "mounts")
+    open(mounts, "w").close()
+    real_fake = disk.FAKE_MOUNTS
+    disk.FAKE_MOUNTS = mounts
+    try:
+        check("no-phone-no-mtp-words", "phone" not in disk.list_(None).text and not disk.phone_cable())
+        open(os.path.join(dev, "bInterfaceClass"), "w").write("ff\n")
+        open(os.path.join(dev, "interface"), "w").write("MTP\n")
+        r = disk.list_(None)
+        check("phone-cable-said", r.ok and r.data["disks"] == [] and r.text.startswith("No USB or external disk connected.")
+              and "phone connected by cable is not a disk" in r.text and "MTP is not supported" in r.text, r.text)
+        open(os.path.join(dev, "bInterfaceClass"), "w").write("06\n")
+        os.unlink(os.path.join(dev, "interface"))
+        check("phone-imaging-class-said", disk.phone_cable())
+    finally:
+        disk.FAKE_MOUNTS, disk.SYSFS = real_fake, "/sys"
+
+
 def file_error_cases():
     # an OSError about a file that falls through a command is a plain answer, not INTERNAL_ERROR
     import errno
@@ -505,6 +573,7 @@ def main():
     readonly_cases()
     file_error_cases()
     eject_cases()
+    unplug_cases()
     listing_cases()
     unit_cases()
     os.chown = real_chown

@@ -4008,3 +4008,27 @@ for a calendar question; told "I do not see it", the model called browser_tabs f
   (bench/make_app_hop_families.py): app-hop-browser, app-hop-calendar and app-repeat-tabs, es and en, measure-only
   fr, ca, de, it, pt; wrong solutions hop or repeat browser_tabs; verify.py's new `use_calls <= N` fails a hop.
   The desktop-2 wordings left app-hop-browser (app-desktop-browser checks the desktop).
+
+## small-73 item 1 (23 Dec 2026, for v0.73.0): the camera and the microphone together in the box
+
+The two grants were already independent (camera.json and microphone.json, own commands, own logs, kept across box restarts; one command never touched the other), but `osyr box term --camera --microphone` was refused (USAGE "One at a time"), so a program could not have both. Now `camera_session(with_mic=True)` starts one container with the camera node and the microphone's own sound server; the program needs both grants and both locks free. Tests: `camera_and_microphone_cases` (box_cases).
+
+## small-73 item 2 (23 Dec 2026, for v0.73.0): USB "safe to remove"
+
+`osyr disk eject` already said "<name> can be unplugged now." on success. New: when the disk is busy it says "Do not unplug <name> yet: it is still in use by <programs>" (names of the person's own programs, read from /proc, never arguments) and the command to run again; other failures say "Do not unplug". `osyr disk list` with no disk adds that a phone on a cable is not a disk (MTP is not supported) when /sys shows an imaging-class or MTP interface. Tests: `unplug_cases` (disk_cases).
+
+## small-73 item 3 (23 Dec 2026, for v0.73.0): NO_ENTRY_FOR_SITE names near sites
+
+The vault's answer carries `near` (site names of entries with the same registered domain: www., a subdomain, http, another port; never users or secrets) and `near_count`. The person's notice and a typed `osyr passwords fill` in a terminal show the names; the assistant (browser autofill, `osyr passwords fill` without a terminal) gets only the count and "see osyr passwords list", because site names reach it only through `list` (which asks first after outside content). Tests in passwords_cases (vault_cases, fill_cases).
+
+## small-73 item 4 (23 Dec 2026, for v0.73.0): shellguard test made deterministic
+
+`pkill -kill -f 'osy[r]'` was refused only because some ancestor of the test (tmux, a wrapper shell) had `osyr` in its command line; run from a process tree without one (a detached run) it answered confirm. The suite now starts a stand-in chat (`exec -a osyr-chat-standin sleep`), waits until pgrep lists it, and gives its pid to the guard as the chat's. No guard change.
+
+## small-73 item 5 (23 Dec 2026, for v0.73.0): the voice engine is easy to find
+
+`osyr audio voice` (bare) now always has an Engine line (natural or fast, why, how long the natural voice took and when, the one command to change); the chat's command list explains the engine words. Tests: `engine_line_cases` (voice_cases); browser_sealed_cases lists the one added phrase.
+
+## small-73 item 3, review fixes (23 Dec 2026, for v0.73.0)
+
+Near sites: only the same host (with or without www., another scheme or port) is named; other hosts of the same registered domain are only counted (no public-suffix list on the image, so victim.github.io and evil.github.io cannot be told apart). The notice no longer advises adding the password for the page in front: it says the page has a different address and to add it only if sure it is the same service. The vault names sites only to a caller that sends `names: true` (the person's key or own terminal, never when OSYR_CHAT_SESSION is set); names are cleaned to address characters and capped at 80. holders() in disk.py lists only the caller's own processes.

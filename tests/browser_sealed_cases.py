@@ -52,6 +52,8 @@ OTHER_LINES = (# (22 Dec 2026, chat-guards, apps.py ALSO_CALLED: the agenda's us
                "sys power limit [<watts>|default]: shows the processor's sustained power limit and temperature (bare), or sets it (asked first; administrator only; applied at every start while plugged in; 'default' = the firmware's own); with no number given, show it and ask which | ",
                # (22 Dec 2026, the one microphone rule: `audio mic list|use` ends the audio line of the osyr tool's command list)
                " | audio mic list|use [headset|computer|auto]",
+               # (23 Dec 2026, small-73 item 5: `audio voice engine` says what its words mean and what bare does)
+               " (natural = human, fast = robotic; bare: which one is in use and why)",
                " | screen layout show|forget: the arrangement of the screens OSYR remembers",
                " | screen list|off|on <laptop|monitor|monitor 2> | screen move <desktop|all> <screen>: the screens by name; never all off",
                # (21 Dec 2026: the one line of the osyr tool's command list for turning on the other browser by OSYR's own

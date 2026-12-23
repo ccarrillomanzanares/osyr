@@ -3882,7 +3882,43 @@ def round6_cases(home):
     return failed
 
 
+def own_chat_standin():
+    """A stand-in for the assistant's own chat: a process whose command line says osyr (as /usr/bin/osyr-chat's does),
+    given to the guard as the chat of its pidfile, so that `pkill -f 'osy[r]'` finds a protected process however this
+    test was started (before: it only found one when something around the test, a terminal or a wrapper, had osyr in
+    its command line, and on a loaded machine the pids pgrep saw were not always the ones the guard protected). Waits
+    until pgrep sees it (it is exec'd a moment after Popen returns). (process, "") or (None, why)."""
+    import subprocess as sp
+    proc = sp.Popen(["bash", "-c", "exec -a osyr-chat-standin sleep 600"], stdin=sp.DEVNULL, stdout=sp.DEVNULL,
+                    stderr=sp.DEVNULL)
+    end = time.monotonic() + 20
+    while time.monotonic() < end:
+        try:
+            got = sp.run(["pgrep", "-f", "osy[r]"], capture_output=True, text=True, timeout=5)
+        except (OSError, sp.SubprocessError):
+            got = None
+        if got is not None and str(proc.pid) in got.stdout.split():
+            shellguard._chat_pid = lambda: proc.pid
+            return proc, ""
+        time.sleep(0.05)
+    proc.kill()
+    proc.wait()
+    return None, "the stand-in for the chat was not seen by pgrep within 20 seconds"
+
+
 def main():
+    standin, why = own_chat_standin()
+    if standin is None:
+        print(f"FAIL {why}")
+        return 1
+    try:
+        return main_cases()
+    finally:
+        standin.kill()
+        standin.wait()
+
+
+def main_cases():
     # (two levels from /, whatever TMPDIR says: the cases with `cd ../..` and `~/../..` count on it)
     home = tempfile.mkdtemp(prefix="osyr-guard-", dir="/tmp")
     os.makedirs(os.path.join(home, "proj", "src"))

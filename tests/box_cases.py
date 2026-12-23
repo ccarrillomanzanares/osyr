@@ -904,8 +904,8 @@ def microphone_cases(check, atty):
           and "osyr box microphone allow python3 recorder/other.py" in r.get("hint", "") and not runs(n), r)
     r = osyr("box", "term", "--microphone", "hello", patch=atty, env=env)
     check("mic-not-allowed-program", r.get("code") == "BOX_MICROPHONE_NOT_ALLOWED" and not runs(n), r)
-    r = osyr("box", "term", "--microphone", "--camera", "cheese", patch=atty, env=env)
-    check("mic-and-camera-one-at-a-time", r.get("code") == "USAGE" and not runs(n), r)
+    r = osyr("box", "term", "--microphone", "--camera", "cheese", patch=atty, env={**CAM, **env})
+    check("mic-and-camera-need-both-grants", r.get("code") == "BOX_CAMERA_NOT_ALLOWED" and not runs(n), r)
     r = osyr("box", "term", "--microphone", "--device", "video0", "cheese", patch=atty, env=env)
     check("mic-device-is-the-cameras", r.get("code") == "USAGE" and not runs(n), r)
     r = osyr("box", "term", "--camera", "cheese", patch=atty, env=env)   # allowed the microphone, not the camera
@@ -1009,6 +1009,83 @@ def microphone_cases(check, atty):
     check("mic-usage", r.get("code") == "USAGE", r)
     st = osyr("box", "status")
     check("mic-status-none-again", st["data"]["microphone_programs"] == [] and st["data"]["microphone_in_use"] is None, st)
+
+
+def camera_and_microphone_cases(check, atty):
+    """osyr box term --camera --microphone: a program with BOTH grants gets both in one container; the two grants are
+    independent lists (one command never drops the other) and survive; with only one of them nothing starts."""
+    boxdir = os.path.join(HOME, ".local", "share", "osyr", "box")
+    cam_file, mic_file = os.path.join(boxdir, "camera.json"), os.path.join(boxdir, "microphone.json")
+    proj = os.path.join(HOME, "both")
+    os.makedirs(proj, exist_ok=True)
+    script = os.path.join(proj, "hands.py")
+    open(script, "w").write("import cv2, sounddevice\n")
+    runs = lambda since: [c for c in calls()[since:] if c[0] == "run"]   # noqa: E731
+    env = CAM
+    slog = os.path.join(STATE, "systemctl.log")
+    rd = os.path.join(HOME, "run")
+    for f in (cam_file, mic_file):
+        if os.path.exists(f):
+            os.unlink(f)
+    r = osyr("box", "camera", "allow", "python3", "both/hands.py", patch=atty, env=env)
+    check("both-camera-allow", r.get("ok"), r)
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "--microphone", "python3", "both/hands.py", patch=atty, env=env)
+    check("both-needs-the-microphone-grant", r.get("code") == "BOX_MICROPHONE_NOT_ALLOWED" and not runs(n)
+          and "osyr box microphone allow python3 both/hands.py" in r.get("hint", ""), r)
+    r = osyr("box", "microphone", "allow", "python3", "both/hands.py", patch=atty, env=env)
+    check("both-microphone-allow", r.get("ok"), r)
+    cg, mg = json.load(open(cam_file))["grants"], json.load(open(mic_file))["grants"]
+    check("both-grants-independent", len(cg) == 1 and len(mg) == 1 and cg[0]["script"] == mg[0]["script"] == script, (cg, mg))
+    r = osyr("box", "microphone", "allow", "cheese", patch=atty, env=env)
+    r = osyr("box", "camera", "forget", "python3", "both/hands.py", patch=atty, env=env)
+    check("both-forget-camera-keeps-microphone", r.get("ok") and [g["script"] for g in json.load(open(mic_file))["grants"]
+                                                                  if g["script"]] == [script], r)
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "--microphone", "python3", "both/hands.py", patch=atty, env=env)
+    check("both-needs-the-camera-grant", r.get("code") == "BOX_CAMERA_NOT_ALLOWED" and not runs(n), r)
+    osyr("box", "camera", "allow", "python3", "both/hands.py", patch=atty, env=env)
+    check("both-allow-camera-keeps-microphone", len(json.load(open(mic_file))["grants"]) == 2
+          and len(json.load(open(cam_file))["grants"]) == 1)
+    for f in (os.path.join(boxdir, "camera.log"), os.path.join(boxdir, "microphone.log"), os.path.join(STATE, "busctl.log")):
+        if os.path.exists(f):
+            os.unlink(f)
+    if os.path.exists(slog):
+        os.unlink(slog)
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "--microphone", "python3", "both/hands.py", "--x", patch=atty, env=env)
+    run = (runs(n) or [[]])[0]
+    view = [x for i, x in enumerate(run) if i and run[i - 1] in ("-v", "--mount")]
+    check("both-run-ok", r.get("ok") and len(runs(n)) == 1 and r["data"]["camera"] == "video0", r)
+    check("both-run-one-container", run[:5] == ["run", "--rm", "-it", "--name", "osyr-box-camera"]
+          and run.count("--device") == 1 and run[run.index("--device") + 1] == os.path.join(CAM_DEV, "video0") + ":/dev/video0"
+          and "--network=none" in run and "--read-only" in run
+          and run[run.index("--rootfs") + 1:] == ["/fake/storage/overlay/1a2b/merged", "/usr/bin/python3.13", script, "--x"]
+          and f"{rd}/osyr-box-mic:{rd}" in view and f"{rd}/osyr-box:{rd}" not in view, run)
+    sysc = [l.split() for l in open(slog).read().splitlines()] if os.path.exists(slog) else []
+    check("both-mic-server-started-then-stopped", [c[1] for c in sysc if "osyr-box-mic-pulse.service" in c] == ["restart", "stop"], sysc)
+    clog = [json.loads(x)["event"] for x in open(os.path.join(boxdir, "camera.log"))]
+    mlog = [json.loads(x)["event"] for x in open(os.path.join(boxdir, "microphone.log"))]
+    check("both-each-logs-its-own", clog == ["start", "end"] and mlog == ["start", "end"], (clog, mlog))
+    check("both-use-files-gone", not os.path.exists(os.path.join(boxdir, "camera.use"))
+          and not os.path.exists(os.path.join(boxdir, "microphone.use")))
+    notes = open(os.path.join(STATE, "busctl.log")).read()
+    check("both-notices", "Camera on: box" in notes and "Microphone on: box" in notes and "Microphone off: box" in notes, notes)
+    # the microphone busy: nothing starts
+    import fcntl as _f
+    with open(os.path.join(boxdir, "microphone.lock"), "w") as lock:
+        _f.flock(lock, _f.LOCK_EX)
+        n = len(calls())
+        r = osyr("box", "term", "--camera", "--microphone", "python3", "both/hands.py", patch=atty, env=env)
+        check("both-microphone-busy", r.get("code") == "BOX_MICROPHONE_IN_USE" and not runs(n), r)
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "--microphone", "python3", "both/hands.py", patch=atty, env=env)
+    check("both-lock-released-after-refusal", r.get("ok") and len(runs(n)) == 1, r)
+    # the camera alone or the microphone alone still never gives the other
+    n = len(calls())
+    r = osyr("box", "term", "--camera", "python3", "both/hands.py", patch=atty, env=env)
+    check("both-camera-alone-has-no-mic-view", r.get("ok") and not any(f"{rd}/osyr-box-mic:{rd}" == x for x in
+          [x for c in runs(n) for i, x in enumerate(c) if i and c[i - 1] in ("-v", "--mount")]), r)
 
 
 def main():
@@ -1177,6 +1254,7 @@ def main():
     check("term-refused-no-terminal", r.get("code") == "USER_ONLY", r)
     camera_cases(check, ATTY)
     microphone_cases(check, ATTY)
+    camera_and_microphone_cases(check, ATTY)
     view_cases(check)
     session_cases(check)
 
