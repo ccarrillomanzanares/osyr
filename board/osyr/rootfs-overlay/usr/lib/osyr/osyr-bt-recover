@@ -26,9 +26,11 @@ an adapter that is not on USB; the last number says it can be "lost": it is fixe
 here; an unplugged USB dongle is not lost). /var/lib/osyr/bt-lost: `id=` lines written when an adapter was lost after a
 resume here (from then on btusb is unloaded before sleep). The known record expires: after EXPIRE_BOOTS boots with no
 adapter, or when another device is found on its port, it is deleted with bt-lost (`note`, run at every boot).
-A lock (/run/osyr/bt-recover.lock) keeps `reset` and `post` from running together.
+A lock (/run/osyr/bt-recover.lock) keeps `reset` and `post` from running together; if the lock file cannot be made they
+run without it and the log says so.
 Standard library only.
 """
+import errno
 import fcntl
 import glob
 import json
@@ -346,7 +348,8 @@ def locked():
         return f
     except BlockingIOError:
         raise Busy from None
-    except OSError:
+    except OSError as e:   # no lock file could be made: the recovery still runs (a sleep's recovery must not be lost)
+        log(f"running without the lock: {errno.errorcode.get(e.errno, 'EUNKNOWN')}")
         return None
 
 

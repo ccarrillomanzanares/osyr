@@ -2,7 +2,7 @@
 
 Seen on the owner's laptop on 10 Dec 2026 (AMD A8, 1.4 tokens/s reading after a resume): the chat opened at boot
 before the wifi was up, found its remote provider (the VPS's 35B) unreachable, fell back to the local model and
-started reading its 4,758-token fixed prompt with a 300 s limit. That needs ~24 min there: the chat gave up at
+started reading its 4,758-token fixed prompt with the limit then (300 s). That needs ~24 min there: the chat gave up at
 300 s, but llama-server only stops between batches and burnt all four cores for ~10 more minutes. Nothing was
 saved, and the saved state lives in the root slot, so every image update started again from nothing.
 
@@ -29,7 +29,7 @@ What is decided here (osyr-chat does the requests and traces each decision in ch
   head first, saved, then the whole prefix, saved (an interrupted start keeps the head and the next one reads on
   from it); each stage is read in pieces of CHUNK tokens, so the read-ahead gives up between two pieces (a piece
   that is given up still runs on the server to the end of its 512-token batch, about a minute at 8.5 tokens/s);
-  the limit is WARM_LIMIT for the whole start (SHORT_LIMIT where nothing can be saved: save_refused), and a stage
+  the limit is WARM_LIMIT (900 s) for the whole start (SHORT_LIMIT, 300 s, where nothing can be saved: save_refused), and a stage
   the speed says cannot finish in what is left is not begun; only files this account saw saved are asked for
   (load_saved), and a restored state counts only with the token count it was saved with.
 - slot_name: the saved state's file name is a hash of the model file (name and size), the llama.cpp build and the

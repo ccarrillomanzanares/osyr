@@ -72,9 +72,18 @@ print("THE END")
 """)
 check("capped near 1 MiB", len(text) <= logcap.CAP + 200, len(text))
 check("it says it is full", "is full" in text, text[-300:])
+check("the full note names the log file it was given", "(sway.log is full" in text and "in sway.log.tail)" in text, text[-300:])
 tail = open(path + ".tail").read() if os.path.exists(path + ".tail") else ""
 check("the tail has the end", tail.rstrip().endswith("THE END") and tail.count("\n") <= logcap.TAIL_LINES, tail[-100:])
 check("the tail is private", os.path.exists(path + ".tail") and oct(os.stat(path + ".tail").st_mode & 0o777) == "0o600")
+
+# the note names the file it was given, not always sway.log
+other = os.path.join(TMP, "other.log")
+w = logcap.Writer(other)
+w.size = logcap.CAP
+w.line(b"x")
+w.close()
+check("the full note uses the given file's name", "(other.log is full" in open(other).read() and "other.log.tail)" in open(other).read())
 
 # a child that keeps the pipe open does not hold us for long
 rc, text, _ = cap("import subprocess; subprocess.Popen(['sleep', '3']); print('done')", drain=0.3)

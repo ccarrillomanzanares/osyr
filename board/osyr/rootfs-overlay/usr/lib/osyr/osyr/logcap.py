@@ -7,9 +7,10 @@ desktop starts writes its stderr there too.
 
 Rules, so that what matters is never lost:
   * a line is compared without its time stamp and with its numbers and addresses blanked; the first REPEAT_FIRST
-    (5) times it is written as it came, afterwards it is only counted, and a line "(the line above repeated N more
-    times: ...)" is written when the count reaches 10, 100, 1000... and at the end; so the first occurrences stay;
-  * the file stops growing at CAP bytes (1 MiB; one line says so); the last TAIL_LINES lines go on in LOG.tail
+    (5) times it is written as it came, afterwards it is only counted, and a line "(the next line repeated, N more
+    times so far: ...)" is written when the count reaches 10, 100, 1000... and, for the others, "(a line repeated N
+    more times in all: ...)" at the end; so the first occurrences stay;
+  * the file stops growing at CAP bytes (1 MiB; one line says so, naming the log file); the last TAIL_LINES lines go on in LOG.tail
     (rewritten every few seconds and at the end), so the end of a long session is there too;
   * the program's output is read until it ends and, after it ended, until its children close the pipe or
     DRAIN seconds pass (a program the desktop started may still hold the pipe).
@@ -66,7 +67,8 @@ class Writer:
 
     def _write(self, data):
         if self.size + len(data) > CAP:
-            note = b"(sway.log is full: later lines are dropped here; the end is in sway.log.tail)\n"
+            name = os.path.basename(self.path).encode(errors="replace")
+            note = b"(" + name + b" is full: later lines are dropped here; the end is in " + name + b".tail)\n"
             os.write(self.fd, note)
             self.full = True
             return

@@ -250,7 +250,7 @@ def apply(args):
     changed, failed = _set_all(mine, targets)
     if raise_it:
         st["before"].update({i: v for i, v in first.items() if i in changed})
-        for d in mine:   # what OSYR wrote (or found already equal to the choice) per domain
+        for d in mine:   # what OSYR wrote per domain (only domains with a "before" mark: one found already equal to the choice has none and is not recorded)
             if d["id"] not in failed and d["id"] in st["before"]:
                 st["wrote"][d["id"]] = targets[d["id"]]
     else:

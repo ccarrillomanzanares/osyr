@@ -350,6 +350,25 @@ with contextlib.redirect_stdout(io.StringIO()):
     rc = run_mode("reset")
 check("the lock is free again once it is closed", rc == 0 and m.adapters() == ["hci0"])
 
+# a lock file that cannot be made (a directory sits on its path; no root needed): post and reset still run, and say so
+for mode in ("post", "reset"):
+    fresh()
+    adapter(True)
+    install(Sim(None))
+    run_mode("pre")
+    adapter(False)
+    lockpath = os.path.join(TMP, "run/osyr/bt-recover.lock")
+    if os.path.exists(lockpath):
+        os.unlink(lockpath)
+    os.makedirs(lockpath)
+    s = Sim("reload")
+    install(s)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = run_mode(mode)
+    check(f"{mode}: no lock file possible: still recovers, and logs that it runs without the lock",
+          rc == 0 and m.adapters() == ["hci0"] and any("running without the lock: EISDIR" in x for x in logs(s)), logs(s))
+    os.rmdir(lockpath)
+
 # --- expiry of the record (the note, at every boot)
 fresh()
 adapter(True)

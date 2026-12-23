@@ -1918,7 +1918,7 @@ TTS_SLOW_RTF = 0.7    # ...or slower than 0.7 of the sentence's own length. (Unt
                       # and the robotic voice stayed even on a remote provider, where Piper is fine. A measure under the
                       # limit now means "not slow": near the limit it is not the voice that is slow.)
 BUSY_PRESSURE = 25.0  # a measure taken with the kernel's CPU pressure (the last 10 s) over this says nothing about the
-                      # voice: it is "uncertain" and measured again at the next /talk, at most UNCERTAIN_MAX times in all:
+                      # voice: it is "uncertain" and measured again at the next /talk, at most UNCERTAIN_MAX times in a row:
                       # then the best one counts (the load average is not used: it is high right after any model answer)
 UNCERTAIN_MAX = 3
 
