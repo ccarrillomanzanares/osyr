@@ -4012,3 +4012,7 @@ for a calendar question; told "I do not see it", the model called browser_tabs f
 ## small-73 item 1 (23 Dec 2026, for v0.73.0): the camera and the microphone together in the box
 
 The two grants were already independent (camera.json and microphone.json, own commands, own logs, kept across box restarts; one command never touched the other), but `osyr box term --camera --microphone` was refused (USAGE "One at a time"), so a program could not have both. Now `camera_session(with_mic=True)` starts one container with the camera node and the microphone's own sound server; the program needs both grants and both locks free. Tests: `camera_and_microphone_cases` (box_cases).
+
+## small-73 item 2 (23 Dec 2026, for v0.73.0): USB "safe to remove"
+
+`osyr disk eject` already said "<name> can be unplugged now." on success. New: when the disk is busy it says "Do not unplug <name> yet: it is still in use by <programs>" (names of the person's own programs, read from /proc, never arguments) and the command to run again; other failures say "Do not unplug". `osyr disk list` with no disk adds that a phone on a cable is not a disk (MTP is not supported) when /sys shows an imaging-class or MTP interface. Tests: `unplug_cases` (disk_cases).

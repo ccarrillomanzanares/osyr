@@ -122,11 +122,74 @@ def line(d):
     return text + (f' - read-only because {d["reason"]}' if d.get("reason") else "")
 
 
+SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
+PROC = os.environ.get("OSYR_PROC", "/proc")
+
+
+def phone_cable():
+    """True when a USB device that looks like a phone (or a camera) in its file-transfer mode is connected: an
+    interface of the imaging class (06: PTP, and most MTP phones) or a vendor interface that names itself MTP. Read
+    from /sys, as the person; nothing is run."""
+    try:
+        names = os.listdir(os.path.join(SYSFS, "bus", "usb", "devices"))
+    except OSError:
+        return False
+    for n in names:
+        base = os.path.join(SYSFS, "bus", "usb", "devices", n)
+        try:
+            cls = open(os.path.join(base, "bInterfaceClass")).read().strip().lower()
+        except OSError:
+            continue
+        if cls == "06":
+            return True
+        if cls == "ff":
+            try:
+                if "mtp" in open(os.path.join(base, "interface")).read().lower():
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def holders(path, proc=None):
+    """The names of the person's own programs that have a file open under path, or whose folder it is: [name].
+    Read from /proc (a person sees only their own processes' files); names only, never their arguments."""
+    found = set()
+    proc = proc or PROC
+    try:
+        pids = [n for n in os.listdir(proc) if n.isdigit() and int(n) != os.getpid()]
+    except OSError:
+        return []
+    for pid in pids:
+        base = os.path.join(proc, pid)
+        links = [os.path.join(base, "cwd")]
+        try:
+            links += [os.path.join(base, "fd", f) for f in os.listdir(os.path.join(base, "fd"))]
+        except OSError:
+            pass
+        for link in links:
+            try:
+                t = os.readlink(link)
+            except OSError:
+                continue
+            if t == path or t.startswith(path + "/"):
+                try:
+                    found.add(open(os.path.join(base, "comm")).read().strip() or pid)
+                except OSError:
+                    found.add(pid)
+                break
+    return sorted(found)
+
+
 def list_(args):
     ds = mounted()
     bad = unopened({d["device"] for d in ds})
     if not ds and not bad:
-        return Result(True, "OK", {"disks": []}, text="No USB or external disk connected.")
+        text = "No USB or external disk connected."
+        if phone_cable():
+            text += (" A phone connected by cable is not a disk: OSYR cannot open phones that way (MTP is not "
+                     "supported). Use osyr share to send files to or from the phone over the wifi, or a USB stick.")
+        return Result(True, "OK", {"disks": []}, text=text)
     lines = [line(d) for d in ds]
     lines += [f'{b["name"]}: not opened ({b["fs"]}): {b["reason"]}' for b in bad]
     data = {"disks": ds}
@@ -136,14 +199,22 @@ def list_(args):
 
 
 def eject(args):
-    if args.name not in [d["name"] for d in mounted()]:
+    here = {d["name"]: d for d in mounted()}
+    if args.name not in here:
         return fail("DISK_NOT_CONNECTED", "Run: osyr disk list", {"name": args.name})
     p = subprocess.run([security.SUDO, "-n", HELPER, "eject", args.name], capture_output=True, text=True, timeout=120)
     if p.returncode != 0:
-        return fail("DISK_BUSY" if "in use" in p.stderr else "DISK_EJECT_FAILED",
-                    "Close the files and windows that use it, then try again.",
-                    {"name": args.name, "error": p.stderr.strip()[-200:]})
-    return Result(True, "OK", {"name": args.name}, text=f"{args.name} can be unplugged now.")
+        if "in use" in p.stderr:
+            who = holders(here[args.name]["path"])
+            by = f" by {', '.join(who)}" if who else ""
+            return fail("DISK_BUSY", f"Do not unplug {args.name} yet: it is still in use{by}. Close "
+                        f"{'it' if len(who) == 1 else 'them' if who else 'the files and windows that use it'}, then "
+                        f"run: osyr disk eject {args.name}",
+                        {"name": args.name, "in_use_by": who, "error": p.stderr.strip()[-200:]})
+        return fail("DISK_EJECT_FAILED", f"Do not unplug {args.name}: it was not closed. Try again: "
+                    f"osyr disk eject {args.name}", {"name": args.name, "error": p.stderr.strip()[-200:]})
+    return Result(True, "OK", {"name": args.name},
+                  text=f"{args.name} can be unplugged now.")
 
 
 def register(sub):
