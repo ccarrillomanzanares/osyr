@@ -4008,3 +4008,7 @@ for a calendar question; told "I do not see it", the model called browser_tabs f
   (bench/make_app_hop_families.py): app-hop-browser, app-hop-calendar and app-repeat-tabs, es and en, measure-only
   fr, ca, de, it, pt; wrong solutions hop or repeat browser_tabs; verify.py's new `use_calls <= N` fails a hop.
   The desktop-2 wordings left app-hop-browser (app-desktop-browser checks the desktop).
+
+## small-73 item 1 (23 Dec 2026, for v0.73.0): the camera and the microphone together in the box
+
+The two grants were already independent (camera.json and microphone.json, own commands, own logs, kept across box restarts; one command never touched the other), but `osyr box term --camera --microphone` was refused (USAGE "One at a time"), so a program could not have both. Now `camera_session(with_mic=True)` starts one container with the camera node and the microphone's own sound server; the program needs both grants and both locks free. Tests: `camera_and_microphone_cases` (box_cases).

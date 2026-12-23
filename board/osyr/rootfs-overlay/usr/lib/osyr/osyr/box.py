@@ -1636,8 +1636,7 @@ def term(args):
         raise BoxError("USAGE", "Give the program: osyr box term claude   (to work in a folder: cd there first, "
                        "or use osyr box shell <folder>)")
     if getattr(args, "camera", False) and getattr(args, "microphone", False):
-        raise BoxError("USAGE", "One at a time: osyr box term --camera <program>, or osyr box term --microphone "
-                       "<program> (each has its own permission and its own container).")
+        return camera_session(args.command, getattr(args, "device", None), with_mic=True)
     if getattr(args, "microphone", False):
         if getattr(args, "device", None):
             raise BoxError("USAGE", "--device chooses the camera, and goes with --camera.")
@@ -1818,8 +1817,10 @@ def still_holding(node):
         return []
 
 
-def camera_session(words, wanted):
-    """'osyr box term --camera PROGRAM ...': the program, if allowed, with the camera, in the camera's container."""
+def camera_session(words, wanted, with_mic=False):
+    """'osyr box term --camera PROGRAM ...': the program, if allowed, with the camera, in the camera's container.
+    with_mic ('--camera --microphone'): the program needs BOTH permissions (each its own list, its own lock and log)
+    and gets both in the one container: the camera node and the microphone's own sound server."""
     from . import trace
     ensure()
     cwd = terminal_folder(None)
@@ -1829,13 +1830,20 @@ def camera_session(words, wanted):
         typed = " ".join(shlex.quote(w) for w in words[:2 if script else 1])
         raise BoxError("BOX_CAMERA_NOT_ALLOWED", f"{program}{' ' + script if script else ''} may not use the camera. "
                        f"To allow it: osyr box camera allow {typed}", {"program": program, "script": script})
+    if with_mic and not any(g["program"] == program and (g.get("script") or "") == script
+                            for g in camera_grants(MIC_GRANTS)):
+        typed = " ".join(shlex.quote(w) for w in words[:2 if script else 1])
+        raise BoxError("BOX_MICROPHONE_NOT_ALLOWED", f"{program}{' ' + script if script else ''} may not use the "
+                       f"microphone. To allow it: osyr box microphone allow {typed}",
+                       {"program": program, "script": script})
     cam, node = which_camera(wanted)
     merged = pm("inspect", "--type", "container", "--format", "{{.GraphDriver.Data.MergedDir}}", NAME,
                 timeout=30).stdout.strip()
     if not merged.startswith("/") or "\n" in merged:
         raise BoxError("BOX_FAILED", "The box's files could not be found.", {"error": merged[-200:]})
     ownfolders.makedirs(state_dir())
-    with open(os.path.join(state_dir(), "camera.lock"), "w") as lock:
+    with contextlib.ExitStack() as locks:
+        lock = locks.enter_context(open(os.path.join(state_dir(), "camera.lock"), "w"))
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -1843,16 +1851,33 @@ def camera_session(words, wanted):
             raise BoxError("BOX_CAMERA_IN_USE", "A program of the box has the camera already"
                            + (f" ({use.get('program')})" if isinstance(use, dict) and use.get("program") else "")
                            + ". Close it first.")
+        if with_mic:   # the microphone's lock too, with its own message: nothing starts unless both are free
+            mlock = locks.enter_context(open(os.path.join(state_dir(), MIC_LOCK), "w"))
+            try:
+                fcntl.flock(mlock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                use = load(MIC_USE, {})
+                raise BoxError("BOX_MICROPHONE_IN_USE", "A program of the box has the microphone already"
+                               + (f" ({use.get('program')})" if isinstance(use, dict) and use.get("program") else "")
+                               + ". Close it first.")
         if pm("container", "exists", CAMERA_NAME, timeout=30).returncode == 0:
             pm("rm", "-f", "-t", "0", CAMERA_NAME, timeout=60)   # left by a command that was killed
-        camera_view()
+        if with_mic:
+            try:
+                camera_view(VIEW_MIC, mic=True)
+            except BoxError as e:
+                _stop_mic_sound()
+                camera_log({"event": "refused", "program": program, "script": script, "code": e.code}, MIC_LOG)
+                raise
+        else:
+            camera_view()
         writable = camera_writable(cwd)
         # Its own: the box's files read-only (--read-only: a program cannot leave anything in the box for the box's
         # programs; /tmp and /run are its own, in memory), no network (what it sees stays here, unless it saves it in
         # its folder), the home read-only but for the folder it was started in, its own view of the session's folder
         argv = [PODMAN, "run", "--rm", "-it", "--name", CAMERA_NAME, "--hostname", "box", "--init", "--userns=keep-id",
                 "--security-opt", "label=disable", f"--oom-score-adj={memorder.BOX}", "--read-only", "--network=none",
-                "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *terminal_env(), *view_args(True, writable),
+                "--user", f"{os.getuid()}:{os.getgid()}", "-w", cwd, *terminal_env(), *view_args(True, writable, VIEW_MIC if with_mic else VIEW_CAMERA),
                 "--device", f"{node}:{CAMERA_DEV_INSIDE}", "--rootfs", merged,
                 program, *([script] if script else []), *rest]
         what = {"program": program, "script": script, "camera": cam["device"]}
@@ -1861,6 +1886,13 @@ def camera_session(words, wanted):
         trace.record("box camera", "start", detail=os.path.basename(script or program))
         name = os.path.basename(script or program)
         camera_notice("● Camera on: box", f"{name} (a program of the box) has the camera until it ends.", True)
+        if with_mic:
+            mwhat = {"program": program, "script": script}
+            save(MIC_USE, {**mwhat, "since": time.strftime("%H:%M")})
+            camera_log({"event": "start", **mwhat}, MIC_LOG)
+            trace.record("box microphone", "start", detail=name)
+            mic_notice("● Microphone on: box", f"{name} (a program of the box) has the microphone until it ends.",
+                       True)
         t0 = time.monotonic()
         code = None
         held = []
@@ -1877,6 +1909,14 @@ def camera_session(words, wanted):
                 pm("rm", "-f", "-t", "0", CAMERA_NAME, timeout=60)
             with contextlib.suppress(OSError):
                 os.unlink(os.path.join(state_dir(), "camera.use"))
+            if with_mic:
+                _stop_mic_sound()
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.join(state_dir(), MIC_USE))
+                camera_log({"event": "end", **mwhat, "seconds": seconds, "exit": code}, MIC_LOG)
+                trace.record("box microphone", "end", f"EXIT_{code}" if code else ("OK" if code == 0 else None),
+                             seconds, name)
+                mic_notice("Microphone off: box", f"{name} no longer has the microphone.", False)
             camera_log({"event": "end", **what, "seconds": seconds, "exit": code})
             trace.record("box camera", "end", f"EXIT_{code}" if code else ("OK" if code == 0 else None), seconds,
                          name)
@@ -2007,8 +2047,9 @@ def camera_forget(words):
 # programs and the camera's container see. The server is started for the run and stopped when the program ends.
 # What it does not do: a program with the microphone can record what the speakers play (the sinks' monitors; as
 # every program of the box already can), and it can pass what it heard on through the folder it may write in; its
-# permission is for that file by its place. One at a time, together with no camera (--camera and --microphone are
-# two commands). Never the assistant (microphone_refused), never a menu entry or 'box run'.
+# permission is for that file by its place. One at a time (a program with the microphone only: --microphone; --camera and --microphone are
+# two commands, or together with 'osyr box term --camera --microphone': camera_session(with_mic=True), one container with
+# both, needing both grants and both locks). Never the assistant (microphone_refused), never a menu entry or 'box run'.
 MIC_NAME = NAME + "-mic"          # the microphone's container; one at a time
 MIC_GRANTS = "microphone.json"    # {"grants": [{"program", "script", "allowed"}]}, 0600, in state_dir() (hidden from the box)
 MIC_LOG = "microphone.log"        # one JSON line at each start and end: program, times; never what it heard
@@ -2358,7 +2399,8 @@ def register(sub):
     t.add_argument("--camera", action="store_true", help="give it the camera (only a program allowed with "
                                                          "osyr box camera allow)")
     t.add_argument("--microphone", action="store_true", help="give it the microphone (only a program allowed with "
-                                                              "osyr box microphone allow)")
+                                                              "osyr box microphone allow); with --camera, both (the "
+                                                              "program needs both permissions)")
     t.add_argument("--device", help="which camera, with --camera (video2, or its name; default: the first)")
     t.add_argument("command", nargs="...")
     t.set_defaults(func=term)
