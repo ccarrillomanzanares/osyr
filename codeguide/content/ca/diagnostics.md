@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -65,8 +65,10 @@ més pesades viuen als fitxers de sota. (Una subordre més, `sys sudo`, pertany 
 | `osyr sys selftest` | `sys.py` | prova el maquinari, una línia cadascun |
 | `osyr sys thermal` | `thermal.py` | temperatura, velocitat i estrangulament de la CPU |
 | `osyr sys power` | `power.py` | el perfil automàtic de bateria / endollat |
+| `osyr sys power limit` | `powerlimit.py` | el límit de potència sostinguda del processador mentre és endollat |
 | `osyr sys diagnose`, `osyr sys fix` | `slow.py` | per què va lent, i els arranjaments |
 | `osyr sys time` | `clock.py` | data, fus horari i sincronització del rellotge |
+| `osyr sys keyboard` | `keyswap.py` | els teclats; intercanvia les tecles Alt i Windows d'un |
 
 ### L'autoprova {#selftest}
 
@@ -75,6 +77,11 @@ més pesades viuen als fitxers de sota. (Una subordre més, `sys sudo`, pertany 
 `fail`) i una línia de detall. Una prova que llança un error es converteix en un `fail` amb la classe i el missatge de l'error, de manera que una prova
 trencada no atura mai les altres. L'ordre té èxit quan cap prova ha fallat; si n'hi ha, respon
 `SELFTEST_FAILED` i la seva pista diu al lector que enviï un informe (`REPORT`).
+
+La prova `model` (`t_model`) demana al model local el seu estat de salut, cosa que carrega el model si està aturat.
+Quan hi ha triat un proveïdor d'IA de fora no ho fa: aleshores el model local no cal, així que la prova només mira
+(`local_up` a `ai.py`) i respon `warn` amb "not checked", tant si el model està carregat com si no. Una vegada
+l'autoprova d'un informe va engegar el model de 5 GB en un ordinador que feia servir un proveïdor remot.
 
 La prova de so, `t_sound`, és la més interessant. Reprodueix un to de 1000 Hz pel altaveu mentre grava
 amb el micròfon, i després busca aquest to a la gravació amb el mètode de Goertzel (`goertzel`: la part de l'energia
@@ -109,16 +116,92 @@ Dues coses ho inicien: {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-
 {{file:board/osyr/rootfs-overlay/etc/osyr/power.conf}} (`ENABLED`, `BATTERY_BRIGHTNESS`, `BATTERY_LLAMA_THREADS`). La unitat està
 confinada: només pot escriure a `/run` i a sysfs, i només pot parlar amb aquesta màquina. Vegeu [[model-server]] per al model.
 
+**Endollat o no.** `on_ac` deixa fora primer les fonts d'abast `Device` (la bateria d'un ratolí o d'un teclat no és
+la de l'ordinador). Si no en queda cap bateria respon "endollat" (un ordinador de sobretaula o una màquina virtual).
+Una bateria amb l'estat `Discharging` vol dir "amb bateria", sigui el que sigui el que estigui connectat. Si no, compta
+una font de tipus `Mains` connectada, i una de tipus `USB` només quan diu que negocia la potència (`[PD` al seu
+`usb_type`) o la bateria s'està carregant (`_charger_is_real`): un mòbil o un concentrador en un port USB normal
+també surt com a connectat, i no és un carregador.
+
 `osyr sys power` sense paraules és `show`: diu si l'ordinador és endollat, el nivell de bateria, i,
 per a una màquina sense bateria, ho diu clarament i dona una pista al model, perquè un model petit va respondre una vegada
 «el nivell no es mostra» per a un portàtil a què havien tret la bateria.
+
+### El límit de potència del processador {#power-limit}
+
+Molts portàtils es venen amb un límit de potència *sostinguda* (Intel en diu PL1: quants watts pot gastar el
+processador durant molt de temps) més baix del que el mateix processador permet, així que una resposta llarga del
+model local va més lenta del que podria. El firmware torna a posar aquest límit a cada arrencada, així que un valor
+canviat a mà es perd. `osyr sys power limit`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/powerlimit.py}}) guarda la tria de l'administrador i l'aplica de
+nou tot sol.
+
+- **Què s'escriu.** Només la restricció a llarg termini (`constraint_0`, anomenada `long_term`) dels dominis de paquet
+  del processador a `/sys/class/powercap` (`domains`), en les dues interfícies d'Intel quan hi són (`intel-rapl:N`, la
+  de msr, i `intel-rapl-mmio:N`). El límit a curt termini no es toca mai, ni res més. Un ordinador sense powercap (una
+  màquina virtual, un processador AMD) respon `POWER_LIMIT_UNSUPPORTED` i no canvia res.
+- **Els marges** (`bounds`). El mínim és `FLOOR_W` (5 W; menys es pren per un error en teclejar). El màxim és el doble
+  del més alt entre el valor del mateix firmware i el màxim que informa el processador, amb un topall de `HARD_MAX_W`
+  (65 W). El doble, perquè el màxim informat sovint és només la potència nominal, per sota del que el processador pot
+  sostenir; però un error en teclejar com 250 no ha de passar. Un valor fora respon `POWER_LIMIT_OUT_OF_RANGE`.
+- **Només endollat.** Amb un límit triat i el carregador posat (`on_ac`), s'escriuen els watts triats. Amb bateria, o
+  després de `osyr sys power limit default`, es tornen a escriure els valors que hi havia just abans de la pujada
+  d'OSYR. Sense límit triat, o quan OSYR no va pujar res en aquesta arrencada, no s'escriu res: un firmware que abaixa
+  el límit tot sol amb bateria es deixa tranquil.
+- **La marca** és `/run/osyr/power-limit-state.json`: per domini, el valor llegit abans de la primera pujada d'aquesta
+  arrencada (`before`) i el valor que va escriure OSYR (`wrote`). Un valor només es torna a escriure on el domini
+  conserva exactament el que va escriure OSYR; si el firmware el va canviar després, OSYR no hi escriu res i treu la
+  marca. Un problema (un registre que el nucli rebutja, un valor editat a mà fora dels marges) es diu una vegada per
+  arrencada; les seves repeticions acaben en silenci amb èxit.
+
+**Qui el canvia.** Qualsevol pot mirar: `osyr sys power limit` sense paraules (`show`) dona el límit actual i el del
+firmware, el triat, si és endollat o no, el marge permès, la temperatura del paquet i el comptador d'escanyaments de
+`thermal.py`. Canviar-lo (`limit`, amb watts sencers com `25` o `25W`, o `default`) és cosa d'un administrador: l'ordre
+crida `osyr-settings-root power-limit` a través de `sudo` (la regla només ho permet al grup `wheel`;
+[[security-hardening#settings-root]]), i aquest ajudant, com a root, executa `osyr sys power limit-apply --set`, que
+comprova els marges, escriu `/etc/osyr/power-limit.conf` (una línia, `LIMIT_WATTS=`; `write_conf`) i l'aplica
+(`apply`). Una altra persona rep `ADMIN_ONLY`. La pista de la resposta diu a l'assistent que pregunti abans a la
+persona, com per a qualsevol canvi.
+
+**Quan s'aplica.** {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-power-limit.service}} executa
+`osyr sys power limit-apply` sense valor, com a root: en arrencar (està activat al preset i també el demana
+`osyr-power.service`, per a un sistema actualitzat només per codi), i després de tornar de la suspensió, perquè el
+firmware hi pot tornar a posar el seu propi límit. Només pot escriure a `/run` i a sysfs, i no té xarxa. La regla
+d'udev {{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-power.rules}} l'engega en dos casos més: quan apareix
+un domini de powercap (els seus mòduls del nucli de vegades es carreguen després de l'arrencada), i quan canvia la font
+d'energia. Per al segon, el petit script {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-power-limit-event}}
+compara el tipus, l'estat de connexió i l'estat de la font amb els últims que va veure (guardats a
+`/run/osyr/power-limit-seen/`), i engega la unitat només quan algun ha canviat, així que els esdeveniments periòdics de
+la bateria no engeguen res.
+
+:::why
+La protecció contra la calor del mateix processador continua manant: continua baixant la velocitat quan és massa
+calent, digui el que digui el límit. OSYR no escriu directament cap registre del processador ni canvia cap voltatge;
+escriu un valor a través dels fitxers powercap del nucli, només endollat, i deixa exactament el que hi va trobar.
+:::
+
+### El teclat: les tecles Alt i Windows {#keyboard}
+
+Alguns teclats envien les tecles Alt i Windows (Super) al revés, i les dreceres d'OSYR fan servir Super.
+`osyr sys keyboard` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/keyswap.py}}) llista els teclats que veu sway
+(`sway_inputs`; un teclat virtual es deixa fora) per un nom curt sense les paraules que semblen números de sèrie
+(`short_name`), i diu de cadascun si les tecles estan intercanviades. `osyr sys keyboard swap-alt-win on|off [keyboard]`
+en canvia un; el nom es pot ometre quan només hi ha un teclat connectat.
+
+El paràmetre és per teclat i per persona: una línia `input "<identifier>" xkb_options altwin:swap_alt_win` al fitxer
+propi de la persona `~/.config/sway/config.d/11-osyr-keyboard-swap.conf`. sway llegeix aquesta carpeta en iniciar la
+sessió i torna a aplicar la línia cada vegada que es connecta aquell teclat, així que no cal que s'executi res més;
+l'ordre també envia la mateixa línia a sway al moment (`swaymsg`). El teclat conserva la seva distribució i la seva
+repetició. No cal root: el fitxer és de la persona. L'únic text que entra al fitxer és l'identificador que va donar
+sway, i només si encaixa amb `ID_OK` (lletres, xifres i uns pocs signes): el nom d'un dispositiu el tria qui va fabricar
+el dispositiu, i unes cometes o un `;` dins seu escriurien si no una ordre de sway (`KEYBOARD_ID_REFUSED`).
 
 ### Hora i fus horari {#clock}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/clock.py}} mostra la data, la zona i si el rellotge s'ajusta des d'Internet
 (`show`), llista les zones per país o ciutat (`list_zones`) i fixa una zona (`set_zone`). Fixar-la necessita root, de manera que
 passa per l'ajudant `osyr-settings-root` amb una regla que només permet aquesta forma sense contrasenya. La veritat de la
-zona és l'enllaç `/etc/localtime` (`link_zone`).
+zona és l'enllaç `/etc/localtime` (`link_zone`). Després d'un canvi torna a posar el temporitzador dels recordatoris (`arm` a `remind.py`, [[everyday-tools#timed]]), perquè aquell temporitzador es va posar amb el rellotge de la zona anterior.
 
 ### Paràmetres específics de portàtils {#hardware-files}
 
@@ -225,7 +308,7 @@ mitjançant `run`, que la limita a `RUN_TIMEOUT` segons (20 per defecte) perquè
 
 **Què no recull mai.** No agafa les claus dels proveïdors d'IA, les contrasenyes de wifi (`/var/lib/iwd` es deixa estar), el text
 dels recordatoris (només quants n'hi ha), ni `shell.log` (cada ordre que ha executat l'assistent). Els registres de la carpeta
-d'estat de la persona s'envien **pel nom**: la llista `SENT_LOGS`, i una segona llista, `NEVER_SENT_LOGS`, de registres que es queden. Entre ells hi ha `browser-host.log` (el pont de missatges de l'altre navegador) i `camera.log` (cada ús de la càmera de la caixa, amb els noms dels programes de la persona; a la v0.72.0, també `microphone.log`, el mateix per al micròfon), i els seus `.old`. Un
+d'estat de la persona s'envien **pel nom**: la llista `SENT_LOGS` (inclou `sway.log` i, des de la v0.73.0, `sway.log.tail`, les últimes línies d'una sessió llarga que `osyr-logcap` guarda quan `sway.log` és ple; [[login-and-session#logcap]]), i una segona llista, `NEVER_SENT_LOGS`, de registres que es queden. Entre ells hi ha `browser-host.log` (el pont de missatges de l'altre navegador) i `camera.log` (cada ús de la càmera de la caixa, amb els noms dels programes de la persona; a la v0.72.0, també `microphone.log`, el mateix per al micròfon), i els seus `.old`. Un
 registre nou no s'envia fins que algú decideix que s'ha d'enviar; la prova `tests/diag_cases.py` falla si l'arbre pot
 escriure un registre que no és a cap de les dues llistes. Les aplicacions de Falken ([[falken-apps]]) només es descriuen pel seu funcionament:
 `osyr-diag-apps` en inicia cadascuna a part i informa de recomptes i respostes sí/no, mai d'una nota, un correu ni un títol.

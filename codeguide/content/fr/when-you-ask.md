@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Ce qui se passe quand vous demandez à l'assistant de faire quelque chose
 summary: Une demande, du clavier au résultat : osyr-chat, le modèle, un appel d'outil, les garde-fous, la commande osyr et la réponse relue.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Ce parcours suit une demande : vous tapez **« rends l'écran plus sombre, 30 pour cent »** dans la fenêtre de l'assistant. L'
@@ -33,7 +33,7 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
    outils (`osyr`, `shell` et les autres) et, pour le modèle local, quel emplacement de mémoire utiliser. Pour l'emplacement de chat du modèle local,
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} est ensuite appelée : si le début du prompt a changé (les outils, par exemple, quand une
    application s'est ouverte), `osyr-chat` remet d'abord dans l'emplacement un état enregistré du prompt fixe, pour que le modèle ne le relise pas en entier
-   (v0.72.0 : [[assistant#saved-states]]). La réponse est demandée en
+   (v0.72.0 : [[assistant#saved-states]]). Si la lecture anticipée de ce prompt fixe par le chat tourne encore, la requête l'attend, et la lecture anticipée ne finit que la partie dont cette requête a besoin (v0.73.0 : [[assistant#stages]]). La réponse est demandée en
    flux, si bien que les mots apparaissent pendant que le modèle écrit (`Agent.complete`).
 4. La requête ne va pas sur le réseau. L'adresse du modèle local est un nom qui ne se résout jamais,
    `llama.osyr-guard`, et `llamaclient.py` le transforme en prise unix
@@ -49,7 +49,7 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
 6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) vérifie d'abord l'appel
    par rapport au tour : si vous avez déjà dit non à exactement cet appel dans ce tour, il repart tout de suite
    comme `USER_DECLINED` (« ne redemande pas »). Après l'exécution de l'appel, si le même appel a déjà donné le même résultat, le modèle
-   reçoit `REPEATED` au lieu du résultat. Après `MAX_REPEATS` (2) de ceux-ci, le tour se termine. C'est ainsi que le code fixe empêche un petit modèle de tourner en
+   reçoit `REPEATED` au lieu du résultat. Après `MAX_REPEATS` (2) de ceux-ci, le tour se termine. Depuis la v0.73.0, une lecture silencieuse d'une application qui donne le même résultat que plus tôt dans la conversation reçoit aussi un court « same as before » (même chose qu'avant) ([[assistant#same-as-before]]), et ouvrir une application de plus alors qu'une autre ouverte pour ce message n'est pas encore utilisée est refusé avec `APP_NOT_OPENED` ([[assistant#hops]]). C'est ainsi que le code fixe empêche un petit modèle de tourner en
    rond.
 7. `Agent._run_tool` trouve le gestionnaire pour le nom de l'outil. Pour `osyr`, c'est `tool_osyr` dans `osyr-chat`, qui appelle
    `run_osyr` puis `run_osyr_args` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
@@ -123,6 +123,8 @@ Les lignes shell subissent plus de vérifications que cette liste n'en montre. U
 | La conversation est trop longue pour le modèle | `Agent.fit` | les tours plus anciens sont abandonnés ou raccourcis, avec une note grise |
 | La commande prend trop de temps | `subprocess.TimeoutExpired` | `TIMEOUT` est renvoyé au modèle |
 | Le modèle se répète | `MAX_REPEATS` | « stopped: the assistant kept repeating the same step » (arrêt : l'assistant répétait la même étape) |
+| Le modèle demande sans cesse d'autres applications | `Agent.hop_refusal` | « stopped: the assistant kept asking for other applications » (arrêt : l'assistant demandait sans cesse d'autres applications), et il vous demande quelle application utiliser |
+| Le modèle local redémarre (`/gpu`, `/model`, une mise à jour) | `Agent.wait_restart` | une note grise disant qu'il redémarre ; le chat l'attend (jusqu'à 300 s) et redemande, une fois par tour, si aucune étape n'avait encore été exécutée |
 | Les 12 itérations sont utilisées | `MAX_STEPS` | « stopped after 12 steps; say go on to continue » (arrêt après 12 étapes ; dites « go on » pour continuer) |
 
 :::why

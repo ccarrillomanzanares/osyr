@@ -3,7 +3,7 @@ id: model-server
 title: O servidor do modelo local e a sua guarda
 short: Servidor do modelo e guarda
 summary: Como o llama-server corre o modelo local numa conta própria, porque todos os programas chegam a ele através do osyr-llama-guard e como os modelos são escolhidos, descarregados e medidos.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Porque existe esta peça {#why}
@@ -148,7 +148,7 @@ O llama-server do agente **não é iniciado ao ligar**, e não tem um temporizad
 - {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} escuta em `/run/osyr-llama-guard/wake.sock`. O seu serviço (`osyr-llama-wake.service`) tem `Wants=osyr-llama.service`, enquanto `osyr-llama.service` tem `StopWhenUnneeded=yes` e nenhuma secção `[Install]`: o modelo funciona exatamente enquanto funciona o programa de despertar.
 - Quem se liga: a guarda (`--wake`, `wake_model`), uma vez por cada pedido que precisa do modelo, mantendo a ligação até o fim da resposta; e, com o modelo local como fornecedor escolhido, o chat (`hold_model` em `osyr-chat`) e a barra de estado (`model_hold` em `osyr-status`) através de `llamaclient.hold()`. A barra larga a ligação quando o fornecedor passa a ser externo, e o modelo para.
 
-O que não o desperta: `GET /slots` e `GET /health` com o cabeçalho `X-OSYR-Poll` (`urlopen(..., poll=True)`, usado pela barra). Recebem 502 enquanto o modelo não está a funcionar e nunca mantêm uma ligação ao programa de despertar, por isso um programa que só olha para o modelo não o pode manter carregado. Uma tarefa que tem de ficar neste computador (ler um ecrã com o modelo local, `osyr ai advise`) simplesmente chama-o: a guarda desperta-o e 10 minutos depois da última utilização desaparece. `osyr ai local use` e o perfil de bateria só reiniciam o modelo se estiver a funcionar (`try-restart`; `power.llama_busy` devolve `None`), por isso um modelo parado não é iniciado por causa de uma alteração; lê as novas definições quando for carregado outra vez.
+O que não o desperta: `GET /slots` e `GET /health` com o cabeçalho `X-OSYR-Poll` (`urlopen(..., poll=True)`, usado pela barra). Recebem 502 enquanto o modelo não está a funcionar e nunca mantêm uma ligação ao programa de despertar, por isso um programa que só olha para o modelo não o pode manter carregado. Desde a v0.73.0 o mesmo vale para listar os fornecedores: `osyr ai list` e `osyr ai status` só perguntam o nome ao modelo local quando é o fornecedor escolhido ou já está a funcionar, e o autoteste do diagnóstico também só olha (o comentário em `llama.conf` lista as exceções que o carregam de propósito: a entrega ao segundo modelo, a visão a pedido, `osyr ai advise` e o recurso quando o fornecedor de fora não pode ser alcançado). Uma tarefa que tem de ficar neste computador (ler um ecrã com o modelo local, `osyr ai advise`) simplesmente chama-o: a guarda desperta-o e 10 minutos depois da última utilização desaparece. `osyr ai local use` e o perfil de bateria só reiniciam o modelo se estiver a funcionar (`try-restart`; `power.llama_busy` devolve `None`), por isso um modelo parado não é iniciado por causa de uma alteração; lê as novas definições quando for carregado outra vez.
 
 :::why
 Os servidores de visão e de embeddings já paravam sozinhos, com a sua guarda à espera de inatividade. O modelo do agente não podia, porque a barra e o chat o consultam a toda a hora e a sua guarda está sempre lá. Separar «alguém o está a usar» (uma ligação mantida) de «alguém só o está a olhar» (uma sondagem) é o que lhe permite parar.
@@ -218,6 +218,13 @@ dê `--force` (`MODEL_TOO_BIG`).
 3. Escreve `GPU=on`, reinicia o modelo e espera por ele (`wait_ready`).
 4. Mede outra vez. Se a placa não é mais rápida para um pedido simples (`GPU_SLOWER`), ou o modelo não arranca, volta ao
    processador. `--keep` anula o primeiro caso.
+
+Desde a v0.73.0 uma medição que apanha um modelo ainda a carregar não é tomada como uma falha da placa:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/models.py#measure_when_ready}} trata um 502, um 503 ou uma ligação recusada ou fechada como "ainda a carregar",
+espera até o modelo responder a `/health` (até 300 segundos) e mede outra vez, três tentativas no total. `osyr ai gpu
+off`, e o regresso ao processador, só esperam que o modelo volte a carregar quando estava a funcionar antes
+(`is_loaded`), para que um modelo parado não seja iniciado sem necessidade; o `/gpu` do chat também espera antes da
+pergunta seguinte ([[assistant#slash]]).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/advise.py}} é o `osyr ai advise`. `machine` lê a memória, as marcas
 do processador (AVX2) e as placas. `measure` envia um pedido de cerca de 200 tokens através da guarda na ranhura

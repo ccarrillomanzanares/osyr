@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -168,6 +168,8 @@ Abschnitt `[screen-layout]` von `tests/vm-checks.sh` (das echte sway des Images 
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | je 30 |
 | `osyr ui suspend now` | keine: sofort in den Ruhezustand | entfällt |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | die von logind, in `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, von einem root-Helfer geschrieben; im Akkubetrieb geht der Deckel immer in den Ruhezustand, nur `--plugged` darf sperren oder nichts tun | suspend |
+
+Der Root-Helfer hinter der Deckel-Einstellung wird über {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#run_helper}} aufgerufen: `sudo -n` ohne Passwort, eine JSON-Zeile zurück und eine Fehlerantwort (`ADMIN_FAILED`), wenn er nicht laufen kann oder nicht innerhalb von `timeout` Sekunden antwortet (standardmäßig 60; andere Befehle, die denselben Helfer brauchen, wie `osyr bt reset`, geben einen längeren an: 150 gegenüber den 120 des Helfers selbst).
 
 Die Datei enthält nur einfache Zahlen. `osyr-idle` liest sie mit `sed` (es führt sie nie aus), baut daraus eine **swayidle**-Befehlszeile und führt sie mit `exec` aus; ändert sich eine Zeit, startet `idle.relaunch` swayidle erneut. Die Sperre auszuschalten braucht das Passwort des Administrators. swayidle wird von {{file:package/swayidle/swayidle.mk}} gebaut. Vor dem automatischen Ruhezustand fragt `osyr-idle suspend` `osyr ui idle-busy`, das ablehnt, solange ein Anruf, eine Bildschirm- oder Meeting-Aufnahme, eine Sprachaufnahme, ein geschriebenes Update oder der Schlaf-Inhibitor eines Programms aktiv ist (`idle.busy`). Eine virtuelle Maschine schläft nie von selbst. Wie die Sperre dann geschieht, steht in [[login-and-session#lock]].
 

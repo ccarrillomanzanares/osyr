@@ -3,7 +3,7 @@ id: osyr-cli
 title: Der Befehl osyr und seine JSON-Antworten
 short: Der Befehl osyr
 summary: Ein Befehl für die Person und den Assistenten: wie cli.py an jeden Bereich weiterleitet, die Form des Ergebnisses, das jeder Befehl liefert, Hilfe für das Modell und die Spur, die jeder Lauf hinterlässt.
-commit: e1813c72
+commit: 9db4fdde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -39,7 +39,7 @@ Ein **Bereich** (*space*) ist das erste Wort nach `osyr`: `net`, `ui`, `files`, 
    „keine solche Datei“ und Ähnliches aber nur bei einem vollständigen Pfad außerhalb von OSYRs eigenen Orten (`SYSTEM_PLACES` und die `osyr`-Ordner der Person); ein Fehler beim Starten eines Programms oder eine fehlende eigene Datei von OSYR
    bleibt `INTERNAL_ERROR` ([[glossary#file-error]]).
    (Neu in v0.72.0.)
-6. **Hinterlässt eine Spur** (`trace.record`) mit den Worten des Befehls, seinem Ergebniscode und wie lange er dauerte. Nie seine Argumente oder seine Antwort. Spuren sind das, was der Problembericht sammelt ([[diagnostics]]). Eine Ausnahme: `clipboard record` läuft bei jedem Kopieren, also werden nur seine Fehler aufgezeichnet.
+6. **Hinterlässt eine Spur** (`trace.record`) mit den Worten des Befehls, seinem Ergebniscode und wie lange er dauerte. Nie seine Argumente oder seine Antwort. Spuren sind das, was der Problembericht sammelt ([[diagnostics]]). Zwei Ausnahmen zeichnen nur Fehler auf: `clipboard record`, das bei jedem Kopieren läuft, und ein Ergebnis, das als `quiet` markiert ist (seit v0.73.0: eine ok-Antwort, die nichts getan hat, etwa der Lauf der Erinnerungen durch einen Timer, die nichts zu sagen hatten, `remind.py`).
 7. Gibt das Ergebnis aus und endet mit 0 (`ok`) oder 1.
 
 ## Die Form jeder Antwort: Result {#result}
@@ -55,6 +55,7 @@ Ein **Bereich** (*space*) ist das erste Wort nach `osyr`: `net`, `ui`, `files`, 
 | `confirm` | ein Token, gesetzt, wenn der Befehl etwas Zerstörerisches verweigert, bis es bestätigt ist |
 | `text` | dieselbe Antwort für eine Person (nicht Teil des JSON) |
 | `say` | bei der Antwort einer Anwendung ein Satz, der gesprochen werden soll (nur dann zum JSON hinzugefügt, wenn gesetzt) |
+| `quiet` | eine ok-Antwort, die keine Zeile in der Spur hinterlässt (nicht Teil des JSON) |
 | `trace` | zusätzliche Zählwerte und feste Wörter für die Spurzeile (nie der Inhalt) |
 
 `emit(as_json)` gibt es aus. Mit `--json` ist die Zeile `{"ok", "code", "data", "hint", "confirm"}` (plus `say`). Ohne es bekommt eine Person den `text` oder `ERROR <Code>`, wenn keiner da ist, dann den Hinweis; ein Fehler geht auf die Standardfehlerausgabe. `fail(code, hint, data, text)` ist der kurze Weg, ein fehlgeschlagenes Ergebnis zu bauen. `REPORT` ist ein gemeinsamer Satz („the user types /report in the chat, or runs osyr-diag“, der Benutzer tippt /report im Chat oder führt osyr-diag aus), den Hinweise nach einem Fehler anhängen, damit das Modell weiß, dass es die Diagnose nicht selbst ausführen darf.

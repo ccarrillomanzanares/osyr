@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Porque existe esta peça {#why}
@@ -320,6 +320,8 @@ chama: `LAYOUT_`, `DISPLAY_`, `ZOOM_`, `HOTPLUG_`, `FALLBACK_`; `POWER_STILL_OFF
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 cada |
 | `osyr ui suspend now` | nenhuma: suspende de imediato | n/d |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | do logind, em `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, escrito por um auxiliar de root; com bateria a tampa suspende sempre, só `--plugged` pode bloquear ou não fazer nada | suspender |
+
+O auxiliar de root por trás da definição da tampa é chamado por {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#run_helper}}: `sudo -n` sem palavra-passe, uma linha JSON de volta, e uma resposta de falha (`ADMIN_FAILED`) se não puder correr ou não responder dentro de `timeout` segundos (60 por omissão; outros comandos que usam o mesmo auxiliar, como `osyr bt reset`, passam um mais longo: 150 contra os 120 do próprio auxiliar).
 
 O ficheiro contém apenas números simples. O `osyr-idle` lê-o com `sed` (nunca o executa), constrói com ele uma linha de
 comandos do **swayidle** e faz `exec`; quando um tempo muda, `idle.relaunch` arranca o swayidle outra vez. Desligar o

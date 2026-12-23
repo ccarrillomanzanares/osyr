@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Què passa quan escrius la contrasenya a la pantalla d'inici de sessió
 summary: Pas a pas de la llista de noms al teu escriptori: osyr-getty, greetd, la pantalla dibuixada en un terminal, les comprovacions de PAM, la clau de la teva carpeta personal que va al kernel, i osyr-session que inicia sway.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 Aquest recorregut és l'inici de sessió de cada dia en un OSYR **instal·lat**: l'ordinador ha arrencat, el volum `/home` xifrat
@@ -91,10 +91,14 @@ greetd passa la contrasenya a [[glossary#pam|PAM]], la biblioteca de Linux que e
     teva carpeta personal és oberta, i arrenqui el que has activat i mai no ha arrencat: els teus serveis i
     temporitzadors, `osyr schedule`, l'escolta de trucades si l'has engegada (`to_start` a
     {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
+    També crea la carpeta on WirePlumber desa els teus volums i dispositius de so, i reinicia WirePlumber una vegada
+    si ha fallat en aquesta carpeta perquè ha arrencat abans que la teva carpeta personal fos oberta
+    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#wireplumber_state}}).
 15. El teu shell llegeix `~/.bash_profile` (inclòs a {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     que, a tty1, torna a iniciar `osyr-session`, aquesta vegada per a l'escriptori. Llegeix la teva llengua, actualitza els teus fitxers
     de shell (`osyr-skel-sync`), copia el teu aspecte a la pantalla d'inici de sessió en segon pla (`osyr-login-sync`), espera la
-    targeta gràfica, tria un renderitzador, i inicia **sway** amb {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
+    targeta gràfica, tria un renderitzador, i inicia **sway** amb {{file:board/osyr/rootfs-overlay/etc/sway/config}},
+    amb la seva sortida desada en un registre que no pot créixer sense límit (`osyr-logcap`, [[login-and-session#logcap]]).
 16. [[glossary#sway|sway]] inicia la barra, les notificacions, el vigilant del porta-retalls, el servei que recorda la disposició de les pantalles ([[desktop#screens]]) i la barra de pestanyes del navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra un avís si l'altre navegador no s'ha pogut mantenir al dia ([[the-box#other-browser]]), i obre `osyr-console` a la primera àrea de treball:
     les preguntes de la primera arrencada si és el teu primer inici de sessió, i després l'assistent ([[desktop]], [[assistant]]).
 

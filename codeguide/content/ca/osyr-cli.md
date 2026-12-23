@@ -3,7 +3,7 @@ id: osyr-cli
 title: L'ordre osyr i les seves respostes JSON
 short: L'ordre osyr
 summary: Una sola ordre per a la persona i per a l'assistent: com cli.py reparteix cada ordre al seu espai, la forma del resultat que retorna cada ordre, l'ajuda per al model i la traça que deixa cada execució.
-commit: e1813c72
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -66,8 +66,9 @@ d'analitzar, de manera que cap ordre no l'ha de declarar.
    continua sent `INTERNAL_ERROR` ([[glossary#file-error]]).
    (Nou a la v0.72.0.)
 6. **Deixa una traça** (`trace.record`) de les paraules de l'ordre, el seu codi de resultat i quant ha trigat. Mai
-   els seus arguments ni la seva resposta. Les traces són el que recull l'informe de problema ([[diagnostics]]). Una excepció: `clipboard
-   record` s'executa a cada còpia, de manera que només es registren les seves fallades.
+   els seus arguments ni la seva resposta. Les traces són el que recull l'informe de problema ([[diagnostics]]). Dues excepcions registren només
+   les fallades: `clipboard record`, que s'executa a cada còpia, i un resultat marcat `quiet` (des de la v0.73.0: una resposta ok
+   que no ha fet res, com l'execució per temporitzador dels recordatoris que no tenien res a dir, `remind.py`).
 7. Imprimeix el resultat i surt amb 0 (`ok`) o 1.
 
 ## La forma de cada resposta: Result {#result}
@@ -83,6 +84,7 @@ d'analitzar, de manera que cap ordre no l'ha de declarar.
 | `confirm` | un testimoni, posat quan l'ordre es nega a fer una cosa destructiva fins que es confirma |
 | `text` | la mateixa resposta per a una persona (no forma part del JSON) |
 | `say` | per a la resposta d'una aplicació, una frase per dir en veu alta (només s'afegeix al JSON quan està posada) |
+| `quiet` | una resposta ok que no deixa cap línia a la traça (no forma part del JSON) |
 | `trace` | recomptes addicionals i paraules fixes per a la línia de la traça (mai el contingut) |
 
 `emit(as_json)` l'imprimeix. Amb `--json` la línia és `{"ok", "code", "data", "hint", "confirm"}` (més `say`). Sense

@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, els serveis propis de la persona un cop oberta la seva carpeta personal, tancar la sessió i la pantalla de bloqueig.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -230,7 +230,7 @@ i surt sempre amb 1.
   segon pla, espera la targeta gràfica, executa `osyr-gpu-probe` (sense un controlador 3D utilitzable posa
   `WLR_RENDERER=pixman`, perquè el model necessita els fils del processador), i arrenca
   `sway -c /etc/sway/config`. Si sway falla amb «Found 0 GPUs» o «Failed to create renderer», ho reintenta una vegada. El
-  registre és `~/.local/state/osyr/sway.log`. Com acaba és a «Tancar la sessió», més avall.
+  registre és `~/.local/state/osyr/sway.log` (més avall, «Un registre que es manté petit»). Com acaba és a «Tancar la sessió», més avall.
 - **`osyr-session --first-login`**: només els passos del primer inici de sessió, per a un inici de sessió en una **consola de text** (tty2, la línia
   sèrie, l'inici de sessió de text de tty1). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, que `/etc/profile` llegeix
   abans dels fitxers propis de la persona, l'executa quan el mòdul PAM ha posat `OSYR_MUST_CHANGE=1` o el recordatori `phrase-due` hi
@@ -242,6 +242,26 @@ i surt sempre amb 1.
   que no és interactiu, o un cop `OSYR_MUST_CHANGE=done`.
 
 Els dos camins, `osyr-session --login` de la pantalla (després de `forced_change`) i `osyr-home.sh` en una consola de text amb la carpeta personal oberta (després d'aquests passos, si n'hi ha hagut), arrenquen `osyr-user-units` en segon pla (a sota).
+
+#### Un registre que es manté petit: osyr-logcap {#logcap}
+
+`sway.log` desa la sortida de sway i la sortida d'errors de cada programa que sway inicia. Després d'una represa de la
+suspensió, un error gràfic es va repetir 18.567 vegades, 3,7 MB en una tarda. Per això `osyr-session` inicia sway a
+través de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap}} (codi a
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), a la seva funció `run_sway`:
+
+- una línia es compara sense la seva marca d'hora i amb els números en blanc (`key_of`); les primeres `REPEAT_FIRST`
+  (5) vegades s'escriu tal com ha arribat, després només es compta, i una línia «(the line above repeated N more
+  times...)» s'escriu quan el compte arriba a 10, 100, 1000... i al final;
+- el fitxer deixa de créixer a `CAP` (1 MiB); les darreres `TAIL_LINES` (200) línies continuen a `sway.log.tail`, que
+  es reescriu cada pocs segons i al final, de manera que el final d'una sessió llarga encara hi és;
+- el registre és un fitxer propi de la persona (0600, mai no se segueix a través d'un enllaç); una escriptura que falla
+  atura el registre, mai sway. SIGTERM, SIGHUP, SIGINT i SIGQUIT es passen a sway.
+
+El codi de sortida és el de sway, de manera que els reintents de més amunt continuen funcionant. `osyr-logcap` crea un
+fitxer «preparat» tan bon punt sway ha arrencat: una fallada abans d'això (l'ajudant falta o no es pot executar, o el
+codi 125, no s'ha pogut obrir el registre) és del mateix ajudant, i `osyr-session` llavors inicia sway escrivint ell
+mateix el fitxer, com abans. Un cop sway ha arrencat, aquesta alternativa mai no l'inicia una segona vegada.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} és el que sway executa a la seva primera finestra ([[desktop]]):
 arrenca `osyr-firstboot`, i si ha acabat, l'assistent `osyr-chat` ([[assistant]]) en un bucle. En sortir de
@@ -271,6 +291,15 @@ S'executa com la persona, mai com a root, i mai quan `OSYR_HOME_LOCKED=1`:
    posar a la cua (requereix una unitat que no existeix) falla sola. `names_of` llegeix els noms desfent les cometes de
    systemd: un nom escapat, com la instància d'una plantilla feta amb `systemd-escape`, arriba entre cometes dobles i
    amb la barra inversa doblada.
+4. `wireplumber_state` arregla els ajustos de so. WirePlumber (el programa que tria els dispositius de so i desa els
+   seus volums) arrenca amb el gestor, abans que s'obri la carpeta personal; no podia crear
+   `~/.local/state/wireplumber` («Required key not available») i no ho tornava a provar, de manera que els volums, el
+   nivell del micròfon i el dispositiu per defecte s'oblidaven a cada inici de sessió (vist en un portàtil amb la v0.72,
+   22 de desembre de 2026). Ara la carpeta es crea aquí (0700), i WirePlumber es reinicia **una vegada** (`--no-block`)
+   només quan el journal de la seva execució actual (el seu `InvocationID`, llegit per `journal_has_failure`) mostra
+   aquesta fallada (`WP_FAILED`). Sense fallada al journal es deixa en pau, de manera que un inici de sessió posterior
+   en la mateixa arrencada mai no reinicia un WirePlumber sa. El WirePlumber de la pantalla d'inici pertany a un altre
+   compte i no es toca.
 
 Res no arrenca dues vegades: una unitat que funciona, un oneshot que ja s'ha executat, una unitat que ha fallat i una
 que la persona ha aturat tenen totes un temps i es deixen estar. Un simple `systemctl --user start default.target` es
@@ -285,7 +314,7 @@ S'executa una vegada per inici de sessió: el primer shell d'entrada exporta `OS
 `bash -l` niat o una finestra de tmux no el tornen a executar, i `sudo -i` (root) mai no l'executa. La línia
 `user-units` de `tools.log` porta només comptes, per exemple `ok OK "3 started, 0 failed, 0 skipped"`, o
 `partial PARTIAL` quan una unitat ha fallat; skipped compta els noms que no són noms d'unitat, i ", walk cut" diu que
-el límit de 1000 unitats ha tallat el recorregut. Si ni tan sols es pot carregar el codi d'OSYR, el programa deixa
+el límit de 1000 unitats ha tallat el recorregut. ", wireplumber restarted" (o "restart_failed") s'afegeix quan el pas 4 l'ha reiniciat. Si ni tan sols es pot carregar el codi d'OSYR, el programa deixa
 igualment `user-units fail IMPORT` mitjançant `osyr-trace`. `osyr-call-ring` i `osyr-sync.timer` tenen una secció
 `[Install]` perquè `enable` funcioni, i continuen apagats per a tothom gràcies a
 {{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.

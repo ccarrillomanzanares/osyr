@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Was passiert, wenn man auf dem Anmeldebildschirm sein Passwort tippt
 summary: Schritt für Schritt von der Liste der Namen bis zum Desktop: osyr-getty, greetd, der in einem Terminal gezeichnete Bildschirm, die PAM-Prüfungen, der Schlüssel des Homes auf dem Weg zum Kernel und osyr-session, das sway startet.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 Dieser Ablauf ist die alltägliche Anmeldung auf einem **installierten** OSYR: Der Computer ist gestartet, das verschlüsselte `/home`-Volume
@@ -92,10 +92,14 @@ greetd gibt das Passwort an [[glossary#pam|PAM]] weiter, die Linux-Bibliothek, d
     ist, und starten, was aktiviert ist und nie gestartet wurde: eigene Dienste und Timer, `osyr schedule`, das Warten
     auf Anrufe, falls eingeschaltet (`to_start` in
     {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
+    Es legt auch den Ordner an, in dem WirePlumber die Lautstärken und Audiogeräte behält, und startet WirePlumber
+    einmal neu, wenn es an diesem Ordner scheiterte, weil es startete, bevor das Home offen war
+    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#wireplumber_state}}).
 15. Die Shell liest `~/.bash_profile` (ausgeliefert in {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     das auf tty1 `osyr-session` erneut startet, diesmal für den Desktop. Es liest die Sprache, aktualisiert die Shell-
     Dateien (`osyr-skel-sync`), kopiert das Aussehen im Hintergrund auf den Anmeldebildschirm (`osyr-login-sync`), wartet auf die
-    Grafikkarte, wählt einen Renderer und startet **sway** mit {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
+    Grafikkarte, wählt einen Renderer und startet **sway** mit {{file:board/osyr/rootfs-overlay/etc/sway/config}},
+    dessen Ausgabe in einem Protokoll landet, das nicht unbegrenzt wachsen kann (`osyr-logcap`, [[login-and-session#logcap]]).
 16. [[glossary#sway|sway]] startet die Leiste, die Benachrichtigungen, den Zwischenablage-Beobachter, den Dienst, der sich die Anordnung der Bildschirme merkt ([[desktop#screens]]), und die Tab-Leiste des Browsers (`osyr-tabbar`, [[falken-apps#tabbar]]), zeigt einen Hinweis, wenn der andere Browser nicht aktuell gehalten werden konnte ([[the-box#other-browser]]), und öffnet `osyr-console` auf dem ersten Arbeitsbereich:
     die Fragen des ersten Starts, wenn es die erste Anmeldung ist, dann den Assistenten ([[desktop]], [[assistant]]).
 

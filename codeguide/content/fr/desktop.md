@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -149,6 +149,8 @@ Deux règles le rendent sûr. Un agencement retenu qui éteindrait tous les écr
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 chacun |
 | `osyr ui suspend now` | aucun : met en veille aussitôt | s. o. |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | celui de logind, dans `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, écrit par une aide root ; sur batterie le capot met toujours en veille, seul `--plugged` peut verrouiller ou ne rien faire | suspend |
+
+L'assistant root derrière le réglage du capot est appelé par {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#run_helper}} : `sudo -n` sans mot de passe, une ligne JSON en retour, et une réponse d'échec (`ADMIN_FAILED`) s'il ne peut pas s'exécuter ou ne répond pas dans `timeout` secondes (60 par défaut ; d'autres commandes qui utilisent le même assistant, comme `osyr bt reset`, en passent un plus long : 150 contre les 120 de l'assistant lui-même).
 
 Le fichier ne contient que des nombres simples. `osyr-idle` le lit avec `sed` (il ne l'exécute jamais), en construit une ligne de commande **swayidle** et l'exécute avec `exec` ; quand une durée change, `idle.relaunch` relance swayidle. Désactiver le verrouillage demande le mot de passe de l'administrateur. swayidle est construit par {{file:package/swayidle/swayidle.mk}}. Avant de mettre en veille automatiquement, `osyr-idle suspend` interroge `osyr ui idle-busy`, qui refuse tant qu'un appel, un enregistrement d'écran ou de réunion, un enregistrement vocal, une mise à jour en cours d'écriture, ou un inhibiteur de veille d'un programme est actif (`idle.busy`). Une machine virtuelle ne se met jamais en veille toute seule. Comment le verrouillage se fait ensuite est raconté dans [[login-and-session#lock]].
 

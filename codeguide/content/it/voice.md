@@ -3,7 +3,7 @@ id: voice
 title: Voce: ascoltare, parlare e conversare
 short: Voce
 summary: Premi per parlare, dettatura e conversazione a mani libere: registrazione con PipeWire, Cohere Transcribe 2.0 Nano (eseguito dal server di llama.cpp) per le parole, voci Piper tramite sherpa-onnx per le risposte.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -128,7 +128,7 @@ Non blocca mai. Che cosa fa:
 - **Salta** se premi per parlare sta registrando (`VOICE_MIC_OPEN`): il microfono non deve sentire OSYR.
 - **Sceglie il motore** con `tts_engine()`: [[glossary#piper|Piper]] se la lingua ha una voce in `/usr/share/osyr/models/piper/<lang>`
   e la scelta della persona (`osyr audio voice engine auto|natural|fast`) lo consente; in `auto`, si usa [[glossary#espeak|espeak]] quando
-  la modalità conversazione ha misurato Piper come troppo lento qui (`TTS_SLOW_S`, `TTS_SLOW_RTF` in `talk.py`).
+  la modalità conversazione ha misurato Piper come troppo lento qui (vedi «La voce naturale è troppo lenta qui?» più sotto).
 - **Avvia un gruppo di processi di voce** e lo registra in `.../osyr/speaking`. Una nuova voce taglia quelle più vecchie
   (`stop_speaking`), tranne un avviso (`wait=True`), che aspetta fino a `WAIT_MAX` (30 s) la voce in corso.
 - **Con Piper**, la risposta viene tagliata in frasi (`sentences()`) e scritta in un file, e
@@ -143,7 +143,7 @@ Non blocca mai. Che cosa fa:
 
 ## Modalità conversazione {#talk}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} è il file più grande di questo pezzo (circa 3.700 righe).
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} è il file più grande di questo pezzo (circa 4.000 righe).
 Lo possiede il processo della chat: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) viene acceso e
 spento solo dalla persona. `Talk._start()` fa questo, in ordine:
 
@@ -174,6 +174,11 @@ di voce: ha sostituito una guardia che usava la fiducia del riconoscitore stesso
 che ritorna (`echo_of`), e trattiene una frase che termina con una parola come "the" o "de" per `HOLD_S` (2,5 s)
 per unirla al resto. Solo allora consegna il testo alla chat.
 
+Altre due regole evitano che la modalità risponda a ciò che non era una richiesta, o che resti sorda senza avvisare:
+
+- **Suoni di fondo.** Se l'intero enunciato è un suono di chi ascolta o una parola di «vai avanti» (`mhm`, `uh huh`, `aha`, `ajá` e, in inglese, `right right`, `i see`, `got it`: gli insiemi `BACKCHANNEL`, controllati da `backchannel()`), viene lasciato passare in silenzio e annotato solo come rumore con il motivo `backchannel`. Le parole che rispondono a una domanda (yes, sí, vale, ok...) non sono mai in quegli insiemi. Conta come risposta, e passa, finché l'assistente ne aspetta una: `Talk.asked()` è vero per `ASK_WINDOW_S` (120 s) dopo una risposta che è finita con una domanda (`_note_reply` guarda ogni frase che dice l'assistente).
+- **«Non ti sento bene».** `Talk._rejected()` conta di seguito gli enunciati che avevano voce e sono comunque finiti in nulla (i motivi di `REJECT_REASONS`: `no words`, `unclear`, `sparse voice`); un enunciato tenuto azzera il conteggio. Non contano mai il clic di un tasto, un colpo, le parole inventate per un ronzio né un suono di fondo: non dicono nulla del microfono. Dopo `DEAF_RUN` (3) di seguito, o 2 di seguito quando il primo risale a `DEAF_PAIR_S` (20 s) o più, `Talk._tell_deaf()` mostra e dice, una volta per conversazione, che la persona non si sente bene, con il nome del microfono in uso. Se c'è un altro microfono, aggiunge come cambiare: `osyr audio mic use headset` per delle cuffie, `osyr audio mic use computer` per tornare dalle cuffie al computer, e `osyr audio mic list` negli altri casi. Le frasi esistono nelle sette lingue (`deaf`, `deaf_headset`, `deaf_computer`, `deaf_other` in `WORDS`).
+
 Quando parli sopra la risposta (**barge-in**), `barge_in()` taglia subito la voce; la risposta del modello si ferma al pezzo
 successivo. La risposta viene pronunciata frase per frase mentre il modello la scrive (`Sentences`, `Speaker`).
 
@@ -194,6 +199,15 @@ Il nodo è **fissato** per tutto l'ascolto: `record_argv()` dà a `pw-record` `-
 Premi per parlare decide con `micpick.target()` e tiene la decisione 30 s (`CACHE_S`, in `mic-pick.json` nella cartella nascosta di esecuzione), perché leggere PipeWire prima di ogni pressione taglierebbe le prime parole; scegliere un microfono, o una cuffia che si collega o se ne va, la scarta (`forget()`). Se il microfono è diverso da quello dell'ultima volta, la pressione lo dice una volta. La modalità conversazione (`Talk`) controlla ogni 3 s (`LOOK_S`, nel suo thread, con `micpick.node_names`): quando il suo microfono manca a due controlli di fila (`LOST_LOOKS`), `Talk.mic_lost` spegne la modalità e lo dice a schermo e ad alta voce nelle sette lingue, e **non ascolta mai con un altro microfono al suo posto**; una cuffia che si collega dopo viene offerta una volta, mai presa; e una nuova scelta della persona (fatta anche tramite l'assistente) sposta la modalità quando nessuno parla, riaprendo solo il registratore e il cancellatore, non il riconoscitore. Una chiamata che mette in pausa la modalità la riporta sullo stesso microfono, o la lascia spenta dicendo che è andato perso.
 
 Il lato della persona è `osyr audio mic list` (i microfoni, numerati, e quello che OSYR usa) e `osyr audio mic use [auto|headset|computer|<numero>]` (vedi [[voice#audio]]); la descrizione dello strumento `osyr` in `osyr-chat` le dà entrambe all'assistente. I registri tengono solo codici (`MIC_HEADSET`, `MIC_CHOSEN`, `MIC_DEFAULT`, `MIC_MISSING`, `MIC_UNREADABLE`, `NO_MIC`, `MIC_LOST`), mai l'indirizzo o il nome di una cuffia (`public()` li maschera).
+
+## La voce naturale è troppo lenta qui? {#tts-engine}
+
+In `auto`, `tts_engine()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#tts_engine}}) risponde `piper` a meno che una misura dica che la voce naturale è troppo lenta. La misura è `measure_tts()` in `talk.py`: Piper dice una frase breve, cronometrata come la esegue la modalità conversazione. È lenta se impiega più di `TTS_SLOW_S` (2,0 s), o più di `TTS_SLOW_RTF` (0,7) della durata della frase stessa. (Fino al 22 dicembre 2026 i limiti erano 1,5 s e 0,5: un portatile il cui modello locale occupava la CPU restava con la voce robotica anche con un provider remoto, dove Piper va bene.) La misura viene salvata con le sue condizioni, in `talk-speed.json`:
+
+- **Provider.** `provider` è `local` o `remote` (`voice.provider_kind()`): il modello locale occupa la CPU mentre lavora, uno remoto no.
+- **CPU occupata.** Se la pressione della CPU del kernel negli ultimi 10 s (`/proc/pressure/cpu`) supera `BUSY_PRESSURE` (25) prima o dopo una lettura lenta (`cpu_busy()`), la lettura è `uncertain`, non conta mai come lenta e viene rifatta al `/talk` successivo. Dopo `UNCERTAIN_MAX` (3) letture incerte di seguito, la lettura conta così com'è (`settle_tts`).
+
+`voice.tts_stale()` dice quando bisogna misurare di nuovo (nessuna misura, una incerta, o presa con un provider diverso da quello di ora); `tts_engine()` usa una misura lenta solo se non è scaduta, altrimenti risponde Piper. `speed_check` allora misura di nuovo solo la voce, non il modello da voce a testo. L'avviso «Uso la voce veloce...» (`FAST_VOICE`) viene detto una volta; ora indica che cosa dire per cambiare (`usa la voce naturale`), e quando la voce naturale era tornata e ricade, viene detto di nuovo (`_tell_engine`). `osyr audio voice` spiega il verdetto: `engine_line()` in `audio.py` dice quale motore parla, perché, quanto ha impiegato la frase breve e quando (`voice.tts_measured_when()`), e l'unico comando che lo cambia.
 
 ## La configurazione del cancellatore d'eco {#echo}
 
@@ -221,6 +235,12 @@ avviso lo dice. I livelli sono conservati per microfono in `~/.local/state/osyr/
 conversazione.
 Una sorgente senza scheda ALSA sotto (Bluetooth, virtuale) viene lasciata stare.
 
+La saturazione non è l'unico segnale. Un rapporto del 22 dicembre 2026 (un portatile HP il cui microfono integrato era al massimo della scheda) ha mostrato un microfono così caldo che quasi ogni enunciato veniva lasciato passare come rumore, senza che nulla saturasse nei fotogrammi che la sorveglianza giudica. Perciò la sorveglianza (`Watch` in `miclevel.py`) agisce anche in base a ciò che la modalità conversazione lascia passare:
+
+- **Da ciò che è stato lasciato passare.** `Watch.rejected()` viene a sapere di ogni enunciato che `Talk` ha lasciato passare come rumore o non ha capito. `REJECTED_IN_A_ROW` (2) di seguito, con il rumore di fondo della stanza sopra `HOT_FLOOR_DB` (-50 dBFS) o con saturazione, abbassano il livello di un passo, al massimo `REJECTED_MAX` (3) passi in tutto; un enunciato tenuto azzera il conteggio (`heard()`).
+- **All'avvio.** `Watch.start_check()`: `Talk` la chiama 3 s dopo l'inizio della sessione (fotogramma 150) e, se ha fatto un passo, un'altra volta 1,5 s dopo, solo mentre l'assistente tace. Se il controllo di cattura di una scheda ALSA è al massimo (`capture_at_max()`: una scheda dopo un avvio) e il rumore di fondo è alto, fa un passo (3 dB) ogni volta, `START_STEPS` (2) in tutto. Non vale per delle cuffie Bluetooth, una sorgente senza scheda o un livello scelto dalla persona. Non fissa un tetto, perché nulla ha saturato: se poi la persona viene sentita troppo piano, il livello si può rialzare.
+- **La voce dell'assistente stesso non conta come saturazione.** Un altoparlante accanto al microfono produceva «21 %» e un avviso di «troppo alto» senza che nessuno parlasse, perciò i fotogrammi saturati mentre parla l'assistente (`Talk._speaking()`) sono esclusi e annotati a parte (`own_voice_clipped_pct`).
+
 ## Il comando `osyr audio` {#audio}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/audio.py}} registra `osyr audio` (`register()`); legge lo stato con
@@ -235,7 +255,7 @@ Una sorgente senza scheda ALSA sotto (Bluetooth, virtuale) viene lasciata stare.
 | `osyr audio mic list` | (v0.72.0) i microfoni, numerati, con quello che OSYR usa segnato |
 | `osyr audio mic use [auto\|headset\|computer\|<numero>]` | (v0.72.0) scegliere il microfono, salvato in `voice.json` finché non cambia; senza valore, dice quale e perché |
 | `osyr audio test [text]` | dice una frase di prova con espeak |
-| `osyr audio voice status` | voce, speaker, modalità di ascolto, motore in uso |
+| `osyr audio voice status` | voce, speaker, modalità di ascolto, motore in uso e perché (la misura e quando è stata fatta, e il comando per cambiarlo) |
 | `osyr audio voice speaker N` | quale speaker della voce Piper della lingua legge ad alta voce |
 | `osyr audio voice language CODE\|auto` | la lingua che parli |
 | `osyr audio voice engine auto\|natural\|fast` | Piper o espeak |

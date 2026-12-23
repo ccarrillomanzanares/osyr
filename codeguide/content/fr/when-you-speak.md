@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Ce qui se passe quand vous maintenez Super+Espace et parlez
 summary: De l'appui sur la touche à la réponse parlée : l'enregistrement, Cohere Transcribe, le tour de conversation et la voix Piper.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Ce parcours est l'**appuyer pour parler** : vous maintenez **Super+Espace**, vous parlez, vous relâchez, et l'assistant répond à l'écran et à voix haute. (La dictée, **Super+Ctrl+Espace**, partage
@@ -40,7 +40,7 @@ est remis. Les noms en gras sont les programmes qui agissent à chaque étape.
 ## La réponse parlée {#answer}
 
 12. `voice.speak()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}}) vérifie d'abord que l'appuyer pour parler n'enregistre pas de nouveau (si c'est le cas, il saute et le texte reste à l'écran). Il retire les marques markdown, choisit le moteur avec `tts_engine`
-    (**Piper** si la langue a une voix et que ni vous ni la mesure de vitesse n'avez choisi **espeak**), et démarre une voix dans son propre groupe de processus.
+    (**Piper** si la langue a une voix et que vous n'avez pas choisi **espeak** et qu'une mesure encore valable ne dit pas que Piper est trop lent sur cet ordinateur : [[voice#tts-engine]]), et démarre une voix dans son propre groupe de processus.
 13. Avec [[glossary#piper|Piper]], **osyr-say-piper** lit la réponse phrase par phrase : **sherpa-onnx** écrit chaque phrase en WAV pendant que **pw-play** joue la précédente, si bien que la voix démarre en quelques secondes.
 14. Quand la voix se termine, **osyr-speak-done** écrit une ligne dans le journal des outils (moteur, langue, durée et code de sortie, jamais les mots). Si la voix a échoué, la conversation vous le dit une fois.
 

@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
 summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, los servicios propios de la persona una vez abierta su carpeta personal, cerrar la sesión y la pantalla de bloqueo.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -134,10 +134,30 @@ Que dos inicios de sesión usen una pila significa que siempre comprueban de la 
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-session}} es un script de shell que se ejecuta dos veces en un inicio de sesión.
 
 - **`osyr-session --login`**: lo que arranca greetd. Vive en `/usr`, no en la carpeta personal de la persona, así que puede ejecutarse incluso cuando la carpeta personal no se abrió. Si `OSYR_HOME_LOCKED=1` (lo fija el módulo de PAM), muestra el aviso «your home could not be opened» («no se pudo abrir tu carpeta personal») y termina. Luego su función `forced_change` ejecuta los pasos del primer inicio de sesión: si `OSYR_MUST_CHANGE=1` (un administrador creó o restableció la contraseña), una contraseña propia de la persona y una frase de recuperación propia (`forced_change_main`; dejarlo vacío o quedarse sin intentos termina la sesión); si no, si el archivo de recordatorio `~/.local/state/osyr/phrase-due` está ahí, solo la frase que aún se debe (`phrase_due_main`, que nunca termina la sesión). Después exporta `OSYR_MUST_CHANGE=done`, para que nada se ejecute dos veces, y arranca el shell de inicio de sesión de la persona.
-- **`osyr-session`** (desde `~/.bash_profile` en tty1): lee el idioma de la persona, crea `~/.local/state/osyr` con modo 0700, actualiza los archivos de shell (`osyr-skel-sync`), arranca `osyr-login-sync` y `osyr-notices show` en segundo plano, espera la tarjeta gráfica, ejecuta `osyr-gpu-probe` (sin un controlador 3D utilizable fija `WLR_RENDERER=pixman`, porque el modelo necesita los hilos del procesador) y arranca `sway -c /etc/sway/config`. Si sway falla con «Found 0 GPUs» o «Failed to create renderer», lo reintenta una vez. El registro es `~/.local/state/osyr/sway.log`. Cómo termina está en «Cerrar la sesión» más abajo.
+- **`osyr-session`** (desde `~/.bash_profile` en tty1): lee el idioma de la persona, crea `~/.local/state/osyr` con modo 0700, actualiza los archivos de shell (`osyr-skel-sync`), arranca `osyr-login-sync` y `osyr-notices show` en segundo plano, espera la tarjeta gráfica, ejecuta `osyr-gpu-probe` (sin un controlador 3D utilizable fija `WLR_RENDERER=pixman`, porque el modelo necesita los hilos del procesador) y arranca `sway -c /etc/sway/config`. Si sway falla con «Found 0 GPUs» o «Failed to create renderer», lo reintenta una vez. El registro es `~/.local/state/osyr/sway.log` (más abajo, «Un registro que se mantiene pequeño»). Cómo termina está en «Cerrar la sesión» más abajo.
 - **`osyr-session --first-login`**: solo los pasos del primer inicio de sesión, para un inicio de sesión en una **consola de texto** (tty2, la línea serie, el inicio de sesión de texto de tty1). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, que `/etc/profile` lee antes de los archivos propios de la persona, lo ejecuta cuando el módulo de PAM fijó `OSYR_MUST_CHANGE=1` o está el recordatorio `phrase-due`; dejar la contraseña vacía (o Ctrl+D) cierra la sesión, como en la pantalla. Ctrl+C y Ctrl+\ se ignoran durante estos pasos (el archivo arranca el ayudante desde un subshell que los ignora, y luego `exec`): un shell de inicio de sesión cuyo hijo muriera por Ctrl+C dejaría de leer `/etc/profile` y daría un shell, que se saltaría el cambio. Cuando el módulo de PAM fijó `OSYR_HOME_LOCKED=1`, el mismo archivo imprime en cambio el aviso «home could not be opened», va a `/` y deja la consola abierta, porque un administrador puede necesitarla para reparaciones. No hace nada en un terminal gráfico (`WAYLAND_DISPLAY` fijada), en un shell que no es interactivo, ni una vez que `OSYR_MUST_CHANGE=done`.
 
 Los dos caminos, `osyr-session --login` de la pantalla (después de `forced_change`) y `osyr-home.sh` en una consola de texto con la carpeta personal abierta (después de esos pasos, si los hubo), arrancan `osyr-user-units` en segundo plano (abajo).
+
+#### Un registro que se mantiene pequeño: osyr-logcap {#logcap}
+
+`sway.log` guarda la salida de sway y la salida de errores de cada programa que sway arranca. Tras una reanudación de
+la suspensión, un error gráfico se repitió 18.567 veces, 3,7 MB en una tarde. Por eso `osyr-session` arranca sway a
+través de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap}} (código en
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), en su función `run_sway`:
+
+- una línea se compara sin su marca de hora y con sus números en blanco (`key_of`); las primeras `REPEAT_FIRST` (5)
+  veces se escribe tal como llegó, después solo se cuenta, y una línea «(the line above repeated N more times...)» se
+  escribe cuando la cuenta llega a 10, 100, 1000... y al final;
+- el archivo deja de crecer en `CAP` (1 MiB); las últimas `TAIL_LINES` (200) líneas siguen en `sway.log.tail`, que se
+  reescribe cada pocos segundos y al final, así que el final de una sesión larga sigue estando;
+- el registro es un archivo propio de la persona (0600, nunca se sigue a través de un enlace); una escritura que falla
+  para el registro, nunca a sway. SIGTERM, SIGHUP, SIGINT y SIGQUIT se pasan a sway.
+
+El código de salida es el de sway, así que los reintentos de arriba siguen funcionando. `osyr-logcap` crea un archivo
+«listo» en cuanto sway ha arrancado: un fallo antes de eso (el ayudante falta o no puede ejecutarse, o el código 125, no
+se pudo abrir el registro) es del propio ayudante, y `osyr-session` arranca entonces sway escribiendo el archivo él
+mismo, como antes. Una vez que sway ha arrancado, esta alternativa nunca lo arranca una segunda vez.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} es lo que sway ejecuta en su primera ventana ([[desktop]]): arranca `osyr-firstboot`, y si este terminó, el asistente `osyr-chat` ([[assistant]]) en un bucle. Al salir del asistente se ofrece Enter para abrirlo otra vez, o `shell` para quedarse en un terminal.
 
@@ -164,6 +184,15 @@ ejecuta como la persona, nunca como root, y nunca cuando `OSYR_HOME_LOCKED=1`:
    cola (requiere una unidad que no existe) falla sola. `names_of` lee los nombres deshaciendo las comillas de systemd:
    un nombre escapado, como la instancia de una plantilla hecha con `systemd-escape`, llega entre comillas dobles y con
    la barra invertida doblada.
+4. `wireplumber_state` arregla los ajustes de sonido. WirePlumber (el programa que elige los dispositivos de sonido y
+   guarda sus volúmenes) arranca con el gestor, antes de que se abra la carpeta personal; no podía crear
+   `~/.local/state/wireplumber` («Required key not available») y no lo volvía a intentar, así que los volúmenes, el
+   nivel del micrófono y el dispositivo por omisión se olvidaban en cada inicio de sesión (visto en un portátil con la
+   v0.72, 22 de diciembre de 2026). Ahora la carpeta se crea aquí (0700), y WirePlumber se reinicia **una vez**
+   (`--no-block`) solo cuando el journal de su ejecución actual (su `InvocationID`, leído por `journal_has_failure`)
+   muestra ese fallo (`WP_FAILED`). Sin fallo en el journal se deja en paz, así que un inicio de sesión posterior en el
+   mismo arranque nunca reinicia un WirePlumber sano. El WirePlumber de la pantalla de inicio pertenece a otra cuenta
+   y no se toca.
 
 Nada arranca dos veces: una unidad que funciona, un oneshot que ya se ejecutó, una unidad que falló y una que la
 persona paró tienen todas un tiempo y se dejan en paz. Un simple `systemctl --user start default.target` se probó y se
@@ -177,7 +206,7 @@ Se ejecuta una vez por inicio de sesión: el primer shell de entrada exporta `OS
 `bash -l` anidado o una ventana de tmux no lo vuelven a ejecutar, y `sudo -i` (root) nunca lo ejecuta. La línea
 `user-units` de `tools.log` lleva solo cuentas, por ejemplo `ok OK "3 started, 0 failed, 0 skipped"`, o
 `partial PARTIAL` cuando una unidad falló; skipped cuenta los nombres que no son nombres de unidad, y ", walk cut" dice
-que el límite de 1000 unidades cortó el recorrido. Si ni siquiera se puede cargar el código de OSYR, el programa deja
+que el límite de 1000 unidades cortó el recorrido. ", wireplumber restarted" (o "restart_failed") se añade cuando el paso 4 lo reinició. Si ni siquiera se puede cargar el código de OSYR, el programa deja
 igualmente `user-units fail IMPORT` mediante `osyr-trace`. `osyr-call-ring` y `osyr-sync.timer` tienen una sección
 `[Install]` para que `enable` funcione, y siguen apagados para todos gracias a
 {{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.

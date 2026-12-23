@@ -3,7 +3,7 @@ id: osyr-cli
 title: La orden osyr y sus respuestas en JSON
 short: La orden osyr
 summary: Una sola orden para la persona y para el asistente: cómo cli.py reparte el trabajo a cada espacio, la forma del resultado que devuelve toda orden, la ayuda para el modelo y la traza que deja cada ejecución.
-commit: e1813c72
+commit: 9db4fdde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -39,7 +39,7 @@ Un **espacio** es la primera palabra después de `osyr`: `net`, `ui`, `files`, `
    pero «no existe el archivo» y parecidos solo con una ruta completa fuera de los sitios propios de OSYR (`SYSTEM_PLACES` y las carpetas `osyr` de la persona); un error al arrancar un programa, o un archivo propio de OSYR que falta,
    sigue siendo `INTERNAL_ERROR` ([[glossary#file-error]]).
    (Novedad de la v0.72.0.)
-6. **Deja una traza** (`trace.record`) de las palabras de la orden, su código de resultado y cuánto tardó. Nunca sus argumentos ni su respuesta. Las trazas son lo que recoge el informe de problemas ([[diagnostics]]). Una excepción: `clipboard record` se ejecuta en cada copia, así que solo se registran sus fallos.
+6. **Deja una traza** (`trace.record`) de las palabras de la orden, su código de resultado y cuánto tardó. Nunca sus argumentos ni su respuesta. Las trazas son lo que recoge el informe de problemas ([[diagnostics]]). Dos excepciones registran solo los fallos: `clipboard record`, que se ejecuta en cada copia, y un resultado marcado como `quiet` (desde la v0.73.0: una respuesta ok que no hizo nada, como la ejecución por un temporizador de los recordatorios que no tenían nada que decir, `remind.py`).
 7. Imprime el resultado y sale con 0 (`ok`) o 1.
 
 ## La forma de toda respuesta: Result {#result}
@@ -55,6 +55,7 @@ Un **espacio** es la primera palabra después de `osyr`: `net`, `ui`, `files`, `
 | `confirm` | un token, fijado cuando la orden se niega a hacer algo destructivo hasta que se confirme |
 | `text` | la misma respuesta para una persona (no forma parte del JSON) |
 | `say` | para la respuesta de una aplicación, una frase para decir en voz alta (solo se añade al JSON cuando está fijada) |
+| `quiet` | una respuesta ok que no deja ninguna línea en la traza (no forma parte del JSON) |
 | `trace` | recuentos extra y palabras fijas para la línea de traza (nunca el contenido) |
 
 `emit(as_json)` lo imprime. Con `--json` la línea es `{"ok", "code", "data", "hint", "confirm"}` (más `say`). Sin él, la persona recibe el `text`, o `ERROR <code>` cuando no hay ninguno, y luego la pista; un fallo va a la salida de error estándar. `fail(code, hint, data, text)` es la forma corta de construir un resultado fallido. `REPORT` es una frase compartida («the user types /report in the chat, or runs osyr-diag») que las pistas añaden tras un fallo, para que el modelo sepa que no debe ejecutar él mismo el diagnóstico.

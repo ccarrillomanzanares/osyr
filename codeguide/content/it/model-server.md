@@ -3,7 +3,7 @@ id: model-server
 title: Il server del modello locale e la sua guardia
 short: Server del modello e guardia
 summary: Come llama-server fa girare il modello locale con un account proprio, perché ogni programma lo raggiunge attraverso osyr-llama-guard e come i modelli vengono scelti, scaricati e misurati.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -173,7 +173,7 @@ Il llama-server dell'agente **non viene avviato all'accensione**, e non ha un ti
 - {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} ascolta su `/run/osyr-llama-guard/wake.sock`. Il suo servizio (`osyr-llama-wake.service`) ha `Wants=osyr-llama.service`, mentre `osyr-llama.service` ha `StopWhenUnneeded=yes` e nessuna sezione `[Install]`: il modello gira esattamente finché gira il programma di risveglio.
 - Chi si connette: la guardia (`--wake`, `wake_model`), una volta per ogni richiesta che ha bisogno del modello, mantenendo la connessione fino alla fine della risposta; e, con il modello locale come fornitore scelto, la chat (`hold_model` in `osyr-chat`) e la barra di stato (`model_hold` in `osyr-status`) tramite `llamaclient.hold()`. La barra lascia andare la connessione quando il fornitore diventa uno esterno, e il modello si ferma.
 
-Ciò che non lo risveglia: `GET /slots` e `GET /health` con l'intestazione `X-OSYR-Poll` (`urlopen(..., poll=True)`, usata dalla barra). Ricevono 502 finché il modello non gira e non mantengono mai una connessione con il programma di risveglio, quindi un programma che si limita a guardare il modello non può tenerlo caricato. Un compito che deve restare su questo computer (leggere uno schermo con il modello locale, `osyr ai advise`) lo chiama semplicemente: la guardia lo risveglia e 10 minuti dopo l'ultimo uso sparisce. `osyr ai local use` e il profilo batteria riavviano il modello solo se è in esecuzione (`try-restart`; `power.llama_busy` restituisce `None`), quindi un modello fermo non viene avviato per una modifica; legge le nuove impostazioni al prossimo caricamento.
+Ciò che non lo risveglia: `GET /slots` e `GET /health` con l'intestazione `X-OSYR-Poll` (`urlopen(..., poll=True)`, usata dalla barra). Ricevono 502 finché il modello non gira e non mantengono mai una connessione con il programma di risveglio, quindi un programma che si limita a guardare il modello non può tenerlo caricato. Dalla v0.73.0 lo stesso vale per elencare i fornitori: `osyr ai list` e `osyr ai status` chiedono il nome al modello locale solo quando è il fornitore scelto o già in esecuzione, e anche l'autotest della diagnostica si limita a guardare (il commento in `llama.conf` elenca le eccezioni che lo caricano di proposito: il passaggio di consegne al secondo modello, la vista su richiesta, `osyr ai advise` e il ripiego quando il fornitore esterno non è raggiungibile). Un compito che deve restare su questo computer (leggere uno schermo con il modello locale, `osyr ai advise`) lo chiama semplicemente: la guardia lo risveglia e 10 minuti dopo l'ultimo uso sparisce. `osyr ai local use` e il profilo batteria riavviano il modello solo se è in esecuzione (`try-restart`; `power.llama_busy` restituisce `None`), quindi un modello fermo non viene avviato per una modifica; legge le nuove impostazioni al prossimo caricamento.
 
 :::why
 I server di visione e di embedding si fermavano già da soli, con la loro guardia in attesa dell'inattività. Il modello dell'agente non poteva, perché la barra e la chat lo interrogano di continuo e la sua guardia c'è sempre. Separare «qualcuno lo usa» (una connessione mantenuta) da «qualcuno lo guarda soltanto» (un sondaggio) è ciò che gli permette di fermarsi.
@@ -239,6 +239,13 @@ rifiuta un modello che richiede più memoria di quella del computer, a meno che 
 3. Scrive `GPU=on`, riavvia il modello e lo aspetta (`wait_ready`).
 4. Misura di nuovo. Se la scheda non è più veloce per una richiesta semplice (`GPU_SLOWER`), o il modello non parte,
    torna al processore. `--keep` scavalca il primo caso.
+
+Dalla v0.73.0 una misura che trova un modello ancora in caricamento non è presa per un fallimento della scheda:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/models.py#measure_when_ready}} tratta un 502, un 503 o una connessione rifiutata o
+chiusa come «ancora in caricamento», aspetta che il modello risponda a `/health` (fino a 300 secondi) e misura di nuovo, in tutto
+tre tentativi. `osyr ai gpu off`, e il ritorno al processore, aspettano che il modello si ricarichi solo se
+era in esecuzione prima (`is_loaded`), così un modello fermo non viene avviato per niente; anche `/gpu` della chat aspetta prima
+della domanda successiva ([[assistant#slash]]).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/advise.py}} è `osyr ai advise`. `machine` legge la memoria, i
 flag del processore (AVX2) e le schede. `measure` invia una richiesta di circa 200 token attraverso la guardia sullo slot

@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -106,7 +106,7 @@ Si quoi que ce soit l'arrête (une erreur, Ctrl+C, la limite de temps du chat), 
 | `osyr box list` | les programmes demandés, et les applications trouvées dans la boîte |
 | `osyr box run COMMAND...` | exécute une commande dans la boîte (limite de temps par défaut 120 s, `--timeout`) |
 | `osyr box shell [FOLDER]` | un terminal dans la boîte, pour la personne seulement (section suivante) |
-| `osyr box term PROGRAM...` | un programme de la boîte avec un terminal, pour la personne seulement ; `--camera` lui donne la caméra, `--microphone` le microphone (v0.72.0 ; pas les deux ensemble) |
+| `osyr box term PROGRAM...` | un programme de la boîte avec un terminal, pour la personne seulement ; `--camera` lui donne la caméra, `--microphone` le microphone (v0.72.0) ; `--camera --microphone` les deux dans un conteneur (il faut les deux permissions) |
 | `osyr box camera [allow\|forget PROGRAM [FILE]]` | quels programmes de la boîte peuvent utiliser la caméra, pour la personne seulement |
 | `osyr box microphone [allow\|forget PROGRAM [FILE]]` | quels programmes de la boîte peuvent utiliser le microphone, pour la personne seulement (v0.72.0) |
 | `osyr box repair-home PATH...` | des fichiers du dossier personnel qu'un programme de la boîte a donnés à un autre propriétaire, rendus à la personne |
@@ -142,7 +142,7 @@ retire, et `osyr box microphone` seul les liste. Les deux sont réservés à la 
 terminal, et le chat refuse la commande avant qu'elle s'exécute). `osyr box term --microphone PROGRAM` appelle alors
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_session}}. Il construit un conteneur du genre de celui de la caméra
 (`osyr-box-mic` : les fichiers de la boîte en lecture seule, pas de réseau, le dossier personnel en lecture seule sauf le dossier où il a été démarré, un seul à la
-fois par un verrou, pas de caméra, `--camera` et `--microphone` jamais ensemble) avec une vue à lui du dossier de la session
+fois par un verrou, pas de caméra) avec une vue à lui du dossier de la session
 (`VIEW_MIC`, faite par `camera_view(..., mic=True)`). Le `pulse/native` de la vue est la prise de
 {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-mic-pulse.service}}, un second serveur de son démarré pour
 l'exécution et arrêté quand le programme se termine. Ses réglages
@@ -155,6 +155,8 @@ chaque bout (programme et heures, jamais ce qui a été entendu), et `osyr box s
 Il n'est pas montré dans la barre (`● TALK` et `● REC` sont les propres enregistrements d'OSYR). Il n'empêche pas le programme d'enregistrer
 ce que jouent les haut-parleurs, comme peut déjà le faire tout programme de la boîte, ni de transmettre ce qu'il a entendu par le dossier où il
 peut écrire. Une refonte, un `reset` ou une mise à niveau de la boîte est refusé pendant qu'il s'exécute (`BOX_MICROPHONE_IN_USE`).
+
+**Les deux ensemble.** Un programme qui a besoin de la caméra et du microphone, comme un appel vidéo, reçoit les deux avec `osyr box term --camera --microphone PROGRAM`. Jusqu'à la v0.72.0 cela était refusé avec `USAGE` ; maintenant cela appelle {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#camera_session}} avec `with_mic=True`. Le programme a besoin des **deux** permissions, chacune dans sa propre liste : sans celle de la caméra la réponse est `BOX_CAMERA_NOT_ALLOWED`, sans celle du microphone `BOX_MICROPHONE_NOT_ALLOWED`, chacune avec la commande qui l'autorise. Les deux verrous doivent être libres (`BOX_CAMERA_IN_USE`, `BOX_MICROPHONE_IN_USE`), donc rien ne démarre à moins que les deux le soient. C'est un seul conteneur (`osyr-box-camera`, celui de la caméra) qui reçoit le nœud de la caméra et la vue du serveur de son propre au microphone (`VIEW_MIC`). Chaque permission garde son propre avis, sa ligne de journal (`camera.log`, `microphone.log`) et sa trace, et quand le programme se termine le serveur de son du microphone est arrêté et les deux marques sont retirées. Si la vue du microphone ne peut pas être faite, le serveur est arrêté et le refus est noté.
 
 Un programme exécuté comme administrateur de la boîte peut donner des fichiers du dossier personnel à un autre propriétaire, si bien que la personne ne peut plus les ouvrir ; `osyr box repair-home` les rend (`podman unshare chown`), seulement dans le dossier personnel et jamais dans le propre stockage de la boîte.
 
@@ -176,12 +178,14 @@ Un fichier `.desktop` est le fichier texte standard qui dit comment démarrer un
 | Commande | Ce qu'elle fait |
 | --- | --- |
 | `osyr app list` | les applications Falken intégrées d'abord, puis les programmes du système et de la boîte, avec `running` |
-| `osyr app run NAME [FILE...] [--desktop N]` | l'ouvre sur un bureau à lui, ou sur celui qu'on indique (`--desktop` : v0.72.0) |
+| `osyr app run NAME [FILE...] [--desktop N]` | l'ouvre sur un bureau à lui, ou sur celui qu'on indique (`--desktop` : v0.72.0). Un nom de deux mots sans guillemets (`osyr app run Other browser`) est rassemblé en un seul nom (`name_in_words`) |
 | `osyr app move APP DESKTOP` | déplace ses fenêtres vers un bureau (v0.72.0) |
 | `osyr app where [APP]` | dit sur quel bureau et quel écran sont ses fenêtres ; sans nom, tous les bureaux (v0.72.0) |
 | `osyr app stop NAME [--force]` | ferme ses fenêtres comme le ferait le propre bouton de la fenêtre ; `--force` termine les processus |
 
 `run` choisit le premier espace de travail libre de sway à partir du troisième (`FIRST_WORKSPACE` ; le deuxième est celui du navigateur) et s'y rend ; Super+1 revient à l'assistant (`HOME_WORKSPACE`). Un programme de la boîte est démarré avec `podman exec`. Un programme qui échoue dans les `--wait` secondes (3) est signalé avec son erreur, et la personne est ramenée à l'espace de travail où elle était (`back_to` ; avant, toujours celui de l'assistant) ; celui qui ne connaît que X11 et ne trouve pas d'affichage reçoit `APP_NEEDS_X11` et un indice, qui dit de lancer `osyr box upgrade` si la boîte est ancienne (`x11_hint`). `stop` ferme d'abord les fenêtres (pour que le programme puisse encore proposer d'enregistrer), et ne tue les processus qu'avec `--force` ou quand il n'y avait pas de fenêtre. `builtin()` liste les applications Falken pour que « quels navigateurs avez-vous » ne réponde pas « aucun ». Dans la v0.72.0, `run` dit aussi où est vraiment la fenêtre, telle que {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#await_windows}} la lit dans sway (jusqu'à `WINDOW_WAIT`, 4 secondes ; `DESKTOP_WAIT`, 15, avec `--desktop`) : voir [[the-box#desktops]].
+
+Un nom de plusieurs mots écrit sans guillemets est un piège pour l'analyseur de commandes, qui prend chaque mot après le premier pour un fichier (le 22 décembre 2026 `osyr app run Other browser` a répondu `APP_NO_SUCH_FILE`). `run` appelle donc d'abord {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#name_in_words}} : si le premier « fichier » n'est ni une adresse ni un fichier qui existe, elle essaie le premier mot joint aux suivants, du plus long au plus court, et quand les mots ensemble sont « le navigateur », l'Other browser ou exactement l'id ou le nom d'une application, ils deviennent l'application et le reste demeure ses fichiers. Si un fichier manque vraiment, l'indice le dit maintenant et explique comment donner le nom d'un programme (son id de `osyr app list`, ou entre guillemets).
 
 ## Où sont les fenêtres, et comment les déplacer {#desktops}
 

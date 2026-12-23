@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -295,6 +295,8 @@ debò; {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py#bring_on}
 | `osyr ui suspend [minuts\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 cadascun |
 | `osyr ui suspend now` | cap: suspèn a l'instant | n/d |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | el de logind, a `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, escrit per un ajudant de root; amb bateria la tapa sempre suspèn, només `--plugged` pot bloquejar o no fer res | suspendre |
+
+L'ajudant de root que hi ha darrere del paràmetre de la tapa es crida mitjançant {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#run_helper}}: `sudo -n` sense contrasenya, una línia JSON de tornada, i una resposta de fallada (`ADMIN_FAILED`) si no es pot executar o no contesta dins de `timeout` segons (60 per defecte; altres ordres que fan servir el mateix ajudant, com `osyr bt reset`, en passen un de més llarg: 150 davant dels 120 de l'ajudant mateix).
 
 El fitxer només conté números simples. `osyr-idle` el llegeix amb `sed` (mai l'executa), en construeix una línia d'ordres de **swayidle**
 i la fa amb `exec`; quan canvia un temps, `idle.relaunch` torna a arrencar swayidle. Desactivar el bloqueig

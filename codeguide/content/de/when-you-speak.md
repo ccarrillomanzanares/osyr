@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Was passiert, wenn man Super+Leertaste hält und spricht
 summary: Vom Tastendruck bis zur gesprochenen Antwort: Aufnahme, Cohere Transcribe, die Chat-Runde und die Piper-Stimme.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Dieser Ablauf ist **Push-to-Talk**: Man hält **Super+Leertaste**, spricht, lässt los, und der Assistent antwortet auf dem Bildschirm und laut. (Das Diktat, **Super+Strg+Leertaste**, teilt sich
@@ -40,7 +40,7 @@ dorthin geliefert. Die fett gesetzten Namen sind die Programme, die in jedem Sch
 ## Die gesprochene Antwort {#answer}
 
 12. `voice.speak()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}}) prüft zuerst, dass Push-to-Talk nicht erneut aufnimmt (tut es das, überspringt es, und der Text bleibt auf dem Bildschirm). Es entfernt Markdown-Zeichen, wählt die Engine mit `tts_engine`
-    (**Piper**, wenn die Sprache eine Stimme hat und weder die Person noch die Geschwindigkeitsmessung **espeak** gewählt haben) und startet eine Stimme in einer eigenen Prozessgruppe.
+    (**Piper**, wenn die Sprache eine Stimme hat und die Person nicht **espeak** gewählt hat und eine noch gültige Messung nicht sagt, dass Piper auf diesem Computer zu langsam ist: [[voice#tts-engine]]) und startet eine Stimme in einer eigenen Prozessgruppe.
 13. Mit [[glossary#piper|Piper]] liest **osyr-say-piper** die Antwort Satz für Satz: **sherpa-onnx** schreibt jeden Satz als WAV, während **pw-play** den vorigen abspielt, sodass die Stimme innerhalb von ein paar Sekunden beginnt.
 14. Wenn die Stimme endet, schreibt **osyr-speak-done** eine Zeile in das Werkzeug-Log (Engine, Sprache, Zeit und Exit-Code, nie die Worte). Ist die Stimme fehlgeschlagen, sagt der Chat es der Person einmal.
 

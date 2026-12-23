@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Cosa succede quando tieni premuto Super+Spazio e parli
 summary: Dalla pressione del tasto alla risposta parlata: registrazione, Cohere Transcribe, il turno della chat e la voce di Piper.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Questo percorso è il **push to talk** (premi per parlare): tieni premuto **Super+Spazio**, parli, rilasci, e l'assistente risponde sullo schermo e a voce. (La dettatura, **Super+Ctrl+Spazio**, condivide
@@ -42,7 +42,7 @@ consegnato a essa. I nomi in grassetto sono i programmi che agiscono a ogni pass
 ## La risposta parlata {#answer}
 
 12. `voice.speak()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}}) per prima cosa controlla che il push to talk non stia registrando di nuovo (se lo fa, salta e il testo resta sullo schermo). Toglie i segni di markdown, sceglie il motore con `tts_engine`
-    (**Piper** se la lingua ha una voce e né tu né la misura della velocità avete scelto **espeak**), e avvia una voce nel proprio gruppo di processi.
+    (**Piper** se la lingua ha una voce e tu non abbia scelto **espeak** e una misura ancora valida non dica che Piper è troppo lento su questo computer: [[voice#tts-engine]]), e avvia una voce nel proprio gruppo di processi.
 13. Con [[glossary#piper|Piper]], **osyr-say-piper** legge la risposta frase per frase: **sherpa-onnx** scrive ogni frase come WAV mentre **pw-play** riproduce quella precedente, così la voce parte entro un paio di secondi.
 14. Quando la voce finisce, **osyr-speak-done** scrive una riga nel log degli strumenti (motore, lingua, tempo e codice di uscita, mai le parole). Se la voce è fallita, la chat te lo dice una volta.
 

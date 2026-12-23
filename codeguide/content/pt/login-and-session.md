@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, os serviços próprios da pessoa depois de a pasta pessoal abrir, terminar a sessão e o ecrã de bloqueio.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Porque existe esta peça {#why}
@@ -243,7 +243,7 @@ sessão.
   segundo plano, espera pela placa gráfica, executa `osyr-gpu-probe` (sem um controlador 3D utilizável define
   `WLR_RENDERER=pixman`, porque as threads do processador são precisas para o modelo) e arranca
   `sway -c /etc/sway/config`. Se o sway falha com "Found 0 GPUs" ou "Failed to create renderer", tenta uma vez mais. O
-  registo é `~/.local/state/osyr/sway.log`. Como termina está em "Terminar a sessão" abaixo.
+  registo é `~/.local/state/osyr/sway.log` (abaixo, "Um registo que se mantém pequeno"). Como termina está em "Terminar a sessão" abaixo.
 - **`osyr-session --first-login`**: só os passos do primeiro início de sessão, para um início de sessão numa **consola
   de texto** (tty2, a linha série, o início de sessão em texto do tty1).
   {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, que o `/etc/profile` lê antes dos ficheiros próprios
@@ -257,6 +257,26 @@ sessão.
   numa shell que não é interativa, ou depois de `OSYR_MUST_CHANGE=done`.
 
 Os dois caminhos, o `osyr-session --login` do ecrã (depois de `forced_change`) e o `osyr-home.sh` numa consola de texto com a pasta pessoal aberta (depois desses passos, se os houve), arrancam o `osyr-user-units` em segundo plano (abaixo).
+
+#### Um registo que se mantém pequeno: osyr-logcap {#logcap}
+
+O `sway.log` guarda a saída do sway e a saída de erros de cada programa que o sway arranca. Depois de uma retoma da
+suspensão, um erro gráfico repetiu-se 18 567 vezes, 3,7 MB numa tarde. Por isso o `osyr-session` arranca o sway através
+do {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap}} (código em
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), na sua função `run_sway`:
+
+- uma linha é comparada sem a sua marca de hora e com os números apagados (`key_of`); as primeiras `REPEAT_FIRST` (5)
+  vezes é escrita tal como chegou, depois só é contada, e uma linha "(the line above repeated N more times...)" é
+  escrita quando a contagem chega a 10, 100, 1000... e no fim;
+- o ficheiro deixa de crescer em `CAP` (1 MiB); as últimas `TAIL_LINES` (200) linhas continuam em `sway.log.tail`,
+  reescrito a cada poucos segundos e no fim, de modo que o fim de uma sessão longa continua lá;
+- o registo é um ficheiro da própria pessoa (0600, nunca seguido através de uma ligação); uma escrita que falha para o
+  registo, nunca o sway. SIGTERM, SIGHUP, SIGINT e SIGQUIT são passados ao sway.
+
+O código de saída é o do sway, de modo que as novas tentativas acima continuam a funcionar. O `osyr-logcap` cria um
+ficheiro "pronto" logo que o sway arrancou: uma falha antes disso (o ajudante falta ou não consegue correr, ou o código
+125, o registo não se pôde abrir) é do próprio ajudante, e o `osyr-session` arranca então o sway a escrever ele mesmo o
+ficheiro, como antes. Depois de o sway arrancar, esta alternativa nunca o arranca uma segunda vez.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} é o que o sway executa na sua primeira janela
 ([[desktop]]): arranca o `osyr-firstboot` e, se terminou, o assistente `osyr-chat` ([[assistant]]) num ciclo. Sair do
@@ -285,6 +305,15 @@ como a pessoa, nunca como root, e nunca quando `OSYR_HOME_LOCKED=1`:
    na fila (requer uma unidade que não existe) falha sozinha. `names_of` lê os nomes desfazendo as aspas do systemd: um
    nome escapado, como a instância de um modelo feita com `systemd-escape`, chega entre aspas duplas com a barra
    invertida dobrada.
+4. O `wireplumber_state` arranja as definições de som. O WirePlumber (o programa que escolhe os dispositivos de som e
+   guarda os seus volumes) arranca com o gestor, antes de a pasta pessoal abrir; não conseguia criar
+   `~/.local/state/wireplumber` ("Required key not available") e não voltava a tentar, de modo que os volumes, o nível
+   do microfone e o dispositivo predefinido eram esquecidos em cada início de sessão (visto num portátil com a v0.72, 22
+   de dezembro de 2026). Agora a pasta é criada aqui (0700), e o WirePlumber é reiniciado **uma vez** (`--no-block`) só
+   quando o journal da sua execução atual (o seu `InvocationID`, lido por `journal_has_failure`) mostra essa falha
+   (`WP_FAILED`). Sem falha no journal, é deixado em paz, de modo que um início de sessão posterior no mesmo arranque
+   nunca reinicia um WirePlumber saudável. O WirePlumber do ecrã de início de sessão pertence a outra conta e não é
+   tocado.
 
 Nada arranca duas vezes: uma unidade que corre, um oneshot que já correu, uma unidade que falhou e uma que a pessoa
 parou têm todas um tempo e são deixadas em paz. Um simples `systemctl --user start default.target` foi testado e
@@ -298,7 +327,7 @@ Corre uma vez por início de sessão: a primeira shell de entrada exporta `OSYR_
 `bash -l` aninhado ou uma janela de tmux não o voltam a correr, e `sudo -i` (root) nunca o corre. A linha `user-units`
 de `tools.log` leva só contagens, por exemplo `ok OK "3 started, 0 failed, 0 skipped"`, ou `partial PARTIAL` quando
 uma unidade falhou; skipped conta os nomes que não são nomes de unidade, e ", walk cut" diz que o limite de 1000
-unidades cortou o percurso. Se nem sequer o código do OSYR se pode carregar, o programa deixa mesmo assim
+unidades cortou o percurso. ", wireplumber restarted" (ou "restart_failed") é acrescentado quando o passo 4 o reiniciou. Se nem sequer o código do OSYR se pode carregar, o programa deixa mesmo assim
 `user-units fail IMPORT` através de `osyr-trace`. `osyr-call-ring` e `osyr-sync.timer` têm uma secção `[Install]` para
 que `enable` funcione, e continuam desligados para todos graças a {{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.
 

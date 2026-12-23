@@ -3,7 +3,7 @@ id: osyr-cli
 title: La commande osyr et ses réponses JSON
 short: La commande osyr
 summary: Une seule commande pour la personne et l'assistant : comment cli.py répartit vers chaque espace, la forme du résultat que renvoie chaque commande, l'aide pour le modèle, et la trace que laisse chaque exécution.
-commit: e1813c72
+commit: 9db4fdde
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -39,7 +39,7 @@ Un **espace** est le premier mot après `osyr` : `net`, `ui`, `files`, `update`.
    mais « fichier inexistant » et les cas voisins seulement pour un chemin complet hors des endroits propres à OSYR (`SYSTEM_PLACES` et les dossiers `osyr` de la personne) ; une erreur au lancement d'un programme, ou un fichier propre à OSYR qui manque,
    reste `INTERNAL_ERROR` ([[glossary#file-error]]).
    (Nouveau dans la v0.72.0.)
-6. **Laisse une trace** (`trace.record`) des mots de la commande, de son code de résultat et de sa durée. Jamais ses arguments ni sa réponse. Les traces sont ce que collecte le rapport de problème ([[diagnostics]]). Une exception : `clipboard record` s'exécute à chaque copie, donc seuls ses échecs sont enregistrés.
+6. **Laisse une trace** (`trace.record`) des mots de la commande, de son code de résultat et de sa durée. Jamais ses arguments ni sa réponse. Les traces sont ce que collecte le rapport de problème ([[diagnostics]]). Deux exceptions n'enregistrent que les échecs : `clipboard record`, qui s'exécute à chaque copie, et un résultat marqué `quiet` (depuis la v0.73.0 : une réponse ok qui n'a rien fait, comme l'exécution par un minuteur des rappels qui n'avaient rien à dire, `remind.py`).
 7. Affiche le résultat et sort avec 0 (`ok`) ou 1.
 
 ## La forme de chaque réponse : Result {#result}
@@ -55,6 +55,7 @@ Un **espace** est le premier mot après `osyr` : `net`, `ui`, `files`, `update`.
 | `confirm` | un jeton, fixé quand la commande refuse de faire quelque chose de destructeur tant que ce n'est pas confirmé |
 | `text` | la même réponse pour une personne (ne fait pas partie du JSON) |
 | `say` | pour la réponse d'une application, une phrase à dire à voix haute (ajouté au JSON seulement s'il est fixé) |
+| `quiet` | une réponse ok qui ne laisse aucune ligne dans la trace (ne fait pas partie du JSON) |
 | `trace` | des comptes et des mots fixes en plus pour la ligne de trace (jamais le contenu) |
 
 `emit(as_json)` l'affiche. Avec `--json`, la ligne est `{"ok", "code", "data", "hint", "confirm"}` (plus `say`). Sans cela, une personne reçoit le `text`, ou `ERROR <code>` quand il n'y en a pas, puis l'indice ; un échec va sur la sortie d'erreur standard. `fail(code, hint, data, text)` est la façon courte de construire un résultat en échec. `REPORT` est une phrase partagée (« the user types /report in the chat, or runs osyr-diag ») que les indices ajoutent après un défaut, pour que le modèle sache qu'il ne doit pas lancer lui-même le diagnostic.

@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: O que acontece quando escreve a sua palavra-passe no ecrã de início de sessão
 summary: Passo a passo, da lista de nomes ao seu ambiente de trabalho: o osyr-getty, o greetd, o ecrã desenhado num terminal, as verificações do PAM, a chave da sua pasta pessoal a ir para o kernel, e o osyr-session a iniciar o sway.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 Este percurso é o início de sessão de todos os dias num OSYR **instalado**: o computador arrancou, o volume `/home` cifrado
@@ -91,10 +91,14 @@ O greetd entrega a palavra-passe ao [[glossary#pam|PAM]], a biblioteca Linux que
     pasta pessoal está aberta, e arrancar o que ativou e ele nunca arrancou: os seus serviços e temporizadores,
     `osyr schedule`, a escuta de chamadas se a ligou (`to_start` em
     {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
+    Também cria a pasta onde o WirePlumber guarda os seus volumes e dispositivos de som, e reinicia o WirePlumber uma
+    vez se ele falhou nessa pasta por ter arrancado antes de a sua pasta pessoal estar aberta
+    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#wireplumber_state}}).
 15. A sua shell lê `~/.bash_profile` (fornecido em {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     que, no tty1, inicia o `osyr-session` de novo, desta vez para o ambiente de trabalho. Lê a sua língua, atualiza os ficheiros da sua
     shell (`osyr-skel-sync`), copia o seu aspeto para o ecrã de início de sessão em segundo plano (`osyr-login-sync`), espera pela
-    placa gráfica, escolhe um renderizador e inicia o **sway** com {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
+    placa gráfica, escolhe um renderizador e inicia o **sway** com {{file:board/osyr/rootfs-overlay/etc/sway/config}},
+    com a sua saída guardada num registo que não pode crescer sem limite (`osyr-logcap`, [[login-and-session#logcap]]).
 16. O [[glossary#sway|sway]] inicia a barra, as notificações, o vigia da área de transferência, o serviço que recorda a disposição dos ecrãs ([[desktop#screens]]) e a barra de separadores do navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra um aviso se o outro navegador não pôde ser mantido atualizado ([[the-box#other-browser]]), e abre o `osyr-console` no primeiro espaço de trabalho:
     as perguntas do primeiro arranque se este é o seu primeiro início de sessão, depois o assistente ([[desktop]], [[assistant]]).
 

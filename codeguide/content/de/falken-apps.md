@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -113,6 +113,7 @@ Der Browser ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) ist
 
 - Der Prozess der Seite verbindet sich mit einem Socket im Ordner der Sitzung, und die Verbindung ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py}}) kennt jede Seite über das eigene Wort des Kernels für ihren Prozess (`SO_PEERCRED`), an ihren Tab gebunden, sodass eine Seite nur für sich selbst sprechen kann.
 - Die Erweiterung **lehnt** Passwort-, Einmalcode- und Kartenfelder **ab** (`falken_sensitive`, `falken_card` in `policy.h`): Sie gibt ihre Werte nie zurück, und das Ausfüllen wird abgelehnt. Die Person tippt sie im Fenster, oder der Passwort-Tresor füllt sie ([[everyday-tools]]) nach dem Schlüssel der Person, auf dem genauen Origin, nur im Hauptframe.
+- Findet der Tresor kein Passwort für die genaue Seite, antwortet `browser.autofill` (`autofill` in `browser_app.py`) mit `NO_ENTRY_FOR_SITE`. Sagt der Tresor, dass Einträge für andere Adressen gespeichert sind (`near_count`), fügt der Hinweis an den Assistenten nur **wie viele** hinzu und dass die Person sie mit `osyr passwords list` in einem Terminal sehen kann; die Namen der Seiten bekommt der Assistent nicht.
 - Das Öffnen einer Adresse benutzt die Vorschau der Fähigkeit (`falken/address`), sodass das System nach einer Adresse fragen kann, die die Person nicht getippt hat, bevor etwas hinausgeht.
 - Das Schreiben in ein Feld zählt als `send` (das Skript der Seite liest es sofort), außer es sind Worte, die die Person in diesem Gespräch getippt hat.
 - Ein Download geht nach `~/Downloads` mit Regeln in `browser_download.py`: nur http(s), eine Größenobergrenze, ein neuer Name, nie eine ausführbare Datei.
@@ -199,6 +200,16 @@ des Diagramm-Editors startet ebenfalls mit 800.
 `--expand-environment=no` verhindert, dass systemd-run `${NAME}` in der Adresse der Seite durch die Umgebung der Person ersetzt. Eine kleine Shell schreibt ein Byte in eine Pipe, sobald der Scope steht, sodass eine Engine, die sofort endet, nicht für eine Ablehnung gehalten wird; eine echte Ablehnung startet den Tab ohne Scope neu. Die Prozesse des Tabs werden aus dem `cgroup.procs` seines Scopes gelesen, und die, die sich nicht verschieben lassen, weil sie nicht der Person gehören (nicht dumpbar), werden im Log der Leiste gezählt.
 
 Die Tests: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (das sway des Images, headless, mit der Leiste), die C-Tests in {{dir:package/falken-tabbar/src/}} und die Prüfungen `[browser-bar]` und `[browser-tabs]` der Suite `vm` ([[tests-and-bench]]).
+
+## News: rechtzeitig aufgerufen werden {#news}
+
+News ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/}}) hat Arbeit, ohne dass jemand darum bittet: Es bereitet die tägliche Übersicht zu der von der Person gewählten Zeit vor und prüft die Alarme. OSYR ruft sein `tick()` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#tick}}) auf, das die anzuzeigenden Hinweise zurückgibt und nie spricht. Bis v0.72.0 geschah dieser Aufruf jede Minute. Jetzt wird der Timer für die Zeit gesetzt, zu der News sagt, dass es wieder gebraucht wird: {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#next_due}} folgt denselben Regeln wie `tick` und gibt diese Zeit zurück, oder `None`, wenn News nichts zu tun hat (keine Quellen, oder weder Alarme noch tägliche Übersicht gewählt).
+
+- **Alarme:** `ALERT_EVERY` (45 Minuten) nach der letzten Prüfung.
+- **Tägliche Übersicht:** zu ihrer Zeit heute, nie vor dem Tag, ab dem sie gilt. Nach einem fehlgeschlagenen Versuch ist der nächste `READY_RETRY` (600 s) später; ist die Übersicht für den Tag fertig oder sind die `READY_TRIES` (3) Versuche aufgebraucht, ist die nächste Zeit die des Folgetags.
+- Die Antwort liegt nie in der Vergangenheit.
+
+Den Timer setzt `next_wake` in `remind.py` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/remind.py#next_wake}}, siehe [[everyday-tools#timed]]): die frühere von der nächsten Erinnerung der Agenda und der Zeit von News, nie später als `AGENDA_CAP` (12 Stunden) ab jetzt und nie vor der nächsten Minute. Ein News ohne `next_due` fällt auf jede Minute zurück.
 
 ## Der Editor für Diagramme {#drawio}
 

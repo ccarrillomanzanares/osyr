@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Cosa succede quando chiedi all'assistente di fare qualcosa
 summary: Una richiesta dalla tastiera al risultato: osyr-chat, il modello, una chiamata di strumento, le guardie, il comando osyr e la risposta riletta.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Questo percorso segue una richiesta: digiti **"rendi lo schermo più scuro, al 30 percento"** nella finestra dell'assistente. L'
@@ -33,7 +33,8 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
    strumenti (`osyr`, `shell` e gli altri) e, per il modello locale, quale slot di memoria usare. Per lo slot della chat del modello locale
    viene poi chiamato {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}}: se l'inizio del prompt è cambiato (gli strumenti, per esempio, quando si è aperta
    un'applicazione), `osyr-chat` rimette prima nello slot uno stato salvato del prompt fisso, così il modello non lo rilegge tutto
-   (v0.72.0: [[assistant#saved-states]]). La risposta viene chiesta come
+   (v0.72.0: [[assistant#saved-states]]). Se la lettura anticipata che la chat fa di quel prompt fisso è ancora in corso, la richiesta
+   la aspetta, e la lettura anticipata finisce solo la parte di cui questa richiesta ha bisogno (v0.73.0: [[assistant#stages]]). La risposta viene chiesta come
    flusso, così le parole compaiono mentre il modello scrive (`Agent.complete`).
 4. La richiesta non va in rete. L'indirizzo del modello locale è un nome che non si risolve mai,
    `llama.osyr-guard`, e `llamaclient.py` lo trasforma in un socket unix
@@ -49,7 +50,10 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
 6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) per prima cosa
    controlla la chiamata rispetto al turno: se in questo turno hai già detto no a esattamente questa chiamata, torna subito indietro come
    `USER_DECLINED` ("non chiedere di nuovo"). Dopo che la chiamata viene eseguita, se la stessa chiamata ha dato lo stesso risultato prima, il modello
-   riceve `REPEATED` invece del risultato. Dopo `MAX_REPEATS` (2) di queste il turno finisce. È così che il codice fisso impedisce a un piccolo modello di girare in
+   riceve `REPEATED` invece del risultato. Dopo `MAX_REPEATS` (2) di queste il turno finisce. Dalla v0.73.0 anche una lettura silenziosa di un'applicazione che dà lo stesso risultato di prima nella
+   conversazione riceve un breve «uguale a prima»
+   ([[assistant#same-as-before]]), e aprire un'altra applicazione mentre quella aperta per questo messaggio non è ancora stata usata
+   viene rifiutato con `APP_NOT_OPENED` ([[assistant#hops]]). È così che il codice fisso impedisce a un piccolo modello di girare in
    tondo.
 7. `Agent._run_tool` trova il gestore per il nome dello strumento. Per `osyr` è `tool_osyr` in `osyr-chat`, che chiama
    `run_osyr` e poi `run_osyr_args` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
@@ -125,6 +129,8 @@ Le righe di shell hanno più controlli di quelli che mostra questo elenco. Una r
 | La conversazione è troppo lunga per il modello | `Agent.fit` | i turni più vecchi vengono scartati o accorciati, con una nota grigia |
 | Il comando impiega troppo | `subprocess.TimeoutExpired` | al modello viene restituito `TIMEOUT` |
 | Il modello si ripete | `MAX_REPEATS` | "stopped: the assistant kept repeating the same step" (fermato: l'assistente ripeteva lo stesso passo) |
+| Il modello continua a chiedere altre applicazioni | `Agent.hop_refusal` | "stopped: the assistant kept asking for other applications" (fermato: l'assistente continuava a chiedere altre applicazioni), e ti chiede quale applicazione usare |
+| Il modello locale si sta riavviando (`/gpu`, `/model`, un aggiornamento) | `Agent.wait_restart` | una nota grigia che si sta riavviando; la chat lo aspetta (fino a 300 s) e chiede di nuovo, una volta per turno, se non era ancora stato eseguito nessun passo |
 | I 12 giri sono esauriti | `MAX_STEPS` | "stopped after 12 steps; say go on to continue" (fermato dopo 12 passi; di' "go on" per continuare) |
 
 :::why

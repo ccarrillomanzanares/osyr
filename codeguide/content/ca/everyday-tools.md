@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -188,6 +188,20 @@ les contrasenyes, al mateix fitxer xifrat, i el navegador en demana un només a 
    només llavors, respon el PEM, que l'ajudant escriu al motor amb la ruta del sòcol de la caixa: el motor només
    conserva el sí mentre aquest sòcol sigui el mateix. `passwords.log` només rep paraules fixes.
 
+**Desat per a una altra adreça.** Un emplenament necessita exactament l'origen de la pàgina. Quan no n'hi ha cap
+entrada, la negativa `NO_ENTRY_FOR_SITE` ara també diu si hi ha entrades desades per a una adreça propera (*nou a la
+v0.73.0*). `near_sites` a `vault.py` busca entrades del mateix domini registrat (`registrable`, una regla aproximada
+sense llista de sufixos públics). Només anomena les del mateix host, amb o sense un `www.` al davant (un altre esquema
+o un altre port); les entrades d'altres hosts d'aquest domini només es compten, perquè `victim.github.io` i
+`evil.github.io` s'assemblen i anomenar-ne una a la pàgina de l'altra empenyeria la persona a escriure-hi una
+contrasenya desada. El dimoni posa els noms a la resposta només quan qui crida els demana (`"names": true`), i `fill` a
+`cli.py` només els demana per a la persona: la seva tecla (Super+P, l'avís) o un terminal seu, mai quan l'executa el xat
+(`OSYR_CHAT_SESSION`). `near_words` mostra llavors els noms (netejats per `clean_site`: només els caràcters d'una
+adreça, com a màxim 80) amb l'adreça de la mateixa pàgina i l'advertència «si l'adreça sembla estranya, no escriguis la
+contrasenya»; l'assistent només rep quantes n'hi ha, amb el consell de mirar `osyr passwords list` en un terminal. Mai
+no aconsella afegir la contrasenya per a la pàgina que té davant: una adreça semblant és justament el que és el
+phishing.
+
 `list` i `status`, les dues respostes de la caixa que l'assistent pot llegir, no canvien: només compten i llisten
 contrasenyes.
 
@@ -277,13 +291,54 @@ el seu propi compte, `osyr-wififind` (a {{file:board/osyr/users.txt}}), sense ca
 "HomeNet": not seen for 270 s (4 other networks heard).` o, quan la xarxa se sent però no s'hi uneix, que la contrasenya
 desada pot ser errònia.
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} és `osyr bt status|on|off|scan|connect|disconnect|remove`, sobre BlueZ amb `busctl`. `connect` aparella
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} és `osyr bt status|on|off|reset|scan|connect|disconnect|remove`, sobre BlueZ amb `busctl`. `connect` aparella
 si cal, marca el dispositiu com a de confiança i connecta. Un dispositiu es troba per adreça o per nom; si en coincideixen dos, **no
 se'n tria cap**. Un dispositiu que mai no s'ha aparellat necessita un sí que en mostri el nom, l'adreça i el tipus. Un dispositiu que també diu que és
 un teclat no es converteix en de confiança i només en connecta el so. Un dispositiu que no és entre els de BlueZ, o hi és però no s'ha aparellat mai, es busca amb una descoberta que `connect` fa ella mateixa i manté viva fins que acaba (BlueZ deixa anar aquest dispositiu uns 30 s després que acabi una descoberta); si no el troba, respon `BT_NOT_FOUND` amb què fer (mode d'aparellament). Escrita en un terminal, la pregunta del primer aparellament es fa allà mateix (`connect_here`, amb un sí llegit en qualsevol de les set llengües); el xat rep `CONFIRM_REQUIRED` com abans.
 `connect` comprova el que afirma: el dispositiu és connectat (`is_connected`), i per a uns auriculars o un altaveu la sortida de so
 ha aparegut en `SINK_SECONDS` (10) i s'ha fet la de per defecte (`wait_sink`, `wpctl set-default`); si no,
 `BT_CONNECT_FAILED` o `BT_NO_SOUND`. El micròfon d'uns auriculars no es configura aquí: la pista després de `connect` (`SOUND_GOES`) diu que, si els auriculars en tenen un, OSYR hi escolta des de la propera vegada que comenci a escoltar, i que `osyr audio mic use computer` conserva el de l'ordinador. La decisió és la regla única de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} ([[voice#micpick]]); `connect`, `disconnect` i `remove` només criden `micpick.forget`, perquè no es torni a fer servir la decisió que va guardar prémer per parlar. Nou a la v0.72.0.
+
+### Un adaptador que desapareix després de la suspensió {#bt-recover}
+
+*Nou a la v0.73.0.* En alguns portàtils (vist el 22 de desembre de 2026 amb un Realtek RTL8822CE) la part Bluetooth de
+la targeta wifi surt del bus USB quan l'ordinador es desperta de la suspensió i no torna fins a un reinici.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-bt-recover}} el fa tornar. S'executa com a root amb una paraula fixa
+i res més; cada camí que escriu es construeix amb noms fixos, i els valors que llegeix dels seus registres es comproven
+abans amb patrons estrictes.
+
+- **Abans de suspendre**, el ganxo {{file:board/osyr/rootfs-overlay/usr/lib/systemd/system-sleep/osyr-bt-sleep}}
+  (systemd executa els fitxers d'aquesta carpeta al voltant de cada suspensió) executa `osyr-bt-recover pre`: anota
+  quins adaptadors hi ha i quin dispositiu USB és cadascun. En un ordinador que se sap que perd el seu adaptador (el seu
+  id USB és a `BTUSB_UNLOAD_IDS`, o ja s'hi va perdre una vegada) primer descarrega el controlador, `btusb`.
+- **Després de la represa**, el ganxo inicia
+  {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-bt-recover.service}} sense esperar, de manera que la represa
+  mai no l'espera. `osyr-bt-recover post` torna a carregar `btusb` si es va descarregar; si hi havia un adaptador abans
+  de suspendre i ara falta, `recover` prova tres passos per ordre, cadascun seguit d'una espera de fins a 5 segons a
+  l'adaptador: recarregar `btusb`; apagar i encendre aquell únic dispositiu USB (`authorized`); tallar i tornar el
+  corrent del seu port USB (`disable`). No toca mai el controlador USB, que també porta el teclat i la càmera, i els
+  passos 2 i 3 només actuen si el dispositiu del port és l'anotat i no és un concentrador (hub). Quan un pas funciona
+  sense que el controlador s'hagués descarregat abans, l'adaptador s'escriu a `/var/lib/osyr/bt-lost`, i des de llavors
+  `btusb` es descarrega abans de cada suspensió en aquest ordinador.
+- **A cada arrencada**, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-bt-note.service}} (demanat per
+  {{file:board/osyr/rootfs-overlay/etc/systemd/system/multi-user.target.d/10-osyr-bt-note.conf}}, perquè una
+  actualització del codi porta fitxers, no els enllaços que fa `systemctl enable`) executa `osyr-bt-recover note`, que
+  anota l'adaptador que hi ha. El registre de l'ordinador s'oblida després de `EXPIRE_BOOTS` (5) arrencades sense
+  adaptador, o quan apareix un altre dispositiu al seu port.
+
+Els registres són `/run/osyr/bt-seen` (aquesta arrencada) i `/var/lib/osyr/bt-adapter` (aquest ordinador), una línia
+per adaptador amb el seu port USB, el seu id, si és extraïble i si es pot «perdre». Un adaptador USB que s'ha tret no
+s'ha perdut: s'ha desendollat. `osyr bt` llegeix aquests registres (`adapter_was_seen`), de manera que, quan no hi ha
+cap adaptador però se n'havia vist un que es pot perdre, respon `BT_ADAPTER_LOST` amb la pista d'executar
+`osyr bt reset`, en lloc de «aquest ordinador no té Bluetooth».
+
+`osyr bt reset` (`reset` a `bt.py`) fa els mateixos passos a mà, a través de l'ajudant de root
+`osyr-settings-root bt-reset` ([[security-hardening]]), que qualsevol persona pot fer servir. Un pany
+(`/run/osyr/bt-recover.lock`) impedeix que s'executi alhora que la recuperació després d'una represa (`BT_BUSY`). Les
+respostes: `BT_PRESENT` (l'adaptador hi és, res a fer), `OK` amb el pas que ha funcionat, `BT_NO_ADAPTER` (mai no se
+n'ha vist cap, o el que es va veure era un adaptador USB que no està endollat) o `BT_RESET_FAILED` amb els passos
+provats i el consell de reiniciar. Cada pas queda al journal amb l'etiqueta `osyr-bt-recover`. Un adaptador que no és
+a l'USB no es pot recuperar així: només un reinici el fa tornar.
 
 ## Discos {#disk}
 
@@ -296,6 +351,14 @@ ningú connectat, espera un inici de sessió. `/run/media/<person>` és del root
 no toca el disc des del qual s'executa el sistema. Els discos xifrats ([[glossary#luks|LUKS]]) no es munten; un avís ho diu. `eject` desmunta
 amb una sola regla `sudo` sense contrasenya, i l'ajudant comprova que el disc és sota la carpeta pròpia de qui crida, de manera que cada persona
 només expulsa els seus.
+
+Quan `eject` falla perquè el disc està en ús, `holders` busca a `/proc` els programes propis de qui ho demana que
+tenen un fitxer o la seva carpeta al disc, i la resposta `DISK_BUSY` els anomena («still in use by ...», només noms,
+mai els seus arguments) i diu que encara no es desendolli; qualsevol altra fallada és `DISK_EJECT_FAILED`, que també
+diu que no es desendolli. Quan `list` no troba cap disc però hi ha un telèfon o una càmera connectats per cable en el
+seu mode de transferència de fitxers (`phone_cable`: una interfície USB de la classe d'imatge, o una que es diu a si
+mateixa MTP, llegida de `/sys`), afegeix que un telèfon no és un disc: OSYR no pot obrir telèfons així (MTP no és
+compatible), i el camí és `osyr share` pel wifi ([[sync-and-sharing]]) o una memòria USB.
 
 **Discos que el Windows ha deixat bruts** (nou a la v0.72.0). Un volum que el Windows no ha tancat netament (inici ràpid, hibernació, tret sense expulsar) el nucli el refusa per escriure-hi. Quan el primer `mount` falla, `add` a `osyr-automount` ho torna a provar amb `ro`, mai amb una opció de força, perquè escriure podria corrompre el que el Windows ha deixat a mitges. L'avís diu que el disc és de només lectura i per què; un disc que no es pot obrir de cap manera rep el motiu al seu avís. En tots dos casos `write_note` deixa una petita nota JSON a `/run/osyr-disks/<partition>` (`NOTES`; l'escriu root i `drop_note` la treu quan es desendolla el disc). La nota conté l'etiqueta del disc, el dispositiu i el motiu, que són de la persona, així que (v0.72.0) es fa `root:<el grup de la persona>` amb mode 0640 (abans 0644): s'escriu sota un nom temporal que primer se suprimeix si hi ha res, es crea amb `O_EXCL|O_NOFOLLOW` i després es reanomena. També porta un camp `disk`, el disc sencer al qual pertany la partició (`disk_of` a `disk.py`: «sdb» per a `/dev/sdb1`, llegit de `/sys`, o si no del nom). `osyr disk list` llegeix les notes del propi uid de qui crida (`notes` a `disk.py`): un disc obert en només lectura es mostra com de només lectura amb el seu motiu (`read_only` i `reason` al JSON), i un disc que no s'ha pogut obrir es llista com a «no obert» (`not_opened`, de `unopened`) en lloc d'amagar-se, tret d'una partició fallida que és al costat d'una altra del mateix disc sencer que sí que s'ha obert (`unopened` compara els camps `disk`): una memòria USB sense taula de particions de vegades mostra una partició falsa que no es pot muntar, mentre la memòria en si és oberta. El mateix ajudant només escriu la nota: mai impedeix que s'obri un disc.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-diskwatch}} (servei {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-diskwatch.service}}) llegeix el registre
@@ -365,9 +428,17 @@ un teclat i era una trampa per als models petits.
 
 **Recordatoris.** Cadascun és un temporitzador d'usuari amb una hora absoluta, anotat a `~/.local/share/osyr/reminders.json`. Un
 temporitzador de `systemd-run` no sobreviu a un reinici, de manera que `osyr remind restore` s'executa quan comença la sessió i els torna a fer;
-un que ha vençut mentre l'ordinador era apagat salta llavors, marcat com a perdut. Un temporitzador d'un minut també executa
-`osyr remind agenda`, que pregunta a l'aplicació Agenda quines alarmes toquen, de manera que un calendari canviat per un altre programa
-no necessita reprogramar res ([[falken-apps]]).
+un que ha vençut mentre l'ordinador era apagat salta llavors, marcat com a perdut. Les alarmes de l'Agenda i el resum i les alertes de l'aplicació News ([[falken-apps]])
+les avisa `osyr remind agenda`, que pregunta a l'Agenda quines alarmes han vençut des de la seva darrera execució, fins
+al final del minut actual. Des de la v0.73.0 ja no s'executa cada minut: `arm` posa un únic temporitzador d'usuari,
+`osyr-agenda-notices-<hora>`, per a la següent que toca (`next_wake`: la primera alarma de l'Agenda dels dos dies
+següents, `AGENDA_AHEAD`, o la següent hora de News, mai més de `AGENDA_CAP`, 12 hores, endavant), escrit en UTC
+perquè un canvi de fus horari o d'horari d'estiu no el mogui; cada execució arma la següent, també quan falla. Una
+unitat de camí (`osyr-agenda-watch`, feta per `watch`) executa `osyr remind arm` quan canvien el fitxer de l'agenda o
+els ajustos de News, de manera que un calendari canviat per un altre programa o copiat des d'un telèfon encara es
+veu, i un temporitzador cada hora (`osyr-agenda-fallback`) el torna a armar sigui el que sigui el que l'hagi aturat.
+`osyr remind restore` posa els tres en iniciar la sessió. Una execució que no ha avisat de res no deixa línia a
+`tools.log` (`quiet`); una el següent temporitzador de la qual no s'ha pogut posar respon `ARM_FAILED`.
 
 **Horaris.** `osyr schedule add "COMMAND" --at 06:30 --days daily` escriu un `.service` i un `.timer` a
 `~/.config/systemd/user` (`Persistent=true`: una hora perduda mentre era apagat s'executa un cop a la propera sessió), com a màxim `MAX_SCHEDULES`
@@ -409,6 +480,7 @@ fixades a {{file:board/osyr/rootfs-overlay/usr/share/osyr/translate/catalog.json
 ## El que no es cobreix {#limits}
 
 - No es cobreixen les contrasenyes de teclats que demanen un PIN per Bluetooth; l'aparellament és només «Just Works».
+- Els telèfons connectats per cable (MTP) no es poden obrir com a discos; el camí és `osyr share` pel wifi o una memòria USB.
 - No hi ha controladors d'impressora ni d'escàner: a una impressora sense IPP l'avís li ho diu, i no és compatible.
 - El text escanejat depèn del model de visió; no hi ha cap programa d'OCR.
 - Les còpies de seguretat només existeixen en un disc que la persona connecta; no hi ha còpia al núvol. La sincronització entre dispositius és una altra peça

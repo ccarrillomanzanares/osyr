@@ -3,7 +3,7 @@ id: voice
 title: "La voz: escuchar, hablar y conversar"
 short: Voz
 summary: Pulsar para hablar, el dictado y la conversación con las manos libres: grabar con PipeWire, Cohere Transcribe 2.0 Nano (ejecutado por el servidor de llama.cpp) para las palabras y las voces de Piper mediante sherpa-onnx para las respuestas.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -67,7 +67,7 @@ Hasta la v0.63.0 el reconocedor era whisper.cpp, con un modelo «rápido» y otr
 Cualquier parte de OSYR que necesite decir algo llama a `speak()` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}}: las respuestas del chat, los recordatorios, los avisos de batería. Nunca bloquea. Lo que hace:
 
 - **Se salta** si pulsar para hablar está grabando (`VOICE_MIC_OPEN`): el micrófono no debe oír a OSYR.
-- **Elige el motor** con `tts_engine()`: [[glossary#piper|Piper]] si el idioma tiene una voz en `/usr/share/osyr/models/piper/<idioma>` y la elección de la persona (`osyr audio voice engine auto|natural|fast`) lo permite; en `auto`, se usa [[glossary#espeak|espeak]] cuando el modo conversación midió que Piper era demasiado lento aquí (`TTS_SLOW_S`, `TTS_SLOW_RTF` en `talk.py`).
+- **Elige el motor** con `tts_engine()`: [[glossary#piper|Piper]] si el idioma tiene una voz en `/usr/share/osyr/models/piper/<idioma>` y la elección de la persona (`osyr audio voice engine auto|natural|fast`) lo permite; en `auto`, se usa [[glossary#espeak|espeak]] cuando el modo conversación midió que Piper era demasiado lento aquí (véase «¿Es demasiado lenta aquí la voz natural?» más abajo).
 - **Arranca un grupo de procesos de voz** y lo anota en `.../osyr/speaking`. Una voz nueva corta las más antiguas (`stop_speaking`), salvo un aviso (`wait=True`), que espera hasta `WAIT_MAX` (30 s) a la voz actual.
 - **Con Piper**, la respuesta se corta en frases (`sentences()`) y se escribe en un archivo, y {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-say-piper}} las lee una a una: mientras una suena mediante `pw-play`, se sintetiza la siguiente, así que el habla empieza en un par de segundos incluso con una respuesta larga. Una frase que suena durante demasiado tiempo (una tarjeta de sonido que deja de aceptar muestras) se corta con `timeout`.
 - **Con espeak**, el texto nunca está en una línea de órdenes (cualquier usuario podría leerlo en `/proc`): se escribe en un archivo privado, se abre y el archivo se borra antes de que empiece la voz.
@@ -75,7 +75,7 @@ Cualquier parte de OSYR que necesite decir algo llama a `speak()` en {{file:boar
 
 ## Modo conversación {#talk}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} es el archivo más grande de esta pieza (unas 3300 líneas). El proceso del chat lo posee: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) solo lo enciende y lo apaga la persona. `Talk._start()` hace esto, en orden:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} es el archivo más grande de esta pieza (unas 4000 líneas). El proceso del chat lo posee: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) solo lo enciende y lo apaga la persona. `Talk._start()` hace esto, en orden:
 
 1. Si una llamada usa el micrófono, no arranca (las llamadas se llevan el micrófono, mira [[calls]]).
 2. Detiene el servidor cargado de pulsar para hablar (dos modelos no cabrían en la memoria de un ordenador pequeño).
@@ -87,6 +87,11 @@ Cualquier parte de OSYR que necesite decir algo llama a `speak()` en {{file:boar
 8. Abre el micrófono: `pw-record --raw` en una tubería (sin archivo), y arranca dos hilos: el oyente y un vigilante.
 
 El oyente corta el flujo de fotogramas de 20 ms en intervenciones con `Vad`, un pequeño detector de voz: un fotograma es «con voz» cuando está 10 dB por encima de un suelo de ruido que sigue a la habitación, y el habla empieza cuando 6 de los últimos 10 fotogramas lo son. Una intervención termina tras `END_MS` (700 ms) de silencio, o se corta en una pausa a los `MAX_S` (20 s). Los sonidos sin voz (teclear, golpes, una tos) se descartan sin llamar al reconocedor (`voice_seconds` busca un tono que dure lo que una vocal; `has_speech` deja pasar también un susurro, pero nunca el silencio digital, un siseo o un zumbido). También se descarta un clip de 2,5 s o más con menos de 0,5 s de voz (`sparse`, `SPARSE_CLIP_S`, `SPARSE_VOICE_S`; la voz la cuenta una sola vez el oyente): un pico de tono en un ruido largo, no una palabra. Las respuestas cortas reales en una habitación tranquila son clips de 0,5-1,2 s, y de 1,5-2,3 s con una respiración o teclas justo después de la palabra, así que el límite queda por encima; una palabra seguida de 2 s o más de teclas también se descartaría (aceptado; cada intervención se traza con `voice_s` y `peak_over_floor_db`, y un clip que cortó el habla del asistente nunca se juzga así). Luego `Talk._heard()` transcribe, descarta las alucinaciones y los bucles (el texto en una escritura de ningún idioma que OSYR escuche, como `うん。`, lo descarta `OTHER_SCRIPT` en `clean_text`; y solo en el modo conversación, un texto del que al menos la mitad de las palabras tiene una letra fuera de los alfabetos de los siete idiomas del proyecto (`word_counts`, una lista de permitidos, `PROJECT_LETTERS`; «Mày ơi» 1 de 2 y el griego se descartan, «llama a Bjørn» 1 de 3 se conserva entero; un nombre extranjero dicho solo también se descarta, aceptado); pulsar para hablar y las reuniones no lo usan), descarta un texto con demasiadas palabras para la poca voz que hubo (`invented`: más de `WORDS_FREE`, 3, más `WORDS_PER_VOICED_S`, 12, por segundo de voz; sustituyó a una guarda que usaba la confianza del propio reconocedor, que este servidor no da), descarta lo que es la propia voz del asistente que vuelve (`echo_of`) y retiene una frase que acaba en una palabra como «the» o «de» durante `HOLD_S` (2,5 s) para unirla con el resto. Solo entonces entrega el texto al chat.
+
+Otras dos reglas evitan que el modo responda a lo que no era una petición, o que se quede sordo sin avisar:
+
+- **Sonidos de fondo.** Si todo el enunciado es un sonido de quien escucha o una palabra de «sigue» (`mhm`, `uh huh`, `aha`, `ajá` y, en inglés, `right right`, `i see`, `got it`: los conjuntos `BACKCHANNEL`, que comprueba `backchannel()`), se deja pasar en silencio y solo se anota como ruido con el motivo `backchannel`. Las palabras que contestan una pregunta (yes, sí, vale, ok...) nunca están en esos conjuntos. Cuenta como respuesta, y pasa, mientras el asistente espera una: `Talk.asked()` es verdadero durante `ASK_WINDOW_S` (120 s) después de una respuesta que terminó en pregunta (`_note_reply` mira cada frase que dice el asistente).
+- **«No te oigo bien».** `Talk._rejected()` cuenta seguidos los enunciados que tenían voz y aun así quedaron en nada (los motivos de `REJECT_REASONS`: `no words`, `unclear`, `sparse voice`); un enunciado aceptado reinicia la cuenta. Nunca cuentan el clic de una tecla, un golpe, las palabras inventadas para un zumbido ni un sonido de fondo: no dicen nada del micrófono. Tras `DEAF_RUN` (3) seguidos, o 2 seguidos cuando el primero fue hace `DEAF_PAIR_S` (20 s) o más, `Talk._tell_deaf()` muestra y dice, una vez por conversación, que no se oye bien a la persona, con el nombre del micrófono en uso. Si hay otro micrófono, añade cómo cambiar: `osyr audio mic use headset` para unos auriculares, `osyr audio mic use computer` para volver del auricular al ordenador, y `osyr audio mic list` en los demás casos. Las frases existen en los siete idiomas (`deaf`, `deaf_headset`, `deaf_computer`, `deaf_other` en `WORDS`).
 
 Cuando hablas por encima de la respuesta (**interrupción**, *barge-in*), `barge_in()` corta la voz de inmediato; la respuesta del modelo se detiene en su siguiente trozo. La respuesta se dice frase a frase según la escribe el modelo (`Sentences`, `Speaker`).
 
@@ -106,6 +111,15 @@ Pulsar para hablar decide con `micpick.target()` y conserva la decisión 30 s (`
 
 El lado de la persona es `osyr audio mic list` (los micrófonos, numerados, y el que OSYR usa) y `osyr audio mic use [auto|headset|computer|<número>]` (mira [[voice#audio]]); la descripción de la herramienta `osyr` en `osyr-chat` da las dos al asistente. Los registros guardan solo códigos (`MIC_HEADSET`, `MIC_CHOSEN`, `MIC_DEFAULT`, `MIC_MISSING`, `MIC_UNREADABLE`, `NO_MIC`, `MIC_LOST`), nunca la dirección ni el nombre de unos auriculares (`public()` los oculta).
 
+## ¿Es demasiado lenta aquí la voz natural? {#tts-engine}
+
+En `auto`, `tts_engine()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#tts_engine}}) contesta `piper` salvo que una medición diga que la voz natural es demasiado lenta. La medición es `measure_tts()` en `talk.py`: Piper dice una frase corta, cronometrada como la ejecuta el modo conversación. Es lenta si tarda más de `TTS_SLOW_S` (2,0 s), o más de `TTS_SLOW_RTF` (0,7) de la duración de la propia frase. (Hasta el 22 de diciembre de 2026 los límites eran 1,5 s y 0,5: un portátil cuyo modelo local ocupaba la CPU se quedaba con la voz robótica incluso con un proveedor remoto, donde Piper va bien.) La medición se guarda con sus condiciones, en `talk-speed.json`:
+
+- **Proveedor.** `provider` es `local` o `remote` (`voice.provider_kind()`): el modelo local ocupa la CPU mientras trabaja, uno remoto no.
+- **CPU ocupada.** Si la presión de CPU del núcleo en los últimos 10 s (`/proc/pressure/cpu`) supera `BUSY_PRESSURE` (25) antes o después de una lectura lenta (`cpu_busy()`), la lectura es `uncertain`, nunca cuenta como lenta y se mide de nuevo en el siguiente `/talk`. Tras `UNCERTAIN_MAX` (3) lecturas inciertas seguidas, la lectura cuenta tal como es (`settle_tts`).
+
+`voice.tts_stale()` dice cuándo hay que medir de nuevo (no hay medición, es incierta, o se tomó con otro proveedor que el de ahora); `tts_engine()` usa una medición lenta solo si no está caducada, y si no contesta Piper. Entonces `speed_check` vuelve a medir solo la voz, no el modelo de voz a texto. El aviso «Uso la voz rápida...» (`FAST_VOICE`) se dice una vez; ahora indica qué decir para cambiar (`usa la voz natural`), y cuando la voz natural había vuelto y cae otra vez, se dice de nuevo (`_tell_engine`). `osyr audio voice` explica el veredicto: `engine_line()` en `audio.py` dice qué motor habla, por qué, cuánto tardó la frase corta y cuándo (`voice.tts_measured_when()`), y la única orden que lo cambia.
+
 ## La configuración del cancelador de eco {#echo}
 
 {{file:board/osyr/rootfs-overlay/usr/share/osyr/pipewire/talk-echo-cancel.conf}} carga el `libpipewire-module-echo-cancel` de PipeWire con la biblioteca webrtc. Los comentarios del archivo guardan las lecciones: el ciclo se fija en 1920 muestras a 48 kHz (40 ms) porque el redondeo predeterminado de PipeWire daba una voz entrecortada en el portátil de pruebas; la ganancia automática está apagada porque subía una habitación silenciosa hasta el volumen de una voz. Sus nodos nunca son el micrófono predeterminado de la sesión. Si falta el plugin de webrtc, `Talk` no lo arranca y sube en su lugar el umbral del detector. Las llamadas usan una copia con otros nombres de nodo ([[calls]]).
@@ -115,6 +129,12 @@ El lado de la persona es `osyr audio mic list` (los micrófonos, numerados, y el
 ## El nivel del micrófono {#miclevel}
 
 Un micrófono demasiado alto produce sonido **recortado** (picos cortados en plano), y el reconocedor lo lee como nada. El informe que llevó a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/miclevel.py}} era un ordenador cuyo refuerzo de micrófono y ganancia de captura estaban al máximo: se recortaba el 12-16 % de los fotogramas. El módulo lee y cambia la ganancia propia de la tarjeta de sonido mediante `amixer`, o el volumen de la fuente de PipeWire. En modo conversación, cuando dos segundos de habla tienen más de `CLIP_HIGH` (2 %) de sus fotogramas recortados, baja la ganancia un paso y mide otra vez, nunca por debajo de un mínimo; la persona recibe un aviso una vez. Después de una grabación de pulsar para hablar, `review_wav()` hace lo mismo, como mucho un paso por grabación, y un aviso lo dice. Los niveles se guardan por micrófono en `~/.local/state/osyr/mic-level.json`; solo un nivel que eligió la persona (`osyr audio mic level`) se restablece al empezar la sesión (una línea de la configuración de sway) y cuando arranca el modo conversación. Una fuente sin tarjeta ALSA debajo (Bluetooth, virtual) se deja en paz.
+
+Los recortes no son la única señal. Un informe del 22 de diciembre de 2026 (un portátil HP cuyo micrófono integrado estaba al máximo de la tarjeta) mostró un micrófono tan caliente que casi todos los enunciados se dejaban pasar como ruido, sin que nada recortara en los fotogramas que la vigilancia juzga. Por eso la vigilancia (`Watch` en `miclevel.py`) también actúa según lo que el modo conversación deja pasar:
+
+- **Por lo que se dejó pasar.** `Watch.rejected()` se entera de cada enunciado que `Talk` dejó pasar como ruido o no entendió. `REJECTED_IN_A_ROW` (2) seguidos, con el suelo de ruido de la sala por encima de `HOT_FLOOR_DB` (-50 dBFS) o con recortes, bajan el nivel un paso, como mucho `REJECTED_MAX` (3) pasos en total; un enunciado aceptado reinicia la cuenta (`heard()`).
+- **Al empezar.** `Watch.start_check()`: `Talk` la llama a los 3 s de la sesión (fotograma 150) y, si dio un paso, otra vez 1,5 s después, solo mientras el asistente calla. Si el control de captura de una tarjeta ALSA está al máximo (`capture_at_max()`: una tarjeta después de un arranque) y el suelo de ruido es alto, da un paso (3 dB) cada vez, `START_STEPS` (2) en total. No vale para unos auriculares Bluetooth, una fuente sin tarjeta ni un nivel elegido por la persona. No fija techo, porque nada recortó, así que si luego se oye demasiado bajo a la persona se puede volver a subir el nivel.
+- **La voz del propio asistente no cuenta como recorte.** Un altavoz junto al micrófono producía «21 %» y un aviso de «demasiado alto» sin que nadie hablara, así que los fotogramas recortados mientras habla el asistente (`Talk._speaking()`) se dejan fuera y se anotan aparte (`own_voice_clipped_pct`).
 
 ## La orden `osyr audio` {#audio}
 
@@ -129,7 +149,7 @@ Un micrófono demasiado alto produce sonido **recortado** (picos cortados en pla
 | `osyr audio mic list` | (v0.72.0) los micrófonos, numerados, con el que OSYR usa marcado |
 | `osyr audio mic use [auto\|headset\|computer\|<número>]` | (v0.72.0) elegir el micrófono, guardado en `voice.json` hasta que cambie; sin valor, dice cuál y por qué |
 | `osyr audio test [text]` | dice una frase de prueba con espeak |
-| `osyr audio voice status` | la voz, el hablante, el modo de escucha, el motor en uso |
+| `osyr audio voice status` | la voz, el hablante, el modo de escucha, el motor en uso y por qué (la medición y cuándo se tomó, y la orden para cambiarlo) |
 | `osyr audio voice speaker N` | qué hablante de la voz Piper del idioma lee en voz alta |
 | `osyr audio voice language CODE\|auto` | el idioma que hablas |
 | `osyr audio voice engine auto\|natural\|fast` | Piper o espeak |

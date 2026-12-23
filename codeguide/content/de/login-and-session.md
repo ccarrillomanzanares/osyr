@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -134,10 +134,30 @@ Zwei Anmeldungen mit einem Stack bedeuten, dass sie immer gleich prüfen. In `gr
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-session}} ist ein Shell-Skript, das bei einer Anmeldung zweimal läuft.
 
 - **`osyr-session --login`**: was greetd startet. Es liegt in `/usr`, nicht im Home der Person, kann also laufen, auch wenn sich das Home nicht geöffnet hat. Ist `OSYR_HOME_LOCKED=1` (vom PAM-Modul gesetzt), zeigt es den Hinweis „your home could not be opened“ (Ihr Home konnte nicht geöffnet werden) und endet. Dann führt seine Funktion `forced_change` die Schritte der ersten Anmeldung aus: Ist `OSYR_MUST_CHANGE=1` (ein Administrator hat das Passwort gemacht oder zurückgesetzt), ein eigenes Passwort der Person und ein eigener Wiederherstellungssatz (`forced_change_main`; es leer zu lassen oder die Versuche aufzubrauchen beendet die Sitzung); sonst, wenn die Erinnerungsdatei `~/.local/state/osyr/phrase-due` da ist, nur der noch geschuldete Satz (`phrase_due_main`, das die Sitzung nie beendet). Dann exportiert es `OSYR_MUST_CHANGE=done`, damit nichts doppelt läuft, und startet die Login-Shell der Person.
-- **`osyr-session`** (aus `~/.bash_profile` auf tty1): liest die Sprache der Person, legt `~/.local/state/osyr` mit Modus 0700 an, aktualisiert die Shell-Dateien (`osyr-skel-sync`), startet `osyr-login-sync` und `osyr-notices show` im Hintergrund, wartet auf die Grafikkarte, führt `osyr-gpu-probe` aus (ohne brauchbaren 3D-Treiber setzt es `WLR_RENDERER=pixman`, weil die Threads des Prozessors vom Modell gebraucht werden) und startet `sway -c /etc/sway/config`. Scheitert sway mit „Found 0 GPUs“ oder „Failed to create renderer“, versucht es einmal erneut. Das Protokoll ist `~/.local/state/osyr/sway.log`. Wie es endet, steht unten in „Abmelden“.
+- **`osyr-session`** (aus `~/.bash_profile` auf tty1): liest die Sprache der Person, legt `~/.local/state/osyr` mit Modus 0700 an, aktualisiert die Shell-Dateien (`osyr-skel-sync`), startet `osyr-login-sync` und `osyr-notices show` im Hintergrund, wartet auf die Grafikkarte, führt `osyr-gpu-probe` aus (ohne brauchbaren 3D-Treiber setzt es `WLR_RENDERER=pixman`, weil die Threads des Prozessors vom Modell gebraucht werden) und startet `sway -c /etc/sway/config`. Scheitert sway mit „Found 0 GPUs“ oder „Failed to create renderer“, versucht es einmal erneut. Das Protokoll ist `~/.local/state/osyr/sway.log` (unten, „Ein Protokoll, das klein bleibt“). Wie es endet, steht unten in „Abmelden“.
 - **`osyr-session --first-login`**: nur die Schritte der ersten Anmeldung, für eine Anmeldung auf einer **Textkonsole** (tty2, die serielle Leitung, die Textanmeldung von tty1). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, das `/etc/profile` vor den eigenen Dateien der Person liest, führt es aus, wenn das PAM-Modul `OSYR_MUST_CHANGE=1` gesetzt hat oder die Erinnerung `phrase-due` da ist; das Passwort leer zu lassen (oder Strg+D) meldet ab, wie auf dem Bildschirm. Strg+C und Strg+\ werden während dieser Schritte ignoriert (die Datei startet den Helfer aus einer Subshell, die sie ignoriert, dann `exec`): Eine Login-Shell, deren Kindprozess an Strg+C gestorben wäre, würde aufhören, `/etc/profile` zu lesen, und eine Shell liefern, die die Änderung übersprungen hätte. Hat das PAM-Modul `OSYR_HOME_LOCKED=1` gesetzt, gibt dieselbe Datei stattdessen den Hinweis „home could not be opened“ aus, wechselt nach `/` und lässt die Konsole offen, weil ein Administrator sie für Reparaturen brauchen kann. In einem grafischen Terminal (`WAYLAND_DISPLAY` gesetzt), in einer nicht interaktiven Shell oder sobald `OSYR_MUST_CHANGE=done` gilt, tut es nichts.
 
 Beide Wege, `osyr-session --login` des Bildschirms (nach `forced_change`) und `osyr-home.sh` auf einer Textkonsole mit offenem Home (nach diesen Schritten, falls es welche gab), starten `osyr-user-units` im Hintergrund (unten).
+
+#### Ein Protokoll, das klein bleibt: osyr-logcap {#logcap}
+
+`sway.log` enthält die Ausgabe von sway und die Fehlerausgabe jedes Programms, das sway startet. Nach einem Aufwachen aus
+dem Ruhezustand wurde ein Grafikfehler 18.567-mal wiederholt, 3,7 MB an einem Nachmittag. Deshalb startet
+`osyr-session` sway über {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap}} (Code in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), in seiner Funktion `run_sway`:
+
+- eine Zeile wird ohne ihren Zeitstempel und mit ausgeblendeten Zahlen verglichen (`key_of`); die ersten
+  `REPEAT_FIRST` (5) Male wird sie so geschrieben, wie sie kam, danach nur gezählt, und eine Zeile „(the line above
+  repeated N more times...)“ wird geschrieben, wenn die Zählung 10, 100, 1000... erreicht, und am Ende;
+- die Datei wächst ab `CAP` (1 MiB) nicht weiter; die letzten `TAIL_LINES` (200) Zeilen gehen in `sway.log.tail`
+  weiter, das alle paar Sekunden und am Ende neu geschrieben wird, sodass das Ende einer langen Sitzung noch da ist;
+- das Protokoll ist eine eigene Datei der Person (0600, nie über einen Link gefolgt); ein Schreibfehler stoppt das
+  Protokoll, nie sway. SIGTERM, SIGHUP, SIGINT und SIGQUIT werden an sway weitergegeben.
+
+Der Exit-Code ist der von sway, sodass die Wiederholungen oben weiter funktionieren. `osyr-logcap` legt eine
+„bereit“-Datei an, sobald sway gestartet ist: Ein Fehler davor (der Helfer fehlt oder kann nicht laufen, oder Code 125,
+das Protokoll ließ sich nicht öffnen) ist der des Helfers selbst, und `osyr-session` startet sway dann so, dass es die
+Datei selbst schreibt, wie zuvor. Sobald sway gestartet ist, startet dieser Ausweg es nie ein zweites Mal.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} ist das, was sway in seinem ersten Fenster ausführt ([[desktop]]): Es startet `osyr-firstboot` und, wenn das fertig wurde, den Assistenten `osyr-chat` ([[assistant]]) in einer Schleife. Verlässt man den Assistenten, wird angeboten, mit Enter wieder zu öffnen oder mit `shell` in einem Terminal zu bleiben.
 
@@ -165,6 +185,15 @@ die Person, nie als root, und nie, wenn `OSYR_HOME_LOCKED=1` gilt:
    lässt (sie verlangt eine Unit, die es nicht gibt), allein scheitert. `names_of` liest die Namen und macht dabei die
    Anführungszeichen von systemd rückgängig: ein maskierter Name, etwa die Instanz einer Vorlage aus `systemd-escape`,
    kommt in doppelten Anführungszeichen mit verdoppeltem Backslash.
+4. `wireplumber_state` repariert die Toneinstellungen. WirePlumber (das Programm, das die Audiogeräte wählt und ihre
+   Lautstärken behält) startet mit dem Manager, bevor der Home-Ordner offen ist; es konnte
+   `~/.local/state/wireplumber` nicht anlegen („Required key not available“) und versuchte es nicht erneut, sodass die
+   Lautstärken, der Mikrofonpegel und das Standardgerät bei jeder Anmeldung vergessen wurden (gesehen auf einem Laptop
+   mit v0.72, 22. Dezember 2026). Jetzt wird der Ordner hier angelegt (0700), und WirePlumber wird **einmal**
+   (`--no-block`) neu gestartet, nur wenn das Journal seines aktuellen Laufs (seine `InvocationID`, gelesen von
+   `journal_has_failure`) diesen Fehler zeigt (`WP_FAILED`). Kein Fehler im Journal: Es bleibt in Ruhe, sodass eine
+   spätere Anmeldung im selben Start nie ein gesundes WirePlumber neu startet. Das WirePlumber des Anmeldebildschirms
+   gehört einem anderen Konto und wird nicht angefasst.
 
 Nichts startet doppelt: Eine Unit, die läuft, ein Oneshot, der schon lief, eine fehlgeschlagene Unit und eine, die
 die Person angehalten hat, haben alle eine Zeit und bleiben unberührt. Ein einfaches
@@ -179,7 +208,7 @@ Es läuft einmal pro Anmeldung: die erste Anmelde-Shell exportiert `OSYR_USER_UN
 verschachteltes `bash -l` oder ein tmux-Fenster es nicht noch einmal startet, und `sudo -i` (root) startet es nie. Die
 Zeile `user-units` in `tools.log` enthält nur Zählungen, etwa `ok OK "3 started, 0 failed, 0 skipped"`, oder
 `partial PARTIAL`, wenn eine Unit scheiterte; skipped zählt Namen, die keine Unit-Namen sind, und ", walk cut" sagt,
-dass die Grenze von 1000 Units den Durchlauf beendet hat. Lässt sich OSYRs eigener Code nicht einmal laden, hinterlässt
+dass die Grenze von 1000 Units den Durchlauf beendet hat. ", wireplumber restarted" (oder "restart_failed") kommt hinzu, wenn Schritt 4 es neu gestartet hat. Lässt sich OSYRs eigener Code nicht einmal laden, hinterlässt
 das Programm trotzdem `user-units fail IMPORT` über `osyr-trace`. `osyr-call-ring` und `osyr-sync.timer` haben einen
 Abschnitt `[Install]`, damit `enable` funktioniert, und bleiben für alle aus dank
 {{file:board/osyr/rootfs-overlay/etc/systemd/user-preset/10-osyr.preset}}.

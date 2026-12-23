@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -294,6 +294,8 @@ acceso; {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/screencmd.py#bring_on
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 ciascuno |
 | `osyr ui suspend now` | nessuna: sospende subito | n/d |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | quella di logind, in `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, scritta da un aiuto con i permessi di root; a batteria il coperchio sospende sempre, solo `--plugged` può bloccare o non fare nulla | sospendi |
+
+L'helper di root dietro l'impostazione del coperchio viene chiamato tramite {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#run_helper}}: `sudo -n` senza password, una riga JSON di ritorno, e una risposta di errore (`ADMIN_FAILED`) se non può girare o non risponde entro `timeout` secondi (60 per impostazione predefinita; altri comandi che usano lo stesso helper, come `osyr bt reset`, ne passano uno più lungo: 150 contro i 120 dell'helper stesso).
 
 Il file contiene solo numeri semplici. `osyr-idle` lo legge con `sed` (non lo esegue mai), ne costruisce una riga di comando di **swayidle**
 e la `exec`ute; quando un tempo cambia, `idle.relaunch` avvia di nuovo swayidle. Spegnere il blocco
