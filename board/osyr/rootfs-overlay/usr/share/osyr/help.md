@@ -662,7 +662,9 @@ OSYR checks for updates once a day (and 15 minutes after starting) and tells an 
 - Selecting text with the mouse copies it too (the "selection"), and a **middle click** pastes it where you click.
   This selection is separate from the Ctrl+Shift+C clipboard.
 - **Copying a link from the screen, with no mouse.** Press **Ctrl+Shift+Y** in a terminal: every link on the screen gets
-  a short label of letters; type the label and that link is on the clipboard (Ctrl+Shift+V pastes it, also in the
+  a short label of letters followed by the address the link really goes to; read it before you choose, because the text a
+  program shows for a link may differ from where the link goes (a long address is cut at the window's edge, its beginning
+  stays); type the label letters and that link is on the clipboard (Ctrl+Shift+V pastes it, also in the
   browser). It works over a link wrapped on several lines, such as a sign-in link a command prints, and when the program
   has taken the mouse for itself. **Ctrl+Shift+O** shows the same labels and opens the link you pick in OSYR's browser, in a new
   tab. Esc leaves without choosing. A program in the terminal cannot read or fill your clipboard by itself: only your

@@ -553,6 +553,14 @@ def session_cases(check):
     kb = ini.split("[key-bindings]")[1]
     check("terminal-copy-link-key", re.search(r"^show-urls-copy=Control\+Shift\+y$", kb, re.M) is not None
           and re.search(r"^\[url\]\nlaunch=osyr browser open --target=\$\{url\} --new-tab$", ini, re.M) is not None)
+    # ... and its labels always show the address the link really goes to (an OSC 8 link's text can say another)
+    fp = os.path.join(ROOT, "board", "osyr", "patches", "foot")
+    fnames = sorted(os.listdir(fp)) if os.path.isdir(fp) else []
+    ftext = open(os.path.join(fp, fnames[0])).read() if fnames else ""
+    check("terminal-url-labels-show-address", fnames == ["0001-url-mode-labels-show-the-address.patch"]
+          and "+++ b/url-mode.c" in ftext and "+    term->urls_show_uri_on_jump_label = true;" in ftext
+          and "FOOT_POST_PATCH_HOOKS += FOOT_OSYR_URL_LABELS" in open(os.path.join(ROOT, "external.mk")).read()
+          and "board/osyr/patches/foot \\*.patch" in open(os.path.join(ROOT, "external.mk")).read(), fnames)
     box = read_box()
     check("podman-home-settings-hidden", os.path.join(HOME, ".config", "containers") in box["covered"], box["covered"])
     os.makedirs(os.path.join(HOME, ".config", "containers", "registries.conf.d"), exist_ok=True)

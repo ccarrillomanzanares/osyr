@@ -68,6 +68,14 @@ define WMENU_OSYR_KEYMAP
 endef
 WMENU_POST_PATCH_HOOKS += WMENU_OSYR_KEYMAP
 
+# foot (the terminal): the jump labels of URL mode (Ctrl+Shift+O opens a link, Ctrl+Shift+Y copies it) always show the
+# address the link really goes to, as an OSC 8 link's text can say another (board/osyr/patches/foot, 23 Dec 2026).
+# (An image built before this needs 'make foot-dirclean'.)
+define FOOT_OSYR_URL_LABELS
+	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/board/osyr/patches/foot \*.patch
+endef
+FOOT_POST_PATCH_HOOKS += FOOT_OSYR_URL_LABELS
+
 # WPEBackend-fdo (the browser engine's display, inside cog): create the object Mesa asks for with
 # get_surface_feedback; without it a web process used again after a cross-site navigation was cut from the display
 # and the tab showed no new page (board/osyr/patches/wpebackend-fdo, docs/BROWSER-PLAN.md section 12, 20 Dec 2026).

@@ -1,0 +1,24 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] url-mode: the jump labels show the address
+
+In URL mode (Ctrl+Shift+O opens a link, Ctrl+Shift+Y copies it) foot 1.26.0 shows only the key letters on each label
+until 't' is pressed. A program in the terminal can print a link whose text is one address and whose real target (an
+OSC 8 hyperlink) is another, so the person would open or copy an address they never saw. Now the label always starts
+as "keys: address" ('t' still switches the address off and on). A label is cut with an ellipsis at the window's right
+edge, so a very long address shows its beginning, the host first.
+
+Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS).
+---
+--- a/url-mode.c
++++ b/url-mode.c
+@@ -772,6 +772,10 @@
+         tag_cells_for_url(term, &it->item, true);
+     }
+ 
++    /* OSYR: every jump label shows the address the link really goes to, from the start ('t' still toggles it). The
++     * text a program prints for a link (an OSC 8 hyperlink) can say one thing and point to another. */
++    term->urls_show_uri_on_jump_label = true;
++
+     render_refresh_urls(term);
+     render_refresh(term);
+ }
