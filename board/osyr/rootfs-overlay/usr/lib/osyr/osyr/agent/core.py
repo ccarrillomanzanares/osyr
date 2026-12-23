@@ -3542,7 +3542,11 @@ class Agent:
                 p = sess.handover
                 sess.provider, sess.ctx, sess.tools = p, self.context(p), True
                 # (the second model starts the request afresh: what the first one opened does not bind it)
-                sess.turn_opened, sess.hop_refused, sess.model_opens, sess.hop_repeats = [], set(), 0, 0
+                sess.turn_opened, sess.hop_refused, sess.model_opens = [], set(), 0
+                # (and the repeats its hop refusals added: they are not the second model's, and the label of a stop is
+                # chosen from the repeats of the one that stops)
+                sess.repeats = max(0, sess.repeats - sess.hop_repeats)
+                sess.hop_repeats = 0
                 self.trace("handover", **pinfo(p))
                 self.ui.say(f'{D}[{p["name"]} goes on with it]{R}')
             if sess.repeats >= self.max_repeats:

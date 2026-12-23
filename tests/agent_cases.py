@@ -749,6 +749,12 @@ def hop_cases(check, agent, named, fixed, local, tool):
     res, traced, sent, me, sess, messages = playing(named, "Abre firefox en el escritorio 2", [
         ("", [tool("use_browser")]), ("", [tool("use_slides")]), ("Done.", [])], handover=(1, server))
     check("hop-handover-starts-afresh", [r.get("code") for r in res] == ["OPEN", "OPEN"], res)
+    # L6: the repeats the first model's hop refusals added are not the second model's: the refusal before the handover leaves no repeat behind
+    res, traced, sent, me, sess, messages = playing(named, "Abre firefox en el escritorio 2", [
+        ("", [tool("use_browser")]), ("", [tool("use_slides")]), ("", [tool("use_notes")]), ("Done.", [])],
+        handover=(2, server))
+    check("hop-handover-forgets-the-first-models-repeats", messages[-1]["content"] == "Done." and sess.repeats == 0
+          and sess.hop_repeats == 0 and ("stopped", {"why": "hops"}) not in traced, (sess.repeats, sess.hop_repeats, messages[-1]))
     # The chooser's pick counts as named
     me = agent.Agent(FakeUI(), agent.Applications("choose"), system="s", tools=agent.Applications("choose").definitions)
     me.choose_app = lambda messages, s: "agenda"
