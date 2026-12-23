@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, os serviços próprios da pessoa depois de a pasta pessoal abrir, terminar a sessão e o ecrã de bloqueio.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Porque existe esta peça {#why}
@@ -266,9 +266,9 @@ do {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap}} (código em
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), na sua função `run_sway`:
 
 - uma linha é comparada sem a sua marca de hora e com os números apagados (`key_of`); as primeiras `REPEAT_FIRST` (5)
-  vezes é escrita tal como chegou, depois só é contada, e uma linha "(the line above repeated N more times...)" é
-  escrita quando a contagem chega a 10, 100, 1000... e no fim;
-- o ficheiro deixa de crescer em `CAP` (1 MiB); as últimas `TAIL_LINES` (200) linhas continuam em `sway.log.tail`,
+  vezes é escrita tal como chegou, depois só é contada, e uma linha "(the next line repeated, N more times so far: ...)" é
+  escrita quando a contagem chega a 10, 100, 1000..., e "(a line repeated N more times in all: ...)" no fim para as outras;
+- o ficheiro deixa de crescer em `CAP` (1 MiB; uma linha, com o nome do registo, di-lo); as últimas `TAIL_LINES` (200) linhas continuam em `sway.log.tail`,
   reescrito a cada poucos segundos e no fim, de modo que o fim de uma sessão longa continua lá;
 - o registo é um ficheiro da própria pessoa (0600, nunca seguido através de uma ligação); uma escrita que falha para o
   registo, nunca o sway. SIGTERM, SIGHUP, SIGINT e SIGQUIT são passados ao sway.

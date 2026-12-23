@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Porque existe esta peça {#why}
@@ -372,7 +372,7 @@ computador não tem Bluetooth".
 
 O `osyr bt reset` (`reset` em `bt.py`) faz os mesmos passos à mão, através do ajudante de root
 `osyr-settings-root bt-reset` ([[security-hardening]]), que qualquer pessoa pode usar. Um trinco
-(`/run/osyr/bt-recover.lock`) impede que corra ao mesmo tempo que a recuperação depois de uma retoma (`BT_BUSY`). As
+(`/run/osyr/bt-recover.lock`) impede que corra ao mesmo tempo que a recuperação depois de uma retoma (`BT_BUSY`). Se o ficheiro do trinco não puder ser criado, a recuperação corre sem ele e regista o motivo (só o nome do erro). As
 respostas: `BT_PRESENT` (o adaptador está lá, nada a fazer), `OK` com o passo que resultou, `BT_NO_ADAPTER` (nunca se
 viu nenhum, ou o que se viu era uma pen USB que não está ligada) ou `BT_RESET_FAILED` com os passos tentados e o
 conselho de reiniciar. Cada passo fica no journal com a etiqueta `osyr-bt-recover`. Um adaptador que não está no USB não

@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, i servizi propri della persona una volta aperta la sua cartella personale, la disconnessione e la schermata di blocco.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -274,9 +274,9 @@ attraverso {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap}} (codice i
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), nella sua funzione `run_sway`:
 
 - una riga viene confrontata senza il suo orario e con i numeri cancellati (`key_of`); le prime `REPEAT_FIRST` (5) volte
-  viene scritta così com'è arrivata, poi viene solo contata, e una riga "(the line above repeated N more times...)"
-  viene scritta quando il conteggio arriva a 10, 100, 1000... e alla fine;
-- il file smette di crescere a `CAP` (1 MiB); le ultime `TAIL_LINES` (200) righe continuano in `sway.log.tail`,
+  viene scritta così com'è arrivata, poi viene solo contata, e una riga "(the next line repeated, N more times so far: ...)"
+  viene scritta quando il conteggio arriva a 10, 100, 1000..., e "(a line repeated N more times in all: ...)" alla fine per le altre;
+- il file smette di crescere a `CAP` (1 MiB; una riga, con il nome del log, lo dice); le ultime `TAIL_LINES` (200) righe continuano in `sway.log.tail`,
   riscritto ogni pochi secondi e alla fine, così la fine di una sessione lunga c'è ancora;
 - il registro è un file della persona (0600, mai seguito attraverso un collegamento); una scrittura che fallisce ferma
   il registro, mai sway. SIGTERM, SIGHUP, SIGINT e SIGQUIT vengono passati a sway.

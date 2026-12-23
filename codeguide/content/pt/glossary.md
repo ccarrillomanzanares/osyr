@@ -2,7 +2,7 @@
 id: glossary
 title: Glossário
 summary: As palavras que este guia usa, cada uma explicada numa ou duas frases, com o capítulo onde mais importa.
-commit: d276999a
+commit: 27a42373
 ---
 
 Cada termo tem a sua própria âncora, para que um capítulo possa ligar-se a ele como `[[glossary#termo]]`. Os termos
@@ -43,6 +43,10 @@ Um pedido feito enquanto a pessoa não estava na janela do chat (premir para fal
 flutuante sobre outra janela). Nele, as aplicações não mudam nenhum ambiente de trabalho nem nenhum foco a não ser que a
 pessoa tenha pedido para ver algo, e as perguntas vão para o prompt flutuante. Veja [[voice-anywhere#away]].
 
+### Interjeição de escuta {#backchannel}
+
+Um som de quem ouve ou uma palavra de «continue» (`mhm`, `uh huh`, `got it`). No modo conversa, uma frase feita só dessas palavras é deixada passar em silêncio, a menos que o assistente tenha acabado de fazer uma pergunta. Veja [[voice#talk]].
+
 ### baresip {#baresip}
 
 Um pequeno programa de telefone SIP. As chamadas telefónicas normais do OSYR (`osyr call` com uma conta de operador)
@@ -57,6 +61,10 @@ wifi, emparelhamentos Bluetooth) nos seus sítios habituais em `/var`. Veja [[bo
 
 O contentor de cada pessoa com Debian lá dentro, onde os programas extra são instalados com as ferramentas do próprio
 Debian, já que o OSYR em si não tem gestor de pacotes. Veja [[the-box]].
+
+### btusb {#btusb}
+
+O controlador do kernel dos adaptadores Bluetooth USB. Num computador que se sabe perder o adaptador depois da suspensão, o OSYR descarrega-o antes de dormir, carrega-o de novo depois, e recarrega-o como primeiro passo de uma recuperação. Ainda não publicado. Veja [[everyday-tools#bt-recover]].
 
 ### Buildroot {#buildroot}
 
@@ -88,6 +96,10 @@ mesmas quatro, ninguém está no meio da chamada. Veja [[calls#handshake]].
 
 O código que lê um comando de shell que o assistente quer executar e o classifica como `pass` (só lê), `confirm`
 (perguntar à pessoa) ou `block` (nunca executar). Veja [[guards#classifier]].
+
+### Saturação {#clipping}
+
+Tramas do microfone que chegam ao topo da escala, de modo que o som fica cortado. Quando são demasiadas, o OSYR baixa o ganho do microfone um passo e mede de novo. Veja [[voice#miclevel]].
 
 ### Cohere Transcribe {#cohere-transcribe}
 
@@ -248,6 +260,10 @@ pontuação nela meça o que o modelo sabe fazer, não o que recorda. Veja [[tes
 O passo seguinte sugerido numa linha em cada resposta do `osyr`. O modelo segue-o, por isso as sugestões são escritas
 com cuidado. Veja [[osyr-cli#result]].
 
+### Recusa de salto {#hop-refusal}
+
+A recusa do assistente em abrir mais uma aplicação enquanto uma já aberta para esta mensagem não teve nenhuma das suas ferramentas chamada. O resultado é `APP_NOT_OPENED`, que nomeia a aplicação aberta. Ainda não publicado. Veja [[assistant#hops]].
+
 ### Anfitrião {#host}
 
 No Falken, a parte do sistema operativo que arranca as aplicações e faz tudo à volta de uma capacidade: perguntar,
@@ -344,6 +360,10 @@ francês, catalão, alemão, italiano e português). Está sempre reservada. Vej
 
 O módulo `micpick.py`: o único sítio que decide de que microfone grava cada escuta do OSYR (o escolhido, senão um auricular Bluetooth, senão o predefinido), fixo durante toda a sessão. Novo na v0.72.0. Ver [[everyday-tools]].
 
+### MTP {#mtp}
+
+O modo de transferência de ficheiros de telemóveis e câmaras ligados por cabo. O OSYR não o suporta: um telemóvel nesse modo não se abre como disco, e `osyr disk list` di-lo e aponta para `osyr share` ou uma pen USB. Veja [[everyday-tools#disk]].
+
 ### must_change {#must-change}
 
 Uma marca no ficheiro de chave de uma pessoa, definida quando um administrador escolheu a palavra-passe
@@ -389,9 +409,17 @@ As vozes de som natural com que o OSYR fala, executadas pelo programa sherpa-onn
 
 O servidor de som: toda a gravação e reprodução passa por ele. Veja [[voice#pieces]].
 
+### PL1 {#pl1}
+
+O nome que a Intel dá ao limite de potência sustentada de um processador: quantos watts pode consumir durante muito tempo. Muitos portáteis trazem-no mais baixo do que o processador permite; `osyr sys power limit` pode subi-lo. Veja [[diagnostics#power-limit]].
+
 ### podman {#podman}
 
 O programa que executa contentores como a pessoa, sem root. A caixa usa-o. Veja [[the-box]].
+
+### powercap e RAPL {#powercap}
+
+A interface do kernel (`/sys/class/powercap`, com os domínios RAPL da Intel) para ler e definir os limites de potência de um processador. O OSYR só escreve lá o limite a longo prazo; um computador sem ela (uma máquina virtual, um processador AMD) responde `POWER_LIMIT_UNSUPPORTED`. Veja [[diagnostics#power-limit]].
 
 ### Chamada privada {#private-call}
 
@@ -428,6 +456,10 @@ acrescentou. Veja [[assistant#providers]].
 
 Um programa que finge ser um computador inteiro. Os testes da imagem do OSYR arrancam a imagem nele. Veja
 [[tests-and-bench#qemu]].
+
+### Chamada silenciosa {#quiet-call}
+
+Uma chamada a uma ferramenta de uma aplicação que só lê e dá sempre a mesma resposta, e não lê nem o mundo aberto nem o ecrã. Não conta como uma mudança, e se for repetida igual diz-se ao modelo «Same as before». Ainda não publicado. Veja [[assistant#same-as-before]].
 
 ### Chave de recuperação {#recovery-key}
 
@@ -663,6 +695,10 @@ usam-na. Veja [[calls#who]].
 
 A janela que a pessoa tinha à frente quando um pedido começou, registada pelo chat a partir dos próprios eventos de foco
 do sway, nunca nomeada pelo modelo. A ferramenta `front` lê só essa. Veja [[voice-anywhere#front]].
+
+### WirePlumber {#wireplumber}
+
+O programa que escolhe os dispositivos de som e guarda os seus volumes para o PipeWire. Arranca com o gestor da pessoa; o OSYR arranja a sua pasta de estado no início de sessão, e um guião do WirePlumber mantém a caixa longe do microfone. Veja [[login-and-session#user-units]].
 
 ### X-Wing {#x-wing}
 

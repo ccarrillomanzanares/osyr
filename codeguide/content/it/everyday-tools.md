@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -349,7 +349,7 @@ di "questo computer non ha Bluetooth".
 
 `osyr bt reset` (`reset` in `bt.py`) fa gli stessi passi a mano, tramite l'aiutante di root
 `osyr-settings-root bt-reset` ([[security-hardening]]), che qualunque persona può usare. Un lucchetto
-(`/run/osyr/bt-recover.lock`) impedisce che giri insieme al recupero dopo una ripresa (`BT_BUSY`). Le risposte:
+(`/run/osyr/bt-recover.lock`) impedisce che giri insieme al recupero dopo una ripresa (`BT_BUSY`). Se il file del lucchetto non si può creare, il recupero gira senza e ne registra il motivo (solo il nome dell'errore). Le risposte:
 `BT_PRESENT` (l'adattatore c'è, niente da fare), `OK` con il passo che ha funzionato, `BT_NO_ADAPTER` (non se n'è mai
 visto nessuno, o quello visto era una chiavetta USB non collegata) o `BT_RESET_FAILED` con i passi provati e il
 consiglio di riavviare. Ogni passo finisce nel journal con l'etichetta `osyr-bt-recover`. Un adattatore che non è su USB

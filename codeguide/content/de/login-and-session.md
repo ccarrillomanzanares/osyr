@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -147,9 +147,9 @@ dem Ruhezustand wurde ein Grafikfehler 18.567-mal wiederholt, 3,7 MB an einem Na
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), in seiner Funktion `run_sway`:
 
 - eine Zeile wird ohne ihren Zeitstempel und mit ausgeblendeten Zahlen verglichen (`key_of`); die ersten
-  `REPEAT_FIRST` (5) Male wird sie so geschrieben, wie sie kam, danach nur gezählt, und eine Zeile „(the line above
-  repeated N more times...)“ wird geschrieben, wenn die Zählung 10, 100, 1000... erreicht, und am Ende;
-- die Datei wächst ab `CAP` (1 MiB) nicht weiter; die letzten `TAIL_LINES` (200) Zeilen gehen in `sway.log.tail`
+  `REPEAT_FIRST` (5) Male wird sie so geschrieben, wie sie kam, danach nur gezählt, und eine Zeile „(the next line
+  repeated, N more times so far: ...)“ wird geschrieben, wenn die Zählung 10, 100, 1000... erreicht, und am Ende „(a line repeated N more times in all: ...)“ für die übrigen;
+- die Datei wächst ab `CAP` (1 MiB; eine Zeile mit dem Namen des Logs sagt es) nicht weiter; die letzten `TAIL_LINES` (200) Zeilen gehen in `sway.log.tail`
   weiter, das alle paar Sekunden und am Ende neu geschrieben wird, sodass das Ende einer langen Sitzung noch da ist;
 - das Protokoll ist eine eigene Datei der Person (0600, nie über einen Link gefolgt); ein Schreibfehler stoppt das
   Protokoll, nie sway. SIGTERM, SIGHUP, SIGINT und SIGQUIT werden an sway weitergegeben.

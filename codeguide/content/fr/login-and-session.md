@@ -3,7 +3,7 @@ id: login-and-session
 title: L'écran de connexion, la session et l'écran de verrouillage
 short: Connexion et session
 summary: Qui se connecte et comment : osyr-getty sur tty1, l'écran de connexion greetd dessiné dans un terminal, les piles PAM, osyr-session qui démarre sway, les services propres de la personne une fois son dossier personnel ouvert, la déconnexion, et l'écran de verrouillage.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -147,9 +147,9 @@ sway à travers {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap}} (cod
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), dans sa fonction `run_sway` :
 
 - une ligne est comparée sans son horodatage et avec ses nombres effacés (`key_of`) ; les `REPEAT_FIRST` (5) premières
-  fois elle est écrite telle quelle, ensuite elle est seulement comptée, et une ligne « (the line above repeated N more
-  times...) » est écrite quand le compte atteint 10, 100, 1000... et à la fin ;
-- le fichier cesse de grandir à `CAP` (1 Mio) ; les `TAIL_LINES` (200) dernières lignes continuent dans
+  fois elle est écrite telle quelle, ensuite elle est seulement comptée, et une ligne « (the next line repeated, N more
+  times so far: ...) » est écrite quand le compte atteint 10, 100, 1000..., et « (a line repeated N more times in all: ...) » à la fin pour les autres ;
+- le fichier cesse de grandir à `CAP` (1 Mio ; une ligne, qui nomme le journal, le dit) ; les `TAIL_LINES` (200) dernières lignes continuent dans
   `sway.log.tail`, réécrit toutes les quelques secondes et à la fin, si bien que la fin d'une longue session est
   toujours là ;
 - le journal est un fichier de la personne (0600, jamais suivi à travers un lien) ; une écriture qui échoue arrête le

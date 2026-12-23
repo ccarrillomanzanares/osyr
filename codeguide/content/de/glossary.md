@@ -2,7 +2,7 @@
 id: glossary
 title: Glossar
 summary: Die Wörter, die dieser Leitfaden benutzt, jedes in ein oder zwei Sätzen erklärt, mit dem Kapitel, in dem es am meisten zählt.
-commit: d276999a
+commit: 27a42373
 ---
 
 Jeder Begriff hat seinen eigenen Anker, sodass ein Kapitel ihn als `[[glossary#term]]` verlinken kann. Die Begriffe stehen in der alphabetischen Reihenfolge der englischen Fassung. Einige Wörter bedeuten bei OSYR zweierlei (Slot, Bereich, Manifest, Token, Wächter); ihre Einträge nennen beides.
@@ -31,6 +31,10 @@ Eine Funktion, die aus einem Passwort absichtlich langsam und mit viel Speicher 
 
 Eine Anfrage, die gestellt wurde, während die Person nicht im Fenster des Chats war (Push-to-talk, Gesprächsmodus oder das schwebende Eingabefenster über einem anderen Fenster). In ihr ändern Anwendungen weder Desktop noch Fokus, außer die Person wollte etwas sehen, und Fragen gehen an das schwebende Eingabefenster. Siehe [[voice-anywhere#away]].
 
+### Rückmeldelaut {#backchannel}
+
+Ein Laut des Zuhörers oder ein „weiter“-Wort (`mhm`, `uh huh`, `got it`). Im Gesprächsmodus wird eine Äußerung, die nur aus solchen Wörtern besteht, still übergangen, außer der Assistent hat gerade eine Frage gestellt. Siehe [[voice#talk]].
+
 ### baresip {#baresip}
 
 Ein kleines SIP-Telefonprogramm. OSYRs gewöhnliche Telefonanrufe (`osyr call` mit einem Konto eines Anbieters) laufen darüber. Siehe [[calls#sip]].
@@ -42,6 +46,10 @@ Denselben Ordner unter einem zweiten Pfad erscheinen lassen. OSYR benutzt es, um
 ### Die Box {#box}
 
 Der Container jeder Person mit Debian darin, in dem zusätzliche Programme mit Debians eigenen Werkzeugen installiert werden, da OSYR selbst keinen Paketmanager hat. Siehe [[the-box]].
+
+### btusb {#btusb}
+
+Der Kerneltreiber für USB-Bluetooth-Adapter. Auf einem Computer, der seinen Adapter nach dem Ruhezustand bekanntermaßen verliert, entlädt OSYR ihn vor dem Schlafen, lädt ihn danach wieder und lädt ihn als ersten Schritt einer Wiederherstellung neu. Noch nicht veröffentlicht. Siehe [[everyday-tools#bt-recover]].
 
 ### Buildroot {#buildroot}
 
@@ -66,6 +74,10 @@ Vier kleine Bilder (Emoji), die beide Bildschirme während eines privaten Anrufs
 ### Klassifizierer {#classifier}
 
 Der Code, der einen Shell-Befehl liest, den der Assistent ausführen will, und ihn einsortiert als `pass` (nur Lesen), `confirm` (die Person fragen) oder `block` (nie ausführen). Siehe [[guards#classifier]].
+
+### Übersteuerung {#clipping}
+
+Frames des Mikrofons, die den Höchstwert der Skala erreichen, sodass der Ton abgeschnitten wird. Sind es zu viele, senkt OSYR die Verstärkung des Mikrofons um eine Stufe und misst erneut. Siehe [[voice#miclevel]].
 
 ### Cohere Transcribe {#cohere-transcribe}
 
@@ -195,6 +207,10 @@ Eine Benchmark-Familie, deren Gespräche nie zum Training eines Modells benutzt 
 
 Der einzeilige vorgeschlagene nächste Schritt in jeder `osyr`-Antwort. Das Modell folgt ihm, deshalb werden Hinweise sorgfältig geschrieben. Siehe [[osyr-cli#result]].
 
+### Sprungverweigerung {#hop-refusal}
+
+Die Weigerung des Assistenten, noch eine Anwendung zu öffnen, solange von einer für diese Nachricht schon geöffneten Anwendung kein Werkzeug aufgerufen wurde. Das Ergebnis ist `APP_NOT_OPENED` und nennt die offene Anwendung. Noch nicht veröffentlicht. Siehe [[assistant#hops]].
+
 ### Host {#host}
 
 In Falken der Teil des Betriebssystems, der die Anwendungen startet und alles um eine Fähigkeit herum erledigt: Fragen, Nachprüfen, Protokollieren, Ansichten zeigen und Rückgängigmachen. Siehe [[falken-apps#host]].
@@ -271,6 +287,10 @@ Eine Benchmark-Familie, die nur zum Messen benutzt wird, nie zum Training, was a
 
 Das Modul `micpick.py`: die eine Stelle, die entscheidet, von welchem Mikrofon jedes Zuhören von OSYR aufnimmt (ein gewähltes, sonst ein Bluetooth-Headset, sonst das Standardmikrofon), für die ganze Sitzung festgelegt. Neu in v0.72.0. Siehe [[everyday-tools]].
 
+### MTP {#mtp}
+
+Der Dateiübertragungsmodus von Telefonen und Kameras, die per Kabel angeschlossen sind. OSYR unterstützt ihn nicht: Ein Telefon in diesem Modus wird nicht als Datenträger geöffnet, und `osyr disk list` sagt das und verweist auf `osyr share` oder einen USB-Stick. Siehe [[everyday-tools#disk]].
+
 ### must_change {#must-change}
 
 Ein Flag in der Schlüsseldatei einer Person, gesetzt, wenn ein Administrator das Passwort gewählt hat (`osyr people add`, `osyr people password`). Bei der nächsten Anmeldung muss die Person ein anderes Passwort wählen und bekommt einen neuen Wiederherstellungssatz; dasselbe Schreiben löscht das Flag. Siehe [[people-and-homes#must-change]].
@@ -307,9 +327,17 @@ Die natürlich klingenden Stimmen, mit denen OSYR spricht, ausgeführt vom Progr
 
 Der Sound-Server: Jede Aufnahme und Wiedergabe geht darüber. Siehe [[voice#pieces]].
 
+### PL1 {#pl1}
+
+Intels Name für die dauerhafte Leistungsgrenze eines Prozessors: wie viele Watt er lange aufnehmen darf. Viele Laptops haben sie niedriger, als der Prozessor erlaubt; `osyr sys power limit` kann sie anheben. Siehe [[diagnostics#power-limit]].
+
 ### podman {#podman}
 
 Das Programm, das Container als die Person ausführt, ohne root. Die Box benutzt es. Siehe [[the-box]].
+
+### powercap und RAPL {#powercap}
+
+Die Schnittstelle des Kernels (`/sys/class/powercap`, mit Intels RAPL-Domänen), um die Leistungsgrenzen eines Prozessors zu lesen und zu setzen. OSYR schreibt dort nur die Langzeitgrenze; ein Computer ohne sie (eine virtuelle Maschine, ein AMD-Prozessor) antwortet `POWER_LIMIT_UNSUPPORTED`. Siehe [[diagnostics#power-limit]].
 
 ### Privater Anruf {#private-call}
 
@@ -338,6 +366,10 @@ Ein Server, der die Chat-Anfragen des Assistenten beantwortet: das lokale Modell
 ### QEMU {#qemu}
 
 Ein Programm, das einen ganzen Computer vortäuscht. OSYRs Image-Tests starten das Image darin. Siehe [[tests-and-bench#qemu]].
+
+### Stiller Aufruf {#quiet-call}
+
+Ein Aufruf eines Werkzeugs einer Anwendung, der nur liest und jedes Mal dieselbe Antwort gibt und weder die offene Welt noch den Bildschirm liest. Er zählt nicht als Änderung, und wird er unverändert wiederholt, bekommt das Modell „Same as before“ gesagt. Noch nicht veröffentlicht. Siehe [[assistant#same-as-before]].
 
 ### Wiederherstellungsschlüssel {#recovery-key}
 
@@ -523,6 +555,10 @@ Der Standardweg, wie Browser Sprache und Video direkt zwischen zwei Computern se
 ### Vorderes Fenster {#window-in-front}
 
 Das Fenster, das die Person vor sich hatte, als eine Anfrage begann, vom Chat aus swayss eigenen Fokusereignissen festgehalten und nie vom Modell benannt. Das Werkzeug `front` liest nur dieses. Siehe [[voice-anywhere#front]].
+
+### WirePlumber {#wireplumber}
+
+Das Programm, das für PipeWire die Tongeräte auswählt und ihre Lautstärken behält. Es startet mit dem Manager der Person; OSYR repariert seinen Statusordner bei der Anmeldung, und ein WirePlumber-Skript hält die Box vom Mikrofon fern. Siehe [[login-and-session#user-units]].
 
 ### X-Wing {#x-wing}
 

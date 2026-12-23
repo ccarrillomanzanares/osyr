@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -331,7 +331,7 @@ herausgezogen wurde, ist nicht verloren: Er wurde abgesteckt. `osyr bt` liest di
 `osyr bt reset` (`reset` in `bt.py`) führt dieselben Schritte von Hand aus, über den root-Helfer
 `osyr-settings-root bt-reset` ([[security-hardening]]), den jede Person benutzen darf. Eine Sperre
 (`/run/osyr/bt-recover.lock`) verhindert, dass es gleichzeitig mit der Wiederherstellung nach dem Aufwachen läuft
-(`BT_BUSY`). Die Antworten: `BT_PRESENT` (der Adapter ist da, nichts zu tun), `OK` mit dem Schritt, der gewirkt hat,
+(`BT_BUSY`). Lässt sich die Sperrdatei nicht anlegen, läuft die Wiederherstellung ohne sie und protokolliert den Grund (nur den Namen des Fehlers). Die Antworten: `BT_PRESENT` (der Adapter ist da, nichts zu tun), `OK` mit dem Schritt, der gewirkt hat,
 `BT_NO_ADAPTER` (nie einer gesehen, oder der gesehene war ein USB-Stick, der nicht eingesteckt ist) oder
 `BT_RESET_FAILED` mit den versuchten Schritten und dem Rat, neu zu starten. Jeder Schritt steht im Journal mit der
 Kennung `osyr-bt-recover`. Ein Adapter, der nicht am USB hängt, lässt sich so nicht zurückholen: Nur ein Neustart bringt

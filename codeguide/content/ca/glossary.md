@@ -2,7 +2,7 @@
 id: glossary
 title: Glossari
 summary: Les paraules que fa servir aquesta guia, cadascuna explicada en una o dues frases, amb el capítol on importa més.
-commit: d276999a
+commit: 27a42373
 ---
 
 Cada terme té la seva pròpia àncora, de manera que un capítol hi pot enllaçar com a `[[glossary#terme]]`. Els termes són en l'ordre alfabètic de l'original en anglès.
@@ -40,6 +40,10 @@ Una petició feta mentre la persona no era a la finestra del xat (prémer per pa
 sobre una altra finestra). En ella, les aplicacions no canvien cap escriptori ni cap focus tret que la persona hagi demanat veure alguna cosa,
 i les preguntes van a l'indicador flotant. Vegeu [[voice-anywhere#away]].
 
+### Interjecció d'escolta {#backchannel}
+
+Un so de qui escolta o una paraula de «continua» (`mhm`, `uh huh`, `got it`). En el mode conversa, una frase feta només d'aquestes paraules es deixa passar en silenci, tret que l'assistent acabi de fer una pregunta. Mira [[voice#talk]].
+
 ### baresip {#baresip}
 
 Un programa de telèfon SIP petit. Les trucades de telèfon normals d'OSYR (`osyr call` amb un compte de proveïdor) hi passen. Vegeu
@@ -54,6 +58,10 @@ aparellaments Bluetooth) als seus llocs habituals sota `/var`. Vegeu [[boot-and-
 
 El contenidor de cada persona amb Debian a dins, on s'instal·len programes addicionals amb les eines pròpies de Debian, ja que el mateix
 OSYR no té gestor de paquets. Vegeu [[the-box]].
+
+### btusb {#btusb}
+
+El controlador del nucli dels adaptadors Bluetooth USB. En un ordinador que se sap que perd l'adaptador després de la suspensió, OSYR el descarrega abans de dormir, el torna a carregar en despertar i el recarrega com a primer pas d'una recuperació. Encara no publicat. Mira [[everyday-tools#bt-recover]].
 
 ### Buildroot {#buildroot}
 
@@ -85,6 +93,10 @@ Quatre imatges petites (emojis) que les dues pantalles mostren durant una trucad
 
 El codi que llegeix una ordre de shell que l'assistent vol executar i l'ordena com a `pass` (només llegeix), `confirm` (pregunta a la
 persona) o `block` (no s'executa mai). Vegeu [[guards#classifier]].
+
+### Saturació {#clipping}
+
+Trams del micròfon que arriben al topall de l'escala, de manera que el so queda tallat. Quan en són massa, OSYR baixa el guany del micròfon un pas i mesura de nou. Mira [[voice#miclevel]].
 
 ### Cohere Transcribe {#cohere-transcribe}
 
@@ -243,6 +255,10 @@ mesuri el que el model pot fer, no el que recorda. Vegeu [[tests-and-bench#famil
 El pas següent suggerit d'una línia a cada resposta d'`osyr`. El model el segueix, de manera que les pistes s'escriuen amb cura. Vegeu
 [[osyr-cli#result]].
 
+### Rebuig de salt {#hop-refusal}
+
+La negativa de l'assistent a obrir una aplicació més mentre una altra ja oberta per a aquest missatge no ha fet servir cap de les seves eines. El resultat és `APP_NOT_OPENED`, que anomena l'aplicació oberta. Encara no publicat. Mira [[assistant#hops]].
+
 ### Amfitrió (host) {#host}
 
 A Falken, la part del sistema operatiu que arrenca les aplicacions i fa tot el que hi ha al voltant d'una capacitat:
@@ -336,6 +352,10 @@ Vegeu [[calls#helper]].
 
 El mòdul `micpick.py`: l'únic lloc que decideix de quin micròfon grava cada escolta d'OSYR (l'escollit, si no uns auriculars Bluetooth, si no el predeterminat), fixat durant tota la sessió. Nou a la v0.72.0. Mira [[everyday-tools]].
 
+### MTP {#mtp}
+
+El mode de transferència de fitxers de mòbils i càmeres connectats per cable. OSYR no el suporta: un mòbil en aquest mode no s'obre com a disc, i `osyr disk list` ho diu i apunta a `osyr share` o a un llapis USB. Mira [[everyday-tools#disk]].
+
 ### must_change {#must-change}
 
 Una marca al fitxer de clau d'una persona, posada quan un administrador ha triat la contrasenya (`osyr people add`, `osyr people
@@ -379,9 +399,17 @@ Les veus de so natural amb què parla OSYR, executades pel programa sherpa-onnx.
 
 El servidor de so: tota gravació i reproducció hi passa. Vegeu [[voice#pieces]].
 
+### PL1 {#pl1}
+
+El nom que dona Intel al límit de potència sostinguda d'un processador: quants watts pot consumir durant molt de temps. Molts portàtils el porten més baix del que admet el processador; `osyr sys power limit` el pot pujar. Mira [[diagnostics#power-limit]].
+
 ### podman {#podman}
 
 El programa que executa contenidors com a la persona, sense root. La caixa el fa servir. Vegeu [[the-box]].
+
+### powercap i RAPL {#powercap}
+
+La interfície del nucli (`/sys/class/powercap`, amb els dominis RAPL d'Intel) per llegir i fixar els límits de potència d'un processador. OSYR només hi escriu el límit a llarg termini; un ordinador sense ella (una màquina virtual, un processador AMD) respon `POWER_LIMIT_UNSUPPORTED`. Mira [[diagnostics#power-limit]].
 
 ### Trucada privada {#private-call}
 
@@ -417,6 +445,10 @@ Un servidor que respon les peticions de xat de l'assistent: el model local, o un
 
 Un programa que simula un ordinador sencer. Les proves d'imatge d'OSYR hi arrenquen la imatge. Vegeu
 [[tests-and-bench#qemu]].
+
+### Crida silenciosa {#quiet-call}
+
+Una crida a una eina d'una aplicació que només llegeix i dona la mateixa resposta cada vegada, i no llegeix ni el món obert ni la pantalla. No compta com un canvi, i si es repeteix igual es diu al model «Same as before». Encara no publicat. Mira [[assistant#same-as-before]].
 
 ### Clau de recuperació {#recovery-key}
 
@@ -645,6 +677,10 @@ La manera estàndard que els navegadors envien veu i vídeo directament entre do
 
 La finestra que la persona tenia al davant quan va començar una petició, registrada pel xat a partir dels esdeveniments de focus
 propis de sway, mai anomenada pel model. L'eina `front` només llegeix aquesta. Vegeu [[voice-anywhere#front]].
+
+### WirePlumber {#wireplumber}
+
+El programa que tria els dispositius de so i guarda els seus volums per a PipeWire. Arrenca amb el gestor de la persona; OSYR arregla la seva carpeta d'estat en iniciar sessió, i un guió de WirePlumber manté la caixa lluny del micròfon. Mira [[login-and-session#user-units]].
 
 ### X-Wing {#x-wing}
 

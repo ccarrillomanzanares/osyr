@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, els serveis propis de la persona un cop oberta la seva carpeta personal, tancar la sessió i la pantalla de bloqueig.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -251,9 +251,9 @@ través de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap}} (codi a
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), a la seva funció `run_sway`:
 
 - una línia es compara sense la seva marca d'hora i amb els números en blanc (`key_of`); les primeres `REPEAT_FIRST`
-  (5) vegades s'escriu tal com ha arribat, després només es compta, i una línia «(the line above repeated N more
-  times...)» s'escriu quan el compte arriba a 10, 100, 1000... i al final;
-- el fitxer deixa de créixer a `CAP` (1 MiB); les darreres `TAIL_LINES` (200) línies continuen a `sway.log.tail`, que
+  (5) vegades s'escriu tal com ha arribat, després només es compta, i una línia «(the next line repeated, N more
+  times so far: ...)» s'escriu quan el compte arriba a 10, 100, 1000..., i «(a line repeated N more times in all: ...)» al final per a les altres;
+- el fitxer deixa de créixer a `CAP` (1 MiB; una línia, amb el nom del registre, ho diu); les darreres `TAIL_LINES` (200) línies continuen a `sway.log.tail`, que
   es reescriu cada pocs segons i al final, de manera que el final d'una sessió llarga encara hi és;
 - el registre és un fitxer propi de la persona (0600, mai no se segueix a través d'un enllaç); una escriptura que falla
   atura el registre, mai sway. SIGTERM, SIGHUP, SIGINT i SIGQUIT es passen a sway.

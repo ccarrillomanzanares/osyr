@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -334,7 +334,7 @@ cap adaptador però se n'havia vist un que es pot perdre, respon `BT_ADAPTER_LOS
 
 `osyr bt reset` (`reset` a `bt.py`) fa els mateixos passos a mà, a través de l'ajudant de root
 `osyr-settings-root bt-reset` ([[security-hardening]]), que qualsevol persona pot fer servir. Un pany
-(`/run/osyr/bt-recover.lock`) impedeix que s'executi alhora que la recuperació després d'una represa (`BT_BUSY`). Les
+(`/run/osyr/bt-recover.lock`) impedeix que s'executi alhora que la recuperació després d'una represa (`BT_BUSY`). Si no es pot crear el fitxer del pany, la recuperació s'executa sense i deixa al registre el perquè (només el nom de l'error). Les
 respostes: `BT_PRESENT` (l'adaptador hi és, res a fer), `OK` amb el pas que ha funcionat, `BT_NO_ADAPTER` (mai no se
 n'ha vist cap, o el que es va veure era un adaptador USB que no està endollat) o `BT_RESET_FAILED` amb els passos
 provats i el consell de reiniciar. Cada pas queda al journal amb l'etiqueta `osyr-bt-recover`. Un adaptador que no és

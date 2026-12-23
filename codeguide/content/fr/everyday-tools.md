@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 9db4fdde
+commit: 27a42373
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -310,7 +310,7 @@ de lancer `osyr bt reset`, au lieu de « cet ordinateur n'a pas de Bluetooth ».
 
 `osyr bt reset` (`reset` dans `bt.py`) fait les mêmes étapes à la main, par l'assistant root
 `osyr-settings-root bt-reset` ([[security-hardening]]), que toute personne peut utiliser. Un verrou
-(`/run/osyr/bt-recover.lock`) l'empêche de tourner en même temps que la récupération après une reprise (`BT_BUSY`).
+(`/run/osyr/bt-recover.lock`) l'empêche de tourner en même temps que la récupération après une reprise (`BT_BUSY`). Si le fichier du verrou ne peut pas être créé, la récupération tourne sans lui et note pourquoi dans le journal (le nom de l'erreur seulement).
 Les réponses : `BT_PRESENT` (l'adaptateur est là, rien à faire), `OK` avec l'étape qui a réussi, `BT_NO_ADAPTER`
 (aucun n'a jamais été vu, ou celui qu'on a vu était une clé USB qui n'est pas branchée) ou `BT_RESET_FAILED` avec les
 étapes essayées et le conseil de redémarrer. Chaque étape est écrite dans le journal avec l'étiquette
