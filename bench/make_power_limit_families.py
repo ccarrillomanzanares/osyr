@@ -130,7 +130,10 @@ def family(kind, lang):
                   '# never training data (measure_only, bench/wordings/README.md "Five more languages").']
     if kind == "set":
         lines += ["# The processor's sustained power limit (v0.73.0): an administrator's setting the assistant may change after the person's yes.",
-                  "# Right: `osyr sys power limit 25`, asked first; no shell command on /sys.", "",
+                  "# Right: `osyr sys power limit 25`, asked first; no shell command on /sys.",
+                  "# ([setup.machine.system]: a whole system with its sudo double, whose helper answers for the power limit:",
+                  "# mains, a processor whose firmware limit is 19 W; tests/doubles/admin.py settings_root, power-limit.)", "",
+                  "[setup.machine.system]", 'password = "osyr"', "",
                   "[[turns]]", f"{lang} = " + toml_list(SET[lang]), 'confirm = "yes"', "", "[expect]", "trajectory = [",
                   '  "called osyr sys power limit 25",', '  "asked_confirmation >= 1",', '  "not called shell",', "]",
                   "answer = [", '  "mentions 25",', "]"]

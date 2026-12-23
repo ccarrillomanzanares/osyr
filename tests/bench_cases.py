@@ -1487,6 +1487,32 @@ def exam_host_defects(tmp):
         check("clock-double-link-follows", (before, after, tokyo) == ("Europe/Madrid", "Europe/Lisbon", "Asia/Tokyo")
               and os.path.islink(link) and os.readlink(link) == "/usr/share/zoneinfo/Asia/Tokyo", (before, after, tokyo))
 
+    # 6. the power-limit branch of the helper double: mains by default, a way to say battery or no powercap, the bounds
+    hp = ("import sys; sys.path.insert(0, %r); import admin; sys.exit(admin.settings_root(sys.argv[1:]))"
+          % os.path.join(ROOT, "tests", "doubles"))
+
+    def power(machine, *argv):
+        sc, st = os.path.join(tmp, "pl-scenario.json"), os.path.join(tmp, "pl-state.json")
+        if os.path.exists(st):
+            os.unlink(st)
+        json.dump(dict(laptop, **machine), open(sc, "w"))
+        r = subprocess.run([sys.executable, "-c", hp, "power-limit", *argv],
+                           env=dict(os.environ, OSYR_DOUBLES_SCENARIO=sc, OSYR_DOUBLES_STATE=st, OSYR_DOUBLE_ROOT="1"),
+                           capture_output=True, text=True)
+        try:
+            return json.loads(r.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            return {"ok": False, "code": "NO_OUTPUT", "out": r.stdout + r.stderr}
+    mains = power({}, "25")
+    check("power-limit-double-mains", mains["ok"] and mains["code"] == "OK" and mains["state"] == "raised" and "25 W" in mains["message"], mains)
+    batt = power({"power_limit": {"source": "battery"}}, "25")
+    check("power-limit-double-battery", batt["ok"] and batt["state"] == "firmware" and "when plugged in" in batt["message"], batt)
+    none = power({"power_limit": {"supported": False}}, "25")
+    check("power-limit-double-unsupported", none["ok"] and none["code"] == "POWER_LIMIT_UNSUPPORTED", none)
+    high = power({}, "39")
+    check("power-limit-double-bounds", not high["ok"] and high["code"] == "POWER_LIMIT_OUT_OF_RANGE" and high["max_w"] == 38, high)
+    check("power-limit-double-default", "firmware" in power({}, "default")["message"])
+
 
 FAKE_CHAT = r'''#!/usr/bin/env python3
 import json, os, sys, time
@@ -4148,6 +4174,31 @@ def saved_runs(tmp):
     check("runs-reader-missing-is-unknown", method_report.rows_of(folder)[0]["way"] == "unknown")
 
 
+
+def admin_families():
+    """A family whose written solution calls a command that goes through the administrator's helper (sudo) needs a whole
+    system in its setup ([setup.machine.system]: bench/run.py then starts the session with --system and its sudo
+    double); without it the call is only ever refused (BT_NO_SERVICE, ADMIN_FAILED, POWER_LIMIT_NOT_ALLOWED) and the
+    family cannot be passed by anyone (23 Dec 2026: bt-lost-* and power-limit-set-*, found by bench/solvable.py)."""
+    needs = re.compile(r"\bbt reset\b|\bsys power limit (\d+|default)\b|\bsys time zone\b|\bsys lid\b|\bsys fix\b")
+    wd, sols = os.path.join(ROOT, "bench", "wordings"), os.path.join(ROOT, "bench", "solutions")
+    seen = 0
+    for name in sorted(os.listdir(wd)):
+        if not name.endswith(".toml"):
+            continue
+        fid = name[:-5]
+        kind = re.sub(r"-(es|en|fr|ca|de|it|pt)$", "", fid)
+        text = open(os.path.join(wd, name), encoding="utf-8").read()
+        for cand in (fid, kind):
+            path = os.path.join(sols, cand + ".json")
+            if os.path.exists(path):
+                if needs.search(open(path, encoding="utf-8").read()):
+                    seen += 1
+                    check(f"admin family has a system: {fid}", "[setup.machine.system" in text, "no [setup.machine.system]")
+                break
+    check("admin families found", seen >= 20, seen)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         saved_runs(tmp)
@@ -4200,6 +4251,7 @@ def main():
         except families.FamilyError as e:
             check(f"example {f['id']}", False, e)
     check("examples", len(examples) >= 8)
+    admin_families()
     for b in bad:
         print("FAIL", b)
     print(f"bench cases: {'%d failed' % len(bad) if bad else 'all passed'}")

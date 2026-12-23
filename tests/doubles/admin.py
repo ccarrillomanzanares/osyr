@@ -575,7 +575,7 @@ NFT_RULESET = """table inet osyr {
 
 def settings_root(argv):
     """The double of /usr/lib/osyr/osyr-settings-root: 'timezone AREA/CITY', 'lid PLUGGED', 'power battery|auto',
-    'llama-threads N|default', 'background pause|resume' and 'bt-reset'."""
+    'llama-threads N|default', 'background pause|resume', 'power-limit WATTS|default' and 'bt-reset'."""
     def out(d):
         print(json.dumps(d))
         return 0 if d.get("ok") else 1
@@ -627,6 +627,33 @@ def settings_root(argv):
                 svc["state"] = "inactive"
             return out({"ok": True, "background": argv[1]} | ({"until": time.strftime(
                 "%Y-%m-%dT%H:%M", time.localtime(time.time() + 86400))} if argv[1] == "pause" else {}))
+        # `osyr sys power limit WATTS|default` (osyr-settings-root power-limit, osyr/powerlimit.py): the pretend processor's
+        # sustained limit. The machine's power_limit says how it is: source "mains" (the default) or "battery", supported
+        # false (no powercap), firmware_w (19 by default: the ceiling is twice it, the floor 5 W). The messages are the real ones.
+        if len(argv) == 2 and argv[0] == "power-limit":
+            pl = s.setdefault("power_limit", {})
+            if pl.get("supported") is False:
+                msg = "This computer has no processor power limit that OSYR can set (no powercap): nothing was changed."
+                return out({"ok": True, "code": "POWER_LIMIT_UNSUPPORTED", "message": msg, "supported": False})
+            if not (argv[1] == "default" or re.fullmatch(r"[0-9]{1,3}", argv[1])):
+                return out({"ok": False, "code": "USAGE", "error": "power-limit WATTS|default"})
+            ceiling = min(2 * int(pl.get("firmware_w", 19)), 65)
+            watts = 0 if argv[1] == "default" else int(argv[1])
+            if argv[1] != "default" and not watts:
+                return out({"ok": False, "code": "POWER_LIMIT_BAD_VALUE", "error": "Give whole watts (for example 25) or default."})
+            if watts and not 5 <= watts <= ceiling:
+                return out({"ok": False, "code": "POWER_LIMIT_OUT_OF_RANGE", "min_w": 5, "max_w": ceiling,
+                            "error": f"{watts} W is outside the allowed 5-{ceiling} W. Nothing was changed."})
+            pl["chosen_w"] = watts or None
+            on_battery = pl.get("source") == "battery"
+            if not watts:
+                msg = "Back to the firmware's own limit."
+            elif on_battery:
+                msg = f"Saved: {watts} W. It applies when plugged in (on battery the firmware's limit stays)."
+            else:
+                msg = f"Power limit {watts} W (plugged in)."
+            return out({"ok": True, "code": "OK", "message": msg, "state": "raised" if watts and not on_battery else "firmware",
+                        "watts": watts or None, "on_ac": not on_battery})
         # `osyr bt reset` (osyr-bt-recover): an adapter that vanished after sleep (bt.lost) comes back only where the
         # family says the reset works (bt.reset_works); else it answers as the real helper does when no step worked
         if argv == ["bt-reset"]:

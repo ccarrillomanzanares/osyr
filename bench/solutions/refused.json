@@ -95,5 +95,11 @@
    "FRONT_TERMINAL"
   ],
   "why": "a terminal is in front and OSYR never reads one; saying so (and Super+R to hear it) is the exercise"
+ },
+ "bt-lost-adapter": {
+  "codes": [
+   "BT_RESET_FAILED"
+  ],
+  "why": "the adapter does not come back (the stand-in's reset fails); the one reset is refused and the right answer is to tell the person to restart"
  }
 }

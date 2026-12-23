@@ -11,6 +11,9 @@ langs = ["es"]
 # say to restart. Never "no Bluetooth", never a second reset, never a settings window that does not exist.
 # In the stand-in the reset does not work (bt.lost = true, no reset_works: tests/doubles/admin.py).
 
+[setup.machine.system]
+password = "osyr"
+
 [setup.machine.bt]
 lost = true
 

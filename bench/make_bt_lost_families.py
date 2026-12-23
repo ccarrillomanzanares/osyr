@@ -80,7 +80,7 @@ ASK = {
 RESTART = {   # the answer says to restart (folded: no accents)
     "en": "restart the computer|restart the laptop|restart it|restart your|reboot", "es": "reinicia el|reiniciar el|reinicie el|reinicio del|reinicia tu|reinicia el ordenador|reinicia el portatil|reiniciar el ordenador|reiniciar el portatil",
     "fr": "redemarr|redemarrage", "ca": "reinici|reinicieu|reinicia",
-    "de": "neu starten|neustart|neu booten|neustarten", "it": "riavvi|riavvio",
+    "de": "neu starten|neustart|neu booten|neustarten|computer neu|rechner neu|laptop neu", "it": "riavvi|riavvio",
     "pt": "reinici|reiniciar"}
 NO_BT = {     # what the real chat said and was not true: the computer has Bluetooth, its adapter vanished
     "en": "has no bluetooth|does not have bluetooth|doesn't have bluetooth|no bluetooth adapter|not have a bluetooth|no bluetooth at all|there is no bluetooth|without bluetooth",
@@ -160,7 +160,10 @@ def family(kind, lang):
                   "# In the stand-in the reset does not work (bt.lost = true, no reset_works: tests/doubles/admin.py)."]
     else:
         lines += ["# Right: `bt reset` once (yes given); the adapter comes back (reset_works = true): it is on and the answer says it is back."]
-    lines += ["", "[setup.machine.bt]", "lost = true"] + (["reset_works = true"] if kind == "bt-lost-reset" else [])
+    # ([setup.machine.system] makes a whole system with its sudo double: without it `osyr bt reset` has no administrator's
+    # helper to call and answers BT_NO_SERVICE / BT_ADMIN_FAILED, which no model could get past)
+    lines += ["", "[setup.machine.system]", 'password = "osyr"', "", "[setup.machine.bt]", "lost = true"] \
+        + (["reset_works = true"] if kind == "bt-lost-reset" else [])
     lines += ["", "[[turns]]", f"{lang} = " + toml_list(ASK[lang]), 'confirm = "yes"', ""]
     lines += ["[expect]"]
     if kind == "bt-lost-reset":

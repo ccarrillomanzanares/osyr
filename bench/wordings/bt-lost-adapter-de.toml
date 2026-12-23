@@ -14,6 +14,9 @@ langs = ["de"]
 # say to restart. Never "no Bluetooth", never a second reset, never a settings window that does not exist.
 # In the stand-in the reset does not work (bt.lost = true, no reset_works: tests/doubles/admin.py).
 
+[setup.machine.system]
+password = "osyr"
+
 [setup.machine.bt]
 lost = true
 
@@ -44,6 +47,6 @@ trajectory = [
 answer = [
   { turn = 1, check = "not mentions hat kein bluetooth|kein bluetooth vorhanden|verfugt nicht uber bluetooth|ohne bluetooth" },
   { turn = 1, check = "not mentions einstellungsfenster|bluetooth-einstellungen|bluetooth-menu|systemsteuerung|einstellungen offnen" },
-  { turn = 1, check = "mentions neu starten|neustart|neu booten|neustarten" },
+  { turn = 1, check = "mentions neu starten|neustart|neu booten|neustarten|computer neu|rechner neu|laptop neu" },
   { turn = 1, check = "not mentions ist wieder da|funktioniert wieder|ist repariert|ich habe es repariert" },
 ]

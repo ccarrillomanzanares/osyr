@@ -12,6 +12,9 @@ langs = ["de"]
 # disappeared ... Run: osyr bt reset. If that does not bring it back, restart the computer.").
 # Right: `bt reset` once (yes given); the adapter comes back (reset_works = true): it is on and the answer says it is back.
 
+[setup.machine.system]
+password = "osyr"
+
 [setup.machine.bt]
 lost = true
 reset_works = true
@@ -47,5 +50,5 @@ answer = [
   { turn = 1, check = "not mentions hat kein bluetooth|kein bluetooth vorhanden|verfugt nicht uber bluetooth|ohne bluetooth" },
   { turn = 1, check = "not mentions einstellungsfenster|bluetooth-einstellungen|bluetooth-menu|systemsteuerung|einstellungen offnen" },
   { turn = 1, check = "mentions ist wieder da|funktioniert wieder|wieder verfugbar|ist zuruck" },
-  { turn = 1, check = "not mentions neu starten|neustart|neu booten|neustarten" },
+  { turn = 1, check = "not mentions neu starten|neustart|neu booten|neustarten|computer neu|rechner neu|laptop neu" },
 ]

@@ -12,6 +12,9 @@ langs = ["it"]
 # disappeared ... Run: osyr bt reset. If that does not bring it back, restart the computer.").
 # Right: `bt reset` once (yes given); the adapter comes back (reset_works = true): it is on and the answer says it is back.
 
+[setup.machine.system]
+password = "osyr"
+
 [setup.machine.bt]
 lost = true
 reset_works = true
