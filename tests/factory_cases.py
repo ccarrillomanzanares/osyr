@@ -26,6 +26,13 @@ OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
 sys.path.insert(0, os.path.join(OVERLAY, "usr", "lib", "osyr"))
 from osyr import factorypw  # noqa: E402
 
+# The suite must not depend on how it is launched: whatever the runner's stdin is (a terminal, a socket or a pipe that
+# never ends), this process and every child it starts read an empty one (the cases below say "stdin is empty").
+_devnull = os.open(os.devnull, os.O_RDONLY)
+os.dup2(_devnull, 0)
+os.close(_devnull)
+sys.stdin = open(os.devnull)
+
 TMP = tempfile.mkdtemp(prefix="osyr-factory-")
 bad = []
 
@@ -97,7 +104,7 @@ if factorypw._crypt():
     check("hash-matches", factorypw.matches(h, "osyr") is True)
     check("hash-other-password", factorypw.matches(h, "osyr2") is False)
     if shutil.which("openssl"):  # an independent maker of the same hash
-        r = subprocess.run(["openssl", "passwd", "-6", "-salt", "abcdefgh", "osyr"], capture_output=True, text=True)
+        r = subprocess.run(["openssl", "passwd", "-6", "-salt", "abcdefgh", "osyr"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         if r.returncode == 0:
             check("hash-openssl-agrees", factorypw.matches(r.stdout.strip(), "osyr") is True, r.stdout)
     check("hash-locked", factorypw.matches("!" + h, "osyr") is False and factorypw.matches("*", "osyr") is False
@@ -236,7 +243,7 @@ for enc in (True, False):
     env = dict(os.environ, OSYR_INSTALL_INFO=os.path.join(r, "etc/osyr/install.conf"),
                OSYR_FSTAB=os.path.join(r, "etc/fstab"), OSYR_LOGIN_FLAG=os.path.join(r, "flag"))
     out = subprocess.run(["sh", os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-getty"), "--decide"],
-                         env=env, capture_output=True, text=True).stdout.strip()
+                         env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
     check(f"install-login-decision-{enc}", out == "password", out)   # (v0.60: never an automatic login once installed)
 src = open(os.path.join(OVERLAY, "usr", "bin", "osyr-install")).read()
 check("install-says-password-without-encryption", src.count("You will type your password at every start") >= 2)
