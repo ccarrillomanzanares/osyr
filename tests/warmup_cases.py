@@ -831,6 +831,35 @@ def new_cases(fresh, k, opened_t):
         held.close()
     check("lock-second-chat-skips", held and got.get("outcome") == "skipped" and "another chat" in got.get("why", "")
           and Llama.posts == [], got)
+    # a cancelled read-ahead of this process still holds the lock until its piece ends: the new one waits for it
+    # (bounded) instead of being skipped
+    fresh(300)
+    prev = threading.Event()
+    chat.WARM_DONE[0] = prev
+    held = chat.warm_lock()
+    target = chat.AGENT.warmer({"name": "local", "local": True}, True)
+    box = []
+    th = threading.Thread(target=lambda: box.append(target()))
+    th.start()
+    time.sleep(0.6)
+    waiting = th.is_alive() and not box and Llama.posts == []
+    held.close()    # (the old one's piece ended: lock released, then its Event)
+    prev.set()
+    th.join(30)
+    check("new-warm-waits-for-the-cancelled-one", waiting and box and box[0].get("outcome") != "skipped", (waiting, box))
+    check("new-warm-sets-done", chat.WARM_DONE[0].is_set())
+    # ...and gives up waiting when it is cancelled itself
+    fresh(300)
+    chat.WARM_DONE[0] = threading.Event()
+    target = chat.AGENT.warmer({"name": "local", "local": True}, True)
+    box = []
+    th = threading.Thread(target=lambda: box.append(target()))
+    th.start()
+    time.sleep(0.4)
+    chat.AGENT.cancel_warm()
+    th.join(10)
+    check("new-warm-cancelled-while-waiting", not th.is_alive() and box and box[0].get("outcome") in ("stopped", "skipped"), box)
+    chat.WARM_DONE[0].set()
     fresh(300, recurrent=True)
     got = chat.warm_prefix(limit=None)
     check("reread-stops", got.get("reread") and "again from its start" in got.get("stopped", "")

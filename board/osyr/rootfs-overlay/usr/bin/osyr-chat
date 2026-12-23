@@ -795,7 +795,29 @@ WARM_REMOTE = os.environ.get("OSYR_WARM_REMOTE", "1") != "0"
 LOCAL_FALLBACK = [False]
 
 
-def warm_prefix(limit=warmup.WARM_LIMIT, read=True, cancel=None):
+WARM_AFTER_WAIT = 90   # seconds a new read-ahead waits for the one of this process before it (a cancelled one ends
+#                        only after its current piece, up to ~a minute on a slow laptop, and holds the account's lock)
+WARM_DONE = [threading.Event()]   # set when the latest read-ahead of this process has ended
+WARM_DONE[0].set()
+
+
+def warm_prefix(limit=warmup.WARM_LIMIT, read=True, cancel=None, after=None, done=None):
+    """warm_prefix_now after the read-ahead of this process before it has ended (`after`, an Event: a bounded wait that
+    gives up when this one is cancelled itself), so the lock of the account is free by then and the new one is not
+    "skipped" by the cancelled one; `done` is set when this one ends (what the next one waits for)."""
+    try:
+        if after is not None:
+            end = time.monotonic() + WARM_AFTER_WAIT
+            while not after.wait(0.25):
+                if time.monotonic() >= end or (cancel is not None and cancel.is_set()):
+                    break
+        return warm_prefix_now(limit=limit, read=read, cancel=cancel)
+    finally:
+        if done is not None:
+            done.set()
+
+
+def warm_prefix_now(limit=warmup.WARM_LIMIT, read=True, cancel=None):
     """Leaves the fixed prompt (system + tools) already processed in the local model.
 
     The conversation is rendered with the server's template and cut before the
@@ -1630,11 +1652,13 @@ class Chat(agent.Agent):
             WARM_WAIT["event"].clear()
             WARM_CANCEL[0] = threading.Event()
             cancel = WARM_CANCEL[0]
+            after, done = WARM_DONE[0], threading.Event()   # (the one before may still be ending its piece)
+            WARM_DONE[0] = done
         if p["local"] and LOCAL_FALLBACK[0]:
             # (a saved state is restored: milliseconds; the prompt is never read for a fallback)
-            return lambda: warm_prefix(read=False, cancel=cancel)
+            return lambda: warm_prefix(read=False, cancel=cancel, after=after, done=done)
         if p["local"]:
-            return functools.partial(warm_prefix, cancel=cancel)
+            return functools.partial(warm_prefix, cancel=cancel, after=after, done=done)
         if WARM_REMOTE and tools:
             return lambda: warm_remote(p)
         return None
