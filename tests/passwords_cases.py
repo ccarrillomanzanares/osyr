@@ -35,6 +35,7 @@ import tarfile
 import tempfile
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import time
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
@@ -353,6 +354,44 @@ def vault_cases():
           "list in a terminal." and "shop.example" not in pcli.near_words(["shop.example"], 1, False)
           and pcli.near_words([], 1, True, "evil.github.io") == " 1 entry is saved for other addresses: see osyr passwords "
           "list in a terminal." and pcli.near_words([], 0) == "", pcli.near_words([], 1, True, "evil.github.io"))
+    # the gate in `osyr passwords fill`: the vault is asked for names only for the person (no OSYR_CHAT_SESSION), never
+    # for the assistant's side, whatever the terminal says
+    def fill_gate(chat, tty, window=False):
+        sent = []
+
+        def fake_call(req, *a, **k):
+            sent.append(req)
+            near = ["shop.example"] if req.get("names") else []
+            return {"ok": False, "code": "NO_ENTRY_FOR_SITE", "message": "No entry for this page.",
+                    "data": {"site": "www.shop.example", "near": near, "near_count": 1}}
+        real = (pcli.call, pcli.secure.on_terminal, os.environ.get("OSYR_CHAT_SESSION"))
+        pcli.call, pcli.secure.on_terminal = fake_call, lambda: tty
+        if chat:
+            os.environ["OSYR_CHAT_SESSION"] = "test-session"
+        else:
+            os.environ.pop("OSYR_CHAT_SESSION", None)
+        try:
+            res = pcli.fill(types.SimpleNamespace(tab=None, window=window, fill=False))
+        finally:
+            pcli.call, pcli.secure.on_terminal = real[0], real[1]
+            if real[2] is None:
+                os.environ.pop("OSYR_CHAT_SESSION", None)
+            else:
+                os.environ["OSYR_CHAT_SESSION"] = real[2]
+        return sent, json.dumps(res.as_dict() if hasattr(res, "as_dict") else getattr(res, "__dict__", str(res)), default=str)
+    sent, d = fill_gate(chat=True, tty=True)
+    check("fill gate: the assistant's side asks for no names, even with a terminal, and gets the count only",
+          sent and all(not r.get("names") for r in sent) and "1 entry is saved for other addresses" in d
+          and "shop.example," not in d and "Saved for another address" not in d and "shop.example." not in d, (sent, d))
+    sent, d = fill_gate(chat=True, tty=True, window=True)
+    check("fill gate: the assistant's side asks for no names, even with the key's flag",
+          sent and all(not r.get("names") for r in sent) and "Saved for another address" not in d, (sent, d))
+    sent, d = fill_gate(chat=False, tty=True)
+    check("fill gate: the person on a terminal asks for names and gets them",
+          sent and sent[0].get("names") is True and "Saved for another address: shop.example." in d, (sent, d))
+    sent, d = fill_gate(chat=False, tty=False)
+    check("fill gate: no terminal and no key flag, no names",
+          sent and not sent[0].get("names") and "Saved for another address" not in d, (sent, d))
     e = vault.new_entry("bank.example", "u", "p", origin_from_site=False)
     check("an import takes the origin from its address column only, never from the title", e["origin"] == "", e)
     e = vault.new_entry("My bank", "u", "p", url="https://bank.example/in", origin_from_site=False)
