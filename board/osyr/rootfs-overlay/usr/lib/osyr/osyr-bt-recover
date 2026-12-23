@@ -62,6 +62,7 @@ USB_ID = re.compile(r"[0-9a-f]{4}:[0-9a-f]{4}")
 REMOVABLE = ("removable", "fixed", "unknown")
 WAIT = 0 if (TEST and os.environ.get("OSYR_BTREC_FAST")) else 1
 STEP_WAIT = 0 if WAIT == 0 else 5      # how long each step waits for the adapter to show up
+NOTE_WAIT = 0 if WAIT == 0 else 15     # how long `note` waits for hci0 when the recorded device is on its port
 
 
 def sleep(s):
@@ -324,11 +325,12 @@ def recover(usb, idv):
     return None, tried
 
 
-def known():
+def known(by_hand=False):
     """The adapters to bring back: this boot's record, else the computer's, only those that can be lost (an unplugged
-    USB dongle is not lost)."""
+    USB dongle is not lost). For an explicit `reset` (by_hand) an adapter whose sysfs `removable` is "unknown" counts
+    too (an internal one often says so); the id check before any write still applies."""
     items = devs(SEEN) or devs(KNOWN)
-    return [d for d in items if d[3]], bool(items)
+    return [d for d in items if d[3] or (by_hand and d[2] == "unknown")], bool(items)
 
 
 class Busy(Exception):
@@ -373,6 +375,7 @@ def note():
     old = devs(KNOWN)
     if not old:
         return 0
+    there = False
     for usb, idv, _, _ in old:
         what, info = on_port(usb) if usb else ("empty", None)
         if what == "device" and info[0] != idv:
@@ -380,6 +383,13 @@ def note():
             unlink(KNOWN)
             unlink(LOST)
             return 0
+        there = there or what == "device"
+    if there:   # the recorded device is on its port: hci0 may only be late to register; wait a little (bounded)
+        if wait_adapter(NOTE_WAIT):
+            remember()
+            return 0
+        log("the recorded adapter is on its port but not registered: the boot is not counted as missing")
+        return 0
     f = fields(read(KNOWN))
     boot = read(BOOT_ID).strip()
     missing = int(f["missing"]) if f.get("missing", "").isdigit() else 0
@@ -438,7 +448,7 @@ def reset():
     if adapters():
         print(json.dumps({"ok": True, "code": "BT_PRESENT", "adapter": adapters()[0], "steps": []}))
         return 0
-    items, any_record = known()
+    items, any_record = known(by_hand=True)
     if not any_record:
         print(json.dumps({"ok": False, "code": "BT_NEVER_SEEN",
                           "error": "no Bluetooth adapter was ever seen on this computer"}))

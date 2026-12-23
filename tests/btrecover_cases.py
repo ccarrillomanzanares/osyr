@@ -118,7 +118,7 @@ def logs(sim):
 
 
 def modprobes(s, *a):
-    return any(c[:3] == ["/usr/sbin/modprobe", *a] for c in s.cmds)
+    return any(c[:1 + len(a)] == ["/usr/sbin/modprobe", *a] for c in s.cmds)
 
 
 def run_mode(mode):
@@ -391,6 +391,47 @@ run_mode("pre")
 set_boot("b9")
 run_mode("note")
 check("note: the adapter is there: the counter is back to zero", "missing=0" in record("var/lib/osyr/bt-adapter"))
+# --- M5: the recorded device is on its port but hci0 is not registered yet: the boot is not counted
+fresh()
+adapter(True)
+install(Sim(None))
+run_mode("pre")
+adapter(False)
+listed("1-10", True)    # (the USB device is there; only hci0 is not)
+for n in range(1, m.EXPIRE_BOOTS + 3):
+    set_boot(f"late{n}")
+    install(Sim(None))
+    run_mode("note")
+check("note: device on its port, no hci0: never counted, the record stays",
+      os.path.exists(os.path.join(TMP, "var/lib/osyr/bt-adapter")) and "missing=0" in record("var/lib/osyr/bt-adapter"),
+      record("var/lib/osyr/bt-adapter"))
+adapter(False)           # really gone: counted again
+for n in range(1, m.EXPIRE_BOOTS + 1):
+    set_boot(f"gone{n}")
+    install(Sim(None))
+    run_mode("note")
+check("note: really gone: counted and forgotten at the limit", not os.path.exists(os.path.join(TMP, "var/lib/osyr/bt-adapter")))
+
+# --- L1: an adapter whose removable is "unknown": reset recovers it, post leaves it as unplugged
+fresh()
+dev("1-10", "1234", "5678", "unknown")
+adapter(True)
+install(Sim(None))
+run_mode("pre")
+adapter(False)
+s = Sim("reload")
+install(s)
+check("reset: removable unknown is recoverable", run_mode("reset") == 0 and modprobes(s, "-r"), logs(s))
+fresh()
+dev("1-10", "1234", "5678", "unknown")
+adapter(True)
+install(Sim(None))
+run_mode("pre")
+adapter(False)
+s = Sim("reload")
+install(s)
+run_mode("post")
+check("post: removable unknown stays taken as unplugged", not modprobes(s, "-r"), logs(s))
 fresh()
 dev("1-10", "0bda", "b00c")
 adapter(True)
