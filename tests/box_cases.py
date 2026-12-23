@@ -548,6 +548,11 @@ def session_cases(check):
     ini = open(os.path.join(OVERLAY, "etc", "xdg", "foot", "foot.ini")).read()
     check("terminal-no-osc52", re.search(r"^\[security\]\nosc52=disabled$", ini, re.M) is not None
           and re.search(r"^\[desktop-notifications\]\ncommand=true$", ini, re.M) is not None)
+    # A link on the screen is copied with the person's own key press (foot's show-urls-copy), with no mouse: the OSC 52
+    # decision above stays; foot's default opener (xdg-open) is not in the image, so links open in OSYR's browser
+    kb = ini.split("[key-bindings]")[1]
+    check("terminal-copy-link-key", re.search(r"^show-urls-copy=Control\+Shift\+y$", kb, re.M) is not None
+          and re.search(r"^\[url\]\nlaunch=osyr browser open --target=\$\{url\} --new-tab$", ini, re.M) is not None)
     box = read_box()
     check("podman-home-settings-hidden", os.path.join(HOME, ".config", "containers") in box["covered"], box["covered"])
     os.makedirs(os.path.join(HOME, ".config", "containers", "registries.conf.d"), exist_ok=True)
