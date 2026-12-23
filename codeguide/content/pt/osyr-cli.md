@@ -3,7 +3,7 @@ id: osyr-cli
 title: O comando osyr e as suas respostas em JSON
 short: O comando osyr
 summary: Um só comando para a pessoa e para o assistente: como o cli.py despacha para cada espaço, a forma do resultado que cada comando devolve, a ajuda para o modelo e o rasto que cada execução deixa.
-commit: e1813c72
+commit: 9db4fdde
 ---
 
 ## Porque existe esta peça {#why}
@@ -68,7 +68,9 @@ analisar, por isso nenhum comando tem de o declarar.
    (Novo na v0.72.0.)
 6. **Deixa um rasto** (`trace.record`) das palavras do comando, do seu código de resultado e de quanto tempo demorou.
    Nunca dos seus argumentos nem da sua resposta. Os rastos são o que o relatório de problemas recolhe
-   ([[diagnostics]]). Uma exceção: `clipboard record` corre em cada cópia, por isso só as suas falhas são registadas.
+   ([[diagnostics]]). Duas exceções registam só as falhas: `clipboard record`, que corre em cada cópia, e um resultado
+   marcado `quiet` (desde a v0.73.0: uma resposta ok que não fez nada, como a execução, por um temporizador, dos
+   lembretes que nada tinham a dizer, `remind.py`).
 7. Escreve o resultado e termina com 0 (`ok`) ou 1.
 
 ## A forma de cada resposta: Result {#result}
@@ -85,6 +87,7 @@ campos:
 | `confirm` | um token, definido quando o comando recusa fazer algo destrutivo até ser confirmado |
 | `text` | a mesma resposta para uma pessoa (não faz parte do JSON) |
 | `say` | para a resposta de uma aplicação, uma frase a ser dita em voz alta (só é acrescentada ao JSON quando definida) |
+| `quiet` | uma resposta ok que não deixa linha no rasto (não faz parte do JSON) |
 | `trace` | contagens extra e palavras fixas para a linha do rasto (nunca o conteúdo) |
 
 `emit(as_json)` escreve-o. Com `--json` a linha é `{"ok", "code", "data", "hint", "confirm"}` (mais `say`). Sem ele,

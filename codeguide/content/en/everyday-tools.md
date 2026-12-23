@@ -23,6 +23,11 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-wififind.service
   - board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-wififind.conf
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-bt-recover
+  - board/osyr/rootfs-overlay/usr/lib/systemd/system-sleep/osyr-bt-sleep
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-bt-recover.service
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-bt-note.service
+  - board/osyr/rootfs-overlay/etc/systemd/system/multi-user.target.d/10-osyr-bt-note.conf
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/disk.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-automount
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-automount@.service
@@ -60,7 +65,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: fc0b941a
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -281,6 +286,19 @@ same encrypted file, and the browser asks for one only through the vault's windo
    writes to the engine with the vault socket's path: the engine keeps the yes only while that socket is the same.
    `passwords.log` gets fixed words only.
 
+**Saved for another address.** A fill needs exactly the page's origin. When there is none, the refusal
+`NO_ENTRY_FOR_SITE` now also says whether entries are saved for a near address (*new in v0.73.0*). `near_sites` in
+`vault.py` finds entries of the same registered domain (`registrable`, a rough rule without a list of public
+suffixes). It names only those with the same host, give or take a leading `www.` (another scheme or port); entries of
+other hosts of that domain are only counted, because `victim.github.io` and `evil.github.io` look alike and naming one
+on the other's page would push the person to type a saved password there. The daemon puts the names in the answer only
+when the caller asks for them (`"names": true`), and `fill` in `cli.py` asks only for the person: their key (Super+P,
+the notice) or a terminal of their own, never when the chat runs it (`OSYR_CHAT_SESSION`). `near_words` then shows the
+names (cleaned by `clean_site`: only the characters of an address, at most 80) with the page's own address and the
+caution "if the address looks odd, do not type your password"; the assistant gets only how many, with the advice to
+see `osyr passwords list` in a terminal. It never advises adding the password for the page in front: a look-alike
+address is what phishing is.
+
 `list` and `status`, the two vault answers the assistant may read, are unchanged: they count and list passwords only.
 
 ## Archives and PDF forms {#archive-pdf}
@@ -377,7 +395,7 @@ which `looking_for` in `net.py` reads (through `read_state`, which trusts nothin
 status` can say `Looking for "HomeNet": not seen for 270 s (4 other networks heard).` or, when the network is heard but
 not joined, that the saved password may be wrong.
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} is `osyr bt status|on|off|scan|connect|disconnect|remove`, over BlueZ with `busctl`. `connect` pairs
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} is `osyr bt status|on|off|reset|scan|connect|disconnect|remove`, over BlueZ with `busctl`. `connect` pairs
 if needed, marks the device trusted and connects. A device is found by address or name; if two match, **nothing is
 picked**. A device never paired before needs a yes that shows its name, address and kind. A device that also says it is
 a keyboard is not trusted and only its sound connects. A device that is not among BlueZ's devices, or is there but was
@@ -391,6 +409,46 @@ has one, OSYR listens with it from the next time listening starts, and that `osy
 computer's. The decision is the one rule in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} ([[voice#micpick]]); `connect`, `disconnect` and `remove`
 only call `micpick.forget`, so that push to talk's kept decision is not used again. New in v0.72.0.
 
+### An adapter that vanishes after sleep {#bt-recover}
+
+*New in v0.73.0.* On some laptops (seen on 22 Dec 2026 with a Realtek RTL8822CE) the Bluetooth part of the wifi card
+leaves the USB bus when the computer wakes from sleep and does not come back until a restart.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-bt-recover}} brings it back. It runs as root with one fixed word and
+nothing else; every path it writes is built from fixed names, and the values it reads from its records are checked
+against strict patterns first.
+
+- **Before sleep**, the hook {{file:board/osyr/rootfs-overlay/usr/lib/systemd/system-sleep/osyr-bt-sleep}} (systemd
+  runs the files of that folder around every sleep) runs `osyr-bt-recover pre`: it records which adapters are there and
+  which USB device each is. On a computer known to lose its adapter (its USB id is in `BTUSB_UNLOAD_IDS`, or it was
+  lost once here) it unloads the driver, `btusb`, first.
+- **After the resume**, the hook starts
+  {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-bt-recover.service}} without waiting, so the resume never
+  waits for it. `osyr-bt-recover post` loads `btusb` again if it was unloaded; if an adapter was there before sleep and
+  is missing now, `recover` tries three steps in order, each followed by a wait of up to 5 seconds for the adapter:
+  reload `btusb`; switch that one USB device off and on (`authorized`); switch its USB port's power off and on
+  (`disable`). It never touches the USB controller, which also holds the keyboard and the camera, and steps 2 and 3 act
+  only if the device on the port is the one recorded and is not a hub. When a step works without the driver having
+  been unloaded before, the adapter is written in `/var/lib/osyr/bt-lost`, so from then on `btusb` is unloaded before
+  every sleep on this computer.
+- **At every start**, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-bt-note.service}} (wanted by
+  {{file:board/osyr/rootfs-overlay/etc/systemd/system/multi-user.target.d/10-osyr-bt-note.conf}}, because a code
+  update brings files, not the links that `systemctl enable` makes) runs `osyr-bt-recover note`, which records the
+  adapter that is there. The record of the computer is forgotten after `EXPIRE_BOOTS` (5) starts with no adapter, or
+  when another device is found on its port.
+
+The records are `/run/osyr/bt-seen` (this boot) and `/var/lib/osyr/bt-adapter` (this computer), one line per adapter
+with its USB port, its id, whether it is removable, and whether it can be "lost". A USB dongle that was taken out is
+not lost: it was unplugged. `osyr bt` reads these records (`adapter_was_seen`), so when no adapter is there but one
+that can be lost was seen, it answers `BT_ADAPTER_LOST` with the hint to run `osyr bt reset`, instead of "this computer
+has no Bluetooth".
+
+`osyr bt reset` (`reset` in `bt.py`) runs the same steps by hand, through the root helper `osyr-settings-root bt-reset`
+([[security-hardening]]), which any person may use. A lock (`/run/osyr/bt-recover.lock`) keeps it from running at the
+same time as the recovery after a resume (`BT_BUSY`). The answers: `BT_PRESENT` (the adapter is there, nothing to do),
+`OK` with the step that worked, `BT_NO_ADAPTER` (none was ever seen, or the one seen was a USB dongle that is not
+plugged in), or `BT_RESET_FAILED` with the steps tried and the advice to restart. Every step is logged in the journal
+with the tag `osyr-bt-recover`. An adapter that is not on USB cannot be brought back this way: only a restart does it.
+
 ## Disks {#disk}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/disk.py}} is `osyr disk list` and `eject NAME`. The work is done by
@@ -402,6 +460,14 @@ nobody logged in it waits for a login. `/run/media/<person>` is root's, so the p
 never touches the disk the system runs from. Encrypted ([[glossary#luks|LUKS]]) disks are not mounted; a notice says so. `eject` unmounts
 through one passwordless `sudo` rule, and the helper checks the disk is under the caller's own folder, so each person
 ejects only their own.
+
+When `eject` fails because the disk is in use, `holders` looks in `/proc` for the caller's own programs that have a
+file or their folder on the disk, and the answer `DISK_BUSY` names them ("still in use by ...", names only, never
+their arguments) and says not to unplug yet; any other failure is `DISK_EJECT_FAILED`, which also says not to unplug.
+When `list` finds no disk but a phone or camera is connected by cable in its file-transfer mode (`phone_cable`: a USB
+interface of the imaging class, or one that names itself MTP, read from `/sys`), it adds that a phone is not a disk:
+OSYR cannot open phones that way (MTP is not supported), and `osyr share` over the wifi ([[sync-and-sharing]]) or a
+USB stick is the way.
 
 **Disks that Windows left dirty** (new in v0.72.0). A volume Windows did not
 close cleanly (fast startup, hibernation, taken out without ejecting) is refused for writing by the kernel. When the
@@ -490,9 +556,16 @@ for a keyboard and was a trap for small models.
 
 **Reminders.** Each is a user timer with an absolute time, recorded in `~/.local/share/osyr/reminders.json`. A
 `systemd-run` timer does not survive a restart, so `osyr remind restore` runs when the session starts and makes them
-again; one that fell due while the computer was off fires then, marked as missed. A minute timer also runs
-`osyr remind agenda`, which asks the Agenda application which alarms are due, so a calendar changed by another program
-needs no rescheduling ([[falken-apps]]).
+again; one that fell due while the computer was off fires then, marked as missed. The Agenda's alarms and the News
+application's briefing and alerts ([[falken-apps]]) are told by `osyr remind agenda`, which asks the Agenda which
+alarms fell due since its last run, up to the end of the current minute. Since v0.73.0 it no longer runs every minute: `arm` sets one user timer,
+`osyr-agenda-notices-<time>`, for the next one due (`next_wake`: the first Agenda alarm of the next two days,
+`AGENDA_AHEAD`, or News' next time, never more than `AGENDA_CAP`, 12 hours, ahead), written in UTC so that a time zone
+change or a daylight-saving jump does not move it; each run arms the next one, also when it fails. A path unit
+(`osyr-agenda-watch`, made by `watch`) runs `osyr remind arm` when the agenda file or News' settings change, so a
+calendar changed by another program or a phone copy is still seen, and an hourly timer (`osyr-agenda-fallback`) arms
+it again whatever stopped it. `osyr remind restore` sets up all three at login. A run that told nothing leaves no line
+in `tools.log` (`quiet`); one whose next timer could not be set answers `ARM_FAILED`.
 
 **Schedules.** `osyr schedule add "COMMAND" --at 06:30 --days daily` writes a `.service` and a `.timer` in
 `~/.config/systemd/user` (`Persistent=true`: a time missed while off runs once at next login), at most `MAX_SCHEDULES`
@@ -534,6 +607,7 @@ pinned in {{file:board/osyr/rootfs-overlay/usr/share/osyr/translate/catalog.json
 ## What is not covered {#limits}
 
 - Passwords for keyboards that ask for a PIN over Bluetooth are not covered; pairing is "Just Works" only.
+- Phones connected by cable (MTP) cannot be opened as disks; `osyr share` over the wifi or a USB stick is the way.
 - There are no printer or scanner drivers: a printer without IPP is told so by the notice, and not supported.
 - Scanned text depends on the vision model; there is no OCR program.
 - Backups exist only on a disk the person connects; there is no cloud copy. Syncing between devices is another piece

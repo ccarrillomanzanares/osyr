@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -127,7 +127,7 @@ Poi `go_live` chiede a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/live.p
 un riavvio:
 
 - la maggior parte dei comandi, delle librerie e delle impostazioni si legge a ogni uso: nulla da fare;
-- alcuni servizi vengono riavviati (`SERVICE_FILES`: il modello, il firewall, il servizio di alimentazione...);
+- alcuni servizi vengono riavviati (`SERVICE_FILES`: il modello, il firewall, i servizi di alimentazione...);
 - parti della sessione ([[glossary#sway|sway]], la barra, il blocco per inattività, le notifiche, la chat) vengono scritte in `/run/osyr/session-reload`,
   e la chat le rilancia quando torna da `/update` (`SESSION_FILES`);
 - qualunque cosa letta all'avvio (`REBOOT_PREFIXES`) **e qualunque file che non conosce** chiede un riavvio, il valore predefinito sicuro.
@@ -186,8 +186,8 @@ crontab e qualche altra cosa (`COPY_FILES`, `COPY_DIRS`; non `/etc/subuid` e `/e
 la copia della nuova immagine è quella giusta), il clone del repository del codice, i file modificati dalla persona
 in `/etc/osyr` (`merge_osyr_conf`, un'[[glossary#three-way-merge|unione a tre vie]] come sopra), il pavimento di `/var/lib/osyr/release`, e la riga `/home`
 di `fstab`, con `nosuid,nodev` aggiunti (`home_line`). Il prompt salvato del modello viene portato solo quando c'è al
-massimo una persona ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): il prompt intero più recente (`prefix-...`) e, solo se quello è partito, la testa più recente
-(`head-...`, l'inizio del prompt prima del primo strumento di un'applicazione; la testa è nella v0.72.0). Ciascuno passa per `carry_one`: solo un file del
+massimo una persona ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): il prompt intero più recente (`prefix-...`) e la testa più recente
+(`head-...`, l'inizio del prompt prima del primo strumento di un'applicazione). La testa parte anche da sola: dalla v0.73.0 la lettura anticipata salva prima la testa, e un computer lento può avere solo la testa. Ciascuno passa per `carry_one`: solo un file del
 numero dell'unica persona, aperto senza seguire i collegamenti (`open_newest_slot`, perché l'account del modello potrebbe mettere collegamenti in quella cartella), copiato con un nome
 temporaneo e rinominato, e solo se c'è spazio a sufficienza. Un fallimento viene detto e l'aggiornamento prosegue: è solo una cache ([[model-server#saved-prompts]]). I luoghi che vivono sul disco cifrato della cartella personale non vengono copiati in chiaro
 (`privstate`, vedi [[people-and-homes]]). Anche gli account vengono uniti (sotto).

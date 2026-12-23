@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py
   - board/osyr/rootfs-overlay/etc/sway/config
 pieces: [voice, voice-anywhere, desktop, assistant]
-commit: fc0b941a
+commit: ca048e4e
 ---
 
 This journey is **push to talk**: you hold **Super+Space**, speak, let go, and the assistant answers on the screen and aloud. (Dictation, **Super+Ctrl+Space**, shares
@@ -49,7 +49,7 @@ delivered to it. The names in bold are the programs that act at each step.
 ## The spoken answer {#answer}
 
 12. `voice.speak()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}}) first checks that push to talk is not recording again (if it is, it skips and the text stays on screen). It strips markdown marks, picks the engine with `tts_engine`
-    (**Piper** if the language has a voice and you or the speed measure have not chosen **espeak**), and starts one voice in its own process group.
+    (**Piper** if the language has a voice, unless you chose **espeak**, or a measure that is still valid says Piper is too slow on this computer: [[voice#tts-engine]]), and starts one voice in its own process group.
 13. With [[glossary#piper|Piper]], **osyr-say-piper** reads the answer sentence by sentence: **sherpa-onnx** writes each sentence as a WAV while **pw-play** plays the one before, so the voice starts within a couple of seconds.
 14. When the voice ends, **osyr-speak-done** writes one line to the tool log (engine, language, time and exit code, never the words). If the voice failed, the chat tells you once.
 

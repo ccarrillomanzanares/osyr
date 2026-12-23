@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Was passiert, wenn man den Assistenten bittet, etwas zu tun
 summary: Eine Bitte von der Tastatur bis zum Ergebnis: osyr-chat, das Modell, ein Werkzeugaufruf, die Wächter, der osyr-Befehl und die zurückgelesene Antwort.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Dieser Ablauf folgt einer Bitte: Man tippt **„Mach den Bildschirm dunkler, 30 Prozent“** in das Fenster des Assistenten. Der
@@ -33,7 +33,7 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
    Werkzeuge (`osyr`, `shell` und die anderen) und, für das lokale Modell, welcher Speicher-Slot benutzt wird. Für den Chat-Slot des lokalen Modells wird dann
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}} aufgerufen: Hat sich der Anfang des Prompts geändert (zum Beispiel die Werkzeuge, als sich eine
    Anwendung öffnete), legt `osyr-chat` zuerst einen gespeicherten Zustand des festen Prompts in den Slot zurück, damit das Modell nicht alles noch einmal liest
-   (v0.72.0: [[assistant#saved-states]]). Die Antwort wird als
+   (v0.72.0: [[assistant#saved-states]]). Läuft das Vorauslesen dieses festen Prompts durch den Chat noch, wartet die Anfrage darauf, und das Vorauslesen beendet nur den Teil, den diese Anfrage braucht (v0.73.0: [[assistant#stages]]). Die Antwort wird als
    Strom angefordert, sodass Worte erscheinen, während das Modell schreibt (`Agent.complete`).
 4. Die Anfrage geht nicht ins Netz. Die Adresse des lokalen Modells ist ein Name, der sich nie auflösen lässt,
    `llama.osyr-guard`, und `llamaclient.py` macht daraus einen Unix-Socket
@@ -49,7 +49,7 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
 6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) prüft zuerst
    den Aufruf gegen die Runde: Hat man schon zu genau diesem Aufruf in dieser Runde Nein gesagt, geht er sofort als
    `USER_DECLINED` zurück („nicht erneut fragen“). Wenn nach dem Lauf derselbe Aufruf zuvor dasselbe Ergebnis lieferte, bekommt das Modell
-   `REPEATED` statt des Ergebnisses. Nach `MAX_REPEATS` (2) davon endet die Runde. So hindert der feste Code ein kleines Modell daran, sich im
+   `REPEATED` statt des Ergebnisses. Nach `MAX_REPEATS` (2) davon endet die Runde. Seit v0.73.0 bekommt auch ein stilles Lesen einer Anwendung, das dasselbe Ergebnis liefert wie früher im Gespräch, ein kurzes „same as before“ ([[assistant#same-as-before]]), und das Öffnen einer weiteren Anwendung, solange eine andere für diese Nachricht geöffnete noch unbenutzt ist, wird mit `APP_NOT_OPENED` abgelehnt ([[assistant#hops]]). So hindert der feste Code ein kleines Modell daran, sich im
    Kreis zu drehen.
 7. `Agent._run_tool` findet den Handler für den Werkzeugnamen. Für `osyr` ist das `tool_osyr` in `osyr-chat`, das
    `run_osyr` und dann `run_osyr_args` aufruft ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
@@ -124,6 +124,8 @@ Shell-Zeilen bekommen mehr Prüfungen, als diese Liste zeigt. Eine Zeile, die ei
 | Die Unterhaltung ist für das Modell zu lang | `Agent.fit` | ältere Runden werden verworfen oder gekürzt, mit einer grauen Notiz |
 | Der Befehl braucht zu lange | `subprocess.TimeoutExpired` | `TIMEOUT` geht an das Modell zurück |
 | Das Modell wiederholt sich | `MAX_REPEATS` | „stopped: the assistant kept repeating the same step“ (angehalten: der Assistent wiederholte denselben Schritt) |
+| Das Modell verlangt immer wieder andere Anwendungen | `Agent.hop_refusal` | „stopped: the assistant kept asking for other applications“ (angehalten: der Assistent verlangte immer wieder andere Anwendungen), und es fragt, welche Anwendung benutzt werden soll |
+| Das lokale Modell startet neu (`/gpu`, `/model`, ein Update) | `Agent.wait_restart` | eine graue Notiz, dass es neu startet; der Chat wartet darauf (bis zu 300 s) und fragt erneut, einmal pro Runde, wenn noch kein Schritt gelaufen war |
 | 12 Durchgänge sind verbraucht | `MAX_STEPS` | „stopped after 12 steps; say go on to continue“ (nach 12 Schritten angehalten; „weiter“ sagen, um fortzufahren) |
 
 :::why

@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um computador: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Porque existe esta peça {#why}
@@ -127,7 +127,7 @@ Depois, `go_live` pergunta a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/
 seja preciso reiniciar:
 
 - a maioria dos comandos, bibliotecas e definições é lida a cada uso: nada a fazer;
-- alguns serviços são reiniciados (`SERVICE_FILES`: o modelo, a firewall, o serviço de energia...);
+- alguns serviços são reiniciados (`SERVICE_FILES`: o modelo, a firewall, os serviços de energia...);
 - partes da sessão ([[glossary#sway|sway]], a barra, o bloqueio por inatividade, as notificações, a conversa) são escritas em `/run/osyr/session-reload`,
   e a conversa volta a lançá-las quando regressa de `/update` (`SESSION_FILES`);
 - tudo o que é lido no arranque (`REBOOT_PREFIXES`) **e qualquer ficheiro que não conheça** pede um reinício, a predefinição segura.
@@ -186,8 +186,8 @@ crontabs e mais algumas coisas (`COPY_FILES`, `COPY_DIRS`; não `/etc/subuid` e 
 e não `/etc/login.defs`, onde a cópia da própria imagem nova é a certa), o clone do repositório do código, os ficheiros alterados da pessoa
 em `/etc/osyr` (`merge_osyr_conf`, uma [[glossary#three-way-merge|fusão a três vias]] como acima), o piso de `/var/lib/osyr/release`, e a linha de `/home`
 do `fstab`, com `nosuid,nodev` acrescentado (`home_line`). O prompt guardado do modelo só é levado quando há no
-máximo uma pessoa ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): o prompt inteiro mais recente (`prefix-...`) e, só se esse foi, a cabeça mais recente
-(`head-...`, o início do prompt antes da primeira ferramenta de aplicação; a cabeça existe na v0.72.0). Cada um passa por `carry_one`: só um ficheiro do número da
+máximo uma pessoa ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): o prompt inteiro mais recente (`prefix-...`) e a cabeça mais recente
+(`head-...`, o início do prompt antes da primeira ferramenta de aplicação). A cabeça vai também sozinha: desde a v0.73.0 a leitura antecipada guarda primeiro a cabeça, e um computador lento pode ter só a cabeça. Cada um passa por `carry_one`: só um ficheiro do número da
 única pessoa, aberto sem seguir ligações (`open_newest_slot`, porque a conta do modelo poderia pôr ligações nessa pasta), copiado com um nome
 temporário e renomeado, e só havendo espaço de sobra. Uma falha é dita e a atualização continua: é só uma cache ([[model-server#saved-prompts]]). Os lugares que vivem no disco pessoal cifrado não são copiados em claro
 (`privstate`, veja [[people-and-homes]]). As contas também são fundidas (abaixo).

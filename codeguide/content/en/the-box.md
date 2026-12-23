@@ -28,7 +28,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: fc0b941a
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -212,7 +212,7 @@ naming them) or has the camera (`BOX_CAMERA_IN_USE`) or the microphone (`BOX_MIC
 | `osyr box list` | the programs asked for, and the applications found in the box |
 | `osyr box run COMMAND...` | runs a command in the box (default time limit 120 s, `--timeout`) |
 | `osyr box shell [FOLDER]` | a terminal inside the box, for the person only (next section) |
-| `osyr box term PROGRAM...` | one program of the box with a terminal, for the person only; `--camera` gives it the camera, `--microphone` the microphone (v0.72.0; not both together) |
+| `osyr box term PROGRAM...` | one program of the box with a terminal, for the person only; `--camera` gives it the camera, `--microphone` the microphone (v0.72.0); `--camera --microphone` both in one container (needs both permissions) |
 | `osyr box camera [allow\|forget PROGRAM [FILE]]` | which programs of the box may use the camera, for the person only |
 | `osyr box microphone [allow\|forget PROGRAM [FILE]]` | which programs of the box may use the microphone, for the person only (v0.72.0) |
 | `osyr box repair-home PATH...` | files of the home a program of the box gave to another owner, the person's again |
@@ -279,7 +279,7 @@ back, and `osyr box microphone` alone lists them. Both are the person's alone
 terminal, and the chat refuses the command before it runs). `osyr box term --microphone PROGRAM` then calls
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_session}}. It builds the camera's kind of container
 (`osyr-box-mic`: the box's files read-only, no network, the home read-only except the folder it was started in, one at a
-time by a lock, no camera, `--camera` and `--microphone` never together) with a view of the session's folder of its own
+time by a lock, no camera) with a view of the session's folder of its own
 (`VIEW_MIC`, made by `camera_view(..., mic=True)`). The view's `pulse/native` is the socket of
 {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-mic-pulse.service}}, a second sound server started for the
 run and stopped when the program ends. Its settings
@@ -292,6 +292,16 @@ each end (program and times, never what was heard), and `osyr box status` says w
 It is not shown on the bar (`● TALK` and `● REC` are OSYR's own recordings). It does not stop the program from recording
 what the speakers play, as every program of the box already can, or from passing what it heard on through the folder it
 may write in. A remake, `reset` or an upgrade of the box is refused while it runs (`BOX_MICROPHONE_IN_USE`).
+
+**Both together.** A program that needs the camera and the microphone, such as a video call, gets both with
+`osyr box term --camera --microphone PROGRAM`. Until v0.72.0 this was refused with `USAGE`; now it calls
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#camera_session}} with `with_mic=True`. The program needs **both**
+permissions, each from its own list: without the camera's the answer is `BOX_CAMERA_NOT_ALLOWED`, without the
+microphone's `BOX_MICROPHONE_NOT_ALLOWED`, each with the command that allows it. Both locks must be free (`BOX_CAMERA_IN_USE`,
+`BOX_MICROPHONE_IN_USE`), so nothing starts unless both are. It is one container (`osyr-box-camera`, the camera's kind) that
+gets the camera node and the view of the microphone's own sound server (`VIEW_MIC`). Each permission keeps its own
+notice, log line (`camera.log`, `microphone.log`) and trace, and when the program ends the microphone's sound server is stopped
+and both marks are removed. If the microphone's view cannot be made, the server is stopped and the refusal is logged.
 
 A program run as the box's administrator can give files of the home to another owner, so the person can no longer
 open them; `osyr box repair-home` gives them back (`podman unshare chown`), only inside the home and never the box's
@@ -330,7 +340,7 @@ answers `APP_SEVERAL` and asks which.
 | Command | What it does |
 | --- | --- |
 | `osyr app list` | the built-in Falken applications first, then system and box programs, with `running` |
-| `osyr app run NAME [FILE...] [--desktop N]` | opens it on a desktop of its own, or on the one named (`--desktop` is v0.72.0) |
+| `osyr app run NAME [FILE...] [--desktop N]` | opens it on a desktop of its own, or on the one named (`--desktop` is v0.72.0). A name of two words not in quotes (`osyr app run Other browser`) is joined back into one name (`name_in_words`) |
 | `osyr app move APP DESKTOP` | moves its windows to a desktop (v0.72.0) |
 | `osyr app where [APP]` | says which desktop and screen its windows are on; alone, every desktop (v0.72.0) |
 | `osyr app stop NAME [--force]` | closes its windows as the window's own button would; `--force` ends the processes |
@@ -345,6 +355,13 @@ were on (`back_to`; before, always to the assistant's); one that only knows X11 
 (`x11_hint`). `stop` first closes windows (so the program may still ask to save), and kills processes only with
 `--force` or when there was no window. `builtin()` lists the Falken applications so that "which browsers do you have"
 does not answer "none".
+
+A name of several words typed without quotes is a trap for the command parser, which takes every word after the first for a file
+(on 22 Dec 2026 `osyr app run Other browser` answered `APP_NO_SUCH_FILE`). So `run` first calls
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#name_in_words}}: if the first "file" is no address and no file that
+exists, it tries the first word joined with the next ones, longest first, and when the words together are "the browser", the
+Other browser or exactly an application's id or name, they become the application and the rest stay its files. If a file
+really is missing, the hint now says so and tells how to give a program's name (its id from `osyr app list`, or in quotes).
 
 ## Where the windows are, and moving them {#desktops}
 

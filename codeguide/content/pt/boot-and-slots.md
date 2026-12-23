@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Arranque, GRUB e as duas ranhuras do sistema
 short: Arranque e ranhuras A/B
 summary: O que corre entre o botão de ligar e o início de sessão: o GRUB a escolher a ranhura A ou B, o kernel, o systemd e os serviços que preparam o disco e o estado da máquina.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Porque existe esta peça {#why}
@@ -241,12 +241,13 @@ isso, um serviço que tem de arrancar num sistema já instalado é pretendido at
 | `sysinit.target.d/10-osyr-private-state.conf` | `Wants=osyr-private-state.service` |
 | `multi-user.target.d/10-osyr-growroot.conf` | `Wants=osyr-growroot.service` |
 | `multi-user.target.d/10-osyr-factory-check.conf` | `Wants` da verificação da palavra-passe de fábrica ([[install-and-first-start]]) |
+| `multi-user.target.d/10-osyr-bt-note.conf` | `Wants=osyr-bt-note.service`, o registo do adaptador Bluetooth em cada arranque ([[everyday-tools#net-bt]]) |
 | `emergency.service.d/osyr-fallback.conf` | o recurso descrito em "As ranhuras" |
 
 **O preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} diz ao systemd que serviços
 estão ligados por predefinição. Desliga o `sshd` (a pessoa da pen USB tem uma palavra-passe bem conhecida), os
 serviços de sistema do [[glossary#pipewire|PipeWire]] (correm por pessoa) e o serviço próprio do CUPS (arranca a partir
-do seu socket quando um programa o pede). Liga a firewall, o perfil de energia, a sincronização da versão, a
+do seu socket quando um programa o pede). Liga a firewall, o perfil de energia e o limite de potência do processador ([[diagnostics#power-limit]]), a sincronização da versão, a
 verificação diária de atualizações, o `osyr-boot-ok`, o `osyr-boot-rearm` ([[updates#trial]]), a verificação da palavra-passe de fábrica, o
 [[glossary#zram|zram]], a vigilância de erros de disco (`osyr-diskwatch`), o localizador de wifi (`osyr-wififind`, [[everyday-tools#wififind]]), a guarda do modelo e os dois sockets proxy
 que arrancam os servidores de visão e de [[glossary#embedding|embeddings]] quando usados ([[model-server]]), o

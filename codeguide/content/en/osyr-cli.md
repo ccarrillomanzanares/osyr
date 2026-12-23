@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
   - scripts/gen-osyr-completion.py
 commands: [version, doc]
-commit: d620fa6a
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -91,8 +91,9 @@ parsing, so no command has to declare it.
    file of OSYR itself, stays `INTERNAL_ERROR` ([[glossary#file-error]]).
    (New in v0.72.0: arrives in v0.72.0.)
 6. **Leaves a trace** (`trace.record`) of the command's words, its result code and how long it took. Never its
-   arguments or its answer. Traces are what the problem report collects ([[diagnostics]]). One exception: `clipboard
-   record` runs at every copy, so only its failures are recorded.
+   arguments or its answer. Traces are what the problem report collects ([[diagnostics]]). Two exceptions record only
+   failures: `clipboard record`, which runs at every copy, and a result marked `quiet` (since v0.73.0: an ok answer
+   that did nothing, such as a timer's run of the reminders that had nothing to tell, `remind.py`).
 7. Prints the result and exits with 0 (`ok`) or 1.
 
 ## The shape of every answer: Result {#result}
@@ -108,6 +109,7 @@ parsing, so no command has to declare it.
 | `confirm` | a token, set when the command refuses to do something destructive until it is confirmed |
 | `text` | the same answer for a person (not part of the JSON) |
 | `say` | for an application's answer, one sentence to be spoken (only added to the JSON when set) |
+| `quiet` | an ok answer that leaves no line in the trace (not part of the JSON) |
 | `trace` | extra counts and fixed words for the trace line (never the content) |
 
 `emit(as_json)` prints it. With `--json` the line is `{"ok", "code", "data", "hint", "confirm"}` (plus `say`). Without

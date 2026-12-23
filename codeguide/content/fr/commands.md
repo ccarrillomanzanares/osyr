@@ -2,7 +2,7 @@
 id: commands
 title: Toutes les commandes osyr
 summary: La liste complète des commandes osyr, lue dans l'analyseur propre à la ligne de commande lors de la construction de ce guide, avec le fichier qui implémente chacune et le chapitre qui l'explique.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 Cette liste n'est pas écrite à la main : le constructeur du guide demande à l'analyseur de la commande `osyr` toutes les commandes et

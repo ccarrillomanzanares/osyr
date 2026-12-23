@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -181,7 +181,7 @@ anomenant-los) o té la càmera (`BOX_CAMERA_IN_USE`) o el micròfon (`BOX_MICRO
 | `osyr box list` | els programes demanats, i les aplicacions trobades a la caixa |
 | `osyr box run ORDRE...` | executa una ordre a la caixa (límit de temps per defecte 120 s, `--timeout`) |
 | `osyr box shell [CARPETA]` | un terminal dins de la caixa, només per a la persona (secció següent) |
-| `osyr box term PROGRAMA...` | un programa de la caixa amb un terminal, només per a la persona; `--camera` li dona la càmera, `--microphone` el micròfon (v0.72.0; no tots dos alhora) |
+| `osyr box term PROGRAMA...` | un programa de la caixa amb un terminal, només per a la persona; `--camera` li dona la càmera, `--microphone` el micròfon (v0.72.0); `--camera --microphone` tots dos en un contenidor (calen els dos permisos) |
 | `osyr box camera [allow\|forget PROGRAMA [FITXER]]` | quins programes de la caixa poden fer servir la càmera, només per a la persona |
 | `osyr box microphone [allow\|forget PROGRAMA [FITXER]]` | quins programes de la caixa poden fer servir el micròfon, només per a la persona (v0.72.0) |
 | `osyr box repair-home CAMÍ...` | fitxers de la carpeta personal que un programa de la caixa va donar a un altre propietari, tornats a la persona |
@@ -238,7 +238,7 @@ i `osyr box microphone` sol els llista. Tots dos són només de la persona
 terminal, i el xat rebutja l'ordre abans d'executar-la). Llavors `osyr box term --microphone PROGRAMA` crida
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_session}}. Construeix el tipus de contenidor de la càmera
 (`osyr-box-mic`: els fitxers de la caixa de només lectura, sense xarxa, la carpeta personal de només lectura excepte la carpeta on
-es va arrencar, un a la vegada per un bloqueig, sense càmera, `--camera` i `--microphone` mai alhora) amb una vista pròpia de la carpeta
+es va arrencar, un a la vegada per un bloqueig, sense càmera) amb una vista pròpia de la carpeta
 d'execució de la sessió (`VIEW_MIC`, feta per `camera_view(..., mic=True)`). El `pulse/native` de la vista és el sòcol de
 {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-mic-pulse.service}}, un segon servidor de so iniciat per a
 l'execució i aturat quan el programa acaba. Els seus ajustos
@@ -251,6 +251,8 @@ cada extrem (programa i hores, mai el que s'ha sentit), i `osyr box status` diu 
 No es mostra a la barra (`● TALK` i `● REC` són els enregistraments propis d'OSYR). No impedeix que el programa gravi
 el que sonen els altaveus, com ja pot fer qualsevol programa de la caixa, ni que passi el que ha sentit per la carpeta
 on pot escriure. Una refeta, `reset` o una actualització de la caixa es rebutja mentre s'executa (`BOX_MICROPHONE_IN_USE`).
+
+**Tots dos alhora.** Un programa que necessita la càmera i el micròfon, com una videotrucada, rep tots dos amb `osyr box term --camera --microphone PROGRAM`. Fins a la v0.72.0 això es rebutjava amb `USAGE`; ara crida {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#camera_session}} amb `with_mic=True`. El programa necessita **els dos** permisos, cadascun de la seva llista: sense el de la càmera la resposta és `BOX_CAMERA_NOT_ALLOWED`, sense el del micròfon `BOX_MICROPHONE_NOT_ALLOWED`, cadascuna amb l'ordre que el permet. Els dos bloquejos han d'estar lliures (`BOX_CAMERA_IN_USE`, `BOX_MICROPHONE_IN_USE`), així que no arrenca res tret que ho estiguin tots dos. És un sol contenidor (`osyr-box-camera`, el de la càmera) que rep el node de la càmera i la vista del servidor de so propi del micròfon (`VIEW_MIC`). Cada permís conserva el seu propi avís, la seva línia de registre (`camera.log`, `microphone.log`) i la seva traça, i quan el programa acaba s'atura el servidor de so del micròfon i es treuen les dues marques. Si no es pot crear la vista del micròfon, s'atura el servidor i s'anota el rebuig.
 
 Un programa executat com a administrador de la caixa pot donar fitxers de la carpeta personal a un altre propietari, de manera que la persona ja no
 els pugui obrir; `osyr box repair-home` els torna (`podman unshare chown`), només dins de la carpeta personal i mai l'emmagatzematge propi de la
@@ -289,7 +291,7 @@ respon `APP_SEVERAL` i pregunta quin.
 | Ordre | Què fa |
 | --- | --- |
 | `osyr app list` | primer les aplicacions Falken incorporades, després els programes del sistema i de la caixa, amb `running` |
-| `osyr app run NAME [FILE...] [--desktop N]` | l'obre en un escriptori propi, o en el que s'indiqui (`--desktop` és de la v0.72.0) |
+| `osyr app run NAME [FILE...] [--desktop N]` | l'obre en un escriptori propi, o en el que s'indiqui (`--desktop` és de la v0.72.0). Un nom de dues paraules sense cometes (`osyr app run Other browser`) es torna a unir en un sol nom (`name_in_words`) |
 | `osyr app move APP DESKTOP` | mou les seves finestres a un escriptori (v0.72.0) |
 | `osyr app where [APP]` | diu en quin escriptori i pantalla són les seves finestres; sense nom, tots els escriptoris (v0.72.0) |
 | `osyr app stop NOM [--force]` | tanca les seves finestres com ho faria el botó de la finestra; `--force` acaba els processos |
@@ -302,6 +304,8 @@ rep `APP_NEEDS_X11` i una pista, que diu que s'executi `osyr box upgrade` si la 
 (`x11_hint`). `stop` primer tanca les finestres (de manera que el programa encara pugui demanar desar), i només mata processos amb
 `--force` o quan no hi havia cap finestra. `builtin()` llista les aplicacions Falken perquè «quins navegadors tens»
 no respongui «cap». A la v0.72.0, `run` diu a més on és de debò la finestra, tal com la llegeix de sway {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#await_windows}} (fins a `WINDOW_WAIT`, 4 segons; `DESKTOP_WAIT`, 15, amb `--desktop`): vegeu [[the-box#desktops]].
+
+Un nom de diverses paraules escrit sense cometes és una trampa per a l'analitzador d'ordres, que pren cada paraula després de la primera per un fitxer (el 22 de desembre de 2026 `osyr app run Other browser` va contestar `APP_NO_SUCH_FILE`). Per això `run` crida primer {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#name_in_words}}: si el primer «fitxer» no és una adreça ni un fitxer que existeixi, prova la primera paraula unida a les següents, de la més llarga a la més curta, i quan les paraules juntes són «el navegador», l'Other browser o exactament l'id o el nom d'una aplicació, passen a ser l'aplicació i la resta continua sent els seus fitxers. Si de debò falta un fitxer, la pista ara ho diu i explica com donar el nom d'un programa (el seu id de `osyr app list`, o entre cometes).
 
 ## On són les finestres i com moure-les {#desktops}
 

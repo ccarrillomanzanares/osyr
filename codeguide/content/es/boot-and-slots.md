@@ -3,7 +3,7 @@ id: boot-and-slots
 title: El arranque, GRUB y las dos ranuras del sistema
 short: Arranque y ranuras A/B
 summary: Lo que se ejecuta entre el botón de encendido y el inicio de sesión: GRUB eligiendo la ranura A o B, el kernel, systemd y los servicios que preparan el disco y el estado de la máquina.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -141,9 +141,10 @@ Dos mecanismos de systemd importan para cómo arrancan los servicios.
 | `sysinit.target.d/10-osyr-private-state.conf` | `Wants=osyr-private-state.service` |
 | `multi-user.target.d/10-osyr-growroot.conf` | `Wants=osyr-growroot.service` |
 | `multi-user.target.d/10-osyr-factory-check.conf` | `Wants` de la comprobación de la contraseña de fábrica ([[install-and-first-start]]) |
+| `multi-user.target.d/10-osyr-bt-note.conf` | `Wants=osyr-bt-note.service`, el registro del adaptador Bluetooth en cada arranque ([[everyday-tools#net-bt]]) |
 | `emergency.service.d/osyr-fallback.conf` | el plan de reserva descrito en «Las ranuras» |
 
-**El preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} le dice a systemd qué servicios están activados de forma predeterminada. Desactiva `sshd` (la persona de la memoria USB tiene una contraseña muy conocida), los servicios de sistema de [[glossary#pipewire|PipeWire]] (funcionan por persona) y el servicio propio de CUPS (arranca desde su socket cuando un programa lo pide). Activa el cortafuegos, el perfil de energía, la sincronización de versión, la comprobación diaria de actualizaciones, `osyr-boot-ok`, `osyr-boot-rearm` ([[updates#trial]]), la comprobación de la contraseña de fábrica, [[glossary#zram|zram]], la vigilancia de errores de disco (`osyr-diskwatch`), el buscador de wifi (`osyr-wififind`, [[everyday-tools#wififind]]), la guardia del modelo y los dos sockets proxy que arrancan los servidores de visión y de [[glossary#embedding|embedding]] cuando se usan ([[model-server]]), el temporizador del barrido de claves de carpeta personal y la fusión de cuentas ([[people-and-homes]]), la comprobación diaria del otro navegador ([[the-box#other-browser]]), Avahi y el socket de CUPS.
+**El preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} le dice a systemd qué servicios están activados de forma predeterminada. Desactiva `sshd` (la persona de la memoria USB tiene una contraseña muy conocida), los servicios de sistema de [[glossary#pipewire|PipeWire]] (funcionan por persona) y el servicio propio de CUPS (arranca desde su socket cuando un programa lo pide). Activa el cortafuegos, el perfil de energía y el límite de potencia del procesador ([[diagnostics#power-limit]]), la sincronización de versión, la comprobación diaria de actualizaciones, `osyr-boot-ok`, `osyr-boot-rearm` ([[updates#trial]]), la comprobación de la contraseña de fábrica, [[glossary#zram|zram]], la vigilancia de errores de disco (`osyr-diskwatch`), el buscador de wifi (`osyr-wififind`, [[everyday-tools#wififind]]), la guardia del modelo y los dos sockets proxy que arrancan los servidores de visión y de [[glossary#embedding|embedding]] cuando se usan ([[model-server]]), el temporizador del barrido de claves de carpeta personal y la fusión de cuentas ([[people-and-homes]]), la comprobación diaria del otro navegador ([[the-box#other-browser]]), Avahi y el socket de CUPS.
 
 ## Lo que no se hace {#limits}
 

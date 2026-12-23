@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Què passa quan mantens premut Súper+Espai i parles
 summary: De prémer la tecla a la resposta en veu: la gravació, Cohere Transcribe, el torn del xat i la veu de Piper.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Aquest recorregut és **prem per parlar**: mantens premut **Súper+Espai**, parles, deixes anar, i l'assistent respon a la pantalla i en veu alta. (El dictat, **Súper+Ctrl+Espai**, comparteix
@@ -42,7 +42,7 @@ s'hi lliura. Els noms en negreta són els programes que actuen a cada pas.
 ## La resposta en veu {#answer}
 
 12. `voice.speak()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}}) primer comprova que prem per parlar no estigui gravant de nou (si ho fa, s'omet i el text es queda a la pantalla). Treu les marques de markdown, tria el motor amb `tts_engine`
-    (**Piper** si la llengua té una veu i ni tu ni la mesura de velocitat heu triat **espeak**), i inicia una veu al seu propi grup de processos.
+    (**Piper** si la llengua té una veu i tu no hagis triat **espeak** i una mesura encara vàlida no digui que Piper és massa lent en aquest ordinador: [[voice#tts-engine]]), i inicia una veu al seu propi grup de processos.
 13. Amb [[glossary#piper|Piper]], **osyr-say-piper** llegeix la resposta frase a frase: **sherpa-onnx** escriu cada frase com a WAV mentre **pw-play** reprodueix l'anterior, de manera que la veu comença en un parell de segons.
 14. Quan la veu acaba, **osyr-speak-done** escriu una línia al registre d'eines (motor, llengua, temps i codi de sortida, mai les paraules). Si la veu ha fallat, el xat t'ho diu una vegada.
 

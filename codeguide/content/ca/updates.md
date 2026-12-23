@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -127,7 +127,7 @@ Després `go_live` pregunta a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr
 reiniciar:
 
 - la majoria d'ordres, biblioteques i configuracions es llegeixen a cada ús: no cal fer res;
-- alguns serveis es reinicien (`SERVICE_FILES`: el model, el tallafoc, el servei d'energia...);
+- alguns serveis es reinicien (`SERVICE_FILES`: el model, el tallafoc, els serveis d'energia...);
 - parts de la sessió ([[glossary#sway|sway]], la barra, el bloqueig per inactivitat, les notificacions, el xat) s'escriuen a `/run/osyr/session-reload`,
   i el xat les torna a llançar quan torna de `/update` (`SESSION_FILES`);
 - tot el que es llegeix a l'arrencada (`REBOOT_PREFIXES`) **i qualsevol fitxer que no coneix** demana un reinici, la opció segura per defecte.
@@ -186,8 +186,8 @@ crontabs i unes quantes coses més (`COPY_FILES`, `COPY_DIRS`; no `/etc/subuid` 
 comptes, ni `/etc/login.defs`, on la còpia pròpia de la imatge nova és la correcta), el clon del repositori de codi, els fitxers canviats de la persona
 a `/etc/osyr` (`merge_osyr_conf`, una [[glossary#three-way-merge|fusió a tres bandes]] com l'anterior), el terra de `/var/lib/osyr/release`, i la línia de `/home`
 de `fstab`, amb `nosuid,nodev` afegit (`home_line`). L'indicador desat del model només es porta quan hi ha com a
-màxim una persona ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): el prompt sencer més nou (`prefix-...`) i, només si aquest ha anat, el cap més nou
-(`head-...`, l'inici del prompt abans de la primera eina d'aplicació; el cap és a la v0.72.0). Cadascun passa per `carry_one`: només un fitxer del número de la
+màxim una persona ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): el prompt sencer més nou (`prefix-...`) i el cap més nou
+(`head-...`, l'inici del prompt abans de la primera eina d'aplicació). El cap també va sol: des de la v0.73.0 la lectura anticipada desa primer el cap, i un ordinador lent pot tenir només el cap. Cadascun passa per `carry_one`: només un fitxer del número de la
 persona única, obert sense seguir enllaços (`open_newest_slot`, perquè el compte del model podria posar enllaços en aquella carpeta), copiat amb un nom temporal
 i canviat de nom, i només si hi ha espai de sobra. Un error es diu i l'actualització continua: és només una memòria cau ([[model-server#saved-prompts]]). Els llocs que viuen al disc de carpeta personal xifrada no es copien en clar
 (`privstate`, vegeu [[people-and-homes]]). Els comptes també es fusionen (més avall).

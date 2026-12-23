@@ -3,7 +3,7 @@ id: security-hardening
 title: Le durcissement et osyr security status
 short: Durcissement et état
 summary: Les protections propres au système (pare-feu, réglages du noyau, règles sudo, programmes setuid, dossiers privés) et le contrôle en lecture seule qui dit lesquelles tiennent.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -106,14 +106,21 @@ les personnes peuvent lancer en root par `sudo` sans mot de passe, et seulement 
 | `timezone AREA/CITY` | une personne ou un administrateur | fait pointer `/etc/localtime` vers une zone du tzdata de l'image |
 | `lid suspend\|lock\|ignore` | une personne ou un administrateur | ce que fait la fermeture du capot quand l'ordinateur est branché (sur batterie il se met toujours en veille) |
 | `power battery\|auto` | une personne ou un administrateur | le profil d'énergie maintenant |
+| `bt-reset` | une personne ou un administrateur | ramène un adaptateur Bluetooth disparu après une mise en veille (`osyr bt reset`, [[everyday-tools#net-bt]]) : il lance `osyr-bt-recover reset` et transmet sa seule ligne de JSON ; aucun mot de l'appelant n'atteint ce programme |
 | `login-look THEME ACCENT LANG KEYBOARD` | seulement à l'appel d'un administrateur ; sinon il ne fait rien et le dit | la copie de l'apparence pour l'écran de connexion |
 | `llama-threads N\|default` | un administrateur | les fils du modèle local |
+| `power-limit WATTS\|default` | un administrateur | la limite de puissance soutenue du processeur sur secteur : 1 à 3 chiffres ASCII ou `default` ; il lance `osyr sys power limit-apply --set`, qui vérifie les bornes, enregistre et applique ([[diagnostics#power-limit]]) |
 | `background pause\|resume` | un administrateur | la vérification quotidienne des mises à jour mise en pause 24 heures au plus |
 
 La règle sudoers n'est **jamais le seul verrou**. L'assistant revérifie l'appelant à partir de `SUDO_UID` et des fichiers de comptes
 (`caller` ; un nom donné en argument n'est jamais cru), vérifie chaque mot (une zone doit être un vrai fichier compilé dans
 le dossier tzdata, jamais un lien qui en sort), et affiche une seule ligne de JSON. C'est la raison pour laquelle une personne peut changer le fuseau
-horaire sans être administrateur, et qu'une personne ne peut pas changer les fils du modèle.
+horaire sans être administrateur, et qu'une personne ne peut pas changer les fils du modèle ni la limite de puissance du processeur.
+
+La vérification `admin.passwordless_rules` ([[security-hardening#status]] plus bas) contient les mêmes règles, mot
+pour mot, dans `PEOPLE_RULES` et `WHEEL_RULES` de `secchecks.py` : une règle ajoutée à `zz-osyr-settings` doit y être
+ajoutée aussi, sinon la vérification échoue. La v0.73.0 a ajouté `bt-reset` à la première liste et `power-limit` à la
+seconde.
 
 ### À quelle fréquence l'assistant demande {#sudo-password}
 

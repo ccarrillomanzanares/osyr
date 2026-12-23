@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Qué ocurre cuando le pides algo al asistente
 summary: Una petición, del teclado al resultado: osyr-chat, el modelo, una llamada a una herramienta, las guardias, la orden osyr y la respuesta devuelta.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Este recorrido sigue una petición: escribes **«oscurece la pantalla, un 30 por ciento»** en la ventana del asistente. El
@@ -33,7 +33,8 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
    herramientas (`osyr`, `shell` y las demás) y, para el modelo local, qué ranura de memoria usar. Para la ranura del chat del modelo local se llama entonces a
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}}: si el comienzo del prompt cambió (las herramientas, por ejemplo, cuando se abrió una
    aplicación), `osyr-chat` pone antes en la ranura un estado guardado del prompt fijo, para que el modelo no lo lea todo otra vez
-   (v0.72.0: [[assistant#saved-states]]). La respuesta se pide como un
+   (v0.72.0: [[assistant#saved-states]]). Si la lectura por adelantado de ese prompt fijo sigue en marcha, la petición
+   la espera, y la lectura por adelantado termina solo la parte que esta petición necesita (v0.73.0: [[assistant#stages]]). La respuesta se pide como un
    flujo, de modo que las palabras aparecen mientras el modelo escribe (`Agent.complete`).
 4. La petición no va a la red. La dirección del modelo local es un nombre que nunca se resuelve,
    `llama.osyr-guard`, y `llamaclient.py` lo convierte en un socket unix
@@ -49,7 +50,7 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
 6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) primero
    comprueba la llamada contra el turno: si ya dijiste que no a exactamente esta llamada en este turno, vuelve de inmediato como
    `USER_DECLINED` («no preguntes otra vez»). Después de ejecutarse la llamada, si la misma llamada dio antes el mismo resultado, el modelo
-   recibe `REPEATED` en lugar del resultado. Tras `MAX_REPEATS` (2) de ellos el turno termina. Así es como el código fijo impide que un modelo pequeño dé vueltas en
+   recibe `REPEATED` en lugar del resultado. Tras `MAX_REPEATS` (2) de ellos el turno termina. Desde la v0.73.0, una lectura tranquila de una aplicación que da el mismo resultado que antes en la conversación recibe también un breve «igual que antes» ([[assistant#same-as-before]]), y abrir una aplicación más mientras otra abierta para este mensaje sigue sin usarse se rechaza con `APP_NOT_OPENED` ([[assistant#hops]]). Así es como el código fijo impide que un modelo pequeño dé vueltas en
    círculos.
 7. `Agent._run_tool` busca el manejador para el nombre de la herramienta. Para `osyr` es `tool_osyr` en `osyr-chat`, que llama a
    `run_osyr` y luego a `run_osyr_args` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
@@ -123,6 +124,8 @@ A las líneas de shell se les hacen más comprobaciones de las que muestra esta 
 | La conversación es demasiado larga para el modelo | `Agent.fit` | los turnos más antiguos se descartan o se acortan, con una nota gris |
 | La orden tarda demasiado | `subprocess.TimeoutExpired` | se devuelve `TIMEOUT` al modelo |
 | El modelo se repite | `MAX_REPEATS` | «stopped: the assistant kept repeating the same step» (detenido: el asistente repitió el mismo paso) |
+| El modelo sigue pidiendo otras aplicaciones | `Agent.hop_refusal` | «stopped: the assistant kept asking for other applications» (detenido: el asistente siguió pidiendo otras aplicaciones), y te pregunta qué aplicación usar |
+| El modelo local se está reiniciando (`/gpu`, `/model`, una actualización) | `Agent.wait_restart` | una nota gris de que se está reiniciando; el chat lo espera (hasta 300 s) y vuelve a preguntar, una vez por turno, si todavía no se había ejecutado ningún paso |
 | Se usan las 12 rondas | `MAX_STEPS` | «stopped after 12 steps; say go on to continue» (detenido tras 12 pasos; di «sigue» para continuar) |
 
 :::why

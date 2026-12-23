@@ -3,7 +3,7 @@ id: security-hardening
 title: Enduriment i osyr security status
 short: Enduriment i estat
 summary: Les proteccions del sistema mateix (tallafoc, paràmetres del kernel, regles de sudo, programes setuid, carpetes privades) i la comprovació de només lectura que diu quines es compleixen.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -106,14 +106,20 @@ persones poden executar com a root mitjançant `sudo` sense contrasenya, i nomé
 | `timezone AREA/CITY` | una persona o un administrador | apunta `/etc/localtime` a una zona del tzdata de la imatge |
 | `lid suspend\|lock\|ignore` | una persona o un administrador | què fa tancar la tapa quan és endollat (amb bateria sempre se suspèn) |
 | `power battery\|auto` | una persona o un administrador | el perfil d'energia ara |
+| `bt-reset` | una persona o un administrador | recupera un adaptador Bluetooth que ha desaparegut després de la suspensió (`osyr bt reset`, [[everyday-tools#net-bt]]): executa `osyr-bt-recover reset` i en passa l'única línia de JSON; cap paraula de qui crida arriba a aquest programa |
 | `login-look THEME ACCENT LANG KEYBOARD` | només la crida d'un administrador; si no, no fa res i ho diu | la còpia de l'aspecte de la pantalla d'inici de sessió |
 | `llama-threads N\|default` | un administrador | fils per al model local |
+| `power-limit WATTS\|default` | un administrador | el límit de potència sostinguda del processador mentre és endollat: d'1 a 3 xifres ASCII o `default`; executa `osyr sys power limit-apply --set`, que comprova els marges, desa i aplica ([[diagnostics#power-limit]]) |
 | `background pause\|resume` | un administrador | la comprovació diària d'actualitzacions en pausa 24 hores com a màxim |
 
 La regla de sudoers **no és mai l'únic pany**. L'ajudant torna a comprovar qui el crida a partir de `SUDO_UID` i dels fitxers de comptes
 (`caller`; un nom donat com a argument no es creu mai), comprova cada paraula (una zona ha de ser un fitxer compilat real dins
 de la carpeta del tzdata, mai un enllaç cap a fora), i imprimeix una línia de JSON. És la raó per la qual una persona pot canviar el fus
-horari sense ser administradora, i una persona no pot canviar els fils del model.
+horari sense ser administradora, i una persona no pot canviar els fils del model ni el límit de potència del processador.
+
+La comprovació `admin.passwordless_rules` ([[security-hardening#status]] més avall) té les mateixes regles, paraula
+per paraula, a `PEOPLE_RULES` i `WHEEL_RULES` de `secchecks.py`: una regla afegida a `zz-osyr-settings` s'hi ha
+d'afegir també, o la comprovació falla. La v0.73.0 va afegir `bt-reset` a la primera llista i `power-limit` a la segona.
 
 ### Cada quant pregunta l'assistent {#sudo-password}
 

@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -169,6 +169,8 @@ sección `[screen-layout]` de `tests/vm-checks.sh` (el sway real de la imagen, c
 | `osyr ui suspend [minutes\|off] [--battery\|--plugged]` | `SUSPEND_BATTERY_MINUTES`, `SUSPEND_PLUGGED_MINUTES` (5-480) | 30 cada uno |
 | `osyr ui suspend now` | ninguno: suspende al instante | n/d |
 | `osyr ui lid [suspend\|lock\|nothing] [--plugged]` | el de logind, en `/etc/systemd/logind.conf.d/50-osyr-lid.conf`, escrito por un ayudante de root; con batería la tapa siempre suspende, solo `--plugged` puede bloquear o no hacer nada | suspender |
+
+Se llama al ayudante de root que hay detrás del ajuste de la tapa mediante {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#run_helper}}: `sudo -n` sin contraseña, una línea JSON de vuelta, y una respuesta de fallo (`ADMIN_FAILED`) si no puede ejecutarse o no contesta dentro de `timeout` segundos (60 por defecto; otras órdenes que usan el mismo ayudante, como `osyr bt reset`, pasan uno más largo: 150 frente a los 120 del propio ayudante).
 
 El archivo contiene solo números sencillos. `osyr-idle` lo lee con `sed` (nunca lo ejecuta), construye con él una línea de órdenes de **swayidle** y la lanza con `exec`; cuando cambia un tiempo, `idle.relaunch` arranca swayidle de nuevo. Desactivar el bloqueo necesita la contraseña del administrador. swayidle lo construye {{file:package/swayidle/swayidle.mk}}. Antes de suspender automáticamente, `osyr-idle suspend` le pregunta a `osyr ui idle-busy`, que se niega mientras haya una llamada, una grabación de pantalla o de reunión, una grabación de voz, una actualización escribiéndose o un inhibidor de suspensión de un programa activo (`idle.busy`). Una máquina virtual nunca se suspende sola. Cómo ocurre entonces el bloqueo se cuenta en [[login-and-session#lock]].
 

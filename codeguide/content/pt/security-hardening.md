@@ -3,7 +3,7 @@ id: security-hardening
 title: Endurecimento e osyr security status
 short: Endurecimento e estado
 summary: As proteções do próprio sistema (firewall, definições do kernel, regras do sudo, programas setuid, pastas privadas) e a verificação só de leitura que diz quais delas se mantêm.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Porque existe esta peça {#why}
@@ -106,14 +106,21 @@ as pessoas podem executar como root através do `sudo` sem palavra-passe, e só 
 | `timezone AREA/CITY` | uma pessoa ou um administrador | aponta `/etc/localtime` para uma zona do tzdata da imagem |
 | `lid suspend\|lock\|ignore` | uma pessoa ou um administrador | o que fechar a tampa faz quando está ligado à corrente (com bateria suspende sempre) |
 | `power battery\|auto` | uma pessoa ou um administrador | o perfil de energia agora |
+| `bt-reset` | uma pessoa ou um administrador | traz de volta um adaptador Bluetooth que desapareceu depois da suspensão (`osyr bt reset`, [[everyday-tools#net-bt]]): executa `osyr-bt-recover reset` e passa a sua única linha de JSON; nenhuma palavra de quem chama chega a esse programa |
 | `login-look THEME ACCENT LANG KEYBOARD` | só por chamada de um administrador; caso contrário não faz nada e di-lo | a cópia do aspeto do ecrã de início de sessão |
 | `llama-threads N\|default` | um administrador | threads para o modelo local |
+| `power-limit WATTS\|default` | um administrador | o limite de potência sustentada do processador quando ligado à corrente: 1 a 3 algarismos ASCII ou `default`; executa `osyr sys power limit-apply --set`, que verifica os limites, guarda e aplica ([[diagnostics#power-limit]]) |
 | `background pause\|resume` | um administrador | a verificação diária de atualizações em pausa durante 24 horas no máximo |
 
 A regra do sudoers **nunca é o único cadeado**. O auxiliar verifica o chamador de novo a partir de `SUDO_UID` e dos ficheiros de contas
 (`caller`; um nome dado como argumento nunca é de confiança), verifica cada palavra (uma zona tem de ser um ficheiro compilado real dentro
 da pasta do tzdata, nunca uma ligação para fora dela), e imprime uma linha de JSON. É a razão pela qual uma pessoa pode mudar o fuso
-horário sem ser administrador, e não pode mudar as threads do modelo.
+horário sem ser administrador, e não pode mudar as threads do modelo nem o limite de potência do processador.
+
+A verificação `admin.passwordless_rules` ([[security-hardening#status]] mais abaixo) tem as mesmas regras, palavra
+a palavra, em `PEOPLE_RULES` e `WHEEL_RULES` de `secchecks.py`: uma regra acrescentada a `zz-osyr-settings` tem de ser
+acrescentada também aí, ou a verificação falha. A v0.73.0 acrescentou `bt-reset` à primeira lista e `power-limit` à
+segunda.
 
 ### Com que frequência o assistente pergunta {#sudo-password}
 

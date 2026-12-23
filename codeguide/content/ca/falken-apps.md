@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -187,6 +187,7 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
 - L'extensió **rebutja** els camps de contrasenya, de codi d'un sol ús i de targeta (`falken_sensitive`, `falken_card` a
   `policy.h`): mai no en retorna els valors, i omplir-los es rebutja. La persona els escriu a la finestra, o la
   caixa de contrasenyes els omple ([[everyday-tools]]) després de la clau de la persona, a l'origen exacte, només al marc principal.
+- Quan el gestor no troba cap contrasenya per al lloc exacte de la pàgina, `browser.autofill` (`autofill` a `browser_app.py`) contesta `NO_ENTRY_FOR_SITE`. Si el gestor diu que hi ha entrades desades per a altres adreces (`near_count`), la pista per a l'assistent només afegeix **quantes** i que la persona les pot veure amb `osyr passwords list` en un terminal; els noms dels llocs no es donen a l'assistent.
 - Obrir una adreça fa servir la vista prèvia de la capacitat (`falken/address`), de manera que el sistema pugui preguntar per una adreça que la
   persona no ha escrit abans que res no surti.
 - Escriure en un camp compta com a `send` (l'script de la pàgina el llegeix a l'instant), tret que siguin paraules que la persona ha escrit en
@@ -367,6 +368,16 @@ de l'editor de diagrames també engega a 800.
 Les proves: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (el sway de la imatge,
 sense pantalla, amb la barra), les proves en C a {{dir:package/falken-tabbar/src/}} i les comprovacions `[browser-bar]` i `[browser-tabs]`
 de la bateria `vm` ([[tests-and-bench]]).
+
+## News: ser cridat a temps {#news}
+
+News ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/}}) té feina a fer sense que ningú la demani: prepara el resum diari a l'hora que ha triat la persona i comprova les alertes. OSYR crida el seu `tick()` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#tick}}), que retorna els avisos que cal mostrar i mai no parla. Fins a la v0.72.0 aquesta crida passava cada minut. Ara el temporitzador s'arma per a l'hora en què News diu que tornarà a fer falta: {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#next_due}} segueix les mateixes regles que `tick` i dona aquesta hora, o `None` quan News no té res a fer (no hi ha fonts, o no s'ha triat ni alertes ni resum diari).
+
+- **Alertes:** `ALERT_EVERY` (45 minuts) després de l'última comprovació.
+- **Resum diari:** a la seva hora d'avui, mai abans del dia des del qual comença. Després d'un intent fallit el següent és `READY_RETRY` (600 s) després; quan el resum ja és a punt per al dia, o s'han esgotat els `READY_TRIES` (3) intents, l'hora següent és la del dia següent.
+- La resposta mai no és al passat.
+
+El temporitzador l'arma `next_wake` a `remind.py` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/remind.py#next_wake}}, vegeu [[everyday-tools#timed]]): la primera entre el proper recordatori d'Agenda i l'hora de News, mai més tard de `AGENDA_CAP` (12 hores) a partir d'ara ni abans del minut següent. Un News sense `next_due` torna a cada minut.
 
 ## L'editor de diagrames {#drawio}
 

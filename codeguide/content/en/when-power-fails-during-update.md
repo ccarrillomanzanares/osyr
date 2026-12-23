@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-accounts-merge.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: b67edd06
+commit: ca048e4e
 ---
 
 A laptop's battery can run out, or someone can pull the plug, at any second of an image update. This journey walks

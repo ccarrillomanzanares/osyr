@@ -3,7 +3,7 @@ id: security-hardening
 title: Härtung und osyr security status
 short: Härtung & Status
 summary: Die eigenen Schutzmaßnahmen des Systems (Firewall, Kernel-Einstellungen, sudo-Regeln, setuid-Programme, private Ordner) und die nur lesende Prüfung, die sagt, welche davon gelten.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -106,14 +106,21 @@ Personen über `sudo` ohne Passwort als root ausführen dürfen, und nur mit die
 | `timezone AREA/CITY` | eine Person oder ein Administrator | lässt `/etc/localtime` auf eine Zone der tzdata des Images zeigen |
 | `lid suspend\|lock\|ignore` | eine Person oder ein Administrator | was das Zuklappen des Deckels bei Netzbetrieb bewirkt (im Akkubetrieb geht es immer in den Ruhezustand) |
 | `power battery\|auto` | eine Person oder ein Administrator | das Energieprofil jetzt |
+| `bt-reset` | eine Person oder ein Administrator | holt einen Bluetooth-Adapter zurück, der nach dem Ruhezustand verschwunden ist (`osyr bt reset`, [[everyday-tools#net-bt]]): Es führt `osyr-bt-recover reset` aus und gibt dessen einzige JSON-Zeile weiter; kein Wort des Aufrufers erreicht dieses Programm |
 | `login-look THEME ACCENT LANG KEYBOARD` | nur der Aufruf eines Administrators; sonst tut es nichts und sagt das | die Kopie des Aussehens für den Anmeldebildschirm |
 | `llama-threads N\|default` | ein Administrator | Threads für das lokale Modell |
+| `power-limit WATTS\|default` | ein Administrator | die Dauerleistungsgrenze des Prozessors am Netz: 1 bis 3 ASCII-Ziffern oder `default`; es führt `osyr sys power limit-apply --set` aus, das die Grenzen prüft, speichert und anwendet ([[diagnostics#power-limit]]) |
 | `background pause\|resume` | ein Administrator | die tägliche Update-Prüfung höchstens 24 Stunden pausiert |
 
 Die sudoers-Regel ist **nie die einzige Sperre**. Der Helfer prüft den Aufrufer erneut über `SUDO_UID` und die Kontodateien
 (`caller`; ein als Argument angegebener Name wird nie geglaubt), prüft jedes Wort (eine Zone muss eine echte kompilierte Datei im
 tzdata-Ordner sein, nie ein Link hinaus) und gibt eine Zeile JSON aus. Das ist der Grund, warum eine Person die Zeitzone ändern kann,
-ohne Administrator zu sein, und eine Person die Threads des Modells nicht ändern kann.
+ohne Administrator zu sein, und eine Person weder die Threads des Modells noch die Leistungsgrenze des Prozessors ändern kann.
+
+Die Prüfung `admin.passwordless_rules` ([[security-hardening#status]] weiter unten) hält dieselben Regeln, Wort für
+Wort, in `PEOPLE_RULES` und `WHEEL_RULES` von `secchecks.py`: Eine Regel, die zu `zz-osyr-settings` hinzukommt, muss
+auch dort hinzukommen, sonst schlägt die Prüfung fehl. v0.73.0 hat `bt-reset` zur ersten Liste und `power-limit` zur
+zweiten hinzugefügt.
 
 ### Wie oft der Assistent fragt {#sudo-password}
 

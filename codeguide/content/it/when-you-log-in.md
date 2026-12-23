@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Cosa succede quando digiti la password nella schermata di accesso
 summary: Passo per passo dall'elenco dei nomi al tuo desktop: osyr-getty, greetd, la schermata disegnata in un terminale, i controlli PAM, la chiave della tua cartella personale che va al kernel, e osyr-session che avvia sway.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 Questo percorso è l'accesso di ogni giorno su un OSYR **installato**: il computer è partito, il volume cifrato `/home`
@@ -91,10 +91,14 @@ greetd passa la password a [[glossary#pam|PAM]], la libreria Linux che esegue i 
     cartella personale è aperta, e avviare ciò che hai attivato e non ha mai avviato: i tuoi servizi e timer,
     `osyr schedule`, l'ascolto delle chiamate se l'hai acceso (`to_start` in
     {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
+    Crea anche la cartella dove WirePlumber conserva i tuoi volumi e dispositivi audio, e riavvia WirePlumber una volta
+    se è fallito su quella cartella perché era partito prima che la tua cartella personale fosse aperta
+    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#wireplumber_state}}).
 15. La tua shell legge `~/.bash_profile` (fornito in {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     che, su tty1, avvia di nuovo `osyr-session`, questa volta per il desktop. Legge la tua lingua, aggiorna i file della tua shell
     (`osyr-skel-sync`), copia il tuo aspetto nella schermata di accesso in secondo piano (`osyr-login-sync`), aspetta la
-    scheda grafica, sceglie un renderer, e avvia **sway** con {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
+    scheda grafica, sceglie un renderer, e avvia **sway** con {{file:board/osyr/rootfs-overlay/etc/sway/config}},
+    con il suo output conservato in un registro che non può crescere senza limiti (`osyr-logcap`, [[login-and-session#logcap]]).
 16. [[glossary#sway|sway]] avvia la barra, le notifiche, l'osservatore degli appunti, il servizio che ricorda la disposizione degli schermi ([[desktop#screens]]) e la barra delle schede del browser (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra un avviso se l'altro browser non è stato tenuto aggiornato ([[the-box#other-browser]]), e apre `osyr-console` sul primo spazio di lavoro:
     le domande del primo avvio se questo è il tuo primo accesso, poi l'assistente ([[desktop]], [[assistant]]).
 

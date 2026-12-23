@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Was passiert, wenn während eines Updates der Strom ausfällt
 summary: Warum ein Abbruch zu jedem Zeitpunkt eines Updates einen Computer hinterlässt, der startet: was wo geschrieben wurde und was der nächste Start tut.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 Der Akku eines Laptops kann leer werden, oder jemand kann den Stecker ziehen, in jeder Sekunde eines Image-Updates. Dieser Ablauf geht

@@ -2,7 +2,7 @@
 id: when-you-ask
 title: O que acontece quando pede ao assistente para fazer algo
 summary: Um pedido do teclado ao resultado: o osyr-chat, o modelo, uma chamada de ferramenta, as guardas, o comando osyr e a resposta lida de volta.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Este percurso segue um pedido: escreve **"escurece o ecrã, 30 por cento"** na janela do assistente. O
@@ -33,7 +33,8 @@ passos perguntam antes de enviar algo guardado neste computador: veja o passo 12
    ferramentas (`osyr`, `shell` e as outras) e, para o modelo local, que ranhura de memória usar. Para a ranhura do chat do modelo local,
    chama-se então {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.before_request}}: se o início do prompt mudou (as ferramentas, por exemplo, quando uma
    aplicação abriu), o `osyr-chat` põe primeiro um estado guardado do prompt fixo de volta na ranhura, para o modelo não o ler todo outra vez
-   (v0.72.0: [[assistant#saved-states]]). A resposta é pedida em
+   (v0.72.0: [[assistant#saved-states]]). Se a leitura antecipada desse prompt fixo ainda está a correr, o pedido espera
+   por ela, e a leitura antecipada acaba só a parte de que este pedido precisa (v0.73.0: [[assistant#stages]]). A resposta é pedida em
    fluxo, para que as palavras apareçam enquanto o modelo escreve (`Agent.complete`).
 4. O pedido não vai para a rede. O endereço do modelo local é um nome que nunca se resolve,
    `llama.osyr-guard`, e o `llamaclient.py` transforma-o num socket unix
@@ -49,7 +50,10 @@ passos perguntam antes de enviar algo guardado neste computador: veja o passo 12
 6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) verifica primeiro a
    chamada contra o turno: se já disse não a exatamente esta chamada neste turno, volta logo como
    `USER_DECLINED` ("não perguntes outra vez"). Depois de a chamada correr, se a mesma chamada deu antes o mesmo resultado, o modelo
-   recebe `REPEATED` em vez do resultado. Depois de `MAX_REPEATS` (2) destes o turno termina. É assim que o código fixo impede um modelo pequeno de andar às
+   recebe `REPEATED` em vez do resultado. Depois de `MAX_REPEATS` (2) destes o turno termina. Desde a v0.73.0 uma leitura silenciosa de uma aplicação que dá o
+   mesmo resultado que antes na conversa recebe também um curto "igual a antes" ([[assistant#same-as-before]]), e abrir
+   mais uma aplicação enquanto outra aberta para esta mensagem ainda não foi usada é recusado com `APP_NOT_OPENED`
+   ([[assistant#hops]]). É assim que o código fixo impede um modelo pequeno de andar às
    voltas.
 7. `Agent._run_tool` encontra o tratador do nome da ferramenta. Para `osyr` é `tool_osyr` no `osyr-chat`, que chama
    `run_osyr` e depois `run_osyr_args` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
@@ -124,6 +128,8 @@ As linhas de shell têm mais verificações do que esta lista mostra. Uma linha 
 | A conversa é demasiado longa para o modelo | `Agent.fit` | os turnos mais antigos são largados ou encurtados, com uma nota cinzenta |
 | O comando demora demasiado | `subprocess.TimeoutExpired` | `TIMEOUT` é devolvido ao modelo |
 | O modelo repete-se | `MAX_REPEATS` | "stopped: the assistant kept repeating the same step" (parou: o assistente continuou a repetir o mesmo passo) |
+| O modelo continua a pedir outras aplicações | `Agent.hop_refusal` | "stopped: the assistant kept asking for other applications" (parou: o assistente continuou a pedir outras aplicações), e pergunta-lhe que aplicação usar |
+| O modelo local está a reiniciar (`/gpu`, `/model`, uma atualização) | `Agent.wait_restart` | uma nota cinzenta a dizer que está a reiniciar; o chat espera por ele (até 300 s) e pergunta de novo, uma vez por turno, se ainda nenhum passo correu |
 | As 12 rondas esgotam-se | `MAX_STEPS` | "stopped after 12 steps; say go on to continue" (parou após 12 passos; diga continua para seguir) |
 
 :::why

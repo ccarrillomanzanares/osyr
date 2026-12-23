@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -65,8 +65,10 @@ schwereren liegen in den Dateien darunter. (Ein weiterer Unterbefehl, `sys sudo`
 | `osyr sys selftest` | `sys.py` | testet die Hardware, eine Zeile pro Test |
 | `osyr sys thermal` | `thermal.py` | CPU-Temperatur, Geschwindigkeit und Drosselung |
 | `osyr sys power` | `power.py` | das automatische Profil Akku / am Netz |
+| `osyr sys power limit` | `powerlimit.py` | die Dauerleistungsgrenze des Prozessors am Netz |
 | `osyr sys diagnose`, `osyr sys fix` | `slow.py` | warum es langsam ist, und die Abhilfen |
 | `osyr sys time` | `clock.py` | Datum, Zeitzone und Uhrensynchronisation |
+| `osyr sys keyboard` | `keyswap.py` | die Tastaturen; tauscht die Alt- und die Windows-Taste einer Tastatur |
 
 ### Der Selbsttest {#selftest}
 
@@ -75,6 +77,12 @@ schwereren liegen in den Dateien darunter. (Ein weiterer Unterbefehl, `sys sudo`
 `fail`) und eine Detailzeile zurückgibt. Ein Test, der einen Fehler auslöst, wird zu einem `fail` mit Klasse und Meldung des Fehlers, sodass ein defekter
 Test nie die anderen aufhält. Der Befehl gelingt, wenn kein Test durchfiel; bei Fehlern antwortet er
 `SELFTEST_FAILED`, und sein Hinweis sagt dem Leser, einen Bericht zu senden (`REPORT`).
+
+Der Test `model` (`t_model`) fragt das lokale Modell nach seinem Zustand, was das Modell lädt, wenn es ruht. Ist ein
+externer KI-Anbieter gewählt, tut er das nicht: Dann wird das lokale Modell nicht gebraucht, also schaut der Test nur
+nach (`local_up` in `ai.py`) und antwortet `warn` mit „not checked“, ob das Modell gerade geladen ist oder nicht.
+Einmal hat der Selbsttest eines Berichts das 5-GB-Modell auf einem Computer gestartet, der einen entfernten Anbieter
+nutzte.
 
 Der Tontest, `t_sound`, ist der interessanteste. Er spielt einen 1000-Hz-Ton über den Lautsprecher, während er mit
 dem Mikrofon aufnimmt, und sucht dann mit dem Goertzel-Verfahren nach diesem Ton in der Aufnahme (`goertzel`: der Anteil der
@@ -109,16 +117,97 @@ Zwei Dinge starten es: {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-
 {{file:board/osyr/rootfs-overlay/etc/osyr/power.conf}} (`ENABLED`, `BATTERY_BRIGHTNESS`, `BATTERY_LLAMA_THREADS`). Die Einheit ist
 eingesperrt: Sie darf nur `/run` und sysfs schreiben und nur mit dieser Maschine sprechen. Zum Modell siehe [[model-server]].
 
+**Am Netz oder nicht.** `on_ac` lässt zuerst die Quellen mit dem Geltungsbereich `Device` weg (der Akku einer Maus
+oder einer Tastatur ist nicht der des Computers). Bleibt kein Akku übrig, antwortet es „am Netz“ (ein Desktop-Rechner
+oder eine virtuelle Maschine). Ein Akku mit dem Status `Discharging` heißt „im Akkubetrieb“, egal was sonst
+angeschlossen ist. Sonst zählt eine angeschlossene Quelle vom Typ `Mains`, und eine vom Typ `USB` nur, wenn sie sagt,
+dass sie die Leistung aushandelt (`[PD` in ihrem `usb_type`), oder wenn der Akku geladen wird (`_charger_is_real`): ein
+Telefon oder ein Hub an einem gewöhnlichen USB-Anschluss erscheint auch als angeschlossen und ist kein Ladegerät.
+
 `osyr sys power` ohne Wörter ist `show`: Es sagt, ob der Computer am Netz hängt, den Akkustand und, bei einer Maschine
 ohne Akku, sagt es das klar und gibt dem Modell einen Hinweis, weil ein kleines Modell einmal
 „der Stand wird nicht angezeigt“ für einen Laptop antwortete, dessen Akku herausgenommen war.
+
+### Die Leistungsgrenze des Prozessors {#power-limit}
+
+Viele Laptops werden mit einer niedrigeren *Dauer*leistungsgrenze verkauft (Intel nennt sie PL1: wie viele Watt der
+Prozessor lange Zeit ziehen darf), als der Prozessor selbst erlaubt, sodass eine lange Antwort des lokalen Modells
+langsamer läuft, als sie könnte. Die Firmware setzt diese Grenze bei jedem Start neu, ein von Hand geänderter Wert geht
+also verloren. `osyr sys power limit`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/powerlimit.py}}) bewahrt die Wahl des Administrators und wendet sie
+von selbst wieder an.
+
+- **Was geschrieben wird.** Nur die Langzeitbeschränkung (`constraint_0`, mit dem Namen `long_term`) der
+  Paket-Domänen des Prozessors in `/sys/class/powercap` (`domains`), in beiden Schnittstellen von Intel, wenn es sie
+  gibt (`intel-rapl:N`, die msr-Schnittstelle, und `intel-rapl-mmio:N`). Die Kurzzeitgrenze wird nie angefasst, und
+  sonst nichts. Ein Computer ohne powercap (eine virtuelle Maschine, ein AMD-Prozessor) antwortet
+  `POWER_LIMIT_UNSUPPORTED`, und nichts ändert sich.
+- **Die Grenzen** (`bounds`). Die Untergrenze ist `FLOOR_W` (5 W; weniger gilt als Tippfehler). Die Obergrenze ist das
+  Doppelte des höheren Werts aus dem eigenen Wert der Firmware und dem Maximum, das der Prozessor meldet, gedeckelt bei
+  `HARD_MAX_W` (65 W). Das Doppelte, weil das gemeldete Maximum oft nur die Nennleistung ist, unter dem, was der
+  Prozessor dauerhaft schafft; aber ein Tippfehler wie 250 darf nicht durchkommen. Ein Wert außerhalb antwortet
+  `POWER_LIMIT_OUT_OF_RANGE`.
+- **Nur am Netz.** Mit einer gewählten Grenze und eingestecktem Ladegerät (`on_ac`) werden die gewählten Watt
+  geschrieben. Im Akkubetrieb oder nach `osyr sys power limit default` werden die Werte zurückgeschrieben, die direkt
+  vor der Anhebung durch OSYR da waren. Ohne gewählte Grenze, oder wenn OSYR in diesem Start nichts angehoben hat, wird
+  gar nichts geschrieben: Eine Firmware, die die Grenze im Akkubetrieb selbst senkt, bleibt unberührt.
+- **Die Markierung** ist `/run/osyr/power-limit-state.json`: je Domäne der Wert, der vor der ersten Anhebung in diesem
+  Start gelesen wurde (`before`), und der Wert, den OSYR geschrieben hat (`wrote`). Ein Wert wird nur dort
+  zurückgeschrieben, wo die Domäne noch genau das hält, was OSYR geschrieben hat; hat die Firmware ihn seitdem
+  geändert, schreibt OSYR dort nichts und entfernt die Markierung. Ein Problem (ein Register, das der Kernel ablehnt,
+  ein von Hand eingetragener Wert außerhalb der Grenzen) wird einmal pro Start gemeldet; seine Wiederholungen enden
+  still mit Erfolg.
+
+**Wer sie ändert.** Ansehen darf sie jeder: `osyr sys power limit` ohne Wörter (`show`) zeigt die aktuelle Grenze und
+die der Firmware, die gewählte, ob am Netz oder nicht, den erlaubten Bereich, die Temperatur des Pakets und den
+Drosselungszähler aus `thermal.py`. Sie zu ändern (`limit`, mit ganzen Watt wie `25` oder `25W`, oder `default`) ist
+Sache eines Administrators: Der Befehl ruft `osyr-settings-root power-limit` über `sudo` auf (die Regel erlaubt es nur
+der Gruppe `wheel`; [[security-hardening#settings-root]]), und dieser Helfer führt als root
+`osyr sys power limit-apply --set` aus, das die Grenzen prüft, `/etc/osyr/power-limit.conf` schreibt (eine Zeile,
+`LIMIT_WATTS=`; `write_conf`) und sie anwendet (`apply`). Eine andere Person bekommt `ADMIN_ONLY`. Der Hinweis der
+Antwort sagt dem Assistenten, zuerst die Person zu fragen, wie bei jeder Änderung.
+
+**Wann sie angewendet wird.** {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-power-limit.service}} führt
+`osyr sys power limit-apply` ohne Wert als root aus: beim Start (sie ist im Preset aktiviert und wird auch von
+`osyr-power.service` gewollt, für ein System, das nur per Code aktualisiert wurde) und nach dem Aufwachen aus dem
+Ruhezustand, weil die Firmware dann wieder ihre eigene Grenze setzen kann. Sie darf nur in `/run` und in sysfs schreiben
+und hat kein Netz. Die udev-Regel {{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-power.rules}} startet sie in
+zwei weiteren Fällen: wenn eine powercap-Domäne erscheint (ihre Kernelmodule laden manchmal erst nach dem Start) und
+wenn sich die Stromquelle ändert. Für den zweiten Fall vergleicht das kleine Skript
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-power-limit-event}} den Typ, den Anschlusszustand und den Status
+der Quelle mit den zuletzt gesehenen (in `/run/osyr/power-limit-seen/` abgelegt) und startet die Unit nur, wenn sich
+einer geändert hat, sodass die periodischen Ereignisse des Akkus nichts starten.
+
+:::why
+Der eigene Hitzeschutz des Prozessors behält das Sagen: Er wird weiterhin langsamer, wenn er zu heiß ist, egal was die
+Grenze sagt. OSYR schreibt kein Prozessorregister direkt und ändert keine Spannung; es schreibt einen Wert über die
+powercap-Dateien des Kernels, nur am Netz, und stellt genau das wieder her, was es vorgefunden hat.
+:::
+
+### Die Tastatur: Alt- und Windows-Taste {#keyboard}
+
+Manche Tastaturen senden die Alt- und die Windows-Taste (Super) vertauscht, und die Tastenkürzel von OSYR benutzen
+Super. `osyr sys keyboard` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/keyswap.py}}) listet die Tastaturen, die
+sway sieht (`sway_inputs`; eine virtuelle Tastatur bleibt außen vor), unter einem kurzen Namen ohne Wörter, die wie
+Seriennummern aussehen (`short_name`), und sagt für jede, ob die Tasten getauscht sind.
+`osyr sys keyboard swap-alt-win on|off [keyboard]` ändert eine; der Name kann wegfallen, wenn nur eine Tastatur
+angeschlossen ist.
+
+Die Einstellung gilt je Tastatur und je Person: eine Zeile `input "<identifier>" xkb_options altwin:swap_alt_win` in
+der eigenen Datei der Person `~/.config/sway/config.d/11-osyr-keyboard-swap.conf`. sway liest diesen Ordner bei der
+Anmeldung und wendet die Zeile jedes Mal wieder an, wenn diese Tastatur eingesteckt wird, sodass sonst nichts laufen
+muss; der Befehl schickt dieselbe Zeile auch sofort an sway (`swaymsg`). Die Tastatur behält ihr Layout und ihre
+Wiederholrate. Root ist nicht nötig: Die Datei gehört der Person. Der einzige Text, der in die Datei kommt, ist die
+Kennung, die sway gemeldet hat, und nur, wenn sie zu `ID_OK` passt (Buchstaben, Ziffern und wenige Zeichen): Den Namen
+eines Geräts wählt, wer das Gerät gebaut hat, und ein Anführungszeichen oder ein `;` darin würde sonst einen
+sway-Befehl schreiben (`KEYBOARD_ID_REFUSED`).
 
 ### Zeit und Zeitzone {#clock}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/clock.py}} zeigt das Datum, die Zone und ob die Uhr aus dem Internet gestellt wird
 (`show`), listet Zonen nach Land oder Stadt auf (`list_zones`) und setzt eine Zone (`set_zone`). Das Setzen braucht root, deshalb
 läuft es über den Helfer `osyr-settings-root` mit einer Regel, die nur diese Form ohne Passwort erlaubt. Die Wahrheit über die Zone
-ist der Link `/etc/localtime` (`link_zone`).
+ist der Link `/etc/localtime` (`link_zone`). Nach einer Änderung stellt es den Timer der Erinnerungen neu (`arm` in `remind.py`, [[everyday-tools#timed]]), weil dieser Timer nach der Uhr der alten Zone gestellt war.
 
 ### Laptop-spezifische Einstellungen {#hardware-files}
 
@@ -223,7 +312,7 @@ kurze Geschwindigkeitsmessung, das Netzwerk, den Installationszustand des andere
 
 **Was es nie sammelt.** Es nimmt keine Schlüssel von KI-Anbietern, keine WLAN-Passwörter (`/var/lib/iwd` bleibt unberührt), nicht den Text
 von Erinnerungen (nur, wie viele es sind) und nicht `shell.log` (jeder Befehl, den der Assistent ausgeführt hat). Die Logs aus dem
-Zustandsordner der Person werden **namentlich** gesendet: die Liste `SENT_LOGS`, und eine zweite Liste, `NEVER_SENT_LOGS`, mit Logs, die bleiben. Darunter sind `browser-host.log` (der Nachrichtenvermittler des anderen Browsers) und `camera.log` (jede Nutzung der Kamera der Box, mit den Programmnamen der Person; in v0.72.0, auch `microphone.log`, dasselbe für das Mikrofon) samt ihren `.old`. Ein
+Zustandsordner der Person werden **namentlich** gesendet: die Liste `SENT_LOGS` (sie enthält `sway.log` und seit v0.73.0 `sway.log.tail`, die letzten Zeilen einer langen Sitzung, die `osyr-logcap` aufbewahrt, wenn `sway.log` voll ist; [[login-and-session#logcap]]), und eine zweite Liste, `NEVER_SENT_LOGS`, mit Logs, die bleiben. Darunter sind `browser-host.log` (der Nachrichtenvermittler des anderen Browsers) und `camera.log` (jede Nutzung der Kamera der Box, mit den Programmnamen der Person; in v0.72.0, auch `microphone.log`, dasselbe für das Mikrofon) samt ihren `.old`. Ein
 neues Log wird nicht gesendet, bis jemand entscheidet, dass es soll; der Test `tests/diag_cases.py` schlägt fehl, wenn der Baum ein Log
 schreiben kann, das in keiner der beiden Listen steht. Die Falken-Anwendungen ([[falken-apps]]) werden nur dadurch beschrieben, wie sie arbeiten:
 `osyr-diag-apps` startet jede einzeln und meldet Anzahlen und Ja/Nein-Antworten, nie eine Notiz, eine Mail oder einen Titel.

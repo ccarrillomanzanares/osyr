@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -185,6 +185,7 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
 - L'estensione **rifiuta** i campi di password, codice monouso e carta (`falken_sensitive`, `falken_card` in
   `policy.h`): non restituisce mai i loro valori, e riempirli è rifiutato. La persona li digita nella finestra,
   oppure il portachiavi delle password li compila ([[everyday-tools]]) dopo la chiave della persona, sull'origine esatta, solo nel frame principale.
+- Quando la cassaforte non trova alcuna password per il sito esatto della pagina, `browser.autofill` (`autofill` in `browser_app.py`) risponde `NO_ENTRY_FOR_SITE`. Se la cassaforte dice che ci sono voci salvate per altri indirizzi (`near_count`), il suggerimento all'assistente aggiunge solo **quante** e che la persona può vederle con `osyr passwords list` in un terminale; i nomi dei siti non vengono dati all'assistente.
 - Aprire un indirizzo usa l'anteprima della capacità (`falken/address`), così il sistema può chiedere di un indirizzo che la
   persona non ha digitato prima che esca qualcosa.
 - Scrivere in un campo conta come `send` (lo script della pagina lo legge subito), a meno che siano parole che la persona ha digitato in
@@ -361,6 +362,16 @@ dell'editor di diagrammi parte a 800.
 I test: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (il sway dell'immagine,
 senza schermo, con la barra), i test in C in {{dir:package/falken-tabbar/src/}} e i controlli `[browser-bar]` e `[browser-tabs]`
 della suite `vm` ([[tests-and-bench]]).
+
+## News: essere chiamato in tempo {#news}
+
+News ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/}}) ha del lavoro da fare senza che nessuno lo chieda: prepara il riepilogo giornaliero all'ora scelta dalla persona e controlla gli avvisi. OSYR chiama il suo `tick()` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#tick}}), che restituisce gli avvisi da mostrare e non parla mai. Fino alla v0.72.0 quella chiamata avveniva ogni minuto. Ora il timer viene armato per l'ora in cui News dice che servirà di nuovo: {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#next_due}} segue le stesse regole di `tick` e dà quell'ora, o `None` quando News non ha nulla da fare (nessuna fonte, o né avvisi né riepilogo giornaliero scelti).
+
+- **Avvisi:** `ALERT_EVERY` (45 minuti) dopo l'ultimo controllo.
+- **Riepilogo giornaliero:** alla sua ora di oggi, mai prima del giorno da cui parte. Dopo un tentativo fallito il successivo è `READY_RETRY` (600 s) dopo; quando il riepilogo è pronto per il giorno, o i `READY_TRIES` (3) tentativi sono esauriti, l'ora successiva è quella del giorno dopo.
+- La risposta non è mai nel passato.
+
+Il timer lo arma `next_wake` in `remind.py` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/remind.py#next_wake}}, vedi [[everyday-tools#timed]]): il primo tra il prossimo promemoria di Agenda e l'ora di News, mai più tardi di `AGENDA_CAP` (12 ore) da adesso né prima del minuto successivo. Un News senza `next_due` torna a ogni minuto.
 
 ## L'editor per i diagrammi {#drawio}
 

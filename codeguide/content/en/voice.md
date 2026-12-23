@@ -22,7 +22,7 @@ files:
   - package/alsa-ucm-conf/
   - package/sof-bin/
 commands: [audio]
-commit: fc0b941a
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -149,7 +149,7 @@ It never blocks. What it does:
 - **Skips** if push to talk is recording (`VOICE_MIC_OPEN`): the microphone must not hear OSYR.
 - **Picks the engine** with `tts_engine()`: [[glossary#piper|Piper]] if the language has a voice in `/usr/share/osyr/models/piper/<lang>`
   and the person's choice (`osyr audio voice engine auto|natural|fast`) allows it; in `auto`, [[glossary#espeak|espeak]] is used when
-  conversation mode measured Piper as too slow here (`TTS_SLOW_S`, `TTS_SLOW_RTF` in `talk.py`).
+  conversation mode measured Piper as too slow here (see "Is the natural voice too slow here?" below).
 - **Starts one voice process group** and records it in `.../osyr/speaking`. A new voice cuts the older ones
   (`stop_speaking`), except a notice (`wait=True`), which waits up to `WAIT_MAX` (30 s) for the current voice.
 - **With Piper**, the answer is cut into sentences (`sentences()`) and written to a file, and
@@ -164,7 +164,7 @@ It never blocks. What it does:
 
 ## Conversation mode {#talk}
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} is the largest file of this piece (about 3,700 lines).
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py}} is the largest file of this piece (about 4,000 lines).
 The chat process owns it: `Talk` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/talk.py#Talk}}) is turned on and
 off only by the person. `Talk._start()` does this, in order:
 
@@ -194,6 +194,11 @@ drops a text with too many words for the little voice there was (`invented`: mor
 of voice: it replaced a guard that used the recogniser's own confidence, which this server does not give), drops what is the assistant's
 own voice coming back (`echo_of`), and holds back a sentence ending in a word such as "the" or "de" for `HOLD_S` (2.5 s)
 to join the rest. Only then does it deliver the text to the chat.
+
+Two more rules keep the mode from answering what was no request, or from staying silently deaf:
+
+- **Background sounds.** If the whole utterance is a listener's sound or a "go on" word (`mhm`, `uh huh`, `aha`, `ajá`, and in English `right right`, `i see`, `got it`: the `BACKCHANNEL` sets, checked by `backchannel()`), it is let go in silence and only traced as noise with the reason `backchannel`. Words that answer a question (yes, sí, vale, ok...) are never in the sets. It counts as an answer, and goes through, while the assistant is waiting for one: `Talk.asked()` is true for `ASK_WINDOW_S` (120 s) after a reply that ended in a question (`_note_reply` looks at each sentence the assistant says).
+- **"I cannot hear you well".** Utterances that had voice in them and still came to nothing (the reasons in `REJECT_REASONS`: `no words`, `unclear`, `sparse voice`) are counted in a row by `Talk._rejected()`; a kept utterance resets the count. Never a key click, a knock, words invented for a hum or a backchannel: those say nothing about the microphone. After `DEAF_RUN` (3) in a row, or 2 in a row when the first of them was `DEAF_PAIR_S` (20 s) or more ago, `Talk._tell_deaf()` shows and says, once per conversation, that the person is not heard well, with the name of the microphone in use. If there is another microphone, it adds how to change: for a headset `osyr audio mic use headset`, from a headset back to the computer `osyr audio mic use computer`, otherwise `osyr audio mic list`. The sentences are in the seven languages (`deaf`, `deaf_headset`, `deaf_computer`, `deaf_other` in `WORDS`).
 
 When you speak over the answer (**barge-in**), `barge_in()` cuts the voice at once; the model's answer stops at its next
 piece. The answer is spoken sentence by sentence as the model writes it (`Sentences`, `Speaker`).
@@ -242,6 +247,15 @@ The person's side is `osyr audio mic list` (the microphones, numbered, and the o
 `osyr-chat` lists both. The logs hold codes only (`MIC_HEADSET`, `MIC_CHOSEN`, `MIC_DEFAULT`, `MIC_MISSING`,
 `MIC_UNREADABLE`, `NO_MIC`, `MIC_LOST`), never a headset's address or name (`public()` masks it).
 
+## Is the natural voice too slow here? {#tts-engine}
+
+In `auto`, `tts_engine()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#tts_engine}}) answers `piper` unless a measure says the natural voice is too slow. The measure is `measure_tts()` in `talk.py`: Piper says a short sentence, timed the way conversation mode runs it. It is slow when it takes more than `TTS_SLOW_S` (2.0 s), or more than `TTS_SLOW_RTF` (0.7) of the sentence's own length. (Until 22 Dec 2026 the limits were 1.5 s and 0.5: a laptop whose local model held the CPU kept the robotic voice even with a remote provider, where Piper is fine.) The measure is kept with its conditions, in `talk-speed.json`:
+
+- **Provider.** `provider` is `local` or `remote` (`voice.provider_kind()`): the local model holds the CPU while it works, a remote one does not.
+- **Busy CPU.** If the kernel's CPU pressure over the last 10 s (`/proc/pressure/cpu`) is over `BUSY_PRESSURE` (25) before or after a slow reading (`cpu_busy()`), the reading is `uncertain`, never counted as slow, and measured again at the next `/talk`. After `UNCERTAIN_MAX` (3) uncertain readings in a row, the reading counts as it is (`settle_tts`).
+
+`voice.tts_stale()` says when a measure must be taken again (none, uncertain, or taken under another provider than now); `tts_engine()` uses a slow measure only when it is not stale, and else answers Piper. `speed_check` then measures only the voice again, not the speech model. The notice "I use the fast voice..." (`FAST_VOICE`) is told once; it now says what to say to change (`use the natural voice`), and when the natural voice was back and fell back again, it is told again (`_tell_engine`). `osyr audio voice` explains the verdict: `engine_line()` in `audio.py` says which engine speaks, why, how long the short sentence took and when (`voice.tts_measured_when()`), and the one command that changes it.
+
 ## The echo canceller's configuration {#echo}
 
 {{file:board/osyr/rootfs-overlay/usr/share/osyr/pipewire/talk-echo-cancel.conf}} loads PipeWire's
@@ -268,6 +282,12 @@ notice says so. Levels are kept per microphone in `~/.local/state/osyr/mic-level
 starts.
 A source with no ALSA card under it (Bluetooth, virtual) is left alone.
 
+Clipping is not the only sign. A report of 22 Dec 2026 (an HP laptop whose built-in microphone was at the card's maximum) showed a microphone so hot that almost every utterance was let go as noise, with nothing clipped in the frames the watch judged. So the watch (`Watch` in `miclevel.py`) also acts on what conversation mode lets go:
+
+- **From what was let go.** `Watch.rejected()` hears of each utterance `Talk` let go as noise or did not understand. `REJECTED_IN_A_ROW` (2) of them in a row, with the room's floor over `HOT_FLOOR_DB` (-50 dBFS) or with clipping, lower the level one step, at most `REJECTED_MAX` (3) steps in all; a kept utterance resets the count (`heard()`).
+- **At the start.** `Watch.start_check()`: `Talk` calls it 3 s into a session (frame 150) and, if it took a step, once more 1.5 s later, only while the assistant is silent. If an ALSA card's capture control is at its maximum (`capture_at_max()`: a card after a boot) and the floor is hot, it takes a step (3 dB) each time, `START_STEPS` (2) in all. It does not apply to a Bluetooth headset, a source with no card, or a level the person chose. It sets no ceiling, because nothing clipped, so a person heard too quietly later can have the level raised back.
+- **The assistant's own voice does not count as clipping.** A loudspeaker beside the microphone made "21 %" and a "too loud" warning with nobody speaking, so the frames clipped while the assistant speaks (`Talk._speaking()`) are left out and traced apart (`own_voice_clipped_pct`).
+
 ## The `osyr audio` command {#audio}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/audio.py}} registers `osyr audio` (`register()`); it reads the state with
@@ -282,7 +302,7 @@ A source with no ALSA card under it (Bluetooth, virtual) is left alone.
 | `osyr audio mic list` | (v0.72.0) the microphones, numbered, marking the one OSYR listens with |
 | `osyr audio mic use [auto\|headset\|computer\|<number>]` | (v0.72.0) choose the microphone, kept in `voice.json` until changed; alone, it says which one and why |
 | `osyr audio test [text]` | say a test sentence with espeak |
-| `osyr audio voice status` | voice, speaker, listening mode, engine in use |
+| `osyr audio voice status` | voice, speaker, listening mode, engine in use and why (the measure and when it was taken, and the command to change it) |
 | `osyr audio voice speaker N` | which speaker of the language's Piper voice reads aloud |
 | `osyr audio voice language CODE\|auto` | the language you speak |
 | `osyr audio voice engine auto\|natural\|fast` | Piper or espeak |

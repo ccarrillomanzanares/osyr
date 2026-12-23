@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -113,6 +113,7 @@ Le navigateur ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) e
 
 - Le processus de la page se connecte à un socket du dossier de la session, et le lien ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py}}) connaît chaque page par le propre mot du noyau pour son processus (`SO_PEERCRED`), lié à son onglet, si bien qu'une page ne peut parler que pour elle-même.
 - L'extension **refuse** les champs de mot de passe, de code à usage unique et de carte (`falken_sensitive`, `falken_card` dans `policy.h`) : elle ne renvoie jamais leurs valeurs, et les remplir est refusé. La personne les tape dans la fenêtre, ou le coffre de mots de passe les remplit ([[everyday-tools]]) après la clé de la personne, sur l'origine exacte, dans le cadre principal seulement.
+- Quand le coffre ne trouve aucun mot de passe pour le site exact de la page, `browser.autofill` (`autofill` dans `browser_app.py`) répond `NO_ENTRY_FOR_SITE`. Si le coffre dit que des entrées sont enregistrées pour d'autres adresses (`near_count`), l'indice pour l'assistant ajoute seulement **combien** et que la personne peut les voir avec `osyr passwords list` dans un terminal ; les noms des sites ne sont pas donnés à l'assistant.
 - Ouvrir une adresse utilise l'aperçu de la capacité (`falken/address`), pour que le système puisse interroger sur une adresse que la personne n'a pas tapée avant que quoi que ce soit parte.
 - Écrire dans un champ compte comme `send` (le script de la page le lit aussitôt), sauf s'il s'agit de mots que la personne a tapés dans cette conversation.
 - Un téléchargement va dans `~/Downloads` avec les règles de `browser_download.py` : http(s) seulement, un plafond de taille, un nouveau nom, jamais un fichier exécutable.
@@ -239,6 +240,16 @@ Le moteur de l'éditeur de diagrammes démarre lui aussi à 800.
 Les tests : `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (le sway de l'image,
 sans écran, avec la barre), les tests en C dans {{dir:package/falken-tabbar/src/}} et les vérifications `[browser-bar]` et `[browser-tabs]`
 de la suite `vm` ([[tests-and-bench]]).
+
+## News : être appelé à l'heure {#news}
+
+News ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/}}) a du travail à faire sans que personne ne le demande : il prépare le résumé quotidien à l'heure choisie par la personne et vérifie les alertes. OSYR appelle son `tick()` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#tick}}), qui renvoie les avis à montrer et ne parle jamais. Jusqu'à la v0.72.0 cet appel avait lieu chaque minute. Maintenant le minuteur est armé pour l'heure à laquelle News dit en avoir besoin de nouveau : {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#next_due}} suit les mêmes règles que `tick` et donne cette heure, ou `None` quand News n'a rien à faire (pas de sources, ou ni alertes ni résumé quotidien choisis).
+
+- **Alertes :** `ALERT_EVERY` (45 minutes) après la dernière vérification.
+- **Résumé quotidien :** à son heure aujourd'hui, jamais avant le jour dont il part. Après un essai raté le suivant a lieu `READY_RETRY` (600 s) plus tard ; quand le résumé est prêt pour le jour, ou que les `READY_TRIES` (3) essais sont épuisés, l'heure suivante est celle du lendemain.
+- La réponse n'est jamais dans le passé.
+
+Le minuteur est armé par `next_wake` dans `remind.py` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/remind.py#next_wake}}, voir [[everyday-tools#timed]]) : le premier entre le prochain rappel d'Agenda et l'heure de News, jamais plus tard que `AGENDA_CAP` (12 heures) à partir de maintenant ni avant la minute suivante. Un News sans `next_due` revient à chaque minute.
 
 ## L'éditeur de diagrammes {#drawio}
 

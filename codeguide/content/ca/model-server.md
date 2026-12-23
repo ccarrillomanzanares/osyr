@@ -3,7 +3,7 @@ id: model-server
 title: El servidor del model local i la seva guarda
 short: Servidor del model i guarda
 summary: Com llama-server executa el model local sota un compte propi, per què cada programa hi arriba mitjançant osyr-llama-guard, i com es trien, es baixen i es mesuren els models.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -173,7 +173,7 @@ El llama-server de l'agent **no s'arrenca en encendre l'ordinador**, i no té un
 - {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} escolta a `/run/osyr-llama-guard/wake.sock`. El seu servei (`osyr-llama-wake.service`) té `Wants=osyr-llama.service`, mentre que `osyr-llama.service` té `StopWhenUnneeded=yes` i cap secció `[Install]`: el model funciona exactament mentre funciona el programa de desvetllament.
 - Qui es connecta: la guàrdia (`--wake`, `wake_model`), una vegada per cada petició que necessita el model, i manté la connexió fins que acaba la resposta; i, amb el model local com a proveïdor triat, el xat (`hold_model` a `osyr-chat`) i la barra d'estat (`model_hold` a `osyr-status`) mitjançant `llamaclient.hold()`. La barra deixa anar la connexió quan el proveïdor passa a ser un d'extern, i aleshores el model s'atura.
 
-El que no el desperta: `GET /slots` i `GET /health` amb la capçalera `X-OSYR-Poll` (`urlopen(..., poll=True)`, que fa servir la barra). Es contesten amb 502 mentre el model no funciona i mai sostenen una connexió amb el programa de desvetllament, de manera que un programa que només mira el model no el pot mantenir carregat. Una tasca que s'ha de quedar en aquest ordinador (llegir una pantalla amb el model local, `osyr ai advise`) simplement el crida: la guàrdia el desperta i 10 minuts després de l'últim ús desapareix. `osyr ai local use` i el perfil de bateria reinicien el model només si està funcionant (`try-restart`; `power.llama_busy` retorna `None`), de manera que un model aturat no s'arrenca per a un canvi; llegeix els ajustos nous quan es carregui de nou.
+El que no el desperta: `GET /slots` i `GET /health` amb la capçalera `X-OSYR-Poll` (`urlopen(..., poll=True)`, que fa servir la barra). Es contesten amb 502 mentre el model no funciona i mai sostenen una connexió amb el programa de desvetllament, de manera que un programa que només mira el model no el pot mantenir carregat. Des de la v0.73.0 el mateix val per a llistar els proveïdors: `osyr ai list` i `osyr ai status` només pregunten el nom al model local quan és el proveïdor triat o ja funciona, i l'autoprova del diagnòstic també només mira (el comentari de `llama.conf` enumera les excepcions que el carreguen a propòsit: el traspàs al segon model, la visió sota demanda, `osyr ai advise` i el recurs quan no s'arriba al proveïdor de fora). Una tasca que s'ha de quedar en aquest ordinador (llegir una pantalla amb el model local, `osyr ai advise`) simplement el crida: la guàrdia el desperta i 10 minuts després de l'últim ús desapareix. `osyr ai local use` i el perfil de bateria reinicien el model només si està funcionant (`try-restart`; `power.llama_busy` retorna `None`), de manera que un model aturat no s'arrenca per a un canvi; llegeix els ajustos nous quan es carregui de nou.
 
 :::why
 Els servidors de visió i d'embeddings ja s'aturaven sols, amb la seva guàrdia esperant que no hi hagués connexions. El model de l'agent no podia, perquè la barra i el xat el consulten tot el temps i la seva guàrdia sempre hi és. Separar «algú l'està fent servir» (una connexió sostinguda) d'«algú només el mira» (un sondeig) és el que permet que s'aturi.
@@ -239,6 +239,13 @@ rebutja un model que necessita més memòria que la que té l'ordinador, tret qu
 3. Escriu `GPU=on`, reinicia el model i l'espera (`wait_ready`).
 4. Torna a mesurar. Si la targeta no és més ràpida per a una petició simple (`GPU_SLOWER`), o el model no arrenca,
    torna al processador. `--keep` anul·la el primer cas.
+
+Des de la v0.73.0 una mesura que troba un model encara carregant-se no es pren com una fallada de la targeta:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/models.py#measure_when_ready}} tracta un 502, un 503 o una connexió
+rebutjada o tancada com a «encara carregant», espera que el model respongui a `/health` (fins a 300 segons) i torna a
+mesurar, tres intents en total. `osyr ai gpu off`, i el camí de tornada al processador, esperen que el model es torni a
+carregar només quan funcionava abans (`is_loaded`), de manera que un model aturat no s'arrenca per no res; el `/gpu` del
+xat també espera abans de la pregunta següent ([[assistant#slash]]).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/advise.py}} és `osyr ai advise`. `machine` llegeix la memòria, les
 marques del processador (AVX2) i les targetes. `measure` envia una petició d'uns 200 tokens mitjançant la guarda a la ranura

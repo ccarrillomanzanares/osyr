@@ -3,7 +3,7 @@ id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
 summary: Wie eine neue Version auf einen Computer kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -126,7 +126,7 @@ Dann fragt `go_live` {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/live.py#
 Neustart nötig ist:
 
 - die meisten Befehle, Bibliotheken und Einstellungen werden bei jeder Nutzung gelesen: nichts zu tun;
-- einige Dienste werden neu gestartet (`SERVICE_FILES`: das Modell, die Firewall, der Energiedienst ...);
+- einige Dienste werden neu gestartet (`SERVICE_FILES`: das Modell, die Firewall, die Energiedienste ...);
 - Teile der Sitzung ([[glossary#sway|sway]], die Leiste, die Leerlaufsperre, Benachrichtigungen, der Chat) werden nach `/run/osyr/session-reload` geschrieben,
   und der Chat startet sie neu, wenn er von `/update` zurückkehrt (`SESSION_FILES`);
 - alles, was beim Start gelesen wird (`REBOOT_PREFIXES`), **und jede Datei, die es nicht kennt**, verlangt einen Neustart, die sichere Voreinstellung.
@@ -184,8 +184,8 @@ was diesen Computer zu *diesem* Computer macht: Sprache, Hostname, Maschinen-ID,
 Crontabs und einiges mehr (`COPY_FILES`, `COPY_DIRS`; nicht `/etc/subuid` und `/etc/subgid`, die die Konten-Zusammenführung mitnimmt, und nicht `/etc/login.defs`, wo die eigene Kopie des neuen Images die richtige ist), den Klon des Code-Repositorys, die geänderten Dateien der Person
 in `/etc/osyr` (`merge_osyr_conf`, ein [[glossary#three-way-merge|Drei-Wege-Merge]] wie oben), die Untergrenze von `/var/lib/osyr/release` und die `/home`-Zeile
 von `fstab`, mit hinzugefügtem `nosuid,nodev` (`home_line`). Der gespeicherte Prompt des Modells wird nur mitgenommen, wenn es höchstens
-eine Person gibt ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): der neueste ganze Prompt (`prefix-...`) und, nur wenn der mitging, der neueste Kopf
-(`head-...`, der Anfang des Prompts vor dem ersten Anwendungswerkzeug; den Kopf gibt es in v0.72.0). Jeder geht durch `carry_one`: nur eine Datei mit der Nummer der
+eine Person gibt ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#carry_llama_slot}}): der neueste ganze Prompt (`prefix-...`) und der neueste Kopf
+(`head-...`, der Anfang des Prompts vor dem ersten Anwendungswerkzeug). Der Kopf geht auch allein mit: seit v0.73.0 speichert das Vorauslesen zuerst den Kopf, und ein langsamer Computer hat vielleicht nur den Kopf. Jeder geht durch `carry_one`: nur eine Datei mit der Nummer der
 einzigen Person, geöffnet ohne Links zu folgen (`open_newest_slot`, weil das Modellkonto Links in diesen Ordner legen könnte), unter einem vorläufigen
 Namen kopiert und umbenannt, und nur mit genug Platz. Ein Fehler wird gemeldet, und das Update geht weiter: Es ist nur ein Cache ([[model-server#saved-prompts]]). Orte, die auf dem verschlüsselten Home-Datenträger liegen, werden nicht im Klartext kopiert
 (`privstate`, siehe [[people-and-homes]]). Auch die Konten werden zusammengeführt (unten).

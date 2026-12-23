@@ -2,7 +2,7 @@
 id: when-you-speak
 title: O que acontece quando mantém Super+Espaço premido e fala
 summary: Da tecla premida à resposta falada: a gravação, o Cohere Transcribe, o turno da conversa e a voz Piper.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Este percurso é o **premir para falar**: mantém **Super+Espaço** premido, fala, larga, e o assistente responde no ecrã e em voz alta. (O ditado, **Super+Ctrl+Espaço**, partilha
@@ -42,7 +42,7 @@ entregue a ela. Os nomes a negrito são os programas que atuam em cada passo.
 ## A resposta falada {#answer}
 
 12. `voice.speak()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}}) verifica primeiro que o premir para falar não está de novo a gravar (se está, salta e o texto fica no ecrã). Tira as marcas de markdown, escolhe o motor com `tts_engine`
-    (**Piper** se a língua tem uma voz e nem você nem a medição de velocidade escolheram o **espeak**), e inicia uma voz no seu próprio grupo de processos.
+    (**Piper** se a língua tem uma voz e você não tenha escolhido o **espeak** e uma medição ainda válida não diga que o Piper é demasiado lento neste computador: [[voice#tts-engine]]), e inicia uma voz no seu próprio grupo de processos.
 13. Com o [[glossary#piper|Piper]], o **osyr-say-piper** lê a resposta frase a frase: o **sherpa-onnx** escreve cada frase como um WAV enquanto o **pw-play** toca a anterior, de modo que a voz começa em poucos segundos.
 14. Quando a voz termina, o **osyr-speak-done** escreve uma linha no registo de ferramentas (motor, língua, tempo e código de saída, nunca as palavras). Se a voz falhou, a conversa di-lo uma vez.
 

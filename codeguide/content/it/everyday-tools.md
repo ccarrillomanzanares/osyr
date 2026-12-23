@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -199,6 +199,20 @@ stesso file cifrato, e il browser ne chiede uno solo tramite la finestra del vau
    scrive al motore con il percorso del socket del vault: il motore conserva il sì solo finché quel socket è lo stesso.
    `passwords.log` riceve solo parole fisse.
 
+**Salvato per un altro indirizzo.** Una compilazione richiede esattamente l'origine della pagina. Quando non c'è
+nessuna voce, il rifiuto `NO_ENTRY_FOR_SITE` ora dice anche se ci sono voci salvate per un indirizzo vicino (*novità
+della v0.73.0*). `near_sites` in `vault.py` cerca le voci dello stesso dominio registrato (`registrable`, una regola
+approssimativa senza un elenco di suffissi pubblici). Nomina solo quelle dello stesso host, con o senza un `www.`
+davanti (un altro schema o un'altra porta); le voci di altri host di quel dominio sono solo contate, perché
+`victim.github.io` e `evil.github.io` si somigliano e nominarne una sulla pagina dell'altra spingerebbe la persona a
+scriverci una password salvata. Il demone mette i nomi nella risposta solo quando chi chiama li chiede
+(`"names": true`), e `fill` in `cli.py` li chiede solo per la persona: il suo tasto (Super+P, l'avviso) o un suo
+terminale, mai quando lo esegue la chat (`OSYR_CHAT_SESSION`). `near_words` mostra allora i nomi (ripuliti da
+`clean_site`: solo i caratteri di un indirizzo, al massimo 80) con l'indirizzo della pagina stessa e l'avvertenza "se
+l'indirizzo sembra strano, non scrivere la tua password"; l'assistente riceve solo quante sono, con il consiglio di
+guardare `osyr passwords list` in un terminale. Non consiglia mai di aggiungere la password per la pagina davanti: un
+indirizzo somigliante è proprio ciò che è il phishing.
+
 `list` e `status`, le due risposte del vault che l'assistente può leggere, sono invariate: contano ed elencano solo le password.
 
 ## Archivi e moduli PDF {#archive-pdf}
@@ -288,7 +302,7 @@ sistema in sola lettura, solo socket Unix e netlink (`AF_NETLINK`, solo per le l
 `osyr net status` possa dire `Looking for "HomeNet": not seen for 270 s (4 other networks heard).` o, quando la rete si
 sente ma non ci si unisce, che la password salvata può essere sbagliata.
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} è `osyr bt status|on|off|scan|connect|disconnect|remove`, su BlueZ con `busctl`. `connect` abbina
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/bt.py}} è `osyr bt status|on|off|reset|scan|connect|disconnect|remove`, su BlueZ con `busctl`. `connect` abbina
 se serve, segna il dispositivo come fidato e si connette. Un dispositivo si trova per indirizzo o nome; se due corrispondono, **non
 se ne sceglie nessuno**. Un dispositivo mai abbinato prima richiede un sì che mostra il suo nome, indirizzo e tipo. Un dispositivo che dice anche di essere
 una tastiera non viene reso fidato e si connette solo il suo audio. Un dispositivo che non è tra quelli di BlueZ, o c'è ma non è mai stato abbinato, viene cercato da una scoperta che `connect` esegue da sé e tiene viva finché ha finito (BlueZ scarta un tale
@@ -301,6 +315,46 @@ ne ha uno, OSYR ascolta con quello dalla prossima volta che l'ascolto parte, e c
 computer. La decisione è la regola unica in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/micpick.py}} ([[voice#micpick]]); `connect`, `disconnect` e `remove`
 chiamano solo `micpick.forget`, così la decisione ricordata del push to talk non viene più usata. Novità della v0.72.0.
 
+### Un adattatore che sparisce dopo la sospensione {#bt-recover}
+
+*Novità della v0.73.0.* Su alcuni portatili (visto il 22 dicembre 2026 con un Realtek RTL8822CE) la parte Bluetooth
+della scheda wifi esce dal bus USB quando il computer si risveglia dalla sospensione e non torna fino a un riavvio.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-bt-recover}} la fa tornare. Gira come root con una parola fissa e
+nient'altro; ogni percorso che scrive è costruito con nomi fissi, e i valori che legge dai suoi registri sono prima
+controllati con schemi rigidi.
+
+- **Prima della sospensione**, l'hook {{file:board/osyr/rootfs-overlay/usr/lib/systemd/system-sleep/osyr-bt-sleep}}
+  (systemd esegue i file di quella cartella attorno a ogni sospensione) esegue `osyr-bt-recover pre`: annota quali
+  adattatori ci sono e quale dispositivo USB è ciascuno. Su un computer noto per perdere il suo adattatore (il suo id USB
+  è in `BTUSB_UNLOAD_IDS`, o è già stato perso una volta qui) scarica prima il driver, `btusb`.
+- **Dopo la ripresa**, l'hook avvia {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-bt-recover.service}}
+  senza aspettare, così la ripresa non lo aspetta mai. `osyr-bt-recover post` ricarica `btusb` se era stato scaricato;
+  se prima della sospensione c'era un adattatore e ora manca, `recover` prova tre passi in ordine, ognuno seguito da
+  un'attesa fino a 5 secondi per l'adattatore: ricaricare `btusb`; spegnere e riaccendere quell'unico dispositivo USB
+  (`authorized`); togliere e ridare corrente alla sua porta USB (`disable`). Non tocca mai il controller USB, che porta
+  anche la tastiera e la fotocamera, e i passi 2 e 3 agiscono solo se il dispositivo sulla porta è quello annotato e
+  non è un hub. Quando un passo riesce senza che il driver fosse stato scaricato prima, l'adattatore viene scritto in
+  `/var/lib/osyr/bt-lost`, e da allora `btusb` viene scaricato prima di ogni sospensione su questo computer.
+- **A ogni avvio**, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-bt-note.service}} (voluto da
+  {{file:board/osyr/rootfs-overlay/etc/systemd/system/multi-user.target.d/10-osyr-bt-note.conf}}, perché un
+  aggiornamento del codice porta file, non i collegamenti che crea `systemctl enable`) esegue `osyr-bt-recover note`,
+  che annota l'adattatore presente. Il registro del computer viene dimenticato dopo `EXPIRE_BOOTS` (5) avvii senza
+  adattatore, o quando sulla sua porta si trova un altro dispositivo.
+
+I registri sono `/run/osyr/bt-seen` (questo avvio) e `/var/lib/osyr/bt-adapter` (questo computer), una riga per
+adattatore con la sua porta USB, il suo id, se è rimovibile e se può "perdersi". Una chiavetta USB Bluetooth tolta non è
+persa: è stata scollegata. `osyr bt` legge questi registri (`adapter_was_seen`), così, quando non c'è nessun adattatore
+ma se n'è visto uno che può perdersi, risponde `BT_ADAPTER_LOST` con il suggerimento di eseguire `osyr bt reset`, invece
+di "questo computer non ha Bluetooth".
+
+`osyr bt reset` (`reset` in `bt.py`) fa gli stessi passi a mano, tramite l'aiutante di root
+`osyr-settings-root bt-reset` ([[security-hardening]]), che qualunque persona può usare. Un lucchetto
+(`/run/osyr/bt-recover.lock`) impedisce che giri insieme al recupero dopo una ripresa (`BT_BUSY`). Le risposte:
+`BT_PRESENT` (l'adattatore c'è, niente da fare), `OK` con il passo che ha funzionato, `BT_NO_ADAPTER` (non se n'è mai
+visto nessuno, o quello visto era una chiavetta USB non collegata) o `BT_RESET_FAILED` con i passi provati e il
+consiglio di riavviare. Ogni passo finisce nel journal con l'etichetta `osyr-bt-recover`. Un adattatore che non è su USB
+non si può recuperare così: solo un riavvio lo fa tornare.
+
 ## Dischi {#disk}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/disk.py}} è `osyr disk list` e `eject NAME`. Il lavoro lo fa
@@ -312,6 +366,14 @@ nessuno ha fatto l'accesso, aspetta un accesso. `/run/media/<person>` è di root
 tocca mai il disco da cui gira il sistema. I dischi cifrati ([[glossary#luks|LUKS]]) non vengono montati; un avviso lo dice. `eject` smonta
 tramite una regola `sudo` senza password, e l'aiutante controlla che il disco sia sotto la cartella di chi chiama, così ogni persona
 espelle solo i propri.
+
+Quando `eject` fallisce perché il disco è in uso, `holders` cerca in `/proc` i programmi propri di chi lo chiede che
+hanno un file o la loro cartella sul disco, e la risposta `DISK_BUSY` li nomina ("still in use by ...", solo nomi, mai i
+loro argomenti) e dice di non scollegarlo ancora; ogni altro errore è `DISK_EJECT_FAILED`, che dice anch'esso di non
+scollegarlo. Quando `list` non trova nessun disco ma c'è un telefono o una fotocamera collegati via cavo nella loro
+modalità di trasferimento file (`phone_cable`: un'interfaccia USB della classe immagini, o una che si chiama da sé MTP,
+letta da `/sys`), aggiunge che un telefono non è un disco: OSYR non può aprire i telefoni così (MTP non è supportato), e
+la via è `osyr share` via wifi ([[sync-and-sharing]]) o una chiavetta USB.
 
 **Dischi che Windows ha lasciato sporchi** (novità della v0.72.0). Un volume che Windows non
 ha chiuso in modo pulito (avvio veloce, ibernazione, tolto senza espellere) viene rifiutato in scrittura dal kernel. Quando il
@@ -394,9 +456,17 @@ una tastiera ed era una trappola per i modelli piccoli.
 
 **Promemoria.** Ognuno è un timer utente con un'ora assoluta, registrato in `~/.local/share/osyr/reminders.json`. Un
 timer di `systemd-run` non sopravvive a un riavvio, quindi `osyr remind restore` gira all'inizio della sessione e li ricrea;
-uno scaduto mentre il computer era spento scatta allora, segnato come perso. Un timer al minuto esegue anche
-`osyr remind agenda`, che chiede all'applicazione Agenda quali allarmi sono scaduti, così un calendario modificato da un altro programma
-non richiede di riprogrammare nulla ([[falken-apps]]).
+uno scaduto mentre il computer era spento scatta allora, segnato come perso. Gli allarmi dell'Agenda e il riepilogo e gli avvisi dell'applicazione Notizie ([[falken-apps]])
+li comunica `osyr remind agenda`, che chiede all'Agenda quali allarmi sono scaduti dalla sua ultima esecuzione, fino
+alla fine del minuto in corso. Dalla v0.73.0 non gira più ogni minuto: `arm` imposta un unico timer utente,
+`osyr-agenda-notices-<ora>`, per il prossimo in scadenza (`next_wake`: il primo allarme dell'Agenda dei due giorni
+successivi, `AGENDA_AHEAD`, o la prossima ora di Notizie, mai più di `AGENDA_CAP`, 12 ore, avanti), scritto in UTC
+perché un cambio di fuso orario o dell'ora legale non lo sposti; ogni esecuzione imposta la successiva, anche quando
+fallisce. Un'unità path (`osyr-agenda-watch`, creata da `watch`) esegue `osyr remind arm` quando cambiano il file
+dell'agenda o le impostazioni di Notizie, così un calendario cambiato da un altro programma o copiato da un telefono
+viene ancora visto, e un timer orario (`osyr-agenda-fallback`) lo reimposta qualunque cosa l'abbia fermato.
+`osyr remind restore` predispone tutti e tre all'accesso. Un'esecuzione che non ha comunicato nulla non lascia righe in
+`tools.log` (`quiet`); una il cui timer successivo non si è potuto impostare risponde `ARM_FAILED`.
 
 **Programmazioni.** `osyr schedule add "COMMAND" --at 06:30 --days daily` scrive un `.service` e un `.timer` in
 `~/.config/systemd/user` (`Persistent=true`: un'ora persa mentre era spento viene eseguita una volta al successivo accesso), al massimo `MAX_SCHEDULES`
@@ -438,6 +508,7 @@ fissati in {{file:board/osyr/rootfs-overlay/usr/share/osyr/translate/catalog.jso
 ## Cosa non è coperto {#limits}
 
 - Le password per le tastiere che chiedono un PIN via Bluetooth non sono coperte; l'abbinamento è solo "Just Works".
+- I telefoni collegati via cavo (MTP) non si possono aprire come dischi; la via è `osyr share` via wifi o una chiavetta USB.
 - Non ci sono driver di stampanti o scanner: a una stampante senza IPP l'avviso lo dice, e non è supportata.
 - Il testo scansionato dipende dal modello di visione; non c'è un programma OCR.
 - I backup esistono solo su un disco che la persona collega; non c'è una copia nel cloud. La sincronizzazione tra dispositivi è un altro pezzo

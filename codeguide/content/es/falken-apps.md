@@ -3,7 +3,7 @@ id: falken-apps
 title: Las aplicaciones Falken
 short: Aplicaciones Falken
 summary: Notas, Agenda, Correo, el navegador y el resto: cómo declara capacidades una aplicación, cómo se convierten en órdenes y herramientas, a quién se le pregunta, las vistas y el deshacer.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -113,6 +113,7 @@ El navegador ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) es
 
 - El proceso de la página se conecta a un socket de la carpeta de la sesión, y el enlace ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py}}) conoce a cada página por la propia palabra del kernel para su proceso (`SO_PEERCRED`), atada a su pestaña, así que una página solo puede hablar por sí misma.
 - La extensión **rechaza** los campos de contraseña, de código de un solo uso y de tarjeta (`falken_sensitive`, `falken_card` en `policy.h`): nunca devuelve sus valores, y se rechaza rellenarlos. La persona los escribe en la ventana, o el almacén de contraseñas los rellena ([[everyday-tools]]) con la clave de la persona, en el origen exacto, solo en el marco principal.
+- Cuando el gestor no encuentra contraseña para el sitio exacto de la página, `browser.autofill` (`autofill` en `browser_app.py`) contesta `NO_ENTRY_FOR_SITE`. Si el gestor dice que hay entradas guardadas para otras direcciones (`near_count`), la pista para el asistente añade solo **cuántas** y que la persona puede verlas con `osyr passwords list` en un terminal; los nombres de los sitios no se dan al asistente.
 - Abrir una dirección usa la vista previa de la capacidad (`falken/address`), de modo que el sistema pueda preguntar por una dirección que la persona no escribió antes de que salga nada.
 - Escribir en un campo cuenta como `send` (el script de la página lo lee al instante), salvo que sean palabras que la persona escribió en esta conversación.
 - Una descarga va a `~/Downloads` con las reglas de `browser_download.py`: solo http(s), un límite de tamaño, un nombre nuevo, nunca un archivo ejecutable.
@@ -198,6 +199,16 @@ editor de diagramas también arranca a 800.
 `--expand-environment=no` impide que systemd-run sustituya `${NAME}` en la dirección de la página por el entorno de la persona. Un pequeño shell escribe un byte en una tubería cuando el ámbito está hecho, así que un motor que termina enseguida no se toma por un rechazo; un rechazo de verdad arranca la pestaña otra vez sin ámbito. Los procesos de la pestaña se leen del `cgroup.procs` de su ámbito, y los que no se pueden mover porque no son de la persona (no volcables) se cuentan en el registro de la barra.
 
 Las pruebas: `tests/browser_strip_cases.py`, `tests/memorder_cases.py`, `tests/browser_icon_cases.py`, `tests/tabbar_headless.py` (el sway de la imagen, sin pantalla, con la barra), las pruebas en C de {{dir:package/falken-tabbar/src/}} y las comprobaciones `[browser-bar]` y `[browser-tabs]` de la batería `vm` ([[tests-and-bench]]).
+
+## News: ser llamado a tiempo {#news}
+
+News ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/}}) tiene trabajo que hacer sin que nadie lo pida: prepara el resumen diario a la hora que eligió la persona y comprueba las alertas. OSYR llama a su `tick()` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#tick}}), que devuelve los avisos que mostrar y nunca habla. Hasta la v0.72.0 esa llamada ocurría cada minuto. Ahora el temporizador se arma para la hora en que News dice que hará falta de nuevo: {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#next_due}} sigue las mismas reglas que `tick` y da esa hora, o `None` cuando News no tiene nada que hacer (no hay fuentes, o no se eligió ni alertas ni resumen diario).
+
+- **Alertas:** `ALERT_EVERY` (45 minutos) después de la última comprobación.
+- **Resumen diario:** a su hora de hoy, nunca antes del día desde el que empieza. Tras un intento fallido el siguiente es `READY_RETRY` (600 s) después; cuando el resumen ya está listo para el día, o se agotaron los `READY_TRIES` (3) intentos, la siguiente hora es la del día siguiente.
+- La respuesta nunca está en el pasado.
+
+El temporizador lo arma `next_wake` en `remind.py` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/remind.py#next_wake}}, véase [[everyday-tools#timed]]): la primera entre el próximo recordatorio de Agenda y la hora de News, nunca más tarde de `AGENDA_CAP` (12 horas) desde ahora ni antes del minuto siguiente. Un News sin `next_due` vuelve a cada minuto.
 
 ## El editor de diagramas {#drawio}
 

@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 ## Porque existe esta peça {#why}
@@ -189,7 +189,7 @@ outro comando recebe `BOX_BUSY`. Uma refeitura é recusada, sem parar nada, enqu
 | `osyr box list` | os programas pedidos, e as aplicações encontradas na caixa |
 | `osyr box run COMMAND...` | executa um comando na caixa (limite de tempo predefinido 120 s, `--timeout`) |
 | `osyr box shell [FOLDER]` | um terminal dentro da caixa, só para a pessoa (secção seguinte) |
-| `osyr box term PROGRAM...` | um programa da caixa com um terminal, só para a pessoa; `--camera` dá-lhe a câmara, `--microphone` o microfone (v0.72.0; não os dois juntos) |
+| `osyr box term PROGRAM...` | um programa da caixa com um terminal, só para a pessoa; `--camera` dá-lhe a câmara, `--microphone` o microfone (v0.72.0); `--camera --microphone` os dois num contentor (são precisas as duas permissões) |
 | `osyr box camera [allow\|forget PROGRAM [FILE]]` | que programas da caixa podem usar a câmara, só para a pessoa |
 | `osyr box microphone [allow\|forget PROGRAM [FILE]]` | que programas da caixa podem usar o microfone, só para a pessoa (v0.72.0) |
 | `osyr box repair-home PATH...` | ficheiros da pasta pessoal que um programa da caixa deu a outro dono, outra vez da pessoa |
@@ -247,7 +247,7 @@ e `osyr box microphone` sozinho lista-os. Ambos são só da pessoa
 terminal, e o chat recusa o comando antes de correr). `osyr box term --microphone PROGRAM` chama então
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#mic_session}}. Constrói o tipo de contentor da câmara
 (`osyr-box-mic`: os ficheiros da caixa só de leitura, sem rede, a pasta pessoal só de leitura exceto a pasta em que foi
-arrancado, um de cada vez por um bloqueio, sem câmara, `--camera` e `--microphone` nunca juntos) com uma vista própria da
+arrancado, um de cada vez por um bloqueio, sem câmara) com uma vista própria da
 pasta da sessão (`VIEW_MIC`, feita por `camera_view(..., mic=True)`). O `pulse/native` da vista é o socket de
 {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-box-mic-pulse.service}}, um segundo servidor de som iniciado para
 a execução e parado quando o programa termina. As suas definições
@@ -260,6 +260,8 @@ isso os programas da caixa nunca têm caminho até ele. Um aviso diz quando o mi
 o pode ter e se está em uso. Não aparece na barra (`● TALK` e `● REC` são as gravações do próprio OSYR). Não impede o
 programa de gravar o que os altifalantes tocam, como já pode qualquer programa da caixa, nem de passar o que ouviu através
 da pasta em que pode escrever. Uma refeitura, `reset` ou uma atualização da caixa é recusada enquanto corre (`BOX_MICROPHONE_IN_USE`).
+
+**Os dois juntos.** Um programa que precisa da câmara e do microfone, como uma videochamada, recebe ambos com `osyr box term --camera --microphone PROGRAM`. Até à v0.72.0 isto era recusado com `USAGE`; agora chama {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#camera_session}} com `with_mic=True`. O programa precisa das **duas** permissões, cada uma da sua própria lista: sem a da câmara a resposta é `BOX_CAMERA_NOT_ALLOWED`, sem a do microfone `BOX_MICROPHONE_NOT_ALLOWED`, cada uma com o comando que a permite. Os dois bloqueios têm de estar livres (`BOX_CAMERA_IN_USE`, `BOX_MICROPHONE_IN_USE`), por isso nada arranca a não ser que ambos estejam. É um único contentor (`osyr-box-camera`, o da câmara) que recebe o nó da câmara e a vista do servidor de som próprio do microfone (`VIEW_MIC`). Cada permissão mantém o seu próprio aviso, linha de registo (`camera.log`, `microphone.log`) e rasto, e quando o programa termina o servidor de som do microfone é parado e as duas marcas são retiradas. Se a vista do microfone não puder ser criada, o servidor é parado e a recusa é registada.
 
 Um programa executado como administrador da caixa pode dar ficheiros da pasta pessoal a outro dono, de modo que a pessoa
 já não os consegue abrir; `osyr box repair-home` devolve-os (`podman unshare chown`), só dentro da pasta pessoal e nunca
@@ -299,7 +301,7 @@ coincidem responde `APP_SEVERAL` e pergunta qual.
 | Comando | O que faz |
 | --- | --- |
 | `osyr app list` | primeiro as aplicações Falken incorporadas, depois os programas do sistema e da caixa, com `running` |
-| `osyr app run NAME [FILE...] [--desktop N]` | abre-o numa área de trabalho própria, ou na indicada (`--desktop` é da v0.72.0) |
+| `osyr app run NAME [FILE...] [--desktop N]` | abre-o numa área de trabalho própria, ou na indicada (`--desktop` é da v0.72.0). Um nome de duas palavras sem aspas (`osyr app run Other browser`) é juntado de novo num só nome (`name_in_words`) |
 | `osyr app move APP DESKTOP` | move as suas janelas para uma área de trabalho (v0.72.0) |
 | `osyr app where [APP]` | diz em que área de trabalho e ecrã estão as suas janelas; sem nome, todas as áreas de trabalho (v0.72.0) |
 | `osyr app stop NAME [--force]` | fecha as suas janelas como o botão da própria janela faria; `--force` termina os processos |
@@ -312,6 +314,8 @@ e não encontra ecrã recebe `APP_NEEDS_X11` e uma sugestão, que diz para execu
 (`x11_hint`). `stop` fecha primeiro as janelas (para que o programa possa ainda pedir para guardar), e mata processos
 só com `--force` ou quando não havia janela. `builtin()` lista as aplicações Falken para que "que navegadores tens"
 não responda "nenhum". Na v0.72.0, `run` diz também onde está de facto a janela, tal como {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#await_windows}} a lê no sway (até `WINDOW_WAIT`, 4 segundos; `DESKTOP_WAIT`, 15, com `--desktop`): ver [[the-box#desktops]].
+
+Um nome de várias palavras escrito sem aspas é uma armadilha para o analisador de comandos, que toma cada palavra depois da primeira por um ficheiro (a 22 de dezembro de 2026 `osyr app run Other browser` respondeu `APP_NO_SUCH_FILE`). Por isso `run` chama primeiro {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#name_in_words}}: se o primeiro «ficheiro» não é um endereço nem um ficheiro que exista, experimenta a primeira palavra junta às seguintes, da mais longa à mais curta, e quando as palavras juntas são «o navegador», o Other browser ou exatamente o id ou o nome de uma aplicação, passam a ser a aplicação e o resto continua a ser os seus ficheiros. Se um ficheiro de facto falta, a pista agora di-lo e explica como dar o nome de um programa (o seu id de `osyr app list`, ou entre aspas).
 
 ## Onde estão as janelas e como movê-las {#desktops}
 

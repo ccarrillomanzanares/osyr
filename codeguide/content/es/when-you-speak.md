@@ -2,7 +2,7 @@
 id: when-you-speak
 title: Qué ocurre cuando mantienes pulsado Super+Espacio y hablas
 summary: De la pulsación de la tecla a la respuesta hablada: la grabación, Cohere Transcribe, el turno del chat y la voz de Piper.
-commit: d276999a
+commit: 9db4fdde
 ---
 
 Este recorrido es **pulsar para hablar**: mantienes **Super+Espacio**, hablas, sueltas, y el asistente responde en la pantalla y en voz alta. (El dictado, **Super+Ctrl+Espacio**, comparte
@@ -40,7 +40,7 @@ entrega a ella. Los nombres en negrita son los programas que actúan en cada pas
 ## La respuesta hablada {#answer}
 
 12. `voice.speak()` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py#speak}}) primero comprueba que pulsar para hablar no esté grabando otra vez (si lo está, se salta y el texto se queda en pantalla). Quita las marcas de markdown, elige el motor con `tts_engine`
-    (**Piper** si el idioma tiene voz y ni tú ni la medición de velocidad habéis elegido **espeak**), y lanza una voz en su propio grupo de procesos.
+    (**Piper** si el idioma tiene voz y tú no hayas elegido **espeak** y una medición aún válida no diga que Piper es demasiado lento en este ordenador: [[voice#tts-engine]]), y lanza una voz en su propio grupo de procesos.
 13. Con [[glossary#piper|Piper]], **osyr-say-piper** lee la respuesta frase a frase: **sherpa-onnx** escribe cada frase como un WAV mientras **pw-play** reproduce la anterior, de modo que la voz empieza en un par de segundos.
 14. Cuando la voz termina, **osyr-speak-done** escribe una línea en el registro de herramientas (motor, idioma, tiempo y código de salida, nunca las palabras). Si la voz falló, el chat te lo dice una vez.
 

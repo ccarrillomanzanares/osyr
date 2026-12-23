@@ -49,7 +49,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: fc0b941a
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -367,6 +367,7 @@ only (`screen output`: `ON_RETRY`, `ON_RECOVERED`, `ON_FAILED`, and with a prefi
 The file holds plain numbers only. `osyr-idle` reads it with `sed` (it never runs it), builds a **swayidle**
 command line from it and `exec`s it; when a time changes, `idle.relaunch` starts swayidle again. Turning the lock
 off needs the administrator's password. swayidle is built by {{file:package/swayidle/swayidle.mk}}.
+The root helper behind the lid setting is called through {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/idle.py#run_helper}}: `sudo -n` with no password, one JSON line back, and a failure answer (`ADMIN_FAILED`) if it cannot run or does not answer within `timeout` seconds (60 by default; other commands that need the same helper, such as `osyr bt reset`, pass a longer one, 150 against the helper's own 120).
 Before suspending automatically, `osyr-idle suspend` asks `osyr ui idle-busy`, which refuses while a call, a screen or
 meeting recording, voice recording, an update being written, or a program's sleep inhibitor is active
 (`idle.busy`). A virtual machine never sleeps by itself. How the lock then happens is told in

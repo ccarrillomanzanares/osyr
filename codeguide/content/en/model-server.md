@@ -27,7 +27,7 @@ files:
   - board/osyr/rootfs-overlay/usr/bin/osyr-gpu-probe
   - board/osyr/patches/llama-cpp/
 commands: [ai local, ai gpu, ai advise]
-commit: fc0b941a
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -197,7 +197,7 @@ The agent's llama-server is **not started at boot**, and it has no idle timer of
 - {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-llama-wake.socket}} listens on `/run/osyr-llama-guard/wake.sock`. Its service (`osyr-llama-wake.service`) has `Wants=osyr-llama.service`, while `osyr-llama.service` has `StopWhenUnneeded=yes` and no `[Install]` section: the model runs exactly while the wake program does.
 - Who connects: the guard (`--wake`, `wake_model`), once for each request that needs the model, keeping the connection until the answer is over; and, with the local model as the chosen provider, the chat (`hold_model` in `osyr-chat`) and the status bar (`model_hold` in `osyr-status`) through `llamaclient.hold()`. The bar lets go when the provider is changed to an outside one, so the model stops.
 
-What does not wake it: `GET /slots`, and `GET /health` with the header `X-OSYR-Poll` (`urlopen(..., poll=True)`, used by the bar). They are answered 502 while the model is not running, and they never hold a connection to the wake program, so a program that only looks at the model cannot keep it loaded. A task that must stay on this computer (reading a screen with the local model, `osyr ai advise`) simply calls it: the guard wakes it, and 10 minutes after the last use it is gone. `osyr ai local use` and the battery profile restart the model only if it is running (`try-restart`; `power.llama_busy` returns `None`), so a stopped model is not started for a change; it reads the new settings when it next loads.
+What does not wake it: `GET /slots`, and `GET /health` with the header `X-OSYR-Poll` (`urlopen(..., poll=True)`, used by the bar). They are answered 502 while the model is not running, and they never hold a connection to the wake program, so a program that only looks at the model cannot keep it loaded. Since v0.73.0 the same holds for listing the providers: `osyr ai list` and `osyr ai status` ask the local model its name only when it is the chosen provider or already running, and the diagnostic's selftest only looks too (the comment in `llama.conf` lists the exceptions that load it on purpose: the hand-off to the second model, vision on demand, `osyr ai advise`, and the fallback when the outside provider cannot be reached). A task that must stay on this computer (reading a screen with the local model, `osyr ai advise`) simply calls it: the guard wakes it, and 10 minutes after the last use it is gone. `osyr ai local use` and the battery profile restart the model only if it is running (`try-restart`; `power.llama_busy` returns `None`), so a stopped model is not started for a change; it reads the new settings when it next loads.
 
 :::why
 The vision and embedding servers already stopped by themselves, with their guard waiting for idle. The agent's model could not do the same, because the bar and the chat look at it all the time and its guard is always there. Separating "someone is using it" (a held connection) from "someone is only looking at it" (a poll) is what lets it stop.
@@ -263,6 +263,13 @@ refuses a model that needs more memory than the computer has, unless `--force` i
 3. It writes `GPU=on`, restarts the model and waits for it (`wait_ready`).
 4. It measures again. If the card is not faster for a simple request (`GPU_SLOWER`), or the model does not start, it
    goes back to the processor. `--keep` overrides the first case.
+
+Since v0.73.0 a measurement that meets a model still loading is not taken as a failure of the card:
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/models.py#measure_when_ready}} treats a 502, a 503 or a refused or
+closed connection as "still loading", waits until the model answers `/health` (up to 300 seconds) and measures again,
+three tries in all. `osyr ai gpu off`, and the way back to the processor, wait for the model to load again only when it
+was running before (`is_loaded`), so a stopped model is not started for nothing; the chat's `/gpu` also waits before
+the next question ([[assistant#slash]]).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/advise.py}} is `osyr ai advise`. `machine` reads the memory, the
 processor flags (AVX2) and the cards. `measure` sends one request of about 200 tokens through the guard on the side

@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Ce qui se passe quand vous tapez votre mot de passe sur l'écran de connexion
 summary: Pas à pas, de la liste des noms à votre bureau : osyr-getty, greetd, l'écran dessiné dans un terminal, les contrôles PAM, la clé de votre dossier personnel qui part vers le noyau, et osyr-session qui démarre sway.
-commit: 2e7aa764
+commit: 9db4fdde
 ---
 
 Ce parcours est la connexion de tous les jours sur un OSYR **installé** : l'ordinateur a démarré, le volume chiffré `/home`
@@ -92,10 +92,14 @@ greetd remet le mot de passe à [[glossary#pam|PAM]], la bibliothèque Linux qui
     que votre dossier personnel est ouvert, et démarrer ce que vous avez activé et qu'il n'a jamais démarré : vos propres
     services et minuteries, `osyr schedule`, l'écoute des appels si vous l'avez allumée (`to_start` dans
     {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
+    Il crée aussi le dossier où WirePlumber garde vos volumes et vos périphériques audio, et redémarre WirePlumber une
+    fois s'il a échoué sur ce dossier parce qu'il a démarré avant que votre dossier personnel soit ouvert
+    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#wireplumber_state}}).
 15. Votre shell lit `~/.bash_profile` (livré dans {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     qui, sur tty1, démarre `osyr-session` de nouveau, cette fois pour le bureau. Il lit votre langue, met à jour vos fichiers
     de shell (`osyr-skel-sync`), copie votre apparence vers l'écran de connexion en arrière-plan (`osyr-login-sync`), attend la
-    carte graphique, choisit un moteur de rendu, et démarre **sway** avec {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
+    carte graphique, choisit un moteur de rendu, et démarre **sway** avec {{file:board/osyr/rootfs-overlay/etc/sway/config}},
+    sa sortie étant gardée dans un journal qui ne peut pas grandir sans limite (`osyr-logcap`, [[login-and-session#logcap]]).
 16. [[glossary#sway|sway]] démarre la barre, les notifications, le surveillant du presse-papiers, le service qui retient l'agencement des écrans ([[desktop#screens]]) et la barre d'onglets du navigateur (`osyr-tabbar`, [[falken-apps#tabbar]]), affiche un avis si l'autre navigateur n'a pas pu être tenu à jour ([[the-box#other-browser]]), et ouvre `osyr-console` sur le premier espace de travail :
     les questions du premier démarrage si c'est votre première connexion, puis l'assistant ([[desktop]], [[assistant]]).
 
