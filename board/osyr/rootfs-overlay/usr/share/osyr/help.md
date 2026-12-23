@@ -661,6 +661,15 @@ OSYR checks for updates once a day (and 15 minutes after starting) and tells an 
   stays what terminals always make it: it stops the running program.
 - Selecting text with the mouse copies it too (the "selection"), and a **middle click** pastes it where you click.
   This selection is separate from the Ctrl+Shift+C clipboard.
+- **Copying a link from the screen, with no mouse.** Press **Ctrl+Shift+Y** in a terminal: every link on the screen gets
+  a short label of letters; type the label and that link is on the clipboard (Ctrl+Shift+V pastes it, also in the
+  browser). It works over a link wrapped on several lines, such as a sign-in link a command prints, and when the program
+  has taken the mouse for itself. **Ctrl+Shift+O** shows the same labels and opens the link you pick in OSYR's browser, in a new
+  tab. Esc leaves without choosing. A program in the terminal cannot read or fill your clipboard by itself: only your
+  key press does.
+- When a program has taken the mouse and plain dragging does nothing, hold **Shift** while you drag to select (it
+  copies like any selection), then press Ctrl+Shift+C.
+<!-- search: copy link url address sign in login link long wrapped terminal mouse shift drag select ctrl+shift+y ctrl+shift+o copiar enlace dirección iniciar sesión terminal ratón seleccionar copier lien adresse connexion terminal souris sélectionner copiar enllaç adreça inici de sessió terminal ratolí seleccionar Link Adresse kopieren Anmeldung Terminal Maus markieren copiare collegamento indirizzo accesso terminale mouse selezionare copiar ligação endereço início de sessão terminal rato selecionar -->
 - **In applications with a window** (the browser, the office programs): **Ctrl+C** and **Ctrl+V**.
 - **Super+V** shows the last things you copied, to pick one again (next section).
 
