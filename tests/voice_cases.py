@@ -4523,6 +4523,44 @@ def audio_cases():
         voice.save_prefs(saved)
 
 
+def engine_line_cases():
+    """15 Dec / 22 Dec 2026 (the owner asked twice how to go from the robotic voice back to the natural one): `osyr audio
+    voice` alone says the engine in use, why, when it was measured, and the one command that changes it."""
+    from osyr import audio
+    import argparse
+    keep = (voice.speakers, voice.tts_engine, voice.tts_measure, voice.tts_measured_when)
+    try:
+        voice.speakers = lambda lang: 2
+        voice.tts_measured_when = lambda: time.time() - 3 * 3600 - 5
+        voice.tts_measure = lambda: {"seconds": 4.2, "audio_s": 2.0, "rtf": 2.1, "slow": True}
+        voice.tts_engine = lambda lang: ("espeak", "auto-slow")
+        r = audio.voice_status(argparse.Namespace(lang="en"))
+        check("voice-status-says-robotic-why-and-way-back", "Engine: fast (eSpeak, instant but robotic), automatic: the "
+              "natural voice was measured too slow here." in r.text and "took 4.2 s" in r.text and "measured 3 hours ago" in r.text
+              and "osyr audio voice engine natural" in r.text and r.data["engine"] == "espeak", r.text)
+        voice.tts_engine = lambda lang: ("espeak", "chosen")
+        r = audio.voice_status(argparse.Namespace(lang="en"))
+        check("voice-status-says-you-chose-it", "fast (eSpeak, instant but robotic), you chose it." in r.text
+              and "took" not in r.text.split("Engine:")[1] and "osyr audio voice engine natural" in r.text, r.text)
+        voice.tts_engine = lambda lang: ("piper", "auto-fast")
+        voice.tts_measure = lambda: {"seconds": 0.6, "audio_s": 2.0, "rtf": 0.3, "slow": False}
+        r = audio.voice_status(argparse.Namespace(lang="en"))
+        check("voice-status-says-natural-and-the-fast-command", "Engine: natural (Piper, human), automatic. The natural "
+              "voice took 0.6 s" in r.text and "osyr audio voice engine fast" in r.text, r.text)
+        voice.tts_measure = lambda: None
+        r = audio.voice_status(argparse.Namespace(lang="en"))
+        check("voice-status-not-measured-yet", "has not been measured yet" in r.text, r.text)
+        voice.speakers = lambda lang: 0
+        r = audio.voice_status(argparse.Namespace(lang="en"))
+        check("voice-status-no-natural-voice-no-engine-line", "Engine:" not in r.text, r.text)
+    finally:
+        voice.speakers, voice.tts_engine, voice.tts_measure, voice.tts_measured_when = keep
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "board", "osyr", "rootfs-overlay",
+                            "usr", "bin", "osyr-chat")).read()
+    check("chat-command-list-explains-the-engine", "audio voice engine auto|natural|fast (natural = human, fast = robotic; "
+          "bare: which one is in use and why)" in src, "line missing")
+
+
 def still_bad_cases():
     """12 Dec 2026 (pilot 5: ptt-slow, talk-nohear, talk-noisy): the status results say /report when it stays bad,
     and the usage text of 'audio voice' shows the echo command (voice-echo-on, voice-echo-auto)."""
@@ -4580,6 +4618,7 @@ def main():
     noise_cases()
     detect_cases()
     audio_cases()
+    engine_line_cases()
     still_bad_cases()
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0

@@ -556,9 +556,36 @@ def voice_status(args):
         hear += " " + vc.not_heard_line()
     engine, why = vc.tts_engine(lang)
     data.update(engine=engine, engine_why=why, engine_choice=vc.engine_choice())
-    if n and engine == "espeak":
-        speak += f" In use now: the fast voice (eSpeak), {ENGINE_WHY.get(why, why)}; osyr audio voice engine natural for this one."
+    if n:
+        speak += " " + engine_line(engine, why, vc.tts_measure(), vc.tts_measured_when())
     return Result(True, "OK", data, STILL_BAD, text=speak + "\n" + hear)
+
+
+def ago(then, now=None):
+    """'3 hours ago', from a time in seconds since the epoch."""
+    secs = max(0, int((time.time() if now is None else now) - then))
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if secs >= size:
+            k = secs // size
+            return f"{k} {unit}{'' if k == 1 else 's'} ago"
+    return "just now"
+
+
+def engine_line(engine, why, measure, when):
+    """What `osyr audio voice` says about the engine: which one speaks, why (the verdict of the measure, and when it was
+    taken), and the one command that changes it. Only when the language has a natural voice."""
+    took = ""
+    if why in ("auto-slow", "auto-fast"):
+        if measure:
+            took = f" The natural voice took {measure['seconds']:.1f} s for a short sentence here" + (
+                f", measured {ago(when)}" if when else "") + "."
+        else:
+            took = " It has not been measured yet (the first /talk does it)."
+    if engine == "espeak":
+        return (f"Engine: fast (eSpeak, instant but robotic), {ENGINE_WHY.get(why, why)}.{took} For the natural, human "
+                "voice: osyr audio voice engine natural (osyr audio voice engine auto lets OSYR decide again).")
+    return (f"Engine: natural (Piper, human), {ENGINE_WHY.get(why, why)}.{took} For the instant, robotic one: "
+            "osyr audio voice engine fast (osyr audio voice engine auto lets OSYR decide).")
 
 
 def voice_speaker(args):

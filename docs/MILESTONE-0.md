@@ -4024,3 +4024,7 @@ The vault's answer carries `near` (site names of entries with the same registere
 ## small-73 item 4 (23 Dec 2026, for v0.73.0): shellguard test made deterministic
 
 `pkill -kill -f 'osy[r]'` was refused only because some ancestor of the test (tmux, a wrapper shell) had `osyr` in its command line; run from a process tree without one (a detached run) it answered confirm. The suite now starts a stand-in chat (`exec -a osyr-chat-standin sleep`), waits until pgrep lists it, and gives its pid to the guard as the chat's. No guard change.
+
+## small-73 item 5 (23 Dec 2026, for v0.73.0): the voice engine is easy to find
+
+`osyr audio voice` (bare) now always has an Engine line (natural or fast, why, how long the natural voice took and when, the one command to change); the chat's command list explains the engine words. Tests: `engine_line_cases` (voice_cases); browser_sealed_cases lists the one added phrase.

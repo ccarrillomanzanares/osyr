@@ -361,7 +361,8 @@ TOOLS = [
             "- audio voice status | audio voice speaker <n>: the assistant's own voice"
             + (" (a video's audio track: the videos tool)" if APPS else "")
             + " | audio voice language <code|auto>: the language the user speaks | "
-            "audio voice engine auto|natural|fast | audio voice echo auto|on|off: echo cancelling in /talk\n"
+            "audio voice engine auto|natural|fast (natural = human, fast = robotic; bare: which one is in use and why) "
+            "| audio voice echo auto|on|off: echo cancelling in /talk\n"
             "- ui brightness [<percent>|up|down] | ui lock|screen-off|suspend [--battery|--plugged] [<minutes>|off]: lock, "
             "screen off, sleep when unused | ui suspend now: sleep right now | ui lid suspend|lock|nothing --plugged | ui keyboard <layout code: es, us, gb, fr, "
             "de, it, pt, latam...> | sys keyboard: list the keyboards | sys keyboard swap-alt-win on|off [<keyboard>]: swap the Alt and "
