@@ -530,19 +530,25 @@ FILL_NOTICE_QUIET = {"CANCELLED", "DECLINED", "UNANSWERED"}   # (the person's ow
 FILL_NOTICE_GAP = 3.0   # seconds: the same notice again within it (a held key) is not shown again
 
 
-def near_words(near, count, names=True):
-    """What to add to NO_ENTRY_FOR_SITE: entries saved for a similar site (same registered domain: www., a subdomain,
-    http, another port). names=True: the site names, for the person (their notice, their own terminal); else only how many,
-    for the assistant's side: it sees site names only when it lists them (and that asks first after outside content)."""
-    near = [str(n)[:80] for n in (near or []) if isinstance(n, str)][:5]
+def near_words(near, count, names=True, site=""):
+    """What to add to NO_ENTRY_FOR_SITE: entries saved for another ADDRESS (the same host with or without www., another
+    scheme or port; or another host of the same registered domain, only counted). names=True: the person's notice or
+    own terminal: the address(es) and the caution that this page's address is another one; else only how many (the
+    assistant sees site names only when it lists them, and that asks first after outside content). Never advice to add the
+    password for the page in front: a look-alike address is what phishing is."""
+    near = [vault.clean_site(n) for n in (near or []) if isinstance(n, str)][:5]
     count = count if isinstance(count, int) and count > 0 else len(near)
     if not count:
         return ""
     if not names or not near:
-        return (f" {count} {'entry is' if count == 1 else 'entries are'} saved for a similar site: see osyr passwords "
+        return (f" {count} {'entry is' if count == 1 else 'entries are'} saved for other addresses: see osyr passwords "
                 "list in a terminal.")
-    return (" Saved for a similar site: " + ", ".join(near) + (f" and {count - len(near)} more" if count > len(near) else "")
-            + ". If it is yours, add the password for the site you are on (osyr passwords add) and delete the old one.")
+    here = vault.clean_site(site)
+    more = f" ({count - len(near)} more under the same domain.)" if count > len(near) else ""
+    return (" Saved for another address: " + ", ".join(near) + "." + more
+            + (f" This page is {here}: a different address." if here else " This page has a different address.")
+            + " Only if you are sure it is the same service, add it with osyr passwords add; if the address looks odd, "
+              "do not type your password.")
 
 
 def fill_notice(out):
@@ -555,7 +561,7 @@ def fill_notice(out):
     text = FILL_NOTICES.get(code, "Nothing was filled" + (f": {out['hint']}" if out.get("hint") else f" ({code}).")
                             ).replace("{site}", site)
     if code == "NO_ENTRY_FOR_SITE":
-        text += near_words((out.get("data") or {}).get("near"), (out.get("data") or {}).get("near_count"))
+        text += near_words((out.get("data") or {}).get("near"), (out.get("data") or {}).get("near_count"), True, site)
     if code == "OTHER_BROWSER" and out.get("hint") in daemon.OTHER_BROWSER_NOTICES:
         text = out["hint"]   # (the other browser's case, in the vault's own words: docs/OTHER-BROWSER-PHASE-B.md 11.7)
     stamp = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"osyr-passwords-notice-{os.getuid()}")
@@ -580,7 +586,11 @@ def fill_notice(out):
 
 
 def fill(args):
-    out = call({"op": "fill", "tab": getattr(args, "tab", None)})
+    # The vault names near sites only to the person: their key (Super+P: the notice OSYR shows) or a terminal of their
+    # own. Never when the chat runs it (OSYR_CHAT_SESSION is set, and its commands have no terminal anyway).
+    mine = not os.environ.get("OSYR_CHAT_SESSION")
+    names = mine and (bool(getattr(args, "window", False) or getattr(args, "fill", False)) or secure.on_terminal())
+    out = call({"op": "fill", "tab": getattr(args, "tab", None), "names": names})
     if out is None:
         if secure.on_terminal():
             session, err = master_session(create=False)
@@ -591,7 +601,7 @@ def fill(args):
                     return fail("NOT_STARTED", "The vault's process did not start.")
             finally:
                 session.close()
-            out = call({"op": "fill", "tab": getattr(args, "tab", None)})
+            out = call({"op": "fill", "tab": getattr(args, "tab", None), "names": names})
         elif getattr(args, "window", False) and os.environ.get("WAYLAND_DISPLAY"):
             # (Super+P with the vault locked: the master password is typed in a window of the vault's own)
             try:
@@ -612,7 +622,7 @@ def fill(args):
     if isinstance(out, dict) and out.get("code") == "NO_ENTRY_FOR_SITE":
         data = out.get("data") or {}
         near, count = data.pop("near", None), data.pop("near_count", None)
-        out = dict(out, data=data, hint=(out.get("hint") or "") + near_words(near, count, secure.on_terminal()))
+        out = dict(out, data=data, hint=(out.get("hint") or "") + near_words(near, count, names and secure.on_terminal(), data.get("site") or ""))
     return as_result(out, lambda o: f"Filled the sign-in for {o['site']} ({o['user']}). Nothing was sent: the "
                                     "page's button signs in.")
 

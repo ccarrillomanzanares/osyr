@@ -1181,7 +1181,9 @@ class Vault:
             near, count = vault.near_sites(content, page_origin)
             raise Refused("NO_ENTRY_FOR_SITE", f"The vault has no password for {site} (exactly this address). "
                                                "The person adds one: osyr passwords add.",
-                          {"site": site, "near": near, "near_count": count})
+                          {"site": site, "near_count": count,
+                           # the site names go only to a caller that asks for them (the person's own notice or terminal)
+                           "near": near if req.get("names") is True else []})
         users = [e.get("user") or "(no user name)" for e in found][:len(KEYS)]
         choice = ask_person({"action": "fill", "site": page_origin, "choices": users})
         if choice is None:
@@ -1242,7 +1244,9 @@ class Vault:
         if not found:
             raise Refused("NO_ENTRY_FOR_SITE", f"The vault has no password for {site} (exactly this address). "
                                                "The person adds one: osyr passwords add.",
-                          {"site": site, "near": near, "near_count": count})
+                          {"site": site, "near_count": count,
+                           # the site names go only to a caller that asks for them (the person's own notice or terminal)
+                           "near": near if req.get("names") is True else []})
         users = [e.get("user") or "(no user name)" for e in found][:len(KEYS)]
         choice = ask_person({"action": "fill", "site": page_origin, "choices": users})
         if choice is None:

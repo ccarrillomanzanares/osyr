@@ -4028,3 +4028,7 @@ The vault's answer carries `near` (site names of entries with the same registere
 ## small-73 item 5 (23 Dec 2026, for v0.73.0): the voice engine is easy to find
 
 `osyr audio voice` (bare) now always has an Engine line (natural or fast, why, how long the natural voice took and when, the one command to change); the chat's command list explains the engine words. Tests: `engine_line_cases` (voice_cases); browser_sealed_cases lists the one added phrase.
+
+## small-73 item 3, review fixes (23 Dec 2026, for v0.73.0)
+
+Near sites: only the same host (with or without www., another scheme or port) is named; other hosts of the same registered domain are only counted (no public-suffix list on the image, so victim.github.io and evil.github.io cannot be told apart). The notice no longer advises adding the password for the page in front: it says the page has a different address and to add it only if sure it is the same service. The vault names sites only to a caller that sends `names: true` (the person's key or own terminal, never when OSYR_CHAT_SESSION is set); names are cleaned to address characters and capped at 80. holders() in disk.py lists only the caller's own processes.

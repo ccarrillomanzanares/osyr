@@ -162,6 +162,11 @@ def holders(path, proc=None):
         return []
     for pid in pids:
         base = os.path.join(proc, pid)
+        try:
+            if os.stat(base).st_uid != os.getuid():   # only the caller's own programs (another person's /proc entries may be readable)
+                continue
+        except OSError:
+            continue
         links = [os.path.join(base, "cwd")]
         try:
             links += [os.path.join(base, "fd", f) for f in os.listdir(os.path.join(base, "fd"))]
@@ -176,7 +181,7 @@ def holders(path, proc=None):
                 try:
                     found.add(open(os.path.join(base, "comm")).read().strip() or pid)
                 except OSError:
-                    found.add(pid)
+                    found.add("a program")
                 break
     return sorted(found)
 

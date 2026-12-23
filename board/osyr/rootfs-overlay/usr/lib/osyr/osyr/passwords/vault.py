@@ -25,6 +25,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 import secrets
 import stat
 import string
@@ -392,19 +393,35 @@ def registrable(host):
 
 
 def near_sites(content, page_origin, limit=5):
-    """(names, count): the sites of entries that share the page's registrable domain but are not exactly its origin
-    (www., another subdomain, http instead of https, another port): their SITE names only, as `list` shows them (a
-    scheme or port only when it differs), never a user name or anything else. count is the whole number of such sites."""
-    want = registrable((page_origin.split("://", 1)[-1]).split(":")[0])
-    names = set()
+    """(names, count): entries saved for another ADDRESS that could be the same service. names: the site names of those
+    with the same host as the page, give or take a leading www. (another scheme or port: "shop.example" for the page
+    "www.shop.example"), as `list` shows them; never a user name or anything else. count: those AND the entries of other
+    hosts under the same registered domain ("a.example.com" for "b.example.com"), which are only counted, never named:
+    without a public-suffix list on the image, "victim.github.io" and "evil.github.io" look alike, and naming one on the
+    other's page would push the person to type a saved password there. Nothing here is a decision about a fill (a fill
+    still needs exactly the origin)."""
+    def plain(host):
+        return host.split(":")[0][4:] if host.startswith("www.") else host.split(":")[0]
+    page_host = page_origin.split("://", 1)[-1].split(":")[0]
+    want = registrable(page_host)
+    names, count = set(), 0
     for e in content["entries"]:
         o = e.get("origin") or ""
         if not o or o == page_origin or "://" not in o:
             continue
         scheme, host = o.split("://", 1)
-        if registrable(host.split(":")[0]) == want:
-            names.add(host if scheme == "https" else f"{scheme}://{host}")
-    return sorted(names)[:limit], len(names)
+        if registrable(host.split(":")[0]) != want:
+            continue
+        count += 1
+        if plain(host) == plain(page_host):
+            names.add(clean_site(host if scheme == "https" else f"{scheme}://{host}"))
+    return sorted(names)[:limit], count
+
+
+def clean_site(text):
+    """A site name safe to show in a notice: only the characters of an address, at most 80 (the entries may come from an
+    import: a control character, a line end or markup would otherwise reach the notice daemon)."""
+    return re.sub(r"[^A-Za-z0-9.:/_-]", "", str(text))[:80]
 
 
 def add(content, entry):

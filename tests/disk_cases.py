@@ -368,6 +368,13 @@ def unplug_cases():
         open(os.path.join(proc, pid, "comm"), "w").write(comm + "\n")
         os.symlink(link, os.path.join(proc, pid, "fd" if pid != "12" else "", "3" if pid != "12" else "cwd"))
     check("holders-by-name-only", disk.holders(mnt, proc) == ["bash", "mpv"], disk.holders(mnt, proc))
+    real_uid = os.getuid
+    os.getuid = lambda: real_uid() + 1   # the processes of another person: not listed
+    try:
+        others = disk.holders(mnt, proc)
+    finally:
+        os.getuid = real_uid
+    check("holders-only-the-callers-own-programs", others == [], others)
     real_mounted, real_run = disk.mounted, sp.run
 
     class Done:
