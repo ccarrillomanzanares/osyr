@@ -695,6 +695,30 @@ def hop_cases(check, agent, named, fixed, local, tool):
                               ("Pon el tiempo en el parte de noticias", "use_news", "use_weather")):
         res, traced, *_ = playing(named, text, [("", [tool(first)]), ("", [tool(then)]), ("Done.", [])])
         check(f"hop-named-or-likely-opens-{then}", [r.get("code") for r in res] == ["OPEN", "OPEN"], (text, res))
+    # M3 (23 Dec 2026): ordinary two-application requests cost no refusal: the words say day and hour, "hoja", the
+    # message to send...
+    for text, first, then in (("Move my physio to Monday at 10 and let Eli know by email.", "use_mail", "use_agenda"),
+                              ("Put it on Monday at ten instead and tell Eli.", "use_mail", "use_agenda"),
+                              ("Mueve el fisio al lunes a las 10 y avisa a Eli por correo", "use_mail", "use_agenda"),
+                              ("Hazme una presentación con el gráfico de la hoja Ventas mensuales.", "use_slides", "use_sheets"),
+                              ("Crée une présentation avec la feuille Ventes", "use_slides", "use_sheets"),
+                              ("Crea una presentazione dal foglio Vendite", "use_slides", "use_sheets"),
+                              ("Fes una presentació amb el full de càlcul Vendes", "use_slides", "use_sheets"),
+                              ("Erstelle Folien aus der Tabelle Umsatz", "use_slides", "use_sheets"),
+                              ("Cria uma apresentação com a planilha Vendas", "use_slides", "use_sheets")):
+        res, traced, *_ = playing(named, text, [("", [tool(first)]), ("", [tool(then)]), ("Done.", [])])
+        check(f"hop-two-apps-no-refusal-{then}-{text[:18]}", [r.get("code") for r in res] == ["OPEN", "OPEN"], (text, res))
+    # the free switch stays out: the calendar asked about, the model reaches for the mail with no word of it
+    res, traced, *_ = playing(named, "What's in my calendar for Friday?", [("", [tool("use_mail")]), ("Done.", [])])
+    check("hop-no-free-switch-calendar-to-mail", [r.get("code") for r in res] == ["APP_NOT_OPENED"], res)
+    # an application already used earlier in this conversation is no hop
+    sess0 = None
+    res, traced, sent, me, sess0, messages = playing(named, "Look at what I have", [
+        ("", [tool("use_notes")]), ("", [tool("notes_list")]), ("Done.", [])])
+    res, traced, *_ = playing(named, "Check my mail", [("", [tool("use_notes")]), ("Done.", [])], sess=sess0, messages=messages)
+    check("hop-used-earlier-in-the-conversation-opens", [r.get("code") for r in res] == ["OPEN"] and "notes" in sess0.ever_used, res)
+    res, traced, *_ = playing(named, "Check my mail", [("", [tool("use_photos")]), ("Done.", [])], sess=sess0, messages=messages)
+    check("hop-never-used-is-still-refused", [r.get("code") for r in res] == ["APP_NOT_OPENED"], res)
     # A tool of the open one ran: the next opens
     res, *_ = playing(named, "Look at what I have", [("", [tool("use_notes")]), ("", [tool("notes_list")]),
                                                       ("", [tool("use_mail")]), ("Done.", [])])

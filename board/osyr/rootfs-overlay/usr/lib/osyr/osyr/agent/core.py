@@ -591,24 +591,45 @@ def spoken_notice(line, lang):
 # use_slides, and so on, never to the news). After two different applications have answered a search with nothing in
 # one turn, the result of that second search says where the request most likely belongs: the first of these whose
 # words are in the question and which the model has not already searched. Words, without accents, of the seven languages
+# Days and clock words of the seven languages (accents removed): "Monday at 10", "lunes a las 10", "montag um 10",
+# "lundi a 10h", "lunedi alle 10", "segunda as 10", "dilluns a les 10:00": a request that puts something at a day and
+# an hour is about the calendar, whatever the noun (a physio, a class, a dinner)
+_DAYS = (r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|lunes|martes|miercoles|jueves|"
+         r"viernes|sabado|domingo|manana|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain|montag|dienstag|"
+         r"mittwoch|donnerstag|freitag|samstag|sonntag|morgen|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|"
+         r"domani|segunda|terca|quarta|quinta|sexta|amanha|dilluns|dimarts|dimecres|dijous|divendres|dissabte|diumenge|dema)")
+_CLOCK = (r"(\d{1,2}[:h.]\d\d|\d{1,2} ?(am|pm|h|uhr|horas?|heures?|ore|hores)\b|"
+          r"\b(at|a las?|a les|um|alle|as|as|a|ab|vers) \d{1,2}\b|\b(en punto|o.?clock|ten|noon|midday|mediodia|midi|mittag)\b)")
+_WHEN = _DAYS + r"\b.{0,30}?" + _CLOCK
+_WHEN_BACK = _CLOCK + r".{0,30}?\b" + _DAYS + r"\b"
 LIKELY_APP = (
     ("news", r"\b(papers?|newspapers?|news|news ?sites?|rss|feeds?|bbc|headlines?|periodicos?|noticias?|noticies|"
              r"actualites?|actus?|infos|journaux|quotidien|zeitung|nachrichten|giornale|notizie|jornal)\b"
              r"|alert(a|e|s)?\b.*\b(news|noticias)"),
-    ("mail", r"\b(e-?mails?|correos?|correus?|courriels?|mensajes? de|inbox|bandeja|posta|nachricht)\b"),
+    ("mail", r"\b(e-?mails?|mails?|correos?|correus?|courriels?|mensajes?|messages?|mensagens?|missatges?|inbox|bandeja|"
+             r"posta|nachricht\w*|notify|notifica\w*|prevenir|avisa\w*|escribe a|write to|ecris a|schreib\w* (an|ihm|ihr)|"
+             r"scrivi a|dile|digues|avvisa\w*|previens|informe\w*)\b"
+             r"|\b(tell|inform|warn) (?!me\b|us\b|it\b|the\b|my\b|a\b|if\b|what\b)\w+|\blet (?!me\b|us\b|it\b)\w+ know\b"
+             r"|\bsag\w* \w+ bescheid\b"),
     ("agenda", r"\b(appointments?|meetings?|citas?|reuniones?|reunions?|rendez-vous|termine?|appuntamenti?|"
-               r"agenda|calendars?|calendarios?|calendriers?|calendaris?|kalender|compromissos?)\b"),
+               r"agenda|calendars?|calendarios?|calendriers?|calendaris?|kalender|compromissos?|reschedul\w*|re-?book\w*|"
+               r"postpon\w*|reprogram\w*|aplaz\w*|pospon\w*|reagend\w*|remarc\w*|ajorn\w*|verleg\w*|verschieb\w*|"
+               r"rinvi\w*|rimand\w*|diary|schedule)\b|" + _WHEN + "|" + _WHEN_BACK),
     ("contacts", r"\b(contacts?|contactos?|contactes?|contatti?|kontakte?|phone numbers?|telefono|telefon)\b"),
-    ("music", r"\b(songs?|music|canciones|cancion|musica|musique|lieder|canzoni)\b"),
+    ("music", r"\b(songs?|music|canciones|cancion|cancons?|musica|musique|lieder|canzoni|playlists?|musik|chansons?|"
+              r"cancao|cancoes)\b"),
     ("maps", r"\b(map|maps|route|directions?|mapa|ruta|itinerari[oe]?|landkarte|stadtplan|mappa)\b"),
-    ("weather", r"\b(weather|forecast|rain|clima|lluvia|meteo|wetter|pluie|pioggia|el tiempo|el temps|il tempo|o tempo)\b"),
+    ("weather", r"\b(weather|forecast|rain|clima|lluvia|meteo|wetter|pluie|pioggia|el tiempo|el temps|il tempo|o tempo|"
+                r"temperatures?|snow|nieve|neige|schnee|neve|umbrella|paraguas|parapluie|regen)\b"),
     ("diagrams", r"\b(diagrams?|flowcharts?|diagramas?|diagrames|diagrammes?|organigram\w*|mind ?maps?|mapas? mentai?l(es)?|"
                  r"cartes? mentales?|mapes? mentals?|mappe? mentali?|mindmaps?)\b"),
-    ("documents", r"\b(documents?|documentos?|dokument\w*|documenti)\b"),
-    ("sheets", r"\b(spreadsheets?|sheets?|hojas? de calculo|tableur|tabelle)\b"),
-    ("slides", r"\b(slides?|presentations?|presentacion(es)?|diapositivas?|folien)\b"),
-    ("photos", r"\b(photos?|pictures?|fotos?|fotografias?|bilder)\b"),
-    ("notes", r"\b(notes?|notas?|notizen?)\b"),
+    ("documents", r"\b(documents?|documentos?|dokument\w*|documenti|docs?|letters?|essays?|cartas?|lettres?)\b"),
+    ("sheets", r"\b(spreadsheets?|sheets?|hojas?|hojas? de calculo|planillas?|planilhas?|folhas?|tableur|tableurs?|"
+               r"feuilles?|fulls? de calcul|tabelle|tabellen|foglio|fogli|arbeitsblat\w*)\b"),
+    ("slides", r"\b(slides?|presentations?|presentacion(es)?|diapositivas?|diapos?|diapositives|decks?|powerpoints?|"
+               r"folien|prasentation\w*|presentazion\w*|apresentac\w*)\b"),
+    ("photos", r"\b(photos?|pictures?|fotos?|fotografias?|bilder|images?|imagenes?|imatges?|imagens?|immagini)\b"),
+    ("notes", r"\b(notes?|notas?|notizen?|apuntes?|memos?|appunti|apunts?)\b"),
 )
 # (a web address says little: it is only guessed when no application's own word is in the request)
 LIKELY_WEAK = ("browser", r"\b(websites?|web pages?|urls?|https?|www|pagina web|sitio web|browser|navegador|navigateur|"
@@ -1142,6 +1163,7 @@ class Session:
         self.before, self.epoch = {}, 0
         self.tainted = False
         self.applications, self.withheld = set(), set()
+        self.ever_used = set()
 
 
 # --- The agent ---------------------------------------------------------------------
@@ -2243,6 +2265,7 @@ class Agent:
             # (run through the osyr tool, 'notes show ...': open from now on, so its note comes with its results)
             sess.open_apps.add(application)
             sess.used_apps = getattr(sess, "used_apps", set()) | {application}  # (hop_refusal: in use)
+            sess.ever_used = getattr(sess, "ever_used", set()) | {application}  # (and used in this conversation)
             sess.opened_now = getattr(sess, "opened_now", set()) | {application}
         if sess and not sess.provider["local"] and not self.application_allowed(application, sess):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
@@ -2730,7 +2753,8 @@ class Agent:
         named = self.named_now(sess) | ({sess.chosen} if getattr(sess, "chosen", None) else set())
         likely = likely_apps(question)
         pending = [a for a in turn_opened if a not in used and a != app and a in self.apps.groups]
-        wanted = app in named or app in likely or app in getattr(sess, "hopped", set())
+        wanted = (app in named or app in likely or app in getattr(sess, "hopped", set())
+                  or app in getattr(sess, "ever_used", set()))   # (one already used earlier in this conversation: it is no hop)
         opens = getattr(sess, "model_opens", 0)
         why = None
         if wanted:
@@ -3059,6 +3083,7 @@ class Agent:
             # (called without its use_ tool: it is open from now on, so its note comes with what it answered)
             app = self.apps.tools[name][0]
             sess.used_apps = getattr(sess, "used_apps", set()) | {app}  # (hop_refusal: this one is in use)
+            sess.ever_used = getattr(sess, "ever_used", set()) | {app}  # (and used in this conversation)
             if app in self.apps.groups and app not in getattr(sess, "open_apps", {app}):
                 sess.open_apps.add(app)
                 sess.opened_now = getattr(sess, "opened_now", set()) | {app}

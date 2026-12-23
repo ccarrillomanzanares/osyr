@@ -8,10 +8,6 @@
     "args": {}
    },
    {
-    "call": "use_agenda",
-    "args": {}
-   },
-   {
     "call": "agenda_change",
     "args": {
      "event": "physio",
@@ -30,6 +26,5 @@
     "say": "Done: moved the physio appointment to Monday at 10:00 and sent a confirmation email to Eli."
    }
   ]
- ],
- "edited": "23 Dec 2026, chat-guards: use_agenda asked a second time (the first is refused while the application the person's words opened is unused, and its result says to ask again); the rest is the real run"
+ ]
 }
