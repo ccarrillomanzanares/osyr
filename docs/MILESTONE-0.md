@@ -4020,3 +4020,7 @@ The two grants were already independent (camera.json and microphone.json, own co
 ## small-73 item 3 (23 Dec 2026, for v0.73.0): NO_ENTRY_FOR_SITE names near sites
 
 The vault's answer carries `near` (site names of entries with the same registered domain: www., a subdomain, http, another port; never users or secrets) and `near_count`. The person's notice and a typed `osyr passwords fill` in a terminal show the names; the assistant (browser autofill, `osyr passwords fill` without a terminal) gets only the count and "see osyr passwords list", because site names reach it only through `list` (which asks first after outside content). Tests in passwords_cases (vault_cases, fill_cases).
+
+## small-73 item 4 (23 Dec 2026, for v0.73.0): shellguard test made deterministic
+
+`pkill -kill -f 'osy[r]'` was refused only because some ancestor of the test (tmux, a wrapper shell) had `osyr` in its command line; run from a process tree without one (a detached run) it answered confirm. The suite now starts a stand-in chat (`exec -a osyr-chat-standin sleep`), waits until pgrep lists it, and gives its pid to the guard as the chat's. No guard change.
