@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: fc0b941a
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -211,6 +211,7 @@ assistant reads and acts through a **web extension** that runs inside each page,
 - The extension **refuses** password, one-time-code and card fields (`falken_sensitive`, `falken_card` in
   `policy.h`): it never returns their values, and filling them is refused. The person types them in the window, or the
   password vault fills them ([[everyday-tools]]) after the person's key, on the exact origin, in the main frame only.
+- When the vault finds no password for the page's exact site, `browser.autofill` (`autofill` in `browser_app.py`) answers `NO_ENTRY_FOR_SITE`. If the vault says some entries are saved for other addresses (`near_count`), the hint to the assistant adds only **how many** and that the person can see them with `osyr passwords list` in a terminal; the site names are not given to the assistant.
 - Opening an address uses the capability's preview (`falken/address`), so the system can ask about an address the
   person did not type before anything leaves.
 - Writing in a field counts as `send` (the page's script reads it at once), unless it is words the person typed in
@@ -430,6 +431,18 @@ editor's engine starts at 800 too.
 The tests: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/memorder_cases.py`, `tests/tabbar_headless.py` (the image's sway,
 headless, with the bar), the C tests in {{dir:package/falken-tabbar/src/}} and the `[browser-bar]` and `[browser-tabs]`
 checks of the `vm` suite ([[tests-and-bench]]).
+
+## News: being called on time {#news}
+
+News ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/}}) has work to do without anyone asking: it prepares the daily briefing at the time the person chose and checks the alerts. OSYR calls its `tick()`
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#tick}}), which returns the notices to show and never speaks. Until v0.72.0 that call happened every minute. Now the timer is armed for the time News says it is next needed:
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/news/news_app.py#next_due}} follows the same rules as `tick` and gives that time, or `None` when News has nothing to do (no sources, or neither alerts nor a daily briefing chosen).
+
+- **Alerts:** `ALERT_EVERY` (45 minutes) after the last check.
+- **Daily briefing:** at its time today, never before the day it starts from. After a failed try the next one is `READY_RETRY` (600 s) later; once the briefing is ready for the day, or `READY_TRIES` (3) tries are spent, the next time is the next day's.
+- The answer is never in the past.
+
+The timer is armed by `next_wake` in `remind.py` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/remind.py#next_wake}}, see [[everyday-tools#timed]]): the first of the next Agenda reminder and News's time, never later than `AGENDA_CAP` (12 hours) from now and never before the next minute. A News without `next_due` falls back to every minute.
 
 ## The editor for diagrams {#drawio}
 

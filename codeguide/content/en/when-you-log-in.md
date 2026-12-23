@@ -19,7 +19,7 @@ files:
   - board/osyr/rootfs-overlay/etc/sway/config
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
 pieces: [login-and-session, people-and-homes, desktop]
-commit: 74058ff4
+commit: ca048e4e
 ---
 
 This journey is the everyday login on an **installed** OSYR: the computer has started, the encrypted `/home` volume
@@ -107,11 +107,15 @@ greetd hands the password to [[glossary#pam|PAM]], the Linux library that runs t
     home is open, and start what you enabled and it has never started: your own services and timers, `osyr schedule`,
     the call listener if you turned it on (`to_start` in
     {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#to_start}}, [[login-and-session#user-units]]).
+    It also makes the folder where WirePlumber keeps your volumes and sound devices, and restarts WirePlumber once if
+    it failed on that folder because it started before your home was open
+    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/userunits.py#wireplumber_state}}).
     Then it starts your login shell.
 15. Your shell reads `~/.bash_profile` (shipped in {{file:board/osyr/rootfs-overlay/usr/share/osyr/skel/.bash_profile}}),
     which, on tty1, starts `osyr-session` again, this time for the desktop. It reads your language, updates your shell
     files (`osyr-skel-sync`), copies your look to the login screen in the background (`osyr-login-sync`), waits for the
-    graphics card, picks a renderer, and starts **sway** with {{file:board/osyr/rootfs-overlay/etc/sway/config}}.
+    graphics card, picks a renderer, and starts **sway** with {{file:board/osyr/rootfs-overlay/etc/sway/config}},
+    its output kept in a log that cannot grow without limit (`osyr-logcap`, [[login-and-session#logcap]]).
 16. [[glossary#sway|sway]] starts the bar, notifications, the clipboard watcher, the service that remembers the layout of the screens ([[desktop#screens]]) and the browser's tab bar (`osyr-tabbar`, [[falken-apps#tabbar]]), shows a notice if the other browser could not be kept current ([[the-box#other-browser]]), and opens `osyr-console` on the first workspace:
     the first-start questions if this is your first login, then the assistant ([[desktop]], [[assistant]]).
 

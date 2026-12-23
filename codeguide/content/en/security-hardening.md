@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/pam.d/sshd
   - board/osyr/rootfs-overlay/etc/dbus-1/system.d/osyr-avahi.conf
 commands: [security]
-commit: b67edd06e0c2
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -126,14 +126,20 @@ people may run as root through `sudo` without a password, and only with these ar
 | `timezone AREA/CITY` | a person or an administrator | points `/etc/localtime` at a zone of the image's tzdata |
 | `lid suspend\|lock\|ignore` | a person or an administrator | what closing the lid does when plugged in (on battery it always suspends) |
 | `power battery\|auto` | a person or an administrator | the power profile now |
+| `bt-reset` | a person or an administrator | brings back a Bluetooth adapter that vanished after sleep (`osyr bt reset`, [[everyday-tools#net-bt]]): it runs `osyr-bt-recover reset` and passes on its one line of JSON; no word of the caller reaches that program |
 | `login-look THEME ACCENT LANG KEYBOARD` | an administrator's call only; otherwise it does nothing and says so | the login screen's copy of the look |
 | `llama-threads N\|default` | an administrator | threads for the local model |
+| `power-limit WATTS\|default` | an administrator | the processor's sustained power limit while plugged in: 1 to 3 ASCII digits or `default`; it runs `osyr sys power limit-apply --set`, which checks the bounds, saves and applies ([[diagnostics#power-limit]]) |
 | `background pause\|resume` | an administrator | the daily update check paused for 24 hours at most |
 
 The sudoers rule is **never the only lock**. The helper checks the caller again from `SUDO_UID` and the account files
 (`caller`; a name given as an argument is never trusted), checks every word (a zone must be a real compiled file inside
 the tzdata folder, never a link out of it), and prints one line of JSON. It is the reason a person can change the time
-zone without being an administrator, and a person cannot change the model's threads.
+zone without being an administrator, and a person cannot change the model's threads or the processor's power limit.
+
+The check `admin.passwordless_rules` ([[security-hardening#status]] below) holds the same rules, word for word, in
+`PEOPLE_RULES` and `WHEEL_RULES` of `secchecks.py`: a rule added to `zz-osyr-settings` must be added there too, or the
+check fails. v0.73.0 added `bt-reset` to the first list and `power-limit` to the second.
 
 ### How often the assistant asks {#sudo-password}
 

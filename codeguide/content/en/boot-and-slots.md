@@ -24,7 +24,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/multi-user.target.d/
   - board/osyr/rootfs-overlay/etc/systemd/system/emergency.service.d/
   - board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset
-commit: e0d5bbb1
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -251,12 +251,13 @@ to start on an already-installed system is wanted through a small file in a `*.t
 | `sysinit.target.d/10-osyr-private-state.conf` | `Wants=osyr-private-state.service` |
 | `multi-user.target.d/10-osyr-growroot.conf` | `Wants=osyr-growroot.service` |
 | `multi-user.target.d/10-osyr-factory-check.conf` | `Wants` the factory-password check ([[install-and-first-start]]) |
+| `multi-user.target.d/10-osyr-bt-note.conf` | `Wants=osyr-bt-note.service`, the record of the Bluetooth adapter at every boot ([[everyday-tools#net-bt]]) |
 | `emergency.service.d/osyr-fallback.conf` | the fallback described under "The slots" |
 
 **The preset.** {{file:board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset}} tells systemd which services
 are on by default. It disables `sshd` (the USB's person has a well-known password), [[glossary#pipewire|PipeWire]]'s system services (they
 run per person instead), and CUPS' own service (it starts from its socket when a program asks). It enables the
-firewall, the power profile, the version sync, the daily update check, `osyr-boot-ok`, `osyr-boot-rearm` ([[updates#trial]]), the factory-password check,
+firewall, the power profile and the processor's power limit ([[diagnostics#power-limit]]), the version sync, the daily update check, `osyr-boot-ok`, `osyr-boot-rearm` ([[updates#trial]]), the factory-password check,
 [[glossary#zram|zram]], the watch for disk errors (`osyr-diskwatch`), the wifi finder (`osyr-wififind`, [[everyday-tools#wififind]]), the model guard and the two proxy sockets that start the vision and [[glossary#embedding|embedding]] servers when used
 ([[model-server]]), the homekey sweep timer and the accounts merge ([[people-and-homes]]), the other browser's daily check ([[the-box#other-browser]]), Avahi and the CUPS socket.
 

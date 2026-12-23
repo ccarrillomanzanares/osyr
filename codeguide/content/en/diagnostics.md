@@ -16,6 +16,10 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/slow.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/thermal.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/power.py
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/powerlimit.py
+  - board/osyr/rootfs-overlay/etc/systemd/system/osyr-power-limit.service
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-power-limit-event
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/keyswap.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/clock.py
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-power.service
   - board/osyr/rootfs-overlay/etc/osyr/power.conf
@@ -27,7 +31,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: fc0b941a
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -89,8 +93,10 @@ heavier ones live in the files below it. (One more sub-command, `sys sudo`, belo
 | `osyr sys selftest` | `sys.py` | tests the hardware, one line each |
 | `osyr sys thermal` | `thermal.py` | CPU temperature, speed and throttling |
 | `osyr sys power` | `power.py` | the automatic battery / plugged-in profile |
+| `osyr sys power limit` | `powerlimit.py` | the processor's sustained power limit while plugged in |
 | `osyr sys diagnose`, `osyr sys fix` | `slow.py` | why it is slow, and the fixes |
 | `osyr sys time` | `clock.py` | date, time zone and clock sync |
+| `osyr sys keyboard` | `keyswap.py` | the keyboards; swaps the Alt and Windows keys of one |
 
 ### The self-test {#selftest}
 
@@ -99,6 +105,11 @@ heavier ones live in the files below it. (One more sub-command, `sys sudo`, belo
 `fail`) and one line of detail. A test that raises an error becomes a `fail` with the error's class and message, so one broken
 test never stops the others. The command succeeds when no test failed; with failures it answers
 `SELFTEST_FAILED` and its hint tells the reader to send a report (`REPORT`).
+
+The `model` test (`t_model`) asks the local model for its health, which loads the model if it is idle. When an outside
+AI provider is chosen it does not: the local model is not needed then, so the test only looks (`local_up` in `ai.py`)
+and answers `warn` with "not checked", whether the model happens to be loaded or not. A report's self-test once
+started the 5 GB model on a computer that used a remote provider.
 
 The sound test, `t_sound`, is the most interesting. It plays a 1000 Hz tone through the speaker while it records
 with the microphone, then looks for that tone in the recording with the Goertzel method (`goertzel`: the share of
@@ -133,16 +144,89 @@ Two things start it: {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-po
 {{file:board/osyr/rootfs-overlay/etc/osyr/power.conf}} (`ENABLED`, `BATTERY_BRIGHTNESS`, `BATTERY_LLAMA_THREADS`). The unit is
 confined: it may write only `/run` and sysfs, and may talk only to this machine. See [[model-server]] for the model.
 
+**Plugged in or not.** `on_ac` first leaves out the supplies of scope `Device` (the battery of a mouse or a keyboard
+is not the computer's). With no battery left it answers "plugged in" (a desktop or a virtual machine). A battery whose
+status is `Discharging` means "on battery", whatever else is online. Otherwise a supply of type `Mains` that is online
+counts, and a `USB` one counts only when it says it negotiates power (`[PD` in its `usb_type`) or the battery is being
+charged (`_charger_is_real`): a phone or a hub on a plain USB port shows as online too, and is not a charger.
+
 `osyr sys power` with no words is `show`: it tells whether the computer is plugged in, the battery level, and,
 for a machine without a battery, says so plainly and gives the model a hint, because a small model once answered
 "the level is not shown" for a laptop whose battery was out.
+
+### The processor's power limit {#power-limit}
+
+Many laptops are sold with a lower *sustained* power limit (Intel calls it PL1: how many watts the processor may draw
+for a long time) than the processor itself allows, so a long answer of the local model runs slower than it could. The
+firmware sets that limit again at every start, so a value changed by hand is lost. `osyr sys power limit`
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/powerlimit.py}}) keeps the administrator's choice and applies it
+again by itself.
+
+- **What is written.** Only the long-term constraint (`constraint_0`, named `long_term`) of the processor's package
+  domains in `/sys/class/powercap` (`domains`), in both of Intel's interfaces when present (`intel-rapl:N`, the msr
+  one, and `intel-rapl-mmio:N`). The short-term limit is never touched, nor anything else. A computer without
+  powercap (a virtual machine, an AMD processor) answers `POWER_LIMIT_UNSUPPORTED` and nothing changes.
+- **The bounds** (`bounds`). The floor is `FLOOR_W` (5 W; less is taken as a typing mistake). The ceiling is twice the
+  highest of the firmware's own value and the maximum the processor reports, capped at `HARD_MAX_W` (65 W). Twice,
+  because the reported maximum is often only the nominal power, below what the processor may sustain; but a typing
+  mistake like 250 must not get through. A value outside answers `POWER_LIMIT_OUT_OF_RANGE`.
+- **Only plugged in.** With a limit chosen and the charger in (`on_ac`), the chosen watts are written. On battery, or
+  after `osyr sys power limit default`, the values that were there just before OSYR's raise are written back. With no
+  limit chosen, or when OSYR raised nothing during this start, nothing is written at all: a firmware that lowers the
+  limit on battery by itself is left alone.
+- **The mark** is `/run/osyr/power-limit-state.json`: per domain, the value read before the first raise of this start
+  (`before`) and the value OSYR wrote (`wrote`). A value is written back only where the domain still holds exactly
+  what OSYR wrote; if the firmware changed it since, OSYR writes nothing there and drops the mark. A problem (a
+  register the kernel refuses, a hand-edited value outside the bounds) is said once per start; its repeats end
+  quietly with success.
+
+**Who changes it.** Anyone may look: `osyr sys power limit` with no words (`show`) gives the limit now and the
+firmware's, the chosen one, plugged in or not, the allowed range, the package temperature and the throttle count from
+`thermal.py`. Changing it (`limit`, with whole watts such as `25` or `25W`, or `default`) is for an administrator: the
+command calls `osyr-settings-root power-limit` through `sudo` (the rule allows it to the group `wheel` only;
+[[security-hardening#settings-root]]), and that helper, as root, runs `osyr sys power limit-apply --set`, which checks
+the bounds, writes `/etc/osyr/power-limit.conf` (one line, `LIMIT_WATTS=`; `write_conf`) and applies it (`apply`).
+Another person gets `ADMIN_ONLY`. The answer's hint tells the assistant to ask the person first, as for any change.
+
+**When it is applied.** {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-power-limit.service}} runs
+`osyr sys power limit-apply` with no value, as root: at boot (it is enabled in the preset and also wanted by
+`osyr-power.service`, for a system updated by code only), and after a resume from sleep, since the firmware may set its
+own limit again then. It may write only `/run` and sysfs, and has no network. The udev rule
+{{file:board/osyr/rootfs-overlay/etc/udev/rules.d/90-osyr-power.rules}} starts it in two more cases: when a powercap
+domain appears (its kernel modules sometimes load after boot), and when the power source changes. For the second, the
+small script {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-power-limit-event}} compares the supply's type, online
+state and status with the last ones it saw (kept in `/run/osyr/power-limit-seen/`), and starts the unit only when one
+changed, so the battery's periodic events start nothing.
+
+:::why
+The processor's own heat protection stays in charge: it still slows down when it is too hot, whatever the limit
+says. OSYR writes no processor register directly and changes no voltage; it writes one value through the
+kernel's powercap files, only plugged in, and puts back exactly what it found.
+:::
+
+### The keyboard: Alt and Windows keys {#keyboard}
+
+Some keyboards send the Alt and Windows (Super) keys the other way round, and OSYR's shortcuts use Super.
+`osyr sys keyboard` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/keyswap.py}}) lists the keyboards sway sees
+(`sway_inputs`; a virtual keyboard is left out) by a short name with serial-like words removed (`short_name`), and
+says for each whether the keys are swapped. `osyr sys keyboard swap-alt-win on|off [keyboard]` changes one; the name
+may be left out when only one keyboard is connected.
+
+The setting is per keyboard and per person: one line `input "<identifier>" xkb_options altwin:swap_alt_win` in the
+person's own `~/.config/sway/config.d/11-osyr-keyboard-swap.conf`. sway reads that folder at login and applies the
+line again whenever that keyboard is plugged in, so nothing else has to run; the command also sends the same line to
+sway at once (`swaymsg`). The keyboard keeps its layout and repeat rate. No root is needed: the file is the person's.
+The only text that goes into the file is the identifier sway reported, and only if it matches `ID_OK` (letters,
+digits and a few signs): a device's name is chosen by whoever made the device, and a quote or a `;` in it would
+otherwise write a sway command (`KEYBOARD_ID_REFUSED`).
 
 ### Time and time zone {#clock}
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/clock.py}} shows the date, the zone and whether the clock is set from the Internet
 (`show`), lists zones by country or city (`list_zones`) and sets a zone (`set_zone`). Setting needs root, so it
 goes through the helper `osyr-settings-root` with a rule that allows only that form without a password. The zone's
-truth is the `/etc/localtime` link (`link_zone`).
+truth is the `/etc/localtime` link (`link_zone`). After a change it sets the reminders' timer again (`arm` in
+`remind.py`, [[everyday-tools#timed]]), because that timer was set from the old zone's clock.
 
 ### Laptop-specific settings {#hardware-files}
 
@@ -249,7 +333,8 @@ through `run`, which limits it to `RUN_TIMEOUT` seconds (20 by default) so nothi
 
 **What it never collects.** It does not take AI provider keys, wifi passwords (`/var/lib/iwd` is left alone), the text
 of reminders (only how many there are), or `shell.log` (every command the assistant ran). The logs from the person's
-state folder are sent **by name**: the list `SENT_LOGS`, and a second list, `NEVER_SENT_LOGS`, of logs that stay. Among them are `browser-host.log` (the other browser's messaging host) and `camera.log` (each use of the box's camera, with the person's program names; in v0.72.0, also `microphone.log`, the same for the microphone), and their `.old`. A
+state folder are sent **by name**: the list `SENT_LOGS` (it includes `sway.log` and, since v0.73.0, `sway.log.tail`,
+the last lines of a long session that `osyr-logcap` keeps when `sway.log` is full; [[login-and-session#logcap]]), and a second list, `NEVER_SENT_LOGS`, of logs that stay. Among them are `browser-host.log` (the other browser's messaging host) and `camera.log` (each use of the box's camera, with the person's program names; in v0.72.0, also `microphone.log`, the same for the microphone), and their `.old`. A
 new log is not sent until someone decides it should be; the test `tests/diag_cases.py` fails if the tree can
 write a log that is in neither list. The Falken applications ([[falken-apps]]) are described only by how they work:
 `osyr-diag-apps` starts each one apart and reports counts and yes/no answers, never a note, a mail or a title.

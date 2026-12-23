@@ -18,6 +18,8 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-login-locked
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-login-sync
   - board/osyr/rootfs-overlay/usr/bin/osyr-session
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console
   - board/osyr/rootfs-overlay/usr/bin/osyr-logout
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
@@ -46,7 +48,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/user/
   - board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/
   - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice
-commit: afd531d2
+commit: ca048e4e
 ---
 
 ## Why this piece exists {#why}
@@ -275,7 +277,7 @@ log, and always exits 1.
   background, waits for the graphics card, runs `osyr-gpu-probe` (without a usable 3D driver it sets
   `WLR_RENDERER=pixman`, because the processor's threads are needed by the model), and starts
   `sway -c /etc/sway/config`. If sway fails with "Found 0 GPUs" or "Failed to create renderer", it retries once. The
-  log is `~/.local/state/osyr/sway.log`. How it ends is in "Logging out" below.
+  log is `~/.local/state/osyr/sway.log` (below, "A log that stays small"). How it ends is in "Logging out" below.
 - **`osyr-session --first-login`**: only the first-login steps, for a login on a **text console** (tty2, the serial
   line, tty1's text login). {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-home.sh}}, which `/etc/profile` reads
   before the person's own files, runs it when the PAM module set `OSYR_MUST_CHANGE=1` or the `phrase-due` reminder is
@@ -286,6 +288,26 @@ log, and always exits 1.
   administrator may need it for repairs. With the home open, after those steps if there were any, it starts
   `osyr-user-units` in the background, as the screen's path does. It does nothing in a graphical terminal
   (`WAYLAND_DISPLAY` set), in a shell that is not interactive, or once `OSYR_MUST_CHANGE=done`.
+
+#### A log that stays small: osyr-logcap {#logcap}
+
+`sway.log` holds sway's output and the error output of every program sway starts. After one resume from sleep, one
+graphics error was repeated 18,567 times, 3.7 MB in an afternoon. So `osyr-session` starts sway through
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-logcap}} (code in
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logcap.py}}), in its function `run_sway`:
+
+- a line is compared without its time stamp and with its numbers blanked (`key_of`); the first `REPEAT_FIRST` (5)
+  times it is written as it came, after that it is only counted, and a line "(the line above repeated N more
+  times...)" is written when the count reaches 10, 100, 1000... and at the end;
+- the file stops growing at `CAP` (1 MiB); the last `TAIL_LINES` (200) lines go on in `sway.log.tail`, rewritten every
+  few seconds and at the end, so the end of a long session is still there;
+- the log is the person's own file (0600, never followed through a link); a write that fails stops the log, never sway.
+  SIGTERM, SIGHUP, SIGINT and SIGQUIT are passed on to sway.
+
+The exit code is sway's, so the retries above still work. `osyr-logcap` makes a "ready" file once sway has started:
+a failure before that (the helper is missing or cannot run, or code 125, the log could not be opened) is the helper's
+own, and `osyr-session` then starts sway writing the file itself, as before. Once sway has started, this fallback
+never starts it a second time.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} is what sway runs in its first window ([[desktop]]): it
 starts `osyr-firstboot`, and if that finished, the assistant `osyr-chat` ([[assistant]]) in a loop. Leaving the
@@ -314,6 +336,14 @@ person, never as root, and never when `OSYR_HOME_LOCKED=1`:
 3. One `systemctl --user start --no-block` for each of those units, so one that cannot even be queued (it requires a
    unit that does not exist) fails alone. The names are read with systemd's quoting undone by `names_of`: an escaped
    name, such as a template's instance made with `systemd-escape`, comes in double quotes with its backslash doubled.
+4. `wireplumber_state` mends the sound settings. WirePlumber (the program that chooses the sound devices and keeps
+   their volumes) starts with the manager, before the home opens; it could not make `~/.local/state/wireplumber`
+   ("Required key not available") and did not try again, so volumes, the microphone level and the default device were
+   forgotten at every login (seen on a laptop on v0.72, 22 Dec 2026). Now the folder is made here (0700), and
+   WirePlumber is restarted **once** (`--no-block`) only when the journal of its current run (its `InvocationID`,
+   read by `journal_has_failure`) shows that failure (`WP_FAILED`). No failure in the journal: it is left alone, so
+   a later login of the same boot never restarts a healthy WirePlumber. The login screen's WirePlumber belongs to
+   another account and is not touched.
 
 Nothing starts twice: a unit that runs, a oneshot that already ran, a unit that failed and one the person stopped all
 have a time and are left alone. A plain `systemctl --user start default.target` was tested and rejected: it ran a
@@ -322,7 +352,8 @@ the same moment take turns on a lock in `$XDG_RUNTIME_DIR/osyr`. It runs once pe
 `bash -l` or a tmux window does not run it again, and `sudo -i` (root) never runs it. The result is one `user-units`
 line in `tools.log` ([[diagnostics]]) with counts only, for example `ok OK "3 started, 0 failed, 0 skipped"`, or
 `partial PARTIAL` when a unit failed; skipped counts names that are not unit names, and ", walk cut" says the
-1000-unit bound ended the walk. If OSYR's own code cannot even be loaded, the program still leaves
+1000-unit bound ended the walk; ", wireplumber restarted" (or "restart_failed") is added when step 4 restarted it.
+If OSYR's own code cannot even be loaded, the program still leaves
 `user-units fail IMPORT` through `osyr-trace`. An error never stops the login. Started from the tree, for example by a test on a developer's
 computer, it does nothing unless the test asks (`OSYR_USER_UNITS_TREE=1`), so it never touches the developer's own
 manager.
