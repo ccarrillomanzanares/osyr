@@ -57,7 +57,7 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
-<h2>v0.73.0 — DATE-AT-RELEASE</h2>
+<h2>v0.73.0 — 2026-12-23</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>
 <ul><li>The processor's power limit: many laptops let the processor use less power for long stretches than its maker allows, and the firmware sets that limit again at every start. <code>osyr sys power limit</code> shows it (what the firmware set, what is set now, your choice, the range accepted, plugged in or not, temperature and throttling). An administrator sets it with <code>osyr sys power limit 25</code> (whole watts, from 5 W up to twice the highest of the firmware's own value and the processor's reported maximum, never above 65 W) and goes back to the firmware's own with <code>osyr sys power limit default</code>. It is applied at every start, when the computer wakes and when you plug in or unplug, and only while plugged in; on battery the value that was there before comes back. If you never chose a limit, nothing is written. Only the long-term limit is touched. The assistant can show it and, after your yes, change it (administrators only). A computer without this control says so.</li>
