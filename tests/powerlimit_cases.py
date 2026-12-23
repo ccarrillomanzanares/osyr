@@ -174,6 +174,34 @@ def cases_show_and_apply():
     check("hard-cap-65-accepted", lap2.apply("--set", "65")["ok"] and lap2.get("intel-rapl:0") == 65_000_000)
 
 
+
+def cases_embedded_controller_lowers():
+    """M1: on unplugging the controller lowers the limit by itself; OSYR must not write its old value back."""
+    lap = Laptop({"intel-rapl:0": dict(name="package-0", limit=19_000_000, max=15_000_000)})
+    check("ec-raise", lap.apply("--set", "25")["data"]["state"] == "raised" and lap.get("intel-rapl:0") == 25_000_000)
+    lap.put("intel-rapl:0", "constraint_0_power_limit_uw", "12000000")   # the controller, on unplugging
+    lap.put_raw("class/power_supply/AC/online", "0")
+    lap.put_raw("class/power_supply/BAT0/status", "Discharging")
+    r = lap.apply()
+    check("ec-lowered-not-overwritten", r["ok"] and lap.get("intel-rapl:0") == 12_000_000 and r["data"]["changed"] == 0, r)
+    check("ec-mark-dropped", not os.path.exists(os.path.join(lap.run, "power-limit-state.json")))
+    # unchanged by anyone: the value before the raise comes back as before
+    lap.put_raw("class/power_supply/AC/online", "1")
+    lap.put_raw("class/power_supply/BAT0/status", "Charging")
+    lap.apply()
+    check("ec-raised-again", lap.get("intel-rapl:0") == 25_000_000)
+    lap.put_raw("class/power_supply/AC/online", "0")
+    lap.put_raw("class/power_supply/BAT0/status", "Discharging")
+    lap.apply()
+    check("ec-untouched-restores", lap.get("intel-rapl:0") == 12_000_000, lap.get("intel-rapl:0"))
+    lap = Laptop({"intel-rapl:0": dict(name="package-0", limit=19_000_000, max=15_000_000)})
+    lap.apply("--set", "25")
+    lap.put_raw("class/power_supply/AC/online", "0")
+    lap.put_raw("class/power_supply/BAT0/status", "Discharging")
+    lap.apply()
+    check("ec-same-value-restores", lap.get("intel-rapl:0") == 19_000_000)
+
+
 def cases_ceiling_rules():
     # sysfs reports 0 (or nothing): the ceiling comes from the firmware's own higher value, doubled
     lap = Laptop({"intel-rapl:0": dict(name="package-0", limit=19_000_000, max=0),
@@ -455,6 +483,10 @@ def cases_review():
     check("udev-rule-guarded-and-domains", 'ENV{POWER_SUPPLY_TYPE}=="Mains|USB|Battery"' in rules and "osyr-power-limit-event" in rules
           and 'SUBSYSTEM=="powercap", ACTION=="add", KERNEL=="intel-rapl*:[0-9]*"' in rules, rules)
     check("udev-guard-executable", os.access(guard, os.X_OK))
+    gtext = open(guard).read()
+    check("udev-guard-root-ignores-environment", 'dir=/run/osyr/power-limit-seen' in gtext and 'systemctl=/usr/bin/systemctl' in gtext
+          and re.search(r'if \[ "\$\(id -u\)" != 0 \]; then\n\s+dir=.*OSYR_POWER_RUN.*\n\s+systemctl=.*SYSTEMCTL', gtext) is not None
+          and 'exec "$systemctl"' in gtext, gtext)
     # MED 3 and 4: ordering, and the unit is pulled in on systems updated by code only
     unit = open(os.path.join(OVERLAY, "etc", "systemd", "system", "osyr-power-limit.service")).read()
     check("unit-after-modules-load", re.search(r"^After=.*systemd-modules-load\.service", unit, re.M) is not None, unit)
@@ -485,6 +517,7 @@ def cases_review():
 if __name__ == "__main__":
     cases_show_and_apply()
     cases_ceiling_rules()
+    cases_embedded_controller_lowers()
     cases_unsupported()
     cases_hostile_and_person()
     cases_helper_and_files()

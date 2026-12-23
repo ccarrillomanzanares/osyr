@@ -18,7 +18,9 @@ source changes:
 - Mains only: plugged in (power.on_ac) the chosen limit is applied; on battery, or after `default`, the values that were
   there just before OSYR's own raise are written back. Nothing else is ever written: with no limit chosen, or when
   OSYR raised nothing this boot, the unit only reads and exits (a firmware or embedded controller that lowers the
-  limit by itself on battery is left alone).
+  limit by itself on battery is left alone). The state also keeps what OSYR wrote per domain: the values are written
+  back only where the domain still holds exactly that; if the firmware or the embedded controller changed it since
+  (it lowers the limit on unplugging), nothing is written there and the mark is dropped.
 - The mark of OSYR's raise is /run/osyr/power-limit-state.json: per domain, the value read just before the first raise
   of this boot. Restoring uses it and clears it, so `default` needs no restart. A problem (a locked register, a config
   outside the bounds) is recorded there once per boot: the repeats of the same problem exit 0 quietly.
@@ -118,7 +120,8 @@ def state_path():
 
 
 def load_state():
-    """{"before": {domain id: µW read just before OSYR's raise}, "problem": key|None} (a bad file is no state)."""
+    """{"before": {domain id: µW read just before OSYR's raise}, "wrote": {domain id: µW OSYR wrote there},
+    "problem": key|None} (a bad file is no state)."""
     try:
         with open(state_path()) as f:
             d = json.load(f)
@@ -126,8 +129,11 @@ def load_state():
         d = {}
     d = d if isinstance(d, dict) else {}
     before = d.get("before") if isinstance(d.get("before"), dict) else {}
-    return {"before": {k: v for k, v in before.items() if isinstance(k, str) and isinstance(v, int)
-                       and not isinstance(v, bool) and v > 0},
+    wrote = d.get("wrote") if isinstance(d.get("wrote"), dict) else {}
+
+    def clean(m):
+        return {k: v for k, v in m.items() if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v > 0}
+    return {"before": clean(before), "wrote": clean(wrote),
             "problem": d.get("problem") if isinstance(d.get("problem"), str) else None}
 
 
@@ -232,17 +238,26 @@ def apply(args):
     if raise_it:
         mine = [d for d in doms]
         targets = {d["id"]: want_w * UW for d in mine}
-    else:   # back to what was there before OSYR's raise, only where it raised
-        mine = [d for d in doms if d["id"] in st["before"]]
+    else:   # back to what was there before OSYR's raise, only where it raised and the value is still the one OSYR wrote
+        marked = [d for d in doms if d["id"] in st["before"]]
+        for d in marked:   # (the firmware or the embedded controller changed it since: not ours to write over; the mark goes)
+            if st["wrote"].get(d["id"]) != d["limit_uw"]:
+                st["before"].pop(d["id"], None)
+                st["wrote"].pop(d["id"], None)
+        mine = [d for d in marked if d["id"] in st["before"]]
         targets = {d["id"]: st["before"][d["id"]] for d in mine}
     first = {d["id"]: d["limit_uw"] for d in mine if d["id"] not in st["before"] and d["limit_uw"] != targets[d["id"]]}
     changed, failed = _set_all(mine, targets)
     if raise_it:
         st["before"].update({i: v for i, v in first.items() if i in changed})
+        for d in mine:   # what OSYR wrote (or found already equal to the choice) per domain
+            if d["id"] not in failed and d["id"] in st["before"]:
+                st["wrote"][d["id"]] = targets[d["id"]]
     else:
         for d in mine:
             if d["id"] not in failed:
                 st["before"].pop(d["id"], None)
+                st["wrote"].pop(d["id"], None)
     data = {"state": "raised" if raise_it else "firmware", "watts": want_w, "on_ac": ac, "changed": len(changed),
             "domains": len(doms)}
     interactive = setting is not None

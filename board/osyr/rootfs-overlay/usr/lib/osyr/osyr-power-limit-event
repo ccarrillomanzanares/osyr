@@ -2,11 +2,18 @@
 # udev's power_supply change events: starts osyr-power-limit.service only when what matters changed (the charger's
 # online state, the battery's status), not at every periodic event of the battery. The last state of each supply is
 # kept in /run/osyr/power-limit-seen/NAME. Nothing here reads anything but udev's own variables.
-dir="${OSYR_POWER_RUN:-/run/osyr}/power-limit-seen"
+# As root (udev) nothing from the environment is honoured; the tests run as an ordinary user and may point at a fake run
+# folder and a stand-in systemctl.
+dir=/run/osyr/power-limit-seen
+systemctl=/usr/bin/systemctl
+if [ "$(id -u)" != 0 ]; then
+    dir="${OSYR_POWER_RUN:-/run/osyr}/power-limit-seen"
+    systemctl="${SYSTEMCTL:-/usr/bin/systemctl}"
+fi
 name=$(printf %s "$POWER_SUPPLY_NAME" | tr -c 'A-Za-z0-9_-' '_')
 [ -n "$name" ] || exit 0
 key="$POWER_SUPPLY_TYPE:$POWER_SUPPLY_ONLINE:$POWER_SUPPLY_STATUS"
 mkdir -p "$dir" 2>/dev/null
 [ "$(cat "$dir/$name" 2>/dev/null)" = "$key" ] && exit 0
 printf %s "$key" > "$dir/$name" 2>/dev/null
-exec "${SYSTEMCTL:-/usr/bin/systemctl}" --no-block start osyr-power-limit.service
+exec "$systemctl" --no-block start osyr-power-limit.service
