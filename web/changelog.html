@@ -57,6 +57,15 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
+<h2>v0.74.0 — 2026-12-24</h2>
+<p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>changes</h3>
+<ul><li>Links in a terminal, without the mouse. <b>Ctrl+Shift+Y</b> puts a short label of letters on every link on the screen, followed by the address the link really goes to; type the letters and that link is on the clipboard. It works on a link wrapped over several lines, such as the sign-in link a command prints, and when the program has taken the mouse for itself. <b>Ctrl+Shift+O</b> shows the same labels and opens the link you pick in OSYR's browser, in a new tab, after a prompt that names the site and shows the whole address (Enter opens, Esc leaves). Only web links (http:// and https://) open this way; for anything else a notice says it was not opened. The text a program shows for a link can differ from where the link goes: the labels and the prompt show the real address. A label near the window's edge moves left to fit. A program in the terminal still cannot read or fill the clipboard by itself.</li>
+<li>The help says how to select with the mouse when a program has taken it: hold Shift while you drag, then Ctrl+Shift+C.</li>
+</ul>
+</div>
+
+<div class="ver-block">
 <h2>v0.73.0 — 2026-12-23</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
 <h3>changes</h3>

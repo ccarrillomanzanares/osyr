@@ -1,6 +1,11 @@
 # OSYR: what each version brought
 
 
+## v0.74.0 — 2026-12-24
+### changes
+- Links in a terminal, without the mouse. Ctrl+Shift+Y puts a short label of letters on every link on the screen, followed by the address the link really goes to; type the letters and that link is on the clipboard. It works on a link wrapped over several lines, such as the sign-in link a command prints, and when the program has taken the mouse for itself. Ctrl+Shift+O shows the same labels and opens the link you pick in OSYR's browser, in a new tab, after a prompt that names the site and shows the whole address (Enter opens, Esc leaves). Only web links (http:// and https://) open this way; for anything else a notice says it was not opened. The text a program shows for a link can differ from where the link goes: the labels and the prompt show the real address. A label near the window's edge moves left to fit. A program in the terminal still cannot read or fill the clipboard by itself.
+- The help says how to select with the mouse when a program has taken it: hold Shift while you drag, then Ctrl+Shift+C.
+
 ## v0.73.0 — 2026-12-23
 ### changes
 - The processor's power limit: many laptops let the processor use less power for long stretches than its maker allows, and the firmware sets that limit again at every start. `osyr sys power limit` shows it (what the firmware set, what is set now, your choice, the range accepted, plugged in or not, temperature and throttling). An administrator sets it with `osyr sys power limit 25` (whole watts, from 5 W up to twice the highest of the firmware's own value and the processor's reported maximum, never above 65 W) and goes back to the firmware's own with `osyr sys power limit default`. It is applied at every start, when the computer wakes and when you plug in or unplug, and only while plugged in; on battery the value that was there before comes back. If you never chose a limit, nothing is written. Only the long-term limit is touched. The assistant can show it and, after your yes, change it (administrators only). A computer without this control says so.
@@ -90,17 +95,3 @@
 ### fixes
 - Windows a site opens late no longer move you to another desktop; a closed tab no longer stays in the bar as a ghost.
 - Call history no longer loses a line when two sides of a call end at the same moment.
-
-## v0.68.0 — 2026-12-20
-### changes
-- The browser has a tab bar of its own at the top of desktop 2: every tab shows its site, its icon (or a letter) and the page's title. A long site is cut from its start, so its end, the part that says whose site it is, always shows. Click a tab to show it, middle click to close it; Ctrl+Tab, Ctrl+PgUp and Ctrl+PgDn move between tabs and Alt+1 to Alt+9 go to a tab by its place. Super+Shift+O puts an address line under the tabs and takes it away.
-- Tabs can be pinned (right click on the tab, or Super+Shift+P): a pinned tab stays first, as a small tile, and comes back at your next session. The tabs that were open come back too. None of them is loaded until you choose it, so they cost no memory before. A tab whose page crashes stays in the bar, not loaded. The list of your tabs, with their addresses, is kept in your data folder; pausing or clearing the history applies to it too, pinned tabs apart.
-- The site icons are fetched apart from the browser, with no cookies, from the site you are already on (not through a proxy, not for plain `http://` sites), and opened in a closed-off process with no network.
-- The assistant cannot pin tabs or change the list of tabs that come back: that list is yours.
-- The window title of the browser is now "[site] page title".
-- Video sites: the browser has the pieces some players asked for (VP9 and AAC parsers, Opus sound).
-### fixes
-- The browser could name one site in its title while showing a page of another (seen as "gmail.com | Log in to Contabo"): the title now takes the site of the page really on show.
-- On computers with a real graphics card, going from one site to another and back could leave the old page on screen with the new address. A fault in the engine's display part, fixed.
-- A system update was undone when the computer was turned off soon after its first start, before the new version had been kept. An orderly shutdown or restart no longer counts as a failure: the new version is tried again at the next start (three starts at most).
-- Several browser commands at once no longer leave a window that is no tab, and the assistant acts on the tab you are looking at; a page that changed since it was read is not filled in or clicked by number.

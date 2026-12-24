@@ -4032,3 +4032,18 @@ The vault's answer carries `near` (site names of entries with the same registere
 ## small-73 item 3, review fixes (23 Dec 2026, for v0.73.0)
 
 Near sites: only the same host (with or without www., another scheme or port) is named; other hosts of the same registered domain are only counted (no public-suffix list on the image, so victim.github.io and evil.github.io cannot be told apart). The notice no longer advises adding the password for the page in front: it says the page has a different address and to add it only if sure it is the same service. The vault names sites only to a caller that sends `names: true` (the person's key or own terminal, never when OSYR_CHAT_SESSION is set); names are cleaned to address characters and capped at 80. holders() in disk.py lists only the caller's own processes.
+
+## Links in a terminal without the mouse (v0.74.0, branches `url-copy` and `next-74`, 23-24 Dec 2026)
+
+From a real use: the sign-in link a command printed inside the box could not be copied (OSC 52 is off by design, the
+program had the mouse, the link was wrapped). Done:
+
+- `foot.ini`: `show-urls-copy=Control+Shift+y`; `[url] launch=/usr/lib/osyr/osyr-term-open-link ${url}`.
+- foot patches (`board/osyr/patches/foot`, hook in `external.mk`): 0001 the jump labels always carry the address the
+  link really goes to; 0002 a label that the window's edge would cut moves left.
+- `/usr/lib/osyr/osyr-term-open-link`: only http(s), then a prompt with the site and the whole address before
+  `osyr browser open --new-tab` (from the code review of 24 Dec: a `file:` link became a web search, a refused link
+  was silent, and a label could be cut or covered).
+- help.md ("Copy and paste"), docs/SECURITY.md ("The terminal"), cases in `tests/box_cases.py` and `theme_cases.py`.
+
+Not done: the keys pressed on a real terminal (the tests read the files and run the opener with stand-ins).
