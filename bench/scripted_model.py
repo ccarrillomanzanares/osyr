@@ -211,7 +211,11 @@ def filled(step, messages):
             found = SITE.search(str(m.get("content") or ""))
             if found:
                 values.setdefault("site", found.group(0))
-    last = next((str(m.get("content") or "") for m in reversed(messages) if m.get("role") == "tool"), "")
+    # the last result of a command: not the listing the chat itself put in after the person's message under "fixed"
+    # (use_<app>, call id open_<app>; the "listing" mark is not sent to the model), which stands between a turn's
+    # first message and the command's own result
+    last = next((str(m.get("content") or "") for m in reversed(messages)
+                 if m.get("role") == "tool" and not str(m.get("tool_call_id") or "").startswith("open_")), "")
     for name, pattern in (step.get("from_result") or {}).items():
         found = re.search(pattern, last)
         values[name] = (found.group(1) if found.groups() else found.group(0)) if found else ""
