@@ -152,6 +152,9 @@ and then adds options to packages that Buildroot already has, without copying th
   patches in {{dir:board/osyr/patches/llama-cpp}} (one today: a slot's context checkpoints are dropped together with its prompt) with Buildroot's `APPLY_PATCHES`, the same
   way the other patch folders under `board/osyr/patches/` are applied. A llama.cpp built before the patch existed needs `make llama-cpp-dirclean`. What the patch fixes is in
   [[model-server#saved-prompts]].
+- **foot's labels** (v0.74.0): `FOOT_OSYR_URL_LABELS`, a post-patch hook of the same kind, applies the two patches in
+  {{dir:board/osyr/patches/foot}} (the jump labels of URL mode carry the address a link really goes to, and a label the window's edge would cut moves left). An image built before them
+  needs `make foot-dirclean`. What they are for is in [[desktop#small]].
 - **SQLite** with full-text search (`-DSQLITE_ENABLE_FTS5`), which document search needs and Buildroot does not offer.
 - **CUPS and SANE** (printing and scanning) are cut down after install: web pages, backends and the network scanner
   daemon are deleted, leaving only driverless printing and scanning.

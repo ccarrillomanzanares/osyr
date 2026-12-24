@@ -25,6 +25,8 @@ files:
   - board/osyr/rootfs-overlay/usr/bin/osyr-clipboard-pick
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu
   - board/osyr/rootfs-overlay/usr/bin/osyr-term
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link
+  - board/osyr/patches/foot/
   - board/osyr/rootfs-overlay/usr/bin/osyr-status
   - board/osyr/rootfs-overlay/usr/bin/osyr-screenshot
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fontcache.py
@@ -218,12 +220,24 @@ only the claims that are true on this computer (an encrypted home, no online acc
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | starts foot with `/etc/xdg/foot/foot.ini` and the person's contrast and font size (`a11y.foot_command`); if anything fails it still opens plain foot. Its programs are ordinary ones when memory runs out (100, [[login-and-session#memory]]), except in the chat's own terminal |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | foot's settings: font, padding, scrollback of 5000 lines, the dark palette; OSC 52 (a program reading or filling the clipboard) off and the terminal's own notices showing nothing, because a program of the box runs in foot too ([[the-box#terminal]]); `pipe-visible` bound to a key no keyboard has (for reading aloud) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | what foot runs when a person picks a link in URL mode (`[url] launch` in `foot.ini`). Only `http://` and `https://` go on (foot hands a `file:` link over as a bare path, which the browser would search for on the web); an address with a space, a backslash, a character that does not show, a non-ASCII character, or more than 2000 characters is refused. Before anything opens, a prompt (`osyr-menu`) names the site ("not secure" for plain `http`) and holds the whole address as its only item: Enter opens it with `osyr browser open --target=ADDRESS --new-tab`, Esc leaves, and typed text opens nothing. Every refusal is a desktop notice, because foot sends the program's output nowhere |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (or `wmenu-run` with `--run`) with the look's colours and font from `theme.menu_args`; if that fails, the classic colours. What it starts takes an ordinary program's place when memory runs out (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` into `~/Pictures/Screenshots`, keeps the 50 newest, traces the result |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | the keys of the assistant's line editor, read instead of `~/.inputrc` so a file in the home cannot change what a key types |
 | `usr/share/X11/locale/` | the Compose table of libX11 (MIT licence), without which dead keys (accents) do not work with the Spanish layout |
 
 `osyr ui screenshot` asks `osyr-screenshot`, but refuses while a password may be on the screen or a call shows video.
+
+**Links in a terminal without the mouse** (v0.74.0). A program that prints a long link wrapped over several lines (a sign-in
+link) leaves the mouse no way to select it, and the mouse is the one thing the text of a terminal cannot be trusted
+with: a program chooses the text. So `foot.ini` binds Ctrl+Shift+Y (`show-urls-copy`) to foot's URL mode, which puts a
+letter label on every link on the screen; typing a label copies that link to the clipboard. Ctrl+Shift+O is foot's own key
+for the same labels, and opens the link through `osyr-term-open-link` instead. Both are the person's own key presses and
+foot does the copy itself, so the OSC 52 decision above stays: a program still cannot read or fill the clipboard. Two
+patches to foot ({{dir:board/osyr/patches/foot}}) make the labels honest: `0001` makes each label carry the address the link really goes to
+(the text a program prints for a link can say one address and point to another), and `0002` moves a label to the left
+when the window's right edge would cut it. [[build-and-image#externalmk]] applies them. The labels can still cover each
+other, which is why the opener asks first with a prompt that cannot be covered. The security reasoning is in `docs/SECURITY.md`, "The terminal".
 
 ## Notifications {#notify}
 
