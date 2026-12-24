@@ -681,7 +681,7 @@ APP_WORDS_BY_APP = {
     "music": "music musica musicas musique musik song songs cancion canciones chanson chansons cancao cancoes "
              "canco cancons lied lieder canzone canzoni",
     "news": "news noticia noticias noticies actualite actualites actu actus nachrichten notizia notizie headlines "
-            "titulares",
+            "titulares|les nouvelles",
     "notes": "note notes nota notas notiz notizen",
     "photos": "photo photos foto fotos fotografia fotografias fotografie fotografies picture pictures bild bilder",
     "sheets": "sheet sheets spreadsheet spreadsheets tableur tabelle tabellen excel calculo calcul calcolo",
