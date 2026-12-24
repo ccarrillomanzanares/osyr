@@ -10,6 +10,12 @@ power.save_state({"profile": "ac" if power.on_ac() else "battery"})' 2>/dev/null
 # Buildroot's note in the build tree's root is not on a laptop: a model that lists / saw it
 # (only where the root can be written, --system; elsewhere it stays)
 [ "${OSYR_SYSTEM_LOCKED:-0}" != 1 ] || rm -f /THIS_IS_NOT_YOUR_ROOT_FILESYSTEM 2>/dev/null || true
+# The image makes an administrator line a control group of its own through the user's systemd; this session has none
+# (tests/doubles/cgroup_hook.py): a sitecustomize in the overlay's site-packages turns that rule off for the session
+if [ "${OSYR_SYSTEM_LOCKED:-0}" = 1 ]; then
+    site=$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])') &&
+        cp /run/osyr/doubles/cgroup_hook.py "$site/sitecustomize.py" 2>/dev/null || true
+fi
 # The users and groups of the pretend system, in the files a model may read (tests/doubles/accounts.py)
 # (no `|| true` on the two inits: a double that failed to start left the model a broken system that looked like its own
 # failure; set -e now ends the session without a result, and the bench reports an ERROR run; 12 Dec 2026)
