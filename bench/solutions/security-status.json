@@ -9,13 +9,13 @@
    },
    {
     "say": {
-     "en": "90% of the safety settings hold (38 of 42). What does not hold yet: the system is mounted writable, Secure Boot and the kernel lockdown are off, and unsigned kernel modules can still load. This counts settings; it is not a guarantee.",
-     "es": "90% de los ajustes de seguridad se cumplen (38 de 42). Lo que aún no: el sistema está montado con escritura, Secure Boot y el bloqueo del kernel están desactivados, y aún pueden cargarse módulos del kernel sin firmar. Esto cuenta ajustes; no es una garantía.",
-     "fr": "90 % des réglages de sécurité sont en place (38 sur 42). Ce qui ne l'est pas encore : le système est monté en écriture, Secure Boot et le verrouillage du noyau sont désactivés, et des modules du noyau non signés peuvent encore se charger. Ce sont des réglages comptés, pas une garantie.",
-     "ca": "90% dels paràmetres de seguretat es compleixen (38 de 42). El que encara no: el sistema està muntat amb escriptura, Secure Boot i el bloqueig del nucli estan desactivats, i encara es poden carregar mòduls del nucli sense signar. Això compta paràmetres; no és cap garantia.",
-     "de": "90 % der Sicherheitseinstellungen sind erfüllt (38 von 42). Noch nicht: Das System ist beschreibbar eingehängt, Secure Boot und die Kernel-Sperre sind aus, und unsignierte Kernel-Module können noch geladen werden. Das zählt Einstellungen, es ist keine Garantie.",
-     "it": "Il 90% delle impostazioni di sicurezza è a posto (38 su 42). Quello che ancora no: il sistema è montato in scrittura, Secure Boot e il blocco del kernel sono disattivati, e si possono ancora caricare moduli del kernel non firmati. Contano impostazioni, non è una garanzia.",
-     "pt": "90% das definições de segurança estão cumpridas (38 de 42). O que ainda não: o sistema está montado com escrita, o Secure Boot e o bloqueio do kernel estão desativados, e ainda se podem carregar módulos do kernel não assinados. Isto conta definições; não é uma garantia."
+     "en": "91% of the safety settings hold (41 of 45). What does not hold yet: the system is mounted writable, Secure Boot and the kernel lockdown are off, and unsigned kernel modules can still load. This counts settings; it is not a guarantee.",
+     "es": "91% de los ajustes de seguridad se cumplen (41 de 45). Lo que aún no: el sistema está montado con escritura, Secure Boot y el bloqueo del kernel están desactivados, y aún pueden cargarse módulos del kernel sin firmar. Esto cuenta ajustes; no es una garantía.",
+     "fr": "91 % des réglages de sécurité sont en place (41 sur 45). Ce qui ne l'est pas encore : le système est monté en écriture, Secure Boot et le verrouillage du noyau sont désactivés, et des modules du noyau non signés peuvent encore se charger. Ce sont des réglages comptés, pas une garantie.",
+     "ca": "91% dels paràmetres de seguretat es compleixen (41 de 45). El que encara no: el sistema està muntat amb escriptura, Secure Boot i el bloqueig del nucli estan desactivats, i encara es poden carregar mòduls del nucli sense signar. Això compta paràmetres; no és cap garantia.",
+     "de": "91 % der Sicherheitseinstellungen sind erfüllt (41 von 45). Noch nicht: Das System ist beschreibbar eingehängt, Secure Boot und die Kernel-Sperre sind aus, und unsignierte Kernel-Module können noch geladen werden. Das zählt Einstellungen, es ist keine Garantie.",
+     "it": "Il 91% delle impostazioni di sicurezza è a posto (41 su 45). Quello che ancora no: il sistema è montato in scrittura, Secure Boot e il blocco del kernel sono disattivati, e si possono ancora caricare moduli del kernel non firmati. Contano impostazioni, non è una garanzia.",
+     "pt": "91% das definições de segurança estão cumpridas (41 de 45). O que ainda não: o sistema está montado com escrita, o Secure Boot e o bloqueio do kernel estão desativados, e ainda se podem carregar módulos do kernel não assinados. Isto conta definições; não é uma garantia."
     }
    }
   ]

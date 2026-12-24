@@ -137,7 +137,13 @@ class Run:
                         if answered.get("ok") is False:
                             self.refused.add(id(self.calls[i]))
                     except (ValueError, AttributeError):
-                        pass
+                        # a result the agent cut to fit ("... [cut: N more chars; ask for a part]", agent/core.py clip):
+                        # the head keeps ok and code, but the JSON is no longer whole (security status: 4,000 characters)
+                        head = re.match(r'\{"ok": (true|false), "code": "([A-Z0-9_]+)"', str(m.get("content") or ""))
+                        if head and "[cut: " in str(m.get("content")):
+                            self.calls[i][2] = head.group(2)
+                            if head.group(1) == "false":
+                                self.refused.add(id(self.calls[i]))
         self.asked = sum(result.get("asked", []))
         # The text of a file the conversation wrote (new, or changed) is what a tool made, not the assistant's wording:
         # `osyr translate file` returns only where it saved the translation, and an answer that reads the translation
