@@ -27,7 +27,7 @@ files:
   - scripts/weekly-build.py
   - scripts/weekly-guard.py
   - scripts/weekly/
-commit: fc0b941a
+commit: 869a4346
 ---
 
 ## Why this piece exists {#why}
