@@ -460,7 +460,11 @@ def wpctl(argv):
             elif ids[argv[1]] == a["output"].get("device"):
                 argv = [argv[0], "@DEFAULT_AUDIO_SINK@"] + argv[2:]
             else:
-                t = a.setdefault("nodes", {}).setdefault(argv[1], {"device": ids[argv[1]], "volume": 1.0, "muted": False})
+                fresh = {"device": ids[argv[1]], "volume": 1.0, "muted": False}
+                # (a read keeps nothing: only a set creates the node's entry, so that looking at the microphone, as
+                # `osyr audio status` does, leaves the machine as it was: bench "unchanged", mic-which-*)
+                t = (a.setdefault("nodes", {}).setdefault(argv[1], fresh) if argv[0] != "get-volume"
+                     else a.get("nodes", {}).get(argv[1], fresh))
                 argv = [argv[0], "@NODE@"] + argv[2:]
         if len(argv) >= 2 and (argv[1] in TARGETS or argv[1] == "@NODE@"):
             t = t if argv[1] == "@NODE@" else a[TARGETS[argv[1]]]
