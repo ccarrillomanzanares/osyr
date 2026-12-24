@@ -817,6 +817,21 @@ person sees in the tab bar); foot 1.26 never reports it back (`csi.c` 1380: CSI 
 told a terminal's title: `osyr/drive.py` `target` refuses a terminal before any title is read, and `osyr app list`
 carries no titles.
 
+Links on the screen (v0.74.0). foot's URL mode is on two keys, both the person's own presses: Ctrl+Shift+Y copies a
+link (foot does the copy itself; OSC 52 stays off) and Ctrl+Shift+O opens one. A program chooses what a link says and
+where it goes (an OSC 8 hyperlink can show one address and point to another), so:
+
+- the labels always carry the real address (`board/osyr/patches/foot/0001`), and a label that the window's right edge
+  would cut moves left (`0002`). Limits that stay: an address longer than the window is cut at its end, and the labels
+  of links that sit close together can cover each other. For a copy, the label is the only thing shown before the
+  address is on the clipboard; the person sees it again where they paste it.
+- opening does not rest on the labels. foot runs `/usr/lib/osyr/osyr-term-open-link` (`[url] launch`), which takes only
+  http(s) (foot hands a `file:` link over as a bare path, which the browser would have searched for on the web),
+  refuses an address with a space, a backslash or a character that is not printable ASCII, and then asks: a prompt
+  (`osyr-menu`) names the site (the host, after any `user@`) and carries the whole address; only Enter on that address
+  opens it, through `osyr browser open --new-tab`, the same entry point as Super+O. A refusal is a desktop notice.
+  The address is on that program's command line (it was already on the terminal's screen; not a secret).
+
 #### Availability: what the box can still break, and the way back
 
 - **The box's folder.** A program of the box can leave in its folder (`osyr-box`) files of another of the box's uids,

@@ -527,6 +527,13 @@ def pinned(line):
     return all(line.get(k) == v for k, v in PINNED.items()) and not set(ELSEWHERE) - set(PINNED) & set(line)
 
 
+def glob_foot():
+    """The folders of a foot source unpacked by a build of this tree or of the main one, if any."""
+    import glob
+    return glob.glob(os.path.join(ROOT, "build", "output", "build", "foot-*")) + glob.glob(
+        os.path.join(os.path.dirname(ROOT), "osyr", "build", "output", "build", "foot-*"))
+
+
 def session_cases(check):
     """What podman reads (only the image's settings) and what the session runs from the home (read-only in the box)."""
     sys.path.insert(0, LIB)
@@ -549,18 +556,93 @@ def session_cases(check):
     check("terminal-no-osc52", re.search(r"^\[security\]\nosc52=disabled$", ini, re.M) is not None
           and re.search(r"^\[desktop-notifications\]\ncommand=true$", ini, re.M) is not None)
     # A link on the screen is copied with the person's own key press (foot's show-urls-copy), with no mouse: the OSC 52
-    # decision above stays; foot's default opener (xdg-open) is not in the image, so links open in OSYR's browser
+    # decision above stays; foot's default opener (xdg-open) is not in the image, so links open through OSYR's own
+    # program, which shows the address before OSYR's browser opens it
     kb = ini.split("[key-bindings]")[1]
     check("terminal-copy-link-key", re.search(r"^show-urls-copy=Control\+Shift\+y$", kb, re.M) is not None
-          and re.search(r"^\[url\]\nlaunch=osyr browser open --target=\$\{url\} --new-tab$", ini, re.M) is not None)
-    # ... and its labels always show the address the link really goes to (an OSC 8 link's text can say another)
+          and re.search(r"^\[url\]\nlaunch=/usr/lib/osyr/osyr-term-open-link \$\{url\}$", ini, re.M) is not None)
+    check("terminal-foot-ini-wrapped", max(len(l) for l in ini.splitlines()) <= 120)
+    # ... and its labels always show the address the link really goes to (an OSC 8 link's text can say another), moved
+    # left when the window's edge would cut them
     fp = os.path.join(ROOT, "board", "osyr", "patches", "foot")
     fnames = sorted(os.listdir(fp)) if os.path.isdir(fp) else []
-    ftext = open(os.path.join(fp, fnames[0])).read() if fnames else ""
-    check("terminal-url-labels-show-address", fnames == ["0001-url-mode-labels-show-the-address.patch"]
-          and "+++ b/url-mode.c" in ftext and "+    term->urls_show_uri_on_jump_label = true;" in ftext
-          and "FOOT_POST_PATCH_HOOKS += FOOT_OSYR_URL_LABELS" in open(os.path.join(ROOT, "external.mk")).read()
-          and "board/osyr/patches/foot \\*.patch" in open(os.path.join(ROOT, "external.mk")).read(), fnames)
+    ftext = {}
+    for n in fnames:
+        with open(os.path.join(fp, n)) as fh:
+            ftext[n] = fh.read()
+    with open(os.path.join(ROOT, "external.mk")) as fh:
+        mk = fh.read()
+    one, two = "0001-url-mode-labels-show-the-address.patch", "0002-url-mode-labels-fit-in-the-window.patch"
+    check("terminal-url-labels-show-address", one in fnames and "+++ b/url-mode.c" in ftext[one]
+          and "+    term->urls_show_uri_on_jump_label = true;" in ftext[one]
+          and "FOOT_POST_PATCH_HOOKS += FOOT_OSYR_URL_LABELS" in mk
+          and "board/osyr/patches/foot \\*.patch" in mk, fnames)
+    check("terminal-url-labels-fit-window", two in fnames and "+++ b/render.c" in ftext[two]
+          and "+        if (show_url) {" in ftext[two] and "x = -term->margins.left;" in ftext[two], fnames)
+    # (when a built foot source is at hand, the patches must apply to it; without one this says so and passes)
+    src = next((d for d in sorted(glob_foot()) if os.path.isfile(os.path.join(d, "render.c"))), None)
+    if src and shutil.which("patch"):
+        tmp = tempfile.mkdtemp(prefix="osyr-foot-patch-")
+        for n in ("render.c", "url-mode.c"):
+            orig = os.path.join(src, n + ".orig")
+            shutil.copy(orig if os.path.isfile(orig) else os.path.join(src, n), os.path.join(tmp, n))
+        with open(os.path.join(tmp, "url-mode.c")) as fh:
+            clean = "urls_show_uri_on_jump_label = true" not in fh.read()
+        rcs = [subprocess.run(["patch", "-p1", "--dry-run", "-s", "-i", os.path.join(fp, n)], cwd=tmp,
+                              stdin=subprocess.DEVNULL, capture_output=True).returncode for n in fnames] if clean else []
+        shutil.rmtree(tmp, ignore_errors=True)
+        check("terminal-foot-patches-apply", not clean or rcs == [0] * len(fnames), rcs)
+    else:
+        check("terminal-foot-patches-apply (no foot source here: not run)", True)
+    # the program foot runs for Ctrl+Shift+O: only http(s), nothing opens before the prompt has shown the address
+    opener = os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-term-open-link")
+    tmp = tempfile.mkdtemp(prefix="osyr-term-link-")
+    fake = os.path.join(tmp, "bin")
+    os.makedirs(fake)
+    with open(os.path.join(fake, "osyr"), "w") as fh:
+        fh.write('#!/bin/sh\nprintf "%s\\n" "$@" >> "$LINK_LOG"\n')
+    with open(os.path.join(fake, "menu"), "w") as fh:
+        fh.write('#!/bin/sh\nprintf "%s\\n" "$@" > "$MENU_LOG"\ncat > "$MENU_IN"\n'
+                 'case "$MENU_SAYS" in esc) exit 1 ;; same) cat "$MENU_IN" ;; *) printf "%s\\n" "$MENU_SAYS" ;; esac\n')
+    os.chmod(os.path.join(fake, "osyr"), 0o755)
+    os.chmod(os.path.join(fake, "menu"), 0o755)
+
+    def open_link(url, says="same"):
+        for n in ("link.log", "menu.log", "menu.in"):
+            if os.path.exists(os.path.join(tmp, n)):
+                os.unlink(os.path.join(tmp, n))
+        env = dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"], OSYR_MENU=os.path.join(fake, "menu"),
+                   LINK_LOG=os.path.join(tmp, "link.log"), MENU_LOG=os.path.join(tmp, "menu.log"),
+                   MENU_IN=os.path.join(tmp, "menu.in"), MENU_SAYS=says)
+        r = subprocess.run([opener, url], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        got = {}
+        for n in ("link.log", "menu.log", "menu.in"):
+            got[n] = open(os.path.join(tmp, n)).read() if os.path.exists(os.path.join(tmp, n)) else None
+        return r, got
+
+    r, got = open_link("https://user@docs.example.org:8443/a/b?c=d#e")
+    check("terminal-open-link-asks-then-opens", r.returncode == 0
+          and got["menu.in"] == "https://user@docs.example.org:8443/a/b?c=d#e\n"
+          and "Open docs.example.org?" in (got["menu.log"] or "") and "not secure" not in got["menu.log"]
+          and got["link.log"] == "browser\nopen\n--target=https://user@docs.example.org:8443/a/b?c=d#e\n--new-tab\n--json\n",
+          (r.stderr, got))
+    r, got = open_link("http://accounts.example.com@evil.example/login")
+    check("terminal-open-link-names-the-real-site", "Open evil.example (not secure)?" in (got["menu.log"] or ""), got)
+    r, got = open_link("https://example.org/", says="esc")
+    check("terminal-open-link-esc-opens-nothing", r.returncode == 0 and got["link.log"] is None, got)
+    r, got = open_link("https://example.org/", says="https://other.example/")
+    check("terminal-open-link-typed-text-opens-nothing", got["link.log"] is None, got)
+    refused = ["/home/me/private/tax-2026.pdf", "file:///etc/passwd", "mailto:me@example.org", "ftp://example.org/x",
+               "javascript:alert(1)", "https://", "https://exa mple.org/", "https://example.org\\@evil.example/",
+               "https://example.org/\x1b[31m", "https://ex\u0430mple.org/", "--help", "https://@/x",
+               "https://example.org/" + "a" * 2000]
+    bad = []
+    for u in refused:
+        r, got = open_link(u)
+        if got["link.log"] is not None or got["menu.log"] is not None or "Not opened" not in r.stderr:
+            bad.append(u[:40])
+    check("terminal-open-link-refuses-the-rest", not bad, bad)
+    shutil.rmtree(tmp, ignore_errors=True)
     box = read_box()
     check("podman-home-settings-hidden", os.path.join(HOME, ".config", "containers") in box["covered"], box["covered"])
     os.makedirs(os.path.join(HOME, ".config", "containers", "registries.conf.d"), exist_ok=True)

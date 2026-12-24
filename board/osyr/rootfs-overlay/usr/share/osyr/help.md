@@ -662,13 +662,16 @@ OSYR checks for updates once a day (and 15 minutes after starting) and tells an 
 - Selecting text with the mouse copies it too (the "selection"), and a **middle click** pastes it where you click.
   This selection is separate from the Ctrl+Shift+C clipboard.
 - **Copying a link from the screen, with no mouse.** Press **Ctrl+Shift+Y** in a terminal: every link on the screen gets
-  a short label of letters followed by the address the link really goes to; read it before you choose, because the text a
-  program shows for a link may differ from where the link goes (a long address is cut at the window's edge, its beginning
-  stays); type the label letters and that link is on the clipboard (Ctrl+Shift+V pastes it, also in the
-  browser). It works over a link wrapped on several lines, such as a sign-in link a command prints, and when the program
-  has taken the mouse for itself. **Ctrl+Shift+O** shows the same labels and opens the link you pick in OSYR's browser, in a new
-  tab. Esc leaves without choosing. A program in the terminal cannot read or fill your clipboard by itself: only your
-  key press does.
+  a short label of letters followed by the address the link really goes to. Read it before you choose, because the text
+  a program shows for a link may differ from where the link goes. A label near the window's edge moves left to fit; a
+  very long address is cut at its end, and labels of links that sit close together can cover each other: if you cannot
+  read where a link goes, do not pick it. Type the label letters and that link is on the clipboard (Ctrl+Shift+V pastes
+  it, also in the browser). It works over a link wrapped on several lines, such as a sign-in link a command prints, and
+  when the program has taken the mouse for itself. Esc leaves without choosing. A program in the terminal cannot read
+  or fill your clipboard by itself: only your key press does.
+- **Opening a link from the screen.** **Ctrl+Shift+O** shows the same labels; the link you pick is not opened at once:
+  a prompt names the site and shows the whole address. **Enter** opens it in OSYR's browser, in a new tab; **Esc**
+  leaves. Only web links (http:// and https://) open this way; for anything else a notice says it was not opened.
 - When a program has taken the mouse and plain dragging does nothing, hold **Shift** while you drag to select (it
   copies like any selection), then press Ctrl+Shift+C.
 <!-- search: copy link url address sign in login link long wrapped terminal mouse shift drag select ctrl+shift+y ctrl+shift+o copiar enlace dirección iniciar sesión terminal ratón seleccionar copier lien adresse connexion terminal souris sélectionner copiar enllaç adreça inici de sessió terminal ratolí seleccionar Link Adresse kopieren Anmeldung Terminal Maus markieren copiare collegamento indirizzo accesso terminale mouse selezionare copiar ligação endereço início de sessão terminal rato selecionar -->

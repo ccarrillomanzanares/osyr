@@ -1,0 +1,47 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] render: a jump label that shows the address moves left to fit
+
+foot places a jump label at the start of its link and cuts it at the window's right edge. With the address always on
+the label (patch 0001), a link printed in the last columns of a line showed "ab: ht…": the address the label is there
+to show was never seen. Now a label that would be cut moves left until it fits, as far as the window's left edge; only
+an address longer than the whole window is cut, at its end, the host first.
+
+Labels of links that sit close together can still cover each other: opening a link asks again with the whole address
+(/usr/lib/osyr/osyr-term-open-link).
+
+Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS).
+---
+--- a/render.c
++++ b/render.c
+@@ -4164,9 +4164,9 @@
+             y = -term->margins.top;
+ 
+         /* Maximum width of label, in pixels */
+-        const int max_width =
++        int max_width =
+             term->width - term->margins.left - term->margins.right - x;
+-        const int max_cols = max_width / term->cell_width;
++        int max_cols = max_width / term->cell_width;
+ 
+         const size_t key_len = c32len(key);
+ 
+@@ -4197,6 +4197,19 @@
+         for (size_t i = 0; i < entered_key_len; i++)
+             label[i] = U' ';
+ 
++        /* OSYR: a label that shows the address and would be cut at the window's right edge moves left until it
++         * fits (as far as the left edge): a link printed in the last columns still shows where it goes. */
++        if (show_url) {
++            const int want = c32swidth(label, c32len(label));
++            if (want > 0 && want + 1 > max_cols) {
++                x -= (want + 1 - max_cols) * term->cell_width;
++                if (x < -term->margins.left)
++                    x = -term->margins.left;
++                max_width = term->width - term->margins.left - term->margins.right - x;
++                max_cols = max_width / term->cell_width;
++            }
++        }
++
+         /*
+          * Don't extend outside our window
+          *

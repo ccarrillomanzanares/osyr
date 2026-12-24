@@ -1,0 +1,45 @@
+#!/bin/sh
+# OSYR — what foot runs when the person picks a link in URL mode (Ctrl+Shift+O; foot.ini [url] launch). The address
+# comes from the screen of a terminal, so a program chose it (docs/SECURITY.md 4, "The terminal"):
+# - only http:// and https:// go on. foot gives a file: link as a bare path, which the browser would take for words
+#   and search on the web (a local file's name sent to the search engine); mailto: and the rest have no program here.
+# - an address with a space, a backslash, or a character that does not show or is not ASCII is refused.
+# - nothing opens before the person has seen where it goes: a prompt (osyr-menu, the look of Super+O) names the site
+#   in its label and carries the whole address as its only item. Enter opens it, Esc leaves. The labels foot draws on
+#   the screen can be cut at the window's edge or covered by another label; this prompt cannot.
+# Every refusal is a desktop notice (foot sends this program's output nowhere) and a line on stderr.
+MENU="${OSYR_MENU:-/usr/lib/osyr/osyr-menu}"   # (the tests point it at a stand-in)
+say() {
+    echo "osyr-term-open-link: $1" >&2
+    python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import notify
+notify.send("Terminal", sys.argv[1][-200:])' "$1" 2>/dev/null
+}
+[ $# -eq 1 ] || { echo "usage: osyr-term-open-link ADDRESS" >&2; exit 2; }
+url=$1
+case "$url" in
+[Hh][Tt][Tt][Pp]://?*) mark=" (not secure)" ;;
+[Hh][Tt][Tt][Pp][Ss]://?*) mark= ;;
+*) say "Not opened: only web links (http:// or https://) open from the terminal."; exit 0 ;;
+esac
+shown=$(printf '%s' "$url" | LC_ALL=C tr -c '[:print:]' '?')
+case "$url" in *" "*|*\\*) shown= ;; esac
+if [ "$shown" != "$url" ] || [ "${#url}" -gt 2000 ]; then
+    say "Not opened: the link's address has a space, a backslash or characters that do not show, or is too long."
+    exit 0
+fi
+# the site: the host of the address (no user name, no port, no path), cut from the left past 40 characters
+site=${url#*://}; site=${site%%/*}; site=${site%%\?*}; site=${site%%#*}; site=${site##*@}
+case "$site" in \[*) site=${site%%]*}] ;; *) site=${site%%:*} ;; esac
+[ -n "$site" ] || { say "Not opened: the link's address names no site."; exit 0; }
+[ "${#site}" -gt 40 ] && site="...$(printf '%s' "$site" | tail -c 37)"
+# (the address on the menu's standard input, as osyr-web-prompt does)
+q=$(printf '%s\n' "$url" | "$MENU" -p "Open $site$mark?   Enter opens, Esc leaves:")
+rc=$?
+if [ "$rc" -ne 0 ]; then
+    [ "$rc" -gt 1 ] && say "The menu failed (exit $rc); the link was not opened."
+    exit 0
+fi
+# (only the address itself: something typed in the prompt is not what was asked)
+[ "$q" = "$url" ] || exit 0
+out=$(osyr browser open "--target=$url" --new-tab --json 2>&1) && exit 0
+say "$out"

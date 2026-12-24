@@ -137,7 +137,10 @@ def system_files():
           and "BR2_PACKAGE_JETBRAINS_MONO_FONT=y" in open(os.path.join(ROOT, "configs/osyr_x86_64_defconfig")).read()
           and "package/jetbrains-mono-font/Config.in" in open(os.path.join(ROOT, "Config.in")).read())
     old = head("etc/xdg/foot/foot.ini")
-    check("foot-contrast-palette-unchanged", foot.split("[colors-light]")[1].split("## Links on the screen")[0].rstrip() == old.split("[colors-light]")[1].split("[key-bindings]")[0].rstrip())
+    # (only the light palette's own key=value lines, up to the next section: comments and later sections are not its)
+    light = lambda t: [l for l in t.split("[colors-light]")[1].split("\n[")[0].splitlines()  # noqa: E731
+                       if "=" in l and not l.startswith("#")]
+    check("foot-contrast-palette-unchanged", light(foot) == light(old) and len(light(foot)) >= 16, light(foot))
     old_dark = dict(l.split("=", 1) for l in old.split("[colors-dark]")[1].split("## High")[0].splitlines()
                     if "=" in l and not l.startswith("#") and not l.startswith("alpha"))
     classic = theme.foot_palette("classic", "blue")
@@ -568,9 +571,10 @@ def classic_terminals():
     old.setdefault("colors-dark.dim-blend-towards", "black")
     # Deliberate additions since v0.51, security not look (v0.71.0): a program in the terminal cannot write the
     # clipboard (OSC 52) nor send desktop notices through foot. Pinned to exactly these values; everything else equal.
-    # (v0.74.0: Ctrl+Shift+Y copies a link on the screen without the mouse, Ctrl+Shift+O opens it in OSYR's browser.)
+    # (v0.74.0: Ctrl+Shift+Y copies a link on the screen without the mouse, Ctrl+Shift+O opens it in OSYR's browser,
+    # after a prompt that shows the address.)
     ADDED = {"security.osc52": "disabled", "desktop-notifications.command": "true",
-             "key-bindings.show-urls-copy": "Control+Shift+y", "url.launch": "osyr browser open --target=${url} --new-tab"}
+             "key-bindings.show-urls-copy": "Control+Shift+y", "url.launch": "/usr/lib/osyr/osyr-term-open-link ${url}"}
     check("classic-foot-security-additions", all(new.get(k) == v and k not in old for k, v in ADDED.items()),
           {k: new.get(k) for k in ADDED})
     for k in ADDED:
