@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: 9db4fdde
+commit: bbb7ac06
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -96,12 +96,15 @@ seulement les affirmations vraies sur cet ordinateur (un dossier personnel chiff
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | lance foot avec `/etc/xdg/foot/foot.ini` et le contraste et la taille de police de la personne (`a11y.foot_command`) ; si quoi que ce soit échoue, il ouvre quand même foot simple. Ses programmes sont ordinaires quand la mémoire manque (100, [[login-and-session#memory]]), sauf dans le terminal du chat lui-même |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | les réglages de foot : police, marge, historique de 5000 lignes, la palette sombre ; OSC 52 (un programme qui lit ou remplit le presse-papiers) désactivé et les propres avis du terminal n'affichant rien, car un programme de la boîte s'exécute aussi dans foot ([[the-box#terminal]]) ; `pipe-visible` lié à une touche qu'aucun clavier n'a (pour la lecture à voix haute) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | ce que foot lance quand la personne choisit un lien en mode URL (`[url] launch` de `foot.ini`). Seuls `http://` et `https://` passent (foot remet un lien `file:` comme un simple chemin, que le navigateur chercherait sur le web) ; une adresse avec une espace, une barre oblique inverse, un caractère qui ne s'affiche pas, un caractère non ASCII ou de plus de 2000 caractères est refusée. Avant d'ouvrir quoi que ce soit, une invite (`osyr-menu`) nomme le site (« not secure » pour un simple `http`) et porte l'adresse entière comme seul élément : Entrée l'ouvre avec `osyr browser open --target=ADRESSE --new-tab`, Échap quitte, et un texte tapé n'ouvre rien. Chaque refus est une notification du bureau, car foot n'envoie la sortie du programme nulle part |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (ou `wmenu-run` avec `--run`) avec les couleurs et la police de l'apparence d'après `theme.menu_args` ; si cela échoue, les couleurs classiques. Ce qu'il lance prend la place d'un programme ordinaire quand la mémoire manque (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` dans `~/Pictures/Screenshots`, garde les 50 plus récentes, trace le résultat |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | les touches de l'éditeur de ligne de l'assistant, lu à la place de `~/.inputrc` pour qu'un fichier dans le dossier personnel ne puisse pas changer ce que tape une touche |
 | `usr/share/X11/locale/` | la table Compose de libX11 (licence MIT), sans laquelle les touches mortes (accents) ne fonctionnent pas avec la disposition espagnole |
 
 `osyr ui screenshot` s'adresse à `osyr-screenshot`, mais refuse tant qu'un mot de passe peut être à l'écran ou qu'un appel montre de la vidéo.
+
+**Liens dans un terminal sans la souris** (v0.74.0). Un programme qui affiche un long lien coupé sur plusieurs lignes (un lien de connexion) ne laisse à la souris aucun moyen de le sélectionner, et le texte d'un terminal n'est pas digne de confiance, puisque c'est un programme qui le choisit. `foot.ini` lie donc Ctrl+Maj+Y (`show-urls-copy`) au mode URL de foot, qui met une étiquette de lettre sur chaque lien de l'écran ; taper une étiquette copie ce lien dans le presse-papiers. Ctrl+Maj+O est la touche propre de foot pour les mêmes étiquettes et ouvre le lien par `osyr-term-open-link`. Les deux sont des frappes de la personne elle-même et c'est foot qui fait la copie : la décision sur OSC 52 reste donc valable, un programme ne peut toujours ni lire ni remplir le presse-papiers. Deux correctifs de foot ({{dir:board/osyr/patches/foot}}) rendent les étiquettes honnêtes : `0001` fait porter à chaque étiquette l'adresse où le lien mène vraiment (le texte qu'un programme affiche pour un lien peut dire une adresse et pointer vers une autre), et `0002` déplace vers la gauche une étiquette que le bord droit de la fenêtre couperait. [[build-and-image#externalmk]] les applique. Les étiquettes peuvent encore se recouvrir, et c'est pourquoi l'ouvreur demande d'abord par une invite qu'on ne peut pas recouvrir. Le raisonnement de sécurité est dans `docs/SECURITY.md`, « The terminal ».
 
 ## Les notifications {#notify}
 

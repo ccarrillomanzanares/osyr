@@ -3,7 +3,7 @@ id: build-and-image
 title: "La construcción: de este repositorio a una imagen"
 short: Construcción e imagen
 summary: Cómo Buildroot, el defconfig, nuestros paquetes y los scripts posteriores convierten este repositorio en osyr.img, y qué comprobaciones detienen una construcción defectuosa.
-commit: d276999a
+commit: bbb7ac06
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -83,6 +83,7 @@ Dos archivos hacen que Buildroot vea las carpetas. {{file:Config.in}} lista el `
 Buildroot lee {{file:external.mk}} después de todas las recetas de paquetes. Primero incluye cada `package/*/*.mk` nuestro, y luego añade opciones a paquetes que Buildroot ya tiene, sin copiarlos. Sus cambios:
 
 - **llama.cpp** (el programa que ejecuta el modelo) se construye con `GGML_CPU_ALL_VARIANTS` y `GGML_BACKEND_DL`: en vez de un programa, entrega una familia de bibliotecas pequeñas, una para cada generación de procesador (AVX1 en un AMD viejo, AVX-512 en un Intel nuevo). Al arrancar, el programa elige la más rápida que el procesador pueda ejecutar. Así una construcción básica sigue siendo rápida. El soporte de Vulkan (tarjeta gráfica) necesita el compilador de shaders `host-shaderc`, que `external.mk` también pide. [[model-server]] explica cómo funciona después el modelo.
+- **Las etiquetas de foot** (v0.74.0): `FOOT_OSYR_URL_LABELS`, un hook de post-parche del mismo tipo, aplica los dos parches de {{dir:board/osyr/patches/foot}} (las etiquetas de salto del modo URL llevan la dirección a la que el enlace va de verdad, y una etiqueta que el borde de la ventana cortaría se mueve a la izquierda). Una imagen construida antes necesita `make foot-dirclean`. Para qué sirven está en [[desktop#small]].
 - **SQLite** con búsqueda de texto completo (`-DSQLITE_ENABLE_FTS5`), que necesita la búsqueda de documentos y que Buildroot no ofrece.
 - **CUPS y SANE** (impresión y escaneo) se recortan tras la instalación: se borran las páginas web, los backends y el demonio de escáner de red, y queda solo la impresión y el escaneo sin controladores.
 - **El navegador Falken:** se aplican los parches del navegador `cog` (`package/falken-browser-ext/cog/*.patch`, en orden: la ruta de la caja aislada, el título de la ventana, las ventanas emergentes como vistas propias, el certificado de cliente, el fichero y las teclas de la barra de pestañas, Ctrl+T para una pestaña nueva, la marca de un sí a un certificado guardado, los botones pulsados en los eventos del puntero, el portapapeles del escritorio, el selector de archivos de una página) cuando `falken-browser-ext` está activado. El mismo paquete también empaqueta la extensión del otro navegador: `falken-browser-ext.mk` ejecuta `firefox/pack.py` sobre `firefox/src` y `reader.js`, e instala el único archivo `falken-browser.xpi` en `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).

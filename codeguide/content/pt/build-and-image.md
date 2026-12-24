@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: d276999a
+commit: bbb7ac06
 ---
 
 ## Porque existe esta peça {#why}
@@ -132,6 +132,7 @@ alterações:
   num Intel novo). No arranque, o programa escolhe a mais rápida que o CPU consegue correr. É assim que uma construção
   de base continua a ser rápida. O backend Vulkan (placa gráfica) precisa do compilador de shaders `host-shaderc`, que
   o `external.mk` também encomenda. O [[model-server]] explica como o modelo corre depois.
+- **As etiquetas do foot** (v0.74.0): `FOOT_OSYR_URL_LABELS`, um gancho de pós-remendo do mesmo tipo, aplica os dois remendos de {{dir:board/osyr/patches/foot}} (as etiquetas de salto do modo URL trazem o endereço para onde a ligação vai de facto, e uma etiqueta que a margem da janela cortaria move-se para a esquerda). Uma imagem construída antes precisa de `make foot-dirclean`. Para que servem está em [[desktop#small]].
 - **SQLite** com pesquisa de texto completo (`-DSQLITE_ENABLE_FTS5`), de que a pesquisa de documentos precisa e que o
   Buildroot não oferece.
 - **CUPS e SANE** (impressão e digitalização) são reduzidos depois da instalação: páginas web, backends e o daemon de

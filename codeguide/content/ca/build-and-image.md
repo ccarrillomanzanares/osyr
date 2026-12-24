@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: d276999a
+commit: bbb7ac06
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -128,6 +128,7 @@ Buildroot llegeix {{file:external.mk}} després de totes les receptes de paquets
   els pegats de {{dir:board/osyr/patches/llama-cpp}} (un avui: els punts de control del context d'una ranura s'esborren juntament amb el seu prompt) amb l'`APPLY_PATCHES` de Buildroot, de la mateixa
   manera que s'apliquen les altres carpetes de pegats de `board/osyr/patches/`. Un llama.cpp compilat abans que existís el pegat necessita `make llama-cpp-dirclean`. El que el pegat corregeix és a
   [[model-server#saved-prompts]].
+- **Les etiquetes de foot** (v0.74.0): `FOOT_OSYR_URL_LABELS`, un hook de post-pegat del mateix tipus, aplica els dos pegats de {{dir:board/osyr/patches/foot}} (les etiquetes de salt del mode URL porten l'adreça a la qual l'enllaç va de debò, i una etiqueta que la vora de la finestra tallaria es mou a l'esquerra). Una imatge construïda abans necessita `make foot-dirclean`. Per a què serveixen és a [[desktop#small]].
 - **SQLite** amb cerca de text complet (`-DSQLITE_ENABLE_FTS5`), que la cerca de documents necessita i Buildroot no ofereix.
 - **CUPS i SANE** (impressió i escaneig) es redueixen després d'instal·lar-los: s'esborren les pàgines web, els
   backends i el dimoni d'escàner de xarxa, i només queden la impressió i l'escaneig sense controlador.

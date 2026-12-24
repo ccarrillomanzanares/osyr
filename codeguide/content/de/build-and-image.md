@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: d276999a
+commit: bbb7ac06
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -83,6 +83,7 @@ Zwei Dateien lassen Buildroot die Ordner sehen. {{file:Config.in}} listet die `C
 {{file:external.mk}} wird von Buildroot nach allen Paketrezepten gelesen. Es bindet zuerst jede `package/*/*.mk` von uns ein und fügt dann Optionen zu Paketen hinzu, die Buildroot schon hat, ohne sie zu kopieren. Seine Änderungen:
 
 - **llama.cpp** (das Programm, das das Modell ausführt) wird mit `GGML_CPU_ALL_VARIANTS` und `GGML_BACKEND_DL` gebaut: Statt eines Programms liefert es eine Familie kleiner Bibliotheken, eine für jede CPU-Generation (AVX1 auf einem alten AMD, AVX-512 auf einem neuen Intel). Beim Start wählt das Programm die schnellste, die die CPU ausführen kann. So ist ein Baseline-Build trotzdem schnell. Das Vulkan-Backend (Grafikkarte) braucht den Shader-Compiler `host-shaderc`, den `external.mk` ebenfalls bestellt. [[model-server]] erklärt, wie das Modell dann läuft.
+- **Die Etiketten von foot** (v0.74.0): `FOOT_OSYR_URL_LABELS`, ein Post-Patch-Hook derselben Art, wendet die zwei Patches in {{dir:board/osyr/patches/foot}} an (die Sprungetiketten des URL-Modus tragen die Adresse, zu der ein Link wirklich führt, und ein Etikett, das der Fensterrand abschneiden würde, rückt nach links). Ein Image, das davor gebaut wurde, braucht `make foot-dirclean`. Wofür sie da sind, steht in [[desktop#small]].
 - **SQLite** mit Volltextsuche (`-DSQLITE_ENABLE_FTS5`), die die Dokumentensuche braucht und die Buildroot nicht anbietet.
 - **CUPS und SANE** (Drucken und Scannen) werden nach der Installation beschnitten: Webseiten, Backends und der Netzwerk-Scanner-Daemon werden gelöscht, übrig bleiben nur treiberloses Drucken und Scannen.
 - **Der Falken-Browser:** Die Patches des Browsers `cog` (`package/falken-browser-ext/cog/*.patch`, der Reihe nach: der Sandbox-Pfad, der Fenstertitel, Popups als eigene Views, das Client-Zertifikat, die Datei und die Tasten der Tab-Leiste, Strg+T für einen neuen Tab, die Markierung für ein gehaltenes Ja zu einem Zertifikat, die gedrückten Tasten in Zeigerereignissen, die Zwischenablage des Desktops, die Dateiauswahl einer Seite) werden angewendet, wenn `falken-browser-ext` aktiviert ist. Dasselbe Paket packt auch die Erweiterung des anderen Browsers: `falken-browser-ext.mk` führt `firefox/pack.py` auf `firefox/src` und `reader.js` aus und installiert die eine Datei `falken-browser.xpi` nach `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).

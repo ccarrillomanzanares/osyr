@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: 9db4fdde
+commit: bbb7ac06
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -96,12 +96,15 @@ nur die Aussagen, die auf diesem Computer stimmen (ein verschlüsselter persönl
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | startet foot mit `/etc/xdg/foot/foot.ini` und dem Kontrast und der Schriftgröße der Person (`a11y.foot_command`); schlägt etwas fehl, öffnet es trotzdem ein schlichtes foot. Seine Programme sind gewöhnliche, wenn der Speicher ausgeht (100, [[login-and-session#memory]]), außer im eigenen Terminal des Chats |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | die Einstellungen von foot: Schrift, Innenabstand, Scrollback von 5000 Zeilen, die dunkle Palette; OSC 52 (ein Programm liest oder füllt die Zwischenablage) aus und die eigenen Hinweise des Terminals zeigen nichts, weil auch ein Programm der Box in foot läuft ([[the-box#terminal]]); `pipe-visible` an eine Taste gebunden, die keine Tastatur hat (zum Vorlesen) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | was foot startet, wenn die Person im URL-Modus einen Link wählt (`[url] launch` in `foot.ini`). Nur `http://` und `https://` gehen weiter (foot übergibt einen `file:`-Link als bloßen Pfad, den der Browser im Web suchen würde); eine Adresse mit Leerzeichen, Backslash, nicht sichtbarem Zeichen, Nicht-ASCII-Zeichen oder mehr als 2000 Zeichen wird abgelehnt. Bevor etwas geöffnet wird, nennt eine Abfrage (`osyr-menu`) die Seite (bei einfachem `http` mit „not secure“) und enthält die ganze Adresse als einziges Element: Enter öffnet sie mit `osyr browser open --target=ADRESSE --new-tab`, Esc beendet, und getippter Text öffnet nichts. Jede Ablehnung ist eine Desktop-Mitteilung, weil foot die Ausgabe des Programms nirgends hinschickt |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (oder `wmenu-run` mit `--run`) mit den Farben und der Schrift des Aussehens aus `theme.menu_args`; schlägt das fehl, die klassischen Farben. Was er startet, nimmt den Platz eines gewöhnlichen Programms ein, wenn der Speicher ausgeht (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` nach `~/Pictures/Screenshots`, behält die 50 neuesten, zeichnet das Ergebnis in der Spur auf |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | die Tasten des Zeileneditors des Assistenten, anstelle von `~/.inputrc` gelesen, damit eine Datei im Home nicht ändern kann, was eine Taste tippt |
 | `usr/share/X11/locale/` | die Compose-Tabelle von libX11 (MIT-Lizenz), ohne die Tottasten (Akzente) mit dem spanischen Layout nicht funktionieren |
 
 `osyr ui screenshot` fragt `osyr-screenshot`, lehnt aber ab, solange ein Passwort auf dem Bildschirm sein könnte oder ein Anruf Video zeigt.
+
+**Links im Terminal ohne Maus** (v0.74.0). Ein Programm, das einen langen Link über mehrere Zeilen umbrochen ausgibt (ein Anmeldelink), lässt der Maus keine Möglichkeit, ihn zu markieren, und dem Text eines Terminals ist nicht zu trauen, weil ihn ein Programm wählt. Darum legt `foot.ini` Strg+Umschalt+Y (`show-urls-copy`) auf den URL-Modus von foot, der jeden Link auf dem Bildschirm mit einem Buchstaben-Etikett versieht; wer ein Etikett tippt, kopiert diesen Link in die Zwischenablage. Strg+Umschalt+O ist footeigene Taste für dieselben Etiketten und öffnet den Link über `osyr-term-open-link`. Beides sind Tastendrücke der Person selbst, und das Kopieren erledigt foot; die Entscheidung zu OSC 52 bleibt also bestehen: ein Programm kann die Zwischenablage weiterhin weder lesen noch füllen. Zwei Patches für foot ({{dir:board/osyr/patches/foot}}) machen die Etiketten ehrlich: `0001` lässt jedes Etikett die Adresse tragen, zu der der Link wirklich führt (der Text, den ein Programm für einen Link ausgibt, kann eine andere Adresse nennen, als er ansteuert), und `0002` verschiebt ein Etikett nach links, wenn der rechte Fensterrand es abschneiden würde. [[build-and-image#externalmk]] wendet sie an. Etiketten können einander noch verdecken; deshalb fragt der Öffner zuerst mit einer Abfrage, die sich nicht verdecken lässt. Die Sicherheitsüberlegung steht in `docs/SECURITY.md`, „The terminal“.
 
 ## Benachrichtigungen {#notify}
 

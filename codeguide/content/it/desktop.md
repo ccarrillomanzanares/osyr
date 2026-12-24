@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: 9db4fdde
+commit: bbb7ac06
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -151,12 +151,15 @@ solo le affermazioni vere su questo computer (una cartella personale cifrata, ne
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | avvia foot con `/etc/xdg/foot/foot.ini` e il contrasto e la dimensione del carattere della persona (`a11y.foot_command`); se qualcosa fallisce apre comunque foot semplice. I suoi programmi sono normali quando la memoria finisce (100, [[login-and-session#memory]]), tranne nel terminale della chat stessa |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | le impostazioni di foot: carattere, margini, scrollback di 5000 righe, la palette scura; OSC 52 (un programma che legge o riempie gli appunti) spento e gli avvisi propri del terminale che non mostrano nulla, perché anche un programma del box gira in foot ([[the-box#terminal]]); `pipe-visible` associato a un tasto che nessuna tastiera ha (per la lettura ad alta voce) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | ciò che foot esegue quando la persona sceglie un link in modalità URL (`[url] launch` di `foot.ini`). Passano solo `http://` e `https://` (foot consegna un link `file:` come un semplice percorso, che il browser cercherebbe sul web); un indirizzo con uno spazio, una barra rovesciata, un carattere che non si vede, un carattere non ASCII o di più di 2000 caratteri viene rifiutato. Prima di aprire qualsiasi cosa, una richiesta (`osyr-menu`) nomina il sito ("not secure" per un semplice `http`) e ha l'indirizzo intero come unica voce: Invio lo apre con `osyr browser open --target=INDIRIZZO --new-tab`, Esc esce, e il testo digitato non apre nulla. Ogni rifiuto è un avviso del desktop, perché foot non manda da nessuna parte l'output del programma |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` con `--run`) con i colori e il carattere dell'aspetto da `theme.menu_args`; se fallisce, i colori classici. Ciò che avvia prende il posto di un programma normale quando la memoria finisce (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` in `~/Pictures/Screenshots`, conserva le 50 più recenti, traccia il risultato |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | i tasti dell'editor di riga dell'assistente, letto al posto di `~/.inputrc` così un file nella cartella personale non può cambiare ciò che scrive un tasto |
 | `usr/share/X11/locale/` | la tabella Compose di libX11 (licenza MIT), senza la quale i tasti morti (gli accenti) non funzionano con la tastiera spagnola |
 
 `osyr ui screenshot` chiede a `osyr-screenshot`, ma rifiuta mentre sullo schermo potrebbe esserci una password o una chiamata mostra il video.
+
+**Link in un terminale senza il mouse** (v0.74.0). Un programma che stampa un link lungo spezzato su più righe (un link di accesso) non lascia al mouse modo di selezionarlo, e al testo di un terminale non ci si può affidare, perché lo sceglie un programma. Perciò `foot.ini` assegna Ctrl+Maiusc+Y (`show-urls-copy`) alla modalità URL di foot, che mette un'etichetta di lettera su ogni link dello schermo; digitare un'etichetta copia quel link negli appunti. Ctrl+Maiusc+O è il tasto proprio di foot per le stesse etichette e apre il link tramite `osyr-term-open-link`. Entrambe sono pressioni della persona stessa e la copia la fa foot, quindi resta valida la decisione su OSC 52: un programma continua a non poter né leggere né riempire gli appunti. Due patch di foot ({{dir:board/osyr/patches/foot}}) rendono oneste le etichette: `0001` fa portare a ogni etichetta l'indirizzo a cui il link va davvero (il testo che un programma stampa per un link può dire un indirizzo e puntare a un altro) e `0002` sposta a sinistra un'etichetta che il bordo destro della finestra taglierebbe. [[build-and-image#externalmk]] le applica. Le etichette possono ancora coprirsi a vicenda, ed è per questo che l'apritore chiede prima con una richiesta che non si può coprire. Il ragionamento sulla sicurezza è in `docs/SECURITY.md`, «The terminal».
 
 ## Notifiche {#notify}
 

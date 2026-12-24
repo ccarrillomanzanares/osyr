@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 9db4fdde
+commit: bbb7ac06
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -96,12 +96,15 @@ solo las afirmaciones que son ciertas en este ordenador (una carpeta personal ci
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arranca foot con `/etc/xdg/foot/foot.ini` y el contraste y el tamaño de fuente de la persona (`a11y.foot_command`); si algo falla abre igualmente foot a secas. Sus programas son normales cuando se acaba la memoria (100, [[login-and-session#memory]]), salvo en el terminal del propio chat |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | los ajustes de foot: fuente, márgenes, historial de 5000 líneas, la paleta oscura; OSC 52 (un programa que lee o rellena el portapapeles) apagado y los avisos propios del terminal sin mostrar nada, porque un programa de la caja también se ejecuta en foot ([[the-box#terminal]]); `pipe-visible` asignado a una tecla que ningún teclado tiene (para leer en voz alta) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | lo que foot ejecuta cuando la persona elige un enlace en el modo URL (`[url] launch` de `foot.ini`). Solo pasan `http://` y `https://` (foot entrega un enlace `file:` como una ruta suelta, que el navegador buscaría en la web); se rechaza una dirección con un espacio, una barra invertida, un carácter que no se ve, un carácter no ASCII o de más de 2000 caracteres. Antes de abrir nada, un aviso de selección (`osyr-menu`) nombra el sitio ("not secure" si es `http` simple) y tiene la dirección completa como único elemento: Intro la abre con `osyr browser open --target=DIRECCIÓN --new-tab`, Esc sale, y el texto escrito no abre nada. Cada rechazo es un aviso del escritorio, porque foot no envía la salida del programa a ninguna parte |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` con `--run`) con los colores y la fuente del aspecto de `theme.menu_args`; si eso falla, los colores clásicos. Lo que arranca toma el sitio de un programa normal cuando se acaba la memoria (100) |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` a `~/Pictures/Screenshots`, conserva las 50 más nuevas, traza el resultado |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | las teclas del editor de línea del asistente, leído en lugar de `~/.inputrc` para que un archivo de la carpeta personal no pueda cambiar lo que escribe una tecla |
 | `usr/share/X11/locale/` | la tabla Compose de libX11 (licencia MIT), sin la cual las teclas muertas (acentos) no funcionan con la distribución española |
 
 `osyr ui screenshot` se lo pide a `osyr-screenshot`, pero se niega mientras puede haber una contraseña en la pantalla o una llamada muestra vídeo.
+
+**Enlaces en un terminal sin ratón** (v0.74.0). Un programa que imprime un enlace largo partido en varias líneas (un enlace de inicio de sesión) no deja al ratón forma de seleccionarlo, y el texto de un terminal no es de fiar, porque lo elige un programa. Por eso `foot.ini` asigna Ctrl+Mayús+Y (`show-urls-copy`) al modo URL de foot, que pone una etiqueta de letra en cada enlace de la pantalla; al teclear una etiqueta se copia ese enlace al portapapeles. Ctrl+Mayús+O es la tecla propia de foot para las mismas etiquetas y abre el enlace a través de `osyr-term-open-link`. Las dos son pulsaciones de la propia persona y la copia la hace foot, así que sigue en pie la decisión sobre OSC 52: un programa sigue sin poder leer ni rellenar el portapapeles. Dos parches de foot ({{dir:board/osyr/patches/foot}}) hacen honestas las etiquetas: `0001` hace que cada etiqueta lleve la dirección a la que el enlace va de verdad (el texto que un programa imprime para un enlace puede decir una dirección y apuntar a otra) y `0002` mueve una etiqueta a la izquierda cuando el borde derecho de la ventana la cortaría. [[build-and-image#externalmk]] los aplica. Las etiquetas aún pueden taparse entre sí, y por eso el abridor pregunta antes con un aviso que no se puede tapar. El razonamiento de seguridad está en `docs/SECURITY.md`, «The terminal».
 
 ## Notificaciones {#notify}
 
