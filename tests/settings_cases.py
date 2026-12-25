@@ -472,6 +472,8 @@ case "$SWAYLOCK" in hold) sleep 3 ;; killed) rm -f {TMP}/swaylock-up; exit 143 ;
 rm -f {TMP}/swaylock-up
 exit 0'''),
                  ("pgrep", f'[ -e {TMP}/swaylock-up ] && {{ echo 1; exit 0; }}; exit 1'),
+                 # (never the real pkill: sleep-lock's would end the vaults other suites are running on this machine)
+                 ("pkill", f'echo "$*" >> {TMP}/pkill-args'),
                  ("swaymsg", f'echo "$@" >> {TMP}/swaymsg-args'),
                  ("systemd-detect-virt", "exit 1"),
                  ("osyr", f'echo "$*" >> {TMP}/osyr-args; echo "${{BUSY-NONE}}"'),
@@ -566,6 +568,8 @@ exit 0'''),
     run("", "sleep-lock", SWAYLOCK="ok")
     got, tr = read(f"{TMP}/swaylock-args"), read(traces)
     check("sleep-lock-ready-picture", f"-i {ready} " in got and "by=sleep image=yes" in tr, got + tr)
+    check("sleep-lock-locks-the-vault", read(f"{TMP}/pkill-args").strip() == f"-TERM -x -u {os.getuid()} osyr-vault",
+          read(f"{TMP}/pkill-args"))
     run("", "lock-fast", SWAYLOCK="ok")
     check("logind-lock-ready-picture", f"-i {ready} " in read(f"{TMP}/swaylock-args") and "by=logind" in read(traces))
     os.unlink(ready)

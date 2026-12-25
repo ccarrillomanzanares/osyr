@@ -27,6 +27,7 @@ import time
 import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nolock  # noqa: E402  (the lock check is this suite's own)
 import tmpclean  # noqa: E402,F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -163,13 +164,6 @@ FOOT = '''#!/usr/bin/env python3
 import json, os, sys
 open(os.environ["FAKE_FOOT_LOG"], "a").write(json.dumps(sys.argv[1:]) + "\\n")
 '''
-PGREP = """#!/bin/sh
-# Stand-in for pgrep: "is swaylock running?" is this suite's own answer ($HOME/swaylock-up), never the machine's
-# (other suites run programs of that name); anything else goes to the real pgrep
-for a in "$@"; do last=$a; done
-[ "$last" = swaylock ] && { [ -e "$HOME/swaylock-up" ]; exit; }
-exec __PGREP__ "$@"
-""".replace("__PGREP__", shlex.quote(shutil.which("pgrep") or "/usr/bin/pgrep"))
 PWDUMP = """#!/bin/sh
 # Stand-in for pw-dump: one microphone, the default one (osyr/micpick.py decides from it)
 cat <<'END'
@@ -195,12 +189,13 @@ exec %s -I -c 'import sys; sys.path.insert(0, %s); from osyr.cli import main; sy
 """
 for name, body in (("pw-record", RECORDER), ("parecord", RECORDER), ("asr-server", ASR), ("ffmpeg", FFMPEG),
                    ("swaymsg", SWAYMSG), ("busctl", BUSCTL), ("foot", FOOT), ("osyr", None), ("pw-dump", PWDUMP),
-                   ("pw-cli", PWCLI), ("pgrep", PGREP)):
+                   ("pw-cli", PWCLI)):
     if body is None:
         body = OSYR_CMD % (sys.executable, json.dumps(LIB))
     with open(os.path.join(BIN, name), "w") as f:
         f.write(body)
     os.chmod(os.path.join(BIN, name), 0o755)
+nolock.pgrep_stand_in(BIN)
 for name in ("pactl",):
     os.symlink(os.path.join(DOUBLES, name), os.path.join(BIN, name))
 MODEL_FILE = os.path.join(HOME, "stt-test.gguf")

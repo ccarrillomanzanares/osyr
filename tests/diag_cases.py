@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import nolock  # noqa: E402  (the lock check is this suite's own)
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import time
 
@@ -142,6 +143,7 @@ def make_world():
         p = shutil.which(t)
         if p:
             os.symlink(p, os.path.join(TMP, "bin", t))
+    nolock.pgrep_stand_in(os.path.join(TMP, "bin"))   # (the desktops are not offered behind a lock: not the machine's)
     # a talk mode running: its nodes are in the graph (the report must not start a second canceller)
     fake = os.path.join(TMP, "bin", "pw-cli")
     with open(fake, "w") as f:

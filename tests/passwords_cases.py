@@ -536,17 +536,27 @@ def daemon_cases():
     os.environ.pop("OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK")
     unlock_here()
     fake_lock = os.path.join(TMP, "swaylock")
-    shutil.copy(shutil.which("sleep"), fake_lock)
-    sl = subprocess.Popen([fake_lock, "30"])
+    # (a script, which has its file's name and lives until its input closes: a copy of sleep does not run where
+    # sleep is one program for all of coreutils)
+    with open(fake_lock, "w") as fh:
+        fh.write("#!/bin/sh\nread x\n")
+    os.chmod(fake_lock, 0o755)
+    sl = subprocess.Popen([fake_lock], stdin=subprocess.PIPE)
     try:
-        check("it locks when the screen locks", wait_locked(8))
+        check("it locks when the screen locks", wait_locked(8) and sl.poll() is None)
     finally:
         sl.kill()
         sl.wait()
+        sl.stdin.close()
         os.environ["OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK"] = "1"
     # by itself: the signal the laptop's sleep sends (osyr-idle sleep-lock: pkill -x osyr-vault)
     unlock_here()
-    subprocess.run(["pkill", "-TERM", "-x", "-u", str(os.getuid()), "osyr-vault"])
+    # (what that pkill would match is asked of pgrep, and only this suite's vault is signalled: other suites have
+    # vaults of the same name)
+    pid = daemon_pid()
+    named = subprocess.run(["pgrep", "-x", "-u", str(os.getuid()), "osyr-vault"], capture_output=True, text=True)
+    check("its name is what that pkill looks for", str(pid) in named.stdout.split(), (pid, named.stdout))
+    os.kill(pid, signal.SIGTERM)
     check("it locks on SIGTERM by its name (before sleeping)", wait_locked(5))
     idle = open(os.path.join(OVERLAY, "bin", "osyr-idle")).read()
     hook = open(os.path.join(OVERLAY, "lib", "osyr", "osyr-sleep-lock")).read()
