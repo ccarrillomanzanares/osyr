@@ -4080,7 +4080,9 @@ The owner's request: only Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+Y, in all places; and 
 - Tests: `tests/editkeys_cases.py`. An image built before this needs
   `make foot-dirclean wmenu-dirclean readline-dirclean bash-dirclean`. Nothing in the image links readline statically
   (bash, Python, sqlite, gnupg, nftables, util-linux's fdisk, iwd, bluez and pipewire's pw-cli use the shared library),
-  so nothing else is rebuilt for it.
+  so nothing else is rebuilt for it; but with per-package directories those packages keep a copy of the old library,
+  and one of the copies would win in the image: once readline is built again, `scripts/per-package-stale.py --fix`,
+  then `make` (post-build stops the build when old copies remain).
 - After the review (25 Dec 2026): a paste during a turn sends nothing; what was typed or pasted before a [y/N] never
   answers it (chat, `osyr` commands, `osyr-install`, `osyr-diag`); held keys copy or paste once; a held mouse press is
   dropped when the window changes size; the suspend key comes back in the shell left with Ctrl+D.

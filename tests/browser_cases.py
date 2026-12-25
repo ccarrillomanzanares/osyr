@@ -605,8 +605,9 @@ def image():
               "bindsym $mod+t exec osyr-web-prompt --new-tab" in sway
               and len(__import__("re").findall(r"(?mi)^\s*bindsym (--\S+ )*\$mod\+t\b", sway)) == 1)
     sway_text = sway
-    check("the page-opened or typed keys of the browser are cog's own: no sway key takes Ctrl+L or the arrows",
-          not __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*(Ctrl|Control|Mod1|Alt|F5)", sway_text)
+    check("the page-opened or typed keys of the browser are cog's own: no sway key takes Ctrl+L or the arrows "
+          "(Alt+Tab is the only key with Alt alone: the window switcher)",
+          not __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*(Ctrl|Control|Mod1(?!\+(Shift\+)?Tab )|Alt|F5)", sway_text)
           and __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*\$mod\+", sway_text))
     cog_title_patch(patch_path=os.path.join(EXT, "cog", "0002-window-title-and-address.patch"))
     cog_bar_file_patch(patch_path=os.path.join(EXT, "cog", "0005-tab-bar-address-file-and-tab-keys.patch"))
