@@ -4286,6 +4286,9 @@ pw=$(/usr/bin/passwd -S 2>&1 </dev/null); rc=$?
 # --- [homekey] Per-person home encryption (package E, docs/MULTIUSER-PLAN.md 2.3): needs an installed disk (/home ext4
 # -O encrypt, /home/.osyr-state). A person "hkt" is made here, logged in through the real PAM stack "login" (a small
 # ctypes PAM client run as root, as greetd does), checked, logged out, and removed again.
+# S gives sudo the password on stdin, so nothing piped or here-documented into S arrives: input goes through a file (Sf).
+# The person cannot write in /run: the files this shell writes are in a folder of its own in /tmp.
+# Rewritten for that on 25 Dec 2026; NOT RUN IN A VM since.
 if ! S test -d /home/.osyr-state; then
     echo "INFO homekey: no state folder (the USB stick): skipped"
 else
@@ -4295,7 +4298,9 @@ if grep -qw aes /proc/cpuinfo; then
 else
     echo "INFO homekey-aesni: this CPU has no AES instructions (QEMU without KVM): not checked"
 fi
-S tee /run/hkt-pam.py >/dev/null <<'PY'
+Sf() { f=$1; shift; S sh -c 'f=$1; shift; exec "$@" < "$f"' sh "$f" "$@"; }     # Sf FILE COMMAND...: as root, FILE on stdin
+hkt_d=$(mktemp -d /tmp/hkt-XXXXXX)
+cat > "$hkt_d/pam.py" <<'PY'
 import ctypes, os, sys, time
 lib = ctypes.CDLL("libpam.so.0")
 class Msg(ctypes.Structure): _fields_ = [("style", ctypes.c_int), ("msg", ctypes.c_char_p)]
@@ -4320,23 +4325,26 @@ print("locked", (lib.pam_getenv(h, b"OSYR_HOME_LOCKED") or b"").decode(), flush=
 while not os.path.exists(sys.argv[2]): time.sleep(0.2)
 print("close", lib.pam_close_session(h, 0), flush=True); lib.pam_end(h, 0)
 PY
+S install -m 600 "$hkt_d/pam.py" /run/hkt-pam.py
 hkt_login() { # hkt_login PASSWORD OUTFILE STOPFILE: a session in the background, until STOPFILE exists
-    rm -f "$3"; printf '%s\n' "$1" | S python3 /run/hkt-pam.py hkt "$3" > "$2" 2>&1 &
+    rm -f "$3"; printf '%s\n' "$1" > "$2.pw"
+    Sf "$2.pw" python3 /run/hkt-pam.py hkt "$3" > "$2" 2>&1 &
     i=0; while [ $i -lt 60 ] && ! grep -q '^locked\|_.* [1-9]' "$2" 2>/dev/null; do sleep 1; i=$((i+1)); done
 }
 hkt_logout() { S touch "$1"; sleep 2; S "$HK" sweep >/dev/null; }
 hk_status() { S "$HK" status hkt | wj "d['people'][0]['$1']"; }
 # Create (useradd -M is M1's; the helper makes the home, the key file and the phrase)
 S userdel hkt >/dev/null 2>&1; S useradd -M -G osyr-people hkt
-r=$(printf '%s\n' "$HP1" | S sh -c "$HK create hkt 3>/run/hkt-phrase")
+printf '%s\n' "$HP1" > "$hkt_d/create"
+r=$(Sf "$hkt_d/create" sh -c "$HK create hkt 3>/run/hkt-phrase")
 PH=$(S cat /run/hkt-phrase)
 [ "$(echo "$r" | wj 'd["ok"]')" = True ] && [ -n "$PH" ] && pass homekey-create || fail homekey-create "$r"
 [ "$(S stat -c %a:%U /home/hkt)" = 700:hkt ] && pass homekey-home-0700 || fail homekey-home-0700 "$(S stat -c %a:%U /home/hkt)"
 [ "$(hk_status policy_ok)" = True ] && [ "$(hk_status key_loaded)" = False ] && pass homekey-made-locked || fail homekey-made-locked "$(S $HK status hkt)"
 S ls -A /home/hkt | grep -qx '.bashrc' && fail homekey-names-hidden "root reads the names while logged out" || pass homekey-names-hidden
 # Log in: the home opens; root and hkt read it while the session lasts
-hkt_login "$HP1" /run/hkt-s1 /run/hkt-stop1
-grep -q '^pam_open_session 0' /run/hkt-s1 && grep -qx 'locked ' /run/hkt-s1 && pass homekey-login-opens || fail homekey-login-opens "$(tr '\n' ' ' < /run/hkt-s1)"
+hkt_login "$HP1" "$hkt_d/s1" "$hkt_d/stop1"
+grep -q '^pam_open_session 0' "$hkt_d/s1" && grep -qx 'locked ' "$hkt_d/s1" && pass homekey-login-opens || fail homekey-login-opens "$(tr '\n' ' ' < "$hkt_d/s1")"
 S -u hkt cat /home/hkt/.bashrc >/dev/null 2>&1 && [ "$(hk_status key_loaded)" = True ] && pass homekey-readable || fail homekey-readable "$(S -u hkt ls -A /home/hkt 2>&1 | head -3)"
 # Podman (the box's engine) with its storage on the encrypted home (plan 2.3.5, D9)
 huid=$(id -u hkt)
@@ -4347,7 +4355,7 @@ echo "INFO homekey podman: $(echo "$pr" | tail -1)"
 # A cron-like job of hkt left running is ended at logout; the key goes
 S -u hkt sh -c 'cd /home/hkt && exec sleep 600' >/dev/null 2>&1 &
 sleep 1
-hkt_logout /run/hkt-stop1
+hkt_logout "$hkt_d/stop1"
 [ "$(hk_status key_loaded)" = False ] && [ "$(hk_status busy)" = False ] && pass homekey-logout-locks || fail homekey-logout-locks "$(S $HK status hkt)"
 [ -z "$(pgrep -u hkt)" ] && pass homekey-logout-kills || fail homekey-logout-kills "$(pgrep -u hkt -a | head -3 | tr '\n' ' ')"
 S ls -A /home/hkt | grep -qx '.bashrc' && fail homekey-names-hidden-after "names readable after logout" || pass homekey-names-hidden-after
@@ -4355,16 +4363,17 @@ S -u hkt cat /home/hkt/.bashrc >/dev/null 2>&1 && fail homekey-sudo-u-enokey "re
 # sudo's own stack never opens a home
 grep -q pam_osyr_home /etc/pam.d/sudo && fail homekey-not-in-sudo "pam.d/sudo lists the module" || pass homekey-not-in-sudo
 # A wrong password does not open it
-hkt_login 'not the password at all' /run/hkt-s2 /run/hkt-stop2
-S touch /run/hkt-stop2
-grep -q '^pam_authenticate 0' /run/hkt-s2 && fail homekey-wrong-password "auth accepted" || { [ "$(hk_status key_loaded)" = False ] && pass homekey-wrong-password || fail homekey-wrong-password "key loaded"; }
+hkt_login 'not the password at all' "$hkt_d/s2" "$hkt_d/stop2"
+S touch "$hkt_d/stop2"
+grep -q '^pam_authenticate 0' "$hkt_d/s2" && fail homekey-wrong-password "auth accepted" || { [ "$(hk_status key_loaded)" = False ] && pass homekey-wrong-password || fail homekey-wrong-password "key loaded"; }
 S faillock --user hkt --reset >/dev/null 2>&1
 # The recovery phrase gives a new password, which then opens the home
-r=$(printf 'hkt\n%s\n%s\n' "$PH" "$HP2" | S "$HK" recover)
+printf 'hkt\n%s\n%s\n' "$PH" "$HP2" > "$hkt_d/recover"
+r=$(Sf "$hkt_d/recover" "$HK" recover)
 [ "$(echo "$r" | wj 'd["ok"]')" = True ] && pass homekey-recover || fail homekey-recover "$r"
-hkt_login "$HP2" /run/hkt-s3 /run/hkt-stop3
-grep -q '^pam_open_session 0' /run/hkt-s3 && grep -qx 'locked ' /run/hkt-s3 && pass homekey-recovered-login || fail homekey-recovered-login "$(tr '\n' ' ' < /run/hkt-s3)"
-hkt_logout /run/hkt-stop3
+hkt_login "$HP2" "$hkt_d/s3" "$hkt_d/stop3"
+grep -q '^pam_open_session 0' "$hkt_d/s3" && grep -qx 'locked ' "$hkt_d/s3" && pass homekey-recovered-login || fail homekey-recovered-login "$(tr '\n' ' ' < "$hkt_d/s3")"
+hkt_logout "$hkt_d/stop3"
 # The first change of a password an administrator chose (create --must-change, as osyr people add): the same one again
 # is refused and the flag stays; a new one clears it and replaces the recovery phrase (through sudo the new phrase is in
 # the answer): the phrase the administrator saw no longer opens the home, the new one does
@@ -4393,6 +4402,7 @@ systemctl is-active -q osyr-homekey-sweep.timer && pass homekey-sweep-timer || f
 # Clean up: the person, the home, the key file
 hid=$(S "$HK" status hkt | wj "d['people'][0]['home_id']")
 S "$HK" lock hkt >/dev/null; S userdel hkt; S rm -rf /home/hkt "/home/.osyr-state/homekeys/$hid.json" /run/hkt-* /run/osyr-homekey/tries/$huid
+rm -rf "$hkt_d"
 fi
 # --- E end ---
 
