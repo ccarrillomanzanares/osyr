@@ -2625,8 +2625,9 @@ limits below.
 - **Each person's home is encrypted** with its own random 64-byte key (fscrypt, policy v2, AES-256-XTS for contents and
   AES-256-CTS for names), wrapped by two protectors: the login password and a recovery phrase made at creation
   (argon2id, ChaCha20-Poly1305 with the protector's parameters as authenticated data). The key is added to the kernel
-  at login by a small PAM module and a root helper (`osyr-homekey`) and removed at logout; a sweep removes the key of
-  anyone with no session. Logging out (Super+Shift+E, `osyr-logout`) really ends the session, and so does a desktop
+  at login by a small PAM module and a root helper (`osyr-homekey`) and removed at logout, before the login program
+  ends (up to v0.74.0 only by the sweep, up to about 75 s later: MULTIUSER-PLAN.md 2.3.2, "Which sessions keep a home
+  open"); a sweep removes the key of anyone with no session. Logging out (Super+Shift+E, `osyr-logout`) really ends the session, and so does a desktop
   that ran and then crashed (16 Dec 2026: a shell left with the home open would get around the lock screen); only a
   desktop that never came up leaves its person's shell on tty1 (with the home open, for repair), and on the USB stick
   any failure does. Key files sit in the state folder of the encrypted `/home` volume.
