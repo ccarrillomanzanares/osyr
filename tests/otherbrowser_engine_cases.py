@@ -2157,6 +2157,119 @@ def world_host(env, pid):
     return h is not None and h.pid == pid
 
 
+# --- "the browser" is Firefox once it is installed (25 Dec 2026, phase A step 1) -------------------------------------
+
+def routing_cases(env):
+    B = env.B
+    ob = B.other_module()
+    keys = ("OSYR_CHAT_SESSION", "OSYR_CHAT_REMOTE", "FALKEN_REQUEST", "FALKEN_TYPED", "FALKEN_CALLER",
+            "OSYR_BROWSER_KEEP", "FALKEN_STAY")
+    saved_env = {k: os.environ.pop(k, None) for k in keys}
+    saved = ob.the_browser, B.launch_firefox, B.firefox_running, B.show_firefox, B.LAUNCHER, B.FX_START_WAIT
+    real_launch = B.launch_firefox
+    env.close_cog()
+    env.stop_fox()
+    env.setting(True)
+    launched, shows = [], []
+
+    def launch(args=()):
+        launched.append(tuple(args))
+        if not args and env.fox is None:
+            env.start_fox()
+            env.fox.add_tab("https://restored.example/")   # (what last time left: never written over)
+        return 0, ""
+    ob.the_browser = lambda: "firefox"
+    B.launch_firefox = launch
+    B.firefox_running = lambda: env.fox is not None
+    B.show_firefox = lambda: shows.append(1) or B.ok({"id": "osyr-other-browser"})
+    cogs = lambda: len(obb_lines(os.environ["FAKE_COG_ARGS"]))  # noqa: E731
+    try:
+        os.environ["OSYR_CHAT_SESSION"] = "chat.json"
+        before = cogs()
+        r = res(B.open_("shop.example"))
+        check("routing: installed and closed, the assistant's open starts Firefox and delivers there",
+              r["ok"] and launched == [()] and env.fox is not None and cogs() == before, (r, launched))
+        made = [m for m in env.fox.tabs_answers if m["tabs"] in ("create", "go")]
+        check("routing: in a new tab, the restored one left", [(m["tabs"], m["url"]) for m in made]
+              == [("create", "https://shop.example")], made)
+        launched.clear()
+        fox = env.fox
+        env.forget_look()
+        r = res(B.open_("shop.example/cart"))
+        check("routing: running, reused: no second start, this tab", r["ok"] and not launched and env.fox is fox
+              and [m["tabs"] for m in fox.tabs_answers if m["tabs"] in ("create", "go")][-1] == "go"
+              and cogs() == before, (r, launched))
+        for target in ("", "firefox", "the other browser"):
+            r = res(B.open_(target))
+            check(f"routing: 'open the browser' ({target!r}) shows Firefox", r["ok"] and shows.pop() == 1
+                  and cogs() == before, r)
+        for bad in ("file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"):
+            for who in ("assistant", "person"):
+                if who == "person":
+                    os.environ.pop("OSYR_CHAT_SESSION", None)
+                else:
+                    os.environ["OSYR_CHAT_SESSION"] = "chat.json"
+                r = res(B.open_(bad))
+                check(f"routing: {bad} refused for the {who}", r["code"] == "BAD_ADDRESS" and not launched, r)
+        os.environ.pop("OSYR_CHAT_SESSION", None)
+        r = res(B.open_("https://es.example.org/a?q=1", new_tab=True))
+        check("routing: the person's address goes to the launcher", r["ok"] and r["data"]["engine"] == "firefox"
+              and launched == [("--open", "https://es.example.org/a?q=1")] and cogs() == before, (r, launched))
+        B.launch_firefox = lambda args=(): (4, "")
+        r = res(B.open_("shop.example"))
+        check("routing: not delivered is said", r["ok"] and r["data"]["delivered"] is False, r)
+        B.launch_firefox = launch
+        launched.clear()
+        os.environ.update(OSYR_CHAT_SESSION="chat.json", FALKEN_CALLER="view")
+        res(B.open_("shop.example"))
+        check("routing: a view's button is the person's", launched == [("--open", "https://shop.example")], launched)
+        os.environ.pop("FALKEN_CALLER")
+        os.environ.pop("OSYR_CHAT_SESSION")
+
+        # the launcher as run: the address as arguments, none of the chat's variables with it
+        said = os.path.join(env.world.tmp, "launched")
+        B.LAUNCHER = os.path.join(env.world.tmp, "launcher")
+        with open(B.LAUNCHER, "w") as fh:
+            fh.write(f'#!/bin/sh\necho "$* [${{OSYR_CHAT_SESSION-}}${{FALKEN_REQUEST-}}]" > {said}\n')
+        os.chmod(B.LAUNCHER, 0o755)
+        os.environ.update(OSYR_CHAT_SESSION="c", FALKEN_REQUEST="r", FALKEN_CALLER="view")
+        code = real_launch(("--open", "https://a.example/"))
+        with open(said) as fh:
+            line = fh.read().strip()
+        check("routing: the launcher run", code[0] == 0 and line == "--open https://a.example/ []", (code, line))
+        for k in ("OSYR_CHAT_SESSION", "FALKEN_REQUEST", "FALKEN_CALLER"):
+            os.environ.pop(k)
+
+        # from a window of the Falken browser, and with Firefox not installed: the Falken browser, as before
+        launched.clear()
+        env.stop_fox()
+        env.setting(None)
+        os.environ["OSYR_BROWSER_KEEP"] = "cog"
+        before = cogs()
+        r = res(B.open_("shop.example"))
+        check("routing: typed in the Falken browser's own window: stays there", r["ok"] and not launched
+              and cogs() == before + 1, (r, launched))
+        os.environ.pop("OSYR_BROWSER_KEEP")
+        env.close_cog()
+        os.environ["OSYR_CHAT_SESSION"] = "chat.json"
+        r = res(B.open_("shop.example"))
+        check("routing: the assistant with the setting off reads the page in the Falken browser", r["ok"]
+              and not launched and r["data"].get("title") and cogs() == before + 2, (r, launched))
+        env.close_cog()
+        os.environ.pop("OSYR_CHAT_SESSION")
+        ob.the_browser = lambda: "cog"
+        r = res(B.open_("shop.example"))
+        check("routing: not installed: the Falken browser, as before", r["ok"] and not launched and not shows
+              and cogs() == before + 3, (r, launched))
+    finally:
+        ob.the_browser, B.launch_firefox, B.firefox_running, B.show_firefox, B.LAUNCHER, B.FX_START_WAIT = saved
+        for k, v in saved_env.items():
+            if v is not None:
+                os.environ[k] = v
+        env.close_cog()
+        env.stop_fox()
+
+
 def main():
     env = None
     try:
@@ -2174,6 +2287,7 @@ def main():
         host_wait_cases(env)
         vault_cases(env)
         reader_cases(env.world.tmp)
+        routing_cases(env)
     finally:
         if env:
             env.close_cog()

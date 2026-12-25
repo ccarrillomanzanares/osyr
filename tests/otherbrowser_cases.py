@@ -1537,6 +1537,84 @@ def doc_cases():
     check("study-status", "Phase A" in study.split("\n## 1.", 1)[0], "")
 
 
+def browser_cases(tmp):
+    """"The browser" is Firefox once installed (25 Dec 2026): the one decision and what the launcher does with it."""
+    from osyr import app
+    check("ascii-url", ob.ascii_url("HTTPS://es.wikipedia.org/wiki/Espa\u00f1a?a=b%20c#\u00e9")
+          == "https://es.wikipedia.org/wiki/Espa%C3%B1a?a=b%20c#%C3%A9"
+          and ob.SITE.fullmatch(ob.ascii_url("https://b\u00fccher.example:8443/x y")), ob.ascii_url("https://b\u00fccher.example/x"))
+    state = tempfile.mkdtemp(dir=tmp)
+    world = {"browser": "cog", "on": False, "running": 0}
+    said, handed, started, sent, asked, copied = [], [], [], [], [], []
+    saved = (ob.the_browser, ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
+             ob.firefox_setting_on, ob.subprocess.run, ob.subprocess.Popen, ob.start_install, app.sway, dict(os.environ))
+
+    def run(cmd, **kw):
+        copied.append((cmd, kw.get("input")))
+        return subprocess.CompletedProcess(cmd, 0)
+    try:
+        ob.the_browser = lambda: world["browser"]
+        ob.installed = lambda: ("153.9.0esr", "/bin/false")
+        ob.profile_dir = lambda home=None: os.path.join(state, "profile")
+        ob.cache_dir = lambda home, make=True: os.path.join(state, "cache")
+        ob.foreign_files = lambda env=None: []
+        ob.say = lambda title, text, urgent=False: said.append(text)
+        ob.running = lambda program, profile, proc="/proc": world["running"]
+        ob.firefox_setting_on = lambda: world["on"]
+        ob.subprocess.run = run
+        ob.subprocess.Popen = lambda *a, **k: started.append(a)
+        ob.start_install = lambda url: asked.append(url) or 75
+        app.sway = lambda *a: sent.append(" ".join(a)) or ""
+        os.environ.update(WAYLAND_DISPLAY="wayland-x", XDG_STATE_HOME=state)
+        os.environ.pop("OSYR_CHAT_SESSION", None)
+
+        rc = ob.launch(["--link", "https://example.org/"])
+        check("link-not-installed-nothing", rc == 1 and not said and not started and not asked, (rc, said))
+        world.update(browser="firefox", running=4242)
+        rc = ob.launch(["--open", "https://example.org/"])
+        check("open-running-setting-off", rc == ob.NOT_HANDED and not started and sent == ["[pid=4242] focus"]
+              and copied == [(["wl-copy"], "https://example.org/")] and "copied" in said[-1], (rc, sent, copied, said))
+        rc = ob.launch(["--link", "https://example.org/b"])
+        check("link-running", rc == 0 and not started and copied[-1][1] == "https://example.org/b", (rc, copied))
+        for bad in ("file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"):
+            for mode in ("--open", "--link"):
+                n = len(copied)
+                check(f"refused-{mode}-{bad}", ob.launch([mode, bad]) == 1 and len(copied) == n and not started)
+        os.environ["OSYR_CHAT_SESSION"] = "x"
+        check("refused-open-from-assistant", ob.launch(["--open", "https://example.org/"]) == 1 and not started)
+        os.environ.pop("OSYR_CHAT_SESSION")
+
+        def tree(nodes):
+            return json.dumps({"type": "root", "nodes": [{"type": "workspace", "num": 2, "nodes": nodes}]})
+        app_free, app.free_workspace = app.free_workspace, lambda: 3
+        try:
+            app.sway = lambda *a: tree([{"app_id": "foot"}])
+            empty = ob.browser_desktop(app)
+            app.sway = lambda *a: tree([{"app_id": "falken-browser.t1"}])
+            taken = ob.browser_desktop(app)
+        finally:
+            app.free_workspace = app_free
+        check("browser-desktop", (empty, taken) == (2, 3), (empty, taken))
+    finally:
+        (ob.the_browser, ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
+         ob.firefox_setting_on, ob.subprocess.run, ob.subprocess.Popen, ob.start_install, app.sway) = saved[:12]
+        os.environ.clear()
+        os.environ.update(saved[12])
+
+    saved = ob.looks_installed
+    try:
+        for there, want in ((True, "firefox"), (False, "cog")):
+            ob.looks_installed = lambda: there
+            check(f"the-browser-{want}", ob.the_browser() == want and app.firefox_is_browser() is there)
+        ob.looks_installed = lambda: True
+        check("the-browser-meant-without-windows", app.browser_meant(None) == "own")
+    finally:
+        ob.looks_installed = saved
+    entry = read(os.path.join(OVERLAY, "usr/share/applications/osyr-link.desktop"))
+    check("link-handler", "Exec=/usr/lib/osyr/osyr-other-browser --link %u\n" in entry and "NoDisplay=true" in entry
+          and "x-scheme-handler/https=osyr-link.desktop" in read(os.path.join(OVERLAY, "etc/xdg/mimeapps.list")))
+
+
 def main():
     if not GPG or not shutil.which("gpgconf"):
         print("gpg is not on this machine: the signature cases need it")
@@ -1551,6 +1629,7 @@ def main():
         gpg_cases(tmp, moz_key)
         updater_cases(tmp, moz_key, attacker)
         launcher_cases(tmp, moz_key)
+        browser_cases(tmp)
         vault_reminder_cases(tmp)
         zones_cases()
         policy_cases()

@@ -651,12 +651,104 @@ def sway_last(ff_pid, loose=False):
     return last(tree)
 
 
+LAUNCHER = "/usr/lib/osyr/osyr-other-browser"
+LAUNCHER_WAIT = 40        # seconds: it places its window for up to 20, and may wait for the running copy's host
+FX_START_WAIT = 25.0      # seconds a Firefox just started is given to connect its host
+# (set by the person's chat for the assistant's commands; a view's own buttons are the person's: FALKEN_CALLER)
+ASSISTANT_ENV = ("OSYR_CHAT_SESSION", "OSYR_CHAT_REMOTE", "FALKEN_REQUEST", "FALKEN_TYPED")
+
+
+def other_module():
+    """osyr.other_browser (the application can run where OSYR's own modules are not on the path)."""
+    try:
+        from osyr import other_browser
+    except ImportError:
+        # (/usr/lib/osyr, beside falken)
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))), "osyr"))
+        from osyr import other_browser
+    return other_browser
+
+
+def firefox_is_browser():
+    """Whether "the browser" is Firefox (osyr/other_browser.py the_browser, the one decision). Never from a window of
+    the Falken browser (OSYR_BROWSER_KEEP=cog, set by its address prompt and its tab bar): what is typed there stays
+    there."""
+    if os.environ.get("OSYR_BROWSER_KEEP") == "cog":
+        return False
+    try:
+        return other_module().the_browser() == "firefox"
+    except Exception:  # noqa: BLE001 (no osyr in this tree: as before)
+        return False
+
+
+def by_assistant():
+    return os.environ.get("FALKEN_CALLER") != "view" and any(os.environ.get(v) for v in ASSISTANT_ENV)
+
+
+def launch_firefox(args=()):
+    """The launcher (it checks the installation, starts it or reuses the running copy, places its window): (its exit
+    code, what it said). The assistant never gives it an address (the launcher refuses one too)."""
+    env = dict(os.environ)
+    if args:
+        for v in ASSISTANT_ENV:
+            env.pop(v, None)
+    try:
+        p = subprocess.run([LAUNCHER, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, timeout=LAUNCHER_WAIT, env=env)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, type(e).__name__
+    return p.returncode, (p.stderr or b"").decode(errors="replace").strip()[-300:]
+
+
+def show_firefox():
+    """"Open the browser": Firefox shown (started if need be), with no address; `osyr app run`'s own answer."""
+    import argparse
+    other_module()
+    from osyr import app as apps
+    r = apps.run(argparse.Namespace(app="Other browser", file=[], desktop=None, wait=3.0))
+    if not r.ok:
+        return fail(r.code, r.hint or r.text, r.data)
+    return ok(r.data, say=r.say or r.text, hint=r.hint)
+
+
+def firefox_running():
+    ob = other_module()
+    try:
+        return bool(ob.running(ob.installed()[1], ob.profile_path()))
+    except ob.Refused:
+        return False
+
+
+def fx_started():
+    """For the assistant, with the person's setting on: (Firefox's view, whether it was started now). Started with no
+    address when it does not run; its host waited for."""
+    started = not firefox_running()
+    if started:
+        code, said = launch_firefox()
+        if code != 0:
+            raise BrowserError("BROWSER_NOT_OPEN", said or "Firefox could not be started.")
+    end = time.monotonic() + FX_START_WAIT
+    while True:
+        try:
+            view = fx_view()
+        except BrowserError:
+            if time.monotonic() >= end:
+                raise
+            view = None
+        if view is not None:
+            return view, started
+        if time.monotonic() >= end:
+            raise not_answering("HOST_GONE")
+        time.sleep(0.3)
+
+
 def in_use(need_page=True):
     """(the browser the tools work on, "cog" or "firefox"; the other browser's view or None; cog's list of tabs),
     decided once per tool call (the call's later questions get the same browser). Firefox only when the setting is on
     and fx_view gives a view, and the person looked at its window last (sway's focus events, kept by the link; sway's
     focus order when the link has none); cog when they looked at cog last and a cog tab runs; else the one that has a
-    tab, cog first (the default). Firefox looked at last with no tab of a normal window in front (a private window, or
+    tab, cog first (the default), or Firefox first when it is "the browser" (firefox_is_browser). Firefox looked at last with no tab of a normal window in front (a private window, or
     none) is refused (need_page): the tools never turn to cog then."""
     if _CALL and "engine" in _CALL[0]:
         engine, fx = _CALL[0]["engine"]
@@ -669,7 +761,8 @@ def in_use(need_page=True):
             last = fx["last"] or sway_last(fx["pid"])
             if last == "firefox":
                 engine = "firefox"
-            elif st["current"] or not fx["current"]:
+            elif (st["current"] and (last == "cog" or not (fx["current"] and firefox_is_browser()))) \
+                    or not (fx["current"] or firefox_is_browser()):
                 engine = "cog"
             else:
                 engine = "firefox"
@@ -1821,10 +1914,22 @@ def preview_open(target=None, new_tab=False, screen=False):
     params={"target": TARGET, "new_tab": NEW_TAB, "screen": SCREEN})
 @guarded
 def open_(target=None, new_tab=False, screen=False):
+    main = firefox_is_browser()
+    if main and (not (target or "").strip() or browser_name_only(target) == "other"):
+        return show_firefox()
     url, _ = aim(target or "")
     stay = quiet(screen)
+    if main and not by_assistant():
+        return person_open(url)
+    # (the assistant, the setting off: the page's text is the Falken browser's alone, and Firefox takes no address from
+    # the assistant: as before)
     if firefox_on():
-        engine, fx, st = in_use()
+        if main:
+            fx, started = fx_started()
+            engine, st = "firefox", None
+            new_tab = new_tab or started or not fx["current"]   # (a restored tab is never written over)
+        else:
+            engine, fx, st = in_use()
         if engine == "firefox":
             front = None
             if new_tab:
@@ -1840,6 +1945,9 @@ def open_(target=None, new_tab=False, screen=False):
                 out = ok(out.data, say=out.say, hint=" ".join(h for h in (FX_BEHIND, out.hint) if h))
             if stay and new_tab:
                 out = with_hint(out, FX_STAY_HINT)
+            if main and not stay and fx.get("pid") and sway_ready():
+                # (looked at now: the next browser tools work on it)
+                sway_run(f"[pid={fx['pid']}] focus")
             if isinstance(out.data, dict):
                 out.data.update(desktop_fields(fx.get("pid")))
             with tabs_lock():
@@ -1869,6 +1977,18 @@ def open_(target=None, new_tab=False, screen=False):
             "This opened in OSYR's own browser, the one the user looked at last. If they asked for Firefox: open it with "
             "the osyr tool, app run Other browser, the user looks at its window, and call this again.")
     return r
+
+
+def person_open(url):
+    """The person's own open (Super+O, a terminal's link, `osyr browser open`, a view's button) when Firefox is the
+    browser: the launcher's, which starts it or gives the address to the copy that runs."""
+    code, said = launch_firefox(("--open", url))
+    if code == 0:
+        return ok({"url": url, "engine": "firefox"}, say="Opened in Firefox.")
+    if code == 4:   # (other_browser.NOT_HANDED: the person was told by the launcher's notice)
+        return ok({"url": url, "engine": "firefox", "delivered": False},
+                  say="Firefox is open, but it could not be given the address.")
+    return fail("BROWSER_NOT_OPEN", said or "Firefox could not be started.", {"address": url[:200]})
 
 
 def preview_follow(n, new_tab=False):

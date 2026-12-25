@@ -58,8 +58,10 @@ bindsym $mod+Shift+o exec falken-tabbar --send address
 bindsym $mod+Shift+p exec falken-tabbar --send pin
 exec /usr/lib/osyr/osyr-tabbar
 # The other browser (docs/SECURITY.md "17. The other browser"), for sites that do not work in the Falken browser:
-# Super+Shift+B opens it (the first time, it is downloaded and checked first) on a free workspace from 3 on, never
-# on workspace 2. No window rule here: the launcher places the window of the process it started.
+# Super+Shift+B opens it (the first time, it is downloaded and checked first) on workspace 2, the browser's (a free
+# one from 3 while a window of the Falken browser is there). Once installed it is "the browser": Super+O, Super+T and
+# links open in it (osyr/other_browser.py the_browser). No window rule here: the launcher places the window of the
+# process it started.
 bindsym $mod+Shift+b exec /usr/lib/osyr/osyr-other-browser
 # Clipboard history (osyr clipboard history): Super+V picks one of the last 30 text copies and puts it back
 # on the clipboard. The service that keeps them starts with the session.

@@ -591,8 +591,8 @@ def cases_review_launcher():
     for said, want in (("2", 2), ("web", "web"), ("", None), ("3; exec rm -rf ~", None), ("0", None), ("__i3_scratch", None)):
         got = ob.asked_desktop({ob.DESKTOP_ENV: said} if said else {})
         check(f"H1: asked_desktop({said!r})", got == want, got)
-    check("H1: the launcher uses the desktop it is told before a free one",
-          "asked_desktop(os.environ) or app.free_workspace()" in open(ob.__file__, encoding="utf-8").read())
+    check("H1: the launcher uses the desktop it is told before the browser's",
+          "asked_desktop(os.environ) or browser_desktop(app)" in open(ob.__file__, encoding="utf-8").read())
     check("H1: Firefox never sees the variable", ob.DESKTOP_ENV not in ob.clean_env({ob.DESKTOP_ENV: "2", "HOME": TMP}))
     sent = []
     saved = (app.sway_windows, app.sway, ob.trace)
