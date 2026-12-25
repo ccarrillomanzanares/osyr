@@ -22,6 +22,8 @@ import sys
 import threading
 import time
 
+from . import editkeys
+
 try:
     import termios
 except ImportError:  # (not on every system the library is imported on)
@@ -253,8 +255,8 @@ class StatusLine:
 
 class TypeAhead:
     """The keyboard during a turn. on_line(line) gets each line ended with Enter; on_change(buffer) the line being
-    written. Keys: letters, Backspace, Ctrl+U (the whole line), Ctrl+W (a word); escape sequences (arrows) are
-    skipped. Ctrl+C is not read here: the terminal still makes it the interrupt."""
+    written. Keys: letters, Backspace, Ctrl+U (the whole line), Ctrl+W (a word), Ctrl+Z and Ctrl+Y (undo, redo);
+    escape sequences (arrows) are skipped. Ctrl+C is not read here: the terminal still makes it the interrupt."""
 
     def __init__(self, on_line, on_change=None, fd=None):
         self.on_line, self.on_change = on_line, on_change or (lambda buf: None)
@@ -266,6 +268,7 @@ class TypeAhead:
         self.thread = None
         self.saved = None
         self.escape = None
+        self.history = editkeys.History()
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
     def _raw(self):
@@ -276,6 +279,7 @@ class TypeAhead:
             attrs = termios.tcgetattr(self.fd)
             attrs[3] &= ~(termios.ICANON | termios.ECHO)  # (ISIG stays: Ctrl+C interrupts the turn as before)
             attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
+            attrs[6][termios.VSUSP] = b"\0"  # (Ctrl+Z is the undo here, not "suspend")
             termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
         except (termios.error, OSError, ValueError):
             self.saved = None
@@ -365,12 +369,18 @@ class TypeAhead:
                     if len(self.escape) > 1 and (ch.isalpha() or ch == "~") or len(self.escape) > 8:
                         self.escape = None
                     continue
+            was = self.buf
             if ch == "\x1b":
                 self.escape = ""
+            elif ch in (editkeys.UNDO, editkeys.REDO):
+                self.buf = (self.history.undo if ch == editkeys.UNDO else self.history.redo)(self.buf)
+                continue
             elif ch in "\r\n":
                 if self.buf.strip():
                     done.append(self.buf)
                 self.buf = ""
+                self.history.clear()
+                continue
             elif ch in ("\x7f", "\b"):
                 self.buf = self.buf[:-1]
             elif ch == "\x15":
@@ -380,5 +390,7 @@ class TypeAhead:
                 self.buf = self.buf[:self.buf.rfind(" ") + 1] if " " in self.buf else ""
             elif ch >= " " or ch == "\t":
                 self.buf += " " if ch == "\t" else ch
+            if self.buf != was:
+                self.history.changed(was, letter=ch > " " and ch != "\x7f" and len(self.buf) > len(was))
         self.on_change(self.buf)
         return done

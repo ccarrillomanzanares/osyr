@@ -44,6 +44,7 @@ if __name__ == "__main__":
     from osyr import memorder  # noqa: E402  (the session's place when memory runs out: -100, after the web pages)
     memorder.own(memorder.SESSION)
 from osyr import clipboard as clipboard_history  # noqa: E402  (the history of copies: only what is asked for)
+from osyr import editkeys  # noqa: E402  (Ctrl+Z and Ctrl+Y at the prompt)
 from osyr import edits  # noqa: E402  (the write and edit tools, with undo)
 from osyr import yesno  # noqa: E402  (a yes or a no in the seven languages)
 from osyr import ai as aiconf  # noqa: E402  (active provider: local or external)
@@ -1888,7 +1889,8 @@ def _ask_yes(question):
 
 def __ask_yes(question):
     try:
-        reply = input(f"{screen(question)} [y/N] ").strip()
+        with editkeys.no_suspend():
+            reply = input(f"{screen(question)} [y/N] ").strip()
     except (EOFError, KeyboardInterrupt):
         print()
         return False
@@ -1920,7 +1922,8 @@ def __ask(question, always=None):
     if always:
         print(f"{DIM}  a = always: do not ask again for {oshell.describe(always)}{RESET}")
     try:
-        reply = input(f"{screen(question)} [{'y/a/N' if always else 'y/N'}] ").strip()
+        with editkeys.no_suspend():
+            reply = input(f"{screen(question)} [{'y/a/N' if always else 'y/N'}] ").strip()
     except (EOFError, KeyboardInterrupt):
         print()
         return "no", ""
@@ -3893,7 +3896,8 @@ def typed_line():
     if buf:
         readline.set_startup_hook(lambda: readline.insert_text(buf))
     try:
-        line = input("> ")
+        with editkeys.no_suspend():
+            line = input("> ")
         TYPED[0] = line
         return line.strip()
     finally:
@@ -4068,6 +4072,15 @@ def wait_remote(provider, err, kind):
     if ok:
         print(warmup.said(warmup.REACHED, lang, name=provider["name"]))
     return ok, (None if ok else err2 or err)
+
+
+def edit_keys():
+    """Ctrl+Z and Ctrl+Y at the prompt and at the questions (osyr/editkeys.py). A signal that stops the prompt (what
+    was dictated, the conversation key, Ctrl+C) is sent again when it came in the middle of one of the two."""
+    try:
+        editkeys.readline_keys({VoiceInput: signal.SIGUSR1, TalkKey: signal.SIGUSR2, KeyboardInterrupt: signal.SIGINT})
+    except (OSError, ValueError, AttributeError, ImportError) as e:
+        dbg("edit_keys", code="NO_REDO", error=f"{type(e).__name__}: {e}"[:200])   # (Ctrl+Z still undoes: inputrc)
 
 
 def voice_ready():
@@ -4288,6 +4301,7 @@ def main():
         provider = aiconf.provider()
         why = ""  # (said only when the chat does not use the active provider)
         voice_ready()
+        edit_keys()
         if not provider["local"]:
             ok, err, kind = first_check(provider)
             if not ok:

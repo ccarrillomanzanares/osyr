@@ -7,6 +7,10 @@ set meta-flag on
 set input-meta on
 set convert-meta off
 set output-meta on
+# A pasted text with line breaks waits for Enter (the image's readline is built with this off)
+set enable-bracketed-paste on
+# Ctrl+Z undoes the typing (osyr/editkeys.py adds the redo, Ctrl+Y, and frees Ctrl+Z from "suspend" at the prompt)
+"\C-z": undo
 "\e[1~": beginning-of-line
 "\e[4~": end-of-line
 "\e[3~": delete-char

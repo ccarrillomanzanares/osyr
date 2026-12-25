@@ -1,0 +1,144 @@
+"""OSYR — Ctrl+Z and Ctrl+Y (undo and redo of what is typed) where OSYR's own programs read a line in a terminal.
+
+Copy and paste are the terminal's (foot.ini: Ctrl+C with text selected, Ctrl+V). The shell prompt has the same two
+keys from /usr/share/osyr/edit-keys.bash. Here:
+  - History: the undo of a line editor of ours (the floating prompt, what is typed while the chat works);
+  - readline_keys(): the chat's prompt and questions (GNU readline has an undo and no redo: the line before each undo
+    is kept and put back);
+  - no_suspend(): the terminal turns Ctrl+Z into "suspend" before a program can read it: off while a line is read.
+Nothing typed is written anywhere: it lives in this process and is forgotten with the line.
+"""
+import contextlib
+import ctypes
+import os
+import signal
+import sys
+import threading
+
+try:
+    import termios
+except ImportError:   # (a test machine without terminals)
+    termios = None
+
+UNDO, REDO = "\x1a", "\x19"   # Ctrl+Z, Ctrl+Y
+# (never Exception: a signal's handler may raise its own while these run, and it must go on)
+NOT_A_TERMINAL = (OSError, ValueError, AttributeError) + ((termios.error,) if termios else ())
+KEEP = 200                    # changes kept
+_KEPT = []                    # what readline calls must stay alive
+
+
+class History:
+    """The states of one line. A state is anything that compares (a text, or a text and a cursor)."""
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.undone, self.redone, self.typing = [], [], False
+
+    def changed(self, before, letter=False):
+        """The line is about to stop being `before`. Letters typed one after another go together (letter=True)."""
+        if not (letter and self.typing):
+            self.undone.append(before)
+            del self.undone[:-KEEP]
+        self.typing = letter
+        self.redone.clear()
+
+    def undo(self, now):
+        """The state before the last change, or `now` when there is none."""
+        self.typing = False
+        if not self.undone:
+            return now
+        self.redone.append(now)
+        return self.undone.pop()
+
+    def redo(self, now):
+        self.typing = False
+        if not self.redone:
+            return now
+        self.undone.append(now)
+        return self.redone.pop()
+
+
+@contextlib.contextmanager
+def no_suspend(fd=None):
+    """While a line is read, Ctrl+Z reaches the program (the terminal's suspend key off); as it was afterwards."""
+    old = None
+    try:
+        try:
+            fd = sys.stdin.fileno() if fd is None else fd
+            old = termios.tcgetattr(fd)[6][termios.VSUSP]
+            _susp(fd, b"\0")
+        except NOT_A_TERMINAL:
+            pass
+        yield
+    finally:
+        if old is not None:
+            try:
+                _susp(fd, old)
+            except NOT_A_TERMINAL:
+                pass
+
+
+def _susp(fd, char):
+    attrs = termios.tcgetattr(fd)
+    attrs[6][termios.VSUSP] = char
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+
+
+def readline_keys(again=None):
+    """Ctrl+Z undoes and Ctrl+Y redoes in every line read with input() from now on. Raises OSError, AttributeError or
+    ValueError when this Python's readline cannot take them (the caller says so in its log; /etc/osyr/inputrc still
+    gives the undo).
+    again: {exception class: signal}. A signal's handler may raise its exception while one of these two functions
+    runs, where Python can only drop it: the signal is sent once more, a moment later, so it is not lost."""
+    os.environ["INPUTRC"] = "/etc/osyr/inputrc"   # (never the home's: tests/inputrc_cases.py)
+    import readline
+    if (getattr(readline, "backend", None) or "readline") != "readline":
+        raise ValueError("not GNU readline")
+    lib = ctypes.CDLL("libreadline.so.8")   # (the one Python's module has loaded already)
+    func = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_int)
+    line = ctypes.c_char_p.in_dll(lib, "rl_line_buffer")
+    point, end = ctypes.c_int.in_dll(lib, "rl_point"), ctypes.c_int.in_dll(lib, "rl_end")
+    lib.rl_insert_text.argtypes = [ctypes.c_char_p]
+    lib.rl_undo_command.argtypes = lib.rl_delete_text.argtypes = [ctypes.c_int, ctypes.c_int]
+    lib.rl_add_defun.argtypes = [ctypes.c_char_p, func, ctypes.c_int]
+    redone, left = [], [None]   # (line, cursor) before each undo; the line the last undo or redo left
+
+    def undo(count, key):
+        was = (line.value, point.value)
+        lib.rl_undo_command(1, key)
+        if line.value != was[0]:
+            if was[0] != left[0]:
+                redone.clear()
+            redone.append(was)
+            left[0] = line.value
+        return 0
+
+    def redo(count, key):
+        if redone and line.value == left[0]:
+            text, at = redone.pop()
+            lib.rl_begin_undo_group()
+            lib.rl_delete_text(0, end.value)
+            point.value = 0
+            lib.rl_insert_text(text)
+            lib.rl_end_undo_group()
+            point.value = at
+            left[0] = text
+        return 0
+
+    def kept(fn):
+        def run(count, key):
+            try:
+                return fn(count, key)
+            except BaseException as e:  # noqa: BLE001 (it cannot go through readline)
+                sig = next((s for c, s in (again or {}).items() if isinstance(e, c)), None)
+                if sig is not None:
+                    threading.Timer(0.05, signal.pthread_kill, (threading.main_thread().ident, sig)).start()
+                return 0
+        return func(run)
+
+    for name, fn, key in ((b"osyr-undo", undo, UNDO), (b"osyr-redo", redo, REDO)):
+        call = kept(fn)
+        _KEPT.append(call)
+        lib.rl_add_defun(name, call, ord(key))

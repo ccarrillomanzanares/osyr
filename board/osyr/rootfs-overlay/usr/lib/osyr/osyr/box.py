@@ -1551,6 +1551,8 @@ BOX_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"   # De
 # (an environment variable and a file made on the spot: nothing is written in the home)
 BOX_PS1 = "(box) \\w $ "
 BOX_RC = '[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"; PS1=$OSYR_BOX_PS1'
+EDIT_KEYS = "/usr/share/osyr/edit-keys.bash"   # Ctrl+Z and Ctrl+Y at the prompt: the box does not see the file, so
+#                                                its text goes with BOX_RC
 BOX_SHELL = ["bash", "-c", 'exec bash --rcfile <(printf "%s\\n" "$OSYR_BOX_RC") -i']
 CHAT_ENV = "OSYR_CHAT_SESSION"   # set by osyr-chat for its tools (memory.py)
 
@@ -1619,12 +1621,21 @@ def terminal_session(tool, folder, command, extra_env=()):
                   text=f"It ended with code {code}.")
 
 
+def shell_rc():
+    """BOX_RC and the prompt's undo and redo keys (without them when the file cannot be read: the shell still opens)."""
+    try:
+        with open(EDIT_KEYS, encoding="utf-8") as fh:
+            return BOX_RC + "\n" + fh.read()
+    except (OSError, ValueError):
+        return BOX_RC
+
+
 @guarded
 def shell(args):
     refused = person_only("shell [folder]")
     if refused:
         return refused
-    return terminal_session("box shell", args.folder, BOX_SHELL, [f"OSYR_BOX_PS1={BOX_PS1}", f"OSYR_BOX_RC={BOX_RC}"])
+    return terminal_session("box shell", args.folder, BOX_SHELL, [f"OSYR_BOX_PS1={BOX_PS1}", f"OSYR_BOX_RC={shell_rc()}"])
 
 
 @guarded
