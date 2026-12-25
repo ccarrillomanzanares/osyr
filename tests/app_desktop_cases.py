@@ -591,8 +591,42 @@ def cases_review_launcher():
     for said, want in (("2", 2), ("web", "web"), ("", None), ("3; exec rm -rf ~", None), ("0", None), ("__i3_scratch", None)):
         got = ob.asked_desktop({ob.DESKTOP_ENV: said} if said else {})
         check(f"H1: asked_desktop({said!r})", got == want, got)
-    check("H1: the launcher uses the desktop it is told before the browser's",
-          "asked_desktop(os.environ) or browser_desktop(app)" in open(ob.__file__, encoding="utf-8").read())
+    # the launcher's choice, run: the desktop it is told, else browser_desktop (2; a free one while cog's is there)
+    class Child:
+        pid, returncode = 4321, 0
+
+        def wait(self, timeout=None):
+            raise subprocess.TimeoutExpired("x", timeout)
+    placed, tree = [], {"app": "foot"}
+    names = ("installed", "profile_dir", "cache_dir", "foreign_files", "say", "running", "place", "remind_at_launch",
+             "trace", "log_path")
+    kept = [getattr(ob, n) for n in names], ob.subprocess.Popen, app.sway, app.free_workspace, dict(os.environ)
+    try:
+        ob.installed = lambda: ("1", "/bin/false")
+        ob.profile_dir = lambda home=None: os.path.join(TMP, "p")
+        ob.cache_dir = lambda home, make=True: os.path.join(TMP, "c")
+        ob.foreign_files, ob.say, ob.running = lambda env=None: [], lambda *a, **k: None, lambda *a, **k: None
+        ob.place = lambda pid, ws, **k: placed.append(ws) or True
+        ob.remind_at_launch, ob.trace = lambda: False, lambda *a, **k: None
+        ob.log_path = lambda: os.path.join(TMP, "launcher.log")
+        ob.subprocess.Popen = lambda *a, **k: Child()
+        app.sway = lambda *a: json.dumps({"nodes": [{"type": "workspace", "num": 2, "nodes": [{"app_id": tree["app"]}]}]})
+        app.free_workspace = lambda: 5
+        os.environ.update(WAYLAND_DISPLAY="w", XDG_RUNTIME_DIR=TMP)
+        os.environ.pop("OSYR_CHAT_SESSION", None)
+        for told, there in (("4", "foot"), (None, "foot"), (None, "falken-browser.t1")):
+            os.environ.pop(ob.DESKTOP_ENV, None)
+            if told:
+                os.environ[ob.DESKTOP_ENV] = told
+            tree["app"] = there
+            ob.launch([])
+    finally:
+        for n, v in zip(names, kept[0]):
+            setattr(ob, n, v)
+        ob.subprocess.Popen, app.sway, app.free_workspace = kept[1:4]
+        os.environ.clear()
+        os.environ.update(kept[4])
+    check("H1: the launcher uses the desktop it is told, else the browser's", placed == [4, 2, 5], placed)
     check("H1: Firefox never sees the variable", ob.DESKTOP_ENV not in ob.clean_env({ob.DESKTOP_ENV: "2", "HOME": TMP}))
     sent = []
     saved = (app.sway_windows, app.sway, ob.trace)

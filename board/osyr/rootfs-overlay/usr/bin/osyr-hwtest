@@ -531,6 +531,8 @@ def open_page(url, want, timeout=120):
 
 
 def t_web():
+    # (page text is the Falken browser's: it is the one tested here, Firefox installed or not)
+    os.environ["OSYR_BROWSER_KEEP"] = "cog"
     keep = tab_count()      # the person's own tabs: never taken over, never closed
     # Having text is not enough: the browser's error page (no TLS, no network) has
     # text too. The OSYR page says "OSYR"; another URL (OSYR_HWTEST_URL) passes with any text.

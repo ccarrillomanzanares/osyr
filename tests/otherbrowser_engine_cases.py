@@ -2157,6 +2157,23 @@ def world_host(env, pid):
     return h is not None and h.pid == pid
 
 
+def hwtest_cases(env):
+    """osyr-hwtest's web test reads pages: the Falken browser, Firefox installed or not."""
+    H = load("osyr_hwtest", os.path.join(APP, "..", "..", "..", "..", "bin", "osyr-hwtest"))
+    saved = os.environ.pop("OSYR_BROWSER_KEEP", None)
+    seen = []
+    H.tab_count = lambda: 0
+    H.falken_tabs = H.record = lambda *a, **k: None
+    H.open_page = lambda *a, **k: seen.append((env.B.keep_falken(), env.B.firefox_is_browser())) or ({}, False, "0 s")
+    try:
+        H.t_web()
+        check("routing: osyr-hwtest reads in the Falken browser", seen == [(True, False)], seen)
+    finally:
+        os.environ.pop("OSYR_BROWSER_KEEP", None)
+        if saved is not None:
+            os.environ["OSYR_BROWSER_KEEP"] = saved
+
+
 # --- "the browser" is Firefox once it is installed (25 Dec 2026, phase A step 1) -------------------------------------
 
 def routing_cases(env):
@@ -2172,8 +2189,11 @@ def routing_cases(env):
     env.setting(True)
     launched, shows = [], []
 
-    def launch(args=()):
+    stays = []
+
+    def launch(args=(), stay=False):
         launched.append(tuple(args))
+        stays.append(stay)
         if not args and env.fox is None:
             env.start_fox()
             env.fox.add_tab("https://restored.example/")   # (what last time left: never written over)
@@ -2181,7 +2201,8 @@ def routing_cases(env):
     ob.the_browser = lambda: "firefox"
     B.launch_firefox = launch
     B.firefox_running = lambda: env.fox is not None
-    B.show_firefox = lambda: shows.append(1) or B.ok({"id": "osyr-other-browser"})
+    real_show = B.show_firefox
+    B.show_firefox = lambda stay=False: shows.append(1) or B.ok({"id": "osyr-other-browser"})
     cogs = lambda: len(obb_lines(os.environ["FAKE_COG_ARGS"]))  # noqa: E731
     try:
         os.environ["OSYR_CHAT_SESSION"] = "chat.json"
@@ -2215,7 +2236,7 @@ def routing_cases(env):
         r = res(B.open_("https://es.example.org/a?q=1", new_tab=True))
         check("routing: the person's address goes to the launcher", r["ok"] and r["data"]["engine"] == "firefox"
               and launched == [("--open", "https://es.example.org/a?q=1")] and cogs() == before, (r, launched))
-        B.launch_firefox = lambda args=(): (4, "")
+        B.launch_firefox = lambda args=(), stay=False: (4, "")
         r = res(B.open_("shop.example"))
         check("routing: not delivered is said", r["ok"] and r["data"]["delivered"] is False, r)
         B.launch_firefox = launch
@@ -2239,6 +2260,87 @@ def routing_cases(env):
         check("routing: the launcher run", code[0] == 0 and line == "--open https://a.example/ []", (code, line))
         for k in ("OSYR_CHAT_SESSION", "FALKEN_REQUEST", "FALKEN_CALLER"):
             os.environ.pop(k)
+
+        # the quiet mode: nothing moves the person
+        B.launch_firefox = launch
+        os.environ.update(FALKEN_STAY="1", OSYR_CHAT_SESSION="chat.json")
+        stays.clear()
+        launched.clear()
+        sent = []
+        kept_run = B.sway_run, B.sway_ready, B.desktop_fields
+        B.sway_run, B.sway_ready, B.desktop_fields = sent.append, lambda: True, lambda pid, settle=None: {}
+        try:
+            r = res(real_show(True))
+            check("routing: quiet 'open the browser' does not run app run", r["ok"] and launched == [()]
+                  and stays == [True], (r, launched, stays))
+            B.show_firefox = real_show
+            r = res(B.open_(""))
+            check("routing: quiet open with no address", r["ok"] and stays[-1] is True, (r, stays))
+            env.stop_fox()
+            stays.clear()
+            r = res(B.open_("shop.example"))
+            check("routing: quiet open starts Firefox without moving the person", r["ok"] and stays == [True]
+                  and not sent, (r, stays, sent))
+            os.environ.pop("FALKEN_STAY")
+            r = res(B.open_("shop.example"))
+            check("routing: not quiet, Firefox is focused", r["ok"] and len(sent) == 1, (r, sent))
+        finally:
+            B.sway_run, B.sway_ready, B.desktop_fields = kept_run
+            B.show_firefox = lambda stay=False: shows.append(1) or B.ok({"id": "osyr-other-browser"})
+        os.environ.pop("OSYR_CHAT_SESSION")
+
+        # Firefox cannot be used (the launcher said why): the person's open goes to the Falken browser
+        B.launch_firefox = lambda args=(), stay=False: (ob.UNUSABLE, "")
+        env.close_cog()
+        count = cogs()
+        r = res(B.open_("shop.example"))
+        check("routing: an unusable copy falls back to the Falken browser", r["ok"] and r["data"].get("title")
+              and cogs() == count + 1, r)
+        env.close_cog()
+        import argparse  # noqa: F401
+        from osyr import app as apps
+        kept_app = apps.run
+        apps.run = lambda args: B.other_module().Result(False, "APP_FAILED", text="no")
+        try:
+            r = res(real_show(False))
+            B.show_firefox = real_show
+            r = res(B.open_(""))
+            check("routing: and 'open the browser' too", r["ok"] and cogs() == count + 2, r)
+        finally:
+            apps.run = kept_app
+            B.show_firefox = lambda stay=False: shows.append(1) or B.ok({"id": "osyr-other-browser"})
+        env.close_cog()
+
+        # the assistant, the setting on, Firefox running with no host: a short wait, then as before
+        os.environ["OSYR_CHAT_SESSION"] = "chat.json"
+        env.stop_fox()
+        env.forget_look()
+        kept_wait, B.FX_RUNNING_WAIT, B.firefox_running = B.FX_RUNNING_WAIT, 0.6, lambda: True
+        try:
+            launched.clear()
+            count, t0 = cogs(), time.monotonic()
+            r = res(B.open_("shop.example"))
+            check("routing: running without a host: the Falken browser after a short wait", r["ok"] and not launched
+                  and cogs() == count + 1 and time.monotonic() - t0 < 15, (r, time.monotonic() - t0))
+        finally:
+            B.FX_RUNNING_WAIT, B.firefox_running = kept_wait, lambda: env.fox is not None
+        env.close_cog()
+        os.environ.pop("OSYR_CHAT_SESSION")
+
+        # a launcher still placing its window after the time given: started, not failed
+        B.LAUNCHER = os.path.join(env.world.tmp, "slow")
+        with open(B.LAUNCHER, "w") as fh:
+            fh.write("#!/bin/sh\nexec sleep 2\n")
+        os.chmod(B.LAUNCHER, 0o755)
+        kept_wait, B.LAUNCHER_WAIT = B.LAUNCHER_WAIT, 0.4
+        try:
+            for there, want in ((True, 0), (False, 1)):
+                B.firefox_running = lambda there=there: there
+                code = real_launch(("--open", "https://a.example/"))
+                check(f"routing: slow launcher, Firefox running={there}", code[0] == want, code)
+            time.sleep(2)
+        finally:
+            B.LAUNCHER_WAIT, B.firefox_running = kept_wait, lambda: env.fox is not None
 
         # from a window of the Falken browser, and with Firefox not installed: the Falken browser, as before
         launched.clear()
@@ -2288,6 +2390,7 @@ def main():
         vault_cases(env)
         reader_cases(env.world.tmp)
         routing_cases(env)
+        hwtest_cases(env)
     finally:
         if env:
             env.close_cog()

@@ -4133,8 +4133,22 @@ launcher checks every file and refuses a copy it cannot trust), "cog" otherwise.
 
 **Known gap.** With `browser.engine.firefox` off (the default) no host is accepted, and Firefox is started with
 `--no-remote`: a running copy cannot be given an address. It is brought to the front, the address is put on the
-clipboard and a notice says so. Closing this needs either the setting on by default or a host link that only opens
-tabs (a change to what the link accepts).
+notice asks the person to type the address there (the clipboard is never touched: any program's link would replace
+what they copied). A tabs-only channel comes later.
+
+**After the review** (same day):
+- A copy the launcher refuses (unsafe, foreign files, half installed, ended at once): said once, and the person's
+  open or link goes to cog.
+- The assistant's open with a running copy and no host waits 4 s, then does what it did before.
+- One launcher at a time looks for a running copy and starts one (a lock in the runtime folder).
+- The quiet mode (`FALKEN_STAY=1`) starts Firefox if need be and moves neither the screen nor the focus (the new
+  window takes a moment on the screen until it is moved).
+- `browser` means Firefox, once installed, in `app run`, `app move` and `app where` alike (cog: "falken browser").
+- `osyr-hwtest`'s web test reads pages, so it stays in cog.
+- The launcher still refuses `https://a.example?m=x@y.z` (an "@" before the first "/") and `http://my_nas/` (an
+  underscore in the name), which cog opens.
+- The launcher takes no address where `OSYR_CHAT_SESSION` is set, so a person's click inside a program the assistant
+  opened (it inherits the variable) is refused too. Left as it is.
 
 **Still cog only:** page text and every page tool for the assistant with the setting off (read, find, follow, press,
 fill, the reader), client certificates, the Diagrams editor, history and bookmarks, downloads through `browser.download`,
@@ -4143,5 +4157,5 @@ the tab bar (pins, sleeping tabs).
 **Not done:** texts the model reads still describe cog as OSYR's browser (tool descriptions and hints of
 `browser.open`, `app list`/`app run`); help.md, the website and ARCHITECTURE.md still say the Falken browser is the
 default and Super+Shift+B uses a free workspace (to update before the release). **Not tested:** a real desktop or a
-booted image (the placing on workspace 2, the hand-over with a real Firefox, `wl-copy`, a GIO program's link).
+booted image (the placing on workspace 2, the hand-over with a real Firefox, a GIO program's link).
 Tests use stand-ins (`otherbrowser_cases.py`, `otherbrowser_engine_cases.py`).

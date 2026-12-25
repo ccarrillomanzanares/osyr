@@ -19,6 +19,8 @@ The launcher, every time:
 - tells the person when an update failed or is late; when it is not installed, asks the installer to fetch it
   and opens it when it is ready.
 """
+import contextlib
+import fcntl
 import json
 import os
 import pwd
@@ -47,6 +49,8 @@ DESKTOP_ENV = "OSYR_OTHER_BROWSER_DESKTOP"   # `osyr app run Other browser --des
 LATE_DAYS = 16                         # no good check for this long: more than one release (two weeks) may be missed
 BROWSER_DESKTOP = 2                    # the desktop of "the browser" (app.BROWSER_DESKTOP)
 NOT_HANDED = 4                         # `--open`: the running copy could not be given the address (the person was told)
+UNUSABLE = 5                           # `--open`: this copy cannot be used (said): the Falken browser instead
+STAY_ENV = "OSYR_OTHER_BROWSER_STAY"   # the quiet mode: the person's screen and focus are not moved
 HAND_WAIT = 8.0                        # seconds the running copy's host is waited for
 INSTALL_WAIT = 20 * 60                 # seconds the launcher waits for a first install
 SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")
@@ -457,7 +461,13 @@ def hand_over(url):
         b = falkencli.browser_module("browser_app")
         end = time.monotonic() + HAND_WAIT
         while True:
-            if b.fx_view() is not None:   # (None: no host yet, a copy that is just starting)
+            try:
+                view = b.fx_view()
+            except b.BrowserError as e:
+                if (e.data or {}).get("error") != "HOST_GONE":
+                    raise
+                view = None   # (looked at, and its host not there yet: a copy that is just starting)
+            if view is not None:   # (None too: no host yet)
                 b.fx_create(url)
                 return True
             if time.monotonic() >= end:
@@ -468,16 +478,52 @@ def hand_over(url):
         return False
 
 
-def not_handed(url):
-    """The address did not reach the running copy: kept for the person on the clipboard, and said."""
+def not_handed():
+    """The address did not reach the running copy: said, nothing else (never the person's clipboard: any program's
+    link would replace what they copied)."""
+    say(NAME, f"{NAME} is already open: type the address in its window.")
+
+
+def open_in_falken(url):
+    """Another program's link when this copy cannot be used: a tab of the Falken browser."""
     try:
-        copied = subprocess.run(["wl-copy"], input=url, text=True, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, timeout=5).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        copied = False
-    say(NAME, f"{NAME} is already open and could not be given the address: it is copied. In its window press Ctrl+T, "
-              "then Ctrl+V and Enter." if copied else f"{NAME} is already open: type the address in its window.",
-        urgent=False)
+        return subprocess.run(["osyr", "browser", "open", f"--target={url}", "--new-tab"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
+                              env=dict(os.environ, OSYR_BROWSER_KEEP="cog")).returncode
+    except (OSError, subprocess.TimeoutExpired) as e:
+        trace("falken-failed", error=type(e).__name__)
+        return 1
+
+
+def unusable(mode, url):
+    """The launcher's answer when the copy cannot be used (the person was told why): 1; for `--open` UNUSABLE, so
+    that its caller opens the Falken browser; for `--link` that is done here."""
+    if mode == "--open":
+        return UNUSABLE
+    if mode == "--link" and url:
+        return open_in_falken(url)
+    return 1
+
+
+@contextlib.contextmanager
+def start_lock():
+    """One launcher at a time looks for a running copy and starts one: two links at once would start two copies on
+    one profile (--no-remote). Without a runtime folder, no lock."""
+    run = os.environ.get("XDG_RUNTIME_DIR") or ""
+    fd = None
+    if run.startswith("/"):
+        try:
+            fd = os.open(os.path.join(run, "osyr-other-browser.lock"),
+                         os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        except OSError:
+            pass
+    try:
+        if fd is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
 
 
 def browser_desktop(app):
@@ -581,9 +627,9 @@ def say(title, text, urgent=False):
 SETTLE = 4.0     # seconds with no new window: the browser has opened every window it restores
 
 
-def place(pid, ws, wait=20.0, restoring=False):
+def place(pid, ws, wait=20.0, restoring=False, stay=False):
     """Moves every window of the program to workspace ws (a number, or a desktop's name: asked_desktop) if it opened
-    elsewhere, and shows it. restoring: more windows may follow the first (the ones of last time), and each opens on
+    elsewhere, and shows it (stay: never shown, the quiet mode). restoring: more windows may follow the first (the ones of last time), and each opens on
     the workspace the person is on at that moment: they are waited for until none came for SETTLE seconds, never
     longer than `wait` in all (`osyr app run` waits for this launcher: app.LAUNCHER_WAIT). Each window is moved once,
     so one the person takes elsewhere stays there; the later ones move without changing what is on the screen. (One the
@@ -600,7 +646,7 @@ def place(pid, ws, wait=20.0, restoring=False):
             for cid, w in mine:
                 if ws and w["ws"] != ws and w.get("name") != ws:
                     app.sway(f"[con_id={cid}]", "move", "container", "to", "workspace", *words)
-                    if first:
+                    if first and not stay:
                         app.sway("workspace", *words)
                 # (where it really is, read again: sway's word is not taken; `osyr app run` says it the same way)
                 now = (app.sway_windows() or {}).get(cid)
@@ -891,7 +937,7 @@ def memory_place():
 
 
 def launch(argv):
-    """The launcher's work. Exit codes: 0 open (or shown), 75 being installed, 1 refused or failed, NOT_HANDED.
+    """The launcher's work. Exit codes: 0 open (or shown), 75 being installed, 1 refused or failed, NOT_HANDED, UNUSABLE.
     --open ADDRESS: the person's address from the Falken browser's entry points (browser_app.open_): NOT_HANDED when
     the running copy could not be given it. --link ADDRESS: a link of another program (osyr-link.desktop): nothing at
     all when it is not installed (never a download for a link).
@@ -910,8 +956,9 @@ def launch(argv):
         print("usage: osyr-other-browser [address]", file=sys.stderr)
         return 1
     url = argv[0] if argv else None
-    if url and mode == "--open":
+    if url and mode:
         url = ascii_url(url)
+    stay = os.environ.get(STAY_ENV) == "1"
     try:
         check_address(url, os.environ)
         if not os.environ.get("WAYLAND_DISPLAY"):
@@ -924,7 +971,10 @@ def launch(argv):
             c = condition(fu.read_state(base()), None)
             if c["state"] == "installing":
                 say(NAME, words(c))
-                return 75
+                return unusable(mode, url) if mode else 75
+            if mode:   # (half-installed: a version's link and no version)
+                say(NAME, e.text)
+                return unusable(mode, url)
             return start_install(None if os.environ.get(SESSION_ENV) else url)
         c = condition(fu.read_state(base()), version)
         if c["state"] in ("failed", "late"):
@@ -937,39 +987,44 @@ def launch(argv):
                           f"{NAME} was not opened: {foreign[0]} holds something a browser would start or load as a "
                           f"program, and {NAME} uses nothing there. OSYR did not put it there. If you did not either, "
                           f"remove it (rm -r {shlex.quote(foreign[0])}) and open it again.")
-        pid = running(program, profile)
+        from . import app
+        with start_lock():
+            pid = running(program, profile)
+            if not pid:
+                restoring = restores(profile)     # (before it starts: see restores)
+                # (asked for a desktop: `osyr app run` has shown it already, and the window goes there; else the
+                # browser's)
+                ws = asked_desktop(os.environ) or browser_desktop(app)
+                with open(log_path(), "a", encoding="utf-8") as log:
+                    # (its place when memory runs out: a web browser's, like the Falken browser's tab on show, never
+                    # the session's -100 that Super+Shift+B's sway exec would give it; its processes inherit it)
+                    child = subprocess.Popen(command(program, profile, url), env=clean_env(os.environ),
+                                             cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL, stdout=log,
+                                             stderr=log, start_new_session=True, preexec_fn=memory_place)
         if pid:
-            from . import app
-            app.sway(f"[pid={pid}]", "focus")
+            if not stay:
+                app.sway(f"[pid={pid}]", "focus")
             trace("focus", version=version, address=bool(url))
             if url and not hand_over(url):
-                not_handed(url)
+                not_handed()
                 return NOT_HANDED if mode == "--open" else 0
             return 0
-        from . import app
-        restoring = restores(profile)     # (before it starts: see restores)
-        # (asked for a desktop: `osyr app run` has shown it already, and the window goes there; else the browser's)
-        ws = asked_desktop(os.environ) or browser_desktop(app)
-        with open(log_path(), "a", encoding="utf-8") as log:
-            # (its place when memory runs out: a web browser's, like the Falken browser's tab on show, never the
-            # session's -100 that Super+Shift+B's sway exec would give it; its processes inherit it)
-            child = subprocess.Popen(command(program, profile, url), env=clean_env(os.environ), cwd=os.path.expanduser("~"),
-                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
-                                     preexec_fn=memory_place)
         trace("start", version=version, pid=child.pid, workspace=ws, address=bool(url))
         try:
             child.wait(timeout=2)
             trace("ended-at-once", code=child.returncode)
             say(NAME, f"{NAME} closed right after starting (exit {child.returncode}); the log is "
                       "~/.local/state/osyr/other-browser.log", urgent=True)
-            return 1
+            return unusable(mode, url)
         except subprocess.TimeoutExpired:
             pass
-        if not place(child.pid, ws, restoring=restoring):
+        if not place(child.pid, ws, restoring=restoring, stay=stay):
             trace("no-window", pid=child.pid)
         remind_at_launch()
         return 0
     except Refused as e:
         trace("refused", code=e.code)
         say(NAME, e.text, urgent=e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES"))
+        if e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES", "OTHER_BROWSER_BAD_FOLDER"):
+            return unusable(mode, url)
         return 1
