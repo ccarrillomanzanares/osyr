@@ -1,0 +1,6 @@
+[Unit]
+Description=OSYR: before the login sessions end
+# Only an order, for the stop of the computer: osyr-other-browser-quit@.service is after it, the login sessions
+# (session-.scope.d/osyr-session-end.conf) and the consoles they come from are before it. A console stopped at once
+# would end its login, and with it every program of the person.
+After=getty@tty1.service getty@tty2.service getty@tty3.service getty@tty4.service getty@tty5.service getty@tty6.service

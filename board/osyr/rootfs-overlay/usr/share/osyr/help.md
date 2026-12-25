@@ -845,6 +845,10 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   `~/Downloads`). Unless you turn on the setting below, the assistant does not read it, fill it or press anything in
   it: it can only open it for you, empty; you type the address. Its windows show its maker's name: that is the
   program as its maker publishes it, unchanged.
+- **Its windows of last time** come back if its own settings say so (General, "Open previous windows and tabs"; it is
+  your choice and OSYR does not change it). Logging out, restarting or turning the computer off with it open, or
+  Ctrl+Q in it, keeps them all; if you close a window and go on browsing in another, only what is still open at the
+  end comes back. A page that was asking whether to leave it does not stop a log-out or a shutdown.
 - **Letting the assistant use it (off unless you turn it on).** Ask the assistant to use the other browser: OSYR asks
   you a yes or no question of its own (what the assistant will be able to do, and that it stays on until you turn it
   off), and only your yes turns it on; a no leaves it off and the assistant does not ask again in that conversation.

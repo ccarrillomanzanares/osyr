@@ -169,11 +169,18 @@ ran=$(( $(date +%s) - started ))
 # it, PAM closes the session (osyr-homekey close: the person's programs end, the home's key is removed) and the login
 # screen comes back; on the USB stick the automatic login starts the desktop again. Never a shell left behind on tty1
 # for the next person (16 Dec 2026).
+# A desktop that ended without osyr-logout (`swaymsg exit` typed by hand, a crash): the other browser is ending by itself
+# (about 1.5 s) and writing its open windows down; the session waits for it, since its end stops every program at once
+# (osyr/other_browser.py quit_in_order: at most 15 s, nothing when it is not running).
+browser_quit() {
+    [ -x "$LIB/osyr-other-browser" ] && "$LIB/osyr-other-browser" --quit >/dev/null 2>&1
+}
 logged_out=
 if [ -f "$LOGOUT_MARK" ] && [ ! -L "$LOGOUT_MARK" ]; then logged_out=asked
 elif [ $rc -eq 0 ] && [ "$ran" -ge "$QUICK" ]; then logged_out=ended; fi
 rm -f "$LOGOUT_MARK"
 if [ -n "$logged_out" ]; then
+    browser_quit
     "$TRACE" session logout OK "$ran" "$logged_out, exit $rc"
     exit 0
 fi
@@ -190,6 +197,7 @@ if [ $rc -eq 0 ]; then "$TRACE" session ok OK "$ran" "quick"; else "$TRACE" sess
 # and again.
 INSTALL_INFO=${OSYR_INSTALL_INFO:-/etc/osyr/install.conf}
 if [ -f "$INSTALL_INFO" ] && [ "$ran" -ge "$QUICK" ]; then
+    browser_quit
     "$TRACE" session crash-end "EXIT_$rc" "$ran" "the session ended; log $LOG_DIR/sway.log"
     echo ""
     echo "OSYR: the desktop stopped (code $rc). The session ends; log in again."

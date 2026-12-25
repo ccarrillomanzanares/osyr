@@ -8,8 +8,8 @@ protector moved to another file, person or kind, or with lowered parameters, doe
 
 At login pam_osyr_home.so runs `open` (the password on stdin): the account is checked again, the key is unwrapped,
 its identifier must equal the key file's key_id and the home's own policy, and only then is it given to the kernel.
-At logout `close` ends the person's leftover processes and takes the key away; `sweep` (a timer, and the login screen
-each time it comes back) does the same for every person with no logind session.
+At logout `close` ends the person's leftover processes (SIGTERM, up to 5 s, then SIGKILL) and takes the key away;
+`sweep` (a timer, and the login screen each time it comes back) does the same for every person with no logind session.
 
 Rules kept here:
 - Root only. PR_SET_DUMPABLE 0 and RLIMIT_CORE 0 first (harden()), before any secret is read.
@@ -320,8 +320,8 @@ class System:
     def chown(self, path, uid, gid):
         os.lchown(path, uid, gid)
 
-    def signal_pid(self, pid, uid):
-        """SIGKILL to pid if it still belongs to uid (by pidfd, so a reused pid is never hit)."""
+    def signal_pid(self, pid, uid, sig=signal.SIGKILL):
+        """The signal (SIGKILL) to pid if it still belongs to uid (by pidfd, so a reused pid is never hit)."""
         try:
             fd = os.pidfd_open(pid)
         except OSError:
@@ -329,7 +329,7 @@ class System:
         try:
             if uid not in proc_uids(self.path(f"/proc/{pid}/status")):
                 return False
-            signal.pidfd_send_signal(fd, signal.SIGKILL)
+            signal.pidfd_send_signal(fd, sig)
             return True
         except OSError:
             return False
@@ -347,11 +347,14 @@ class System:
             return False
 
 
-def proc_uids(status_path):
-    """The real, effective, saved and filesystem uids of a /proc/<pid>/status (empty if gone)."""
+def proc_uids(status_path, zombies=True):
+    """The real, effective, saved and filesystem uids of a /proc/<pid>/status (empty if gone, and with zombies=False
+    if it ended and only waits for its parent)."""
     try:
         with open(status_path) as f:
             for line in f:
+                if not zombies and line.startswith("State:") and line.split()[1:2] in (["Z"], ["X"]):
+                    return set()
                 if line.startswith("Uid:"):
                     return {int(x) for x in line.split()[1:]}
     except (OSError, ValueError):
@@ -681,28 +684,45 @@ class Homekey:
 
     # --- processes and keys
 
-    def kill_uid(self, uid, terminate=True):
-        """Ends every process of uid: logind's terminate-user (not for the sweep), then SIGKILL by pid (cron jobs
-        included)."""
-        if uid < mu.FIRST_UID:
-            return 0
-        if terminate:
-            self.sys.run([self.sys.LOGINCTL, "terminate-user", str(uid)])
-        n = 0
+    KILL_GRACE = 5.0       # seconds between SIGTERM and SIGKILL, at most (none when nothing is left running)
+    KILL_LOOK = 0.1
+
+    def pids_of(self, uid):
+        """The processes of uid still running."""
         proc = self.sys.path("/proc")
         try:
             pids = [int(p) for p in os.listdir(proc) if p.isdigit()]
         except OSError:
-            pids = []
-        for pid in pids:
-            if uid in proc_uids(os.path.join(proc, str(pid), "status")) and self.sys.signal_pid(pid, uid):
-                n += 1
+            return []
+        return [p for p in pids if uid in proc_uids(os.path.join(proc, str(p), "status"), zombies=False)]
+
+    def kill_uid(self, uid, terminate=True, grace=KILL_GRACE, stop=None):
+        """Ends every process of uid: logind's terminate-user (not for the sweep), SIGTERM by pid (cron jobs included),
+        up to `grace` seconds for them to finish what they are writing, then SIGKILL to what is left. stop(): looked
+        at after the wait; true (a session began meanwhile) and nothing is killed: None."""
+        if uid < mu.FIRST_UID:
+            return 0
+        if terminate:
+            self.sys.run([self.sys.LOGINCTL, "terminate-user", str(uid)])
+        if grace > 0:
+            for pid in self.pids_of(uid):
+                self.sys.signal_pid(pid, uid, signal.SIGTERM)
+            for _ in range(round(grace / self.KILL_LOOK)):
+                if not self.pids_of(uid):
+                    break
+                self.sys.sleep(self.KILL_LOOK)
+        if stop is not None and stop():
+            return None
+        n = sum(1 for pid in self.pids_of(uid) if self.sys.signal_pid(pid, uid))
+        if n and grace > 0:
+            self.sys.log(f"uid {uid}: {n} process(es) still running after {grace:g} s: killed")
         return n
 
-    def lock_key(self, acc, kf, sweep=False):
-        """Removes the home's key (processes of the person killed first); "locked", "absent", "busy", or for the
+    def lock_key(self, acc, kf, sweep=False, yields=False):
+        """Removes the home's key (processes of the person ended first); "locked", "absent", "busy", or for the
         sweep "in use" (a session began meanwhile: looked at again right before each kill, and never logind's
-        terminate-user, which would end a session that just started)."""
+        terminate-user, which would end a session that just started). yields: "in use" too when a session began while
+        the processes were given their time to end (close; `lock` and `reset` lock whatever happens)."""
         ident = bytes.fromhex(kf["key_id"])
         state = self.sys.kernel.key_status(ident)
         if state == "absent":
@@ -710,7 +730,10 @@ class Homekey:
         for attempt in range(2):
             if sweep and self.live_sessions(acc.uid):
                 return "in use"
-            self.kill_uid(acc.uid, terminate=not sweep)
+            began = (lambda: self.live_sessions(acc.uid)) if sweep or yields else None
+            # (the second try kills at once: they had their time)
+            if self.kill_uid(acc.uid, terminate=not sweep, grace=0 if attempt else self.KILL_GRACE, stop=began) is None:
+                return "in use"
             got = self.sys.kernel.remove_key(ident)
             if got in ("removed", "absent"):
                 return "locked"
@@ -803,7 +826,9 @@ class Homekey:
         if self.live_sessions(acc.uid):
             return mu.result("OK", detail="another session is open")
         with self.keys_locked():
-            got = self.lock_key(acc, kf)
+            got = self.lock_key(acc, kf, yields=True)
+        if got == "in use":
+            return mu.result("OK", detail="another session is open")
         return mu.result("BUSY") if got == "busy" else mu.result("OK")
 
     def cmd_lock(self, acc):

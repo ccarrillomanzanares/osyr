@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 import tmpclean  # noqa: F401  (removes this suite's temporary folders at exit)
 
@@ -1214,12 +1215,203 @@ def policy_cases():
     # says the Terms are accepted on the person's behalf
     check("policy-welcome-window-off", prefs.get("datareporting.policy.dataSubmissionPolicyBypassNotification") ==
           {"Value": True, "Status": "locked"} and "SkipTermsOfUse" not in p)
+    # the windows of last time: the person's setting, never ours; only the "ask after several crashes" default
+    check("policy-reopening-is-the-persons", "browser.startup.page" not in prefs and "Homepage" not in p
+          and "SanitizeOnShutdown" not in p and "PrivateBrowsingModeAvailability" not in p
+          and prefs.get("browser.sessionstore.max_resumed_crashes") == {"Value": -1, "Status": "default"})
     check("policy-developer-tools-off", p.get("DisableDeveloperTools") is True)
     check("policy-history-on", "SanitizeOnShutdown" not in p and "DisableFormHistory" not in p
           and "DisablePrivateBrowsing" not in p)
     check("policy-network-defaults", "DNSOverHTTPS" not in p and "Proxy" not in p)
     # side-loaded extensions (~/.mozilla/extensions and the system's): only the profile's and the program's own
     check("policy-no-sideload", prefs.get("extensions.enabledScopes") == {"Value": 5, "Status": "locked"})
+
+
+FAKE_FOX = r"""#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+/* A pretend browser: argv[1] a folder. Ends at SIGTERM (writing "term" there) unless its mode is "deaf"; ends at a
+   file "close" there (what the pretend swaymsg writes) in the mode "good". */
+static char dir[4096]; static volatile sig_atomic_t got;
+static void on(int s) { (void)s; got = 1; }
+static void put(const char *n) { char p[5000]; snprintf(p, sizeof p, "%s/%s", dir, n); FILE *f = fopen(p, "w"); if (f) fclose(f); }
+int main(int c, char **v) {
+    snprintf(dir, sizeof dir, "%s", v[1]); signal(SIGTERM, on); put("up");
+    char p[5000]; snprintf(p, sizeof p, "%s/close", dir); (void)c;
+    for (int i = 0; i < 3000; i++) {
+        if (got) { put("term"); got = 0; if (strcmp(v[2], "deaf")) return 0; }
+        if (!strcmp(v[2], "good") && !access(p, F_OK)) return 0;
+        usleep(10000);
+    }
+    return 3;
+}
+"""
+
+
+def quit_cases(tmp):
+    """quit_in_order with real processes: a small program under a pretend base, a pretend swaymsg."""
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        print("SKIP quit cases: no C compiler")
+        return
+    d = tempfile.mkdtemp(dir=tmp)
+    home, base_, bin_ = (os.path.join(d, x) for x in ("home", "base", "bin"))
+    prog = os.path.join(base_, "versions", "153.9.0esr", "firefox", "firefox")
+    for x in (os.path.dirname(prog), bin_, os.path.join(d, "else"), home):
+        os.makedirs(x)
+    open(os.path.join(d, "f.c"), "w").write(FAKE_FOX)
+    subprocess.run([cc, "-o", prog, os.path.join(d, "f.c")], check=True, timeout=60)
+    impostor = os.path.join(d, "else", "firefox")
+    shutil.copy(prog, impostor)
+    # (`kill` leaves the file "close"; the tree shows one window of $FOX_PID until then, always with FOX_STUCK=1)
+    sm = os.path.join(bin_, "swaymsg")
+    open(sm, "w").write("""#!/bin/sh
+echo "$@" >> "$FOX_DIR/asked"
+case "$*" in
+    *kill) : > "$FOX_DIR/close" ;;
+    *get_tree) [ -n "$FOX_GONE" ] && exit 1
+        if [ -e "$FOX_DIR/close" ] && [ -z "$FOX_STUCK" ]; then echo '{"nodes": []}'
+        else echo "{\\"nodes\\": [{\\"pid\\": $FOX_PID, \\"nodes\\": []}]}"; fi ;;
+esac
+""".replace("\\\\", "\\"))
+    os.chmod(sm, 0o755)
+    saved, env0 = (ob.STALL, ob.ASK_AGAIN, ob.GIVE_UP, ob.NO_SCREEN), dict(os.environ)
+    ob.STALL, ob.ASK_AGAIN, ob.GIVE_UP, ob.NO_SCREEN = 0.5, 0.9, 1.4, 0.6
+    os.environ.update(HOME=home, OSYR_FIREFOX_BASE=base_, OSYR_FIREFOX_UID=str(os.getuid()), SWAYSOCK="/x",
+                      XDG_STATE_HOME=os.path.join(d, "state"), PATH=bin_ + ":" + os.environ["PATH"])
+    profile = ob.profile_path()
+    os.makedirs(profile)
+    n = [0]
+
+    def run(mode, wait=5.0, exe=prog, reopen=True, args=("--profile", profile), **env):
+        """(result, exit code or None, files it left, the last trace line)"""
+        n[0] += 1
+        fd = os.path.join(d, f"run{n[0]}")
+        os.makedirs(fd)
+        open(os.path.join(profile, "prefs.js"), "w").write(
+            f'user_pref("browser.startup.page", {3 if reopen else 1});\n')
+        for k in ("FOX_STUCK", "FOX_GONE"):
+            os.environ.pop(k, None)
+        os.environ.update(env, FOX_DIR=fd)
+        log = os.path.join(d, "state", "osyr", "other-browser.log")
+        if os.path.exists(log):
+            os.unlink(log)
+        p = subprocess.Popen([exe, fd, mode, *args])
+        try:
+            os.environ["FOX_PID"] = str(p.pid)
+            for _ in range(300):
+                if os.path.exists(os.path.join(fd, "up")):
+                    break
+                time.sleep(0.01)
+            r = ob.quit_in_order(wait=wait)
+            time.sleep(0.05)
+            return r, p.poll(), set(os.listdir(fd)), json.loads(read(log)) if os.path.exists(log) else None, \
+                read(os.path.join(fd, "asked")) if os.path.exists(os.path.join(fd, "asked")) else ""
+        finally:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+    try:
+        r, rc, left, tr, asked = run("good")
+        check("quit-closes-windows", r["code"] == "OK" and rc == 0 and "term" not in left and "kill" in asked, (r, rc, left))
+        check("quit-traced", tr and tr["ev"] == "quit" and tr["code"] == "OK" and tr["windows"] == 1 and not tr["sigterm"], tr)
+        r, rc, left, tr, asked = run("ok", FOX_STUCK="1")
+        check("quit-stuck-sigterm", r["code"] == "TERMINATED" and rc == 0 and "term" in left and asked.count("kill") == 1
+              and r["s"] < 2, (r, rc, left))
+        r, rc, left, tr, asked = run("ok", reopen=False, FOX_STUCK="1")
+        check("quit-stuck-not-reopening-asked-twice", r["code"] == "TERMINATED" and asked.count("kill") == 2
+              and 1.2 <= r["s"] < 3, (r, asked))
+        r, rc, left, tr, asked = run("deaf", wait=2.0, FOX_STUCK="1")
+        check("quit-deaf-bounded-no-sigkill", r["code"] == "STILL_RUNNING" and rc is None and "term" in left
+              and 2.0 <= r["s"] < 3.5 and tr["code"] == "STILL_RUNNING" and tr["sigterm"], (r, rc, left, tr))
+        r, rc, left, tr, asked = run("deaf", wait=1.2)
+        check("quit-writing-last-state-not-signalled", r["code"] == "STILL_RUNNING" and "term" not in left, (r, left))
+        r, rc, left, tr, asked = run("ok", FOX_GONE="1")
+        check("quit-no-screen", r["code"] == "TERMINATED" and "kill" not in asked and tr["windows"] is None, (r, tr))
+        r, rc, left, tr, asked = run("good", exe=impostor)
+        check("quit-impostor-untouched", r["code"] == "NOT_RUNNING" and rc is None and not asked and "term" not in left
+              and tr is None, (r, rc, left))
+        r, rc, left, tr, asked = run("good", args=("--profile", "/other"))
+        check("quit-other-profile-untouched", r["code"] == "NOT_RUNNING" and rc is None and not asked, (r, rc))
+        os.environ["OSYR_FIREFOX_UID"] = str(os.getuid() + 1)
+        r, rc, left, tr, asked = run("good")
+        check("quit-other-owner-untouched", r["code"] == "NOT_RUNNING" and rc is None and not asked, (r, rc))
+        os.environ["OSYR_FIREFOX_UID"] = str(os.getuid())
+        t = time.monotonic()
+        check("quit-not-running", ob.quit_in_order() == {"code": "NOT_RUNNING", "s": 0.0} and time.monotonic() - t < 1)
+        check("quit-command", ob.launch(["--quit"]) == 0)
+        # will windows come back? the person's setting, or an unclean end
+        marks = os.path.join(profile, "sessionCheckpoints.json")
+        open(os.path.join(profile, "prefs.js"), "w").write('user_pref("browser.startup.page", 1);\n')
+        check("restores-no", not ob.restores(profile))
+        open(marks, "w").write('{"profile-after-change":true}')
+        check("restores-unclean", ob.restores(profile))
+        open(marks, "w").write('{"sessionstore-final-state-write-complete":true}')
+        check("restores-clean", not ob.restores(profile))
+        open(os.path.join(profile, "prefs.js"), "w").write('user_pref("browser.startup.page", 3);\n')
+        check("restores-setting", ob.restores(profile))
+    finally:
+        ob.STALL, ob.ASK_AGAIN, ob.GIVE_UP, ob.NO_SCREEN = saved
+        os.environ.clear()
+        os.environ.update(env0)
+
+
+def place_cases():
+    """The restored windows: all on the browser's workspace, each moved once, bounded."""
+    from osyr import app
+    t0, sent, where_ = time.monotonic(), [], {}
+    opens = {1: (0.0, 3), 2: (0.3, 1), 3: (0.6, 1)}     # con: (when it opens, the workspace it opens on)
+
+    def windows():
+        now = time.monotonic() - t0
+        return {c: {"pid": 7 if c != 9 else 8, "shell": "xdg", "ws": where_.get(c, w), "name": str(where_.get(c, w))}
+                for c, (at, w) in {**opens, 9: (0.0, 1)}.items() if now >= at}
+
+    def sway(*a):
+        sent.append(" ".join(a))
+        m = re.match(r"\[con_id=(\d+)\] move container to workspace number (\d+)", sent[-1])
+        if m:
+            where_[int(m.group(1))] = int(m.group(2))
+        return ""
+    saved = app.sway_windows, app.sway, ob.trace, ob.SETTLE
+    app.sway_windows, app.sway, ob.trace, ob.SETTLE = windows, sway, lambda *a, **k: None, 0.8
+    try:
+        ok = ob.place(7, 3, wait=6, restoring=True)
+        took = time.monotonic() - t0
+        check("place-restored-together", ok and {c: windows()[c]["ws"] for c in (1, 2, 3, 9)} == {1: 3, 2: 3, 3: 3, 9: 1}, windows())
+        check("place-view-stays", not any(s.startswith("workspace") for s in sent), sent)
+        check("place-settles", 1.3 <= took < 4, took)
+        sent.clear()
+        t = time.monotonic()
+        ob.place(7, 3, wait=6)
+        check("place-not-restoring-returns", time.monotonic() - t < 0.5 and not sent, sent)
+        ob.SETTLE = 60
+        t = time.monotonic()
+        ob.place(7, 3, wait=1.0, restoring=True)
+        check("place-bounded", time.monotonic() - t < 2)
+    finally:
+        app.sway_windows, app.sway, ob.trace, ob.SETTLE = saved
+    check("place-within-app-run", 2 + 20 < app.LAUNCHER_WAIT)
+
+
+def stop_order_cases():
+    """The power-off order: the quit unit stops before the target, the target before the sessions and the consoles."""
+    d = os.path.join(OVERLAY, "etc/systemd/system")
+    unit = read(os.path.join(d, "osyr-other-browser-quit@.service"))
+    check("stop-unit-order", "\nAfter=user@%i.service osyr-session-end.target\n" in unit
+          and "\nWants=osyr-session-end.target\n" in unit and "\nPartOf=user@%i.service\n" in unit)
+    check("stop-unit-as-the-person", "\nUser=%i\n" in unit and "\nCapabilityBoundingSet=\n" in unit
+          and "\nExecStop=-/usr/lib/osyr/osyr-other-browser --quit\n" in unit and "\nExecStart=/bin/true\n" in unit)
+    check("stop-unit-time", int(re.search(r"TimeoutStopSec=(\d+)", unit).group(1)) > ob.QUIT_WAIT)
+    check("stop-sessions-before", "\nBefore=osyr-session-end.target\n" in
+          read(os.path.join(d, "session-.scope.d/osyr-session-end.conf")))
+    check("stop-consoles-before", "getty@tty1.service" in read(os.path.join(d, "osyr-session-end.target")))
+    check("stop-unit-per-person", "\nWants=osyr-other-browser-quit@%i.service\n" in
+          read(os.path.join(d, "user@.service.d/osyr-other-browser.conf")))
+    ses = read(os.path.join(OVERLAY, "usr/bin/osyr-session"))
+    check("session-waits-for-browser", ses.count("\n    browser_quit\n") == 2
+          and ses.index("\n    browser_quit\n") > ses.index("\nran=$(("))
 
 
 def image_cases():
@@ -1315,6 +1507,9 @@ def main():
         vault_reminder_cases(tmp)
         zones_cases()
         policy_cases()
+        quit_cases(tmp)
+        place_cases()
+        stop_order_cases()
         image_cases()
         doc_cases()
     finally:

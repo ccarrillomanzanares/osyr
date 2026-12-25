@@ -9,6 +9,7 @@ computed as the kernel does). The real argon2id runs in a few cases only (it tak
 import ctypes
 import json
 import os
+import shutil
 import re
 import subprocess
 import sys
@@ -934,7 +935,7 @@ check("sweep-idempotent", res["locked"] == [] and res["busy"] == [], res)
 m.end_session("a1")
 m.kernel.set_busy(keyfile(m, "ana")["key_id"], 1)
 res = call(m, "sweep")
-check("sweep-busy-retried", res["locked"] == ["ana"] and m.sleeps == [2], (res, m.sleeps))
+check("sweep-busy-retried", res["locked"] == ["ana"] and [s for s in m.sleeps if s >= 1] == [2], (res, m.sleeps))
 pam(m, "open", "ana", (PW,))
 m.kernel.set_busy(keyfile(m, "ana")["key_id"], 5)
 res = call(m, "sweep")
@@ -975,6 +976,43 @@ check("sweep-rechecks-before-kill", res["locked"] == [] and loaded(m, "bo") and 
 res = call(m, "sweep")
 check("sweep-no-terminate-user", res["locked"] == ["bo"] and m.kills == [5100]
       and not any(r["argv"][:2] == [m.LOGINCTL, "terminate-user"] for r in m.runs[before:]), m.runs[before:])
+
+# --- the time to end (SIGTERM, a bounded wait, SIGKILL) ---------------------------------------------------------------
+
+m = passwd_machine()
+pam(m, "open", "bo", (PW,))
+m.process(5200, 1002)
+m.process(5201, 1001)
+m.obeys = {5200}
+res = pam(m, "close", "bo")
+check("grace-obeys-no-kill", res["ok"] and not loaded(m, "bo") and m.terms == [5200] and not m.kills and not m.sleeps,
+      (res, m.terms, m.kills, m.sleeps))
+pam(m, "open", "bo", (PW,))
+m.process(5202, 1002)
+m.terms.clear()
+res = pam(m, "close", "bo")
+check("grace-bounded", res["ok"] and not loaded(m, "bo") and m.terms == [5202] and m.kills == [5202]
+      and abs(sum(m.sleeps) - 5) < 0.01 and any("killed" in x for x in m.logs), (res, m.terms, m.kills, sum(m.sleeps)))
+# a process that ended and waits for its parent is not waited for
+pam(m, "open", "bo", (PW,))
+m.process(5203, 1002)
+with open(m.path("/proc/5203/status"), "w") as f:
+    f.write("Name:\tx\nState:\tZ (zombie)\nUid:\t1002\t1002\t1002\t1002\n")
+m.sleeps.clear()
+check("grace-zombie", pam(m, "close", "bo")["ok"] and not m.sleeps and not loaded(m, "bo"), m.sleeps)
+shutil.rmtree(m.path("/proc/5203"))
+# a session of the person that begins during the wait: close and sweep kill nothing and keep the key; lock goes on
+for cmd in ("close", "sweep", "lock"):
+    m = passwd_machine()
+    pam(m, "open", "bo", (PW,))
+    m.process(5300, 1002)
+    real_sleep = m.sleep
+    m.sleep = lambda s, m=m, r=real_sleep: (r(s), m.session("c8", 1002))
+    res = pam(m, "close", "bo") if cmd == "close" else call(m, cmd, ("bo",) if cmd == "lock" else ())
+    if cmd == "lock":
+        check("grace-lock-goes-on", res["ok"] and not loaded(m, "bo") and m.kills == [5300], (res, m.kills))
+    else:
+        check(f"grace-session-began-{cmd}", res["ok"] and loaded(m, "bo") and not m.kills, (res, m.kills))
 
 # --- status -----------------------------------------------------------------------------------------------------
 

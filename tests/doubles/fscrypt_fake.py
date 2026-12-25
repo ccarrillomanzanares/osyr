@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import os
+import signal
 import sys
 import time
 
@@ -127,6 +128,7 @@ class FakeSystem(homekey.System):
         self.crash_at = crash_at
         self.clock = None
         self.logs, self.runs, self.chowns, self.kills, self.sleeps, self.fd3 = [], [], [], [], [], []
+        self.terms, self.obeys = [], set()     # SIGTERM: who got it, who ends at it
         self.fd3_closed = False
         self.chpasswd_fails = False
 
@@ -229,9 +231,16 @@ class FakeSystem(homekey.System):
     def chown(self, path, uid, gid):
         self.chowns.append((os.path.relpath(path, self.root), uid, gid))
 
-    def signal_pid(self, pid, uid):
+    def signal_pid(self, pid, uid, sig=signal.SIGKILL):
         if uid not in homekey.proc_uids(os.path.join(self.root, "proc", str(pid), "status")):
             return False
+        if sig != signal.SIGKILL:      # (ignored, unless the pid is in self.obeys)
+            self.terms.append(pid)
+            if pid not in self.obeys:
+                return True
+            import shutil
+            shutil.rmtree(os.path.join(self.root, "proc", str(pid)))
+            return True
         self.kills.append(pid)
         import shutil
         shutil.rmtree(os.path.join(self.root, "proc", str(pid)))
