@@ -5379,7 +5379,7 @@ if [ -n "$SWAYSOCK" ] && [ "$SWAYSOCK" != "$sr_old" ]; then
     pass restore-new-session
     sr_has "$sr_dir@7" 120 && pass restore-terminal-back || fail restore-terminal-back "$(sr_where | tr '\n' ' ') $(grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | tail -4 | tr '\n' ' ')"
     sr_has "notes@8" 120 && pass restore-view-back || fail restore-view-back "$(sr_where | tr '\n' ' ') $(grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | tail -4 | tr '\n' ' ')"
-    for i in $(seq 1 30); do [ -e "$HOME/.local/state/osyr/session.restoring" ] || break; sleep 1; done
+    for i in $(seq 1 90); do [ -e "$HOME/.local/state/osyr/session.restoring" ] || break; sleep 1; done
     [ -e "$HOME/.local/state/osyr/session.restoring" ] && fail restore-finished "its marker is still there" || pass restore-finished
 else
     fail restore-new-session "no new desktop in 120 s after the log-out"

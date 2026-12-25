@@ -50,7 +50,7 @@ NEVER = (".cache", ".local/share/Trash", ".local/share/containers", ".config/osy
          ".local/state/osyr/backup", ".local/state/osyr/backup.json", ".local/share/osyr/sync",
          # the windows of the last session (osyr/restore.py): of this computer and of now
          ".local/state/osyr/session.json", ".local/state/osyr/session.json.prev", ".local/state/osyr/session.json.tmp",
-         ".local/state/osyr/session.restoring",
+         ".local/state/osyr/session.restoring", ".local/state/osyr/session.missing.json",
          ".local/share/osyr/docsearch.db", ".local/share/osyr/docsearch.lock")
 MODEL_EXT = (".gguf", ".ggml", ".safetensors")
 # Caches of programs, left out only inside hidden folders (a person's own folder called "cache" is kept)

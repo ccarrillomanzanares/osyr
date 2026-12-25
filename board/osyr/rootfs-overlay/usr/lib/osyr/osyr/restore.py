@@ -32,8 +32,13 @@ When it is restored: once, by `watch`, in the person's own sway session, after s
 Never with the home locked; while the screen is locked it waits. While a new system version is on trial it waits until
 `osyr update image confirm` has kept it (nothing is opened during the check); if the version was not kept, nothing is
 opened and nothing recorded, so the session is there for the version that starts next. A marker (session.restoring) is
-there while it restores: found at the start, the last restore did not finish, so it is not repeated by itself: a notice
-offers `osyr ui restore now`, and nothing is recorded meanwhile (it would write over what `now` opens).
+there while it restores and GUARD seconds more: found at the start, the desktop went down in that time, so it is not
+repeated by itself: a notice offers `osyr ui restore now`, and nothing is recorded meanwhile (it would write over what
+`now` opens). Only a log-out or a shutdown takes it away earlier.
+
+A window that could not be opened (a slow computer) goes to a file apart, session.missing.json: `now` and every login
+try it again until it opens or the person drops it (`on`, `forget`, `off`). Recording never writes that file, so the
+smaller set that is open afterwards loses nothing.
 
 The windows open one at a time. A new window is known by its process (the one started, or a descendant), never by its
 app id, and moved by sway's container id (desks.py, which reads the tree again). `no_focus` for that pid keeps the
@@ -57,7 +62,7 @@ import time
 import unicodedata
 
 from . import desks, display, front, ownfolders, screenlayout, trace
-from .result import Result, fail
+from .result import Result, fail, why_not
 
 TOOL = "ui restore"
 VERSION = 1
@@ -76,6 +81,7 @@ LAYOUT_WAIT = 15.0
 SETTLE = 8.0                # the chat's window comes first (it opens at every login)
 TRIAL_WAIT = 30 * 60
 GONE_WAIT = 4.0             # after sway went: an orderly end of the session shows itself within this
+GUARD = 30.0                # a desktop that goes down this soon after a restore: it is not repeated by itself
 TERMINAL_ARGV = ("/usr/bin/osyr-term",)
 FOOT = "/usr/bin/foot"
 SHELLS = ("bash", "sh", "zsh", "fish", "dash")
@@ -108,7 +114,7 @@ VIEWS = {
     "contacts": ("Contacts", {"show": {"contact": text}}),
     "diagrams": ("Diagrams", {"show": {"diagram": text}, "browse": {}}),
     "documents": ("Documents", {"show": {"document": text, "pages": flag}, "browse": {}}),
-    "mail": ("Mail", {"open": {"words": text, "screen": flag}}),
+    "mail": ("Mail", {"open": {"words": text, "screen": flag}}),     # (a number is of the list of that moment)
     "music": ("Music", {"show": {"what": text}}),
     "notes": ("Notes", {"show": {"note": text}, "browse": {}}),
     "photos": ("Photos", {"show": {"words": text, "when": text, "folder": text, "album": text, "numbers": text},
@@ -121,7 +127,10 @@ VIEWS = {
 
 def stands_alone(app, cap, args):
     """False for a request that means "the photos found last" or "the photo being edited": Photos forgets both after
-    half an hour, and would put other photos on the screen."""
+    half an hour, and would put other photos on the screen. And for a mail without words: "the one opened last", which
+    Mail may not know any more."""
+    if app == "mail":
+        return bool(args.get("words", "").strip())
     if app == "photos" and cap == "show":
         return any(args.get(k) for k in ("words", "when", "folder", "album"))
     if app == "photos":
@@ -213,6 +222,11 @@ def temporary():
     return path() + ".tmp"      # (one name, under the lock: osyr backup leaves it out by name)
 
 
+def missing_path():
+    """The windows a restore could not open (keep()): apart, so that recording what is open now never loses them."""
+    return os.path.join(trace.state_dir(), "session.missing.json")
+
+
 def marker():
     return os.path.join(trace.state_dir(), "session.restoring")
 
@@ -283,6 +297,19 @@ def load(tell=False):
     return windows, code
 
 
+def missing():
+    """The windows of the last session that could not be opened yet."""
+    return read_session(missing_path())[0]
+
+
+def everything(tell=False):
+    """(windows, code): what is kept and what could not be opened before; one view for each application."""
+    windows, code = load(tell)
+    apps = {w["open"]["app"] for w in windows if w["kind"] == "view"}
+    more = [dict(w, focused=False) for w in missing() if w["kind"] != "view" or w["open"]["app"] not in apps]
+    return windows + more, None if more else code
+
+
 def write_private(name, doc, tmp):
     """Written beside (0600), synced; the caller moves it into place."""
     with contextlib.suppress(FileNotFoundError):
@@ -351,31 +378,55 @@ def store_settings(on, paused):
     os.replace(tmp, settings_path())
 
 
-def store(windows):
-    """Writes the session. "SAVED", or why not: OFF, PAUSED, FILE_NEWER, STOPPING, BUSY, WRITE_FAILED."""
+def store(windows, left=None):
+    """Writes the session. "SAVED", or why not: OFF, PAUSED, FILE_NEWER, STOPPING, BUSY, WRITE_FAILED.
+    left: from keep(), the windows for the file apart, written first: a power cut between the two leaves a window in
+    both, never in none. (Paused or logging out does not matter then: it only divides what was kept already.)"""
     try:
         with files_lock() as had:
             if not had:
                 return "BUSY"
-            s = settings()          # (looked at under the lock: `off` deletes under it too)
-            if not s["restore"] or s["paused"]:
+            s = settings()
+            if not s["restore"] or (s["paused"] and left is None):
                 return "PAUSED" if s["restore"] else "OFF"
             code = read_session(path())[1]
-            if "FILE_NEWER" in (code, read_session(previous())[1]):
+            if "FILE_NEWER" in (code, read_session(previous())[1]) \
+                    or (left is not None and read_session(missing_path())[1] == "FILE_NEWER"):
                 return "FILE_NEWER"
             ownfolders.makedirs(trace.state_dir())
+            if left:
+                write_private(missing_path(), {"version": VERSION, "windows": left}, temporary())
+                os.replace(temporary(), missing_path())
+                sync_folder(trace.state_dir())
             write_private(path(), {"version": VERSION, "windows": windows}, temporary())
-            if os.path.lexists(logout_marker()):
+            if left is None and os.path.lexists(logout_marker()):
                 os.unlink(temporary())
                 return "STOPPING"
             if code is None:        # (a copy that cannot be used never takes the place of a good one)
                 os.replace(path(), previous())
             os.replace(temporary(), path())
             sync_folder(trace.state_dir())
+            if left is not None and not left:
+                remove(missing_path())
+            if not settings()["restore"]:   # (`off` does not wait for ever for this lock: what it deleted stays deleted)
+                remove(*kept_files())
+                return "OFF"
             return "SAVED"
     except OSError as e:
         log("fail", "WRITE_FAILED", errno.errorcode.get(e.errno, "ERR"))
         return "WRITE_FAILED"
+
+
+def keep(opened, left):
+    """After a restore: `left` could not be opened. They go to a file of their own, which recording never writes and
+    `now` and the next login open; so the smaller set that is recorded from now on loses nothing. False when it could
+    not be written: then the whole session is still in its file, and the caller stops recording (hold)."""
+    if len(left) > MAX_WINDOWS:
+        log("ok", "ENTRIES_DROPPED", f"{len(left) - MAX_WINDOWS} windows over the limit")
+    word = store(opened[:MAX_WINDOWS], left[:MAX_WINDOWS])
+    if word not in ("SAVED", "OFF"):
+        log("fail", "LEFT_NOT_KEPT", word.lower().replace("_", " "))
+    return word in ("SAVED", "OFF")
 
 
 def remove(*names):
@@ -384,11 +435,22 @@ def remove(*names):
             os.unlink(n)
 
 
-def forget_files():
-    with files_lock() as had:
-        if not had:
-            raise OSError(errno.EBUSY, "busy")
-        remove(path(), previous(), temporary(), marker(), held_path())
+def kept_files():
+    return path(), previous(), temporary(), missing_path(), marker(), held_path()
+
+
+def forget_files(whatever=False):
+    """whatever (`off`): when the lock is not to be had, they are deleted all the same: the setting is off already, and
+    who has the lock looks at it last of all (store)."""
+    for _ in range(3):
+        with files_lock() as had:
+            if had:
+                remove(*kept_files())
+                return
+    if not whatever:
+        raise OSError(errno.EBUSY, os.strerror(errno.EBUSY))
+    log("ok", "DELETED_UNLOCKED")
+    remove(*kept_files())
 
 
 # --- the windows that are open -----------------------------------------------------------------------------------
@@ -491,12 +553,7 @@ def view_item(pid):
     req = front.view_request(app)
     if not req:
         return None
-    args = req.get("args") or {}
-    if app == "mail" and isinstance(args, dict):
-        # a mail's number is of the list of that moment, and another list may have come since: without it, Mail shows
-        # the one opened last
-        args = {k: v for k, v in args.items() if k != "number"}
-    return clean_view({"app": app, "capability": req.get("call"), "args": args})
+    return clean_view({"app": app, "capability": req.get("call"), "args": req.get("args") or {}})
 
 
 def identify(n, kids):
@@ -549,7 +606,8 @@ class Recorder:
 
     def __init__(self, last=(), clock=time.monotonic):
         self.clock = clock
-        self.last = list(last)      # what was saved last, by this session or the one before
+        self.last = list(last)      # what was saved last; used only when `forget` deleted the file: it is not
+        #                             written again until something changes
         self.first = self.event_at = None   # the oldest event not looked at yet, and the newest one
         self.looked = clock()
         self.over = False           # sway said it ends
@@ -593,16 +651,20 @@ class Recorder:
         s = settings()
         if not s["restore"] or s["paused"]:
             return "off"
-        if os.path.lexists(marker()) or os.path.lexists(held_path()) or restoring_elsewhere():
+        if os.path.lexists(marker()) or restoring_elsewhere() or (os.path.lexists(held_path()) and not lift()):
             return "held"
         windows = snapshot()
         if windows is None:
             return "no_sway"
-        if windows == self.last or (not regular and without_focus(windows) == without_focus(self.last)):
+        # (the file, not what this process saved last: resume, on and now write it too)
+        kept, code = load()
+        if code == "MISSING":
+            kept = self.last
+        if windows == kept or (not regular and without_focus(windows) == without_focus(kept)):
             return "same"           # (a change of the focus alone waits for the regular look: fewer writes)
         if os.path.lexists(logout_marker()):
             return "stopping"
-        if len(windows) < len(self.last):
+        if len(windows) < len(kept):
             quiet = SHRINK if self.event_at is None else now - self.event_at
             if quiet < SHRINK:      # looked at again when the quiet is long enough
                 self.looked = min(now, now + (SHRINK - quiet) - EVERY)
@@ -614,7 +676,7 @@ class Recorder:
             log("ok", "NOT_SAVED", word.lower().replace("_", " "))
         self.told = word
         if word == "SAVED":
-            if len(windows) != len(self.last):
+            if len(windows) != len(kept):
                 log("ok", "SAVED", f"{len(windows)} windows")
             self.last, self.failed = windows, False
         elif word == "WRITE_FAILED" and not self.failed:
@@ -645,6 +707,10 @@ class Stop(Exception):
 
 class SwayGone(Exception):
     pass
+
+
+class OpenAlready(Exception):
+    """The person opened this application's window meanwhile: it stays with what it shows."""
 
 
 STOPPED = []            # SIGTERM came
@@ -680,7 +746,8 @@ def tree_now(tries=3):
 
 
 def open_folder(folder):
-    """(descriptor, real path) of the terminal's folder: a real folder of this person's; else their home. The owner is
+    """(descriptor, real path) of the terminal's folder: a real folder of this person's; else their home. One outside
+    the home is accepted on purpose (a USB stick, a work folder in /tmp) as long as the person owns it. The owner is
     read from the open folder itself, so nothing can be put in its place afterwards."""
     home = os.path.expanduser("~")
     for want in (folder, home):
@@ -729,6 +796,8 @@ def start_view(item):
     cmd = host.view_command(app, VIEWS[app][0])
     if not cmd:
         raise OSError(errno.ENODEV, "no screen")
+    if host.view_alive(app):    # (looked at here, not at the start: the request would change the person's own window)
+        raise OpenAlready()
     host.write_view_request(app, {"call": item["capability"], "args": item["args"]})
     err = host.error_pipe("views")
     try:
@@ -772,6 +841,10 @@ class Person:
         back where it was."""
         now = focus_of(tree)
         if now[0] is not None and now[0] == fresh:
+            if now[2] != self.at[2]:    # (it came up on another desktop: the person went there while it loaded)
+                self.touched = True
+                self.at = now
+                return
             if self.at[0] is not None:
                 desks.sway(f"[con_id={self.at[0]}]", "focus")
             else:
@@ -806,7 +879,7 @@ class Person:
             return True
 
 
-def wait_window(proc, before):
+def wait_window(proc, before, person):
     """The new window of this process (or a descendant), and the tree it is in; (None, None) when it does not come."""
     end = time.monotonic() + WINDOW_WAIT
     while True:
@@ -814,6 +887,7 @@ def wait_window(proc, before):
         for n, ws, _ in in_order(tree):
             if n["id"] not in before and n.get("pid") and proc.pid in front.ancestors(n["pid"]):
                 return dict(n, ws=ws), tree
+        person.look(tree)       # (what the person does while it loads)
         if proc.poll() is not None or time.monotonic() >= end:
             return None, None
         SLEEP(STEP)
@@ -842,8 +916,42 @@ def wait_unlocked():
         pause(2)
 
 
-def open_all(windows):
-    """Opens these windows (clean ones). {"opened", "already", "failed", "moved", "touched"}. Stop and SwayGone pass."""
+LATE = []               # (process, window): its window had not come in time; adopt() waits for it
+
+
+def adopt(left=None):
+    """A window that came after its time goes to its desktop all the same, and is no longer missing: out of `left`
+    (during the restore), or out of its file. How many came."""
+    tree = front.sway_tree() if LATE else None
+    came = 0
+    for item in list(LATE) if tree is not None else ():
+        proc, w = item
+        n, ws = next(((n, ws) for n, ws, _ in in_order(tree) if n.get("pid") and proc.pid in front.ancestors(n["pid"])),
+                     (None, ""))
+        if n is None:
+            if proc.poll() is not None:
+                LATE.remove(item)
+            continue
+        LATE.remove(item)
+        came += 1
+        if ws != w["workspace"]:
+            place(n["id"], w["workspace"])
+        if w["floating"]:
+            desks.sway(f"[con_id={n['id']}]", "floating", "enable")
+        log("ok", "CAME_LATE", w["kind"])
+        if left is not None:
+            left.remove(w)
+            continue
+        apart, gone = dict(w, focused=False), missing()
+        if apart in gone:
+            gone.remove(apart)
+            keep(load()[0] + [apart], gone)
+    return came
+
+
+def open_all(windows, left):
+    """Opens these windows (clean ones). {"opened", "already", "failed", "not_placed", "touched"}. Stop and SwayGone
+    pass. left: a list that starts with them all; what is open is taken out, so it always says what is not."""
     count = collections.Counter(opened=0, already=0, failed=0, not_placed=0)
     wait_unlocked()
     tree = tree_now()
@@ -854,6 +962,7 @@ def open_all(windows):
         if there[key_of(w)] > 0:
             there[key_of(w)] -= 1
             count["already"] += 1
+            left.remove(w)
             continue
         wait_unlocked()
         if not settings()["restore"]:
@@ -863,16 +972,27 @@ def open_all(windows):
         before = {n["id"] for n, _, _ in in_order(tree)}
         try:
             proc = START[w["kind"]](w["open"])
+        except OpenAlready:
+            log("ok", "VIEW_OPEN")
+            count["already"] += 1
+            left.remove(w)
+            continue
         except (OSError, subprocess.SubprocessError) as e:
             log("fail", "NOT_STARTED", f"{w['kind']} {errno.errorcode.get(getattr(e, 'errno', None), 'ERR')}")
             count["failed"] += 1
             continue
         CHILDREN.append(proc)
-        desks.sway(f"no_focus [pid={proc.pid}]")    # (before its window is there: it takes longer to start than this)
-        n, tree = wait_window(proc, before)
+        # Before its window is there (it takes longer to start than this). sway 1.12 has no command that takes a
+        # no_focus rule away: it goes when sway reloads its settings or ends. Harm, bounded: at most MAX_WINDOWS rules
+        # for each restore, each for one process number (they go up to 4 million), and a later program that got the same
+        # number would only open without the keyboard's focus.
+        desks.sway(f"no_focus [pid={proc.pid}]")
+        n, tree = wait_window(proc, before, person)
         if n is None:
             log("fail", "NO_WINDOW", w["kind"])
             count["failed"] += 1
+            if proc.poll() is None:
+                LATE.append((proc, w))
             continue
         person.ours.add(n["id"])
         person.look(tree, fresh=n["id"])
@@ -880,6 +1000,7 @@ def open_all(windows):
             log("fail", "NOT_PLACED", w["kind"])
             count["not_placed"] += 1
         count["opened"] += 1
+        left.remove(w)
         done.append((n["id"], w))
     for con, w in done:         # what changes the size of the others, last
         if w["floating"]:
@@ -908,29 +1029,59 @@ def reap():
 
 
 def session_ended_well():
-    """sway is gone in the middle of a restore: a log-out or a shutdown (its marker, or this process told to end), or
-    a crash (nothing of that)?"""
+    """Told to end, or sway is gone: is it a log-out or a shutdown? With sway gone, only the log-out marker or a queued
+    shutdown job says so. SIGTERM alone does not: after a crash of the desktop logind ends the session's programs with
+    it a few seconds later, and the next login would open again what made it crash."""
+    if front.sway_tree() is not None:
+        return True             # (the desktop is there: whoever ended this program, it was not a crash)
     end = time.monotonic() + GONE_WAIT
-    while time.monotonic() < end:
-        if STOPPED or os.path.lexists(logout_marker()):
+    while True:
+        if os.path.lexists(logout_marker()) or shutting_down():
             return True
-        SLEEP(0.1)
-    return False
+        if time.monotonic() >= end:
+            return False
+        SLEEP(0.2)
+
+
+DONE = b"done\n"        # in the marker: the restore ended, and the desktop has to hold for GUARD seconds more
+
+
+def write_marker(text=b""):
+    fd = os.open(marker(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        os.write(fd, text)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    sync_folder(trace.state_dir())
+
+
+def marker_done():
+    try:
+        with open(marker(), "rb") as f:
+            return f.read(16) == DONE
+    except OSError:
+        return False
 
 
 def restore(windows, how):
-    """open_all with the marker around it, holding the restore lock. The counts, or None when the session ended."""
+    """open_all with the marker around it, holding the restore lock. The counts, or None when the session ended.
+    how "login": the marker stays (DONE) and follow() takes it away after GUARD seconds, so that a desktop that crashes
+    because of what was opened does not do it at every login."""
     start = time.monotonic()
     ownfolders.makedirs(trace.state_dir())
-    fd = os.open(marker(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    os.fsync(fd)
-    os.close(fd)
-    sync_folder(trace.state_dir())
+    write_marker()
     log("start", "OPENING", f"{how}, {len(windows)} windows")
+    left = list(windows)
+    LATE.clear()
     try:
-        got = open_all(windows)
-    except (Stop, KeyboardInterrupt):
-        remove(marker())
+        got = open_all(windows[:MAX_WINDOWS], left)
+        got["opened"] += adopt(left)    # (one that came while the others opened)
+    except (Stop, KeyboardInterrupt) as e:
+        if isinstance(e, KeyboardInterrupt) or session_ended_well():
+            if how == "asked" and not os.path.lexists(logout_marker()):
+                divide(windows, left)   # (this desktop goes on, and is recorded again)
+            remove(marker())
         log("interrupted", "STOPPED", how, time.monotonic() - start)
         return None
     except SwayGone:
@@ -938,17 +1089,38 @@ def restore(windows, how):
             remove(marker())
         log("fail", "SWAY_GONE", how, time.monotonic() - start)
         return None
-    remove(marker(), held_path())
+    got["failed"] = len(left)
+    if divide(windows, left):
+        remove(held_path())
+    if how == "login":
+        write_marker(DONE)
+    else:
+        remove(marker())
     bad = got["failed"] + got["not_placed"]
     log("partial" if bad else "ok", "RESTORED", f"{how}, " + ", ".join(f"{v} {k}" for k, v in sorted(got.items())),
         time.monotonic() - start)
     return got
 
 
+def divide(windows, left):
+    """keep() what was opened and what was not; without the second file when all of them are open. When it cannot be
+    written, recording stops (hold): the whole session is in its file still."""
+    if not os.path.lexists(marker()) or (not left and not os.path.lexists(missing_path())):
+        return True             # (no marker: the person said `forget`, `off` or `on` meanwhile)
+    opened = list(windows)
+    for w in left:
+        opened.remove(w)
+    if keep(opened, without_focus(left)):
+        return True
+    hold("missing", "what could not be opened could not be kept apart")
+    return False
+
+
 def failed_words(got):
     said = []
     if got["failed"]:
-        said.append(f"{got['failed']} of your windows could not be opened again.")
+        said.append(f"{got['failed']} of your windows could not be opened. They are kept, and tried again at the next "
+                    "login. To open them now, type in a terminal: osyr ui restore now. To drop them: osyr ui restore on")
     if got["not_placed"]:
         said.append(f"{got['not_placed']} opened, but not on the desktop where it was.")
     return " ".join(said)
@@ -980,15 +1152,38 @@ def wait_layout():
     return False
 
 
-def hold(why):
+def hold(what, why):
+    """what: "trial" (lift() ends it when the version is kept) or "missing" (until now, on, forget or off)."""
     ownfolders.makedirs(screenlayout.run_dir())
     fd = os.open(held_path(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    os.close(fd)
+    with os.fdopen(fd, "w") as f:
+        f.write(what)
     log("ok", "HELD", why)
 
 
-INTERRUPTED = ("Opening the windows of your last session did not finish last time, so it was not tried again. To open "
-               "them, type in a terminal: osyr ui restore now. To leave them and go on: osyr ui restore on")
+def lift():
+    """The new version was kept after all (`osyr update image keep`): recording goes on. The last session was not
+    opened: its windows go to the file of those that are missing first, so recording does not write over them."""
+    try:
+        with open(held_path()) as f:
+            what = f.read(16)
+    except (OSError, ValueError):
+        return False
+    if what != "trial" or trial() != "none":
+        return False
+    windows = everything()[0]
+    if windows and not keep([], without_focus(windows)):
+        return False
+    remove(held_path())
+    log("ok", "HOLD_LIFTED", f"{len(windows)} windows")
+    if windows:
+        say("The new version of the system is kept. The windows of your last session were not opened: they open at the "
+            "next login, or now if you type in a terminal: osyr ui restore now", stays=True)
+    return True
+
+
+INTERRUPTED = ("Last time the desktop stopped while the windows of your last session were opening, or just after, so they "
+               "were not opened again. To open them, type in a terminal: osyr ui restore now. To leave them and go on: osyr ui restore on")
 
 
 def start():
@@ -1000,8 +1195,9 @@ def start():
     if not s["restore"]:
         return "off"
     wait_layout()
-    windows, code = load(tell=True)
+    windows, code = everything(tell=True)
     if os.path.lexists(marker()):
+        write_marker()          # (no longer "done": it stays until the person decides)
         log("fail", "LAST_NOT_FINISHED")
         pause(6)                # (the notices' program is starting)
         say(INTERRUPTED, stays=True)
@@ -1015,7 +1211,7 @@ def start():
         pause(5)
         t = trial()
     if t != "none":
-        hold("the new version is not kept")
+        hold("trial", "the new version is not kept")
         return "trial"
     end = time.monotonic() + SETTLE
     while time.monotonic() < end and not in_order(tree_now()):
@@ -1027,7 +1223,7 @@ def start():
     if got is None:
         return "stopped"
     if failed_words(got):
-        say(failed_words(got) + " Try: osyr ui restore now")
+        say(failed_words(got), stays=bool(got["failed"]))
     return "restored"
 
 
@@ -1051,9 +1247,10 @@ def watch(args=None, spawn=subscribe, retry=(1, 2, 5, 10, 30)):
             return Result(code="ALREADY_RUNNING")
         signal.signal(signal.SIGTERM, on_term)
         signal.signal(signal.SIGHUP, on_term)
+        guard = False
         try:
             try:
-                start()
+                guard = start() == "restored"
             except Stop:
                 return Result(code="SESSION_ENDED")
             except SwayGone:
@@ -1061,12 +1258,17 @@ def watch(args=None, spawn=subscribe, retry=(1, 2, 5, 10, 30)):
             except Exception as e:  # noqa: BLE001 (recording goes on; a restore cut short left its marker)
                 log("crash", "START_ERROR", trace.crash(e))
                 say("The windows of your last session could not be opened. Try: osyr ui restore now", "critical")
-            return follow(spawn, retry)
+            return follow(spawn, retry, guard)
         except Stop:
             return Result(code="SESSION_ENDED")
+        finally:
+            if guard and marker_done() and session_ended_well():
+                remove(marker())
 
 
-def follow(spawn, retry):
+def follow(spawn, retry, guard=False):
+    """guard: a restore has just ended; its marker goes when the desktop has held for GUARD seconds."""
+    until = time.monotonic() + GUARD
     rec = Recorder(load()[0])
     rec.first = rec.event_at = rec.clock()      # one look now
     tries = 0
@@ -1090,9 +1292,15 @@ def follow(spawn, retry):
                     while b"\n" in buf:
                         line, buf = buf.split(b"\n", 1)
                         rec.event(line.decode("utf-8", "replace"))
+                if guard and time.monotonic() >= until:
+                    guard = False
+                    if marker_done():       # (else `osyr ui restore now` is at it)
+                        remove(marker())
+                    rec.first = rec.event_at = rec.clock()
                 if rec.due():
                     reap()
                     try:
+                        adopt()
                         rec.tick()
                     except Exception as e:  # noqa: BLE001 (it must not end for one)
                         log("crash", "WATCH_ERROR", trace.crash(e))
@@ -1116,27 +1324,31 @@ def no_session():
 
 
 def not_written(e):
-    from .result import why_not
     return fail("RESTORE_NOT_SAVED", text=f"It could not be changed: {why_not(e)}.")
 
 
 def record_now():
     """After on and resume: what is open is kept at once (the watcher looks only when something changes)."""
-    if own_session() and not os.path.lexists(marker()):
+    if own_session() and not os.path.lexists(marker()) and not os.path.lexists(held_path()):
         windows = snapshot()
         if windows is not None:
             store(windows)
 
 
-def turn(on, paused, said):
+def turn(on, paused, said, drop=False):
+    """drop: what was not opened last time is left (`on`)."""
     try:
         store_settings(on, paused)
-        if on and not paused:
-            remove(marker(), held_path())
-        if not on:
-            forget_files()
     except OSError as e:
         return not_written(e)
+    try:
+        if drop:
+            remove(marker(), held_path(), missing_path())
+        if not on:
+            forget_files(whatever=True)
+    except OSError as e:
+        return fail("RESTORE_NOT_DELETED", text=f"It is {'on' if on else 'off'} now, but what was kept could not be "
+                                                f"deleted: {why_not(e)}.")
     if on and not paused:
         record_now()
     return Result(True, "OK", {"on": on, "paused": paused}, text=said)
@@ -1144,7 +1356,7 @@ def turn(on, paused, said):
 
 def on(args=None):
     return turn(True, False, "On: at login, your terminals (in their folders) and the assistant's windows open again "
-                             "where they were.")
+                             "where they were.", drop=True)
 
 
 def off(args=None):
@@ -1159,7 +1371,9 @@ def pause_recording(args=None):
 
 
 def resume(args=None):
-    return on() if settings()["restore"] else fail("RESTORE_OFF", text="It is off. To turn it on: osyr ui restore on")
+    if settings()["restore"]:
+        return turn(True, False, "Recording again.")
+    return fail("RESTORE_OFF", text="It is off. To turn it on: osyr ui restore on")
 
 
 def forget(args=None):
@@ -1180,9 +1394,10 @@ def status(args=None):
     s = settings()
     windows, code = load()
     kinds = collections.Counter(w["kind"] for w in windows)
-    held = os.path.lexists(marker()) or os.path.lexists(held_path())
+    held = (os.path.lexists(marker()) and not marker_done()) or os.path.lexists(held_path())
+    left = len(missing())
     data = {"on": s["restore"], "paused": s["paused"], "terminals": kinds["terminal"], "views": kinds["view"],
-            "held": held, "file": code or "OK"}
+            "not_opened": left, "held": held, "file": code or "OK"}
     lines = ["Opening your windows again at login: " + ("off" if not s["restore"] else "paused" if s["paused"] else "on")
              + "."]
     if s.get("bad"):
@@ -1191,6 +1406,9 @@ def status(args=None):
         lines.append(f"Kept: {kinds['terminal']} terminals and {kinds['view']} windows of the assistant's applications.")
     else:
         lines.append(WHY_NOT_USED.get(code, "What is kept cannot be used; the next change is recorded again."))
+    if left:
+        lines.append(f"{left} more could not be opened last time and are kept too: osyr ui restore now tries them again, "
+                     "osyr ui restore on drops them.")
     if held and s["restore"]:
         lines.append("Nothing is recorded now: the windows of the last session were not opened. To open them: osyr ui "
                      "restore now. To leave them and go on: osyr ui restore on")
@@ -1200,7 +1418,7 @@ def status(args=None):
 def now(args=None):
     if not own_session():
         return no_session()
-    windows, code = load(tell=True)
+    windows, code = everything(tell=True)
     if not windows:
         return fail("RESTORE_NOTHING", text=WHY_NOT_USED.get(code) or "There is nothing kept to open.")
     if not settings()["restore"]:

@@ -232,6 +232,7 @@ def reset(ana=True):
     STARTED.clear()
     R.STOPPED.clear()
     R.CHILDREN.clear()
+    R.LATE.clear()
     LOCKED[0] = False
     FakePopen.window, FakePopen.stranger, FakePopen.grabs = True, False, False
     R.trial = lambda: "none"
@@ -375,7 +376,7 @@ def recording():
     me.add(terminal(folder), "1", focus=True)
     me.add(terminal(HOME, shell=("-bash", "-l")), "3", floating=True)
     me.add(falken("notes", "show", {"note": "shopping", "x": None}), "2", app_id="falken-view")
-    me.add(falken("mail", "open", {"number": "2", "screen": True}), "2", app_id="falken-view")
+    me.add(falken("mail", "open", {"words": "bank", "screen": True}), "2", app_id="falken-view")
     n = len(R.snapshot())
     for name, pid in (("command", terminal(folder, extra=("htop",))), ("app id", terminal(folder, extra=("--app-id=x",))),
                       ("unknown option", terminal(folder, extra=("--server",))),
@@ -389,10 +390,13 @@ def recording():
     check("recorded", [(w["kind"], w["workspace"], w["floating"], w["focused"], w["open"]) for w in got] == [
         ("terminal", "1", False, True, {"folder": folder}), ("terminal", "3", True, False, {"folder": HOME}),
         ("view", "2", False, False, {"app": "notes", "capability": "show", "args": {"note": "shopping"}}),
-        ("view", "2", False, False, {"app": "mail", "capability": "open", "args": {"screen": True}})], got)
+        ("view", "2", False, False, {"app": "mail", "capability": "open", "args": {"words": "bank", "screen": True}})], got)
     check("store", R.store(got) == "SAVED" and windows() == got, windows())
     raw = open(R.path()).read()
     check("never-titles-or-commands", "SECRET" not in raw and "foot" not in raw and "htop" not in raw, raw)
+    for args in ({"number": "2", "screen": True}, {"screen": True}, {"words": " "}, {"words": "bank", "number": "2"}):
+        pid = falken("mail", "open", args)      # (one request file for each application: one at a time)
+        check(f"mail-not-recorded {sorted(args)}", R.view_item(pid) is None)
     me.down = True
     check("no-sway-no-state", R.snapshot() is None)
 
@@ -450,7 +454,7 @@ def when_saved():
     SWAY.down = False
     SWAY.add(terminal(HOME), "2")
     SWAY.focus = a
-    rec.last = R.snapshot()
+    R.store(R.snapshot())
     SWAY.focus = SWAY.add(terminal(HOME), "2")
     SWAY.ws["2"].pop()
     rec.event(json.dumps({"change": "focus", "container": {}}))
@@ -505,7 +509,8 @@ def opening():
     check("floating-and-fullscreen", sum(w["floating"] for w in SWAY.ws["3"]) == 1 and SWAY.ws["4"][0]["full"] == 1)
     check("no-focus-asked", ["no_focus [pid=%d]" % p.pid for p in STARTED] == [s[0] for s in SWAY.sent if s[0].startswith("no_focus")])
     check("focus-given-back", SWAY.focus == chat and SWAY.shown == "1", (SWAY.focus, chat, SWAY.sent))
-    check("marker-gone", not os.path.exists(R.marker()))
+    check("marker-stays-done", R.marker_done() and cli_run("status")["data"]["held"] is False)
+    os.unlink(R.marker())       # (follow() does it after GUARD seconds: loop())
     check("log-codes-only", "RESTORED" in log() and not any(x in log() for x in ("shopping", "Documents", folder, "SECRET")), log())
     STARTED.clear()
     FakePopen.stranger = False
@@ -587,6 +592,185 @@ def opening():
     check("now-after-unfinished", got["ok"] and len(STARTED) == 1 and not os.path.exists(R.marker()), got)
 
 
+def fixes():
+    """What the independent review of 25 Dec 2026 found."""
+    folder = HOME + "/Documents"
+    os.makedirs(folder, exist_ok=True)
+    real_init = FakePopen.__init__
+
+    def only(test):
+        """Only the programs for which test(number) is true get their window."""
+        def init(self, *a, **k):
+            FakePopen.window = test(len(STARTED) + 1)
+            real_init(self, *a, **k)
+            FakePopen.window = True
+        FakePopen.__init__ = init
+
+    # 1. a partial restore loses nothing: not to recording, not to `now`, not to the next login
+    reset()
+    clock = Clock()
+    put(R.path(), doc(win(ws="2", order=1), win(ws="3", order=2, open={"folder": folder}), win(ws="3", order=3, open={"folder": folder})))
+    only(lambda n: n == 1)
+    with starts():
+        R.start()
+    check("partial-kept-apart", len(windows()) == 1 and len(R.missing()) == 2 and "now" in NOTICES[-1], (windows(), R.missing()))
+    os.unlink(R.marker())
+    R.LATE.clear()
+    rec = R.Recorder(windows(), clock)
+    for _ in range(3):
+        clock.t += 40
+        rec.tick()
+    check("partial-survives-recording", len(windows()) == 1 and len(R.missing()) == 2)
+    check("partial-status", cli_run("status")["data"]["not_opened"] == 2)
+    check("missing-0600-and-private", stat.S_IMODE(os.stat(R.missing_path()).st_mode) == 0o600)
+    check("missing-survives-pause", cli_run("pause")["ok"] and cli_run("resume")["ok"] and len(R.missing()) == 2)
+    STARTED.clear()
+    only(lambda n: n == 2)
+    with starts():
+        got = cli_run("now")
+    check("now-opens-the-missing", got["code"] == "RESTORE_PARTIAL" and got["data"]["opened"] == 1 and len(R.missing()) == 1
+          and len(windows()) == 2, (got, R.missing()))
+    reset_keep = [open(R.path()).read(), open(R.missing_path()).read()]
+    reset()
+    put(R.path(), reset_keep[0])
+    put(R.missing_path(), reset_keep[1])
+    FakePopen.__init__ = real_init
+    with starts():
+        R.start()
+    check("next-login-opens-all", len(STARTED) == 3 and not os.path.exists(R.missing_path()) and len(windows()) == 3, len(STARTED))
+    # one that comes late is put in its place and is missing no more
+    reset()
+    put(R.path(), doc(win(ws="2", floating=True)))
+    only(lambda n: False)
+    with starts():
+        FakePopen.poll, real_poll = (lambda self: None), FakePopen.poll
+        R.start()
+        check("late-is-missing-first", len(R.missing()) == 1 and len(R.LATE) == 1)
+        SWAY.add(terminal(HOME, parent=STARTED[0].pid), "1")
+        R.adopt()
+        FakePopen.poll = real_poll
+    check("late-adopted", len(SWAY.ws["2"]) == 1 and SWAY.ws["2"][0]["floating"] and not R.missing() and len(windows()) == 1
+          and not R.LATE, (SWAY.ws, R.missing()))
+    # it cannot be written: nothing is recorded, all is in the file still
+    reset()
+    put(R.path(), doc(win(ws="2"), win(ws="3")))
+    only(lambda n: n == 1)
+    R.write_private, real = (lambda *a: (_ for _ in ()).throw(OSError(28, "full"))), R.write_private
+    with starts():
+        R.start()
+    R.write_private = real
+    os.unlink(R.marker())
+    clock.t += 40
+    check("not-kept-apart-holds", len(windows()) == 2 and R.Recorder(windows(), clock).tick() == "held")
+    check("on-drops-the-missing", cli_run("on")["ok"] and not os.path.exists(R.held_path()) and not R.missing())
+    FakePopen.__init__ = real_init
+
+    # 2. SIGTERM after a crash is not an orderly end; with the log-out marker or a shutdown job it is
+    for name, how, want in (("crash", None, True), ("logout", "marker", False), ("shutdown", "job", False)):
+        reset()
+        put(R.path(), doc(win()))
+        SWAY.down = True
+        R.STOPPED.append(15)
+        if how == "marker":
+            put(logout.marker(), "")
+        R.shutting_down = lambda how=how: how == "job"
+        R.restore(windows(), "login")
+        check(f"sigterm-{name}", os.path.exists(R.marker()) is want)
+
+    # 3. the person goes to an empty desktop while a window loads: they stay there
+    for when in ("before", "at once"):
+        reset()
+        SWAY.add(proc(1, ["foot"], R.FOOT), "1", focus=True)
+        put(R.path(), doc(win(ws="2", focused=True)))
+        R.Person.typed, real = (lambda self: False), R.Person.typed
+
+        def go():
+            SWAY.ws["5"] = []
+            SWAY.focus, SWAY.shown = None, "5"
+
+        def init(self, *a, **k):
+            go()
+            if when == "at once":
+                FakePopen.grabs = True
+                real_init(self, *a, **k)
+            else:
+                FakePopen.window = False
+                real_init(self, *a, **k)
+                FakePopen.window = True
+                R.SLEEP = lambda s: (SWAY.add(terminal(HOME, parent=self.pid), "5", focus=True),
+                                     setattr(R, "SLEEP", lambda s: None))
+        FakePopen.__init__ = init
+        with starts():
+            R.start()
+        FakePopen.__init__, R.Person.typed, R.SLEEP = real_init, real, lambda s: None
+        check(f"stays-on-the-new-desktop-{when}", SWAY.shown == "5" and len(SWAY.ws["2"]) == 1
+              and not any(x[1:] == ["focus"] for x in SWAY.sent), SWAY.sent)
+
+    # 4. the person's own Notes, opened meanwhile, stays as it is
+    reset()
+    host = falkencli.host()
+    put(R.path(), doc(view("notes", "show", args={"note": "old"})))
+    falken("notes", "show", {"note": "mine"})
+    host.view_alive, real = (lambda app: True), host.view_alive
+    with starts():
+        got = cli_run("now")
+    host.view_alive = real
+    check("open-view-untouched", got["ok"] and got["data"]["already"] == 1 and not STARTED and "VIEW_OPEN" in log()
+          and front.view_request("notes")["args"] == {"note": "mine"}, got)
+
+    # 5. pause, open, resume, close: the file is what counts
+    reset()
+    SWAY.add(terminal(HOME))
+    rec = R.Recorder([], clock)
+    clock.t += 40
+    rec.tick()
+    cli_run("pause")
+    SWAY.add(terminal(HOME), "2")
+    cli_run("resume")
+    two = len(windows())
+    SWAY.ws["2"].clear()
+    clock.t += 40
+    check("resume-then-close", two == 2 and rec.tick() == "saved" and len(windows()) == 1, (two, windows()))
+    cli_run("forget")
+    clock.t += 40
+    check("forget-waits-for-a-change", rec.tick() == "same" and not os.path.exists(R.path()))
+
+    # 6. the hold of a trial ends when the version is kept, and the last session is not lost
+    reset()
+    put(R.path(), doc(win(ws="2"), win(ws="3")))
+    R.trial = lambda: "unkept"
+    with starts():
+        R.start()
+    SWAY.add(terminal(HOME))
+    rec = R.Recorder(windows(), clock)
+    clock.t += 40
+    check("trial-held", rec.tick() == "held")
+    R.trial = lambda: "none"
+    clock.t += 40
+    check("trial-lifted", rec.tick() == "saved" and len(windows()) == 1 and len(R.missing()) == 2 and "HOLD_LIFTED" in log(),
+          (windows(), R.missing()))
+
+    # 11. `off` while another program has the file's lock
+    reset()
+    put(R.path(), doc(win()))
+    put(R.missing_path(), doc(win()))
+    R.files_lock, real = (lambda: R.locked("session-file.lock")), R.files_lock
+    with real() as had:
+        check("forget-busy-is-said", had and not cli_run("forget")["ok"] and len(windows()) == 1)
+        got = cli_run("off")
+    check("off-busy", got["ok"] and not R.settings()["restore"] and not any(os.path.lexists(p) for p in R.kept_files()), got)
+    R.files_lock = real
+    # (who had the lock was about to write: it looks at the setting last)
+    put(R.settings_path(), {"restore": True})
+    R.sync_folder, real = (lambda d: put(R.settings_path(), {"restore": False})), R.sync_folder
+    check("off-while-writing", R.store([win()]) == "OFF" and not os.path.exists(R.path()))
+    R.sync_folder = real
+    R.remove, real = (lambda *a: (_ for _ in ()).throw(OSError(13, "no"))), R.remove
+    got = cli_run("off")
+    R.remove = real
+    check("off-not-deleted-is-said", got["code"] == "RESTORE_NOT_DELETED" and not R.settings()["restore"], got)
+
+
 def loop():
     """The service itself, on a real pipe in place of `swaymsg -t subscribe`."""
     def feed(*lines, then="sleep 0.2"):
@@ -601,6 +785,28 @@ def loop():
         r = R.watch(spawn=feed({"change": "exit"}))
         check("loop-saves-then-ends", r.code == "SESSION_GONE" and len(windows()) == 1, (r.code, windows()))
         check("loop-lock-free-again", R.watch(spawn=feed({"change": "exit"})).code == "SESSION_GONE")
+        # the marker of a restore: it goes after GUARD seconds, at a log-out before, and stays after a crash
+        for name, guard, logout_, down, want in (("holds", 0, False, False, False), ("logout", 99, True, True, False),
+                                                 ("crash", 99, False, True, True)):
+            reset()
+            put(R.path(), doc(win()))
+            R.GUARD, keep = guard, R.GUARD
+
+            def spawn():
+                put(logout.marker(), "") if logout_ else None
+                SWAY.down = down
+                return feed({"change": "exit"} if not down else {"change": "x"})()
+            real_start = R.start
+
+            def start():
+                with starts():
+                    return real_start()
+            R.start = start
+            R.watch(spawn=spawn)
+            R.start, R.GUARD = real_start, keep
+            check(f"guard-{name}", os.path.exists(R.marker()) is want)
+        reset()
+        SWAY.add(terminal(HOME))
         with R.locked("session-watch.lock"):
             check("loop-only-one", R.watch().code == "ALREADY_RUNNING")
         reset()
@@ -705,7 +911,7 @@ def two_people():
 
 def surroundings():
     reset()
-    files = (R.path(), R.previous(), R.temporary(), R.marker())
+    files = (R.path(), R.previous(), R.temporary(), R.marker(), R.missing_path())
     check("hidden-from-the-assistant", all(zones.hidden(p) for p in files), [p for p in files if not zones.hidden(p)])
     check("not-in-the-backup", all(os.path.relpath(p, HOME) in backup.NEVER for p in files))
     # the table against the applications themselves
@@ -756,7 +962,7 @@ def surroundings():
 
 REAL_TRIAL = R.trial
 if __name__ == "__main__":
-    for part in (hostile_files, recording, when_saved, opening, loop, trials, commands, two_people, surroundings):
+    for part in (hostile_files, recording, when_saved, opening, fixes, loop, trials, commands, two_people, surroundings):
         part()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} cases pass")
     sys.exit(1 if FAILED else 0)

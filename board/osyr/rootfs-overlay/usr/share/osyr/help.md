@@ -1464,11 +1464,11 @@ You type these in a terminal (Super+Return); the assistant does not have them:
 - `osyr ui restore forget`: delete what is kept now. The next change of your windows is recorded again.
 - `osyr ui restore now`: open what is kept and is not open.
 
-What does **not** come back: what was written in a terminal and the programs that ran in it, text you had not saved, calls, recordings, and for now the programs of the box and other programs. Firefox and the browser bring back their own tabs when you open them. A photo you chose only by its number in a list is not opened again either.
+What does **not** come back: what was written in a terminal and the programs that ran in it, text you had not saved, calls, recordings, and for now the programs of the box and other programs. Firefox and the browser bring back their own tabs when you open them. A photo or a mail you chose by its number in a list is not opened again either.
 
-If opening them did not finish last time (the computer went off in the middle), it is not tried again by itself: a notice says so, and `osyr ui restore now` opens them. After an update of the system, they open once the new version has been checked (a minute or two). If you close windows and turn the computer off within ten seconds, they may open again.
+If a window cannot be opened (a slow computer), a notice says so and it is kept: it is tried again at the next login, or when you type `osyr ui restore now`; `osyr ui restore on` drops it. If the desktop stopped while they were opening, or in the half minute after, it is not tried again by itself: a notice says so, and `osyr ui restore now` opens them. After an update of the system, they open once the new version has been checked (a minute or two). If you close windows and turn the computer off within ten seconds, they may open again.
 
-What is kept is in `~/.local/state/osyr/session.json`, only for you: which windows, where, a terminal's folder, and what each of the assistant's windows showed (the note's name, for example). Never a window's title, a web address or a command. It is not in the backups, and the assistant cannot read it.
+What is kept is in `~/.local/state/osyr` (`session.json`, a copy of the time before, and `session.missing.json` for what could not be opened): which windows, where, a terminal's folder, and what each of the assistant's windows was asked to show. That includes the words of a mail or photo search and the names of notes, events, contacts and documents. Never a window's title, a web address or a command. Only your account can read these files; the programs of the box and the assistant cannot, and they are not in the backups. `osyr ui restore forget` deletes them.
 
 ## Meeting and call notes
 
