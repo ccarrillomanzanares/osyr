@@ -1307,7 +1307,7 @@ def chat_cases():
         check("chat-opens-in-time", time.monotonic() - t0 < 20)
         check("chat-disclaimer-first-time", shown.count("OSYR is still in development") == 2, shown[:600])
         check("chat-summary", "Mañana 9:00 Dentista" in shown and "HOY" in shown and "¿Te lo leo" in shown, shown)
-        check("chat-footer", "● Asistente: MOCK 35B" in shown and "/help todo" in shown and "\x1b[1A\r> " in out, out[-600:])
+        check("chat-footer", "● Asistente: MOCK 35B" in shown and "/help todo" in shown and re.search(r"\x1b\[1A\r(\x1b\[\?2004h)*> ", out), out[-600:])
         check("chat-no-banner", "LOGON" not in shown and "OSYR LOCAL TERMINAL" not in shown and "REMOTE AI" not in shown)
         check("chat-footer-cleared", "\x1b[J" in out)
         check("chat-help-has-everything", "/permissions shows" in shown and "/mail account" in shown)

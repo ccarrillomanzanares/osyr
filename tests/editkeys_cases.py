@@ -3,8 +3,9 @@
 
 Usage: tests/editkeys_cases.py     prints the cases that fail; exit code 1 if any.
 Real terminals (pty): bash with /usr/share/osyr/edit-keys.bash (undo, redo, and Ctrl+Z still suspending a running
-program), a line read as the chat reads it (osyr/editkeys.py), the typing during a turn (chatline.TypeAhead), and the
-floating prompt's editor. Read from the files: foot.ini's keys and the patches of foot and wmenu, which must apply to
+program), a line read as the chat reads it (osyr/editkeys.py), the typing and pasting during a turn (chatline.TypeAhead),
+the questions that approve something (what was typed or pasted before never answers them), and the
+floating prompt's editor. The osyr commands' and osyr-diag's questions follow the same rule. Read from the files: foot.ini's keys and the patches of foot and wmenu, which must apply to
 the pinned sources when their downloads are here. Not here: the keys on a real desktop, foot and wmenu compiled.
 """
 import glob
@@ -22,6 +23,7 @@ import tarfile
 import tempfile
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import termios
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -154,6 +156,44 @@ def shell_cases():
     box.EDIT_KEYS = os.path.join(TMP, "none")
     check("shell-box-gets-it", with_keys == box.BOX_RC + "\n" + open(KEYS, encoding="utf-8").read()
           and box.shell_rc() == box.BOX_RC)
+    # Every interactive shell reads it from /etc (bash's patch), before a ~/.bashrc of the person's own
+    etc = os.path.join(TMP, "etc-first")
+    for f in ("etc/bash.bashrc", "etc/profile.d/osyr-keys.sh"):
+        check(f"shell-{os.path.basename(f)}", ". /usr/share/osyr/edit-keys.bash" in text("board/osyr/rootfs-overlay", f))
+    check("shell-inputrc-everywhere", "\nset enable-bracketed-paste on\n" in text("board/osyr/rootfs-overlay/etc/inputrc")
+          and "\nBR2_PACKAGE_READLINE_BRACKETED_PASTE=y\n" in text("configs/osyr_x86_64_defconfig")
+          and "BASH_POST_PATCH_HOOKS += BASH_OSYR_SYSTEM_BASHRC" in text("external.mk")
+          and '+#define SYS_BASHRC "/etc/bash.bashrc"' in text("board/osyr/patches/bash/0001-system-bashrc.patch"))
+    with open(etc, "w") as fh:
+        fh.write(f'. {KEYS}\nPS1="ready> "\nPROMPT_COMMAND="echo [mine]"\nPS0="[ps0]"\n'
+                 f'trap "echo \'[bye it\'\\\'\'s \'\\$?]" EXIT\n. {KEYS}\n')
+    # left with Ctrl+D, in a shell that does not have the keys: its suspend key is back, and the person's trap ran
+    t = Term(["bash", "--noprofile", "--norc", "-i"], {"PS1": "outer> "})
+    t.wait(b"outer> ")
+    t.keys(f"bash --noprofile --rcfile {etc} -i\r".encode())
+    check("shell-own-bashrc-prompt-command", t.wait(b"[mine]") and t.wait(b"ready> "), t.out)
+    t.quiet()
+    check("shell-own-bashrc-keeps-the-keys", line(show, b"one", b"\x17", Z) == "one" and b"[ps0]" in t.seen, t.seen)
+    t.keys(b"(exit 7)\r")
+    t.wait(b"ready> ")
+    t.quiet()
+    t.keys(b"\x04")
+    check("shell-own-exit-trap-still-runs", t.wait(b"[bye it's 7]"), t.out)
+    t.wait(b"outer> ")
+    t.keys(b"stty -a | tr ';' '\\n' | sed -n 's/^ susp = /[susp]/p'\r")
+    check("shell-ctrl-d-gives-the-suspend-key-back", t.wait(b"[susp]^Z"), t.out)
+    t.end()
+    # vi's keys, and a ~/.inputrc that turns it off: a paste waits for Enter all the same
+    vi, own = os.path.join(TMP, "vi"), os.path.join(TMP, "own-inputrc")
+    with open(own, "w") as fh:
+        fh.write("set enable-bracketed-paste off\n")
+    with open(vi, "w") as fh:
+        fh.write(f'set -o vi\nPS1="ready> "\n. {KEYS}\n')
+    t = Term(["bash", "--noprofile", "--rcfile", vi, "-i"], {"INPUTRC": own})
+    check("shell-vi-asks-for-bracketed-paste", t.wait(b"\x1b[?2004h") and t.wait(b"ready> "), t.out)
+    t.keys(b"\x1b[200~echo pas''ted\n\x1b[201~")
+    check("shell-vi-paste-does-not-run", b"\npasted" not in t.out, t.out)
+    t.end()
     # not interactive: nothing at all
     p = subprocess.run(["bash", "-c", f". {KEYS}; declare -p PROMPT_COMMAND __osyr_keys"], stdin=subprocess.DEVNULL,
                        capture_output=True, text=True)
@@ -222,7 +262,7 @@ def chat_cases():
         t.end()
     chat = text("board/osyr/rootfs-overlay/usr/bin/osyr-chat")
     check("chat-uses-them", "editkeys.readline_keys({VoiceInput: signal.SIGUSR1, TalkKey: signal.SIGUSR2" in chat
-          and chat.count("with editkeys.no_suspend():") == 3 and "\n        edit_keys()\n" in chat)
+          and chat.count("with editkeys.no_suspend():") == 2 and "\n        edit_keys()\n" in chat)
     # the terminal's suspend key is put back
     m, s = pty.openpty()
     before = termios.tcgetattr(s)[6][termios.VSUSP]
@@ -251,6 +291,7 @@ def turn_cases():
     h.changed("")
     check("history-new-change-drops-redo", h.redo("x") == "x")
     ta = chatline.TypeAhead(lambda line: None, fd=0)
+    ta.BURST = 0
     ta.feed(b"hello wor")
     ta.feed(b"\x15")
     ta.feed(Z)
@@ -259,9 +300,191 @@ def turn_cases():
     check("turn-undo-word", ta.buf == "hello ", ta.buf)
     ta.feed(Y)
     check("turn-redo", ta.buf == "hello wor", ta.buf)
-    got = ta.feed(b"ld\r")
+    got = ta.feed(b"ld") + ta.feed(b"\r")
     ta.feed(Z)
     check("turn-sent-line-does-not-come-back", got == ["hello world"] and ta.buf == "", (got, ta.buf))
+
+
+PASTES = {"marked": b"\x1b[200~/stop\nrm it\r\nyes\n\x1b[201~", "unmarked": b"/stop\nrm it\r\nyes\n",
+          "unmarked-one-line": b"/stop\n", "marked-one-line": b"\x1b[200~/stop\r\x1b[201~",
+          "long": b"/stop\n" + b"word word\n" * 400}
+
+
+def paste_cases():
+    """A paste during a turn sends nothing and runs nothing; the Enter pressed after it does."""
+    for name, data in PASTES.items():
+        m, s = pty.openpty()
+        got = []
+        ta = chatline.TypeAhead(got.append, fd=s)
+        ta.start()
+        for i in range(0, len(data), 700):   # (as a terminal hands over a long one)
+            os.write(m, data[i:i + 700])
+        time.sleep(0.4)
+        before, line = list(got), ta.buf
+        want = " ".join(re.sub(rb"\x1b\[20[01]~", b"", data).decode().split())
+        check(f"turn-paste-{name}-sends-nothing", before == [] and line.strip() == want, (before, line[:80], len(line)))
+        os.write(m, b"\r")
+        time.sleep(0.2)
+        check(f"turn-paste-{name}-enter-sends-it", len(got) == 1 and got[0].strip() == want, got)
+        ta.stop()
+        out = b""
+        while select.select([m], [], [], 0.1)[0]:
+            out += os.read(m, 4096)
+        check(f"turn-paste-{name}-mode-on-and-off", out == b"\x1b[?2004h\x1b[?2004l", out)
+        os.close(m)
+        os.close(s)
+    # a control character in a paste is no key; the marks may be cut between two reads
+    ta = chatline.TypeAhead(lambda line: None, fd=0)
+    for part in (b"\x1b[20", b"0~one\x15\x7f\x17two", b"\r", b"\x1b[2", b"01~"):
+        ta.feed(part)
+    check("turn-paste-controls-and-cut-marks", ta.buf == "onetwo " and not ta.pasting, (ta.buf, ta.pasting))
+    ta.feed(Z)
+    check("turn-paste-is-one-undo", ta.buf == "", ta.buf)
+    # the turn ends, or a question comes, in the middle of a paste: its rest goes with it, not to who reads next
+    for how in ("stop", "paused"):
+        m, s = pty.openpty()
+        got = []
+        ta = chatline.TypeAhead(got.append, fd=s)
+        ta.start()
+        os.write(m, b"\x1b[200~first\n")
+        time.sleep(0.2)
+        threading.Timer(0.1, os.write, (m, b"y\n\x1b[201~")).start()
+        if how == "stop":
+            left = ta.stop()
+        else:
+            with ta.paused():
+                left = ta.buf
+        waiting = editkeys.select.select([s], [], [], 0.2)[0]
+        check(f"turn-{how}-in-a-paste", got == [] and left == "first y " and not waiting, (got, left, waiting))
+        ta.stop()
+        os.close(m)
+        os.close(s)
+
+
+ASKER = r'''
+import importlib.machinery, importlib.util, sys, time
+sys.path.insert(0, {lib!r})
+loader = importlib.machinery.SourceFileLoader("osyr_chat", {chat!r})
+chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+loader.exec_module(chat)
+chat.dbg = lambda *a, **k: None
+ran = []
+chat.on_typed_line = lambda line: ran.append(line)
+for how in ("plain", "turn"):
+    for fn in (chat._ask_yes, chat._ask):
+        ctx = chat.during_turn() if how == "turn" else chat.contextlib.nullcontext()
+        with ctx:
+            print("[now]", flush=True)
+            time.sleep(0.8)
+            r = fn("Remove it?")
+        print(f"[answer:{{r}}:{{ran}}]", flush=True)
+        chat.PREFILL.clear()
+print("[now]", flush=True)
+time.sleep(0.8)
+print("[line:" + repr(chat.typed_line()) + "]", flush=True)
+'''
+
+
+def question_cases():
+    """What waits when the chat asks never answers: only the key pressed after the question is on the screen."""
+    path = os.path.join(TMP, "asker.py")
+    with open(path, "w") as fh:
+        fh.write(ASKER.format(lib=LIB, chat=os.path.join(OVERLAY, "usr", "bin", "osyr-chat")))
+    for name, data in (("typed", b"y\r"), ("half", b"y"), ("pasted", b"\x1b[200~y\n\x1b[201~"), ("lines", b"y\ny\ny\n")):
+        t = Term([sys.executable, "-B", path], {"OSYR_LANG": "en"})
+        for how in ("plain-yes", "plain-ask", "turn-yes", "turn-ask"):
+            ok = t.wait(b"[now]", 30)
+            t.keys(data)
+            ok = ok and t.wait(b"Remove it? [y/N] ")
+            t.quiet()
+            waited = b"[answer:" not in t.out
+            t.keys(b"\r")
+            t.wait(b"]\r\n")
+            said = re.findall(rb"\[answer:(.*)", t.seen)
+            no = b"('no', '')" if how.endswith("ask") else b"False"
+            check(f"question-{name}-{how}", ok and waited and said and said[-1].startswith(no + b":[]]"), (ok, waited, t.seen))
+        # at the chat's prompt: what waited is in the line, and it is sent by Enter only
+        t.wait(b"[now]")
+        t.keys(data)
+        t.wait(b"> ")
+        t.quiet()
+        waited = b"[line:" not in t.out
+        t.keys(b"!", b"\r")
+        ok = t.wait(b"[line:'y")
+        check(f"prompt-{name}-waits-for-enter", waited and ok and t.wait(b"!']"), (waited, t.seen, t.out))
+        t.end()
+    # and a yes pressed after the question is a yes
+    t = Term([sys.executable, "-B", path])
+    t.wait(b"[now]", 30)
+    t.wait(b"Remove it? [y/N] ")
+    t.quiet()
+    t.keys(b"y", b"\r")
+    check("question-answered-after", t.wait(b"[answer:True:"), t.out)
+    t.end()
+    # keys that do not stop coming: a no
+    m, s = pty.openpty()
+    stop = threading.Event()
+
+    def hold():
+        while not stop.wait(0.02):
+            os.write(m, b"y")
+    th = threading.Thread(target=hold)
+    th.start()
+    was = termios.tcgetattr(s)
+    held = editkeys.fresh(s, limit=0.5)
+    stop.set()
+    th.join()
+    check("question-held-key-is-a-no", held is False and termios.tcgetattr(s) == was and editkeys.fresh(s) is True)
+    os.close(m)
+    os.close(s)
+    with open(os.devnull) as fh:
+        check("question-without-a-terminal", editkeys.fresh(fh.fileno()) is True)
+    chat = text("board/osyr/rootfs-overlay/usr/bin/osyr-chat")
+    asks = [ln.strip() for ln in chat.splitlines() if re.search(r"(?<![\w.])input\([^)]", ln)]
+    check("question-only-typed-answer-reads", len(asks) == 3 and "return input(prompt).strip()" in asks, asks)
+
+
+def command_cases():
+    """The questions of the osyr commands (yesno.typed) and of osyr-diag (sh): the same rule."""
+    py, sh = os.path.join(TMP, "typed.py"), os.path.join(TMP, "typed.sh")
+    with open(py, "w") as fh:
+        fh.write(f"import sys, time\nsys.path.insert(0, {LIB!r})\nfrom osyr import yesno\nwhile True:\n"
+                 "    print('[now]', flush=True)\n    time.sleep(0.6)\n"
+                 "    print('[got:' + repr(yesno.typed('Go on? [y/N] ')) + ']', flush=True)\n")
+    diag = text("board/osyr/rootfs-overlay/usr/bin/osyr-diag")
+    funcs = diag[diag.index("drop_waiting() {"):diag.index("# --- What happened, in the person")]
+    with open(sh, "w") as fh:
+        fh.write(funcs + "while :; do echo '[now]'; sleep 0.6; drop_waiting; printf 'Go on? [y/N] '; read_answer; "
+                 "echo \"[got:'$ans']\"; done\n")
+    check("command-diag-questions", diag.count("\n    drop_waiting\n") + diag.count("        drop_waiting\n") == 4
+          and len(re.findall(r"^\s*read_answer$", diag, re.M)) == 4 and diag.count("read -r ans") == 1)
+    for name, argv in (("osyr", [os.environ.get("OSYR_TEST_PYTHON") or sys.executable, "-B", py]),
+                       ("diag", ["bash", "--posix", sh])):
+        t = Term(argv)
+        for what, before, after, want in (("waiting", b"y\ny\n", b"", b"''"), ("half", b"y", b"", b"''"),
+                                          ("pasted-before", b"\x1b[200~y\n\x1b[201~", b"n", b"'n'"),
+                                          ("pasted-at-it", b"", b"\x1b[200~y\n\x1b[201~", None), ("yes", b"", b"y", b"'y'")):
+            t.wait(b"[now]", 20)
+            if before:
+                t.keys(before)
+            asked = t.wait(b"Go on? [y/N] ")
+            t.quiet()
+            if after:
+                t.keys(after)
+            waited = b"[got:" not in t.out
+            t.keys(b"\r")
+            t.wait(b"]\r\n")
+            got = re.findall(rb"\[got:(.*)", t.seen, re.S)
+            check(f"command-{name}-{what}", asked and waited and got and (want is None or got[-1].startswith(want + b"]")),
+                  (asked, waited, t.seen))
+        t.end()
+    # no command reads a [y/N] with a bare input()
+    bare = []
+    for path in glob.glob(os.path.join(LIB, "osyr", "**", "*.py"), recursive=True):
+        with open(path, encoding="utf-8") as fh:
+            bare += [f"{os.path.relpath(path, LIB)}:{n}" for n, ln in enumerate(fh, 1)
+                     if re.search(r"(?<![\w.`])input\((?!\))", ln) and not path.endswith("yesno.py")]
+    check("command-no-bare-input", not bare, bare)
 
 
 def ask_cases():
@@ -298,6 +521,26 @@ def ask_cases():
     w.keys(b"ab\x1b[D\x1b[3~")
     w.keys(Z)
     check("ask-undo-delete", now() == "ab" and w.cursor == 1, now())
+    # a question that comes in the middle of a paste: the paste does not answer it, and Enter works afterwards
+    m, s = pty.openpty()
+    from osyr.passwords import prompt
+    real, seen = prompt.wait_alone, []
+    prompt.wait_alone = lambda *a, **k: (seen.append(select.select([s], [], [], 0.1)[0]), "")[1]
+    try:
+        w.fd_in, w.question = s, {"q": 1, "choices": [{"key": "k"}]}
+        w.keys(b"\x15")
+        w.keys(b"\x1b[200~first ")
+        os.write(m, b"second\n\x1b[201~")
+        threading.Timer(0.03, os.write, (m, b"k\n")).start()
+        w.answer_question()
+    finally:
+        prompt.wait_alone = real
+        os.close(m)
+        os.close(s)
+    w.keys(b"!")
+    w.keys(b"\r")
+    check("ask-question-in-a-paste", seen == [[]] and not w.pasting and sent[-1] == {"t": "line", "text": "first !"},
+          (seen, sent[-2:]))
     src = text("board/osyr/rootfs-overlay/usr/bin/osyr-ask")
     check("ask-asks-for-bracketed-paste", "self.write(PASTE_ON)" in src and "self.write(PASTE_OFF + SHOW" in src)
 
@@ -319,6 +562,11 @@ def terminal_cases():
                                                                "0004-mouse-drag-selects.patch"))
     check("foot-copy-needs-a-selection", '"clipboard-copy-selected"' in copy and "+            return false;" in copy
           and "+        selection_cancel(term);" in copy)
+    check("foot-held-key-copies-or-pastes-once", copy.count("+                should_repeat = repeats_after(") +
+          copy.count("+                    should_repeat = repeats_after(") == 3
+          and "+    stop_repeater(seat, -1);" in copy, copy.count("repeats_after("))
+    check("foot-drag-dropped-on-a-resize", drag.count("held_press_is_usable(term, ") == 2
+          and all(f"+                tracker->held_{k} = term->{k};" in drag for k in ("grid", "rows", "cols")))
     check("foot-drag-is-off-by-default", "+            .drag_selects = false" in drag and '"drag-selects"' in drag)
     check("foot-patches-leave-osc52", not re.search(r"^[+-].*osc.?52", re.sub(r"^.*?^---$", "", copy + drag, count=1,
                                                                             flags=re.S | re.M), re.M | re.I)
@@ -329,7 +577,7 @@ def terminal_cases():
     pick = text("board/osyr/rootfs-overlay/usr/bin/osyr-clipboard-pick")
     check("menu-history-copy-picks", 'OSYR_MENU_COPY_PICKS=1 "$MENU"' in pick)
     # the patches, on the pinned sources (from the download cache; without it this says so)
-    for pkg in ("foot", "wmenu"):
+    for pkg in ("foot", "wmenu", "bash"):
         tars = [t for d in (os.environ.get("BR2_DL_DIR", ""), os.path.join(ROOT, "build", "buildroot", "dl"),
                             os.path.expanduser("~/osyr/build/buildroot/dl"), os.path.expanduser("~/osyr/build/dl"))
                 if d for t in sorted(glob.glob(os.path.join(d, pkg, f"{pkg}-*.tar.gz")))]
@@ -358,7 +606,7 @@ def help_cases():
     check("help-no-old-keys", not re.search(r"Ctrl\+Shift\+[CV]\b", h))
 
 
-for group in (shell_cases, chat_cases, turn_cases, ask_cases, terminal_cases, help_cases):
+for group in (shell_cases, chat_cases, turn_cases, paste_cases, question_cases, command_cases, ask_cases, terminal_cases, help_cases):
     group()
 print(f"{len(names) - len(failed)}/{len(names)} cases passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
 sys.exit(1 if failed else 0)

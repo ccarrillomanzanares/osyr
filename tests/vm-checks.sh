@@ -3704,6 +3704,11 @@ print(run(["python3", "-c", CHAT], b"one two", b"\x17", b"\x1a", b"\x19", b"\r")
 print(run(SH, b"sleep 30\r", b"\x1a", b"echo GOT:$(jobs | grep -c Stopped):\r"))
 PYEOF
 python3 /tmp/edit-keys.py > /tmp/edit-keys.out 2>&1
+# every interactive shell reads /etc/bash.bashrc (bash's patch), also with a home that has no ~/.bashrc
+r=$(mkdir -p /tmp/ek-home; HOME=/tmp/ek-home script -qec "bash -ic 'echo KEYS:\$__osyr_keys; bind -v | grep bracketed'" /dev/null 2>&1 </dev/null)
+echo "$r" | grep -q 'KEYS:1' && echo "$r" | grep -q 'enable-bracketed-paste on' && pass edit-keys-every-shell || \
+    fail edit-keys-every-shell "$(echo "$r" | tail -2 | tr -d '\r' | tr '\n' ' ')"
+rm -rf /tmp/ek-home
 [ "$(sed -n 1p /tmp/edit-keys.out)" = two ] && pass edit-keys-shell || fail edit-keys-shell "$(sed -n 1p /tmp/edit-keys.out)"
 [ "$(sed -n 2p /tmp/edit-keys.out)" = "one " ] && pass edit-keys-chat || fail edit-keys-chat "$(sed -n 2p /tmp/edit-keys.out)"
 [ "$(sed -n 3p /tmp/edit-keys.out)" = 1 ] && pass edit-keys-suspend || fail edit-keys-suspend "$(sed -n 3p /tmp/edit-keys.out)"

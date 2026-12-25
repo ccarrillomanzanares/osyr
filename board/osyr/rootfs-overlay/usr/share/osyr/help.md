@@ -670,7 +670,8 @@ The same keys everywhere: the chat, terminals, the browser, the prompts at the t
 Two exceptions, both in a terminal:
 
 - **Ctrl+C with nothing selected stops the program** that is running (in the chat, the answer; in Claude Code, it
-  cancels). With text selected it copies and clears the selection, so the next Ctrl+C stops the program.
+  cancels). With text selected it copies and clears the selection, so the next Ctrl+C stops the program. A selection
+  you scrolled out of view still counts: the first Ctrl+C copies it, the second stops the program.
 - **Ctrl+Z while a program is running** is that program's: most are paused and you get the prompt back (`fg` brings
   the program back). It undoes at the shell's prompt and in the chat. Full-screen programs (an editor, Claude Code)
   have their own undo keys.
@@ -681,7 +682,12 @@ Good to know:
   Clicks and the wheel still go to the program; to drag inside the program, hold **Alt**. Hold **Ctrl** while you drag
   to select a rectangle, which leaves out a frame or a margin. Lines the program broke itself are copied as separate
   lines. Double click selects a word (hold **Shift** in a program that uses the mouse).
-- A pasted text with several lines waits for Enter in the shell and in the chat: it never runs by itself there.
+- A text you paste at the shell's prompt or in the chat (also while it answers) waits for your Enter, whatever lines it
+  has. A question of the chat or of an `osyr` command ([y/N]) is answered only by keys you press after it appears.
+  What you paste in a terminal **while a command is running** is different: that command may read it, and lines it did
+  not read run when the prompt comes back, as in any terminal.
+- Programs in a terminal no longer receive Ctrl+V: it pastes. In vim, **Ctrl+Q** starts a block selection instead. The
+  shell's "insert the next key as it is" and pasting a picture into Claude Code with that key are not available.
 - In the prompts at the top of the screen (Super+D, Super+O, Ctrl+L), Ctrl+C copies the highlighted line, or what you
   typed when nothing is highlighted. **Esc** closes them.
 - Passwords are never copied from the box where you type them.
