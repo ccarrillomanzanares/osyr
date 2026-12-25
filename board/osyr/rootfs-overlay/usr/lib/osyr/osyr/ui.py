@@ -211,7 +211,7 @@ def clock(args):
 
 
 def screenshot(args):
-    """A picture of the screen as a file (the Print Screen key does the same). Not while a password may be on the
+    """A picture of the screen as a file; --area, a rectangle the person chooses, also on the clipboard. Not while a password may be on the
     screen: the assistant could look at the file (the Print Screen key, the person's own, still takes it)."""
     from .passwords import onscreen
     code = onscreen.reason()
@@ -221,17 +221,25 @@ def screenshot(args):
     if code:
         return fail("UI_PASSWORD_ON_SCREEN", "No picture is taken while a password may be on the screen. Try again "
                     "once it is hidden.", {"error": onscreen.why(code)})
+    area = bool(getattr(args, "area", False))
     try:
-        p = subprocess.run(["osyr-screenshot"], capture_output=True, text=True, timeout=30)
+        p = subprocess.run(["osyr-screenshot"] + (["--area"] if area else []), capture_output=True, text=True,
+                           timeout=300 if area else 30)
     except (OSError, subprocess.TimeoutExpired) as e:
         return fail("UI_NO_SCREENSHOT", "The screen could not be captured.", {"error": str(e)})
     path = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ""
-    if p.returncode != 0 or not os.path.isfile(path):
+    if area and p.returncode == 0 and not path:
+        return Result(True, "CANCELLED", {}, text="Cancelled: no picture was taken.")
+    if p.returncode not in ((0, 4) if area else (0,)) or not os.path.isfile(path):
         return fail("UI_NO_SCREENSHOT", "The screen could not be captured (is the desktop running?).",
                     {"error": p.stderr.strip()[-300:]})
     home = os.path.expanduser("~")
     shown = "~" + path[len(home):] if path.startswith(home + "/") else path
-    return Result(True, "OK", {"path": shown}, text=f"Screenshot saved in {shown}")
+    data, text = {"path": shown}, f"Screenshot saved in {shown}"
+    if area:
+        data["clipboard"] = p.returncode == 0
+        text += " and copied to the clipboard" if data["clipboard"] else " (it could not be copied to the clipboard)"
+    return Result(True, "OK", data, text=text)
 
 
 def register(sub):
@@ -248,7 +256,10 @@ def register(sub):
     c = s.add_parser("clock", help="show or set the bar's clock: 24 or 12 hours")
     c.add_argument("hours", nargs="?", choices=("24", "12"))
     c.set_defaults(func=clock)
-    s.add_parser("screenshot", help="save a picture of the screen in Pictures/Screenshots").set_defaults(func=screenshot)
+    g = s.add_parser("screenshot", help="save a picture of the screen in Pictures/Screenshots")
+    g.add_argument("--area", action="store_true",
+                   help="choose a rectangle with the mouse; it also goes to the clipboard")
+    g.set_defaults(func=screenshot)
     from . import theme  # the look: osyr ui theme, osyr ui accent
     theme.register(s)
     from . import welcome  # the chat's start screen: osyr ui welcome

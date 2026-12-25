@@ -572,7 +572,7 @@ _osyr_words() {
     "ui screen-off") echo "" ;;
     "ui screen-off:opts") echo "--help" ;;
     "ui screenshot") echo "" ;;
-    "ui screenshot:opts") echo "--help" ;;
+    "ui screenshot:opts") echo "--area --help" ;;
     "ui suspend") echo "" ;;
     "ui suspend:opts") echo "--battery --help --plugged" ;;
     "ui theme") echo "" ;;

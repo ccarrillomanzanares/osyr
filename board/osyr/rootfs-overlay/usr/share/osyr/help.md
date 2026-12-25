@@ -1331,7 +1331,9 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+R, Super+Shift+R, Super+Escape | read the window or the selected text aloud, stop reading (see Accessibility) |
 | Super+Plus, Super+Minus, Super+0, Super+Ctrl+C | zoom in, out, back to normal; high contrast (see Accessibility) |
 | Super+Alt+A, Super+Alt+H | answer a call, hang up or refuse it (also with the screen locked) |
-| Print Screen | screenshot (saved in Pictures/Screenshots); the assistant takes one too if you ask ("take a screenshot"), and `osyr ui screenshot` does the same |
+| Print Screen | screenshot: saved in Pictures/Screenshots and copied to the clipboard (paste it with Ctrl+V); the assistant saves one too if you ask ("take a screenshot"), and so does `osyr ui screenshot` (these two leave the clipboard as it is) |
+| Shift+Print Screen or Super+Shift+S | screenshot of a rectangle you choose with the mouse: saved and copied to the clipboard; Escape cancels (also `osyr ui screenshot --area`) |
+| Alt+Tab, Alt+Shift+Tab | go to another window, on any workspace, the most recently used first: hold Alt, press Tab until it is marked in the list, let go of Alt (Escape stays where you are). The browser counts as one window; its tabs are changed as before. If you swapped Alt and Super (`osyr sys keyboard swap-alt-win`), use the key that now works as Alt |
 | Super+Alt+R | stop the screen recording (see Screen recording below) |
 | Super+Alt+M | start or stop recording a meeting (see Meeting and call notes below) |
 | Super+Shift+Q | close the window |

@@ -4047,3 +4047,17 @@ program had the mouse, the link was wrapped). Done:
 - help.md ("Copy and paste"), docs/SECURITY.md ("The terminal"), cases in `tests/box_cases.py` and `theme_cases.py`.
 
 Not done: the keys pressed on a real terminal (the tests read the files and run the opener with stand-ins).
+
+## Alt+Tab and screenshots to the clipboard (branch `desk-keys`, 25 Dec 2026)
+
+- Alt+Tab, Alt+Shift+Tab: every window of the session, most recently used first, in a list; letting go of Alt goes
+  there, Escape stays. `osyr/switcher.py`, started by sway (`/usr/lib/osyr/osyr-switcher`); the keys are `nop`
+  bindings it hears through sway's `binding` event. sway 1.12 cannot run a `--release` binding on Alt after Tab was
+  pressed, so the list is a layer surface with the keyboard (a small Wayland client in Python, no new package), which
+  is told when Alt is let go. Without the list it switches at each press and settles after 1.2 s. The scratchpad (the
+  browser's other tabs) is not listed; nothing on the locked screen.
+- Print Screen saves and copies (`osyr-screenshot --clipboard`); Shift+Print Screen and Super+Shift+S a rectangle
+  (`--area`; also `osyr ui screenshot --area`). The assistant's own screenshot does not touch the clipboard.
+- Cases: `tests/switcher_cases.py`, `tests/screenshot_cases.py`; checks in `tests/vm-checks.sh` (not run yet).
+
+Not done: nothing was tried on a real sway (no desktop here): the keys, the list, slurp, the clipboard.
