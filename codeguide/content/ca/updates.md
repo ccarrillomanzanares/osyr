@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -314,20 +314,25 @@ Aquesta part s'executa al servidor de compilació i a l'ordinador del propietari
    GitHub), comprimeix la imatge, i {{file:scripts/image-manifest.py}} escriu el manifest (el sha256 de tot,
    `EXPIRES`) i la imatge d'actualització petita sense models; amb `OSYR_FILE_UPDATE=1` també fa la llista de fitxers i
    els objectes (`files_build`, que crida `scripts/image-files.py`). La clau **no** és al servidor: el manifest s'escriu
-   *sense signar*, i l'script imprimeix una ordre i s'atura.
-3. **Signar, a l'ordinador del propietari.** {{file:scripts/sign-release.sh}} baixa el commit de GitHub, el mostra i
+   *sense signar*; l'script anota la versió que espera (versió, commit i el sha256 del manifest) a
+   `build/pending-release`, imprimeix què cal executar i s'atura.
+3. **Signar, a l'ordinador del propietari.** `sh sign-release.sh` sense arguments llegeix aquesta nota del servidor (tres
+   línies, cadascuna comprovada en la seva forma exacta); els valors també es poden escriure. La clau es busca a `~/.ssh`
+   i després a `~/osyr-keys`. {{file:scripts/sign-release.sh}} baixa llavors el commit de GitHub, el mostra i
    pregunta. Signa l'etiqueta `vX.Y.Z` (amb «OSYR vX.Y.Z» i el sha256 de la imatge a dins) i el manifest, verifica tots dos
    contra els `update-signers` d'aquell mateix commit, i només llavors els envia al servidor.
 4. **Segona execució, la mateixa ordre.** (Les dues execucions d'`img`, `vbox` i `hyperv` demanen primer a `scripts/weekly-guard.py`
    si la compilació setmanal té la carpeta de compilació, i s'aturen si la té: [[build-and-image#weekly]]; un programa del projecte, no és a la imatge.) Puja `main` i l'etiqueta, comprova la signatura del manifest i que l'etiqueta
    anomeni el sha256 d'aquesta imatge, després publica la imatge d'actualització, la imatge, la llista i els objectes, i el manifest
    **al final** (qui el llegeix ja hi troba el que anomena), comprovant des de fora que el web serveix els mateixos
-   bytes. `scripts/publish.sh vbox` fa després el `.ova` de VirtualBox. `scripts/publish.sh hyperv` fa igual `osyr.vhdx.zip` (experimental, sense provar a Hyper-V): un VHDX dinàmic de 32 GiB, comprovat amb `qemu-img` i arrencat a QEMU en BIOS i en UEFI, i posat en un zip.
+   bytes. Un cop la signatura és bona, esborra `build/pending-release`. `scripts/publish.sh vbox` fa després el `.ova` de VirtualBox. `scripts/publish.sh hyperv` fa igual `osyr.vhdx.zip` (experimental, sense provar a Hyper-V): un VHDX dinàmic de 32 GiB, comprovat amb `qemu-img` i arrencat a QEMU en BIOS i en UEFI, i posat en un zip.
 5. **Cap versió nova en 90 dies?** {{file:scripts/renew-manifest.sh}} fa el mateix manifest amb un `EXPIRES` posterior,
    signat de la mateixa manera (`sign-release.sh renew`).
 
 {{file:scripts/render-web.py}} omple les plantilles del web amb el que s'ha publicat, i {{file:scripts/make-og.py}}
-fa la imatge de previsualització que mostren les xarxes socials. {{file:scripts/release.sh}} signava etiquetes amb una clau del servidor
+fa la imatge de previsualització que mostren les xarxes socials.
+{{file:scripts/publish-prune.sh}} treu de `build/` el que deixa una publicació, i només els fitxers que el web
+ja serveix byte a byte (o més antics). {{file:scripts/release.sh}} signava etiquetes amb una clau del servidor
 fins a la v0.40.0 i no es fa servir des de la v0.41.0.
 
 Les pàgines que omple són sis: la principal, sobre, resultats (la comparació mesurada del model amb un de més gran), ajuda, el registre de canvis i les baixades; `publish.sh` copia les mateixes sis.

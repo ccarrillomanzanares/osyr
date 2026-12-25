@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -314,20 +314,25 @@ Questa parte gira sul server di build e sul computer del proprietario, non sui c
    GitHub), comprime l'immagine, e {{file:scripts/image-manifest.py}} scrive il manifest (lo sha256 di tutto,
    `EXPIRES`) e la piccola immagine di aggiornamento senza modelli; con `OSYR_FILE_UPDATE=1` crea anche l'elenco dei file e
    gli oggetti (`files_build`, che chiama `scripts/image-files.py`). La chiave **non** è sul server: il manifest viene
-   scritto *non firmato*, e lo script stampa un comando e si ferma.
-3. **Firma, sul computer del proprietario.** {{file:scripts/sign-release.sh}} scarica il commit da GitHub, lo mostra e
+   scritto *non firmato*; lo script annota la versione in attesa (versione, commit e lo sha256 del manifest) in
+   `build/pending-release`, stampa che cosa eseguire e si ferma.
+3. **Firma, sul computer del proprietario.** `sh sign-release.sh` senza argomenti legge quella nota dal server (tre
+   righe, ciascuna controllata nella sua forma esatta); i valori si possono anche scrivere. La chiave si cerca in `~/.ssh`,
+   poi in `~/osyr-keys`. {{file:scripts/sign-release.sh}} scarica quindi il commit da GitHub, lo mostra e
    chiede. Firma il tag `vX.Y.Z` (con "OSYR vX.Y.Z" e lo sha256 dell'immagine all'interno) e il manifest, verifica entrambi
    rispetto agli `update-signers` di quello stesso commit, e solo allora li invia al server.
 4. **Seconda esecuzione, lo stesso comando.** (Entrambe le esecuzioni di `img`, `vbox` e `hyperv` chiedono prima a `scripts/weekly-guard.py`
    se la build settimanale occupa la cartella di build, e si fermano se è così: [[build-and-image#weekly]]; uno script del progetto, non nell'immagine.) Invia `main` e il tag, controlla la firma del manifest e che il tag
    nomini lo sha256 di questa immagine, poi pubblica l'immagine di aggiornamento, l'immagine, l'elenco e gli oggetti, e il manifest
    **per ultimo** (chi lo legge trova già ciò che nomina), controllando dall'esterno che il sito web serva gli stessi
-   byte. `scripts/publish.sh vbox` crea poi l'`.ova` per VirtualBox. `scripts/publish.sh hyperv` crea allo stesso modo `osyr.vhdx.zip` (sperimentale, non provato su Hyper-V): un VHDX dinamico di 32 GiB, controllato con `qemu-img` e avviato in QEMU in BIOS e in UEFI, poi messo in uno zip.
+   byte. Una volta che la firma è buona rimuove `build/pending-release`. `scripts/publish.sh vbox` crea poi l'`.ova` per VirtualBox. `scripts/publish.sh hyperv` crea allo stesso modo `osyr.vhdx.zip` (sperimentale, non provato su Hyper-V): un VHDX dinamico di 32 GiB, controllato con `qemu-img` e avviato in QEMU in BIOS e in UEFI, poi messo in uno zip.
 5. **Nessuna nuova versione in 90 giorni?** {{file:scripts/renew-manifest.sh}} crea lo stesso manifest con un `EXPIRES` successivo,
    firmato allo stesso modo (`sign-release.sh renew`).
 
 {{file:scripts/render-web.py}} riempie i modelli del sito con ciò che è pubblicato, e {{file:scripts/make-og.py}}
-crea l'immagine di anteprima che mostrano i social network. {{file:scripts/release.sh}} firmava i tag con una chiave sul server
+crea l'immagine di anteprima che mostrano i social network.
+{{file:scripts/publish-prune.sh}} toglie da `build/` ciò che una pubblicazione lascia indietro, e solo file che il sito
+serve già byte per byte (o più vecchi). {{file:scripts/release.sh}} firmava i tag con una chiave sul server
 fino alla v0.40.0 e non si usa più dalla v0.41.0.
 
 Le pagine che riempie sono sei: la principale, informazioni, risultati (il confronto misurato del modello con uno più grande), aiuto, il registro delle modifiche e i download; `publish.sh` copia le stesse sei.

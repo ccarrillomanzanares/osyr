@@ -3,7 +3,7 @@ id: osyr-cli
 title: Il comando osyr e le sue risposte JSON
 short: Il comando osyr
 summary: Un solo comando per la persona e per l'assistente: come cli.py smista verso ogni spazio, la forma del risultato che ogni comando restituisce, l'aiuto per il modello e la traccia che ogni esecuzione lascia.
-commit: d6437925
+commit: ccd2d8a5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -171,8 +171,8 @@ aggiornamento del codice o un ripristino della versione precedente ([[updates]])
 
 | File | Cosa offre |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` e `always()`: una risposta digitata a una domanda nelle sette lingue (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una risposta vuota è il valore predefinito della domanda. Scritto dopo che "oui" e "ja" erano stati presi per un no. `typed()` pone la domanda di un comando al posto di `input()`: contano solo i tasti premuti dopo la domanda, e un testo incollato aspetta Invio |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | legge una password mostrando un `*` per carattere; Backspace e Ctrl+U funzionano |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` e `always()`: una risposta digitata a una domanda nelle sette lingue (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una risposta vuota è il valore predefinito della domanda. Scritto dopo che "oui" e "ja" erano stati presi per un no. `typed()` pone la domanda di un comando al posto di `input()`: contano solo i tasti premuti dopo la domanda, e un testo incollato aspetta Invio. Quando i tasti continuano ad arrivare, la risposta è `stuck` (vuota, oppure "n" dove il predefinito è sì) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | legge una password mostrando un `*` per carattere; Backspace e Ctrl+U funzionano. Ciò che è stato digitato o incollato prima della richiesta viene scartato, e si aspetta che i tasti che non si fermano finiscano (v0.76.0), così un solo incolla non può rispondere a una password e alla sua ripetizione |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | dà al processo un nome proprio in `ps`, `pgrep` e `top`, così `pkill python3` non termina mai l'assistente né i servizi di OSYR |
 
 `procname.own` scrive il nome breve del kernel (`/proc/self/comm`, 15 byte) e poi la riga di comando nella memoria

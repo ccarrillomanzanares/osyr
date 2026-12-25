@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: d6437925
+commit: ccd2d8a5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -69,6 +69,15 @@ La v0.75.0 apporte quatre suites et en agrandit d'autres. `tests/switcher_cases.
 Deux suites ont grandi avec la fin d'une session. `tests/homekey_cases.py` passe en revue chaque classe et chaque état de session logind et dit lesquels gardent un dossier personnel ouvert, et vérifie le temps entre SIGTERM et SIGKILL, la limite pour tout un balayage, un logind qui ne répond pas et une connexion qui commence pendant l'attente ([[people-and-homes#sweep]]). `tests/otherbrowser_cases.py` compile un minuscule faux navigateur et le ferme avec le vrai `quit_in_order` et un faux `swaymsg` ([[the-box#other-browser-quit]]) : des fenêtres qui se ferment lentement, une qui ne se ferme jamais, un sway qui se bloque, l'enregistrement remis en place, un processus qui ne fait que ressembler au navigateur laissé tranquille ; il lit aussi l'ordre des unités d'extinction dans leurs fichiers. `tests/login_cases.py` vérifie que la déconnexion ferme le navigateur avant sway, et `tests/browser_icon_cases.py` peut maintenant s'exécuter avec un Python installé hors de `/usr`.
 
 La garde du shell a ses propres suites : `tests/shellguard_cases.py` (le lecteur et le filet, avec les listes de comptes et d'enveloppes vérifiées en entier contre les fichiers de l'image) et `tests/security_cases.py`, qui ouvre un pty à lui pour vérifier que la clôture du noyau refuse vraiment toutes les voies vers le terminal du chat et que ce qu'une ligne d'administrateur laisse est terminé.
+
+La version v0.76.0 agrandit des suites au lieu d'en ajouter. `tests/editkeys_cases.py` essaie désormais aussi les
+questions du premier démarrage, la console, les invites de mot de passe, les touches maintenues et la fenêtre d'appel.
+`tests/otherbrowser_cases.py`, `tests/otherbrowser_b_cases.py` et `tests/otherbrowser_engine_cases.py` couvrent Firefox
+comme navigateur : les modes du lanceur, l'hôte d'ouverture seule et qui peut demander « person-open », et où va chaque
+ouverture. {{file:tests/nolock.py}} donne à une suite sa propre réponse à « l'écran est-il verrouillé ? », et quelques
+suites ont été changées pour que leur résultat ne dépende plus de ce qui tourne d'autre sur la machine. Dans
+`tests/vm-checks.sh`, le clic sur la barre d'onglets dans une nouvelle session est tenté jusqu'à 5 fois, et les contrôles du
+« + » et de Ctrl+T sont sautés quand aucun onglet n'est affiché.
 
 ### Les doublures : un ordinateur pour de faux {#doubles}
 

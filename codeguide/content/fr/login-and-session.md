@@ -3,7 +3,7 @@ id: login-and-session
 title: L'écran de connexion, la session et l'écran de verrouillage
 short: Connexion et session
 summary: Qui se connecte et comment : osyr-getty sur tty1, l'écran de connexion greetd dessiné dans un terminal, les piles PAM, osyr-session qui démarre sway, les services propres de la personne une fois son dossier personnel ouvert, la déconnexion, et l'écran de verrouillage.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -161,7 +161,7 @@ s'exécuter, ou le code 125, le journal n'a pas pu être ouvert) est celui de l'
 lance alors sway en écrivant le fichier lui-même, comme avant. Une fois sway démarré, ce repli ne le lance jamais une
 seconde fois.
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} est ce que sway exécute dans sa première fenêtre ([[desktop]]) : il démarre `osyr-firstboot`, et si celui-ci s'est terminé, l'assistant `osyr-chat` ([[assistant]]) dans une boucle. Quitter l'assistant propose Entrée pour le rouvrir, ou `shell` pour rester dans un terminal.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} est ce que sway exécute dans sa première fenêtre ([[desktop]]) : il démarre `osyr-firstboot`, et si celui-ci s'est terminé, l'assistant `osyr-chat` ([[assistant]]) dans une boucle. Quitter l'assistant propose Entrée pour le rouvrir, ou `shell` pour rester dans un terminal. Depuis la v0.76.0, ce qui a été tapé ou collé avant cette proposition, ou avant l'ouverture d'un shell, est retiré (`drop_waiting`), et une ligne collée attend Entrée.
 
 ### Les services propres de la personne : osyr-user-units {#user-units}
 

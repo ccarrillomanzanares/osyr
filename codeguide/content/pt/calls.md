@@ -3,7 +3,7 @@ id: calls
 title: Chamadas: SIP, chamadas privadas, grupos e vídeo
 short: Chamadas
 summary: Chamadas SIP com o baresip, e chamadas privadas cifradas de ponta a ponta por link: as chaves em Python, o auxiliar de media em C++, o servidor de chamadas, o repetidor e o reenviador de grupo em Go.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Porque existe esta peça {#why}
@@ -282,6 +282,15 @@ de captura não abre nada até lhe ser dada uma palavra de uso único, e isso s�
 privada (o cofre de palavras-passe) está no ecrã, e a pessoa é avisada. Os comandos são `osyr call camera on|off` e
 `osyr call share` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/videocli.py}}); ligar uma câmara é sempre um
 ato da própria pessoa.
+
+## A janela da chamada {#window}
+
+`osyr call window` mostra a chamada até ela terminar; `h` desliga e `m` silencia o microfone
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Desde a v0.76.0 uma resposta só conta
+para a pergunta que estava no ecrã quando a tecla foi premida: `y` para verificar e, num grupo, `a` (admitir), `d` (recusar),
+`r N` ou `q N` (remover). Quando muda quem ou o que é perguntado, o que se tinha escrito antes é posto de lado como resposta
+(é lido, não descartado, para que um desligar ou um silenciar nunca se percam), e enquanto continuarem a chegar teclas nada
+responde ainda à nova pergunta.
 
 ## Chamadas de grupo {#group}
 

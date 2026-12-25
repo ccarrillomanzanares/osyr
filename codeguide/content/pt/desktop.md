@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: d6437925
+commit: ccd2d8a5
 ---
 
 ## Porque existe esta peça {#why}
@@ -55,7 +55,7 @@ a repetição de teclas), o touchpad e o Xwayland (um auxiliar que deixa correr 
 quando algum o pede). Depois inclui o aspeto, associa as teclas e arranca os auxiliares da sessão:
 
 - **Teclas.** Super+Enter abre um terminal; Super+C o assistente; Super+D um lançador (`osyr-menu`); Super+O o
-  navegador (Super+T um separador novo); Super+Shift+B o outro navegador ([[the-box#other-browser]]); Super+V o histórico da área de transferência; Super+F1 a ajuda; Alt+Tab o alternador de janelas ([[desktop#switcher]]); Print Screen, Shift+Print Screen e Super+Shift+S capturas de ecrã ([[desktop#screenshots]]);
+  navegador (Super+T um separador novo); Super+Shift+B o outro navegador, que uma vez instalado recebe também Super+O e Super+T ([[the-box#other-browser-main]]); Super+V o histórico da área de transferência; Super+F1 a ajuda; Alt+Tab o alternador de janelas ([[desktop#switcher]]); Print Screen, Shift+Print Screen e Super+Shift+S capturas de ecrã ([[desktop#screenshots]]);
   Super+Espaço (mantido) fala ao assistente; Super+Esquerda e Super+Direita mudam o separador do navegador (e movem o foco em qualquer outra janela), Super+Shift+O mostra
   ou esconde a linha de endereço da barra de separadores e Super+Shift+P fixa o separador que está à vista ([[falken-apps#tabbar]]); Super+Ctrl+L bloqueia o ecrã; Super+Shift+E termina a sessão
   (`osyr-logout`, que pergunta primeiro e lista as janelas abertas, [[login-and-session#logout]]); as teclas de volume
@@ -186,8 +186,11 @@ continuam a ir para o programa, Alt+arrastar é do programa e Ctrl+arrastar sele
   dentro de uma colagem não executa nada. {{file:board/osyr/rootfs-overlay/etc/inputrc}} liga-a para todos os programas
   que leem linhas com o [[glossary#readline|readline]], e `/etc/osyr/inputrc` para o chat. No chat, o `chatline.py`
   trata de escrever e colar enquanto o assistente trabalha ([[assistant#waiting]]).
-- **Perguntas.** O `fresh()` no `editkeys.py` deita fora o que foi escrito ou colado antes de uma pergunta de sim ou
-  não, para que só teclas premidas depois dela a respondam (como os comandos `osyr` perguntam está em [[osyr-cli]]).
+- **Perguntas.** O `fresh()` no `editkeys.py` deita fora o que foi escrito ou colado antes de uma pergunta, para que só
+  teclas premidas depois dela a respondam. Desde a v0.76.0 espera por 150 ms de silêncio (uma tecla mantida premida
+  repete-se a cada 33 a 40 ms), e a mesma regra cobre o primeiro arranque, o teste de hardware, a consola que aparece ao
+  sair do assistente, os pedidos de palavra-passe e a janela da chamada (como os comandos `osyr` perguntam está em
+  [[osyr-cli]]).
 
 ## Capturas de ecrã {#screenshots}
 
@@ -287,7 +290,7 @@ só as afirmações que são verdadeiras neste computador (uma pasta pessoal cif
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arranca o foot com `/etc/xdg/foot/foot.ini` e o contraste e o tamanho de letra da pessoa (`a11y.foot_command`); se algo falhar, abre mesmo assim o foot simples. Os seus programas são normais quando a memória acaba (100, [[login-and-session#memory]]), exceto no terminal do próprio chat |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | as definições do foot: tipo de letra, margens, histórico de 5000 linhas, a paleta escura; o OSC 52 (um programa a ler ou preencher a área de transferência) desligado e os avisos do próprio terminal sem mostrar nada, e as teclas de copiar, colar e arrastar de [[desktop#editkeys]], porque um programa da caixa também corre no foot ([[the-box#terminal]]); `pipe-visible` associado a uma tecla que nenhum teclado tem (para ler em voz alta) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | o que o foot executa quando a pessoa escolhe uma ligação no modo URL (`[url] launch` do `foot.ini`). Só passam `http://` e `https://` (o foot entrega uma ligação `file:` como um simples caminho, que o navegador procuraria na web); um endereço com um espaço, uma barra invertida, um carácter que não se vê, um carácter não ASCII ou com mais de 2000 caracteres é recusado. Antes de abrir seja o que for, uma pergunta (`osyr-menu`) nomeia o sítio ("not secure" no `http` simples) e traz o endereço inteiro como único item: Enter abre-o com `osyr browser open --target=ENDEREÇO --new-tab`, Esc sai, e o texto escrito não abre nada. Cada recusa é um aviso do ambiente de trabalho, porque o foot não envia a saída do programa para lado nenhum |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | o que o foot executa quando a pessoa escolhe uma ligação no modo URL (`[url] launch` do `foot.ini`). Só passam `http://` e `https://` (o foot entrega uma ligação `file:` como um simples caminho, que o navegador procuraria na web); um endereço com um espaço, uma barra invertida, um carácter que não se vê, um carácter não ASCII ou com mais de 2000 caracteres é recusado. Antes de abrir seja o que for, uma pergunta (`osyr-menu`) nomeia o sítio ("not secure" no `http` simples) e traz o endereço inteiro como único item: Enter abre-o com `osyr browser open --target=ENDEREÇO --new-tab` (portanto no Firefox depois de instalado, [[the-box#other-browser-main]]), Esc sai, e o texto escrito não abre nada. Cada recusa é um aviso do ambiente de trabalho, porque o foot não envia a saída do programa para lado nenhum |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (ou `wmenu-run` com `--run`) com as cores e o tipo de letra do aspeto vindos de `theme.menu_args`; se falhar, as cores clássicas. O que arranca toma o lugar de um programa normal quando a memória acaba (100) |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | as teclas do editor de linha do assistente (com anular e colagem delimitada), lido em vez de `~/.inputrc` para que um ficheiro no home não possa mudar o que uma tecla escreve |
 | `usr/share/X11/locale/` | a tabela Compose da libX11 (licença MIT), sem a qual as teclas mortas (acentos) não funcionam com a disposição espanhola |

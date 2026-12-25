@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um computador: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Porque existe esta peça {#why}
@@ -314,20 +314,25 @@ Esta parte corre no servidor de construção e no computador do dono, não nos c
    GitHub), comprime a imagem, e {{file:scripts/image-manifest.py}} escreve o manifesto (o sha256 de tudo,
    `EXPIRES`) e a pequena imagem de atualização sem modelos; com `OSYR_FILE_UPDATE=1` faz também a lista de ficheiros e
    os objetos (`files_build`, que chama `scripts/image-files.py`). A chave **não** está no servidor: o manifesto é
-   escrito *sem assinatura*, e o script imprime um comando e pára.
-3. **Assinatura, no computador do dono.** {{file:scripts/sign-release.sh}} obtém o commit do GitHub, mostra-o e
+   escrito *sem assinatura*; o script anota a versão que fica à espera (versão, commit e o sha256 do manifesto) em
+   `build/pending-release`, imprime o que executar e pára.
+3. **Assinatura, no computador do dono.** `sh sign-release.sh` sem argumentos lê essa nota do servidor (três
+   linhas, cada uma verificada na sua forma exata); os valores também se podem escrever. A chave é procurada em `~/.ssh`,
+   depois em `~/osyr-keys`. {{file:scripts/sign-release.sh}} obtém então o commit do GitHub, mostra-o e
    pergunta. Assina a etiqueta `vX.Y.Z` (com "OSYR vX.Y.Z" e o sha256 da imagem lá dentro) e o manifesto, verifica ambos
    contra os `update-signers` desse mesmo commit, e só então os envia para o servidor.
 4. **Segunda execução, o mesmo comando.** (As duas execuções de `img`, `vbox` e `hyperv` perguntam primeiro ao `scripts/weekly-guard.py`
    se a construção semanal tem a pasta de construção, e param se a tiver: [[build-and-image#weekly]]; um script do projeto, não está na imagem.) Envia o `main` e a etiqueta, verifica a assinatura do manifesto e que a etiqueta
    nomeia o sha256 desta imagem, depois publica a imagem de atualização, a imagem, a lista e os objetos, e o manifesto
    **por último** (quem o lê já encontra o que ele nomeia), verificando de fora que o site serve os mesmos
-   bytes. O `scripts/publish.sh vbox` faz depois o `.ova` do VirtualBox. O `scripts/publish.sh hyperv` faz da mesma forma o `osyr.vhdx.zip` (experimental, não testado no Hyper-V): um VHDX dinâmico de 32 GiB, verificado com `qemu-img` e arrancado no QEMU em BIOS e em UEFI, e posto num zip.
+   bytes. Quando a assinatura está boa, remove `build/pending-release`. O `scripts/publish.sh vbox` faz depois o `.ova` do VirtualBox. O `scripts/publish.sh hyperv` faz da mesma forma o `osyr.vhdx.zip` (experimental, não testado no Hyper-V): um VHDX dinâmico de 32 GiB, verificado com `qemu-img` e arrancado no QEMU em BIOS e em UEFI, e posto num zip.
 5. **Sem versão nova em 90 dias?** {{file:scripts/renew-manifest.sh}} faz o mesmo manifesto com um `EXPIRES` posterior,
    assinado da mesma maneira (`sign-release.sh renew`).
 
 {{file:scripts/render-web.py}} preenche os modelos do site com o que está publicado, e {{file:scripts/make-og.py}}
-faz a imagem de pré-visualização que as redes sociais mostram. {{file:scripts/release.sh}} assinava etiquetas com uma chave no servidor
+faz a imagem de pré-visualização que as redes sociais mostram.
+{{file:scripts/publish-prune.sh}} remove de `build/` o que uma publicação deixa para trás, e só ficheiros que o site
+já serve byte a byte (ou mais antigos). {{file:scripts/release.sh}} assinava etiquetas com uma chave no servidor
 até à v0.40.0 e não é usado desde a v0.41.0.
 
 As páginas que preenche são seis: a principal, sobre, resultados (a comparação medida do modelo com um maior), ajuda, o registo de alterações e as transferências; o `publish.sh` copia as mesmas seis.

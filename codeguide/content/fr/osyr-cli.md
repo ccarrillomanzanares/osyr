@@ -3,7 +3,7 @@ id: osyr-cli
 title: La commande osyr et ses réponses JSON
 short: La commande osyr
 summary: Une seule commande pour la personne et l'assistant : comment cli.py répartit vers chaque espace, la forme du résultat que renvoie chaque commande, l'aide pour le modèle, et la trace que laisse chaque exécution.
-commit: d6437925
+commit: ccd2d8a5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -98,8 +98,8 @@ Un seul fichier contient la documentation utilisateur, {{file:board/osyr/rootfs-
 
 | Fichier | Ce qu'il fournit |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` et `always()` : une réponse tapée à une question dans les sept langues (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Une réponse vide est la valeur par défaut de la question. Écrit après que « oui » et « ja » ont été pris pour un non. `typed()` pose la question d'une commande à la place de `input()` : seules les touches pressées après la question comptent, et un texte collé attend Entrée |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | lit un mot de passe en montrant un `*` par caractère ; Retour arrière et Ctrl+U fonctionnent |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` et `always()` : une réponse tapée à une question dans les sept langues (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Une réponse vide est la valeur par défaut de la question. Écrit après que « oui » et « ja » ont été pris pour un non. `typed()` pose la question d'une commande à la place de `input()` : seules les touches pressées après la question comptent, et un texte collé attend Entrée. Quand des touches continuent d'arriver, la réponse est `stuck` (vide, ou « n » là où le défaut est oui) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | lit un mot de passe en montrant un `*` par caractère ; Retour arrière et Ctrl+U fonctionnent. Ce qui a été tapé ou collé avant l'invite est retiré, et des touches qui ne s'arrêtent pas sont attendues jusqu'au silence (v0.76.0), si bien qu'un seul collage ne peut pas répondre à un mot de passe et à sa répétition |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | donne au processus son propre nom dans `ps`, `pgrep` et `top`, pour que `pkill python3` ne termine jamais l'assistant ni les services d'OSYR |
 
 `procname.own` écrit le nom court du noyau (`/proc/self/comm`, 15 octets) puis la ligne de commande dans la propre mémoire du processus (`/proc/self/mem`), sans aucun paquet supplémentaire. S'il n'y arrive pas, il laisse le nom tel quel : il ne peut jamais empêcher un programme de démarrer.

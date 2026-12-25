@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -271,10 +271,11 @@ L'auto-test ne peut pas tout vérifier : si un bip a été entendu, si une clé 
 verrouillage fonctionne. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} est un test guidé pour une vraie machine. Il fait tout seul tout ce qu'il peut et
 ne demande à la personne que ce qui a besoin d'yeux ou d'oreilles. La liste est `TESTS` : `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (il exécute les tests de `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` et `dictation` ; un rappel est vérifié aussi. Le test `web` vérifie aussi que, parmi les fenêtres du navigateur, une seule est affichée sur l'espace de travail 2 et les autres sont dans le scratchpad, et qu'une page qui va vers un autre site, revient et y retourne montre toujours chaque page (`web-cross-site` ; [[falken-apps#tabbar]]).
+`battery`, `usb`, `lock` et `dictation` ; un rappel est vérifié aussi. Le test `web` fixe `OSYR_BROWSER_KEEP=cog` : il teste le navigateur de Falken même quand Firefox est installé. Le test `web` vérifie aussi que, parmi les fenêtres du navigateur, une seule est affichée sur l'espace de travail 2 et les autres sont dans le scratchpad, et qu'une page qui va vers un autre site, revient et y retourne montre toujours chaque page (`web-cross-site` ; [[falken-apps#tabbar]]).
 
 Chaque test appelle `record` avec `ok`, `warn`, `fail` ou `skip`. Une question est posée par `ask`, qui renvoie « personne
-là » avec `--auto` ou quand il n'y a pas de terminal, et alors le test est sauté, jamais échoué. À la fin, le
+là » avec `--auto` ou quand il n'y a pas de terminal, et alors le test est sauté, jamais échoué. Depuis la v0.76.0, seules les touches pressées après une question y répondent, et là où
+Entrée voudrait dire oui, des touches qui ne s'arrêtent pas comptent pour non. À la fin, le
 résultat va dans `~/.local/state/osyr/hwtest/` sous la forme `last.json`, `last.txt` et une copie datée, et le programme propose de
 l'envoyer par `osyr-diag --no-screenshots --quick`.
 

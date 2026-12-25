@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: d6437925
+commit: ccd2d8a5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -69,6 +69,14 @@ La versió v0.75.0 porta quatre bateries i n'amplia d'altres. `tests/switcher_ca
 Dues bateries han crescut amb el final d'una sessió. `tests/homekey_cases.py` recorre cada classe i estat de sessió de logind i diu quines mantenen oberta una carpeta personal, i comprova el temps entre SIGTERM i SIGKILL, el límit per a tota una neteja, un logind que no respon i un inici de sessió que comença durant l'espera ([[people-and-homes#sweep]]). `tests/otherbrowser_cases.py` compila un navegador de mentida minúscul i el tanca amb el `quit_in_order` real i un `swaymsg` de mentida ([[the-box#other-browser-quit]]): finestres que es tanquen a poc a poc, una que no es tanca mai, un sway que es penja, la còpia desada tornada al seu lloc, un procés que només sembla el navegador i es deixa en pau; també llegeix l'ordre de les unitats d'apagada dels seus fitxers. `tests/login_cases.py` comprova que el tancament de sessió tanca el navegador abans que sway, i `tests/browser_icon_cases.py` ara pot executar-se amb un Python que viu fora de `/usr`.
 
 La guarda de la shell té les seves pròpies bateries: `tests/shellguard_cases.py` (el lector i la xarxa de seguretat, amb les llistes de comptes i d'envolcalls comprovades senceres contra els fitxers de la imatge) i `tests/security_cases.py`, que obre un pty propi per comprovar que la tanca del nucli rebutja de debò tots els camins al terminal del xat i que el que deixa una línia d'administrador s'acaba.
+
+La versió v0.76.0 amplia bateries en lloc d'afegir-ne. `tests/editkeys_cases.py` prova ara també les preguntes de la
+primera arrencada, la consola, les peticions de contrasenya, les tecles mantingudes i la finestra de trucada. `tests/otherbrowser_cases.py`,
+`tests/otherbrowser_b_cases.py` i `tests/otherbrowser_engine_cases.py` cobreixen el Firefox com a navegador: els modes del
+llançador, l'amfitrió de només obrir i qui pot demanar «person-open», i on va cada obertura. {{file:tests/nolock.py}} dona a una
+bateria la seva pròpia resposta a «la pantalla és blocada?», i s'han canviat unes quantes bateries perquè el seu resultat ja no depengui de
+què més s'executa a la màquina. A `tests/vm-checks.sh` el clic a la barra de pestanyes en una sessió nova s'intenta fins a 5 vegades,
+i les comprovacions del «+» i de Ctrl+T s'ometen quan no hi ha cap pestanya a la vista.
 
 ### Dobles: un ordinador de mentida {#doubles}
 

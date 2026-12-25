@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: d6437925
+commit: ccd2d8a5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -52,7 +52,7 @@ touchpad e Xwayland (un aiuto che permette di far girare i vecchi programmi solo
 include l'aspetto, associa i tasti e avvia gli aiuti della sessione:
 
 - **Tasti.** Super+Invio apre un terminale; Super+C l'assistente; Super+D un lanciatore (`osyr-menu`); Super+O il
-  browser (Super+T una nuova scheda); Super+Maiusc+B l'altro browser ([[the-box#other-browser]]); Super+V la cronologia degli appunti; Super+F1 l'aiuto; Alt+Tab il selettore delle finestre ([[desktop#switcher]]); Stamp (Print Screen), Maiusc+Stamp e Super+Maiusc+S le schermate ([[desktop#screenshots]]); Super+Spazio (tenuto premuto) parla con
+  browser (Super+T una nuova scheda); Super+Maiusc+B l'altro browser, che una volta installato riceve anche Super+O e Super+T ([[the-box#other-browser-main]]); Super+V la cronologia degli appunti; Super+F1 l'aiuto; Alt+Tab il selettore delle finestre ([[desktop#switcher]]); Stamp (Print Screen), Maiusc+Stamp e Super+Maiusc+S le schermate ([[desktop#screenshots]]); Super+Spazio (tenuto premuto) parla con
   l'assistente; Super+Sinistra e Super+Destra cambiano la scheda del browser (e spostano il focus su qualsiasi altra finestra), Super+Maiusc+O mostra o nasconde la riga dell'indirizzo della barra delle schede e Super+Maiusc+P fissa la scheda in mostra ([[falken-apps#tabbar]]); Super+Ctrl+L blocca lo schermo; Super+Maiusc+E esce dalla sessione (`osyr-logout`, che chiede prima ed elenca
   le finestre aperte, [[login-and-session#logout]]); i tasti del volume e della luminosità chiamano `osyr audio` e `osyr ui`. I tasti
   marcati `--locked` funzionano anche sullo schermo bloccato: luminosità, volume e muto, rispondere o riagganciare una chiamata,
@@ -179,8 +179,10 @@ Ctrl+trascinamento seleziona un rettangolo.
   dentro un testo incollato non esegue nulla. {{file:board/osyr/rootfs-overlay/etc/inputrc}} lo attiva per ogni programma
   che legge righe con [[glossary#readline|readline]], e `/etc/osyr/inputrc` per la chat. Nella chat, `chatline.py`
   gestisce la digitazione e l'incollare mentre l'assistente lavora ([[assistant#waiting]]).
-- **Domande.** `fresh()` in `editkeys.py` scarta ciò che è stato digitato o incollato prima di una domanda sì o no, così
-  rispondono solo i tasti premuti dopo (come chiedono i comandi `osyr` è in [[osyr-cli]]).
+- **Domande.** `fresh()` in `editkeys.py` scarta ciò che è stato digitato o incollato prima di una domanda, così
+  rispondono solo i tasti premuti dopo. Dalla v0.76.0 aspetta 150 ms di silenzio (un tasto tenuto premuto si ripete ogni
+  33-40 ms), e la stessa regola vale per il primo avvio, il test dell'hardware, la console che si ottiene uscendo
+  dall'assistente, le richieste di password e la finestra della chiamata (come chiedono i comandi `osyr` è in [[osyr-cli]]).
 
 ## Schermate {#screenshots}
 
@@ -276,7 +278,7 @@ solo le affermazioni vere su questo computer (una cartella personale cifrata, ne
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | avvia foot con `/etc/xdg/foot/foot.ini` e il contrasto e la dimensione del carattere della persona (`a11y.foot_command`); se qualcosa fallisce apre comunque foot semplice. I suoi programmi sono normali quando la memoria finisce (100, [[login-and-session#memory]]), tranne nel terminale della chat stessa |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | le impostazioni di foot: carattere, margini, scrollback di 5000 righe, la palette scura; OSC 52 (un programma che legge o riempie gli appunti) spento e gli avvisi propri del terminale che non mostrano nulla, e i tasti di copia, incolla e trascinamento di [[desktop#editkeys]], perché anche un programma del box gira in foot ([[the-box#terminal]]); `pipe-visible` associato a un tasto che nessuna tastiera ha (per la lettura ad alta voce) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | ciò che foot esegue quando la persona sceglie un link in modalità URL (`[url] launch` di `foot.ini`). Passano solo `http://` e `https://` (foot consegna un link `file:` come un semplice percorso, che il browser cercherebbe sul web); un indirizzo con uno spazio, una barra rovesciata, un carattere che non si vede, un carattere non ASCII o di più di 2000 caratteri viene rifiutato. Prima di aprire qualsiasi cosa, una richiesta (`osyr-menu`) nomina il sito ("not secure" per un semplice `http`) e ha l'indirizzo intero come unica voce: Invio lo apre con `osyr browser open --target=INDIRIZZO --new-tab`, Esc esce, e il testo digitato non apre nulla. Ogni rifiuto è un avviso del desktop, perché foot non manda da nessuna parte l'output del programma |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | ciò che foot esegue quando la persona sceglie un link in modalità URL (`[url] launch` di `foot.ini`). Passano solo `http://` e `https://` (foot consegna un link `file:` come un semplice percorso, che il browser cercherebbe sul web); un indirizzo con uno spazio, una barra rovesciata, un carattere che non si vede, un carattere non ASCII o di più di 2000 caratteri viene rifiutato. Prima di aprire qualsiasi cosa, una richiesta (`osyr-menu`) nomina il sito ("not secure" per un semplice `http`) e ha l'indirizzo intero come unica voce: Invio lo apre con `osyr browser open --target=INDIRIZZO --new-tab` (quindi in Firefox una volta installato, [[the-box#other-browser-main]]), Esc esce, e il testo digitato non apre nulla. Ogni rifiuto è un avviso del desktop, perché foot non manda da nessuna parte l'output del programma |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` con `--run`) con i colori e il carattere dell'aspetto da `theme.menu_args`; se fallisce, i colori classici. Ciò che avvia prende il posto di un programma normale quando la memoria finisce (100) |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | i tasti dell'editor di riga dell'assistente (con annulla e incolla delimitato), letto al posto di `~/.inputrc` così un file nella cartella personale non può cambiare ciò che scrive un tasto |
 | `usr/share/X11/locale/` | la tabella Compose di libX11 (licenza MIT), senza la quale i tasti morti (gli accenti) non funzionano con la tastiera spagnola |

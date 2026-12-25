@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: d6437925
+commit: ccd2d8a5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -69,6 +69,15 @@ Die v0.75.0 bringt vier Suiten und erweitert andere. `tests/switcher_cases.py` p
 Zwei Suiten sind mit dem Ende einer Sitzung gewachsen. `tests/homekey_cases.py` geht jede Klasse und jeden Zustand einer logind-Sitzung durch und sagt, welche ein Home offen halten, und prüft die Zeit zwischen SIGTERM und SIGKILL, das Limit für einen ganzen Aufräumlauf, ein logind, das nicht antwortet, und eine Anmeldung, die während der Wartezeit beginnt ([[people-and-homes#sweep]]). `tests/otherbrowser_cases.py` kompiliert einen winzigen vorgetäuschten Browser und schließt ihn mit dem echten `quit_in_order` und einem vorgetäuschten `swaymsg` ([[the-box#other-browser-quit]]): Fenster, die sich langsam schließen, eines, das sich nie schließt, ein sway, das hängt, der zurückgelegte Spielstand, ein Prozess, der nur wie der Browser aussieht und in Ruhe gelassen wird; außerdem liest es die Reihenfolge der Units beim Ausschalten aus ihren Dateien. `tests/login_cases.py` prüft, dass das Abmelden den Browser vor sway schließt, und `tests/browser_icon_cases.py` kann jetzt mit einem Python laufen, das außerhalb von `/usr` liegt.
 
 Der Shell-Wächter hat eigene Suiten: `tests/shellguard_cases.py` (der Leser und das Auffangnetz, mit den Listen für Konten und Hüllen, die ganz gegen die Dateien des Images geprüft werden) und `tests/security_cases.py`, das ein eigenes Pty öffnet, um zu prüfen, dass der Zaun des Kernels wirklich jeden Weg zum Terminal des Chats verweigert und dass die Reste einer Administratorzeile beendet werden.
+
+Version v0.76.0 vergrößert Testreihen, statt neue hinzuzufügen. `tests/editkeys_cases.py` prüft jetzt auch die Fragen des
+ersten Starts, die Konsole, Passwortabfragen, gehaltene Tasten und das Anruffenster. `tests/otherbrowser_cases.py`,
+`tests/otherbrowser_b_cases.py` und `tests/otherbrowser_engine_cases.py` decken Firefox als Browser ab: die Modi des
+Starters, den Nur-Öffnen-Host und wer „person-open“ anfragen darf, und wohin jedes Öffnen geht. {{file:tests/nolock.py}}
+gibt einer Testreihe eine eigene Antwort auf „ist der Bildschirm gesperrt?“, und einige Testreihen wurden geändert, damit
+ihr Ergebnis nicht mehr davon abhängt, was sonst auf der Maschine läuft. In `tests/vm-checks.sh` wird der Klick auf die
+Tab-Leiste in einer neuen Sitzung bis zu 5-mal versucht, und die Prüfungen von „+“ und Strg+T werden übersprungen, wenn
+kein Tab zu sehen ist.
 
 ### Testattrappen: ein vorgetäuschter Computer {#doubles}
 

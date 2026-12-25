@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, i servizi propri della persona una volta aperta la sua cartella personale, la disconnessione e la schermata di blocco.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -288,7 +288,8 @@ da sé, come prima. Una volta partito sway, questa via di riserva non lo avvia m
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} è ciò che sway esegue nella sua prima finestra
 ([[desktop]]): avvia `osyr-firstboot` e, se ha finito, l'assistente `osyr-chat` ([[assistant]]) in un ciclo. Uscendo
-dall'assistente si può premere Invio per riaprirlo, oppure scrivere `shell` per restare in un terminale.
+dall'assistente si può premere Invio per riaprirlo, oppure scrivere `shell` per restare in un terminale. Dalla v0.76.0 ciò che è stato digitato o incollato
+prima di quella proposta, o prima che si apra una shell, viene scartato (`drop_waiting`), e una riga incollata aspetta Invio.
 
 ### I servizi propri della persona: osyr-user-units {#user-units}
 

@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar en el disco y el primer arranque
 short: Instalar y primer arranque
 summary: osyr-install borra un disco y prepara las dos ranuras del sistema y una /home cifrada; osyr-firstboot pregunta después, en el primer arranque, el idioma, el teclado, la zona horaria, la contraseña, la red y el asistente.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -139,6 +139,9 @@ Las particiones raíz no están cifradas: OSYR arranca sin initramfs, así que e
 ## El primer arranque: osyr-firstboot {#firstboot}
 
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} lo arranca `osyr-console`, la ventana del primer espacio de trabajo, antes del asistente ([[desktop]]). No hace nada si existe el archivo de marca de la persona `~/.local/state/osyr/firstboot-done`, salvo que se ejecute con `--force`. Escribe ese archivo cuando termina bien; el instalador también lo escribe, para la primera persona, cuando llevó todas las respuestas del primer arranque del pendrive ([[install-and-first-start#carry|arriba]]), así que a esa persona no se le vuelve a preguntar nada.
+
+Cada pregunta solo la contestan las teclas pulsadas después de ella (`ask` en el programa, mediante `yesno.typed`; v0.76.0). El
+«Pulse Enter» del primer aviso se vuelve a pedir mientras sigan llegando teclas, y una pregunta «[Y/n]» cuenta entonces como no.
 
 Funciona en uno de dos **modos**, según `mode()`:
 

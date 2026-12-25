@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -188,7 +188,7 @@ In v0.72.0. Eine **Arbeitsfläche** ist hier einer der Arbeitsbereiche von sway 
 
 Drei Entscheidungen in `app.py` sind gut zu kennen:
 
-- **„Der Browser“ ist der zuletzt angesehene.** `said_browser` und `browser_meant` lesen sways Fokusreihenfolge und antworten `own` (OSYRs Browser, der Standard) oder `other` (der Andere Browser); `run`, `move` und `where` benutzen diese eine Bedeutung. OSYRs eigener Browser wird mit seinem eigenen Werkzeug geöffnet, deshalb ergibt `osyr app run browser` auf ihn `APP_BUILT_IN`, außer er hat ein Fenster.
+- **Was „der Browser“ bedeutet.** Sobald Firefox installiert ist, ist es der Andere Browser ([[the-box#other-browser-main]]). Ohne ihn lesen `said_browser` und `browser_meant` sways Fokusreihenfolge und antworten `own` (OSYRs Browser, der Standard) oder `other`; `run`, `move` und `where` benutzen diese eine Bedeutung. OSYRs eigener Browser wird mit seinem eigenen Werkzeug geöffnet, deshalb ergibt `osyr app run browser` auf ihn `APP_BUILT_IN`, außer er hat ein Fenster.
 - **Das eingefrorene vordere Fenster.** `front` und `this window` bedeuten das Fenster, das beim Beginn der Anfrage eingefroren wurde, nicht den Live-Fokus, der inzwischen das Fenster des Chats selbst sein kann. Der Chat gibt jedem `osyr app`-Befehl dieses Fenster in der Umgebungsvariablen `OSYR_FRONT_WINDOW` mit (`FRONT_ENV`; [[voice-anywhere#front-env]]), und `front_window` liest es mit `still_there` erneut: dasselbe Fenster oder `APP_FRONT_GONE`. Siehe [[glossary#front-window-freeze]].
 - **Ein neues Fenster, kein altes.** `run` merkt sich die Fenster des Programms vor dem Start, damit nur ein neues Fenster das ist, das es geöffnet hat. Ein Programm, das noch kein Fenster hat, antwortet `window_seen: false` und mit dem Hinweis „nicht noch einmal öffnen“ (`not_seen`), nie mit einem erratenen Ort. [[glossary#place]] ist der Name dieser Felder.
 
@@ -250,14 +250,44 @@ Nichts wird heruntergeladen, bis eine Person ihn zum ersten Mal öffnet; danach 
 eine einzige sudo-Regel und wartet; er prüft, dass jede installierte Datei `osyr-firefox` gehört
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); er säubert die Umgebung, nutzt ein
 Profil unter `~/.local/share/falken/`, das die Dateiwerkzeuge nie sehen ([[guards]]), und setzt das Fenster anhand
-seiner pid auf einen freien Arbeitsbereich. Vom Assistenten gestartet, öffnet er sich leer:
+seiner pid auf Arbeitsbereich 2, den des Browsers (`place`;
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#browser_desktop}} gibt eine freie Arbeitsfläche ab 3, solange ein Fenster des Falken-Browsers auf 2 liegt). Vom Assistenten gestartet, öffnet er sich leer:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} lehnt dann eine Adresse ab. Er weigert sich auch zu starten, solange einer der Ordner, in denen der Browser Programme zum Ausführen fände, etwas enthält ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): der andere Browser bringt keine mit. Der Assistent hat darin keine Werkzeuge, außer die Person schaltet eine Einstellung ein ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` zeigt und steuert denselben Zustand.
 
-**Ein einziger Platzierer für sein Fenster.** Neu in v0.72.0. Bei `osyr app run "Other browser" --desktop N` übergibt `app.py` die Arbeitsfläche in `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`), und der Starter ist der **einzige Platzierer** seines Fensters ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} liest sie; `place` verschiebt das Fenster und liest sway dann erneut, um zu vermerken, wo es ist). `run` wartet auf den Starter (`LAUNCHER_WAIT`, 25 s) und prüft nur, wo das Fenster ist: Es wird nie ein zweites Mal verschoben. Ohne `--desktop` wählt der Starter selbst eine freie Arbeitsfläche, und `run` wählt nicht noch eine (das ließ ihn einmal eine überspringen: Das Ergebnis sagte 3, das Fenster war auf 4). Eine bereits laufende Kopie wird nur nach vorn geholt, und das Ergebnis sagt `already_open`. `run` gibt dem gestarteten Programm eine Umgebung ohne `OSYR_FRONT_WINDOW` und (außer für diesen Starter) ohne `OSYR_OTHER_BROWSER_DESKTOP`. Ist der Starter nach dieser Wartezeit nicht beendet und wurde ein Desktop verlangt, wird kein Ort gelesen, weil er das Fenster noch verschieben kann: die Antwort ist die „nicht gesehen“ (`window_seen` falsch, der Hinweis nennt `osyr app where`), nie `APP_MOVE_FAILED`. `place` verschiebt alle Fenster des Starter-Prozesses, nicht nur das erste; bringt der Browser die Fenster vom letzten Mal zurück, wartet es auch auf die späteren ([[the-box#other-browser-quit]]).
+**Ein einziger Platzierer für sein Fenster.** Neu in v0.72.0. Bei `osyr app run "Other browser" --desktop N` übergibt `app.py` die Arbeitsfläche in `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`), und der Starter ist der **einzige Platzierer** seines Fensters ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} liest sie; `place` verschiebt das Fenster und liest sway dann erneut, um zu vermerken, wo es ist). `run` wartet auf den Starter (`LAUNCHER_WAIT`, 25 s) und prüft nur, wo das Fenster ist: Es wird nie ein zweites Mal verschoben. Ohne `--desktop` wählt der Starter die Arbeitsfläche selbst (2 oder eine freie), und `run` wählt nicht auch noch eine (das ließ ihn einmal eine überspringen: Das Ergebnis sagte 3, das Fenster war auf 4). Eine bereits laufende Kopie wird nur nach vorn geholt (und bekommt die Adresse, falls es eine gibt: [[the-box#other-browser-main]]), und das Ergebnis von `osyr app run` sagt `already_open`. `run` gibt dem gestarteten Programm eine Umgebung ohne `OSYR_FRONT_WINDOW` und (außer für diesen Starter) ohne `OSYR_OTHER_BROWSER_DESKTOP`. Ist der Starter nach dieser Wartezeit nicht beendet und wurde ein Desktop verlangt, wird kein Ort gelesen, weil er das Fenster noch verschieben kann: die Antwort ist die „nicht gesehen“ (`window_seen` falsch, der Hinweis nennt `osyr app where`), nie `APP_MOVE_FAILED`. `place` verschiebt alle Fenster des Starter-Prozesses, nicht nur das erste; bringt der Browser die Fenster vom letzten Mal zurück, wartet es auch auf die späteren ([[the-box#other-browser-quit]]).
 
 **Die Erinnerung des Tresors** (neu in v0.72.0). Der Passwort-Tresor füllt Firefox nur, solange die Nutzung von Firefox durch den Assistenten eingeschaltet ist, ohne zweiten Schalter; deshalb erinnert OSYR **nur ein einziges Mal, für immer**. Nachdem das Fenster platziert ist, ruft `launch` {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}} auf: Gibt es einen Tresor und ist der Schalter aus, zeigt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#show_vault_reminder}} `VAULT_REMINDER` als Desktop-Hinweis (keine Frage), mit dem Befehl, der den Schalter einschaltet. Zuvor schreibt es die Marke `vault-firefox-reminded` in den Zustandsordner der Person; lässt sie sich nicht schreiben (voller oder schreibgeschützter Datenträger), schreibt es stattdessen ein Merkzeichen in `$XDG_RUNTIME_DIR`, sodass es einmal pro Sitzung kommt, und ohne beides wird nichts gezeigt (`reminded` liest beide). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} tut dasselbe, wenn ein Tresor angelegt oder importiert wird, während der andere Browser installiert ist ([[everyday-tools#passwords]]), und `osyr passwords status` wiederholt die Zeile jedes Mal, solange der Schalter aus ist. Es prüft zuerst den Schalter und dann billig, ob eine Version bereitliegt (`looks_installed`; die vollständige Prüfung jeder Datei, `installed`, war für einen Status zu langsam). Siehe [[glossary#vault-reminder]].
 
 **Die Namen.** Nichts in OSYR sagt in den eigenen Beschriftungen „Firefox“, aber Menschen und Modelle sagen es. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} erkennt Firefox, Mozilla, Mozilla Firefox und Firefox ESR in jeder Schreibweise (und „other browser“ in den sieben Sprachen; ein Wort mehr, etwa „firefox beta“, wird nicht erkannt), und `find` wählt dann den anderen Browser, außer es gibt eine Anwendung mit genau dieser Id. `osyr app list` zeigt seine Zeile als „Firefox“ mit seinem Zustand: installiert, noch nicht heruntergeladen, wird gerade heruntergeladen oder nicht sicher zu öffnen (`other_browser_state`, das nichts verändert). Antwortet der Starter mit dem Code 75 (`INSTALLING`, er wird gerade geholt), sagt `osyr app run` das und es ist kein Fehler. `osyr box install firefox` funktioniert weiter, aber sein Hinweis sagt, dass OSYR Firefox schon als anderen Browser hat ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). Der Cache des anderen Browsers liegt neben seinem Profil (`cache_dir`; der Starter setzt `XDG_CACHE_HOME`), nicht in `~/.cache/mozilla`, wo ihn v0.69.0 ließ. `own_processes` liest `/proc` nur einmal für die ganze Anwendungsliste, die bei geöffnetem Browser langsam war.
+
+### Firefox ist „der Browser“, sobald er installiert ist {#other-browser-main}
+
+*Neu in v0.76.0.* {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#the_browser}} ist die eine Entscheidung darüber, welcher Browser „der Browser“ ist: Firefox, wenn
+eine Version davon da ist, sonst der Falken-Browser (cog). Sie schaut nur billig nach; der Starter prüft weiterhin jede
+Datei, bevor er etwas startet. Ist Firefox installiert, gehen „öffne den Browser“, Super+O, Super+T, ein im Terminal
+gewählter Link, `osyr browser open` und die Weblinks anderer Programme an ihn und starten ihn, falls er geschlossen ist
+([[falken-apps#routing]]). Was in einem Fenster des Falken-Browsers oder in seiner Tab-Leiste getippt wird, bleibt dort.
+
+- **Links anderer Programme.** {{file:board/osyr/rootfs-overlay/etc/xdg/mimeapps.list}} nennt
+  {{file:board/osyr/rootfs-overlay/usr/share/applications/osyr-link.desktop}} als Programm für `http`- und `https`-Links; es führt
+  `osyr-other-browser --link ADRESSE` aus. Ist Firefox nicht installiert, tut es nichts: Ein Link startet nie einen
+  Download.
+- **`--open ADRESSE`** ist der Weg, auf dem die eigenen Anfragen der Person von der Seite der Browserwerkzeuge ankommen.
+  Kann diese Kopie nicht benutzt werden (wird installiert, halb installiert, schließt gleich nach dem Start oder wird als
+  unsicher abgelehnt), sagt der Starter warum und endet mit `UNUSABLE` (5), und der Aufrufer öffnet stattdessen den
+  Falken-Browser; bei `--link` öffnet der Starter den Tab dort selbst (`open_in_falken`).
+- **Eine bereits laufende Kopie** wird nach vorn geholt und bekommt die Adresse als neuen Tab über die Erweiterung von
+  OSYR, weil Firefox mit `--no-remote` gestartet wird ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#hand_over}}; sie wartet bis zu `HAND_WAIT`, 8 Sekunden, auf den
+  Host der Erweiterung). Das funktioniert, ob die Person dem Assistenten die Nutzung von Firefox erlaubt oder nicht
+  ([[falken-apps#person-open]]). Schlägt es fehl, bittet eine Mitteilung, die Adresse in seinem Fenster einzutippen; die
+  Adresse wird nie in die Zwischenablage gelegt. `--open` endet dann mit `NOT_HANDED` (4).
+- **Nur ein Starter zur selben Zeit** sucht nach einer laufenden Kopie und startet eine ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#start_lock}}, eine
+  Sperrdatei im Laufzeitordner der Sitzung), sonst würden zwei Links gleichzeitig zwei Kopien auf einem Profil starten.
+- **Adressen.** Der Starter macht die Adresse zuerst zu reinem ASCII ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#ascii_url}}). Der Hostname darf einen Unterstrich
+  enthalten (Namen in einem Heimnetz), und ein `@` wird nur vor dem Ende des Hosts abgelehnt, nicht später im Pfad oder in
+  der Abfrage.
+- **Der stille Modus** (die Person hat aus einem anderen Fenster gesprochen) setzt `OSYR_OTHER_BROWSER_STAY`: Firefox wird
+  gestartet oder bekommt die Adresse, ohne die Person zu versetzen.
 
 ### Ordentlich schließen, damit die Fenster zurückkommen {#other-browser-quit}
 

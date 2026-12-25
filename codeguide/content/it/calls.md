@@ -3,7 +3,7 @@ id: calls
 title: Chiamate: SIP, chiamate private, gruppi e video
 short: Chiamate
 summary: Chiamate SIP con baresip, e chiamate private cifrate end-to-end tramite link: le chiavi in Python, l'aiuto multimediale in C++, il server delle chiamate, il relay e l'inoltratore di gruppo in Go.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -250,6 +250,15 @@ ma **non decodifica mai** il video dell'altro lato: passa i frame aperti, ancora
 La camera è controllata: il programma di cattura non apre nulla finché non riceve una parola monouso, e questa viene data solo dopo che la barra ha disegnato "CAM call"
 (altrimenti `CAMERA_NO_INDICATOR`). Una condivisione a schermo intero invia frame neri mentre una finestra privata (il portachiavi delle password) è sullo schermo, e la persona viene avvisata.
 I comandi sono `osyr call camera on|off` e `osyr call share` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/videocli.py}}); accendere una camera è sempre un atto della persona stessa.
+
+## La finestra della chiamata {#window}
+
+`osyr call window` mostra la chiamata finché non finisce; `h` riattacca e `m` silenzia il microfono
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Dalla v0.76.0 una risposta vale solo
+per la domanda che era sullo schermo quando il tasto è stato premuto: `y` per verificare e, in un gruppo, `a` (ammettere),
+`d` (negare), `r N` o `q N` (rimuovere). Quando cambia la persona o la cosa di cui si chiede, ciò che era stato digitato
+prima viene scartato come risposta (viene letto, non buttato via, così un riattacco o un silenziamento non si perdono mai),
+e finché continuano ad arrivare tasti nulla risponde ancora alla nuova domanda.
 
 ## Chiamate di gruppo {#group}
 

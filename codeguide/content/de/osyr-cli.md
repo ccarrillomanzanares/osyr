@@ -3,7 +3,7 @@ id: osyr-cli
 title: Der Befehl osyr und seine JSON-Antworten
 short: Der Befehl osyr
 summary: Ein Befehl für die Person und den Assistenten: wie cli.py an jeden Bereich weiterleitet, die Form des Ergebnisses, das jeder Befehl liefert, Hilfe für das Modell und die Spur, die jeder Lauf hinterlässt.
-commit: d6437925
+commit: ccd2d8a5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -98,8 +98,8 @@ Eine Datei enthält die Benutzerdokumentation, {{file:board/osyr/rootfs-overlay/
 
 | Datei | Was sie liefert |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` und `always()`: eine getippte Antwort auf eine Frage in den sieben Sprachen (`y`, `sí`, `oui`, `ja`, `sì`, `sim` ...). Eine leere Antwort ist der Standard der Frage. Geschrieben, nachdem „oui“ und „ja“ als Nein genommen wurden. `typed()` stellt die Frage eines Befehls anstelle von `input()`: Nur Tasten, die nach der Frage gedrückt werden, zählen, und ein eingefügter Text wartet auf Enter |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | liest ein Passwort und zeigt ein `*` pro Zeichen; Rücktaste und Strg+U funktionieren |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` und `always()`: eine getippte Antwort auf eine Frage in den sieben Sprachen (`y`, `sí`, `oui`, `ja`, `sì`, `sim` ...). Eine leere Antwort ist der Standard der Frage. Geschrieben, nachdem „oui“ und „ja“ als Nein genommen wurden. `typed()` stellt die Frage eines Befehls anstelle von `input()`: Nur Tasten, die nach der Frage gedrückt werden, zählen, und ein eingefügter Text wartet auf Enter. Kommen weiter Tasten an, ist die Antwort `stuck` (leer, oder „n“, wo der Standard Ja ist) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | liest ein Passwort und zeigt ein `*` pro Zeichen; Rücktaste und Strg+U funktionieren. Was vor der Abfrage getippt oder eingefügt wurde, wird verworfen, und nicht endende Tasten werden abgewartet (v0.76.0), sodass ein einziges Einfügen nicht ein Passwort und seine Wiederholung beantworten kann |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | gibt dem Prozess in `ps`, `pgrep` und `top` einen eigenen Namen, damit `pkill python3` nie den Assistenten oder OSYRs Dienste beendet |
 
 `procname.own` schreibt den kurzen Namen des Kernels (`/proc/self/comm`, 15 Bytes) und dann die Befehlszeile in den eigenen Speicher des Prozesses (`/proc/self/mem`), ohne zusätzliches Paket. Gelingt es nicht, lässt es den Namen, wie er war: Es kann nie verhindern, dass ein Programm startet.

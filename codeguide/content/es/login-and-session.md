@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
 summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, los servicios propios de la persona una vez abierta su carpeta personal, cerrar la sesión y la pantalla de bloqueo.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -159,7 +159,7 @@ El código de salida es el de sway, así que los reintentos de arriba siguen fun
 se pudo abrir el registro) es del propio ayudante, y `osyr-session` arranca entonces sway escribiendo el archivo él
 mismo, como antes. Una vez que sway ha arrancado, esta alternativa nunca lo arranca una segunda vez.
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} es lo que sway ejecuta en su primera ventana ([[desktop]]): arranca `osyr-firstboot`, y si este terminó, el asistente `osyr-chat` ([[assistant]]) en un bucle. Al salir del asistente se ofrece Enter para abrirlo otra vez, o `shell` para quedarse en un terminal.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} es lo que sway ejecuta en su primera ventana ([[desktop]]): arranca `osyr-firstboot`, y si este terminó, el asistente `osyr-chat` ([[assistant]]) en un bucle. Al salir del asistente se ofrece Enter para abrirlo otra vez, o `shell` para quedarse en un terminal. Desde la v0.76.0 lo que se escribió o se pegó antes de ese ofrecimiento, o antes de abrir una shell, se descarta (`drop_waiting`), y una línea pegada espera a Enter.
 
 ### Los servicios propios de la persona: osyr-user-units {#user-units}
 

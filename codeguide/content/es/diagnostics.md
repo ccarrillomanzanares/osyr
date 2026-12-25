@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -270,10 +270,11 @@ La autoprueba no puede comprobarlo todo: si se oyó un pitido, si una memoria US
 bloqueo funciona. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} es una prueba guiada para una máquina real. Hace por sí mismo todo lo que puede y
 pregunta a la persona solo lo que necesita ojos u oídos. La lista es `TESTS`: `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (ejecuta las pruebas de `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` y `dictation`; también se comprueba un recordatorio. La prueba `web` comprueba además que las ventanas del navegador son una a la vista en el espacio de trabajo 2 y las demás en el scratchpad, y que una página que va a otro sitio, vuelve y va otra vez sigue mostrando cada página (`web-cross-site`; [[falken-apps#tabbar]]).
+`battery`, `usb`, `lock` y `dictation`; también se comprueba un recordatorio. La prueba `web` pone `OSYR_BROWSER_KEEP=cog`: prueba el navegador Falken aunque Firefox esté instalado. La prueba `web` comprueba además que las ventanas del navegador son una a la vista en el espacio de trabajo 2 y las demás en el scratchpad, y que una página que va a otro sitio, vuelve y va otra vez sigue mostrando cada página (`web-cross-site`; [[falken-apps#tabbar]]).
 
 Cada prueba llama a `record` con `ok`, `warn`, `fail` o `skip`. Una pregunta la hace `ask`, que devuelve «nadie
-presente» con `--auto` o cuando no hay terminal, y entonces la prueba se salta, nunca falla. Al final el
+presente» con `--auto` o cuando no hay terminal, y entonces la prueba se salta, nunca falla. Desde la v0.76.0 solo contestan a una pregunta las teclas pulsadas después de ella, y donde
+Enter significaría sí, unas teclas que no paran cuentan como no. Al final el
 resultado va a `~/.local/state/osyr/hwtest/` como `last.json`, `last.txt` y una copia con fecha, y el programa ofrece
 enviarlo con `osyr-diag --no-screenshots --quick`.
 

@@ -3,7 +3,7 @@ id: calls
 title: "Llamadas: SIP, llamadas privadas, grupos y vídeo"
 short: Llamadas
 summary: Llamadas SIP con baresip, y llamadas privadas cifradas de extremo a extremo mediante un enlace: las claves en Python, el ayudante de medios en C++, el servidor de llamadas, el repetidor y el reenviador de grupos en Go.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -156,6 +156,15 @@ Todo vive en memoria y no se escribe nada en disco. Los límites de bytes y de t
 ## Vídeo y compartir pantalla {#video}
 
 Las llamadas privadas pueden llevar una cámara y una pantalla compartida, como vídeo VP8, sellado por fotograma igual que la voz. El ayudante lo envía y lo recibe pero **nunca decodifica** el vídeo del otro lado: pasa los fotogramas abiertos, aún codificados, a `osyr-call-view`, que los decodifica en su propio sandbox (`media.py`). `osyr-call-capture` lee la cámara o la pantalla y da fotogramas en bruto al ayudante mediante un descriptor de archivo. La cámara está protegida: el programa de captura no abre nada hasta que se le da una palabra de un solo uso, y eso solo se da después de que la barra haya dibujado «CAM call» (si no, `CAMERA_NO_INDICATOR`). Compartir la pantalla entera envía fotogramas negros mientras haya una ventana privada (el almacén de contraseñas) en pantalla, y se avisa a la persona. Las órdenes son `osyr call camera on|off` y `osyr call share` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/videocli.py}}); encender una cámara es siempre un acto propio de la persona.
+
+## La ventana de la llamada {#window}
+
+`osyr call window` muestra la llamada hasta que termina; `h` cuelga y `m` silencia
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Desde la v0.76.0 una respuesta solo cuenta
+para la pregunta que estaba en pantalla cuando se pulsó la tecla: `y` para verificar y, en un grupo, `a` (admitir), `d` (rechazar),
+`r N` o `q N` (quitar). Cuando cambia sobre quién o sobre qué se pregunta, lo que se escribió antes se descarta como respuesta (se
+lee, no se vacía, así que nunca se pierde un colgar o un silenciar), y mientras sigan llegando teclas nada contesta todavía la
+pregunta nueva.
 
 ## Llamadas de grupo {#group}
 

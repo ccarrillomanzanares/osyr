@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, els serveis propis de la persona un cop oberta la seva carpeta personal, tancar la sessió i la pantalla de bloqueig.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -265,7 +265,7 @@ mateix el fitxer, com abans. Un cop sway ha arrencat, aquesta alternativa mai no
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} és el que sway executa a la seva primera finestra ([[desktop]]):
 arrenca `osyr-firstboot`, i si ha acabat, l'assistent `osyr-chat` ([[assistant]]) en un bucle. En sortir de
-l'assistent s'ofereix Intro per tornar-lo a obrir, o `shell` per quedar-se en un terminal.
+l'assistent s'ofereix Intro per tornar-lo a obrir, o `shell` per quedar-se en un terminal. Des de la v0.76.0 el que s'ha escrit o enganxat abans d'aquest oferiment, o abans d'obrir una shell, es descarta (`drop_waiting`), i una línia enganxada espera l'Intro.
 
 ### Els serveis propis de la persona: osyr-user-units {#user-units}
 

@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, os serviços próprios da pessoa depois de a pasta pessoal abrir, terminar a sessão e o ecrã de bloqueio.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Porque existe esta peça {#why}
@@ -281,7 +281,8 @@ ficheiro, como antes. Depois de o sway arrancar, esta alternativa nunca o arranc
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} é o que o sway executa na sua primeira janela
 ([[desktop]]): arranca o `osyr-firstboot` e, se terminou, o assistente `osyr-chat` ([[assistant]]) num ciclo. Sair do
-assistente oferece Enter para o abrir de novo, ou `shell` para ficar num terminal.
+assistente oferece Enter para o abrir de novo, ou `shell` para ficar num terminal. Desde a v0.76.0 o que foi escrito ou colado
+antes dessa proposta, ou antes de se abrir uma shell, é deitado fora (`drop_waiting`), e uma linha colada espera pelo Enter.
 
 ### Os serviços próprios da pessoa: osyr-user-units {#user-units}
 

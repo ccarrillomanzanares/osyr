@@ -3,7 +3,7 @@ id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
 summary: Wie eine neue Version auf einen Computer kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -301,19 +301,24 @@ Dieser Teil läuft auf dem Build-Server und auf dem Computer des Besitzers, nich
    GitHub), komprimiert das Image, und {{file:scripts/image-manifest.py}} schreibt das Manifest (die sha256 von allem,
    `EXPIRES`) und das kleine Update-Image ohne Modelle; mit `OSYR_FILE_UPDATE=1` erzeugt es auch die Dateiliste und
    die Objekte (`files_build`, das `scripts/image-files.py` aufruft). Der Schlüssel liegt **nicht** auf dem Server: Das Manifest wird
-   *unsigniert* geschrieben, und das Skript gibt einen Befehl aus und hält an.
-3. **Signieren, auf dem Computer des Besitzers.** {{file:scripts/sign-release.sh}} holt den Commit von GitHub, zeigt ihn und
+   *unsigniert* geschrieben; das Skript vermerkt die wartende Version (Version, Commit und sha256 des Manifests) in
+   `build/pending-release`, gibt aus, was auszuführen ist, und hält an.
+3. **Signieren, auf dem Computer des Besitzers.** `sh sign-release.sh` ohne Argumente liest diesen Vermerk vom Server (drei Zeilen,
+   jede auf ihre genaue Form geprüft); die Werte können auch ausgeschrieben werden. Der Schlüssel wird in `~/.ssh` gesucht,
+   dann in `~/osyr-keys`. {{file:scripts/sign-release.sh}} holt dann den Commit von GitHub, zeigt ihn und
    fragt. Es signiert das Tag `vX.Y.Z` (mit „OSYR vX.Y.Z“ und der sha256 des Images darin) und das Manifest, prüft beide
    gegen die `update-signers` genau dieses Commits und sendet sie erst dann zum Server.
 4. **Zweiter Lauf, derselbe Befehl.** (Beide Läufe von `img`, `vbox` und `hyperv` fragen zuerst `scripts/weekly-guard.py`, ob der wöchentliche Build den Build-Ordner hält, und halten an, wenn ja: [[build-and-image#weekly]]; ein Skript des Projekts, nicht im Image.) Er pusht `main` und das Tag, prüft die Signatur des Manifests und dass das Tag
    die sha256 dieses Images nennt, und veröffentlicht dann das Update-Image, das Image, die Liste und die Objekte und das Manifest
    **zuletzt** (wer es liest, findet schon, was es nennt), wobei er von außen prüft, dass die Website dieselben
-   Bytes ausliefert. `scripts/publish.sh vbox` erzeugt danach die VirtualBox-`.ova`. `scripts/publish.sh hyperv` erzeugt genauso `osyr.vhdx.zip` (experimentell, nicht auf Hyper-V getestet): eine dynamische VHDX von 32 GiB, mit `qemu-img` geprüft und in QEMU mit BIOS und mit UEFI gestartet, dann in eine Zip-Datei gepackt.
+   Bytes ausliefert. Sobald die Signatur gut ist, entfernt er `build/pending-release`. `scripts/publish.sh vbox` erzeugt danach die VirtualBox-`.ova`. `scripts/publish.sh hyperv` erzeugt genauso `osyr.vhdx.zip` (experimentell, nicht auf Hyper-V getestet): eine dynamische VHDX von 32 GiB, mit `qemu-img` geprüft und in QEMU mit BIOS und mit UEFI gestartet, dann in eine Zip-Datei gepackt.
 5. **Keine neue Version in 90 Tagen?** {{file:scripts/renew-manifest.sh}} erzeugt dasselbe Manifest mit einem späteren `EXPIRES`,
    auf dieselbe Weise signiert (`sign-release.sh renew`).
 
 {{file:scripts/render-web.py}} füllt die Vorlagen der Website mit dem Veröffentlichten, und {{file:scripts/make-og.py}}
-erzeugt das Vorschaubild, das soziale Netzwerke zeigen. {{file:scripts/release.sh}} signierte Tags mit einem Schlüssel auf dem Server
+erzeugt das Vorschaubild, das soziale Netzwerke zeigen.
+{{file:scripts/publish-prune.sh}} entfernt aus `build/`, was eine Veröffentlichung zurücklässt, und nur Dateien, die die
+Website bereits Byte für Byte ausliefert (oder ältere). {{file:scripts/release.sh}} signierte Tags mit einem Schlüssel auf dem Server
 bis v0.40.0 und wird seit v0.41.0 nicht mehr benutzt.
 
 Es füllt sechs Seiten: die Hauptseite, „Über", die Ergebnisse (der gemessene Vergleich des Modells mit einem größeren), die Hilfe, das Änderungsprotokoll und die Downloads; `publish.sh` kopiert dieselben sechs.

@@ -3,7 +3,7 @@ id: the-box
 title: La caja, para los programas que no están en OSYR
 short: La caja
 summary: Por qué el sistema no tiene gestor de paquetes, cómo osyr box mantiene un contenedor Debian por persona para todo lo demás, y cómo osyr app abre programas y escribe en ellos.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -188,7 +188,7 @@ En la v0.72.0. Un **escritorio** es aquí uno de los espacios de trabajo de sway
 
 Hay tres decisiones en `app.py` que conviene conocer:
 
-- **«El navegador» es el que se miró en último lugar.** `said_browser` y `browser_meant` leen el orden de foco de sway y responden `own` (el navegador de OSYR, por defecto) u `other` (el Otro navegador); `run`, `move` y `where` usan ese único significado. El navegador propio de OSYR se abre con su herramienta, así que `osyr app run browser` sobre él da `APP_BUILT_IN` salvo que tenga ventana.
+- **Qué significa «el navegador».** Una vez instalado Firefox, es el Otro navegador ([[the-box#other-browser-main]]). Sin él, `said_browser` y `browser_meant` leen el orden de foco de sway y responden `own` (el navegador de OSYR, por defecto) u `other`; `run`, `move` y `where` usan ese único significado. El navegador propio de OSYR se abre con su herramienta, así que `osyr app run browser` sobre él da `APP_BUILT_IN` salvo que tenga ventana.
 - **La ventana de delante congelada.** `front` y `this window` significan la ventana congelada cuando empezó la petición, no el foco en vivo, que para entonces puede ser la propia ventana del chat. El chat da a cada orden `osyr app` esa ventana en la variable de entorno `OSYR_FRONT_WINDOW` (`FRONT_ENV`; [[voice-anywhere#front-env]]), y `front_window` la lee de nuevo con `still_there`: la misma ventana, o `APP_FRONT_GONE`. Véase [[glossary#front-window-freeze]].
 - **Una ventana nueva, no una vieja.** `run` anota las ventanas del programa antes de arrancarlo, para que solo una ventana nueva sea la que abrió. Un programa que aún no tiene ventana responde `window_seen: false` y la pista «no lo abras otra vez» (`not_seen`), nunca un lugar adivinado. [[glossary#place]] es el nombre de estos campos.
 
@@ -247,15 +247,46 @@ No se descarga nada hasta que una persona lo abre por primera vez; después
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#launch}}: si falta, se lo pide al instalador
 con una regla de sudo y espera; comprueba que cada archivo instalado pertenece a `osyr-firefox`
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#installed}}); limpia el entorno, usa un
-perfil bajo `~/.local/share/falken/` que las herramientas de archivos nunca ven ([[guards]]) y coloca la ventana en un
-espacio de trabajo libre según su pid. Si lo arranca el asistente, se abre vacío:
+perfil bajo `~/.local/share/falken/` que las herramientas de archivos nunca ven ([[guards]]) y coloca la ventana en el espacio de trabajo 2, el del navegador, según su pid (`place`;
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#browser_desktop}} da un escritorio libre a partir del 3 mientras haya una ventana del navegador Falken en el 2). Si lo arranca el asistente, se abre vacío:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} rechaza entonces una dirección. También se niega a arrancar mientras una de las carpetas donde el navegador encontraría programas que ejecutar contenga algo ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): el otro navegador no trae ninguno. El asistente no tiene herramientas dentro de él salvo que la persona active un ajuste ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` muestra y maneja el mismo estado.
 
-**Un solo colocador para su ventana.** Novedad de la v0.72.0. Con `osyr app run "Other browser" --desktop N`, `app.py` pasa el escritorio en `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`) y el lanzador es el **único colocador** de su ventana ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} la lee; `place` mueve la ventana y luego lee sway otra vez para anotar dónde está). `run` espera al lanzador (`LAUNCHER_WAIT`, 25 s) y solo comprueba dónde está la ventana: nunca la mueve una segunda vez. Sin `--desktop`, el lanzador elige él mismo un escritorio libre y `run` no elige otro (eso una vez le hizo saltarse uno: el resultado decía 3 y la ventana estaba en el 4). Una copia que ya está abierta solo se trae al frente, y el resultado dice `already_open`. `run` da al programa que arranca un entorno sin `OSYR_FRONT_WINDOW` y (salvo para este lanzador) sin `OSYR_OTHER_BROWSER_DESKTOP`. Si el lanzador no ha terminado tras esa espera y se pidió un escritorio, no se lee ningún lugar, porque aún puede mover la ventana: la respuesta es la de «no visto» (`window_seen` falso, la pista nombra `osyr app where`), nunca `APP_MOVE_FAILED`. `place` mueve todas las ventanas del proceso del lanzador, no solo la primera; cuando el navegador está recuperando las ventanas de la última vez, espera también a las que llegan después ([[the-box#other-browser-quit]]).
+**Un solo colocador para su ventana.** Novedad de la v0.72.0. Con `osyr app run "Other browser" --desktop N`, `app.py` pasa el escritorio en `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`) y el lanzador es el **único colocador** de su ventana ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} la lee; `place` mueve la ventana y luego lee sway otra vez para anotar dónde está). `run` espera al lanzador (`LAUNCHER_WAIT`, 25 s) y solo comprueba dónde está la ventana: nunca la mueve una segunda vez. Sin `--desktop`, el lanzador elige él mismo el escritorio (el 2, o uno libre) y `run` no elige otro (eso una vez le hizo saltarse uno: el resultado decía 3 y la ventana estaba en el 4). Una copia que ya está abierta solo se trae al frente (y se le da la dirección, si la hay: [[the-box#other-browser-main]]), y el resultado de `osyr app run` dice `already_open`. `run` da al programa que arranca un entorno sin `OSYR_FRONT_WINDOW` y (salvo para este lanzador) sin `OSYR_OTHER_BROWSER_DESKTOP`. Si el lanzador no ha terminado tras esa espera y se pidió un escritorio, no se lee ningún lugar, porque aún puede mover la ventana: la respuesta es la de «no visto» (`window_seen` falso, la pista nombra `osyr app where`), nunca `APP_MOVE_FAILED`. `place` mueve todas las ventanas del proceso del lanzador, no solo la primera; cuando el navegador está recuperando las ventanas de la última vez, espera también a las que llegan después ([[the-box#other-browser-quit]]).
 
 **El recordatorio de la caja de contraseñas** (novedad de la v0.72.0). La caja de contraseñas rellena Firefox solo mientras está activado el uso de Firefox por el asistente, sin un segundo interruptor, así que OSYR lo recuerda **una sola vez, para siempre**. Después de colocar la ventana, `launch` llama a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}}: cuando existe una caja y el interruptor está apagado, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#show_vault_reminder}} muestra `VAULT_REMINDER` como aviso del escritorio (no una pregunta), con la orden que enciende el interruptor. Antes escribe la marca `vault-firefox-reminded` en la carpeta de estado de la persona; si no se puede escribir (disco lleno o de solo lectura) escribe en su lugar un indicador en `$XDG_RUNTIME_DIR`, así que sale una vez por sesión, y sin ninguno de los dos no se muestra (`reminded` lee ambos). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} hace lo mismo cuando se crea o se importa una caja con el otro navegador instalado ([[everyday-tools#passwords]]), y `osyr passwords status` repite la línea cada vez mientras el interruptor esté apagado. Mira primero el interruptor y luego, de forma barata, si hay una versión en su sitio (`looks_installed`; la comprobación completa de cada fichero, `installed`, era demasiado lenta para un estado). Véase [[glossary#vault-reminder]].
 
 **Los nombres.** Nada en OSYR dice «Firefox» en sus propias etiquetas, pero las personas y los modelos sí. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} reconoce Firefox, Mozilla, Mozilla Firefox y Firefox ESR en cualquier caja (y «other browser» en los siete idiomas; una palabra más, como «firefox beta», no se reconoce), y `find` elige entonces el otro navegador, salvo que exista una aplicación con exactamente ese id. `osyr app list` muestra su línea como «Firefox» con su estado: instalado, aún sin descargar, descargándose ahora o no seguro de abrir (`other_browser_state`, que no cambia nada). Cuando el lanzador responde con el código 75 (`INSTALLING`, se está descargando) `osyr app run` lo dice y no es un fallo. `osyr box install firefox` sigue funcionando, pero su pista dice que OSYR ya tiene Firefox como el otro navegador ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). La caché del otro navegador se guarda junto a su perfil (`cache_dir`; el lanzador pone `XDG_CACHE_HOME`), no en `~/.cache/mozilla`, donde la dejó la v0.69.0. `own_processes` lee `/proc` una sola vez para toda la lista de aplicaciones, que era lenta con el navegador abierto.
+
+### Una vez instalado, Firefox es «el navegador» {#other-browser-main}
+
+*Novedad de la v0.76.0.* {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#the_browser}} es la única decisión de
+qué navegador es «el navegador»: Firefox cuando hay una versión suya en su sitio, y si no el navegador Falken (cog). Solo
+mira de forma barata; el lanzador sigue comprobando cada archivo antes de arrancar nada. Con Firefox instalado, «abre el
+navegador», Super+O, Super+T, un enlace elegido en un terminal, `osyr browser open` y los enlaces web de otros programas van a
+él, arrancándolo si está cerrado ([[falken-apps#routing]]). Lo que se escribe en una ventana del navegador Falken o en su barra
+de pestañas se queda allí.
+
+- **Enlaces de otros programas.** {{file:board/osyr/rootfs-overlay/etc/xdg/mimeapps.list}} nombra
+  {{file:board/osyr/rootfs-overlay/usr/share/applications/osyr-link.desktop}} como el programa para los enlaces `http` y `https`;
+  este ejecuta `osyr-other-browser --link DIRECCIÓN`. Cuando Firefox no está instalado no hace nada: un enlace nunca
+  empieza una descarga.
+- **`--open DIRECCIÓN`** es como llegan las peticiones propias de la persona desde el lado de las herramientas del navegador. Cuando esta copia no se puede
+  usar (instalándose, a medio instalar, cerrándose justo al arrancar, o rechazada por no segura), el lanzador dice por qué y
+  termina con `UNUSABLE` (5), y quien llamó abre el navegador Falken en su lugar; con `--link` el lanzador abre allí la pestaña
+  él mismo (`open_in_falken`).
+- **Una copia que ya está en marcha** se trae al frente y recibe la dirección como pestaña nueva mediante la extensión de OSYR,
+  porque Firefox se arranca con `--no-remote` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#hand_over}};
+  espera hasta `HAND_WAIT`, 8 segundos, al anfitrión de la extensión). Esto funciona tanto si la persona deja que el
+  asistente use Firefox como si no ([[falken-apps#person-open]]). Si falla, un aviso pide escribir la dirección en su ventana;
+  la dirección nunca se pone en el portapapeles. `--open` termina entonces con `NOT_HANDED` (4).
+- **Un solo lanzador a la vez** busca una copia en marcha y arranca una
+  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#start_lock}}, un archivo de bloqueo en la carpeta de
+  ejecución de la sesión), o dos enlaces a la vez arrancarían dos copias sobre un mismo perfil.
+- **Direcciones.** El lanzador convierte primero la dirección en ASCII simple
+  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#ascii_url}}). El nombre del equipo puede llevar un guion bajo
+  (nombres de una red doméstica), y una `@` solo se rechaza antes del final del nombre del equipo, no más adelante en la ruta o la consulta.
+- **El modo silencioso** (la persona habló desde otra ventana) pone `OSYR_OTHER_BROWSER_STAY`: Firefox se arranca o recibe
+  la dirección sin mover a la persona.
 
 ### Cerrarlo en orden, para que vuelvan sus ventanas {#other-browser-quit}
 

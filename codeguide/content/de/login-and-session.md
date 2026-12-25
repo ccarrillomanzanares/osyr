@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -159,7 +159,7 @@ Der Exit-Code ist der von sway, sodass die Wiederholungen oben weiter funktionie
 das Protokoll ließ sich nicht öffnen) ist der des Helfers selbst, und `osyr-session` startet sway dann so, dass es die
 Datei selbst schreibt, wie zuvor. Sobald sway gestartet ist, startet dieser Ausweg es nie ein zweites Mal.
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} ist das, was sway in seinem ersten Fenster ausführt ([[desktop]]): Es startet `osyr-firstboot` und, wenn das fertig wurde, den Assistenten `osyr-chat` ([[assistant]]) in einer Schleife. Verlässt man den Assistenten, wird angeboten, mit Enter wieder zu öffnen oder mit `shell` in einem Terminal zu bleiben.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} ist das, was sway in seinem ersten Fenster ausführt ([[desktop]]): Es startet `osyr-firstboot` und, wenn das fertig wurde, den Assistenten `osyr-chat` ([[assistant]]) in einer Schleife. Verlässt man den Assistenten, wird angeboten, mit Enter wieder zu öffnen oder mit `shell` in einem Terminal zu bleiben. Seit v0.76.0 wird verworfen, was vor diesem Angebot oder vor dem Öffnen einer Shell getippt oder eingefügt wurde (`drop_waiting`), und eine eingefügte Zeile wartet auf Enter.
 
 ### Die eigenen Dienste der Person: osyr-user-units {#user-units}
 

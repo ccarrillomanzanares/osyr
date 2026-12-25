@@ -3,7 +3,7 @@ id: calls
 title: "Anrufe: SIP, private Anrufe, Gruppen und Video"
 short: Anrufe
 summary: SIP-Anrufe mit baresip und private, Ende-zu-Ende-verschlüsselte Anrufe per Link: die Schlüssel in Python, der Medienhelfer in C++, der Anrufserver, das Relay und der Gruppen-Weiterleiter in Go.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -153,6 +153,15 @@ Alles lebt im Speicher, und nichts wird auf die Festplatte geschrieben. Byte- un
 ## Video und Bildschirmfreigabe {#video}
 
 Private Anrufe können eine Kamera und einen geteilten Bildschirm tragen, als VP8-Video, pro Frame versiegelt wie die Stimme. Der Helfer sendet und empfängt es, **dekodiert** aber das Video der anderen Seite **nie**: Er gibt die geöffneten, noch kodierten Frames an `osyr-call-view` weiter, das sie in seiner eigenen Sandbox dekodiert (`media.py`). `osyr-call-capture` liest die Kamera oder den Bildschirm und gibt rohe Frames über einen Dateideskriptor an den Helfer. Die Kamera ist gesperrt: Das Capture-Programm öffnet nichts, bis es ein Einmalwort bekommt, und das wird erst gegeben, nachdem die Leiste „CAM call“ gezeichnet hat (sonst `CAMERA_NO_INDICATOR`). Eine Ganzbildschirm-Freigabe sendet schwarze Frames, solange ein privates Fenster (der Passwort-Tresor) auf dem Bildschirm ist, und die Person wird informiert. Die Befehle sind `osyr call camera on|off` und `osyr call share` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/videocli.py}}); eine Kamera einzuschalten ist immer die eigene Handlung der Person.
+
+## Das Anruffenster {#window}
+
+`osyr call window` zeigt den Anruf, bis er endet; `h` legt auf und `m` schaltet stumm
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Seit v0.76.0 zählt eine Antwort nur für die Frage, die auf dem
+Bildschirm stand, als die Taste gedrückt wurde: `y` zum Verifizieren und in einer Gruppe `a` (zulassen), `d` (ablehnen),
+`r N` oder `q N` (entfernen). Wechselt, nach wem oder wonach gefragt wird, gilt das vorher Getippte nicht mehr als Antwort
+(es wird gelesen, nicht weggespült, damit ein Auflegen oder Stummschalten nie verloren geht), und solange weiter Tasten
+ankommen, beantwortet noch nichts die neue Frage.
 
 ## Gruppenanrufe {#group}
 
