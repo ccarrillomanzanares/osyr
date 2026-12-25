@@ -1247,29 +1247,30 @@ r=$(timeout 90 osyr browser back --json 2>&1)
 fbreadwait 'd["data"]["title"] in ("Falken browser test", "pressed")' && pass fbrowser-back || fail fbrowser-back "$(echo "$r" | tail -c 200) now: $(fbreadnow)"
 # The window shows where the person is (18-19 Dec 2026, cog's second patch): the title bar has the page's title and the
 # site of the engine's own address, the keys are cog's (Alt+Left, Alt+Right, F5) and Ctrl+L shows the address in full.
-# (the title as sway has it, the window of tab 1; empty when there is none)
+# (the title as sway has it, of the one tab's window; empty when there is none. Its number is not 1: the tabs that
+# [browser]'s hwtest opened before had the first ones, and a number is not used again, 25 Dec 2026)
 fbname() { swaymsg -t get_tree | python3 -c 'import json,sys
 def walk(n):
-    if n.get("app_id") == "falken-browser.t%s" % sys.argv[1]: print(n.get("name")); return True
+    if str(n.get("app_id") or "").startswith("falken-browser.t"): print(n.get("name")); return True
     return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
-walk(json.load(sys.stdin))' "$1"; }
-fbkey() { swaymsg '[app_id="^falken-browser.t1$"] focus' >/dev/null; sleep 1; wtype "$@"; }
+walk(json.load(sys.stdin))'; }
+fbkey() { swaymsg '[app_id="^falken-browser\.t"] focus' >/dev/null; sleep 1; wtype "$@"; }
 # (no KVM in the test QEMU: everything waits by polling, up to 60 s, never a fixed sleep)
 fbwait() { fbw=0; while [ $fbw -lt 60 ]; do "$@" && return 0; sleep 1; fbw=$((fbw+1)); done; return 1; }
 fbread() { osyr browser read --json 2>/dev/null; }
 fburl_is() { [ "$(fbread | wj 'd["data"]["url"]' 2>/dev/null)" = "$1" ]; }
-fbname_re() { fbname 1 | grep -qE "$1"; }
+fbname_re() { fbname | grep -qE "$1"; }
 fbmenu_up() { pgrep -x wmenu >/dev/null; }
 fbmenu_gone() { ! pgrep -x wmenu >/dev/null; }
 # what a failure shows: the read's code and address, the prompt, the engine's last lines (addresses without queries)
 fbwhy() { echo "read=$(fbread | wj 'd.get("code"), d["data"].get("url")' 2>/dev/null) wmenu=[$(pgrep -a wmenu | head -1)]" \
     "engine=[$(tail -n 3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | sed -E 's/\?[^ >]*//g' | tr '\n' ' ' | cut -c1-300)]"; }
 fbwait fbname_re '127\.0\.0\.1'
-fbname 1 | grep -qE '^\[127\.0\.0\.1 \(not secure\)\] (Falken browser test|pressed)$' && pass fbrowser-title-page-and-site || fail fbrowser-title-page-and-site "$(fbname 1)"
-[ "$(fbname 1)" != Cog ] && ! fbname 1 | grep -qx Cog && pass fbrowser-title-not-cog || fail fbrowser-title-not-cog "Cog"
+fbname | grep -qE '^\[127\.0\.0\.1 \(not secure\)\] (Falken browser test|pressed)$' && pass fbrowser-title-page-and-site || fail fbrowser-title-page-and-site "$(fbname)"
+[ "$(fbname)" != Cog ] && ! fbname | grep -qx Cog && pass fbrowser-title-not-cog || fail fbrowser-title-not-cog "Cog"
 fbkey -M alt -k Right -m alt
 fbwait fburl_is http://127.0.0.1:8766/login.html && pass fbrowser-key-alt-right || fail fbrowser-key-alt-right "$(fbwhy)"
-fbwait fbname_re '^\[127\.0\.0\.1 \(not secure\)\] Sign in$' && pass fbrowser-title-follows || fail fbrowser-title-follows "$(fbname 1)"
+fbwait fbname_re '^\[127\.0\.0\.1 \(not secure\)\] Sign in$' && pass fbrowser-title-follows || fail fbrowser-title-follows "$(fbname)"
 fbkey -M alt -k Left -m alt
 fbwait fburl_is http://127.0.0.1:8766/ && pass fbrowser-key-alt-left || fail fbrowser-key-alt-left "$(fbwhy)"
 fbkey -k F5; sleep 1
@@ -2274,16 +2275,19 @@ pwtty osyr ui lock off >/dev/null; sleep 2
 [ "$(osyr ui lock 999 --json | jcode)" = USAGE ] && pass ui-lock-bad || fail ui-lock-bad "?"
 osyr ui lock 20 >/dev/null; sleep 2
 pkill -STOP -x swayidle  # paused again during the checks (see above)
+# A lock is ended by unlocking it (SIGUSR1): a swaylock that is killed is started again, plain, by osyr-idle
+# (memory order, 20 Dec 2026), and the next check would find that one (ALREADY_LOCKED, no picture: 25 Dec)
+unlock() { for p in $(pgrep -x swaylock); do kill -USR1 "$p" 2>/dev/null; done; sleep 2; }
 # Installer pause: with /run/osyr/no-idle, osyr-idle does not lock
 S mkdir -p /run/osyr; S touch /run/osyr/no-idle
 # (an earlier swaylock, from the lock tests, does not count)
-pre=$(pgrep -x swaylock >/dev/null && echo yes || echo no); pkill -x swaylock; sleep 1
+pre=$(pgrep -x swaylock >/dev/null && echo yes || echo no); unlock
 osyr-idle lock; sleep 1
 if pgrep -x swaylock >/dev/null; then fail idle-paused "swaylock started (one before: $pre)"; pkill -x swaylock; else pass idle-paused; fi
 S rm -f /run/osyr/no-idle
 # The lock before sleeping is the system's (10 Dec 2026: swayidle's before-sleep was refused an inhibitor and locked
 # only after waking): part of sleep.target, and run by hand it locks this desktop and says so before returning
-pkill -x swaylock; sleep 1
+unlock
 systemctl list-dependencies --plain sleep.target 2>/dev/null | grep -q osyr-sleep-lock.service \
     && ! echo "$(idleargs)" | grep -q before-sleep && pass sleep-lock-unit || fail sleep-lock-unit "$(systemctl list-dependencies --plain sleep.target 2>&1 | tr '\n' ' ')"
 # the Bluetooth sleep hook and the recovery run harmlessly where there is no Bluetooth (22 Dec 2026)
@@ -2305,10 +2309,11 @@ for p in $(pgrep -x swaylock); do
     [ "$(cat "/proc/$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)/comm" 2>/dev/null)" = swaylock ] || n=$((n + 1))
 done
 [ "$n" = 1 ] && pass lock-once || fail lock-once "$n swaylock"
-pkill -x swaylock; sleep 1
+unlock
 
 # --- [settings] The lock screen says what to do; the settings the assistant changes (9 Dec 2026) -------------
 jval() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1])["data"]; print(d'"$1"')'; }
+unlock() { for p in $(pgrep -x swaylock); do kill -USR1 "$p" 2>/dev/null; done; sleep 2; }   # (as in [idle])
 grep -qx indicator-idle-visible /etc/swaylock/config && pass lock-indicator-always || fail lock-indicator-always "$(cat /etc/swaylock/config | tail -3)"
 # The picture: dark (the theme's background, #0c0f14 since the new look of 11 Dec 2026), the size of the screen, writing above the ring (the title) and below it (what to do, when),
 # and those words in the person's language (there is no OCR in the image: the words are the ones drawn)
@@ -2320,7 +2325,7 @@ import sys; sys.exit(0 if w>=640 and h>=480 and max(im.getpixel((2,2)))<40 and l
 from osyr import lockscreen, voice; t,l,s=lockscreen.lines(lang=voice.usual_language())
 import sys; sys.exit(0 if t in ('Locked','Bloqueado') and ('Enter' in l or 'Intro' in l) and s[:3] in ('Loc','Blo') else 1)" \
     && pass lock-picture || fail lock-picture "$(ls -la /tmp/lock.png 2>&1)"
-pkill -x swaylock; sleep 1
+unlock
 osyr-idle lock-now; sleep 2
 args=$(tr '\0' ' ' < "/proc/$(pgrep -xn swaylock)/cmdline" 2>/dev/null)
 # osyr-idle waits 4 s at most for the picture, then locks without it (the lock never waits): where drawing it took
@@ -2337,6 +2342,7 @@ grep -q '"source": "lock"' /tmp/a11y-lock.json && pass a11y-on-lock || fail a11y
 pkill -x swaylock; sleep 1
 # killed, not unlocked: the marker stays (the screen reader keeps taking the screen as locked)
 [ -e "/run/user/$(id -u)/osyr/locked" ] && pass lock-marker-kept || fail lock-marker-kept "gone after a kill"
+unlock   # (the one started after the kill)
 rm -f "/run/user/$(id -u)/osyr/locked"
 tail -n 20 ~/.local/state/osyr/tools.log | grep -q "\"idle lock\".*by=key image=$pic" && pass lock-traced || fail lock-traced "$(tail -n 3 ~/.local/state/osyr/tools.log)"
 osyr ui screen-off 9 >/dev/null; osyr ui suspend 15 --battery >/dev/null; sleep 2
@@ -2603,6 +2609,9 @@ sys.path.insert(0, "/usr/lib/osyr")
 os.environ["XDG_STATE_HOME"] = "/tmp/talk-speed-state"
 from osyr import talk
 d = talk.speed_check("es")
+server = d.pop("server", None)   # (the measured model's server, still running: talk mode takes it; here it is stopped)
+if server:
+    server.stop()
 print("first", d.get("ok") in (True, False), d.get("measured"), json.dumps(d))
 t0 = time.time(); d2 = talk.speed_check("es")
 print("second", d2.get("measured"), d2.get("ok") == d.get("ok"), round(time.time() - t0, 2))
@@ -3589,12 +3598,17 @@ for f in .bashrc .bash_profile; do
 done
 check "skel-none-in-overlay-home" sh -c '! ls $HOME/.bashrc.osyr-tmp $HOME/.bash_profile.osyr-tmp 2>/dev/null'
 # A changed copy is kept and the shipped one is left beside it; an unchanged one follows the shipped one
+# (both changed: the base, what was shipped last time, is made another one; with the shipped one unchanged since
+# then, a changed copy is only kept and nothing is left beside it)
 cp ~/.bashrc /tmp/bashrc.keep
+mkdir -p ~/.local/state/osyr/skel-base
+echo "# shipped before" > ~/.local/state/osyr/skel-base/.bashrc
 echo "# mine" >> ~/.bashrc
 /usr/lib/osyr/osyr-skel-sync >/dev/null 2>&1
 grep -q '^# mine' ~/.bashrc && cmp -s ~/.bashrc.osyr-new /usr/share/osyr/skel/.bashrc && pass skel-changed-copy-kept || \
     fail skel-changed-copy-kept "$(ls -la ~/.bashrc* | tr '\n' ' ')"
 rm -f ~/.bashrc.osyr-new; cp /tmp/bashrc.keep ~/.bashrc
+cp /usr/share/osyr/skel/.bashrc ~/.local/state/osyr/skel-base/.bashrc
 # Root's update never writes through a link planted in the user's folder. The updater's own function
 # writes a file there, with the link waiting at the name the old updater used for its temporary file
 # (<file>.osyr-tmp): the old code followed it and overwrote its target.
