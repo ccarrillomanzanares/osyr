@@ -862,7 +862,9 @@ CASES = [
     ("unzip -l -- a.zip", C, None),
     ("kill -kill 1234", C, None),
     ("pkill -kill firefox", C, None),
-    ("pkill -kill -u 1000", C, None),
+    # (a user id nobody has here: 1000 is often the account running the suite, then rightly refused below)
+    ("pkill -kill -u 54321", C, None),
+    (f"pkill -kill -u {os.getuid()}", B, "SIGNAL_REFUSED"),
     # (22 Dec 2026: pgrep -f 'osy[r]' finds the assistant's own chat, /usr/bin/osyr-chat: refused)
     ("pkill -kill -f 'osy[r]'", B, "SIGNAL_REFUSED"),
     # swaymsg exec starts a program outside every check, as the person (22 Dec 2026: refused; was asked, round 6)

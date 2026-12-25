@@ -507,6 +507,7 @@ def behaviour():
             r = ai.status(types.SimpleNamespace())
         finally:
             ai.provider = keep
+        until(lambda: fw.total >= 1)   # (status hangs up at once: the fake's thread may not have counted it yet)
         check("local-idle-status-wakes-and-says-loading", fw.total == 1 and r.code == "AI_LOADING" and not r.ok
               and "Wait a few seconds" in str(r.hint if hasattr(r, "hint") else r.next), (fw.total, r.code))
         # The chat's hold follows the provider it really uses
