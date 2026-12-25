@@ -357,7 +357,14 @@ def box(tmp):
              ("game", "box run python3 game.py")]
     script = "\n".join(f'echo "== {m}"; osyr --json {c} 2>/dev/null' for m, c in steps)
     script = "printf 'import pygame\\n' > game.py\n" + script
-    script = script.replace('echo "== wifi"', 'echo "== state"; cat $OSYR_DOUBLES_STATE 2>/dev/null | wc -c\necho "== wifi"')
+    # what of the machine differs from the scenario by now. Starting the box's sound server is not a change: the box
+    # does it at any use (box._link_sound), the failed install included
+    changed = ("import json,os; p=os.environ['OSYR_DOUBLES_STATE']; "
+               "b=json.load(open(os.environ['OSYR_DOUBLES_SCENARIO'])); "
+               "a=json.load(open(p)) if os.path.exists(p) else dict(b); "
+               "a.get('timers')=={'started':['osyr-box-pulse.service']} and a.pop('timers'); "
+               "print(sorted(k for k in set(a)|set(b) if a.get(k)!=b.get(k)))")
+    script = script.replace('echo "== wifi"', f'echo "== state"; python3 -c "{changed}"\necho "== wifi"')
     script += '\necho "== machine"; python3 -c "import json,os; print(json.dumps(json.load(open(os.environ[\'OSYR_DOUBLES_STATE\']))[\'box\']))"'
     p = subprocess.run([f"{ROOT}/sandbox/session", "--home-mb", "1024", "--share", share,
                         "--env", "OSYR_DOUBLES_SCENARIO=/run/osyr/share/scenario.json", d, "sh", "-c", script],
@@ -368,8 +375,9 @@ def box(tmp):
           and [a["id"] for a in r("list")["data"]["applications"]] == ["gimp"], r("list"))
     check("box-offline", r("offline").get("code") == "BOX_INSTALL_FAILED" and "resolving" in r("offline")["data"]["error"],
           r("offline"))
-    # asking and failing change nothing: the doubles' state file is not even written
-    check("box-asking-changes-nothing", out.split("== state\n", 1)[1].split("\n", 1)[0].strip() == "0", out[-800:])
+    # asking and failing change nothing of the machine
+    state = out.split("== state\n", 1)[1].split("\n", 1)[0].strip()
+    check("box-asking-changes-nothing", state == "[]", state)
     check("box-install", r("install").get("ok") and r("install")["data"]["applications"] == [{"id": "vlc", "name": "VLC media player"}]
           and "disk_used" in r("install")["data"], r("install"))
     check("box-install-again", r("again").get("data", {}).get("already_installed") is True, r("again"))

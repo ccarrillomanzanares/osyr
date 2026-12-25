@@ -925,18 +925,26 @@ def impostor_cases(world, real):
     def refused_since(k):
         return world.events("engine_refused")[k:]
 
-    # a plain program of the person's
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.connect(world.engine_path)
-    s.sendall(json.dumps({"hello": "firefox", "proto": 1, "ext": EXT_ID, "version": "0.1"}).encode() + b"\n")
-    s.settimeout(3)
-    try:
-        closed = s.recv(10) == b""
-    except OSError:
-        closed = True
-    s.close()
-    check("impostor: a program of the person's that says the right hello is refused", closed
-          and wait_for(lambda: [e for e in refused_since(n) if e.get("why") == "arguments"], 3) and world.host_is(real))
+    # a plain program of the person's: run by the system Python (as the link names it), so that what tells it from the
+    # host is its arguments. This suite's own Python may be another program (a venv of a newer one: then "not_python")
+    code = ("import socket,sys\n"
+            "s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
+            "s.settimeout(10)\n"
+            "s.connect(sys.argv[1])\n"
+            "try:\n"
+            "    s.sendall(sys.argv[2].encode() + b'\\n')\n"
+            "    print('closed' if s.recv(10) == b'' else 'answered')\n"
+            "except socket.timeout:\n"
+            "    print('held')\n"
+            "except OSError:\n"
+            "    print('closed')\n")
+    hello = json.dumps({"hello": "firefox", "proto": 1, "ext": EXT_ID, "version": "0.1"})
+    p = subprocess.run([world.bl.PYTHON, "-I", "-c", code, world.engine_path, hello], capture_output=True, text=True,
+                       timeout=30)
+    why_arguments = wait_for(lambda: [e for e in refused_since(n) if e.get("why") == "arguments"], 3)
+    check("impostor: a program of the person's that says the right hello is refused",
+          p.stdout.strip() == "closed" and why_arguments and world.host_is(real),
+          (p.stdout.strip(), p.stderr[-200:], refused_since(n)))
     # the system Python with the host's exact arguments, started by the person's program (not by Firefox)
     k = len(world.events("engine_refused"))
     p = subprocess.Popen([HOST, MANIFEST, EXT_ID], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -944,7 +952,8 @@ def impostor_cases(world, real):
     p.stdin.write(frame({"hello": "falken-browser", "proto": 1, "version": "0.1"}))
     p.stdin.flush()
     check("impostor: the host's exact arguments, the wrong parent, is refused",
-          wait_for(lambda: [e for e in refused_since(k) if e.get("why") == "parent_program"], 5) and world.host_is(real))
+          wait_for(lambda: [e for e in refused_since(k) if e.get("why") == "parent_program"], 5) and world.host_is(real),
+          refused_since(k))
     p.stdin.close()
     p.kill()
     p.wait()

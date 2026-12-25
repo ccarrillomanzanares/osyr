@@ -159,7 +159,7 @@ set -- bwrap \
     --ro-bind-data 9 /proc/loadavg --ro-bind /dev/null /proc/version --ro-bind /dev/null /proc/cmdline \
     --ro-bind /dev/null /proc/diskstats \
     --size 134217728 --tmpfs /tmp --size 33554432 --tmpfs /run --size 67108864 --tmpfs /dev/shm \
-    --dir /run/user/1000 --dir /run/osyr/hw \
+    --dir /run/user/1000 --dir /run/osyr/hw --symlink hw/power.json /run/osyr/power.json \
     --size "$((HOME_MB * 1048576))" --tmpfs /home/osyr \
     --tmpfs /sys \
     $( [ "$SYSTEM" = 1 ] && printf '%s' "--perms 0644 --file 3 /etc/passwd --perms 0644 --file 4 /etc/group" \

@@ -316,15 +316,50 @@ def _jpeg():
     return out.getvalue()
 
 
+def python_outside_usr():
+    """The folders outside /usr that this Python needs to start and to find Pillow (a venv, as on the night test's
+    machine). The decode's sandbox shows only /usr and the program's folder, which is all the image's Python needs."""
+    dirs, path = {sys.prefix}, sys.executable
+    while os.path.islink(path):
+        dirs.add(os.path.dirname(os.path.dirname(path)))
+        path = os.path.normpath(os.path.join(os.path.dirname(path), os.readlink(path)))
+    try:
+        import PIL
+        dirs.add(os.path.dirname(os.path.dirname(PIL.__file__)))
+    except ImportError:
+        pass
+    return sorted(d for d in dirs if d != "/usr" and not d.startswith("/usr/"))
+
+
+# The fetch as a process: the program itself; with such a Python, the same main() with those folders added to its
+# decode's sandbox (nothing else of it changes)
+FETCH = [os.path.join(APP, "browser_icon.py")]
+EXTRA = [a for d in python_outside_usr() for a in ("--ro-bind", d, d)]
+if EXTRA:
+    SHIM = ("import sys\n"
+            "sys.path[:0] = %r\n"
+            "import browser_icon as I\n"
+            "plain = I.sandboxed\n"
+            "def sandboxed(command):\n"
+            "    argv = plain(command)\n"
+            "    at = argv.index('--setenv')\n"
+            "    return argv[:at] + %r + argv[at:]\n"
+            "I.sandboxed = sandboxed\n" % (sys.path[:3], EXTRA))
+    exec(SHIM)
+    with open(os.path.join(HOME, "fetch.py"), "w") as f:
+        f.write(SHIM + "sys.exit(I.main(sys.argv[1:]))\n")
+    FETCH = [os.path.join(HOME, "fetch.py")]
+
+
 def process_cases(port):
     """The real steps: fetch as its own process (an empty environment but the test's CA), decode in bubblewrap."""
     ROUTES["/favicon.ico"] = (200, {"Content-Type": "image/png"}, png())
     env = {"PATH": "/usr/bin:/bin", "SSL_CERT_FILE": os.path.join(PKI, "ca.pem")}
-    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(APP, "browser_icon.py"), "fetch",
+    p = subprocess.run([sys.executable, "-I", "-B", *FETCH, "fetch",
                         f"https://127.0.0.1:{port}"], capture_output=True, env=env, timeout=30)
     check("fetch as a process, decode in bubblewrap: 4096 bytes on stdout",
           p.returncode == 0 and len(p.stdout) == 4096, (p.returncode, p.stderr[-300:]))
-    p = subprocess.run([sys.executable, "-I", "-B", os.path.join(APP, "browser_icon.py"), "fetch",
+    p = subprocess.run([sys.executable, "-I", "-B", *FETCH, "fetch",
                         f"https://127.0.0.1:{port}"], capture_output=True, env={"PATH": "/usr/bin:/bin"}, timeout=30)
     check("fetch as a process with the system's CAs only: the test certificate refused",
           p.returncode == 1 and b"TLS" in p.stderr and not p.stdout, p.stderr[-300:])
