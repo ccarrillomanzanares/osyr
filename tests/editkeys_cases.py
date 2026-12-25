@@ -503,11 +503,13 @@ def load(name):
     sys.dont_write_bytecode = True
     loader.exec_module(mod)
     return mod
-fb, hw = load("osyr-firstboot"), load("osyr-hwtest")
-for ask in (lambda: fb.ask("Go? [y/N] "), lambda: hw.ask("Go?"), lambda: hw.wait_enter("Go?")):
-    print("[now]", flush=True)
-    time.sleep(0.6)
-    print("[got:" + repr(ask()) + "]", flush=True)
+who = sys.argv[1]
+mod = load("osyr-firstboot" if who == "firstboot" else "osyr-hwtest")
+ask = {{"firstboot": lambda: mod.ask("Go? [y/N] "), "hwtest": lambda: mod.ask("Go?"),
+       "hwtest-enter": lambda: mod.wait_enter("Go?")}}[who]
+print("[now]", flush=True)
+time.sleep(0.6)
+print("[got:" + repr(ask()) + "]", flush=True)
 """
 
 WINDOW = r"""
@@ -517,9 +519,11 @@ from osyr.call import group, privatecli as pc
 pc.store.read_private = lambda run=None: json.load(open({state!r}))
 pc.pv.private_pid = lambda run=None: 1
 pc.pv.verify_token = lambda *a: "t"
-pc.pv.request = lambda op, run=None, **k: print("[request:" + op + "]", flush=True)
+pc.pv.request = lambda op, run=None, **k: print("[request:" + " ".join([op] + [str(k[x]) for x in ("knock", "slot")
+                                                                               if x in k]) + "]", flush=True)
 group.op_token = lambda *a: "t"
-group.render = lambda s: "lobby " + str(len(s["group"]["lobby"]))
+group.render = lambda s: ("lobby " + ",".join(k["knock"] for k in s["group"]["lobby"]) + " [members "
+                          + ",".join(m["name"] for m in s["group"]["members"]) + "]")
 pc.window_main()
 """
 
@@ -529,19 +533,20 @@ def prompt_cases():
     path = os.path.join(TMP, "prompter.py")
     with open(path, "w") as fh:
         fh.write(PROMPTER.format(lib=LIB, bin=os.path.join(OVERLAY, "usr", "bin")))
-    t = Term([sys.executable, "-B", path])
     for name, prompt, stale, want in (("firstboot", b"Go? [y/N] ", b"y\ny\n", b"''"),
                                       ("hwtest", b"skip] ", b"y\ny\n", b"None"),
                                       ("hwtest-enter", b"n to skip) ", b"n\n", b"True")):
+        t = Term([sys.executable, "-B", path, name])
         ok = t.wait(b"[now]", 30)
         t.keys(stale)
         ok = ok and t.wait(prompt)
+        check(f"prompt-{name}-marks-pastes", ok and b"\x1b[?2004h" in t.seen, t.seen)
         t.quiet()
         waited = b"[got:" not in t.out
         t.keys(b"\r")
         t.wait(b"]\r\n")
         check(f"prompt-{name}-drops-what-waited", ok and waited and b"[got:" + want + b"]" in t.seen, (waited, t.seen))
-    t.end()
+        t.end()
     for f in ("osyr-firstboot", "osyr-hwtest"):
         src = text("board/osyr/rootfs-overlay/usr/bin", f).replace('        return input(prompt)\n', "")  # (no library)
         check(f"{f}-no-bare-input", not re.search(r"(?<![\w.`])input\((?!\))", src))
@@ -555,25 +560,115 @@ def prompt_cases():
         check("typed-stuck-answer", got == ("n", ""), got)
     finally:
         editkeys.fresh = real
-    # the start-up window: "shell" pasted while the assistant was running does not open a terminal
+    console_window_cases()
+    password_cases()
+    held_key_case()
+    disclaimer_case()
+    window_cases()
+
+
+def console_window_cases():
+    """The start-up window: nothing pasted before, or at, its question opens a terminal or runs in one."""
     d = os.path.join(TMP, "console")
     os.makedirs(os.path.join(d, "state", "osyr"))
-    open(os.path.join(d, "state", "osyr", "firstboot-done"), "w").close()
-    for f, body in (("osyr-chat", "echo '[chat]'; sleep 0.6"), ("osyr-firstboot", "true"), ("bash", "echo '[BASH]'")):
+    flag = os.path.join(d, "state", "osyr", "firstboot-done")
+    for f, body in (("osyr-chat", "echo '[chat]'; sleep 0.6"), ("osyr-firstboot", "echo '[first]'; sleep 0.6"),
+                    ("bash", 'l=; read -r -t 1 l; echo "[BASH:$l]"')):
         with open(os.path.join(d, f), "w") as fh:
-            fh.write(f"#!/bin/sh\n{body}\n")
+            fh.write(f"#!/bin/bash\n{body}\n")
         os.chmod(os.path.join(d, f), 0o755)
-    t = Term(["sh", os.path.join(LIB, "osyr-console")],
-             {"PATH": d + ":" + os.environ["PATH"], "XDG_STATE_HOME": os.path.join(d, "state")})
+
+    def console():   # (bash in posix mode: what /bin/sh is in the image)
+        return Term([shutil.which("bash"), "--posix", os.path.join(LIB, "osyr-console")],
+                    {"PATH": d + ":" + os.environ["PATH"], "XDG_STATE_HOME": os.path.join(d, "state")})
+
+    t = console()
+    ok = t.wait(b"[first]", 20)
+    t.keys(b"rm x\n")
+    check("console-unfinished-first-start-drops-what-waited", ok and t.wait(b"[BASH:]"), (t.seen, t.out))
+    t.end()
+    open(flag, "w").close()
+    t = console()
     ok = t.wait(b"[chat]", 20)
     t.keys(b"shell\nrm x\n")
     ok = ok and t.wait(b"> ")
+    check("console-marks-pastes", b"\x1b[?2004h" in t.seen, t.seen)
     t.quiet()
-    check("console-drops-what-waited", ok and b"[BASH]" not in t.out and b"[chat]" not in t.out, (t.seen, t.out))
+    check("console-drops-what-waited", ok and b"[BASH" not in t.out and b"[chat]" not in t.out, (t.seen, t.out))
+    t.keys(b"\x1b[200~shell\ncmd\n\x1b[201~")
+    t.quiet()
+    check("console-paste-at-the-question-waits", b"[BASH" not in t.out and b"[chat]" not in t.out, t.out)
+    t.keys(b"\r")
+    check("console-paste-is-one-line-not-shell", t.wait(b"[chat]") and b"[BASH" not in t.seen, (t.seen, t.out))
+    ok = t.wait(b"> ")
+    t.quiet()
     t.keys(b"shell\r")
-    check("console-typed-answer", t.wait(b"[BASH]"), t.out)
+    check("console-typed-answer", ok and t.wait(b"[BASH:"), t.out)
     t.end()
-    window_cases()
+
+
+def password_cases():
+    path = os.path.join(TMP, "secret.py")
+    with open(path, "w") as fh:
+        fh.write(f"import sys, time\nsys.path.insert(0, {LIB!r})\nfrom osyr.term import read_password\n"
+                 "print('[now]', flush=True)\ntime.sleep(0.6)\n"
+                 "a = read_password('New password: ')\nprint('[one:' + a + ']', flush=True)\n"
+                 "b = read_password('Repeat it: ')\nprint('[two:' + b + ']', flush=True)\n")
+    t = Term([sys.executable, "-B", path])
+    ok = t.wait(b"[now]", 30)
+    t.keys(b"stale\nstale\n")
+    ok = ok and t.wait(b"New password: ")
+    t.quiet()
+    check("password-typed-before-is-dropped", ok and b"[one:" not in t.out, t.out)
+    t.keys(b"first\nsecond\n")   # two lines at the first prompt: the second does not answer the repeat
+    ok = t.wait(b"Repeat it: ")
+    t.quiet()
+    check("password-one-paste-does-not-answer-both", ok and b"[one:first]" in t.seen and b"[two:" not in t.out,
+          (t.seen, t.out))
+    t.keys(b"again\r")
+    check("password-typed-answer", t.wait(b"[two:again]"), t.out)
+    t.end()
+
+
+def held_key_case():
+    """A key held down repeats about every 33 ms, and not evenly: a gap of 90 ms does not end the drop."""
+    m, s = pty.openpty()
+    stop = threading.Event()
+
+    def hold():
+        n = 0
+        while not stop.wait(0.09 if n % 5 == 4 else 0.033):
+            os.write(m, b"y")
+            n += 1
+    th = threading.Thread(target=hold)
+    th.start()
+    time.sleep(0.1)
+    held = [editkeys.fresh(s, limit=0.6) for _ in range(3)]
+    stop.set()
+    th.join()
+    check("question-held-key-with-jitter-is-a-no", held == [False] * 3, held)
+    os.close(m)
+    os.close(s)
+
+
+def disclaimer_case():
+    loader = importlib.machinery.SourceFileLoader("fb_disc", os.path.join(OVERLAY, "usr", "bin", "osyr-firstboot"))
+    fb = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    sys.dont_write_bytecode = True
+    loader.exec_module(fb)
+    fb.say = lambda text, delay=0: print(text)
+    real = editkeys.fresh
+    quiet = [False, False, True]
+    asked = []
+    editkeys.fresh = lambda *a, **k: quiet.pop(0)
+    fb.yesno.input = lambda prompt="": asked.append(prompt) or ""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            fb.disclaimer()
+    finally:
+        editkeys.fresh = real
+        del fb.yesno.input
+    check("disclaimer-never-passed-while-keys-come", quiet == [] and len(asked) == 1, (quiet, asked))
 
 
 def window_cases():
@@ -586,30 +681,55 @@ def window_cases():
             json.dump(data, fh)
         os.replace(state + ".new", state)
 
-    for name, before, after, mark, key, request in (
-            ("verify", {"call": {"state": "active", "peer": "Ana", "trust": "new"}},
-             {"call": {"state": "active", "peer": "Ana", "trust": "new"}, "code": [1, 2, 3, 4]},
-             b"Same emoji", b"y", b"[request:verify]"),
-            ("admit", {"call": {"state": "active", "kind": "group"}, "group": {"lobby": []}},
-             {"call": {"state": "active", "kind": "group"}, "group": {"lobby": [{"knock": "k1"}]}},
-             b"lobby 1", b"a", b"[request:admit]")):
-        put(before)
+    def private(code):
+        return {"call": {"state": "active", "peer": "Ana", "trust": "new"}, **({"code": [1, 2, 3, 4]} if code else {})}
+
+    def group(lobby, members=("me",)):
+        return {"call": {"state": "active", "kind": "group"},
+                "group": {"lobby": [{"knock": k} for k in lobby],
+                          "members": [{"slot": i, "name": n} for i, n in enumerate(members)]}}
+
+    def window(data):
+        put(data)
         t = Term([sys.executable, "-B", path], {"OSYR_LANG": "en", "LANG": "en_US.UTF-8"})
-        ok = t.wait(b"\x1b[H", 30)
-        t.keys(key, b"\r")   # before the question: read at once, answers nothing
+        t.wait(b"\x1b[H", 30)
+        return t
+
+    # (name, state before, state after, what the new screen shows, the answer, what it asks for)
+    for name, before, after, mark, key, request in (
+            ("verify", private(False), private(True), b"Same emoji", b"y", b"[request:verify"),
+            ("admit", group([]), group(["k1"]), b"lobby k1 ", b"a", b"[request:admit k1]"),
+            ("lobby-shrinks", group(["ana", "bob"]), group(["bob"]), b"lobby bob ", b"a", b"[request:admit bob]"),
+            ("lobby-reorders", group(["ana", "bob"]), group(["bob", "ana"]), b"lobby bob,ana ", b"a",
+             b"[request:admit bob]"),
+            ("remove", group([], ("me", "Ana", "Bob")), group([], ("me", "Bob")), b"members me,Bob]", b"r 2",
+             b"[request:remove 1]")):
+        t = window(before)
+        t.keys(key, b"\r")   # before the question (verify, admit) or to what was there: not what is looked at
         t.quiet()
-        early = request in t.out
-        t.keys(key)          # half typed when the question appears
+        t.out = b""
+        t.keys(key)          # half typed when the screen changes
         time.sleep(0.3)
         put(after)
-        ok = ok and t.wait(mark)
+        ok = t.wait(mark)
         t.keys(b"\r")
         t.quiet(1.5)
-        half = request in t.out
+        half = b"[request:" in t.out
         t.keys(key, b"\r")
-        check(f"window-{name}-only-keys-after-the-question", ok and not early and not half and t.wait(request),
-              (ok, early, half, t.seen, t.out))
+        check(f"window-{name}-only-answers-what-is-shown", ok and not half and t.wait(request), (ok, half, t.seen, t.out))
         t.end()
+    # hang up and mute typed as a question arrives are not lost
+    for name, before, after, mark in (("private", private(False), private(True), b"Same emoji"),
+                                      ("group", group([]), group(["k1"]), b"lobby k1 ")):
+        for key, request in ((b"h", b"[request:hangup]"), (b"m", b"[request:mute]")):
+            t = window(before)
+            t.keys(key)
+            time.sleep(0.3)
+            put(after)
+            ok = t.wait(mark)
+            t.keys(b"\r")
+            check(f"window-{name}-{key.decode()}-is-never-lost", ok and t.wait(request), (ok, t.seen, t.out))
+            t.end()
 
 
 def ask_cases():

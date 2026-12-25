@@ -83,9 +83,12 @@ def no_suspend(fd=None):
                 pass
 
 
-def fresh(fd=None, quiet=0.05, limit=5.0):
+def fresh(fd=None, quiet=0.15, limit=5.0, taken=None):
     """Just before a question: drops the keys and the pasted text that are waiting, and what is still coming of a long
-    paste, until the terminal is quiet. False when it does not stop within the limit: the answer is then a no."""
+    paste, until the terminal is quiet. False when it does not stop within the limit: the answer is then a no.
+    quiet: a held key repeats every 33 to 40 ms, and gaps of 70 to 80 ms were measured, so 50 ms took a held key for
+    released; 150 ms is not noticed before a question.
+    taken: a bytearray that gets what is dropped, for a caller that must not lose all of it (the call window)."""
     old = None
     try:
         fd = sys.stdin.fileno() if fd is None else fd
@@ -93,19 +96,26 @@ def fresh(fd=None, quiet=0.05, limit=5.0):
         attrs = termios.tcgetattr(fd)
         attrs[3] &= ~(termios.ICANON | termios.ECHO)   # (in line mode an unfinished line is not seen waiting)
         attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
-        termios.tcsetattr(fd, termios.TCSAFLUSH, attrs)
+        how = termios.TCSAFLUSH if taken is None else termios.TCSANOW
+        termios.tcsetattr(fd, how, attrs)
         end = time.monotonic() + limit
         while select.select([fd], [], [], quiet)[0]:
             if time.monotonic() > end:
                 return False
-            termios.tcflush(fd, termios.TCIFLUSH)
+            if taken is None:
+                termios.tcflush(fd, termios.TCIFLUSH)
+                continue
+            got = os.read(fd, 1024)
+            if not got:
+                break
+            taken += got
         return True
     except NOT_A_TERMINAL:
         return True   # (nothing typed or pasted comes this way: a pipe, a test)
     finally:
         if old is not None:
             try:
-                termios.tcsetattr(fd, termios.TCSAFLUSH, old)
+                termios.tcsetattr(fd, termios.TCSAFLUSH if taken is None else termios.TCSANOW, old)
             except NOT_A_TERMINAL:
                 pass
 

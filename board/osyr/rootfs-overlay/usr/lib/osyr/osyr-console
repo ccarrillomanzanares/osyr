@@ -4,29 +4,49 @@
 # again in the same window, so nobody has to run osyr-session (that starts a second desktop).
 # Typing "shell" keeps a terminal here instead.
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/osyr"
+LIB=$(dirname "$0")
+# Only what is typed after a question, or once a shell is opened, counts (osyr/editkeys.py fresh): what was pasted
+# before would otherwise answer it, or run in the shell. Exit 3: keys are still coming, so wait for them to stop.
+drop_waiting() {
+    while [ -t 0 ]; do
+        python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from osyr import editkeys
+sys.exit(0 if editkeys.fresh() else 3)' "$LIB" 2>/dev/null
+        [ $? -eq 3 ] || break
+    done
+}
 osyr-firstboot
 if ! test -e "$STATE/firstboot-done"; then
+    drop_waiting
     exec bash
 fi
 while :; do
     osyr-chat
     rc=$?
     /usr/lib/osyr/osyr-trace console chat_closed "EXIT_$rc" 2>/dev/null
-    # Only what is typed after the question answers it (osyr/editkeys.py fresh): a pasted "shell" and what followed it
-    # would otherwise open a terminal and run there. Exit 3: keys are still coming, so wait for them to stop.
-    while [ -t 0 ]; do
-        python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from osyr import editkeys
-sys.exit(0 if editkeys.fresh() else 3)' "$(dirname "$0")" 2>/dev/null
-        [ $? -eq 3 ] || break
-    done
+    drop_waiting
     echo ""
     echo "You left the OSYR assistant."
     echo "  Enter: open it again here      Super+C: open it in a new window"
     echo "  Type shell (and Enter) to stay in a terminal."
-    printf "> "
-    if ! read -r answer; then
-        exec bash
+    # In a terminal the line is read by yesno.typed: it marks pastes, so a pasted one waits for Enter and is one line
+    # ("shell" and what follows it is not "shell"; the shell's own read would cut it at the first line).
+    # Exit 10: a terminal is wanted; 11: the end of input.
+    rc=1
+    if [ -t 0 ]; then
+        python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from osyr import yesno
+try:
+    answer = yesno.typed("> ")
+except EOFError:
+    sys.exit(11)
+sys.exit(10 if answer.strip() in ("shell", "terminal", "bash") else 0)' "$LIB"
+        rc=$?
     fi
+    case $rc in
+        0) continue ;;
+        10|11) exec bash ;;
+    esac
+    printf "> "   # (no terminal, or no Python)
+    read -r answer || exec bash
     case "$answer" in
         shell|terminal|bash) exec bash ;;
     esac

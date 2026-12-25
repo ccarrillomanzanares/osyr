@@ -11,6 +11,7 @@ Who is asked (docs/SECURITY.md, "Calls"):
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -737,12 +738,25 @@ def verify_asked(state):
 
 
 def window_question(state):
-    """What the window asks the person to decide, as a set: the verification of this code, each knock of a group's
-    waiting room. Empty when it asks nothing."""
+    """What the window asks the person to decide, in the order shown: the verification of this code; in a group, each
+    knock of the waiting room and each member ('r N'). Empty when it asks nothing."""
     call = (state or {}).get("call") or {}
     if call.get("kind") == "group":
-        return {("knock", k.get("knock")) for k in (state.get("group") or {}).get("lobby") or []}
-    return {("verify", call.get("peer"), str(state.get("code")))} if verify_asked(state) else set()
+        g = state.get("group") or {}
+        return ([("knock", k.get("knock")) for k in g.get("lobby") or []]
+                + [("member", m.get("slot"), m.get("name"), m.get("contact")) for m in g.get("members") or []])
+    return [("verify", call.get("peer"), str(state.get("code")))] if verify_asked(state) else []
+
+
+def typed_before(taken, answers):
+    """Of what was typed before a question, what is not an answer to it (hang up and mute are never lost):
+    (the finished lines, the unfinished one or "")."""
+    *lines, half = re.split(r"[\r\n]", taken.decode("utf-8", "replace"))
+
+    def other(line):
+        words = line.lower().split()
+        return bool(words) and words[0] not in answers
+    return [ln for ln in lines if other(ln)], half if other(half) else ""
 
 
 def window_main(run=None):
@@ -750,7 +764,8 @@ def window_main(run=None):
     import select
     import time
     last = None
-    asked = set()   # the questions on the screen that a key may answer
+    asked = []   # the questions on the screen that a key may answer, in the order shown
+    half = ""    # a line begun before a question changed, which is not an answer to it
     while True:
         s = store.read_private(run)
         call = s.get("call") or {}
@@ -762,34 +777,50 @@ def window_main(run=None):
             text = grp.render(s)
         else:
             text = render(s)
-        # Only a key pressed after a question is on the screen answers it: what waits is dropped before a new one is
-        # shown (editkeys.fresh); while keys keep coming it is shown and nothing answers it yet.
+        # An answer counts only for the question on the screen: when who or what is asked about changes, the answers
+        # that wait are dropped (editkeys.fresh) and the rest is kept; while keys keep coming nothing answers it yet.
+        answers = ("a", "d", "r", "q") if group else ("y", "s", "o", "j")   # (yes in the 7 languages)
         question = window_question(s)
-        if question <= asked or editkeys.fresh():
-            asked = question
-        if text != last:
+        changed = question != asked
+        early = []
+        if changed:
+            taken = bytearray()
+            if not question or editkeys.fresh(taken=taken):
+                asked = question
+            early, half = typed_before(half.encode() + bytes(taken), answers)
+        if text != last or (changed and question == asked):
             print("\033[2J\033[H" + text, flush=True)
             last = text
+        for line in early:
+            window_line(line, s, question == asked and bool(question), run)
         r, _, _ = select.select([sys.stdin], [], [], 1.0)
         if r:
-            line = sys.stdin.readline().strip().lower()
-            if group:
-                if line.split()[:1] not in (["a"], ["d"]) or question <= asked:
-                    grp.window_key(line, s, run)     # (the person's own keys: a, d, r N, l, m, h)
-            elif line in ("h", "n"):
-                pv.request("hangup", run)
-            elif line in ("y", "s", "o", "j") and question and question <= asked:   # (yes in the 7 languages, only to
-                # the question on the screen)
-                # (the person's own key press in the call window: its token, which only OSYR's processes can make)
-                pv.request("verify", run, token=pv.verify_token(call.get("peer"), s.get("pid")))
-            elif line == "m":
-                pv.request("mute", run)
-            elif line in ("c", "w") and not group:     # camera / share a window: the person's own key (VIDEO-CALLS-PLAN 7.2;
-                # not "s": that is yes in Spanish and Portuguese, the verify above)
-                video_key(line, call, s.get("pid"), run)
+            line, half = half + sys.stdin.readline(), ""
+            window_line(line, s, question == asked and bool(question), run)
         elif not pv.private_pid(run):
             return Result(True, "OK", {})
         time.sleep(0.05)
+
+
+def window_line(line, state, asking, run=None):
+    """One line of the person's in the call window; asking: its question is on the screen."""
+    line = line.strip().lower()
+    call = state.get("call") or {}
+    if call.get("kind") == "group":
+        from . import group as grp
+        if line.split()[:1] in (["a"], ["d"], ["r"], ["q"]) and not asking:
+            return
+        grp.window_key(line, state, run)     # (the person's own keys: a, d, r N, l, m, h)
+    elif line in ("h", "n"):
+        pv.request("hangup", run)
+    elif line in ("y", "s", "o", "j") and asking:   # (yes in the 7 languages, only to the question on the screen)
+        # (the person's own key press in the call window: its token, which only OSYR's processes can make)
+        pv.request("verify", run, token=pv.verify_token(call.get("peer"), state.get("pid")))
+    elif line == "m":
+        pv.request("mute", run)
+    elif line in ("c", "w"):     # camera / share a window: the person's own key (VIDEO-CALLS-PLAN 7.2;
+        # not "s": that is yes in Spanish and Portuguese, the verify above)
+        video_key(line, call, state.get("pid"), run)
 
 
 def video_key(key, call, pid, run=None):

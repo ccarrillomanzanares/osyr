@@ -5,23 +5,27 @@ import sys
 
 
 def read_password(prompt):
-    """Like getpass, but draws one * per character so typing is visible.
+    """Like getpass, but draws one * per character so typing is visible. What was typed or pasted before the prompt is
+    dropped (editkeys.fresh), so one paste cannot answer a password and its repeat.
     Backspace deletes one and Ctrl+U the line; Ctrl+C still works (ISIG)."""
     fd = sys.stdin.fileno()
     if not os.isatty(fd):
         return getpass.getpass(prompt)
     import codecs
     import termios
+    from . import editkeys
     old = termios.tcgetattr(fd)
     new = termios.tcgetattr(fd)
     new[3] &= ~(termios.ECHO | termios.ICANON)
     new[6][termios.VMIN], new[6][termios.VTIME] = 1, 0
     dec = codecs.getincrementaldecoder("utf-8")("replace")
     chars = []
-    # Echo off before showing the prompt, and no TCSAFLUSH: whatever is typed
-    # just as it appears (a slow computer, the serial console) is neither shown
+    # Echo off first and no TCSAFLUSH after the drop: whatever is typed just as
+    # the prompt appears (a slow computer, the serial console) is neither shown
     # in clear nor lost
     termios.tcsetattr(fd, termios.TCSANOW, new)
+    while not editkeys.fresh(fd):   # (keys that do not stop are waited out, never read as the password)
+        pass
     sys.stdout.write(prompt)
     sys.stdout.flush()
     try:
