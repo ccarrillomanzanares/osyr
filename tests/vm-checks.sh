@@ -4603,6 +4603,43 @@ walk(t); sys.exit(0 if out and all(w and w >= 3 for w in out) else 1)' && pass o
     pgrep -u "$(id -u)" -f "$FF/firefox" >/dev/null && fail ob-app-stop "still running" || pass ob-app-stop
 fi
 
+# --- [fx-restore] The other browser's windows come back after an orderly end (osyr/other_browser.py quit_in_order) -------
+# (needs the browser that [other-browser] installs; the person's setting is written in its profile while it is closed)
+[ "$(systemctl is-active "osyr-other-browser-quit@$(id -u).service")" = active ] && pass fxr-unit \
+    || fail fxr-unit "$(systemctl status "osyr-other-browser-quit@$(id -u).service" 2>&1 | head -5 | tr '\n' ' ')"
+fxs=$(systemctl list-units --type=scope --no-legend 'session-*.scope' | awk '{print $1; exit}')
+systemctl show -p Before --value "$fxs" | grep -q osyr-session-end.target && pass fxr-scope-order \
+    || fail fxr-scope-order "$fxs: $(systemctl show -p Before --value "$fxs" 2>&1)"
+if [ -L /home/.osyr/firefox/current ] && [ -n "$SWAYSOCK" ]; then
+    fxp=$HOME/.local/share/falken/other-browser/profile
+    fxwins() { swaymsg -r -t get_tree | python3 -c '
+import json, sys
+stack, out = [(json.load(sys.stdin), None)], []
+while stack:
+    n, ws = stack.pop()
+    ws = n["name"] if n.get("type") == "workspace" else ws
+    stack += [(c, ws) for c in n.get("nodes", []) + n.get("floating_nodes", [])]
+    if n.get("app_id") == "osyr-other-browser": out.append(ws)
+print(len(out), len(set(out)))'; }
+    fxwait() { i=0; while [ $i -lt 60 ] && [ "$(fxwins | cut -d' ' -f1)" != "$1" ]; do sleep 2; i=$((i + 1)); done; }
+    /usr/lib/osyr/osyr-other-browser --quit
+    mkdir -p "$fxp"; echo 'user_pref("browser.startup.page", 3);' >> "$fxp/prefs.js"
+    /usr/lib/osyr/osyr-other-browser; fxwait 1; sleep 5
+    swaymsg '[app_id="osyr-other-browser"] focus' >/dev/null; wtype -M ctrl -k n -m ctrl; fxwait 2; sleep 20
+    # (an empty window is not kept: each shows a page)
+    for fxc in $(swaymsg -r -t get_tree | grep -B40 '"app_id": "osyr-other-browser"' | sed -n 's/^ *"id": \([0-9]*\),$/\1/p' | sort -u); do
+        swaymsg "[con_id=$fxc app_id=osyr-other-browser] focus" >/dev/null 2>&1 || continue
+        sleep 1; wtype -M ctrl -k l -m ctrl; wtype 'about:license'; wtype -k Return; sleep 4
+    done
+    sleep 16
+    /usr/lib/osyr/osyr-other-browser --quit && tail -n 1 "$HOME/.local/state/osyr/other-browser.log" | grep -q '"ev": "quit", "code": "OK"' \
+        && pass fxr-quit || fail fxr-quit "$(tail -n 2 "$HOME/.local/state/osyr/other-browser.log" | tr '\n' ' ')"
+    grep -q final-state-write-complete "$fxp/sessionCheckpoints.json" && pass fxr-final-state || fail fxr-final-state "$(cat "$fxp/sessionCheckpoints.json" 2>&1)"
+    /usr/lib/osyr/osyr-other-browser; fxwait 2; got=$(fxwins)
+    [ "$got" = "2 1" ] && pass fxr-restored || fail fxr-restored "windows, workspaces: $got"
+    /usr/lib/osyr/osyr-other-browser --quit
+fi
+
 # --- [other-browser-b] The other browser, phase B (B1 + B5): the real Firefox, our extension, its host, the link, the tools
 # (docs/OTHER-BROWSER-PHASE-B.md, "To verify in the VM (B1)" and section 10). Only with OTHER_BROWSER_NET=1 (the real
 # Firefox ESR is downloaded by OSYR's own updater when [other-browser] has not done it). The image's own policy

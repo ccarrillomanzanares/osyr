@@ -1,7 +1,8 @@
 """OSYR — log out of the desktop (osyr-logout: Super+Shift+E, or "osyr-logout" in the launcher, Super+D).
 
 Asks first, in the person's language, listing the open windows (their unsaved work is lost), with "Cancel" as the
-first choice; then writes the marker MARKER and ends sway (swaymsg exit). osyr-session sees the marker and ends the
+first choice; closes the other browser in order (other_browser.quit_in_order: its windows come back the next time if
+the person's setting says so; at most 15 s, nothing when it is not open); then writes the marker MARKER and ends sway (swaymsg exit). osyr-session sees the marker and ends the
 session instead of leaving a shell on tty1 (that shell is only for a desktop that failed to start or crashed): the
 login ends, PAM closes the session (pam_osyr_home: osyr-homekey close ends the person's programs and removes their
 home's key) and the login screen comes back. On the USB stick, whose one person is logged in automatically, the
@@ -116,6 +117,17 @@ def sway_answers(tries=3, pause=1.0):
     return True
 
 
+def close_browser():
+    """The other browser closed in order while its windows still have a screen. Never stops the log-out."""
+    try:
+        from . import other_browser
+        r = other_browser.quit_in_order()
+        if r["code"] == "STILL_RUNNING":
+            trace.record("logout", "fail", "BROWSER_STILL_RUNNING", r["s"])
+    except Exception as e:  # noqa: BLE001
+        trace.record("logout", "fail", "BROWSER_QUIT_FAILED", detail=type(e).__name__)
+
+
 def leave():
     """The marker, then `swaymsg exit`. True when sway took it.
 
@@ -156,6 +168,7 @@ def main(argv=None):
         if not ask(wins, code):
             trace.record("logout", "cancelled", "OK", detail=f"{len(wins)} windows")
             return 0
+    close_browser()
     if not leave():
         trace.record("logout", "fail", "SWAY_NOT_TOLD")
         try:

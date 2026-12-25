@@ -1951,6 +1951,21 @@ esac
         os.environ.pop("WAYLAND_DISPLAY", None)
         check("logout-not-in-desktop", logout.main(["--now"]) == 2 and not os.path.exists(mark))
         os.environ["SWAYSOCK"] = os.path.join(run, "sway.sock")
+        # the other browser is closed before sway is told to end; its failure never stops the log-out
+        from osyr import other_browser
+        real_quit, order = other_browser.quit_in_order, []
+
+        def quit_seen():
+            order.append(os.path.exists(sm_log))
+            raise RuntimeError("x")
+        other_browser.quit_in_order = quit_seen
+        try:
+            ok = logout.main(["--now"]) == 0
+        finally:
+            other_browser.quit_in_order = real_quit
+        check("logout-browser-first", ok and order == [False] and "exit" in read(sm_log), (ok, order))
+        os.unlink(mark)
+        os.unlink(sm_log)
         check("logout-now", logout.main(["--now"]) == 0 and read(sm_log).split("\n")[:2] == ["marked", "exit"]
               and os.path.exists(mark), read(sm_log))
         os.unlink(mark)

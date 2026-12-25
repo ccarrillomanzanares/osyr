@@ -2819,6 +2819,11 @@ sandbox (the kernel has user namespaces, as WebKit's bubblewrap needs), DNS (no 
 OSYR sets nothing for DNS but systemd-resolved, so its default does not conflict), Safe Browsing, the captive-portal
 check, certificate revocation and Remote Settings (security lists and blocklists come through it). Each of the last
 contacts Mozilla or Google as it does on any computer; they are left on because they protect the person.
+**Its windows of last time** are the person's setting: no policy sets `browser.startup.page` or any `sessionstore`
+preference. At a log-out `other_browser.quit_in_order` closes it first (at most 15 s); at a power-off
+`osyr-other-browser-quit@<uid>.service` does, as that person, with no capability (`osyr-session-end.target` keeps the
+sessions alive until then). It never writes in the profile but in one case: a window did not close and the browser got
+SIGTERM; then its own save of a moment before (`recovery.jsonlz4`) is put back.
 **One extension comes with it: uBlock Origin** (the owner's decision of 21 Dec 2026), `ExtensionSettings` with
 `normal_installed` for `uBlock0@raymondhill.net` from `addons.mozilla.org`: the browser itself fetches it the first
 time it opens (not the installer; not in the image; the extension is signed by Mozilla and the browser checks that

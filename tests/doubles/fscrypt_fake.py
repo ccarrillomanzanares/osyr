@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import os
+import signal
 import sys
 import time
 
@@ -127,6 +128,8 @@ class FakeSystem(homekey.System):
         self.crash_at = crash_at
         self.clock = None
         self.logs, self.runs, self.chowns, self.kills, self.sleeps, self.fd3 = [], [], [], [], [], []
+        self.lag = 0
+        self.terms, self.obeys = [], set()     # SIGTERM: who got it, who ends at it
         self.fd3_closed = False
         self.chpasswd_fails = False
 
@@ -181,10 +184,12 @@ class FakeSystem(homekey.System):
     def end_session(self, sid):
         os.unlink(os.path.join(self.root, "run/systemd/sessions", str(sid)))
 
-    def process(self, pid, uid):
+    def process(self, pid, uid, state="S (sleeping)", threads=1):
+        for i in range(threads):
+            os.makedirs(os.path.join(self.root, "proc", str(pid), "task", str(pid + i)), exist_ok=True)
         os.makedirs(os.path.join(self.root, "proc", str(pid)), exist_ok=True)
         with open(os.path.join(self.root, "proc", str(pid), "status"), "w") as f:
-            f.write(f"Name:\tx\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+            f.write(f"Name:\tx\nState:\t{state}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
 
     # --- homekey.System
 
@@ -213,7 +218,10 @@ class FakeSystem(homekey.System):
     def kdf(self, secret, salt, t, m, p):
         return fast_kdf(secret, salt, t, m, p) if self.fast else super().kdf(secret, salt, t, m, p)
 
-    def run(self, argv, data=None):
+    def monotonic(self):
+        return sum(self.sleeps) + self.lag * len(self.sleeps)     # (lag: what each look costs on a busy computer)
+
+    def run(self, argv, data=None, timeout=60):
         self.runs.append({"argv": list(argv), "env": dict(self.ENV), "stdin_bytes": len(data or b"")})
         if argv[0] == self.CHPASSWD:
             if self.chpasswd_fails:
@@ -229,9 +237,16 @@ class FakeSystem(homekey.System):
     def chown(self, path, uid, gid):
         self.chowns.append((os.path.relpath(path, self.root), uid, gid))
 
-    def signal_pid(self, pid, uid):
+    def signal_pid(self, pid, uid, sig=signal.SIGKILL):
         if uid not in homekey.proc_uids(os.path.join(self.root, "proc", str(pid), "status")):
             return False
+        if sig != signal.SIGKILL:      # (ignored, unless the pid is in self.obeys)
+            self.terms.append(pid)
+            if pid not in self.obeys:
+                return True
+            import shutil
+            shutil.rmtree(os.path.join(self.root, "proc", str(pid)))
+            return True
         self.kills.append(pid)
         import shutil
         shutil.rmtree(os.path.join(self.root, "proc", str(pid)))

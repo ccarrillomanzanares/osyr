@@ -24,7 +24,9 @@ import json
 import os
 import pwd
 import re
+import select
 import shlex
+import signal
 import stat
 import subprocess
 import sys
@@ -499,26 +501,245 @@ def say(title, text, urgent=False):
         pass
 
 
-def place(pid, ws, wait=20.0):
+SETTLE = 4.0     # seconds with no new window: the browser has opened every window it restores
+
+
+def place(pid, ws, wait=20.0, restoring=False):
     """Moves every window of the program to workspace ws (a number, or a desktop's name: asked_desktop) if it opened
-    elsewhere, and shows it."""
+    elsewhere, and shows it. restoring: more windows may follow the first (the ones of last time), and each opens on
+    the workspace the person is on at that moment: they are waited for until none came for SETTLE seconds, never
+    longer than `wait` in all (`osyr app run` waits for this launcher: app.LAUNCHER_WAIT). Each window is moved once,
+    so one the person takes elsewhere stays there; the later ones move without changing what is on the screen. (One the
+    person opens on another workspace in those seconds is moved too, once: it cannot be told from a restored one.)"""
     from . import app
     end = time.monotonic() + wait
     words = ["number", str(ws)] if isinstance(ws, int) else [str(ws)]
+    seen, last = set(), 0.0
     while time.monotonic() < end:
         wins = app.sway_windows() or {}
-        mine = [(cid, w) for cid, w in wins.items() if w["pid"] == pid]
+        mine = [(cid, w) for cid, w in wins.items() if w["pid"] == pid and cid not in seen]
         if mine:
+            first = not seen
             for cid, w in mine:
                 if ws and w["ws"] != ws and w.get("name") != ws:
                     app.sway(f"[con_id={cid}]", "move", "container", "to", "workspace", *words)
-                    app.sway("workspace", *words)
+                    if first:
+                        app.sway("workspace", *words)
                 # (where it really is, read again: sway's word is not taken; `osyr app run` says it the same way)
                 now = (app.sway_windows() or {}).get(cid)
                 trace("placed", workspace=now["ws"] if now else None, wanted=ws, moved=bool(ws and w["ws"] != ws))
-            return True
-        time.sleep(0.5)
-    return False
+                seen.add(cid)
+            last = time.monotonic()
+            if not restoring:
+                return True
+        elif seen and time.monotonic() - last >= SETTLE:
+            break
+        time.sleep(0.25 if seen else 0.5)
+    if len(seen) > 1:
+        trace("placed-all", windows=len(seen))
+    return bool(seen)
+
+
+# --- closing it in order, at the end of a session ---------------------------------------------------------------
+#
+# What Firefox ESR 153 does (its source, and the real 153.9.0esr under a headless sway, 25 Dec 2026):
+# - SIGTERM is NOT a clean quit. Its handler is never installed (Mozilla bug 2086801, fixed in Firefox 163, not in
+#   ESR 153): it dies in about 60 ms, without writing sessionstore.jsonlz4, and the next start takes it for a crash.
+# - All its windows closed one after another is, also slowly (3 s between them): it ends by itself in about 0.5 s, the
+#   final state written, and every window of the series comes back when the person's setting says so.
+# - A page that asks "leave this page?" keeps its window open, and about 3 s later the windows already closed no
+#   longer count as open: only that one would come back.
+# - It saves the open windows while it runs too (sessionstore-backups/recovery.jsonlz4, at most every 15 s, 2 s after a
+#   change), and starts from that file after an unclean end. A save made while the windows close has only the ones left.
+# So: that file is kept in memory, then every window is asked to close. While they go on closing it is let work, however
+# slow. If STUCK seconds pass with no window fewer: for a person who reopens the last windows, SIGTERM, and the file as
+# it was before the closing is put back (all the windows; what changed after that save is missing); for one who does
+# not, a second request to close (Firefox takes it as "leave"), because after an unclean end Firefox would reopen the
+# windows this person chose not to see again, and SIGTERM only STUCK seconds later. Never SIGKILL.
+
+QUIT_WAIT = 15.0        # seconds, the most the end of a session waits for it
+STUCK = 3.0             # no window closed for this long
+NO_SCREEN = 5.0         # sway already gone: Firefox is ending by itself (about 1.5 s); SIGTERM after this
+PREF_REOPEN = re.compile(r'^user_pref\("browser\.startup\.page",\s*3\);', re.M)
+SAVED = os.path.join("sessionstore-backups", "recovery.jsonlz4")
+SAVED_MAX = 256 << 20
+
+
+def profile_path():
+    """Where profile_dir() puts the profile; nothing is made or checked."""
+    return os.path.join(os.path.expanduser("~"), ".local", "share", "falken", "other-browser", "profile")
+
+
+def _profile_text(profile, name, limit):
+    try:
+        with open(os.path.join(profile, name), encoding="utf-8", errors="replace") as f:
+            return f.read(limit)
+    except OSError:
+        return ""
+
+
+def reopens(profile):
+    """The person's own setting "Open previous windows and tabs" (only read, never written)."""
+    return bool(PREF_REOPEN.search(_profile_text(profile, "prefs.js", 4 << 20)))
+
+
+def restores(profile):
+    """Will this start bring windows back? The person's setting, or an unclean end the last time (read before it
+    starts: Firefox writes its checkpoints again at once)."""
+    marks = _profile_text(profile, "sessionCheckpoints.json", 1 << 16)
+    return reopens(profile) or bool(marks and "sessionstore-final-state-write-complete" not in marks)
+
+
+def saved_windows(profile):
+    """(bytes, age in seconds) of the browser's own last save of its open windows, or (None, None)."""
+    path = os.path.join(profile, SAVED)
+    try:
+        with open(path, "rb") as f:
+            data = f.read(SAVED_MAX + 1)
+            age = max(0, int(time.time() - os.fstat(f.fileno()).st_mtime))
+    except OSError:
+        return None, None
+    return (data, age) if data.startswith(b"mozLz40\0") and len(data) <= SAVED_MAX else (None, None)
+
+
+def put_back(profile, data):
+    """After SIGTERM: the save from before the closing in the place of a later one. True if it was needed and done.
+    Nothing when the browser did write its final state (sessionstore.jsonlz4), which it starts from first."""
+    path = os.path.join(profile, SAVED)
+    if data is None or os.path.lexists(os.path.join(profile, "sessionstore.jsonlz4")) \
+            or saved_windows(profile)[0] == data:
+        return False
+    tmp = path + ".osyr"
+    try:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        return True
+    except OSError as e:
+        trace("put-back-failed", error=e.errno)
+        return False
+
+
+def _sway(*args, timeout=2.0):
+    """swaymsg's output, or None (no sway, or no answer in `timeout`). Outside the desktop (the unit that runs at a
+    power-off) the socket is looked for in the person's own runtime folder."""
+    env = dict(os.environ)
+    if not env.get("SWAYSOCK"):
+        run = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        try:
+            socks = sorted(n for n in os.listdir(run) if re.fullmatch(rf"sway-ipc\.{os.getuid()}\.\d+\.sock", n)
+                           and os.path.isdir(f"/proc/{n.split('.')[2]}"))
+        except OSError:
+            socks = []
+        if not socks:
+            return None
+        env["SWAYSOCK"] = os.path.join(run, socks[-1])
+    try:
+        p = subprocess.run(["swaymsg", *args], capture_output=True, text=True, timeout=max(0.1, timeout), env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.stdout if p.returncode == 0 else None
+
+
+def _windows(pid, timeout=2.0):
+    """How many windows sway shows of this process; None when sway does not answer."""
+    try:
+        stack, n = [json.loads(_sway("-r", "-t", "get_tree", timeout=timeout) or "")], 0
+    except ValueError:
+        return None
+    while stack:
+        node = stack.pop()
+        stack += (node.get("nodes") or []) + (node.get("floating_nodes") or [])
+        n += node.get("pid") == pid
+    return n
+
+
+def _ours(proc="/proc"):
+    """(pid, pidfd) of this person's running copy, or None: running() (its program under the browser's own folder,
+    this person's process, this profile, the main process), the program file belonging to the installer's account, and
+    looked at again with the pidfd open, so that no other process can take the number in between."""
+    program = os.path.join(base(), "versions", "-", "firefox", "firefox")
+    pid = running(program, profile_path(), proc)
+    if pid is None:
+        return None
+    try:
+        fd = os.pidfd_open(pid)
+    except OSError:
+        return None
+    try:
+        if running(program, profile_path(), proc) == pid \
+                and os.stat(os.path.join(proc, str(pid), "exe")).st_uid == owner_uid():
+            return pid, fd
+    except OSError:
+        pass
+    os.close(fd)
+    return None
+
+
+def quit_in_order(wait=QUIT_WAIT):
+    """The person's Firefox closed in an orderly way before their screen goes, so that its windows come back (see
+    above). Waits at most `wait` seconds. {"code": NOT_RUNNING | OK (it closed by itself) | TERMINATED (after SIGTERM)
+    | STILL_RUNNING, "s": seconds}; traced (codes and counts) unless it was not running."""
+    t0 = time.monotonic()
+    found = _ours()
+    if found is None:
+        return {"code": "NOT_RUNNING", "s": 0.0}
+    pid, fd = found
+
+    def spent():
+        return time.monotonic() - t0
+
+    def time_left():      # (a sway that does not answer never makes it longer)
+        return min(2.0, wait - spent())
+    try:
+        profile = profile_path()
+        keep = reopens(profile)
+        saved, age = saved_windows(profile) if keep else (None, None)
+        had = left = _windows(pid, time_left())
+        if had:
+            _sway(f"[pid={pid}]", "kill", timeout=time_left())
+        asked, termed, code, still = 1 if had else 0, False, "STILL_RUNNING", spent()
+        while True:
+            if select.select([fd], [], [], 0.1)[0]:
+                code = "TERMINATED" if termed else "OK"
+                break
+            t = spent()
+            if t >= wait:
+                break
+            if termed:
+                continue
+            if had is None:
+                term = t >= NO_SCREEN
+            else:
+                now = _windows(pid, time_left())
+                if now is not None and left is not None and now < left:
+                    still = t                 # (one fewer: it is closing them)
+                left = now if now is not None else left
+                if had and not left:
+                    continue                  # (all closed: it is writing its final state)
+                term = t - still >= STUCK
+                if term and had and not keep and asked == 1:
+                    _sway(f"[pid={pid}]", "kill", timeout=time_left())
+                    asked, still, term = 2, t, False
+            if term:
+                termed = True
+                try:
+                    signal.pidfd_send_signal(fd, signal.SIGTERM)
+                except OSError:
+                    pass    # (it ended just now: the next turn sees it)
+        back = put_back(profile, saved) if code == "TERMINATED" else False
+    finally:
+        os.close(fd)
+    s = round(spent(), 1)
+    trace("quit", code=code, s=s, windows=had, left=left, asked=asked, sigterm=termed, reopens=keep, saved_age=age,
+          put_back=back)
+    return {"code": code, "s": s}
 
 
 def asked_desktop(environ):
@@ -593,7 +814,11 @@ def memory_place():
 
 
 def launch(argv):
-    """The launcher's work. Exit codes: 0 open (or shown), 75 being installed, 1 refused or failed."""
+    """The launcher's work. Exit codes: 0 open (or shown), 75 being installed, 1 refused or failed.
+    --quit: closes it in order instead (quit_in_order: osyr-session, osyr-other-browser-quit@.service); 0, or 1 when it
+    is still running."""
+    if argv == ["--quit"]:
+        return 1 if quit_in_order()["code"] == "STILL_RUNNING" else 0
     if argv[:1] == ["--after-install"]:
         return wait_install(argv[1] if len(argv) > 1 else None)
     if len(argv) > 1:
@@ -634,6 +859,7 @@ def launch(argv):
             trace("focus", version=version)
             return 0
         from . import app
+        restoring = restores(profile)     # (before it starts: see restores)
         # (asked for a desktop: `osyr app run` has shown it already, and the window goes there; else one of its own)
         ws = asked_desktop(os.environ) or app.free_workspace()
         with open(log_path(), "a", encoding="utf-8") as log:
@@ -651,7 +877,7 @@ def launch(argv):
             return 1
         except subprocess.TimeoutExpired:
             pass
-        if not place(child.pid, ws):
+        if not place(child.pid, ws, restoring=restoring):
             trace("no-window", pid=child.pid)
         remind_at_launch()
         return 0

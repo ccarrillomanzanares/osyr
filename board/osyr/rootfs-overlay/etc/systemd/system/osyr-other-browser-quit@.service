@@ -1,0 +1,31 @@
+[Unit]
+Description=OSYR: close the other browser of user %i in order when the computer stops
+Documentation=file:/usr/lib/osyr/osyr/other_browser.py
+# At a power-off or a restart, however it was asked for (the power key, `systemctl poweroff`, an update), systemd sends
+# SIGTERM to sway and Firefox together: Firefox then dies without writing its open windows down. This unit is stopped
+# first, while sway still runs, and its ExecStop asks Firefox to close (quit_in_order: at most 15 s, nothing when it is
+# not open). It runs as the person, never as root, and takes nothing from them.
+#
+# The order: what starts later stops earlier. This starts after osyr-session-end.target; every login session's scope
+# (session-.scope.d) and the consoles are before that target; so at a stop: this, the target, then the sessions.
+# user@.service.d/osyr-other-browser.conf starts one for each person who logs in.
+PartOf=user@%i.service
+Wants=osyr-session-end.target
+After=user@%i.service osyr-session-end.target
+RequiresMountsFor=/home
+
+# How long it can hold a power-off: 15 s for a browser that does not end (quit_in_order's own limit). TimeoutStopSec is for
+# a command that hangs, and systemd counts it again in each step (ExecStop, then SIGTERM, then SIGKILL): 20 s, and in
+# theory up to 60.
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=%i
+Environment=XDG_RUNTIME_DIR=/run/user/%i
+ExecStart=/bin/true
+ExecStop=-/usr/lib/osyr/osyr-other-browser --quit
+TimeoutStopSec=20
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
