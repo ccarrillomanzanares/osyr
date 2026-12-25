@@ -4107,5 +4107,12 @@ ended the helper itself). `homekey.py`: manager classes do not count, the sessio
 being closed, `close` does not ask logind. At most 4 s in the same test. `[home-locks-at-logout]` in
 `tests/vm-checks.sh` (run with the branch's files put into the VM, not on a built image).
 
+**Python's prompts mark pastes** (found by the review of `prompts-76` before the release was signed): CPython's
+readline module turns `enable-bracketed-paste` off each time it reads the init file, so the line of
+`/etc/osyr/inputrc` did nothing for `input()`: a paste at the chat's prompt or at a question still ended at its own
+line break. `editkeys.mark_pastes` turns it on after the import and before each question and prompt (`yesno.typed`,
+`osyr-chat`'s `typed_answer` and `typed_line`; not with TERM dumb). `tests/editkeys_cases.py` now looks for the
+terminal being asked (before, the cases sent the marks themselves and proved nothing about it).
+
 Not done: foot, wmenu and bash built with the patches; the keys, the mouse, the list, slurp, the clipboard, the restore
 and the browser's closing on a real desktop; the new checks of `tests/vm-checks.sh` have not been run.

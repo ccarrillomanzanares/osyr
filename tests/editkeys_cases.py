@@ -397,6 +397,8 @@ def question_cases():
             t.keys(data)
             ok = ok and t.wait(b"Remove it? [y/N] ")
             t.quiet()
+            if name == "typed":   # (the terminal is asked to mark pastes: without it "pasted" above proves nothing)
+                check(f"question-asks-for-paste-marks-{how}", b"\x1b[?2004h" in t.seen, t.seen[-300:])
             waited = b"[answer:" not in t.out
             t.keys(b"\r")
             t.wait(b"]\r\n")
@@ -408,6 +410,8 @@ def question_cases():
         t.keys(data)
         t.wait(b"> ")
         t.quiet()
+        if name == "typed":
+            check("prompt-asks-for-paste-marks", b"\x1b[?2004h> " in t.seen[-200:], t.seen[-300:])
         waited = b"[line:" not in t.out
         t.keys(b"!", b"\r")
         ok = t.wait(b"[line:'y")

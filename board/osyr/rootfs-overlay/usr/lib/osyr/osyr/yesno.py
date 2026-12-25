@@ -47,7 +47,8 @@ def typed(prompt=""):
         was = os.environ.get("INPUTRC")
         os.environ["INPUTRC"] = "/etc/osyr/inputrc"   # (never the home's: tests/inputrc_cases.py)
         try:
-            import readline  # noqa: F401  (input() uses it from here on)
+            import readline  # (input() uses it from here on)
+            editkeys.mark_pastes(readline)
         except ImportError:
             pass
         finally:   # (a program this command starts keeps the person's own)

@@ -1875,6 +1875,7 @@ def typed_answer(prompt):
         dbg("ask", what="question", ok=False, error="keys kept coming")
         print(f"{prompt}\n{DIM}[keys kept coming before the question: taken as a no]{RESET}")
         return ""
+    editkeys.mark_pastes(readline)   # (a paste at the question waits for Enter: its line break answers nothing)
     with editkeys.no_suspend():
         return input(prompt).strip()
 
@@ -3903,6 +3904,7 @@ def typed_line():
     PREFILL.clear()
     if buf:
         readline.set_startup_hook(lambda: readline.insert_text(buf))
+    editkeys.mark_pastes(readline)
     try:
         with editkeys.no_suspend():
             line = input("> ")
@@ -4086,6 +4088,7 @@ def wait_remote(provider, err, kind):
 def edit_keys():
     """Ctrl+Z and Ctrl+Y at the prompt and at the questions (osyr/editkeys.py). A signal that stops the prompt (what
     was dictated, the conversation key, Ctrl+C) is sent again when it came in the middle of one of the two."""
+    editkeys.mark_pastes(readline)   # (a pasted line break sends nothing: Python turns the init file's line off)
     try:
         editkeys.readline_keys({VoiceInput: signal.SIGUSR1, TalkKey: signal.SIGUSR2, KeyboardInterrupt: signal.SIGINT})
     except (OSError, ValueError, AttributeError, ImportError) as e:

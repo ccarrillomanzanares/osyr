@@ -116,6 +116,19 @@ def _susp(fd, char):
     termios.tcsetattr(fd, termios.TCSANOW, attrs)
 
 
+def mark_pastes(readline):
+    """Python's readline (the module, imported by the caller with INPUTRC set) asks the terminal to say what is a
+    paste, so a pasted line break ends nothing: the line waits for Enter. Python's module turns this off each time it
+    reads the init file (its own prompt cannot take it), so the line of /etc/osyr/inputrc is not enough for input().
+    Not on a terminal that knows no escape sequences (TERM dumb or unset): it would show them."""
+    if os.environ.get("TERM", "dumb") in ("dumb", ""):
+        return
+    try:
+        readline.parse_and_bind("set enable-bracketed-paste on")
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
 def readline_keys(again=None):
     """Ctrl+Z undoes and Ctrl+Y redoes in every line read with input() from now on. Raises OSError, AttributeError or
     ValueError when this Python's readline cannot take them (the caller says so in its log; /etc/osyr/inputrc still
@@ -126,6 +139,7 @@ def readline_keys(again=None):
     import readline
     if (getattr(readline, "backend", None) or "readline") != "readline":
         raise ValueError("not GNU readline")
+    mark_pastes(readline)
     lib = ctypes.CDLL("libreadline.so.8")   # (the one Python's module has loaded already)
     func = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_int)
     line = ctypes.c_char_p.in_dll(lib, "rl_line_buffer")
