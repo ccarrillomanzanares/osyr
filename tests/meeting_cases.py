@@ -163,6 +163,13 @@ FOOT = '''#!/usr/bin/env python3
 import json, os, sys
 open(os.environ["FAKE_FOOT_LOG"], "a").write(json.dumps(sys.argv[1:]) + "\\n")
 '''
+PGREP = """#!/bin/sh
+# Stand-in for pgrep: "is swaylock running?" is this suite's own answer ($HOME/swaylock-up), never the machine's
+# (other suites run programs of that name); anything else goes to the real pgrep
+for a in "$@"; do last=$a; done
+[ "$last" = swaylock ] && { [ -e "$HOME/swaylock-up" ]; exit; }
+exec __PGREP__ "$@"
+""".replace("__PGREP__", shlex.quote(shutil.which("pgrep") or "/usr/bin/pgrep"))
 PWDUMP = """#!/bin/sh
 # Stand-in for pw-dump: one microphone, the default one (osyr/micpick.py decides from it)
 cat <<'END'
@@ -188,7 +195,7 @@ exec %s -I -c 'import sys; sys.path.insert(0, %s); from osyr.cli import main; sy
 """
 for name, body in (("pw-record", RECORDER), ("parecord", RECORDER), ("asr-server", ASR), ("ffmpeg", FFMPEG),
                    ("swaymsg", SWAYMSG), ("busctl", BUSCTL), ("foot", FOOT), ("osyr", None), ("pw-dump", PWDUMP),
-                   ("pw-cli", PWCLI)):
+                   ("pw-cli", PWCLI), ("pgrep", PGREP)):
     if body is None:
         body = OSYR_CMD % (sys.executable, json.dumps(LIB))
     with open(os.path.join(BIN, name), "w") as f:
@@ -665,6 +672,10 @@ def main():
     os.makedirs(os.path.dirname(store.state_file()), exist_ok=True)
     with open(store.state_file(), "w") as f:
         json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "x"}}, f)
+    open(os.path.join(HOME, "swaylock-up"), "w").close()
+    r = osyr("meeting", "toggle")
+    os.unlink(os.path.join(HOME, "swaylock-up"))
+    check("key-behind-the-lock-refused", r.get("code") == "MEETING_LOCKED" and not meeting.active(), r)
     r = osyr("meeting", "toggle")
     foot = wait_for(lambda: lines(os.path.join(HOME, "foot.log")), 10)   # (foot starts detached: under load it logs late)
     check("key-during-call-opens-question", r.get("code") == "MEETING_ASKING" and not meeting.active() and foot
