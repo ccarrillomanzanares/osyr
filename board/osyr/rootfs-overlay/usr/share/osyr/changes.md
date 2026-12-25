@@ -1,6 +1,16 @@
 # OSYR: what each version brought
 
 
+## v0.76.0 — DATE-AT-RELEASE
+### changes
+- Once the second browser, Firefox, is installed, it is your browser. "Open the browser", Super+O, Super+T, a link you pick in a terminal, `osyr browser open` and web links that other programs hand to the system open it, starting it if it is closed. Without Firefox, or when it cannot be used, the built-in browser does this as before. What you type in a window of the built-in browser or in its tab bar stays there.
+- Firefox now opens on workspace 2, the browser's (on a free one from 3 while a window of the built-in browser is there). Asked to move "the browser" or where it is, the assistant means Firefox.
+- An address you open while Firefox is running now opens in a new tab of it, also when the assistant is not allowed to use Firefox (until now you had to type it there). This gives the assistant no access to Firefox: it still cannot read or use anything in it.
+- The pages the assistant opens stay in the built-in browser, which is also the one it reads, unless you turn on `osyr browser engine firefox on`; with it on they open in Firefox.
+### fixes
+- Security: at the first start, in the hardware test, on the screen you get when you leave the assistant and at password prompts, what was typed or pasted before the question could answer it. Only keys pressed after it is on the screen count now, and a key held down from before no longer counts.
+- Security: in a call window, a "y" to verify, or an answer that lets in or removes someone in a group call, counts only for what was on the screen when you pressed it. Hang up and mute are never lost.
+
 ## v0.75.0 — 2026-12-25
 ### changes
 - Breaking (in 0.x): in terminals Ctrl+Shift+C and Ctrl+Shift+V no longer do anything. Copy is Ctrl+C and paste is Ctrl+V, as everywhere else. Programs in a terminal no longer receive Ctrl+V (in vim, Ctrl+Q starts a block selection).
@@ -82,17 +92,3 @@
 - What remains, plainly: a program of the box cannot record from the microphone any more, and this version has no way to open it for one (planned: for one program at a time, like the camera), but it can still record what your speakers play; a program you give the camera can pass the pictures on; git run outside the box in a folder a program of the box could write can run what that program put there (look at `.git/config` and `.git/hooks` first, or use git in the box); from the box, addresses of the computer other than the one it is given (a second network card, an IPv6 address) can be reached; X11 programs of the box can read and type into each other's windows; a window of the box can look like any other, OSYR's included.
 - The voice's inbox, the push-to-talk recording and its marks moved into OSYR's hidden runtime folder. Until v0.70.0 a shell line run by the assistant could write words there that the chat took as yours. The shell guard now also refuses signals to the chat and the programs around it, `osyr-voice` in any form and `swaymsg exec`, and asks with plain words before `kill` of another process, the typing programs and interpreters.
 - The terminal (foot) no longer lets a program read or fill the clipboard through escape codes (OSC 52) or show desktop notices.
-
-## v0.70.0 — 2026-12-21
-### changes
-- The assistant can use the other browser (Firefox) when you turn it on: in a terminal, `osyr browser engine firefox on` (`off` turns it off, `osyr browser engine` shows the state). It is off unless you turn it on, and only you can: the assistant refuses and tells you the command. With it on, reading, filling in, pressing, opening and the tabs work on the window of the two browsers you looked at last, from the assistant's next action, with the same rules as in the Falken browser (numbers only for the page just read, a question before anything is sent to an outside provider). A tool never moves to the other browser, or back, when something fails: it says what failed. The password vault does not fill in the other browser yet (it says so), private windows are not seen, and moving the focus between the two browsers with a `swaymsg` command asks you first.
-- OSYR's own extension is installed into Firefox from the image, by Firefox's policy and unsigned (this Firefox accepts that), and does nothing while the setting is off. Only that program may connect it to the assistant, and only while the setting is on.
-- "Open Firefox" (or Mozilla, Firefox ESR, in any case) opens the Other browser instead of searching the web for the word, and a browser's name alone is no longer a web search. `osyr app list` shows the Other browser as "Firefox" with whether it is installed, not downloaded yet or being downloaded, and whether it is running, so "is Firefox installed?" is answered truthfully. `osyr box install firefox` says OSYR already has it.
-- A chat command typed where the chat asks yes or no (`/talk off`, for example) counts as a no, and then runs as the command it is; before, the assistant took it as the answer.
-- The benchmark now checks "open Firefox", "is Firefox installed?", a Firefox address and that a command you declined is not tried again, in all seven languages.
-- The other browser now opens without its maker's first-run welcome window. OSYR's policy turns it off, because while it is open nothing can change tabs, the assistant included. You are therefore not shown that window; its maker's terms of use and privacy notice still apply to the program and are on the maker's site, and OSYR's policy already turns off its telemetry and studies. Switching a tab does not bring that browser's window to the front, and if the browser shows another window of its own, the assistant says a new tab stayed behind.
-### fixes
-- The other browser's cache is now kept in its private place beside its profile. v0.69.0 left it in `~/.cache/mozilla`, where the assistant's file tools could read pages you had seen; they now refuse that folder, whoever made it. A `~/.cache/mozilla` that v0.69.0 left on your computer is not deleted: remove it yourself if you do not use Firefox in the box.
-- The password vault always says why it did not fill: every refusal of your key (Super+P) shows a notice in plain words, and a Firefox window in front is refused at once, whether or not the assistant may use Firefox.
-- `osyr app list` is no longer slow when the other browser is open.
-- The first browser command no longer fails with "the browser's link did not start" on a slow computer: it waits for the link up to 30 seconds, and goes on as soon as the link answers.
