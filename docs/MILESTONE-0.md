@@ -4092,6 +4092,10 @@ places; and copying from Claude Code with the mouse.
 - The prompts that were left (25 Dec 2026, branch `prompts-76`): the same rule in `osyr-firstboot`, `osyr-hwtest`
   (`yesno.typed`, which now takes the answer to give when keys do not stop: a no also for a [Y/n]), `osyr-console` and
   the call window (`editkeys.fresh`). Cases in `tests/editkeys_cases.py`; not tried on a real desktop or a built image.
+- Review of that (25 Dec 2026): the call window binds an answer to the question and list shown and never loses hang up
+  or mute (`editkeys.fresh(taken=)`); `read_password` drops what was typed before it; `fresh`'s quiet time is 150 ms
+  (a 30/s held key showed gaps over 70 ms and ended the old 50 ms); the start-up window marks pastes at its question and
+  drops what waited before the shell; the disclaimer is never passed by keys that do not stop.
 
 **The end of a session and the other browser** (`fx-quit`): Firefox ESR does not write its windows down on SIGTERM,
 so `other_browser.quit_in_order` asks each window to close (at most 15 s; SIGTERM and the save of before the closing put
