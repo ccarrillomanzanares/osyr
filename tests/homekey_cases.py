@@ -917,8 +917,6 @@ m.session("c1", 1002, state="closing")
 res = pam(m, "close", "bo")
 check("close-locks", res["ok"] and not loaded(m, "bo"), res)
 check("close-kills-only-that-uid", m.kills == [4242], m.kills)
-check("close-terminate-user", [r["argv"] for r in m.runs if r["argv"][0] == m.LOGINCTL][-1] ==
-      [m.LOGINCTL, "terminate-user", "1002"])
 check("close-not-person", pam(m, "close", "root")["ok"])
 
 m = passwd_machine()
@@ -977,6 +975,55 @@ check("sweep-rechecks-before-kill", res["locked"] == [] and loaded(m, "bo") and 
 res = call(m, "sweep")
 check("sweep-no-terminate-user", res["locked"] == ["bo"] and m.kills == [5100]
       and not any(r["argv"][:2] == [m.LOGINCTL, "terminate-user"] for r in m.runs[before:]), m.runs[before:])
+
+# --- which logind sessions keep a home open -----------------------------------------------------------------------
+
+def after(cmd, **sess):
+    """bo's home open, a leftover process, and one session file besides the one being closed (leader: the login
+    program, still "active" in its file as logind leaves it): does the home stay open?"""
+    m = passwd_machine()
+    m.session("c1", 1002, leader=m.ppid)
+    pam(m, "open", "bo", (PW,))
+    if cmd == "sweep":
+        m.end_session("c1")
+    m.process(5300, 1002)
+    if sess:
+        m.session("c2", 1002, **sess)
+    res = pam(m, "close", "bo") if cmd == "close" else call(m, "sweep")
+    open_ = loaded(m, "bo")
+    check(f"{cmd}-all-or-nothing-{sess}", res["ok"] and bool(m.kills) != open_, (res, m.kills))
+    return open_
+
+
+for cmd in ("close", "sweep"):
+    check(f"{cmd}-locks-with-no-other-session", not after(cmd))
+    for cls in ("user", "user-early", "user-incomplete", "user-light", "user-early-light", "greeter", "lock-screen",
+                "background", "background-light", "a-class-of-tomorrow", None):
+        for state in ("opening", "online", "active"):
+            check(f"{cmd}-kept-by-{cls}-{state}", after(cmd, cls=cls, state=state, leader=7100))
+        check(f"{cmd}-not-kept-by-{cls}-closing", not after(cmd, cls=cls, state="closing", leader=7100))
+    for cls in ("manager", "manager-early", "none"):
+        for state in ("opening", "online", "active", "closing"):
+            check(f"{cmd}-not-kept-by-{cls}-{state}", not after(cmd, cls=cls, state=state, leader=7100))
+# only `close` leaves out the session its parent leads; for the sweep every session of the person counts
+m = passwd_machine()
+m.session("c1", 1002, leader=m.ppid)
+pam(m, "open", "bo", (PW,))
+check("sweep-counts-its-parents-session", call(m, "sweep")["locked"] == [] and loaded(m, "bo"))
+# a login program run inside another session of the person does not lead that session: it stays open
+m.ppid = 7200
+res = pam(m, "close", "bo")
+check("close-nested-login-keeps", res.get("detail") == "another session is open" and loaded(m, "bo") and not m.kills, res)
+check("reset-refused-logged-in", call(m, "reset", ("bo",), (PW2,))["code"] in ("BUSY", "USAGE") and loaded(m, "bo"))
+# logind's terminate-user would stop the scope this helper and the login program run in: `close` never asks for it
+m.ppid = 7000
+m.runs.clear()
+res = pam(m, "close", "bo")
+check("close-no-terminate-user", res["ok"] and not loaded(m, "bo")
+      and not any(r["argv"][0] == m.LOGINCTL for r in m.runs), m.runs)
+pam(m, "open", "bo", (PW,))
+call(m, "lock", ("bo",))
+check("lock-terminate-user", [m.LOGINCTL, "terminate-user", "1002"] in [r["argv"] for r in m.runs], m.runs)
 
 # --- the time to end (SIGTERM, a bounded wait, SIGKILL) ---------------------------------------------------------------
 
@@ -1059,7 +1106,7 @@ def hangs(argv, data=None, timeout=60):
 
 
 m.run = hangs
-res = pam(m, "close", "bo")
+res = call(m, "lock", ("bo",))
 check("kill-despite-logind", res["ok"] and m.kills == [5410] and not loaded(m, "bo") and waits == [10], (res, waits))
 with open(os.path.join(ROOT, "package/osyr-pam-home/src/pam_osyr_home.c")) as f:
     pam_ms = int(re.search(r"#define OSYR_TIMEOUT_MS (\d+)", f.read()).group(1))

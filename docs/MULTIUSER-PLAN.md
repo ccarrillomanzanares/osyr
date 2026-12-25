@@ -315,7 +315,8 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   `timers.target`, already active (a person's timers stayed off); (d) a separate `osyr-home-ready.target`: the
   person's `enable` links name `default.target` and `timers.target`, so it would need a generator copying them, more
   moving parts for the same walk. No polling anywhere: the session already knows the moment the home opened.
-- **Lock** (`close` and `lock <uid>`): kills the uid's remaining processes (`loginctl terminate-user`, SIGTERM to
+- **Lock** (`close` and `lock <uid>`): kills the uid's remaining processes (`loginctl terminate-user` for `lock` and
+  `reset` only, since 25 Dec 2026: `close` runs inside the session it closes and would be ended with it; SIGTERM to
   every process with that uid, cron jobs included (they run in `crond.service`, not in the person's session), up to 5 s
   for them to finish what they are writing, since 25 Dec 2026, then SIGKILL of every one there is), removes
   the key, and retries once after 2 s if the kernel says "files busy"; a home still busy is logged and shown by
@@ -324,7 +325,14 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   The 5 s are for the whole run of the helper, a sweep of several people included. If the person logs in again in those
   5 s, `close` and `sweep` stop there: nothing is killed and the key stays, so a program of the old session that ignores
   SIGTERM goes on running in the new one (it is theirs, and ends with it). The longest log-out: 15 s for the other
-  browser (`other_browser.quit_in_order`), up to 10 s if logind does not answer, 5 s here and 2 s if the home is busy.
+  browser (`other_browser.quit_in_order`), 5 s here and 2 s if the home is busy.
+  **Which sessions keep a home open** (`live_sessions`, 25 Dec 2026): every logind session of the person that is not
+  closing, a second console or desktop and a `background` one included, except (a) the user manager's own (class
+  `manager`), which logind keeps about 10 s after the last logout (`UserStopDelaySec`) and always with linger, and (b)
+  for `close`, the session it is closing: the one led by the login program that runs it (`LEADER=` is the helper's
+  parent), which logind's file still calls "active" at that moment. Until then `close` always answered "another session
+  is open", and the home was locked only by the minute's sweep (measured in QEMU: 45-58 s after the logout). An ssh
+  login has no logind session here (`/etc/pam.d/sshd` has no `pam_systemd`): it does not keep a home open.
 - **Sweep** (`osyr-homekey sweep`): removes the key of every person who has a key file and **no logind session**
   (killing their leftover processes first). Runs when the login screen (re)appears (`osyr-getty` before starting
   greetd), on a 1-minute timer, and at boot. Locking never relies on `user-runtime-dir@` (lingering keeps it alive);

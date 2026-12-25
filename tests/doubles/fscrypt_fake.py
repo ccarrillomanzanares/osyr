@@ -177,9 +177,11 @@ class FakeSystem(homekey.System):
                 return line.split(":")[1]
         return None
 
-    def session(self, sid, uid, state="active"):
+    def session(self, sid, uid, state="active", cls="user", leader=None):
+        """cls=None: a file with no CLASS= line. leader: the pid of the login program (LEADER=)."""
         with open(os.path.join(self.root, "run/systemd/sessions", str(sid)), "w") as f:
-            f.write(f"# fake\nUID={uid}\nUSER=x\nSTATE={state}\n")
+            f.write(f"# fake\nUID={uid}\nUSER=x\nSTATE={state}\n" + (f"CLASS={cls}\n" if cls else "")
+                    + (f"LEADER={leader}\n" if leader else ""))
 
     def end_session(self, sid):
         os.unlink(os.path.join(self.root, "run/systemd/sessions", str(sid)))
@@ -192,6 +194,11 @@ class FakeSystem(homekey.System):
             f.write(f"Name:\tx\nState:\t{state}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
 
     # --- homekey.System
+
+    ppid = 7000     # the login program that runs the helper through PAM
+
+    def parent(self):
+        return self.ppid
 
     def euid(self):
         return 0

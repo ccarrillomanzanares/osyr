@@ -311,6 +311,9 @@ class System:
             view.release()
         return buf
 
+    def parent(self):
+        return os.getppid()
+
     def monotonic(self):
         return time.monotonic()
 
@@ -411,6 +414,7 @@ class Homekey:
         self.answer_phrase = None
         self.password_set = False   # chpasswd changed an account's password
         self.grace_end = None       # when this run's time for processes to end is over (kill_uid)
+        self.ending = None          # close: the pid that leads the session being closed (live_sessions)
         self.noted = None           # inside then_stale_other: False, then True once chpasswd wrote the note
 
     def stale_other(self):
@@ -477,8 +481,15 @@ class Homekey:
             return None
         return "ACCOUNT_LOCKED"
 
+    # logind's session classes (systemd 258, logind-session.h) that are not the person nor a job of theirs, the ones
+    # logind itself does not count to keep a user (SESSION_CLASS_PIN_USER): the user manager's own session, which
+    # stays "active" about 10 s after the last logout (UserStopDelaySec) and for ever with linger. Every other class,
+    # background and an unknown one included, keeps the home open.
+    NOT_THE_PERSON = ("manager", "manager-early", "none")
+
     def live_sessions(self, uid):
-        """Ids of the logind sessions of uid that are not closing (from /run/systemd/sessions)."""
+        """Ids of the logind sessions of uid that keep the home open (from /run/systemd/sessions): not closing, not
+        the user manager's, and not the one that `close` was called to end (self.ending)."""
         out = []
         d = self.sys.path("/run/systemd/sessions")
         try:
@@ -495,6 +506,8 @@ class Homekey:
                         k, _, v = line.rstrip("\n").partition("=")
                         kv[k] = v
             except OSError:
+                continue
+            if kv.get("CLASS") in self.NOT_THE_PERSON or (self.ending and kv.get("LEADER") == str(self.ending)):
                 continue
             if kv.get("UID") == str(uid) and kv.get("STATE", "") != "closing":
                 out.append(n)
@@ -700,7 +713,7 @@ class Homekey:
     # The time between SIGTERM and SIGKILL: at most KILL_GRACE seconds in one run of the helper, however many people a
     # sweep locks (the keys' lock is held meanwhile). Those who run it give it more: PAM 60 s (pam_osyr_home.c), the
     # login screen's sweep 30 s (osyr-getty SWEEP_WAIT), the timer's sweep no limit. logind is given LOGINCTL_WAIT.
-    # So `close` sends SIGKILL at most 15 s after it has the lock, and a sweep, which does not ask logind, 5 s.
+    # So `lock` sends SIGKILL at most 15 s after it has the lock, and `close` and a sweep, which do not ask logind, 5 s.
     KILL_GRACE = 5.0
     KILL_LOOK = 0.1
     LOGINCTL_WAIT = 10
@@ -715,9 +728,9 @@ class Homekey:
         return [p for p in pids if uid in proc_uids(os.path.join(proc, str(p), "status"))]
 
     def kill_uid(self, uid, terminate=True, grace=True, stop=None):
-        """Ends every process of uid: logind's terminate-user (not for the sweep), SIGTERM by pid (cron jobs included),
-        the time above for them to finish what they are writing, then SIGKILL to every one there is. grace=False:
-        SIGKILL at once. stop(): looked at after the wait; true (a session began meanwhile) and nothing is killed:
+        """Ends every process of uid: logind's terminate-user (only `lock` and `reset`), SIGTERM by pid (cron jobs
+        included), the time above for them to finish what they are writing, then SIGKILL to every one there is.
+        grace=False: SIGKILL at once. stop(): looked at after the wait; true (a session began meanwhile) and nothing is killed:
         None."""
         if uid < mu.FIRST_UID:
             return 0
@@ -745,7 +758,9 @@ class Homekey:
         """Removes the home's key (processes of the person ended first); "locked", "absent", "busy", or for the
         sweep "in use" (a session began meanwhile: looked at again right before each kill, and never logind's
         terminate-user, which would end a session that just started). yields: "in use" too when a session began while
-        the processes were given their time to end (close; `lock` and `reset` lock whatever happens)."""
+        the processes were given their time to end (close; `lock` and `reset` lock whatever happens). `close` does not
+        use terminate-user either: this helper and the login program run in the scope of the session being closed, and
+        systemd ended them with it before the key was removed (seen in QEMU, 25 Dec 2026)."""
         ident = bytes.fromhex(kf["key_id"])
         state = self.sys.kernel.key_status(ident)
         if state == "absent":
@@ -755,7 +770,7 @@ class Homekey:
                 return "in use"
             began = (lambda: self.live_sessions(acc.uid)) if sweep or yields else None
             # (the second try kills at once: they had their time)
-            if self.kill_uid(acc.uid, terminate=not sweep, grace=not attempt, stop=began) is None:
+            if self.kill_uid(acc.uid, terminate=not (sweep or yields), grace=not attempt, stop=began) is None:
                 return "in use"
             got = self.sys.kernel.remove_key(ident)
             if got in ("removed", "absent"):
@@ -846,6 +861,11 @@ class Homekey:
             return mu.result("OK")
         if code != "OK":
             return mu.result(code)
+        # The login program (login, greetd's worker) runs this from pam_close_session and leads the session it closes.
+        # logind was already told (pam_systemd), but its file says "active" until that program ends: without this the
+        # session being closed would count as another one. Opened from inside another session, the leader is not our
+        # parent and the home stays open.
+        self.ending = self.sys.parent()
         if self.live_sessions(acc.uid):
             return mu.result("OK", detail="another session is open")
         with self.keys_locked():
