@@ -4304,6 +4304,71 @@ S "$HK" lock hkt >/dev/null; S userdel hkt; S rm -rf /home/hkt "/home/.osyr-stat
 fi
 # --- E end ---
 
+# --- [home-locks-at-logout] A person's home is locked the moment their last session ends (docs/MULTIUSER-PLAN.md 2.3.2)
+# Two real logins of a new person, "hkl", through /bin/login (each on a terminal of its own, started by systemd: from
+# inside this console's session logind would register no new one, so [homekey] cannot see this). The first log-out leaves
+# the home open; when the second login program has ended, the key is gone and so is a program left running. The minute's
+# sweep is stopped meanwhile, so it cannot do the work. On the USB stick, whose /home has no encryption, a small
+# encrypted file system is put over /home for the check, with this person's own home still in its place.
+HKL=/usr/lib/osyr/osyr-homekey; hkl_over=
+if ! S test -d /home/.osyr-state; then
+    hkl_over=1
+    S sh -c "mkdir -p /run/hkl-old && mount --bind /home /run/hkl-old && truncate -s 512M /var/tmp/hkl.img \
+        && mkfs.ext4 -q -O encrypt /var/tmp/hkl.img && mount -o loop /var/tmp/hkl.img /home \
+        && mkdir -m 700 /home/.osyr-state '$HOME' && mount --bind '/run/hkl-old/${HOME#/home/}' '$HOME'" \
+        || fail home-locks-setup "no encrypted file system over /home"
+fi
+S systemctl stop osyr-homekey-sweep.timer osyr-homekey-sweep.service
+# (not `S tee`: S gives the password on stdin, so a here-document would not arrive)
+hkl_py=$(mktemp /tmp/hkl-XXXXXX.py); cat > "$hkl_py" <<'PY'
+import os, pty, select, sys, time
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import homekey
+hk = homekey.Homekey(); acc = hk.account(name="hkl"); ident = bytes.fromhex(hk.find(acc)[1]["key_id"])
+key = lambda: hk.sys.kernel.key_status(ident)
+def expect(fd, pat, secs):
+    buf, end = b"", time.time() + secs
+    while time.time() < end and pat not in buf:
+        if select.select([fd], [], [], 1)[0]:
+            try: buf += os.read(fd, 4096)
+            except OSError: break
+    return pat in buf
+def login():
+    pid, fd = pty.fork()
+    if pid == 0: os.execv("/bin/login", ["login"])
+    expect(fd, b"login: ", 60); os.write(fd, b"hkl\n")
+    expect(fd, b"assword: ", 60); os.write(fd, b"hkl first password 1\n")
+    for _ in range(40):
+        try: os.write(fd, b"echo SHELL''-UP\n")
+        except OSError: break
+        if expect(fd, b"SHELL-UP", 3): return pid, fd
+    print("no shell"); sys.exit(1)
+def logout(pid, fd):
+    os.write(fd, b"exit\n"); t = time.time()
+    expect(fd, b"\0never", 90)       # (read until the terminal closes)
+    os.waitpid(pid, 0); return time.time() - t
+a, b = login(), login()
+print("open", key())
+logout(*a); print("one-left", key())
+os.write(b[1], b"setsid sleep 600 >/dev/null 2>&1 &\n"); time.sleep(2)
+t = logout(*b)
+print("after", key(), len([p for p in os.listdir("/proc") if p.isdigit() and acc.uid in homekey.proc_uids(f"/proc/{p}/status")]))
+print(f"INFO home-locks-at-logout: the last log-out took {t:.1f} s")
+PY
+S install -m 600 "$hkl_py" /run/hkl.py; rm -f "$hkl_py"
+S useradd -M -G osyr-people hkl
+S sh -c "umask 077; echo 'hkl first password 1' > /run/hkl-pw; $HKL create hkl < /run/hkl-pw 3>/dev/null" >/dev/null
+r=$(S systemd-run -q --wait --pipe python3 -B /run/hkl.py 2>&1)
+echo "$r" | grep '^INFO '
+echo "$r" | grep -qx 'open present' && echo "$r" | grep -qx 'one-left present' && pass home-open-while-a-session-lasts \
+    || fail home-open-while-a-session-lasts "$r"
+echo "$r" | grep -qx 'after absent 0' && pass home-locks-at-logout || fail home-locks-at-logout "$r"
+hid=$(S "$HKL" status hkl | wj "d['people'][0]['home_id']"); huid=$(id -u hkl)
+S "$HKL" lock hkl >/dev/null; S userdel hkl
+S rm -rf /home/hkl "/home/.osyr-state/homekeys/$hid.json" /run/hkl.py /run/hkl-pw "/run/osyr-homekey/tries/$huid.open"
+[ -n "$hkl_over" ] && S sh -c "umount '$HOME'; umount /home || umount -l /home; umount /run/hkl-old; rmdir /run/hkl-old; rm -f /var/tmp/hkl.img"
+S systemctl start osyr-homekey-sweep.timer
+
 # --- [secstatus] osyr security status on the image's real values (docs/HARDENING-SPEC.md, part A) -------------
 # As the person and with sudo. Asserted: the JSON parses, every check `osyr security list` marks `ships` passes or is
 # not applicable, and with sudo none is unknown. Only reported (INFO, never asserted): the checks that do not ship, so
