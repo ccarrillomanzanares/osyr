@@ -5356,6 +5356,60 @@ fail obb-engine-installed "$(cat $FFB/state.json 2>&1 | tr '\n' ' ' | cut -c1-30
 fi
 fi
 
+# --- [session-restore] The windows of the last session open again at login (osyr ui restore; docs/ARCHITECTURE.md) ----
+# Written without a VM (25 Dec 2026): NOT RUN YET. Near the end because it ends the desktop: a terminal in a folder and a
+# Notes window, each on its desktop; then a log-out as osyr-logout does it (its marker, then `swaymsg exit`), the
+# automatic login of the USB stick, and both are looked for in the new sway's tree.
+export SWAYSOCK=$(ls -t /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+sr_where() {   # prints "terminal-folder@desktop" and "view@desktop" of every foot window, in the tree's order
+    swaymsg -r -t get_tree | python3 -c '
+import json, os, sys
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import restore
+for w in restore.snapshot(json.load(sys.stdin)) or []:
+    print((w["open"].get("folder") or w["open"].get("app", "?")) + "@" + w["workspace"])'
+}
+sr_has() {   # sr_has <word> <tries>: waits (1 s each) until the line is in sr_where
+    for i in $(seq 1 "$2"); do sr_where 2>/dev/null | grep -qxF "$1" && return 0; sleep 1; done
+    return 1
+}
+pgrep -u "$(id -u)" -f 'ui restore watch' >/dev/null && pass restore-service || fail restore-service "the session's watcher is not running"
+[ "$(osyr ui restore on --json | jcode)" = OK ] && pass restore-on || fail restore-on "$(osyr ui restore on --json)"
+sr_dir=$HOME/restore-check; mkdir -p "$sr_dir"
+osyr notes create "Restore check" --text "- one" --json >/dev/null
+swaymsg 'workspace number 7' >/dev/null
+swaymsg "exec cd $sr_dir && osyr-term" >/dev/null
+sr_has "$sr_dir@7" 60 && pass restore-terminal-seen || fail restore-terminal-seen "$(sr_where | tr '\n' ' ')"
+swaymsg 'workspace number 8' >/dev/null
+osyr notes show "Restore check" --json >/dev/null
+sr_has "notes@8" 60 && pass restore-view-seen || fail restore-view-seen "$(sr_where | tr '\n' ' ')"
+swaymsg 'workspace number 1' >/dev/null
+sr_f=$HOME/.local/state/osyr/session.json
+for i in $(seq 1 45); do grep -q '"workspace": "8"' "$sr_f" 2>/dev/null && break; sleep 1; done
+[ "$(stat -c %a "$sr_f" 2>/dev/null)" = 600 ] && grep -qF "$sr_dir" "$sr_f" && grep -q '"workspace": "8"' "$sr_f" \
+    && pass restore-saved || fail restore-saved "$(ls -l "$sr_f" 2>&1) $(head -c 400 "$sr_f" 2>/dev/null)"
+sr_old=$SWAYSOCK
+mkdir -p "/run/user/$(id -u)/osyr"; : > "/run/user/$(id -u)/osyr/logout"
+swaymsg exit >/dev/null 2>&1
+for i in $(seq 1 120); do
+    SWAYSOCK=$(ls -t /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1)
+    [ -n "$SWAYSOCK" ] && [ "$SWAYSOCK" != "$sr_old" ] && swaymsg -t get_version >/dev/null 2>&1 && break
+    sleep 1
+done
+export SWAYSOCK
+if [ -n "$SWAYSOCK" ] && [ "$SWAYSOCK" != "$sr_old" ]; then
+    pass restore-new-session
+    sr_has "$sr_dir@7" 120 && pass restore-terminal-back || fail restore-terminal-back "$(sr_where | tr '\n' ' ') $(grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | tail -4 | tr '\n' ' ')"
+    sr_has "notes@8" 120 && pass restore-view-back || fail restore-view-back "$(sr_where | tr '\n' ' ') $(grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | tail -4 | tr '\n' ' ')"
+    for i in $(seq 1 90); do [ -e "$HOME/.local/state/osyr/session.restoring" ] || break; sleep 1; done
+    [ -e "$HOME/.local/state/osyr/session.restoring" ] && fail restore-finished "its marker is still there" || pass restore-finished
+else
+    fail restore-new-session "no new desktop in 120 s after the log-out"
+fi
+grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | grep -q "restore-check\|Restore check" && fail restore-log-clean "a folder or a title in the log" || pass restore-log-clean
+osyr ui restore forget >/dev/null
+rm -rf "$sr_dir"
+
 # --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------
 # NOT part of the USB-stick run: tests/run.py multiuser() installs on a second disk, adds a second person and runs this
 # section over the serial console once as each of them: ROLE=admin (the first person, wheel) and ROLE=other, with

@@ -668,6 +668,29 @@ def run_dir():
     return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "osyr")
 
 
+def ready_path():
+    return os.path.join(run_dir(), "screen-layout.ready")
+
+
+def note_ready():
+    """The screens of this session are as remembered (or there was nothing to put back): osyr/restore.py opens the
+    windows after this. The mark names the session's sway: one left by an earlier session does not count."""
+    try:
+        fd = os.open(ready_path(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(os.environ.get("SWAYSOCK", ""))
+    except OSError as e:
+        log("fail", "READY_NOT_NOTED", errno.errorcode.get(e.errno, "ERR"))
+
+
+def is_ready():
+    try:
+        with open(ready_path()) as f:
+            return bool(os.environ.get("SWAYSOCK")) and f.read(4096) == os.environ["SWAYSOCK"]
+    except (OSError, ValueError):
+        return False
+
+
 def watch(args=None, debounce=DEBOUNCE, retry=(1, 2, 5, 10, 30), spawn=subscribe):
     """The service. One per session (a lock). Ends when sway is gone."""
     ownfolders.makedirs(run_dir())
@@ -709,6 +732,7 @@ def follow(debounce, retry, spawn):
         if first:
             first = False
             guarded("start", w.start)
+            note_ready()
         else:
             guarded("resync", w.resync)
         buf = b""

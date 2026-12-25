@@ -27,6 +27,8 @@ SSH and GnuPG keys, the AI provider keys (`~/.config/osyr/ai.json`), settings an
   useless.
 - The sync's device identity (`~/.local/share/osyr/sync`): restored on a second computer it would make two devices
   with one id. After a restore the person joins the sync again (`osyr sync join`).
+- The windows of the last session (`~/.local/state/osyr/session.json`, its copy, `session.missing.json` and the marker): of this computer and
+  of this moment.
 - Other file systems mounted inside `~`, the target folder if it is inside `~`, sockets and devices.
 
 ## 2. Encryption — post-quantum like the rest of OSYR

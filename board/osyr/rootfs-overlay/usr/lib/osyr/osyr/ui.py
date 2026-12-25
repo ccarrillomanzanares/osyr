@@ -14,6 +14,9 @@ from .result import Result, fail
 SYSFS = os.environ.get("OSYR_SYSFS", "/sys")
 MIN_PERCENT = 5  # never 0: a black screen with no easy way back
 STEP = 10
+# Commands that are the person's alone and that the assistant is told nothing of (osyr ui restore): osyr-chat turns this
+# off, so for its checks and its help they do not exist; a command run from a chat's session does not have them either
+PERSON_COMMANDS = True
 # Like systemd-backlight: firmware (ACPI) before platform and raw
 PREFERENCE = {"firmware": 0, "platform": 1, "raw": 2}
 
@@ -274,3 +277,6 @@ def register(sub):
     welcome.register(s)
     from . import display  # displays: osyr ui display ...
     display.register(s)
+    if PERSON_COMMANDS and not os.environ.get("OSYR_CHAT_SESSION"):
+        from . import restore  # the windows of the last session: osyr ui restore
+        restore.register(s)

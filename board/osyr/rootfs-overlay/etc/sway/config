@@ -31,6 +31,10 @@ xwayland enable
 # Puts back the arrangement the person made (on/off, mode, scale, position, which desktops are on which screen) and
 # follows sway's events to remember the next change and to apply it when a screen is plugged in or removed.
 exec osyr screen layout watch
+# --- The windows of the last session (osyr ui restore; osyr/restore.py) --------------------------------------------
+# Once the screens are back it opens again the terminals and the assistant's windows that were open, where they were,
+# and then follows sway to remember what is open. On unless the person turns it off: osyr ui restore off
+exec osyr ui restore watch
 
 # --- The look: fonts, borders, gaps, window and bar colours (osyr ui theme, docs/LOOK-PLAN.md) ---------
 include /etc/osyr/theme/sway.conf

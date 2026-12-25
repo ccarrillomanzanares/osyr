@@ -53,6 +53,7 @@ from osyr import advise  # noqa: E402  (the local model's measured speed, ai-spe
 from osyr import multiuser  # noqa: E402  (one person on this computer: the saved prompts are allowed only then)
 from osyr import claude  # noqa: E402  (Anthropic's Messages API, with prompt caching)
 from osyr import cli as osyr_cli  # noqa: E402  (validate commands before running them)
+osyr_cli.ui.PERSON_COMMANDS = False  # (the person's own commands do not exist for the assistant: osyr/ui.py)
 from osyr import falkencli  # noqa: E402  (the Falken applications' commands, as each one declares them)
 from osyr import agent  # noqa: E402  (the agent's rules, the same on the phone: osyr/agent/)
 from osyr.agent import rules  # noqa: E402

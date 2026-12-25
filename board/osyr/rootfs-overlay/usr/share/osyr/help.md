@@ -1398,6 +1398,7 @@ Most of these you can simply ask the assistant for, in your own words. To type t
 | `osyr screen record start`, `osyr screen record stop` | record the screen (see Screen recording below) |
 | `osyr screen list`, `osyr screen off\|on laptop\|monitor`, `osyr screen move 2 monitor` | your screens by name: which are on, turn one off or on, move a desktop to a screen (see Your screens below) |
 | `osyr screen layout`, `osyr screen layout forget` | the arrangement of your screens that OSYR remembers; forget it (see Your screens below) |
+| `osyr ui restore`, `osyr ui restore on\|off\|pause\|resume\|forget\|now` | your windows open again at login as they were (see Your windows below); you type it yourself, the assistant does not have it |
 | `osyr meeting start`, `stop`, `status`, `show`, `agenda`, `delete` | record a meeting or a call and make its notes (see Meeting and call notes below) |
 | `osyr a11y read`, `osyr a11y zoom in`, `osyr a11y contrast on` | read aloud, zoom, high contrast (see Accessibility above) |
 | `osyr files find <words>`, `osyr files read <file>` | find and read your files |
@@ -1450,6 +1451,26 @@ When you plug in a monitor, move a desktop (workspace) to it, change its size, s
 - The lid: closing it with a monitor connected leaves the computer working (also with the laptop's own screen turned off); with no monitor connected it goes to sleep. `osyr ui lid` changes only what it does with no monitor while plugged in.
 - Some graphics drivers (seen on an older AMD laptop) accept a change of the screens and do not carry it out. OSYR checks every change it makes, by your command or when it puts your arrangement back: if the change did not happen, it tries once more with the other screens dark for about three seconds; if it still did not happen, it says "The screens did not change" (nothing is saved, and the arrangement OSYR remembers stays the one you made). Then unplug the monitor's cable, plug it in again and ask for the change again; or restart with the monitor connected. If another change of the screens is still running, OSYR says so and changes nothing: ask again a moment later.
 - OSYR never puts back an arrangement that would leave you with every screen off. Up to 16 sets of screens are kept, the oldest are dropped. It is saved in `~/.config/osyr/screen-layouts.json`, only for you; a file that is damaged is set aside as `screen-layouts.json.bad` and OSYR goes on with the screens as they come.
+
+## Your windows: they open again as you left them
+
+<!-- search: reopen windows at startup, restore session, open everything as it was; abrir todo como estaba al encender, restaurar ventanas; rouvrir les fenêtres au démarrage; tornar a obrir les finestres en encendre; Fenster beim Start wieder öffnen; riaprire le finestre all'avvio; reabrir as janelas ao ligar -->
+
+When you turn the computer on, or log out and in again, the terminals and the assistant's windows (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts, Music, Videos) that were open open again by themselves, one after another, each on its desktop; a terminal in the folder where it was. It is on unless you turn it off. After sleep nothing changes: everything is still open.
+
+You type these in a terminal (Super+Return); the assistant does not have them:
+
+- `osyr ui restore`: whether it is on, and how many windows are kept.
+- `osyr ui restore off`, `osyr ui restore on`: turn it off (what was kept is deleted) or on again.
+- `osyr ui restore pause`, `osyr ui restore resume`: keep the windows of this moment for every login, whatever you open later; go back to following what is open.
+- `osyr ui restore forget`: delete what is kept now. The next change of your windows is recorded again.
+- `osyr ui restore now`: open what is kept and is not open.
+
+What does **not** come back: what was written in a terminal and the programs that ran in it, text you had not saved, calls, recordings, and for now the programs of the box and other programs. Firefox and the browser bring back their own tabs when you open them. A photo or a mail you chose by its number in a list is not opened again either.
+
+If a window cannot be opened (a slow computer), a notice says so and it is kept: it is tried again at the next login, or when you type `osyr ui restore now`; `osyr ui restore on` drops it. If the desktop stopped while they were opening, or in the half minute after, it is not tried again by itself: a notice says so, and `osyr ui restore now` opens them. After an update of the system, they open once the new version has been checked (a minute or two). If you close windows and turn the computer off within ten seconds, they may open again.
+
+What is kept is in `~/.local/state/osyr` (`session.json`, a copy of the time before, and `session.missing.json` for what could not be opened): which windows, where, a terminal's folder, and what each of the assistant's windows was asked to show. That includes the words of a mail or photo search and the names of notes, events, contacts and documents. Never a window's title, a web address or a command. Only your account can read these files; the programs of the box and the assistant cannot, and they are not in the backups. `osyr ui restore forget` deletes them.
 
 ## Meeting and call notes
 
