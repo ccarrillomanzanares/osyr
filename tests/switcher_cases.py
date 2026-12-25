@@ -200,16 +200,70 @@ s.tick()
 check("settles after a pause", not s.active and s.order.ids[0] == 3, s.order.ids)
 
 s, st, _ = make()
-sw.handle(s, json.dumps({"change": "run", "binding": {"command": "nop osyr-alttab next"}}))
+sw.handle(s, [json.dumps({"change": "run", "binding": {"command": "nop osyr-alttab next"}})])
 check("the binding event is a press", s.active)
-sw.handle(s, json.dumps({"change": "run", "binding": {"command": "exec foot"}}))
-sw.handle(s, b"not json")
+sw.handle(s, [json.dumps({"change": "run", "binding": {"command": "exec foot"}}), b"not json"])
 check("other bindings are nothing", s.index == 1)
 s.overlay_said("release")
 
 log = open(trace.log_path()).read()
 check("switches leave a trace", '"SWITCHED"' in log and '"NO_OVERLAY"' in log)
 check("no title in the log", "Page" not in log and "hidden tab" not in log)
+
+def binding(word):
+    return json.dumps({"change": "run", "binding": {"command": "nop osyr-alttab " + word}})
+
+
+class Counting(FakeOverlay):
+    draws = 0
+
+    def update(self, items, index):
+        Counting.draws += 1
+        super().update(items, index)
+
+
+s, st, _ = make(Counting)
+sw.handle(s, [binding("next")] * 6)
+check("a burst opens one list", s.items[s.index]["con"] == 3 and Counting.draws == 0, (s.index, Counting.draws))
+sw.handle(s, [binding("next")] * 5 + [binding("prev")] * 2)
+check("a burst on an open list is one drawing", s.index == 1 and Counting.draws == 1, (s.index, Counting.draws))
+s.end()
+s, st, clock = make(broken)
+sw.handle(s, [binding("next")] * 3)
+check("without a list a burst is one focus", st["cmds"] == ["[con_id=4] focus"], st["cmds"])
+
+
+class SlowToBuild(NoFocus):
+    def __init__(self, items, index):
+        slow.t += 5
+        super().__init__(items, index)
+
+
+s, st, slow = make(SlowToBuild)
+s.press(1)
+s.tick()
+check("a slow start does not count as no keyboard", s.active and st["cmds"] == [], st["cmds"])
+s.end()
+
+s, st, _ = make()
+s.press(1)
+s.locked = lambda: True
+s.overlay_said("release")
+check("locked while the list was open: nothing moves", st["cmds"] == [] and not s.active, st["cmds"])
+
+
+class CannotRedraw(FakeOverlay):
+    result = None
+
+    def update(self, items, index):
+        self.result = "lost"
+
+
+s, st, _ = make(CannotRedraw)
+s.press(1)
+s.press(1)
+check("a failed redraw closes at once", not s.active and st["cmds"] == [] and FakeOverlay.made[-1].closed)
+check("and leaves a trace", '"DRAW_FAILED"' in open(trace.log_path()).read())
 
 # --- the service's loop, on a pipe -------------------------------------------------------------------
 s, st, _ = make(seen=())
@@ -349,8 +403,8 @@ except ImportError:
 
 with open(os.path.join(ROOT, "board/osyr/rootfs-overlay/etc/sway/config")) as f:
     conf = f.read()
-for line in ("exec /usr/lib/osyr/osyr-switcher", "bindsym Mod1+Tab nop osyr-alttab next",
-             "bindsym Mod1+Shift+Tab nop osyr-alttab prev", "bindsym Print exec osyr-screenshot --clipboard",
+for line in ("exec /usr/lib/osyr/osyr-switcher", "bindsym --no-repeat Mod1+Tab nop osyr-alttab next",
+             "bindsym --no-repeat Mod1+Shift+Tab nop osyr-alttab prev", "bindsym Print exec osyr-screenshot --clipboard",
              "bindsym Shift+Print exec osyr-screenshot --area", "bindsym $mod+Shift+s exec osyr-screenshot --area"):
     check("sway config: " + line, "\n" + line + "\n" in conf)
 keys = [[x for x in l.split()[1:] if not x.startswith("--")][0]

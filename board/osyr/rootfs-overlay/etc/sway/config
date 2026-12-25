@@ -108,8 +108,8 @@ bindsym $mod+Shift+Right move right
 # let go of Alt to go to the chosen one, Escape to stay (osyr/switcher.py). The keys do nothing by themselves (nop):
 # the service follows sway's "binding" event. Not --locked: nothing on the locked screen.
 exec /usr/lib/osyr/osyr-switcher
-bindsym Mod1+Tab nop osyr-alttab next
-bindsym Mod1+Shift+Tab nop osyr-alttab prev
+bindsym --no-repeat Mod1+Tab nop osyr-alttab next
+bindsym --no-repeat Mod1+Shift+Tab nop osyr-alttab prev
 
 bindsym $mod+Shift+v splitv
 bindsym $mod+b splith

@@ -198,18 +198,19 @@ class Switcher:
             return
         self.index %= len(self.items)
         if self.overlay:
-            self.overlay.update(self.items, self.index)
+            self.redraw()
 
-    def press(self, step):
-        """Tab (step 1) or Shift+Tab (-1) with Alt held."""
+    def press(self, step, more=0):
+        """Tab (step 1) or Shift+Tab (-1) with Alt held; `more` is the sum of the presses that came in the same
+        burst: one move and one drawing for all of them."""
         if self.locked():
             self.end()
             log("ok", "LOCKED")
             return
         if self.active:
-            self.index = (self.index + step) % len(self.items)
+            self.index = (self.index + step + more) % len(self.items)
             if self.overlay:
-                self.overlay.update(self.items, self.index)
+                self.redraw()
             else:
                 self.go(self.items[self.index]["con"])
                 self.deadline = self.clock() + FALLBACK_SECONDS
@@ -225,15 +226,24 @@ class Switcher:
         # with nothing focused (an empty workspace) the first press goes to the latest window
         first = 1 if items[0]["focused"] else 0
         self.index = (first if step > 0 else len(items) - 1) % len(items)
-        self.opened = self.clock()
+        self.index = (self.index + more) % len(items)
         try:
             self.overlay = self.factory(self.items, self.index)
+            # (only now is the list mapped: building it can take longer than the wait for the keyboard)
+            self.opened = self.clock()
         except Exception as e:  # noqa: BLE001 (no list: still switch)
             log("fail", "NO_OVERLAY", type(e).__name__)
             notice("The list of windows could not be shown. /report sends the details.")
             self.overlay = None
             self.go(self.items[self.index]["con"])
             self.deadline = self.clock() + FALLBACK_SECONDS
+
+    def redraw(self):
+        """A list that cannot be drawn again shows a wrong choice: closed at once, nothing is switched."""
+        self.overlay.update(self.items, self.index)
+        if getattr(self.overlay, "result", None):
+            self.end()
+            log("fail", "DRAW_FAILED")
 
     def go(self, con):
         tree = self.tree()
@@ -261,6 +271,9 @@ class Switcher:
         items, con = self.items, self.items[self.index]["con"]
         had = self.overlay is not None
         self.end()      # (the list first: it holds the keyboard)
+        if self.locked():       # (locked while the list was open: nothing moves behind the lock)
+            log("ok", "LOCKED")
+            return
         if had and not self.go(con):
             return
         self.order.front(con)
@@ -574,21 +587,31 @@ def subscribe():
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
 
-def handle(sw, line):
-    """One line of the subscription."""
-    try:
-        ev = json.loads(line)
-    except (ValueError, RecursionError):
-        return
-    if not isinstance(ev, dict):
-        return
-    binding = ev.get("binding")
-    if isinstance(binding, dict):
-        step = COMMANDS.get(binding.get("command"))
-        if step:
-            sw.press(step)
-    else:
-        sw.window_event(ev)
+def handle(sw, lines):
+    """Lines of the subscription, in order. Presses that arrived together (a busy computer) are one move."""
+    steps = []
+
+    def flush():
+        if steps:
+            sw.press(steps[0], sum(steps[1:]))
+            steps.clear()
+
+    for line in lines:
+        try:
+            ev = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(ev, dict):
+            continue
+        binding = ev.get("binding")
+        if isinstance(binding, dict):
+            step = COMMANDS.get(binding.get("command"))
+            if step:
+                steps.append(step)
+        else:
+            flush()
+            sw.window_event(ev)
+    flush()
 
 
 def guarded(sw, what, fn):
@@ -616,8 +639,7 @@ def follow(sw, proc):
                 return
             buf += data
             *lines, buf = buf.split(b"\n")
-            for line in lines:
-                guarded(sw, "event", lambda: handle(sw, line))
+            guarded(sw, "event", lambda: handle(sw, lines))
         if heard is not None and heard is sw.overlay:
             guarded(sw, "overlay", lambda: sw.overlay_said(heard.dispatch()))
         guarded(sw, "tick", sw.tick)
