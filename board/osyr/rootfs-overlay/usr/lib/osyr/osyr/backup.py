@@ -48,6 +48,9 @@ PACK = 32 << 20          # pieces are written in packs of about this size
 # Never in a backup (paths from the top of the home; a folder covers what is inside it): docs/BACKUP-PLAN.md 1
 NEVER = (".cache", ".local/share/Trash", ".local/share/containers", ".config/osyr/backup",
          ".local/state/osyr/backup", ".local/state/osyr/backup.json", ".local/share/osyr/sync",
+         # the windows of the last session (osyr/restore.py): of this computer and of now
+         ".local/state/osyr/session.json", ".local/state/osyr/session.json.prev", ".local/state/osyr/session.json.tmp",
+         ".local/state/osyr/session.restoring",
          ".local/share/osyr/docsearch.db", ".local/share/osyr/docsearch.lock")
 MODEL_EXT = (".gguf", ".ggml", ".safetensors")
 # Caches of programs, left out only inside hidden folders (a person's own folder called "cache" is kept)
