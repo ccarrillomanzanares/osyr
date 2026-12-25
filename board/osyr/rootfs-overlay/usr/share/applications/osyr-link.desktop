@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Web link
+Comment=A web link another program opens: Firefox, once it is installed
+Exec=/usr/lib/osyr/osyr-other-browser --link %u
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/http;x-scheme-handler/https;

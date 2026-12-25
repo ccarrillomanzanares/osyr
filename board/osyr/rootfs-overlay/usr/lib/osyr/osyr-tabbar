@@ -16,4 +16,5 @@ try:
     look[at] = f"{look[at].rsplit(' ', 1)[0]} {12 if eff['theme'] == 'contrast' else 9}"
 except Exception:  # noqa: BLE001 (the bar starts whatever happens)
     look = ["-f", "DejaVu Sans 9", "-N", "000000", "-n", "00ff66", "-S", "00ff66", "-s", "000000"]
+os.environ["OSYR_BROWSER_KEEP"] = "cog"   # (the bar is the Falken browser's: its "+" opens a tab there)
 os.execvp("falken-tabbar", ["falken-tabbar", *look])

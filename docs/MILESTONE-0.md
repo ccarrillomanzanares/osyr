@@ -4123,3 +4123,53 @@ terminal being asked (before, the cases sent the marks themselves and proved not
 
 Not done: foot, wmenu and bash built with the patches; the keys, the mouse, the list, slurp, the clipboard, the restore
 and the browser's closing on a real desktop; the new checks of `tests/vm-checks.sh` have not been run.
+
+## Firefox as the browser, phase A step 1 (25 Dec 2026, branch `fx-main-a`)
+
+Decided by the owner on 25 Dec 2026: cog will be removed and Firefox becomes the browser. This step is the routing
+only; cog stays, and with Firefox not installed everything is as before.
+
+**The one decision** is `other_browser.the_browser()`: "firefox" when a version is in place (its `current` link; the
+launcher checks every file and refuses a copy it cannot trust), "cog" otherwise. `browser_app.py` and `app.py` ask it.
+
+- "Open the browser" (`browser.open` with no address or a browser's name, `osyr app run browser`) shows Firefox,
+  starting it if need be.
+- The person's addresses (Super+O, Super+T, a terminal's link, `osyr browser open`, a view's button) go to the
+  launcher (`--open`): it starts Firefox with the address, or gives it to the running copy as a new tab through the
+  extension.
+- The assistant's addresses go to Firefox (started if need be, its host waited for) only with `browser.engine.firefox`
+  on. With it off they stay in cog: the page's text for the assistant is cog's, and the launcher still takes no address
+  from the assistant.
+- Links of other programs: `osyr-link.desktop` and `/etc/xdg/mimeapps.list` (`--link`; nothing when Firefox is not
+  installed). There is no `xdg-open` in the image; only programs that use GIO's default handler follow this.
+- Firefox opens on workspace 2; on a free one from 3 while a Falken browser window is on 2.
+- What is typed in a window of the Falken browser or its tab bar stays there (`OSYR_BROWSER_KEEP=cog`).
+
+**Known gap.** With `browser.engine.firefox` off (the default) no host is accepted, and Firefox is started with
+`--no-remote`: a running copy cannot be given an address. It is brought to the front, the address is put on the
+notice asks the person to type the address there (the clipboard is never touched: any program's link would replace
+what they copied). A tabs-only channel comes later.
+
+**After the review** (same day):
+- A copy the launcher refuses (unsafe, foreign files, half installed, ended at once): said once, and the person's
+  open or link goes to cog.
+- The assistant's open with a running copy and no host waits 4 s, then does what it did before.
+- One launcher at a time looks for a running copy and starts one (a lock in the runtime folder).
+- The quiet mode (`FALKEN_STAY=1`) starts Firefox if need be and moves neither the screen nor the focus (the new
+  window takes a moment on the screen until it is moved).
+- `browser` means Firefox, once installed, in `app run`, `app move` and `app where` alike (cog: "falken browser").
+- `osyr-hwtest`'s web test reads pages, so it stays in cog.
+- The launcher still refuses `https://a.example?m=x@y.z` (an "@" before the first "/") and `http://my_nas/` (an
+  underscore in the name), which cog opens.
+- The launcher takes no address where `OSYR_CHAT_SESSION` is set, so a person's click inside a program the assistant
+  opened (it inherits the variable) is refused too. Left as it is.
+
+**Still cog only:** page text and every page tool for the assistant with the setting off (read, find, follow, press,
+fill, the reader), client certificates, the Diagrams editor, history and bookmarks, downloads through `browser.download`,
+the tab bar (pins, sleeping tabs).
+
+**Not done:** texts the model reads still describe cog as OSYR's browser (tool descriptions and hints of
+`browser.open`, `app list`/`app run`); help.md, the website and ARCHITECTURE.md still say the Falken browser is the
+default and Super+Shift+B uses a free workspace (to update before the release). **Not tested:** a real desktop or a
+booted image (the placing on workspace 2, the hand-over with a real Firefox, a GIO program's link).
+Tests use stand-ins (`otherbrowser_cases.py`, `otherbrowser_engine_cases.py`).
