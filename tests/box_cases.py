@@ -589,9 +589,9 @@ def session_cases(check):
         with open(os.path.join(tmp, "url-mode.c")) as fh:
             clean = "urls_show_uri_on_jump_label = true" not in fh.read()
         rcs = [subprocess.run(["patch", "-p1", "--dry-run", "-s", "-i", os.path.join(fp, n)], cwd=tmp,
-                              stdin=subprocess.DEVNULL, capture_output=True).returncode for n in fnames] if clean else []
+                              stdin=subprocess.DEVNULL, capture_output=True).returncode for n in (one, two)] if clean else []
         shutil.rmtree(tmp, ignore_errors=True)
-        check("terminal-foot-patches-apply", not clean or rcs == [0] * len(fnames), rcs)
+        check("terminal-foot-patches-apply", not clean or rcs == [0, 0], rcs)   # (0003 and 0004: editkeys_cases)
     else:
         check("terminal-foot-patches-apply (no foot source here: not run)", True)
     # the program foot runs for Ctrl+Shift+O: only http(s), nothing opens before the prompt has shown the address

@@ -274,7 +274,7 @@ def get(args):
                     f'{entry["ram_gb"] + 2}: it can be downloaded, but it will not run well here.')
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print(msg)
-            if not yesno.yes(input("Download it? [y/N] ")):
+            if not yesno.yes(yesno.typed("Download it? [y/N] ")):
                 return Result(True, "MODEL_CANCELLED", data, text="Nothing was downloaded.")
         else:
             return Result(False, "CONFIRM_REQUIRED", data,

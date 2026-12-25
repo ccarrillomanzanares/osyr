@@ -186,7 +186,7 @@ def confirmed(args, token, question):
         return None
     if not args.json and sys.stdin.isatty() and args.confirm is None:
         print(question)
-        if yesno.yes(input("Continue? [y/N] ")):
+        if yesno.yes(yesno.typed("Continue? [y/N] ")):
             return None
         return fail("CANCELLED", text="Nothing was typed.")
     return Result(False, "CONFIRM_REQUIRED", {}, question, confirm=token, text=question)

@@ -99,6 +99,7 @@ BR2_PACKAGE_SYSTEMD_OOMD=y
 
 # --- Basic utilities --------------------------------------------------------
 BR2_PACKAGE_BASH=y
+BR2_PACKAGE_READLINE_BRACKETED_PASTE=y
 BR2_PACKAGE_KBD=y
 BR2_PACKAGE_COREUTILS=y
 BR2_PACKAGE_PROCPS_NG=y

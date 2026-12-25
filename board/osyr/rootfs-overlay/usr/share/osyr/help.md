@@ -657,25 +657,53 @@ OSYR checks for updates once a day (and 15 minutes after starting) and tells an 
 
 ## Copy and paste
 
-- **In the chat and in terminals** (both are foot): **Ctrl+Shift+C** copies and **Ctrl+Shift+V** pastes. Plain Ctrl+C
-  stays what terminals always make it: it stops the running program.
-- Selecting text with the mouse copies it too (the "selection"), and a **middle click** pastes it where you click.
-  This selection is separate from the Ctrl+Shift+C clipboard.
+The same keys everywhere: the chat, terminals, the browser, the prompts at the top of the screen, the office programs.
+
+| Key | What it does |
+|---|---|
+| **Ctrl+C** | copies what is selected |
+| **Ctrl+X** | cuts it (in a terminal it goes to the program) |
+| **Ctrl+V** | pastes |
+| **Ctrl+Z** | undoes the last thing you typed |
+| **Ctrl+Y** | redoes it |
+
+Two exceptions, both in a terminal:
+
+- **Ctrl+C with nothing selected stops the program** that is running (in the chat, the answer; in Claude Code, it
+  cancels). With text selected it copies and clears the selection, so the next Ctrl+C stops the program. A selection
+  you scrolled out of view still counts: the first Ctrl+C copies it, the second stops the program.
+- **Ctrl+Z while a program is running** is that program's: most are paused and you get the prompt back (`fg` brings
+  the program back). It undoes at the shell's prompt and in the chat. Full-screen programs (an editor, Claude Code)
+  have their own undo keys.
+
+Good to know:
+
+- **Selecting in a terminal**: drag with the mouse, also in programs that use the mouse themselves (Claude Code, vim).
+  Clicks and the wheel still go to the program; to drag inside the program, hold **Alt**. Hold **Ctrl** while you drag
+  to select a rectangle, which leaves out a frame or a margin. Lines the program broke itself are copied as separate
+  lines. Double click selects a word (hold **Shift** in a program that uses the mouse).
+- A text you paste at the shell's prompt or in the chat (also while it answers) waits for your Enter, whatever lines it
+  has. A question of the chat or of an `osyr` command ([y/N]) is answered only by keys you press after it appears.
+  What you paste in a terminal **while a command is running** is different: that command may read it, and lines it did
+  not read run when the prompt comes back, as in any terminal.
+- Programs in a terminal no longer receive Ctrl+V: it pastes. In vim, **Ctrl+Q** starts a block selection instead. The
+  shell's "insert the next key as it is" and pasting a picture into Claude Code with that key are not available.
+- In the prompts at the top of the screen (Super+D, Super+O, Ctrl+L), Ctrl+C copies the highlighted line, or what you
+  typed when nothing is highlighted. **Esc** closes them.
+- Passwords are never copied from the box where you type them.
+- Selecting text with the mouse also keeps it apart (the "selection"): a **middle click** pastes it where you click.
 - **Copying a link from the screen, with no mouse.** Press **Ctrl+Shift+Y** in a terminal: every link on the screen gets
   a short label of letters followed by the address the link really goes to. Read it before you choose, because the text
   a program shows for a link may differ from where the link goes. A label near the window's edge moves left to fit; a
   very long address is cut at its end, and labels of links that sit close together can cover each other: if you cannot
-  read where a link goes, do not pick it. Type the label letters and that link is on the clipboard (Ctrl+Shift+V pastes
-  it, also in the browser). It works over a link wrapped on several lines, such as a sign-in link a command prints, and
+  read where a link goes, do not pick it. Type the label letters and that link is on the clipboard (Ctrl+V pastes it
+  anywhere). It works over a link wrapped on several lines, such as a sign-in link a command prints, and
   when the program has taken the mouse for itself. Esc leaves without choosing. A program in the terminal cannot read
   or fill your clipboard by itself: only your key press does.
 - **Opening a link from the screen.** **Ctrl+Shift+O** shows the same labels; the link you pick is not opened at once:
   a prompt names the site and shows the whole address. **Enter** opens it in OSYR's browser, in a new tab; **Esc**
   leaves. Only web links (http:// and https://) open this way; for anything else a notice says it was not opened.
-- When a program has taken the mouse and plain dragging does nothing, hold **Shift** while you drag to select (it
-  copies like any selection), then press Ctrl+Shift+C.
-<!-- search: copy link url address sign in login link long wrapped terminal mouse shift drag select ctrl+shift+y ctrl+shift+o copiar enlace dirección iniciar sesión terminal ratón seleccionar copier lien adresse connexion terminal souris sélectionner copiar enllaç adreça inici de sessió terminal ratolí seleccionar Link Adresse kopieren Anmeldung Terminal Maus markieren copiare collegamento indirizzo accesso terminale mouse selezionare copiar ligação endereço início de sessão terminal rato selecionar -->
-- **In applications with a window** (the browser, the office programs): **Ctrl+C** and **Ctrl+V**.
+<!-- search: undo redo cut deshacer rehacer cortar annuler rétablir couper desfer refer retallar rückgängig wiederholen ausschneiden annullare ripetere tagliare desfazer refazer cortar claude code copy link url address sign in login link long wrapped terminal mouse shift drag select ctrl+shift+y ctrl+shift+o copiar enlace dirección iniciar sesión terminal ratón seleccionar copier lien adresse connexion terminal souris sélectionner copiar enllaç adreça inici de sessió terminal ratolí seleccionar Link Adresse kopieren Anmeldung Terminal Maus markieren copiare collegamento indirizzo accesso terminale mouse selezionare copiar ligação endereço início de sessão terminal rato selecionar -->
 - **Super+V** shows the last things you copied, to pick one again (next section).
 
 ## The clipboard history

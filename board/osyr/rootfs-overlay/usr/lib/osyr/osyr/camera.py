@@ -625,7 +625,7 @@ def photo(args):
     if not take_ticket(getattr(args, "confirm", None), cam["device"]):
         if not args.json and sys.stdin.isatty() and getattr(args, "confirm", None) is None:
             print(question)
-            if not yesno.yes(input("Continue? [y/N] ")):
+            if not yesno.yes(yesno.typed("Continue? [y/N] ")):
                 return fail("CANCELLED", text="No photo was taken.")
         else:
             return Result(False, "CONFIRM_REQUIRED", {"camera": cam["name"]}, question,

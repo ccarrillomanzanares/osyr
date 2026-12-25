@@ -4062,3 +4062,27 @@ Not done: the keys pressed on a real terminal (the tests read the files and run 
 - Cases: `tests/switcher_cases.py`, `tests/screenshot_cases.py`; checks in `tests/vm-checks.sh` (not run yet).
 
 Not done: nothing was tried on a real sway (no desktop here): the keys, the list, slurp, the clipboard.
+
+## The same editing keys everywhere (for v0.75.0, branch `edit-keys`, 25 Dec 2026)
+
+The owner's request: only Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+Y, in all places; and copying from Claude Code with the mouse.
+
+- foot: `clipboard-copy-selected=Control+c` (patch 0003), `clipboard-paste=Control+v`, `[mouse] drag-selects=yes`
+  (patch 0004); Ctrl+Shift+C and Ctrl+Shift+V do nothing (`noop`). OSC 52 stays off.
+- Shell: `/usr/share/osyr/edit-keys.bash` (from `~/.bashrc`, and in the box's shell from `osyr/box.py`): undo, redo, the
+  suspend key off only at the prompt, bracketed paste on. Every interactive bash reads it, also root's and a person's
+  with a `~/.bashrc` of their own: `/etc/bash.bashrc` (bash patch 0001 turns that file on) and
+  `/etc/profile.d/osyr-keys.sh` for login shells. Readline's own default is on too (defconfig, `/etc/inputrc`).
+- Chat: `osyr/editkeys.py` (readline's undo, a redo of ours), the typing during a turn (`chatline.py`), the floating
+  prompt (`osyr-ask`, which now takes a paste as one line).
+- wmenu patch 0002: Ctrl+V (it was Ctrl+Shift+Y, once), Ctrl+C, Ctrl+X, Ctrl+Z, Ctrl+Y; Esc closes, Ctrl+C no longer.
+- Already right: the browser's pages (WPE WebKit), Firefox, LibreOffice.
+- Tests: `tests/editkeys_cases.py`. An image built before this needs
+  `make foot-dirclean wmenu-dirclean readline-dirclean bash-dirclean`. Nothing in the image links readline statically
+  (bash, Python, sqlite, gnupg, nftables, util-linux's fdisk, iwd, bluez and pipewire's pw-cli use the shared library),
+  so nothing else is rebuilt for it.
+- After the review (25 Dec 2026): a paste during a turn sends nothing; what was typed or pasted before a [y/N] never
+  answers it (chat, `osyr` commands, `osyr-install`, `osyr-diag`); held keys copy or paste once; a held mouse press is
+  dropped when the window changes size; the suspend key comes back in the shell left with Ctrl+D.
+
+Not done: foot, wmenu and bash built with the patches, and the keys and the mouse on a real desktop.

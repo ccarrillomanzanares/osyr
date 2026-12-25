@@ -1,0 +1,240 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] menu: the same editing keys as everywhere: Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z, Ctrl+Y
+
+wmenu pasted on Ctrl+Shift+Y (once: the clipboard's offer was thrown away after it), closed on Ctrl+C and had no undo.
+OSYR's prompts (the launcher, the address bar, the pickers) now take the keys of any window:
+ - Ctrl+V pastes, as often as wanted; line breaks and control characters become spaces (the input is one line, and a
+   paste never sends it). Ctrl+Shift+Y no longer does.
+ - Ctrl+C copies the item that is chosen (what Enter would take: the address bar's address), or what is typed when no
+   item matches. It no longer closes the menu: Esc does. With OSYR_MENU_COPY_PICKS in the environment (the clipboard
+   history, whose items are shortened) it is Enter: the whole entry goes back on the clipboard.
+ - Ctrl+X copies what is typed and empties the input.
+ - Ctrl+Z and Ctrl+Y undo and redo the typing (letters typed in a row go together).
+ - A password input (-P) is never copied, cut or kept for undo.
+The copy is wl-copy's, with the text on its standard input: wmenu is gone before the person pastes.
+
+Applied by OSYR (external.mk, WMENU_POST_PATCH_HOOKS), after 0001.
+---
+--- a/menu.c
++++ b/menu.c
+@@ -1,6 +1,7 @@
+ #define _POSIX_C_SOURCE 200809L
+ #include <assert.h>
+ #include <ctype.h>
++#include <fcntl.h>
+ #include <poll.h>
+ #include <stdbool.h>
+ #include <signal.h>
+@@ -12,6 +13,7 @@
+ #include <unistd.h>
+ #include <sys/mman.h>
+ #include <sys/timerfd.h>
++#include <sys/wait.h>
+ #include <wayland-client.h>
+ #include <wayland-client-protocol.h>
+ #include <xkbcommon/xkbcommon.h>
+@@ -402,7 +404,97 @@
+ 
+ // Add pasted text to the menu input.
+ void menu_paste(struct menu *menu, const char *text, ssize_t len) {
+-	insert(menu, text, len);
++	/* OSYR: the input is one line: line breaks and control characters become spaces */
++	char clean[1024];
++	while (len > 0) {
++		ssize_t n = len < (ssize_t)sizeof clean ? len : (ssize_t)sizeof clean;
++		for (ssize_t i = 0; i < n; i++) {
++			unsigned char c = text[i];
++			clean[i] = (c < 0x20 || c == 0x7f) ? ' ' : text[i];
++		}
++		insert(menu, clean, n);
++		text += n;
++		len -= n;
++	}
++}
++
++/* OSYR: Ctrl+C and Ctrl+X. The text goes to wl-copy on its standard input (never its command line); its output is
++ * closed, as it stays behind to serve the clipboard and would keep the output of the menu open. */
++static bool copy_text(const char *text) {
++	int fds[2];
++	if (!*text || pipe(fds) == -1) {
++		return false;
++	}
++	pid_t pid = fork();
++	if (pid == 0) {
++		int null = open("/dev/null", O_RDWR);
++		dup2(fds[0], STDIN_FILENO);
++		dup2(null, STDOUT_FILENO);
++		dup2(null, STDERR_FILENO);
++		close(fds[0]);
++		close(fds[1]);
++		execlp("wl-copy", "wl-copy", "--type", "text/plain", (char *)NULL);
++		_exit(127);
++	}
++	close(fds[0]);
++	if (pid == -1) {
++		close(fds[1]);
++		return false;
++	}
++	void (*old)(int) = signal(SIGPIPE, SIG_IGN);
++	size_t len = strlen(text), done = 0;
++	while (done < len) {
++		ssize_t n = write(fds[1], text + done, len - done);
++		if (n <= 0) {
++			break;
++		}
++		done += n;
++	}
++	close(fds[1]);
++	signal(SIGPIPE, old);
++	int status = 0;
++	bool ok = waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0 && done == len;
++	if (!ok) {
++		fprintf(stderr, "wmenu: the copy failed\n");
++	}
++	return ok;
++}
++
++/* OSYR: Ctrl+Z and Ctrl+Y. The input as it was before each change, and what was undone. */
++#define UNDO_MAX 100
++struct edit {
++	char *text;
++	size_t cursor;
++};
++static struct edit undone[UNDO_MAX], redone[UNDO_MAX];
++static int undo_count, redo_count;
++static bool typing; /* the last change was one letter typed: the next one joins it */
++
++static void edit_push(struct edit *list, int *count, const char *text, size_t cursor) {
++	char *copy = strdup(text);
++	if (!copy) {
++		return;
++	}
++	if (*count == UNDO_MAX) {
++		free(list[0].text);
++		memmove(list, list + 1, (UNDO_MAX - 1) * sizeof *list);
++		(*count)--;
++	}
++	list[(*count)++] = (struct edit){ copy, cursor };
++}
++
++static void edit_step(struct menu *menu, struct edit *from, int *from_count, struct edit *to, int *to_count) {
++	typing = false;
++	if (*from_count == 0) {
++		return;
++	}
++	edit_push(to, to_count, menu->input, menu->cursor);
++	struct edit e = from[--(*from_count)];
++	snprintf(menu->input, sizeof menu->input, "%s", e.text);
++	menu->cursor = e.cursor;
++	free(e.text);
++	match_items(menu);
++	menu_invalidate(menu);
+ }
+ 
+ static size_t nextrune(struct menu *menu, int incr) {
+@@ -435,9 +527,35 @@
+ 	}
+ }
+ 
++static void keypress(struct menu *menu, enum wl_keyboard_key_state key_state,
++		xkb_keysym_t sym);
++
+ // Handle a keypress.
+ void menu_keypress(struct menu *menu, enum wl_keyboard_key_state key_state,
+ 		xkb_keysym_t sym) {
++	/* OSYR: what the key changed is kept for Ctrl+Z (never of a password) */
++	char before[sizeof menu->input];
++	size_t cursor = menu->cursor, len = strlen(menu->input);
++	int undos = undo_count, redos = redo_count;
++	memcpy(before, menu->input, len + 1);
++	keypress(menu, key_state, sym);
++	if (menu->passwd || undos != undo_count || redos != redo_count || strcmp(before, menu->input) == 0) {
++		return;
++	}
++	char buf[8];
++	bool letter = menu->cursor > cursor && xkb_keysym_to_utf8(sym, buf, sizeof buf) > 1 && sym != XKB_KEY_space &&
++		menu->cursor - cursor == strlen(buf) && memcmp(menu->input + cursor, buf, strlen(buf)) == 0;
++	if (!(letter && typing)) {
++		edit_push(undone, &undo_count, before, cursor);
++	}
++	typing = letter;
++	while (redo_count > 0) {
++		free(redone[--redo_count].text);
++	}
++}
++
++static void keypress(struct menu *menu, enum wl_keyboard_key_state key_state,
++		xkb_keysym_t sym) {
+ 	if (key_state != WL_KEYBOARD_KEY_STATE_PRESSED) {
+ 		return;
+ 	}
+@@ -462,8 +580,34 @@
+ 			sym = XKB_KEY_Left;
+ 			break;
+ 		case XKB_KEY_c:
+-			sym = XKB_KEY_Escape;
+-			break;
++			/* OSYR: copy what is chosen (what Enter would take), as in any window; Esc leaves. In the
++			 * clipboard history (OSYR_MENU_COPY_PICKS) that is picking the entry. */
++			if (menu->passwd) {
++				return;
++			}
++			if (getenv("OSYR_MENU_COPY_PICKS")) {
++				sym = XKB_KEY_Return;
++				ctrl = false;
++				break;
++			}
++			copy_text(menu->sel ? menu->sel->text : menu->input);
++			return;
++		case XKB_KEY_x:
++			/* OSYR: cut what is typed */
++			if (menu->passwd || !copy_text(menu->input)) {
++				return;
++			}
++			menu->input[0] = '\0';
++			menu->cursor = 0;
++			match_items(menu);
++			menu_invalidate(menu);
++			return;
++		case XKB_KEY_z:
++			edit_step(menu, undone, &undo_count, redone, &redo_count);
++			return;
++		case XKB_KEY_y:
++			edit_step(menu, redone, &redo_count, undone, &undo_count);
++			return;
+ 		case XKB_KEY_d:
+ 			sym = XKB_KEY_Delete;
+ 			break;
+@@ -522,8 +666,8 @@
+ 			match_items(menu);
+ 			menu_invalidate(menu);
+ 			return;
+-		case XKB_KEY_Y:
+-			// Paste clipboard
++		case XKB_KEY_v:
++			// Paste clipboard (OSYR: Ctrl+V, not Ctrl+Shift+Y)
+ 			if (!context_paste(menu->context)) {
+ 				return;
+ 			}
+--- a/wayland.c
++++ b/wayland.c
+@@ -159,8 +159,7 @@
+ 	}
+ 	close(fds[0]);
+ 
+-	wl_data_offer_destroy(context->data_offer);
+-	context->data_offer = NULL;
++	/* OSYR: the offer stays until the next one: a second paste works too */
+ 	return true;
+ }
+ 
+@@ -377,6 +376,9 @@
+ static void data_device_selection(void *data, struct wl_data_device *data_device,
+ 		struct wl_data_offer *data_offer) {
+ 	struct wl_context *context = data;
++	if (context->data_offer) {
++		wl_data_offer_destroy(context->data_offer);
++	}
+ 	context->data_offer = data_offer;
+ }
+ 

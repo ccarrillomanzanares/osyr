@@ -817,6 +817,27 @@ person sees in the tab bar); foot 1.26 never reports it back (`csi.c` 1380: CSI 
 told a terminal's title: `osyr/drive.py` `target` refuses a terminal before any title is read, and `osyr app list`
 carries no titles.
 
+Copy and paste (v0.75.0). Ctrl+C copies when text is selected and otherwise goes to the program; Ctrl+V pastes; a plain
+drag selects also when the program takes the mouse (foot patches 0003 and 0004). All three are the person's own key or
+mouse: OSC 52 stays off both ways, and a program is not told what was selected or copied. A program can still draw text
+that is not what it seems, and what it drew is what is copied. Pasted text goes through foot's own paste, unchanged:
+control characters are removed, and it is marked as a paste (bracketed paste) for a program that asks. The image's
+readline was built with that off, so until v0.75.0 a pasted line break ran the line in the shell and in the chat. Now
+readline has it on (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`, `/etc/inputrc`), every interactive shell sets it
+(`/usr/share/osyr/edit-keys.bash`, from `/etc/bash.bashrc` and `/etc/profile.d`), and so do the chat
+(`/etc/osyr/inputrc`) and the floating prompt (`osyr-ask`): a paste waits for Enter. The prompts of wmenu turn line
+breaks into spaces and never copy a password input. A held Ctrl+C or Ctrl+V acts once.
+
+While the chat answers (`chatline.TypeAhead`), only an Enter pressed by itself sends the line or runs a slash command:
+line breaks inside a paste, marked or not (several characters read at once), are spaces. A question that approves
+something is answered only by keys pressed after it is on the screen: the chat (`typed_answer`), the `osyr` commands
+(`yesno.typed`), `osyr-install` and `osyr-diag` drop what was waiting, and the rest of a long paste, just before they
+ask (`editkeys.fresh`; keys that do not stop for 5 seconds are a no); a paste at the question waits for Enter. The
+floating prompt's questions keep the vault's rule (one letter pressed alone). What stays: text pasted while another
+program runs in a terminal goes to that program, and what it leaves unread runs when the shell's prompt returns; a
+shell that is not OSYR's (a box's `sh`, a remote computer's) and a program with a question of its own follow their own
+rules; a box's bash has OSYR's keys only when it is opened with `osyr box shell`.
+
 Links on the screen (v0.74.0). foot's URL mode is on two keys, both the person's own presses: Ctrl+Shift+Y copies a
 link (foot does the copy itself; OSC 52 stays off) and Ctrl+Shift+O opens one. A program chooses what a link says and
 where it goes (an OSC 8 hyperlink can show one address and point to another), so:

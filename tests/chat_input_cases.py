@@ -106,8 +106,9 @@ def status_cases():
 def typeahead_cases():
     lines, bufs = [], []
     ta = chatline.TypeAhead(lines.append, bufs.append, fd=-1)
-    done = ta.feed("hola qué\x7f\x7f\x7fque tal\r".encode())
-    done += ta.feed(b"\x1b[Aotra\x17linea\x15borrada\rmedio")
+    ta.BURST = 0   # (each feed is a key of its own; what comes in one read with a line break is a paste: below)
+    done = ta.feed("hola qué\x7f\x7f\x7fque tal".encode()) + ta.feed(b"\r")
+    done += ta.feed(b"\x1b[Aotra\x17linea\x15borrada") + ta.feed(b"\r") + ta.feed(b"medio")
     check("typeahead-keys", done == ["hola que tal", "borrada"] and ta.buf == "medio", (done, ta.buf))
     ta2 = chatline.TypeAhead(lambda line: None, fd=-1)
     ta2.feed(b"\x1bab\x1bOPx\x1b[1;5Cy\x1b[3~z")
@@ -122,7 +123,9 @@ def typeahead_cases():
     before = termios.tcgetattr(slave)
     ta.start()
     during = termios.tcgetattr(slave)
-    os.write(master, "pon también pan\r".encode())
+    os.write(master, "pon también pan".encode())
+    time.sleep(0.3)
+    os.write(master, b"\r")
     end = time.time() + 3
     while not got and time.time() < end:
         time.sleep(0.02)
@@ -130,9 +133,11 @@ def typeahead_cases():
     end = time.time() + 2
     while ta.buf != "s" and time.time() < end:
         time.sleep(0.02)
-    with ta.paused() as given:
+    with ta.paused():
         paused = termios.tcgetattr(slave)
-    check("typeahead-pause-gives-the-half-line-to-the-question", given == "s" and ta.buf == "", (given, ta.buf))
+    check("typeahead-pause-keeps-the-half-line-for-later", ta.buf == "s", ta.buf)
+    os.write(master, b"\x7f")
+    time.sleep(0.2)
     os.write(master, b"medio")
     time.sleep(0.3)
     left = ta.stop()

@@ -1917,7 +1917,7 @@ def trial_cases(check, types):
                     elif case == "on-trial":
                         image.write_trial({"slot": "a", "image": C, "state": "pending"})
                     return "y"
-                image.input = answer
+                image.yesno.input = answer
                 with quiet:
                     rr = image.image_rollback(types.SimpleNamespace(confirm=None, json=False))
                 after = (len(moved), open(grubenv, "rb").read())
@@ -1930,7 +1930,7 @@ def trial_cases(check, types):
                           (rr.code, rr.text, after == before))
         finally:
             sys.stdin = keep_stdin
-            image.__dict__.pop("input", None)
+            image.yesno.__dict__.pop("input", None)
             image.clear_trial()
         # 15. confirm kept this start (grubenv slot=b written) and the power went before the trial record was
         #     cleared: the next start's confirm removes the leftover (else every apply refused for good); the clear

@@ -979,7 +979,7 @@ def root_main(argv, sys_=None, io=None):
 def ask(prompt):
     """A question in the terminal (the tests replace it)."""
     try:
-        return input(prompt)
+        return yesno.typed(prompt)
     except EOFError:
         return ""
 

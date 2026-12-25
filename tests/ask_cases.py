@@ -630,7 +630,7 @@ def lock_cases():
 
 HOSTILE = ["\x1b[31mred\x1b[0m", "\x1b]8;;https://evil.example/\x07link\x1b]8;;\x07", "‮exe.txt",
            "\x9b2J", "bell\x07", "\x1b[2J\x1b[Hwiped", "<b>bold</b> **star**", "a\rb", "​invisible"]
-ALLOWED = re.compile(r"\x1b\[(\?25[hl]|\?1004[hl]|H|2J|2m|1m|22m|\d+;\d+H)")
+ALLOWED = re.compile(r"\x1b\[(\?25[hl]|\?1004[hl]|\?2004[hl]|H|2J|2m|1m|22m|\d+;\d+H)")
 
 
 def draw_cases():

@@ -142,8 +142,7 @@ def filled():
 def ask(text):
     """The person's answer to a [y/N] question, as typed ("" at the end of input: the default, no)."""
     try:
-        print(text, end="", flush=True)
-        return input()
+        return yesno.typed(text)
     except EOFError:
         return ""
 
