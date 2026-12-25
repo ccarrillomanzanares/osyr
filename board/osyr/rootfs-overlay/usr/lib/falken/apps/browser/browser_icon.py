@@ -126,10 +126,18 @@ def key_of(origin, secret):
 
 def private_dir(path):
     """A folder of this user's only (0700), made if missing; never through a link."""
-    try:
-        os.makedirs(path, mode=0o700, exist_ok=True)
-    except FileExistsError:
-        pass
+    missing, p = [], path
+    while p and not os.path.isdir(p):
+        missing.append(p)
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    for q in reversed(missing):      # (every folder made is 0700, not the last one only)
+        try:
+            os.mkdir(q, 0o700)
+        except FileExistsError:
+            pass
     st = os.lstat(path)
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
         raise OSError(f"not a private folder: {os.path.basename(path)}")

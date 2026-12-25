@@ -149,8 +149,26 @@ def tabs_path():
     return os.path.join(runtime_dir(), "tabs.json")
 
 
+def makedirs_private(path):
+    """os.makedirs(path, exist_ok=True) with every folder it has to make created 0700: Python gives the mode to the
+    last one only, so a first ~/.local/share/falken made on the way to the profile was left open (0755) until the
+    next start closed it."""
+    missing, p = [], path
+    while p and not os.path.isdir(p):
+        missing.append(p)
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    for q in reversed(missing):
+        try:
+            os.mkdir(q, 0o700)
+        except FileExistsError:
+            pass
+
+
 def private_dir(path):
-    os.makedirs(path, mode=0o700, exist_ok=True)
+    makedirs_private(path)
     if os.path.islink(path) or not os.path.isdir(path):
         raise BrowserError("UNSAFE_PROFILE", f"{path} is not a folder of its own.")
     os.chmod(path, 0o700)
