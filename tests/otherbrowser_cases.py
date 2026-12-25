@@ -1740,10 +1740,19 @@ def launcher_path_cases(tmp):
         rc = ob.launch(["https://es.wikipedia.org/wiki/Espa\u00f1a"])
         check("bare-address-handed-over-ascii", rc == 0 and link.tabs == ["https://es.wikipedia.org/wiki/Espa%C3%B1a"],
               (rc, link.tabs))
-        # what the launcher refuses today (not loosened)
+        # an @ after the host's end and a _ in a name are plain addresses (26 Dec 2026: they were refused, and the
+        # built-in browser opened them)
         for url in ("https://a.example?m=x@y.z", "http://my_nas/"):
             for mode in ("--open", "--link"):
-                check(f"still-refused-{mode}-{url}", ob.launch([mode, url]) == 1 and len(link.tabs) == 1)
+                link.tabs.clear()
+                check(f"plain-address-{mode}-{url}", ob.launch([mode, url]) == 0 and link.tabs == [url], link.tabs)
+        # and what is not one stays refused: a name before the host, another program's scheme, an option
+        link.tabs.clear()
+        for url in ("https://user@a.example/", "https://a.example@evil.example/", "https://a.example:pw@evil.example",
+                    "javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "about:config", "-private-window",
+                    "https://a.example\\@evil.example/", "http://[::1]@evil.example/"):
+            for mode in ("--open", "--link"):
+                check(f"still-refused-{mode}-{url}", ob.launch([mode, url]) != 0 and not link.tabs, link.tabs)
         check("no-wl-copy", not ran, ran)
 
         # quiet mode, running: the person is not moved

@@ -116,7 +116,7 @@ FIREFOX_BASE = "/home/.osyr/firefox"   # (osyr/firefox_update.py BASE: the insta
 FIREFOX_ACCOUNT = "osyr-firefox"
 FIREFOX_APP_ID = "osyr-other-browser"   # (the launcher's window name: osyr/other_browser.py APP_ID)
 # The one address the launcher may give Firefox (osyr/other_browser.py SITE and check_address; the tests tie them)
-FIREFOX_SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")
+FIREFOX_SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")   # (_: names on a home network)
 LAUNCHER_FILE = "/usr/lib/osyr/osyr-other-browser"   # (the only one served a "person-open": launcher_peer)
 LAUNCHER_MODES = (b"--open", b"--link")
 SESSION_ENV = "OSYR_CHAT_SESSION"   # (the assistant's tools carry it: osyr/other_browser.py SESSION_ENV)
@@ -571,7 +571,7 @@ def firefox_args_ok(args, program):
     except UnicodeDecodeError:
         return False
     return len(url) <= 2000 and FIREFOX_SITE.fullmatch(url) is not None \
-        and "@" not in url.partition("//")[2].split("/", 1)[0]
+        and "@" not in re.split("[/?#]", url.partition("//")[2], maxsplit=1)[0]
 
 
 def firefox_launched_as(args, program):

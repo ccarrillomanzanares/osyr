@@ -54,7 +54,7 @@ STAY_ENV = "OSYR_OTHER_BROWSER_STAY"   # the quiet mode: the person's screen and
 HAND_WAIT = 8.0                        # seconds the running copy's host is waited for
 PERSON_ASK = 10.0                      # seconds the link is waited for one "person-open"
 INSTALL_WAIT = 20 * 60                 # seconds the launcher waits for a first install
-SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")
+SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")   # (_: names on a home network)
 
 # What is kept of the environment; every other variable is dropped (MOZ_*, LD_*, GTK_*, DISPLAY...)
 KEEP_ENV = {"HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "PATH", "SHELL", "WAYLAND_DISPLAY",
@@ -429,7 +429,7 @@ def check_address(url, environ):
     if environ.get(SESSION_ENV):
         raise Refused("OTHER_BROWSER_NO_ADDRESS", f"{NAME} opens without an address when the assistant starts it: "
                       "the person types the address in its window")
-    if len(url) > 2000 or not SITE.fullmatch(url) or "@" in url.partition("//")[2].split("/", 1)[0]:
+    if len(url) > 2000 or not SITE.fullmatch(url) or "@" in re.split("[/?#]", url.partition("//")[2], maxsplit=1)[0]:
         raise Refused("OTHER_BROWSER_BAD_ADDRESS", f"{NAME} opens only a plain web address (http or https)")
     return None
 
