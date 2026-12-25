@@ -338,7 +338,7 @@ def lines(path):
         return []
 
 
-BEATING = []
+BEATING, BEATERS = [], []
 
 
 def band(on):
@@ -350,9 +350,12 @@ def band(on):
             while BEATING:
                 meeting.beat()
                 time.sleep(0.4)
-        threading.Thread(target=loop, daemon=True).start()
+        BEATERS.append(threading.Thread(target=loop, daemon=True))
+        BEATERS[-1].start()
     elif not on:
         BEATING.clear()
+        while BEATERS:          # (a beat under way would write the heartbeat again after it is removed)
+            BEATERS.pop().join()
         try:
             os.unlink(meeting.heartbeat_file())
         except OSError:
