@@ -69,6 +69,14 @@ define WMENU_OSYR_KEYMAP
 endef
 WMENU_POST_PATCH_HOOKS += WMENU_OSYR_KEYMAP
 
+# bash: read /etc/bash.bashrc in every interactive shell (the prompt's editing keys: board/osyr/patches/bash, 25 Dec
+# 2026). (An image built before this needs 'make bash-dirclean', and 'make readline-dirclean' for the defconfig's
+# BR2_PACKAGE_READLINE_BRACKETED_PASTE.)
+define BASH_OSYR_SYSTEM_BASHRC
+	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/board/osyr/patches/bash \*.patch
+endef
+BASH_POST_PATCH_HOOKS += BASH_OSYR_SYSTEM_BASHRC
+
 # foot (the terminal): the jump labels of URL mode (Ctrl+Shift+O opens a link, Ctrl+Shift+Y copies it) always show the
 # address the link really goes to, as an OSC 8 link's text can say another (board/osyr/patches/foot, 23 Dec 2026).
 # And the keys and the mouse of every window: Ctrl+C copies only with text selected, a drag selects also when the

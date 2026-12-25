@@ -1,0 +1,20 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] read /etc/bash.bashrc in every interactive shell
+
+bash can read a system-wide file before ~/.bashrc in each interactive shell that is not a login shell (a terminal
+window, a nested bash, root's), but it is off in its source. OSYR keeps the prompt's editing keys there, so they do not
+depend on what a person's ~/.bashrc says. A login shell reads /etc/profile.d. Scripts read neither.
+
+Applied by OSYR (external.mk, BASH_POST_PATCH_HOOKS).
+---
+--- a/config-top.h
++++ b/config-top.h
+@@ -97,7 +97,7 @@
+ #define DEFAULT_BASHRC "~/.bashrc"
+ 
+ /* System-wide .bashrc file for interactive shells. */
+-/* #define SYS_BASHRC "/etc/bash.bashrc" */
++#define SYS_BASHRC "/etc/bash.bashrc"
+ 
+ /* System-wide .bash_logout for login shells. */
+ /* #define SYS_BASH_LOGOUT "/etc/bash.bash_logout" */
