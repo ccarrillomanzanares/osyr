@@ -5,8 +5,9 @@ set -eu
 python3 /run/osyr/doubles/hw.py --sysfs /sys
 # What osyr-power.service leaves at boot on a real machine: the profile of the power source
 # ('osyr sys power' said "profile not applied", which no booted OSYR says; seen on a real laptop, 1 Dec)
-python3 -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import power
-power.save_state({"profile": "ac" if power.on_ac() else "battery"})' 2>/dev/null || true
+# Written through the session's link power.json -> hw/power.json: /run/osyr itself is not writable here (sandbox/session)
+python3 -c 'import json, sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import power
+json.dump({"profile": "ac" if power.on_ac() else "battery"}, open(power.STATE, "w"))' || true
 # Buildroot's note in the build tree's root is not on a laptop: a model that lists / saw it
 # (only where the root can be written, --system; elsewhere it stays)
 [ "${OSYR_SYSTEM_LOCKED:-0}" != 1 ] || rm -f /THIS_IS_NOT_YOUR_ROOT_FILESYSTEM 2>/dev/null || true
